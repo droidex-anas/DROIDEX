@@ -174,10 +174,18 @@ checkout instead. `thread_spawn` can override this with `workspace`, name the
 `branch` and `base`, or put a review thread in the checkout of a settled thread
 with `workspaceOf`, so it reads the work where it was done.
 
-**Projects** lists every local project with what it is doing. Opening a row
-opens the conversation that leads it with its Threads panel already beside it;
-the chevron opens the project inside the Projects view instead, where its plan,
-threads and held state live. **New project** opens the new-chat screen in project
+**Projects** lists every local project as one row that answers what a person
+asks before opening it: whether it is working or waiting and how long it has
+run, its name and goal, how far its plan is with the step in hand, and the
+threads working on it. Active projects and finished ones sit under **Active**
+and **Done**, and a project waiting on the user comes first with the question
+in one line and **Review** to answer it. Opening a row opens the conversation
+that leads it with its Threads panel already beside it, and a thread on the row
+opens that thread's chat. Every chat of a project carries the project's bar:
+**Projects** to go back, the project's name as a menu of the other projects, its
+state and running time, and a tab for each conversation open in it. The lead's
+tab is always there; a thread's tab closes, **+** opens a thread that is not
+open yet, and **Plan** shows or hides the Threads panel. **New project** opens the new-chat screen in project
 mode: the same composer, with its folder, worktree, harness, model and autonomy,
 whose first message starts the project's main chat instead of an ordinary one.
 On Codex the orb starts one by voice: its main chat opens on a turn that asks
@@ -320,21 +328,20 @@ from the signals the sidebar reads, a pending approval or question, the session
 phase and the chat's activity digest, so the panel never claims something the
 app cannot back up.
 
-Opening a row shows that thread's transcript read-only, loading its history
-first if this window has not. Pending questions, approvals and plans can be
-answered there through the same inline cards the chat uses. **Open** brings it into the main pane,
-where the ordinary composer and Stop steer it. In the chat, a started thread
-renders as an inline line with its live step that stays visible after the turn
-folds, and opening it shows the thread in the Threads tab. A project's chat
+A running or settled thread opens as a tab of the project's bar, its own chat
+with the ordinary composer and Stop, and the Threads panel stays beside it. A
+queued thread has no chat yet, so its row shows its task in the panel. In the
+chat, the threads a turn started render as one card, **Started N threads**,
+with a row for each: its name, its live step and its model, staying visible
+after the turn folds; a row opens that thread. A project's chat
 reads like a group chat: a thread's report, question or message arrives as that
 thread speaking, with its harness's mark as its face and its name and what it
 did over the bubble, never in the user's bubble or the main chat's own prose.
 A message from a chat outside the project stays a quiet notice. While the main
 chat waits with its turn ended and threads of its own working, its last reply
 says **Waiting for N threads** beside Copy and Fork, naming them on hover. A
-chat started with `reportBack` false gets the same inline line without a step,
-and opening it opens that chat in the main pane. In the Projects view, opening a
-thread opens it in the main pane.
+chat started with `reportBack` false gets the same row without a step, and
+opening it opens that chat in the main pane.
 
 Opening a thread does not stop its siblings. The user's Stop on a thread
 interrupts that thread and drops its queued messages, and cancels a thread it

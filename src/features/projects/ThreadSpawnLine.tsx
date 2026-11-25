@@ -1,55 +1,67 @@
-import { useMemo, useState } from 'react';
-import { ChevronRight } from '@droidex/icons';
+import { useMemo } from 'react';
+import { ChevronRight, Spinner } from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
-import { Caret, Expand } from '../../components/transcript/primitives';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { projectForSession } from '../../lib/projectThreads';
 import { toolArgString } from '../../lib/tools';
 import { DROID_PROFILES, type TranscriptEvent } from '@droidex/protocol';
 import { AccountMark } from '../providers/AccountMark';
 import { threadRows, type ThreadRow } from './threadBoard';
+import { plural } from './threadGreeting';
 import { spawnedThread, type SpawnedChat } from './threadToolNames';
 import { useThreadSignals } from './useProjectBoard';
 
-/* A thread the chat started, shown in the chat the way a spawned child session
-   is: one line in the conversation's own voice, expandable for the task it was
-   given and its latest step, with the way into it underneath. No card: the
-   transcript already has a shape for "this chat started something". A chat
-   started with reportBack false reads the same way, but it is an ordinary
-   sidebar chat, so it has no thread row to follow and opens as the main chat. */
+/* The threads a chat started, shown where it started them: one card that
+   names each thread, what it is doing now, and opens it. No tool rows: a spawn
+   is the chat bringing someone in, not a call to read. A chat started with
+   reportBack false reads the same way, but it is an ordinary sidebar chat, so
+   it has no thread row to follow. */
 
 const WORDS = {
-  thread: {
-    starting: 'Starting thread',
-    started: 'Thread',
-    open: 'Open thread',
-    openTitle: 'Open this thread',
-    toggle: 'Toggle thread detail',
-  },
-  chat: {
-    starting: 'Starting chat',
-    started: 'Chat',
-    open: 'Open chat',
-    openTitle: 'Open this chat',
-    toggle: 'Toggle chat detail',
-  },
+  thread: { starting: 'Starting thread', started: 'Thread', openTitle: 'Open this thread' },
+  chat: { starting: 'Starting chat', started: 'Chat', openTitle: 'Open this chat' },
 } as const;
+
+type SpawnKind = keyof typeof WORDS;
+
+export interface ThreadSpawn {
+  call: TranscriptEvent;
+  result?: TranscriptEvent;
+}
+
+export function ThreadSpawnCard({
+  spawns,
+  sessionLive,
+}: {
+  spawns: readonly ThreadSpawn[];
+  /** Whether the conversation that spawned them is still running. */
+  sessionLive: boolean;
+}) {
+  return (
+    <div data-testid="thread-spawn-card">
+      <p className="pb-1.5 pl-1 text-label text-muted">Started {startedCount(spawns)}</p>
+      <div className="max-w-xl rounded-xl bg-surface/40 p-1">
+        {spawns.map(({ call, result }) => (
+          <ThreadSpawnLine
+            key={call.id}
+            call={call}
+            sessionLive={sessionLive}
+            {...(result ? { result } : {})}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function ThreadSpawnLine({
   call,
   result,
   sessionLive,
-}: {
-  call: TranscriptEvent;
-  result?: TranscriptEvent;
-  /** Whether the conversation that spawned it is still running. */
-  sessionLive: boolean;
-}) {
-  const [open, setOpen] = useState(false);
+}: ThreadSpawn & { sessionLive: boolean }) {
   const dispatch = useStoreDispatch();
   const spawned = spawnedThread(result?.text);
-  const kind = spawnKind(call, spawned);
-  const words = WORDS[kind];
+  const words = WORDS[spawnKind(call, spawned)];
   const row = useThreadRow(spawned);
   const title = row?.title ?? spawned?.title ?? stringArg(call, 'title') ?? words.started;
   // A turn interrupted mid-spawn never gets a result, so "starting" has to end
@@ -69,108 +81,61 @@ export function ThreadSpawnLine({
       project === projectForSession(state.projects, state.activeAppSessionId)
     );
   });
+  // A queued thread has no chat yet, so the Threads panel shows its place in line.
   const openSpawned = () => {
     if (!spawned) return;
-    if (sameProject) dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads', threadId: spawned.id });
+    if (sameProject && row?.status === 'queued')
+      dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads', threadId: spawned.id });
     else dispatch({ type: 'SET_ACTIVE_SESSION', id: spawned.id });
   };
-  const toggle = () => {
-    setOpen((value) => !value);
-  };
+  const detail = starting
+    ? words.starting
+    : (row?.detail ?? stringArg(call, 'prompt') ?? words.started);
 
   return (
-    <div data-testid="thread-spawn-line">
-      <div className="group flex items-center gap-1.5 text-body">
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={open}
-          title={words.toggle}
-          className={live ? 'shimmer-text font-medium' : 'text-muted'}
-        >
-          {starting ? words.starting : words.started}
-        </button>
-        <button
-          type="button"
-          disabled={!spawned}
-          onClick={openSpawned}
-          className="inline-link font-semibold text-primary"
-          title={words.openTitle}
-        >
-          {title}
-        </button>
-        <AccountMark profile={droidProfile} />
-        {row && !live && (
-          <>
-            <span className="min-w-0 truncate text-caption text-muted">{row.detail}</span>
-            <ActivityStatusGlyph status={row.status} />
-          </>
+    <button
+      type="button"
+      data-testid="thread-spawn-line"
+      disabled={!spawned}
+      onClick={openSpawned}
+      title={words.openTitle}
+      className="group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors enabled:hover:bg-elevated/50"
+    >
+      <span className="flex w-3.5 shrink-0 items-center justify-center">
+        {live ? (
+          <Spinner
+            aria-label="working"
+            className="h-3 w-3 text-primary motion-safe:animate-spin-slow"
+          />
+        ) : (
+          <ActivityStatusGlyph status={row?.status ?? 'ready'} />
         )}
-        {/* The verb is the accessible toggle; the chevron repeats it for the pointer. */}
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
-          onClick={toggle}
-          className="-m-0.5 flex items-center rounded-xs p-0.5"
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-body-strong text-primary">{title}</span>
+        <span
+          className={`mt-0.5 block truncate text-caption ${
+            live ? 'shimmer-text font-medium' : 'text-muted'
+          }`}
         >
-          <Caret open={open} />
-        </button>
-      </div>
-      <Expand open={open}>
-        <SpawnDetail
-          task={stringArg(call, 'prompt')}
-          step={row?.detail}
-          live={live}
-          canOpen={Boolean(spawned)}
-          openLabel={words.open}
-          onOpen={openSpawned}
-        />
-      </Expand>
-    </div>
+          {detail}
+        </span>
+      </span>
+      <AccountMark profile={droidProfile} />
+      <ChevronRight
+        aria-hidden="true"
+        className="size-icon-sm shrink-0 text-muted transition-colors group-enabled:group-hover:text-primary"
+      />
+    </button>
   );
 }
 
-/* What the line hides until asked: the task it was given, a thread's own last
-   step, and the way into it. */
-function SpawnDetail({
-  task,
-  step,
-  live,
-  canOpen,
-  openLabel,
-  onOpen,
-}: {
-  task: string | undefined;
-  step: string | undefined;
-  live: boolean;
-  canOpen: boolean;
-  openLabel: string;
-  onOpen: () => void;
-}) {
-  return (
-    <div className="mt-2 pl-4">
-      {task !== undefined && <div className="break-words text-body text-muted">{task}</div>}
-      {step !== undefined && (
-        <div
-          className={`mt-1.5 break-words text-body font-medium ${
-            live ? 'shimmer-text' : 'text-secondary'
-          }`}
-        >
-          {step}
-        </div>
-      )}
-      <button
-        type="button"
-        disabled={!canOpen}
-        onClick={onOpen}
-        className="mt-2 inline-flex items-center gap-1 text-label text-muted transition-colors hover:text-primary disabled:hover:text-muted"
-      >
-        {openLabel}
-        <ChevronRight className="size-icon-sm" />
-      </button>
-    </div>
-  );
+/** "3 threads", or "2 chats" when none reports back; a mix is conversations. */
+function startedCount(spawns: readonly ThreadSpawn[]): string {
+  const kinds = spawns.map(({ call, result }) => spawnKind(call, spawnedThread(result?.text)));
+  if (kinds.every((kind) => kind === 'thread')) return plural(spawns.length, 'thread', 'threads');
+  if (kinds.every((kind) => kind === 'chat')) return plural(spawns.length, 'chat', 'chats');
+  return plural(spawns.length, 'conversation', 'conversations');
 }
 
 const NO_THREADS: readonly string[] = [];
@@ -193,7 +158,7 @@ function useThreadRow(spawned: SpawnedChat | null): ThreadRow | undefined {
 
 /* Until the spawn settles, the call's own reportBack argument says which kind
    it starts. */
-function spawnKind(call: TranscriptEvent, spawned: SpawnedChat | null): keyof typeof WORDS {
+function spawnKind(call: TranscriptEvent, spawned: SpawnedChat | null): SpawnKind {
   if (spawned) return spawned.reportBack ? 'thread' : 'chat';
   const args = call.toolArgs;
   const asksForChat =

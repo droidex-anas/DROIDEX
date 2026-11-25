@@ -53,9 +53,9 @@ const AutomationProposalCard = lazy(async () => {
   return { default: module.AutomationProposalCard };
 });
 
-const ThreadSpawnLine = lazy(async () => {
+const ThreadSpawnCard = lazy(async () => {
   const module = await import('../features/projects/ThreadSpawnLine');
-  return { default: module.ThreadSpawnLine };
+  return { default: module.ThreadSpawnCard };
 });
 
 export const ThreadReportNotice = lazy(async () => {
@@ -152,11 +152,11 @@ function ToolGroupWithCards({
   if (proposals.length === 0 && spawns.length === 0) return group(events);
   return (
     <div className="space-y-2.5">
-      {spawns.map(({ call, result }) => (
-        <Suspense key={call.id} fallback={null}>
-          <ThreadSpawnLine call={call} sessionLive={sessionLive} {...(result ? { result } : {})} />
+      {spawns.length > 0 && (
+        <Suspense fallback={null}>
+          <ThreadSpawnCard spawns={spawns} sessionLive={sessionLive} />
         </Suspense>
-      ))}
+      )}
       {proposals.map(({ call, result }) => (
         <Suspense
           key={call.id}

@@ -2,8 +2,12 @@ import { useRef, useEffect, useMemo, useCallback, Suspense, type ReactNode } fro
 import { Button } from './ui/Button';
 import { ChatHeader } from './ChatHeader';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
-import { threadOrigin, type ThreadOrigin } from '../lib/projectThreads';
-import { LazyCanvasColumnTabs, LazyDesignColumnHeader } from '../lib/lazySurfaces';
+import { projectForSession, threadOrigin, type ThreadOrigin } from '../lib/projectThreads';
+import {
+  LazyCanvasColumnTabs,
+  LazyDesignColumnHeader,
+  LazyProjectChatBar,
+} from '../lib/lazySurfaces';
 import { utilityPanelForSession } from '../lib/utilityPanel';
 import { openReviewAt, type OpenReviewFileHandler } from '../lib/reviewFocus';
 import type { FileChange } from '../lib/diff';
@@ -518,6 +522,9 @@ export default function ChatView({
     (current) => threadOrigin(current.projects, appSessionId ?? undefined),
     equalOrigin,
   );
+  const inProject = useStoreSelector(
+    (current) => projectForSession(current.projects, appSessionId) !== undefined,
+  );
   // Mid-turn but stopped on the user is not working, so the header drops its shimmer.
   const blockedOnUser = useStoreSelector(
     (current) =>
@@ -722,6 +729,17 @@ export default function ChatView({
           appSessionId={activeSession.appSessionId}
           canvasId={boardCanvasId}
           leadPx={leadPx}
+        />
+      </Suspense>
+    );
+  } else if (activeSession && inProject && !viewingChildSession && !tile) {
+    // A project's chats share one header: the project, and its open conversations as tabs.
+    header = (
+      <Suspense fallback={<div data-electron-drag-region className="h-9 shrink-0" />}>
+        <LazyProjectChatBar
+          appSessionId={activeSession.appSessionId}
+          leadPx={leadPx}
+          trailPx={trailPx}
         />
       </Suspense>
     );

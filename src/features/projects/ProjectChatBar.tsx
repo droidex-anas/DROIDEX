@@ -1,0 +1,325 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowLeft, ChevronDown, ChevronRight, ListTodo, Plus, X } from '@droidex/icons';
+import { Button } from '../../components/ui/Button';
+import { Menu } from '../../components/ui/Menu';
+import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
+import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { toast } from '../../lib/toast';
+import { utilityPanelForSession } from '../../lib/utilityPanel';
+import { resumeProject } from './client';
+import { closeThreadTab, openThreadTab, useOpenThreadTabs } from './projectTabs';
+import type { ThreadRow as ThreadRowModel } from './threadBoard';
+import { projectTimeline } from './threadGreeting';
+import { ThreadMark } from './ThreadRow';
+import { entryForSession, useProjectBoard, type ProjectBoardEntry } from './useProjectBoard';
+
+/* The header of every chat that belongs to a project: the way back to Projects,
+   the project and where it stands, and the conversations open in it as tabs.
+   The lead's tab always stays; a thread joins when it is opened and leaves when
+   its tab is closed. The Threads panel lists every thread, so the strip only
+   ever holds what the user chose to keep at hand. */
+
+export function ProjectChatBar({
+  appSessionId,
+  leadPx,
+  trailPx,
+}: {
+  appSessionId: string;
+  // Room at the top row's start for the window controls, and at its end for
+  // the session controls floating over it.
+  leadPx: number;
+  trailPx: number;
+}) {
+  const dispatch = useStoreDispatch();
+  const { entries } = useProjectBoard();
+  const now = useRelativeTimeNow();
+  const entry = entryForSession(entries, appSessionId);
+  const projectId = entry?.project.id ?? '';
+  const leadId = entry?.lead?.appSessionId;
+  const openIds = useOpenThreadTabs(projectId);
+  const planOpen = useStoreSelector((state) => {
+    const panel = utilityPanelForSession(state.utilityPanels, appSessionId);
+    const active = panel.tabs.find((tab) => tab.id === panel.activeTabId);
+    return panel.open && active?.tool === 'threads';
+  });
+  // A thread reached from anywhere else, such as a spawn card, takes a tab too.
+  const isThread = entry !== undefined && appSessionId !== leadId;
+  useEffect(() => {
+    if (isThread) openThreadTab(projectId, appSessionId);
+  }, [isThread, projectId, appSessionId]);
+
+  if (!entry?.lead) return <div data-electron-drag-region className="h-9 shrink-0" />;
+  const { project, rows, pulse, lead } = entry;
+  const tabs = rows.filter(
+    (row) => openIds.includes(row.appSessionId) || row.appSessionId === appSessionId,
+  );
+  const closed = rows.filter((row) => !tabs.includes(row) && row.status !== 'queued');
+  const standing = [pulse.summary, projectTimeline(project.startedAt, project.done, undefined, now)]
+    .filter(Boolean)
+    .join(' · ');
+
+  // The Threads panel belongs to each chat, so it follows the user across tabs.
+  const openConversation = (id: string) => {
+    dispatch({ type: 'SET_ACTIVE_SESSION', id });
+    if (planOpen) dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads', appSessionId: id });
+  };
+  const closeTab = (id: string) => {
+    closeThreadTab(project.id, id);
+    if (id === appSessionId) openConversation(lead.appSessionId);
+  };
+  const stepTab = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const ids = [lead.appSessionId, ...tabs.map((row) => row.appSessionId)];
+    const step = event.key === 'ArrowRight' ? 1 : ids.length - 1;
+    openConversation(ids[(ids.indexOf(appSessionId) + step) % ids.length]);
+  };
+
+  return (
+    <div data-testid="project-chat-bar" className="shrink-0">
+      <div
+        data-electron-drag-region
+        className="flex h-9 items-center gap-1"
+        style={{ paddingLeft: leadPx, paddingRight: trailPx }}
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={ArrowLeft}
+          className="-ml-2"
+          onClick={() => {
+            dispatch({ type: 'OPEN_PROJECTS' });
+          }}
+        >
+          Projects
+        </Button>
+        <ChevronRight className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
+        <ProjectSwitcher
+          entries={entries}
+          current={entry}
+          onOpen={(other) => {
+            if (other.lead) openConversation(other.lead.appSessionId);
+          }}
+        />
+        <span className="ml-1 min-w-0 truncate text-caption text-muted">{standing}</span>
+        {project.paused && (
+          <Button
+            size="sm"
+            className="ml-auto"
+            onClick={() => {
+              resumeProject(project.id).catch((error: unknown) => {
+                toast.error(error instanceof Error ? error.message : String(error));
+              });
+            }}
+          >
+            Resume
+          </Button>
+        )}
+      </div>
+      <div className="flex h-10 items-center gap-1 px-3">
+        <div
+          role="tablist"
+          aria-label={`Open conversations in ${project.title}`}
+          onKeyDown={stepTab}
+          className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto"
+        >
+          <ConversationTab
+            row={lead}
+            label="Lead"
+            selected={appSessionId === lead.appSessionId}
+            onOpen={openConversation}
+          />
+          {tabs.map((row) => (
+            <ConversationTab
+              key={row.appSessionId}
+              row={row}
+              label={row.title}
+              selected={row.appSessionId === appSessionId}
+              onOpen={openConversation}
+              onClose={closeTab}
+            />
+          ))}
+        </div>
+        <AddConversation rows={closed} onOpen={openConversation} />
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={ListTodo}
+          aria-pressed={planOpen}
+          className="ml-auto"
+          onClick={() => {
+            if (planOpen) dispatch({ type: 'SET_UTILITY_PANEL_OPEN', open: false });
+            else dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads' });
+          }}
+        >
+          Plan
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ConversationTab({
+  row,
+  label,
+  selected,
+  onOpen,
+  onClose,
+}: {
+  row: ThreadRowModel;
+  label: string;
+  selected: boolean;
+  onOpen: (appSessionId: string) => void;
+  /** Left out for the lead, whose tab never closes. */
+  onClose?: (appSessionId: string) => void;
+}) {
+  return (
+    <div
+      className={`group relative flex h-control-sm shrink-0 items-center rounded-md transition-colors ${
+        selected ? 'bg-active text-primary' : 'text-muted hover:bg-elevated hover:text-primary'
+      }`}
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={selected}
+        tabIndex={selected ? 0 : -1}
+        title={row.detail}
+        onClick={() => {
+          onOpen(row.appSessionId);
+        }}
+        className={`flex h-full max-w-48 items-center gap-1.5 rounded-md pl-2 text-label ${
+          onClose ? 'pr-7' : 'pr-2.5'
+        }`}
+      >
+        <ThreadMark row={row} />
+        <span className="truncate">{label}</span>
+      </button>
+      {onClose && (
+        <button
+          type="button"
+          aria-label={`Close ${label}`}
+          tabIndex={selected ? 0 : -1}
+          onClick={() => {
+            onClose(row.appSessionId);
+          }}
+          className={`absolute right-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted transition hover:bg-active hover:text-primary focus-visible:opacity-100 ${
+            selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+          }`}
+        >
+          <X className="size-3" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The project's name, opening the other projects to switch to. */
+function ProjectSwitcher({
+  entries,
+  current,
+  onOpen,
+}: {
+  entries: readonly ProjectBoardEntry[];
+  current: ProjectBoardEntry;
+  onOpen: (entry: ProjectBoardEntry) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((value) => !value);
+        }}
+        className="flex h-control-sm min-w-0 items-center gap-1 rounded-md px-2 text-body-strong text-primary transition-colors hover:bg-elevated"
+      >
+        <span className="max-w-64 truncate">{current.project.title}</span>
+        <ChevronDown className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
+      </button>
+      <Menu
+        open={open}
+        onClose={() => {
+          setOpen(false);
+        }}
+        anchorRef={triggerRef}
+        label="Switch project"
+        width={288}
+      >
+        {entries.map((entry) => (
+          <Menu.Item
+            key={entry.project.id}
+            role="menuitemradio"
+            aria-checked={entry === current}
+            disabled={!entry.lead}
+            onSelect={() => {
+              onOpen(entry);
+            }}
+          >
+            <span className="min-w-0">
+              <span className="block truncate">{entry.project.title}</span>
+              <span className="block truncate text-caption text-muted">{entry.pulse.summary}</span>
+            </span>
+          </Menu.Item>
+        ))}
+      </Menu>
+    </>
+  );
+}
+
+/** Opens one more of the project's threads as a tab. */
+function AddConversation({
+  rows,
+  onOpen,
+}: {
+  rows: readonly ThreadRowModel[];
+  onOpen: (appSessionId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Button
+        ref={triggerRef}
+        variant="ghost"
+        size="sm"
+        icon={Plus}
+        aria-label="Open another thread"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={rows.length === 0}
+        onClick={() => {
+          setOpen((value) => !value);
+        }}
+      />
+      <Menu
+        open={open}
+        onClose={() => {
+          setOpen(false);
+        }}
+        anchorRef={triggerRef}
+        label="Open a thread"
+        width={288}
+      >
+        {rows.map((row) => (
+          <Menu.Item
+            key={row.appSessionId}
+            onSelect={() => {
+              onOpen(row.appSessionId);
+            }}
+          >
+            <ThreadMark row={row} />
+            <span className="min-w-0">
+              <span className="block truncate">{row.title}</span>
+              <span className="block truncate text-caption text-muted">{row.detail}</span>
+            </span>
+          </Menu.Item>
+        ))}
+      </Menu>
+    </>
+  );
+}

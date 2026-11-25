@@ -118,7 +118,7 @@ export function AttentionThreadRow({
 
 const ASKS_FOR_DECISION: readonly ThreadRowModel['status'][] = ['approval', 'input', 'plan'];
 
-function ThreadMark({ row }: { row: ThreadRowModel }) {
+export function ThreadMark({ row }: { row: ThreadRowModel }) {
   return (
     <span className="flex w-3.5 shrink-0 items-center justify-center">
       {row.live ? (

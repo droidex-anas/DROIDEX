@@ -100,6 +100,15 @@ export function finishedSteps(plan: readonly ProjectStep[]): number {
   return plan.filter((step) => step.state === 'done').length;
 }
 
+/** The step the project is on: what is blocked or moving first, then what comes next. */
+export function currentStep(plan: readonly ProjectStep[]): ProjectStep | undefined {
+  return (
+    plan.find((step) => step.state === 'blocked') ??
+    plan.find((step) => step.state === 'doing' || step.state === 'review') ??
+    plan.find((step) => step.state === undefined || step.state === 'planned')
+  );
+}
+
 /** Counts for the project summary. */
 export interface ThreadCounts {
   attention: number;

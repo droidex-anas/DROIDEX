@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { MessageSquareText } from '@droidex/icons';
+import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { MessageBody } from '../../components/MessageBody';
 import { ModelIcon } from '../../components/ModelIcon';
 import { ClampedBlock } from '../../components/transcript/ClampedBlock';
@@ -8,14 +9,20 @@ import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import type { ThreadBrief, ThreadReport, ThreadSender } from './threadNotices';
 
 export function ThreadBriefNotice({ brief }: { brief: ThreadBrief }) {
-  return <NoticeCard testId="thread-brief-notice" lead={brief.lead} text={brief.task} />;
+  return (
+    <NoticeCard
+      testId="thread-brief-notice"
+      lead={brief.lead}
+      text={brief.task}
+    />
+  );
 }
 
 /* A project reads like a group chat: the user's filled bubbles on the right,
    the main chat's replies as its own prose, and each thread as a member on
-   the left, its harness's mark for a face and an outlined bubble so it never
-   reads as the user. A message from a chat outside the project stays a
-   notice. */
+   the left, its harness's mark for a face and a soft bubble a step quieter
+   than the user's, so it never reads as them. A message from a chat outside
+   the project stays a notice. */
 export function ThreadReportNotice({ reports }: { reports: readonly ThreadReport[] }) {
   return (
     <div data-testid="thread-report-notice" className="flex flex-col gap-4">
@@ -59,8 +66,7 @@ function ThreadMessage({ from, text, index }: { from: ThreadSender; text: string
       <span
         role="img"
         aria-label={provider ? `${PROVIDER_LABELS[provider]} thread` : 'Thread'}
-        // eslint-disable-next-line design-policy/design-tokens -- agent-to-agent project-chat report/instruction: marks the speaker
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-divider bg-surface"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-elevated"
       >
         {provider ? (
           <ModelIcon provider={PROVIDER_MARKS[provider]} size={14} />
@@ -71,13 +77,13 @@ function ThreadMessage({ from, text, index }: { from: ThreadSender; text: string
       <div className="min-w-0">
         <p className="flex min-w-0 items-baseline gap-1.5 pb-1 pl-1 pt-1 text-label">
           <span className="truncate text-primary">{from.name}</span>
-          <span className={`shrink-0 ${asks ? 'text-warning' : 'text-muted'}`}>{from.action}</span>
+          <span className="flex shrink-0 items-center gap-1 text-muted">
+            {asks && <ActivityStatusGlyph status="input" decorative />}
+            <span className={asks ? 'text-warning' : undefined}>{from.action}</span>
+          </span>
         </p>
-        <div
-          // eslint-disable-next-line design-policy/design-tokens -- agent-to-agent project-chat report/instruction: marks the speaker
-          className="rounded-xl rounded-tl-sm border border-divider bg-bg px-3.5 py-2.5 text-body text-secondary"
-        >
-          <ClampedBlock lines={8} lineHeightPx={BUBBLE_LINE_PX} fade="from-bg via-bg/90">
+        <div className="rounded-xl rounded-tl-sm bg-surface px-3.5 py-2.5 text-body text-secondary">
+          <ClampedBlock lines={8} lineHeightPx={BUBBLE_LINE_PX} fade="from-surface via-surface/90">
             <MessageBody text={text} live={false} />
           </ClampedBlock>
         </div>
@@ -88,7 +94,17 @@ function ThreadMessage({ from, text, index }: { from: ThreadSender; text: string
 
 // A brief or a report is the model's own prose: it reads with the same markdown
 // the chat gives every other reply.
-function NoticeCard({ lead, text, testId }: { lead: string; text: string; testId?: string }) {
+function NoticeCard({
+  lead,
+  text,
+  cacheId,
+  testId,
+}: {
+  lead: string;
+  text: string;
+  cacheId: string;
+  testId?: string;
+}) {
   return (
     <div
       data-testid={testId}

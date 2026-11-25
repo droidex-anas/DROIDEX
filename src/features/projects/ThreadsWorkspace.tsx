@@ -49,6 +49,17 @@ export function ThreadsWorkspace({ tab }: { tab: UtilityTab }) {
   const showThread = (id: string | null) => {
     dispatch({ type: 'UPDATE_UTILITY_TAB', tabId: tab.id, threadId: id });
   };
+  /* A thread opens as its own chat, where it takes a tab in the project's
+     header and brings this panel with it. A queued one has no chat yet, so it
+     is read here. */
+  const openThread = (id: string) => {
+    if (rows.find((row) => row.appSessionId === id)?.status === 'queued') {
+      showThread(id);
+      return;
+    }
+    dispatch({ type: 'SET_ACTIVE_SESSION', id });
+    dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads', appSessionId: id });
+  };
 
   return (
     <div data-testid="threads-workspace" className="flex h-full min-h-0 flex-col">
@@ -91,7 +102,7 @@ export function ThreadsWorkspace({ tab }: { tab: UtilityTab }) {
             activeAppSessionId={session?.appSessionId}
             view={view}
             onViewChange={setView}
-            onOpenThread={showThread}
+            onOpenThread={openThread}
           />
         )}
       </PaneTransition>
