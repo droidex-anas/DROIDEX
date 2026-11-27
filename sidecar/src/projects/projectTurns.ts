@@ -154,7 +154,8 @@ export class ProjectTurns {
   private reportedReply(project: Project, thread: ProjectThreadRecord, reply: string): string {
     const handoff = this.d.files.handoff(project, thread);
     const handoffLine = handoff ? `Handoff file: ${handoff}` : '';
-    if (reply.length <= REPORT_REPLY_CHARS) return [reply, handoffLine].filter(Boolean).join('\n');
+    if (reply.length <= REPORT_REPLY_CHARS)
+      return [reply, handoffLine].filter(Boolean).join('\n\n');
     let filed: string;
     try {
       filed = `whole reply: ${this.d.files.saveReply(project, thread, reply)}`;
@@ -168,7 +169,7 @@ export class ProjectTurns {
       handoffLine,
     ]
       .filter(Boolean)
-      .join('\n');
+      .join('\n\n');
   }
 
   /* Only a thread's owner reads its replies back. The lead's go to the user,

@@ -533,7 +533,7 @@ test('a lead reads a thread in full and retunes it within its own autonomy', asy
   await h.finish(main);
   await h.finish(child.appSessionId, 'Second answer');
   await drain();
-  assert.ok(h.sent.at(-1)?.prompt.includes(`Second answer\nHandoff file: ${handoffFile}`));
+  assert.ok(h.sent.at(-1)?.prompt.includes(`Second answer\n\nHandoff file: ${handoffFile}`));
   await h.streaming(child.appSessionId, true);
   await h.streaming(child.appSessionId, false);
   await drain();
