@@ -1,4 +1,5 @@
 import { ProjectActivity, type ThreadTurn } from './activity.js';
+import type { ProjectFiles } from './projectFiles.js';
 import type { ProjectWakeQueue } from './ProjectWakeQueue.js';
 import { failureReport, inboxFull, questionText } from './projectMessages.js';
 import type {
@@ -49,6 +50,7 @@ interface ProjectTurnsDependencies {
   save: () => Promise<void>;
   fail: (project: Project, error: unknown) => void;
   wakes: ProjectWakeQueue;
+  files: ProjectFiles;
 }
 
 /**
@@ -119,7 +121,7 @@ export class ProjectTurns {
       this.d.wakes.kick(project);
       return;
     }
-    const replyId = this.keepReply(project, thread, turn.text);
+    const replyId = this.keepReply(project, thread, turn.text.slice(0, LEDGER_LIMITS.text));
     if (turn.error) thread.error = turn.error;
     else delete thread.error;
     // A question the turn ended on will never be answered now.
@@ -133,7 +135,7 @@ export class ProjectTurns {
         this.d.report(
           project,
           thread,
-          threadReport(thread.title, session, turn),
+          threadReport(thread.title, session, turn, this.reportedReply(project, thread, turn.text)),
           replyId,
           session.phase === 'failed' || session.usageLimit !== undefined,
         );
@@ -144,6 +146,29 @@ export class ProjectTurns {
     }
     await this.d.save();
     this.d.wakes.kick(project);
+  }
+
+  /* What a report carries of a reply. A short one goes whole. A long one is
+     filed whole in the project's shared folder and the report keeps its opening
+     and the path, so nothing is cut off and the owner's context stays small. */
+  private reportedReply(project: Project, thread: ProjectThreadRecord, reply: string): string {
+    const handoff = this.d.files.handoff(project, thread);
+    const handoffLine = handoff ? `Handoff file: ${handoff}` : '';
+    if (reply.length <= REPORT_REPLY_CHARS) return [reply, handoffLine].filter(Boolean).join('\n');
+    let filed: string;
+    try {
+      filed = `whole reply: ${this.d.files.saveReply(project, thread, reply)}`;
+    } catch (error) {
+      console.warn(`Could not file the reply of project thread ${thread.appSessionId}:`, error);
+      filed = 'read the whole reply with thread_read full: true';
+    }
+    return [
+      replyOpening(reply),
+      `[The reply continues; it is ${String(reply.length)} characters long. This is its opening, ${filed}]`,
+      handoffLine,
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   /* Only a thread's owner reads its replies back. The lead's go to the user,
@@ -358,14 +383,27 @@ export function threadState(
   return 'idle';
 }
 
+/** The longest reply a report carries whole. */
+const REPORT_REPLY_CHARS = 1_200;
+
+/** The start of a long reply, ended at a line break when one is near enough to keep most of it. */
+function replyOpening(reply: string): string {
+  const opening = reply.slice(0, REPORT_REPLY_CHARS);
+  const lineEnd = opening.lastIndexOf('\n');
+  return (lineEnd > REPORT_REPLY_CHARS / 2 ? opening.slice(0, lineEnd) : opening).trimEnd();
+}
+
 /* What the owner is told when a thread's turn ends. A thread that answered
    nothing says so plainly: the owner has to see the difference between a report
-   and silence, or it will keep nudging a thread that cannot answer. A long reply
-   is excerpted here and read in full with thread_read, so the excerpt says it is
-   one, in words that read the same to the person watching this chat. A model
+   and silence, or it will keep nudging a thread that cannot answer. A model
    the harness moved the thread to leads, since later turns run on it too. */
-function threadReport(title: string, session: SessionSummary, turn: ThreadTurn): string {
-  const outcome = turnOutcome(title, session, turn);
+function threadReport(
+  title: string,
+  session: SessionSummary,
+  turn: ThreadTurn,
+  reply: string,
+): string {
+  const outcome = turnOutcome(title, session, turn, reply);
   return turn.modelSwitch ? `${modelSwitchNote(turn.modelSwitch)}\n${outcome}` : outcome;
 }
 
@@ -375,21 +413,21 @@ function modelSwitchNote({ from, to, cause }: ModelSwitch): string {
     : `Its harness moved it from ${from} to ${to}.`;
 }
 
-function turnOutcome(title: string, session: SessionSummary, turn: ThreadTurn): string {
-  const reply = turn.text.slice(0, 1_200);
-  const excerpt =
-    reply.length < turn.text.length
-      ? `The first 1,200 characters of a longer reply (truncated; read the full reply with thread_read full: true):\n${reply}`
-      : reply;
+function turnOutcome(
+  title: string,
+  session: SessionSummary,
+  turn: ThreadTurn,
+  reply: string,
+): string {
   if (session.phase === 'failed' || session.usageLimit) {
     const reason =
       turn.error ??
       (session.usageLimit ? 'Provider usage limit reached' : 'The turn ended without completing');
-    return [failureReport(title, reason, session.usageLimit?.resetsAt), excerpt]
+    return [failureReport(title, reason, session.usageLimit?.resetsAt), reply]
       .filter(Boolean)
       .join('\n');
   }
   if (session.phase === 'paused')
-    return ['It was stopped before it finished.', excerpt].filter(Boolean).join('\n');
-  return excerpt || 'It ended its turn without a reply.';
+    return ['It was stopped before it finished.', reply].filter(Boolean).join('\n');
+  return reply || 'It ended its turn without a reply.';
 }

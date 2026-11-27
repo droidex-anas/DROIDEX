@@ -180,6 +180,8 @@ export interface SessionLifecycleDependencies {
   onScheduledCapacityChanged?: (() => void) | undefined;
   provider: (kind: ProviderKind) => Provider;
   providerDefaultModelId?: (kind: ProviderKind) => string | undefined;
+  // A lead is known by its launch before it has an identity, and by its identity after.
+  leadsProject?: (ref: { appSessionId?: string; clientRef?: string }) => boolean;
   registry: SessionRegistry<LiveSession>;
   ensureConnected: () => void;
   whenSessionHistoryReady: () => Promise<void>;
@@ -394,6 +396,7 @@ export class SessionLifecycle {
         ...(command.droidProfile ? { droidProfile: command.droidProfile } : {}),
         cwd: runtimeCwd,
         sessionPurpose: command.sessionPurpose,
+        leadsProject: d.leadsProject?.({ clientRef: command.clientRef }),
         interactionMode,
         autonomy,
         ...primary,
@@ -615,6 +618,7 @@ export class SessionLifecycle {
       const providerSession = await provider.resume(providerSessionId, {
         appSessionId,
         sessionPurpose: historical?.sessionPurpose,
+        leadsProject: d.leadsProject?.({ appSessionId }),
         ...resumeHandle(historical),
         ...(historical?.droidProfile ? { droidProfile: historical.droidProfile } : {}),
         interactions: d.interactionsFor(ref),

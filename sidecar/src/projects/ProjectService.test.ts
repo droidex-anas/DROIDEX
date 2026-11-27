@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { CHAT_BRIEF } from './threadStart.js';
 import { LEDGER_LIMITS } from './store.js';
@@ -512,21 +513,32 @@ test('a lead reads a thread in full and retunes it within its own autonomy', asy
   const { h, main, child } = await projectWithThread(t);
   await h.finish(child.appSessionId, 'Conclusion.' + 'x'.repeat(1_989));
   await drain();
-  // The report is an excerpt; reading the thread gives the whole reply back.
-  assert.match(h.sent.at(-1)?.prompt ?? '', /first 1,200 characters.*thread_read full: true/);
-  assert.match(h.sent.at(-1)?.prompt ?? '', /Conclusion\./);
+  // The report keeps the opening and names the file that holds the whole reply.
+  const report = h.sent.at(-1)?.prompt ?? '';
+  assert.match(report, /Conclusion\./);
+  assert.doesNotMatch(report, /x{1500}/);
+  const filed = /whole reply: (.+\.reply\.md)\]/.exec(report)?.[1];
+  assert.ok(filed);
+  assert.match(readFileSync(filed, 'utf8'), /Conclusion\.x{1989}\n$/);
   const read = h.projects.read(main, child.appSessionId);
   assert.deepEqual(read.replies.length, 1);
   assert.equal(read.replies[0]?.length, 2_000);
   assert.equal(read.state, 'idle');
 
   // A second answer keeps the first readable, and a silent turn erases neither.
+  // The thread was told where its handoff goes; once written, its report names it.
+  const handoffFile = /Keep your handoff in "([^"]+)"/.exec(h.launched.at(-1)?.prompt ?? '')?.[1];
+  assert.ok(handoffFile);
+  writeFileSync(handoffFile, 'Findings.');
   await h.finish(main);
   await h.finish(child.appSessionId, 'Second answer');
+  await drain();
+  assert.ok(h.sent.at(-1)?.prompt.includes(`Second answer\nHandoff file: ${handoffFile}`));
   await h.streaming(child.appSessionId, true);
   await h.streaming(child.appSessionId, false);
   await drain();
   assert.equal(h.projects.read(main, child.appSessionId).replies.at(-1), 'Second answer');
+  assert.equal(h.projects.read(main, child.appSessionId).handoffFile, handoffFile);
   const both = h.projects.read(main, child.appSessionId, 5);
   assert.equal(both.replies.length, 2);
   assert.equal(both.replies[0]?.length, 2_000);

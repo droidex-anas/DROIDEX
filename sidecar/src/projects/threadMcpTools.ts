@@ -177,7 +177,7 @@ export function threadTools(appSessionId: () => string) {
     ),
     tool(
       'project_read',
-      'Recover the agreed brief, current milestone, plan, decisions, open to-dos, unread and relevant threads. First call after restart or compaction. Starts no work; clears nothing.',
+      'Recover the agreed brief, current milestone, plan, decisions, open to-dos, unread and relevant threads, and sharedFolder, where threads keep their handoff files. First call after restart or compaction. Starts no work; clears nothing.',
       {},
       safeTool(async () => {
         const projects = await requireProjectService();
@@ -337,7 +337,7 @@ export function threadTools(appSessionId: () => string) {
     ),
     tool(
       'thread_read',
-      "Read a controlled thread's final replies and clear unread. full: true reads the latest settled final reply from its transcript without truncation. Returns its question, settings, state, pending approval id and summary, rate-limit reset time, wait reason, queue position, runtimeLoad (live: in use, running or starting; limit: automatic runtime limit) and queued message count. Starts no work, even when full or held. Do not poll.",
+      "Read a controlled thread's final replies and clear unread. full: true reads the latest settled final reply from its transcript without truncation. Returns handoffFile (the file in the project's shared folder where the thread keeps its work) once it exists, its question, settings, state, pending approval id and summary, rate-limit reset time, wait reason, queue position, runtimeLoad (live: in use, running or starting; limit: automatic runtime limit) and queued message count. Starts no work, even when full or held. Do not poll.",
       readInput.shape,
       safeTool(async (input: z.infer<typeof readInput>) => {
         const projects = await requireProjectService();

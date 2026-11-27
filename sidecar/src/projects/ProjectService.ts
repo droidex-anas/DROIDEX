@@ -24,6 +24,7 @@ import { fitLedger, LEDGER_LIMITS, type ProjectPersistence } from './store.js';
 import { ProjectReads, acknowledgeReply, type ThreadReadout } from './projectReads.js';
 import { ProjectInbox, requireMessageText } from './projectInbox.js';
 import { ThreadLaunches } from './threadLaunches.js';
+import type { ProjectFiles } from './projectFiles.js';
 import { ProjectTodos } from './projectTodos.js';
 import { ProjectHolds } from './projectHolds.js';
 import { ProjectWorkClock, workChangeSession } from './projectWorkClock.js';
@@ -31,7 +32,6 @@ import {
   checkWithinAutonomy,
   discardThreadCheckout,
   type CheckoutClaim,
-  LEAD_BRIEF,
   resolveModelId,
   spawnSettings,
   threadCheckout,
@@ -106,6 +106,7 @@ export class ProjectService {
     private readonly sessions: ProjectPort,
     private readonly store: ProjectPersistence,
     private readonly emit: (event: ServerEvent) => void,
+    private readonly files: ProjectFiles,
   ) {
     this.wakes = new ProjectWakeQueue(
       sessions,
@@ -170,9 +171,10 @@ export class ProjectService {
         this.fail(project, error);
       },
       wakes: this.wakes,
+      files,
     });
     this.chats = new SpawnedChats(sessions);
-    this.reads = new ProjectReads(sessions, this.wakes, this.workClock);
+    this.reads = new ProjectReads(sessions, this.wakes, this.workClock, files);
     this.inbox = new ProjectInbox(
       sessions,
       () => this.save(),
@@ -197,6 +199,7 @@ export class ProjectService {
       (project, thread, text, replyId, leadAlert) => {
         this.inbox.report(project, thread, text, replyId, leadAlert);
       },
+      files,
     );
   }
 
@@ -204,8 +207,9 @@ export class ProjectService {
     sessions: ProjectPort,
     store: ProjectPersistence,
     emit: (event: ServerEvent) => void,
+    files: ProjectFiles,
   ): Promise<ProjectService> {
-    const owner = new ProjectService(sessions, store, emit);
+    const owner = new ProjectService(sessions, store, emit, files);
     const saved = await store.load();
     for (const project of saved) {
       project.launching = 0;
@@ -264,7 +268,7 @@ export class ProjectService {
     const work = this.save().then(() => {
       if (!isCurrent()) throw new Error('Project launch was cancelled.');
       return this.sessions.create(
-        { ...input, prompt: `${LEAD_BRIEF}\n\nTask:\n${input.prompt}` },
+        input,
         async (session) => {
           if (this.membership.has(session.appSessionId))
             throw new Error('The harness reused an existing thread identity.');
@@ -717,6 +721,12 @@ export class ProjectService {
   listThreads(source: string, all = false) {
     this.requireOpen();
     return this.reads.listThreads(this.requireProjectFor(source), source, all);
+  }
+
+  /** Whether this conversation is a project's lead, which its harness is told when it opens. */
+  leads(appSessionId: string): boolean {
+    const project = this.membership.get(appSessionId);
+    return project !== undefined && !requireThread(project, appSessionId).ownerAppSessionId;
   }
 
   projectRead(source: string) {

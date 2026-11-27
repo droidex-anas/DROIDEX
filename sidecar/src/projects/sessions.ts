@@ -71,6 +71,8 @@ export interface ProjectPort {
 
 interface Launch {
   bind: (session: SessionSummary) => Promise<void>;
+  /** The user starts a project's lead; every thread after it starts automatically. */
+  lead: boolean;
   session?: SessionSummary;
   error?: string;
 }
@@ -132,7 +134,7 @@ export class ProjectSessions implements ProjectPort {
     // A launch is found again by its clientRef, so two in flight must not share one.
     if (this.launching.has(clientRef))
       throw new Error('A project with this request is already starting.');
-    const launch: Launch = { bind };
+    const launch: Launch = { bind, lead: start === 'user' };
     this.launching.set(clientRef, launch);
     try {
       const { prompt, ...settings } = input;
@@ -156,6 +158,11 @@ export class ProjectSessions implements ProjectPort {
     } finally {
       if (this.launching.get(clientRef) === launch) this.launching.delete(clientRef);
     }
+  }
+
+  /** Whether the session being created under this clientRef is a project's lead. */
+  isLeadLaunch(clientRef: string): boolean {
+    return this.launching.get(clientRef)?.lead === true;
   }
 
   async beforeFirstTurn(session: SessionSummary, clientRef: string): Promise<void> {

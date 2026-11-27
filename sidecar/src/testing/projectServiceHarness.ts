@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { ProjectFiles } from '../projects/projectFiles.js';
 import { ProjectWakeQueue } from '../projects/ProjectWakeQueue.js';
 import { ProjectService } from '../projects/ProjectService.js';
 import type { ProjectPort } from '../projects/sessions.js';
@@ -236,7 +237,10 @@ export async function harness(t: TestContext, saved: Project[] = [], historyRead
       await streaming(id, false);
     },
   };
-  const projects = await ProjectService.open(port, store, (event) => events.push(event));
+  const filesRoot = await mkdtemp(join(tmpdir(), 'droidex-project-files-'));
+  t.after(() => rm(filesRoot, { recursive: true, force: true }));
+  const files = new ProjectFiles(filesRoot);
+  const projects = await ProjectService.open(port, store, (event) => events.push(event), files);
   t.after(() => {
     projects.close();
   });
@@ -310,6 +314,7 @@ export async function harness(t: TestContext, saved: Project[] = [], historyRead
   }
   return {
     projects,
+    files,
     sessions,
     sent,
     steered,

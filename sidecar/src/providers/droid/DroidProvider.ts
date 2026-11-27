@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
+import { PROJECT_LEAD_INSTRUCTIONS } from '../../projects/projectLeadGuide.js';
 import type { DroidProfile, Autonomy } from '@droidex/protocol';
 
 import { normalizeAutonomy } from '../../values.js';
@@ -41,6 +42,7 @@ export class DroidProvider implements Provider {
     interactions,
     droidLaunch,
     sessionPurpose,
+    leadsProject,
     droidProfile,
   }: ProviderOpenInput): Promise<ProviderSession> {
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
@@ -61,6 +63,7 @@ export class DroidProvider implements Provider {
       autonomyLevel: autonomy,
       mcpServers,
       ...(sessionPurpose === 'design' ? { systemPromptAppend: DESIGN_SESSION_GUIDANCE } : {}),
+      ...(leadsProject ? { systemPrompt: PROJECT_LEAD_INSTRUCTIONS } : {}),
       ...droidLaunch,
       droidProfile,
       ...droidInteractionHandlers(ref, interactions),

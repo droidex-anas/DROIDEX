@@ -1,5 +1,5 @@
-/* DROIDEX writes prompts of its own into conversations: the brief a lead, a
-   thread or a chat another chat started opens with, a thread's report back to
+/* DROIDEX writes prompts of its own into conversations: the brief a thread or
+   a chat another chat started opens with, a thread's report back to
    the chat that started it, and a message one chat sends another. None is
    something the user said, so none wears the user's bubble; each reads as a
    quiet notice carrying only what the reader needs. */
@@ -13,7 +13,6 @@ const REPORT_PREFIXES = [
 const INSTRUCTION_PREFIX = 'Instructions from your project lead';
 const MESSAGE_PREFIX = 'From DROIDEX, not the user: another chat sent you a message.';
 const THREAD_BRIEF_PREFIX = 'You are an independent DROIDEX thread:';
-const LEAD_BRIEF_PREFIX = 'You lead a DROIDEX project.';
 const CHAT_BRIEF_PREFIX = 'Another DROIDEX chat started this conversation';
 const STARTED_BY = /^Started by: (.+)$/m;
 const BRIEF_TASK = '\nTask:\n';
@@ -86,9 +85,9 @@ function sender(lead: string, threadId: string): ThreadSender | undefined {
 }
 
 /**
- * What a project conversation opened with, without the instructions DROIDEX
- * added. A lead opens with the user's own goal; a thread opens with the task
- * its lead handed down, and the two must never read the same.
+ * What a started conversation opened with, without the instructions DROIDEX
+ * added: the task its lead handed down. A lead opens with the user's own goal,
+ * which is the user's message and reads as one.
  */
 export function threadBrief(text: string | undefined): ThreadBrief | null {
   if (text === undefined) return null;
@@ -100,7 +99,6 @@ export function threadBrief(text: string | undefined): ThreadBrief | null {
 }
 
 function briefLead(head: string): string {
-  if (head.startsWith(LEAD_BRIEF_PREFIX)) return 'The goal for this project';
   if (head.startsWith(THREAD_BRIEF_PREFIX)) return 'Task from the chat that started this thread';
   if (!head.startsWith(CHAT_BRIEF_PREFIX)) return '';
   const owner = STARTED_BY.exec(head)?.[1].trim();

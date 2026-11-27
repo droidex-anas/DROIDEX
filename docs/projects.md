@@ -99,9 +99,9 @@ A ledger that cannot be read is reported and left untouched.
 | `project_pause` | Lead only: holds new work and interrupts active threads, leaving the caller running | Returns interrupted ids; records their work for Resume |
 | `project_resume` | Lead only: resumes the project and drains retained reports | Returns ids queued to continue work interrupted by Pause; uncertain deliveries need user review in Projects |
 | `project_guide` | Returns the full lead playbook | Read at the start and after compaction |
-| `project_read` | Recovers brief, milestone, plan, decisions, to-dos and unread/relevant threads | First call after restart or compaction; starts no work; clears no unread reports |
+| `project_read` | Recovers brief, milestone, plan, decisions, to-dos, unread/relevant threads and `sharedFolder` | First call after restart or compaction; starts no work; clears no unread reports |
 | `thread_list` | Reads threads, unread, runtime load and to-dos | Starts no work |
-| `thread_read` | Reads replies and durably clears unread; `full: true` reads the latest settled final reply from its transcript | Starts no work; ordinary reads keep bounded ledger previews |
+| `thread_read` | Reads replies and `handoffFile`, and durably clears unread; `full: true` reads the latest settled final reply from its transcript | Starts no work; ordinary reads keep bounded ledger previews |
 | `thread_configure` | Sets autonomy or queued launch settings | Running model/effort changes wait for settlement |
 | `thread_stop` | Interrupts and drops queued messages; cancels queued starts | A late refusal cannot restore messages withdrawn by this Stop |
 | `plan_set` | Saves plan, optional title and agreed `brief` (≤2,000 characters) | Lead owns planned/doing/review/done/blocked; ids survive reordering and explicit ids survive renaming |
@@ -115,6 +115,24 @@ and to the maker's account on X. A one-time spotlight beside the sidebar's
 Projects entry introduces the feature once the first-run welcome card is gone;
 it is one of the sidebar's announcements (`src/lib/sidebarCards.ts`, id
 `projects-beta`).
+
+## The lead's instructions
+
+A project started from Projects opens its main chat with the user's goal and
+nothing else, so the transcript reads the same in DROIDEX and in the harness's
+own CLI. How to lead is appended to that one session's system prompt
+(`PROJECT_LEAD_INSTRUCTIONS`), on top of the harness's default prompt. Droid
+takes it as the session's `systemPrompt` setting (the `droid` preset with an
+`append`) when the session is created, and keeps it with the session through
+resumes and compactions. Claude Code takes it as its preset's `append` and Codex
+as developer instructions, both given again on every resume. It says to settle
+the goal with a few clear questions, delegate the work, choose model and effort
+per task, hand work over in files and keep its own context small. Threads and
+ordinary chats never receive it. `project_guide` remains the full playbook. A
+Claude Code or Codex chat that becomes a main chat by starting its first thread
+receives the instructions the next time its session is opened; a Droid chat that
+does keeps working from the tool descriptions and `project_guide`, because
+Droid fixes a session's system prompt when it is created.
 
 ## Starting threads
 
@@ -360,18 +378,26 @@ is still starting, taking back any worktree already cut for it.
 
 ## Reports
 
-Thread reports lead with the conclusion and what was or was not changed, then
-the few findings that matter with numbers, a link to the full write-up and
-honest caveats. Implementers also name branch, commits and checks. If a task
-produces a long write-up, it lives in `reports/<step>/` in the thread’s worktree,
-never `/tmp`. Short or workspace-free tasks need only the final report.
+Work is handed over in files, not in reports. Every project has a shared folder,
+`<userData>/project-files/<projectId>`, outside any repository. Each thread is
+given one handoff file there, `<title>-<id>.md`, and told to keep it current:
+what it found or changed, the evidence, its branch, commits and checks, and what
+is still open. Its report is about ten lines: the conclusion and what was or was
+not changed, the few findings that matter with numbers, and honest caveats. A
+lead passes work between threads by naming those files, so findings never travel
+through its own context.
 
 A settled turn of a thread reports to the chat that started it however it ended:
-an excerpt of its final primary reply, the error that failed it, that it was
-stopped, or that it ended without a reply. A reply longer than 1,200 characters
-keeps its beginning, marks truncation and points to `thread_read({ full: true })`.
+its final primary reply, the error that failed it, that it was stopped, or that
+it ended without a reply. The report ends with `Handoff file: <path>` once the
+thread has written one. A reply of up to 1,200 characters is reported whole. A
+longer one is never cut off: DROIDEX files it whole beside the handoff as
+`<title>-<id>.reply.md`, and the report carries its opening, its length and that
+path. This also covers a thread whose sandbox cannot write to the shared folder,
+which is told to give its handoff as its reply.
 Thinking and tool output never enter a report. `thread_read` gives that chat the
-rest: the thread's latest replies, up to their first 8,192 characters each, the
+rest: `handoffFile`, the thread's latest replies, up to their first 8,192
+characters each, the
 question it is waiting on and what it is running as, so the chat can look again
 after a compaction or before deciding a step is done. It returns the latest
 reply alone unless asked for more. `full: true` reads the latest settled final
@@ -538,7 +564,8 @@ mid-turn instructions inside their turn when a transcript is replayed.
 follow-ups and their next-due timer; `ProjectHolds` owns hold generations and the
 pause/resume interruption race. `ProjectWorkClock` owns each project's work time. `ProjectTurns` reads each settled turn of a project
 conversation, routes a thread's question to the chat that started it and writes
-the bounded report. `ProjectActivity` keeps a bounded final reply and the last
+the report. `ProjectFiles` owns the shared folder: where a thread's handoff
+file is and the filing of a reply too long to report. `ProjectActivity` keeps a bounded final reply and the last
 error of a turn, opening the turn on the streaming flag or the first event the
 model generates, because a reply that opened no turn would be reported as
 silence. `ProjectWakeQueue` owns claims, admission, cancellation and turn slots.

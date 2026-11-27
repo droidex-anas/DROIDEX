@@ -484,6 +484,24 @@ test('passes compaction settings, including the current-model sentinel, when ini
   assert.equal(sentinel.compactionModel, 'current-model');
 });
 
+test('a session system prompt is appended to the Droid preset, never replacing it', () => {
+  const params = createInitializeSessionParams({
+    cwd: '/tmp/project',
+    interactionMode: 'auto',
+    systemPrompt: 'Lead the project.',
+  });
+  assert.deepEqual(params.systemPrompt, {
+    type: 'preset',
+    preset: 'droid',
+    append: 'Lead the project.',
+  });
+  assert.equal(
+    'systemPrompt' in
+      createInitializeSessionParams({ cwd: '/tmp/project', interactionMode: 'auto' }),
+    false,
+  );
+});
+
 test('edits-only uses native Off so commands still reach the permission callback', () => {
   for (const [autonomyLevel, expected] of [
     ['off', 'off'],

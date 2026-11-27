@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { SessionSummary, ThreadInput } from '@droidex/protocol';
 import type { ProjectPort } from './sessions.js';
+import type { ProjectFiles } from './projectFiles.js';
 import type { ProjectWakeQueue } from './ProjectWakeQueue.js';
 import type { Project, ProjectThreadRecord } from './types.js';
 import {
   checkWithinAutonomy,
-  THREAD_BRIEF,
+  threadBrief,
   threadPrompt,
   type ThreadCheckout,
 } from './threadStart.js';
@@ -34,6 +35,7 @@ export class ThreadLaunches {
       replyId?: string,
       leadAlert?: boolean,
     ) => void,
+    private readonly files: ProjectFiles,
   ) {}
 
   loaded(thread: ProjectThreadRecord): void {
@@ -100,7 +102,11 @@ export class ThreadLaunches {
     try {
       await this.persist(project);
       if (!isCurrent()) throw new Error('Project launch was cancelled.');
-      const prompt = `${THREAD_BRIEF}\n\nTask:\n${threadPrompt(input.prompt, workspace)}`;
+      const brief = threadBrief(
+        this.files.folder(project),
+        this.files.handoffPath(project, thread),
+      );
+      const prompt = `${brief}\n\nTask:\n${threadPrompt(input.prompt, workspace)}`;
       const bound = this.sessions.get(thread.appSessionId);
       if (bound?.providerSessionId) {
         checkWithinAutonomy(this.requireSession(owner), input.autonomy);

@@ -490,11 +490,16 @@ test('a refused report waits outside a full inbox, persists and delivers when ro
   h.sessions.set('main', summary('main'));
   h.sessions.set('worker', summary('worker'));
   const reportSaved = deferred();
-  const projects = await ProjectService.open(h.port, store, (event) => {
-    h.events.push(event);
-    if (h.steered.some(({ prompt }) => prompt.includes('Retain this report.')))
-      reportSaved.resolve();
-  });
+  const projects = await ProjectService.open(
+    h.port,
+    store,
+    (event) => {
+      h.events.push(event);
+      if (h.steered.some(({ prompt }) => prompt.includes('Retain this report.')))
+        reportSaved.resolve();
+    },
+    h.files,
+  );
   t.after(() => projects.close());
   t.mock.method(h.projects, 'observe', projects.observe.bind(projects));
   const refusal = deferred<boolean>();
@@ -550,7 +555,7 @@ test('workspace-free spawns persist at either capacity and a failed spawn holds 
   h.projects.close();
   h.sessions.set('free', { ...summary('free'), cwd: '' });
   h.sessions.set('other', summary('other'));
-  const projects = await ProjectService.open(h.port, store, () => undefined);
+  const projects = await ProjectService.open(h.port, store, () => undefined, h.files);
   t.after(() => projects.close());
   t.mock.method(h.projects, 'observe', projects.observe.bind(projects));
   await projects.setPlan('free', [{ title: 'Build' }]);

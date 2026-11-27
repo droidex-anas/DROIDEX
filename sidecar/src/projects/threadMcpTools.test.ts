@@ -220,10 +220,7 @@ test('thread_spawn reports a real queued start with its position and a matching-
   const first = await call(main, 'thread_spawn', { ...input, reportBack: true, title: 'Parser' });
   assert.equal(first.delivery, 'started');
   assert.equal(first.state, 'working');
-  assert.match(
-    h.launched[1]?.prompt ?? '',
-    /If you produce a long write-up, save it under reports\/<step>\//,
-  );
+  assert.match(h.launched[1]?.prompt ?? '', /Keep your handoff in ".+\/parser-[0-9a-f]{8}\.md"/);
   await h.finish(String(first.threadId), 'Ready');
   await drain();
   h.state.capacity = 'busy';

@@ -1,6 +1,9 @@
 import type { ModelSwitch, TranscriptEvent } from '@droidex/protocol';
 import { LEDGER_LIMITS } from './store.js';
 
+/** How much of a turn's final reply is held to file it whole; the ledger keeps less. */
+export const REPLY_CAPTURE_CHARS = 256_000;
+
 /** The kinds a model produces while answering; the rest are the app talking. */
 const GENERATED = new Set<TranscriptEvent['kind']>([
   'text',
@@ -56,7 +59,7 @@ export class ProjectActivity {
     const turn = this.turns.get(event.appSessionId);
     if (turn) {
       applyGenerated(turn, event);
-      turn.text = turn.text.slice(0, LEDGER_LIMITS.text);
+      turn.text = turn.text.slice(0, REPLY_CAPTURE_CHARS);
     }
   }
 

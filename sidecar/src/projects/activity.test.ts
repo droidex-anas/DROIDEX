@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ProjectActivity, transcriptEnding } from './activity.js';
+import { ProjectActivity, REPLY_CAPTURE_CHARS, transcriptEnding } from './activity.js';
 import type { TranscriptEvent } from '@droidex/protocol';
 
 test('only the bounded final primary reply survives a turn, never thinking or tool output', () => {
@@ -26,12 +26,11 @@ test('only the bounded final primary reply survives a turn, never thinking or to
   emit('tool_result', 'SECRET TOOL PAYLOAD');
   emit('thinking', 'PRIVATE THINKING');
   emit('text', 'Foreign child reply', 'worker');
-  emit('text', 'x'.repeat(9_000));
+  emit('text', 'x'.repeat(REPLY_CAPTURE_CHARS));
   assert.equal(activity.open('thread'), false);
   emit('text', ' finished');
   const turn = activity.finish('thread');
-  assert.equal(turn?.text.length, 8_192);
-  assert.equal(turn?.text, 'x'.repeat(8_192));
+  assert.equal(turn?.text, 'x'.repeat(REPLY_CAPTURE_CHARS));
   assert.doesNotMatch(turn?.text ?? '', /SECRET|PRIVATE|Before|Foreign/);
   assert.equal(activity.finish('thread'), undefined);
 

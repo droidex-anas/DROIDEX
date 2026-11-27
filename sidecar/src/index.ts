@@ -8,6 +8,7 @@ import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import { importKitImage } from './canvas/kitAssets.js';
 import { KitPreviews } from './canvas/kitPreviews.js';
 import { prepareSessionFirstTurn } from './canvas/canvasSessionCreate.js';
+import { ProjectFiles } from './projects/projectFiles.js';
 import { ProjectService } from './projects/ProjectService.js';
 import { ProjectStore } from './projects/store.js';
 import { ProjectSessions } from './projects/sessions.js';
@@ -154,6 +155,9 @@ const manager = new SessionManager(
         },
         admission,
       ),
+    leadsProject: ({ appSessionId, clientRef }): boolean =>
+      (clientRef !== undefined && projectSessions.isLeadLaunch(clientRef)) ||
+      (appSessionId !== undefined && projects?.leads(appSessionId) === true),
     onSessionAvailable: (appSessionId) => {
       projects?.sessionAvailable(appSessionId);
       void automationManager?.observeSessionAvailability(appSessionId).catch((error: unknown) => {
@@ -179,6 +183,7 @@ const projectsReady = ProjectService.open(
   (event) => {
     server.broadcast(event);
   },
+  new ProjectFiles(join(droidexUserDataDir(), 'project-files')),
 ).then((service) => {
   projects = service;
   if (shuttingDown) service.close();

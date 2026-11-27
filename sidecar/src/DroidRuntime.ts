@@ -47,6 +47,8 @@ export interface RuntimeHandlers {
 export interface CreateRuntimeSessionOptions extends RuntimeHandlers {
   cwd: string;
   interactionMode: SessionInteractionMode;
+  /** Appended to Droid's own system prompt and kept with the session, so loads and compactions restore it. */
+  systemPrompt?: string;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
   compactionModel?: string;
@@ -379,6 +381,8 @@ export function createInitializeSessionParams(
     tags: tagsFor(options),
   };
 
+  if (options.systemPrompt)
+    params.systemPrompt = { type: 'preset', preset: 'droid', append: options.systemPrompt };
   if (options.modelId) params.modelId = options.modelId;
   if (options.reasoningEffort)
     params.reasoningEffort = factoryReasoningEffort(options.reasoningEffort);

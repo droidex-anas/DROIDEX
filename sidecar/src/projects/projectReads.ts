@@ -1,5 +1,6 @@
 import type { DroidProfile, ProjectView, ThreadWait } from '@droidex/protocol';
 import { hasUndeliveredReport } from './projectInbox.js';
+import type { ProjectFiles } from './projectFiles.js';
 import type { ProjectPort } from './sessions.js';
 import type { ProjectWakeQueue } from './ProjectWakeQueue.js';
 import type { ProjectWorkClock } from './projectWorkClock.js';
@@ -38,6 +39,8 @@ export interface ThreadReadout {
   live?: boolean;
   /** Why replies is empty when the thread did reply. */
   note?: string;
+  /** The file in the project's shared folder it keeps its handoff in, once written. */
+  handoffFile?: string;
   error?: string;
   /** The id answers to `question` must name. */
   questionId?: string;
@@ -54,6 +57,7 @@ export class ProjectReads {
     private readonly sessions: ProjectPort,
     private readonly wakes: ProjectWakeQueue,
     private readonly workClock: ProjectWorkClock,
+    private readonly files: ProjectFiles,
   ) {}
 
   view(project: Project): ProjectView {
@@ -160,6 +164,7 @@ export class ProjectReads {
     const selection = thread.queuedSpawn?.input ?? session;
     const kept = thread.reply ? [...(thread.earlierReplies ?? []), thread.reply] : [];
     const wanted = Math.min(Math.max(replies, 1), LEDGER_LIMITS.earlierReplies + 1);
+    const handoffFile = this.files.handoff(project, thread);
     return {
       threadId: target,
       title: thread.title,
@@ -175,6 +180,7 @@ export class ProjectReads {
             note: 'DROIDEX dropped its replies to keep the project ledger small. Read its latest settled final reply with thread_read full: true.',
           }
         : {}),
+      ...(handoffFile ? { handoffFile } : {}),
       ...(thread.error ? { error: thread.error } : {}),
       ...(thread.ask ? { questionId: thread.ask.requestId, question: thread.ask.questions } : {}),
       ...(selection
@@ -239,6 +245,7 @@ export class ProjectReads {
       projectId: project.id,
       title: project.title,
       brief: project.brief ?? null,
+      sharedFolder: this.files.folder(project),
       currentMilestone: current?.milestone ?? null,
       plan: project.plan.map((step) => ({ ...step, state: step.state ?? 'planned' })),
       decisions: project.plan
