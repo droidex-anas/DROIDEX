@@ -368,7 +368,10 @@ after the turn folds; a row opens that thread. A project's chat
 reads like a group chat: a thread's report, question or message arrives as that
 thread speaking, with its harness's mark as its face and its name and what it
 did over the bubble, never in the user's bubble or the main chat's own prose.
-A message from a chat outside the project stays a quiet notice. While the main
+What agents say to each other stays folded to two lines until opened, so the
+lead's prose is what the user reads; a thread that needs a decision or an
+approval arrives open. A thread's opening task and a message from a chat
+outside the project fold the same way. While the main
 chat waits with its turn ended and threads of its own working, its last reply
 says **Waiting for N threads** beside Copy and Fork, naming them on hover. A
 chat started with `reportBack` false gets the same row without a step, and

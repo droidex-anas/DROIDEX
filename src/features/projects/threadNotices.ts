@@ -104,3 +104,13 @@ function briefLead(head: string): string {
   const owner = STARTED_BY.exec(head)?.[1].trim();
   return owner ? `Task from ${owner}` : 'Task from another chat';
 }
+
+/** The opening of a message as one plain run of text, for a folded bubble. */
+export function messagePreview(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => line.replace(/^[#>\-*\s]+/, '').replace(/[`*_]/g, ''))
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(' ');
+}
