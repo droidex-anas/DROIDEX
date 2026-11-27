@@ -61,6 +61,11 @@ export async function createProject(
   };
 }
 
+/** Holds a project: every thread's turn stops and nothing new starts until it resumes. */
+export async function pauseProject(projectId: string): Promise<void> {
+  await send({ type: 'project.pause', requestId: crypto.randomUUID(), projectId, paused: true });
+}
+
 /** Resumes a held project. Resuming is the user's word that an uncertain
     delivery is settled, so it is acknowledged rather than sent again. */
 export async function resumeProject(projectId: string): Promise<void> {

@@ -109,7 +109,7 @@ import {
   LazyCanvasWorkspace,
   LazyCommandPalette,
   LazyAgentsWorkspace,
-  LazyThreadsWorkspace,
+  LazyPlanPanel,
   LazyBackgroundWorkspace,
   LazyThreadAttentionNotifier,
   LazyFilesWorkspace,
@@ -1024,7 +1024,7 @@ export default function App() {
                         if (tab.tool === 'threads') {
                           return (
                             <Suspense fallback={utilityToolFallback('threads')}>
-                              <LazyThreadsWorkspace tab={tab} />
+                              <LazyPlanPanel />
                             </Suspense>
                           );
                         }

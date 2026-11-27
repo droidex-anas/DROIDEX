@@ -26,6 +26,7 @@ import { ProjectInbox, requireMessageText } from './projectInbox.js';
 import { ThreadLaunches } from './threadLaunches.js';
 import { ProjectTodos } from './projectTodos.js';
 import { ProjectHolds } from './projectHolds.js';
+import { ProjectWorkClock, workChangeSession } from './projectWorkClock.js';
 import {
   checkWithinAutonomy,
   discardThreadCheckout,
@@ -83,6 +84,7 @@ export class ProjectService {
   private readonly sending = new WeakMap<Project, number>();
   // Sessions last seen mid-turn, so a settle is told from any other update.
   private readonly streamingSessions = new Set<string>();
+  private readonly workClock = new ProjectWorkClock();
   private readonly membership = new Map<string, Project>();
   // First spawns share a provisional project until a thread or plan binds.
   // Once all launches settle, empty adoptions are forgotten.
@@ -170,7 +172,7 @@ export class ProjectService {
       wakes: this.wakes,
     });
     this.chats = new SpawnedChats(sessions);
-    this.reads = new ProjectReads(sessions, this.wakes);
+    this.reads = new ProjectReads(sessions, this.wakes, this.workClock);
     this.inbox = new ProjectInbox(
       sessions,
       () => this.save(),
@@ -932,8 +934,9 @@ export class ProjectService {
         event.session.appSessionId,
         this.membership.get(event.session.appSessionId),
       );
+    const clocked = this.clockWork(event, Date.now());
     await this.turns.observe(event);
-    if (reopened || recovered) await this.save();
+    if (reopened || recovered || clocked) await this.save();
     // A delivered turn that stops on the user's approval frees its slot.
     if (event.type === 'approval.requested') {
       const project = this.membership.get(event.request.appSessionId);
@@ -980,6 +983,21 @@ export class ProjectService {
     return true;
   }
 
+  /** Runs the project's work clock while any of its conversations is mid-turn
+      and not stopped on an approval or a question. */
+  private clockWork(event: ServerEvent, now: number): boolean {
+    const appSessionId = workChangeSession(event);
+    const project = appSessionId === undefined ? undefined : this.membership.get(appSessionId);
+    if (!project) return false;
+    const updated = event.type === 'session.updated' ? event.session : undefined;
+    const working = project.threads.some(({ appSessionId: id }) => {
+      if (event.type === 'session.closed' && id === event.appSessionId) return false;
+      const session = id === updated?.appSessionId ? updated : this.sessions.get(id);
+      return session?.streaming === true && !this.sessions.awaitingAnswer(id);
+    });
+    return this.workClock.update(project, working, now);
+  }
+
   /** True when this update ends a turn the session was last seen running. */
   private noteStreaming(session: SessionSummary): boolean {
     if (session.streaming) {
@@ -1023,6 +1041,7 @@ export class ProjectService {
   async flush(): Promise<void> {
     await Promise.allSettled(this.launches);
     await this.wakes.flush();
+    this.workClock.settleAll(this.projects.values(), Date.now());
     await this.save();
   }
 

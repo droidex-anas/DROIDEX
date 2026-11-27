@@ -71,6 +71,10 @@ export interface ProjectView {
   title: string;
   /** When it began; the main chat's start for projects from before this was kept. */
   startedAt?: number;
+  /** Time its conversations have spent mid-turn, up to the last settled stretch. */
+  workedMs?: number;
+  /** Set while any of them is mid-turn: the running stretch began then. */
+  workingSince?: number;
   done?: ProjectDone;
   cwd?: string;
   paused: boolean;

@@ -1,22 +1,34 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowLeft, ChevronDown, ChevronRight, ListTodo, Plus, X } from '@droidex/icons';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  CirclePause,
+  ListTodo,
+  Play,
+  Plus,
+  Rosette,
+  Spinner,
+  X,
+} from '@droidex/icons';
+import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
-import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { toast } from '../../lib/toast';
 import { utilityPanelForSession } from '../../lib/utilityPanel';
-import { resumeProject } from './client';
+import { pauseProject, resumeProject } from './client';
 import { closeThreadTab, openThreadTab, useOpenThreadTabs } from './projectTabs';
 import type { ThreadRow as ThreadRowModel } from './threadBoard';
-import { projectTimeline } from './threadGreeting';
+import { restingStatus } from './projectBoard';
+import { liveWorkTime, projectWorkedMs, workedLabel } from './threadGreeting';
 import { ThreadMark } from './ThreadRow';
 import { entryForSession, useProjectBoard, type ProjectBoardEntry } from './useProjectBoard';
 
 /* The header of every chat that belongs to a project: the way back to Projects,
    the project and where it stands, and the conversations open in it as tabs.
    The lead's tab always stays; a thread joins when it is opened and leaves when
-   its tab is closed. The Threads panel lists every thread, so the strip only
+   its tab is closed. The Plan panel lists every thread, so the strip only
    ever holds what the user chose to keep at hand. */
 
 export function ProjectChatBar({
@@ -32,7 +44,6 @@ export function ProjectChatBar({
 }) {
   const dispatch = useStoreDispatch();
   const { entries } = useProjectBoard();
-  const now = useRelativeTimeNow();
   const entry = entryForSession(entries, appSessionId);
   const projectId = entry?.project.id ?? '';
   const leadId = entry?.lead?.appSessionId;
@@ -49,16 +60,13 @@ export function ProjectChatBar({
   }, [isThread, projectId, appSessionId]);
 
   if (!entry?.lead) return <div data-electron-drag-region className="h-9 shrink-0" />;
-  const { project, rows, pulse, lead } = entry;
+  const { project, rows, lead } = entry;
   const tabs = rows.filter(
     (row) => openIds.includes(row.appSessionId) || row.appSessionId === appSessionId,
   );
   const closed = rows.filter((row) => !tabs.includes(row) && row.status !== 'queued');
-  const standing = [pulse.summary, projectTimeline(project.startedAt, project.done, undefined, now)]
-    .filter(Boolean)
-    .join(' · ');
 
-  // The Threads panel belongs to each chat, so it follows the user across tabs.
+  // The Plan panel belongs to each chat, so it follows the user across tabs.
   const openConversation = (id: string) => {
     dispatch({ type: 'SET_ACTIVE_SESSION', id });
     if (planOpen) dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads', appSessionId: id });
@@ -101,20 +109,8 @@ export function ProjectChatBar({
             if (other.lead) openConversation(other.lead.appSessionId);
           }}
         />
-        <span className="ml-1 min-w-0 truncate text-caption text-muted">{standing}</span>
-        {project.paused && (
-          <Button
-            size="sm"
-            className="ml-auto"
-            onClick={() => {
-              resumeProject(project.id).catch((error: unknown) => {
-                toast.error(error instanceof Error ? error.message : String(error));
-              });
-            }}
-          >
-            Resume
-          </Button>
-        )}
+        <ProjectStanding entry={entry} />
+        {!project.done && <HoldButton projectId={project.id} paused={project.paused} />}
       </div>
       <div className="flex h-10 items-center gap-1 px-3">
         <div
@@ -156,6 +152,79 @@ export function ProjectChatBar({
         </Button>
       </div>
     </div>
+  );
+}
+
+/** Where the project stands, and the time its conversations have spent working. */
+function ProjectStanding({ entry: { project, pulse } }: { entry: ProjectBoardEntry }) {
+  const working = project.workingSince !== undefined;
+  const now = useWorkClockNow(working);
+  const workedMs = projectWorkedMs(project, now);
+  const time = working ? liveWorkTime(workedMs) : workedLabel(workedMs);
+  return (
+    <span
+      title="Time the lead and its threads have spent working. Idle time never counts."
+      className="ml-2 flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-surface pl-2 pr-2.5"
+    >
+      {pulse.live ? (
+        <Spinner
+          aria-hidden="true"
+          className="size-icon-sm shrink-0 text-primary motion-safe:animate-spin-slow"
+        />
+      ) : (
+        <ActivityStatusGlyph status={restingStatus(project, pulse)} decorative />
+      )}
+      <span
+        className={`truncate text-label ${pulse.attention > 0 ? 'text-warning' : 'text-secondary'}`}
+      >
+        {pulse.summary}
+      </span>
+      {time && <span className="shrink-0 text-caption tabular-nums text-muted">{time}</span>}
+    </span>
+  );
+}
+
+// Ticks each second while the project works, so its clock visibly runs. At
+// rest the time cannot change, so nothing ticks.
+function useWorkClockNow(working: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!working) return;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 1_000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [working]);
+  return now;
+}
+
+/** Holds the whole project, or lets it go on. */
+function HoldButton({ projectId, paused }: { projectId: string; paused: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const toggle = () => {
+    setBusy(true);
+    (paused ? resumeProject(projectId) : pauseProject(projectId))
+      .catch((error: unknown) => {
+        toast.error(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+  return (
+    <Button
+      size="sm"
+      variant={paused ? 'secondary' : 'ghost'}
+      icon={paused ? Play : CirclePause}
+      className="ml-auto"
+      disabled={busy}
+      title={paused ? undefined : 'Stop every turn in this project until you resume it'}
+      onClick={toggle}
+    >
+      {paused ? 'Resume' : 'Hold'}
+    </Button>
   );
 }
 
@@ -236,8 +305,9 @@ function ProjectSwitcher({
         onClick={() => {
           setOpen((value) => !value);
         }}
-        className="flex h-control-sm min-w-0 items-center gap-1 rounded-md px-2 text-body-strong text-primary transition-colors hover:bg-elevated"
+        className="flex h-control-sm min-w-0 items-center gap-2 rounded-md px-2 text-subheading text-primary transition-colors hover:bg-elevated"
       >
+        <Rosette className="size-icon-md shrink-0 text-accent" aria-hidden="true" />
         <span className="max-w-64 truncate">{current.project.title}</span>
         <ChevronDown className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
       </button>

@@ -38,6 +38,8 @@ export interface ProjectPort {
   isAsking(appSessionId: string, requestId: string): boolean;
   /** Whether the conversation is waiting on a permission request. */
   awaitingApproval(appSessionId: string): boolean;
+  /** Whether its turn is stopped on an approval or a question, rather than working. */
+  awaitingAnswer(appSessionId: string): boolean;
   pendingApproval(appSessionId: string, requestId?: string): PermissionRequest | undefined;
   approveFor(
     source: string,
@@ -84,6 +86,7 @@ type Host = Pick<
   | 'isSessionLive'
   | 'isQuestionPending'
   | 'isApprovalPending'
+  | 'isAwaitingAnswer'
   | 'pendingApproval'
   | 'approveFor'
   | 'deliverScheduledMessage'
@@ -187,6 +190,10 @@ export class ProjectSessions implements ProjectPort {
 
   awaitingApproval(appSessionId: string): boolean {
     return this.host.isApprovalPending(appSessionId);
+  }
+
+  awaitingAnswer(appSessionId: string): boolean {
+    return this.host.isAwaitingAnswer(appSessionId);
   }
 
   pendingApproval(appSessionId: string, requestId?: string) {

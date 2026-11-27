@@ -105,6 +105,7 @@ const project = z
     interrupted: z.array(id).optional(),
     wakePending: z.enum(['team-idle', 'resume']).optional(),
     startedAt: z.number().int().min(0).optional(),
+    workedMs: z.number().int().min(0).optional(),
     done: z
       .object({
         at: z.number().int().min(0),

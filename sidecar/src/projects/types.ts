@@ -128,6 +128,8 @@ export interface Project {
   wakePending?: 'team-idle' | 'resume';
   /** When it began. Projects from before this was kept show their lead's start. */
   startedAt?: number;
+  /** Time its conversations have spent mid-turn, up to the last settled stretch. */
+  workedMs?: number;
   /** Set when the lead marks the goal achieved; new work clears it. */
   done?: ProjectDone;
   launching: number;

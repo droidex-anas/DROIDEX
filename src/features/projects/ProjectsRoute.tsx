@@ -3,13 +3,15 @@ import { Plus, Spinner } from '@droidex/icons';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { Button } from '../../components/ui/Button';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
-import type { SessionActivityStatus } from '../../lib/sidebarActivity';
 import { formatRelativeTime } from '../../lib/time';
 import { resolveNewChatCwd, workspaceName } from '../../lib/workspaces';
+import { ProjectAsk } from './ProjectAsk';
+import { restingStatus } from './projectBoard';
 import { PlanMeter } from './ProjectPlan';
 import { ProjectsBetaNote } from './ProjectsBetaNote';
+import { ProjectsEmpty } from './ProjectsEmpty';
 import { currentStep, finishedSteps, threadGroups } from './threadBoard';
-import { projectTimeline } from './threadGreeting';
+import { projectWorkedMs, workedLabel } from './threadGreeting';
 import { ThreadMark } from './ThreadRow';
 import { useProjectBoard, type ProjectBoardEntry } from './useProjectBoard';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
@@ -34,55 +36,80 @@ export function ProjectsRoute() {
   const [filter, setFilter] = useState<ProjectFilter>('active');
   const now = useRelativeTimeNow();
   // A new project follows the workspace a new chat would, so starting one from
-  // the Projects tab lands in the folder the user is already working in. It is
-  // drafted in the new-chat composer, whose first message starts its lead.
-  const cwd = useStoreSelector((state) =>
-    resolveNewChatCwd(
-      state.activeAppSessionId ? state.sessions[state.activeAppSessionId] : undefined,
-      state.draftChat,
-    ),
+  // the Projects tab lands in the folder the user is already working in. A
+  // project always works in a folder, so with none at hand it takes the latest
+  // workspace. It is drafted in the new-chat composer, whose first message
+  // starts its lead.
+  const cwd = useStoreSelector(
+    (state) =>
+      resolveNewChatCwd(
+        state.activeAppSessionId ? state.sessions[state.activeAppSessionId] : undefined,
+        state.draftChat,
+      ) ||
+      (state.workspaceCwds[0] ?? ''),
   );
   const done = entries.filter((entry) => entry.project.done);
   const active = entries.filter((entry) => !entry.project.done);
   // With nothing finished there is nothing to filter, and no tabs to show.
   const shown = filter === 'done' && done.length > 0 ? done : active;
 
-  /* A project conversation opens with its Threads panel beside it: the plan
+  /* A project conversation opens with its Plan panel beside it: the plan
      and the other threads are what make it a project rather than a chat. */
   function openConversation(appSessionId: string): void {
     dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
     dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads' });
   }
 
-  function startProject(): void {
+  // A starting point opens the project's composer with its goal begun.
+  function startProject(prompt?: string): void {
     dispatch({ type: 'START_CHAT', cwd, executionMode: 'local', project: true });
+    if (prompt) dispatch({ type: 'SEED_COMPOSER', text: prompt, focus: true });
   }
+  // Until the first project the welcome's own button is the one primary
+  // action; after it, New project stays put in the header across both tabs.
+  const welcoming = entries.length === 0 && !loading && !error;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg text-primary">
       <div data-electron-drag-region className="h-9 shrink-0" />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div className="mx-auto w-full max-w-3xl px-6 pb-16 pt-4">
-          <div className="flex items-center gap-3">
-            <h1 className="flex items-baseline gap-2.5 text-title">
-              Projects
-              <span className="text-body text-muted">Beta</span>
-            </h1>
-            {done.length > 0 && (
-              <FilterTabs
-                filter={shown === done ? 'done' : 'active'}
-                counts={{ active: active.length, done: done.length }}
-                onChange={setFilter}
-              />
+          <header className="flex items-center gap-6 pb-8">
+            <div className="min-w-0 flex-1">
+              <h1 className="flex items-baseline gap-2.5 text-title">
+                Projects
+                <span className="text-body text-muted">Beta</span>
+              </h1>
+              <ProjectsBetaNote className="pt-1.5 text-body text-muted" />
+            </div>
+            {!welcoming && (
+              <Button
+                variant="primary"
+                icon={Plus}
+                className="shrink-0"
+                onClick={() => {
+                  startProject();
+                }}
+              >
+                New project
+              </Button>
             )}
-            <Button variant="primary" icon={Plus} className="ml-auto" onClick={startProject}>
-              New project
-            </Button>
-          </div>
-          <ProjectsBetaNote className="pb-6 pt-1.5 text-body text-muted" />
+          </header>
+          {done.length > 0 && (
+            <FilterTabs
+              filter={shown === done ? 'done' : 'active'}
+              counts={{ active: active.length, done: done.length }}
+              onChange={setFilter}
+            />
+          )}
 
-          {entries.length === 0 ? (
-            <Empty loading={loading} error={error ?? ''} onCreate={startProject} />
+          {shown.length === 0 ? (
+            <ProjectsEmpty
+              loading={loading}
+              error={error ?? ''}
+              offerStart={welcoming}
+              onStart={startProject}
+            />
           ) : (
             <ul className="flex flex-col gap-2">
               {waitingFirst(shown).map((entry) => (
@@ -131,7 +158,7 @@ function FilterTabs({
       role="tablist"
       aria-label="Projects shown"
       onKeyDown={onKeyDown}
-      className="flex items-center gap-1"
+      className="flex items-center gap-5 pb-3"
     >
       {FILTERS.map((option) => {
         const selected = filter === option;
@@ -146,10 +173,8 @@ function FilterTabs({
             onClick={() => {
               onChange(option);
             }}
-            className={`flex h-control-sm select-none items-center gap-1.5 rounded-md px-2 text-label transition-colors ${
-              selected
-                ? 'bg-active text-primary'
-                : 'text-muted hover:bg-elevated hover:text-primary'
+            className={`flex h-control-sm select-none items-baseline gap-1.5 pt-1.5 text-body-strong transition-colors ${
+              selected ? 'text-primary' : 'text-muted hover:text-secondary'
             }`}
           >
             {FILTER_LABELS[option]}
@@ -173,7 +198,7 @@ function ProjectCard({
   const { project, rows, pulse, lead } = entry;
   const everyone = lead ? [lead, ...rows] : rows;
   const asking = threadGroups(everyone).find((group) => group.key === 'attention')?.rows[0];
-  const standing = [pulse.summary, projectTimeline(project.startedAt, project.done, undefined, now)]
+  const standing = [pulse.summary, workedLabel(projectWorkedMs(project, now))]
     .filter(Boolean)
     .join(' · ');
   const where = [
@@ -202,7 +227,7 @@ function ProjectCard({
                   className="size-icon-sm text-primary motion-safe:animate-spin-slow"
                 />
               ) : (
-                <ActivityStatusGlyph status={restingStatus(entry)} decorative />
+                <ActivityStatusGlyph status={restingStatus(project, pulse)} decorative />
               )}
             </span>
             <span
@@ -233,7 +258,7 @@ function ProjectCard({
           </span>
         )}
       </button>
-      <div className="flex items-center gap-1.5 px-4 pb-3">
+      <div className="flex items-center gap-1.5 px-5 pb-4">
         {rows.slice(0, THREADS_SHOWN).map((row) => (
           <button
             key={row.appSessionId}
@@ -257,58 +282,12 @@ function ProjectCard({
         <span className="ml-auto shrink-0 pl-2 text-caption tabular-nums text-muted">{where}</span>
       </div>
       {asking && (
-        <div className="mx-2 mb-2 flex items-center gap-3 rounded-lg bg-surface py-2 pl-4 pr-2">
-          <p className="min-w-0 flex-1 truncate text-body text-secondary">
-            <span className="text-muted">{asking === lead ? 'Lead' : asking.title} asks </span>
-            {asking.detail}
-          </p>
-          <Button
-            size="sm"
-            aria-label={`Review ${asking.title}`}
-            onClick={() => {
-              onOpen(asking.appSessionId);
-            }}
-          >
-            Review
-          </Button>
-        </div>
+        <ProjectAsk
+          asking={asking}
+          name={asking === lead ? 'Lead' : asking.title}
+          onOpen={onOpen}
+        />
       )}
     </li>
-  );
-}
-
-/** The mark of a project nothing is moving in. */
-function restingStatus({ project, pulse }: ProjectBoardEntry): SessionActivityStatus {
-  if (pulse.attention > 0) return 'input';
-  return project.done ? 'settled' : 'ready';
-}
-
-/* Three states, never mixed: the runtime could not answer, it has not answered
-   yet, or it answered with nothing. A failure that read as "still loading" left
-   the tab spinning with no way to learn why. */
-function Empty({
-  loading,
-  error,
-  onCreate,
-}: {
-  loading: boolean;
-  error: string;
-  onCreate: () => void;
-}) {
-  return (
-    <div className="rounded-xl bg-surface/40 px-6 py-10 text-center">
-      <h2 className="text-subheading text-primary">
-        {error ? 'Projects could not be loaded' : loading ? 'Loading projects…' : 'No projects yet'}
-      </h2>
-      <p className="mx-auto mt-2 max-w-sm text-body text-muted">
-        {error ||
-          'A project is one conversation that leads the work. Give it a goal and it splits the parts that can run at once into threads, each its own chat, reporting back as it finishes.'}
-      </p>
-      {!loading && !error && (
-        <Button variant="primary" className="mt-5" onClick={onCreate}>
-          Start a project
-        </Button>
-      )}
-    </div>
   );
 }

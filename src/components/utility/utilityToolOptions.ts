@@ -6,8 +6,8 @@ import {
   Globe,
   Hierarchy,
   LayoutTemplate,
+  ListTodo,
   MessageBubble,
-  MessageSquareText,
   SquareTerminal,
   type IconComponent,
 } from '@droidex/icons';
@@ -28,8 +28,8 @@ export const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
 ];
 
 // Opened from an agent row or a project thread, never from the picker: the tool
-// grid stays the four tools a session always has. Threads belong to Projects,
-// so an ordinary chat is never offered one.
+// grid stays the four tools a session always has. The Plan belongs to
+// Projects, so an ordinary chat is never offered one.
 const AGENTS_TOOL_OPTION: UtilityToolOption = {
   tool: 'agents',
   label: 'Subagents',
@@ -39,8 +39,8 @@ const AGENTS_TOOL_OPTION: UtilityToolOption = {
 
 const THREADS_TOOL_OPTION: UtilityToolOption = {
   tool: 'threads',
-  label: 'Threads',
-  icon: MessageSquareText,
+  label: 'Plan',
+  icon: ListTodo,
   shortcut: '',
 };
 

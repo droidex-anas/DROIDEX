@@ -1491,6 +1491,11 @@ export class SessionManager {
     return this.interactions.hasPendingApproval(appSessionId);
   }
 
+  /** Whether this conversation's turn is stopped until an approval or a question is answered. */
+  isAwaitingAnswer(appSessionId: string): boolean {
+    return this.interactions.isAwaitingAnswer(appSessionId);
+  }
+
   pendingApproval(appSessionId: string, requestId?: string) {
     return this.interactions.pendingApproval(appSessionId, requestId);
   }

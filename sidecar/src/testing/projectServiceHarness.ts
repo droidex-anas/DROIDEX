@@ -149,6 +149,7 @@ export async function harness(t: TestContext, saved: Project[] = [], historyRead
     runtimeLoad: () => ({ live: state.capacity === 'busy' ? 20 : sessions.size, limit: 20 }),
     makeRoom: () => Promise.resolve(state.capacity === 'free'),
     awaitingApproval: (id) => state.approvals.has(id),
+    awaitingAnswer: (id) => state.approvals.has(id) || asking.has(id),
     pendingApproval: (id) => state.approvals.get(id),
     approveFor: (_source, target, requestId) => {
       if (state.approvals.get(target)?.requestId !== requestId) return Promise.resolve(false);

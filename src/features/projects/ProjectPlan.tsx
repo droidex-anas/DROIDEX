@@ -2,9 +2,9 @@ import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import type { SessionActivityStatus, ProjectStep } from '@droidex/protocol';
 import { finishedSteps, type ThreadRow } from './threadBoard';
 
-/* The lead owns step progress; a linked thread supplies its activity and opens
-   the conversation without changing the step's state. The Plan tab names the
-   list, so it carries no heading of its own. */
+/* The lead owns step progress; a linked thread is named under its step and
+   opens that conversation without changing the step's state. The panel's
+   Steps heading names the list, so it carries no heading of its own. */
 
 export function ProjectPlan({
   plan,
@@ -62,7 +62,7 @@ function PlanRow({
   row: ThreadRow | undefined;
   onOpenThread: (appSessionId: string) => void;
 }) {
-  const detail = row?.detail ?? step.note;
+  const detail = row?.title ?? step.note;
   const open = () => {
     if (row) onOpenThread(row.appSessionId);
   };

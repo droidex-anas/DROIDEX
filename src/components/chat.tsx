@@ -95,7 +95,7 @@ export function splitAutomationProposals(events: TranscriptEvent[]): {
 }
 
 /* A spawned thread reads as the thread itself, not as a tool call: the row the
-   Threads panel shows, inline where the chat started it. A spawn that was
+   Plan panel shows, inline where the chat started it. A spawn that was
    refused started nothing, so it stays an ordinary failed tool row. */
 function splitThreadSpawns(events: TranscriptEvent[]): {
   spawns: CallPair[];
@@ -437,7 +437,7 @@ export const FeedItemView = memo(function FeedItemView({
         if (reports)
           return (
             <Suspense fallback={null}>
-              <ThreadReportNotice reports={reports} />
+              <ThreadReportNotice reports={reports} to={item.event.appSessionId} />
             </Suspense>
           );
         const brief = threadBrief(item.event.text);

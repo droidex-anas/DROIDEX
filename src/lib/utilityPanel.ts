@@ -21,8 +21,6 @@ export interface UtilityTab {
   prNumber?: number;
   // The agents pane: the agent it is showing, absent while it shows the list.
   agentId?: string;
-  // The threads pane: the thread it is showing, absent while it shows the list.
-  threadId?: string;
   // A named Canvas Open views this canvas without changing the chat attachment.
   canvasId?: string | null;
   // The frame an Open asked it to focus; null clears an earlier request.
@@ -37,7 +35,6 @@ export interface UtilityTab {
 // a different one re-points the pane that is already open.
 const TARGET_KEYS = [
   'agentId',
-  'threadId',
   'canvasId',
   'frameId',
   'designSystemId',
@@ -175,23 +172,19 @@ export function updateUtilityTab(
   details: Partial<Pick<UtilityTab, 'terminalId' | 'cwd' | 'filePath' | 'label'>> & {
     // null returns the agents pane to its list.
     agentId?: string | null;
-    // null returns the threads pane to its list.
-    threadId?: string | null;
   },
 ): UtilityPanelState {
   const current = panel ?? CLOSED_UTILITY_PANEL;
   const index = current.tabs.findIndex((tab) => tab.id === tabId);
   if (index < 0) return current;
   const tabs = [...current.tabs];
-  const { agentId, threadId, ...rest } = details;
+  const { agentId, ...rest } = details;
   const nextDetails = Object.fromEntries(
     Object.entries(rest as Record<string, unknown>).filter(([, value]) => value !== undefined),
   ) as Partial<UtilityTab>;
   const next = { ...tabs[index], ...nextDetails };
   if (agentId === null) delete next.agentId;
   else if (agentId !== undefined) next.agentId = agentId;
-  if (threadId === null) delete next.threadId;
-  else if (threadId !== undefined) next.threadId = threadId;
   tabs[index] = next;
   return { ...current, tabs };
 }
@@ -346,6 +339,7 @@ function utilityToolLabel(tool: UtilityTool, tabs: UtilityTab[]): string {
   if (tool === 'agents') return 'Subagents';
   if (tool === 'side') return 'Side chat';
   if (tool === 'pull-request') return 'Pull request';
+  if (tool === 'threads') return 'Plan';
   if (tool !== 'terminal') return tool[0].toUpperCase() + tool.slice(1);
   const count = tabs.filter((tab) => tab.tool === 'terminal').length;
   return count === 0 ? 'Terminal' : `Terminal ${String(count + 1)}`;

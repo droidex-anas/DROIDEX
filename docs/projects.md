@@ -176,18 +176,32 @@ with `workspaceOf`, so it reads the work where it was done.
 
 **Projects** lists every local project as one row that answers what a person
 asks before opening it: whether it is working or waiting and how long it has
-run, its name and goal, how far its plan is with the step in hand, and the
+worked, its name and goal, how far its plan is with the step in hand, and the
 threads working on it. Active projects and finished ones sit under **Active**
 and **Done**, and a project waiting on the user comes first with the question
-in one line and **Review** to answer it. Opening a row opens the conversation
-that leads it with its Threads panel already beside it, and a thread on the row
-opens that thread's chat. Every chat of a project carries the project's bar:
-**Projects** to go back, the project's name as a menu of the other projects, its
-state and running time, and a tab for each conversation open in it. The lead's
-tab is always there; a thread's tab closes, **+** opens a thread that is not
-open yet, and **Plan** shows or hides the Threads panel. **New project** opens the new-chat screen in project
-mode: the same composer, with its folder, worktree, harness, model and autonomy,
-whose first message starts the project's main chat instead of an ordinary one.
+in one line and **Review** to answer it. With nothing active, the page explains
+a project in a small drawing of a lead and its threads, three steps and a few
+starting goals, under one **Start a project**. Opening a row opens the
+conversation that leads it with its Plan panel already beside it, and a thread
+on the row opens that thread's chat. Every chat of a project carries the
+project's bar: **Projects** to go back, the project's name as a menu of the
+other projects, where it stands with its work time, **Hold** or **Resume**, and
+a tab for each conversation open in it. The lead's tab is always there; a
+thread's tab closes, **+** opens a thread that is not open yet, and **Plan**
+shows or hides the Plan panel.
+
+**Work time** counts only the stretches in which the lead or any thread is
+mid-turn and not stopped on an approval or a question, so idle days and time
+waiting on the user never count. The bar's clock ticks each second while the
+project works and stands still otherwise. The sidecar keeps the running stretch
+in memory and saves it once it settles, so time while the app was closed is
+never counted.
+
+**New project** opens the new-chat screen in project mode: the same composer,
+with its folder, worktree, harness, model and autonomy, whose first message
+starts the project's main chat instead of an ordinary one. With no folder at
+hand it takes the latest workspace, and starting goals under the composer fill
+it with the beginning of a brief.
 On Codex the orb starts one by voice: its main chat opens on a turn that asks
 for the goal, and the conversation opens on that chat. A project shows its main
 chat's current name, so one started by voice is named from what was said.
@@ -274,7 +288,7 @@ a reminder already handed over may still arrive. Use these follow-ups instead
 of polling `thread_read` in a loop. Reports may arrive during the lead's turn.
 
 The project snapshot exposes open to-dos, runtime load, thread state (including
-`queued`) and wait reasons for the Threads panel. Queued starts show their
+`queued`) and wait reasons for the Plan panel. Queued starts show their
 position (for example, **Queued · 2nd**); runtime-slot waits show **Waiting for a
 slot · 1st**. Cancelling a queued spawn removes its thread and releases its
 reserved checkout. `thread_configure` updates its settings while queued. During opening it refuses
@@ -306,30 +320,27 @@ project and its main chat in place of the opening prompt. Once the goal is
 achieved, the main chat calls `project_done` with what the project achieved.
 It refuses with every outstanding item: unread reports, open to-dos, failed or
 approval-waiting threads, pending messages and active work. Projects then shows
-it as done, with that outcome and how long the project took. Any work after that
+it as done, with that outcome and how long the project worked. Any work after that
 reopens it: a new thread (including a queued one), a message to a thread, a thread
 starting a turn, or a plan with any step that is not done. Answering a historical question does not
 reopen it. A project records when it started; one from before that shows its
 main chat's start.
 
-## The Threads panel
+## The Plan panel
 
-The chat's utility panel has a **Threads** tab. It opens with a short greeting
-that changes through the day, the project's name, and how long it has been
-running or how long it took, with the outcome once it is done. A paused project
+The chat's utility panel has a **Plan** tab. It opens with the project's goal
+and how long it has worked, with the outcome once it is done. A paused project
 says that work and messages are kept and offers Resume; a stopped lead says that
-the team keeps working while its reports wait. Below them come the plan, headed by how
-many of its steps are done, and the threads, grouped the way the sidebar's
-Activity view groups chats, with **Waiting** and **Queued** for project admission.
-**Needs you** previews the approval or question in one line. Each
-heading carries its count and folds its section. Each row
-carries the thread's own last step and how long ago it moved. The states come
-from the signals the sidebar reads, a pending approval or question, the session
-phase and the chat's activity digest, so the panel never claims something the
-app cannot back up.
+the team keeps working while its reports wait. Below them come the steps, headed
+by how many are done, and every conversation in the project, the lead first and
+each thread under the one that started it, headed by how many are working. Each
+row carries the conversation's own last step and how long ago it moved. The
+states come from the signals the sidebar reads, a pending approval or question,
+the session phase and the chat's activity digest, so the panel never claims
+something the app cannot back up.
 
 A running or settled thread opens as a tab of the project's bar, its own chat
-with the ordinary composer and Stop, and the Threads panel stays beside it. A
+with the ordinary composer and Stop, and the Plan panel stays beside it. A
 queued thread has no chat yet, so its row shows its task in the panel. In the
 chat, the threads a turn started render as one card, **Started N threads**,
 with a row for each: its name, its live step and its model, staying visible
@@ -494,7 +505,7 @@ delivered. Other claims caught mid-flight hold the project; the others carry
 on, delivering what the restart left queued once session
 history has loaded. No delivery goes out before that, because until
 then a thread reads as an unknown session. Projects shows a held project with a
-Resume control, also available in the Threads panel. Resuming discards
+Resume control, also available in the Plan panel. Resuming discards
 an uncertain claim **without resending it**; automatic replay could duplicate
 work and is deliberately forbidden.
 
@@ -525,7 +536,7 @@ reads and reply-specific unread acknowledgement. Stored steer message ids keep
 mid-turn instructions inside their turn when a transcript is replayed.
 `ProjectTodos` owns durable
 follow-ups and their next-due timer; `ProjectHolds` owns hold generations and the
-pause/resume interruption race. `ProjectTurns` reads each settled turn of a project
+pause/resume interruption race. `ProjectWorkClock` owns each project's work time. `ProjectTurns` reads each settled turn of a project
 conversation, routes a thread's question to the chat that started it and writes
 the bounded report. `ProjectActivity` keeps a bounded final reply and the last
 error of a turn, opening the turn on the streaming flag or the first event the

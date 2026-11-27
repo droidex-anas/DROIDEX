@@ -2,6 +2,7 @@ import type { DroidProfile, ProjectView, ThreadWait } from '@droidex/protocol';
 import { hasUndeliveredReport } from './projectInbox.js';
 import type { ProjectPort } from './sessions.js';
 import type { ProjectWakeQueue } from './ProjectWakeQueue.js';
+import type { ProjectWorkClock } from './projectWorkClock.js';
 import type { Project, ProjectThreadRecord, ProjectTodo, RuntimeLoad } from './types.js';
 import {
   requireThread,
@@ -52,6 +53,7 @@ export class ProjectReads {
   constructor(
     private readonly sessions: ProjectPort,
     private readonly wakes: ProjectWakeQueue,
+    private readonly workClock: ProjectWorkClock,
   ) {}
 
   view(project: Project): ProjectView {
@@ -62,10 +64,13 @@ export class ProjectReads {
     // fractional part; the renderer takes whole milliseconds only and drops the
     // whole event batch otherwise.
     const startedAt = Math.floor(project.startedAt ?? lead?.createdAt ?? 0);
+    const workingSince = this.workClock.workingSince(project);
     return {
       id: project.id,
       title: project.title,
       ...(startedAt ? { startedAt } : {}),
+      ...(project.workedMs ? { workedMs: project.workedMs } : {}),
+      ...(workingSince !== undefined ? { workingSince } : {}),
       ...(project.done ? { done: project.done } : {}),
       ...(cwd ? { cwd } : {}),
       paused: project.paused,

@@ -38,6 +38,8 @@ function isProjectMetadata(value: Record<string, unknown>): boolean {
       (typeof value.brief === 'string' && value.brief.length <= 2_000)) &&
     (value.cwd === undefined || text(value.cwd, 4_096)) &&
     (value.startedAt === undefined || count(value.startedAt)) &&
+    (value.workedMs === undefined || count(value.workedMs)) &&
+    (value.workingSince === undefined || count(value.workingSince)) &&
     (value.done === undefined ||
       (record(value.done) && count(value.done.at) && text(value.done.outcome, 600))) &&
     typeof value.paused === 'boolean' &&

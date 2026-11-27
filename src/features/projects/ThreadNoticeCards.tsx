@@ -4,7 +4,8 @@ import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { MessageBody } from '../../components/MessageBody';
 import { ModelIcon } from '../../components/ModelIcon';
 import { ClampedBlock } from '../../components/transcript/ClampedBlock';
-import { useStoreSelector } from '../../hooks/useStore';
+import { useStoreSelector, type AppState } from '../../hooks/useStore';
+import { projectForSession } from '../../lib/projectThreads';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import type { ThreadBrief, ThreadReport, ThreadSender } from './threadNotices';
 
@@ -23,7 +24,15 @@ export function ThreadBriefNotice({ brief }: { brief: ThreadBrief }) {
    the left, its harness's mark for a face and a soft bubble a step quieter
    than the user's, so it never reads as them. A message from a chat outside
    the project stays a notice. */
-export function ThreadReportNotice({ reports }: { reports: readonly ThreadReport[] }) {
+export function ThreadReportNotice({
+  reports,
+  to,
+}: {
+  reports: readonly ThreadReport[];
+  /** The conversation the reports arrived in. */
+  to: string;
+}) {
+  const recipient = useStoreSelector((state) => recipientName(state, to));
   return (
     <div data-testid="thread-report-notice" className="flex flex-col gap-4">
       {reports.map((report, index) =>
@@ -31,6 +40,7 @@ export function ThreadReportNotice({ reports }: { reports: readonly ThreadReport
           <ThreadMessage
             key={`${report.from.threadId}:${report.body.slice(0, 40)}`}
             from={report.from}
+            to={recipient}
             text={report.body}
             index={index}
           />
@@ -46,10 +56,28 @@ export function ThreadReportNotice({ reports }: { reports: readonly ThreadReport
   );
 }
 
+/** Who a project message was sent to: the lead, or the thread that started the sender. */
+function recipientName(state: AppState, appSessionId: string): string {
+  const project = projectForSession(state.projects, appSessionId);
+  const thread = project?.threads.find((candidate) => candidate.appSessionId === appSessionId);
+  if (!thread) return '';
+  return thread.ownerAppSessionId ? thread.title : 'Lead';
+}
+
 // MessageBody's markdown uses the text-prose token: 14px on a 22px line.
 const BUBBLE_LINE_PX = 22;
 
-function ThreadMessage({ from, text, index }: { from: ThreadSender; text: string; index: number }) {
+function ThreadMessage({
+  from,
+  to,
+  text,
+  index,
+}: {
+  from: ThreadSender;
+  to: string;
+  text: string;
+  index: number;
+}) {
   const provider = useStoreSelector((state) =>
     Object.hasOwn(state.sessions, from.threadId)
       ? state.sessions[from.threadId].provider
@@ -77,7 +105,9 @@ function ThreadMessage({ from, text, index }: { from: ThreadSender; text: string
       <div className="min-w-0">
         <p className="flex min-w-0 items-baseline gap-1.5 pb-1 pl-1 pt-1 text-label">
           <span className="truncate text-primary">{from.name}</span>
+          {to && <span className="shrink-0 truncate text-muted">→ {to}</span>}
           <span className="flex shrink-0 items-center gap-1 text-muted">
+            <span aria-hidden="true">·</span>
             {asks && <ActivityStatusGlyph status="input" decorative />}
             <span className={asks ? 'text-warning' : undefined}>{from.action}</span>
           </span>

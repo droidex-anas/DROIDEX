@@ -19,8 +19,6 @@ import { projectPulse } from './projectBoard';
 import { leadRow, threadCounts, threadGroups, threadRows } from './threadBoard';
 import { threadReports } from './threadNotices';
 import { ProjectPlan } from './ProjectPlan';
-import { ThreadDetail } from './ThreadDetail';
-import { ThreadList } from './ThreadList';
 import { ThreadRow } from './ThreadRow';
 import { ThreadSpawnLine } from './ThreadSpawnLine';
 
@@ -267,13 +265,12 @@ test('Alt account labels remain visible from queued spawn through the live threa
       reduceMotion: true,
       onOpen: () => undefined,
     }),
-    createElement(ThreadDetail, {
+    createElement(ThreadRow, {
       row: working,
-      transcript: [],
-      historyError: '',
-      toolActivity: { density: 'compact', inlineDiffs: false },
-      onBack: () => undefined,
-      onOpenInChat: () => undefined,
+      now: 1,
+      active: false,
+      reduceMotion: true,
+      onOpen: () => undefined,
     }),
     createElement(ThreadSpawnLine, { call, sessionLive: true }),
     createElement(ThreadSpawnLine, {
@@ -444,23 +441,12 @@ test('the plan shows lead-owned progress even when its linked thread is working'
   );
   assert.match(rendered, /aria-label="done"/);
   assert.match(rendered, /aria-label="review"/);
-  const list = renderToStaticMarkup(
-    createElement(ThreadList, {
-      rows,
-      plan,
-      held: false,
-      now: 1,
-      error: '',
-      view: 'threads',
-      onViewChange: () => undefined,
-      onOpenThread: () => undefined,
-    }),
-  );
-  assert.match(list, /aria-label="1 of 2 steps done"/);
-  assert.match(list, /role="tab"[^>]*aria-selected="false"[^>]*>.*Plan<\/span><span[^>]*>1\/2</);
+  // Each step names the thread doing it, which opens that thread.
+  assert.equal(rendered.match(/>Worker</g)?.length, 2);
+  assert.doesNotMatch(rendered, /disabled=""/);
 });
 
-test('opening spawns publish queued rows and disable Open until their session is registered', async (t) => {
+test('opening spawns publish queued rows that open only once their session is registered', async (t) => {
   const h = await harness(t);
   const { main } = await h.root();
   const opening = deferred();
@@ -495,19 +481,16 @@ test('opening spawns publish queued rows and disable Open until their session is
       createElement(
         StaticStoreProvider,
         { state: initialState, dispatch: () => undefined },
-        createElement(ThreadDetail, {
+        createElement(ThreadRow, {
           row,
-          transcript: undefined,
-          historyError: '',
-          toolActivity: { density: 'compact', inlineDiffs: false },
-          onBack: () => undefined,
-          onOpenInChat: () => undefined,
+          now: 1,
+          active: false,
+          reduceMotion: true,
+          onOpen: () => undefined,
         }),
       ),
     );
-  const waiting = render(unregistered);
-  assert.match(waiting, /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*>Open</);
-  assert.doesNotMatch(waiting, /Loading this thread/);
+  assert.match(render(unregistered), /<button[^>]*disabled=""/);
 
   opening.resolve();
   const started = await spawning;
@@ -515,7 +498,5 @@ test('opening spawns publish queued rows and disable Open until their session is
   assert.equal(started.appSessionId, unregistered.appSessionId);
   assert.equal(h.sessions.has(registered.appSessionId), true);
   assert.equal(registered.status, 'working');
-  const ready = render(registered);
-  assert.doesNotMatch(ready, /disabled=""/);
-  assert.match(ready, /Loading this thread/);
+  assert.doesNotMatch(render(registered), /disabled=""/);
 });

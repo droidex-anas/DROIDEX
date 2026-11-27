@@ -72,7 +72,7 @@ export function ThreadSpawnLine({
   const droidProfile =
     row?.droidProfile ?? spawned?.droidProfile ?? (starting ? requestedProfile : undefined);
   // A fork copies a lead's transcript but not its place in the project, so its
-  // Threads panel has nothing to show; from there a thread opens on its own.
+  // Plan panel has nothing to show; from there a thread opens on its own.
   const sameProject = useStoreSelector((state) => {
     if (!spawned?.reportBack) return false;
     const project = projectForSession(state.projects, spawned.id);
@@ -81,11 +81,11 @@ export function ThreadSpawnLine({
       project === projectForSession(state.projects, state.activeAppSessionId)
     );
   });
-  // A queued thread has no chat yet, so the Threads panel shows its place in line.
+  // A queued thread has no chat yet, so the Plan panel shows its place in line.
   const openSpawned = () => {
     if (!spawned) return;
     if (sameProject && row?.status === 'queued')
-      dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads', threadId: spawned.id });
+      dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads' });
     else dispatch({ type: 'SET_ACTIVE_SESSION', id: spawned.id });
   };
   const detail = starting
@@ -140,7 +140,7 @@ function startedCount(spawns: readonly ThreadSpawn[]): string {
 
 const NO_THREADS: readonly string[] = [];
 
-/* The row the Threads panel shows for this thread, so both read the same. It
+/* The row the Plan panel shows for this thread, so both read the same. It
    reads only this thread's own digest: the line sits in the chat that spawned
    it, and a board-wide read would redraw it on every token that chat streams.
    A sidebar chat has no row, so it reads nothing. */

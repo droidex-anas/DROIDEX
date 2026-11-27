@@ -14,6 +14,7 @@ import { preloadLazySurface } from '../lib/chunkPreloader';
 import { LazyCanvasTabName, LazyRecentCanvases } from '../lib/lazySurfaces';
 import { DESIGN_STARTERS, StarterSketch } from '../features/canvas/designStarters';
 import { NewChatMark } from '../features/new-chat/NewChatMark';
+import { PROJECT_STARTERS } from '../features/projects/projectStarters';
 
 // Each entry seeds the beginning of a prompt (it never sends), so the user
 // just continues typing the specifics.
@@ -264,9 +265,20 @@ export function NewChatStarters({
             </div>
           )}
           {start.kind === 'project' && (
-            <Button variant="ghost" onClick={startChatInstead}>
-              Start a chat instead
-            </Button>
+            <div className="flex w-full flex-col items-center gap-6">
+              <div className="w-full">
+                <StarterTiles
+                  starters={PROJECT_STARTERS}
+                  onPick={(prompt) => {
+                    dispatch({ type: 'SEED_COMPOSER', text: prompt });
+                  }}
+                  onPreview={onPreview}
+                />
+              </div>
+              <Button variant="ghost" onClick={startChatInstead}>
+                Start a chat instead
+              </Button>
+            </div>
           )}
         </Swap>
       </div>
