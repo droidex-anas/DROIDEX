@@ -81,11 +81,6 @@ export class ProjectReads {
       ...(project.leadStopped ? { leadStopped: true as const } : {}),
       launching: project.launching,
       ...(project.brief !== undefined ? { brief: project.brief } : {}),
-      plan: project.plan.map(({ milestone, note, ...step }) => ({
-        ...step,
-        ...(milestone ? { milestone } : {}),
-        ...(note ? { note } : {}),
-      })),
       todos: this.openTodos(project),
       runtimeLoad: this.sessions.runtimeLoad(),
       threads: project.threads.map((thread) => {
@@ -240,19 +235,16 @@ export class ProjectReads {
   /** Recovers the lead's agreement and current work without changing unread or starting work. */
   projectRead(project: Project, source: string) {
     const threads = this.listThreads(project, source);
-    const current = project.plan.find((step) => step.state !== 'done');
+    const sharedFolder = this.files.folder(project);
     return {
       projectId: project.id,
       title: project.title,
       brief: project.brief ?? null,
-      sharedFolder: this.files.folder(project),
+      sharedFolder,
+      planFile: this.files.planPath(project),
+      plan: this.files.plan(project) ?? null,
       notes: this.files.notes(project).read(),
       ...this.memory(source),
-      currentMilestone: current?.milestone ?? null,
-      plan: project.plan.map((step) => ({ ...step, state: step.state ?? 'planned' })),
-      decisions: project.plan
-        .filter((step) => step.note)
-        .map((step) => ({ stepId: step.id, note: step.note })),
       todos: threads.todos,
       unreadThreads: scopedThreads(project, source)
         .filter((thread) => thread.unread)

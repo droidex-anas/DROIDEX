@@ -227,7 +227,7 @@ function ProjectNotice({ entry: { project } }: { entry: ProjectBoardEntry }) {
       <div className="mt-3 flex items-center gap-3">
         <p className="min-w-0 flex-1 text-body text-secondary">
           {project.uncertain > 0
-            ? 'A message may already have reached its thread before DROIDEX stopped. Resuming does not send it again.'
+            ? 'A message may already have reached its agent before DROIDEX stopped. Resuming does not send it again.'
             : 'On hold. Work and queued messages are kept.'}
         </p>
         <Button

@@ -15,6 +15,7 @@ import type { Project, ProjectThreadRecord } from './types.js';
    page: a team's notes for one project, and less for what outlives it. */
 const NOTES_CHARS = 6_000;
 const MEMORY_CHARS = 3_000;
+const PLAN_CHARS = 6_000;
 
 /**
  * What DROIDEX keeps for projects outside every checkout, so no branch ever
@@ -30,6 +31,22 @@ export class ProjectFiles {
     const folder = join(this.root, project.id);
     mkdirSync(folder, { recursive: true });
     return folder;
+  }
+
+  /** Where the lead keeps the plan it edits with its ordinary file tools. */
+  planPath(project: Project): string {
+    return join(this.folder(project), 'PLAN.md');
+  }
+
+  /** Whether the lead has written its plan yet. */
+  hasPlan(project: Project): boolean {
+    return existsSync(join(this.root, project.id, 'PLAN.md'));
+  }
+
+  /** The lead's plan file, bounded like the notes handed to every thread. */
+  plan(project: Project): string | undefined {
+    const path = join(this.root, project.id, 'PLAN.md');
+    return existsSync(path) ? readFileSync(path, 'utf8').slice(0, PLAN_CHARS) : undefined;
   }
 
   /** Where a thread keeps its handoff, whether or not it has written one yet. */

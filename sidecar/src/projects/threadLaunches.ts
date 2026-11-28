@@ -185,7 +185,7 @@ export class ThreadLaunches {
     if (!project.threads.includes(thread)) project.threads.push(thread);
     this.membership.set(thread.appSessionId, project);
     if (thread.ownerAppSessionId) this.commit(thread.ownerAppSessionId, project);
-    // Name it before its first turn, so its own plan_set title wins.
+    // Name it before its first turn; the provider may otherwise title it from the opening prompt.
     await this.sessions.rename(thread.appSessionId, thread.title).catch((error: unknown) => {
       console.warn(`Could not name project thread ${thread.appSessionId}:`, error);
     });

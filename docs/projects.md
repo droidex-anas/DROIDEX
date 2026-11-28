@@ -99,12 +99,12 @@ A ledger that cannot be read is reported and left untouched.
 | `project_pause` | Lead only: holds new work and interrupts active threads, leaving the caller running | Returns interrupted ids; records their work for Resume |
 | `project_resume` | Lead only: resumes the project and drains retained reports | Returns ids queued to continue work interrupted by Pause; uncertain deliveries need user review in Projects |
 | `project_guide` | Returns the full lead playbook | Read at the start and after compaction |
-| `project_read` | Reads workspace `memory`, team `notes`, brief, milestone, plan, decisions, to-dos, unread/relevant threads and `sharedFolder` | First call of a project and after restart or compaction; starts no work; clears no unread reports |
+| `project_read` | Reads workspace `memory`, team `notes`, brief, `planFile` and the PLAN.md text, to-dos, unread/relevant threads and `sharedFolder` | First call of a project and after restart or compaction; starts no work; clears no unread reports |
 | `thread_list` | Reads threads, unread, runtime load and to-dos | Starts no work |
 | `thread_read` | Reads replies and `handoffFile`, and durably clears unread; `full: true` reads the latest settled final reply from its transcript | Starts no work; ordinary reads keep bounded ledger previews |
 | `thread_configure` | Sets autonomy or queued launch settings | Running model/effort changes wait for settlement |
 | `thread_stop` | Interrupts and drops queued messages; cancels queued starts | A late refusal cannot restore messages withdrawn by this Stop |
-| `plan_set` | Saves plan, optional title and agreed `brief` (≤2,000 characters) | Lead owns planned/doing/review/done/blocked; ids survive reordering and explicit ids survive renaming |
+| `project_brief` | Saves the agreed `brief` and optional project `title` (brief ≤2,000 characters); a first call creates the project | Starts no work |
 | `project_done` | Records outcome after work is handled | Refuses with unread reports, open to-dos, failed/approval-waiting threads, pending messages and active work; new work reopens it |
 | `todo_add` | Saves a follow-up: `after`, `inMinutes` or absolute ISO `at` | Due after the next report, including failure/interruption, or the reminder time; first trigger wins |
 | `todo_done` | Removes follow-up and pending reminder | A handed-off reminder may still arrive |
@@ -158,7 +158,7 @@ Droid, Claude Code and Devin receive the `droidex-sessions` MCP server; Codex re
 the same tools as deferred dynamic tools in `droidex_sessions`. Twenty run a
 project: `thread_spawn`, `thread_send`, `thread_list`, `thread_read`,
 `thread_configure`, `thread_stop`, `thread_answer`, `thread_approve`,
-`project_guide`, `project_read`, `project_pause`, `project_resume`, `plan_set`,
+`project_guide`, `project_read`, `project_pause`, `project_resume`, `project_brief`,
 `project_done`, `todo_add`, `todo_done`, `note_add`, `note_remove`,
 `memory_add` and `memory_remove`.
 The other five are the [session tools](session-tools.md) for the chats in the
@@ -212,11 +212,10 @@ with `workspaceOf`, so it reads the work where it was done.
 
 **Projects** lists every local project as one row that answers what a person
 asks before opening it: whether it is working or waiting and how long it has
-worked, its name and goal, how far its plan is with the step in hand, and the
-threads working on it. Active projects and finished ones sit under **Active**
+worked, its name and goal, and the threads working on it. Active projects and finished ones sit under **Active**
 and **Done**, and a project waiting on the user comes first with the question
 in one line and **Review** to answer it. With nothing active, the page explains
-a project in a small drawing of a lead and its threads, three steps and a few
+a project in a small drawing of a lead and its threads, three stages and a few
 starting goals, under one **Start a project**. Opening a row opens the
 conversation that leads it with its Agents panel already beside it, and a thread
 on the row opens that thread's chat. Every chat of a project carries the
@@ -332,38 +331,33 @@ slot · 1st**. Cancelling a queued spawn removes its thread and releases its
 reserved checkout. `thread_configure` updates its settings while queued. During opening it refuses
 changes with a retry message; configure it again once it has started.
 
-## The plan
+## The brief and PLAN.md
 
-The main chat keeps a plan with `plan_set`: the steps it means to take,
-optionally grouped under milestones, each one able to name the thread carrying
-it. A chat that is not a project yet becomes one with its first plan, so it can
-plan first and then start a thread for each step. `thread_spawn` takes the step
-it carries, so starting the work links the step to its conversation. The lead
-owns every step’s state: `planned`, `doing`, `review`, `done` or `blocked`,
-independently of whether its linked thread is running. Step ids stay stable
-when steps move; pass the existing `id` when renaming a step. A new explicit
-`id` creates a step, including in the first plan; omitted ids are generated.
-The plan holds at most 60 steps, is stored in the project ledger, and appears
-above the threads wherever the project is read.
+The main chat records the agreement with `project_brief`. Its optional `brief`
+(at most 2,000 characters) is the agreed goal, scope, out of scope, done
+criteria and authority; its optional `title` is a few words for the goal and
+names the project and its main chat in place of the opening prompt. A call must
+carry at least one of them. A chat that is not a project yet becomes one with
+its first `project_brief`, so it can agree the work first and then start
+threads. The tool starts no work.
 
-`plan_set` also takes an optional `brief` (at most 2,000 characters): the
-agreed goal, scope, out of scope, done criteria and authority. `project_read`
-returns it with the current milestone, plan, step notes as decisions, open
-to-dos, unread reports and relevant threads, and with the team notes and the
-workspace's memory, without changing anything. The lead calls it first in a
-project and after restart or compaction, and reads `project_guide` at the start
-and after compaction.
+The lead keeps the plan itself in `PLAN.md` in the project's shared folder,
+using its ordinary file tools. `project_read` returns `sharedFolder`, the
+absolute `planFile` path, and the file's text as `plan` when it exists (`null`
+when it does not, capped at 6,000 characters). It also returns the brief, open
+to-dos, unread reports and relevant threads, the team notes and the workspace's
+memory, without changing anything. The lead calls it first in a project and
+after restart or compaction, keeps `PLAN.md` current as work settles, and reads
+`project_guide` at the start and after compaction.
 
-`plan_set` also takes a `title`: a few words for the goal, which name the
-project and its main chat in place of the opening prompt. Once the goal is
-achieved, the main chat calls `project_done` with what the project achieved.
-It refuses with every outstanding item: unread reports, open to-dos, failed or
-approval-waiting threads, pending messages and active work. Projects then shows
-it as done, with that outcome and how long the project worked. Any work after that
-reopens it: a new thread (including a queued one), a message to a thread, a thread
-starting a turn, or a plan with any step that is not done. Answering a historical question does not
-reopen it. A project records when it started; one from before that shows its
-main chat's start.
+Once the goal is achieved, the main chat calls `project_done` with what the
+project achieved. It refuses with every outstanding item: unread reports, open
+to-dos, failed or approval-waiting threads, pending messages and active work.
+Projects then shows it as done, with that outcome and how long the project
+worked. Any work after that reopens it: a new thread (including a queued one),
+a message to a thread, or a thread starting a turn. Answering a historical
+question does not reopen it. A project records when it started; one from before
+that shows its main chat's start.
 
 ## The Agents panel
 
@@ -378,16 +372,16 @@ threads. A row at rest is one line, its name, its harness and how long ago it
 moved; a row in Working adds a line saying what for. The states come from the
 signals the sidebar reads, a pending approval or question, the session phase and
 the chat's activity digest, so the panel never claims something the app cannot
-back up. The goal's full text and the lead's plan steps are not shown here; the
-Projects page shows the plan's progress.
+back up. The goal's full text and PLAN.md are not shown here; the Projects page
+keeps the overview to the project's state, brief and threads.
 
 The panel opens itself when the chat on screen gets its first thread. After
 that it stays the way the user left it, across reloads and other chats.
 A running or settled thread opens as a tab of the project's bar, its own chat
 with the ordinary composer and Stop, and the Agents panel stays beside it. A
 queued thread has no chat yet, so its row shows its task in the panel. In the
-chat, the threads a turn started render as one card, **Started N threads**,
-with a row for each: its name, its live step and its model, staying visible
+chat, the threads a turn started render as one card, **Started N agents**,
+with a row for each: its name, what it is doing and its model, staying visible
 after the turn folds; a row opens that thread. A project's chat
 reads like a group chat: a thread's report, question or message arrives as that
 thread speaking, with its harness's mark as its face and its name and what it
@@ -398,13 +392,13 @@ approval arrives open. A thread's opening task and a message from a chat
 outside the project fold the same way. Folded and open are one bubble in the
 chat's reading type: opening it grows the bubble in place and holds the
 clicked row still. The lead's own project calls read as what it did, by the
-thread's name (**Messaged** Port the client, **Set the plan** 6 steps;
+thread's name (**Messaged** Port the client, **Set the goal** Port the client;
 `projectToolLabels.ts`), and the prompt rail names who reported for a report
 instead of the notice it was wrapped in. While the main
 chat waits with its turn ended and threads of its own working, its last reply
-says **Waiting for N threads** beside Copy and Fork, naming them on hover. A
-chat started with `reportBack` false gets the same row without a step, and
-opening it opens that chat in the main pane.
+says **Waiting for N agents** beside Copy and Fork, naming them on hover. A
+chat started with `reportBack` false gets the same row as a sidebar chat rather
+than a project thread, and opening it opens that chat in the main pane.
 
 Opening a thread does not stop its siblings. The user's Stop on a thread
 interrupts that thread and drops its queued messages, and cancels a thread it
@@ -463,7 +457,7 @@ Thinking and tool output never enter a report. `thread_read` gives that chat the
 rest: `handoffFile`, the thread's latest replies, up to their first 8,192
 characters each, the
 question it is waiting on and what it is running as, so the chat can look again
-after a compaction or before deciding a step is done. It returns the latest
+after a compaction or before deciding a piece of work is done. It returns the latest
 reply alone unless asked for more. `full: true` reads the latest settled final
 reply from the transcript without truncation. DROIDEX keeps up to ten replies
 for each of the eight settled threads

@@ -16,6 +16,7 @@ export class ProjectInbox {
     private readonly sessions: ProjectPort,
     private readonly persist: () => Promise<void>,
     private readonly isOpen: () => boolean,
+    private readonly hasPlan: (project: Project) => boolean,
   ) {}
 
   forgetRecovery(id: string, project?: Project): boolean {
@@ -176,7 +177,7 @@ export class ProjectInbox {
         text:
           project.wakePending === 'resume'
             ? 'The project resumed. Review retained reports and continue interrupted work.'
-            : 'The team is idle while project work remains. Review the plan and open to-dos, then continue existing threads with thread_send or decide the next work.',
+            : "The team is idle while project work remains. Review PLAN.md in the project's shared folder and the open to-dos, then continue existing threads with thread_send or decide the next work.",
       });
       delete project.wakePending;
     }
@@ -252,9 +253,7 @@ export class ProjectInbox {
     const lead = project.threads.find((thread) => !thread.ownerAppSessionId);
     if (!lead || project.done || this.sessions.get(lead.appSessionId)?.streaming) return;
     const workRemains =
-      project.plan.some((step) => step.state !== 'done') ||
-      project.todos.length > 0 ||
-      project.pending.length > 0;
+      this.hasPlan(project) || project.todos.length > 0 || project.pending.length > 0;
     if (
       !workRemains ||
       project.launching ||

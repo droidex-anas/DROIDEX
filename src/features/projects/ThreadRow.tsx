@@ -121,7 +121,7 @@ function ThreadIdentity({ row }: { row: ThreadRowModel }) {
     <>
       <AccountMark profile={row.droidProfile} />
       {harness && (
-        <span role="img" aria-label={`${PROVIDER_LABELS[harness]} thread`} className="shrink-0">
+        <span role="img" aria-label={`${PROVIDER_LABELS[harness]} agent`} className="shrink-0">
           <ModelIcon provider={PROVIDER_MARKS[harness]} size={14} />
         </span>
       )}

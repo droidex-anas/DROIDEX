@@ -1,6 +1,5 @@
 import type {
   ThreadInput,
-  ProjectStep,
   ProjectDone,
   ProjectTodo as ProjectTodoContract,
   DroidProfile,
@@ -46,8 +45,6 @@ interface ThreadWorkspaceChoice {
 export type ThreadSpawnInput = Omit<ThreadInput, 'cwd' | 'provider' | 'autonomy' | 'droidProfile'> &
   Partial<Pick<ThreadInput, 'provider' | 'autonomy'>> &
   ThreadWorkspaceChoice & {
-    /** The plan step this thread carries, by its number or exact title. */
-    step?: string;
     profile?: 'main' | DroidProfile;
   };
 
@@ -134,9 +131,6 @@ export interface Project {
   done?: ProjectDone;
   launching: number;
   brief?: string;
-  /** Largest assigned plan id, retained when steps are removed. */
-  lastStepId?: number;
-  plan: ProjectStep[];
   todos: ProjectTodo[];
   threads: ProjectThreadRecord[];
   pending: ThreadMessage[];

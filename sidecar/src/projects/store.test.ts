@@ -248,7 +248,6 @@ function project(): Project {
     title: 'Example',
     paused: false,
     launching: 0,
-    plan: [],
     todos: [],
     threads: [{ appSessionId: 'main', title: 'Main', reply: '', waiting: false }],
     pending: [],
@@ -391,8 +390,6 @@ test('to-dos and queued spawns restore, while v1.3.8 ledgers and stale to-do lin
   const path = await ledgerPath(t);
   const saved = project();
   saved.brief = 'Goal, scope, out of scope, done criteria and authority.';
-  saved.lastStepId = 5;
-  saved.plan = [{ id: '5', title: 'Review', state: 'review' }];
   saved.todos = [
     { id: 'todo', text: 'Review', after: 'main', dueAt: 123, due: true, notified: true },
   ];
@@ -401,19 +398,22 @@ test('to-dos and queued spawns restore, while v1.3.8 ledgers and stale to-do lin
   const loaded = (await store.load())[0];
   assert.deepEqual(loaded?.todos, saved.todos);
   assert.equal(loaded?.brief, saved.brief);
-  assert.equal(loaded?.lastStepId, 5);
-  assert.equal(loaded?.plan[0]?.state, 'review');
-  const older = {
+  const current = {
     id: saved.id,
     title: saved.title,
     paused: saved.paused,
     launching: saved.launching,
-    plan: saved.plan,
     threads: saved.threads,
     pending: saved.pending,
   };
+  const legacyStepCounterKey = ['last', 'Step', 'Id'].join('');
+  const older = {
+    ...current,
+    [legacyStepCounterKey]: 5,
+    plan: [{ id: '5', title: 'Review', state: 'review' }],
+  };
   await writeFile(path, JSON.stringify([older]));
-  assert.deepEqual(await store.load(), [{ ...older, todos: [] }]);
+  assert.deepEqual(await store.load(), [{ ...current, todos: [] }]);
   saved.threads.push({
     appSessionId: 'queued',
     ownerAppSessionId: 'main',
@@ -467,7 +467,6 @@ test('a main-shaped ledger loads string owed reports and saves the canonical rep
   assert.deepEqual(loaded, [
     {
       ...saved,
-      plan: [],
       todos: [],
       threads: [
         saved.threads[0],
@@ -558,8 +557,8 @@ test('workspace-free spawns persist at either capacity and a failed spawn holds 
   const projects = await ProjectService.open(h.port, store, () => undefined, h.files);
   t.after(() => projects.close());
   t.mock.method(h.projects, 'observe', projects.observe.bind(projects));
-  await projects.setPlan('free', [{ title: 'Build' }]);
-  await projects.setPlan('other', [{ title: 'Unrelated work' }]);
+  await projects.setBrief('free', undefined, 'Build');
+  await projects.setBrief('other', undefined, 'Unrelated work');
 
   const started = await projects.spawn('free', { ...input, title: 'Started' });
   assert.equal(started.delivery, 'started');

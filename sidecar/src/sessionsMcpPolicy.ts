@@ -22,7 +22,7 @@ const TOOL_TITLES = new Map([
   ['memory_remove', 'Remove from DROIDEX workspace memory'],
   ['thread_configure', 'Adjust a DROIDEX thread'],
   ['thread_stop', 'Stop a DROIDEX thread'],
-  ['plan_set', 'Update the DROIDEX project plan'],
+  ['project_brief', 'Set the DROIDEX project brief'],
   ['project_done', 'Mark the DROIDEX project done'],
   ['factory_usage', 'Read Factory account usage'],
   ['session_list', 'List DROIDEX chats'],
@@ -59,7 +59,7 @@ const ALWAYS_ALLOWED = new Set([
   'memory_remove',
   'thread_configure',
   'thread_stop',
-  'plan_set',
+  'project_brief',
   'project_done',
   'factory_usage',
   'session_list',
@@ -85,14 +85,8 @@ export function sessionsToolDisplay(
       detail: firstLine('prompt'),
     };
   }
-  if (name === 'plan_set') {
-    const count = Array.isArray(input.steps) ? input.steps.length : 0;
-    return {
-      title,
-      detail: [firstLine('title'), `${String(count)} ${count === 1 ? 'step' : 'steps'}`]
-        .filter(Boolean)
-        .join(' · '),
-    };
+  if (name === 'project_brief') {
+    return { title, detail: [firstLine('title'), firstLine('brief')].filter(Boolean).join(' · ') };
   }
   const detail =
     firstLine('text') ||

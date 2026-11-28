@@ -63,12 +63,6 @@ const spawnInput = z.object({
     .max(200)
     .optional()
     .describe('Commit, branch or tag the worktree starts from. HEAD when omitted.'),
-  step: z
-    .string()
-    .min(1)
-    .max(200)
-    .optional()
-    .describe('Threads only. The plan step it carries, by number or exact title.'),
 });
 
 export function threadSpawnTool(appSessionId: () => string) {
@@ -124,7 +118,6 @@ export function threadSpawnTool(appSessionId: () => string) {
         ...(started.reuseNote ? { reuseNote: started.reuseNote } : {}),
         ...(started.cwd ? { cwd: started.cwd } : {}),
         ...(started.branch ? { branch: started.branch } : {}),
-        ...(started.step ? { step: started.step } : {}),
         note:
           started.delivery === 'queued'
             ? 'Queued to start. Reports will arrive here after it runs; do not respawn it.'

@@ -104,7 +104,7 @@ function ThreadMessage({
           <MessageSquareText className="size-icon-sm text-muted" />
         )
       }
-      markLabel={provider ? `${PROVIDER_LABELS[provider]} thread` : 'Thread'}
+      markLabel={provider ? `${PROVIDER_LABELS[provider]} agent` : 'Agent'}
       head={
         <>
           <span className="truncate text-primary">{from.name}</span>

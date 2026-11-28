@@ -2,7 +2,7 @@ import type { ToolCallLabel } from '../../lib/tools';
 import { messagePreview } from './threadNotices';
 
 /* How the app's own project and chat tools read in a transcript: what the
-   agent did and to which thread or chat by name, in place of a tool name, an
+   agent did and to which agent or chat by name, in place of a tool name, an
    argument name and an id. */
 
 type Wording = readonly [verb: string, liveVerb: string];
@@ -21,7 +21,7 @@ const ON_A_CONVERSATION: Readonly<Record<string, Wording>> = {
 
 // Tools that say something worth reading, and the argument that holds it.
 const WITH_TEXT: Readonly<Record<string, readonly [...Wording, argument: string]>> = {
-  thread_spawn: ['Started thread', 'Starting thread', 'title'],
+  thread_spawn: ['Started agent', 'Starting agent', 'title'],
   todo_add: ['Added to-do', 'Adding to-do', 'text'],
   note_add: ['Noted', 'Noting', 'text'],
   memory_add: ['Remembered', 'Remembering', 'text'],
@@ -33,7 +33,7 @@ const PLAIN: Readonly<Record<string, Wording>> = {
   project_guide: ['Read the lead guide', 'Reading the lead guide'],
   project_pause: ['Held the project', 'Holding the project'],
   project_resume: ['Resumed the project', 'Resuming the project'],
-  thread_list: ['Checked threads', 'Checking threads'],
+  thread_list: ['Checked agents', 'Checking agents'],
   todo_done: ['Closed to-do', 'Closing to-do'],
   note_remove: ['Removed note', 'Removing note'],
   memory_remove: ['Forgot', 'Forgetting'],
@@ -63,20 +63,20 @@ export function projectToolLabel(
     object,
     objectKind: object ? 'text' : 'none',
   });
-  if (tool === 'plan_set') {
-    const steps = Array.isArray(values.steps) ? values.steps.length : 0;
+  if (tool === 'project_brief') {
+    const title = values.title;
     return label(
-      ['Set the plan', 'Setting the plan'],
-      steps === 1 ? '1 step' : `${String(steps)} steps`,
+      ['Set the goal', 'Setting the goal'],
+      typeof title === 'string' ? messagePreview(title) : '',
     );
   }
   if (tool === 'thread_approve') {
     const wording: Wording =
       values.decision === 'deny' ? ['Denied', 'Denying'] : ['Approved', 'Approving'];
-    return label(wording, conversationTitle || 'a thread');
+    return label(wording, conversationTitle || 'an agent');
   }
   if (Object.hasOwn(ON_A_CONVERSATION, tool)) {
-    const fallback = tool.startsWith('session_') ? 'a chat' : 'a thread';
+    const fallback = tool.startsWith('session_') ? 'a chat' : 'an agent';
     return label(ON_A_CONVERSATION[tool], conversationTitle || fallback);
   }
   if (Object.hasOwn(WITH_TEXT, tool)) {

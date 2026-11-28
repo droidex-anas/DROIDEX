@@ -15,10 +15,6 @@ export const LEDGER_LIMITS = {
   /** A project's or a thread's title. */
   title: 120,
   brief: 2_000,
-  planSteps: 60,
-  stepTitle: 200,
-  stepMilestone: 80,
-  stepNote: 400,
   todos: 40,
   todoText: 400,
   /** What a finished project achieved, in the lead's words. */
@@ -114,23 +110,7 @@ const project = z
       .strict()
       .optional(),
     launching: z.number().int().min(0),
-    lastStepId: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     brief: z.string().max(LEDGER_LIMITS.brief).optional(),
-    plan: z
-      .array(
-        z
-          .object({
-            id,
-            title: z.string().min(1).max(LEDGER_LIMITS.stepTitle),
-            milestone: z.string().max(LEDGER_LIMITS.stepMilestone).optional(),
-            state: z.enum(['planned', 'doing', 'review', 'done', 'blocked']).optional(),
-            threadAppSessionId: id.optional(),
-            note: z.string().max(LEDGER_LIMITS.stepNote).optional(),
-          })
-          .strict(),
-      )
-      .max(LEDGER_LIMITS.planSteps)
-      .optional(),
     todos: z
       .array(
         z
@@ -206,6 +186,17 @@ const project = z
   })
   .strict();
 const ledger = z.array(project);
+const ledgerWithLegacyPlan = z.array(
+  z.preprocess((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+    const current = { ...(entry as Record<string, unknown>) };
+    // Ledgers written before the plan moved to PLAN.md carry these fields, and
+    // the strict schema would otherwise refuse every project in them.
+    Reflect.deleteProperty(current, 'plan');
+    Reflect.deleteProperty(current, 'lastStepId');
+    return current;
+  }, project),
+);
 // The backstop on the ledger's size, since no count bounds its projects or threads.
 const MAX_BYTES = 8 * 1024 * 1024;
 /* What keeps the ledger short of that backstop, which refuses the save and so
@@ -261,9 +252,7 @@ export class ProjectStore implements ProjectPersistence {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
       throw error;
     }
-    const projects: Project[] = ledger
-      .parse(JSON.parse(raw))
-      .map((entry) => ({ ...entry, plan: entry.plan ?? [] }));
+    const projects: Project[] = ledgerWithLegacyPlan.parse(JSON.parse(raw));
     validateLedger(projects);
     return projects;
   }
@@ -271,7 +260,7 @@ export class ProjectStore implements ProjectPersistence {
   async save(projects: Project[]): Promise<void> {
     const json = JSON.stringify(projects);
     if (Buffer.byteLength(json) > MAX_BYTES) throw new Error('Project ledger exceeds 8 MiB.');
-    validateLedger(ledger.parse(projects).map((entry) => ({ ...entry, plan: entry.plan ?? [] })));
+    validateLedger(ledger.parse(projects));
     // The failing caller sees the rejection; the next write can repair the ledger.
     const next = this.writing.catch(() => undefined).then(() => this.write(json));
     this.writing = next;

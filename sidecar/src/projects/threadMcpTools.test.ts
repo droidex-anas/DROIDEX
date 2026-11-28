@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   deferred,
@@ -32,7 +33,6 @@ const recovered: Project = {
   title: 'Build',
   paused: false,
   launching: 0,
-  plan: [],
   todos: [],
   pending: [],
   threads: [
@@ -272,16 +272,14 @@ test('thread_spawn reports a real queued start with its position and a matching-
   assert.deepEqual(waiting.runtimeLoad, { live: 20, limit: 20 });
 });
 
-test('cancelling a queued spawn removes its thread, plan link and reserved checkout', async (t) => {
+test('cancelling a queued spawn removes its thread and reserved checkout', async (t) => {
   const repository = await gitRepository(t);
   const h = await harness(t);
   h.sessions.set('ordinary', summary('ordinary', { ...input, cwd: repository }));
-  await h.projects.setPlan('ordinary', [{ title: 'Parser' }]);
   h.state.capacity = 'busy';
   const queued = await h.projects.spawn('ordinary', {
     ...input,
     title: 'Parser',
-    step: '1',
     workspace: 'worktree',
   });
   assert.equal(queued.delivery, 'queued');
@@ -300,7 +298,6 @@ test('cancelling a queued spawn removes its thread, plan link and reserved check
     h.projects.list()[0]?.threads.some((thread) => thread.appSessionId === queued.appSessionId),
     false,
   );
-  assert.equal(h.state.saved[0]?.plan[0]?.threadAppSessionId, undefined);
   const sent = await call('ordinary', 'thread_send', {
     threadId: queued.appSessionId,
     text: 'Continue',
@@ -439,46 +436,28 @@ test('thread_read full returns the settled transcript reply whole while a new tu
   assert.equal(h.launched.length, 0);
 });
 
-test('project_read recovers the agreement and lead-owned progress without clearing unread', async (t) => {
+test('project_read recovers the agreement and PLAN.md without clearing unread', async (t) => {
   const saved = structuredClone(recovered);
   saved.threads[1].unread = true;
   const h = await harness(t, [saved], false);
   registerProjectService(Promise.resolve(h.projects));
   const brief =
     'Goal: parser. Scope: config. Out of scope: UI. Done: checks pass. Authority: implement only.';
-  await call('lead0000-main', 'plan_set', {
-    brief,
-    steps: [
-      { title: 'Investigate', milestone: 'Parser', state: 'done', note: 'Use the current format.' },
-      { title: 'Implement', milestone: 'Parser', state: 'review', threadId: 'worker00-a' },
-    ],
-  });
-  const plan = h.state.saved[0]?.plan;
-  assert.ok(plan);
-  await call('lead0000-main', 'plan_set', {
-    steps: [
-      { id: plan[1].id, title: 'Review parser', state: 'review', threadId: 'worker00-a' },
-      { id: plan[0].id, title: 'Investigate', state: 'done', note: 'Use the current format.' },
-    ],
-  });
+  assert.deepEqual(await call('lead0000-main', 'project_brief', { brief }), { ok: true });
   const { note } = await call('worker00-alpha', 'note_add', { text: 'Tests: npm test' });
+  const missing = await call('lead0000-main', 'project_read');
+  assert.equal(missing.plan, null);
+  const planText = '# Plan\n\n- [ ] Investigate\n- [ ] Implement\n';
+  await writeFile(String(missing.planFile), planText);
   const read = await call('lead0000-main', 'project_read');
   assert.deepEqual(read.notes, [note]);
   assert.equal(read.brief, brief);
+  assert.equal(read.planFile, missing.planFile);
+  assert.equal(read.plan, planText);
+  await writeFile(String(missing.planFile), 'x'.repeat(6_001));
+  assert.equal((await call('lead0000-main', 'project_read')).plan, 'x'.repeat(6_000));
   assert.deepEqual(read.unreadThreads, ['worker00-alpha']);
-  assert.deepEqual(read.decisions, [{ stepId: plan[0].id, note: 'Use the current format.' }]);
-  assert.deepEqual(
-    h.state.saved[0]?.plan.map((step) => [step.id, step.state]),
-    [
-      [plan[1].id, 'review'],
-      [plan[0].id, 'done'],
-    ],
-  );
   assert.equal(h.state.saved[0]?.threads[1]?.unread, true);
-  await call('lead0000-main', 'plan_set', { steps: [] });
-  await call('lead0000-main', 'plan_set', { steps: [{ title: 'Ship' }] });
-  assert.notEqual(h.state.saved[0]?.plan[0]?.id, plan[0].id);
-  assert.notEqual(h.state.saved[0]?.plan[0]?.id, plan[1].id);
   assert.equal((await call('lead0000-main', 'project_guide')).guide, PROJECT_LEAD_GUIDE);
   assert.equal(h.sent.length, 0);
 });
@@ -707,70 +686,25 @@ test('a full read acknowledges the reply it returned when a newer reply arrives 
   assert.equal(h.projects.listThreads('lead0000-main').threads[0].unread, true);
 });
 
-test('a first plan can name its step ids and mix new explicit ids with generated ones', async (t) => {
-  const h = await harness(t, [], false);
-  const { main } = await h.root();
+test('project_brief refuses an empty call and starts no work', async (t) => {
+  const h = await ordinaryChat(t);
   registerProjectService(Promise.resolve(h.projects));
-  const first = await call(main, 'plan_set', { steps: [{ id: 'write', title: 'Write' }] });
-  assert.equal(first.ok, true);
-  const next = await call(main, 'plan_set', {
-    steps: [
-      { id: 'write', title: 'Revise', state: 'doing' },
-      { title: 'Check' },
-      { id: '1', title: 'Ship' },
-    ],
-  });
-  assert.equal(next.ok, true);
-  const plan = h.state.saved[0].plan;
-  assert.deepEqual(
-    plan.map((step) => step.id),
-    ['write', '2', '1'],
-  );
-  assert.equal(plan[0].title, 'Revise');
+  const rejected = await call('ordinary', 'project_brief');
+  assert.equal(rejected.ok, false);
+  assert.match(String(rejected.error), /title, a brief, or both/);
+  assert.deepEqual(h.projects.list(), []);
+  assert.deepEqual(h.state.saved, []);
+  assert.equal(h.launched.length, 0);
 });
 
-for (const scenario of ['first save', 'replacement']) {
-  test(`plan_set with duplicate step ids leaves chat and project unchanged on ${scenario}`, async (t) => {
-    const h = await ordinaryChat(t);
-    const main = 'ordinary';
-    registerProjectService(Promise.resolve(h.projects));
-    if (scenario === 'replacement') {
-      const first = await call(main, 'plan_set', {
-        title: 'Existing project',
-        brief: 'Keep this brief.',
-        steps: [{ id: '1', title: 'Keep this step', state: 'doing' }],
-      });
-      assert.equal(first.ok, true);
-    }
-
-    const snapshot = () => ({
-      chatTitle: h.sessions.get(main)?.title,
-      projects: h.projects.list(),
-      ledger: h.state.saved,
-    });
-    const before = structuredClone(snapshot());
-    const rejected = await call(main, 'plan_set', {
-      title: 'Rejected title',
-      brief: 'Rejected brief',
-      steps: [
-        { id: '1', title: 'A' },
-        { id: '1', title: 'B' },
-      ],
-    });
-    assert.equal(rejected.ok, false);
-    assert.match(String(rejected.error), /Plan step id "1" appears more than once/);
-    assert.deepEqual(snapshot(), before);
-  });
-}
-
-test('plan_set does not adopt a chat if the provider refuses its rename', async (t) => {
+test('project_brief does not adopt a chat if the provider refuses its rename', async (t) => {
   const h = await ordinaryChat(t);
   registerProjectService(Promise.resolve(h.projects));
   h.port.rename = () => Promise.reject(new Error('Rename refused'));
 
-  const result = await call('ordinary', 'plan_set', {
+  const result = await call('ordinary', 'project_brief', {
     title: 'New project',
-    steps: [{ title: 'Ship' }],
+    brief: 'Ship the parser.',
   });
   assert.equal(result.ok, false);
   assert.match(String(result.error), /Rename refused/);
@@ -778,7 +712,7 @@ test('plan_set does not adopt a chat if the provider refuses its rename', async 
   assert.deepEqual(h.state.saved, []);
 });
 
-test('plan_set keeps step identities established while a chat rename was pending', async (t) => {
+test('project_brief keeps one project when a chat rename is pending', async (t) => {
   const h = await ordinaryChat(t);
   const main = 'ordinary';
   registerProjectService(Promise.resolve(h.projects));
@@ -791,17 +725,15 @@ test('plan_set keeps step identities established while a chat rename was pending
     await rename(...args);
   };
 
-  const named = call(main, 'plan_set', { title: 'Release', steps: [{ title: 'Ship' }] });
+  const named = call(main, 'project_brief', { title: 'Release', brief: 'Named brief.' });
   await renaming.promise;
-  const concurrent = await call(main, 'plan_set', {
-    steps: [{ id: '7', title: 'Ship', state: 'doing' }],
-  });
+  const concurrent = await call(main, 'project_brief', { brief: 'Concurrent brief.' });
   assert.equal(concurrent.ok, true);
   release.resolve();
   assert.equal((await named).ok, true);
   assert.equal(h.state.saved.length, 1);
   assert.equal(h.state.saved[0]?.title, 'Release');
-  assert.deepEqual(h.state.saved[0]?.plan, [{ id: '7', title: 'Ship', state: 'doing' }]);
+  assert.equal(h.state.saved[0]?.brief, 'Named brief.');
 });
 
 test("the lead's instructions and guide name only tools the lead has", () => {

@@ -31,7 +31,6 @@ const project: ProjectView = {
   title: 'Build',
   paused: false,
   launching: 0,
-  plan: [{ id: '1', title: 'Port the client', threadAppSessionId: 'worker' }],
   todos: [],
   runtimeLoad: { live: 0, limit: 20 },
   threads: [
@@ -96,7 +95,6 @@ test('queued threads, wait reasons, load and due to-dos cross the bridge togethe
     assert.equal(wire({ type: 'projects.snapshot', projects: [malformed] }), null);
   }
   snapshot.brief = 'Agreed goal and authority';
-  snapshot.plan[0].state = 'review';
   snapshot.threads[1].state = 'approval';
   snapshot.threads[1].approval = { requestId: 'request', summary: 'Run checks' };
   snapshot.threads[1].resetsAt = 123;
@@ -205,7 +203,7 @@ test('a message from another chat renders as a notice naming that chat, not a us
 test("the app's own tools read as what the agent did, by the thread's name", () => {
   // The harness that ran the call decides how the tool name is namespaced.
   assert.equal(sessionToolName('droidex-sessions___thread_stop'), 'thread_stop');
-  assert.equal(sessionToolName('mcp__droidex-sessions__plan_set'), 'plan_set');
+  assert.equal(sessionToolName('mcp__droidex-sessions__project_brief'), 'project_brief');
   assert.equal(sessionToolName('Read'), undefined);
 
   const sent = projectToolLabel('thread_send', { threadId: 'abc', text: 'Rebase.' }, 'Port client');
@@ -214,8 +212,11 @@ test("the app's own tools read as what the agent did, by the thread's name", () 
     ['Messaged', 'Messaging', 'Port client'],
   );
   // A thread this window does not know still reads as a sentence.
-  assert.equal(projectToolLabel('thread_stop', { threadId: 'abc' }, '')?.object, 'a thread');
-  assert.equal(projectToolLabel('plan_set', { steps: [{}, {}] }, '')?.object, '2 steps');
+  assert.equal(projectToolLabel('thread_stop', { threadId: 'abc' }, '')?.object, 'an agent');
+  assert.equal(
+    projectToolLabel('project_brief', { title: 'Port client' }, '')?.object,
+    'Port client',
+  );
   assert.equal(projectToolLabel('thread_approve', { decision: 'deny' }, 'Port')?.verb, 'Denied');
   assert.equal(projectToolLabel('note_add', { text: 'Tests need Node 22.' }, '')?.verb, 'Noted');
   // What the agent wrote reads as plain text on the one line a row has.
@@ -348,7 +349,6 @@ test('Alt account labels remain visible from queued spawn through the live threa
 test('a project reads its lead: working before any thread, and idle threads are not settled', () => {
   const lead = {
     ...project,
-    plan: [],
     threads: project.threads.filter((thread) => !thread.ownerAppSessionId),
   };
   const signals = { sessions: { main: session('main') }, attention: () => null, digests: {} };
@@ -410,7 +410,6 @@ test('authority framing follows validated ownership and reports stay data', () =
     title: 'Project',
     paused: false,
     launching: 0,
-    plan: [],
     todos: [],
     threads: [
       { appSessionId: 'main', title: 'Main', reply: '', waiting: false },

@@ -26,7 +26,7 @@ const FREE = [
   'memory_remove',
   'thread_configure',
   'thread_stop',
-  'plan_set',
+  'project_brief',
   'project_done',
   'factory_usage',
   'session_list',
@@ -119,14 +119,13 @@ test('session-tool approval cards show the task first line instead of the raw br
     });
   }
   assert.deepEqual(
-    sessionsToolDisplay(SESSIONS_MCP_SERVER_NAME, 'plan_set', {
+    sessionsToolDisplay(SESSIONS_MCP_SERVER_NAME, 'project_brief', {
       title: 'Launch',
       brief: 'Raw brief',
-      steps: [{ title: 'Write' }],
     }),
     {
-      title: 'Update the DROIDEX project plan',
-      detail: 'Launch · 1 step',
+      title: 'Set the DROIDEX project brief',
+      detail: 'Launch · Raw brief',
     },
   );
   assert.equal(sessionsToolDisplay('external', 'thread_spawn', input), null);

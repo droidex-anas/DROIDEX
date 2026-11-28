@@ -51,7 +51,7 @@ export function ThreadsWaiting({ appSessionId }: { appSessionId: string }) {
           className="h-2.5 w-2.5 motion-safe:animate-spin-slow text-muted"
         />
         <span className="shimmer-text shimmer-slow">
-          Waiting for {plural(names.length, 'thread', 'threads')}
+          Waiting for {plural(names.length, 'agent', 'agents')}
         </span>
       </span>
     </Tooltip>

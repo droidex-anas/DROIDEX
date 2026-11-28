@@ -162,7 +162,7 @@ function ProjectStanding({ entry: { project, pulse } }: { entry: ProjectBoardEnt
   const time = working ? liveWorkTime(workedMs) : workedLabel(workedMs);
   return (
     <span
-      title="Time the lead and its threads have spent working. Idle time never counts."
+      title="Time the lead and its agents have spent working. Idle time never counts."
       className="ml-2 flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-surface pl-2 pr-2.5"
     >
       {pulse.live ? (
@@ -357,7 +357,7 @@ function AddConversation({
         variant="ghost"
         size="sm"
         icon={Plus}
-        aria-label="Open another thread"
+        aria-label="Open another agent"
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={rows.length === 0}
@@ -371,7 +371,7 @@ function AddConversation({
           setOpen(false);
         }}
         anchorRef={triggerRef}
-        label="Open a thread"
+        label="Open an agent"
         width={288}
       >
         {rows.map((row) => (

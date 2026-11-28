@@ -43,7 +43,7 @@ const doneInput = z.object({
     .describe("What the project achieved, in one or two sentences in the user's words."),
 });
 
-const planInput = z.object({
+const briefInput = z.object({
   brief: z
     .string()
     .trim()
@@ -59,47 +59,8 @@ const planInput = z.object({
     .max(LEDGER_LIMITS.title)
     .optional()
     .describe(
-      "The project's name: a few words for its goal, never the user's opening prompt. Set it with the first plan; it names this chat too.",
+      "The project's name: a few words for its goal, never the user's opening prompt. It names this chat too.",
     ),
-  steps: z
-    .array(
-      z.object({
-        id: z
-          .string()
-          .min(1)
-          .max(200)
-          .optional()
-          .describe('Step id; a new id creates a step. Retain it when renaming or reordering.'),
-        title: z
-          .string()
-          .trim()
-          .min(1)
-          .max(LEDGER_LIMITS.stepTitle)
-          .describe("One concrete piece of work, in the user's words."),
-        milestone: z
-          .string()
-          .trim()
-          .max(LEDGER_LIMITS.stepMilestone)
-          .optional()
-          .describe('Optional heading for a run of steps.'),
-        state: z
-          .enum(['planned', 'doing', 'review', 'done', 'blocked'])
-          .optional()
-          .describe(
-            "Your assessment of progress, independent of the linked thread's runtime state.",
-          ),
-        threadId: threadId
-          .optional()
-          .describe('Id of a thread of this chat that carries the step.'),
-        note: z
-          .string()
-          .trim()
-          .max(LEDGER_LIMITS.stepNote)
-          .optional()
-          .describe('What finishing it means, or what it waits on.'),
-      }),
-    )
-    .max(LEDGER_LIMITS.planSteps),
 });
 
 const readInput = z.object({
@@ -203,7 +164,7 @@ export function threadTools(appSessionId: () => string) {
     ),
     tool(
       'project_read',
-      "Read where the project stands: memory (what earlier projects recorded about this workspace), notes (what this project's agents left each other), the agreed brief, current milestone, plan, decisions, open to-dos, unread and relevant threads, and sharedFolder, where threads keep their handoff files. First call of a project, and after restart or compaction. Starts no work; clears nothing.",
+      "Read where the project stands: memory (what earlier projects recorded about this workspace), notes (what this project's agents left each other), the agreed brief, planFile and the PLAN.md text when it exists, open to-dos, unread and relevant threads, and sharedFolder, where threads keep their handoff files. First call of a project, and after restart or compaction. Starts no work; clears nothing.",
       {},
       safeTool(async () => {
         const projects = await requireProjectService();
@@ -372,21 +333,13 @@ export function threadTools(appSessionId: () => string) {
       }),
     ),
     tool(
-      'plan_set',
-      "Replace the lead's plan (at most 60 steps) and optionally its agreed brief and title. Step ids stay stable; retain id when renaming. You own step states: planned, doing, review, done, blocked. A first nonempty plan creates a project. Starts no work.",
-      planInput.shape,
-      safeTool(async (input: z.infer<typeof planInput>) => {
+      'project_brief',
+      "Set the project's agreed brief and optionally its title; pass at least one. A first call creates a project. Starts no work.",
+      briefInput.shape,
+      safeTool(async (input: z.infer<typeof briefInput>) => {
         const projects = await requireProjectService();
-        const stepCount = await projects.setPlan(
-          appSessionId(),
-          input.steps.map(({ threadId, ...step }) => ({
-            ...step,
-            ...(threadId ? { threadAppSessionId: threadId } : {}),
-          })),
-          input.title,
-          input.brief,
-        );
-        return jsonResult({ ok: true, stepCount });
+        await projects.setBrief(appSessionId(), input.title, input.brief);
+        return jsonResult({ ok: true });
       }),
     ),
     tool(

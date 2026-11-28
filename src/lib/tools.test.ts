@@ -151,7 +151,7 @@ test('a tool with no card keeps its own name instead of borrowing a verb', () =>
   // A long load says how many, and from where, instead of a list cut short.
   const many = describeToolCall('ToolSearch', {
     query:
-      'select:droidex-sessions___plan_set,droidex-sessions___todo_add,droidex-sessions___thread_spawn,droidex-sessions___thread_read',
+      'select:droidex-sessions___project_brief,droidex-sessions___todo_add,droidex-sessions___thread_spawn,droidex-sessions___thread_read',
   });
   assert.deepEqual([many.object, many.source], ['4 tools', 'droidex sessions']);
   // A real codebase search still reads as one: it carries a pattern.

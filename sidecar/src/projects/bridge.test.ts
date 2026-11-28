@@ -63,7 +63,6 @@ test('Resume succeeds after Stop fills the inbox and leaves unread threads disco
     title: 'Example',
     paused: false,
     launching: 0,
-    plan: [],
     todos: [],
     pending: [],
     threads: [
@@ -115,7 +114,6 @@ test('Resume bounds its recovery reminder for 70 unread threads with maximal tit
     title: 'Example',
     paused: true,
     launching: 0,
-    plan: [],
     todos: [],
     pending: [],
     threads: [{ appSessionId: 'main', title: 'Main', reply: '', waiting: false }, ...threads],

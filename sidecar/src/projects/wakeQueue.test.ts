@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import {
@@ -800,12 +801,12 @@ test('the delivery loop guard allows a large team to report before holding a rep
   assert.match(error, /delivery loop exceeded 360 deliveries in 5 minutes for 120 threads/);
 });
 
-test('a restart durably wakes an idle team with unfinished plan work once', async (t) => {
+test('a restart durably wakes an idle team with unfinished work once', async (t) => {
   const state = project();
   state.threads.push({ ...state.threads[1], appSessionId: 'child', ownerAppSessionId: 'worker' });
   state.pending = [{ ...message('child-report', 'worker'), from: 'child' }];
-  state.plan = [{ id: 'step', title: 'Implement parser', state: 'doing' }];
   const h = await harness(t, [state], false);
+  writeFileSync(h.files.planPath(state), '# Plan\n\n- [ ] Implement parser\n');
   h.sessions.set('main', summary('main'));
   h.sessions.set('worker', summary('worker'));
   h.sessions.set('child', summary('child'));

@@ -87,7 +87,7 @@ export class CodexToolBridge {
         // The only text the model sees before it looks a deferred tool up.
         description:
           server.name === SESSIONS_MCP_SERVER_NAME
-            ? "DROIDEX app tools: start chats and threads, keep a project plan, and list, read, message, stop or settle the chats in the user's sidebar, including what needs the user."
+            ? "DROIDEX app tools: start chats and threads, record the project brief, and list, read, message, stop or settle the chats in the user's sidebar, including what needs the user."
             : server.name === CANVAS_MCP_SERVER_NAME
               ? 'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas, create named frames, write complete files, inspect builds, arrange frames, annotate the board, and read or apply design systems.'
               : 'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.',

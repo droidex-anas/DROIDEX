@@ -19,7 +19,7 @@ import { useThreadSignals } from './useProjectBoard';
    it has no thread row to follow. */
 
 const WORDS = {
-  thread: { starting: 'Starting thread', started: 'Thread', openTitle: 'Open this thread' },
+  thread: { starting: 'Starting agent', started: 'Agent', openTitle: 'Open this agent' },
   chat: { starting: 'Starting chat', started: 'Chat', openTitle: 'Open this chat' },
 } as const;
 
@@ -139,10 +139,10 @@ export function ThreadSpawnLine({
   );
 }
 
-/** "3 threads", or "2 chats" when none reports back; a mix is conversations. */
+/** "3 agents", or "2 chats" when none reports back; a mix is conversations. */
 function startedCount(spawns: readonly ThreadSpawn[]): string {
   const kinds = spawns.map(({ call, result }) => spawnKind(call, spawnedThread(result?.text)));
-  if (kinds.every((kind) => kind === 'thread')) return plural(spawns.length, 'thread', 'threads');
+  if (kinds.every((kind) => kind === 'thread')) return plural(spawns.length, 'agent', 'agents');
   if (kinds.every((kind) => kind === 'chat')) return plural(spawns.length, 'chat', 'chats');
   return plural(spawns.length, 'conversation', 'conversations');
 }

@@ -36,7 +36,6 @@ const PROJECT: ProjectView = {
   title: 'Payments v3',
   paused: true,
   launching: 0,
-  plan: [],
   todos: [],
   runtimeLoad: { live: 0, limit: 12 },
   threads: [

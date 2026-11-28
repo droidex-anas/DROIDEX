@@ -7,18 +7,17 @@ import { formatRelativeTime } from '../../lib/time';
 import { resolveNewChatCwd, workspaceName } from '../../lib/workspaces';
 import { ProjectAsk } from './ProjectAsk';
 import { restingStatus } from './projectBoard';
-import { PlanMeter } from './ProjectPlan';
 import { ProjectsBetaNote } from './ProjectsBetaNote';
 import { ProjectsEmpty } from './ProjectsEmpty';
-import { currentStep, finishedSteps, threadGroups } from './threadBoard';
+import { threadGroups } from './threadBoard';
 import { projectWorkedMs, workedLabel } from './threadGreeting';
 import { ThreadMark } from './ThreadRow';
 import { useProjectBoard, type ProjectBoardEntry } from './useProjectBoard';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 
 /* Projects: every project on one page, each answering what a person asks of
-   it before opening it: what it is for, how long it has run, where its plan
-   stands, who is working on it, and whether it is waiting on them. A project
+   it before opening it: what it is for, how long it has run, who is working
+   on it, and whether it is waiting on them. A project
    is its conversations, so opening one opens its lead's chat, and each thread
    on a row opens that thread's. */
 
@@ -243,20 +242,6 @@ function ProjectCard({
             </span>
           )}
         </span>
-        {project.plan.length > 0 && (
-          <span className="w-56 shrink-0">
-            <span className="flex items-baseline justify-between text-caption text-muted">
-              <span>Plan</span>
-              <span className="tabular-nums">
-                {finishedSteps(project.plan)} of {project.plan.length} steps
-              </span>
-            </span>
-            <PlanMeter plan={project.plan} />
-            <span className="mt-2 block truncate text-body text-secondary">
-              {currentStep(project.plan)?.title ?? 'Every step is done'}
-            </span>
-          </span>
-        )}
       </button>
       <div className="flex items-center gap-1.5 px-5 pb-4">
         {rows.slice(0, THREADS_SHOWN).map((row) => (

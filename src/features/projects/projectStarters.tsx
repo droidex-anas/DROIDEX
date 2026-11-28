@@ -21,8 +21,8 @@ export const PROJECT_STARTERS: readonly Starter[] = [
   },
   {
     label: 'Clear the bug list',
-    hint: 'one thread for each bug',
-    prompt: 'Fix each of these bugs in its own thread, then tell me what changed: ',
+    hint: 'one agent for each bug',
+    prompt: 'Fix each of these bugs with its own agent, then tell me what changed: ',
     sketch: (
       <span className="flex gap-1.5">
         {[INK, MARK, INK].map((tone, index) => (

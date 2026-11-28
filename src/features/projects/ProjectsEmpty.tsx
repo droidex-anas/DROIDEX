@@ -55,7 +55,7 @@ export function ProjectsEmpty({
       <ProjectCrew />
       <h2 className="mt-8 text-title text-primary">One chat, one goal</h2>
       <p className="mx-auto mt-2 max-w-md text-pretty text-body-lg text-muted">
-        A project is a chat that leads the work. Give it a goal once, and it plans the steps, hands
+        A project is a chat that leads the work. Give it a goal once, and it writes the plan, hands
         out the parts and keeps you posted until it is done.
       </p>
       {offerStart && (
