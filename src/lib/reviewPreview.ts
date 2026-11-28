@@ -38,7 +38,8 @@ export function createReviewPreviewRequest({
         } catch (error) {
           if (request !== generation) return;
           const message = error instanceof Error ? error.message : 'Could not preview this file.';
-          const missing = /ENOENT|no such file/i.test(message);
+          const missing =
+            /ENOENT|no such file/i.test(message) || message.includes('outside the workspace');
           if (!missing || index === uniqueRoots.length - 1) {
             onResult({ error: message });
             return;

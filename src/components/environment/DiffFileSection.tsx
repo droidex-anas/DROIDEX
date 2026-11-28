@@ -61,9 +61,17 @@ function BinaryWorkspacePreview({
   }, [root, visible]);
 
   const current = access?.root === root ? access : null;
-  const relative = current ? relativeWorkspaceFilePath(path, root) : '';
+  let containmentFailed = false;
+  let relative = '';
+  if (current) {
+    try {
+      relative = relativeWorkspaceFilePath(path, root);
+    } catch {
+      containmentFailed = true;
+    }
+  }
   let content: ReactNode = null;
-  if (failed) {
+  if (failed || containmentFailed) {
     content = <div className="p-4 text-body text-muted">Binary file not shown</div>;
   } else if (!current) {
     content = visible ? (
