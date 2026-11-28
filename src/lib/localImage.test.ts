@@ -36,6 +36,10 @@ test('localImageFilePath resolves absolute, ~ and file:// references only', () =
   assert.equal(localImageFilePath('~/shots/a.png'), '~/shots/a.png');
   assert.equal(localImageFilePath('file:///tmp/a%20b.png'), '/tmp/a b.png');
   assert.equal(localImageFilePath('FILE:///tmp/a.png'), '/tmp/a.png');
+  assert.equal(localImageFilePath('file:///C:/shots/a.png'), 'C:/shots/a.png');
+  assert.equal(localImageFilePath('file://server/share/a.png'), '//server/share/a.png');
+  assert.equal(localImageFilePath('C:\\shots\\a.png'), 'C:\\shots\\a.png');
+  assert.equal(localImageFilePath('\\\\server\\share\\a.png'), '\\\\server\\share\\a.png');
   assert.equal(localImageFilePath('/tmp/a.png?v=2'), '/tmp/a.png');
   assert.equal(localImageFilePath('./docs/a.png'), null);
   assert.equal(localImageFilePath('https://x.test/a.png'), null);
@@ -53,9 +57,22 @@ test('imageSrc passes remote and inline sources through and rewrites local paths
   assert.equal(imageSrc('./relative/a.png'), null);
   assert.equal(imageSrc('/tmp/notes.txt'), null);
   assert.equal(imageSrc('   '), null);
-  // What the @ menu attaches is repo-relative: an image, but with no source.
-  // The composer picks its chip on exactly this pair and used to drop the
-  // attachment when the src was null.
+  // What the @ menu and markdown image syntax attach is repo-relative; with the
+  // workspace root it resolves inside that workspace, and without one it stays
+  // unresolved rather than guessing.
   assert.equal(isImagePath('assets/hero.png'), true);
   assert.equal(imageSrc('assets/hero.png'), null);
+  assert.equal(
+    imageSrc('assets/hero.png', '/repo'),
+    'droidex-img://local/?p=%2Frepo%2Fassets%2Fhero.png',
+  );
+  assert.equal(
+    imageSrc('assets/my%20hero.png', '/repo'),
+    'droidex-img://local/?p=%2Frepo%2Fassets%2Fmy%20hero.png',
+  );
+  assert.equal(
+    imageSrc('assets/hero.png', '\\\\server\\share\\repo'),
+    'droidex-img://local/?p=%2F%2Fserver%2Fshare%2Frepo%2Fassets%2Fhero.png',
+  );
+  assert.equal(imageSrc('../outside.png', '/repo'), null);
 });

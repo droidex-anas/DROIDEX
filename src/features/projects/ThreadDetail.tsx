@@ -77,6 +77,7 @@ export function ThreadDetail({
               events={events}
               items={items}
               pending={row.live}
+              cwd={row.cwd}
               scrollElementRef={scrollRef}
               density={toolActivity.density}
               inlineDiffs={toolActivity.inlineDiffs}

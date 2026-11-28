@@ -27,11 +27,13 @@ export function PendingPromptPreview({
   text,
   files,
   skills,
+  workspaceRoot,
   children,
 }: {
   text: string;
   files: readonly string[];
   skills?: readonly string[];
+  workspaceRoot?: string | null;
   children?: ReactNode;
 }) {
   return (
@@ -42,7 +44,7 @@ export function PendingPromptPreview({
       {attachmentGroups(files).map((group, index) => (
         <Fragment key={String(index)}>
           {group.type === 'images' ? (
-            <PendingImages paths={group.paths} />
+            <PendingImages paths={group.paths} workspaceRoot={workspaceRoot} />
           ) : (
             <FileChip path={group.path} />
           )}
@@ -54,9 +56,15 @@ export function PendingPromptPreview({
 }
 
 // Collapse consecutive images without moving them past intervening files.
-function PendingImages({ paths }: { paths: [string, ...string[]] }) {
+function PendingImages({
+  paths,
+  workspaceRoot,
+}: {
+  paths: [string, ...string[]];
+  workspaceRoot?: string | null;
+}) {
   const [first] = paths;
-  const src = imageSrc(first);
+  const src = imageSrc(first, workspaceRoot);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const failed = failedSrc !== null && failedSrc === src;
   const label = paths.length === 1 ? pathBaseName(first) : `${String(paths.length)} images`;

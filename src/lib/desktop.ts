@@ -2,6 +2,7 @@ import type { DesignSystemVersionRef, OwnedAsset, RevisionRef } from '@droidex/p
 import type { EditorId, EditorTarget } from './editorOpen';
 import type { RepoStatus } from './repoEnvironment';
 import type { AppIconMode } from './appIcon';
+import { normalizePath } from './pathComparison';
 import type {
   BridgeInfo,
   SidecarSupervisorSnapshot,
@@ -306,8 +307,23 @@ export async function unsubscribeTerminal(id: string): Promise<void> {
   await api.terminalUnsubscribe(id);
 }
 
+const pendingFilesRootAuthorizations = new Map<string, Promise<string>>();
+
+// Concurrent preview sections share one native authorization prompt per root;
+// only the in-flight request is shared, so later permission changes still ask.
 export async function authorizeFilesRoot(root: string): Promise<string> {
-  return requireDesktopApi('Files are only available in the desktop app.').filesAuthorizeRoot(root);
+  // Exact normalized spelling only: host canonicalization handles case-insensitive
+  // filesystems, while renderer-side case folding could bind distinct roots.
+  const key = normalizePath(root);
+  const existing = pendingFilesRootAuthorizations.get(key);
+  if (existing) return existing;
+  const request = requireDesktopApi('Files are only available in the desktop app.')
+    .filesAuthorizeRoot(root)
+    .finally(() => {
+      pendingFilesRootAuthorizations.delete(key);
+    });
+  pendingFilesRootAuthorizations.set(key, request);
+  return request;
 }
 
 export async function listDirectory(accessToken: string, relative = ''): Promise<FilesListing> {

@@ -15,11 +15,16 @@ function normalizedSegments(path: string, absolute: boolean): string[] {
 export function normalizePath(path: string): string {
   const slashed = path.replaceAll('\\', '/');
   const drive = /^[a-z]:/i.exec(slashed)?.[0] ?? '';
+  const unc = !drive && slashed.startsWith('//');
   const absolute = slashed.startsWith('/') || drive.length > 0;
-  const body = drive ? slashed.slice(drive.length).replace(/^\//, '') : slashed.replace(/^\//, '');
+  let body: string;
+  if (drive) body = slashed.slice(drive.length).replace(/^\//, '');
+  else if (unc) body = slashed.slice(2);
+  else body = slashed.replace(/^\//, '');
   const segments = normalizedSegments(body, absolute);
   let prefix = '';
   if (drive) prefix = `${drive}/`;
+  else if (unc) prefix = '//';
   else if (absolute) prefix = '/';
   return `${prefix}${segments.join('/')}` || (absolute ? prefix : '.');
 }

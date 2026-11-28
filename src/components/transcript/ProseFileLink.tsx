@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 
 import { repoPathInProse } from '../../lib/prosePaths';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
@@ -8,29 +8,46 @@ import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 // them through context because react-markdown's element maps are built once at
 // module load and settled replies are cached as rendered elements: passing it
 // down as a prop would rebuild both on every streamed token.
-const ProseFileContext = createContext<OpenReviewFileHandler | null>(null);
+const ProseFileContext = createContext<{
+  onOpenReviewFile: OpenReviewFileHandler | null;
+  workspaceRoot?: string;
+}>({ onOpenReviewFile: null });
 
 /**
- * Scopes the file mentions inside `children`. Without a handler they stay plain
+ * Scopes the file references inside `children`. Without a handler they stay plain
  * inline code, which is also how a prompt the user typed renders: their own text
  * names files they already have open, and a bubble is not a set of controls.
+ * The workspace root also resolves relative image references in the same prose.
  */
 export function ProseFileLinks({
   onOpenReviewFile,
+  workspaceRoot,
   children,
 }: {
   onOpenReviewFile?: OpenReviewFileHandler;
+  workspaceRoot?: string;
   children: ReactNode;
 }) {
-  return (
-    <ProseFileContext.Provider value={onOpenReviewFile ?? null}>
-      {children}
-    </ProseFileContext.Provider>
+  const value = useMemo(
+    () => ({ onOpenReviewFile: onOpenReviewFile ?? null, workspaceRoot }),
+    [onOpenReviewFile, workspaceRoot],
   );
+  return <ProseFileContext.Provider value={value}>{children}</ProseFileContext.Provider>;
+}
+
+export function useProseWorkspaceRoot(): string | undefined {
+  return useContext(ProseFileContext).workspaceRoot;
+}
+
+// Keeps workspace-relative images resolvable while intentionally stripping
+// clickable file mentions inside user-authored text or link labels.
+export function ProseWorkspaceOnly({ children }: { children: ReactNode }) {
+  const workspaceRoot = useProseWorkspaceRoot();
+  return <ProseFileLinks workspaceRoot={workspaceRoot}>{children}</ProseFileLinks>;
 }
 
 export function InlineCode({ children }: { children?: ReactNode }) {
-  const onOpenReviewFile = useContext(ProseFileContext);
+  const { onOpenReviewFile } = useContext(ProseFileContext);
   const path = typeof children === 'string' ? repoPathInProse(children) : null;
   if (!path || !onOpenReviewFile)
     return (

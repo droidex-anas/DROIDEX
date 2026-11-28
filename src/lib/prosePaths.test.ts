@@ -4,6 +4,9 @@ import { repoPathInProse } from './prosePaths';
 
 test('repoPathInProse claims file mentions, dropping the line suffix', () => {
   assert.equal(repoPathInProse('docs/architecture.md'), 'docs/architecture.md');
+  assert.equal(repoPathInProse('assets/hero.png'), 'assets/hero.png');
+  assert.equal(repoPathInProse('docs/spec.pdf'), 'docs/spec.pdf');
+  assert.equal(repoPathInProse('data/report.xlsx'), 'data/report.xlsx');
   assert.equal(repoPathInProse('package.json'), 'package.json');
   assert.equal(repoPathInProse('src/components/ChatView.tsx:42'), 'src/components/ChatView.tsx');
   assert.equal(repoPathInProse(' src/lib/diff.ts:12:3 '), 'src/lib/diff.ts');
@@ -12,6 +15,8 @@ test('repoPathInProse claims file mentions, dropping the line suffix', () => {
   // Files whose whole name identifies them.
   assert.equal(repoPathInProse('Dockerfile'), 'Dockerfile');
   assert.equal(repoPathInProse('.gitignore'), '.gitignore');
+  assert.equal(repoPathInProse('.env'), '.env');
+  assert.equal(repoPathInProse('.env.local'), '.env.local');
   assert.equal(repoPathInProse('src/Dockerfile'), 'src/Dockerfile');
   // Windows mentions and a space inside a file name.
   assert.equal(repoPathInProse('src\\components\\App.tsx'), 'src/components/App.tsx');

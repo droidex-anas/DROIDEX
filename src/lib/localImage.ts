@@ -5,6 +5,7 @@
 // droidex-img scheme instead (electron/localImages.cjs).
 
 import { isRemoteClient } from './desktop';
+import { comparablePath, normalizePath } from './pathComparison';
 
 const LOCAL_IMAGE_SCHEME = 'droidex-img';
 const REMOTE_LOCAL_IMAGE_PATH = '/__droidex_remote/local-image';
@@ -33,7 +34,7 @@ export function pathBaseName(reference: string): string {
   // been decoded it is a filesystem path, where either character may be part of
   // the actual file name.
   const withoutQuery = localPath === null ? path.split(/[?#]/)[0] : path;
-  const slash = withoutQuery.lastIndexOf('/');
+  const slash = Math.max(withoutQuery.lastIndexOf('/'), withoutQuery.lastIndexOf('\\'));
   return slash >= 0 ? withoutQuery.slice(slash + 1) : withoutQuery;
 }
 
@@ -65,12 +66,21 @@ export function localImageFilePath(reference: string): string | null {
   // Schemes are case-insensitive in URLs, so FILE:// is the same reference.
   if (/^file:\/\//i.test(reference)) {
     try {
-      return decodeURIComponent(new URL(reference).pathname) || null;
+      const url = new URL(reference);
+      const decoded = decodeURIComponent(url.pathname);
+      if (url.host && url.host.toLowerCase() !== 'localhost') return `//${url.host}${decoded}`;
+      if (/^\/[a-z]:\//i.test(decoded)) return decoded.slice(1);
+      return decoded || null;
     } catch {
       return null;
     }
   }
-  if (reference.startsWith('/') || reference.startsWith('~/')) {
+  if (
+    reference.startsWith('/') ||
+    reference.startsWith('~/') ||
+    /^[a-z]:[\\/]/i.test(reference) ||
+    reference.startsWith('\\\\')
+  ) {
     // Agent markdown sometimes cache-busts an image ("/tmp/a.png?v=2"); the
     // suffix is not part of the file name and would turn the read into ENOENT.
     return reference.split(/[?#]/)[0];
@@ -78,18 +88,59 @@ export function localImageFilePath(reference: string): string | null {
   return null;
 }
 
+function decodeUriPath(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+function rootIsAbsolute(path: string): boolean {
+  return path.startsWith('/') || /^[a-z]:\//i.test(path);
+}
+
+// Markdown image destinations are URI-encoded and usually repo-relative. The
+// workspace root is the only root they can mean, and traversal outside it is
+// refused rather than silently read as another local image.
+function workspaceImageFilePath(
+  reference: string,
+  workspaceRoot: string | undefined,
+): string | null {
+  if (!workspaceRoot?.trim() || reference.includes('://')) return null;
+  const relative = decodeUriPath(reference.split(/[?#]/)[0]).replaceAll('\\', '/');
+  if (
+    !relative ||
+    relative.startsWith('/') ||
+    relative.startsWith('~/') ||
+    /^[a-z]:\//i.test(relative)
+  )
+    return null;
+  const root = normalizePath(workspaceRoot);
+  if (!rootIsAbsolute(root)) return null;
+  const rootWithoutTrailing =
+    root === '/' || /^[a-z]:\/$/i.test(root) ? root : root.replace(/\/+$/, '');
+  const target = normalizePath(`${rootWithoutTrailing}/${relative}`);
+  const comparedRoot = comparablePath(rootWithoutTrailing);
+  const comparedTarget = comparablePath(target);
+  const prefix = comparedRoot.endsWith('/') ? comparedRoot : `${comparedRoot}/`;
+  if (comparedTarget === comparedRoot || !comparedTarget.startsWith(prefix)) return null;
+  return target;
+}
+
 /**
  * Loadable src for an image reference, or null when it cannot be displayed.
  * Remote and inline sources pass through untouched; local paths are rewritten to
- * the droidex-img scheme. Relative paths are refused: there is no single root to
- * resolve them against, so guessing would produce silent broken images.
+ * the droidex-img scheme. Relative paths need the workspace root they belong to;
+ * without one there is no honest root to resolve them against.
  */
-export function imageSrc(reference: string): string | null {
+export function imageSrc(reference: string, workspaceRoot?: string | null): string | null {
   const trimmed = reference.trim();
   if (!trimmed) return null;
   if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
   if (/^droidex-img:/i.test(trimmed)) return loadableLocalImage(trimmed);
-  const filePath = localImageFilePath(trimmed);
+  const filePath =
+    localImageFilePath(trimmed) ?? workspaceImageFilePath(trimmed, workspaceRoot ?? undefined);
   if (filePath === null || !isImagePath(filePath)) return null;
   return loadableLocalImage(`${LOCAL_IMAGE_SCHEME}://local/?p=${encodeURIComponent(filePath)}`);
 }

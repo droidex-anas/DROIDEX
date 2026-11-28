@@ -18,6 +18,7 @@ import { ACTIVITY_GROUPS, ACTIVITY_LABELS, sessionActivityStatus } from '../../l
 
 export interface ThreadRow {
   appSessionId: string;
+  cwd?: string;
   title: string;
   status: SessionActivityStatus | 'queued' | 'waiting';
   /** What the thread is doing, in the words the rest of the app uses. */
@@ -155,6 +156,7 @@ function threadRow(
   const droidProfile = session?.droidProfile ?? thread.droidProfile;
   return {
     appSessionId: thread.appSessionId,
+    ...(session?.cwd ? { cwd: session.cwd } : {}),
     title: thread.title,
     status,
     detail: threadDetail(

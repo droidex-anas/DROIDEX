@@ -1,7 +1,9 @@
 import { authorizeFilesRoot, readFilePreview } from './desktop';
+import type { FilePreviewPayload } from './desktopContract';
+import { normalizePath } from './pathComparison';
 import { relativeWorkspaceFilePath } from './pathDisplay';
 
-type PreviewResult = { content: string } | { error: string };
+type PreviewResult = { preview: FilePreviewPayload; root: string } | { error: string };
 
 // One detached preview owns the in-flight authorization/read. Cancellation is
 // synchronous so Close or a git-file selection invalidates it before React's
@@ -15,23 +17,33 @@ export function createReviewPreviewRequest({
     cancel() {
       generation += 1;
     },
-    async load(cwd: string, path: string, onResult: (result: PreviewResult) => void) {
+    async load(
+      cwd: string,
+      path: string,
+      onResult: (result: PreviewResult) => void,
+      fallbackRoot?: string,
+    ) {
       const request = ++generation;
-      try {
-        const relative = relativeWorkspaceFilePath(path, cwd);
-        const accessToken = await authorizeRoot(cwd);
-        if (request !== generation) return;
-        const preview = await readPreview(accessToken, relative);
-        if (request !== generation) return;
-        if (preview.category !== 'text' || preview.text === undefined) {
-          throw new Error('This file has no text preview. Open it from Files.');
+      const roots = [cwd, fallbackRoot].filter((root): root is string => Boolean(root));
+      const uniqueRoots = [...new Map(roots.map((root) => [normalizePath(root), root])).values()];
+      for (const [index, root] of uniqueRoots.entries()) {
+        try {
+          const relative = relativeWorkspaceFilePath(path, root);
+          const accessToken = await authorizeRoot(root);
+          if (request !== generation) return;
+          const preview = await readPreview(accessToken, relative);
+          if (request !== generation) return;
+          onResult({ preview, root });
+          return;
+        } catch (error) {
+          if (request !== generation) return;
+          const message = error instanceof Error ? error.message : 'Could not preview this file.';
+          const missing = /ENOENT|no such file/i.test(message);
+          if (!missing || index === uniqueRoots.length - 1) {
+            onResult({ error: message });
+            return;
+          }
         }
-        onResult({ content: preview.text });
-      } catch (error) {
-        if (request !== generation) return;
-        onResult({
-          error: error instanceof Error ? error.message : 'Could not preview this file.',
-        });
       }
     },
   };

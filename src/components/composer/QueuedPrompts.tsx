@@ -27,12 +27,14 @@ function deliveryHint(usageLimit: UsageLimit | undefined): string {
 export function QueuedPrompts({
   queue,
   usageLimit,
+  workspaceRoot,
   onReorder,
   onEdit,
   onRemove,
 }: {
   queue: QueuedPrompt[];
   usageLimit: UsageLimit | undefined;
+  workspaceRoot?: string | null;
   onReorder: (from: number, to: number) => void;
   onEdit: (prompt: QueuedPrompt) => void;
   onRemove: (id: string) => void;
@@ -86,7 +88,12 @@ export function QueuedPrompts({
             >
               <GripVertical className="size-icon-sm" />
             </span>
-            <PendingPromptPreview text={p.text} files={p.files} skills={p.skills}>
+            <PendingPromptPreview
+              text={p.text}
+              files={p.files}
+              skills={p.skills}
+              workspaceRoot={workspaceRoot}
+            >
               {p.design && p.design.references.length > 0 && (
                 <span className="mt-1 inline-flex items-center gap-1 rounded-sm bg-active px-1.5 py-0.5 text-caption text-muted">
                   <MousePointerSquareDashed className="size-3" />

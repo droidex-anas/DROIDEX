@@ -1,19 +1,112 @@
-import { memo, useCallback, type ReactElement } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { ChevronRight } from 'lucide-react';
-import { AlertTriangle, Spinner } from '@droidex/icons';
+import { AlertTriangle, Eye, Spinner } from '@droidex/icons';
 import { AnimatePresence, motion } from 'framer-motion';
 import { DiffBody, type DiffLineReview } from './DiffBody';
 import type { ParsedDiff } from '../../lib/unifiedDiff';
 import type { DiffViewMode } from '../../hooks/persistedUiPreferences';
 import type { FileDiffEntry } from '../../hooks/useReviewFileDiffs';
+import { useVisibleOnce } from '../../hooks/useVisibleOnce';
 import type { DiffFile } from '../../types/vcs';
 import { FileTypeIcon } from '../FileTypeIcon';
-import { displayPath } from '../../lib/pathDisplay';
+import { FilePreviewPane } from '../files/FilePreviewPane';
+import { authorizeFilesRoot } from '../../lib/desktop';
+import { displayPath, relativeWorkspaceFilePath } from '../../lib/pathDisplay';
+import { toast } from '../../lib/toast';
+import { openWorkspaceFile, revealWorkspaceFile } from '../../lib/workspaceFileActions';
 import { Row } from '../ui/Row';
+
+function fileActionError(error: unknown) {
+  toast.error(error instanceof Error ? error.message : 'Could not open this file.');
+}
+
+// A binary patch has no textual body, but the current file is still the useful
+// thing to inspect: images, PDFs and office documents reuse the same preview
+// surface as the Files tab, while opaque formats keep their external actions.
+function BinaryWorkspacePreview({
+  root,
+  path,
+  refreshGeneration,
+}: {
+  root: string;
+  path: string;
+  refreshGeneration?: string;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const visible = useVisibleOnce(hostRef);
+  const [access, setAccess] = useState<{ root: string; token: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    setFailed(false);
+    authorizeFilesRoot(root)
+      .then((token) => {
+        if (!cancelled) setAccess({ root, token });
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [root, visible]);
+
+  const current = access?.root === root ? access : null;
+  const relative = current ? relativeWorkspaceFilePath(path, root) : '';
+  let content: ReactNode = null;
+  if (failed) {
+    content = <div className="p-4 text-body text-muted">Binary file not shown</div>;
+  } else if (!current) {
+    content = visible ? (
+      <div className="flex items-center gap-2 px-4 py-3 text-caption text-muted">
+        <Spinner className="size-icon-sm motion-safe:animate-spin-slow" /> Loading preview…
+      </div>
+    ) : null;
+  } else {
+    content = (
+      <>
+        <div className="shrink-0 px-3 py-1 text-caption text-muted">
+          Current file on disk, not necessarily the diffed revision
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <FilePreviewPane
+            accessToken={current.token}
+            relative={relative}
+            refreshGeneration={refreshGeneration}
+            onOpenExternal={() => {
+              void openWorkspaceFile(root, path).catch(fileActionError);
+            }}
+            onReveal={() => {
+              void revealWorkspaceFile(root, path).catch(fileActionError);
+            }}
+          />
+        </div>
+      </>
+    );
+  }
+  return (
+    <div ref={hostRef} className="flex h-96 flex-col bg-bg">
+      {content}
+    </div>
+  );
+}
 
 function DiffFileContent({
   entry,
   binary,
+  previewRoot,
+  previewGeneration,
+  path,
+  deleted,
   view,
   wrap,
   lineReview,
@@ -21,6 +114,10 @@ function DiffFileContent({
 }: {
   entry: FileDiffEntry | undefined;
   binary: boolean;
+  previewRoot?: string;
+  previewGeneration?: string;
+  path: string;
+  deleted: boolean;
   view: DiffViewMode;
   wrap: boolean;
   lineReview?: DiffLineReview;
@@ -45,6 +142,15 @@ function DiffFileContent({
         </div>
       );
     case 'loaded':
+      if ((binary || entry.binary) && previewRoot && !deleted) {
+        return (
+          <BinaryWorkspacePreview
+            root={previewRoot}
+            path={path}
+            refreshGeneration={previewGeneration}
+          />
+        );
+      }
       return (
         <DiffBody
           diff={entry.diff}
@@ -72,7 +178,10 @@ export const DiffFileSection = memo(function DiffFileSection({
   entry,
   view,
   wrap,
+  previewRoot,
+  previewGeneration,
   onToggle,
+  onPreview,
   onSectionRef,
   lineReview,
   parsed,
@@ -84,7 +193,10 @@ export const DiffFileSection = memo(function DiffFileSection({
   entry: FileDiffEntry | undefined;
   view: DiffViewMode;
   wrap: boolean;
+  previewRoot?: string;
+  previewGeneration?: string;
   onToggle: (path: string) => void;
+  onPreview?: (path: string) => void;
   onSectionRef: (path: string, el: HTMLDivElement | null) => void;
   lineReview?: DiffLineReview;
   parsed?: ParsedDiff;
@@ -102,36 +214,54 @@ export const DiffFileSection = memo(function DiffFileSection({
   const name = slash >= 0 ? display.slice(slash + 1) : display;
   return (
     <div ref={sectionRef}>
-      <button
-        onClick={() => {
-          onToggle(path);
-        }}
-        title={file.path}
-        aria-expanded={open}
-        className={`sticky top-0 z-10 flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors ${
+      <div
+        className={`group sticky top-0 z-10 flex w-full items-center transition-colors ${
           active ? 'bg-active' : 'bg-surface hover:bg-elevated'
         }`}
       >
-        <ChevronRight
-          className={`size-icon-sm shrink-0 text-muted/60 transition-transform ${open ? 'rotate-90' : ''}`}
-        />
-        <FileTypeIcon filename={file.path} className="size-icon-sm" />
-        <span className="min-w-0 flex-1 truncate text-body">
-          {dir && <span className="text-muted/70">{dir}</span>}
-          <span className="text-secondary">{name}</span>
-        </span>
-        {entry?.loading && (
-          <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow text-muted" />
-        )}
-        <span className="shrink-0 text-caption tabular-nums">
-          {file.additions > 0 && (
-            <span style={{ color: 'var(--diff-add-fg)' }}>+{file.additions}</span>
-          )}{' '}
-          {file.deletions > 0 && (
-            <span style={{ color: 'var(--diff-del-fg)' }}>−{file.deletions}</span>
+        <button
+          onClick={() => {
+            onToggle(path);
+          }}
+          title={file.path}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 pr-3 text-left"
+        >
+          <ChevronRight
+            className={`size-icon-sm shrink-0 text-muted/60 transition-transform ${open ? 'rotate-90' : ''}`}
+          />
+          <FileTypeIcon filename={file.path} className="size-icon-sm" />
+          <span className="min-w-0 flex-1 truncate text-body">
+            {dir && <span className="text-muted/70">{dir}</span>}
+            <span className="text-secondary">{name}</span>
+          </span>
+          {entry?.loading && (
+            <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow text-muted" />
           )}
-        </span>
-      </button>
+          <span className="shrink-0 text-caption tabular-nums">
+            {file.additions > 0 && (
+              <span style={{ color: 'var(--diff-add-fg)' }}>+{file.additions}</span>
+            )}{' '}
+            {file.deletions > 0 && (
+              <span style={{ color: 'var(--diff-del-fg)' }}>−{file.deletions}</span>
+            )}
+          </span>
+        </button>
+        {onPreview && file.status !== 'deleted' && (
+          <button
+            type="button"
+            title={`Preview ${name}`}
+            aria-label={`Preview ${name}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onPreview(path);
+            }}
+            className="pointer-events-none mr-2 shrink-0 rounded-sm p-2 text-muted opacity-0 transition-opacity hover:bg-active hover:text-primary group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+          >
+            <Eye className="size-icon-sm" />
+          </button>
+        )}
+      </div>
       <AnimatePresence initial={false}>
         {open && (
           // Enter stays height-free (opacity + slight rise): DiffBody mounts
@@ -150,6 +280,10 @@ export const DiffFileSection = memo(function DiffFileSection({
             <DiffFileContent
               entry={entry}
               binary={file.binary}
+              previewRoot={previewRoot}
+              previewGeneration={previewGeneration}
+              path={file.path}
+              deleted={file.status === 'deleted'}
               view={view}
               wrap={wrap}
               lineReview={lineReview}

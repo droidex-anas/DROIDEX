@@ -338,12 +338,12 @@ async function diffFiles(dir, options = {}) {
       // Raw metadata supplies both scoped blob IDs, modes and rename source.
       // Only working-tree scopes also depend on the live file's metadata.
       const hash = createHash('sha256').update(identities.get(file.path) ?? 'untracked');
-      if (readsWorktree) {
-        const stat = await fsp
-          .lstat(path.join(root, file.path), { bigint: true })
-          .catch(() => null);
-        hash.update(stat ? `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.mode}` : 'missing');
-      }
+      const stat = await fsp.lstat(path.join(root, file.path), { bigint: true }).catch(() => null);
+      const diskState = stat
+        ? `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.mode}`
+        : 'missing';
+      if (readsWorktree) hash.update(diskState);
+      file.diskFingerprint = createHash('sha256').update(diskState).digest('hex');
       file.fingerprint = hash.digest('hex');
     }),
   );
