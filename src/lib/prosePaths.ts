@@ -15,8 +15,133 @@ const NOT_A_PATH_CHAR = /[^\S ]|[*?"'`<>|(){}[\],;=$!]/;
 // The one colon a path may carry.
 const DRIVE_LETTER = /^[a-z]:/i;
 
-const FILE_EXTENSION =
-  /\.(?:tsx?|jsx?|mjs|cjs|json|jsonc|css|scss|html|md|mdx|txt|ya?ml|toml|ini|cfg|env|sql|sh|bash|zsh|py|rb|go|rs|java|kt|swift|c|h|cc|cpp|cs|php|lock)$/i;
+// Extensions the Files preview can render inline or hand off externally. The
+// text half mirrors electron/files.cjs; the binary half covers the document,
+// image, media and archive files a repo commonly carries.
+const FILE_EXTENSIONS = new Set([
+  'txt',
+  'text',
+  'log',
+  'md',
+  'markdown',
+  'mdx',
+  'json',
+  'json5',
+  'jsonc',
+  'csv',
+  'tsv',
+  'yaml',
+  'yml',
+  'xml',
+  'html',
+  'htm',
+  'xhtml',
+  'css',
+  'scss',
+  'sass',
+  'less',
+  'styl',
+  'js',
+  'mjs',
+  'cjs',
+  'ts',
+  'tsx',
+  'jsx',
+  'py',
+  'pyi',
+  'rb',
+  'php',
+  'go',
+  'rs',
+  'c',
+  'h',
+  'cc',
+  'cpp',
+  'hpp',
+  'cs',
+  'java',
+  'kt',
+  'swift',
+  'sh',
+  'bash',
+  'zsh',
+  'fish',
+  'ps1',
+  'lua',
+  'pl',
+  'r',
+  'scala',
+  'clj',
+  'cljs',
+  'ex',
+  'exs',
+  'erl',
+  'hs',
+  'ml',
+  'mli',
+  'fs',
+  'fsi',
+  'vim',
+  'toml',
+  'ini',
+  'cfg',
+  'conf',
+  'config',
+  'properties',
+  'env',
+  'editorconfig',
+  'sql',
+  'graphql',
+  'gql',
+  'diff',
+  'patch',
+  'lock',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'bmp',
+  'avif',
+  'ico',
+  'svg',
+  'tif',
+  'tiff',
+  'heic',
+  'pdf',
+  'doc',
+  'docx',
+  'odt',
+  'rtf',
+  'xls',
+  'xlsx',
+  'ods',
+  'ppt',
+  'pptx',
+  'zip',
+  'tar',
+  'gz',
+  'tgz',
+  'rar',
+  '7z',
+  'mp4',
+  'mov',
+  'webm',
+  'mkv',
+  'avi',
+  'm4v',
+  'mp3',
+  'wav',
+  'm4a',
+  'aac',
+  'ogg',
+  'flac',
+]);
+
+function hasFileExtension(name: string): boolean {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 && FILE_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
+}
 
 // Repo files whose whole name identifies them, so no extension can. Drawn from
 // the text filenames of the Files classifier in electron/files.cjs. "profile"
@@ -41,6 +166,7 @@ const DOTFILE_NAMES = new Set([
 function namesWholeNameFile(name: string): boolean {
   const lower = name.toLowerCase();
   if (WHOLE_NAME_FILES.has(lower)) return true;
+  if (lower === '.env' || lower.startsWith('.env.')) return true;
   return lower.startsWith('.') && DOTFILE_NAMES.has(lower.slice(1));
 }
 
@@ -62,7 +188,7 @@ function spaceSitsInsideTheFileName(segments: string[]): boolean {
 // The last segment names a file on its own: a known extension or a whole-name
 // file (Dockerfile, .gitignore). A bare directory fails it.
 export function namesAFileName(name: string): boolean {
-  return FILE_EXTENSION.test(name) || namesWholeNameFile(name);
+  return hasFileExtension(name) || namesWholeNameFile(name);
 }
 
 /**
@@ -83,7 +209,7 @@ export function repoPathInProse(text: string): string | null {
   const segments = body.split('/');
   if (!spaceSitsInsideTheFileName(segments)) return null;
   const name = segments.at(-1) ?? '';
-  if (FILE_EXTENSION.test(name) || namesWholeNameFile(name)) return path;
+  if (hasFileExtension(name) || namesWholeNameFile(name)) return path;
   const absolute = drive !== '' || body.startsWith('/');
   // The depth fallback has no extension to lean on, so a space in the last
   // segment means prose ("src/lib/index.ts is stale"), not a file name.

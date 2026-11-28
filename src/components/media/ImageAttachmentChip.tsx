@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ImageOff } from '@droidex/icons';
 import { imageSrc, pathBaseName } from '../../lib/localImage';
+import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { ImageLightbox } from './ImageLightbox';
 
 /**
@@ -10,7 +11,8 @@ import { ImageLightbox } from './ImageLightbox';
  * a chip whose file is gone shows as a named placeholder rather than vanishing.
  */
 export function ImageAttachmentChip({ path }: { path: string }) {
-  const src = imageSrc(path);
+  const workspaceRoot = useProseWorkspaceRoot();
+  const src = imageSrc(path, workspaceRoot);
   // Keyed by src, not a flag: a chip at the same position can be handed a
   // different attachment, and a stale failure would hide a loadable one.
   const [failedSrc, setFailedSrc] = useState<string | null>(null);

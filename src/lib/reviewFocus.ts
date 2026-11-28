@@ -1,4 +1,5 @@
 import type { FileChange } from './diff';
+import type { FilePreviewPayload } from './desktopContract';
 import type { DiffScope } from '../types/vcs';
 import { matchReviewFocusPath, nextReviewFocusScope } from './reviewScopes';
 
@@ -48,7 +49,13 @@ export function clearReviewFocus<T extends ReviewFocusFields>(state: T): T {
 // the change captured from the transcript, or a path-only on-disk preview.
 export type ExhaustedReviewFocus =
   | { kind: 'change'; change: FileChange }
-  | { kind: 'preview'; path: string; content: null };
+  | {
+      kind: 'preview';
+      path: string;
+      root?: string;
+      fallbackRoot?: string;
+      content: FilePreviewPayload | null;
+    };
 
 export function exhaustedReviewFocus(
   change: FileChange | null | undefined,

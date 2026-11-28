@@ -24,6 +24,7 @@ import { useAgentPaneScroll } from './useAgentPaneScroll';
 export function AgentPaneDetail({
   row,
   models,
+  workspaceRoot,
   transcript,
   transcriptMutation,
   history,
@@ -39,6 +40,7 @@ export function AgentPaneDetail({
 }: {
   row: AgentRow;
   models: readonly ModelInfo[];
+  workspaceRoot?: string;
   // The parent transcript: child events are interleaved into it by source.
   transcript: TranscriptEvent[];
   transcriptMutation: TranscriptMutation | undefined;
@@ -153,6 +155,7 @@ export function AgentPaneDetail({
               events={events}
               items={items}
               pending={working}
+              cwd={workspaceRoot}
               onOpenChildSession={onOpenNested}
               scrollElementRef={scrollRef}
               viewportLayoutRef={viewportLayoutRef}

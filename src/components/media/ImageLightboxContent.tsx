@@ -20,6 +20,9 @@ export interface ImageLightboxProps {
   // a canvas of its own instead of floating, transparent, over the backdrop.
   vector?: boolean;
   onClose: () => void;
+  // Object URLs cannot be fetched by the shell, so byte-backed previews supply
+  // their own download path.
+  onDownload?: () => Promise<void>;
 }
 
 // Zoom tops out at eight screen pixels per image pixel.
@@ -43,7 +46,13 @@ function useFitRatio(imageRef: RefObject<HTMLImageElement | null>, enabled: bool
   return enabled ? ratio : 1;
 }
 
-export function ImageLightboxContent({ src, label, vector = false, onClose }: ImageLightboxProps) {
+export function ImageLightboxContent({
+  src,
+  label,
+  vector = false,
+  onClose,
+  onDownload,
+}: ImageLightboxProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -205,7 +214,7 @@ export function ImageLightboxContent({ src, label, vector = false, onClose }: Im
           <ViewerToolbarButton
             label="Download"
             onClick={() => {
-              void downloadImage(src, label);
+              void (onDownload ? onDownload() : downloadImage(src, label));
             }}
           >
             <Download className="size-icon-md" />

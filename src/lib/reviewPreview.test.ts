@@ -94,7 +94,62 @@ test('a replacement preview wins over an earlier deferred read', async () => {
   await request.load('/repo', 'second.ts', (result) => results.push(result));
   first.resolve(textPreview('first'));
   await pending;
-  assert.deepEqual(results, [{ content: 'second' }]);
+  assert.deepEqual(results, [{ preview: textPreview('second'), root: '/repo' }]);
+});
+
+test('non-text previews pass through for the renderer to present', async () => {
+  const payload: FilePreviewPayload = {
+    category: 'image',
+    totalSize: 3,
+    ctimeMs: 0,
+    sizeCapBytes: 100,
+    previewable: true,
+    encoding: 'binary',
+    data: new Uint8Array([1, 2, 3]),
+    path: { root: '/repo', relative: 'image.png' },
+  };
+  const results: unknown[] = [];
+  const request = createReviewPreviewRequest({
+    authorizeRoot: async () => 'workspace-token',
+    readPreview: async () => payload,
+  });
+  await request.load('/repo', 'image.png', (result) => results.push(result));
+  assert.deepEqual(results, [{ preview: payload, root: '/repo' }]);
+});
+
+test('a missing cwd-relative file falls back to the repository root', async () => {
+  const roots: string[] = [];
+  const results: unknown[] = [];
+  const request = createReviewPreviewRequest({
+    authorizeRoot: async (root) => {
+      roots.push(root);
+      return `${root}-token`;
+    },
+    readPreview: async (token) => {
+      if (token === '/repo/web-token') {
+        throw new Error("ENOENT: no such file or directory, open '/repo/web/assets/logo.png'");
+      }
+      return textPreview('repository file');
+    },
+  });
+  await request.load('/repo/web', 'assets/logo.png', (result) => results.push(result), '/repo');
+  assert.deepEqual(roots, ['/repo/web', '/repo']);
+  assert.deepEqual(results, [{ preview: textPreview('repository file'), root: '/repo' }]);
+});
+
+test('authorization failures do not fall through to another workspace prompt', async () => {
+  const roots: string[] = [];
+  const results: unknown[] = [];
+  const request = createReviewPreviewRequest({
+    authorizeRoot: async (root) => {
+      roots.push(root);
+      throw new Error('Files access was not authorized.');
+    },
+    readPreview: async () => textPreview('unreachable'),
+  });
+  await request.load('/repo/web', 'assets/logo.png', (result) => results.push(result), '/repo');
+  assert.deepEqual(roots, ['/repo/web']);
+  assert.deepEqual(results, [{ error: 'Files access was not authorized.' }]);
 });
 
 test('preview failures surface and external paths never request Files access', async () => {

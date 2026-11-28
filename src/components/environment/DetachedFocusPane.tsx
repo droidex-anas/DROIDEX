@@ -1,39 +1,27 @@
 import { Spinner, X } from '@droidex/icons';
 import type { FileChange } from '../../lib/diff';
+import type { FilePreviewPayload } from '../../lib/desktopContract';
 import { displayPath } from '../../lib/pathDisplay';
+import { toast } from '../../lib/toast';
+import { openWorkspaceFile, revealWorkspaceFile } from '../../lib/workspaceFileActions';
 import { DiffLines } from '../DiffView';
 import { FileTypeIcon } from '../FileTypeIcon';
-import { Markdown } from '../Markdown';
-import { MARKDOWN_EXTENSIONS } from '../files/FilePreviewPane';
+import { FilePreviewBody } from '../files/FilePreviewPane';
 
 // A focus request that no git scope could satisfy still lands somewhere
 // useful: the change captured in the transcript, or the file on disk.
 export type DetachedFocus =
   | { kind: 'change'; change: FileChange }
-  | { kind: 'preview'; path: string; content: string | null };
+  | {
+      kind: 'preview';
+      path: string;
+      root?: string;
+      fallbackRoot?: string;
+      content: FilePreviewPayload | null;
+    };
 
-const PREVIEW_CHAR_LIMIT = 200_000;
-
-function DetachedFilePreview({ path, content }: { path: string; content: string }) {
-  const ext = path.split(/[\\/]/).pop()?.split('.').pop()?.toLowerCase() ?? '';
-  const truncated = content.length > PREVIEW_CHAR_LIMIT;
-  const text = truncated ? content.slice(0, PREVIEW_CHAR_LIMIT) : content;
-  return (
-    <div className="px-4 py-3">
-      {MARKDOWN_EXTENSIONS.has(ext) ? (
-        <Markdown allowGeneratedContent={false}>{text}</Markdown>
-      ) : (
-        <pre className="whitespace-pre-wrap break-words font-mono text-code text-secondary">
-          {text}
-        </pre>
-      )}
-      {truncated && (
-        <div className="mt-2 text-caption text-muted">
-          Preview truncated at {Math.round(PREVIEW_CHAR_LIMIT / 1000)}k characters
-        </div>
-      )}
-    </div>
-  );
+function showFileActionError(error: unknown) {
+  toast.error(error instanceof Error ? error.message : 'Could not open this file.');
 }
 
 export function DetachedFocusPane({
@@ -51,7 +39,14 @@ export function DetachedFocusPane({
   const note =
     focus.kind === 'change'
       ? 'Change captured during the turn'
-      : 'No diff in this scope, showing the file on disk';
+      : 'Snapshot of the file on disk when opened';
+  const fileRoot = focus.kind === 'preview' ? (focus.root ?? cwd) : cwd;
+  const openExternal = () => {
+    void openWorkspaceFile(fileRoot, path).catch(showFileActionError);
+  };
+  const reveal = () => {
+    void revealWorkspaceFile(fileRoot, path).catch(showFileActionError);
+  };
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-9 shrink-0 items-center gap-2 bg-surface px-3">
@@ -74,9 +69,9 @@ export function DetachedFocusPane({
           <X className="size-icon-sm" />
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 overflow-hidden">
         {focus.kind === 'change' ? (
-          <div className="py-1">
+          <div className="h-full overflow-auto py-1">
             <DiffLines ops={focus.change.ops} />
           </div>
         ) : focus.content === null ? (
@@ -84,7 +79,14 @@ export function DetachedFocusPane({
             <Spinner className="size-icon-md motion-safe:animate-spin-slow" /> Loading…
           </div>
         ) : (
-          <DetachedFilePreview path={focus.path} content={focus.content} />
+          <div className="h-full min-h-0 overflow-hidden">
+            <FilePreviewBody
+              payload={focus.content}
+              fileName={name}
+              onOpenExternal={openExternal}
+              onReveal={reveal}
+            />
+          </div>
         )}
       </div>
     </div>

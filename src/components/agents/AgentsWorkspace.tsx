@@ -148,6 +148,7 @@ export function AgentsWorkspace({
       <AgentPaneBody
         childSessions={childSessions}
         models={state.models}
+        workspaceRoot={session?.cwd}
         snapshots={snapshots}
         transcript={transcript}
         transcriptMutation={state.transcriptMutation}

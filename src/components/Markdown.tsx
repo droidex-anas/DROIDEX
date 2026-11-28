@@ -21,7 +21,7 @@ import { describeLink, linkTextIsUrl } from '../lib/linkPresentation';
 import { remarkInlineCodeRuns } from '../lib/remarkInlineCodeRuns';
 import { TranscriptImage } from './media/TranscriptImage';
 import { MermaidBlock, SvgCodeBlock } from './MarkdownDiagrams';
-import { InlineCode, ProseFileLinks } from './transcript/ProseFileLink';
+import { InlineCode, ProseWorkspaceOnly } from './transcript/ProseFileLink';
 import { cachedMarkdownOutputTree, type MarkdownOutputVariant } from '../lib/markdownOutputCache';
 
 function slugify(text: string): string {
@@ -208,7 +208,7 @@ function MarkdownAnchor({
       >
         {/* A path used as a link label stays plain inline code: the link is
             the control, and a button cannot nest inside an anchor. */}
-        {named ? link.label : <ProseFileLinks>{children}</ProseFileLinks>}
+        {named ? link.label : <ProseWorkspaceOnly>{children}</ProseWorkspaceOnly>}
       </span>
     </a>
   );
@@ -442,7 +442,7 @@ function MarkdownImpl({
   );
   // Text the user typed names files they already have in front of them, so a
   // prompt bubble stays reading matter: its mentions stay plain inline code.
-  return authored ? <ProseFileLinks>{tree}</ProseFileLinks> : tree;
+  return authored ? <ProseWorkspaceOnly>{tree}</ProseWorkspaceOnly> : tree;
 }
 
 export const Markdown = memo(MarkdownImpl);

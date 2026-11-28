@@ -24,6 +24,7 @@ import { useAgentWave } from './useAgentWave';
 export function AgentPaneBody({
   childSessions,
   models,
+  workspaceRoot,
   snapshots,
   transcript,
   transcriptMutation,
@@ -41,6 +42,7 @@ export function AgentPaneBody({
 }: {
   childSessions: readonly ChildSessionSummary[];
   models: readonly ModelInfo[];
+  workspaceRoot?: string;
   snapshots: ReadonlyMap<string, ChildStreamSnapshot>;
   transcript: TranscriptEvent[];
   transcriptMutation: TranscriptMutation | undefined;
@@ -66,6 +68,7 @@ export function AgentPaneBody({
         <AgentPaneDetail
           row={open}
           models={models}
+          workspaceRoot={workspaceRoot}
           transcript={transcript}
           transcriptMutation={transcriptMutation}
           history={history}

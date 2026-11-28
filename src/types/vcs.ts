@@ -42,7 +42,7 @@ export interface DiffFileList {
   mode: DiffScope;
   base: string | null;
   // `oldPath` is the rename or copy source; a per-file patch request passes it back.
-  files: (DiffFile & { oldPath: string | null; fingerprint: string })[];
+  files: (DiffFile & { oldPath: string | null; fingerprint: string; diskFingerprint: string })[];
 }
 
 export interface FileDiffOptions {

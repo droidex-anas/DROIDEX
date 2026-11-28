@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ImageOff } from '@droidex/icons';
 import { imageSrc, pathBaseName } from '../../lib/localImage';
+import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { ImageLightbox } from './ImageLightbox';
 
 /**
@@ -18,7 +19,8 @@ export function TranscriptImage({
   alt?: string;
   title?: string;
 }) {
-  const src = imageSrc(reference);
+  const workspaceRoot = useProseWorkspaceRoot();
+  const src = imageSrc(reference, workspaceRoot);
   // Keyed by src rather than a plain flag: markdown reuses this node position for
   // whatever image the next render puts there, and a stale failure would hide a
   // perfectly loadable replacement.
