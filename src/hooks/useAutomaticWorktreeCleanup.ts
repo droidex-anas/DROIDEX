@@ -33,9 +33,11 @@ function cleanupActiveCwds(
   state: AppState,
   repositories: { root: string; worktrees: GitWorktree[] }[] = [],
 ): string[] {
+  const transcripts = new Map(Object.entries(state.transcripts));
+  const sessionsById = new Map(Object.entries(state.sessions));
   const sessions = Object.values(state.sessions).map((session) => {
-    const transcript = state.transcripts[session.appSessionId];
-    if (transcript.length === 0) return session;
+    const transcript = transcripts.get(session.appSessionId);
+    if (!transcript || transcript.length === 0) return session;
     const repository = repositories.find(
       (candidate) =>
         pathInside(candidate.root, session.cwd) ||
@@ -64,7 +66,7 @@ function cleanupActiveCwds(
         ),
       ),
       ...Object.entries(state.agentProcesses).flatMap(([appSessionId, processes]) => {
-        const cwd = state.sessions[appSessionId].cwd;
+        const cwd = sessionsById.get(appSessionId)?.cwd;
         return processes.length > 0 && cwd ? [cwd] : [];
       }),
     ],
