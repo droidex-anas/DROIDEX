@@ -9,7 +9,13 @@ import { formatSchedule, isAutomationRunActive, latestRunsByAutomation } from '.
 
 const VISIBLE_PROMPTS = 3;
 
-export default function ScheduledPrompts({ appSessionId }: { appSessionId: string }) {
+export default function ScheduledPrompts({
+  appSessionId,
+  workspaceRoot,
+}: {
+  appSessionId: string;
+  workspaceRoot?: string | null;
+}) {
   const dispatch = useStoreDispatch();
   const snapshot = useAutomationSnapshot();
   const [cancelingId, setCancelingId] = useState<string | null>(null);
@@ -72,7 +78,11 @@ export default function ScheduledPrompts({ appSessionId }: { appSessionId: strin
             className="group flex items-start gap-2 rounded-lg bg-elevated px-2 py-1.5 transition-colors"
           >
             <Clock className="mt-0.5 size-icon-sm shrink-0 text-muted/60" />
-            <PendingPromptPreview text={automation.prompt} files={automation.files}>
+            <PendingPromptPreview
+              text={automation.prompt}
+              files={automation.files}
+              workspaceRoot={workspaceRoot}
+            >
               <span aria-live="polite" className="mt-1 block text-caption text-muted">
                 {hint}
               </span>

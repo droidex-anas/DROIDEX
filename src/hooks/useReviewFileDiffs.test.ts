@@ -19,6 +19,7 @@ async function setup(t: test.TestContext, fileCount = 1) {
     binary: false,
     oldPath: null,
     fingerprint: 'initial',
+    diskFingerprint: 'disk-initial',
   }));
   let tick = () => {};
   let patch = '-original\n+change-A';

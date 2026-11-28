@@ -680,7 +680,7 @@ for (const mode of [
       (await diffFiles(dir, options)).files.find((file) => file.path === 'example.txt'),
       first,
     );
-    await write(dir, 'example.txt', 'change-B\n');
+    await write(dir, 'example.txt', 'change-B-extra\n');
     if (mode === 'staged' || mode === 'branch' || mode === 'commit') {
       const unstaged = (await diffFiles(dir, options)).files.find(
         (file) => file.path === 'example.txt',
@@ -689,6 +689,11 @@ for (const mode of [
         unstaged.fingerprint,
         first.fingerprint,
         'unstaged edits must not invalidate immutable scopes',
+      );
+      assert.notEqual(
+        unstaged.diskFingerprint,
+        first.diskFingerprint,
+        'current-file previews still track the edited worktree bytes',
       );
       if (mode === 'staged') await git(dir, ['add', 'example.txt']);
       else await commitAll(dir, 'change B');

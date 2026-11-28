@@ -1512,7 +1512,7 @@ export default function PromptInput({
   // pasted image looks the same before queueing and after reopening it.
   const { images: attachedImagePaths, files: attachedDocumentPaths } =
     partitionImagePaths(attachedFiles);
-  const viewerSrc = viewerPath === null ? null : imageSrc(viewerPath);
+  const viewerSrc = viewerPath === null ? null : imageSrc(viewerPath, cwd);
   // The "Start in" repo/worktree/branch row only applies while drafting a brand
   // new chat; it renders as the top section of the composer card.
   const showStartIn =
@@ -2009,6 +2009,7 @@ export default function PromptInput({
         <QueuedPrompts
           queue={queue}
           usageLimit={usageLimit}
+          workspaceRoot={cwd}
           onReorder={reorderQueue}
           onEdit={editQueuedInComposer}
           onRemove={removeQueued}
@@ -2018,6 +2019,7 @@ export default function PromptInput({
             <ScheduledPrompts
               key={activeSession.appSessionId}
               appSessionId={activeSession.appSessionId}
+              workspaceRoot={cwd}
             />
           </Suspense>
         )}
@@ -2087,6 +2089,7 @@ export default function PromptInput({
               files={fileAttachments.files}
               attachedImagePaths={attachedImagePaths}
               attachedDocumentPaths={attachedDocumentPaths}
+              workspaceRoot={cwd}
               canvasReferenceOf={canvasImages.referenceOf}
               onInsertMark={(mark) => {
                 insertMarkReference(mark.anchor.mark);

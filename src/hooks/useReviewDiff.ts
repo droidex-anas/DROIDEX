@@ -8,6 +8,7 @@ const POLL_MS = 8000;
 // whenever the patch may have, and `oldPath` pairs a rename with its source.
 export interface ReviewFileVersion {
   signature: string;
+  diskSignature: string;
   oldPath: string | null;
 }
 
@@ -95,6 +96,7 @@ export function useReviewDiff(
                   file.binary,
                   file.fingerprint,
                 ]),
+                diskSignature: file.diskFingerprint,
                 oldPath: file.oldPath,
               },
             ]),

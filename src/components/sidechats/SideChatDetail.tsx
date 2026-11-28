@@ -146,6 +146,7 @@ export function SideChatDetail({
             <MessageFeed
               events={events}
               pending={live}
+              cwd={session.cwd}
               scrollElementRef={scrollRef}
               onListResize={followLatest}
               density={state.toolActivity.density}

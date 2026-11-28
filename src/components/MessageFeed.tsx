@@ -362,7 +362,7 @@ export function MessageFeed({
     // mentions are live and open in Review, the same handler a tool row uses.
     // A mention is only a path, so it needs a workspace to be read from, unlike
     // a captured change that carries its own diff.
-    <ProseFileLinks onOpenReviewFile={cwd ? stableOnOpenReviewFile : undefined}>
+    <ProseFileLinks onOpenReviewFile={cwd ? stableOnOpenReviewFile : undefined} workspaceRoot={cwd}>
       <div className="space-y-4">
         {showSpecCard && (
           <div className="mx-auto min-w-0 max-w-2xl">

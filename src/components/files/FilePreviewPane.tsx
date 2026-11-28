@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertTriangle, ExternalLink, FolderSearch } from '@droidex/icons';
 import { Highlight } from 'prism-react-renderer';
 import { readFilePreview } from '../../lib/desktop';
@@ -7,6 +7,8 @@ import { resolveFilePresentation } from '../../lib/filePresentation';
 import { parseDelimitedText } from '../../lib/filePreview';
 import { pathFileName } from '../../lib/pathDisplay';
 import { Markdown } from '../Markdown';
+import { downloadBlobImage } from '../media/downloadImage';
+import { ImageLightbox } from '../media/ImageLightbox';
 import { CODE_THEME, HIGHLIGHT_CHAR_LIMIT } from '../codeTheme';
 import { Button } from '../ui/Button';
 import { DocxPreview } from './DocxPreview';
@@ -20,7 +22,7 @@ const TEXT_CHAR_LIMIT = 250_000;
 interface FilePreviewPaneProps {
   accessToken: string;
   relative: string;
-  refreshGeneration?: number;
+  refreshGeneration?: number | string;
   onOpenExternal: () => void;
   onReveal: () => void;
 }
@@ -57,7 +59,7 @@ function extensionOf(name: string): string {
   return base.slice(dot + 1).toLowerCase();
 }
 
-export const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdx']);
+const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdx']);
 const TABULAR_EXTENSIONS = new Set(['csv', 'tsv']);
 
 export function FilePreviewPane({
@@ -145,7 +147,7 @@ export function FilePreviewPane({
   }
   return (
     <PreviewFrame>
-      <PreviewBody
+      <FilePreviewBody
         key={JSON.stringify([accessToken, relative])}
         payload={current.payload}
         fileName={pathFileName(relative)}
@@ -189,7 +191,7 @@ function previewErrorMessage(err: unknown): string {
   return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 }
 
-function PreviewBody({
+export function FilePreviewBody({
   payload,
   fileName,
   onOpenExternal,
@@ -376,6 +378,12 @@ function CsvPreview({
 function ImagePreview({ bytes, fileName }: { bytes: Uint8Array; fileName: string }) {
   const [url, setUrl] = useState('');
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const blob = useMemo(
+    () => new Blob([bytes as unknown as BlobPart], { type: imageMimeType(fileName) }),
+    [bytes, fileName],
+  );
+  const download = useCallback(() => downloadBlobImage(blob, fileName), [blob, fileName]);
   useEffect(() => {
     setUrl('');
     setStatus('loading');
@@ -383,14 +391,12 @@ function ImagePreview({ bytes, fileName }: { bytes: Uint8Array; fileName: string
       setStatus('error');
       return;
     }
-    const blobUrl = URL.createObjectURL(
-      new Blob([bytes as unknown as BlobPart], { type: imageMimeType(fileName) }),
-    );
+    const blobUrl = URL.createObjectURL(blob);
     setUrl(blobUrl);
     return () => {
       URL.revokeObjectURL(blobUrl);
     };
-  }, [bytes, fileName]);
+  }, [blob, bytes]);
   if (status === 'error') {
     return <PreviewProblem title="Couldn't render this image" />;
   }
@@ -400,18 +406,39 @@ function ImagePreview({ bytes, fileName }: { bytes: Uint8Array; fileName: string
   return (
     <div className="relative flex h-full items-center justify-center p-4">
       {status === 'loading' && <PreviewBusyChip label="Decoding…" />}
-      {/* The checkerboard sits behind the image only, where it shows transparency. */}
-      <img
-        src={url}
-        alt={`Preview of ${fileName}`}
-        className={`image-checkerboard max-h-full max-w-full rounded-md object-contain shadow-sm ${status === 'ready' ? 'motion-safe:animate-fade-in' : 'opacity-0'}`}
-        onLoad={() => {
-          setStatus('ready');
+      <button
+        type="button"
+        title={`Open ${fileName}`}
+        aria-label={`Open ${fileName}`}
+        className="block max-h-full max-w-full overflow-hidden"
+        onClick={() => {
+          setViewerOpen(true);
         }}
-        onError={() => {
-          setStatus('error');
-        }}
-      />
+      >
+        {/* The checkerboard sits behind the image only, where it shows transparency. */}
+        <img
+          src={url}
+          alt={`Preview of ${fileName}`}
+          className={`image-checkerboard block max-h-full max-w-full rounded-md object-contain shadow-sm ${status === 'ready' ? 'motion-safe:animate-fade-in' : 'opacity-0'}`}
+          onLoad={() => {
+            setStatus('ready');
+          }}
+          onError={() => {
+            setStatus('error');
+          }}
+        />
+      </button>
+      {viewerOpen && (
+        <ImageLightbox
+          src={url}
+          label={fileName}
+          vector={extensionOf(fileName) === 'svg'}
+          onDownload={download}
+          onClose={() => {
+            setViewerOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

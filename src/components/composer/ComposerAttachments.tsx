@@ -14,6 +14,7 @@ interface ComposerAttachmentsProps {
   files: readonly AttachedFile[];
   attachedImagePaths: readonly string[];
   attachedDocumentPaths: readonly string[];
+  workspaceRoot?: string | null;
   canvasReferenceOf: (sequence: number) => CanvasImageReference | undefined;
   onInsertMark: (mark: DesignReference) => void;
   onRemoveMark: (mark: DesignReference) => void;
@@ -35,6 +36,7 @@ export function ComposerAttachments({
   files,
   attachedImagePaths,
   attachedDocumentPaths,
+  workspaceRoot,
   canvasReferenceOf,
   onInsertMark,
   onRemoveMark,
@@ -95,7 +97,7 @@ export function ComposerAttachments({
         />
       ))}
       {attachedImagePaths.map((path) => {
-        const src = imageSrc(path);
+        const src = imageSrc(path, workspaceRoot);
         const remove = () => {
           onRemovePath(path);
         };

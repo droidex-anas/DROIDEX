@@ -231,20 +231,36 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
     [previewRequest],
   );
 
-  // Resolve a path-only focus (e.g. a per-turn changes row) by reading the
-  // file from disk; folders/markdown render as documents, everything else as
-  // plain text. A failed read falls back to the original no-diff toast.
+  const git = useGitEnvironment(cwd, 'worktree');
+  const reviewFileRoot = git.env?.worktreePath ?? null;
+
+  // Resolve a path-only focus by reading the file from disk. Transcript paths
+  // try the session cwd first because tool paths are cwd-relative; when that
+  // file is absent, the worktree root covers prose paths written relative to
+  // the repository. Review file rows carry their root explicitly.
   useEffect(() => {
     if (detachedFocus?.kind !== 'preview' || detachedFocus.content !== null) return;
     const path = detachedFocus.path;
-    void previewRequest.load(cwd, path, (result) => {
-      if ('error' in result) {
-        setDetachedFocus(null);
-        toast.error(result.error);
-      } else {
-        setDetachedFocus({ kind: 'preview', path, content: result.content });
-      }
-    });
+    const root = detachedFocus.root ?? cwd;
+    const fallbackRoot = detachedFocus.root ? undefined : detachedFocus.fallbackRoot;
+    void previewRequest.load(
+      root,
+      path,
+      (result) => {
+        if ('error' in result) {
+          setDetachedFocus(null);
+          toast.error(result.error);
+        } else {
+          setDetachedFocus({
+            kind: 'preview',
+            path,
+            root: detachedFocus.root ?? result.root,
+            content: result.preview,
+          });
+        }
+      },
+      fallbackRoot,
+    );
     return () => {
       previewRequest.cancel();
     };
@@ -275,7 +291,6 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
     review.fileVersions,
     appSessionId,
   );
-  const git = useGitEnvironment(cwd, 'worktree');
   const isGitHub = !!git.env?.isGitHub;
   // The Review pane has no PR polling of its own, so without this flag the PR
   // button would stay live after a successful create and a second submit would
@@ -392,6 +407,14 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
     setExpanded(allExpanded ? new Set() : new Set(review.files.map((f) => f.path)));
   };
 
+  const previewFile = useCallback(
+    (path: string) => {
+      if (!reviewFileRoot) return;
+      setDetachedFocus({ kind: 'preview', path, root: reviewFileRoot, content: null });
+    },
+    [reviewFileRoot, setDetachedFocus],
+  );
+
   const jumpTo = useCallback(
     (path: string) => {
       setActivePath(path);
@@ -442,11 +465,16 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
         focusFallbackRef.current = plan.attemptKey;
         dispatch(openReviewAt(plan.path, undefined, plan.scope));
         return;
-      case 'detached':
+      case 'detached': {
         focusFallbackRef.current = null;
-        setDetachedFocus(plan.focus);
+        const focus =
+          plan.focus.kind === 'preview' && !plan.focus.root && reviewFileRoot
+            ? { ...plan.focus, fallbackRoot: reviewFileRoot }
+            : plan.focus;
+        setDetachedFocus(focus);
         dispatch({ type: 'CLEAR_REVIEW_FOCUS' });
         return;
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -455,6 +483,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
     reviewState.reviewFocusPath,
     reviewState.reviewFocusRequestId,
     reviewState.reviewScope,
+    reviewFileRoot,
     review.signature,
     review.loadingList,
   ]);
@@ -744,7 +773,10 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                   entry={diffEntries[file.path]}
                   view={compact ? 'unified' : reviewState.diffView}
                   wrap={wrap}
+                  previewRoot={reviewFileRoot ?? undefined}
+                  previewGeneration={review.fileVersions.get(file.path)?.diskSignature}
                   onToggle={toggle}
+                  onPreview={reviewFileRoot ? previewFile : undefined}
                   onSectionRef={registerSection}
                 />
               ))}
