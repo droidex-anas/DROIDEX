@@ -1,5 +1,6 @@
+import type {
+  DroidClient} from '@factory/droid-sdk/node';
 import {
-  DroidClient,
   DroidSession,
   type AddMcpServerResult,
   type AuthenticateMcpServerResult,
@@ -242,14 +243,10 @@ export class RuntimeDroidSession implements FactorySession {
 export function successResult<Result>(response: object): Result {
   if (!hasResult<Result>(response))
     throw new Error('Droid returned an error response without a result.');
-  return responseResult(response);
+  return response.result;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
 function hasResult<Result>(response: object): response is { result: Result } {
   return 'result' in response && response.result !== undefined;
-}
-
-export function responseResult<Result>(response: { result: Result }): Result {
-  return response.result;
 }
