@@ -175,6 +175,20 @@ test('only a project lead opens with the lead instructions in its session system
     await h.dispose();
   }
 });
+
+test('only a project thread opens its Droid session marked as one', async () => {
+  const h = createSessionManagerTestContext({
+    startsProjectThread: (clientRef) => clientRef === 'thread',
+  });
+  try {
+    await h.create(chatCommand('thread'));
+    await h.create(chatCommand('ordinary'));
+    assert.equal(h.runtime.createCalls[0]?.projectThread, true);
+    assert.equal(h.runtime.createCalls[1]?.projectThread, undefined);
+  } finally {
+    await h.dispose();
+  }
+});
 test("a session's live model catalog replaces the help-text catalog and is cached", async () => {
   const h = createSessionManagerTestContext();
   const session = new FakeFactorySession('live-catalog', {}, h.calls);

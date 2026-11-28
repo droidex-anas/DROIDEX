@@ -232,6 +232,7 @@ export interface SessionManagerOptions {
   onSessionAvailable?: (appSessionId: string) => void;
   onScheduledCapacityChanged?: () => void;
   leadsProject?: SessionLifecycleDependencies['leadsProject'];
+  startsProjectThread?: SessionLifecycleDependencies['startsProjectThread'];
   dependencies?: SessionManagerDependencies;
   initialModels?: ModelInfo[];
   // Injectable because a real probe starts the provider's CLI, which keeps
@@ -796,6 +797,7 @@ export class SessionManager {
       provider: (kind) => this.providerFor(kind),
       providerDefaultModelId: (kind) => this.providerProbes.status(kind)?.defaultModelId,
       leadsProject: options.leadsProject,
+      startsProjectThread: options.startsProjectThread,
       registry: this.registry,
       ensureConnected: () => {
         if (!this.ready) this.connect();

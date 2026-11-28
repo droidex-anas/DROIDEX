@@ -287,7 +287,7 @@ export class ProjectService {
         },
         clientRef,
         undefined,
-        'user',
+        'lead',
       );
     });
     this.launches.add(work);

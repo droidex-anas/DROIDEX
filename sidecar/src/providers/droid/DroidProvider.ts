@@ -43,6 +43,7 @@ export class DroidProvider implements Provider {
     droidLaunch,
     sessionPurpose,
     leadsProject,
+    projectThread,
     droidProfile,
   }: ProviderOpenInput): Promise<ProviderSession> {
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
@@ -64,6 +65,7 @@ export class DroidProvider implements Provider {
       mcpServers,
       ...(sessionPurpose === 'design' ? { systemPromptAppend: DESIGN_SESSION_GUIDANCE } : {}),
       ...(leadsProject ? { systemPrompt: PROJECT_LEAD_INSTRUCTIONS } : {}),
+      ...(projectThread ? { projectThread } : {}),
       ...droidLaunch,
       droidProfile,
       ...droidInteractionHandlers(ref, interactions),

@@ -629,6 +629,15 @@ false. `ProjectSessions` correlates ordinary session creation and uses the
 existing scheduling receipt; `SessionLifecycle` remains the only runtime owner.
 There is no second session registry and no Projects SDK dependency.
 
+Which sessions are threads is recorded in the profile's ledger, and Droid keeps
+every DROIDEX profile's sessions in one shared store. A Droid thread is
+therefore also tagged `droidex-project-thread` when it is created
+(`tagsFor` in `DroidRuntime.ts`). History reads the tag into
+`SessionSummary.projectThread`, and `SessionRegistry` lists a tagged session
+only when this profile's history has a row for it, so a thread started in one
+profile never appears as a chat in another. Threads on the other harnesses keep
+their transcripts inside the profile and need no tag.
+
 The renderer keeps the projects snapshot once in its app store, validated at the
 bridge boundary, so the sidebar, the navigation and Projects read one copy. A
 thread row reads the activity digest of the threads it shows and no other

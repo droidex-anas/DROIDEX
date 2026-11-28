@@ -141,6 +141,7 @@ export class ThreadLaunches {
         },
         undefined,
         thread.appSessionId,
+        'thread',
       );
       if (session === null) {
         this.commit(owner, project);

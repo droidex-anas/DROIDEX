@@ -158,6 +158,8 @@ const manager = new SessionManager(
     leadsProject: ({ appSessionId, clientRef }): boolean =>
       (clientRef !== undefined && projectSessions.isLeadLaunch(clientRef)) ||
       (appSessionId !== undefined && projects?.leads(appSessionId) === true),
+    startsProjectThread: (clientRef): boolean =>
+      clientRef !== undefined && projectSessions.isThreadLaunch(clientRef),
     onSessionAvailable: (appSessionId) => {
       projects?.sessionAvailable(appSessionId);
       void automationManager?.observeSessionAvailability(appSessionId).catch((error: unknown) => {

@@ -182,6 +182,8 @@ export interface SessionLifecycleDependencies {
   providerDefaultModelId?: (kind: ProviderKind) => string | undefined;
   // A lead is known by its launch before it has an identity, and by its identity after.
   leadsProject?: (ref: { appSessionId?: string; clientRef?: string }) => boolean;
+  // A thread is known by its launch; once created, its session says so itself.
+  startsProjectThread?: (clientRef: string | undefined) => boolean;
   registry: SessionRegistry<LiveSession>;
   ensureConnected: () => void;
   whenSessionHistoryReady: () => Promise<void>;
@@ -397,6 +399,7 @@ export class SessionLifecycle {
         cwd: runtimeCwd,
         sessionPurpose: command.sessionPurpose,
         leadsProject: d.leadsProject?.({ clientRef: command.clientRef }),
+        projectThread: d.startsProjectThread?.(command.clientRef),
         interactionMode,
         autonomy,
         ...primary,

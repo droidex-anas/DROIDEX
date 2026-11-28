@@ -33,6 +33,8 @@ export interface ProviderOpenInput {
   sessionPurpose?: SessionPurpose;
   /** The conversation leads a project, which its system prompt says. */
   leadsProject?: boolean;
+  /** A project starts it as a thread, which Droid records on the session. */
+  projectThread?: boolean;
   interactionMode: SessionInteractionMode;
   autonomy: Autonomy;
   modelId?: string;

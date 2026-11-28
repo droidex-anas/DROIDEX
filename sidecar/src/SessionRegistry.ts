@@ -372,6 +372,9 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       const summary = applyCachedSummary(historical.summary, patches);
       const providerSessionId = summary.providerSessionId ?? summary.appSessionId;
       if (hiddenProviderSessionIds.has(providerSessionId)) continue;
+      // Another profile's project thread: Droid's shared session store shows
+      // its file here, and no row of this profile's history claims it.
+      if (summary.projectThread && !patches.has(providerSessionId)) continue;
 
       target.set(summary.appSessionId, summary);
     }
