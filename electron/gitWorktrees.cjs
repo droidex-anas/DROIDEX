@@ -46,10 +46,10 @@ function parseWorktrees(stdout, currentRoot, separator) {
   });
 }
 
-async function worktrees(dir) {
+async function worktrees(dir, { live = false } = {}) {
   const root = await repoRootOf(dir);
   if (!root) return [];
-  return cachedRead(root, 'worktrees', async () => {
+  const read = async () => {
     try {
       const out = await run(root, ['worktree', 'list', '--porcelain', '-z']);
       return parseWorktrees(out, root, '\0');
@@ -59,7 +59,9 @@ async function worktrees(dir) {
       const out = await tryRun(root, ['worktree', 'list', '--porcelain']);
       return parseWorktrees(out, root, '\n');
     }
-  });
+  };
+  if (live) return read();
+  return cachedRead(root, 'worktrees', read);
 }
 
 function sanitizeSegment(value) {

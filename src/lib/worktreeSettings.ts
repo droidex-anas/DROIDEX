@@ -1,5 +1,6 @@
 import type { SessionSummary } from '@droidex/protocol';
 import type { GitWorktree } from '../types/vcs';
+import { isChatWorktreePath } from './chatWorkspace';
 import { isWorktreeInUse } from './git';
 import { sessionIsLive } from './sessions';
 
@@ -44,4 +45,27 @@ export function worktreeChatStatus(
   if (session.appSessionId === activeAppSessionId) return 'open';
   if (sessionIsLive(session)) return 'working';
   return 'idle';
+}
+
+export interface TemporaryWorktreeCandidate {
+  repositoryRoot: string;
+  path: string;
+}
+
+// Cleanup eligibility is deliberately narrow: only detached per-chat checkouts
+// DROIDEX created, never a branch-backed checkout a user may be keeping.
+export function temporaryWorktreeCandidates(
+  repositories: { root: string; worktrees: GitWorktree[] }[],
+  sessionCwds: Iterable<string>,
+): TemporaryWorktreeCandidate[] {
+  const candidates: TemporaryWorktreeCandidate[] = [];
+  for (const repository of repositories) {
+    for (const worktree of repository.worktrees) {
+      if (!worktree.path || worktree.isMain || worktree.bare || worktree.locked) continue;
+      if (worktree.branch || !worktree.detached || !isChatWorktreePath(worktree.path)) continue;
+      if (isWorktreeInUse(worktree.path, sessionCwds)) continue;
+      candidates.push({ repositoryRoot: repository.root, path: worktree.path });
+    }
+  }
+  return candidates;
 }

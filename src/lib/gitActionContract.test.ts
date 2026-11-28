@@ -106,16 +106,91 @@ test('chat worktrees are created from the Git-owned main repository', async () =
   assert.deepEqual(result, { ok: true, path: '/repo/.worktrees/chat-c-1' });
 });
 
-test('chat worktrees combine opening intent with a unique suffix', () => {
-  assert.equal(
-    chatWorktreeName('Fix empty sidebar sessions', 'c-msmufmwg-0'),
-    'fix-empty-sidebar-sessions-fmwg0',
-  );
+test('chat worktrees default to the repository default remote ref', async () => {
+  let createArgs: unknown[] = [];
+  withBridge({
+    gitEnvironment: () =>
+      Promise.resolve({
+        isRepo: true,
+        repoRoot: '/repo',
+        branch: 'feature',
+        head: 'abc123',
+        defaultRef: 'origin/main',
+      }),
+    gitWorktrees: () => Promise.resolve([{ path: '/repo', isMain: true, bare: false }]),
+    gitCreateWorktree: (...args) => {
+      createArgs = args;
+      return Promise.resolve({ ok: true, path: '/repo/.worktrees/chat-c-1/repo' });
+    },
+  });
+
+  await prepareChatWorkingDirectory('/repo', { executionMode: 'worktree', name: 'chat-c-1' });
+
+  assert.deepEqual(createArgs, [
+    '/repo',
+    { detached: true, base: 'origin/main', name: 'chat-c-1' },
+  ]);
+});
+
+test('persistent chat worktrees create an automatically named branch checkout', async () => {
+  let createArgs: unknown[] = [];
+  withBridge({
+    gitEnvironment: () =>
+      Promise.resolve({
+        isRepo: true,
+        repoRoot: '/repo',
+        branch: 'feature',
+        head: 'abc123',
+        defaultRef: 'origin/main',
+      }),
+    gitWorktrees: () => Promise.resolve([{ path: '/repo', isMain: true, bare: false }]),
+    gitCreateWorktree: (...args) => {
+      createArgs = args;
+      return Promise.resolve({
+        ok: true,
+        path: '/repo/.worktrees/fix-empty-sidebar-fmwg0',
+        branch: 'fix-empty-sidebar-fmwg0',
+      });
+    },
+  });
+
+  const result = await prepareChatWorkingDirectory('/repo', {
+    executionMode: 'persistent-worktree',
+    name: 'fix-empty-sidebar-fmwg0',
+  });
+
+  assert.deepEqual(createArgs, [
+    '/repo',
+    { branch: 'fix-empty-sidebar-fmwg0', base: 'origin/main', newBranch: true },
+  ]);
+  assert.deepEqual(result, { ok: true, path: '/repo/.worktrees/fix-empty-sidebar-fmwg0' });
+});
+
+test('chat worktrees use concise task words with a unique suffix', () => {
+  const examples = [
+    ['Fix empty sidebar sessions', 'fix-empty-sidebar-fmwg0'],
+    [
+      'Why design mode chats are not allowed to have a separate worktree?',
+      'design-mode-separate-worktree-fmwg0',
+    ],
+    ['I want u to make a better tool call design', 'tool-call-design-fmwg0'],
+    ['Can u run this on a separate dev port for me?', 'run-separate-dev-port-fmwg0'],
+    [
+      'I am thinking of designing a very intuitive interface',
+      'designing-intuitive-interface-fmwg0',
+    ],
+    ['Continue the design canvas integration work', 'design-canvas-integration-fmwg0'],
+    ['✨ Theme polish ✨', 'theme-polish-fmwg0'],
+  ];
+
+  for (const [title, expected] of examples) {
+    assert.equal(chatWorktreeName(title, 'c-msmufmwg-0'), expected);
+  }
   assert.notEqual(
     chatWorktreeName('Fix empty sidebar sessions', 'c-msmufmwg-0'),
     chatWorktreeName('Fix empty sidebar sessions', 'c-msmufmwg-1'),
   );
-  assert.equal(chatWorktreeName('✨ Theme polish ✨', 'c-msmufmwg-0'), 'theme-polish-fmwg0');
+  assert.equal(chatWorktreeName('I want you', 'c-msmufmwg-0'), 'chat-fmwg0');
   assert.equal(isChatWorktreePath('/repo/.worktrees/fix-empty-sidebar-fmwg0/droid-control'), true);
   assert.equal(isChatWorktreePath('C:\\repo\\.worktrees\\theme-polish-f401\\droid-control'), true);
   assert.equal(isChatWorktreePath('/repo/.worktrees/manual'), false);

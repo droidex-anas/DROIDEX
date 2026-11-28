@@ -13,6 +13,7 @@ import type {
   GitDiffStat,
   GitEnvironment,
   GitWorktree,
+  GitWorktreeCleanupSafety,
   PushOptions,
 } from '../types/vcs';
 
@@ -47,12 +48,32 @@ export async function getGitBranches(dir: string): Promise<GitBranchList> {
   }
 }
 
-export async function getGitWorktrees(dir: string): Promise<GitWorktree[]> {
+export async function getGitWorktrees(
+  dir: string,
+  options?: { live?: boolean },
+): Promise<GitWorktree[]> {
   if (!isDesktop() || !dir) return [];
   try {
-    return await bridge().gitWorktrees(dir);
+    return await bridge().gitWorktrees(dir, options);
   } catch {
     return [];
+  }
+}
+
+const UNSAFE_CLEANUP_SAFETY: GitWorktreeCleanupSafety = {
+  clean: false,
+  integrated: false,
+  ignoredFiles: 'unknown',
+};
+
+// Absence of the bridge or an IPC failure reads as unsafe, never as permission
+// to delete a checkout.
+export async function getGitWorktreeCleanupSafety(dir: string): Promise<GitWorktreeCleanupSafety> {
+  if (!isDesktop() || !dir) return UNSAFE_CLEANUP_SAFETY;
+  try {
+    return await bridge().gitWorktreeCleanupSafety(dir);
+  } catch {
+    return UNSAFE_CLEANUP_SAFETY;
   }
 }
 

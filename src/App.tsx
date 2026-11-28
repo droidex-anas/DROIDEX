@@ -75,6 +75,7 @@ import { useSessionWorkingDirectory } from './hooks/useSessionWorkingDirectory';
 import { useDiagnosticsContext } from './hooks/useDiagnosticsContext';
 import { listProjects, restoreBrowsersCommand } from './lib/commands';
 import { useFinishNotifications } from './hooks/useFinishNotifications';
+import { useAutomaticWorktreeCleanup } from './hooks/useAutomaticWorktreeCleanup';
 import { useThreadsPaneAutoOpen } from './features/projects/useThreadsPaneAutoOpen';
 import { useSideColumns } from './features/canvas/boardOnScreen';
 import { useBoardShare, useDesignChatColumn } from './features/canvas/designChatColumn';
@@ -247,6 +248,7 @@ export default function App() {
     !embedded && onboard.ready && (forceWizard || shouldShowOnboarding(onboard.onboarding));
   // Desktop-only: toast when a model turn finishes (snippet + optional sound).
   useFinishNotifications(!embedded && !showWizard);
+  useAutomaticWorktreeCleanup(!embedded && !isRemoteClient() && !showWizard);
   const hasProjects = useStoreSelector((current) => current.projects.length > 0);
   useThreadsPaneAutoOpen();
   useFirstArtifactPane(!embedded);

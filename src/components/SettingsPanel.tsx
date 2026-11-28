@@ -232,7 +232,7 @@ export default function SettingsPanel() {
       content = remote ? (
         <RemoteBrowserSettings />
       ) : (
-        <RemoteSettings claimUsername={request?.step === 'claim-username'} />
+        <RemoteSettings claimUsername={request?.tab === 'Remote'} />
       );
       break;
     case 'Appearance':
