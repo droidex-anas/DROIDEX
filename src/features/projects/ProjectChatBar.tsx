@@ -57,12 +57,25 @@ export function ProjectChatBar({
     if (isThread) openThreadTab(projectId, appSessionId);
   }, [isThread, projectId, appSessionId]);
 
+  // The selected tab stays in sight when the strip overflows, and a tab chosen
+  // with the arrow keys takes the focus its neighbour held.
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const focusSelected = useRef(false);
+  useEffect(() => {
+    const selected = tabsRef.current?.querySelector<HTMLElement>(
+      '[role="tab"][aria-selected="true"]',
+    );
+    selected?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (focusSelected.current) selected?.focus();
+    focusSelected.current = false;
+  }, [appSessionId]);
   // Holds both rows' height, so the conversation does not drop when they arrive.
   if (!entry?.lead) return <div data-electron-drag-region className="mb-10 h-9 shrink-0" />;
   const { project, rows, lead } = entry;
-  const tabs = rows.filter(
-    (row) => openIds.includes(row.appSessionId) || row.appSessionId === appSessionId,
-  );
+  // In the order they were opened: rows sort by activity, and a tab must not
+  // move under the pointer when its agent starts working.
+  const tabIds = openIds.includes(appSessionId) ? openIds : [...openIds, appSessionId];
+  const tabs = tabIds.flatMap((id) => rows.find((row) => row.appSessionId === id) ?? []);
   const closed = rows.filter((row) => !tabs.includes(row) && row.status !== 'queued');
 
   // The Agents panel belongs to each chat, so it follows the user across tabs.
@@ -79,6 +92,7 @@ export function ProjectChatBar({
     event.preventDefault();
     const ids = [lead.appSessionId, ...tabs.map((row) => row.appSessionId)];
     const step = event.key === 'ArrowRight' ? 1 : ids.length - 1;
+    focusSelected.current = true;
     openConversation(ids[(ids.indexOf(appSessionId) + step) % ids.length]);
   };
 
@@ -113,6 +127,7 @@ export function ProjectChatBar({
       </div>
       <div className="flex h-10 items-center gap-1 px-3">
         <div
+          ref={tabsRef}
           role="tablist"
           aria-label={`Open conversations in ${project.title}`}
           onKeyDown={stepTab}

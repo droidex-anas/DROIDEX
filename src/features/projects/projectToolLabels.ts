@@ -91,7 +91,8 @@ export function projectToolLabel(
 export function projectToolFailure(output: string | undefined): string | undefined {
   if (!output) return output;
   try {
-    const parsed: unknown = JSON.parse(output.replace(/^Error:\s*/, ''));
+    // A failure arrives as the server's JSON behind the harness's own prefix.
+    const parsed: unknown = JSON.parse(output.slice(Math.max(0, output.indexOf('{'))));
     if (parsed && typeof parsed === 'object') {
       const { error, message } = parsed as { error?: unknown; message?: unknown };
       if (typeof error === 'string') return error;

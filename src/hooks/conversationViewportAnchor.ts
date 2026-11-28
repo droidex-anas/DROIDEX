@@ -18,6 +18,8 @@ export interface ConversationViewportLayout {
 
 export function feedItemTailId(item: FeedItem): string {
   if (item.type === 'worked') {
+    // A labelled fold grows at its tail while its key stays put.
+    if (item.label) return item.key;
     const tail = item.items.at(-1);
     return tail ? feedItemTailId(tail) : item.key;
   }

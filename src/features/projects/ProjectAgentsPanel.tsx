@@ -119,7 +119,7 @@ function ProjectPanel({
                 }}
                 placeholder="Search agents"
                 aria-label="Search agents"
-                className="w-full rounded-md bg-field px-2 py-1.5 text-body text-primary outline-none placeholder:text-muted"
+                className="w-full rounded-md bg-field px-2 py-1.5 text-body text-primary placeholder:text-muted"
               />
             </div>
           )}

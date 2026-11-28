@@ -597,6 +597,21 @@ test('a result split by the final answer never starts a raw result-only group', 
   );
 });
 
+test('a repeated tool-use id pairs each result with the call before it', () => {
+  const items = buildFeed([
+    userMsg('read a'),
+    call('Read', 'same', { file_path: 'a.ts' }),
+    result('same', 'contents of a'),
+    asst('Read a.'),
+    userMsg('read b'),
+    call('Read', 'same', { file_path: 'b.ts' }),
+    result('same', 'contents of b'),
+  ]);
+  assert.deepEqual(
+    toolEvents(items).map((e) => (e.kind === 'tool_result' ? e.text : e.toolName)),
+    ['Read', 'contents of a', 'Read', 'contents of b'],
+  );
+});
 test('#20 a child session completion result is dropped group-wide even when batched', () => {
   // Replay can place a child session (Task) result far from its call and with no
   // toolName; it must still be folded into the card, never leak as raw activity.

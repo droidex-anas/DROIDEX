@@ -108,7 +108,7 @@ export function threadBrief(text: string | undefined): ThreadBrief | null {
 }
 
 function briefLead(head: string): string {
-  if (head.startsWith(THREAD_BRIEF_PREFIX)) return 'Task from the chat that started this thread';
+  if (head.startsWith(THREAD_BRIEF_PREFIX)) return 'Task from the chat that started this agent';
   if (!head.startsWith(CHAT_BRIEF_PREFIX)) return '';
   const owner = STARTED_BY.exec(head)?.[1].trim();
   return owner ? `Task from ${owner}` : 'Task from another chat';

@@ -14,7 +14,6 @@ import {
   type FeedItem,
 } from './chatFeed';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { foldApprovalRuns } from '../features/projects/approvalFold';
 import { threadReports } from '../features/projects/threadNotices';
 import { isThreadSpawnCall } from '../features/projects/threadToolNames';
 
@@ -508,5 +507,5 @@ export function groupTurns(
       out.push(...run);
     }
   }
-  return foldApprovalRuns(out);
+  return out;
 }

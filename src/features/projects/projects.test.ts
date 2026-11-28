@@ -571,23 +571,48 @@ test('a run of approval requests folds to one line, keeping the latest in view',
   assert.equal(approvalRequest(threadReports(request('a'))?.[0].body ?? ''), 'ls a');
   assert.equal(approvalRequest('The tests pass.'), null);
 
-  const two = [
-    message('ask-a', 'user', request('a')),
-    message('reply-a', 'assistant', 'Approved.'),
-    message('ask-b', 'user', request('b')),
-    message('reply-b', 'assistant', 'Approved.'),
-  ];
-  const short = [...two.slice(0, 3)];
-  assert.deepEqual(foldApprovalRuns(short), short);
-  const folded = foldApprovalRuns([
-    ...two,
-    message('ask-c', 'user', request('c')),
-    message('reply-c', 'assistant', 'Approved.'),
-    message('ask-d', 'user', request('d')),
-  ]);
+  const worked = (id: string, toolName: string): FeedItem => ({
+    type: 'worked',
+    key: `reply-${id}`,
+    durationMs: 1,
+    items: [
+      {
+        type: 'tools',
+        key: `call-${id}`,
+        events: [{ ...message(id, 'assistant', '').event, kind: 'tool_call', toolName }],
+      },
+    ],
+  });
+  const requests = (ids: string[], toolName = 'droidex-sessions___thread_approve') =>
+    ids.flatMap((id) => [
+      message(`ask-${id}`, 'user', request(id)),
+      worked(id, toolName),
+      message(`note-${id}`, 'assistant', 'Approved.'),
+    ]);
+  const short = requests(['a', 'b']);
+  assert.equal(foldApprovalRuns(short).items, short);
+  // Requests nobody answered are not folded away.
+  const unanswered = ['a', 'b', 'c', 'd'].map((id) => message(`ask-${id}`, 'user', request(id)));
+  assert.equal(foldApprovalRuns(unanswered).items, unanswered);
+  // Work that decided nothing may end in a question to the user, which stays in view.
+  const asked = requests(['a', 'b', 'c', 'd'], 'Read');
+  assert.equal(foldApprovalRuns(asked).items, asked);
+
+  const answered = requests(['a', 'b', 'c']);
+  const first = foldApprovalRuns([...answered, message('ask-d', 'user', request('d'))], 9);
   assert.deepEqual(
-    folded.map((item) => item.key),
-    ['approvals-ask-a', 'ask-d'],
+    first.items.map((item) => item.key),
+    ['approvals-ask-a', 'ask-c', 'reply-c', 'note-c', 'ask-d'],
   );
-  assert.equal(folded[0].type === 'worked' && folded[0].label, 'Handled 3 approval requests');
+  assert.equal(first.items[0].type === 'worked' && first.items[0].label, '2 approval requests');
+  // An appended request rebuilds from the fold it grows, and the fold keeps its key.
+  assert.equal(first.rebuiltFromIndex, 0);
+  const grown = foldApprovalRuns(
+    [...answered, ...requests(['d']), message('ask-e', 'user', request('e'))],
+    12,
+  );
+  assert.deepEqual(
+    grown.items.map((item) => item.key),
+    ['approvals-ask-a', 'ask-d', 'reply-d', 'note-d', 'ask-e'],
+  );
 });

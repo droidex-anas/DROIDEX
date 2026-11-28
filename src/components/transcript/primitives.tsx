@@ -85,8 +85,10 @@ export function Expand({ open, children }: { open: boolean; children: React.Reac
   );
 }
 
-const FOLD_LAYER =
-  'col-start-1 row-start-1 min-w-0 transition-opacity duration-fast ease-smooth-out motion-reduce:transition-none';
+const FOLD_LAYER = 'col-start-1 row-start-1 min-w-0';
+// Only the layer coming into view fades; the other leaves at once, so the two
+// readings of the same text never show through each other.
+const FOLD_SHOWN = 'transition-opacity duration-fast ease-smooth-out motion-reduce:transition-none';
 
 /* ── A fold between a short reading of something and the whole of it. Both
    share one grid cell: the short one sets the folded height and the row grows
@@ -104,13 +106,17 @@ export function Fold({
   return (
     <div data-open={open || undefined} className="expand-rows">
       {/* Not clipped itself, so the folded row is exactly as tall as the preview. */}
-      <div aria-hidden={open} inert={open} className={`${FOLD_LAYER} ${open ? 'opacity-0' : ''}`}>
+      <div
+        aria-hidden={open}
+        inert={open}
+        className={`${FOLD_LAYER} ${open ? 'opacity-0' : FOLD_SHOWN}`}
+      >
         {preview}
       </div>
       <div
         aria-hidden={!open}
         inert={!open}
-        className={`${FOLD_LAYER} min-h-0 overflow-hidden ${open ? '' : 'opacity-0'}`}
+        className={`${FOLD_LAYER} min-h-0 overflow-hidden ${open ? FOLD_SHOWN : 'opacity-0'}`}
       >
         {children}
       </div>

@@ -59,6 +59,7 @@ import {
   type ChatViewState,
 } from './chatViewState';
 import { createChatFeedProjector } from './chatFeedProjector';
+import { foldApprovalRuns } from '../features/projects/approvalFold';
 import { setMountedFeedRows } from '../lib/rendererPerf';
 import { firstUserTranscriptEvent } from '../lib/transcriptIngestion';
 import { useChatSpec } from './useChatSpec';
@@ -438,12 +439,7 @@ export default function ChatView({
   // The projector owns visibility filtering because transcript mutation indices
   // refer to the interleaved parent array. It reuses completed feed turns for a
   // proven append and falls back to the canonical full builder on uncertainty.
-  const {
-    visibleTranscript: transcript,
-    feedItems,
-    updateKind: feedUpdateKind,
-    rebuiltFromFeedItemIndex,
-  } = feedProjectorRef.current({
+  const projection = feedProjectorRef.current({
     conversationKey: visibleConversationKey ?? 'none:primary',
     allTranscript,
     transcriptMutation: state.transcriptMutation,
@@ -458,6 +454,18 @@ export default function ChatView({
       foldLiveTurn: toolActivity.density === 'compact',
     },
   });
+  const transcript = projection.visibleTranscript;
+  const approvalFolds = useMemo(
+    () => foldApprovalRuns(projection.feedItems, projection.rebuiltFromFeedItemIndex),
+    [projection.feedItems, projection.rebuiltFromFeedItemIndex],
+  );
+  const feedItems = approvalFolds.items;
+  const rebuiltFromFeedItemIndex = approvalFolds.rebuiltFromIndex;
+  // Older history prepended ahead of a fold can regroup it, so that reads as a rebuild.
+  const feedUpdateKind =
+    projection.updateKind === 'prepend' && feedItems !== projection.feedItems
+      ? 'full'
+      : projection.updateKind;
   const tailLen = transcript.at(-1)?.text?.length ?? 0;
   const { timelineAnchors, isTimelinePriming, isAutoPagingOlderHistory } = useConversationTimeline({
     feedItems,
@@ -546,7 +554,7 @@ export default function ChatView({
       ? {
           label: origin.threadTitle,
           running: working,
-          backTitle: 'Back to the chat that started this thread',
+          backTitle: 'Back to the chat that started this agent',
           onBack: () => {
             dispatch({ type: 'SET_ACTIVE_SESSION', id: origin.ownerAppSessionId });
           },
