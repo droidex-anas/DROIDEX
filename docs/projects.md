@@ -9,7 +9,7 @@ steered and reviewed like any other chat.
 
 **What is kept.** `projects.json` is the project's memory: who started whom,
 each thread's latest reply, messages waiting to be delivered, threads waiting
-to start, the plan, the lead's to-dos, holds and unread flags. A thread's reply
+to start, the brief, the lead's to-dos, holds and unread flags. A thread's reply
 is saved before its report is sent, so a report can be missed but never lost.
 Every conversation also keeps its own full transcript.
 
@@ -175,9 +175,10 @@ tools over a session-owned loopback HTTP endpoint.
 
 `thread_spawn` takes a required `reportBack`. With `true` it starts a thread,
 which reports back to the chat that started it. That chat becomes a project's
-main chat once its first thread starts or it writes its first plan, and a spawn
-that fails leaves no project behind. A side chat cannot become one: closing it
-deletes it, so it would leave its threads nothing to report to. With `false` it
+main chat once `thread_spawn` records its first thread or `project_brief` sets
+its first title or brief, and a spawn that fails leaves no project behind. A
+side chat cannot become one: closing it deletes it, so it would leave its
+threads nothing to report to. With `false` it
 starts an ordinary sidebar chat that belongs to no project, reports nowhere and
 wakes nobody; [Session tools](session-tools.md) describes that kind.
 
@@ -301,7 +302,7 @@ error and keeps the thread unread. Neither tool starts or resumes a runtime,
 even when capacity is full, a thread is stopped or the project is held.
 
 Every thread-id argument accepts the full id or a unique prefix of at least
-eight characters within that scope, including `workspaceOf`, plan links and
+eight characters within that scope, including `workspaceOf` and
 `todo_add.after`. An ambiguous prefix fails with the matching titles and full
 ids. Runtime calls and returned ids use the canonical `appSessionId`.
 
@@ -343,21 +344,22 @@ threads. The tool starts no work.
 
 The lead keeps the plan itself in `PLAN.md` in the project's shared folder,
 using its ordinary file tools. `project_read` returns `sharedFolder`, the
-absolute `planFile` path, and the file's text as `plan` when it exists (`null`
-when it does not, capped at 6,000 characters). It also returns the brief, open
-to-dos, unread reports and relevant threads, the team notes and the workspace's
-memory, without changing anything. The lead calls it first in a project and
-after restart or compaction, keeps `PLAN.md` current as work settles, and reads
-`project_guide` at the start and after compaction.
+absolute `planFile` path, and the file's text as `plan` when it exists, `null`
+when it does not. A plan longer than 6,000 characters stops there, with a
+`[The plan continues; read the rest in <path>]` marker. It also returns the
+brief, open to-dos, unread reports and relevant threads, the team notes and
+the workspace's memory, without changing anything. The lead calls it first in a
+project and after restart or compaction, keeps `PLAN.md` current as work
+settles, and reads `project_guide` at the start and after compaction.
 
 Once the goal is achieved, the main chat calls `project_done` with what the
 project achieved. It refuses with every outstanding item: unread reports, open
 to-dos, failed or approval-waiting threads, pending messages and active work.
 Projects then shows it as done, with that outcome and how long the project
 worked. Any work after that reopens it: a new thread (including a queued one),
-a message to a thread, or a thread starting a turn. Answering a historical
-question does not reopen it. A project records when it started; one from before
-that shows its main chat's start.
+a message to a thread, or a thread starting a turn. A changed brief reopens it
+too. Answering a historical question does not reopen it. A project records when
+it started; one from before that shows its main chat's start.
 
 ## The Agents panel
 
@@ -380,16 +382,21 @@ A running or settled thread opens as a tab of the project's bar, its own chat
 with the ordinary composer and Stop, and the Agents panel stays beside it. A
 queued thread has no chat yet, so its row shows its task in the panel. In the
 chat, the threads a turn started render as one card, **Started N agents**,
-with a row for each: its name, what it is doing and its model, staying visible
-after the turn folds; a row opens that thread. A project's chat
+with a row for each: its name and what it is doing, staying visible after the
+turn folds; a row opens that thread. A project's chat
 reads like a group chat: a thread's report, question or message arrives as that
 thread speaking, with its harness's mark as its face and its name and what it
 did over the bubble, never in the user's bubble or the main chat's own prose.
 What agents say to each other stays folded to two lines until opened, so the
-lead's prose is what the user reads; a thread that needs a decision or an
-approval arrives open. A thread's opening task and a message from a chat
-outside the project fold the same way. Folded and open are one bubble in the
-chat's reading type: opening it grows the bubble in place and holds the
+lead's prose is what the user reads; a thread that needs a decision arrives
+open. An approval notice shows `<agent> · asked for approval` with the command
+in code face. A short single-line one has no fold. Three or more
+approval exchanges in a row leave their latest exchange in view and fold the
+ones before it into one line, **N approval requests**. Only a request the lead
+decided with `thread_approve` counts, so an unanswered request, or one the lead
+took to the user, stays in view. A thread's opening task and a message from a chat outside the
+project fold the same way. Folded and open are one bubble in the chat's reading
+type: opening it grows the bubble in place and holds the
 clicked row still. The lead's own project calls read as what it did, by the
 thread's name (**Messaged** Port the client, **Set the goal** Port the client;
 `projectToolLabels.ts`), and the prompt rail names who reported for a report
@@ -448,10 +455,12 @@ A settled turn of a thread reports to the chat that started it however it ended:
 its final primary reply, the error that failed it, that it was stopped, or that
 it ended without a reply. The report ends with `Handoff file: <path>` once the
 thread has written one. A reply of up to 1,200 characters is reported whole. A
-longer one is never cut off: DROIDEX files it whole beside the handoff as
-`<title>-<id>.reply.md`, and the report carries its opening, its length and that
-path. This also covers a thread whose sandbox cannot write to the shared folder,
-which is told to give its handoff as its reply.
+longer one is never cut off: DROIDEX files it whole beside the handoff, one
+file per reply. The file's name joins the handoff file's stem, `.reply-`, the
+first eight characters of the reply id, and `.md`. The report carries its
+opening, its length and that path. This also covers a thread whose sandbox
+cannot write to the shared folder, which is told to give its handoff as its
+reply.
 Thinking and tool output never enter a report. `thread_read` gives that chat the
 rest: `handoffFile`, the thread's latest replies, up to their first 8,192
 characters each, the
@@ -587,10 +596,10 @@ retained reply text return to pending and remain in compact `thread_list` until
 delivered. Other claims caught mid-flight hold the project; the others carry
 on, delivering what the restart left queued once session
 history has loaded. No delivery goes out before that, because until
-then a thread reads as an unknown session. Projects shows a held project with a
-Resume control, also available in the Agents panel. Resuming discards
-an uncertain claim **without resending it**; automatic replay could duplicate
-work and is deliberately forbidden.
+then a thread reads as an unknown session. Projects shows a held project as
+**On hold**; Resume is in the project bar and the Agents panel. Resuming
+discards an uncertain claim **without resending it**; automatic replay could
+duplicate work and is deliberately forbidden.
 
 Stop on the lead leaves workers running and retains reports until the user
 continues the lead or resumes the project. A new spawn never clears that Stop.
@@ -603,13 +612,15 @@ presses Stop are canceled, including the first spawn of an ordinary chat.
 Malformed ledgers fail visibly and are left untouched. String `owedReport`
 values load as `{ text }`; saves use that object shape, optionally with a reply
 identity. A ledger without `todos` loads with an empty list; a thread without
-`queuedSpawn` has no queued launch.
+`queuedSpawn` has no queued launch. A ledger entry that still carries the
+removed `plan` or `lastStepId` fields has any plan in it filed to `PLAN.md` on
+load when no `PLAN.md` exists yet.
 If a to-do's `after` thread has left the project, only that link is removed; the
 note and any time trigger remain.
 
 ## Ownership in code
 
-`ProjectService` owns project membership, plans, holds and tool authority.
+`ProjectService` owns project membership, briefs, holds and tool authority.
 `ProjectInbox` owns refusal recovery, retained reports and questions, restart
 continuations, approval notices and idle wakes; interruption identities
 discovered while held live in the ledger.
@@ -621,9 +632,9 @@ mid-turn instructions inside their turn when a transcript is replayed.
 follow-ups and their next-due timer; `ProjectHolds` owns hold generations and the
 pause/resume interruption race. `ProjectWorkClock` owns each project's work time. `ProjectTurns` reads each settled turn of a project
 conversation, routes a thread's question to the chat that started it and writes
-the report. `ProjectFiles` owns the shared folder: where a thread's handoff
-file is, the filing of a reply too long to report, the team notes and each
-workspace's memory. `ProjectActivity` keeps a bounded final reply and the last
+the report. `ProjectFiles` owns the shared folder: the plan file, where a
+thread's handoff file is, the filing of a reply too long to report, the team
+notes and each workspace's memory. `ProjectActivity` keeps a bounded final reply and the last
 error of a turn, opening the turn on the streaming flag or the first event the
 model generates, because a reply that opened no turn would be reported as
 silence. `ProjectWakeQueue` owns claims, admission, cancellation and turn slots.
