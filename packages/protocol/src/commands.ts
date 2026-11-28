@@ -172,6 +172,8 @@ export type ClientCommand =
       title?: string;
     }
   | { type: 'sessions.reanchorCwd'; requestId: string; fromCwd: string; toCwd: string }
+  | { type: 'sessions.worktreeRemoval.prepare'; requestId: string; fromCwd: string }
+  | { type: 'sessions.worktreeRemoval.release'; requestId: string }
   | { type: 'session.close'; appSessionId: string }
   | { type: 'session.processes.stop'; appSessionId: string; pid: number }
   | {

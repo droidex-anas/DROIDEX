@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 import { Trash } from '@droidex/icons';
-import { isWorktreeInUse, removeGitWorktree, worktreeName } from '../lib/git';
+import { isWorktreeInUse, worktreeName } from '../lib/git';
 import { toast } from '../lib/toast';
 import {
+  removeTemporaryWorktree,
   safeTemporaryWorktrees,
   temporaryWorktreeIsSafe,
   temporaryWorktreeStillEligible,
 } from '../lib/worktreeCleanup';
-import { reanchorSessionsForWorktreeRemoval } from '../lib/commands';
 import {
   temporaryWorktreeCandidates,
   type TemporaryWorktreeCandidate,
@@ -78,24 +78,11 @@ export function WorktreeCleanupControls({
           skipped += 1;
           continue;
         }
-        try {
-          // The sidecar releases only settled warm runtimes and refuses active
-          // ownership. Successful re-anchoring is therefore admission to delete.
-          await reanchorSessionsForWorktreeRemoval(candidate.path, candidate.repositoryRoot);
-        } catch {
-          skipped += 1;
-          continue;
-        }
-        if (!(await stillSafeAndUnused(candidate))) {
-          skipped += 1;
-          continue;
-        }
-        const result = await removeGitWorktree(candidate.repositoryRoot, {
-          path: candidate.path,
-          force: false,
-        });
-        if (result.ok) removed += 1;
-        else failed += 1;
+        const outcome = await removeTemporaryWorktree(candidate, getSessionCwds);
+        if (outcome === 'removed') removed += 1;
+        else if (outcome === 'removedWithoutReanchor') failed += 1;
+        else if (outcome === 'failed') failed += 1;
+        else skipped += 1;
       }
 
       if (removed > 0) toast.success(`Deleted ${plural(removed, 'finished temporary worktree')}.`);

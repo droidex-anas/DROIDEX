@@ -258,9 +258,9 @@ export class SessionLifecycle {
     Map<string, Pick<SessionPrompt, 'text' | 'mentions'> | 'delivered'>
   >();
   private readonly resumeOperations = new Map<string, Promise<LiveSession | undefined>>();
-  private readonly pendingResumeOperations = new Set<Promise<LiveSession | undefined>>();
-  private resumeBlockers = 0;
-  private readonly resumeBlockerWaiters: (() => void)[] = [];
+  private readonly pendingOpenOperations = new Set<Promise<unknown>>();
+  private openBlockers = 0;
+  private readonly openBlockerWaiters: (() => void)[] = [];
   private closeGeneration = 0;
   private readonly closedAt = new Map<string, number>();
   // A close after a native copy is announced cancels that fork's first open,
@@ -306,6 +306,7 @@ export class SessionLifecycle {
   }
 
   async createAutomatic(command: SessionCreateCommand, appSessionId?: string): Promise<boolean> {
+    if (this.openBlockers > 0) await this.waitForOpenAdmission();
     if (!this.canStartAutomaticRuntime()) return false;
     this.automaticCreates += 1;
     let reserved = true;
@@ -331,6 +332,27 @@ export class SessionLifecycle {
 
   // A branch keeps the user's goal while its first prompt carries the source transcript.
   async create(
+    command: SessionCreateCommand,
+    branch?: SessionBranch,
+    requestedAppSessionId?: string,
+    releaseCreateReservation?: () => void,
+  ): Promise<void> {
+    if (this.openBlockers > 0) await this.waitForOpenAdmission();
+    const operation = this.createOperation(
+      command,
+      branch,
+      requestedAppSessionId,
+      releaseCreateReservation,
+    );
+    this.pendingOpenOperations.add(operation);
+    try {
+      await operation;
+    } finally {
+      this.pendingOpenOperations.delete(operation);
+    }
+  }
+
+  private async createOperation(
     command: SessionCreateCommand,
     branch?: SessionBranch,
     requestedAppSessionId?: string,
@@ -512,39 +534,48 @@ export class SessionLifecycle {
     }
   }
 
-  private async waitForResumeAdmission(): Promise<void> {
-    while (this.resumeBlockers > 0) {
-      await new Promise<void>((resolve) => this.resumeBlockerWaiters.push(resolve));
+  private async waitForOpenAdmission(): Promise<void> {
+    while (this.openBlockers > 0) {
+      await new Promise<void>((resolve) => this.openBlockerWaiters.push(resolve));
     }
   }
 
   // Worktree cleanup must drain opens it already knows about, then hold new
-  // admission while history moves; otherwise a pending resume can register the
+  // admission while history moves; otherwise a pending open can register the
   // pre-move cwd after the re-anchor has succeeded.
-  async withResumesBlocked<T>(operation: () => Promise<T>): Promise<T> {
-    this.resumeBlockers += 1;
+  async acquireOpenAdmissionBlock(): Promise<void> {
+    this.openBlockers += 1;
+    while (this.pendingOpenOperations.size > 0) {
+      await Promise.allSettled([...this.pendingOpenOperations]);
+    }
+  }
+
+  releaseOpenAdmissionBlock(): void {
+    if (this.openBlockers === 0) return;
+    this.openBlockers -= 1;
+    if (this.openBlockers === 0) {
+      const waiters = this.openBlockerWaiters.splice(0);
+      for (const resolve of waiters) resolve();
+    }
+  }
+
+  async withOpensBlocked<T>(operation: () => Promise<T>): Promise<T> {
+    await this.acquireOpenAdmissionBlock();
     try {
-      while (this.pendingResumeOperations.size > 0) {
-        await Promise.allSettled([...this.pendingResumeOperations]);
-      }
       return await operation();
     } finally {
-      this.resumeBlockers -= 1;
-      if (this.resumeBlockers === 0) {
-        const waiters = this.resumeBlockerWaiters.splice(0);
-        for (const resolve of waiters) resolve();
-      }
+      this.releaseOpenAdmissionBlock();
     }
   }
 
   async resume(requestedAppSessionId: string, automatic = false): Promise<LiveSession | undefined> {
-    if (this.resumeBlockers > 0) await this.waitForResumeAdmission();
+    if (this.openBlockers > 0) await this.waitForOpenAdmission();
     const operation = this.resumeOperation(requestedAppSessionId, automatic);
-    this.pendingResumeOperations.add(operation);
+    this.pendingOpenOperations.add(operation);
     try {
       return await operation;
     } finally {
-      this.pendingResumeOperations.delete(operation);
+      this.pendingOpenOperations.delete(operation);
     }
   }
 

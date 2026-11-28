@@ -39,14 +39,13 @@ async function markTemporaryWorktree(worktreePath) {
   }
 }
 
-async function hasTemporaryWorktreeMarker(worktreePath) {
+async function temporaryWorktreeMarkerStat(worktreePath) {
   const marker = await temporaryMarkerPath(worktreePath);
-  if (!marker) return false;
+  if (!marker) return null;
   try {
-    await fsp.access(marker);
-    return true;
+    return await fsp.stat(marker);
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -84,8 +83,10 @@ function parseWorktrees(stdout, currentRoot, separator) {
 async function annotateTemporaryWorktrees(entries) {
   await Promise.all(
     entries.map(async (entry) => {
-      entry.droidexTemporary =
-        entry.detached && entry.path ? await hasTemporaryWorktreeMarker(entry.path) : false;
+      const marker =
+        entry.detached && entry.path ? await temporaryWorktreeMarkerStat(entry.path) : null;
+      entry.droidexTemporary = Boolean(marker);
+      if (marker) entry.droidexTemporaryCreatedAt = marker.mtimeMs;
     }),
   );
   return entries;

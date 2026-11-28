@@ -35,7 +35,7 @@ import type {
   TranscriptEvent,
   ProviderKind,
 } from '@droidex/protocol';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { errMsg } from './errors.js';
 import { isPathInside } from './usage/isPathInside.js';
 import { reasoningValue } from './modelCatalog.js';
@@ -301,6 +301,7 @@ export class SessionManager {
   private readonly childHistoryWatch: ChildHistoryWatch;
   private readonly missionControlPolicy: MissionControlPolicy;
   private readonly lifecycle: SessionLifecycle;
+  private readonly worktreeRemovalBlocks = new Map<string, NodeJS.Timeout>();
   private readonly runtimeRetirement: SessionRuntimeRetirement;
   private readonly runtimeWarmUp: SessionRuntimeWarmUp;
   private readonly adoption: SessionAdoption;
@@ -1131,6 +1132,51 @@ export class SessionManager {
     };
   }
 
+  private async releaseWorktreeRuntimes(fromCwd: string): Promise<void> {
+    for (const live of this.registry.liveSessionsSnapshot()) {
+      const cwd = resolve(live.summary.cwd);
+      if (cwd !== fromCwd && !isPathInside(fromCwd, cwd)) continue;
+      const released = await this.runtimeRetirement.releaseIfRetirable(live.summary.appSessionId);
+      if (!released) throw new Error('A live session is still using this worktree.');
+    }
+  }
+
+  private async prepareWorktreeRemoval(requestId: string, fromCwdInput: string): Promise<void> {
+    try {
+      if (!isAbsolute(fromCwdInput)) throw new Error('The worktree path must be absolute.');
+      if (this.worktreeRemovalBlocks.has(requestId))
+        throw new Error('This worktree removal is already paused.');
+      await this.lifecycle.acquireOpenAdmissionBlock();
+      try {
+        await this.releaseWorktreeRuntimes(resolve(fromCwdInput));
+      } catch (error) {
+        this.lifecycle.releaseOpenAdmissionBlock();
+        throw error;
+      }
+      const timeout = setTimeout(() => {
+        this.releaseWorktreeRemovalBlock(requestId);
+      }, 30_000);
+      timeout.unref();
+      this.worktreeRemovalBlocks.set(requestId, timeout);
+      this.emit({ type: 'sessions.worktreeRemovalPrepared', requestId, ok: true });
+    } catch (error) {
+      this.emit({
+        type: 'sessions.worktreeRemovalPrepared',
+        requestId,
+        ok: false,
+        message: errMsg(error),
+      });
+    }
+  }
+
+  private releaseWorktreeRemovalBlock(requestId: string): void {
+    const timeout = this.worktreeRemovalBlocks.get(requestId);
+    if (!timeout) return;
+    clearTimeout(timeout);
+    this.worktreeRemovalBlocks.delete(requestId);
+    this.lifecycle.releaseOpenAdmissionBlock();
+  }
+
   // eslint-disable-next-line complexity -- Routes command families while retaining session-owned dispatch.
   async handle(cmd: ClientCommand): Promise<void> {
     if (this.shutdownPromise) throw new Error('Session manager is shutting down.');
@@ -1291,18 +1337,17 @@ export class SessionManager {
       case 'session.exportMarkdown':
         await this.historyQueries.exportMarkdown(cmd);
         return;
+      case 'sessions.worktreeRemoval.prepare':
+        await this.prepareWorktreeRemoval(cmd.requestId, cmd.fromCwd);
+        return;
+      case 'sessions.worktreeRemoval.release':
+        this.releaseWorktreeRemovalBlock(cmd.requestId);
+        return;
       case 'sessions.reanchorCwd':
         try {
           const fromCwd = resolve(cmd.fromCwd);
-          const sessions = await this.lifecycle.withResumesBlocked(async () => {
-            for (const live of this.registry.liveSessionsSnapshot()) {
-              const cwd = resolve(live.summary.cwd);
-              if (cwd !== fromCwd && !isPathInside(fromCwd, cwd)) continue;
-              const released = await this.runtimeRetirement.releaseIfRetirable(
-                live.summary.appSessionId,
-              );
-              if (!released) throw new Error('A live session is still using this worktree.');
-            }
+          const sessions = await this.lifecycle.withOpensBlocked(async () => {
+            await this.releaseWorktreeRuntimes(fromCwd);
             return this.registry.reanchorHistoricalCwd(cmd.fromCwd, cmd.toCwd);
           });
           this.emit({

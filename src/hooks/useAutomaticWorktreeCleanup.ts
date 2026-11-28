@@ -1,12 +1,12 @@
 import { useEffect } from 'react';
-import { reanchorSessionsForWorktreeRemoval } from '../lib/commands';
 import { isDesktop } from '../lib/desktop';
-import { isWorktreeInUse, removeGitWorktree } from '../lib/git';
+import { isWorktreeInUse } from '../lib/git';
 import { toast } from '../lib/toast';
 import {
   AUTOMATIC_CLEANUP_PREFERENCE_CHANGED,
   automaticWorktreeCleanupEnabled,
   cleanupRepositoriesForCwds,
+  removeTemporaryWorktree,
   safeTemporaryWorktrees,
   temporaryWorktreeIsSafe,
   temporaryWorktreeStillEligible,
@@ -67,37 +67,16 @@ async function removeCandidateIfStillSafe(
   if (isWorktreeInUse(candidate.path, activeCwds)) return inactive;
   if (!(await temporaryWorktreeStillEligible(candidate, activeCwds))) return inactive;
   if (!(await temporaryWorktreeIsSafe(candidate))) return inactive;
-
-  // The Git checks above can take long enough for a chat or terminal to start.
-  // Re-read ownership immediately before the destructive call.
-  const beforeRemoval = store.getState();
-  if (beforeRemoval.connection !== 'connected') return { ...inactive, stop: true };
-  const removalCwds = cleanupActiveCwds(beforeRemoval, repositories);
-  if (isWorktreeInUse(candidate.path, removalCwds)) return inactive;
   if (isCancelled() || !automaticWorktreeCleanupEnabled()) return { ...inactive, stop: true };
 
-  // Re-anchor before deletion: the sidecar refuses this while any warm runtime
-  // still belongs to the checkout, so a failed move is a skip rather than a
-  // deletion out from under that runtime.
-  try {
-    await reanchorSessionsForWorktreeRemoval(candidate.path, candidate.repositoryRoot);
-  } catch {
-    return inactive;
-  }
-  const revalidatedCwds = cleanupActiveCwds(store.getState(), repositories);
-  if (!(await temporaryWorktreeStillEligible(candidate, revalidatedCwds))) return inactive;
-  if (!(await temporaryWorktreeIsSafe(candidate))) return inactive;
-
-  const finalState = store.getState();
-  if (finalState.connection !== 'connected') return { ...inactive, stop: true };
-  if (isWorktreeInUse(candidate.path, cleanupActiveCwds(finalState, repositories))) return inactive;
-  if (isCancelled() || !automaticWorktreeCleanupEnabled()) return { ...inactive, stop: true };
-
-  const result = await removeGitWorktree(candidate.repositoryRoot, {
-    path: candidate.path,
-    force: false,
-  });
-  return { removed: result.ok, stop: false };
+  const outcome = await removeTemporaryWorktree(
+    candidate,
+    () => cleanupActiveCwds(store.getState(), repositories),
+    () => !isCancelled() && automaticWorktreeCleanupEnabled(),
+  );
+  if (outcome === 'removedWithoutReanchor')
+    toast.error('A worktree was deleted, but its chats could not move to main.');
+  return { removed: outcome === 'removed' || outcome === 'removedWithoutReanchor', stop: false };
 }
 
 /**

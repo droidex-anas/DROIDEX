@@ -4,7 +4,13 @@ import {
   type TemporaryWorktreeCandidate,
 } from './worktreeSettings';
 import type { GitWorktree } from '../types/vcs';
-import { getGitWorktreeCleanupSafety, getGitWorktrees } from './git';
+import { prepareWorktreeRemoval, reanchorSessionsForWorktreeRemoval } from './commands';
+import {
+  getGitWorktreeCleanupSafety,
+  getGitWorktrees,
+  isWorktreeInUse,
+  removeGitWorktree,
+} from './git';
 
 const AUTOMATIC_CLEANUP_STORAGE_KEY = 'droid-worktree-automatic-cleanup-v1';
 export const AUTOMATIC_CLEANUP_PREFERENCE_CHANGED = 'droid-worktree-automatic-cleanup-changed';
@@ -64,6 +70,48 @@ export async function temporaryWorktreeIsSafe(
   const safety = await getGitWorktreeCleanupSafety(candidate.path);
   const ignoredFilesSafe = safety.ignoredFiles === 'none' || safety.ignoredFiles === 'disposable';
   return safety.clean && safety.integrated && ignoredFilesSafe;
+}
+
+export type TemporaryWorktreeRemoval = 'removed' | 'removedWithoutReanchor' | 'skipped' | 'failed';
+
+export async function removeTemporaryWorktree(
+  candidate: TemporaryWorktreeCandidate,
+  getSessionCwds: () => string[],
+  shouldContinue: () => boolean = () => true,
+): Promise<TemporaryWorktreeRemoval> {
+  const stillSafeAndUnused = async () => {
+    const activeCwds = getSessionCwds();
+    if (isWorktreeInUse(candidate.path, activeCwds)) return false;
+    if (!(await temporaryWorktreeStillEligible(candidate, activeCwds))) return false;
+    return temporaryWorktreeIsSafe(candidate);
+  };
+
+  if (!shouldContinue() || !(await stillSafeAndUnused())) return 'skipped';
+  let releaseRemovalBlock: (() => void) | undefined;
+  try {
+    // The sidecar lease drains in-flight opens, releases retirable warm
+    // runtimes, and blocks new opens until Git removal has finished.
+    releaseRemovalBlock = await prepareWorktreeRemoval(candidate.path);
+  } catch {
+    return 'skipped';
+  }
+
+  try {
+    if (!shouldContinue() || !(await stillSafeAndUnused())) return 'skipped';
+    const result = await removeGitWorktree(candidate.repositoryRoot, {
+      path: candidate.path,
+      force: false,
+    });
+    if (!result.ok) return 'failed';
+    try {
+      await reanchorSessionsForWorktreeRemoval(candidate.path, candidate.repositoryRoot);
+      return 'removed';
+    } catch {
+      return 'removedWithoutReanchor';
+    }
+  } finally {
+    releaseRemovalBlock();
+  }
 }
 
 export async function safeTemporaryWorktrees(

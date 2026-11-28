@@ -52,6 +52,8 @@ export interface TemporaryWorktreeCandidate {
   path: string;
 }
 
+const TEMPORARY_WORKTREE_CREATION_GRACE_MS = 2 * 60 * 1000;
+
 // Cleanup eligibility is deliberately narrow: only detached per-chat checkouts
 // DROIDEX created, never a branch-backed checkout a user may be keeping.
 export function temporaryWorktreeCandidates(
@@ -64,6 +66,13 @@ export function temporaryWorktreeCandidates(
       if (!worktree.path || worktree.isMain || worktree.bare || worktree.locked) continue;
       if (worktree.branch || !worktree.detached || !isChatWorktreePath(worktree.path)) continue;
       if (worktree.droidexTemporary !== true) continue;
+      // The marker's creation time covers the handoff between Git creation and
+      // session registration; lifecycle admission owns the longer provider open.
+      if (
+        worktree.droidexTemporaryCreatedAt !== undefined &&
+        Date.now() - worktree.droidexTemporaryCreatedAt < TEMPORARY_WORKTREE_CREATION_GRACE_MS
+      )
+        continue;
       if (isWorktreeInUse(worktree.path, sessionCwds)) continue;
       candidates.push({ repositoryRoot: repository.root, path: worktree.path });
     }

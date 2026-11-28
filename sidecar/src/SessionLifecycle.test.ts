@@ -504,7 +504,7 @@ test('worktree reanchor admission drains pending resumes and holds new ones', as
   assert.equal(h.runtime.loadCalls.length, 1);
 
   let releaseReanchor: () => void = () => undefined;
-  const reanchored = h.lifecycle.withResumesBlocked(
+  const reanchored = h.lifecycle.withOpensBlocked(
     () =>
       new Promise<void>((resolve) => {
         releaseReanchor = resolve;
@@ -526,6 +526,40 @@ test('worktree reanchor admission drains pending resumes and holds new ones', as
   await reanchored;
   await later;
   assert.equal(h.runtime.loadCalls.length, 2);
+});
+
+test('worktree removal admission drains and blocks pending creates', async () => {
+  const h = createHarness();
+  queueCreate(h, 'first-create');
+  queueCreate(h, 'second-create');
+  let releaseLimit: (limit: number) => void = () => undefined;
+  h.setCompactionLimit(
+    () =>
+      new Promise<number>((resolve) => {
+        releaseLimit = resolve;
+      }),
+  );
+
+  const first = h.lifecycle.create(createCommand());
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(h.runtime.createCalls.length, 0);
+
+  const admissionBlock = h.lifecycle.acquireOpenAdmissionBlock();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const second = h.lifecycle.create(createCommand());
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(h.runtime.createCalls.length, 0);
+
+  releaseLimit(800);
+  h.setCompactionLimit(() => Promise.resolve(800));
+  await first;
+  await admissionBlock;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(h.runtime.createCalls.length, 1, 'the second create waits for removal admission');
+
+  h.lifecycle.releaseOpenAdmissionBlock();
+  await second;
+  assert.equal(h.runtime.createCalls.length, 2);
 });
 
 test('failed lazy resume emits only the original load error', async () => {

@@ -389,6 +389,34 @@ export const reanchorSessionsForWorktreeRemoval = (
   });
 };
 
+export const prepareWorktreeRemoval = (fromCwd: string): Promise<() => void> => {
+  const requestId = newClientRef();
+  return new Promise((resolve, reject) => {
+    const timeout = globalThis.setTimeout(() => {
+      unsubscribe();
+      reject(new Error('Timed out while pausing sessions that use this worktree.'));
+    }, 10_000);
+    const unsubscribe = bridge.subscribe((event) => {
+      if (event.type !== 'sessions.worktreeRemovalPrepared' || event.requestId !== requestId)
+        return;
+      globalThis.clearTimeout(timeout);
+      unsubscribe();
+      if (!event.ok) {
+        reject(new Error(event.message ?? 'Could not pause sessions that use this worktree.'));
+        return;
+      }
+      resolve(() => {
+        bridge.sendIfConnected({ type: 'sessions.worktreeRemoval.release', requestId });
+      });
+    });
+    if (!bridge.sendIfConnected({ type: 'sessions.worktreeRemoval.prepare', requestId, fromCwd })) {
+      globalThis.clearTimeout(timeout);
+      unsubscribe();
+      reject(new Error('Reconnect to DROIDEX before removing a worktree.'));
+    }
+  });
+};
+
 export const listSessions = (options?: CommandInput<'sessions.list'>) => {
   bridge.send({ type: 'sessions.list', ...options });
 };

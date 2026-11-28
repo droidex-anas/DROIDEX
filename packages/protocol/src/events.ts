@@ -184,6 +184,12 @@ export type ServerEvent =
       count: number;
       message?: string;
     }
+  | {
+      type: 'sessions.worktreeRemovalPrepared';
+      requestId: string;
+      ok: boolean;
+      message?: string;
+    }
   // "Copy as Markdown" reply: success and failure carry disjoint payloads.
   | {
       type: 'session.markdownExported';

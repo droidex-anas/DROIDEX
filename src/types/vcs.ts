@@ -110,6 +110,7 @@ export interface GitWorktree {
   // Written inside the Git metadata of detached chat worktrees DROIDEX creates;
   // automatic cleanup never infers ownership from the directory shape alone.
   droidexTemporary?: boolean;
+  droidexTemporaryCreatedAt?: number;
 }
 
 export interface GitDiffStat {
