@@ -258,6 +258,9 @@ export class SessionLifecycle {
     Map<string, Pick<SessionPrompt, 'text' | 'mentions'> | 'delivered'>
   >();
   private readonly resumeOperations = new Map<string, Promise<LiveSession | undefined>>();
+  private readonly pendingResumeOperations = new Set<Promise<LiveSession | undefined>>();
+  private resumeBlockers = 0;
+  private readonly resumeBlockerWaiters: (() => void)[] = [];
   private closeGeneration = 0;
   private readonly closedAt = new Map<string, number>();
   // A close after a native copy is announced cancels that fork's first open,
@@ -509,7 +512,46 @@ export class SessionLifecycle {
     }
   }
 
+  private async waitForResumeAdmission(): Promise<void> {
+    while (this.resumeBlockers > 0) {
+      await new Promise<void>((resolve) => this.resumeBlockerWaiters.push(resolve));
+    }
+  }
+
+  // Worktree cleanup must drain opens it already knows about, then hold new
+  // admission while history moves; otherwise a pending resume can register the
+  // pre-move cwd after the re-anchor has succeeded.
+  async withResumesBlocked<T>(operation: () => Promise<T>): Promise<T> {
+    this.resumeBlockers += 1;
+    try {
+      while (this.pendingResumeOperations.size > 0) {
+        await Promise.allSettled([...this.pendingResumeOperations]);
+      }
+      return await operation();
+    } finally {
+      this.resumeBlockers -= 1;
+      if (this.resumeBlockers === 0) {
+        const waiters = this.resumeBlockerWaiters.splice(0);
+        for (const resolve of waiters) resolve();
+      }
+    }
+  }
+
   async resume(requestedAppSessionId: string, automatic = false): Promise<LiveSession | undefined> {
+    if (this.resumeBlockers > 0) await this.waitForResumeAdmission();
+    const operation = this.resumeOperation(requestedAppSessionId, automatic);
+    this.pendingResumeOperations.add(operation);
+    try {
+      return await operation;
+    } finally {
+      this.pendingResumeOperations.delete(operation);
+    }
+  }
+
+  private async resumeOperation(
+    requestedAppSessionId: string,
+    automatic = false,
+  ): Promise<LiveSession | undefined> {
     const d = this.dependencies;
     const isAdmitted = this.captureCloseAdmission(requestedAppSessionId);
     // Resolve the stable identity only after the native history overlay is ready.

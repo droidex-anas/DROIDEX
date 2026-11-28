@@ -484,6 +484,50 @@ test('an eager resume and immediate send share one provider load', async () => {
   assert.equal(harness.runtime.loadCalls.length, 1);
 });
 
+test('worktree reanchor admission drains pending resumes and holds new ones', async () => {
+  const h = createHarness([
+    summary('pending-resume', 'pending-provider'),
+    summary('later-resume', 'later-provider'),
+  ]);
+  queueLoad(h, 'pending-provider');
+  queueLoad(h, 'later-provider');
+  let releaseLimit: (limit: number) => void = () => undefined;
+  h.setCompactionLimit(
+    () =>
+      new Promise<number>((resolve) => {
+        releaseLimit = resolve;
+      }),
+  );
+
+  const pending = h.lifecycle.resume('pending-resume');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(h.runtime.loadCalls.length, 1);
+
+  let releaseReanchor: () => void = () => undefined;
+  const reanchored = h.lifecycle.withResumesBlocked(
+    () =>
+      new Promise<void>((resolve) => {
+        releaseReanchor = resolve;
+      }),
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(h.runtime.loadCalls.length, 1, 'the pending resume must finish first');
+
+  releaseLimit(800);
+  h.setCompactionLimit(() => Promise.resolve(800));
+  await pending;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+
+  const later = h.lifecycle.resume('later-resume');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(h.runtime.loadCalls.length, 1, 'new admission waits for re-anchoring');
+
+  releaseReanchor();
+  await reanchored;
+  await later;
+  assert.equal(h.runtime.loadCalls.length, 2);
+});
+
 test('failed lazy resume emits only the original load error', async () => {
   const harness = createHarness([summary('lazy-failure-app', 'lazy-failure-provider')]);
   harness.runtime.loadQueue.set('lazy-failure-provider', [new Error('provider load failed')]);

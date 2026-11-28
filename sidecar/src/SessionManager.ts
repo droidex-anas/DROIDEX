@@ -1294,15 +1294,17 @@ export class SessionManager {
       case 'sessions.reanchorCwd':
         try {
           const fromCwd = resolve(cmd.fromCwd);
-          for (const live of this.registry.liveSessionsSnapshot()) {
-            const cwd = resolve(live.summary.cwd);
-            if (cwd !== fromCwd && !isPathInside(fromCwd, cwd)) continue;
-            const released = await this.runtimeRetirement.releaseIfRetirable(
-              live.summary.appSessionId,
-            );
-            if (!released) throw new Error('A live session is still using this worktree.');
-          }
-          const sessions = await this.registry.reanchorHistoricalCwd(cmd.fromCwd, cmd.toCwd);
+          const sessions = await this.lifecycle.withResumesBlocked(async () => {
+            for (const live of this.registry.liveSessionsSnapshot()) {
+              const cwd = resolve(live.summary.cwd);
+              if (cwd !== fromCwd && !isPathInside(fromCwd, cwd)) continue;
+              const released = await this.runtimeRetirement.releaseIfRetirable(
+                live.summary.appSessionId,
+              );
+              if (!released) throw new Error('A live session is still using this worktree.');
+            }
+            return this.registry.reanchorHistoricalCwd(cmd.fromCwd, cmd.toCwd);
+          });
           this.emit({
             type: 'sessions.cwdReanchored',
             requestId: cmd.requestId,
