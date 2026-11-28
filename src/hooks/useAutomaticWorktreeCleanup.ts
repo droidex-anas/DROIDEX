@@ -32,7 +32,6 @@ function cleanupSnapshot(state: AppState): {
 
 interface CandidateRemoval {
   removed: boolean;
-  reanchorFailed: boolean;
   stop: boolean;
 }
 
@@ -61,7 +60,7 @@ async function removeCandidateIfStillSafe(
   store: { getState: () => AppState },
   isCancelled: () => boolean,
 ): Promise<CandidateRemoval> {
-  const inactive = { removed: false, reanchorFailed: false, stop: false };
+  const inactive = { removed: false, stop: false };
   const latest = store.getState();
   if (latest.connection !== 'connected') return { ...inactive, stop: true };
   const activeCwds = cleanupActiveCwds(latest, repositories);
@@ -98,7 +97,7 @@ async function removeCandidateIfStillSafe(
     path: candidate.path,
     force: false,
   });
-  return { removed: result.ok, reanchorFailed: false, stop: false };
+  return { removed: result.ok, stop: false };
 }
 
 /**
@@ -130,7 +129,6 @@ export function useAutomaticWorktreeCleanup(enabled: boolean): void {
         if (!automatic) return;
 
         let removed = 0;
-        let reanchorFailed = false;
         for (const candidate of automatic.candidates) {
           if (isCancelled() || !automaticWorktreeCleanupEnabled()) break;
           const outcome = await removeCandidateIfStillSafe(
@@ -141,14 +139,12 @@ export function useAutomaticWorktreeCleanup(enabled: boolean): void {
           );
           if (outcome.stop) break;
           if (outcome.removed) removed += 1;
-          reanchorFailed ||= outcome.reanchorFailed;
         }
 
         if (removed > 0) {
           const label = removed === 1 ? 'temporary worktree' : 'temporary worktrees';
           toast.success(`Cleaned up ${String(removed)} ${label}.`);
         }
-        if (reanchorFailed) toast.error('Some linked chats could not be moved to main.');
       } finally {
         running = false;
         if (queued && !isCancelled()) {
