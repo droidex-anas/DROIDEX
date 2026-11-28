@@ -105,11 +105,17 @@ function briefLead(head: string): string {
   return owner ? `Task from ${owner}` : 'Task from another chat';
 }
 
+/** Text without Markdown's inline marks, for places that show it unrendered.
+    An underscore inside a word is part of a name, so it stays. */
+function withoutInlineMarks(text: string): string {
+  return text.replace(/[`*]|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, '');
+}
+
 /** The opening of a message as one plain run of text, for a folded bubble. */
 export function messagePreview(text: string): string {
   return text
     .split('\n')
-    .map((line) => line.replace(/^[#>\-*\s]+/, '').replace(/[`*_]/g, ''))
+    .map((line) => withoutInlineMarks(line.replace(/^[#>\-*\s]+/, '')))
     .filter(Boolean)
     .slice(0, 4)
     .join(' ');

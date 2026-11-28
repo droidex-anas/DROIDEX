@@ -22,7 +22,7 @@ import { leadRow, threadCounts, threadGroups, threadRows } from './threadBoard';
 import { threadReports } from './threadNotices';
 import { projectToolLabel } from './projectToolLabels';
 import { sessionToolName } from './threadToolNames';
-import { ProjectPlan } from './ProjectPlan';
+
 import { ThreadRow } from './ThreadRow';
 import { ThreadSpawnLine } from './ThreadSpawnLine';
 
@@ -218,6 +218,11 @@ test("the app's own tools read as what the agent did, by the thread's name", () 
   assert.equal(projectToolLabel('plan_set', { steps: [{}, {}] }, '')?.object, '2 steps');
   assert.equal(projectToolLabel('thread_approve', { decision: 'deny' }, 'Port')?.verb, 'Denied');
   assert.equal(projectToolLabel('note_add', { text: 'Tests need Node 22.' }, '')?.verb, 'Noted');
+  // What the agent wrote reads as plain text on the one line a row has.
+  assert.equal(
+    projectToolLabel('project_done', { outcome: '`tally reset` works.\n\n- merged' }, '')?.object,
+    'tally reset works. merged',
+  );
   assert.equal(projectToolLabel('some_later_tool', {}, ''), null);
 });
 test('threads stay out of the chat list when a later launch cannot read the ledger', () => {
@@ -461,26 +466,6 @@ test('authority framing follows validated ownership and reports stay data', () =
     ['needs approval', 'team idle', 'sent a message'],
   );
   assert.match(threadReports(updates)?.[2].body ?? '', /^Reminder —/);
-});
-
-test('the plan shows lead-owned progress even when its linked thread is working', () => {
-  const plan: ProjectView['plan'] = [
-    { id: '1', title: 'Build', state: 'done', threadAppSessionId: 'worker' },
-    { id: '2', title: 'Review', state: 'review', threadAppSessionId: 'worker' },
-  ];
-  const rows = threadRows(project, {
-    sessions: { worker: session('worker') },
-    attention: () => null,
-    digests: {},
-  });
-  const rendered = renderToStaticMarkup(
-    createElement(ProjectPlan, { plan, rows, onOpenThread: () => undefined }),
-  );
-  assert.match(rendered, /aria-label="done"/);
-  assert.match(rendered, /aria-label="review"/);
-  // Each step names the thread doing it, which opens that thread.
-  assert.equal(rendered.match(/>Worker</g)?.length, 2);
-  assert.doesNotMatch(rendered, /disabled=""/);
 });
 
 test('opening spawns publish queued rows that open only once their session is registered', async (t) => {

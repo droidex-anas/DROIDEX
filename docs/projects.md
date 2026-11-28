@@ -218,13 +218,13 @@ and **Done**, and a project waiting on the user comes first with the question
 in one line and **Review** to answer it. With nothing active, the page explains
 a project in a small drawing of a lead and its threads, three steps and a few
 starting goals, under one **Start a project**. Opening a row opens the
-conversation that leads it with its Plan panel already beside it, and a thread
+conversation that leads it with its Agents panel already beside it, and a thread
 on the row opens that thread's chat. Every chat of a project carries the
 project's bar: **Projects** to go back, the project's name as a menu of the
 other projects, where it stands with its work time, **Hold** or **Resume**, and
 a tab for each conversation open in it. The lead's tab is always there; a
-thread's tab closes, **+** opens a thread that is not open yet, and **Plan**
-shows or hides the Plan panel.
+thread's tab closes, **+** opens a thread that is not open yet, and **Agents**
+shows or hides the Agents panel.
 
 **Work time** counts only the stretches in which the lead or any thread is
 mid-turn and not stopped on an approval or a question, so idle days and time
@@ -326,7 +326,7 @@ a reminder already handed over may still arrive. Use these follow-ups instead
 of polling `thread_read` in a loop. Reports may arrive during the lead's turn.
 
 The project snapshot exposes open to-dos, runtime load, thread state (including
-`queued`) and wait reasons for the Plan panel. Queued starts show their
+`queued`) and wait reasons for the Agents panel. Queued starts show their
 position (for example, **Queued · 2nd**); runtime-slot waits show **Waiting for a
 slot · 1st**. Cancelling a queued spawn removes its thread and releases its
 reserved checkout. `thread_configure` updates its settings while queued. During opening it refuses
@@ -365,21 +365,26 @@ starting a turn, or a plan with any step that is not done. Answering a historica
 reopen it. A project records when it started; one from before that shows its
 main chat's start.
 
-## The Plan panel
+## The Agents panel
 
-The chat's utility panel has a **Plan** tab. It opens with the project's goal
-and how long it has worked, with the outcome once it is done. A paused project
-says that work and messages are kept and offers Resume; a stopped lead says that
-the team keeps working while its reports wait. Below them come the steps, headed
-by how many are done, and every conversation in the project, the lead first and
-each thread under the one that started it, headed by how many are working. Each
-row carries the conversation's own last step and how long ago it moved. The
-states come from the signals the sidebar reads, a pending approval or question,
-the session phase and the chat's activity digest, so the panel never claims
-something the app cannot back up.
+The chat's utility panel has an **Agents** tab, narrower than the other tools
+and resized on its own. It opens with the project's name, the heading the lead
+gave the goal, and how long the project has worked. A paused project says that
+work and messages are kept and offers Resume; a stopped lead says that the team
+keeps working while its reports wait. Below come the project's agents in two
+groups that fold: **Working**, every conversation that is at work, queued,
+waiting or asking, and **Recent**, the ones at rest. The lead is listed with its
+threads. A row at rest is one line, its name, its harness and how long ago it
+moved; a row in Working adds a line saying what for. The states come from the
+signals the sidebar reads, a pending approval or question, the session phase and
+the chat's activity digest, so the panel never claims something the app cannot
+back up. The goal's full text and the lead's plan steps are not shown here; the
+Projects page shows the plan's progress.
 
+The panel opens itself when the chat on screen gets its first thread. After
+that it stays the way the user left it, across reloads and other chats.
 A running or settled thread opens as a tab of the project's bar, its own chat
-with the ordinary composer and Stop, and the Plan panel stays beside it. A
+with the ordinary composer and Stop, and the Agents panel stays beside it. A
 queued thread has no chat yet, so its row shows its task in the panel. In the
 chat, the threads a turn started render as one card, **Started N threads**,
 with a row for each: its name, its live step and its model, staying visible
@@ -590,7 +595,7 @@ delivered. Other claims caught mid-flight hold the project; the others carry
 on, delivering what the restart left queued once session
 history has loaded. No delivery goes out before that, because until
 then a thread reads as an unknown session. Projects shows a held project with a
-Resume control, also available in the Plan panel. Resuming discards
+Resume control, also available in the Agents panel. Resuming discards
 an uncertain claim **without resending it**; automatic replay could duplicate
 work and is deliberately forbidden.
 

@@ -733,9 +733,10 @@ export default function ChatView({
       </Suspense>
     );
   } else if (activeSession && inProject && !viewingChildSession && !tile) {
-    // A project's chats share one header: the project, and its open conversations as tabs.
+    // A project's chats share one header: the project, and its open conversations
+    // as tabs. Loading holds both rows' height, so the conversation does not drop.
     header = (
-      <Suspense fallback={<div data-electron-drag-region className="h-9 shrink-0" />}>
+      <Suspense fallback={<div data-electron-drag-region className="mb-10 h-9 shrink-0" />}>
         <LazyProjectChatBar
           appSessionId={activeSession.appSessionId}
           leadPx={leadPx}

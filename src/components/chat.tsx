@@ -95,7 +95,7 @@ export function splitAutomationProposals(events: TranscriptEvent[]): {
 }
 
 /* A spawned thread reads as the thread itself, not as a tool call: the row the
-   Plan panel shows, inline where the chat started it. A spawn that was
+   Agents panel shows, inline where the chat started it. A spawn that was
    refused started nothing, so it stays an ordinary failed tool row. */
 function splitThreadSpawns(events: TranscriptEvent[]): {
   spawns: CallPair[];

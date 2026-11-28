@@ -3,7 +3,7 @@ import { MessageSquareText } from '@droidex/icons';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { MessageBody } from '../../components/MessageBody';
 import { ModelIcon } from '../../components/ModelIcon';
-import { Caret } from '../../components/transcript/primitives';
+import { Caret, Fold } from '../../components/transcript/primitives';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { projectForSession } from '../../lib/projectThreads';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
@@ -125,12 +125,7 @@ function ThreadMessage({
 
 /* One message between agents: who spoke, and a bubble that holds two lines of
    it until the reader opens it. Opened, it reads with the same markdown the
-   chat gives every other reply. Both share one grid cell, so the bubble keeps
-   its width and its type, and grows from the opening's height to the message's
-   while one fades into the other. */
-const FOLD_LAYER =
-  'col-start-1 row-start-1 min-w-0 transition-opacity duration-fast ease-smooth-out motion-reduce:transition-none';
-
+   chat gives every other reply, in a bubble that keeps its width and its type. */
 function AgentMessage({
   mark,
   markLabel,
@@ -183,25 +178,16 @@ function AgentMessage({
             unfolded ? '' : 'hover:bg-elevated active:bg-raised'
           }`}
         >
-          <div data-open={unfolded || undefined} className="expand-rows">
-            {/* Not clipped itself, so the folded row is exactly as tall as the opening. */}
-            <div
-              aria-hidden={unfolded}
-              inert={unfolded}
-              className={`${FOLD_LAYER} ${unfolded ? 'opacity-0' : ''}`}
-            >
+          <Fold
+            open={unfolded}
+            preview={
               <p className="line-clamp-2 break-words text-prose text-secondary">
                 {messagePreview(text)}
               </p>
-            </div>
-            <div
-              aria-hidden={!unfolded}
-              inert={!unfolded}
-              className={`${FOLD_LAYER} min-h-0 overflow-hidden ${unfolded ? '' : 'opacity-0'}`}
-            >
-              <MessageBody text={text} live={false} />
-            </div>
-          </div>
+            }
+          >
+            <MessageBody text={text} live={false} />
+          </Fold>
           {/* The header is the accessible toggle; this gives the pointer the whole
               folded bubble. It stays mounted and keeps `aria-expanded` because the
               feed holds the disclosure a reader clicked in place by that element. */}

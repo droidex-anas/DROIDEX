@@ -85,6 +85,39 @@ export function Expand({ open, children }: { open: boolean; children: React.Reac
   );
 }
 
+const FOLD_LAYER =
+  'col-start-1 row-start-1 min-w-0 transition-opacity duration-fast ease-smooth-out motion-reduce:transition-none';
+
+/* ── A fold between a short reading of something and the whole of it. Both
+   share one grid cell: the short one sets the folded height and the row grows
+   to the whole one while each fades into the other, so the surface around
+   them keeps its width and nothing is measured. ── */
+export function Fold({
+  open,
+  preview,
+  children,
+}: {
+  open: boolean;
+  preview: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div data-open={open || undefined} className="expand-rows">
+      {/* Not clipped itself, so the folded row is exactly as tall as the preview. */}
+      <div aria-hidden={open} inert={open} className={`${FOLD_LAYER} ${open ? 'opacity-0' : ''}`}>
+        {preview}
+      </div>
+      <div
+        aria-hidden={!open}
+        inert={!open}
+        className={`${FOLD_LAYER} min-h-0 overflow-hidden ${open ? '' : 'opacity-0'}`}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /* ── The tone-separated panel for expanded tool and diff bodies. ── */
 export function ToolPanel({
   children,

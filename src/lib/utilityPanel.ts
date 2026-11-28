@@ -70,12 +70,29 @@ export function isExpandableTool(tool: UtilityTool | undefined): boolean {
   return tool === 'browser' || tool === 'canvas' || tool === 'agents' || tool === 'side';
 }
 
+export type UtilityPaneSize = 'narrow' | 'wide';
+
+/** A plan is read beside the chat, so it opens narrow; a tool to work in opens wide. */
+export function utilityPaneSize(tool: UtilityTool | undefined): UtilityPaneSize {
+  return tool === 'threads' ? 'narrow' : 'wide';
+}
+
 export function utilityPanelForSession(
   panels: Record<string, UtilityPanelState>,
   appSessionId: string | null | undefined,
 ): UtilityPanelState {
   if (!appSessionId) return CLOSED_UTILITY_PANEL;
   return appSessionId in panels ? panels[appSessionId] : CLOSED_UTILITY_PANEL;
+}
+
+/** Whether the chat's pane is open on this tool. */
+export function utilityToolShown(
+  panels: Record<string, UtilityPanelState>,
+  appSessionId: string | null | undefined,
+  tool: UtilityTool,
+): boolean {
+  const panel = utilityPanelForSession(panels, appSessionId);
+  return panel.open && panel.tabs.find((tab) => tab.id === panel.activeTabId)?.tool === tool;
 }
 
 export function openUtilityTool(
@@ -249,8 +266,9 @@ export function sanitizeUtilityPanels(value: unknown): Record<string, UtilityPan
       const tab: UtilityTab = {
         id,
         tool,
+        // The project's tab is named after its tool, whatever name was saved.
         label:
-          typeof rawTab.label === 'string' && rawTab.label.trim()
+          tool !== 'threads' && typeof rawTab.label === 'string' && rawTab.label.trim()
             ? rawTab.label.slice(0, 80)
             : utilityToolLabel(tool, tabs),
       };
@@ -339,7 +357,7 @@ function utilityToolLabel(tool: UtilityTool, tabs: UtilityTab[]): string {
   if (tool === 'agents') return 'Subagents';
   if (tool === 'side') return 'Side chat';
   if (tool === 'pull-request') return 'Pull request';
-  if (tool === 'threads') return 'Plan';
+  if (tool === 'threads') return 'Agents';
   if (tool !== 'terminal') return tool[0].toUpperCase() + tool.slice(1);
   const count = tabs.filter((tab) => tab.tool === 'terminal').length;
   return count === 0 ? 'Terminal' : `Terminal ${String(count + 1)}`;

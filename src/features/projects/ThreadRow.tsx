@@ -7,12 +7,13 @@ import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import { INLINE_CARD_DURATION_S, INLINE_CARD_EASE } from '../../components/inlineCardMotion';
 import { pauseAnimationsWhenOffscreen } from '../../lib/offscreenAnimations';
 import { formatRelativeTime } from '../../lib/time';
-import type { ThreadRow as ThreadRowModel } from './threadBoard';
+import { threadAtRest, type ThreadRow as ThreadRowModel } from './threadBoard';
 
 /* A thread row reads like a chat row in the inbox, because a thread is a chat:
-   the same activity mark, the same title-over-detail, the same trailing model
-   mark and time. What differs is that a thread another thread started is
-   indented one step per level, and that the whole row lives inside Projects.
+   the same activity mark, the same trailing model mark and time. At rest it is
+   one line, its name; while the thread works, waits or asks, a second line
+   says what for. A thread another thread started is indented one step per
+   level.
 
    Rows sit in a 12px gutter with 8px of their own, so the mark starts at 20px,
    on the edge the panel's headings and summary share. */
@@ -56,7 +57,7 @@ export function ThreadRow({
     >
       <ThreadMark row={row} />
       <ThreadText row={row} label={label} active={active} />
-      <span className="ml-2 flex shrink-0 items-center gap-2.5">
+      <span className="flex shrink-0 items-center gap-2">
         <ThreadIdentity row={row} />
         <span className="w-7 text-right text-caption tabular-nums text-muted">
           {row.updatedAt > 0 ? formatRelativeTime(row.updatedAt, now) : ''}
@@ -72,7 +73,7 @@ export function ThreadMark({ row }: { row: ThreadRowModel }) {
       {row.live ? (
         <Spinner
           aria-label="working"
-          className="h-3 w-3 motion-safe:animate-spin-slow text-primary"
+          className="size-icon-sm text-primary motion-safe:animate-spin-slow"
         />
       ) : (
         <ActivityStatusGlyph status={row.status} />
@@ -99,13 +100,15 @@ function ThreadText({
       >
         {label}
       </span>
-      <span
-        className={`mt-0.5 block truncate text-caption ${
-          row.live ? 'shimmer-text font-medium' : 'text-muted'
-        }`}
-      >
-        {row.detail}
-      </span>
+      {!threadAtRest(row) && (
+        <span
+          className={`mt-0.5 block truncate text-caption ${
+            row.live ? 'shimmer-text font-medium' : 'text-muted'
+          }`}
+        >
+          {row.detail}
+        </span>
+      )}
     </span>
   );
 }
@@ -117,13 +120,11 @@ function ThreadIdentity({ row }: { row: ThreadRowModel }) {
   return (
     <>
       <AccountMark profile={row.droidProfile} />
-      <span className="flex w-4 shrink-0 justify-center">
-        {harness && (
-          <span role="img" aria-label={`${PROVIDER_LABELS[harness]} thread`}>
-            <ModelIcon provider={PROVIDER_MARKS[harness]} size={14} />
-          </span>
-        )}
-      </span>
+      {harness && (
+        <span role="img" aria-label={`${PROVIDER_LABELS[harness]} thread`} className="shrink-0">
+          <ModelIcon provider={PROVIDER_MARKS[harness]} size={14} />
+        </span>
+      )}
     </>
   );
 }

@@ -4,7 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   CirclePause,
-  ListTodo,
+  Hierarchy,
   Play,
   Plus,
   Rosette,
@@ -16,7 +16,7 @@ import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { toast } from '../../lib/toast';
-import { utilityPanelForSession } from '../../lib/utilityPanel';
+import { utilityToolShown } from '../../lib/utilityPanel';
 import { pauseProject, resumeProject } from './client';
 import { closeThreadTab, openThreadTab, useOpenThreadTabs } from './projectTabs';
 import type { ThreadRow as ThreadRowModel } from './threadBoard';
@@ -28,7 +28,7 @@ import { entryForSession, useProjectBoard, type ProjectBoardEntry } from './useP
 /* The header of every chat that belongs to a project: the way back to Projects,
    the project and where it stands, and the conversations open in it as tabs.
    The lead's tab always stays; a thread joins when it is opened and leaves when
-   its tab is closed. The Plan panel lists every thread, so the strip only
+   its tab is closed. The Agents panel lists every thread, so the strip only
    ever holds what the user chose to keep at hand. */
 
 export function ProjectChatBar({
@@ -48,28 +48,27 @@ export function ProjectChatBar({
   const projectId = entry?.project.id ?? '';
   const leadId = entry?.lead?.appSessionId;
   const openIds = useOpenThreadTabs(projectId);
-  const planOpen = useStoreSelector((state) => {
-    const panel = utilityPanelForSession(state.utilityPanels, appSessionId);
-    const active = panel.tabs.find((tab) => tab.id === panel.activeTabId);
-    return panel.open && active?.tool === 'threads';
-  });
+  const agentsOpen = useStoreSelector((state) =>
+    utilityToolShown(state.utilityPanels, appSessionId, 'threads'),
+  );
   // A thread reached from anywhere else, such as a spawn card, takes a tab too.
   const isThread = entry !== undefined && appSessionId !== leadId;
   useEffect(() => {
     if (isThread) openThreadTab(projectId, appSessionId);
   }, [isThread, projectId, appSessionId]);
 
-  if (!entry?.lead) return <div data-electron-drag-region className="h-9 shrink-0" />;
+  // Holds both rows' height, so the conversation does not drop when they arrive.
+  if (!entry?.lead) return <div data-electron-drag-region className="mb-10 h-9 shrink-0" />;
   const { project, rows, lead } = entry;
   const tabs = rows.filter(
     (row) => openIds.includes(row.appSessionId) || row.appSessionId === appSessionId,
   );
   const closed = rows.filter((row) => !tabs.includes(row) && row.status !== 'queued');
 
-  // The Plan panel belongs to each chat, so it follows the user across tabs.
+  // The Agents panel belongs to each chat, so it follows the user across tabs.
   const openConversation = (id: string) => {
     dispatch({ type: 'SET_ACTIVE_SESSION', id });
-    if (planOpen) dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads', appSessionId: id });
+    if (agentsOpen) dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads', appSessionId: id });
   };
   const closeTab = (id: string) => {
     closeThreadTab(project.id, id);
@@ -140,15 +139,15 @@ export function ProjectChatBar({
         <Button
           variant="ghost"
           size="sm"
-          icon={ListTodo}
-          aria-pressed={planOpen}
+          icon={Hierarchy}
+          aria-pressed={agentsOpen}
           className="ml-auto"
           onClick={() => {
-            if (planOpen) dispatch({ type: 'SET_UTILITY_PANEL_OPEN', open: false });
+            if (agentsOpen) dispatch({ type: 'SET_UTILITY_PANEL_OPEN', open: false });
             else dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads' });
           }}
         >
-          Plan
+          Agents
         </Button>
       </div>
     </div>

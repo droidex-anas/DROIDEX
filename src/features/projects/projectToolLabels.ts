@@ -1,4 +1,5 @@
 import type { ToolCallLabel } from '../../lib/tools';
+import { messagePreview } from './threadNotices';
 
 /* How the app's own project and chat tools read in a transcript: what the
    agent did and to which thread or chat by name, in place of a tool name, an
@@ -81,7 +82,7 @@ export function projectToolLabel(
   if (Object.hasOwn(WITH_TEXT, tool)) {
     const [verb, liveVerb, argument] = WITH_TEXT[tool];
     const said = values[argument];
-    return label([verb, liveVerb], typeof said === 'string' ? said.trim() : '');
+    return label([verb, liveVerb], typeof said === 'string' ? messagePreview(said) : '');
   }
   return Object.hasOwn(PLAIN, tool) ? label(PLAIN[tool], '') : null;
 }

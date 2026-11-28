@@ -53,7 +53,7 @@ export function ProjectsRoute() {
   // With nothing finished there is nothing to filter, and no tabs to show.
   const shown = filter === 'done' && done.length > 0 ? done : active;
 
-  /* A project conversation opens with its Plan panel beside it: the plan
+  /* A project conversation opens with its Agents panel beside it: the goal
      and the other threads are what make it a project rather than a chat. */
   function openConversation(appSessionId: string): void {
     dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });

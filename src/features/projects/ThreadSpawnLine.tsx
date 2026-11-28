@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
 import { ChevronRight, Spinner } from '@droidex/icons';
-import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { useStoreApi, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { projectForSession } from '../../lib/projectThreads';
 import { toolArgString } from '../../lib/tools';
+import { utilityToolShown } from '../../lib/utilityPanel';
 import { DROID_PROFILES, type TranscriptEvent } from '@droidex/protocol';
 import { AccountMark } from '../providers/AccountMark';
 import { threadRows, type ThreadRow } from './threadBoard';
@@ -60,6 +61,7 @@ export function ThreadSpawnLine({
   sessionLive,
 }: ThreadSpawn & { sessionLive: boolean }) {
   const dispatch = useStoreDispatch();
+  const store = useStoreApi();
   const spawned = spawnedThread(result?.text);
   const words = WORDS[spawnKind(call, spawned)];
   const row = useThreadRow(spawned);
@@ -72,7 +74,7 @@ export function ThreadSpawnLine({
   const droidProfile =
     row?.droidProfile ?? spawned?.droidProfile ?? (starting ? requestedProfile : undefined);
   // A fork copies a lead's transcript but not its place in the project, so its
-  // Plan panel has nothing to show; from there a thread opens on its own.
+  // Agents panel has nothing to show; from there a thread opens on its own.
   const sameProject = useStoreSelector((state) => {
     if (!spawned?.reportBack) return false;
     const project = projectForSession(state.projects, spawned.id);
@@ -81,12 +83,19 @@ export function ThreadSpawnLine({
       project === projectForSession(state.projects, state.activeAppSessionId)
     );
   });
-  // A queued thread has no chat yet, so the Plan panel shows its place in line.
   const openSpawned = () => {
     if (!spawned) return;
-    if (sameProject && row?.status === 'queued')
+    // A queued thread has no chat yet, so the Agents panel shows its place in line.
+    if (sameProject && row?.status === 'queued') {
       dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads' });
-    else dispatch({ type: 'SET_ACTIVE_SESSION', id: spawned.id });
+      return;
+    }
+    // The Agents panel belongs to each chat, so an open one comes along.
+    const { utilityPanels, activeAppSessionId } = store.getState();
+    const agentsOpen = utilityToolShown(utilityPanels, activeAppSessionId, 'threads');
+    dispatch({ type: 'SET_ACTIVE_SESSION', id: spawned.id });
+    if (sameProject && agentsOpen)
+      dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'threads', appSessionId: spawned.id });
   };
   const detail = starting
     ? words.starting
@@ -105,7 +114,7 @@ export function ThreadSpawnLine({
         {live ? (
           <Spinner
             aria-label="working"
-            className="h-3 w-3 text-primary motion-safe:animate-spin-slow"
+            className="size-icon-sm text-primary motion-safe:animate-spin-slow"
           />
         ) : (
           <ActivityStatusGlyph status={row?.status ?? 'ready'} />
@@ -140,7 +149,7 @@ function startedCount(spawns: readonly ThreadSpawn[]): string {
 
 const NO_THREADS: readonly string[] = [];
 
-/* The row the Plan panel shows for this thread, so both read the same. It
+/* The row the Agents panel shows for this thread, so both read the same. It
    reads only this thread's own digest: the line sits in the chat that spawned
    it, and a board-wide read would redraw it on every token that chat streams.
    A sidebar chat has no row, so it reads nothing. */
