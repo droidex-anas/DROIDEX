@@ -567,6 +567,36 @@ test('#20 a reclaimed result is not re-emitted as raw activity in a later group'
   assert.equal(occurrences, 1);
 });
 
+test('a result split by the final answer never starts a raw result-only group', () => {
+  // Project-tool replay can end the assistant text before late MCP/edit results.
+  // The todo result rejoins its call; the Create result is represented by the
+  // diff card, so neither renders as a bare JSON block after the answer.
+  const spawn = call('droidex_sessions___thread_spawn', 's', { title: 'Port the client' });
+  const todo = call('droidex_sessions___todo_add', 'todo', { text: 'check the builder' });
+  const edit = call('Create', 'edit', { file_path: 'PLAN.md', content: '# Plan\n' });
+  const items = buildFeed([
+    userMsg('port the client'),
+    spawn,
+    result('s', '{"ok":true,"title":"Port the client","threadId":"thread-1","reportBack":true}'),
+    todo,
+    edit,
+    asst('Done.'),
+    result('todo', '{"ok":true,"id":"todo-1","text":"check the builder"}'),
+    result('edit', '{"success":true,"file_path":"PLAN.md"}'),
+  ]);
+
+  const todoGroup = toolGroups(items).find((it) => it.events.some((e) => e.toolUseId === 'todo'));
+  assert.ok(todoGroup, 'expected the todo call to keep its group');
+  assert.equal(
+    todoGroup.events.some((e) => e.kind === 'tool_result' && e.toolUseId === 'todo'),
+    true,
+  );
+  assert.equal(
+    toolEvents(items).some((e) => e.kind === 'tool_result' && e.toolUseId === 'edit'),
+    false,
+  );
+});
+
 test('#20 a child session completion result is dropped group-wide even when batched', () => {
   // Replay can place a child session (Task) result far from its call and with no
   // toolName; it must still be folded into the card, never leak as raw activity.

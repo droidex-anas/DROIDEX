@@ -292,14 +292,15 @@ export function buildFeed(
     (childSessionResultIds.has(e.toolUseId) ||
       planResultIds.has(e.toolUseId) ||
       imageResultIds.has(e.toolUseId));
-  // toolUseId → its successful result, so a tools group can reclaim a result that
-  // a child session spawn split away from its call (the spawn breaks the group, so the
-  // call is finalized before its result is reached). Pulled results are marked
-  // claimed and skipped when iteration later reaches them, instead of rendering
-  // as a detached raw "Tool result".
+  // toolUseId → its call and successful result, so a tools group can reclaim a
+  // result split away from its call. Pulled results are marked claimed and
+  // skipped when iteration later reaches them, instead of rendering as a
+  // detached raw "Tool result".
+  const callByToolUseId = new Map<string, TranscriptEvent>();
   const resultById = new Map<string, TranscriptEvent>();
   const answeredToolUseIds = new Set<string>();
   for (const e of events) {
+    if (e.kind === 'tool_call' && e.toolUseId) callByToolUseId.set(e.toolUseId, e);
     if (e.kind !== 'tool_result' || !e.toolUseId) continue;
     answeredToolUseIds.add(e.toolUseId);
     if (imageResultIds.has(e.toolUseId)) imageResults.set(e.toolUseId, e);
@@ -532,6 +533,14 @@ export function buildFeed(
           i++;
           continue;
         }
+        // A successful result is owned by its call's group. A file edit has no
+        // tools group; the diff state already represents that success. Neither
+        // case may become raw output in an unrelated group.
+        const owner = t.toolUseId ? callByToolUseId.get(t.toolUseId) : undefined;
+        if (!t.isError && owner && !group.includes(owner)) {
+          i++;
+          continue;
+        }
         group.push(t);
         i++;
         continue;
@@ -565,7 +574,7 @@ export function buildFeed(
       for (const c of group) {
         if (c.kind !== 'tool_call' || !c.toolUseId) continue;
         const r = resultById.get(c.toolUseId);
-        if (r && !group.includes(r) && !isCardResult(r)) {
+        if (r && !group.includes(r) && !claimed.has(r) && !isCardResult(r)) {
           group.push(r);
           claimed.add(r);
         }
