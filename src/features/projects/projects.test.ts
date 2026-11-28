@@ -13,6 +13,8 @@ import {
 import { initialState, reducer, StaticStoreProvider, type AppState } from '../../hooks/useStore';
 import { adaptEvent } from '../../hooks/storeEvents';
 import { isServerEvent } from '../../lib/bridgeWireValidation';
+import { loadKnownThreadIds, saveKnownThreadIds } from '../../lib/projectThreads';
+import { withLocalStorageMap } from '../../test/localStorage';
 import type { SessionSummary, TranscriptEvent, ProjectView } from '@droidex/protocol';
 
 import { projectPulse } from './projectBoard';
@@ -198,6 +200,21 @@ test('a message from another chat renders as a notice naming that chat, not a us
   ]);
 });
 
+test('threads stay out of the chat list when a later launch cannot read the ledger', () => {
+  const answered = adaptEvent({ type: 'projects.snapshot', projects: [project] });
+  const failed = adaptEvent({ type: 'error', code: 'project.load_failed', message: 'Unreadable.' });
+  assert.ok(answered);
+  assert.ok(failed);
+  const loaded = reducer(initialState, answered);
+  assert.deepEqual([...loaded.knownThreadIds], ['worker']);
+  // The same threads keep the same Set, so the list does not rebuild.
+  assert.equal(reducer(loaded, answered).knownThreadIds, loaded.knownThreadIds);
+  withLocalStorageMap({}, () => {
+    saveKnownThreadIds(loaded.knownThreadIds);
+    const relaunched = { ...initialState, knownThreadIds: loadKnownThreadIds() };
+    assert.deepEqual([...reducer(relaunched, failed).knownThreadIds], ['worker']);
+  });
+});
 test('a runtime that cannot answer for projects still lets the chat list paint', () => {
   // The list holds its rows until it knows which sessions are threads. A
   // ledger it cannot read is an answer too, or the list would never draw.

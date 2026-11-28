@@ -639,6 +639,9 @@ profile never appears as a chat in another. Threads on the other harnesses keep
 their transcripts inside the profile and need no tag.
 
 The renderer keeps the projects snapshot once in its app store, validated at the
-bridge boundary, so the sidebar, the navigation and Projects read one copy. A
+bridge boundary, so the sidebar, the navigation and Projects read one copy. It
+also remembers across launches which sessions the last snapshot named as threads
+(`knownThreadIds`), so the chat list leaves them out when the bridge cannot
+connect or this build cannot read the ledger. A
 thread row reads the activity digest of the threads it shows and no other
 transcript. The existing chat and composer are reused rather than reimplemented.

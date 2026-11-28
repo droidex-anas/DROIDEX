@@ -43,7 +43,7 @@ import { prKind } from '../lib/github';
 import { sessionAttention } from '../lib/sessionAttention';
 import type { SessionSummary } from '@droidex/protocol';
 import { sessionResumeId } from '../features/providers/providerIdentity';
-import { projectsAnswered, projectThreadIds } from '../lib/projectThreads';
+import { projectsAnswered } from '../lib/projectThreads';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
@@ -107,7 +107,7 @@ export default function Sidebar({
     [activeId, lastSeen],
   );
 
-  const projectThreads = useStoreSelector((current) => projectThreadIds(current.projects));
+  const projectThreads = useStoreSelector((current) => current.knownThreadIds);
   // Until the project graph is known, a thread cannot be told from an ordinary
   // chat, and drawing the list first would show threads that then vanish.
   const projectsKnown = useStoreSelector(projectsAnswered);
