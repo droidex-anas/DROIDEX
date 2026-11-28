@@ -516,7 +516,7 @@ test('a lead reads a thread in full and retunes it within its own autonomy', asy
   const report = h.sent.at(-1)?.prompt ?? '';
   assert.match(report, /Conclusion\./);
   assert.doesNotMatch(report, /x{1500}/);
-  const filed = /whole reply: (.+\.reply\.md)\]/.exec(report)?.[1];
+  const filed = /whole reply: (.+\.reply-\w+\.md)\]/.exec(report)?.[1];
   assert.ok(filed);
   assert.match(readFileSync(filed, 'utf8'), /Conclusion\.x{1989}\n$/);
   const read = h.projects.read(main, child.appSessionId);

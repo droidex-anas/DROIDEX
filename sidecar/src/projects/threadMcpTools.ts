@@ -47,6 +47,7 @@ const briefInput = z.object({
   brief: z
     .string()
     .trim()
+    .min(1)
     .max(LEDGER_LIMITS.brief)
     .optional()
     .describe(

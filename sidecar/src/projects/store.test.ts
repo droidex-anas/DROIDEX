@@ -406,14 +406,23 @@ test('to-dos and queued spawns restore, while v1.3.8 ledgers and stale to-do lin
     threads: saved.threads,
     pending: saved.pending,
   };
-  const legacyStepCounterKey = ['last', 'Step', 'Id'].join('');
+  // A ledger from before the plan moved to PLAN.md loads, and its steps are
+  // filed as the plan file before they leave the ledger.
   const older = {
     ...current,
-    [legacyStepCounterKey]: 5,
-    plan: [{ id: '5', title: 'Review', state: 'review' }],
+    lastStepId: 5,
+    plan: [
+      { id: '4', title: 'Build', state: 'done' },
+      { id: '5', title: 'Review', state: 'review', note: 'Waiting on checks' },
+    ],
   };
   await writeFile(path, JSON.stringify([older]));
-  assert.deepEqual(await store.load(), [{ ...current, todos: [] }]);
+  const kept: string[] = [];
+  const upgrading = new ProjectStore(path, (projectId, plan) => kept.push(`${projectId}\n${plan}`));
+  assert.deepEqual(await upgrading.load(), [{ ...current, todos: [] }]);
+  assert.equal(kept.length, 1);
+  assert.match(kept[0], new RegExp(`^${saved.id}\n# Plan`));
+  assert.match(kept[0], /- \[x\] Build\n- \[ \] Review \(review\)\n {2}Waiting on checks/);
   saved.threads.push({
     appSessionId: 'queued',
     ownerAppSessionId: 'main',

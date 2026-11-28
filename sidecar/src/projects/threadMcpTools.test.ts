@@ -455,7 +455,10 @@ test('project_read recovers the agreement and PLAN.md without clearing unread', 
   assert.equal(read.planFile, missing.planFile);
   assert.equal(read.plan, planText);
   await writeFile(String(missing.planFile), 'x'.repeat(6_001));
-  assert.equal((await call('lead0000-main', 'project_read')).plan, 'x'.repeat(6_000));
+  assert.match(
+    String((await call('lead0000-main', 'project_read')).plan),
+    /^x{6000}\n\n\[The plan continues; read the rest in .+PLAN\.md\]$/,
+  );
   assert.deepEqual(read.unreadThreads, ['worker00-alpha']);
   assert.equal(h.state.saved[0]?.threads[1]?.unread, true);
   assert.equal((await call('lead0000-main', 'project_guide')).guide, PROJECT_LEAD_GUIDE);

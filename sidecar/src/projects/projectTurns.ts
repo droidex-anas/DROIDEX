@@ -135,7 +135,12 @@ export class ProjectTurns {
         this.d.report(
           project,
           thread,
-          threadReport(thread.title, session, turn, this.reportedReply(project, thread, turn.text)),
+          threadReport(
+            thread.title,
+            session,
+            turn,
+            this.reportedReply(project, thread, turn.text, replyId),
+          ),
           replyId,
           session.phase === 'failed' || session.usageLimit !== undefined,
         );
@@ -151,14 +156,19 @@ export class ProjectTurns {
   /* What a report carries of a reply. A short one goes whole. A long one is
      filed whole in the project's shared folder and the report keeps its opening
      and the path, so nothing is cut off and the owner's context stays small. */
-  private reportedReply(project: Project, thread: ProjectThreadRecord, reply: string): string {
+  private reportedReply(
+    project: Project,
+    thread: ProjectThreadRecord,
+    reply: string,
+    replyId: string | undefined,
+  ): string {
     const handoff = this.d.files.handoff(project, thread);
     const handoffLine = handoff ? `Handoff file: ${handoff}` : '';
-    if (reply.length <= REPORT_REPLY_CHARS)
+    if (reply.length <= REPORT_REPLY_CHARS || !replyId)
       return [reply, handoffLine].filter(Boolean).join('\n\n');
     let filed: string;
     try {
-      filed = `whole reply: ${this.d.files.saveReply(project, thread, reply)}`;
+      filed = `whole reply: ${this.d.files.saveReply(project, thread, reply, replyId)}`;
     } catch (error) {
       console.warn(`Could not file the reply of project thread ${thread.appSessionId}:`, error);
       filed = 'read the whole reply with thread_read full: true';

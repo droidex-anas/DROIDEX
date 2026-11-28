@@ -463,7 +463,11 @@ export class ProjectService {
       project.title = name;
       requireThread(project, source).title = name;
     }
-    if (brief !== undefined) project.brief = brief;
+    if (brief !== undefined) {
+      // A changed brief is new scope, so the outcome it replaced no longer stands.
+      if (brief !== project.brief) delete project.done;
+      project.brief = brief;
+    }
     this.settleAdoption(project);
     await this.save();
   }
@@ -1137,6 +1141,8 @@ export class ProjectService {
     const lead = project.threads.find((thread) => !thread.ownerAppSessionId);
     if (!lead || project.launching > 0 || this.adopting.get(lead.appSessionId) !== project)
       return false;
+    // A parallel first spawn that has not bound yet still commits through it.
+    if (project.threads.length > 1 && !this.projects.has(project.id)) return false;
     this.adopting.delete(lead.appSessionId);
     if (
       project.threads.length > 1 ||

@@ -179,13 +179,16 @@ void queueUsageSessions(manager.appSessionIds());
 // Declared after the manager it wraps, and reached only from its callbacks,
 // which run long after this module has finished loading.
 const projectSessions = new ProjectSessions(manager);
+const projectFiles = new ProjectFiles(join(droidexUserDataDir(), 'project-files'));
 const projectsReady = ProjectService.open(
   projectSessions,
-  new ProjectStore(join(droidexUserDataDir(), 'projects.json')),
+  new ProjectStore(join(droidexUserDataDir(), 'projects.json'), (projectId, plan) => {
+    projectFiles.keepLegacyPlan(projectId, plan);
+  }),
   (event) => {
     server.broadcast(event);
   },
-  new ProjectFiles(join(droidexUserDataDir(), 'project-files')),
+  projectFiles,
 ).then((service) => {
   projects = service;
   if (shuttingDown) service.close();

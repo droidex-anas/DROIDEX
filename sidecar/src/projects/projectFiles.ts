@@ -7,7 +7,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { FactList } from './factList.js';
 import type { Project, ProjectThreadRecord } from './types.js';
 
@@ -28,9 +28,24 @@ export class ProjectFiles {
 
   /** The folder every conversation of the project reads, made on first use. */
   folder(project: Project): string {
-    const folder = join(this.root, project.id);
+    const folder = this.folderPath(project.id);
     mkdirSync(folder, { recursive: true });
     return folder;
+  }
+
+  // A project's id names its folder, so it must be one plain folder name.
+  private folderPath(projectId: string): string {
+    if (basename(projectId) !== projectId || projectId === '.' || projectId === '..')
+      throw new Error('This project has an id that cannot name its shared folder.');
+    return join(this.root, projectId);
+  }
+
+  /** Files a plan carried over from an older ledger, unless the lead already keeps one. */
+  keepLegacyPlan(projectId: string, plan: string): void {
+    const path = join(this.folderPath(projectId), 'PLAN.md');
+    if (existsSync(path)) return;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, plan);
   }
 
   /** Where the lead keeps the plan it edits with its ordinary file tools. */
@@ -40,13 +55,16 @@ export class ProjectFiles {
 
   /** Whether the lead has written its plan yet. */
   hasPlan(project: Project): boolean {
-    return existsSync(join(this.root, project.id, 'PLAN.md'));
+    return existsSync(join(this.folderPath(project.id), 'PLAN.md'));
   }
 
   /** The lead's plan file, bounded like the notes handed to every thread. */
   plan(project: Project): string | undefined {
-    const path = join(this.root, project.id, 'PLAN.md');
-    return existsSync(path) ? readFileSync(path, 'utf8').slice(0, PLAN_CHARS) : undefined;
+    const path = join(this.folderPath(project.id), 'PLAN.md');
+    if (!existsSync(path)) return undefined;
+    const plan = readFileSync(path, 'utf8');
+    if (plan.length <= PLAN_CHARS) return plan;
+    return `${plan.slice(0, PLAN_CHARS)}\n\n[The plan continues; read the rest in ${path}]`;
   }
 
   /** Where a thread keeps its handoff, whether or not it has written one yet. */
@@ -56,21 +74,23 @@ export class ProjectFiles {
 
   /** A thread's handoff file, once it has written one. */
   handoff(project: Project, thread: ProjectThreadRecord): string | undefined {
-    const path = join(this.root, project.id, `${fileStem(thread)}.md`);
+    const path = join(this.folderPath(project.id), `${fileStem(thread)}.md`);
     return existsSync(path) ? path : undefined;
   }
 
   /* Written synchronously: a turn settles in one step, and an await here would
      let the thread's next turn open before this one is reported. */
-  saveReply(project: Project, thread: ProjectThreadRecord, reply: string): string {
-    const path = join(this.folder(project), `${fileStem(thread)}.reply.md`);
+  saveReply(project: Project, thread: ProjectThreadRecord, reply: string, replyId: string): string {
+    // One file per reply: an earlier report's path must keep showing its own reply.
+    const name = `${fileStem(thread)}.reply-${replyId.replace(/[^a-z0-9]/gi, '').slice(0, 8)}.md`;
+    const path = join(this.folder(project), name);
     writeFileSync(path, `# ${thread.title}: full reply\n\n${reply}\n`, { mode: 0o600 });
     return path;
   }
 
   /** What this project's agents worked out and left for each other. */
   notes(project: Project): FactList {
-    return new FactList(join(this.root, project.id, 'NOTES.md'), 'Team notes', NOTES_CHARS);
+    return new FactList(join(this.folderPath(project.id), 'NOTES.md'), 'Team notes', NOTES_CHARS);
   }
 
   /** What leads have kept about a workspace across projects; none without a folder. */
