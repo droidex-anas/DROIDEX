@@ -2,7 +2,7 @@
 
 An ordinary chat on Droid, Claude Code, Codex or Devin is given DROIDEX's in-app
 session tools, whether or not it belongs to a project. On Droid, Claude Code and Devin,
-`droidex-sessions` carries all twenty-one tools on one listener per session. Codex
+`droidex-sessions` carries all twenty-five tools on one listener per session. Codex
 receives the same tools as deferred dynamic tools in the `droidex_sessions`
 namespace, with no local MCP listener. Unattended automation runs, missions and
 design sessions never get it, since none of them may call its tools, and nothing
@@ -17,10 +17,14 @@ in it runs until a tool is called.
 | `project_pause` | Lead only: holds new work, interrupts active threads and records their work for Resume; leaves the caller running and returns interrupted ids | runs | never asks |
 | `project_resume` | Lead only: resumes the project, continues only work interrupted by Pause and drains retained reports; returns ids queued to continue; uncertain delivery requires user review in Projects | runs | never asks |
 | `project_guide` | Returns the project lead playbook; read at the start and after compaction | runs | never asks |
-| `project_read` | Recovers brief, milestone, lead-owned plan, decisions, open to-dos and unread/relevant threads; first call after restart or compaction, with no side effects | runs | never asks |
+| `project_read` | Reads the workspace's memory, the team notes, brief, milestone, lead-owned plan, decisions, open to-dos and unread/relevant threads; first call of a project and after restart or compaction, with no side effects | runs | never asks |
 | `thread_list` | Lists active or failed controlled threads and unseen reports, plus a count of inactive threads; `all: true` lists every thread. Includes ids, owners, states, wait reasons, one-line reply previews, queued messages, runtime load and the lead’s open to-dos; observes even when full, stopped or held | runs | never asks |
 | `todo_add` | Keeps a durable lead follow-up; `after` marks it due after the next report including failure or interruption, `inMinutes` schedules a reminder (1–1440), or `at` accepts a future ISO timestamp with timezone including multi-day reminders; at most 40 open, text 1–400; busy/full/held delivery follows reports | runs | never asks |
 | `todo_done` | Removes an open lead follow-up and its queued reminder, even when full, stopped or held | runs | never asks |
+| `note_add` | Adds one fact (at most 300 characters, one line) to the project's team notes, which every later thread starts with; any conversation of a project may call it; a repeat or a full list is refused | runs | never asks |
+| `note_remove` | Lead only: removes a team note by its id from `project_read` | runs | never asks |
+| `memory_add` | Lead only: keeps one fact about the workspace, with the `evidence` for it, for every later project there; a repeat or a full list is refused | runs | never asks |
+| `memory_remove` | Lead only: removes a memory entry by its id from `project_read` | runs | never asks |
 | `thread_read` | Reads a thread: its latest bounded replies (the first 8,192 characters of each); `full: true` returns the latest settled final reply in full from its transcript, its question and its id, its settings, how many messages it has not been seen to take, whether a runtime is open, its wait reason and runtime load; never starts it | runs | never asks |
 | `thread_configure` | Changes a thread's model, reasoning effort or autonomy | runs | never asks |
 | `thread_stop` | Ends a thread's turn and drops its queued messages | runs | never asks |

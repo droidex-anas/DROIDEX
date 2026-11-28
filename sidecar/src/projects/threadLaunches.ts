@@ -105,6 +105,8 @@ export class ThreadLaunches {
       const brief = threadBrief(
         this.files.folder(project),
         this.files.handoffPath(project, thread),
+        this.files.notes(project),
+        this.files.memory(input.cwd),
       );
       const prompt = `${brief}\n\nTask:\n${threadPrompt(input.prompt, workspace)}`;
       const bound = this.sessions.get(thread.appSessionId);

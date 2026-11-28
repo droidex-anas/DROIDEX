@@ -99,7 +99,7 @@ A ledger that cannot be read is reported and left untouched.
 | `project_pause` | Lead only: holds new work and interrupts active threads, leaving the caller running | Returns interrupted ids; records their work for Resume |
 | `project_resume` | Lead only: resumes the project and drains retained reports | Returns ids queued to continue work interrupted by Pause; uncertain deliveries need user review in Projects |
 | `project_guide` | Returns the full lead playbook | Read at the start and after compaction |
-| `project_read` | Recovers brief, milestone, plan, decisions, to-dos, unread/relevant threads and `sharedFolder` | First call after restart or compaction; starts no work; clears no unread reports |
+| `project_read` | Reads workspace `memory`, team `notes`, brief, milestone, plan, decisions, to-dos, unread/relevant threads and `sharedFolder` | First call of a project and after restart or compaction; starts no work; clears no unread reports |
 | `thread_list` | Reads threads, unread, runtime load and to-dos | Starts no work |
 | `thread_read` | Reads replies and `handoffFile`, and durably clears unread; `full: true` reads the latest settled final reply from its transcript | Starts no work; ordinary reads keep bounded ledger previews |
 | `thread_configure` | Sets autonomy or queued launch settings | Running model/effort changes wait for settlement |
@@ -108,6 +108,10 @@ A ledger that cannot be read is reported and left untouched.
 | `project_done` | Records outcome after work is handled | Refuses with unread reports, open to-dos, failed/approval-waiting threads, pending messages and active work; new work reopens it |
 | `todo_add` | Saves a follow-up: `after`, `inMinutes` or absolute ISO `at` | Due after the next report, including failure/interruption, or the reminder time; first trigger wins |
 | `todo_done` | Removes follow-up and pending reminder | A handed-off reminder may still arrive |
+| `note_add` | Any conversation of the project: adds one fact to the team notes | Handed to every thread that starts afterwards; refuses a repeat or a full list |
+| `note_remove` | Lead only: removes a team note by id | Later threads no longer receive it |
+| `memory_add` | Lead only: keeps one evidenced fact about the workspace | Handed to the lead and threads of every later project there; refuses a repeat or a full list |
+| `memory_remove` | Lead only: removes a memory entry by id | Later projects no longer receive it |
 
 Projects ships in beta. The Projects view says so under its title, with links to
 the app's own feedback and bug report (the dialog `/feedback` and `/bug` open)
@@ -125,24 +129,38 @@ own CLI. How to lead is appended to that one session's system prompt
 takes it as the session's `systemPrompt` setting (the `droid` preset with an
 `append`) when the session is created, and keeps it with the session through
 resumes and compactions. Claude Code takes it as its preset's `append` and Codex
-as developer instructions, both given again on every resume. It says to settle
-the goal with a few clear questions, delegate the work, choose model and effort
-per task, hand work over in files and keep its own context small. Threads and
-ordinary chats never receive it. `project_guide` remains the full playbook. A
-Claude Code or Codex chat that becomes a main chat by starting its first thread
-receives the instructions the next time its session is opened; a Droid chat that
-does keeps working from the tool descriptions and `project_guide`, because
-Droid fixes a session's system prompt when it is created.
+as developer instructions, both given again on every resume. It describes a
+role rather than a procedure: the lead answers for the goal delivered finished,
+and its threads do the work. It says to start from what is remembered about the
+workspace and the user; to ask every question that would change what gets
+built, including how much checking the user wants (review rounds per task, a
+full QA pass or not, and whether the lead or each builder runs the review
+loops); to choose the model for each job, with what engineers broadly find
+each family good at; to run every task through build, review, fix and review
+again until a review finds nothing; to clean up worktrees and branches before
+finishing; what to keep in memory; and how to speak to the user: the answer
+first, owned, with what was verified kept apart from what was not. The
+mechanics stay in `project_guide`. Threads and ordinary chats never receive the
+instructions. A Claude Code or Codex chat that becomes a main chat by starting
+its first thread receives the instructions the next time its session is opened;
+a Droid chat that does keeps working from the tool descriptions and
+`project_guide`, because Droid fixes a session's system prompt when it is
+created.
+
+A Droid lead runs without Droid's own to-do tool, `TodoWrite`. The project plan
+is its list, and Droid adds a model round to every turn that ends with to-do
+items open, which a lead waiting on its threads always has.
 
 ## Starting threads
 
 A chat on Droid, Claude Code, Codex or Devin is given DROIDEX's in-app session tools.
 Droid, Claude Code and Devin receive the `droidex-sessions` MCP server; Codex receives
-the same tools as deferred dynamic tools in `droidex_sessions`. Sixteen run a
+the same tools as deferred dynamic tools in `droidex_sessions`. Twenty run a
 project: `thread_spawn`, `thread_send`, `thread_list`, `thread_read`,
 `thread_configure`, `thread_stop`, `thread_answer`, `thread_approve`,
 `project_guide`, `project_read`, `project_pause`, `project_resume`, `plan_set`,
-`project_done`, `todo_add` and `todo_done`.
+`project_done`, `todo_add`, `todo_done`, `note_add`, `note_remove`,
+`memory_add` and `memory_remove`.
 The other five are the [session tools](session-tools.md) for the chats in the
 user's sidebar. A Codex chat started before these tools were added resumes
 without them because Codex cannot add dynamic tools to an existing thread;
@@ -331,9 +349,10 @@ above the threads wherever the project is read.
 `plan_set` also takes an optional `brief` (at most 2,000 characters): the
 agreed goal, scope, out of scope, done criteria and authority. `project_read`
 returns it with the current milestone, plan, step notes as decisions, open
-to-dos, unread reports and relevant threads without changing anything. The lead
-calls it first after restart or compaction, and reads `project_guide` at the
-start and after compaction.
+to-dos, unread reports and relevant threads, and with the team notes and the
+workspace's memory, without changing anything. The lead calls it first in a
+project and after restart or compaction, and reads `project_guide` at the start
+and after compaction.
 
 `plan_set` also takes a `title`: a few words for the goal, which name the
 project and its main chat in place of the opening prompt. Once the goal is
@@ -380,6 +399,36 @@ opening it opens that chat in the main pane.
 Opening a thread does not stop its siblings. The user's Stop on a thread
 interrupts that thread and drops its queued messages, and cancels a thread it
 is still starting, taking back any worktree already cut for it.
+
+## Team notes and memory
+
+Agents in a project share what they work out, so the tenth thread does not
+repeat the first one's hour. Both stores are short lists of one-line facts in
+Markdown files DROIDEX owns, outside every repository; a person can read, edit
+and delete from them, and one fact is one line that starts with `- `.
+
+- **Team notes** belong to one project: `NOTES.md` in its shared folder, at
+  most 6,000 characters. Any conversation of the project adds one with
+  `note_add` (how to run or read the tests, a set-up step, a trap, how the user
+  wants work done); only the lead removes one, with `note_remove`. Each note
+  records the thread that wrote it and the date.
+- **Memory** belongs to a workspace and outlasts its projects:
+  `<userData>/project-files/memory/<hash>.md`, at most 3,000 characters, with
+  the workspace's path as the file's heading. A repository and all of its
+  worktrees share one memory. Only a project's lead writes it, with
+  `memory_add`, which takes the fact and the evidence for it, and removes from
+  it with `memory_remove`. The lead is told to store nothing by default and to
+  keep a fact only when it is evidenced, will matter after the project, is
+  costly to find again and is not already in the repository's own instructions;
+  never progress, session summaries, one-off environment failures or secrets.
+
+Neither is left to be looked up. `project_read` returns `notes`, `memory` and
+`memoryFile` to the lead, and every thread's opening brief carries both lists
+as they stood when it started, marked as recorded facts rather than
+instructions. A fact is at most 300 characters and is flattened to one line. A
+repeat is refused, and so is an addition to a full list, so the lists stay
+small enough to hand to everyone. A project without a workspace folder has
+notes but no memory.
 
 ## Reports
 
@@ -570,7 +619,8 @@ follow-ups and their next-due timer; `ProjectHolds` owns hold generations and th
 pause/resume interruption race. `ProjectWorkClock` owns each project's work time. `ProjectTurns` reads each settled turn of a project
 conversation, routes a thread's question to the chat that started it and writes
 the report. `ProjectFiles` owns the shared folder: where a thread's handoff
-file is and the filing of a reply too long to report. `ProjectActivity` keeps a bounded final reply and the last
+file is, the filing of a reply too long to report, the team notes and each
+workspace's memory. `ProjectActivity` keeps a bounded final reply and the last
 error of a turn, opening the turn on the streaming flag or the first event the
 model generates, because a reply that opened no turn would be reported as
 silence. `ProjectWakeQueue` owns claims, admission, cancellation and turn slots.

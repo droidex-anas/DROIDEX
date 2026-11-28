@@ -158,7 +158,7 @@ export interface LiveSession {
   mcpServers: LocalMcpResource[];
   // Running MCP handles reused when compaction swaps the provider session.
   mcpConfigs: McpServerConfig[];
-  todoDisabledForDesign?: boolean;
+  todoDisabled?: boolean;
   compacting?: boolean; // Manual-compaction overlap guard; auto-compaction is separate.
   unsubscribe?: () => void; // Primary provider notification subscription, replaced on swap.
   catalogUnsubscribe?: () => void;

@@ -1,11 +1,26 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { FactList } from './factList.js';
 import type { Project, ProjectThreadRecord } from './types.js';
 
+/* Both lists are handed whole to every thread that starts, so they stay a
+   page: a team's notes for one project, and less for what outlives it. */
+const NOTES_CHARS = 6_000;
+const MEMORY_CHARS = 3_000;
+
 /**
- * A project's shared folder: where its threads leave the work they hand over,
- * so a report names a file instead of carrying the work itself. DROIDEX owns
- * the folder; it sits outside every checkout, so no branch ever commits it.
+ * What DROIDEX keeps for projects outside every checkout, so no branch ever
+ * commits it: each project's shared folder, where its threads leave the work
+ * they hand over and the notes they leave each other, and what leads remember
+ * about a workspace from one project to the next.
  */
 export class ProjectFiles {
   constructor(private readonly root: string) {}
@@ -35,6 +50,19 @@ export class ProjectFiles {
     writeFileSync(path, `# ${thread.title}: full reply\n\n${reply}\n`, { mode: 0o600 });
     return path;
   }
+
+  /** What this project's agents worked out and left for each other. */
+  notes(project: Project): FactList {
+    return new FactList(join(this.root, project.id, 'NOTES.md'), 'Team notes', NOTES_CHARS);
+  }
+
+  /** What leads have kept about a workspace across projects; none without a folder. */
+  memory(cwd: string | undefined): FactList | undefined {
+    if (!cwd?.trim()) return undefined;
+    const home = repositoryHome(cwd);
+    const name = createHash('sha1').update(home).digest('hex').slice(0, 16);
+    return new FactList(join(this.root, 'memory', `${name}.md`), `Memory of ${home}`, MEMORY_CHARS);
+  }
 }
 
 /* Named for a person reading the folder, and told apart by the start of the
@@ -46,4 +74,24 @@ function fileStem(thread: ProjectThreadRecord): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
   return `${words || 'thread'}-${thread.appSessionId.slice(0, 8)}`;
+}
+
+/* The checkout a folder belongs to, with every worktree resolved to the
+   repository it was cut from, so a project led from a worktree and its threads
+   in theirs all share one memory. Read from disk rather than asked of Git,
+   because it is needed while a project is read, which does not wait. */
+function repositoryHome(cwd: string): string {
+  const start = resolve(cwd);
+  for (let folder = start; ; folder = dirname(folder)) {
+    const dotGit = join(folder, '.git');
+    if (existsSync(dotGit)) {
+      if (statSync(dotGit).isDirectory()) return realpathSync(folder);
+      // A worktree's .git is a file naming its place inside the repository's .git.
+      const worktreeOf = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/]/.exec(
+        readFileSync(dotGit, 'utf8'),
+      );
+      return worktreeOf?.[1] ?? realpathSync(folder);
+    }
+    if (dirname(folder) === folder) return start;
+  }
 }

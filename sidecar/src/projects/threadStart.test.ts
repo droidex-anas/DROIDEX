@@ -63,3 +63,29 @@ test('numbered thread titles do not split an astral character at the ledger limi
   assert.equal(second.title, `${prefix} 2`);
   assert.equal(third.title, `${prefix} 3`);
 });
+
+test('a thread starts with what the team noted and what the workspace remembers', async (t) => {
+  const { h, main } = await idleProject(t);
+  const scout = (await h.projects.spawn(main, { ...input, title: 'Scout' })).appSessionId;
+  assert.doesNotMatch(h.launched.at(-1)?.prompt ?? '', /Notes from the agents/);
+
+  const note = h.projects.addNote(scout, 'Tests: npm --prefix sidecar test');
+  const memory = h.projects.remember(main, 'The user merges to main', 'user, in the brief');
+  assert.throws(() => h.projects.remember(scout, 'Kept by a thread', 'none'), /leads the project/);
+  assert.throws(() => {
+    h.projects.removeNote(scout, note.id);
+  }, /leads the project/);
+  const read = h.projects.projectRead(main);
+  assert.deepEqual([read.notes, read.memory], [[note], [memory]]);
+
+  await h.projects.spawn(main, { ...input, title: 'Review' });
+  const prompt = h.launched.at(-1)?.prompt ?? '';
+  assert.match(prompt, /\n- Tests: npm --prefix sidecar test \(Scout, \d{4}-\d\d-\d\d\)\n/);
+  assert.match(prompt, /\n- The user merges to main \(user, in the brief, \d{4}-\d\d-\d\d\)\n/);
+  assert.ok(prompt.indexOf('- Tests:') < prompt.indexOf('\n\nTask:\n'));
+
+  h.projects.removeNote(main, note.id);
+  h.projects.forget(main, memory.id);
+  const cleared = h.projects.projectRead(main);
+  assert.deepEqual([cleared.notes, cleared.memory], [[], []]);
+});

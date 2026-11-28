@@ -25,6 +25,7 @@ import { ProjectReads, acknowledgeReply, type ThreadReadout } from './projectRea
 import { ProjectInbox, requireMessageText } from './projectInbox.js';
 import { ThreadLaunches } from './threadLaunches.js';
 import type { ProjectFiles } from './projectFiles.js';
+import type { Fact, FactList } from './factList.js';
 import { ProjectTodos } from './projectTodos.js';
 import { ProjectHolds } from './projectHolds.js';
 import { ProjectWorkClock, workChangeSession } from './projectWorkClock.js';
@@ -755,11 +756,41 @@ export class ProjectService {
     await this.todos.done(project, id);
   }
 
+  /** Any conversation of a project leaves the others a note; only the lead takes one back. */
+  addNote(source: string, text: string): Fact {
+    this.requireOpen();
+    const project = this.requireProjectFor(source);
+    return this.files.notes(project).add(text, requireThread(project, source).title);
+  }
+
+  removeNote(source: string, id: string): void {
+    this.files.notes(this.requireLeadProject(source)).remove(id);
+  }
+
+  /** What the lead keeps about its workspace for the projects that come after this one. */
+  remember(source: string, text: string, evidence: string): Fact {
+    return this.leadMemory(source).add(text, evidence);
+  }
+
+  forget(source: string, id: string): void {
+    this.leadMemory(source).remove(id);
+  }
+
+  private leadMemory(source: string): FactList {
+    this.requireLeadProject(source);
+    const memory = this.files.memory(this.requireSession(source).cwd);
+    if (!memory)
+      throw new Error(
+        'This project has no workspace folder to remember anything under. Use note_add for this project.',
+      );
+    return memory;
+  }
+
   private requireLeadProject(source: string): Project {
     this.requireOpen();
     const project = this.requireProjectFor(source);
     if (requireThread(project, source).ownerAppSessionId)
-      throw new Error('Only the chat that leads a project keeps its to-dos.');
+      throw new Error('Only the chat that leads the project can do this.');
     return project;
   }
 

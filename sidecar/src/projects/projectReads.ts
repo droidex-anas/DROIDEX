@@ -246,6 +246,8 @@ export class ProjectReads {
       title: project.title,
       brief: project.brief ?? null,
       sharedFolder: this.files.folder(project),
+      notes: this.files.notes(project).read(),
+      ...this.memory(source),
       currentMilestone: current?.milestone ?? null,
       plan: project.plan.map((step) => ({ ...step, state: step.state ?? 'planned' })),
       decisions: project.plan
@@ -261,6 +263,12 @@ export class ProjectReads {
       ...(project.leadStopped ? { leadStopped: true as const } : {}),
       ...(project.done ? { done: project.done } : {}),
     };
+  }
+
+  /* The file is named so the lead can tell the user where their memory is kept. */
+  private memory(lead: string) {
+    const memory = this.files.memory(this.sessions.get(lead)?.cwd);
+    return memory ? { memory: memory.read(), memoryFile: memory.path } : { memory: [] };
   }
 
   openTodos(project: Project): Omit<ProjectTodo, 'notified'>[] {

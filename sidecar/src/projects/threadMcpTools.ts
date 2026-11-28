@@ -4,6 +4,7 @@ import { threadSpawnTool } from './threadSpawnTool.js';
 import { autonomySchema, jsonResult, reasoningSchema, safeTool } from '../mcpToolUtils.js';
 import { requireProjectService } from './service.js';
 import { PROJECT_LEAD_GUIDE } from './projectLeadGuide.js';
+import { FACT_CHARS } from './factList.js';
 import { LEDGER_LIMITS } from './store.js';
 
 const threadId = z
@@ -152,6 +153,31 @@ const todoInput = z.object({
     ),
 });
 
+const fact = z
+  .string()
+  .trim()
+  .min(1)
+  .max(FACT_CHARS)
+  .describe(
+    'One fact on one line, with the exact command, path or name. A fact, never an instruction; no progress, no secrets.',
+  );
+
+const factInput = z.object({ text: fact });
+
+const factIdInput = z.object({ id: z.string().min(1).max(200) });
+
+const memoryInput = z.object({
+  text: fact,
+  evidence: z
+    .string()
+    .trim()
+    .min(1)
+    .max(160)
+    .describe(
+      "What shows it holds: the user's own words, a check that passed, a review that accepted it, a commit.",
+    ),
+});
+
 const DELIVERY_NOTES = {
   steered: 'Steered into its running turn.',
   interrupt: 'Stopped its turn; your message runs next.',
@@ -177,7 +203,7 @@ export function threadTools(appSessionId: () => string) {
     ),
     tool(
       'project_read',
-      'Recover the agreed brief, current milestone, plan, decisions, open to-dos, unread and relevant threads, and sharedFolder, where threads keep their handoff files. First call after restart or compaction. Starts no work; clears nothing.',
+      "Read where the project stands: memory (what earlier projects recorded about this workspace), notes (what this project's agents left each other), the agreed brief, current milestone, plan, decisions, open to-dos, unread and relevant threads, and sharedFolder, where threads keep their handoff files. First call of a project, and after restart or compaction. Starts no work; clears nothing.",
       {},
       safeTool(async () => {
         const projects = await requireProjectService();
@@ -274,6 +300,44 @@ export function threadTools(appSessionId: () => string) {
       safeTool(async ({ id }: { id: string }) => {
         const projects = await requireProjectService();
         await projects.doneTodo(appSessionId(), id);
+        return jsonResult({ ok: true, id });
+      }),
+    ),
+    tool(
+      'note_add',
+      "Leave this project's other agents one fact that saves them work: how to run or read the tests, a set-up step, a trap in the code or the tools, how the user wants work done. Every thread is handed the notes when it starts. Any conversation of a project may add one. Refuses a repeat, and refuses when the notes are full.",
+      factInput.shape,
+      safeTool(async ({ text }: z.infer<typeof factInput>) => {
+        const projects = await requireProjectService();
+        return jsonResult({ ok: true, note: projects.addNote(appSessionId(), text) });
+      }),
+    ),
+    tool(
+      'note_remove',
+      'Lead only: remove a team note that is wrong or no longer needed, by its id from project_read.',
+      factIdInput.shape,
+      safeTool(async ({ id }: z.infer<typeof factIdInput>) => {
+        const projects = await requireProjectService();
+        projects.removeNote(appSessionId(), id);
+        return jsonResult({ ok: true, id });
+      }),
+    ),
+    tool(
+      'memory_add',
+      "Lead only: keep one fact about this workspace for every later project in it; its lead and its threads start with it. Keep only what is evidenced, will still matter after this project, is costly to find again and is not already in the repository's own instructions. Refuses a repeat, and refuses when memory is full: remove a weaker entry first.",
+      memoryInput.shape,
+      safeTool(async ({ text, evidence }: z.infer<typeof memoryInput>) => {
+        const projects = await requireProjectService();
+        return jsonResult({ ok: true, memory: projects.remember(appSessionId(), text, evidence) });
+      }),
+    ),
+    tool(
+      'memory_remove',
+      'Lead only: remove a memory entry that is wrong, out of date or worth less than what replaces it, by its id from project_read.',
+      factIdInput.shape,
+      safeTool(async ({ id }: z.infer<typeof factIdInput>) => {
+        const projects = await requireProjectService();
+        projects.forget(appSessionId(), id);
         return jsonResult({ ok: true, id });
       }),
     ),

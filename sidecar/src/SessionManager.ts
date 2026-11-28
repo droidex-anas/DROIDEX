@@ -339,6 +339,7 @@ export class SessionManager {
   // delivery and retirement cannot outlive them.
   private readonly autonomyMutationTails = new Map<string, Promise<boolean>>();
   private readonly onSessionAvailable: SessionManagerOptions['onSessionAvailable'];
+  private readonly leadsProject: SessionManagerOptions['leadsProject'];
   private readonly canvasTurns: CanvasTurns;
   private readonly projectExports = new ProjectExports();
   private readonly canvasWorkspace: () => Promise<CanvasWorkspace>;
@@ -432,6 +433,7 @@ export class SessionManager {
       },
     );
     this.onSessionAvailable = options.onSessionAvailable;
+    this.leadsProject = options.leadsProject;
     this.canvasTurns = options.canvasTurns ?? new CanvasTurns(new CanvasScopes(), () => null);
     this.canvasWorkspace =
       options.canvasWorkspace ??
@@ -1911,8 +1913,11 @@ export class SessionManager {
 
   // Design turns are a single focused task (extra prompts queue), so the model
   // does not need TodoWrite — it otherwise loops updating the list after it has
-  // already answered. Disable TodoWrite for design turns and restore it for
-  // normal turns, calling updateSettings only when the policy changes.
+  // already answered. A project's lead keeps its list in the project plan, and
+  // Droid adds a model round to every turn that ends with TodoWrite items
+  // open, which a lead waiting on its threads always has. Disable TodoWrite for
+  // both and restore it for normal turns, calling updateSettings only when the
+  // policy changes.
   private async applyDesignToolPolicy(liveSession: LiveSession, design: boolean): Promise<boolean> {
     // When the in-memory flag is unset (cold start / page reload) we don't
     // know the session's current disabledToolIds, so always call updateSettings
@@ -1921,16 +1926,14 @@ export class SessionManager {
     // The design tool policy is a Droid setting; other providers run design
     // turns with their own tool set, so there is nothing to apply.
     if (!droid) return true;
-    if (
-      liveSession.todoDisabledForDesign !== undefined &&
-      liveSession.todoDisabledForDesign === design
-    )
-      return true;
+    const todoDisabled =
+      design || this.leadsProject?.({ appSessionId: liveSession.summary.appSessionId }) === true;
+    if (liveSession.todoDisabled === todoDisabled) return true;
     if (!this.isCurrentPrimarySession(liveSession)) return false;
     try {
-      await droid.updateSettings({ disabledToolIds: design ? ['TodoWrite'] : [] });
+      await droid.updateSettings({ disabledToolIds: todoDisabled ? ['TodoWrite'] : [] });
       if (!this.isCurrentPrimarySession(liveSession)) return false;
-      liveSession.todoDisabledForDesign = design;
+      liveSession.todoDisabled = todoDisabled;
       return true;
     } catch (err) {
       if (!this.isCurrentPrimarySession(liveSession)) return false;

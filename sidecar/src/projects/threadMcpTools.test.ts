@@ -14,7 +14,7 @@ import { registerProjectService } from './service.js';
 import { threadTools } from './threadMcpTools.js';
 import type { Project } from './types.js';
 import { parseSessionLineEvents } from '../sessionTranscriptParser.js';
-import { PROJECT_LEAD_GUIDE } from './projectLeadGuide.js';
+import { PROJECT_LEAD_GUIDE, PROJECT_LEAD_INSTRUCTIONS } from './projectLeadGuide.js';
 
 async function call(source: string, name: string, input: Record<string, unknown> = {}) {
   const tool = threadTools(() => source).find((tool) => tool.name === name);
@@ -461,7 +461,9 @@ test('project_read recovers the agreement and lead-owned progress without cleari
       { id: plan[0].id, title: 'Investigate', state: 'done', note: 'Use the current format.' },
     ],
   });
+  const { note } = await call('worker00-alpha', 'note_add', { text: 'Tests: npm test' });
   const read = await call('lead0000-main', 'project_read');
+  assert.deepEqual(read.notes, [note]);
   assert.equal(read.brief, brief);
   assert.deepEqual(read.unreadThreads, ['worker00-alpha']);
   assert.deepEqual(read.decisions, [{ stepId: plan[0].id, note: 'Use the current format.' }]);
@@ -800,4 +802,10 @@ test('plan_set keeps step identities established while a chat rename was pending
   assert.equal(h.state.saved.length, 1);
   assert.equal(h.state.saved[0]?.title, 'Release');
   assert.deepEqual(h.state.saved[0]?.plan, [{ id: '7', title: 'Ship', state: 'doing' }]);
+});
+
+test("the lead's instructions and guide name only tools the lead has", () => {
+  const names = new Set(threadTools(() => 'lead0000-main').map((tool) => tool.name));
+  for (const text of [PROJECT_LEAD_INSTRUCTIONS, PROJECT_LEAD_GUIDE])
+    for (const [, name] of text.matchAll(/`([a-z]+_[a-z_]+)`/g)) assert.ok(names.has(name), name);
 });

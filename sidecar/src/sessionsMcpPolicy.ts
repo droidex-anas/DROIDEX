@@ -16,6 +16,10 @@ const TOOL_TITLES = new Map([
   ['thread_list', 'List DROIDEX threads'],
   ['todo_add', 'Add a DROIDEX project follow-up'],
   ['todo_done', 'Finish a DROIDEX project follow-up'],
+  ['note_add', 'Add a DROIDEX team note'],
+  ['note_remove', 'Remove a DROIDEX team note'],
+  ['memory_add', 'Add to DROIDEX workspace memory'],
+  ['memory_remove', 'Remove from DROIDEX workspace memory'],
   ['thread_configure', 'Adjust a DROIDEX thread'],
   ['thread_stop', 'Stop a DROIDEX thread'],
   ['plan_set', 'Update the DROIDEX project plan'],
@@ -31,8 +35,9 @@ const TOOL_TITLES = new Map([
 // Reading and steering this chat's own threads only moves text between
 // conversations DROIDEX already owns, and none of it can put a thread past the
 // autonomy of the chat that started it. Marking the project done changes only
-// what Projects shows, and new work reopens it. Reading the sidebar or the
-// accounts' usage changes nothing.
+// what Projects shows, and new work reopens it. Notes and memory are short
+// lists in files DROIDEX owns. Reading the sidebar or the accounts' usage
+// changes nothing.
 // Starting a chat spends real work under its own autonomy, and messaging,
 // stopping or moving a chat the user follows acts on their work, so those ask
 // unless this chat runs at High.
@@ -48,6 +53,10 @@ const ALWAYS_ALLOWED = new Set([
   'thread_list',
   'todo_add',
   'todo_done',
+  'note_add',
+  'note_remove',
+  'memory_add',
+  'memory_remove',
   'thread_configure',
   'thread_stop',
   'plan_set',
