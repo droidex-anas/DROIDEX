@@ -19,9 +19,9 @@ import {
   ProviderTranscriptFile,
   readProviderTranscript,
 } from './providers/ProviderTranscriptFile.js';
-import type { SessionBranch, SessionCreateCommand } from './SessionLifecycle.js';
+import type { LiveSession, SessionBranch, SessionCreateCommand } from './SessionLifecycle.js';
 import { SessionLineageStore, sessionLineagePath } from './sessionLineage.js';
-import type { SessionSummaryPatch } from './SessionRegistry.js';
+import { SessionRegistry, type SessionSummaryPatch } from './SessionRegistry.js';
 import type { SessionForksDependencies } from './SessionForks.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
@@ -121,6 +121,10 @@ function harness(
     onEvent?: (event: ServerEvent) => void;
     contextWindowTokens?: 1000000;
     duringFork?: (stored: Map<string, SessionSummary>) => void;
+    registry?: (
+      stored: Map<string, SessionSummary>,
+      lineage: SessionLineageStore,
+    ) => SessionForksDependencies['registry'];
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'session-forks-'));
@@ -161,7 +165,7 @@ function harness(
           return Promise.resolve({ providerSessionId: 'copy', release: options.releaseCopy });
         },
       },
-    registry: {
+    registry: options.registry?.(stored, lineage) ?? {
       getLive: (id) =>
         id === 'source' && options.streaming
           ? ({ summary: { ...stored.get('source'), streaming: true } } as never)
@@ -193,6 +197,7 @@ function harness(
           provider: options.provider ?? 'droid',
           resumeId: head.resumeId,
           title: 'Provider title',
+          ...(stored.get('source')?.projectThread ? { projectThread: true as const } : {}),
         }),
       );
       return Promise.resolve();
@@ -382,6 +387,61 @@ test('a same-harness fork copies the conversation and answers with the copied ch
   // The lineage survives a restart: a fresh store reads it back from disk.
   const reloaded = new SessionLineageStore(sessionLineagePath(h.dir));
   assert.deepEqual(reloaded.project(summary({ appSessionId: 'copy' })).lineage, lineage);
+});
+
+test('a fork of a project thread resolves the copy hidden by its inherited tag', async (t) => {
+  let copyRegistry: SessionRegistry<LiveSession> | undefined;
+  const h = harness(t, {
+    registry: (stored, lineage) => {
+      const patches = new Map<string, Partial<SessionSummary>>();
+      const claim = (session: SessionSummary) => {
+        const copy = { ...session };
+        patches.set(session.appSessionId, copy);
+        if (session.providerSessionId) patches.set(session.providerSessionId, copy);
+      };
+      const source = stored.get('source');
+      assert.ok(source);
+      claim(source);
+      copyRegistry = new SessionRegistry<LiveSession>({
+        history: {
+          syncSummaries: (summaries) => {
+            for (const session of summaries) claim(session);
+            return undefined;
+          },
+          summaryPatchesAndHidden: () => ({
+            patches: new Map(patches),
+            hiddenProviderSessionIds: new Set(),
+          }),
+        },
+        loadOrdinarySessions: () =>
+          [...stored.values()].map((session) => ({ summary: session, progress: [] })),
+        loadMissionControlSessions: () => [],
+        projectSummary: (session) => lineage.project(session),
+        onSummaryUpdated: () => undefined,
+        now: () => 100,
+      });
+      return copyRegistry;
+    },
+  });
+  const source = h.stored.get('source');
+  assert.ok(source);
+  h.stored.set('source', { ...source, projectThread: true });
+
+  await h.forks.fork({
+    type: 'session.fork',
+    clientRef: 'project-copy',
+    appSessionId: 'source',
+    lineage: 'fork',
+    title: 'Project thread copy',
+  });
+
+  assert.deepEqual(h.errors, []);
+  const [event] = h.events;
+  assert.equal(event?.type, 'session.forked');
+  if (event?.type !== 'session.forked') return assert.fail('expected session.forked');
+  assert.equal(event.session.appSessionId, 'copy');
+  assert.equal(event.session.title, 'Project thread copy');
+  assert.equal(copyRegistry?.resolveSummary('copy')?.title, 'Project thread copy');
 });
 
 test('a same-harness side chat takes its question as the first message after the copy', async (t) => {

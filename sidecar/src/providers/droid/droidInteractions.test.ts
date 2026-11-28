@@ -195,3 +195,46 @@ test('a Droid script of Canvas calls proceeds, and one with a command asks once'
   }
   assert.equal(approvalRequests(harness.emitted).length, 2);
 });
+
+test('a Droid script uses its nested calls for edits-only and lead approval', async () => {
+  const harness = createInteractionsHarness();
+  const lead = harness.addLiveSession('lead');
+  lead.summary.autonomy = 'high';
+  harness.addLiveSession('worker').summary.autonomy = 'low';
+  const workerRef = { id: 'worker', autonomy: 'low' as const };
+  const lowAsk = harness.permissionHandler(workerRef);
+  const edit = scriptCall('Edit', { type: 'edit', filePath: '/workspace/a', fileName: 'a' });
+  const editOnly = droidScriptPermission([edit]);
+
+  const automatic = Promise.resolve(lowAsk(editOnly));
+  const unexpected = approvalRequests(harness.emitted).at(-1);
+  if (unexpected) {
+    await harness.interactions.respondToApproval('worker', unexpected.request.requestId, 'refuse');
+  }
+  assert.equal(unexpected, undefined);
+  assert.equal(await automatic, ToolConfirmationOutcome.ProceedOnce);
+
+  const delegated = Promise.resolve(harness.permissionHandler({ id: 'worker' })(editOnly));
+  const editRequest = latestApprovalRequest(harness.emitted);
+  assert.equal(editRequest.kind, 'edit');
+  assert.equal(
+    await harness.interactions.approveFor('lead', 'worker', editRequest.requestId, 'allow'),
+    true,
+  );
+  assert.equal(await delegated, ToolConfirmationOutcome.ProceedOnce);
+
+  const command = scriptCall('Execute', { type: 'exec', fullCommand: 'ls', command: 'ls' });
+  const mixed = Promise.resolve(lowAsk(droidScriptPermission([edit, command])));
+  const mixedRequest = latestApprovalRequest(harness.emitted);
+  assert.equal(mixedRequest.kind, 'other');
+  assert.equal(mixedRequest.title, 'Edit file, Run command');
+  await harness.interactions.respondToApproval('worker', mixedRequest.requestId, 'refuse');
+  assert.equal(await mixed, ToolConfirmationOutcome.Cancel);
+
+  const answered = approvalRequests(harness.emitted).length;
+  const empty = Promise.resolve(lowAsk(droidScriptPermission([])));
+  assert.equal(approvalRequests(harness.emitted).length, answered + 1);
+  const emptyRequest = latestApprovalRequest(harness.emitted);
+  await harness.interactions.respondToApproval('worker', emptyRequest.requestId, 'refuse');
+  assert.equal(await empty, ToolConfirmationOutcome.Cancel);
+});

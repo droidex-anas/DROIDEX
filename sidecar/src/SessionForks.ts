@@ -196,6 +196,7 @@ export class SessionForks {
       const stored = await this.d.registry.updateStoredSummary(
         appSessionId,
         copiedSettings(command, source),
+        { claimProjectThread: true },
       );
       const session = stored && this.d.registry.resolveSummary(appSessionId);
       if (!session) throw new Error('The copied chat could not be found after forking.');

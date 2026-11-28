@@ -8,10 +8,19 @@ import {
   type RequestPermissionHandlerResult,
 } from '@factory/droid-sdk/node';
 
-import { mcpPermissionTargets } from '../../automations/permissionPolicy.js';
+import {
+  effectivePermissionToolUses,
+  mcpPermissionTargets,
+} from '../../automations/permissionPolicy.js';
 import { classifyPermission, confirmationType, permissionSignature } from './droidPermissions.js';
-import type { Autonomy, PermissionOutcome, SessionQuestion } from '@droidex/protocol';
+import type {
+  Autonomy,
+  PermissionOutcome,
+  SessionQuestion,
+  SessionSummary,
+} from '@droidex/protocol';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
+import { objectValue } from '../../values.js';
 
 const DROID_OUTCOMES: Record<PermissionOutcome, ToolConfirmationOutcome> = {
   proceed_once: ToolConfirmationOutcome.ProceedOnce,
@@ -38,16 +47,13 @@ export function droidInteractionHandlers(
 ): { permissionHandler: ClientPermissionHandler; askUserHandler: ClientAskUserHandler } {
   return {
     permissionHandler: async (params) => {
+      const toolUses = effectivePermissionToolUses(params);
       // A single callback may cover several tools; every one must be an edit.
-      if (
-        ref.autonomy === 'low' &&
-        params.toolUses.length > 0 &&
-        params.toolUses.every(({ details }) =>
-          ['edit', 'create', 'apply_patch'].includes(details.type),
-        )
-      )
+      if (ref.autonomy === 'low' && toolUses.length > 0 && toolUses.every(isEditToolUse))
         return ToolConfirmationOutcome.ProceedOnce;
-      return permissionResult(DROID_OUTCOMES[await requestApproval(ref.id, params, interactions)]);
+      return permissionResult(
+        DROID_OUTCOMES[await requestApproval(ref.id, params, interactions, toolUses)],
+      );
     },
     askUserHandler: async (params) => {
       const result = await interactions.requestQuestion(askedQuestions(params));
@@ -73,29 +79,38 @@ async function requestApproval(
   appSessionId: string,
   params: RequestPermissionRequestParams,
   interactions: ProviderInteractions,
+  toolUses: Record<string, unknown>[],
 ): Promise<PermissionOutcome> {
   const signature = permissionSignature(params);
   return await interactions.requestApproval({
     request: classifyPermission(appSessionId, nextInteractionRequestId(), params),
     confirmationType: confirmationType(params),
     canApproveFor: (actor) =>
-      params.toolUses.length > 0 &&
-      params.toolUses.every(({ details }) => {
-        if (['edit', 'create', 'apply_patch'].includes(details.type))
-          return (
-            actor.autonomy === 'high' || (actor.provider === 'droid' && actor.autonomy !== 'off')
-          );
-        if (details.type !== ToolConfirmationType.Execute) return false;
-        return (
-          (actor.provider === 'droid' &&
-            actor.autonomy === 'medium' &&
-            details.impactLevel === 'low') ||
-          (actor.autonomy === 'high' && ['low', 'medium'].includes(details.impactLevel ?? ''))
-        );
-      }),
+      toolUses.length > 0 && toolUses.every((toolUse) => canActorApproveToolUse(actor, toolUse)),
     ...(signature ? { signature } : {}),
     mcpTools: mcpPermissionTargets(params),
   });
+}
+
+function isEditToolUse(toolUse: Record<string, unknown>): boolean {
+  const type = confirmationDetails(toolUse).type;
+  return type === 'edit' || type === 'create' || type === 'apply_patch';
+}
+
+function canActorApproveToolUse(actor: SessionSummary, toolUse: Record<string, unknown>): boolean {
+  const details = confirmationDetails(toolUse);
+  if (isEditToolUse(toolUse))
+    return actor.autonomy === 'high' || (actor.provider === 'droid' && actor.autonomy !== 'off');
+  if (details.type !== ToolConfirmationType.Execute) return false;
+  return (
+    (actor.provider === 'droid' && actor.autonomy === 'medium' && details.impactLevel === 'low') ||
+    (actor.autonomy === 'high' &&
+      (details.impactLevel === 'low' || details.impactLevel === 'medium'))
+  );
+}
+
+function confirmationDetails(toolUse: Record<string, unknown>): Record<string, unknown> {
+  return objectValue(toolUse.details) ?? {};
 }
 
 // The daemon omits `questions` entirely for an empty questionnaire and omits
