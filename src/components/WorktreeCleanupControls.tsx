@@ -18,7 +18,7 @@ import { Dialog, DialogActions, DialogTitle } from './ui/Dialog';
 
 interface WorktreeCleanupControlsProps {
   repositories: { root: string; worktrees: GitWorktree[] }[];
-  sessionCwds: Iterable<string>;
+  getSessionCwds: () => string[];
   disabled: boolean;
   onComplete: () => Promise<void>;
 }
@@ -29,7 +29,7 @@ function plural(count: number, noun: string): string {
 
 export function WorktreeCleanupControls({
   repositories,
-  sessionCwds,
+  getSessionCwds,
   disabled,
   onComplete,
 }: WorktreeCleanupControlsProps) {
@@ -43,7 +43,7 @@ export function WorktreeCleanupControls({
     const requestId = ++scanRequest.current;
     setScanning(true);
     try {
-      const temporary = temporaryWorktreeCandidates(repositories, sessionCwds);
+      const temporary = temporaryWorktreeCandidates(repositories, getSessionCwds());
       const safe = await safeTemporaryWorktrees(temporary);
       if (requestId !== scanRequest.current) return;
       if (safe.length === 0) {
@@ -59,8 +59,9 @@ export function WorktreeCleanupControls({
   // Re-check at the moment of deletion: a terminal or agent may have started
   // work after the scan that opened this dialog.
   const stillSafeAndUnused = async (candidate: TemporaryWorktreeCandidate): Promise<boolean> => {
-    if (isWorktreeInUse(candidate.path, sessionCwds)) return false;
-    if (!(await temporaryWorktreeStillEligible(candidate, sessionCwds))) return false;
+    const activeCwds = getSessionCwds();
+    if (isWorktreeInUse(candidate.path, activeCwds)) return false;
+    if (!(await temporaryWorktreeStillEligible(candidate, activeCwds))) return false;
     return temporaryWorktreeIsSafe(candidate);
   };
 

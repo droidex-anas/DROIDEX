@@ -1,13 +1,8 @@
 import { useEffect } from 'react';
-import { selectedChats } from '../features/tabs/tabStrip';
 import { reanchorSessionsForWorktreeRemoval } from '../lib/commands';
 import { isDesktop } from '../lib/desktop';
 import { isWorktreeInUse, removeGitWorktree } from '../lib/git';
-import { comparablePath } from '../lib/pathComparison';
-import { activeSessionCwds } from '../lib/sessions';
-import { sessionWorkingDirectoryForSource } from '../lib/sessionWorkingDirectory';
 import { toast } from '../lib/toast';
-import { utilityTerminalCwds } from '../lib/utilityPanel';
 import {
   AUTOMATIC_CLEANUP_PREFERENCE_CHANGED,
   automaticWorktreeCleanupEnabled,
@@ -16,62 +11,12 @@ import {
   temporaryWorktreeIsSafe,
   temporaryWorktreeStillEligible,
 } from '../lib/worktreeCleanup';
+import { cleanupActiveCwds } from '../lib/worktreeCleanupOwnership';
 import { temporaryWorktreeCandidates } from '../lib/worktreeSettings';
-import type { GitWorktree } from '../types/vcs';
 import { useStoreApi, type AppState } from './useStore';
 
 const SCAN_DEBOUNCE_MS = 1200;
 const PERIODIC_SCAN_MS = 10 * 60 * 1000;
-
-function pathInside(root: string, path: string): boolean {
-  const comparableRoot = comparablePath(root);
-  const comparable = comparablePath(path);
-  return comparable === comparableRoot || comparable.startsWith(`${comparableRoot}/`);
-}
-
-function cleanupActiveCwds(
-  state: AppState,
-  repositories: { root: string; worktrees: GitWorktree[] }[] = [],
-): string[] {
-  const transcripts = new Map(Object.entries(state.transcripts));
-  const sessionsById = new Map(Object.entries(state.sessions));
-  const sessions = Object.values(state.sessions).map((session) => {
-    const transcript = transcripts.get(session.appSessionId);
-    if (!transcript || transcript.length === 0) return session;
-    const repository = repositories.find(
-      (candidate) =>
-        pathInside(candidate.root, session.cwd) ||
-        candidate.worktrees.some(
-          (worktree) => worktree.path && pathInside(worktree.path, session.cwd),
-        ),
-    );
-    if (!repository) return session;
-    const cwd = sessionWorkingDirectoryForSource(session.cwd, transcript, repository.worktrees);
-    return cwd === session.cwd ? session : { ...session, cwd };
-  });
-  return activeSessionCwds({
-    sessions,
-    selectedAppSessionIds: selectedChats(state),
-    draftCwd: state.draftChat?.cwd,
-    childSessions: state.childSessions,
-    childRuntime: state.childRuntime,
-    pinnedCwds: [
-      ...utilityTerminalCwds(
-        state.utilityPanels,
-        Object.fromEntries(
-          Object.entries(state.sessions).map(([appSessionId, session]) => [
-            appSessionId,
-            session.cwd,
-          ]),
-        ),
-      ),
-      ...Object.entries(state.agentProcesses).flatMap(([appSessionId, processes]) => {
-        const cwd = sessionsById.get(appSessionId)?.cwd;
-        return processes.length > 0 && cwd ? [cwd] : [];
-      }),
-    ],
-  });
-}
 
 function cleanupSnapshot(state: AppState): {
   connection: AppState['connection'];

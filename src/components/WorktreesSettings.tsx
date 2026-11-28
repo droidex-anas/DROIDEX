@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { RefreshCw } from '@droidex/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import { shallowEqual, useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { reanchorSessionsForWorktreeRemoval } from '../lib/commands';
 import {
   getGitBranches,
@@ -15,6 +15,7 @@ import { activeSessionCwds } from '../lib/sessions';
 import { selectedChats } from '../features/tabs/tabStrip';
 import { toast } from '../lib/toast';
 import { utilityTerminalCwds } from '../lib/utilityPanel';
+import { cleanupActiveCwds } from '../lib/worktreeCleanupOwnership';
 import { linkedSessionsForWorktree, uniqueWorktreeRepositories } from '../lib/worktreeSettings';
 import { removeWorktreeAndReanchor } from '../lib/worktreeRemoval';
 import {
@@ -115,6 +116,7 @@ async function enrichPullRequests(
 
 export function WorktreesSettings() {
   const dispatch = useStoreDispatch();
+  const store = useStoreApi();
   const state = useStoreSelector(
     (current) => ({
       sessions: current.sessions,
@@ -202,6 +204,11 @@ export function WorktreesSettings() {
         worktrees: repository.worktrees.map((details) => details.worktree),
       })),
     [repositories],
+  );
+
+  const getCleanupSessionCwds = useCallback(
+    () => cleanupActiveCwds(store.getState(), cleanupRepositories),
+    [cleanupRepositories, store],
   );
 
   const beginRemoval = async (
@@ -306,7 +313,7 @@ export function WorktreesSettings() {
         <div className="flex shrink-0 items-center gap-2">
           <WorktreeCleanupControls
             repositories={cleanupRepositories}
-            sessionCwds={sessionCwds}
+            getSessionCwds={getCleanupSessionCwds}
             disabled={loading || linkedCount === 0}
             onComplete={load}
           />
