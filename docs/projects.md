@@ -390,7 +390,12 @@ did over the bubble, never in the user's bubble or the main chat's own prose.
 What agents say to each other stays folded to two lines until opened, so the
 lead's prose is what the user reads; a thread that needs a decision or an
 approval arrives open. A thread's opening task and a message from a chat
-outside the project fold the same way. While the main
+outside the project fold the same way. Folded and open are one bubble in the
+chat's reading type: opening it grows the bubble in place and holds the
+clicked row still. The lead's own project calls read as what it did, by the
+thread's name (**Messaged** Port the client, **Set the plan** 6 steps;
+`projectToolLabels.ts`), and the prompt rail names who reported for a report
+instead of the notice it was wrapped in. While the main
 chat waits with its turn ended and threads of its own working, its last reply
 says **Waiting for N threads** beside Copy and Fork, naming them on hover. A
 chat started with `reportBack` false gets the same row without a step, and

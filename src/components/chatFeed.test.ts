@@ -158,6 +158,17 @@ test('conversation timeline anchors one dot per user prompt', () => {
   // A leading model message before any prompt does not add a stray dot.
   const restored = [asst('restored summary'), userMsg('one'), asst('a'), userMsg('two'), asst('b')];
   assert.deepEqual(promptLabels(restored), ['one', 'two']);
+  // What threads report arrives as a prompt; its dot names who spoke.
+  const wake = [
+    'Project update — lead action required',
+    'Tell the user only what matters.',
+    '',
+    'Port the client reported back (thread abc):\nDone.',
+    'Draft the notes needs a decision (thread def, question ask-1):\nWhich format?',
+  ].join('\n');
+  assert.deepEqual(promptLabels([userMsg(wake), asst('noted')]), [
+    'Port the client reported back, Draft the notes needs a decision',
+  ]);
 });
 
 test('#20 repeated TodoWrite calls are deduped to the latest snapshot', () => {

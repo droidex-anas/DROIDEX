@@ -20,6 +20,8 @@ import type { SessionSummary, TranscriptEvent, ProjectView } from '@droidex/prot
 import { projectPulse } from './projectBoard';
 import { leadRow, threadCounts, threadGroups, threadRows } from './threadBoard';
 import { threadReports } from './threadNotices';
+import { projectToolLabel } from './projectToolLabels';
+import { sessionToolName } from './threadToolNames';
 import { ProjectPlan } from './ProjectPlan';
 import { ThreadRow } from './ThreadRow';
 import { ThreadSpawnLine } from './ThreadSpawnLine';
@@ -200,6 +202,24 @@ test('a message from another chat renders as a notice naming that chat, not a us
   ]);
 });
 
+test("the app's own tools read as what the agent did, by the thread's name", () => {
+  // The harness that ran the call decides how the tool name is namespaced.
+  assert.equal(sessionToolName('droidex-sessions___thread_stop'), 'thread_stop');
+  assert.equal(sessionToolName('mcp__droidex-sessions__plan_set'), 'plan_set');
+  assert.equal(sessionToolName('Read'), undefined);
+
+  const sent = projectToolLabel('thread_send', { threadId: 'abc', text: 'Rebase.' }, 'Port client');
+  assert.deepEqual(
+    [sent?.verb, sent?.liveVerb, sent?.object],
+    ['Messaged', 'Messaging', 'Port client'],
+  );
+  // A thread this window does not know still reads as a sentence.
+  assert.equal(projectToolLabel('thread_stop', { threadId: 'abc' }, '')?.object, 'a thread');
+  assert.equal(projectToolLabel('plan_set', { steps: [{}, {}] }, '')?.object, '2 steps');
+  assert.equal(projectToolLabel('thread_approve', { decision: 'deny' }, 'Port')?.verb, 'Denied');
+  assert.equal(projectToolLabel('note_add', { text: 'Tests need Node 22.' }, '')?.verb, 'Noted');
+  assert.equal(projectToolLabel('some_later_tool', {}, ''), null);
+});
 test('threads stay out of the chat list when a later launch cannot read the ledger', () => {
   const answered = adaptEvent({ type: 'projects.snapshot', projects: [project] });
   const failed = adaptEvent({ type: 'error', code: 'project.load_failed', message: 'Unreadable.' });

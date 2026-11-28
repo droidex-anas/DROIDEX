@@ -1,8 +1,9 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, MessageSquareText } from '@droidex/icons';
+import { MessageSquareText } from '@droidex/icons';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { MessageBody } from '../../components/MessageBody';
 import { ModelIcon } from '../../components/ModelIcon';
+import { Caret } from '../../components/transcript/primitives';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { projectForSession } from '../../lib/projectThreads';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
@@ -124,7 +125,12 @@ function ThreadMessage({
 
 /* One message between agents: who spoke, and a bubble that holds two lines of
    it until the reader opens it. Opened, it reads with the same markdown the
-   chat gives every other reply. */
+   chat gives every other reply. Both share one grid cell, so the bubble keeps
+   its width and its type, and grows from the opening's height to the message's
+   while one fades into the other. */
+const FOLD_LAYER =
+  'col-start-1 row-start-1 min-w-0 transition-opacity duration-fast ease-smooth-out motion-reduce:transition-none';
+
 function AgentMessage({
   mark,
   markLabel,
@@ -145,7 +151,6 @@ function AgentMessage({
   index?: number;
 }) {
   const [unfolded, setUnfolded] = useState(opensUnfolded);
-  const Chevron = unfolded ? ChevronDown : ChevronRight;
   const toggle = () => {
     setUnfolded((current) => !current);
   };
@@ -159,35 +164,58 @@ function AgentMessage({
       <span
         role="img"
         aria-label={markLabel}
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-elevated"
+        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-elevated"
       >
         {mark}
       </span>
-      <div className="flex min-w-0 flex-col items-start">
+      <div className="group flex min-w-0 flex-col items-start">
         <button
           type="button"
           aria-expanded={unfolded}
           onClick={toggle}
-          className="flex max-w-full items-baseline gap-1.5 rounded-sm pb-1 pl-1 pt-0.5 text-left text-label"
+          className="flex h-control-sm max-w-full items-center gap-1.5 rounded-sm pl-1 text-left text-label"
         >
           {head}
-          <Chevron aria-hidden="true" className="size-icon-sm shrink-0 self-center text-muted" />
+          <Caret open={unfolded} />
         </button>
-        {unfolded ? (
-          <div className="max-w-full rounded-xl rounded-tl-sm bg-surface px-3.5 py-2.5 text-body text-secondary">
-            <MessageBody text={text} live={false} />
+        <div
+          className={`relative max-w-full rounded-xl rounded-tl-sm bg-surface px-3.5 py-2.5 transition-colors duration-quick ease-out ${
+            unfolded ? '' : 'hover:bg-elevated active:bg-raised'
+          }`}
+        >
+          <div data-open={unfolded || undefined} className="expand-rows">
+            {/* Not clipped itself, so the folded row is exactly as tall as the opening. */}
+            <div
+              aria-hidden={unfolded}
+              inert={unfolded}
+              className={`${FOLD_LAYER} ${unfolded ? 'opacity-0' : ''}`}
+            >
+              <p className="line-clamp-2 break-words text-prose text-secondary">
+                {messagePreview(text)}
+              </p>
+            </div>
+            <div
+              aria-hidden={!unfolded}
+              inert={!unfolded}
+              className={`${FOLD_LAYER} min-h-0 overflow-hidden ${unfolded ? '' : 'opacity-0'}`}
+            >
+              <MessageBody text={text} live={false} />
+            </div>
           </div>
-        ) : (
+          {/* The header is the accessible toggle; this gives the pointer the whole
+              folded bubble. It stays mounted and keeps `aria-expanded` because the
+              feed holds the disclosure a reader clicked in place by that element. */}
           <button
             type="button"
             tabIndex={-1}
             aria-hidden="true"
+            aria-expanded={unfolded}
             onClick={toggle}
-            className="max-w-full rounded-xl rounded-tl-sm bg-surface px-3 py-2 text-left text-label text-secondary transition-colors hover:bg-elevated"
-          >
-            <span className="line-clamp-2 break-words">{messagePreview(text)}</span>
-          </button>
-        )}
+            className={`absolute inset-0 rounded-xl rounded-tl-sm ${
+              unfolded ? 'pointer-events-none' : ''
+            }`}
+          />
+        </div>
       </div>
     </div>
   );
