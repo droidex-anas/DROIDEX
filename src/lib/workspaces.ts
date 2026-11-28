@@ -86,7 +86,7 @@ export async function discoverWorkspaceScopes(
 }
 
 export function workspaceName(cwd: string): string {
-  const base = cwd.split('/').filter(Boolean).pop();
+  const base = cwd.split(/[\\/]/).filter(Boolean).pop();
   return base ?? 'Home';
 }
 
@@ -109,10 +109,16 @@ export function resolveNewChatCwd(
 // narrower would silently drop folders hidden by a filter or added meanwhile.
 export function reorderWorkspaceCwds(existing: string[], ordered: readonly string[]): string[] {
   if (ordered.length !== existing.length) return existing;
-  if (new Set(ordered).size !== ordered.length) return existing;
-  const known = new Set(existing);
-  if (ordered.some((cwd) => !known.has(cwd))) return existing;
-  return ordered.every((cwd, index) => cwd === existing[index]) ? existing : [...ordered];
+  // Sections use repository roots even while a pre-discovery stored cwd still
+  // names one of its worktrees; canonicalise both sides of the permutation.
+  const existingRoots = existing.map((cwd) => repositoryWorkspaceCwd(cwd));
+  const orderedRoots = ordered.map((cwd) => repositoryWorkspaceCwd(cwd));
+  if (new Set(orderedRoots).size !== orderedRoots.length) return existing;
+  const known = new Set(existingRoots);
+  if (orderedRoots.some((cwd) => !known.has(cwd))) return existing;
+  return orderedRoots.every((cwd, index) => cwd === existingRoots[index])
+    ? existing
+    : [...orderedRoots];
 }
 
 export function addWorkspaceCwd(existing: string[], cwd: string): string[] {
@@ -204,7 +210,8 @@ export function sessionWorkspaceContext(
   const rootComparable = comparablePath(scope.cwd);
   const executionIsRoot = match.comparableExecutionCwd === rootComparable;
   const explicitWorktreeCwd = executionIsRoot ? null : match.executionCwd;
-  const implicitWorktreeCwd = executionIsRoot ? nestedWorktreeCwd(workingCwd) : null;
+  const implicitWorktreeCwd =
+    executionIsRoot && normalizedCwd !== rootComparable ? nestedWorktreeCwd(workingCwd) : null;
   const worktreeCwd = explicitWorktreeCwd ?? implicitWorktreeCwd;
   if (worktreeCwd) {
     return {

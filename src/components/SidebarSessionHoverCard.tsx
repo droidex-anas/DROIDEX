@@ -55,7 +55,10 @@ function MetadataRow({
         {value}
       </span>
       {meta && (
-        <span className="max-w-40 shrink-0 truncate text-right text-caption text-muted">
+        <span
+          title={meta}
+          className="max-w-40 shrink-0 truncate text-right text-caption text-muted"
+        >
           {meta}
         </span>
       )}
@@ -255,6 +258,7 @@ export function SidebarSessionHoverCard({
       if (control.matches(':focus-visible')) showNow();
     };
     control.addEventListener('focus', showForFocus);
+    showForFocus();
     control.addEventListener('blur', scheduleClose);
     return () => {
       control.removeEventListener('focus', showForFocus);
