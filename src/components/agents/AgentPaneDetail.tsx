@@ -5,7 +5,6 @@ import type { ChildSessionTarget } from '../../lib/childSessions';
 import { isSpawnEcho } from '../../lib/childSessionEvents';
 import type { ToolActivitySettings } from '../../lib/toolActivity';
 import type { ChildHistoryState } from '../../hooks/storeChildSession';
-import { useStoreSelector } from '../../hooks/useStore';
 import type { TranscriptMutation } from '../../lib/transcriptMutation';
 import { createChatFeedProjector } from '../chatFeedProjector';
 import { MessageFeed } from '../MessageFeed';
@@ -25,6 +24,7 @@ import { useAgentPaneScroll } from './useAgentPaneScroll';
 export function AgentPaneDetail({
   row,
   models,
+  workspaceRoot,
   transcript,
   transcriptMutation,
   history,
@@ -40,6 +40,7 @@ export function AgentPaneDetail({
 }: {
   row: AgentRow;
   models: readonly ModelInfo[];
+  workspaceRoot?: string;
   // The parent transcript: child events are interleaved into it by source.
   transcript: TranscriptEvent[];
   transcriptMutation: TranscriptMutation | undefined;
@@ -57,12 +58,6 @@ export function AgentPaneDetail({
   onToggleExpanded: () => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const parentAppSessionId = row.child.parentAppSessionId;
-  const parentCwd = useStoreSelector((state) =>
-    Object.hasOwn(state.sessions, parentAppSessionId)
-      ? state.sessions[parentAppSessionId].cwd
-      : undefined,
-  );
   const working = live && !row.queued && row.status === 'running';
   // The projector compares this exclusion by identity; the prompt it reads is
   // fixed for the child this pane is keyed to.
@@ -160,7 +155,7 @@ export function AgentPaneDetail({
               events={events}
               items={items}
               pending={working}
-              cwd={parentCwd}
+              cwd={workspaceRoot}
               onOpenChildSession={onOpenNested}
               scrollElementRef={scrollRef}
               viewportLayoutRef={viewportLayoutRef}
