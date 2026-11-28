@@ -84,6 +84,15 @@ function sender(lead: string, threadId: string): ThreadSender | undefined {
   return { threadId, name: lead.slice(0, -action.length - 1), action };
 }
 
+// projectInbox's approval notice: what the thread wants to do, then what the
+// lead may do about it, which only the lead needs.
+const APPROVAL_REQUEST = /^Waiting on approval: ([\s\S]+)\. Decide with thread_approve,[^\n]*$/;
+
+/** What a thread asked approval for, without the instructions to its lead. */
+export function approvalRequest(body: string): string | null {
+  return APPROVAL_REQUEST.exec(body)?.[1] ?? null;
+}
+
 /**
  * What a started conversation opened with, without the instructions DROIDEX
  * added: the task its lead handed down. A lead opens with the user's own goal,

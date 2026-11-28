@@ -14,9 +14,9 @@ import { projectWorkedMs, workedLabel } from './threadGreeting';
 import { entryForSession, useProjectBoard, type ProjectBoardEntry } from './useProjectBoard';
 
 /* The project beside its conversation: what it is working on, and every agent
-   in it, the ones at work first and the rest under Recent. It is the one place
-   that lists them all; a row opens that agent's conversation as a tab of the
-   project's bar.
+   the lead started, the ones at work first and the rest under Recent. It is
+   the one place that lists them all; a row opens that agent's conversation as
+   a tab of the project's bar, where the lead's own tab always stays.
 
    Nothing here starts a thread. The lead does that, with the settings it
    chooses, so this stays somewhere to read and steer from. */
@@ -70,9 +70,9 @@ function ProjectPanel({
   const reduceMotion = useReducedMotion() === true;
   const [query, setQuery] = useState('');
   const [closed, setClosed] = useState<readonly GroupKey[]>([]);
-  const { project, rows, lead } = entry;
+  const { project, rows } = entry;
   // A group holds agents from anywhere in the tree, so its rows sit level.
-  const agents = [...(lead ? [lead] : []), ...rows].map((row) => ({ ...row, depth: 0 }));
+  const agents = rows.map((row) => ({ ...row, depth: 0 }));
   const needle = query.trim().toLowerCase();
   const shown = needle
     ? agents.filter((row) => `${row.title} ${row.detail}`.toLowerCase().includes(needle))
@@ -124,6 +124,7 @@ function ProjectPanel({
             </div>
           )}
         </div>
+        {agents.length === 0 && <p className="px-5 pt-2 text-body text-muted">No agents yet.</p>}
         <LayoutGroup>
           <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
             {virtualizer.getVirtualItems().map((virtual) => {
@@ -152,7 +153,7 @@ function ProjectPanel({
                   ) : (
                     <ThreadRow
                       row={item.row}
-                      label={item.row.appSessionId === lead?.appSessionId ? 'Lead' : item.row.title}
+                      label={item.row.title}
                       now={now}
                       active={item.row.appSessionId === activeAppSessionId}
                       reduceMotion={reduceMotion}

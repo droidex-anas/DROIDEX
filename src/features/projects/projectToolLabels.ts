@@ -86,3 +86,19 @@ export function projectToolLabel(
   }
   return Object.hasOwn(PLAIN, tool) ? label(PLAIN[tool], '') : null;
 }
+
+/** What a failed call said, without the JSON envelope the server wrapped it in. */
+export function projectToolFailure(output: string | undefined): string | undefined {
+  if (!output) return output;
+  try {
+    const parsed: unknown = JSON.parse(output.replace(/^Error:\s*/, ''));
+    if (parsed && typeof parsed === 'object') {
+      const { error, message } = parsed as { error?: unknown; message?: unknown };
+      if (typeof error === 'string') return error;
+      if (typeof message === 'string') return message;
+    }
+  } catch {
+    // Plain text already reads as it should.
+  }
+  return output;
+}

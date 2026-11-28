@@ -19,7 +19,9 @@ import type { SessionSummary, TranscriptEvent, ProjectView } from '@droidex/prot
 
 import { projectPulse } from './projectBoard';
 import { leadRow, threadCounts, threadGroups, threadRows } from './threadBoard';
-import { threadReports } from './threadNotices';
+import type { FeedItem } from '../../components/chatFeed';
+import { foldApprovalRuns } from './approvalFold';
+import { approvalRequest, threadReports } from './threadNotices';
 import { projectToolLabel } from './projectToolLabels';
 import { sessionToolName } from './threadToolNames';
 
@@ -520,4 +522,72 @@ test('opening spawns publish queued rows that open only once their session is re
   assert.equal(h.sessions.has(registered.appSessionId), true);
   assert.equal(registered.status, 'working');
   assert.doesNotMatch(render(registered), /disabled=""/);
+});
+
+test('a run of approval requests folds to one line, keeping the latest in view', () => {
+  const lead: Project = {
+    id: 'project',
+    title: 'Project',
+    paused: false,
+    launching: 0,
+    todos: [],
+    threads: [
+      { appSessionId: 'main', title: 'Main', reply: '', waiting: false },
+      {
+        appSessionId: 'worker',
+        ownerAppSessionId: 'main',
+        title: 'Reviewer',
+        reply: '',
+        waiting: false,
+      },
+    ],
+    pending: [],
+  };
+  const message = (id: string, author: 'user' | 'assistant', text: string): FeedItem => ({
+    type: 'message',
+    key: id,
+    event: {
+      id,
+      appSessionId: 'main',
+      sourceSessionId: 'main',
+      role: 'primary',
+      ts: 1,
+      kind: 'message',
+      author,
+      text,
+    },
+  });
+  const request = (id: string) =>
+    wakePrompt(lead, 'main', [
+      {
+        id,
+        from: 'worker',
+        to: 'main',
+        kind: 'approval',
+        approvalId: id,
+        text: `Waiting on approval: ls ${id}. Decide with thread_approve, or ask the user one question if it exceeds your autonomy.`,
+      },
+    ]);
+  assert.equal(approvalRequest(threadReports(request('a'))?.[0].body ?? ''), 'ls a');
+  assert.equal(approvalRequest('The tests pass.'), null);
+
+  const two = [
+    message('ask-a', 'user', request('a')),
+    message('reply-a', 'assistant', 'Approved.'),
+    message('ask-b', 'user', request('b')),
+    message('reply-b', 'assistant', 'Approved.'),
+  ];
+  const short = [...two.slice(0, 3)];
+  assert.deepEqual(foldApprovalRuns(short), short);
+  const folded = foldApprovalRuns([
+    ...two,
+    message('ask-c', 'user', request('c')),
+    message('reply-c', 'assistant', 'Approved.'),
+    message('ask-d', 'user', request('d')),
+  ]);
+  assert.deepEqual(
+    folded.map((item) => item.key),
+    ['approvals-ask-a', 'ask-d'],
+  );
+  assert.equal(folded[0].type === 'worked' && folded[0].label, 'Handled 3 approval requests');
 });

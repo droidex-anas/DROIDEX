@@ -190,7 +190,7 @@ export function threadTools(appSessionId: () => string) {
     ),
     tool(
       'thread_approve',
-      'Allow once or deny a controlled thread request within your own autonomy. Otherwise ask the user. Held projects must resume first. Returns the state after; an optional note queues instructions.',
+      'Allow once or deny a controlled thread request within your own autonomy. Otherwise ask the user. Held projects must resume first. Returns the state after. An allow needs no note; pass one only to deny with a reason or change what the thread should do.',
       {
         threadId,
         requestId: z.string().min(1).max(200),

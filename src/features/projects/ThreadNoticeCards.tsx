@@ -8,6 +8,7 @@ import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { projectForSession } from '../../lib/projectThreads';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import {
+  approvalRequest,
   messagePreview,
   type ThreadBrief,
   type ThreadReport,
@@ -76,6 +77,8 @@ function recipientName(state: AppState, appSessionId: string): string {
 
 // What a thread says when it is stopped on the reader: these open unfolded.
 const ASKS: readonly string[] = ['needs a decision', 'needs approval'];
+// A message this short already shows whole, so it has nothing to fold.
+const FOLDS_PAST_CHARS = 120;
 
 function ThreadMessage({
   from,
@@ -94,17 +97,36 @@ function ThreadMessage({
       : undefined,
   );
   const asks = ASKS.includes(from.action);
+  const request = from.action === 'needs approval' ? approvalRequest(text) : null;
+  const mark = provider ? (
+    <ModelIcon provider={PROVIDER_MARKS[provider]} size={12} />
+  ) : (
+    <MessageSquareText className="size-icon-sm text-muted" />
+  );
+  const markLabel = provider ? `${PROVIDER_LABELS[provider]} agent` : 'Agent';
+  // The lead decides an approval, so it reads as a quiet line of what was asked.
+  if (request !== null)
+    return (
+      <AgentMessage
+        testId="thread-message"
+        mark={mark}
+        markLabel={markLabel}
+        head={
+          <>
+            <span className="truncate text-primary">{from.name}</span>
+            <span className="shrink-0 text-muted">· asked for approval</span>
+          </>
+        }
+        text={request}
+        code
+        index={index}
+      />
+    );
   return (
     <AgentMessage
       testId="thread-message"
-      mark={
-        provider ? (
-          <ModelIcon provider={PROVIDER_MARKS[provider]} size={12} />
-        ) : (
-          <MessageSquareText className="size-icon-sm text-muted" />
-        )
-      }
-      markLabel={provider ? `${PROVIDER_LABELS[provider]} agent` : 'Agent'}
+      mark={mark}
+      markLabel={markLabel}
       head={
         <>
           <span className="truncate text-primary">{from.name}</span>
@@ -126,11 +148,15 @@ function ThreadMessage({
 /* One message between agents: who spoke, and a bubble that holds two lines of
    it until the reader opens it. Opened, it reads with the same markdown the
    chat gives every other reply, in a bubble that keeps its width and its type. */
+const HEAD =
+  'flex h-control-sm max-w-full items-center gap-1.5 rounded-sm pl-1 text-left text-label';
+
 function AgentMessage({
   mark,
   markLabel,
   head,
   text,
+  code = false,
   cacheId,
   testId,
   opensUnfolded = false,
@@ -140,6 +166,8 @@ function AgentMessage({
   markLabel: string;
   head: ReactNode;
   text: string;
+  /** The text is a command, set in the code face. */
+  code?: boolean;
   cacheId: string;
   testId?: string;
   opensUnfolded?: boolean;
@@ -149,6 +177,8 @@ function AgentMessage({
   const toggle = () => {
     setUnfolded((current) => !current);
   };
+  const folds = text.includes('\n') || text.length > FOLDS_PAST_CHARS;
+  const open = unfolded || !folds;
   return (
     <div
       data-testid={testId}
@@ -164,43 +194,54 @@ function AgentMessage({
         {mark}
       </span>
       <div className="group flex min-w-0 flex-col items-start">
-        <button
-          type="button"
-          aria-expanded={unfolded}
-          onClick={toggle}
-          className="flex h-control-sm max-w-full items-center gap-1.5 rounded-sm pl-1 text-left text-label"
-        >
-          {head}
-          <Caret open={unfolded} />
-        </button>
+        {folds ? (
+          <button type="button" aria-expanded={unfolded} onClick={toggle} className={HEAD}>
+            {head}
+            <Caret open={unfolded} />
+          </button>
+        ) : (
+          <div className={HEAD}>{head}</div>
+        )}
         <div
           className={`relative max-w-full rounded-xl rounded-tl-sm bg-surface px-3.5 py-2.5 transition-colors duration-quick ease-out ${
-            unfolded ? '' : 'hover:bg-elevated active:bg-raised'
+            open ? '' : 'hover:bg-elevated active:bg-raised'
           }`}
         >
           <Fold
-            open={unfolded}
+            open={open}
             preview={
-              <p className="line-clamp-2 break-words text-prose text-secondary">
-                {messagePreview(text)}
-              </p>
+              code ? (
+                <p className="truncate font-mono text-code text-secondary">{text}</p>
+              ) : (
+                <p className="line-clamp-2 break-words text-prose text-secondary">
+                  {messagePreview(text)}
+                </p>
+              )
             }
           >
-            <MessageBody text={text} live={false} />
+            {code ? (
+              <pre className="font-mono text-code break-words whitespace-pre-wrap text-secondary">
+                {text}
+              </pre>
+            ) : (
+              <MessageBody text={text} live={false} />
+            )}
           </Fold>
           {/* The header is the accessible toggle; this gives the pointer the whole
               folded bubble. It stays mounted and keeps `aria-expanded` because the
               feed holds the disclosure a reader clicked in place by that element. */}
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-hidden="true"
-            aria-expanded={unfolded}
-            onClick={toggle}
-            className={`absolute inset-0 rounded-xl rounded-tl-sm ${
-              unfolded ? 'pointer-events-none' : ''
-            }`}
-          />
+          {folds && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-hidden="true"
+              aria-expanded={unfolded}
+              onClick={toggle}
+              className={`absolute inset-0 rounded-xl rounded-tl-sm ${
+                unfolded ? 'pointer-events-none' : ''
+              }`}
+            />
+          )}
         </div>
       </div>
     </div>

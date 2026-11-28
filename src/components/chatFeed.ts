@@ -108,7 +108,15 @@ export type FeedItem =
   // `ended` once a later turn has begun: the card's work is over then.
   | { type: 'browser'; key: string; events: TranscriptEvent[]; ended: boolean }
   // `runningSince` is set while the fold still belongs to the running turn.
-  | { type: 'worked'; key: string; items: FeedItem[]; durationMs: number; runningSince?: number }
+  | {
+      type: 'worked';
+      key: string;
+      items: FeedItem[];
+      durationMs: number;
+      runningSince?: number;
+      /** What the fold holds when it is not one turn's work. */
+      label?: string;
+    }
   | CanvasArtifactItem
   | TurnChangesItem;
 
@@ -162,6 +170,7 @@ export function sameFeedEvents(a: FeedItem, b: FeedItem): boolean {
     return (
       a.durationMs === b.durationMs &&
       a.runningSince === b.runningSince &&
+      a.label === b.label &&
       a.items.length === b.items.length &&
       a.items.every((item, i) => sameFeedEvents(item, b.items[i]))
     );

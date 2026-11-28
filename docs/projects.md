@@ -367,8 +367,7 @@ gave the goal, and how long the project has worked. A paused project says that
 work and messages are kept and offers Resume; a stopped lead says that the team
 keeps working while its reports wait. Below come the project's agents in two
 groups that fold: **Working**, every conversation that is at work, queued,
-waiting or asking, and **Recent**, the ones at rest. The lead is listed with its
-threads. A row at rest is one line, its name, its harness and how long ago it
+waiting or asking, and **Recent**, the ones at rest. The lead is not listed; its tab always stays in the project's bar. A row at rest is one line, its name, its harness and how long ago it
 moved; a row in Working adds a line saying what for. The states come from the
 signals the sidebar reads, a pending approval or question, the session phase and
 the chat's activity digest, so the panel never claims something the app cannot

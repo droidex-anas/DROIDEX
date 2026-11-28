@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { ToolLine } from '../../components/transcript/toolLine';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
-import { conversationArgument, projectToolLabel } from './projectToolLabels';
+import { conversationArgument, projectToolFailure, projectToolLabel } from './projectToolLabels';
 
 /** A call to one of the app's project or chat tools, worded for a reader. */
 export function ProjectToolLine({
@@ -12,7 +12,19 @@ export function ProjectToolLine({
   const title = useStoreSelector((state) =>
     conversationTitle(state, conversationArgument(toolArgs)),
   );
-  return <ToolLine {...line} label={projectToolLabel(tool, toolArgs, title) ?? undefined} />;
+  const label = projectToolLabel(tool, toolArgs, title);
+  if (!label) return <ToolLine {...line} />;
+  // The row already says what happened, so the raw arguments and JSON result
+  // stay out of the chat unless the reader chose detailed density. A failure
+  // shows its reason under the row.
+  return (
+    <ToolLine
+      {...line}
+      label={label}
+      expandable={line.forceOpen === true}
+      output={line.error ? projectToolFailure(line.output) : line.output}
+    />
+  );
 }
 
 // An agent may name a thread by a prefix of its id. The project knows every

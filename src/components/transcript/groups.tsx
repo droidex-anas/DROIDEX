@@ -111,6 +111,8 @@ export function WorkedGroup({
       >
         {item.runningSince != null ? (
           <WorkingLabel startTs={item.runningSince} />
+        ) : item.label ? (
+          <span className="shrink-0">{item.label}</span>
         ) : (
           <span className="shrink-0">
             Worked
