@@ -5,6 +5,7 @@ import {
   RequestPermissionRequestSchema,
   ToolConfirmationOutcome,
   ToolConfirmationType,
+  ToolUseBlockSchema,
   type RequestPermissionRequestParams,
 } from '@factory/droid-sdk';
 
@@ -32,12 +33,12 @@ test('Droid edits-only approves a pure edit batch and asks for commands or mixed
   const edit: RequestPermissionRequestParams = {
     toolUses: [
       {
-        toolUse: {
+        toolUse: ToolUseBlockSchema.parse({
           type: 'tool_use',
           id: 'edit-1',
           name: 'Edit',
           input: { file_path: '/workspace/a' },
-        },
+        }),
         confirmationType: ToolConfirmationType.Edit,
         details: { type: ToolConfirmationType.Edit, filePath: '/workspace/a', fileName: 'a' },
       },
@@ -59,12 +60,12 @@ test('Droid edits-only approves a pure edit batch and asks for commands or mixed
 
 function canvasWriteUse(toolUseId: string): RequestPermissionRequestParams['toolUses'][number] {
   return {
-    toolUse: {
+    toolUse: ToolUseBlockSchema.parse({
       type: 'tool_use',
       id: toolUseId,
       name: 'droidex-canvas___canvas_write',
       input: { mutationId: toolUseId },
-    },
+    }),
     confirmationType: ToolConfirmationType.McpTool,
     details: {
       type: ToolConfirmationType.McpTool,
@@ -107,12 +108,12 @@ test('a Droid bundle led by a Canvas tool still asks for the whole request', asy
 
 function foreignMcpUse(toolUseId: string): RequestPermissionRequestParams['toolUses'][number] {
   return {
-    toolUse: {
+    toolUse: ToolUseBlockSchema.parse({
       type: 'tool_use',
       id: toolUseId,
       name: 'acme-fs___read_file',
       input: { path: '/tmp/notes' },
-    },
+    }),
     confirmationType: ToolConfirmationType.McpTool,
     details: {
       type: ToolConfirmationType.McpTool,
@@ -160,7 +161,7 @@ function droidScriptPermission(calls: unknown[]): RequestPermissionRequestParams
 }
 
 function scriptCall(toolName: string, confirmation: Record<string, unknown>) {
-  return { toolName, toolInput: {}, confirmation };
+  return { toolName, toolInput: {}, confirmation, line: 1, column: 1 };
 }
 
 const scriptCanvasWrite = scriptCall('droidex-canvas___canvas_write', {

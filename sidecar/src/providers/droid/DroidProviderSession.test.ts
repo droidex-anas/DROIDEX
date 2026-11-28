@@ -3,20 +3,21 @@ import test from 'node:test';
 import {
   AutonomyLevel,
   DroidClient,
-  DroidSession,
   InitializeSessionResultSchema,
   ReasoningEffort,
   ToolConfirmationOutcome,
   ToolConfirmationType,
   type DroidClientTransport,
+  type JsonRpcMessage,
   type RequestPermissionRequestParams,
-} from '@factory/droid-sdk';
+} from '@factory/droid-sdk/node';
 
 import { DroidRuntime, type FactorySession } from '../../DroidRuntime.js';
 import { wrapDroidTransport } from '../../DroidTransport.js';
 import type { NormalizedEvent } from '../../normalize.js';
 import { successfulResultEvent } from '../../testing/fakeFactoryRuntime.js';
 import { UsageLimitError } from '../usageLimit.js';
+import { RuntimeDroidSession } from '../../DroidRuntimeSession.js';
 import { DroidProviderSession } from './DroidProviderSession.js';
 import { droidInteractionHandlers } from './droidInteractions.js';
 
@@ -198,7 +199,7 @@ test('Droid keeps refused Low to Off revocations for edit approval callbacks', a
     toolUses: [
       {
         toolUse: {
-          type: 'tool_use',
+          type: 'tool_use' as RequestPermissionRequestParams['toolUses'][number]['toolUse']['type'],
           id: 'edit-1',
           name: 'Edit',
           input: { file_path: '/workspace/a' },
@@ -373,17 +374,18 @@ test('a translated limit notice fails the turn with its detail and adds no row',
 // A session on the real SDK and runtime, over a transport the test speaks for
 // Droid. Every request is answered at once, after the notices its hook sends.
 async function droidOverMemory() {
-  let receive: (message: Record<string, unknown>) => void = () => undefined;
+  let receive: (message: JsonRpcMessage) => void = () => undefined;
   let transportFailed: (error: Error) => void = () => undefined;
   const hooks = new Map<unknown, (params: Record<string, unknown>) => void>();
   const init = InitializeSessionResultSchema.parse({
     sessionId: 'provider-session',
-    session: {},
+    session: { messages: [] },
     settings: { modelId: 'test-model', reasoningEffort: ReasoningEffort.Medium },
   });
   const inner: DroidClientTransport = {
     isConnected: true,
-    send(request) {
+    async send(request) {
+      if (request.type !== 'request') return;
       const hook = hooks.get(request.method);
       hooks.delete(request.method);
       hook?.((request.params ?? {}) as Record<string, unknown>);
@@ -406,7 +408,9 @@ async function droidOverMemory() {
   const transport = wrapDroidTransport(inner);
   const client = new DroidClient({ transport });
   await client.initializeSession({ machineId: 'test', cwd: '/tmp' });
-  const droid = new DroidSession(client, init.sessionId, init);
+  const droid = new RuntimeDroidSession(client, init.sessionId, init, {
+    sessionId: init.sessionId,
+  });
   const runtime = new DroidRuntime();
   // Steering needs the client the runtime would have started the session on.
   Reflect.get(runtime, 'processes').set(droid, { pid: 1, transport, client });

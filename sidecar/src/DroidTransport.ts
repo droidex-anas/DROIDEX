@@ -1,8 +1,9 @@
 import {
   ProcessTransport,
   type DroidClientTransport,
+  type JsonRpcMessage,
   type ProcessTransportOptions,
-} from '@factory/droid-sdk';
+} from '@factory/droid-sdk/node';
 import type { ChildProcess } from 'node:child_process';
 
 const PERMISSION_OPTION_ALIASES: Record<string, string> = {
@@ -37,20 +38,20 @@ export function wrapDroidTransport(inner: DroidClientTransport): ConnectableDroi
   return new PermissionNormalizingTransport(inner);
 }
 
-export function normalizeDroidTransportMessage(
-  message: Record<string, unknown>,
-): Record<string, unknown> {
-  const method = message.method;
+export function normalizeDroidTransportMessage<const Message extends JsonRpcMessage>(
+  message: Message,
+): Message {
+  const record = message as unknown as Record<string, unknown>;
+  const method = record.method;
   if (method !== 'droid.request_permission' && method !== 'daemon.request_permission')
     return message;
 
-  const params = message.params;
+  const params = record.params;
   if (!isRecord(params)) return message;
 
-  const toolUses = expandScriptToolUses(params.toolUses);
   const options = normalizePermissionOptions(params.options);
-  if (toolUses === params.toolUses && options === params.options) return message;
-  return { ...message, params: { ...params, toolUses, options } };
+  if (options === params.options) return message;
+  return { ...record, params: { ...params, options } } as Message;
 }
 
 function normalizePermissionOptions(options: unknown): unknown {
@@ -61,57 +62,6 @@ function normalizePermissionOptions(options: unknown): unknown {
     return value ? { ...option, value } : option;
   });
   return normalized.some((option, index) => option !== options[index]) ? normalized : options;
-}
-
-// Droid CLI 0.119 runs tool calls inside its Script tool and asks once for the
-// whole script (`details.type === 'script'`), a shape the installed SDK rejects
-// before any handler runs. Each script becomes its calls' own confirmations, as
-// the CLI's own prompt lists them, so the one answer is decided by the existing
-// bundle rules. Remove once the SDK's RequestPermission schema accepts `script`.
-function expandScriptToolUses(toolUses: unknown): unknown {
-  if (!Array.isArray(toolUses) || !toolUses.some(isScriptToolUse)) return toolUses;
-  const expanded: unknown[] = [];
-  for (const toolUse of toolUses) {
-    if (!isScriptToolUse(toolUse)) {
-      expanded.push(toolUse);
-      continue;
-    }
-    const calls = scriptCalls(toolUse);
-    // Left as is, the SDK refuses the request, so an unreadable script is
-    // never approved on behalf of calls nobody could see.
-    if (!calls) return toolUses;
-    expanded.push(...calls);
-  }
-  return expanded;
-}
-
-type ScriptToolUse = Record<string, unknown> & { details: Record<string, unknown> };
-
-function isScriptToolUse(toolUse: unknown): toolUse is ScriptToolUse {
-  return isRecord(toolUse) && isRecord(toolUse.details) && toolUse.details.type === 'script';
-}
-
-function scriptCalls({ toolUse, details }: ScriptToolUse): Record<string, unknown>[] | null {
-  if (!isRecord(toolUse) || typeof toolUse.id !== 'string') return null;
-  if (!Array.isArray(details.calls) || details.calls.length === 0) return null;
-  const calls: Record<string, unknown>[] = [];
-  for (const [index, call] of details.calls.entries()) {
-    if (!isRecord(call) || typeof call.toolName !== 'string' || !isRecord(call.toolInput))
-      return null;
-    const confirmation = call.confirmation;
-    if (!isRecord(confirmation) || typeof confirmation.type !== 'string') return null;
-    calls.push({
-      toolUse: {
-        type: 'tool_use',
-        id: `${toolUse.id}:${String(index)}`,
-        name: call.toolName,
-        input: call.toolInput,
-      },
-      confirmationType: confirmation.type,
-      details: { ...confirmation, inScript: true },
-    });
-  }
-  return calls;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -131,22 +81,23 @@ class PermissionNormalizingTransport implements ConnectableDroidTransport {
   // The SDK clears its reference before close finishes; retain the actual
   // child so a failed close cannot erase its still-live process identity.
   get processId(): number | undefined {
-    this.childProcess ??=
-      (this.inner as { childProcess?: ChildProcess | null }).childProcess ?? undefined;
+    const managed = (this.inner as Partial<ProcessTransport>).getManagedProcess?.();
+    this.childProcess ??= managed?.childProcess ?? undefined;
     const child = this.childProcess;
     return child?.exitCode === null && child.signalCode === null ? child.pid : undefined;
   }
 
   connect(): Promise<void> {
     this.childProcess = undefined;
-    return this.inner.connect?.() ?? Promise.resolve();
+    const connectable = this.inner as { connect?: () => Promise<void> };
+    return connectable.connect?.() ?? Promise.resolve();
   }
 
-  send(message: Record<string, unknown>): void {
-    this.inner.send(message);
+  send(message: JsonRpcMessage): Promise<void> {
+    return this.inner.send(message);
   }
 
-  onMessage(callback: (message: Record<string, unknown>) => void): void {
+  onMessage(callback: (message: JsonRpcMessage) => void): void {
     this.inner.onMessage((message) => {
       callback(normalizeDroidTransportMessage(message));
     });

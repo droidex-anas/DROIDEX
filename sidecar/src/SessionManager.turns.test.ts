@@ -95,12 +95,9 @@ function taskRun(toolUseId: string, subagentType: string, result: string): Droid
   return [
     {
       type: 'tool_call',
-      toolUse: {
-        type: 'tool_use',
-        id: toolUseId,
-        name: 'Task',
-        input: { subagent_type: subagentType, description: `${subagentType} work` },
-      },
+      name: 'Task',
+      toolUseId,
+      input: { subagent_type: subagentType, description: `${subagentType} work` },
     },
     { type: 'tool_result', toolName: 'Task', toolUseId, content: result, isError: false },
   ];

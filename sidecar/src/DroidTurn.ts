@@ -2,12 +2,40 @@ import {
   convertNotificationToStreamMessage,
   DroidWorkingState,
   StreamStateTracker,
+  TokenUsageSchema,
   type DroidClient,
   type DroidStreamEvent,
-} from '@factory/droid-sdk';
+} from '@factory/droid-sdk/node';
+import { z } from 'zod';
 import { extractNotification } from './normalize.js';
 import type { SteerOutcome } from './providers/session.js';
 import { STEER_MESSAGE_PREFIX } from './sessionTranscriptParser.js';
+
+type TrackerMessage = Parameters<StreamStateTracker['processMessage']>[0];
+type TurnCompletionReason = Parameters<StreamStateTracker['completeTurn']>[0]['reason'];
+type TrackerToolInput = Extract<TrackerMessage, { type: 'tool_use' }>['toolInput'];
+
+const completionReasons = new Set<string>([
+  'completed',
+  'cancelled',
+  'permission_rejected',
+  'error',
+  'process_exit',
+  'spec_handoff',
+  'structured_output_missing',
+  'structured_output_invalid',
+  'structured_output_schema_invalid',
+  'model_usage_exhausted',
+]);
+const turnCompletedSchema = z.object({
+  type: z.literal('agent_turn_completed'),
+  reason: z.custom<TurnCompletionReason>(
+    (value): value is TurnCompletionReason =>
+      typeof value === 'string' && completionReasons.has(value),
+  ),
+  tokenUsage: TokenUsageSchema,
+  durationMs: z.number().nonnegative().optional(),
+});
 
 // Notices of Droid working on its loop. A busy working state counts too; an
 // error does not, since a loop can fail before it takes up a steer.
@@ -18,10 +46,6 @@ const LOOP_OUTPUT: ReadonlySet<unknown> = new Set([
   'tool_result',
   'tool_progress_update',
 ]);
-
-// The working states the SDK's stream parses. It drops the rest, "thinking"
-// among them.
-const SDK_STATES: ReadonlySet<string> = new Set(Object.values(DroidWorkingState));
 
 // One app turn may span several Droid loops. Only its final result settles it.
 export class DroidTurn {
@@ -34,10 +58,10 @@ export class DroidTurn {
   private wake: (() => void) | undefined;
   private mainEnded = false;
   private busy = false;
-  // The SDK settles the main loop only on an idle after a state it parses, and
-  // it drops "thinking". These place the idle that ends a loop it never saw
-  // working among the idle events its stream yields.
-  private sdkSawMainWork = false;
+  // 0.10 completes every real turn explicitly and does not emit idle between
+  // loops. An idle that arrives without that completion is therefore only the
+  // fallback end of a stream Droid left open; the numbered idle lets the SDK
+  // event stream reach the same boundary before the tail takes over.
   private mainIdles = 0;
   private openMainLoopIdle: number | undefined;
   private consumedMainIdles = 0;
@@ -94,6 +118,11 @@ export class DroidTurn {
       this.dropSteers();
       return;
     }
+    if (raw.type === 'agent_turn_completed') {
+      this.mainEnded = true;
+      this.busy = false;
+      if (this.outputSinceDelivery) this.loopOwed = false;
+    }
     if (raw.type === 'create_message' && 'message' in raw) this.observeDelivery(raw.message);
     if (LOOP_OUTPUT.has(raw.type)) this.outputSinceDelivery = true;
     const wasMainEnded = this.mainEnded;
@@ -136,12 +165,11 @@ export class DroidTurn {
     this.busy = newState !== 'idle';
     if (this.busy) {
       this.outputSinceDelivery = true;
-      if (SDK_STATES.has(newState)) this.sdkSawMainWork = true;
       return;
     }
     if (!this.mainEnded) {
       this.mainIdles += 1;
-      if (wasBusy && !this.sdkSawMainWork) this.openMainLoopIdle = this.mainIdles;
+      if (wasBusy) this.openMainLoopIdle = this.mainIdles;
     }
     if (wasBusy) {
       this.mainEnded = true;
@@ -150,8 +178,8 @@ export class DroidTurn {
   }
 
   // Counts this SDK event if it is an idle, and says whether that idle ends a
-  // main loop the SDK will never settle. Raw notices run ahead of the SDK, so
-  // idles are counted as it yields them: once per event, in order.
+  // main loop whose completion notice never arrived. Raw notices run ahead of
+  // the SDK, so idles are counted as it yields them: once per event, in order.
   consumeIdleEndsOpenLoop(event: DroidStreamEvent): boolean {
     if (event.type !== 'working_state_changed' || event.state !== DroidWorkingState.Idle)
       return false;
@@ -161,12 +189,21 @@ export class DroidTurn {
 
   observeMainEvent(event: DroidStreamEvent): void {
     if (event.type === 'user') this.settle(event.message.id, true);
-    if (event.type !== 'tool_call' && event.type !== 'tool_call_delta') return;
+    if (event.type === 'tool_call') {
+      this.tracker.processMessage({
+        type: 'tool_use',
+        toolUseId: event.toolUseId,
+        toolName: event.name,
+        toolInput: event.input as TrackerToolInput,
+      });
+      return;
+    }
+    if (event.type !== 'tool_call_delta') return;
     this.tracker.processMessage({
       type: 'tool_use',
       toolUseId: event.toolUse.id,
       toolName: event.toolUse.name,
-      toolInput: event.toolUse.input,
+      toolInput: event.toolUse.input as TrackerToolInput,
     });
   }
 
@@ -193,6 +230,17 @@ export class DroidTurn {
   }
 
   private *trackTailNotification(raw: unknown): Generator<DroidStreamEvent> {
+    const completed = turnCompletedSchema.safeParse(raw);
+    if (completed.success) {
+      this.result = this.tracker.completeTurn({
+        reason: completed.data.reason,
+        tokenUsage: completed.data.tokenUsage,
+        ...(completed.data.durationMs === undefined
+          ? {}
+          : { durationMs: completed.data.durationMs }),
+      });
+      return;
+    }
     const converted = convertNotificationToStreamMessage(raw);
     if (!converted) return;
     for (const event of Array.isArray(converted) ? converted : [converted]) {
@@ -202,11 +250,13 @@ export class DroidTurn {
         if (extra.type === 'result') this.result = extra;
       }
       // Internal frames are not SDK stream events.
+      if (message?.type === 'result') this.result = message;
       if (
         message &&
         message.type !== 'create_message' &&
         message.type !== 'structured_output' &&
-        message.type !== 'tool_use'
+        message.type !== 'tool_use' &&
+        message.type !== 'result'
       )
         yield message;
     }
@@ -216,10 +266,13 @@ export class DroidTurn {
     if (this.result && mainResult?.type === 'result')
       return {
         ...this.result,
-        numTurns: mainResult.numTurns + this.result.numTurns,
         turnCount: mainResult.turnCount + this.result.turnCount,
       };
     return this.result ?? mainResult;
+  }
+
+  get isStopped(): boolean {
+    return this.stopped;
   }
 
   stop(): void {

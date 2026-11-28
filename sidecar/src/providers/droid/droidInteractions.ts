@@ -1,11 +1,12 @@
 import {
   ToolConfirmationOutcome,
   ToolConfirmationType,
-  type AskUserHandler,
+  type ClientAskUserHandler,
   type AskUserRequestParams,
-  type PermissionHandler,
+  type ClientPermissionHandler,
   type RequestPermissionRequestParams,
-} from '@factory/droid-sdk';
+  type RequestPermissionHandlerResult,
+} from '@factory/droid-sdk/node';
 
 import { mcpPermissionTargets } from '../../automations/permissionPolicy.js';
 import { classifyPermission, confirmationType, permissionSignature } from './droidPermissions.js';
@@ -34,7 +35,7 @@ const DROID_OUTCOMES: Record<PermissionOutcome, ToolConfirmationOutcome> = {
 export function droidInteractionHandlers(
   ref: { id: string; autonomy?: Autonomy },
   interactions: ProviderInteractions,
-): { permissionHandler: PermissionHandler; askUserHandler: AskUserHandler } {
+): { permissionHandler: ClientPermissionHandler; askUserHandler: ClientAskUserHandler } {
   return {
     permissionHandler: async (params) => {
       // A single callback may cover several tools; every one must be an edit.
@@ -46,7 +47,7 @@ export function droidInteractionHandlers(
         )
       )
         return ToolConfirmationOutcome.ProceedOnce;
-      return DROID_OUTCOMES[await requestApproval(ref.id, params, interactions)];
+      return permissionResult(DROID_OUTCOMES[await requestApproval(ref.id, params, interactions)]);
     },
     askUserHandler: async (params) => {
       const result = await interactions.requestQuestion(askedQuestions(params));
@@ -60,6 +61,12 @@ export function droidInteractionHandlers(
       };
     },
   };
+}
+
+function permissionResult(outcome: ToolConfirmationOutcome): RequestPermissionHandlerResult {
+  if (outcome === ToolConfirmationOutcome.ProceedEdit)
+    return { selectedOption: outcome, editedSpecContent: '' };
+  return outcome;
 }
 
 async function requestApproval(

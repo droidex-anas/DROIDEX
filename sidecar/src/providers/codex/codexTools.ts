@@ -1,4 +1,4 @@
-import type { DroidTool, SdkMcpServer } from '@factory/droid-sdk';
+import type { DroidTool, SdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { automationToolDisplayTitle } from '../../automations/permissionPolicy.js';

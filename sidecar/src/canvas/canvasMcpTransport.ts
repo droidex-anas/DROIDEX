@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { SdkMcpServer, type McpServerConfig } from '@factory/droid-sdk';
+import { SdkMcpServer } from '@factory/droid-sdk/node';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -13,9 +13,11 @@ import { canvasError, EXPIRED_TURN } from './canvasError.js';
 // The listed schemas leave out additionalProperties: false, because Droid checks
 // arguments with Ajv's removeAdditional, which deletes a key while it tries a
 // union branch that lacks it. Each handler's strict Zod schema refuses extra keys.
+type HttpEndpoint = Awaited<ReturnType<SdkMcpServer['start']>>;
+
 export class CanvasMcpServer extends SdkMcpServer {
   private listener: ReturnType<typeof createServer> | null = null;
-  private endpoint: McpServerConfig | null = null;
+  private endpoint: HttpEndpoint | null = null;
 
   constructor(
     options: ConstructorParameters<typeof SdkMcpServer>[0],
@@ -24,11 +26,11 @@ export class CanvasMcpServer extends SdkMcpServer {
     super(options);
   }
 
-  override get config(): McpServerConfig | null {
+  override get config(): HttpEndpoint | null {
     return this.endpoint;
   }
 
-  override async start(): Promise<McpServerConfig> {
+  override async start(): Promise<HttpEndpoint> {
     if (this.endpoint) return this.endpoint;
     const listener = createServer((request, response) => {
       void this.serve(request, response);

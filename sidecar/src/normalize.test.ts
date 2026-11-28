@@ -188,14 +188,12 @@ test('a usage frame without cumulative totals publishes nothing', () => {
 test('captures Task prompt metadata before the subagent session id exists', () => {
   const normalized = stream({
     type: 'tool_call',
-    toolUse: {
-      id: 'tool-1',
-      name: 'Task',
-      input: {
-        subagent_type: 'code-reviewer',
-        description: 'Review the patch',
-        prompt: 'Inspect the current diff and report correctness risks.',
-      },
+    toolUseId: 'tool-1',
+    name: 'Task',
+    input: {
+      subagent_type: 'code-reviewer',
+      description: 'Review the patch',
+      prompt: 'Inspect the current diff and report correctness risks.',
     },
   });
 
@@ -214,11 +212,9 @@ test('captures Task prompt metadata before the subagent session id exists', () =
 test('stamps toolUseId on ordinary (non-subagent) tool_call and tool_result transcripts', () => {
   const call = stream({
     type: 'tool_call',
-    toolUse: {
-      id: 'edit-1',
-      name: 'edit',
-      input: { path: 'src/app.ts', old_string: 'a', new_string: 'b' },
-    },
+    toolUseId: 'edit-1',
+    name: 'edit',
+    input: { path: 'src/app.ts', old_string: 'a', new_string: 'b' },
   });
   const done = result('edit', 'edit-1', 'ok');
   for (const [normalized, kind] of [

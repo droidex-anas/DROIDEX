@@ -5,7 +5,7 @@ import {
 import { readFactoryDefaults } from './history.js';
 import { droidHome } from './droidProfiles.js';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
-import { type McpServerConfig, type SdkMcpServer } from '@factory/droid-sdk';
+import { type McpServerConfig, type SdkMcpServer } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants } from 'node:fs';
 import { mkdir } from 'node:fs/promises';

@@ -1,4 +1,4 @@
-import { tool } from '@factory/droid-sdk';
+import { tool } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { DROID_PROFILES, PROVIDER_KINDS } from '@droidex/protocol';
 import { enabledDroidProfiles } from '../droidProfiles.js';

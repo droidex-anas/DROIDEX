@@ -1,4 +1,4 @@
-import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk';
+import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk/node';
 
 import type { NormalizedEvent } from '../normalize.js';
 import type { PersistedChildSpawnLink } from '../history.js';

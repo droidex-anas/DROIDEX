@@ -10,7 +10,7 @@ import {
   ReasoningEffort as SdkReasoningEffort,
   type DroidStreamEvent,
   type MessageOptions,
-} from '@factory/droid-sdk';
+} from '@factory/droid-sdk/node';
 import type {
   CreateRuntimeSessionOptions,
   FactoryRuntime,
@@ -46,7 +46,7 @@ export class ReplayFactorySession implements FactorySession {
   ) {
     this.initResult = InitializeSessionResultSchema.parse({
       sessionId,
-      session: {},
+      session: { messages: [] },
       settings: {
         modelId: 'model-default',
         reasoningEffort: SdkReasoningEffort.Medium,

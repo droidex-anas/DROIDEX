@@ -1,5 +1,5 @@
 import { automationFilesSchema, automationTargetSchema } from './automationSchemas.js';
-import { tool } from '@factory/droid-sdk';
+import { tool } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { autonomySchema, jsonResult, reasoningSchema, safeTool } from '../mcpToolUtils.js';
 import { getAutomationManager } from './AutomationManager.js';

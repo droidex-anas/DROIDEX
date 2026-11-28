@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { chmodSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
-import { RequestPermissionRequestSchema, type DroidClientTransport } from '@factory/droid-sdk';
+import { RequestPermissionRequestSchema, type DroidClientTransport } from '@factory/droid-sdk/node';
 import {
   createDroidTransport,
   normalizeDroidTransportMessage,
@@ -9,9 +12,9 @@ import {
 
 test('normalizes current CLI permission options before SDK validation', () => {
   const message = {
-    jsonrpc: '2.0',
-    factoryApiVersion: '1.0.0',
-    type: 'request',
+    jsonrpc: '2.0' as const,
+    factoryApiVersion: '1.0.0' as const,
+    type: 'request' as const,
     id: 'permission-1',
     method: 'droid.request_permission',
     params: {
@@ -49,90 +52,11 @@ test('normalizes current CLI permission options before SDK validation', () => {
   assert.doesNotThrow(() => RequestPermissionRequestSchema.parse(normalized));
 });
 
-function scriptPermissionMessage(calls: unknown[]) {
-  return {
-    jsonrpc: '2.0',
-    factoryApiVersion: '1.0.0',
-    type: 'request',
-    id: 'permission-script',
-    method: 'droid.request_permission',
-    params: {
-      toolUses: [
-        {
-          toolUse: { type: 'tool_use', id: 'script-1', name: 'Script', input: { script: '…' } },
-          confirmationType: 'script',
-          details: { type: 'script', impactLevel: 'high', calls },
-        },
-      ],
-      options: [{ label: 'Yes, allow all', value: 'proceed_once' }],
-    },
-  };
-}
-
-const canvasReadCall = {
-  toolName: 'droidex-canvas___canvas_read',
-  toolInput: {},
-  confirmation: {
-    type: 'mcp_tool',
-    toolName: 'droidex-canvas___canvas_read',
-    serverName: 'droidex-canvas',
-    impactLevel: 'high',
-  },
-};
-
-const touchCall = {
-  toolName: 'Execute',
-  toolInput: { command: 'touch probe' },
-  confirmation: {
-    type: 'exec',
-    fullCommand: 'touch probe',
-    command: 'touch',
-    impactLevel: 'medium',
-  },
-};
-
-test('expands a Droid script permission into the confirmations of its calls', () => {
-  const normalized = RequestPermissionRequestSchema.parse(
-    normalizeDroidTransportMessage(scriptPermissionMessage([canvasReadCall, touchCall])),
-  );
-
-  assert.deepEqual(
-    normalized.params.toolUses.map(({ toolUse, confirmationType, details }) => ({
-      id: toolUse.id,
-      name: toolUse.name,
-      confirmationType,
-      type: details.type,
-      inScript: details.inScript,
-    })),
-    [
-      {
-        id: 'script-1:0',
-        name: 'droidex-canvas___canvas_read',
-        confirmationType: 'mcp_tool',
-        type: 'mcp_tool',
-        inScript: true,
-      },
-      { id: 'script-1:1', name: 'Execute', confirmationType: 'exec', type: 'exec', inScript: true },
-    ],
-  );
-});
-
-test('leaves an unreadable script for the SDK to refuse', () => {
-  for (const calls of [
-    [],
-    [{ ...canvasReadCall, confirmation: undefined }],
-    [{ ...canvasReadCall, confirmation: { toolName: 'canvas_read' } }],
-    [canvasReadCall, { ...touchCall, toolInput: 'touch probe' }],
-  ]) {
-    const message = scriptPermissionMessage(calls);
-    assert.equal(normalizeDroidTransportMessage(message), message);
-    assert.throws(() => RequestPermissionRequestSchema.parse(message));
-  }
-});
-
 test('leaves non-permission messages untouched', () => {
   const message = {
-    jsonrpc: '2.0',
+    jsonrpc: '2.0' as const,
+    factoryApiVersion: '1.0.0' as const,
+    type: 'notification' as const,
     method: 'droid.session_notification',
     params: { text: 'proceed_always_tools' },
   };
@@ -147,14 +71,20 @@ test('processId survives failed SDK cleanup but excludes an exited child', async
       exitCode: null,
       signalCode: null,
     };
-  const inner: DroidClientTransport & { childProcess: typeof childProcess | null } = {
+  const inner: DroidClientTransport & {
+    managedProcess: { childProcess: typeof childProcess } | null;
+    getManagedProcess(): { childProcess: typeof childProcess } | null;
+  } = {
     isConnected: true,
-    childProcess,
-    send() {},
+    managedProcess: { childProcess },
+    getManagedProcess() {
+      return this.managedProcess;
+    },
+    send: async () => {},
     onMessage() {},
     onError() {},
     close: async () => {
-      inner.childProcess = null;
+      inner.managedProcess = null;
       throw new Error('close failed');
     },
   };
@@ -175,11 +105,21 @@ test('Droid receives exactly the given environment, not the sidecar’s', async 
     delete process.env.DROIDEX_TRANSPORT_PRIVATE;
   });
   const report =
-    'console.log(JSON.stringify({ jsonrpc: "2.0", method: "env", params: { private: process.env.DROIDEX_TRANSPORT_PRIVATE ?? null, kept: process.env.KEPT ?? null } }))';
+    'console.log(JSON.stringify({ jsonrpc: "2.0", factoryApiVersion: "1.0.0", type: "notification", method: "env", params: { private: process.env.DROIDEX_TRANSPORT_PRIVATE ?? null, kept: process.env.KEPT ?? null } }))';
+  const executable = join(tmpdir(), `droid-transport-probe-${process.pid}.sh`);
+  writeFileSync(executable, `#!/bin/sh\nexec ${process.execPath} -e '${report}' "$@"\n`);
+  chmodSync(executable, 0o755);
+  t.after(() => {
+    try {
+      unlinkSync(executable);
+    } catch {
+      // Best-effort cleanup of the temporary executable.
+    }
+  });
+  const env = { KEPT: 'yes' };
   const transport = createDroidTransport({
-    execPath: process.execPath,
-    execArgs: ['-e', report],
-    env: { KEPT: 'yes' },
+    droidExecPath: executable,
+    env,
   });
   const received = new Promise<Record<string, unknown>>((resolve) => {
     transport.onMessage(resolve);

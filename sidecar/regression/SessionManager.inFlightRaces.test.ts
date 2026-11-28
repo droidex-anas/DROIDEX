@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { DroidStreamEvent, MessageOptions } from '@factory/droid-sdk';
+import type { DroidStreamEvent, MessageOptions } from '@factory/droid-sdk/node';
 
 import { createMission } from '../src/testing/childSettingsTestSupport.js';
 import { FakeFactorySession } from '../src/testing/fakeFactoryRuntime.js';

@@ -323,6 +323,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       const server = servers.find((server) => server.name === 'app');
       const response = await fetch(server.url, { method: 'POST', headers: {
         'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+        ...Object.fromEntries((server.headers ?? []).map((header) => [header.name, header.value])),
       }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'echo', arguments: {} } }) });
       appendFileSync(join(root, 'mcp-result'), await response.text());
     }
