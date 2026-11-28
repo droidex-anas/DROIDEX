@@ -84,7 +84,8 @@ test('temporaryWorktreeCandidates only selects unused DROIDEX chat checkouts', (
       root: '/repo',
       worktrees: [
         worktree('/repo', true),
-        worktree(chatPath, false, { detached: true }),
+        worktree(chatPath, false, { detached: true, droidexTemporary: true }),
+        worktree('/repo/.worktrees/user-shaped/droid-control', false, { detached: true }),
         worktree('/repo/.worktrees/manual', false, { detached: true }),
         worktree('/repo/.worktrees/branch-backed', false, { branch: 'feature' }),
         worktree('/repo/.worktrees/locked-fmwg0/droid-control', false, {

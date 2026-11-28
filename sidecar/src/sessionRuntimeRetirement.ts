@@ -218,6 +218,21 @@ export class SessionRuntimeRetirement {
     return this.timer.armedFor();
   }
 
+  // Explicit cleanup may release a settled runtime before its idle budget ends,
+  // but only under the same ownership rules that protect active work.
+  async releaseIfRetirable(appSessionId: string): Promise<boolean> {
+    const onScreen = this.dependencies.onScreenAppSessionIds();
+    if (!onScreen) return false;
+    const live = this.dependencies
+      .liveSessions()
+      .find((session) => session.summary.appSessionId === appSessionId);
+    if (!live) return false;
+    const facts = this.describe(live, onScreen, this.dependencies.now());
+    if (!isRetirableSession({ ...facts, coolingDown: false })) return false;
+    await this.dependencies.retire(appSessionId);
+    return true;
+  }
+
   // Release settled off-screen runtimes over the cap or past the idle budget.
   // The transcript, history, and sidebar entry survive, and the release writes
   // nothing to the chat: selecting it warms the runtime again before a send.

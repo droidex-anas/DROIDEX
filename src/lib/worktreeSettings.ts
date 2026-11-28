@@ -63,6 +63,7 @@ export function temporaryWorktreeCandidates(
     for (const worktree of repository.worktrees) {
       if (!worktree.path || worktree.isMain || worktree.bare || worktree.locked) continue;
       if (worktree.branch || !worktree.detached || !isChatWorktreePath(worktree.path)) continue;
+      if (worktree.droidexTemporary !== true) continue;
       if (isWorktreeInUse(worktree.path, sessionCwds)) continue;
       candidates.push({ repositoryRoot: repository.root, path: worktree.path });
     }

@@ -35,7 +35,9 @@ import type {
   TranscriptEvent,
   ProviderKind,
 } from '@droidex/protocol';
+import { resolve } from 'node:path';
 import { errMsg } from './errors.js';
+import { isPathInside } from './usage/isPathInside.js';
 import { reasoningValue } from './modelCatalog.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
 import { boundedInt, normalizeAutonomy } from './values.js';
@@ -1291,6 +1293,15 @@ export class SessionManager {
         return;
       case 'sessions.reanchorCwd':
         try {
+          const fromCwd = resolve(cmd.fromCwd);
+          for (const live of this.registry.liveSessionsSnapshot()) {
+            const cwd = resolve(live.summary.cwd);
+            if (cwd !== fromCwd && !isPathInside(fromCwd, cwd)) continue;
+            const released = await this.runtimeRetirement.releaseIfRetirable(
+              live.summary.appSessionId,
+            );
+            if (!released) throw new Error('A live session is still using this worktree.');
+          }
           const sessions = await this.registry.reanchorHistoricalCwd(cmd.fromCwd, cmd.toCwd);
           this.emit({
             type: 'sessions.cwdReanchored',

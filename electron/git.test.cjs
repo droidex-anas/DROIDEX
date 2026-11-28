@@ -510,6 +510,10 @@ test('detached worktree creation uses the selected base without creating a branc
   assert.equal(created.path, path.join(root, '.worktrees', 'chat-client123', path.basename(root)));
   assert.equal((await git(created.path, ['rev-parse', 'HEAD'])).trim(), baseCommit);
   assert.equal((await git(created.path, ['branch', '--show-current'])).trim(), '');
+  assert.equal(
+    (await worktrees(root)).find((entry) => entry.path === created.path)?.droidexTemporary,
+    true,
+  );
 });
 
 test('detached worktree names cannot escape the default worktree directory', async () => {

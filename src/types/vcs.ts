@@ -107,6 +107,9 @@ export interface GitWorktree {
   locked: boolean;
   isMain: boolean;
   isCurrent: boolean;
+  // Written inside the Git metadata of detached chat worktrees DROIDEX creates;
+  // automatic cleanup never infers ownership from the directory shape alone.
+  droidexTemporary?: boolean;
 }
 
 export interface GitDiffStat {

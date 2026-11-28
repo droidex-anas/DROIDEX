@@ -8,7 +8,6 @@ import {
   temporaryWorktreeStillEligible,
 } from '../lib/worktreeCleanup';
 import { reanchorSessionsForWorktreeRemoval } from '../lib/commands';
-import { removeWorktreeAndReanchor } from '../lib/worktreeRemoval';
 import {
   temporaryWorktreeCandidates,
   type TemporaryWorktreeCandidate,
@@ -72,33 +71,35 @@ export function WorktreeCleanupControls({
     let removed = 0;
     let skipped = 0;
     let failed = 0;
-    let reanchorFailed = false;
     try {
       for (const candidate of requested) {
         if (!(await stillSafeAndUnused(candidate))) {
           skipped += 1;
           continue;
         }
-        const { result, reanchorFailed: chatsFailed } = await removeWorktreeAndReanchor(
-          () =>
-            removeGitWorktree(candidate.repositoryRoot, {
-              path: candidate.path,
-              force: false,
-            }),
-          () => reanchorSessionsForWorktreeRemoval(candidate.path, candidate.repositoryRoot),
-        );
-        if (result.ok) {
-          removed += 1;
-          reanchorFailed ||= chatsFailed;
-        } else {
-          failed += 1;
+        try {
+          // The sidecar releases only settled warm runtimes and refuses active
+          // ownership. Successful re-anchoring is therefore admission to delete.
+          await reanchorSessionsForWorktreeRemoval(candidate.path, candidate.repositoryRoot);
+        } catch {
+          skipped += 1;
+          continue;
         }
+        if (!(await stillSafeAndUnused(candidate))) {
+          skipped += 1;
+          continue;
+        }
+        const result = await removeGitWorktree(candidate.repositoryRoot, {
+          path: candidate.path,
+          force: false,
+        });
+        if (result.ok) removed += 1;
+        else failed += 1;
       }
 
       if (removed > 0) toast.success(`Deleted ${plural(removed, 'finished temporary worktree')}.`);
       if (skipped > 0) toast.info(`${plural(skipped, 'worktree')} now has work or an active chat.`);
       if (failed > 0) toast.error(`Could not delete ${plural(failed, 'worktree')}.`);
-      if (reanchorFailed) toast.error('Some linked chats could not be moved to main.');
       setCandidates(null);
       await onComplete();
     } finally {

@@ -15,6 +15,41 @@ const { validBranchName } = require('./gitBranches.cjs');
 
 const WORKTREE_ADD_TIMEOUT = 45000;
 
+const TEMPORARY_WORKTREE_MARKER = 'droidex-temporary';
+
+async function temporaryMarkerPath(worktreePath) {
+  try {
+    const pointer = await fsp.readFile(path.join(worktreePath, '.git'), 'utf8');
+    const line = pointer.split(/\r?\n/).find((entry) => entry.startsWith('gitdir:'));
+    if (!line) return null;
+    const gitdir = path.resolve(worktreePath, line.slice('gitdir:'.length).trim());
+    return path.join(gitdir, TEMPORARY_WORKTREE_MARKER);
+  } catch {
+    return null;
+  }
+}
+
+async function markTemporaryWorktree(worktreePath) {
+  const marker = await temporaryMarkerPath(worktreePath);
+  if (!marker) return;
+  try {
+    await fsp.writeFile(marker, '1\n', { flag: 'wx' });
+  } catch {
+    // A missing marker only means cleanup refuses implicit ownership later.
+  }
+}
+
+async function hasTemporaryWorktreeMarker(worktreePath) {
+  const marker = await temporaryMarkerPath(worktreePath);
+  if (!marker) return false;
+  try {
+    await fsp.access(marker);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function parseWorktrees(stdout, currentRoot, separator) {
   const blocks = String(stdout || '')
     .split(separator + separator)
@@ -46,18 +81,28 @@ function parseWorktrees(stdout, currentRoot, separator) {
   });
 }
 
+async function annotateTemporaryWorktrees(entries) {
+  await Promise.all(
+    entries.map(async (entry) => {
+      entry.droidexTemporary =
+        entry.detached && entry.path ? await hasTemporaryWorktreeMarker(entry.path) : false;
+    }),
+  );
+  return entries;
+}
+
 async function worktrees(dir, { live = false } = {}) {
   const root = await repoRootOf(dir);
   if (!root) return [];
   const read = async () => {
     try {
       const out = await run(root, ['worktree', 'list', '--porcelain', '-z']);
-      return parseWorktrees(out, root, '\0');
+      return annotateTemporaryWorktrees(parseWorktrees(out, root, '\0'));
     } catch (error) {
       if (error.code !== 129) return [];
       // Git < 2.36 lacks NUL-framed worktree listings; drop this fallback once DROIDEX requires Git 2.36+.
       const out = await tryRun(root, ['worktree', 'list', '--porcelain']);
-      return parseWorktrees(out, root, '\n');
+      return annotateTemporaryWorktrees(parseWorktrees(out, root, '\n'));
     }
   };
   if (live) return read();
@@ -195,6 +240,7 @@ async function createWorktree(dir, options = {}) {
         // upstream config failed; worktree is usable without it
       }
     }
+    if (detached) await markTemporaryWorktree(target);
     invalidateReads(root);
     return detached ? { ok: true, path: target } : { ok: true, path: target, branch };
   } catch (err) {

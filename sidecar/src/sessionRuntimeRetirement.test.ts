@@ -158,6 +158,19 @@ function ownerHarness(overrides: Partial<SessionRuntimeRetirementDependencies> =
   };
 }
 
+test('explicit cleanup releases a settled off-screen runtime but never one owning work', async () => {
+  const harness = ownerHarness({
+    hasAgentProcesses: (appSessionId) => appSessionId === 'busy',
+  });
+  harness.add('settled', 1_000);
+  harness.add('busy', 1_000);
+  harness.show();
+
+  assert.equal(await harness.owner.releaseIfRetirable('settled'), true);
+  assert.equal(await harness.owner.releaseIfRetirable('busy'), false);
+  assert.deepEqual(harness.retired, ['settled']);
+});
+
 test('only three settled off-screen runtimes stay warm, longest idle released first', async () => {
   const h = ownerHarness();
   try {

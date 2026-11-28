@@ -140,6 +140,15 @@ async function removeCandidateIfStillSafe(
   } catch {
     return inactive;
   }
+  const revalidatedCwds = cleanupActiveCwds(store.getState(), repositories);
+  if (!(await temporaryWorktreeStillEligible(candidate, revalidatedCwds))) return inactive;
+  if (!(await temporaryWorktreeIsSafe(candidate))) return inactive;
+
+  const finalState = store.getState();
+  if (finalState.connection !== 'connected') return { ...inactive, stop: true };
+  if (isWorktreeInUse(candidate.path, cleanupActiveCwds(finalState, repositories))) return inactive;
+  if (isCancelled() || !automaticWorktreeCleanupEnabled()) return { ...inactive, stop: true };
+
   const result = await removeGitWorktree(candidate.repositoryRoot, {
     path: candidate.path,
     force: false,
