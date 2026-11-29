@@ -239,6 +239,31 @@ function childStreamPreviewSource(input: {
   return '';
 }
 
+interface ChildStreamSnapshotCacheEntry {
+  activity: ChildSessionActivity | undefined;
+  interruptReason: string | undefined;
+  snapshot: ChildStreamSnapshot;
+}
+
+// Store summaries and derived activities are replaced immutably. Keying by
+// those object identities skips the string tailing and snapshot allocation for
+// every quiet sibling on each streamed commit; entries die with their summary.
+const childStreamSnapshotCache = new WeakMap<ChildSessionSummary, ChildStreamSnapshotCacheEntry>();
+
+function cachedChildStreamSnapshot(
+  child: ChildSessionSummary,
+  activity: ChildSessionActivity | undefined,
+  interruptReason: string | undefined,
+): ChildStreamSnapshot {
+  const hit = childStreamSnapshotCache.get(child);
+  if (hit && hit.activity === activity && hit.interruptReason === interruptReason) {
+    return hit.snapshot;
+  }
+  const snapshot = childStreamSnapshot(child, activity, interruptReason);
+  childStreamSnapshotCache.set(child, { activity, interruptReason, snapshot });
+  return snapshot;
+}
+
 export function projectChildStreamSnapshots(
   children: readonly ChildSessionSummary[],
   activityFor: (child: ChildSessionSummary) => ChildSessionActivity | undefined,
@@ -247,7 +272,7 @@ export function projectChildStreamSnapshots(
 ): ReadonlyMap<string, ChildStreamSnapshot> {
   const next = new Map<string, ChildStreamSnapshot>();
   for (const child of children) {
-    const snapshot = childStreamSnapshot(child, activityFor(child), interruptReason);
+    const snapshot = cachedChildStreamSnapshot(child, activityFor(child), interruptReason);
     const prior = previous?.get(snapshot.key);
     next.set(snapshot.key, sameChildStreamSnapshot(prior, snapshot) && prior ? prior : snapshot);
   }

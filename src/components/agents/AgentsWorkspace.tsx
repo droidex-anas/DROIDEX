@@ -36,6 +36,9 @@ export function AgentsWorkspace({
       session,
       transcript: session ? current.transcripts[session.appSessionId] : undefined,
       transcriptMutation: session ? current.transcriptMutations[session.appSessionId] : undefined,
+      transcriptRetainedCost: session
+        ? (current.transcriptRetainedCost[session.appSessionId] ?? 0)
+        : 0,
       childSessions: session ? current.childSessions[session.appSessionId] : undefined,
       childHistory: session ? current.childHistory[session.appSessionId] : undefined,
       models: current.models,
@@ -152,6 +155,7 @@ export function AgentsWorkspace({
         snapshots={snapshots}
         transcript={transcript}
         transcriptMutation={state.transcriptMutation}
+        transcriptRetainedCost={state.transcriptRetainedCost}
         history={history}
         onRetryHistory={retryHistory}
         onLoadEarlier={loadEarlier}
