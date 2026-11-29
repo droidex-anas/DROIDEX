@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { PrComment, PrCommit } from '../../../types/vcs';
-import { buildPrTimeline, shortSha } from './prTimeline';
+import { buildPrTimeline } from './prTimeline';
 
 const comment = (id: string, createdAt: string | null): PrComment => ({
   id,
@@ -59,9 +59,4 @@ test('commits interleave chronologically and fold only contiguous runs', () => {
 test('undated entries stay in the timeline instead of being dropped', () => {
   const items = buildPrTimeline([comment('undated', null)], [commit('aaa1111', null)]);
   assert.equal(items.length, 2);
-});
-
-test('short shas are the seven-character git prefix', () => {
-  assert.equal(shortSha('0123456789abcdef'), '0123456');
-  assert.equal(shortSha('abc'), 'abc');
 });

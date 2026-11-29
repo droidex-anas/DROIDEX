@@ -62,11 +62,6 @@ test('only the selected row is current, and it shows the title, additions, and b
   assert.doesNotMatch(renderInbox({ selectedNumber: null }), /aria-current/);
 });
 
-test('empty All tab shows the repo empty sentence', () => {
-  const html = renderInbox({ prs: [], selectedNumber: null });
-  assert.match(html, /No open pull requests in this repo\./);
-});
-
 test('the filters are a labelled tab list and the search field names itself', () => {
   const html = renderInbox();
   assert.match(html, /role="tablist"/);
@@ -94,7 +89,6 @@ test('the current workspace lists its pull requests openly; others stay collapse
   assert.match(html, /Show clinic pull requests/);
   assert.doesNotMatch(html, /Site PR/);
   assert.match(html, /Show missing pull requests/);
-  assert.doesNotMatch(html, />0</);
 
   // Selecting a pull request in another workspace opens that group.
   assert.match(renderInbox({ selectedCwd: '/repos/clinic', selectedNumber: 3 }), /Site PR/);

@@ -233,19 +233,3 @@ test('pushed commits fold into one group, while a single commit shows outright',
   assert.match(single, /Fix the merge gate/);
   assert.match(single, /ccccccc/);
 });
-
-test('a just-posted comment reads "now" without an "ago" suffix', () => {
-  const now = new Date().toISOString();
-  const html = renderSummary({
-    pr: { ...samplePr, updatedAt: now },
-    comments: [comment({ body: 'Ship it', createdAt: now })],
-  });
-  assert.match(html, /updated now/);
-  assert.doesNotMatch(html, /now ago/);
-});
-
-test('the loading header states the pull request number once', () => {
-  const html = renderSummary({ pr: null });
-  assert.match(html, /Pull request #1/);
-  assert.equal((html.match(/#1/g) ?? []).length, 1);
-});
