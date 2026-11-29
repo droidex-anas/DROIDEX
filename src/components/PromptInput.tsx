@@ -1731,10 +1731,11 @@ export default function PromptInput({
   const questionCoversField = state.questionPending && !voiceCoversComposer;
   const questionCoveredField = useRef(questionCoversField);
   useEffect(() => {
+    if (questionCoversField) draftEditing.dismissMenu();
     const settled = questionCoveredField.current && !questionCoversField;
     questionCoveredField.current = questionCoversField;
     if (settled && document.activeElement === document.body) editorRef.current?.focus();
-  }, [questionCoversField]);
+  }, [questionCoversField, draftEditing.dismissMenu]);
 
   const showSendAction = !canStartVoice || hasContent || isLive || turnStarting;
   // The hint's host swaps (send, stop, spinner) as a turn starts and ends; clear
