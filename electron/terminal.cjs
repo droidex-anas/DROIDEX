@@ -139,6 +139,8 @@ function createTerminalManager(opts) {
   const exitRetentionMs = config.exitRetentionMs ?? EXIT_RETENTION_MS;
   const defaultCwd = config.defaultCwd;
   const listChildPids = config.listChildPids || defaultListChildPids;
+  const acquireAdmission =
+    config.acquireAdmission || (async () => ({ requireCurrent() {}, release() {} }));
   // Lazy-load node-pty only when the first PTY is spawned. require()ing this
   // module must never throw if node-pty has not been added to package.json.
   const loadPty =
@@ -226,7 +228,15 @@ function createTerminalManager(opts) {
     terminals.set(id, entry);
 
     let ptyInstance;
+    let admission;
     try {
+      // Only `.worktrees`-shaped checkouts can be cleanup targets. Other
+      // terminals never overlap a removal root, so they must not depend on
+      // the sidecar being up.
+      if (cwdResult.cwd.split(/[\\/]/).includes('.worktrees'))
+        admission = await acquireAdmission(cwdResult.cwd);
+      if (entry.disposed) throw new Error('Terminal creation was cancelled.');
+      admission?.requireCurrent();
       const ptyLib = loadPty();
       ptyInstance = ptyLib.spawn(file, fileArgs, {
         name: TERM,
@@ -241,6 +251,8 @@ function createTerminalManager(opts) {
     } catch (err) {
       terminals.delete(id);
       throw err;
+    } finally {
+      admission?.release();
     }
 
     entry.pty = ptyInstance;

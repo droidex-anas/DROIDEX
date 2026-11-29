@@ -260,6 +260,7 @@ export class SessionLifecycle {
   >();
   private readonly resumeOperations = new Map<string, Promise<LiveSession | undefined>>();
   private readonly pendingOpenOperations = new Map<Promise<unknown>, { cwd: string | undefined }>();
+  private readonly terminalAdmissions = new Set<{ cwd: string }>();
   private readonly worktreeRemovals = new Map<string, { committed: boolean; cancel(): void }>();
   private closeGeneration = 0;
   private readonly closedAt = new Map<string, number>();
@@ -546,6 +547,7 @@ export class SessionLifecycle {
     for (const [root, removal] of this.worktreeRemovals) {
       if (cwd !== undefined && !this.cwdInside(root, cwd)) continue;
       if (removal.committed) return false;
+      this.worktreeRemovals.delete(root);
       removal.cancel();
     }
     return true;
@@ -555,11 +557,23 @@ export class SessionLifecycle {
     return pathWithin(root, canonicalPath(cwd));
   }
 
+  acquireTerminalAdmission(cwd: string): (() => void) | undefined {
+    if (this.dependencies.isShutdownStarted() || !this.admitWorktreeOpen(cwd)) return undefined;
+    const admission = { cwd: canonicalPath(cwd) };
+    this.terminalAdmissions.add(admission);
+    return () => {
+      this.terminalAdmissions.delete(admission);
+    };
+  }
+
   reserveWorktreeRemoval(
     cwd: string,
     cancel: () => void,
   ): { commit(): void; release(): void } | undefined {
     const root = canonicalPath(cwd);
+    for (const admission of this.terminalAdmissions) {
+      if (this.cwdInside(root, admission.cwd)) return undefined;
+    }
     for (const openingCwd of this.pendingOpenOperations.values()) {
       if (openingCwd.cwd === undefined || this.cwdInside(root, openingCwd.cwd)) return undefined;
     }

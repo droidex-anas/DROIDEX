@@ -17,6 +17,7 @@ import {
   configureAutomationManager,
   type AutomationManager,
 } from './automations/AutomationManager.js';
+import { registerTerminalAdmission } from './terminalAdmission.js';
 import { SessionManager } from './SessionManager.js';
 import { startBridgeServer } from './bridgeServer.js';
 import { createDesktopBrowserChannel } from './browser/desktopBrowserChannel.js';
@@ -168,6 +169,7 @@ const manager = new SessionManager(
     },
   },
 );
+registerTerminalAdmission((cwd) => manager.acquireTerminalAdmission(cwd), process);
 void queueUsageSessions(manager.appSessionIds());
 
 // Declared after the manager it wraps, and reached only from its callbacks,

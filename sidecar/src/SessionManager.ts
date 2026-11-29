@@ -439,6 +439,10 @@ export class SessionManager {
     },
   );
 
+  acquireTerminalAdmission(cwd: string): (() => void) | undefined {
+    return this.lifecycle.acquireTerminalAdmission(cwd);
+  }
+
   constructor(
     private readonly emit: Emit,
     options: SessionManagerOptions = {},

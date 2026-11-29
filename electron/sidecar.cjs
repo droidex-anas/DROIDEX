@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const { createTerminalAdmissionChannel } = require('./terminalAdmission.cjs');
 const { spawn } = require('node:child_process');
 
 const READY_PATTERN = /(?:^|\n)SIDECAR_READY (\d+)(?:\n|$)/;
@@ -200,6 +201,10 @@ function createSidecarSupervisor(options) {
     });
     child = nextChild;
     activeRun = run;
+    run.acquireTerminalAdmission = createTerminalAdmissionChannel(
+      nextChild,
+      () => activeRun === run,
+    );
 
     const startPromise = new Promise((resolve, reject) => {
       let stdoutBuffer = '';
@@ -432,6 +437,11 @@ function createSidecarSupervisor(options) {
     subscribe,
     isStopping,
     workingSessionCount,
+    async acquireTerminalAdmission(cwd) {
+      await getBridgeInfo();
+      if (!activeRun) throw new Error('Terminal admission is unavailable.');
+      return activeRun.acquireTerminalAdmission(cwd);
+    },
   };
 }
 
