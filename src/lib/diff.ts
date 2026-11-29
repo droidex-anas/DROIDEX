@@ -158,37 +158,49 @@ function pathFromPatch(patch: string): string | undefined {
 // "--- x". An apply_patch hunk gives no count and runs to the next file.
 // The visitor returns false to stop early, so the emptiness scan does not
 // allocate or walk past the first real change.
+function eachPatchLine(patch: string, visit: (line: string) => boolean): void {
+  let start = 0;
+  // A patch ends with a newline; the empty string after it is not a line.
+  const end = patch.endsWith('\n') ? patch.length - 1 : patch.length;
+  while (start < end) {
+    const newline = patch.indexOf('\n', start);
+    const stop = newline === -1 || newline > end ? end : newline;
+    if (!visit(patch.slice(start, stop))) return;
+    start = stop + 1;
+  }
+}
+
 function eachPatchOp(patch: string, visit: (op: DiffOp) => boolean): void {
   let owed = 0;
-  // A patch ends with a newline; the empty string after it is not a line.
-  for (const line of patch.replace(/\n$/, '').split('\n')) {
+  eachPatchLine(patch, (line) => {
     const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
     if (hunk) {
       // A count left out is one line.
       const [, oldLines = '1', newLines = '1'] = hunk;
       owed = Number(oldLines) + Number(newLines);
-      continue;
+      return true;
     }
     if (line.startsWith('@@')) {
       owed = Infinity;
-      continue;
+      return true;
     }
     if (line.startsWith('*** ') || line.startsWith('diff ')) {
       // An added file's lines follow its apply_patch header without a hunk.
       owed = line.startsWith('*** Add File:') ? Infinity : 0;
-      continue;
+      return true;
     }
-    if (line.startsWith('\\')) continue; // "\ No newline at end of file"
-    if (owed === 0 && /^(index |\+\+\+ |--- )/.test(line)) continue;
+    if (line.startsWith('\\')) return true; // "\ No newline at end of file"
+    if (owed === 0 && /^(index |\+\+\+ |--- )/.test(line)) return true;
     const op: DiffOp = line.startsWith('+')
       ? { type: 'add', text: line.slice(1) }
       : line.startsWith('-')
         ? { type: 'del', text: line.slice(1) }
         : { type: 'ctx', text: line.startsWith(' ') ? line.slice(1) : line };
-    if (!visit(op)) return;
+    if (!visit(op)) return false;
     // A context line is one old line and one new one.
     owed = Math.max(0, owed - (op.type === 'ctx' ? 2 : 1));
-  }
+    return true;
+  });
 }
 
 function parsePatch(patch: string): DiffOp[] {
