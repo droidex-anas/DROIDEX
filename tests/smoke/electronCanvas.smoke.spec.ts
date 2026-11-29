@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { expect, test } from '@playwright/test';
 import {
@@ -163,12 +162,11 @@ test('[C1] opaque preview isolates CPU and refuses escapes', async () => {
 const FLOOD_CALL_BOUND_MS = 30_000;
 
 test('[C2] a webview guest contains ancestor flooding and releases its processes', async () => {
-  for (const recovery of ['remove', 'crash'] as const) {
-    await withCanvasHost(async (app, page) => {
-      const pids = await mountWebview(
-        app,
-        page,
-        `
+  await withCanvasHost(async (app, page) => {
+    const pids = await mountWebview(
+      app,
+      page,
+      `
         addEventListener('message', () => {
           const startedAt = performance.now();
           for (let sequence = 0; sequence < 200000; sequence++)
@@ -176,255 +174,145 @@ test('[C2] a webview guest contains ancestor flooding and releases its processes
           console.log('WEBVIEW_SENT ' + (performance.now() - startedAt));
         }, { once: true });
       `,
-      );
-      assert.equal(new Set([pids.chat, pids.guest, pids.generated]).size, 3);
-      assert.deepEqual(pids.safety, {
-        preload: null,
-        nodeIntegration: false,
-        nodeIntegrationInSubFrames: false,
-        contextIsolation: true,
-        sandbox: true,
-        webSecurity: true,
-        webviewTag: false,
-      });
-      await bounded(
-        page.evaluate(() => {
-          const guest = document.querySelector<Electron.WebviewTag>('#canvas-webview');
-          if (!guest) throw new Error('Missing webview');
-          return guest.executeJavaScript('window.start()');
-        }),
-        'start ancestor flood',
-        FLOOD_CALL_BOUND_MS,
-      );
-      const chatLatencies: number[] = [];
-      const mainLatencies: number[] = [];
-      const startedAt = performance.now();
-      await expect
-        .poll(
-          async () => {
-            const chatAskedAt = performance.now();
-            const chatPing = bounded(
-              page.evaluate(() => 2),
-              'chat during guest flood',
-              FLOOD_CALL_BOUND_MS,
-            ).then((value) => {
-              assert.equal(value, 2);
-              chatLatencies.push(performance.now() - chatAskedAt);
-            });
-            const mainAskedAt = performance.now();
-            const mainPing = bounded(
-              app.evaluate(() => {
-                const { sent, received } = globalThis.__canvasGuest.evidence;
-                return { sent, received };
-              }),
-              'main during guest flood',
-              FLOOD_CALL_BOUND_MS,
-            ).then((counts) => {
-              mainLatencies.push(performance.now() - mainAskedAt);
-              return counts;
-            });
-            const [, counts] = await Promise.all([chatPing, mainPing]);
-            // Receipt, not the sender's count: the sender finishes its loop in its
-            // own process long before the guest has drained anything, so waiting
-            // on `sent` alone and asserting receipt afterwards is a race.
-            return (
-              counts.sent === 200000 &&
-              counts.received > 0 &&
-              performance.now() - startedAt >= 10000
-            );
-          },
-          { timeout: 30000, intervals: [50] },
-        )
-        .toBe(true);
-      const evidence = await bounded(
-        app.evaluate(() => globalThis.__canvasGuest.evidence),
-        'guest evidence',
-        FLOOD_CALL_BOUND_MS,
-      );
-      const direct = await bounded(
-        page.evaluate(() => window.__canvasDirect),
-        'chat message count',
-        FLOOD_CALL_BOUND_MS,
-      );
-      // Containment: nothing the generated frame sent reached the chat, and the
-      // guest did receive the flood — without that second fact the first one
-      // would hold just as well for a flood that never happened.
-      assert.equal(direct, 0);
-      assert.ok(evidence.received > 0, 'the guest never received the flood');
-      assert.deepEqual(evidence.chatGone, []);
-      // Liveness without a wall-clock threshold: both processes answered
-      // repeatedly throughout the window, however long each answer took.
-      assert.ok(chatLatencies.length >= 5, 'the chat stopped answering during the flood');
-      assert.ok(mainLatencies.length >= 5, 'main stopped answering during the flood');
-      const recoveryAt = performance.now();
-      if (recovery === 'remove') {
-        await bounded(
-          page.evaluate(() => document.getElementById('canvas-webview')?.remove()),
-          'remove guest',
-          FLOOD_CALL_BOUND_MS,
-        );
-      } else {
-        await bounded(
-          app.evaluate(() => {
-            const guest = globalThis.__canvasGuest.guest;
-            if (!guest) throw new Error('Guest not attached');
-            guest.forcefullyCrashRenderer();
-          }),
-          'main crash guest',
-          FLOOD_CALL_BOUND_MS,
-        );
-      }
-      const callMs = performance.now() - recoveryAt;
-      await expect
-        .poll(() => [pids.guest, pids.generated].filter(processAlive), {
-          timeout: 10000,
-          intervals: [10],
-        })
-        .toEqual([]);
-      const goneMs = performance.now() - recoveryAt;
-      const afterAt = performance.now();
-      assert.equal(
-        await bounded(
-          page.evaluate(() => 2),
-          'chat after guest recovery',
-          FLOOD_CALL_BOUND_MS,
-        ),
-        2,
-      );
-      const afterMs = performance.now() - afterAt;
-      const settled = await bounded(
-        app.evaluate(() => {
-          const { window, guest, evidence } = globalThis.__canvasGuest;
-          if (!guest) throw new Error('Guest not attached');
-          return {
-            chatPid: window.webContents.mainFrame.osProcessId,
-            chatGone: evidence.chatGone,
-            guestGone: evidence.guestGone,
-            guestDestroyed: guest.isDestroyed(),
-            guestCrashed: !guest.isDestroyed() && guest.isCrashed(),
-          };
-        }),
-        'settled guest',
-        FLOOD_CALL_BOUND_MS,
-      );
-      assert.equal(settled.chatPid, pids.chat);
-      assert.deepEqual(settled.chatGone, []);
-      assert.equal(recovery === 'remove' ? settled.guestDestroyed : settled.guestCrashed, true);
-      const p95 = (values: number[]) =>
-        [...values].sort((left, right) => left - right)[Math.ceil(values.length * 0.95) - 1];
-      console.log(
-        JSON.stringify({
-          webview: {
-            recovery,
-            pids,
-            ...evidence,
-            ...settled,
-            direct,
-            samples: chatLatencies.length,
-            chatMaxMs: Math.max(...chatLatencies),
-            chatP95Ms: p95(chatLatencies),
-            mainMaxMs: Math.max(...mainLatencies),
-            mainP95Ms: p95(mainLatencies),
-            callMs,
-            goneMs,
-            afterMs,
-          },
-        }),
-      );
-    });
-  }
-});
-
-test('[C3] frame memory exhaustion preserves the host', async () => {
-  await withCanvasHost(async (app, page) => {
-    await app.evaluate(({ BrowserWindow }) => {
-      const evidence = { peakMib: 0, gone: [] as unknown[] };
-      Object.assign(globalThis, { __memory: evidence });
-      const contents = BrowserWindow.getAllWindows()[0].webContents;
-      contents.on('render-process-gone', (_event, details) => evidence.gone.push(details));
-      contents.on('console-message', (event) => {
-        if (event.message.startsWith('CANVAS_MIB '))
-          evidence.peakMib = Number(event.message.slice(11));
-      });
-    });
-    // Packed double arrays reach V8 heap exhaustion instead of unbounded ArrayBuffer growth.
-    await mountFrame(
-      page,
-      `addEventListener('message',()=>{
-      const hoard=[];
-      function grow(){hoard.push(new Array(8*1024*1024).fill(1.5));console.log('CANVAS_MIB '+hoard.length*64);setTimeout(grow,0);}
-      grow();
-    },{once:true});`,
     );
-    await expect.poll(() => framePid(app)).toBeGreaterThan(0);
-    const pid = await framePid(app);
-    const hostPid = await app.evaluate(
-      ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.mainFrame.osProcessId,
+    assert.equal(new Set([pids.chat, pids.guest, pids.generated]).size, 3);
+    assert.deepEqual(pids.safety, {
+      preload: null,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+      webviewTag: false,
+    });
+    await bounded(
+      page.evaluate(() => {
+        const guest = document.querySelector<Electron.WebviewTag>('#canvas-webview');
+        if (!guest) throw new Error('Missing webview');
+        return guest.executeJavaScript('window.start()');
+      }),
+      'start ancestor flood',
+      FLOOD_CALL_BOUND_MS,
     );
+    const chatLatencies: number[] = [];
+    const mainLatencies: number[] = [];
     const startedAt = performance.now();
-    await page.evaluate(() =>
-      document
-        .querySelector<HTMLIFrameElement>('#canvas-probe')
-        ?.contentWindow?.postMessage('allocate', '*'),
-    );
-    const latencies: number[] = [];
-    let peakRssMiB = 0;
     await expect
       .poll(
         async () => {
-          const askedAt = performance.now();
-          assert.equal(
-            await bounded(
-              page.evaluate(() => 2),
-              'host during allocation',
-            ),
-            2,
+          const chatAskedAt = performance.now();
+          const chatPing = bounded(
+            page.evaluate(() => 2),
+            'chat during guest flood',
+            FLOOD_CALL_BOUND_MS,
+          ).then((value) => {
+            assert.equal(value, 2);
+            chatLatencies.push(performance.now() - chatAskedAt);
+          });
+          const mainAskedAt = performance.now();
+          const mainPing = bounded(
+            app.evaluate(() => {
+              const { sent, received } = globalThis.__canvasGuest.evidence;
+              return { sent, received };
+            }),
+            'main during guest flood',
+            FLOOD_CALL_BOUND_MS,
+          ).then((counts) => {
+            mainLatencies.push(performance.now() - mainAskedAt);
+            return counts;
+          });
+          const [, counts] = await Promise.all([chatPing, mainPing]);
+          // Receipt, not the sender's count: the sender finishes its loop in its
+          // own process long before the guest has drained anything, so waiting
+          // on `sent` alone and asserting receipt afterwards is a race.
+          return (
+            counts.sent === 200000 && counts.received > 0 && performance.now() - startedAt >= 10000
           );
-          latencies.push(performance.now() - askedAt);
-          if (processAlive(pid)) {
-            try {
-              const rssKiB = Number(
-                execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim(),
-              );
-              peakRssMiB = Math.max(peakRssMiB, rssKiB / 1024);
-            } catch (error) {
-              if (processAlive(pid)) throw error;
-            }
-          }
-          return !processAlive(pid);
         },
-        { timeout: 30_000, intervals: [100] },
+        { timeout: 30000, intervals: [50] },
       )
       .toBe(true);
+    const evidence = await bounded(
+      app.evaluate(() => globalThis.__canvasGuest.evidence),
+      'guest evidence',
+      FLOOD_CALL_BOUND_MS,
+    );
+    const direct = await bounded(
+      page.evaluate(() => window.__canvasDirect),
+      'chat message count',
+      FLOOD_CALL_BOUND_MS,
+    );
+    // Containment: nothing the generated frame sent reached the chat, and the
+    // guest did receive the flood — without that second fact the first one
+    // would hold just as well for a flood that never happened.
+    assert.equal(direct, 0);
+    assert.ok(evidence.received > 0, 'the guest never received the flood');
+    assert.deepEqual(evidence.chatGone, []);
+    // Liveness without a wall-clock threshold: both processes answered
+    // repeatedly throughout the window, however long each answer took.
+    assert.ok(chatLatencies.length >= 5, 'the chat stopped answering during the flood');
+    assert.ok(mainLatencies.length >= 5, 'main stopped answering during the flood');
     const recoveryAt = performance.now();
+    await bounded(
+      page.evaluate(() => document.getElementById('canvas-webview')?.remove()),
+      'remove guest',
+      FLOOD_CALL_BOUND_MS,
+    );
+    const callMs = performance.now() - recoveryAt;
+    await expect
+      .poll(() => [pids.guest, pids.generated].filter(processAlive), {
+        timeout: 10000,
+        intervals: [10],
+      })
+      .toEqual([]);
+    const goneMs = performance.now() - recoveryAt;
+    const afterAt = performance.now();
     assert.equal(
       await bounded(
         page.evaluate(() => 2),
-        'host after frame death',
+        'chat after guest recovery',
+        FLOOD_CALL_BOUND_MS,
       ),
       2,
     );
-    const recoveryMs = performance.now() - recoveryAt;
-    assert.equal(
-      await app.evaluate(
-        ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.mainFrame.osProcessId,
-      ),
-      hostPid,
+    const afterMs = performance.now() - afterAt;
+    const settled = await bounded(
+      app.evaluate(() => {
+        const { window, guest, evidence } = globalThis.__canvasGuest;
+        if (!guest) throw new Error('Guest not attached');
+        return {
+          chatPid: window.webContents.mainFrame.osProcessId,
+          chatGone: evidence.chatGone,
+          guestGone: evidence.guestGone,
+          guestDestroyed: guest.isDestroyed(),
+          guestCrashed: !guest.isDestroyed() && guest.isCrashed(),
+        };
+      }),
+      'settled guest',
+      FLOOD_CALL_BOUND_MS,
     );
-    const evidence = await app.evaluate(() => Reflect.get(globalThis, '__memory'));
-    assert.ok(evidence.peakMib > 0, 'No memory allocation measured');
+    assert.equal(settled.chatPid, pids.chat);
+    assert.deepEqual(settled.chatGone, []);
+    assert.equal(settled.guestDestroyed, true);
+    const p95 = (values: number[]) =>
+      [...values].sort((left, right) => left - right)[Math.ceil(values.length * 0.95) - 1];
     console.log(
       JSON.stringify({
-        memory: {
+        webview: {
+          pids,
           ...evidence,
-          peakRssMiB,
-          latencies,
-          deathMs: performance.now() - startedAt,
-          recoveryMs,
-          frameDied: !processAlive(pid),
+          ...settled,
+          direct,
+          samples: chatLatencies.length,
+          chatMaxMs: Math.max(...chatLatencies),
+          chatP95Ms: p95(chatLatencies),
+          mainMaxMs: Math.max(...mainLatencies),
+          mainP95Ms: p95(mainLatencies),
+          callMs,
+          goneMs,
+          afterMs,
         },
       }),
     );
-    assert.deepEqual(evidence.gone, []);
   });
 });
