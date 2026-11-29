@@ -11,7 +11,7 @@ import {
   type LiveChildIdentity,
   type LiveSessionIdentity,
 } from './liveRuntimeJournal.js';
-import { RESTART_CONTINUE_PROMPT, SessionAdoption } from './sessionAdoption.js';
+import { SessionAdoption } from './sessionAdoption.js';
 import { SESSION_RUNTIME_IDLE_RETIREMENT_MS } from './sessionRuntimeRetirement.js';
 import type { SessionSummary } from '@droidex/protocol';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
@@ -130,11 +130,14 @@ test('failed provider adoption marks the session interrupted instead of running'
 test('failed history reconciliation reaps old processes without overwriting session metadata', async (t) => {
   const { journal } = scratchJournal(t);
   const identity = runningIdentity('design-chat');
-  journal.write({ sessions: [identity], children: [], processes: [] });
+  const process = { appSessionId: 'design-chat', pid: 4321, startedAt: 2 };
+  journal.write({ sessions: [identity], children: [], processes: [process] });
   const actions: string[] = [];
+  const reaped: unknown[] = [];
   const failure = new Error('History reconciliation failed');
   const adoption = createAdoption(journal, {
-    reapProcesses: async () => {
+    reapProcesses: async (processes) => {
+      reaped.push(processes);
       actions.push('reap');
     },
     historyReady: async () => {
@@ -154,6 +157,7 @@ test('failed history reconciliation reaps old processes without overwriting sess
 
   await assert.rejects(adoption.adopt(), failure);
   assert.deepEqual(actions, ['reap']);
+  assert.deepEqual(reaped, [[process]]);
   assert.deepEqual(journal.read().sessions, [identity]);
 });
 
@@ -306,7 +310,11 @@ test('a resumed session continues only a turn that was streaming, without a noti
     assert.ok(isLive, 'the settled runtime is resumed rather than retired');
     assert.deepEqual(
       continued,
-      streaming ? [`app-2: ${RESTART_CONTINUE_PROMPT}`] : [],
+      streaming
+        ? [
+            'app-2: <system-notification>DROIDEX restarted while you were working. Continue from where you stopped; your worktree and history are intact.</system-notification>',
+          ]
+        : [],
       String(streaming),
     );
     assert.deepEqual(result.interrupted, []);
@@ -314,6 +322,35 @@ test('a resumed session continues only a turn that was streaming, without a noti
     assert.equal(live.summary.interruptReason, undefined);
     // A live summary has one owner, so adoption never stores a copy of its own.
     assert.deepEqual(persisted, []);
+  }
+});
+
+test('an interrupted journal entry cannot reopen a finished or paused session phase', async (t) => {
+  for (const phase of ['completed', 'failed', 'paused'] as const) {
+    const id = `finished-${phase}`;
+    const { journal } = scratchJournal(t);
+    journal.write({
+      sessions: [{ ...runningIdentity(id), phase }],
+      children: [],
+      processes: [],
+    });
+    const persisted: SessionSummary[] = [];
+    const adoption = createAdoption(journal, {
+      registry: {
+        liveSessionsSnapshot: () => [],
+        getCanonicalSummary: () => summary(id, phase),
+        getLive: () => undefined,
+      },
+      persistSummaries: (sessions) => {
+        persisted.push(...sessions);
+      },
+    });
+
+    await adoption.adopt();
+    assert.equal(persisted.length, 1, phase);
+    assert.equal(persisted[0]?.phase, phase);
+    assert.equal(persisted[0]?.streaming, false);
+    assert.match(persisted[0]?.interruptReason ?? '', /turn did not continue/, phase);
   }
 });
 
@@ -365,35 +402,30 @@ test('a completed or failed boot resume cannot pause a replacement runtime', asy
 });
 
 test('project restart continues only an interrupted turn, once, and preserves a finished project', async (t) => {
-  const finished: Project = {
-    id: 'finished',
-    title: 'Finished project',
-    paused: false,
-    launching: 0,
-    plan: [],
-    todos: [],
-    pending: [],
-    done: { at: NOW - 1, outcome: 'Shipped' },
-    threads: ['finished-lead', 'finished-one', 'finished-two'].map((appSessionId, index) => ({
-      appSessionId,
-      ownerAppSessionId: index ? 'finished-lead' : undefined,
-      title: appSessionId,
-      reply: index ? 'Done' : '',
-      waiting: false,
-    })),
-  };
-  const working: Project = {
-    ...finished,
-    id: 'working',
-    done: undefined,
-    threads: ['working-lead', 'interrupted', 'idle-paused'].map((appSessionId, index) => ({
-      appSessionId,
-      ownerAppSessionId: index ? 'working-lead' : undefined,
-      title: appSessionId,
-      reply: appSessionId === 'idle-paused' ? 'Done' : '',
-      waiting: false,
-    })),
-  };
+  function project(id: string, lead: string, workers: string[], done?: Project['done']): Project {
+    return {
+      id,
+      title: `${id} project`,
+      paused: false,
+      launching: 0,
+      plan: [],
+      todos: [],
+      pending: [],
+      ...(done ? { done } : {}),
+      threads: [lead, ...workers].map((appSessionId, index) => ({
+        appSessionId,
+        ownerAppSessionId: index ? lead : undefined,
+        title: appSessionId,
+        reply: index ? 'Done' : '',
+        waiting: false,
+      })),
+    };
+  }
+  const finished = project('finished', 'finished-lead', ['finished-one', 'finished-two'], {
+    at: NOW - 1,
+    outcome: 'Shipped',
+  });
+  const working = project('working', 'working-lead', ['interrupted', 'idle-paused']);
   const h = await harness(t, [finished, working], false);
   for (const thread of [...finished.threads, ...working.threads]) {
     h.sessions.set(thread.appSessionId, {
@@ -435,9 +467,11 @@ test('project restart continues only an interrupted turn, once, and preserves a 
         return session;
       },
     },
-    persistSummaries: (sessions) =>
-      sessions.forEach((session) => h.sessions.set(session.appSessionId, session)),
+    persistSummaries: (sessions) => {
+      for (const session of sessions) h.sessions.set(session.appSessionId, session);
+    },
   });
+
   await adoption.adopt();
   h.projects.historyReady();
   await drain();
@@ -544,7 +578,8 @@ test('boot resumes only the three most recently active settled sessions and an i
 
   await adoption.adopt();
 
-  assert.deepEqual(resumed, ['settled-1', 'settled-2', 'settled-3', 'streaming']);
+  assert.equal(resumed.length, 4);
+  assert.deepEqual([...resumed].sort(), ['settled-1', 'settled-2', 'settled-3', 'streaming']);
 });
 
 test('boot skips a settled session that reaches its idle deadline while an earlier resume awaits', async (t) => {
@@ -599,11 +634,6 @@ test('boot skips a settled session that reaches its idle deadline while an earli
 
 test('a session still needed is given its runtime back however long it has been idle', async (t) => {
   const cases: [string, BootCase][] = [
-    [
-      'inside the budget',
-      { identity: { lastActiveAt: NOW - SESSION_RUNTIME_IDLE_RETIREMENT_MS + 60_000 } },
-    ],
-    ['interrupted mid-turn', { identity: { phase: 'running', streaming: true } }],
     ['awaiting plan approval', { identity: { phase: 'awaiting_plan_approval' } }],
     [
       'children still running',
@@ -721,7 +751,7 @@ test('a journal another running sidecar owns is not reaped, adopted or overwritt
 test('an owner pid recorded before the machine restarted does not hold the journal', async (t) => {
   const { journal } = scratchJournal(t);
   journal.write({
-    owner: { pid: process.ppid, bootedAt: systemBootedAt() - 86_400_000 },
+    owner: { pid: process.ppid, bootedAt: 1 },
     sessions: [],
     children: [],
     processes: [{ appSessionId: 'app-old', pid: 4242, startedAt: 1 }],

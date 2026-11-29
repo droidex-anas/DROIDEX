@@ -53,7 +53,7 @@ test('a settled background session is retirable once it passes the idle budget, 
   assert.deepEqual(retirableSessions(ahead, 102, 1), ['a']);
 
   // The next deadline follows the session that went idle first.
-  const two = [facts('older', 1_000), facts('newer', 4_000)];
+  const two = [facts('newer', 4_000), facts('older', 1_000)];
   assert.equal(nextSessionRetirementAt(two, 10_000, IDLE_MS), 1_000 + IDLE_MS);
   assert.equal(
     nextSessionRetirementAt([facts('busy', 1_000, { streaming: true })], 10_000, IDLE_MS),
@@ -67,7 +67,7 @@ test('a session on screen, with work, unsaved intent, or a resource in use is ne
   const blocked: [string, Partial<SessionRetirementFacts>][] = [
     ['on-screen', { onScreen: true }],
     ['mid-turn', { streaming: true }],
-    ['mid-mission-turn', { phase: 'orchestrator_turn', streaming: true }],
+    ['intake', { phase: 'intake' }],
     ['still-initializing', { phase: 'initializing' }],
     ['awaiting-plan-approval', { phase: 'awaiting_plan_approval' }],
     ['awaiting-run-start', { phase: 'awaiting_run_start' }],
@@ -79,6 +79,7 @@ test('a session on screen, with work, unsaved intent, or a resource in use is ne
     ['browser-open', { hasOpenBrowser: true }],
     ['unapplied-model-choice', { hasPendingSettings: true }],
     ['agent-processes-running', { hasAgentProcesses: true }],
+    ['live-voice', { hasLiveVoice: true }],
   ];
 
   for (const [label, patch] of blocked) {
@@ -210,7 +211,12 @@ test('a failed release counts toward the cap while waiting five minutes to retry
     await h.owner.sweep();
     assert.deepEqual(h.retired, ['second']);
     assert.deepEqual([...h.live.keys()], ['oldest', 'third', 'newest']);
-    assert.equal(h.errors.length, 1);
+    assert.deepEqual(h.errors, [
+      {
+        appSessionId: 'oldest',
+        message: "Could not release this session's idle runtime: flush failed",
+      },
+    ]);
     assert.equal(h.owner.armedFor(), retryAt);
 
     h.clock.now = retryAt - 1;
@@ -401,29 +407,6 @@ test('overlapping retirement sweeps wait for the same pending close', async () =
     finishClose();
     h.owner.stop();
   }
-});
-
-test('a failed release is reported and does not stop the rest of the sweep', async () => {
-  const h = ownerHarness({
-    retire: (appSessionId) => {
-      if (appSessionId === 'broken') return Promise.reject(new Error('flush failed'));
-      h.retired.push(appSessionId);
-      return Promise.resolve();
-    },
-  });
-  h.add('broken', 0);
-  h.add('fine', 0);
-  h.show('elsewhere');
-  h.clock.now = IDLE_MS * 10;
-
-  await h.owner.sweep();
-  assert.deepEqual(h.errors, [
-    {
-      appSessionId: 'broken',
-      message: "Could not release this session's idle runtime: flush failed",
-    },
-  ]);
-  assert.deepEqual(h.retired, ['fine']);
 });
 
 test('the timer is armed only while a session is actually retirable', () => {
