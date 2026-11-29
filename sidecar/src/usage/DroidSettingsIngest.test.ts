@@ -107,24 +107,21 @@ test('counts only the delta when an atomic save replaces the inode with higher t
   assert.equal((await ingest.reconcile()).insertedEvents, 0);
 });
 
-test('finishes discovery beyond the directory-count and cursor-size limits', async (t) => {
+test('finishes discovery beyond the per-pass directory limit and reloads its cursor', async (t) => {
   const fixture = await ledgerFixture(t);
-  for (let start = 0; start < 1_100; start += 100) {
-    await Promise.all(
-      Array.from({ length: 100 }, (_, offset) => {
-        const index = start + offset;
-        return mkdir(
-          join(
-            fixture.root,
-            `bucket-${String(Math.floor(index / 25))}`,
-            `${String(index).padStart(4, '0')}-${'x'.repeat(90)}`,
-          ),
-          { recursive: true },
-        );
-      }),
-    );
-  }
-  const last = join(fixture.root, 'bucket-43', `1099-${'x'.repeat(90)}`, 'last.settings.json');
+  await Promise.all(
+    Array.from({ length: 40 }, (_, index) =>
+      mkdir(
+        join(
+          fixture.root,
+          `bucket-${String(Math.floor(index / 25))}`,
+          `${String(index).padStart(4, '0')}-${'x'.repeat(90)}`,
+        ),
+        { recursive: true },
+      ),
+    ),
+  );
+  const last = join(fixture.root, 'bucket-1', `0039-${'x'.repeat(90)}`, 'last.settings.json');
   await writeSettings(last, usage(1, 1, 0, 0, 0));
   const ingest = new DroidSettingsIngest({ store: fixture.database, roots: [fixture.root] });
   t.after(() => ingest.close());

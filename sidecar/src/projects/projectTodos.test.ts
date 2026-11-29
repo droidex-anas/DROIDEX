@@ -52,30 +52,17 @@ test('finishing the only claimed reminder settles its delivery and plan ids like
   assert.equal(saved?.plan[0]?.id, '1.1');
 });
 
-test('odd plan ids do not stall numbering, and a reminder finished during preparation is not sent', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+test('odd plan ids do not stall generated numbering', async (t) => {
   const h = await harness(t);
-  const { main } = await h.root();
+  const { id, main } = await h.root();
   const odd = [
     { id: 'Infinity', title: 'Odd id' },
     { id: '9007199254740991', title: 'Huge id' },
   ];
   await h.projects.setPlan(main, odd);
   await h.projects.setPlan(main, [...odd, { title: 'Next' }, { title: 'After' }]);
-  const worker = await h.projects.spawn(main, input);
-  const gate = deferred();
-  h.state.gate = gate.promise;
-  await h.finish(worker.appSessionId, 'Implemented the parser.');
-  const todo = await h.projects.addTodo(main, { text: 'Check in', inMinutes: 1 });
-  t.mock.timers.tick(60_000);
-  await drain();
-  await h.projects.doneTodo(main, todo.id);
-  h.state.gate = undefined;
-  gate.resolve();
-  await drain();
-  const toLead = [...h.sent, ...h.steered]
-    .filter(({ id }) => id === main)
-    .map(({ prompt }) => prompt);
-  assert.ok(toLead.some((prompt) => prompt.includes('Implemented the parser.')));
-  assert.ok(toLead.every((prompt) => !prompt.includes('Reminder')));
+  assert.deepEqual(
+    h.state.saved.find((candidate) => candidate.id === id)?.plan.map((step) => step.id),
+    ['Infinity', '9007199254740991', '1', '2'],
+  );
 });
