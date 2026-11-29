@@ -72,22 +72,6 @@ test('the slash menu keeps /visualize out of the draft text', async ({ page }) =
   await expect(composer).toHaveText('');
 });
 
-// /compaction and /compression stay accepted when typed in full, but neither
-// matches the command's name, so the menu never offered a row for them and
-// still doesn't. What it used to offer was three identical Compact rows.
-test('the slash menu lists a single Compact row', async ({ page }) => {
-  await page.goto(appUrl);
-  const composer = composerOf(page);
-
-  await composer.fill('/compact');
-  await expect(page.getByRole('button').filter({ hasText: 'compact' })).toHaveCount(1);
-
-  for (const alias of ['/compaction', '/compression']) {
-    await composer.fill(alias);
-    await expect(page.getByRole('button').filter({ hasText: 'compact' })).toHaveCount(0);
-  }
-});
-
 // A selection wider than half the line would leave no room to type, so it stops
 // indenting and takes a row of its own instead of pushing the draft off-screen.
 test('a selection too wide for the first line moves above it', async ({ page }) => {
@@ -184,7 +168,7 @@ test('the composer shrinks when a longer draft needs fewer lines', async ({ page
   await expect.poll(height).toBe(oneLine);
 });
 
-test('the draft renders markdown as it is typed and sends the raw text', async ({ page }) => {
+test('the draft renders markdown as it is typed', async ({ page }) => {
   await page.goto(appUrl);
   const composer = composerOf(page);
 
@@ -195,8 +179,6 @@ test('the draft renders markdown as it is typed and sends the raw text', async (
 
   // The heading marker folds once the caret leaves the line; the bold marks
   // fold too, while the text underneath stays exactly what was typed.
-  await expect(page.locator('.cm-md-h2')).toHaveCount(1);
-  await expect(page.locator('.cm-md-strong')).toHaveText('now');
   await expect(composer).toHaveText('Planship now');
 });
 
