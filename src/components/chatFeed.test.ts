@@ -587,14 +587,10 @@ test('a result split by the final answer never starts a raw result-only group', 
 
   const todoGroup = toolGroups(items).find((it) => it.events.some((e) => e.toolUseId === 'todo'));
   assert.ok(todoGroup, 'expected the todo call to keep its group');
-  assert.equal(
-    todoGroup.events.some((e) => e.kind === 'tool_result' && e.toolUseId === 'todo'),
-    true,
-  );
-  assert.equal(
-    toolEvents(items).some((e) => e.kind === 'tool_result' && e.toolUseId === 'edit'),
-    false,
-  );
+  const isResultOf = (id: string) => (e: TranscriptEvent) =>
+    e.kind === 'tool_result' && e.toolUseId === id;
+  assert.equal(todoGroup.events.some(isResultOf('todo')), true);
+  assert.equal(toolEvents(items).some(isResultOf('edit')), false);
 });
 
 test('a repeated tool-use id pairs each result with the call before it', () => {
@@ -612,6 +608,7 @@ test('a repeated tool-use id pairs each result with the call before it', () => {
     ['Read', 'contents of a', 'Read', 'contents of b'],
   );
 });
+
 test('#20 a child session completion result is dropped group-wide even when batched', () => {
   // Replay can place a child session (Task) result far from its call and with no
   // toolName; it must still be folded into the card, never leak as raw activity.
