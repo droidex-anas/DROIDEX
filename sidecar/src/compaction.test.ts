@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  compactionTokenLimitForModel,
   compactionTriggerCeiling,
   daemonCompactionSettings,
   daemonDefaultCompactionTokenLimit,
@@ -10,31 +9,6 @@ import {
   resolvedCompactionTokenLimit,
   resumedCompactionTokenLimit,
 } from './compaction.js';
-
-test('compaction limits prefer per-model settings and preserve Factory fallbacks', () => {
-  assert.equal(
-    compactionTokenLimitForModel(
-      'model-b',
-      { compactionTokenLimit: 200_000, compactionTokenLimitPerModel: { 'model-b': 800_000 } },
-      { compactionTokenLimit: 100_000, compactionTokenLimitPerModel: { 'model-b': 300_000 } },
-    ),
-    800_000,
-  );
-  assert.equal(
-    compactionTokenLimitForModel('model-a', {}, { compactionTokenLimit: 200_000 }),
-    200_000,
-  );
-  assert.equal(
-    effectiveCompactionTriggerLimit({
-      modelId: 'model-a',
-      ui: {
-        compactionTokenLimit: 200_000,
-        compactionTokenLimitPerModel: { 'model-a': 150_000 },
-      },
-    }),
-    150_000,
-  );
-});
 
 test('compaction thresholds leave model-window headroom, retain daemon defaults, and stay armed when cleared', () => {
   assert.equal(compactionTriggerCeiling(100_000), 80_000);
@@ -98,6 +72,19 @@ test('resume limits prefer exposed session settings before current defaults', ()
 });
 
 test('the UI snapshot outranks exposed and CLI compaction limits', () => {
+  assert.equal(
+    resolvedCompactionTokenLimit(
+      'model-b',
+      { compactionTokenLimit: 200_000, compactionTokenLimitPerModel: { 'model-b': 800_000 } },
+      { compactionTokenLimit: 400_000 },
+      { compactionTokenLimit: 100_000, compactionTokenLimitPerModel: { 'model-b': 300_000 } },
+    ),
+    800_000,
+  );
+  assert.equal(
+    resolvedCompactionTokenLimit('model-a', {}, { compactionTokenLimit: 650.9 }, {}),
+    650,
+  );
   assert.equal(
     resolvedCompactionTokenLimit(
       'model-a',

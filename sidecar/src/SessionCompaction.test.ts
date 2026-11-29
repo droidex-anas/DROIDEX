@@ -174,33 +174,18 @@ function deferredDefaults(): {
   return { promise, resolve };
 }
 
-test('limit resolution preserves UI, exposed, default, override, and window precedence', async () => {
+test('limit resolution merges UI overrides and applies the provider window through SessionCompaction', async () => {
   const h = createHarness();
   await h.compaction.updateLimits(
-    { compactionTokenLimit: 600, compactionTokenLimitPerModel: { 'model-a': 400 } },
+    { compactionTokenLimit: 120_000, compactionTokenLimitPerModel: { unbounded: 90_000 } },
     [],
   );
-  assert.equal(await h.compaction.resolveLimit({ modelId: 'model-a' }), 400);
-  assert.equal(await h.compaction.resolveLimit({ modelId: 'model-b' }), 600);
   assert.equal(
     await h.compaction.resolveLimit({
-      modelId: 'model-a',
-      uiOverride: { compactionTokenLimit: 500 },
+      modelId: 'unbounded',
+      uiOverride: { compactionTokenLimitPerModel: { unbounded: 80_000 } },
     }),
-    400,
-  );
-
-  await h.compaction.updateLimits({}, []);
-  assert.equal(
-    await h.compaction.resolveLimit({
-      modelId: 'model-a',
-      exposed: { compactionTokenLimit: 650.9 },
-    }),
-    650,
-  );
-  await h.compaction.updateLimits(
-    { compactionTokenLimit: null, compactionTokenLimitPerModel: {} },
-    [],
+    80_000,
   );
   assert.equal(await h.compaction.resolveLimit({ modelId: 'model-a' }), 800);
 });

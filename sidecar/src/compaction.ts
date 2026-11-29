@@ -30,7 +30,7 @@ export function normalizeCompactionTokenLimitPerModel(
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
-export function compactionTokenLimitForModel(
+function compactionTokenLimitForModel(
   modelId: string | undefined,
   settings: CompactionTokenLimitPatch,
   defaults: CompactionDefaults = {},

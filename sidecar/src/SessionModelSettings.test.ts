@@ -21,4 +21,18 @@ test('agent settings map to the provider fields used by each role', () => {
       specModeReasoningEffort: 'high',
     },
   );
+  assert.deepEqual(
+    createSessionSettingsForAgent('validator', {
+      modelId: 'validator-model',
+      reasoningEffort: 'low',
+    }),
+    {
+      missionSettings: {
+        validationWorkerModel: 'validator-model',
+        validationWorkerReasoningEffort: 'low',
+      },
+    },
+  );
+  assert.deepEqual(createSessionSettingsForAgent('primary', {}), {});
+  assert.deepEqual(createSessionSettingsForAgent('worker', {}), {});
 });

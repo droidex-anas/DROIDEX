@@ -5,7 +5,7 @@ import type { SessionSummary } from '@droidex/protocol';
 // pre-existing sessions, and from then on the sessions DROIDEX itself ran. Five
 // matches the sidebar's page size, so a freshly opened workspace fills exactly
 // one page and the rest stays one click away.
-export const FAMILIAR_PREEXISTING_SESSIONS_PER_WORKSPACE = 5;
+const FAMILIAR_PREEXISTING_SESSIONS_PER_WORKSPACE = 5;
 
 export interface SessionListFilterOptions {
   workspaceCwds?: string[];
