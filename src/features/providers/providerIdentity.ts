@@ -12,6 +12,7 @@ export const PROVIDER_LABELS: Record<ProviderKind, string> = {
   claude: 'Claude Code',
   codex: 'Codex',
   devin: 'Devin',
+  opencode: 'OpenCode',
 };
 
 // Each Alt profile is signed in through its own wrapper command.
@@ -27,6 +28,7 @@ export const PROVIDER_USAGE_URLS: Record<ProviderKind, string> = {
   claude: 'https://claude.ai/settings/usage',
   codex: 'https://chatgpt.com/codex/settings/usage',
   devin: 'https://app.devin.ai',
+  opencode: 'https://opencode.ai/console',
 };
 
 // What each harness's own CLI runs to sign in, typed in a terminal.
@@ -35,6 +37,7 @@ export const PROVIDER_SIGN_IN_COMMANDS: Record<ProviderKind, string> = {
   claude: 'claude',
   codex: 'codex login',
   devin: 'devin auth login',
+  opencode: 'opencode auth login',
 };
 
 // Harness marks share one size across the provider pickers.
@@ -43,12 +46,13 @@ export const PROVIDER_MARKS: Record<ProviderKind, keyof typeof MARK_PATHS> = {
   claude: 'claude',
   codex: 'openai',
   devin: 'devin',
+  opencode: 'opencode',
 };
 
 // A provider whose sessions can plan before they act, so the composer offers
 // the Spec toggle for a chat on it. Mission Control and compaction remain
 // Droid's own subsystems.
-const PLANNING_PROVIDERS = new Set<ProviderKind>(['droid', 'claude', 'devin']);
+const PLANNING_PROVIDERS = new Set<ProviderKind>(['droid', 'claude', 'devin', 'opencode']);
 
 export function supportsSpecMode(provider: ProviderKind): boolean {
   return PLANNING_PROVIDERS.has(provider);
@@ -160,8 +164,8 @@ export function providerModelSelection(
 }
 
 // How each harness's own CLI picks a conversation back up, and the id it takes.
-// Droid and Claude Code resume by the session id DROIDEX pinned; Codex mints its
-// own thread id, which is the only one its CLI knows.
+// Droid, Claude Code, Devin and OpenCode resume by the session id DROIDEX pinned;
+// Codex mints its own thread id, which is the only one its CLI knows.
 export function sessionResumeId(session: {
   provider: ProviderKind;
   providerSessionId?: string;
@@ -180,5 +184,7 @@ export function sessionResumeCommand(provider: ProviderKind, quotedId: string): 
       return `codex resume ${quotedId}`;
     case 'devin':
       return `devin --resume ${quotedId}`;
+    case 'opencode':
+      return `opencode --session ${quotedId}`;
   }
 }

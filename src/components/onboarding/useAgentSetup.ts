@@ -43,6 +43,7 @@ export function useAgentSetup(controller: OnboardingController) {
     claude: null,
     codex: null,
     devin: null,
+    opencode: null,
   });
 
   useEffect(
@@ -78,6 +79,7 @@ export function useAgentSetup(controller: OnboardingController) {
       claude: harness('claude'),
       codex: harness('codex'),
       devin: harness('devin'),
+      opencode: harness('opencode'),
     };
   }, [env, providerStatuses, clis]);
 

@@ -22,6 +22,19 @@ test('Devin identity uses its CLI login, native session handle and planning mode
   assert.equal(offersFastMode('devin'), false);
 });
 
+test('OpenCode identity uses its CLI login, session handle and planning mode', () => {
+  assert.equal(PROVIDER_LABELS.opencode, 'OpenCode');
+  assert.equal(PROVIDER_MARKS.opencode, 'opencode');
+  assert.equal(PROVIDER_SIGN_IN_COMMANDS.opencode, 'opencode auth login');
+  assert.equal(
+    sessionResumeId({ provider: 'opencode', providerSessionId: 'ses_4f2a1c' }),
+    'ses_4f2a1c',
+  );
+  assert.equal(sessionResumeCommand('opencode', "'ses_4f2a1c'"), "opencode --session 'ses_4f2a1c'");
+  assert.equal(supportsSpecMode('opencode'), true);
+  assert.equal(offersFastMode('opencode'), false);
+});
+
 test('Devin is selectable only when its provider probe is ready', () => {
   const ready: ProviderStatus = { provider: 'devin', readiness: 'ready', models: [] };
   assert.deepEqual(harnessChoice('devin', 'droid', [ready]), {

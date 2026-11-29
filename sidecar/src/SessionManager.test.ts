@@ -401,9 +401,18 @@ test('closed provider sessions preserve fast-only, explicit off and omitted sett
     assert.equal(patch()?.reasoningEffort, 'low');
 
     await h.create({ ...chatCommand('unsupported-fast', { goal: '' }), fastMode: true });
+    await h.create({
+      ...chatCommand('unsupported-opencode-fast', { goal: '', provider: 'opencode' }),
+      fastMode: true,
+    });
     assert.equal(h.runtime.createCalls.length, 0);
     assert.ok(
       errorEvents(h.events).some((event) => /does not support fast mode/.test(event.message)),
+    );
+    assert.ok(
+      errorEvents(h.events).some((event) =>
+        /Fast mode is supported only for Claude Code and Codex/.test(event.message),
+      ),
     );
   } finally {
     await h.dispose();

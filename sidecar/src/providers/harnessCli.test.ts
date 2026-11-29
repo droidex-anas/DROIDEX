@@ -35,6 +35,21 @@ test('each harness installs through its documented installers', () => {
     args: ['install', '--cask', 'devin-cli'],
   });
   assert.throws(() => buildHarnessInstallCommand('devin', 'npm'), /no npm installer/);
+  const opencode = buildHarnessInstallCommand('opencode', 'script');
+  assert.equal(opencode.command, 'sh');
+  assert.match(
+    opencode.args[1] ?? '',
+    /curl -fsSL https:\/\/opencode\.ai\/v2\/install -o "\$f" && bash "\$f"/,
+  );
+  assert.deepEqual(buildHarnessInstallCommand('opencode', 'npm').args, [
+    'install',
+    '-g',
+    '@opencode/cli',
+  ]);
+  assert.deepEqual(buildHarnessInstallCommand('opencode', 'brew').args, [
+    'install',
+    'anomalyco/tap/opencode-v2',
+  ]);
 });
 
 test('locateInstall picks the updater that owns the resolved binary', () => {
@@ -72,6 +87,16 @@ test('locateInstall picks the updater that owns the resolved binary', () => {
   assert.equal(native.source, 'native');
   assert.deepEqual(native.update, { command: '/Users/me/.local/bin/claude', args: ['update'] });
 
+  const opencodeNative = locateInstall(
+    '/Users/me/.opencode/bin/opencode',
+    '/Users/me/.opencode/bin/opencode',
+  );
+  assert.equal(opencodeNative.source, 'native');
+  assert.deepEqual(opencodeNative.update, {
+    command: '/Users/me/.opencode/bin/opencode',
+    args: ['upgrade'],
+  });
+
   const bundled = locateInstall(
     '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex',
     '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex',
@@ -85,7 +110,7 @@ test('a Homebrew Devin update runs the owning brew cask updater', async (t) => {
   const bin = join(prefix, 'bin');
   const cask = join(prefix, 'Caskroom', 'devin-cli', '1.0.0', 'bin');
   const output = join(prefix, 'brew-args.json');
-  const keys = ['DEVIN_PATH', 'CLAUDE_PATH', 'CODEX_PATH'] as const;
+  const keys = ['DEVIN_PATH', 'CLAUDE_PATH', 'CODEX_PATH', 'OPENCODE_PATH'] as const;
   const previous = keys.map((key) => process.env[key]);
   t.after(async () => {
     keys.forEach((key, index) => {
