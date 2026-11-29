@@ -160,7 +160,7 @@ test('scheduled delivery waits for user settings changes and keeps their effecti
   }
 });
 
-test('manual compaction completion rearms delivery without fabricating a summary update', async () => {
+test('manual compaction completion rearms delivery', async () => {
   const available: string[] = [];
   const h = await readyForScheduled((id) => {
     available.push(id);
@@ -648,6 +648,7 @@ test('selecting a retired chat starts its runtime again before any prompt', asyn
     assert.deepEqual(providerCloses(h), [session]);
 
     await focusOn(h, session);
+    const rowsBeforeWarm = appendedTexts(h, session);
     await h.warmSelectedSessionRuntime();
 
     assert.deepEqual(
@@ -657,8 +658,8 @@ test('selecting a retired chat starts its runtime again before any prompt', asyn
     );
     assert.deepEqual(h.provider.session(session).prompts, [], 'a warm-up must not start a turn');
     assert.deepEqual(
-      appendedTexts(h, session).filter((text) => /Starting|Resuming|warm/i.test(text)),
-      [],
+      appendedTexts(h, session),
+      rowsBeforeWarm,
       'a warm-up must not write a row into the transcript',
     );
 
