@@ -26,7 +26,8 @@ import { describeLink, linkTextIsUrl } from '../lib/linkPresentation';
 import { remarkInlineCodeRuns } from '../lib/remarkInlineCodeRuns';
 import { TranscriptImage } from './media/TranscriptImage';
 import { MermaidBlock, SvgCodeBlock } from './MarkdownDiagrams';
-import { localImageFilePath, workspaceFilePath } from '../lib/localImage';
+import { localImageFilePath } from '../lib/localImage';
+import { markdownFileLinkPath } from '../lib/markdownFileLinks';
 import {
   InlineCode,
   ProseWorkspaceOnly,
@@ -185,10 +186,7 @@ function MarkdownAnchor({
   // Agent file citations are links whose target is a local path or file URL.
   // They are workspace files, not browser pages, so the click uses the same
   // Review opening path as an inline file mention.
-  const localFilePath =
-    href === undefined
-      ? null
-      : (localImageFilePath(href) ?? workspaceFilePath(href, workspaceRoot));
+  const localFilePath = href === undefined ? null : markdownFileLinkPath(href, workspaceRoot);
   // A linked markdown image would otherwise produce invalid nested
   // interactive HTML (<a><button>), so the image viewer wins and the
   // redundant outer link is omitted. Inspect the parsed markdown node
