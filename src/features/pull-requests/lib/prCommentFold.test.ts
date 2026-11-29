@@ -16,12 +16,14 @@ const comment = (overrides: Partial<PrComment> = {}): PrComment => ({
   ...overrides,
 });
 
-test('an unresolved comment starts folded past ten lines or seven hundred characters', () => {
+test('resolved threads and bodies past either size threshold start folded', () => {
   assert.equal(commentStartsFolded(comment(), 'one line'), false);
   assert.equal(commentStartsFolded(comment(), 'line\n'.repeat(10).trimEnd()), false);
   assert.equal(commentStartsFolded(comment(), 'line\n'.repeat(11).trimEnd()), true);
   assert.equal(commentStartsFolded(comment(), 'x'.repeat(700)), false);
   assert.equal(commentStartsFolded(comment(), 'x'.repeat(701)), true);
+  assert.equal(commentStartsFolded(comment({ resolved: true }), 'short'), true);
+  assert.equal(commentStartsFolded(comment({ outdated: true }), 'short'), false);
 });
 
 test('the preview is the first prose line without its markdown markers', () => {
@@ -42,13 +44,6 @@ test('the preview is the first prose line without its markdown markers', () => {
   ];
   for (const [body, preview] of cases) assert.equal(commentPreview(body), preview, body);
   assert.equal(commentPreview('word '.repeat(60), 20), 'word word word word…');
-});
-
-test('resolved threads and long bodies start folded', () => {
-  assert.equal(commentStartsFolded(comment({ resolved: true }), 'short'), true);
-  assert.equal(commentStartsFolded(comment(), 'line\n'.repeat(20)), true);
-  assert.equal(commentStartsFolded(comment({ resolved: false }), 'short'), false);
-  assert.equal(commentStartsFolded(comment({ outdated: true }), 'short'), false);
 });
 
 test('thread status names who resolved the conversation', () => {

@@ -78,29 +78,24 @@ test('the filters are a labelled tab list and the search field names itself', ()
 });
 
 test('the current workspace lists its pull requests openly; others stay collapsed until selected', () => {
-  const html = renderInbox();
+  const html = renderInbox({
+    repoErrors: [
+      {
+        cwd: '/repos/missing',
+        repoName: 'missing',
+        message: 'GitHub could not find missing.',
+      },
+    ],
+  });
   assert.match(html, /App PR/);
   assert.doesNotMatch(html, /Show droid-control pull requests/);
   assert.match(html, /Move to backlog/);
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /Show clinic pull requests/);
   assert.doesNotMatch(html, /Site PR/);
+  assert.match(html, /Show missing pull requests/);
+  assert.doesNotMatch(html, />0</);
 
   // Selecting a pull request in another workspace opens that group.
   assert.match(renderInbox({ selectedCwd: '/repos/clinic', selectedNumber: 3 }), /Site PR/);
-});
-
-test('an empty other workspace does not show a zero count', () => {
-  const html = renderInbox({
-    prs: [pr({ number: 12, title: 'App PR', cwd: '/repos/droid-control' })],
-    repoErrors: [
-      {
-        cwd: '/repos/clinic',
-        repoName: 'clinic',
-        message: 'GitHub could not find clinic.',
-      },
-    ],
-  });
-  assert.match(html, /Show clinic pull requests/);
-  assert.doesNotMatch(html, />0</);
 });
