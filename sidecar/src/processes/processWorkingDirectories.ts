@@ -1,5 +1,5 @@
 import { readlink } from 'node:fs/promises';
-import { defaultCommandRunner } from './processTree.js';
+import { tolerantCommandRunner } from './processTree.js';
 
 export async function listWorkingDirectories(pids: number[]): Promise<Map<number, string>> {
   if (pids.length === 0) return new Map();
@@ -12,9 +12,10 @@ export async function listWorkingDirectories(pids: number[]): Promise<Map<number
     );
     return new Map(entries.flat());
   }
-  // lsof may return a partial list when a process exits. Missing live entries
-  // remain unknown to the caller and conservatively keep the checkout.
-  const output = await defaultCommandRunner('lsof', [
+  // lsof may return a partial list when a process exits. Missing entries for
+  // owned work remain unknown to the caller; unowned gaps stay outside the
+  // best-effort external-process evidence cleanup can observe.
+  const output = await tolerantCommandRunner('lsof', [
     '-a',
     '-p',
     pids.join(','),

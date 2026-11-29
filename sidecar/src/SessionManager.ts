@@ -306,6 +306,10 @@ export class SessionManager {
   private readonly worktreeCleanup = new TemporaryWorktreeCleanup({
     reserve: (cwd, cancel) => this.lifecycle.reserveWorktreeRemoval(cwd, cancel),
     remove: async (root, cwd, commit, requireActive) => {
+      // Historical cwds are captured before deletion, so startup cleanup must
+      // not race the first session-file reconcile.
+      await this.sessionFiles.whenBootReconciled();
+      requireActive();
       // Releasing only retirable warm runtimes preserves active work while
       // still letting cleanup reclaim the resource the user asked to remove.
       if (!(await this.releaseWorktreeRuntimes(cwd, requireActive)))

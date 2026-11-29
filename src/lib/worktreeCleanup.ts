@@ -32,6 +32,7 @@ export async function removeTemporaryWorktree(
   getSessionCwds: () => string[],
   subscribe: (listener: () => void) => () => void,
   shouldContinue: () => boolean = () => true,
+  interrupt?: AbortSignal,
 ): Promise<TemporaryWorktreeRemoval> {
   const stillSafeAndUnused = async () => {
     const activeCwds = getSessionCwds();
@@ -45,6 +46,11 @@ export async function removeTemporaryWorktree(
   // removal. A renderer suspended here carries no lease or deletion authority.
   if (!shouldContinue() || isWorktreeInUse(candidate.path, getSessionCwds())) return 'skipped';
   const cancellation = new AbortController();
+  const abort = () => {
+    cancellation.abort();
+  };
+  if (interrupt?.aborted) abort();
+  else interrupt?.addEventListener('abort', abort, { once: true });
   const checkClaims = () => {
     if (!shouldContinue() || isWorktreeInUse(candidate.path, getSessionCwds()))
       cancellation.abort();
@@ -58,6 +64,7 @@ export async function removeTemporaryWorktree(
       cancellation.signal,
     );
   } finally {
+    interrupt?.removeEventListener('abort', abort);
     unsubscribe();
   }
 }

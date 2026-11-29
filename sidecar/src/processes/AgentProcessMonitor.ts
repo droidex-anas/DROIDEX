@@ -194,15 +194,31 @@ export class AgentProcessMonitor {
   }
 
   async usesWorktree(cwd: string): Promise<boolean> {
-    const work = await this.inspectWork();
-    const directories = await this.d.listWorkingDirectories(work.map(({ row }) => row.pid));
-    const current = await this.inspectWork();
-    return this.checkoutClaims.usesWorktree(cwd, work, directories, current);
+    const before = await this.inspectWorkSnapshot(true);
+    // Deletion must yield to any process using the checkout, not only process
+    // trees the agent monitor happens to own: utility terminals are hosted by
+    // Electron, and a shell can outlive the chat it was opened beside.
+    const directories = await this.d.listWorkingDirectories(before.table.map((row) => row.pid));
+    const current = await this.inspectWorkSnapshot(true);
+    return this.checkoutClaims.usesWorktree(
+      cwd,
+      before.work,
+      directories,
+      current.work,
+      current.table,
+    );
   }
 
   private async inspectWork(): Promise<{ appSessionId: string; row: ProcessRecord }[]> {
+    return (await this.inspectWorkSnapshot()).work;
+  }
+
+  private async inspectWorkSnapshot(scanSystem = false): Promise<{
+    work: { appSessionId: string; row: ProcessRecord }[];
+    table: ProcessRecord[];
+  }> {
     const roots = new Map(this.roots);
-    const table = roots.size > 0 ? await this.d.listProcesses() : [];
+    const table = roots.size > 0 || scanSystem ? await this.d.listProcesses() : [];
     if (
       this.disposed ||
       roots.size !== this.roots.size ||
@@ -224,7 +240,7 @@ export class AgentProcessMonitor {
         work.push({ appSessionId: root.appSessionId, row: child });
       }
     }
-    return work;
+    return { work, table };
   }
 
   snapshotPids(): { appSessionId: string; pid: number; startedAt: number }[] {

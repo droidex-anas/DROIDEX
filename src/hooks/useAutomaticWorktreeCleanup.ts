@@ -84,6 +84,7 @@ async function removeCandidateIfStillSafe(
   repositories: { root: string; worktrees: GitWorktree[] }[],
   store: { getState: () => AppState; subscribe: (listener: () => void) => () => void },
   isCancelled: () => boolean,
+  interrupt: AbortSignal,
 ): Promise<CandidateRemoval> {
   const inactive = { removed: false, stop: false };
   const latest = store.getState();
@@ -95,6 +96,7 @@ async function removeCandidateIfStillSafe(
     () => cleanupActiveCwds(store.getState(), repositories),
     store.subscribe,
     () => !isCancelled() && automaticWorktreeCleanupEnabled(),
+    interrupt,
   );
   if (outcome === 'removedWithoutReanchor')
     toast.error('A worktree was deleted, but its chats could not move to main.');
@@ -116,6 +118,7 @@ export function useAutomaticWorktreeCleanup(enabled: boolean): void {
     const isCancelled = () => cancellation.signal.aborted;
     let running = false;
     let queued = false;
+    let activeRun: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const scan = async () => {
@@ -124,6 +127,8 @@ export function useAutomaticWorktreeCleanup(enabled: boolean): void {
         return;
       }
       running = true;
+      const runCancellation = new AbortController();
+      activeRun = runCancellation;
       try {
         if (!automaticWorktreeCleanupEnabled()) return;
         // The scanner is background work, so its Git and presentation logic does
@@ -142,6 +147,7 @@ export function useAutomaticWorktreeCleanup(enabled: boolean): void {
             automatic.repositories,
             store,
             isCancelled,
+            runCancellation.signal,
           );
           if (outcome.stop) break;
           if (outcome.removed) removed += 1;
@@ -152,6 +158,7 @@ export function useAutomaticWorktreeCleanup(enabled: boolean): void {
           toast.success(`Cleaned up ${String(removed)} ${label}.`);
         }
       } finally {
+        if (activeRun === runCancellation) activeRun = undefined;
         running = false;
         if (queued && !isCancelled()) {
           queued = false;
@@ -183,13 +190,18 @@ export function useAutomaticWorktreeCleanup(enabled: boolean): void {
       if (vacatedCwd || workspacesChanged || reconnected) schedule();
     });
     const periodic = setInterval(schedule, PERIODIC_SCAN_MS);
-    window.addEventListener(AUTOMATIC_CLEANUP_PREFERENCE_CHANGED, schedule);
+    const preferenceChanged = () => {
+      if (!automaticWorktreeCleanupEnabled()) activeRun?.abort();
+      schedule();
+    };
+    window.addEventListener(AUTOMATIC_CLEANUP_PREFERENCE_CHANGED, preferenceChanged);
 
     return () => {
       cancellation.abort();
+      activeRun?.abort();
       if (timer !== undefined) clearTimeout(timer);
       clearInterval(periodic);
-      window.removeEventListener(AUTOMATIC_CLEANUP_PREFERENCE_CHANGED, schedule);
+      window.removeEventListener(AUTOMATIC_CLEANUP_PREFERENCE_CHANGED, preferenceChanged);
       unsubscribe();
     };
   }, [enabled, store]);
