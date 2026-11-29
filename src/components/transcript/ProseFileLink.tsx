@@ -39,6 +39,10 @@ export function useProseWorkspaceRoot(): string | undefined {
   return useContext(ProseFileContext).workspaceRoot;
 }
 
+export function useProseFileOpen(): OpenReviewFileHandler | null {
+  return useContext(ProseFileContext).onOpenReviewFile;
+}
+
 // Keeps workspace-relative images resolvable while intentionally stripping
 // clickable file mentions inside user-authored text or link labels.
 export function ProseWorkspaceOnly({ children }: { children: ReactNode }) {
