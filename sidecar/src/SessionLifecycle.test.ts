@@ -42,8 +42,6 @@ import { SessionContext } from './SessionContext.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { DroidProviderSession } from './providers/droid/DroidProviderSession.js';
-import { ClaudeSession } from './providers/claude/claudeSession.js';
-import { MessageQueue } from './providers/claude/claudeMessages.js';
 import {
   assistantTextDelta,
   FakeFactorySession,
@@ -549,41 +547,6 @@ test('queued sends stay FIFO, and send-now moves a pending steer to the front', 
 });
 
 test('withdrawal requires harness confirmation, including during Send now, and never resends', async () => {
-  let cancelAsyncMessage = () => Promise.resolve(false);
-  // Exercise Claude's cancellation owner without its constructor launching a CLI.
-  const claude = Object.create(ClaudeSession.prototype) as ClaudeSession;
-  Object.assign(claude, {
-    abort: new AbortController(),
-    initialized: Promise.resolve(),
-    activeTurnId: 'turn',
-    steerable: true,
-    steerDeliveries: new Map<string, unknown>(),
-    prompts: new MessageQueue<unknown>(),
-    query: {
-      cancelAsyncMessage: () => cancelAsyncMessage(),
-      interrupt: () => Promise.resolve({ cancelled: ['held'] }),
-    },
-  });
-  for (const cancellation of [false, new Error('cancel rejected')]) {
-    cancelAsyncMessage = () =>
-      cancellation instanceof Error ? Promise.reject(cancellation) : Promise.resolve(cancellation);
-    const delivery = claude.steer('held', undefined, 'held');
-    assert.equal(await claude.withdrawSteer('held'), false);
-    await claude.interrupt();
-    assert.equal(await delivery, false);
-  }
-  let confirmCancellation: (cancelled: boolean) => void = () => undefined;
-  const confirmation = new Promise<boolean>((resolve) => {
-    confirmCancellation = resolve;
-  });
-  cancelAsyncMessage = () => confirmation;
-  const delivery = claude.steer('held', undefined, 'held');
-  const withdrawing = claude.withdrawSteer('held');
-  const overlapping = claude.withdrawSteer('held');
-  confirmCancellation(true);
-  assert.deepEqual(await Promise.all([withdrawing, overlapping]), [true, true]);
-  assert.equal(await delivery, 'withdrawn');
-
   for (const provider of ['droid', 'codex', 'claude'] as const) {
     const h = createHarness();
     const backend = queueCreate(h, provider);

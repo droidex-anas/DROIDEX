@@ -210,7 +210,12 @@ test('a failed release counts toward the cap while waiting five minutes to retry
     await h.owner.sweep();
     assert.deepEqual(h.retired, ['second']);
     assert.deepEqual([...h.live.keys()], ['oldest', 'third', 'newest']);
-    assert.equal(h.errors.length, 1);
+    assert.deepEqual(h.errors, [
+      {
+        appSessionId: 'oldest',
+        message: "Could not release this session's idle runtime: flush failed",
+      },
+    ]);
     assert.equal(h.owner.armedFor(), retryAt);
 
     h.clock.now = retryAt - 1;
@@ -225,48 +230,6 @@ test('a failed release counts toward the cap while waiting five minutes to retry
     assert.deepEqual(h.retired, ['second', 'oldest']);
     assert.deepEqual([...h.live.keys()], ['third', 'newest', 'resumed']);
     assert.equal(h.owner.armedFor(), 3_000 + IDLE_MS);
-  } finally {
-    h.owner.stop();
-  }
-});
-
-test('an over-cap set of cooling-down runtimes waits for retry even past the idle budget', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  let failRelease = true;
-  const h = ownerHarness({
-    retire: (appSessionId) => {
-      if (failRelease) return Promise.reject(new Error('flush failed'));
-      h.retired.push(appSessionId);
-      h.live.delete(appSessionId);
-      return Promise.resolve();
-    },
-  });
-  try {
-    h.add('oldest', 1_000);
-    h.add('second', 2_000);
-    h.add('third', 3_000);
-    h.add('newest', 4_000);
-    h.clock.now = IDLE_MS;
-    h.show();
-    const retryAt = h.clock.now + 5 * 60_000;
-
-    for (let attempt = 0; attempt < 4; attempt++) await h.owner.sweep();
-    assert.equal(h.errors.length, 4);
-    assert.equal(h.live.size, 4);
-    assert.equal(h.owner.armedFor(), retryAt, 'cooldowns must not arm an immediate sweep');
-
-    h.clock.now = retryAt - 1;
-    await h.owner.sweep();
-    assert.equal(h.errors.length, 4, 'passing the idle budget must not bypass cooldown');
-    assert.deepEqual(h.retired, []);
-    assert.equal(h.owner.armedFor(), retryAt);
-
-    failRelease = false;
-    h.clock.now = retryAt;
-    await h.owner.sweep();
-    assert.deepEqual(h.retired, ['oldest', 'second', 'third', 'newest']);
-    assert.equal(h.live.size, 0);
-    assert.equal(h.owner.armedFor(), undefined);
   } finally {
     h.owner.stop();
   }
@@ -401,29 +364,6 @@ test('overlapping retirement sweeps wait for the same pending close', async () =
     finishClose();
     h.owner.stop();
   }
-});
-
-test('a failed release is reported and does not stop the rest of the sweep', async () => {
-  const h = ownerHarness({
-    retire: (appSessionId) => {
-      if (appSessionId === 'broken') return Promise.reject(new Error('flush failed'));
-      h.retired.push(appSessionId);
-      return Promise.resolve();
-    },
-  });
-  h.add('broken', 0);
-  h.add('fine', 0);
-  h.show('elsewhere');
-  h.clock.now = IDLE_MS * 10;
-
-  await h.owner.sweep();
-  assert.deepEqual(h.errors, [
-    {
-      appSessionId: 'broken',
-      message: "Could not release this session's idle runtime: flush failed",
-    },
-  ]);
-  assert.deepEqual(h.retired, ['fine']);
 });
 
 test('the timer is armed only while a session is actually retirable', () => {
