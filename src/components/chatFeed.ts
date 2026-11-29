@@ -112,18 +112,13 @@ export type FeedItem =
   | CanvasArtifactItem
   | TurnChangesItem;
 
-// Extraction is cached per tool-args object, so unchanged edits compare equal
-// by identity before any diff line is read.
+// Extraction is cached per immutable tool-args object, so unchanged edits are
+// the same FileChange object. Never fall back to a value comparison here: it
+// would read the lazy diff and materialize every settled patch just to decide
+// whether an unchanged row may skip rendering. A genuinely new object compares
+// unequal and simply re-renders once, which is the safe direction.
 function sameFileChange(a: FileChange, b: FileChange): boolean {
-  if (a === b) return true;
-  return (
-    a.path === b.path &&
-    a.verb === b.verb &&
-    a.added === b.added &&
-    a.removed === b.removed &&
-    a.ops.length === b.ops.length &&
-    a.ops.every((op, i) => op.type === b.ops[i].type && op.text === b.ops[i].text)
-  );
+  return a === b;
 }
 
 // Two feed items render identically when they wrap the same underlying transcript

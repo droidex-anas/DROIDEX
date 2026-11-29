@@ -189,7 +189,8 @@ export function QuestionCard({
     const card = cardRef.current;
     const focused = document.activeElement;
     if (!card) return;
-    if (!focused || focused === document.body || card.parentElement?.contains(focused)) {
+    const replacedComposer = inComposer && card.parentElement?.contains(focused) === true;
+    if (!focused || focused === document.body || replacedComposer) {
       card.focus({ preventScroll: true });
     }
   }, []);

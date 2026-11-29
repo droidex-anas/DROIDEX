@@ -27,6 +27,7 @@ export function AgentPaneDetail({
   workspaceRoot,
   transcript,
   transcriptMutation,
+  transcriptRetainedCost,
   history,
   onRetryHistory,
   onLoadEarlier,
@@ -44,6 +45,7 @@ export function AgentPaneDetail({
   // The parent transcript: child events are interleaved into it by source.
   transcript: TranscriptEvent[];
   transcriptMutation: TranscriptMutation | undefined;
+  transcriptRetainedCost: number;
   history?: ChildHistoryState;
   onRetryHistory: () => void;
   onLoadEarlier: () => void;
@@ -74,6 +76,7 @@ export function AgentPaneDetail({
     conversationKey: `${row.child.parentAppSessionId}:${row.child.childSessionId}:agent-pane`,
     allTranscript: transcript,
     transcriptMutation,
+    retainedCost: transcriptRetainedCost,
     childSessionId: row.child.childSessionId,
     pending: working,
     hideEvent: hideSpawnEcho,

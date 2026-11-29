@@ -524,15 +524,26 @@ test('sameFeedEvents compares grouped rows by their nested events, not object id
   assert.equal(sameFeedEvents(first, second), true);
   assert.equal(sameFeedEvents(first, other), false);
 
-  // A turn's changes summary compares by captured file values.
-  const changes = (added: number): FeedItem => ({
+  // A turn's changes summary compares captured files by identity: extraction
+  // canonicalizes immutable edit inputs, so a new object means a real change and
+  // a value comparison would force lazy diffs just to skip a render.
+  const file = (added: number) => ({
+    path: 'a.ts',
+    verb: 'edit' as const,
+    ops: [],
+    added,
+    removed: 0,
+  });
+  const changes = (captured: ReturnType<typeof file>): FeedItem => ({
     type: 'turnChanges',
     key: 'changes:1',
     tailEventId: 't1',
-    files: [{ path: 'a.ts', verb: 'edit', ops: [], added, removed: 0 }],
+    files: [captured],
   });
-  assert.equal(sameFeedEvents(changes(1), changes(1)), true);
-  assert.equal(sameFeedEvents(changes(1), changes(2)), false);
+  const unchanged = file(1);
+  assert.equal(sameFeedEvents(changes(unchanged), changes(unchanged)), true);
+  assert.equal(sameFeedEvents(changes(unchanged), changes(file(1))), false);
+  assert.equal(sameFeedEvents(changes(unchanged), changes(file(2))), false);
 });
 
 test('a live turn past an automatic compaction shows the divider and a Working cue', () => {

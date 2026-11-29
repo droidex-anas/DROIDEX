@@ -118,5 +118,11 @@ export function useDraftEditing({
     setMenu(null);
   }, [editorRef]);
 
-  return { menu, openMenu, closeMenu, applyFormat, applyEdit };
+  // A question owns the composer's focus while it covers the draft, so that
+  // handoff clears the menu without sending focus back into the hidden editor.
+  const dismissMenu = useCallback(() => {
+    setMenu(null);
+  }, []);
+
+  return { menu, openMenu, closeMenu, dismissMenu, applyFormat, applyEdit };
 }

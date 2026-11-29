@@ -557,8 +557,21 @@ function eventIdBucket(value: string): number {
   return (hash >>> 0) & (EVENT_ID_BUCKET_COUNT - 1);
 }
 
+function sameShallowRecord(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && Object.is(a[key], b[key]))
+  );
+}
+
 function mergeToolArgs(previous: unknown, next: unknown): unknown {
-  if (isPlainRecord(previous) && isPlainRecord(next)) return { ...previous, ...next };
+  if (isPlainRecord(previous) && isPlainRecord(next)) {
+    // Streamed snapshots often republish unchanged input under a fresh object;
+    // keeping the prior object preserves extraction and memoization identity.
+    if (sameShallowRecord(previous, next)) return previous;
+    return { ...previous, ...next };
+  }
   return next ?? previous;
 }
 

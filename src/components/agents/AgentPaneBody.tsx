@@ -28,6 +28,7 @@ export function AgentPaneBody({
   snapshots,
   transcript,
   transcriptMutation,
+  transcriptRetainedCost,
   history,
   onRetryHistory,
   onLoadEarlier,
@@ -46,6 +47,7 @@ export function AgentPaneBody({
   snapshots: ReadonlyMap<string, ChildStreamSnapshot>;
   transcript: TranscriptEvent[];
   transcriptMutation: TranscriptMutation | undefined;
+  transcriptRetainedCost: number;
   history: ChildHistoryState | undefined;
   onRetryHistory: () => void;
   onLoadEarlier: () => void;
@@ -71,6 +73,7 @@ export function AgentPaneBody({
           workspaceRoot={workspaceRoot}
           transcript={transcript}
           transcriptMutation={transcriptMutation}
+          transcriptRetainedCost={transcriptRetainedCost}
           history={history}
           onRetryHistory={onRetryHistory}
           onLoadEarlier={onLoadEarlier}

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { extractFileChange } from './diff';
+import { resetFileChangeMaterializationCacheForTest } from './fileChangeMaterialization';
 
 test('apply_patch recovers the edited path from the patch headers', () => {
   const lines = (...parts: string[]) => parts.join('\n');
@@ -194,8 +195,40 @@ test('extraction is cached per tool-args object and the computed diff is memoize
   // Repeated reads share the one computed ops array instead of re-diffing.
   const ops = first?.ops;
   assert.equal(first?.ops, ops);
-  // A new args object (a streaming snapshot replaces them) is a new extraction.
+  // A streaming snapshot replaces the args object, but unchanged edit strings
+  // still canonicalize to the same extraction instead of re-running the diff.
   const snapshot = extractFileChange('Edit', { ...args });
-  assert.notEqual(snapshot, first);
-  assert.deepEqual(snapshot?.ops, first?.ops);
+  assert.equal(snapshot, first);
+  const changed = extractFileChange('Edit', { ...args, new_string: 'x\nzz' });
+  assert.notEqual(changed, first);
+});
+
+test('materialized diffs are bounded and recompute after eviction', () => {
+  resetFileChangeMaterializationCacheForTest();
+  const first = extractFileChange('Edit', {
+    file_path: 'first.ts',
+    old_string: 'before',
+    new_string: 'after',
+  });
+  assert.ok(first);
+  const firstOps = first.ops;
+  // Entry sixty-five evicts the least-recently-used first entry. The change
+  // remains correct, but recomputes instead of pinning every derived diff row.
+  for (let i = 0; i < 64; i += 1) {
+    const change = extractFileChange('Edit', {
+      file_path: `f${i}.ts`,
+      old_string: `old${i}`,
+      new_string: `new${i}`,
+    });
+    assert.ok(change?.ops.length);
+  }
+  assert.notEqual(first.ops, firstOps);
+  assert.deepEqual(
+    first.ops.map((op) => [op.type, op.text]),
+    [
+      ['del', 'before'],
+      ['add', 'after'],
+    ],
+  );
+  resetFileChangeMaterializationCacheForTest();
 });

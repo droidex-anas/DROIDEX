@@ -35,7 +35,7 @@ import { correlateResults, ErrorLine, ThinkingItem } from './transcript/rows';
 import { DiffGroup, ToolGroupItem, WorkedGroup } from './transcript/groups';
 import { UserBubble } from './transcript/UserBubble';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
-import { AgentWaveCard } from './agents/AgentWaveCard';
+import { AgentWaveCard, sameWaveMonitor } from './agents/AgentWaveCard';
 import { BrowserCard } from './browser/BrowserCard';
 import { GeneratedImageCard } from './media/GeneratedImageCard';
 
@@ -356,6 +356,16 @@ function sameChildActivity(prev: FeedItemViewProps, next: FeedItemViewProps): bo
   return true;
 }
 
+function sameOptionalWaveMonitor(
+  prev: AgentMonitorData | undefined,
+  next: AgentMonitorData | undefined,
+  spawns: readonly { toolUseId?: string; id: string }[],
+): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  return sameWaveMonitor(prev, next, spawns);
+}
+
 function sameChildSessionInputs(prev: FeedItemViewProps, next: FeedItemViewProps): boolean {
   return (
     !itemUsesChildSessions(next.item) ||
@@ -379,7 +389,8 @@ export function feedItemPropsEqual(prev: FeedItemViewProps, next: FeedItemViewPr
     return (
       prev.live === next.live &&
       prev.sessionLive === next.sessionLive &&
-      prev.agentMonitor === next.agentMonitor &&
+      prev.item.type === 'child_sessions' &&
+      sameOptionalWaveMonitor(prev.agentMonitor, next.agentMonitor, prev.item.events) &&
       prev.onOpenAgent === next.onOpenAgent &&
       sameChildActivity(prev, next) &&
       sameFeedEvents(prev.item, next.item)
