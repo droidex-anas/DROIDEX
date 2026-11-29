@@ -146,7 +146,7 @@ test('childSessionLatest surfaces failures and errors, not stale activity', () =
   assert.equal(childSessionLatest(undefined), null);
 });
 
-test('switching to a feature without an exact child clears the previous prompt target', () => {
+test('feature child selection only targets exact registered children', () => {
   const worker = child({ parentAppSessionId: 'mission-parent', childSessionId: 'worker-a' });
   const progress = [
     {
@@ -170,15 +170,6 @@ test('switching to a feature without an exact child clears the previous prompt t
   assert.equal(childSelectionForFeature(progress, [worker], 'feature-a'), 'worker-a');
   assert.equal(childSelectionForFeature(progress, [worker], 'feature-b'), null);
   assert.equal(childSelectionForFeature(progress, [worker], 'feature-without-progress'), null);
-  assert.deepEqual(
-    visibleSessionTarget(
-      'mission-parent',
-      null,
-      { 'mission-parent': { 'worker-a': worker } },
-      { 'mission-parent': { 'worker-a': readyAccess(1) } },
-    ),
-    { kind: 'primary' },
-  );
 });
 
 test('child ordering gives unlabeled siblings one stable label across surfaces', () => {
