@@ -1,4 +1,9 @@
-import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
+import ReactMarkdown, {
+  defaultUrlTransform,
+  type Components,
+  type ExtraProps,
+  type UrlTransform,
+} from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import {
@@ -21,7 +26,14 @@ import { describeLink, linkTextIsUrl } from '../lib/linkPresentation';
 import { remarkInlineCodeRuns } from '../lib/remarkInlineCodeRuns';
 import { TranscriptImage } from './media/TranscriptImage';
 import { MermaidBlock, SvgCodeBlock } from './MarkdownDiagrams';
-import { InlineCode, ProseWorkspaceOnly } from './transcript/ProseFileLink';
+import { localImageFilePath } from '../lib/localImage';
+import { markdownFileLinkPath } from '../lib/markdownFileLinks';
+import {
+  InlineCode,
+  ProseWorkspaceOnly,
+  useProseFileOpen,
+  useProseWorkspaceRoot,
+} from './transcript/ProseFileLink';
 import { cachedMarkdownOutputTree, type MarkdownOutputVariant } from '../lib/markdownOutputCache';
 
 function slugify(text: string): string {
@@ -169,6 +181,12 @@ function MarkdownAnchor({
   node,
 }: ComponentPropsWithoutRef<'a'> & Partial<ExtraProps>): ReactNode {
   const linkActions = useContext(LinkActionsContext);
+  const onOpenReviewFile = useProseFileOpen();
+  const workspaceRoot = useProseWorkspaceRoot();
+  // Agent file citations are links whose target is a local path or file URL.
+  // They are workspace files, not browser pages, so the click uses the same
+  // Review opening path as an inline file mention.
+  const localFilePath = href === undefined ? null : markdownFileLinkPath(href, workspaceRoot);
   // A linked markdown image would otherwise produce invalid nested
   // interactive HTML (<a><button>), so the image viewer wins and the
   // redundant outer link is omitted. Inspect the parsed markdown node
@@ -194,6 +212,11 @@ function MarkdownAnchor({
       title={href}
       className="group/link text-link"
       onClick={(event) => {
+        if (localFilePath && onOpenReviewFile) {
+          event.preventDefault();
+          onOpenReviewFile(localFilePath);
+          return;
+        }
         if (href !== undefined) interceptLinkClick(event, href, linkActions);
       }}
       onContextMenu={(event) => {
@@ -341,6 +364,14 @@ function createMarkdownComponents(specMode: boolean): Components {
   };
 }
 
+// react-markdown strips unknown URL schemes before the anchor component sees
+// them. Keep URLs that unambiguously name a local file so transcript citations
+// can open in Review; every other URL keeps the default safe-scheme filtering.
+const urlTransform: UrlTransform = (url, key) => {
+  if ((key === 'href' || key === 'src') && localImageFilePath(url)) return url;
+  return defaultUrlTransform(url);
+};
+
 const REMARK_PLUGINS = [remarkGfm, remarkInlineCodeRuns];
 // For text the user typed line by line (their own messages, the composer
 // preview): every Enter they pressed stays a visible break, the way GitHub
@@ -376,6 +407,7 @@ function renderMarkdownOutput(source: string, variant: MarkdownOutputVariant): R
     children: source,
     disallowedElements: variant.allowImages ? undefined : ['img'],
     remarkPlugins: variant.breaks ? REMARK_BREAKS_PLUGINS : REMARK_PLUGINS,
+    urlTransform,
     components: variant.specMode ? SPEC_COMPONENTS : CHAT_COMPONENTS,
   });
 }

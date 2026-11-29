@@ -7,6 +7,10 @@
 // Review opens whole files, so the suffix is trimmed off the path.
 const LINE_SUFFIX = /:\d+(?::\d+)?$/;
 
+export function stripFileLineSuffix(path: string): string {
+  return path.replace(LINE_SUFFIX, '');
+}
+
 // Whitespace other than a plain space, plus shell and code punctuation: a
 // command, a call, or a glob. A plain space is judged by where it falls, and a
 // backslash is turned into a separator before this runs.
@@ -202,7 +206,7 @@ export function repoPathInProse(text: string): string | null {
   // A Windows mention names the same file; Review compares normalized paths.
   const mention = text.trim().replaceAll('\\', '/');
   if (!couldBeAPath(mention)) return null;
-  const path = mention.replace(LINE_SUFFIX, '');
+  const path = stripFileLineSuffix(mention);
   const drive = DRIVE_LETTER.exec(path)?.[0] ?? '';
   const body = path.slice(drive.length);
   if (!body || body.endsWith('/') || body.includes(':')) return null;
