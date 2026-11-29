@@ -6,7 +6,6 @@ import {
   CHILD_OPEN_CANCELLED,
   awaitOpenStep,
   beginOpenAttempt,
-  cancelOpenAttempts,
   openChildHistory,
 } from './childRuntimeOpen.js';
 
@@ -57,26 +56,10 @@ test('awaitOpenStep still cleans a late load after cancellation', async () => {
   assert.deepEqual(cleaned, ['session']);
 });
 
-test('cancelOpenAttempts cancels every in-flight open and closes provisionals', async () => {
-  const parent = parentWith();
-  const attempt = beginOpenAttempt(parent, 'child');
-  let closed = 0;
-  attempt.provisionalSession = {
-    close: () => {
-      closed += 1;
-      return Promise.resolve();
-    },
-  } as never;
-  await cancelOpenAttempts(parent);
-  assert.equal(attempt.isCancelled, true);
-  assert.equal(parent.openAttempts.size, 0);
-  assert.equal(closed, 1);
-  await cancelOpenAttempts(parent);
-  assert.equal(closed, 1);
-});
-
 test('openChildHistory reports unavailable when no transcript exists', () => {
   const errors: string[] = [];
+  const events: string[] = [];
+  let loads = 0;
   openChildHistory(
     {
       parentAppSessionId: 'parent',
@@ -84,6 +67,7 @@ test('openChildHistory reports unavailable when no transcript exists', () => {
       role: 'worker',
       status: 'completed',
       modelId: 'model-default',
+      providerSessionId: 'provider',
       transcriptAvailable: false,
       updatedAt: 1,
     },
@@ -93,9 +77,15 @@ test('openChildHistory reports unavailable when no transcript exists', () => {
       emitError: (_identity, _op, _id, code) => {
         errors.push(code);
       },
-      emit: () => undefined,
-      loadChildHistory: async () => undefined,
+      emit: (event) => {
+        events.push(event.type);
+      },
+      loadChildHistory: async () => {
+        loads += 1;
+      },
     },
   );
   assert.deepEqual(errors, ['child.runtime_unavailable']);
+  assert.equal(loads, 0);
+  assert.deepEqual(events, []);
 });

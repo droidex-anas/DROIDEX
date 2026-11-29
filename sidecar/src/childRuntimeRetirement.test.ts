@@ -101,8 +101,8 @@ const openAttempt = {
   isCancelled: false,
 };
 
-test('idle children retire oldest first, and one without a runtime, mid-open, or under a closing parent is skipped', () => {
-  const idle = parentOf(liveChild('older', 1_000), liveChild('newer', 4_000));
+test('idle children use the earliest deadline, and one without a runtime, mid-open, or under a closing parent is skipped', () => {
+  const idle = parentOf(liveChild('newer', 4_000), liveChild('older', 1_000));
   assert.equal(nextChildRuntimeRetirementAt([idle], IDLE_MS, nothingUndelivered), 1_000 + IDLE_MS);
   assert.deepEqual(retirableIds(idle, 1_000 + IDLE_MS), ['older']);
   assert.equal(nextChildRuntimeRetirementAt([parentOf()], IDLE_MS, nothingUndelivered), undefined);

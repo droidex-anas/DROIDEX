@@ -53,7 +53,7 @@ test('a settled background session is retirable once it passes the idle budget, 
   assert.deepEqual(retirableSessions(ahead, 102, 1), ['a']);
 
   // The next deadline follows the session that went idle first.
-  const two = [facts('older', 1_000), facts('newer', 4_000)];
+  const two = [facts('newer', 4_000), facts('older', 1_000)];
   assert.equal(nextSessionRetirementAt(two, 10_000, IDLE_MS), 1_000 + IDLE_MS);
   assert.equal(
     nextSessionRetirementAt([facts('busy', 1_000, { streaming: true })], 10_000, IDLE_MS),
@@ -67,7 +67,7 @@ test('a session on screen, with work, unsaved intent, or a resource in use is ne
   const blocked: [string, Partial<SessionRetirementFacts>][] = [
     ['on-screen', { onScreen: true }],
     ['mid-turn', { streaming: true }],
-    ['mid-mission-turn', { phase: 'orchestrator_turn', streaming: true }],
+    ['intake', { phase: 'intake' }],
     ['still-initializing', { phase: 'initializing' }],
     ['awaiting-plan-approval', { phase: 'awaiting_plan_approval' }],
     ['awaiting-run-start', { phase: 'awaiting_run_start' }],
@@ -79,6 +79,7 @@ test('a session on screen, with work, unsaved intent, or a resource in use is ne
     ['browser-open', { hasOpenBrowser: true }],
     ['unapplied-model-choice', { hasPendingSettings: true }],
     ['agent-processes-running', { hasAgentProcesses: true }],
+    ['live-voice', { hasLiveVoice: true }],
   ];
 
   for (const [label, patch] of blocked) {

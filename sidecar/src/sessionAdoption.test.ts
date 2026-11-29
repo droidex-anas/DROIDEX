@@ -11,7 +11,7 @@ import {
   type LiveChildIdentity,
   type LiveSessionIdentity,
 } from './liveRuntimeJournal.js';
-import { RESTART_CONTINUE_PROMPT, SessionAdoption } from './sessionAdoption.js';
+import { SessionAdoption } from './sessionAdoption.js';
 import { SESSION_RUNTIME_IDLE_RETIREMENT_MS } from './sessionRuntimeRetirement.js';
 import type { SessionSummary } from '@droidex/protocol';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
@@ -306,7 +306,11 @@ test('a resumed session continues only a turn that was streaming, without a noti
     assert.ok(isLive, 'the settled runtime is resumed rather than retired');
     assert.deepEqual(
       continued,
-      streaming ? [`app-2: ${RESTART_CONTINUE_PROMPT}`] : [],
+      streaming
+        ? [
+            'app-2: <system-notification>DROIDEX restarted while you were working. Continue from where you stopped; your worktree and history are intact.</system-notification>',
+          ]
+        : [],
       String(streaming),
     );
     assert.deepEqual(result.interrupted, []);
