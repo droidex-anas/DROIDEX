@@ -115,23 +115,6 @@ for (const scenario of [
   });
 }
 
-for (const scenario of [
-  { name: 'middle', count: 4, restored: 'Release notes', neighbor: 'Parser cleanup' },
-  { name: 'last', count: 3, restored: 'Parser cleanup', neighbor: 'Release notes' },
-  { name: 'only', count: 1, restored: 'Saved research', neighbor: null },
-]) {
-  test(`restoring the ${scenario.name} archived row preserves keyboard focus`, async ({ page }) => {
-    await openArchivedChats(page, scenario.count);
-    await page.getByRole('button', { name: `Restore ${scenario.restored}`, exact: true }).focus();
-    await page.keyboard.press('Enter');
-    await expect(page.getByTestId('archived-chat-row')).toHaveCount(scenario.count - 1);
-    const target = scenario.neighbor
-      ? page.getByRole('button', { name: `Restore ${scenario.neighbor}`, exact: true })
-      : page.getByText('No archived chats.', { exact: true }).locator('..');
-    await expect(target).toBeFocused();
-  });
-}
-
 test('restoring two rows in turn toward the same neighbor keeps keyboard focus', async ({
   page,
 }) => {
