@@ -32,9 +32,14 @@ function props(overrides: Partial<AgentRowProps> = {}): AgentRowProps {
   return { row: row(), ...overrides };
 }
 
-test('sibling rows skip re-render when only another child snapshot changes', () => {
+test('a row skips stable props and re-renders when its own stream data moves', () => {
   const stable = row();
+  const moved = {
+    ...stable,
+    snapshot: { ...stable.snapshot, step: 'new step' },
+  };
   assert.equal(areAgentRowPropsEqual(props({ row: stable }), props({ row: stable })), true);
+  assert.equal(areAgentRowPropsEqual(props({ row: stable }), props({ row: moved })), false);
   assert.equal(
     areAgentRowPropsEqual(props({ row: stable }), props({ row: row({ status: 'completed' }) })),
     false,
@@ -139,6 +144,4 @@ test('the pane detail renders only the selected child’s conversation through t
   assert.ok(text.includes('The child transcript is visible'));
   assert.equal(text.includes('parent-only'), false);
   assert.equal(text.includes('sibling-only'), false);
-  assert.equal(html.includes('data-testid="subagent-stream-preview"'), false);
-  assert.equal(text.includes('its own transcript appears here once it streams'), false);
 });

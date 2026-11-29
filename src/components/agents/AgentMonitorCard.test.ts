@@ -102,21 +102,18 @@ const waveToolUseIds = (items: ReturnType<typeof buildFeed>) =>
     item.type === 'child_sessions' ? [item.events.map((e) => e.toolUseId)] : [],
   );
 
-test('child state alone decides whether a settled wave stays live', () => {
-  const running = cardText({
-    sessions: [childSession('runner', 't1', 'running')],
-    models: [],
-    live: false,
-  });
-  assert.ok(running.includes('Working'));
-  assert.ok(!running.includes('0 of 1 agents finished'));
-
-  const paused = cardText({
-    sessions: [childSession('paused', 't1', 'paused')],
-    models: [],
-    live: false,
-  });
+test('a paused child does not keep a settled wave open on its own', () => {
+  const html = renderToStaticMarkup(
+    createElement(AgentMonitorCard, {
+      sessions: [childSession('paused', 't1', 'paused')],
+      models: [],
+      live: false,
+    }),
+  );
+  const paused = textOf(html);
+  assert.ok(paused.includes('Awaiting approval'));
   assert.ok(!paused.includes('Working'));
+  assert.equal(html.includes('data-testid="agent-row"'), false);
 });
 
 test('the collapsed card counts agents by their own status, with a completion summary', () => {
@@ -230,15 +227,20 @@ test('two in-flight waves render two docks, each scoped to its own agents', () =
     assistantMsg('first wave running'),
     spawn('t2', 'worker'),
   ];
-  const text = textOf(feedHtml(events, monitorData));
+  const html = feedHtml(events, monitorData);
+  const text = textOf(html);
   assert.equal(text.match(/Agents/g)?.length, 2);
-  // Wave 1 holds only the running explorer; wave 2 only the completed worker.
-  // A live wave opens, so its count pills have already become row pills.
-  assert.ok(text.includes('Running'));
-  assert.ok(text.includes('1 Done'));
-  // The header summarizes completion; the pills carry the status breakdown.
-  assert.ok(text.includes('Finished'));
-  assert.ok(text.includes('Working'));
+  // If wave one scooped up both sessions, its open row list would mount the
+  // completed worker too. It mounts only its own running explorer.
+  assert.equal((html.match(/data-testid="agent-row"/g) ?? []).length, 1);
+  assert.match(html, /data-child-key="explorer"/);
+
+  const firstCard = text.slice(text.indexOf('Agents'), text.indexOf('first wave running'));
+  const secondCard = text.slice(text.indexOf('first wave running'));
+  assert.ok(firstCard.includes('Running'));
+  assert.ok(!firstCard.includes('1 Done'));
+  assert.ok(secondCard.includes('Finished'));
+  assert.ok(secondCard.includes('1 Done'));
 });
 
 test('an unresolved wave reads as starting without inferred progress', () => {
@@ -273,7 +275,7 @@ test('an unresolved wave reads as starting without inferred progress', () => {
     ),
   );
   assert.ok(followed.includes('Starting'));
-  assert.ok(!followed.includes('Never started'));
+  assert.ok(followed.includes('data-testid="agent-row"'));
 
   // A queued child is known to be waiting its turn, so it says Queued instead.
   const queued = cardText({

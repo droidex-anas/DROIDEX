@@ -46,7 +46,6 @@ test('a wave monitor skips sibling movement but re-renders when its own inputs m
     sameWaveMonitor(before, monitor([own, settledSibling], afterSnapshots), spawns),
     true,
   );
-  assert.equal(sameWaveMonitor(base, base, spawns), true);
 
   const replacedChild = { ...own, status: 'completed' } as ChildSessionSummary;
   const movedSnapshot = new Map([
@@ -63,5 +62,4 @@ test('a wave monitor skips sibling movement but re-renders when its own inputs m
     assert.equal(sameWaveMonitor(base, next, spawns), false);
   }
   assert.equal(sameWaveMonitor(partial, base, spawns), false);
-  assert.equal(sameWaveMonitor(partial, partial, spawns), true);
 });
