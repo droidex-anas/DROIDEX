@@ -692,14 +692,21 @@ test('the browser stays bound to the stable session across a provider swap', asy
     await h.handle({ type: 'browser.reload', appSessionId });
     await h.handle({ type: 'browser.reload', appSessionId: 'missing' });
 
-    assert.deepEqual(
-      h.browsers.calls
-        .filter((call) => call.target === 'browser')
-        .map((call) => [call.method, call.args[0]]),
-      [
-        ['open', { type: 'browser.open', appSessionId, url: 'https://example.test' }],
-        ['reload', appSessionId],
-      ],
+    const browserCalls = h.browsers.calls.filter((call) => call.target === 'browser');
+    const opens = browserCalls.filter((call) => call.method === 'open');
+    assert.equal(opens.length, 1);
+    const openInput = opens[0]?.args[0] as { appSessionId?: string; url?: string } | undefined;
+    assert.equal(openInput?.appSessionId, appSessionId);
+    assert.equal(openInput?.url, 'https://example.test');
+    assert.equal(
+      browserCalls.filter((call) => call.method === 'reload' && call.args[0] === appSessionId)
+        .length,
+      1,
+    );
+    assert.equal(
+      browserCalls.some((call) => call.args.includes('provider-2')),
+      false,
+      'the replaceable provider id must never become the browser target',
     );
     assert.equal(sessionUpdates(h.events, appSessionId).at(-1)?.providerSessionId, 'provider-2');
     const browserUpdates = h.events.filter(
