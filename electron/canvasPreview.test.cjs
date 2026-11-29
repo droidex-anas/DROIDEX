@@ -375,12 +375,23 @@ test('a guest that goes away releases its probe timers', () => {
 });
 
 test('the intermediate measures its message cap in bytes', () => {
-  const document = canvasPreviewDocument();
+  const { preview, reply } = runIntermediate();
 
-  // A code-unit cap would accept four times the bytes it names.
-  assert.match(document, /new TextEncoder\(\)/);
-  assert.match(document, /bytes\(encoded\) > 4096/);
-  assert.equal(/encoded\.length >/.test(document), false);
+  // 1,100 astral characters are about 2,200 UTF-16 code units but 4,400 bytes.
+  // A code-unit cap would accept this diagnostics event; the byte cap drops it.
+  reply({
+    event: 'diagnostics',
+    diagnostics: [{ code: 'preview_error', message: '😀'.repeat(1_100) }],
+  });
+
+  assert.deepEqual(JSON.parse(preview.drain()), {
+    nonce: 'a'.repeat(32),
+    designId: 'dsg_01',
+    revisionId: 'rev_01',
+    generation: 1,
+    events: [],
+    dropped: 1,
+  });
 });
 
 /**
