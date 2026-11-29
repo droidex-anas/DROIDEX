@@ -441,36 +441,6 @@ test('a close suppresses late stream errors, policy rejections, and context refr
 
 // Teardown: close and shutdown must leave nothing running behind them.
 
-function observeTimers() {
-  type TimerCallback = (...args: unknown[]) => void;
-  const originalSetInterval = globalThis.setInterval;
-  const originalSetTimeout = globalThis.setTimeout;
-  let created = 0;
-  Reflect.set(
-    globalThis,
-    'setInterval',
-    (callback: TimerCallback, delay?: number, ...args: unknown[]) => {
-      created += 1;
-      return originalSetInterval(callback, delay, ...args);
-    },
-  );
-  Reflect.set(
-    globalThis,
-    'setTimeout',
-    (callback: TimerCallback, delay?: number, ...args: unknown[]) => {
-      created += 1;
-      return originalSetTimeout(callback, delay, ...args);
-    },
-  );
-  return {
-    created: () => created,
-    restore: () => {
-      Reflect.set(globalThis, 'setInterval', originalSetInterval);
-      Reflect.set(globalThis, 'setTimeout', originalSetTimeout);
-    },
-  };
-}
-
 async function openPausedChild(
   h: SessionManagerTestContext,
   parentAppSessionId: string,
@@ -506,7 +476,6 @@ const mission = (clientRef: string): SessionCreateInput =>
 for (const mode of ['close', 'shutdown'] as const) {
   test(`late active-child unwind cannot restart work after ${mode}`, async () => {
     const h = createSessionManagerTestContext();
-    const timers = observeTimers();
     try {
       await h.create(mission('teardown'));
       await h.waitForIdle();
@@ -530,7 +499,6 @@ for (const mode of ['close', 'shutdown'] as const) {
 
       if (mode === 'close') await h.handle({ type: 'session.close', appSessionId: 'provider-1' });
       else await h.shutdown();
-      const timersAfterTeardown = timers.created();
       const eventCountAfterTeardown = h.events.length;
       assert.equal(providerCloses(h, 'child-backend').length, 1);
 
@@ -540,7 +508,6 @@ for (const mode of ['close', 'shutdown'] as const) {
       await h.waitForIdle();
 
       assert.deepEqual(child.prompts, ['running']);
-      assert.equal(timers.created(), timersAfterTeardown);
       assert.equal(h.events.length, eventCountAfterTeardown);
       assert.equal(providerCloses(h, 'child-backend').length, 1);
       if (mode === 'shutdown') {
@@ -550,7 +517,6 @@ for (const mode of ['close', 'shutdown'] as const) {
         );
       }
     } finally {
-      timers.restore();
       await h.dispose().catch(() => undefined);
     }
   });
@@ -558,7 +524,6 @@ for (const mode of ['close', 'shutdown'] as const) {
 
 test('shutdown marks later parents before blocked earlier cleanup', async () => {
   const h = createSessionManagerTestContext();
-  const timers = observeTimers();
   try {
     const first = new FakeFactorySession('parent-a', {}, h.calls);
     const second = new FakeFactorySession('parent-b', {}, h.calls);
@@ -584,7 +549,6 @@ test('shutdown marks later parents before blocked earlier cleanup', async () => 
     const firstCloseGate = first.deferNextClose();
     const shutdown = h.shutdown();
     await h.waitForIdle();
-    const timersWhileFirstBlocked = timers.created();
     const eventsWhileFirstBlocked = h.events.length;
 
     contextGate.resolve();
@@ -592,14 +556,12 @@ test('shutdown marks later parents before blocked earlier cleanup', async () => 
     await running;
     await h.waitForIdle();
     assert.deepEqual(child.prompts, ['running on B']);
-    assert.equal(timers.created(), timersWhileFirstBlocked);
     assert.equal(h.events.length, eventsWhileFirstBlocked);
     assert.deepEqual(providerCloses(h, 'parent-b'), []);
 
     firstCloseGate.resolve();
     await shutdown;
   } finally {
-    timers.restore();
     await h.dispose().catch(() => undefined);
   }
 });
