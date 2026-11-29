@@ -32,54 +32,36 @@ function snapshotMap(children: ChildSessionSummary[]): AgentMonitorData['snapsho
 
 const spawns = [{ toolUseId: 'tu-a', id: 'spawn-a', ts: 1 }];
 
-test('a wave monitor compares equal when only sibling waves moved', () => {
+test('a wave monitor skips sibling movement but re-renders when its own inputs move', () => {
   const own = child('child-a', 'tu-a');
   const sibling = child('child-b', 'tu-b');
+  const base = monitor([own], snapshotMap([own]));
   const before = monitor([own, sibling], snapshotMap([own, sibling]));
   const settledSibling = { ...sibling, status: 'completed' } as ChildSessionSummary;
-  // Production snapshot maps are structurally shared: an unchanged child keeps
-  // its prior entry object. Reuse own's entry the way the projection would.
   const afterSnapshots = new Map([
     [own.childSessionId, before.snapshots?.get(own.childSessionId)],
     [settledSibling.childSessionId, childStreamSnapshot(settledSibling, undefined)],
   ]) as AgentMonitorData['snapshots'];
-  const after = monitor([own, settledSibling], afterSnapshots);
-
-  assert.equal(sameWaveMonitor(before, after, spawns), true);
-});
-
-test('a wave monitor re-renders when its own spawn data moves', () => {
-  const own = child('child-a', 'tu-a');
-  const base = monitor([own], snapshotMap([own]));
+  assert.equal(
+    sameWaveMonitor(before, monitor([own, settledSibling], afterSnapshots), spawns),
+    true,
+  );
+  assert.equal(sameWaveMonitor(base, base, spawns), true);
 
   const replacedChild = { ...own, status: 'completed' } as ChildSessionSummary;
-  assert.equal(
-    sameWaveMonitor(base, monitor([replacedChild], snapshotMap([replacedChild])), spawns),
-    false,
-  );
-
   const movedSnapshot = new Map([
     [own.childSessionId, { ...childStreamSnapshot(own, undefined), step: 'new step' }],
   ]);
-  assert.equal(
-    sameWaveMonitor(base, monitor([own], movedSnapshot as AgentMonitorData['snapshots']), spawns),
-    false,
-  );
-
-  assert.equal(sameWaveMonitor(base, monitor([], snapshotMap([])), spawns), false);
-  assert.equal(
-    sameWaveMonitor(base, monitor([own], snapshotMap([own]), [{}] as never), spawns),
-    false,
-  );
-});
-
-test('a missing snapshot entry never compares equal — the fallback sees live activity', () => {
-  const own = child('child-a', 'tu-a');
-  const full = monitor([own], snapshotMap([own]));
   const partial = monitor([own], new Map());
-
-  assert.equal(sameWaveMonitor(full, partial, spawns), false);
-  assert.equal(sameWaveMonitor(partial, full, spawns), false);
+  for (const next of [
+    monitor([replacedChild], snapshotMap([replacedChild])),
+    monitor([own], movedSnapshot as AgentMonitorData['snapshots']),
+    monitor([], snapshotMap([])),
+    monitor([own], snapshotMap([own]), [{}] as never),
+    partial,
+  ]) {
+    assert.equal(sameWaveMonitor(base, next, spawns), false);
+  }
+  assert.equal(sameWaveMonitor(partial, base, spawns), false);
   assert.equal(sameWaveMonitor(partial, partial, spawns), true);
-  assert.equal(sameWaveMonitor(full, full, spawns), true);
 });

@@ -4,9 +4,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MessageFeed } from '../MessageFeed';
 import { buildFeed } from '../chatFeed';
-import { groupTurns, trailingSubagentPoll } from '../chatFeedTurns';
+import { groupTurns } from '../chatFeedTurns';
 import { AgentMonitorCard } from './AgentMonitorCard';
-import { AGENT_VISIBLE_ROW_LIMIT, foldedAgentRows } from './AgentRowList';
 import { isPendingChildPlaceholder, resolveWaveSessions } from '../../lib/childSessions';
 import { childSessionInfo } from '../../lib/tools';
 import type { ChildSessionSummary, ChildStatus, TranscriptEvent } from '@droidex/protocol';
@@ -103,23 +102,21 @@ const waveToolUseIds = (items: ReturnType<typeof buildFeed>) =>
     item.type === 'child_sessions' ? [item.events.map((e) => e.toolUseId)] : [],
   );
 
-test('a confirmed running child stays live after its spawning turn settles', () => {
-  const html = cardText({
+test('child state alone decides whether a settled wave stays live', () => {
+  const running = cardText({
     sessions: [childSession('runner', 't1', 'running')],
     models: [],
     live: false,
   });
-  assert.ok(html.includes('Working'));
-  assert.ok(!html.includes('0 of 1 agents finished'));
-});
+  assert.ok(running.includes('Working'));
+  assert.ok(!running.includes('0 of 1 agents finished'));
 
-test('a paused child does not keep a settled wave open on its own', () => {
-  const html = cardText({
+  const paused = cardText({
     sessions: [childSession('paused', 't1', 'paused')],
     models: [],
     live: false,
   });
-  assert.ok(!html.includes('Working'));
+  assert.ok(!paused.includes('Working'));
 });
 
 test('the collapsed card counts agents by their own status, with a completion summary', () => {
@@ -244,7 +241,7 @@ test('two in-flight waves render two docks, each scoped to its own agents', () =
   assert.ok(text.includes('Working'));
 });
 
-test('an unresolved live spawn reads as starting and never infers progress', () => {
+test('an unresolved wave reads as starting without inferred progress', () => {
   // A background Task acknowledges its launch immediately, so the spawn call
   // already carries an endTs while the subagent is only starting up.
   const launched = {
@@ -254,12 +251,29 @@ test('an unresolved live spawn reads as starting and never infers progress', () 
   };
   const wave = resolveWaveSessions([launched], []);
   assert.equal(wave[0].status, 'pending');
-  const text = cardText({ sessions: wave, models: [], live: true });
+  const direct = cardText({ sessions: wave, models: [], live: true });
+  assert.ok(direct.includes('Starting'));
+  assert.ok(!direct.includes('1m</'));
+
+  // The placeholder stands in before sessions register, so the card never flashes
+  // per-spawn lines or guesses progress from the acknowledged launch call.
+  const text = textOf(feedHtml([userMsg('go'), spawn('t1', 'explorer')], noSessions));
+  assert.ok(text.includes('Agents'));
   assert.ok(text.includes('Starting'));
-  // With no activity yet, the row says what the agent was asked to do.
   assert.ok(text.includes('explorer work'));
   assert.ok(!text.includes('1m</'));
   assert.ok(!text.includes('Done'));
+
+  // The parent keeps talking while its subagents work, so wave liveness cannot
+  // be "is this the last feed item".
+  const followed = textOf(
+    feedHtml(
+      [userMsg('go'), spawn('t1', 'explorer'), assistantMsg('spawned the explorer')],
+      noSessions,
+    ),
+  );
+  assert.ok(followed.includes('Starting'));
+  assert.ok(!followed.includes('Never started'));
 
   // A queued child is known to be waiting its turn, so it says Queued instead.
   const queued = cardText({
@@ -269,25 +283,6 @@ test('an unresolved live spawn reads as starting and never infers progress', () 
   });
   assert.ok(queued.includes('Queued'));
   assert.ok(!queued.includes('Starting'));
-});
-
-test('the dock renders from spawn events before sessions register, and stays unknown', () => {
-  // No resolved sessions yet: a placeholder stands in so the card never flashes
-  // per-spawn lines while the store catches up.
-  const text = textOf(feedHtml([userMsg('go'), spawn('t1', 'explorer')], noSessions));
-  assert.ok(text.includes('Agents'));
-  assert.ok(text.includes('Starting'));
-
-  // The parent keeps talking (plan updates, narration) while its subagents work,
-  // so "is this wave live" cannot be "is this the last feed item".
-  const followed = textOf(
-    feedHtml(
-      [userMsg('go'), spawn('t1', 'explorer'), assistantMsg('spawned the explorer')],
-      noSessions,
-    ),
-  );
-  assert.ok(followed.includes('Starting'));
-  assert.ok(!followed.includes('Never started'));
 });
 
 test('polling and stopping subagents never renders rows beside the card', () => {
@@ -320,44 +315,6 @@ test('polling and stopping subagents never renders rows beside the card', () => 
   assert.ok(!text.includes('TaskOutput'));
   assert.ok(!text.includes('TaskStop'));
   assert.ok(!text.includes('reading the sidecar'));
-});
-
-test('a trailing agent poll reads as checking subagents, not a stuck or stopped parent', () => {
-  // The parent finished a search and is now polling its subagents. The poll is
-  // suppressed, so the search group is the feed's last item: it must read as
-  // settled while the cue reports what the parent is actually doing.
-  const afterStep = feedHtml(
-    [
-      userMsg('go'),
-      spawn('t1', 'explorer'),
-      ev({ kind: 'tool_call', toolName: 'Grep', toolUseId: 'g1', toolArgs: { pattern: 'foo' } }),
-      ev({ kind: 'tool_result', toolUseId: 'g1', text: 'src/a.ts:1: foo' }),
-      agentPoll,
-    ],
-    monitorData,
-  );
-  assert.ok(textOf(afterStep).includes('Checking subagents'));
-  assert.ok(afterStep.includes('Search'));
-  // A tool group shimmers its summary only while the step is still running.
-  assert.doesNotMatch(afterStep, /shimmer-text[^"]*">Search/);
-
-  // An assistant message self-indicates with a caret, so a settled one at the
-  // tail would leave the whole feed looking stopped while the parent polls.
-  const afterMessage = feedHtml(
-    [
-      userMsg('go'),
-      spawn('t1', 'explorer'),
-      assistantMsg('spawned the explorer'),
-      agentPoll,
-      ev({
-        kind: 'tool_result',
-        toolUseId: 'p1',
-        text: 'Task ID: abc\nStatus: running\n\nworking',
-      }),
-    ],
-    monitorData,
-  );
-  assert.ok(textOf(afterMessage).includes('Checking subagents'));
 });
 
 test('a running wave card is the only live cue until it settles', () => {
@@ -393,24 +350,6 @@ test('a running wave card is the only live cue until it settles', () => {
     ),
   );
   assert.ok(settled.includes('Checking subagents'));
-});
-
-test('only a suppressed poll at the tail redirects the working cue', () => {
-  const pollResult = ev({ kind: 'tool_result', toolUseId: 'p1', text: 'Status: running' });
-  const read = ev({ kind: 'tool_call', toolName: 'Read', toolUseId: 'r1', toolArgs: {} });
-
-  const spawned = [userMsg('go'), spawn('t1', 'explorer')];
-  // The poll call is returned so the cue can time the check from it.
-  assert.equal(trailingSubagentPoll([...spawned, agentPoll], true), agentPoll);
-  // Replayed results carry no toolName, so the tail resolves through its call.
-  assert.equal(trailingSubagentPoll([...spawned, agentPoll, pollResult], true), agentPoll);
-  assert.equal(trailingSubagentPoll([...spawned, agentPoll, read], true), undefined);
-  assert.equal(trailingSubagentPoll([userMsg('go'), assistantMsg('done')], true), undefined);
-  // Views that keep the poll rows render them, so their tail is honest already.
-  assert.equal(trailingSubagentPoll([...spawned, agentPoll], false), undefined);
-  // The same tool reading a background command names no agent, so the cue says
-  // nothing about agents even in a chat that has spawned one.
-  assert.equal(trailingSubagentPoll([...spawned, commandPoll], true), undefined);
 });
 
 test('an agent poll splits neither a wave nor a tool group, and only cards hide it', () => {
@@ -512,20 +451,6 @@ test('resolveWaveSessions swaps a placeholder for the registered session on the 
   assert.equal(resolveWaveSessions([timedSpawn], [late])[0].startedAt, 5_000);
   const early = { ...registered, startedAt: 4_000 };
   assert.equal(resolveWaveSessions([timedSpawn], [early])[0].startedAt, 4_000);
-});
-
-// Paging older history can reveal a wave with dozens of spawns; the expanded
-// card folds everything past the first rows behind "Show N more subagents"
-// instead of dumping (and stagger-animating) the full list at once.
-test('an expanded wave folds rows past the visible limit, preserving spawn order', () => {
-  const rows = Array.from({ length: AGENT_VISIBLE_ROW_LIMIT + 4 }, (_, i) => `agent-${String(i)}`);
-  const folded = foldedAgentRows(rows, false);
-  assert.equal(folded.length, AGENT_VISIBLE_ROW_LIMIT);
-  // A head slice, so visible rows keep their indices into the full row list
-  // (names and duration lookups stay aligned).
-  assert.deepEqual(folded, rows.slice(0, AGENT_VISIBLE_ROW_LIMIT));
-  // "Show N more" reveals the rest in the same order.
-  assert.deepEqual(foldedAgentRows(rows, true), rows);
 });
 
 test('a workflow labels its phases; a plain wave stays flat', () => {

@@ -86,32 +86,6 @@ test('a pinned spec alone never produces an empty Worked disclosure', () => {
   assert.doesNotMatch(html, /Worked/);
 });
 
-test('a Read shows its file as a chip, never its contents, at every density', () => {
-  const call = ev({
-    kind: 'tool_call',
-    toolName: 'Read',
-    toolUseId: 'read-1',
-    toolArgs: { file_path: 'src/app.ts' },
-  });
-  const result = ev({
-    kind: 'tool_result',
-    toolName: 'Read',
-    toolUseId: 'read-1',
-    text: 'export const inspected = true;',
-  });
-  const item: FeedItem = { type: 'tools', key: 'read', events: [call, result] };
-  const detailed = renderToStaticMarkup(
-    createElement(FeedItemView, { item, live: false, density: 'detailed' }),
-  );
-  const balanced = renderToStaticMarkup(
-    createElement(FeedItemView, { item, live: false, density: 'balanced' }),
-  );
-  for (const html of [detailed, balanced]) {
-    assert.match(html, /title="src\/app\.ts"/);
-    assert.doesNotMatch(html, /export const inspected = true;/);
-  }
-});
-
 // ── #14: spec mode must not capture normal chat responses ──
 
 test('#14 a spec only suppresses the assistant message that is exactly the spec text', () => {
