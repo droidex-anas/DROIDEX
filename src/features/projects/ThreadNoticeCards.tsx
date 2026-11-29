@@ -157,7 +157,6 @@ function AgentMessage({
   head,
   text,
   code = false,
-  cacheId,
   testId,
   opensUnfolded = false,
   index = 0,
@@ -168,7 +167,6 @@ function AgentMessage({
   text: string;
   /** The text is a command, set in the code face. */
   code?: boolean;
-  cacheId: string;
   testId?: string;
   opensUnfolded?: boolean;
   index?: number;
