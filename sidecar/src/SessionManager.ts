@@ -375,6 +375,10 @@ export class SessionManager {
     const { DevinProvider } = await import('./providers/devin/DevinProvider.js');
     return new DevinProvider();
   });
+  private readonly opencodeProvider = new LazyProvider('opencode', async () => {
+    const { OpenCodeProvider } = await import('./providers/opencode/OpenCodeProvider.js');
+    return new OpenCodeProvider();
+  });
   private readonly accountUsage = new AccountUsage({
     // A chat that has begun closing still holds a connection, but not for long.
     liveSession: (provider) =>
@@ -424,6 +428,11 @@ export class SessionManager {
             this.devinProvider.kind,
             (signal, publish, publishModels) =>
               this.devinProvider.probe(signal, publish, publishModels),
+          ],
+          [
+            this.opencodeProvider.kind,
+            (signal, publish, publishModels) =>
+              this.opencodeProvider.probe(signal, publish, publishModels),
           ],
         ]),
       () => {
@@ -2291,6 +2300,8 @@ export class SessionManager {
         return this.codexProvider;
       case 'devin':
         return this.devinProvider;
+      case 'opencode':
+        return this.opencodeProvider;
     }
   }
 

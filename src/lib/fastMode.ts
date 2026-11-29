@@ -7,9 +7,9 @@ import type { ModelInfo, ProviderKind } from '@droidex/protocol';
 export const FAST_MODE_LABEL = 'Fast mode';
 export const FAST_MODE_HINT = '1.5x speed · Uses your limits faster';
 
-/** Droid and Devin have no separate fast-mode toggle. */
+/** Claude Code and Codex are the harnesses with a separate fast-mode toggle. */
 export function offersFastMode(provider: ProviderKind | undefined): boolean {
-  return provider !== 'droid' && provider !== 'devin';
+  return provider === 'claude' || provider === 'codex';
 }
 
 /**

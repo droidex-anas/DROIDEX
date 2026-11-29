@@ -9,6 +9,7 @@ const SHORT_LABELS: Record<ProviderKind, string> = {
   claude: 'Claude',
   codex: 'Codex',
   devin: 'Devin',
+  opencode: 'OpenCode',
 };
 
 function segmentTone(selected: boolean, unavailable: boolean): string {

@@ -360,6 +360,13 @@ export class SessionLifecycle {
       }
       if (kind === 'droid' && command.fastMode !== undefined)
         throw new Error('Droid does not support fast mode.');
+      if (
+        kind !== 'droid' &&
+        kind !== 'claude' &&
+        kind !== 'codex' &&
+        command.fastMode !== undefined
+      )
+        throw new Error('Fast mode is supported only for Claude Code and Codex chats.');
       if (command.contextWindowTokens !== undefined && kind !== 'claude')
         throw new Error('Context window selection is only supported for Claude Code chats.');
       const provider = d.provider(kind);
@@ -418,7 +425,9 @@ export class SessionLifecycle {
                 compactionTokenLimit,
               }),
             }
-          : { fastMode: command.fastMode ?? false }),
+          : kind === 'claude' || kind === 'codex'
+            ? { fastMode: command.fastMode ?? false }
+            : {}),
         ...(mcp.inAppServers ? { inAppMcpServers: mcp.inAppServers } : {}),
       });
       pendingSession = providerSession;

@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import {
@@ -23,9 +23,15 @@ import type {
 import { resolveClaudePath } from './claude/claudeExecutable.js';
 import { resolveCodexPath } from './codex/codexExecutable.js';
 import { resolveDevinPath } from './devin/devinExecutable.js';
+import { resolveOpenCodePath } from './opencode/opencodeExecutable.js';
 import { childEnv } from '../childEnv.js';
 
-const HARNESS_CLI_PROVIDERS: readonly HarnessCliProvider[] = ['claude', 'codex', 'devin'];
+const HARNESS_CLI_PROVIDERS: readonly HarnessCliProvider[] = [
+  'claude',
+  'codex',
+  'devin',
+  'opencode',
+];
 const VERSION_TIMEOUT_MS = 10_000;
 
 const execFileAsync = promisify(execFile);
@@ -59,6 +65,17 @@ const INSTALLERS: Record<HarnessCliProvider, Partial<Record<InstallChannel, Shel
       ],
     },
     brew: { command: 'brew', args: ['install', '--cask', 'devin-cli'] },
+  },
+  opencode: {
+    script: {
+      command: 'sh',
+      args: [
+        '-c',
+        'f="$(mktemp)" && curl -fsSL https://opencode.ai/v2/install -o "$f" && bash "$f"; r=$?; rm -f "$f"; exit $r',
+      ],
+    },
+    brew: { command: 'brew', args: ['install', 'anomalyco/tap/opencode-v2'] },
+    npm: { command: 'npm', args: ['install', '-g', '@opencode/cli'] },
   },
 };
 
@@ -116,8 +133,13 @@ export function locateInstall(path: string, resolvedPath: string): InstalledCli 
       },
     };
   }
-  // Native installs update themselves in place.
-  return { path, source: 'native', update: { command: path, args: ['update'] } };
+  // Native installs update themselves in place. OpenCode's canonical command is
+  // `upgrade`; `update` is only its alias.
+  return {
+    path,
+    source: 'native',
+    update: { command: path, args: [basename(path) === 'opencode' ? 'upgrade' : 'update'] },
+  };
 }
 
 function resolveHarnessPath(provider: HarnessCliProvider): string | undefined {
@@ -128,6 +150,8 @@ function resolveHarnessPath(provider: HarnessCliProvider): string | undefined {
       return resolveCodexPath();
     case 'devin':
       return resolveDevinPath();
+    case 'opencode':
+      return resolveOpenCodePath();
   }
 }
 
