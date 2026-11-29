@@ -63,7 +63,7 @@ const EMPTY_STREAMING_DOCUMENT: StreamingDocument = {
   pendingKind: 'empty',
 };
 
-export function completedSourceOf(document: StreamingDocument): string {
+function completedSourceOf(document: StreamingDocument): string {
   let source = '';
   for (const block of document.completedBlocks) source += block.source;
   return source;
@@ -130,7 +130,7 @@ function absorbLeadingBlanks(
   };
 }
 
-export function freezeCompletedPrefix(source: string, idOffset = 0): StreamingDocument {
+function freezeCompletedPrefix(source: string, idOffset = 0): StreamingDocument {
   if (source.length === 0) return EMPTY_STREAMING_DOCUMENT;
   const lines = iterateLines(source);
   const blocks: StreamingBlock[] = [];
