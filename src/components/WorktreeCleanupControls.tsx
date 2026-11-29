@@ -1,13 +1,8 @@
 import { useRef, useState } from 'react';
 import { Trash } from '@droidex/icons';
-import { isWorktreeInUse, worktreeName } from '../lib/git';
+import { worktreeName } from '../lib/git';
 import { toast } from '../lib/toast';
-import {
-  removeTemporaryWorktree,
-  safeTemporaryWorktrees,
-  temporaryWorktreeIsSafe,
-  temporaryWorktreeStillEligible,
-} from '../lib/worktreeCleanup';
+import { removeTemporaryWorktree, safeTemporaryWorktrees } from '../lib/worktreeCleanup';
 import {
   temporaryWorktreeCandidates,
   type TemporaryWorktreeCandidate,
@@ -56,15 +51,6 @@ export function WorktreeCleanupControls({
     }
   };
 
-  // Re-check at the moment of deletion: a terminal or agent may have started
-  // work after the scan that opened this dialog.
-  const stillSafeAndUnused = async (candidate: TemporaryWorktreeCandidate): Promise<boolean> => {
-    const activeCwds = getSessionCwds();
-    if (isWorktreeInUse(candidate.path, activeCwds)) return false;
-    if (!(await temporaryWorktreeStillEligible(candidate, activeCwds))) return false;
-    return temporaryWorktreeIsSafe(candidate);
-  };
-
   const removeCandidates = async () => {
     const requested = candidates ?? [];
     if (requested.length === 0 || removing) return;
@@ -72,21 +58,27 @@ export function WorktreeCleanupControls({
     let removed = 0;
     let skipped = 0;
     let failed = 0;
+    let reanchorFailed = 0;
     try {
       for (const candidate of requested) {
-        if (!(await stillSafeAndUnused(candidate))) {
-          skipped += 1;
-          continue;
-        }
         const outcome = await removeTemporaryWorktree(candidate, getSessionCwds);
         if (outcome === 'removed') removed += 1;
-        else if (outcome === 'removedWithoutReanchor') failed += 1;
-        else if (outcome === 'failed') failed += 1;
+        else if (outcome === 'removedWithoutReanchor') {
+          removed += 1;
+          reanchorFailed += 1;
+        } else if (outcome === 'failed') failed += 1;
         else skipped += 1;
       }
 
       if (removed > 0) toast.success(`Deleted ${plural(removed, 'finished temporary worktree')}.`);
-      if (skipped > 0) toast.info(`${plural(skipped, 'worktree')} now has work or an active chat.`);
+      if (skipped > 0)
+        toast.info(
+          `Kept ${plural(skipped, 'worktree')}: used by an open or warm chat, no longer safe to remove, or cleanup expired. Close idle chats or try again later.`,
+        );
+      if (reanchorFailed > 0)
+        toast.error(
+          `Deleted ${plural(reanchorFailed, 'worktree')}, but linked chat folders could not be updated. Choose the main checkout when reopening them.`,
+        );
       if (failed > 0) toast.error(`Could not delete ${plural(failed, 'worktree')}.`);
       setCandidates(null);
       await onComplete();

@@ -72,6 +72,10 @@ export interface ChildErrorEvent {
 // How much of the agent's work a voice session speaks while it runs.
 export type VoiceNarration = 'brief' | 'commentary';
 
+export interface WorktreeCleanupResult {
+  status: 'removed' | 'removedWithoutReanchor' | 'skipped' | 'failed';
+}
+
 export type ServerEvent =
   | CanvasEvent
   | ProjectEvent
@@ -185,10 +189,9 @@ export type ServerEvent =
       message?: string;
     }
   | {
-      type: 'sessions.worktreeRemovalPrepared';
+      type: 'sessions.worktreeRemoved';
       requestId: string;
-      ok: boolean;
-      message?: string;
+      result: WorktreeCleanupResult;
     }
   // "Copy as Markdown" reply: success and failure carry disjoint payloads.
   | {
@@ -296,7 +299,7 @@ export type ServerEvent =
     }
   | { type: 'browser.error'; appSessionId?: string; message: string };
 
-export const BRIDGE_PROTOCOL_VERSION = 10 as const;
+export const BRIDGE_PROTOCOL_VERSION = 11 as const;
 
 export interface SequencedServerEvent {
   seq: number;

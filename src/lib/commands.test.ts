@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { bridge } from './bridge';
 import {
   exportSessionMarkdown,
+  removeUnusedTemporaryWorktree,
   sendToSession,
   setBackgroundWork,
   setHistoryIndexingIdle,
@@ -200,6 +201,41 @@ test('a send carries the pinned Canvas references beside the text, and omits the
       },
       { type: 'session.send', appSessionId: 'app-1', text: 'and this' },
     ]);
+  } finally {
+    fake.restore();
+  }
+});
+
+test('temporary cleanup uses one expiring sidecar request and cancels on renderer timeout', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const fake = fakeBridge();
+  try {
+    const timedOut = removeUnusedTemporaryWorktree('/repo/wt', '/repo');
+    const request = fake.sent[0];
+    assert.ok(request?.type === 'sessions.worktreeRemoval.remove');
+    assert.equal(request.budgetMs, 10_000);
+    t.mock.timers.tick(20_000);
+    assert.equal(await timedOut, 'failed');
+    assert.deepEqual(fake.sent[1], {
+      type: 'sessions.worktreeRemoval.cancel',
+      requestId: request.requestId,
+    });
+    fake.emit({
+      type: 'sessions.worktreeRemoved',
+      requestId: request.requestId,
+      result: { status: 'removed' },
+    });
+    for (const status of ['removed', 'removedWithoutReanchor', 'skipped', 'failed'] as const) {
+      const result = removeUnusedTemporaryWorktree('/repo/wt', '/repo');
+      const command = fake.sent.at(-1);
+      assert.ok(command?.type === 'sessions.worktreeRemoval.remove');
+      fake.emit({
+        type: 'sessions.worktreeRemoved',
+        requestId: command.requestId,
+        result: { status },
+      });
+      assert.equal(await result, status);
+    }
   } finally {
     fake.restore();
   }

@@ -18,6 +18,7 @@ export function assertValidBridgeCommand(command: unknown): void {
   if ('canvasContext' in command) assertCanvasTurnContext(command.canvasContext);
   assertValidUsageRefresh(command);
   assertValidChildHistoryWatch(command);
+  assertValidWorktreeCleanup(command);
 }
 
 // Optional on a send; queue actions name the steer they are for.
@@ -107,4 +108,32 @@ function assertValidChildHistoryTarget(target: unknown): void {
     (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || limit > 1600)
   )
     throw new Error('child.watchHistory limit must be between 1 and 1600.');
+}
+
+function assertValidWorktreeCleanup(command: object): void {
+  if (
+    !('type' in command) ||
+    typeof command.type !== 'string' ||
+    !command.type.startsWith('sessions.worktreeRemoval.')
+  )
+    return;
+  if (
+    !('requestId' in command) ||
+    typeof command.requestId !== 'string' ||
+    !command.requestId ||
+    command.requestId.length > 128
+  )
+    throw new Error('Worktree cleanup needs a request ID.');
+  if (command.type !== 'sessions.worktreeRemoval.remove') return;
+  if (
+    !('fromCwd' in command) ||
+    typeof command.fromCwd !== 'string' ||
+    !('repositoryRoot' in command) ||
+    typeof command.repositoryRoot !== 'string' ||
+    !('budgetMs' in command) ||
+    typeof command.budgetMs !== 'number' ||
+    !Number.isFinite(command.budgetMs) ||
+    command.budgetMs <= 0
+  )
+    throw new Error('Worktree cleanup needs checkout, repository, and a positive time budget.');
 }

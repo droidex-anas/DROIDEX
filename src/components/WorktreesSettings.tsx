@@ -147,7 +147,10 @@ export function WorktreesSettings() {
     const requestId = ++loadRequest.current;
     setLoading(true);
     const candidates = await Promise.all(
-      state.workspaceCwds.map(async (cwd) => ({ cwd, worktrees: await getGitWorktrees(cwd) })),
+      state.workspaceCwds.map(async (cwd) => ({
+        cwd,
+        worktrees: await getGitWorktrees(cwd, { live: true }),
+      })),
     );
     const loadedRepositories = await Promise.all(
       uniqueWorktreeRepositories(candidates).map(

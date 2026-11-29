@@ -697,3 +697,28 @@ test('a prompt that lands while the runtime is being released still reaches the 
     await h.dispose();
   }
 });
+
+test('temporary cleanup releases a settled offscreen runtime while attempting removal', async () => {
+  const h = createSessionManagerTestContext();
+  try {
+    await h.create({ ...chatCommand('cleanup-release'), cwd: '/repo/wt' });
+    const created = h.events.find(
+      (event) => event.type === 'session.created' && event.clientRef === 'cleanup-release',
+    );
+    assert.ok(created?.type === 'session.created');
+    await h.waitForIdle();
+    await focusElsewhere(h);
+
+    await h.handle({
+      type: 'sessions.worktreeRemoval.remove',
+      requestId: 'cleanup-release-runtime',
+      fromCwd: '/repo/wt',
+      repositoryRoot: '/repo',
+      budgetMs: 10_000,
+    });
+
+    assert.deepEqual(providerCloses(h), [created.session.providerSessionId]);
+  } finally {
+    await h.dispose();
+  }
+});

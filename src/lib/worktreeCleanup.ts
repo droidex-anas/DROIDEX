@@ -4,13 +4,8 @@ import {
   type TemporaryWorktreeCandidate,
 } from './worktreeSettings';
 import type { GitWorktree } from '../types/vcs';
-import { prepareWorktreeRemoval, reanchorSessionsForWorktreeRemoval } from './commands';
-import {
-  getGitWorktreeCleanupSafety,
-  getGitWorktrees,
-  isWorktreeInUse,
-  removeGitWorktree,
-} from './git';
+import { removeUnusedTemporaryWorktree } from './commands';
+import { getGitWorktreeCleanupSafety, getGitWorktrees, isWorktreeInUse } from './git';
 
 const AUTOMATIC_CLEANUP_STORAGE_KEY = 'droid-worktree-automatic-cleanup-v1';
 export const AUTOMATIC_CLEANUP_PREFERENCE_CHANGED = 'droid-worktree-automatic-cleanup-changed';
@@ -87,31 +82,10 @@ export async function removeTemporaryWorktree(
   };
 
   if (!shouldContinue() || !(await stillSafeAndUnused())) return 'skipped';
-  let releaseRemovalBlock: (() => void) | undefined;
-  try {
-    // The sidecar lease drains in-flight opens, releases retirable warm
-    // runtimes, and blocks new opens until Git removal has finished.
-    releaseRemovalBlock = await prepareWorktreeRemoval(candidate.path);
-  } catch {
-    return 'skipped';
-  }
-
-  try {
-    if (!shouldContinue() || !(await stillSafeAndUnused())) return 'skipped';
-    const result = await removeGitWorktree(candidate.repositoryRoot, {
-      path: candidate.path,
-      force: false,
-    });
-    if (!result.ok) return 'failed';
-    try {
-      await reanchorSessionsForWorktreeRemoval(candidate.path, candidate.repositoryRoot);
-      return 'removed';
-    } catch {
-      return 'removedWithoutReanchor';
-    }
-  } finally {
-    releaseRemovalBlock();
-  }
+  // The sidecar rechecks Git safety and owns admission through the actual
+  // removal. A renderer suspended here carries no lease or deletion authority.
+  if (!shouldContinue() || isWorktreeInUse(candidate.path, getSessionCwds())) return 'skipped';
+  return removeUnusedTemporaryWorktree(candidate.path, candidate.repositoryRoot);
 }
 
 export async function safeTemporaryWorktrees(

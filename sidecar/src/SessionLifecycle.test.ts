@@ -484,13 +484,9 @@ test('an eager resume and immediate send share one provider load', async () => {
   assert.equal(harness.runtime.loadCalls.length, 1);
 });
 
-test('worktree reanchor admission drains pending resumes and holds new ones', async () => {
-  const h = createHarness([
-    summary('pending-resume', 'pending-provider'),
-    summary('later-resume', 'later-provider'),
-  ]);
-  queueLoad(h, 'pending-provider');
-  queueLoad(h, 'later-provider');
+test('pending resumes prevent cleanup without holding unrelated opens', async () => {
+  const h = createHarness([{ ...summary('pending', 'provider'), cwd: '/repo/wt' }]);
+  queueLoad(h, 'provider');
   let releaseLimit: (limit: number) => void = () => undefined;
   h.setCompactionLimit(
     () =>
@@ -498,40 +494,22 @@ test('worktree reanchor admission drains pending resumes and holds new ones', as
         releaseLimit = resolve;
       }),
   );
-
-  const pending = h.lifecycle.resume('pending-resume');
+  const resume = h.lifecycle.resume('pending');
   await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(h.runtime.loadCalls.length, 1);
-
-  let releaseReanchor: () => void = () => undefined;
-  const reanchored = h.lifecycle.withOpensBlocked(
-    () =>
-      new Promise<void>((resolve) => {
-        releaseReanchor = resolve;
-      }),
+  assert.equal(
+    h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {}),
+    undefined,
   );
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(h.runtime.loadCalls.length, 1, 'the pending resume must finish first');
-
+  const unrelated = h.lifecycle.reserveWorktreeRemoval('/other', () => {});
+  assert.ok(unrelated);
+  unrelated.release();
   releaseLimit(800);
-  h.setCompactionLimit(() => Promise.resolve(800));
-  await pending;
-  await new Promise<void>((resolve) => setImmediate(resolve));
-
-  const later = h.lifecycle.resume('later-resume');
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(h.runtime.loadCalls.length, 1, 'new admission waits for re-anchoring');
-
-  releaseReanchor();
-  await reanchored;
-  await later;
-  assert.equal(h.runtime.loadCalls.length, 2);
+  await resume;
 });
 
-test('worktree removal admission drains and blocks pending creates', async () => {
+test('worktree cleanup skips pending opens and yields checking ownership to new opens', async () => {
   const h = createHarness();
   queueCreate(h, 'first-create');
-  queueCreate(h, 'second-create');
   let releaseLimit: (limit: number) => void = () => undefined;
   h.setCompactionLimit(
     () =>
@@ -539,27 +517,45 @@ test('worktree removal admission drains and blocks pending creates', async () =>
         releaseLimit = resolve;
       }),
   );
-
-  const first = h.lifecycle.create(createCommand());
+  const first = h.lifecycle.create({ ...createCommand(), cwd: '/repo/wt' });
   await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(h.runtime.createCalls.length, 0);
-
-  const admissionBlock = h.lifecycle.acquireOpenAdmissionBlock();
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  const second = h.lifecycle.create(createCommand());
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(h.runtime.createCalls.length, 0);
-
+  assert.equal(
+    h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {}),
+    undefined,
+  );
+  let cancelled = false;
+  const other = h.lifecycle.reserveWorktreeRemoval('/other', () => {
+    cancelled = true;
+  });
+  assert.ok(other, 'unrelated pending opens do not prevent cleanup');
+  other.release();
   releaseLimit(800);
-  h.setCompactionLimit(() => Promise.resolve(800));
   await first;
-  await admissionBlock;
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(h.runtime.createCalls.length, 1, 'the second create waits for removal admission');
-
-  h.lifecycle.releaseOpenAdmissionBlock();
-  await second;
+  h.setCompactionLimit(() => Promise.resolve(800));
+  const reservation = h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {
+    cancelled = true;
+    reservation?.release();
+  });
+  assert.ok(reservation);
+  queueCreate(h, 'second-create');
+  await h.lifecycle.create({ ...createCommand(), cwd: '/repo/wt/nested' });
+  assert.equal(cancelled, true);
   assert.equal(h.runtime.createCalls.length, 2);
+});
+
+test('only opens in the deleting checkout are rejected until Git settles', async () => {
+  const h = createHarness([{ ...summary('resume', 'resume-provider'), cwd: '/repo/wt' }]);
+  const reservation = h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {});
+  assert.ok(reservation);
+  reservation.commit();
+  queueLoad(h, 'resume-provider');
+  assert.equal(await h.lifecycle.resume('resume'), undefined);
+  queueCreate(h, 'unrelated');
+  await h.lifecycle.create({ ...createCommand(), cwd: '/other' });
+  assert.equal(h.runtime.loadCalls.length, 0);
+  reservation.release();
+  await h.lifecycle.resume('resume');
+  assert.equal(h.runtime.loadCalls.length, 1);
 });
 
 test('failed lazy resume emits only the original load error', async () => {

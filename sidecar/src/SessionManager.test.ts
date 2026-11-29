@@ -766,3 +766,31 @@ test('an autonomy update dropped by a close settles the caller and publishes not
     await h.dispose();
   }
 });
+
+test('temporary cleanup keeps runtime ownership when screen state is unknown and leaves other opens available', async () => {
+  const h = createSessionManagerTestContext();
+  try {
+    await h.create({ ...chatCommand('warm-cleanup'), cwd: '/repo/wt', goal: '' });
+    const closesBefore = providerCloses(h).length;
+    await h.handle({
+      type: 'sessions.worktreeRemoval.remove',
+      requestId: 'cleanup',
+      fromCwd: '/repo/wt',
+      repositoryRoot: '/repo',
+      budgetMs: 10_000,
+    });
+    assert.ok(
+      h.events.some(
+        (event) =>
+          event.type === 'sessions.worktreeRemoved' &&
+          event.requestId === 'cleanup' &&
+          event.result.status === 'skipped',
+      ),
+    );
+    assert.equal(providerCloses(h).length, closesBefore);
+    await h.create({ ...chatCommand('other-cleanup'), cwd: '/other', goal: '' });
+    assert.equal(h.runtime.createCalls.length, 2);
+  } finally {
+    await h.dispose();
+  }
+});

@@ -9,7 +9,8 @@ import { type McpServerConfig, type SdkMcpServer } from '@factory/droid-sdk';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { isPathInside } from './usage/isPathInside.js';
 import type {
   CanvasTurnContext,
   ClientCommand,
@@ -258,9 +259,8 @@ export class SessionLifecycle {
     Map<string, Pick<SessionPrompt, 'text' | 'mentions'> | 'delivered'>
   >();
   private readonly resumeOperations = new Map<string, Promise<LiveSession | undefined>>();
-  private readonly pendingOpenOperations = new Set<Promise<unknown>>();
-  private openBlockers = 0;
-  private readonly openBlockerWaiters: (() => void)[] = [];
+  private readonly pendingOpenOperations = new Map<Promise<unknown>, { cwd: string | undefined }>();
+  private readonly worktreeRemovals = new Map<string, { committed: boolean; cancel(): void }>();
   private closeGeneration = 0;
   private readonly closedAt = new Map<string, number>();
   // A close after a native copy is announced cancels that fork's first open,
@@ -306,7 +306,6 @@ export class SessionLifecycle {
   }
 
   async createAutomatic(command: SessionCreateCommand, appSessionId?: string): Promise<boolean> {
-    if (this.openBlockers > 0) await this.waitForOpenAdmission();
     if (!this.canStartAutomaticRuntime()) return false;
     this.automaticCreates += 1;
     let reserved = true;
@@ -337,14 +336,21 @@ export class SessionLifecycle {
     requestedAppSessionId?: string,
     releaseCreateReservation?: () => void,
   ): Promise<void> {
-    if (this.openBlockers > 0) await this.waitForOpenAdmission();
+    if (!this.admitWorktreeOpen(command.cwd)) {
+      this.dependencies.emitError({
+        code: 'session.create_failed',
+        clientRef: command.clientRef,
+        message: 'This temporary worktree is being removed. Choose the main checkout.',
+      });
+      return;
+    }
     const operation = this.createOperation(
       command,
       branch,
       requestedAppSessionId,
       releaseCreateReservation,
     );
-    this.pendingOpenOperations.add(operation);
+    this.pendingOpenOperations.set(operation, { cwd: command.cwd });
     try {
       await operation;
     } finally {
@@ -534,44 +540,58 @@ export class SessionLifecycle {
     }
   }
 
-  private async waitForOpenAdmission(): Promise<void> {
-    while (this.openBlockers > 0) {
-      await new Promise<void>((resolve) => this.openBlockerWaiters.push(resolve));
+  // Checking cleanup yields to user intent. Only the Git removal itself owns
+  // exclusive admission; an unknown cwd conservatively overlaps every checkout.
+  private admitWorktreeOpen(cwd: string | undefined): boolean {
+    for (const [root, removal] of this.worktreeRemovals) {
+      if (cwd !== undefined && !this.cwdInside(root, cwd)) continue;
+      if (removal.committed) return false;
+      removal.cancel();
     }
+    return true;
   }
 
-  // Worktree cleanup must drain opens it already knows about, then hold new
-  // admission while history moves; otherwise a pending open can register the
-  // pre-move cwd after the re-anchor has succeeded.
-  async acquireOpenAdmissionBlock(): Promise<void> {
-    this.openBlockers += 1;
-    while (this.pendingOpenOperations.size > 0) {
-      await Promise.allSettled([...this.pendingOpenOperations]);
-    }
+  private cwdInside(root: string, cwd: string): boolean {
+    return resolve(cwd) === root || isPathInside(root, resolve(cwd));
   }
 
-  releaseOpenAdmissionBlock(): void {
-    if (this.openBlockers === 0) return;
-    this.openBlockers -= 1;
-    if (this.openBlockers === 0) {
-      const waiters = this.openBlockerWaiters.splice(0);
-      for (const resolve of waiters) resolve();
+  reserveWorktreeRemoval(
+    cwd: string,
+    cancel: () => void,
+  ): { commit(): void; release(): void } | undefined {
+    const root = resolve(cwd);
+    for (const openingCwd of this.pendingOpenOperations.values()) {
+      if (openingCwd.cwd === undefined || this.cwdInside(root, openingCwd.cwd)) return undefined;
     }
-  }
-
-  async withOpensBlocked<T>(operation: () => Promise<T>): Promise<T> {
-    await this.acquireOpenAdmissionBlock();
-    try {
-      return await operation();
-    } finally {
-      this.releaseOpenAdmissionBlock();
+    for (const other of this.worktreeRemovals.keys()) {
+      if (this.cwdInside(root, other) || this.cwdInside(other, root)) return undefined;
     }
+    const removal = { committed: false, cancel };
+    this.worktreeRemovals.set(root, removal);
+    return {
+      commit: () => {
+        if (this.worktreeRemovals.get(root) !== removal) throw new Error('Cleanup was cancelled.');
+        removal.committed = true;
+      },
+      release: () => {
+        if (this.worktreeRemovals.get(root) === removal) this.worktreeRemovals.delete(root);
+      },
+    };
   }
 
   async resume(requestedAppSessionId: string, automatic = false): Promise<LiveSession | undefined> {
-    if (this.openBlockers > 0) await this.waitForOpenAdmission();
-    const operation = this.resumeOperation(requestedAppSessionId, automatic);
-    this.pendingOpenOperations.add(operation);
+    const cwd = this.dependencies.registry.getCanonicalSummary(requestedAppSessionId)?.cwd;
+    if (!this.admitWorktreeOpen(cwd)) {
+      if (!automatic)
+        this.dependencies.emitError({
+          appSessionId: requestedAppSessionId,
+          message: 'This temporary worktree is being removed. Try again from the main checkout.',
+        });
+      return undefined;
+    }
+    const opening: { cwd: string | undefined } = { cwd: undefined };
+    const operation = this.resumeOperation(requestedAppSessionId, automatic, opening);
+    this.pendingOpenOperations.set(operation, opening);
     try {
       return await operation;
     } finally {
@@ -581,7 +601,8 @@ export class SessionLifecycle {
 
   private async resumeOperation(
     requestedAppSessionId: string,
-    automatic = false,
+    automatic: boolean,
+    opening: { cwd: string | undefined },
   ): Promise<LiveSession | undefined> {
     const d = this.dependencies;
     const isAdmitted = this.captureCloseAdmission(requestedAppSessionId);
@@ -589,6 +610,8 @@ export class SessionLifecycle {
     await d.whenSessionHistoryReady();
     if (!isAdmitted(requestedAppSessionId)) return undefined;
     const historical = d.registry.getCanonicalSummary(requestedAppSessionId);
+    opening.cwd = historical?.cwd ?? '';
+    if (!this.admitWorktreeOpen(opening.cwd)) return undefined;
     const appSessionId = historical?.appSessionId ?? requestedAppSessionId;
     if (!isAdmitted(appSessionId)) return undefined;
     const liveSession = d.registry.getLive(appSessionId);
@@ -1467,6 +1490,7 @@ export class SessionLifecycle {
   }
 
   async closeAll(): Promise<void> {
+    for (const removal of this.worktreeRemovals.values()) removal.cancel();
     const snapshot = this.dependencies.registry.liveSessionsSnapshot();
     // A failed process kill skips beginClose below, but cannot leave a tool
     // lease usable while shutdown waits or after it reports the failure.

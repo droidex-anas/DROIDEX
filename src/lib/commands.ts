@@ -389,30 +389,35 @@ export const reanchorSessionsForWorktreeRemoval = (
   });
 };
 
-export const prepareWorktreeRemoval = (fromCwd: string): Promise<() => void> => {
+export const removeUnusedTemporaryWorktree = (
+  fromCwd: string,
+  repositoryRoot: string,
+): Promise<'removed' | 'removedWithoutReanchor' | 'skipped' | 'failed'> => {
   const requestId = newClientRef();
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const timeout = globalThis.setTimeout(() => {
       unsubscribe();
-      reject(new Error('Timed out while pausing sessions that use this worktree.'));
-    }, 10_000);
+      bridge.sendIfConnected({ type: 'sessions.worktreeRemoval.cancel', requestId });
+      resolve('failed');
+    }, 20_000);
     const unsubscribe = bridge.subscribe((event) => {
-      if (event.type !== 'sessions.worktreeRemovalPrepared' || event.requestId !== requestId)
-        return;
+      if (event.type !== 'sessions.worktreeRemoved' || event.requestId !== requestId) return;
       globalThis.clearTimeout(timeout);
       unsubscribe();
-      if (!event.ok) {
-        reject(new Error(event.message ?? 'Could not pause sessions that use this worktree.'));
-        return;
-      }
-      resolve(() => {
-        bridge.sendIfConnected({ type: 'sessions.worktreeRemoval.release', requestId });
-      });
+      resolve(event.result.status);
     });
-    if (!bridge.sendIfConnected({ type: 'sessions.worktreeRemoval.prepare', requestId, fromCwd })) {
+    if (
+      !bridge.sendIfConnected({
+        type: 'sessions.worktreeRemoval.remove',
+        requestId,
+        fromCwd,
+        repositoryRoot,
+        budgetMs: 10_000,
+      })
+    ) {
       globalThis.clearTimeout(timeout);
       unsubscribe();
-      reject(new Error('Reconnect to DROIDEX before removing a worktree.'));
+      resolve('failed');
     }
   });
 };

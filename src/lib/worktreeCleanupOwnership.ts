@@ -6,7 +6,7 @@ import { utilityTerminalCwds } from './utilityPanel';
 import type { GitWorktree } from '../types/vcs';
 import type { AppState } from '../hooks/useStore';
 
-export function pathInside(root: string, path: string): boolean {
+function pathInside(root: string, path: string): boolean {
   const comparableRoot = comparablePath(root);
   const comparable = comparablePath(path);
   return comparable === comparableRoot || comparable.startsWith(`${comparableRoot}/`);

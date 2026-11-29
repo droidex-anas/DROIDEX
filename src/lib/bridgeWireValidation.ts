@@ -267,8 +267,14 @@ export function isServerEvent(value: unknown): value is ServerEvent {
         typeof value.ok === 'boolean' &&
         typeof value.count === 'number'
       );
-    case 'sessions.worktreeRemovalPrepared':
-      return typeof value.requestId === 'string' && typeof value.ok === 'boolean';
+    case 'sessions.worktreeRemoved':
+      return (
+        typeof value.requestId === 'string' &&
+        isRecord(value.result) &&
+        ['removed', 'removedWithoutReanchor', 'skipped', 'failed'].includes(
+          String(value.result.status),
+        )
+      );
     case 'session.markdownExported':
       return (
         typeof value.requestId === 'string' &&

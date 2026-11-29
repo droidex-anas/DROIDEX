@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { isDesktop } from '../lib/desktop';
-import { isWorktreeInUse } from '../lib/git';
 import { toast } from '../lib/toast';
 import {
   AUTOMATIC_CLEANUP_PREFERENCE_CHANGED,
@@ -8,8 +7,6 @@ import {
   cleanupRepositoriesForCwds,
   removeTemporaryWorktree,
   safeTemporaryWorktrees,
-  temporaryWorktreeIsSafe,
-  temporaryWorktreeStillEligible,
 } from '../lib/worktreeCleanup';
 import { cleanupActiveCwds } from '../lib/worktreeCleanupOwnership';
 import { temporaryWorktreeCandidates } from '../lib/worktreeSettings';
@@ -63,10 +60,6 @@ async function removeCandidateIfStillSafe(
   const inactive = { removed: false, stop: false };
   const latest = store.getState();
   if (latest.connection !== 'connected') return { ...inactive, stop: true };
-  const activeCwds = cleanupActiveCwds(latest, repositories);
-  if (isWorktreeInUse(candidate.path, activeCwds)) return inactive;
-  if (!(await temporaryWorktreeStillEligible(candidate, activeCwds))) return inactive;
-  if (!(await temporaryWorktreeIsSafe(candidate))) return inactive;
   if (isCancelled() || !automaticWorktreeCleanupEnabled()) return { ...inactive, stop: true };
 
   const outcome = await removeTemporaryWorktree(

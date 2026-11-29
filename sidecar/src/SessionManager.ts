@@ -1,3 +1,5 @@
+import { TemporaryWorktreeCleanup } from './TemporaryWorktreeCleanup.js';
+import { removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
 import type { SteeredReportDelivery } from './SessionLifecycle.js';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
 import { CanvasScopes } from './canvas/canvasScopes.js';
@@ -301,7 +303,23 @@ export class SessionManager {
   private readonly childHistoryWatch: ChildHistoryWatch;
   private readonly missionControlPolicy: MissionControlPolicy;
   private readonly lifecycle: SessionLifecycle;
-  private readonly worktreeRemovalBlocks = new Map<string, NodeJS.Timeout>();
+  private readonly worktreeCleanup = new TemporaryWorktreeCleanup({
+    reserve: (cwd, cancel) => this.lifecycle.reserveWorktreeRemoval(cwd, cancel),
+    remove: async (root, cwd, commit) => {
+      // Releasing only retirable warm runtimes preserves active work while
+      // still letting cleanup reclaim the resource the user asked to remove.
+      if (!(await this.releaseWorktreeRuntimes(cwd, () => undefined)))
+        return { ok: false, reason: 'unsafe' };
+      const removal = await removeTemporaryWorktree(root, cwd, commit);
+      if (!removal.ok) return removal;
+      try {
+        await this.registry.reanchorHistoricalCwd(cwd, root);
+        return { ...removal, reanchored: true };
+      } catch {
+        return { ...removal, reanchored: false };
+      }
+    },
+  });
   private readonly runtimeRetirement: SessionRuntimeRetirement;
   private readonly runtimeWarmUp: SessionRuntimeWarmUp;
   private readonly adoption: SessionAdoption;
@@ -1132,49 +1150,30 @@ export class SessionManager {
     };
   }
 
-  private async releaseWorktreeRuntimes(fromCwd: string): Promise<void> {
+  private async releaseWorktreeRuntimes(
+    fromCwd: string,
+    requireActive: () => void,
+  ): Promise<boolean> {
     for (const live of this.registry.liveSessionsSnapshot()) {
       const cwd = resolve(live.summary.cwd);
       if (cwd !== fromCwd && !isPathInside(fromCwd, cwd)) continue;
+      requireActive();
       const released = await this.runtimeRetirement.releaseIfRetirable(live.summary.appSessionId);
-      if (!released) throw new Error('A live session is still using this worktree.');
+      requireActive();
+      if (!released) return false;
     }
-  }
-
-  private async prepareWorktreeRemoval(requestId: string, fromCwdInput: string): Promise<void> {
-    try {
-      if (!isAbsolute(fromCwdInput)) throw new Error('The worktree path must be absolute.');
-      if (this.worktreeRemovalBlocks.has(requestId))
-        throw new Error('This worktree removal is already paused.');
-      await this.lifecycle.acquireOpenAdmissionBlock();
-      try {
-        await this.releaseWorktreeRuntimes(resolve(fromCwdInput));
-      } catch (error) {
-        this.lifecycle.releaseOpenAdmissionBlock();
-        throw error;
-      }
-      const timeout = setTimeout(() => {
-        this.releaseWorktreeRemovalBlock(requestId);
-      }, 30_000);
-      timeout.unref();
-      this.worktreeRemovalBlocks.set(requestId, timeout);
-      this.emit({ type: 'sessions.worktreeRemovalPrepared', requestId, ok: true });
-    } catch (error) {
-      this.emit({
-        type: 'sessions.worktreeRemovalPrepared',
-        requestId,
-        ok: false,
-        message: errMsg(error),
-      });
+    // Adopted dev servers and builds can outlive the provider runtime that
+    // spawned them. Closing every runtime first is intentional: a live close
+    // reaps its own tree, so only genuinely surviving cold-session work remains.
+    for (const [appSessionId, processes] of Object.entries(this.agentProcesses.snapshot())) {
+      if (processes.length === 0) continue;
+      requireActive();
+      const cwd = this.registry.resolveSummary(appSessionId)?.cwd;
+      if (!cwd) return false;
+      const resolved = resolve(cwd);
+      if (resolved === fromCwd || isPathInside(fromCwd, resolved)) return false;
     }
-  }
-
-  private releaseWorktreeRemovalBlock(requestId: string): void {
-    const timeout = this.worktreeRemovalBlocks.get(requestId);
-    if (!timeout) return;
-    clearTimeout(timeout);
-    this.worktreeRemovalBlocks.delete(requestId);
-    this.lifecycle.releaseOpenAdmissionBlock();
+    return true;
   }
 
   // eslint-disable-next-line complexity -- Routes command families while retaining session-owned dispatch.
@@ -1337,19 +1336,47 @@ export class SessionManager {
       case 'session.exportMarkdown':
         await this.historyQueries.exportMarkdown(cmd);
         return;
-      case 'sessions.worktreeRemoval.prepare':
-        await this.prepareWorktreeRemoval(cmd.requestId, cmd.fromCwd);
+      case 'sessions.worktreeRemoval.remove': {
+        if (!isAbsolute(cmd.fromCwd) || !isAbsolute(cmd.repositoryRoot))
+          throw new Error('Worktree cleanup requires absolute checkout and repository paths.');
+        const result = await this.worktreeCleanup.remove(
+          cmd.requestId,
+          resolve(cmd.fromCwd),
+          resolve(cmd.repositoryRoot),
+          cmd.budgetMs,
+        );
+        this.emit({ type: 'sessions.worktreeRemoved', requestId: cmd.requestId, result });
         return;
-      case 'sessions.worktreeRemoval.release':
-        this.releaseWorktreeRemovalBlock(cmd.requestId);
+      }
+      case 'sessions.worktreeRemoval.cancel':
+        this.worktreeCleanup.cancel(cmd.requestId);
         return;
       case 'sessions.reanchorCwd':
         try {
           const fromCwd = resolve(cmd.fromCwd);
-          const sessions = await this.lifecycle.withOpensBlocked(async () => {
-            await this.releaseWorktreeRuntimes(fromCwd);
-            return this.registry.reanchorHistoricalCwd(cmd.fromCwd, cmd.toCwd);
+          let cancelled = false;
+          const reservation = this.lifecycle.reserveWorktreeRemoval(fromCwd, () => {
+            cancelled = true;
+            reservation?.release();
           });
+          if (!reservation) throw new Error('A session is opening in this worktree. Try again.');
+          const requireActive = () => {
+            if (cancelled || this.shutdownPromise)
+              throw new Error('A session opened during cleanup. Try again.');
+          };
+          let sessions: SessionSummary[];
+          try {
+            if (!(await this.releaseWorktreeRuntimes(fromCwd, requireActive)))
+              throw new Error('A live session is still using this worktree.');
+            requireActive();
+            sessions = await this.registry.reanchorHistoricalCwd(
+              cmd.fromCwd,
+              cmd.toCwd,
+              requireActive,
+            );
+          } finally {
+            reservation.release();
+          }
           this.emit({
             type: 'sessions.cwdReanchored',
             requestId: cmd.requestId,
@@ -2474,6 +2501,7 @@ export class SessionManager {
   }
 
   private async performShutdown(): Promise<void> {
+    await this.worktreeCleanup.stop();
     this.childHistoryWatch.close();
     this.history.onDurable = undefined;
     this.historyQueries.forget();

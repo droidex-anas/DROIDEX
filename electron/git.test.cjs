@@ -19,6 +19,7 @@ const {
   allowedWorktreeTarget,
   createWorktree,
   removeWorktree,
+  removeTemporaryWorktree,
   sanitizeSegment,
   worktrees,
 } = require('./gitWorktrees.cjs');
@@ -836,4 +837,29 @@ test('matchRemote prefers the longest configured remote name', () => {
   assert.equal(matchRemote('origin/main', []), null);
   assert.equal(matchRemote(null, ['origin']), null);
   assert.equal(matchRemote('origin/main', null), null);
+});
+
+test('temporary removal rechecks safety and fences the actual Git spawn', async () => {
+  const root = await fsp.realpath(await makeRepo());
+  await git(root, ['commit', '--allow-empty', '-qm', 'init']);
+  await git(root, ['branch', '-M', 'main']);
+  await git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+  const created = await createWorktree(root, {
+    detached: true,
+    name: 'cleanup-fence',
+    base: 'origin/main',
+  });
+  assert.equal(created.ok, true);
+  const target = created.path;
+  let fenced = false;
+  const refused = await removeTemporaryWorktree(root, target, () => {
+    fenced = true;
+    throw new Error('Cleanup cancelled');
+  });
+  assert.equal(fenced, true);
+  assert.equal(refused.ok, false);
+  assert.equal((await fsp.stat(target)).isDirectory(), true);
+  const removed = await removeTemporaryWorktree(root, target, () => {});
+  assert.equal(removed.ok, true);
+  await assert.rejects(fsp.stat(target), { code: 'ENOENT' });
 });

@@ -353,6 +353,25 @@ test('reanchorHistoricalCwd refuses to move a worktree used by a live session', 
   assert.equal(registry.resolveSummary('historical')?.cwd, '/repo/.worktrees/feature');
 });
 
+test('cancelled reanchoring cannot publish stale folders after a delayed history flush', async () => {
+  const { registry, history, published } = createHarness({
+    ordinary: [summary('idle', { cwd: '/repo/wt' })],
+  });
+  let finish!: () => void;
+  history.flush = () =>
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+  let cancelled = false;
+  const moving = registry.reanchorHistoricalCwd('/repo/wt', '/repo', () => {
+    if (cancelled) throw new Error('Cleanup cancelled');
+  });
+  cancelled = true;
+  finish();
+  await assert.rejects(moving, /Cleanup cancelled/);
+  assert.deepEqual(published, []);
+});
+
 test('replaceProvider retains the alias chain and supports live and historical sessions', async () => {
   let timestamp = 10;
   const retiredProviders: string[] = [];

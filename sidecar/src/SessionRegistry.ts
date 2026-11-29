@@ -174,7 +174,11 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     return updated;
   }
 
-  async reanchorHistoricalCwd(fromCwd: string, toCwd: string): Promise<SessionSummary[]> {
+  async reanchorHistoricalCwd(
+    fromCwd: string,
+    toCwd: string,
+    requireActive?: () => void,
+  ): Promise<SessionSummary[]> {
     if (!isAbsolute(fromCwd) || !isAbsolute(toCwd)) {
       throw new Error('Session cwd re-anchoring requires absolute paths.');
     }
@@ -201,8 +205,10 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     );
     if (updated.length === 0) return [];
 
+    requireActive?.();
     this.dependencies.history.syncSummaries(updated);
     await this.dependencies.history.flush?.();
+    requireActive?.();
     if (affected.some((summary) => this.sessions.has(summary.appSessionId))) {
       throw new Error('A session opened while its workspace was being re-anchored.');
     }

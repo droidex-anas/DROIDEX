@@ -10,7 +10,7 @@ const {
   cachedRead,
   invalidateReads,
 } = require('./gitRepository.cjs');
-const { rememberBase, resolvesToCommit } = require('./gitEnvironment.cjs');
+const { rememberBase, resolvesToCommit, worktreeCleanupSafety } = require('./gitEnvironment.cjs');
 const { validBranchName } = require('./gitBranches.cjs');
 
 const WORKTREE_ADD_TIMEOUT = 45000;
@@ -249,7 +249,11 @@ async function createWorktree(dir, options = {}) {
   }
 }
 
-async function removeWorktree(dir, { path: target, force = false, deleteBranch = false } = {}) {
+async function removeWorktree(
+  dir,
+  { path: target, force = false, deleteBranch = false } = {},
+  beforeRemove,
+) {
   const root = await repoRootOf(dir);
   if (!root) return { ok: false, reason: 'not_a_repo' };
   if (!target)
@@ -274,7 +278,10 @@ async function removeWorktree(dir, { path: target, force = false, deleteBranch =
       message: 'Cannot remove the main worktree',
     };
   try {
-    await run(root, ['worktree', 'remove', ...(force ? ['--force'] : []), '--', resolvedTarget]);
+    beforeRemove?.();
+    await run(root, ['worktree', 'remove', ...(force ? ['--force'] : []), '--', resolvedTarget], {
+      killSignal: 'SIGKILL',
+    });
     invalidateReads(root);
     if (!deleteBranch || !match.branch) return { ok: true, branch: match.branch };
     try {
@@ -296,10 +303,33 @@ async function removeWorktree(dir, { path: target, force = false, deleteBranch =
   }
 }
 
+// The sidecar supplies the final fence: no async work may separate admission
+// commit from spawning Git. These Node-only helpers are bundled into the sidecar.
+async function removeTemporaryWorktree(dir, target, beforeRemove) {
+  const [registered, safety] = await Promise.all([
+    worktrees(dir, { live: true }),
+    worktreeCleanupSafety(target),
+  ]);
+  const match = registered.find((entry) => entry.path === target);
+  if (
+    !match ||
+    match.isMain ||
+    match.bare ||
+    match.locked ||
+    !match.detached ||
+    !match.droidexTemporary
+  )
+    return { ok: false, reason: 'unsafe' };
+  if (!safety.clean || !safety.integrated || !['none', 'disposable'].includes(safety.ignoredFiles))
+    return { ok: false, reason: 'unsafe' };
+  return removeWorktree(dir, { path: target, force: false }, beforeRemove);
+}
+
 module.exports = {
   worktrees,
   sanitizeSegment,
   allowedWorktreeTarget,
   createWorktree,
   removeWorktree,
+  removeTemporaryWorktree,
 };
