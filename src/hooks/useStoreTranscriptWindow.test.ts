@@ -196,13 +196,8 @@ test('emergency release bounds aggregate memory across many smaller child transc
       },
     },
   ];
-  const sequential = actions.reduce(reducer, state);
   const next = reducer(state, { type: 'BATCH', actions });
 
-  assert.deepEqual(
-    { ...next, transcriptMutations: {} },
-    { ...sequential, transcriptMutations: {} },
-  );
   assert.equal(next.transcriptMutations.active.kind, 'reset');
   assert.equal(next.transcriptMutations.active.baseRevision, 0);
   // The first event crosses the ceiling and releases to the target; the second

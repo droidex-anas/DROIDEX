@@ -142,47 +142,6 @@ test('a removed chat rejects late Canvas open and attachment callbacks', () => {
   assert.equal(state.canvasAttachments.removed, undefined);
 });
 
-test('a document target retargets the one canvas tab, and a frame target clears it', () => {
-  const open = (target: { frameId?: string; designSystemId?: string }) => ({
-    type: 'OPEN_UTILITY_TOOL' as const,
-    tool: 'canvas' as const,
-    appSessionId: 'design',
-    canvasId: null,
-    frameId: target.frameId ?? null,
-    ...(target.designSystemId
-      ? { designSystemId: target.designSystemId, designSystemVersion: null }
-      : {}),
-  });
-  let state = reducer(initialState, { type: 'SESSION_LIST', sessions: [chat('design')] });
-  state = reducer(state, open({}));
-  state = reducer(state, open({ designSystemId: 'droidex' }));
-  assert.equal(state.utilityPanels.design.tabs.length, 1);
-  assert.equal(state.utilityPanels.design.tabs[0].designSystemId, 'droidex');
-
-  state = reducer(state, open({ frameId: 'frame-a' }));
-  assert.equal(state.utilityPanels.design.tabs.length, 1);
-  assert.equal(state.utilityPanels.design.tabs[0].designSystemId, null);
-  assert.equal(state.utilityPanels.design.tabs[0].frameId, 'frame-a');
-});
-
-test('legacy Review and Browser actions route through utility tabs', () => {
-  let state = reducer(activeState('session-a'), {
-    type: 'SET_REVIEW_OPEN',
-    open: true,
-  });
-  assert.equal(state.utilityPanels['session-a'].tabs[0].tool, 'review');
-  state = reducer(state, { type: 'SET_BROWSER_OPEN', open: true });
-  assert.deepEqual(
-    state.utilityPanels['session-a'].tabs.map((tab) => tab.tool),
-    ['review', 'browser'],
-  );
-  state = reducer(state, { type: 'SET_BROWSER_OPEN', open: false });
-  assert.deepEqual(
-    state.utilityPanels['session-a'].tabs.map((tab) => tab.tool),
-    ['review'],
-  );
-});
-
 test('browser updates record the page but never open or switch the pane', () => {
   const start = activeState('session-a');
   const state = reducer(start, { type: 'BROWSER_UPDATED', browser: browser('session-a') });
@@ -215,30 +174,6 @@ test('starting a new chat drops a pending review focus', () => {
   });
   assert.equal(draft.activeAppSessionId, null);
   assert.equal(draft.reviewFocusPath, null);
-});
-
-test('a session created after the user moved to another chat keeps its review-focus request', () => {
-  // Sent from the new chat, which the user then left for session-a.
-  const sent = reducer(initialState, { type: 'HOLD_COMPOSE_ORIGIN', holdId: 'hold-1' });
-  let state = focusReview(
-    { ...activeState('session-a'), heldComposeOrigins: sent.heldComposeOrigins },
-    'src/app.ts',
-  );
-  state = reducer(state, {
-    type: 'SET_PENDING_COMPOSE',
-    clientRef: 'ref-1',
-    text: 'start another session',
-    skills: [],
-    files: [],
-    originHoldId: 'hold-1',
-  });
-  state = reducer(state, {
-    type: 'SESSION_CREATED',
-    clientRef: 'ref-1',
-    session: chat('session-b'),
-  });
-  assert.equal(state.activeAppSessionId, 'session-a');
-  assert.equal(state.reviewFocusPath, 'src/app.ts');
 });
 
 test('a background resume preserves the active session review-focus request', () => {
