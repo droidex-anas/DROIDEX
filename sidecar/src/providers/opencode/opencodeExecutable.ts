@@ -7,7 +7,7 @@ export function resolveOpenCodePath(): string | undefined {
   const candidates = [
     process.env.OPENCODE_PATH,
     resolveOnPathSync('opencode'),
-    join(homedir(), '.local', 'bin', 'opencode'),
+    join(homedir(), '.opencode', 'bin', 'opencode'),
     '/opt/homebrew/bin/opencode',
     '/usr/local/bin/opencode',
   ];
