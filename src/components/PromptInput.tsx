@@ -1976,7 +1976,7 @@ export default function PromptInput({
         onDrop={fileDrop.onDrop}
       >
         <ComposerMenu
-          open={menuOpen}
+          open={menuOpen && !questionCoversField}
           entries={menu.entries}
           activeKey={activeKey}
           stagedKeys={stagedRowKeys}
@@ -2056,9 +2056,14 @@ export default function PromptInput({
           </div>
         )}
 
-        {/* Design reads the plan from the status line instead. Dock lines are
-            composer attachments, so they leave while a question owns the field. */}
-        {!designComposer && !questionCoversField && <ComposerDock appSessionId={appSessionId} />}
+        {/* Design reads the plan from the status line instead. The dock leaves
+            the field visually while a question owns it, but stays mounted so
+            expansion state and incremental transcript selectors survive. */}
+        {!designComposer && (
+          <div style={{ display: questionCoversField ? 'none' : 'contents' }}>
+            <ComposerDock appSessionId={appSessionId} />
+          </div>
+        )}
 
         {voiceHere && (
           <Suspense fallback={null}>
@@ -2240,7 +2245,7 @@ export default function PromptInput({
         </Suspense>
       )}
       <SelectionMenu
-        menu={draftEditing.menu}
+        menu={questionCoversField ? null : draftEditing.menu}
         onFormat={applyFormat}
         onEdit={draftEditing.applyEdit}
         onClose={draftEditing.closeMenu}
