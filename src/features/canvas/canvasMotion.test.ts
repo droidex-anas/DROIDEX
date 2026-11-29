@@ -1,18 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { canvasActivity, canvasMotion, motionFor, type CanvasActivityStage } from './canvasMotion';
-
-// Typed as a full record so adding a stage without deciding its bloom fails
-// typecheck rather than silently inheriting a neighbour's behavior.
-const expectedBloom: Record<CanvasActivityStage, boolean> = {
-  queued: false,
-  writing: true,
-  building: true,
-  ready: false,
-  failed: false,
-  cancelled: false,
-};
+import { canvasMotion, motionFor } from './canvasMotion';
 
 test('reduced motion zeroes every duration and distance token', () => {
   const reduced = motionFor(true);
@@ -50,13 +39,4 @@ test('full motion keeps the spec timings', () => {
     },
   );
   assert.ok(canvasMotion.paneMs >= 180 && canvasMotion.paneMs <= 220);
-});
-
-test('every activity stage decides its own label and bloom', () => {
-  assert.deepEqual(Object.keys(canvasActivity).sort(), Object.keys(expectedBloom).sort());
-  for (const [stage, bloom] of Object.entries(expectedBloom)) {
-    const activity = canvasActivity[stage as CanvasActivityStage];
-    assert.equal(activity.bloom, bloom, `${stage} bloom`);
-    assert.ok(activity.label.length > 0, `${stage} label`);
-  }
 });

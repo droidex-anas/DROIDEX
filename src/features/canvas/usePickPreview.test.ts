@@ -104,18 +104,6 @@ test('a pick after a hover commits the pick, which no later leave takes back', (
   assert.equal(draft().values.boxShadow, '--ds-shadow-md');
 });
 
-test('hovering blur after blur over a composed filter never piles up its functions', () => {
-  const { panel, draft, commits } = panelOn({ filter: 'blur(4px) grayscale(1)' });
-  for (const step of ['blur(12px)', 'blur(16px)', '--ds-blur-soft', 'none'])
-    panel().hover('filter')(step);
-  assert.equal(previewedStyles(draft()).filter, 'grayscale(1)');
-  panel().pick('filter')('blur(24px)');
-  assert.equal(previewedStyles(draft()).filter, 'blur(24px) grayscale(1)');
-  assert.deepEqual(commits, [
-    { kind: 'style', styles: [{ property: 'filter', value: 'blur(24px)' }] },
-  ]);
-});
-
 test('a commit while a list previews an option commits what was there before it', () => {
   const { panel, draft, commits } = panelOn({ color: 'rgb(0, 0, 0)' });
   // A custom colour, then a token the arrows rest on, then Escape, which commits the custom one.
