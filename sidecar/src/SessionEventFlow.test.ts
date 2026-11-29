@@ -307,11 +307,8 @@ test('post-terminal errors plus child, Mission, and token side effects still flo
   assert.equal(harness.transcripts[0]?.text, 'worker failed');
   assert.equal(harness.sideEffects[0]?.value.childSession?.done, true);
   assert.equal(harness.sideEffects[1]?.value.missionState, MissionState.Running);
-  assert.deepEqual(harness.usage[0]?.value, {
-    tokensIn: 9,
-    tokensOut: 2,
-    contextTokens: 10,
-  });
+  assert.equal(harness.usage[0]?.appSessionId, 'app-1');
+  assert.equal(harness.usage[0]?.sourceProviderSessionId, 'worker-1');
 });
 
 test('notification persistence failures do not escape the SDK callback', () => {

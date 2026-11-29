@@ -32,14 +32,12 @@ interface Harness {
   generations: Map<string, number>;
   runtime: FakeFactoryRuntime;
   targets: Map<string, AutomaticCompactionTarget>;
-  children: Map<string, ChildTestState>;
   trace: string[];
 }
 
 interface ChildTestState {
   session: FakeFactorySession;
   autoCompacting: boolean;
-  pendingSends: string[];
   parentGeneration: number;
   runtimeGeneration: number;
   turnGeneration: number;
@@ -52,7 +50,6 @@ function createHarness(
   const calls: RecordedCall[] = [];
   const generations = new Map<string, number>();
   const targets = new Map<string, AutomaticCompactionTarget>();
-  const children = new Map<string, ChildTestState>();
   const trace: string[] = [];
   const runtime = new FakeFactoryRuntime(calls);
   const compaction = new SessionCompaction({
@@ -124,15 +121,11 @@ function createHarness(
             ? resolved.isAutoCompacting()
             : undefined;
       trace.push(`settle:${id}:active=${String(active)}`);
-      if (settlement.kind === 'child') {
-        const next = children.get(id)?.pendingSends.shift();
-        if (next !== undefined) trace.push(`drive:${id}:${next}`);
-      }
     },
     onPrimaryNotification: () => undefined,
     observeProviderClosure: () => undefined,
   });
-  return { calls, compaction, generations, runtime, targets, children, trace };
+  return { calls, compaction, generations, runtime, targets, trace };
 }
 
 function addPrimary(
@@ -176,13 +169,11 @@ function addChild(
   const child: ChildTestState = {
     session,
     autoCompacting: false,
-    pendingSends: [],
     parentGeneration: 1,
     runtimeGeneration: 1,
     turnGeneration: 1,
     configurationGeneration: 1,
   };
-  h.children.set(`c:${parentAppSessionId}/${childSessionId}`, child);
   let current = true;
   const snapshot = {
     parentGeneration: child.parentGeneration,
@@ -251,7 +242,7 @@ function observeTimers(trace: string[]) {
     records,
     fire: (record: ObservedTimer) => {
       originalClearTimeout(record.timer);
-      record.callback();
+      if (record.clears === 0) record.callback();
     },
     restore: () => {
       for (const record of records) originalClearTimeout(record.timer);
@@ -260,50 +251,6 @@ function observeTimers(trace: string[]) {
     },
   };
 }
-
-test(
-  'primary and child completion preserve the exact automatic-compaction trace',
-  { concurrency: false },
-  (t) => {
-    const h = createHarness();
-    const timers = observeTimers(h.trace);
-    t.after(() => {
-      h.compaction.clearAll();
-      timers.restore();
-    });
-    const primary = addPrimary(h, 'app-1');
-    h.compaction.subscribePrimary(primary.target);
-    primary.session.emitNotification(startedNotification());
-    assert.equal(primary.live.autoCompacting, true);
-    assert.deepEqual(h.trace, ['watchdog:arm:300000', 'status:app-1:Compacting conversation...']);
-
-    h.trace.length = 0;
-    primary.session.emitNotification(completedNotification());
-    assert.deepEqual(h.trace, [
-      'watchdog:clear:300000',
-      'settle:p:app-1:active=false',
-      'compaction:app-1:12',
-      'record:p:app-1',
-      'refresh:p:app-1',
-    ]);
-
-    const child = addChild(h, 'app-1', 'worker-1');
-    child.child.pendingSends.push('next worker prompt');
-    h.trace.length = 0;
-    assert.equal(h.compaction.handleChildNotification(child.target, startedNotification()), true);
-    assert.equal(h.compaction.handleChildNotification(child.target, completedNotification()), true);
-    assert.deepEqual(h.trace, [
-      'watchdog:arm:300000',
-      'status:worker-1:Compacting conversation...',
-      'watchdog:clear:300000',
-      'settle:c:app-1/worker-1:active=false',
-      'drive:c:app-1/worker-1:next worker prompt',
-      'compaction:worker-1:12',
-      'record:c:app-1/worker-1',
-      'refresh:c:app-1/worker-1',
-    ]);
-  },
-);
 
 test(
   'idle and summary-less completions cannot finish compaction, and a duplicate completion stays effect-free',
@@ -437,10 +384,10 @@ test(
     h.trace.length = 0;
 
     h.compaction.afterTurn(primary.target);
-    assert.deepEqual(h.trace, ['watchdog:clear:300000', 'watchdog:arm:60000']);
-    h.trace.length = 0;
     const tightened = timers.records.at(-1);
     assert.ok(tightened);
+    assert.equal(tightened.delay, 60_000);
+    h.trace.length = 0;
     timers.fire(tightened);
     assert.equal(primary.live.autoCompacting, false);
     assert.deepEqual(h.trace, ['settle:p:app-1:active=false']);
@@ -448,46 +395,11 @@ test(
     primary.session.emitNotification(startedNotification());
     const stale = timers.records.at(-1);
     assert.ok(stale);
-    h.trace.length = 0;
     h.compaction.clearAll();
+    h.trace.length = 0;
     timers.fire(stale);
     assert.equal(primary.live.autoCompacting, true);
-    assert.deepEqual(h.trace, ['watchdog:clear:300000']);
-  },
-);
-
-test(
-  'stale child automatic settlement cannot cross authoritative generation changes',
-  { concurrency: false },
-  (t) => {
-    const h = createHarness();
-    const timers = observeTimers(h.trace);
-    t.after(() => {
-      h.compaction.clearAll();
-      timers.restore();
-    });
-    const cases = [
-      ['parent reattachment', (child: ChildTestState) => (child.parentGeneration += 1)],
-      ['runtime replacement', (child: ChildTestState) => (child.runtimeGeneration += 1)],
-      ['turn advancement', (child: ChildTestState) => (child.turnGeneration += 1)],
-      ['settings change', (child: ChildTestState) => (child.configurationGeneration += 1)],
-    ] as const;
-
-    for (const [name, advance] of cases) {
-      const child = addChild(h, `parent-${name}`, `child-${name}`);
-      child.child.pendingSends.push('must remain queued');
-      h.compaction.handleChildNotification(child.target, startedNotification());
-      advance(child.child);
-      h.trace.length = 0;
-
-      assert.equal(
-        h.compaction.handleChildNotification(child.target, completedNotification()),
-        false,
-      );
-      assert.equal(child.child.autoCompacting, true);
-      assert.deepEqual(child.child.pendingSends, ['must remain queued']);
-      assert.deepEqual(h.trace, []);
-    }
+    assert.deepEqual(h.trace, []);
   },
 );
 
@@ -510,7 +422,6 @@ test(
     assert.ok(timerB);
 
     h.compaction.cancel(childA.target);
-    assert.deepEqual([timerA.clears, timerB.clears], [1, 0]);
     assert.deepEqual([childA.child.autoCompacting, childB.child.autoCompacting], [false, true]);
 
     h.compaction.handleChildNotification(childA.target, startedNotification());

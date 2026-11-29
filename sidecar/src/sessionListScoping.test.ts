@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type * as Protocol from '@droidex/protocol';
-import { FAMILIAR_PREEXISTING_SESSIONS_PER_WORKSPACE } from './sessionListFilter.js';
 import { providerSessionJsonl } from './testing/providerSessionFixtures.js';
 import { persistTestSummaries } from './testing/historyPersistenceFixture.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
@@ -45,21 +44,6 @@ function writePreexistingSession(id: string, cwd: string, ageRank: number): stri
   return path;
 }
 
-async function listSessions(
-  command: Extract<Protocol.ClientCommand, { type: 'sessions.list' }>,
-): Promise<Extract<Protocol.ServerEvent, { type: 'sessions.list' }>> {
-  const events: Protocol.ServerEvent[] = [];
-  const manager = new SessionManager((event) => events.push(event));
-  try {
-    await manager.handle(command);
-  } finally {
-    await manager.shutdown();
-  }
-  const list = events.filter((event) => event.type === 'sessions.list').at(-1);
-  assert.ok(list?.type === 'sessions.list', 'the command publishes a session list');
-  return list;
-}
-
 const PREEXISTING_COUNT = 12;
 for (let rank = 0; rank < PREEXISTING_COUNT; rank++) {
   writePreexistingSession(`cli-${String(rank)}`, workspace, rank);
@@ -72,27 +56,29 @@ persistTestSummaries([
 ]);
 index.close();
 
-test('opening a folder lists the newest pre-existing sessions, every session DROIDEX ran, and a count of the rest', async () => {
-  const list = await listSessions({ type: 'sessions.list', workspaceCwds: [workspace] });
-
-  const preexisting = list.sessions.filter((session) => session.appSessionId.startsWith('cli-'));
-  assert.deepEqual(
-    preexisting.map((session) => session.appSessionId),
-    ['cli-0', 'cli-1', 'cli-2', 'cli-3', 'cli-4'],
-  );
-  assert.equal(preexisting.length, FAMILIAR_PREEXISTING_SESSIONS_PER_WORKSPACE);
-  assert.deepEqual(list.earlierSessionsByCwd, {
-    [workspace]: PREEXISTING_COUNT - FAMILIAR_PREEXISTING_SESSIONS_PER_WORKSPACE,
-  });
-  // The oldest file in the folder stays listed because DROIDEX ran it.
-  assert.ok(list.sessions.some((session) => session.appSessionId === 'ours-oldest'));
-  assert.equal(list.sessions.length, FAMILIAR_PREEXISTING_SESSIONS_PER_WORKSPACE + 1);
-});
-
-test('showing earlier sessions lists the whole folder, clears its count, and opens their complete history', async () => {
+test('opening and revealing a folder scopes its sessions and opens their complete history', async () => {
   const events: Protocol.ServerEvent[] = [];
   const manager = new SessionManager((event) => events.push(event));
   try {
+    await manager.handle({ type: 'sessions.list', workspaceCwds: [workspace] });
+
+    const bounded = events.filter((event) => event.type === 'sessions.list').at(-1);
+    assert.ok(bounded?.type === 'sessions.list');
+    const preexisting = bounded.sessions.filter((session) =>
+      session.appSessionId.startsWith('cli-'),
+    );
+    assert.deepEqual(
+      preexisting.map((session) => session.appSessionId),
+      ['cli-0', 'cli-1', 'cli-2', 'cli-3', 'cli-4'],
+    );
+    assert.equal(preexisting.length, 5);
+    assert.deepEqual(bounded.earlierSessionsByCwd, {
+      [workspace]: 7,
+    });
+    // The oldest file in the folder stays listed because DROIDEX ran it.
+    assert.ok(bounded.sessions.some((session) => session.appSessionId === 'ours-oldest'));
+    assert.equal(bounded.sessions.length, 6);
+
     await manager.handle({
       type: 'sessions.list',
       workspaceCwds: [workspace],

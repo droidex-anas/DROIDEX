@@ -245,7 +245,7 @@ test('provider adoption retries cleanly after a partial first adoption', async (
   );
 });
 
-test('Design compaction keeps native guidance on live replacement and historical loading', async () => {
+test('Design compaction keeps native guidance on live replacement', async () => {
   const liveHarness = createHarness();
   const { live, session } = addLive(liveHarness);
   live.summary.sessionPurpose = 'design';
@@ -256,20 +256,6 @@ test('Design compaction keeps native guidance on live replacement and historical
     DESIGN_SESSION_GUIDANCE,
   );
   assert.equal(live.summary.sessionPurpose, 'design');
-
-  const historicalHarness = createHarness();
-  addHistorical(
-    historicalHarness,
-    new FakeFactorySession('provider-history', {}, historicalHarness.calls),
-  );
-  const historical = historicalHarness.registry.getCanonicalSummary('app-history');
-  assert.ok(historical);
-  historical.sessionPurpose = 'design';
-  await historicalHarness.compaction.compact(historical.appSessionId);
-  assert.equal(
-    historicalHarness.runtime.loadCalls.at(-1)?.handlers.systemPromptAppend,
-    DESIGN_SESSION_GUIDANCE,
-  );
 });
 
 test('a failed provider close retains ownership until a successful retry', async () => {

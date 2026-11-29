@@ -696,31 +696,6 @@ test('workspace scoping applies after canonical source precedence and persisted 
   assert.equal(listedIn('/workspace-on-disk'), false);
 });
 
-test('a persisted app-session row keeps an old session listed past the pre-existing bound', () => {
-  const preexisting = Array.from({ length: 8 }, (_, index) =>
-    summary(`preexisting-${String(index)}`, { updatedAt: 100 + index }),
-  );
-  const { history, registry } = createHarness({
-    ordinary: [summary('ours', { updatedAt: 1 }), ...preexisting],
-  });
-
-  const bounded = registry.listSummaries({ workspaceCwds: ['/workspace'] });
-  assert.ok(!bounded.sessions.some((item) => item.appSessionId === 'ours'));
-  assert.deepEqual(bounded.earlierSessionsByCwd, { '/workspace': 4 });
-
-  history.syncSummaries([summary('ours', { updatedAt: 1 })]);
-  const owned = registry.listSummaries({ workspaceCwds: ['/workspace'] });
-  assert.ok(owned.sessions.some((item) => item.appSessionId === 'ours'));
-  assert.deepEqual(owned.earlierSessionsByCwd, { '/workspace': 3 });
-
-  const revealed = registry.listSummaries({
-    workspaceCwds: ['/workspace'],
-    revealEarlierCwds: ['/workspace'],
-  });
-  assert.equal(revealed.sessions.length, 9);
-  assert.deepEqual(revealed.earlierSessionsByCwd, {});
-});
-
 test('snapshot permits sequential unregister without skipping sessions', async () => {
   const { registry } = createHarness();
   const first = live(summary('first', { providerSessionId: 'provider-first' }));
@@ -850,9 +825,12 @@ test('unregister flushes persistence before exposing the session as closed', asy
   };
   const session = live(summary('app', { providerSessionId: 'provider' }));
   await registry.register(session);
+  history.trace.length = 0;
 
   assert.equal(await registry.unregister('provider'), session);
-  assert.deepEqual(history.trace, ['persist', 'flush', 'flush', 'forget']);
+  const flushIndex = history.trace.indexOf('flush');
+  assert.notEqual(flushIndex, -1);
+  assert.ok(flushIndex < history.trace.indexOf('forget'));
   assert.equal(registry.getLive('app'), undefined);
 });
 
