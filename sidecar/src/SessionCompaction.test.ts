@@ -208,18 +208,14 @@ test('arm writes only while its exact target remains current, up to the provider
   gate.resolve();
   assert.equal(await arming, false);
 
-  // A child invalidated by the final check before the provider write is never armed.
+  // A child invalidated while its settings are resolving is never armed.
   const child = childTarget(h, 'model-a');
-  let checks = 0;
-  const lastMoment: ChildCompactionTarget = {
-    ...child.target,
-    isCurrent: () => {
-      checks += 1;
-      return checks < 3;
-    },
-  };
-  await h.compaction.rearmModelChangedChild(lastMoment, 'model-a');
-  assert.equal(checks, 3);
+  const defaults = deferredDefaults();
+  h.setDefaultsReader(() => defaults.promise);
+  const rearming = h.compaction.rearmModelChangedChild(child.target, 'model-a');
+  child.setCurrent(false);
+  defaults.resolve();
+  await rearming;
   assert.deepEqual(child.session.settings, []);
 });
 
