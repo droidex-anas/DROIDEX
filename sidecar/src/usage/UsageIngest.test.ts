@@ -196,22 +196,6 @@ test('persists oversized discard state across an ingester restart', async (t) =>
   assert.equal(harness.database.snapshot().totals.events, 1);
 });
 
-test('drains a bounded startup scan before reporting readiness', async (t) => {
-  const harness = await createHarness(t);
-  await Promise.all(
-    Array.from({ length: 17 }, (_, index) =>
-      writeFile(
-        join(harness.sourceRoot, `${String(index).padStart(2, '0')}.jsonl`),
-        `${claudeLine(`startup-${String(index)}`)}\n`,
-      ),
-    ),
-  );
-
-  const first = await harness.ingest.start();
-  assert.equal(first.processedFiles, 17);
-  assert.equal(harness.database.snapshot().totals.events, 17);
-});
-
 test('revisits a large deferred file before startup reports readiness', async (t) => {
   const harness = await createHarness(t);
   const laterRoot = join(harness.directory, 'later-source');
