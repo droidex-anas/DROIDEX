@@ -356,7 +356,6 @@ test('primary streaming persistence failures still settle and refresh context', 
   const h = createSessionManagerTestContext({ streamingCoalesceMs: 1_000 });
   try {
     const provider = await createSession(h);
-    const contextStatsCallsBeforeTurn = provider.contextStatsCalls;
     h.events.length = 0;
 
     provider.queueStreamEvents([assistantTextDelta('cannot persist this tail')]);
@@ -376,7 +375,10 @@ test('primary streaming persistence failures still settle and refresh context', 
       1,
     );
     assert.equal(latestSummary(h)?.phase, 'failed');
-    assert.ok(provider.contextStatsCalls >= contextStatsCallsBeforeTurn + 2);
+    assert.equal(
+      h.events.some((event) => event.type === 'context.updated'),
+      true,
+    );
     assert.equal(
       h.events.some(
         (event) =>
