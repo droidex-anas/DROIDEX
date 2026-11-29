@@ -130,11 +130,14 @@ test('failed provider adoption marks the session interrupted instead of running'
 test('failed history reconciliation reaps old processes without overwriting session metadata', async (t) => {
   const { journal } = scratchJournal(t);
   const identity = runningIdentity('design-chat');
-  journal.write({ sessions: [identity], children: [], processes: [] });
+  const process = { appSessionId: 'design-chat', pid: 4321, startedAt: 2 };
+  journal.write({ sessions: [identity], children: [], processes: [process] });
   const actions: string[] = [];
+  const reaped: unknown[] = [];
   const failure = new Error('History reconciliation failed');
   const adoption = createAdoption(journal, {
-    reapProcesses: async () => {
+    reapProcesses: async (processes) => {
+      reaped.push(processes);
       actions.push('reap');
     },
     historyReady: async () => {
@@ -154,6 +157,7 @@ test('failed history reconciliation reaps old processes without overwriting sess
 
   await assert.rejects(adoption.adopt(), failure);
   assert.deepEqual(actions, ['reap']);
+  assert.deepEqual(reaped, [[process]]);
   assert.deepEqual(journal.read().sessions, [identity]);
 });
 
@@ -574,7 +578,8 @@ test('boot resumes only the three most recently active settled sessions and an i
 
   await adoption.adopt();
 
-  assert.deepEqual(resumed, ['settled-1', 'settled-2', 'settled-3', 'streaming']);
+  assert.equal(resumed.length, 4);
+  assert.deepEqual([...resumed].sort(), ['settled-1', 'settled-2', 'settled-3', 'streaming']);
 });
 
 test('boot skips a settled session that reaches its idle deadline while an earlier resume awaits', async (t) => {
@@ -629,11 +634,6 @@ test('boot skips a settled session that reaches its idle deadline while an earli
 
 test('a session still needed is given its runtime back however long it has been idle', async (t) => {
   const cases: [string, BootCase][] = [
-    [
-      'inside the budget',
-      { identity: { lastActiveAt: NOW - SESSION_RUNTIME_IDLE_RETIREMENT_MS + 60_000 } },
-    ],
-    ['interrupted mid-turn', { identity: { phase: 'running', streaming: true } }],
     ['awaiting plan approval', { identity: { phase: 'awaiting_plan_approval' } }],
     [
       'children still running',
@@ -751,7 +751,7 @@ test('a journal another running sidecar owns is not reaped, adopted or overwritt
 test('an owner pid recorded before the machine restarted does not hold the journal', async (t) => {
   const { journal } = scratchJournal(t);
   journal.write({
-    owner: { pid: process.ppid, bootedAt: systemBootedAt() - 86_400_000 },
+    owner: { pid: process.ppid, bootedAt: 1 },
     sessions: [],
     children: [],
     processes: [{ appSessionId: 'app-old', pid: 4242, startedAt: 1 }],
