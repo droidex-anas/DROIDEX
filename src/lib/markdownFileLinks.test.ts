@@ -5,6 +5,10 @@ import { markdownFileLinkPath } from './markdownFileLinks';
 test('markdownFileLinkPath resolves citation targets and drops line suffixes', () => {
   assert.equal(markdownFileLinkPath('file:///repo/src/index.ts:42', '/repo'), '/repo/src/index.ts');
   assert.equal(markdownFileLinkPath('/repo/My%20File.ts:42:5', '/repo'), '/repo/My File.ts');
+  assert.equal(
+    markdownFileLinkPath('file:///repo/literal%2520file.ts', '/repo'),
+    '/repo/literal%20file.ts',
+  );
   assert.equal(markdownFileLinkPath('src/index.ts:42', '/repo'), '/repo/src/index.ts');
 });
 
