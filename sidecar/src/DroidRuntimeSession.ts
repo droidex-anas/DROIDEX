@@ -1,5 +1,4 @@
-import type {
-  DroidClient} from '@factory/droid-sdk/node';
+import type { DroidClient } from '@factory/droid-sdk/node';
 import {
   DroidSession,
   type AddMcpServerResult,
