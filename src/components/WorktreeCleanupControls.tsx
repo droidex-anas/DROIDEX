@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useStoreApi } from '../hooks/useStore';
 import { Trash } from '@droidex/icons';
 import { worktreeName } from '../lib/git';
 import { toast } from '../lib/toast';
@@ -28,6 +29,7 @@ export function WorktreeCleanupControls({
   disabled,
   onComplete,
 }: WorktreeCleanupControlsProps) {
+  const store = useStoreApi();
   const [scanning, setScanning] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [candidates, setCandidates] = useState<TemporaryWorktreeCandidate[] | null>(null);
@@ -61,7 +63,7 @@ export function WorktreeCleanupControls({
     let reanchorFailed = 0;
     try {
       for (const candidate of requested) {
-        const outcome = await removeTemporaryWorktree(candidate, getSessionCwds);
+        const outcome = await removeTemporaryWorktree(candidate, getSessionCwds, store.subscribe);
         if (outcome === 'removed') removed += 1;
         else if (outcome === 'removedWithoutReanchor') {
           removed += 1;

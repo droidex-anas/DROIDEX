@@ -227,8 +227,14 @@ import { join } from 'node:path';
 // the sidebar's direct-manipulation reordering: workspace rows paint at first
 // frame and the grip must capture the pointer as soon as it is pressed. The
 // raise leaves ~4.5KB, in line with the earlier sidebar primitives.
+
+// Raised from 1_508_000 to 1_518_000 for worktree lifecycle cleanup. The
+// composer start-in and worktree rows paint with the app frame, and automatic
+// cleanup must watch active workspace ownership in the entry store. The scan,
+// Git safety proof, settings pane, and deletion workflow stay lazy; this entry
+// measures 1_513_592, leaving ~4.4KB in line with the sidebar primitives.
 const BUDGETS = {
-  initialRendererJsBytes: 1_508_000,
+  initialRendererJsBytes: 1_518_000,
   initialCssBytes: 110_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,

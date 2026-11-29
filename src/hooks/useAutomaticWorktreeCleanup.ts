@@ -4,16 +4,23 @@ import { toast } from '../lib/toast';
 import {
   AUTOMATIC_CLEANUP_PREFERENCE_CHANGED,
   automaticWorktreeCleanupEnabled,
-  cleanupRepositoriesForCwds,
-  removeTemporaryWorktree,
-  safeTemporaryWorktrees,
-} from '../lib/worktreeCleanup';
+} from '../lib/worktreeCleanupPreference';
 import { cleanupActiveCwds } from '../lib/worktreeCleanupOwnership';
-import { temporaryWorktreeCandidates } from '../lib/worktreeSettings';
 import { useStoreApi, type AppState } from './useStore';
+import type { GitWorktree } from '../types/vcs';
 
 const SCAN_DEBOUNCE_MS = 1200;
 const PERIODIC_SCAN_MS = 10 * 60 * 1000;
+
+type CleanupModule = typeof import('../lib/worktreeCleanup');
+type WorktreeSettingsModule = typeof import('../lib/worktreeSettings');
+type GitModule = typeof import('../lib/git');
+
+interface CleanupModules {
+  cleanup: CleanupModule;
+  settings: WorktreeSettingsModule;
+  git: GitModule;
+}
 
 function cleanupSnapshot(state: AppState): {
   connection: AppState['connection'];
@@ -32,29 +39,50 @@ interface CandidateRemoval {
   stop: boolean;
 }
 
+async function cleanupRepositoriesForCwds(
+  modules: CleanupModules,
+  cwds: readonly string[],
+): Promise<{ root: string; worktrees: GitWorktree[] }[]> {
+  const candidates = await Promise.all(
+    cwds.map(async (cwd) => ({ cwd, worktrees: await modules.git.getGitWorktrees(cwd) })),
+  );
+  return modules.settings.uniqueWorktreeRepositories(candidates);
+}
+
+async function loadCleanupModules(): Promise<CleanupModules> {
+  const [cleanup, settings, git] = await Promise.all([
+    import('../lib/worktreeCleanup'),
+    import('../lib/worktreeSettings'),
+    import('../lib/git'),
+  ]);
+  return { cleanup, settings, git };
+}
+
 async function safeAutomaticCandidates(
+  modules: CleanupModules,
   store: { getState: () => AppState },
   isCancelled: () => boolean,
 ) {
   const initial = store.getState();
   if (initial.connection !== 'connected' || initial.workspaceCwds.length === 0) return null;
 
-  const repositories = await cleanupRepositoriesForCwds(initial.workspaceCwds);
+  const repositories = await cleanupRepositoriesForCwds(modules, initial.workspaceCwds);
   if (isCancelled()) return null;
-  const candidates = temporaryWorktreeCandidates(
+  const candidates = modules.settings.temporaryWorktreeCandidates(
     repositories,
     cleanupActiveCwds(initial, repositories),
   );
   if (candidates.length === 0) return null;
-  const safe = await safeTemporaryWorktrees(candidates);
+  const safe = await modules.cleanup.safeTemporaryWorktrees(candidates);
   if (isCancelled() || safe.length === 0) return null;
   return { candidates: safe, repositories };
 }
 
 async function removeCandidateIfStillSafe(
+  modules: CleanupModules,
   candidate: { repositoryRoot: string; path: string },
-  repositories: Awaited<ReturnType<typeof cleanupRepositoriesForCwds>>,
-  store: { getState: () => AppState },
+  repositories: { root: string; worktrees: GitWorktree[] }[],
+  store: { getState: () => AppState; subscribe: (listener: () => void) => () => void },
   isCancelled: () => boolean,
 ): Promise<CandidateRemoval> {
   const inactive = { removed: false, stop: false };
@@ -62,9 +90,10 @@ async function removeCandidateIfStillSafe(
   if (latest.connection !== 'connected') return { ...inactive, stop: true };
   if (isCancelled() || !automaticWorktreeCleanupEnabled()) return { ...inactive, stop: true };
 
-  const outcome = await removeTemporaryWorktree(
+  const outcome = await modules.cleanup.removeTemporaryWorktree(
     candidate,
     () => cleanupActiveCwds(store.getState(), repositories),
+    store.subscribe,
     () => !isCancelled() && automaticWorktreeCleanupEnabled(),
   );
   if (outcome === 'removedWithoutReanchor')
@@ -97,13 +126,18 @@ export function useAutomaticWorktreeCleanup(enabled: boolean): void {
       running = true;
       try {
         if (!automaticWorktreeCleanupEnabled()) return;
-        const automatic = await safeAutomaticCandidates(store, isCancelled);
+        // The scanner is background work, so its Git and presentation logic does
+        // not belong in the first-frame bundle.
+        const modules = await loadCleanupModules();
+        if (isCancelled()) return;
+        const automatic = await safeAutomaticCandidates(modules, store, isCancelled);
         if (!automatic) return;
 
         let removed = 0;
         for (const candidate of automatic.candidates) {
           if (isCancelled() || !automaticWorktreeCleanupEnabled()) break;
           const outcome = await removeCandidateIfStillSafe(
+            modules,
             candidate,
             automatic.repositories,
             store,

@@ -1,6 +1,10 @@
+import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import type { HistoricalSession } from './history.js';
 import type { BridgeFeature, SessionSummary } from '@droidex/protocol';
 import {
@@ -103,27 +107,13 @@ function live(summary: SessionSummary): TestLiveSession {
 }
 
 function summary(appSessionId: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
-  return {
+  return sessionSummary({
     appSessionId,
     providerSessionId: `provider-${appSessionId}`,
-    provider: 'droid',
-    sessionPurpose: 'chat',
-    interactionMode: 'auto',
-    role: 'primary',
-    title: appSessionId,
-    goal: appSessionId,
     cwd: '/workspace',
     workspaceKind: 'folder',
-    autonomy: 'low',
-    phase: 'paused',
-    features: [],
-    tokensIn: 0,
-    tokensOut: 0,
-    contextTokens: 0,
-    createdAt: 1,
-    updatedAt: 1,
     ...overrides,
-  };
+  });
 }
 
 function copySummary(value: Readonly<SessionSummary>): SessionSummary {
@@ -312,40 +302,49 @@ test('a retained settlement publishes only after durability recovery', async () 
   assert.equal(continued.registry.listSummaries().sessions[0]?.streaming, true);
 });
 
-test('reanchorHistoricalCwd moves idle sessions and preserves nested directories', async () => {
+test('reanchoring captures aliases before deletion and preserves nested historical folders', async (t) => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'worktree-history-')));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const checkout = join(directory, 'Checkout');
+  const alias = join(directory, 'alias');
+  await mkdir(checkout);
+  await symlink(checkout, alias);
   const historical = [
-    summary('at-root', { cwd: '/repo/.worktrees/feature', updatedAt: 7 }),
-    summary('nested', { cwd: '/repo/.worktrees/feature/packages/app', updatedAt: 8 }),
-    summary('dotdot-child', { cwd: '/repo/.worktrees/feature/..foo/bar', updatedAt: 8 }),
-    summary('sibling', { cwd: '/repo/.worktrees/feature-next', updatedAt: 9 }),
+    summary('at-root', { cwd: alias, updatedAt: 7 }),
+    summary('nested', { cwd: join(alias, 'packages/app'), updatedAt: 8 }),
+    summary('dotdot-child', { cwd: join(checkout, '..foo/bar'), updatedAt: 8 }),
+    summary('sibling', { cwd: `${checkout}-next`, updatedAt: 9 }),
   ];
   const { history, published, registry } = createHarness({ ordinary: historical });
 
-  const updated = await registry.reanchorHistoricalCwd('/repo/.worktrees/feature', '/repo');
+  const reanchor = registry.prepareCwdReanchor(checkout, directory);
+  assert.deepEqual(history.persisted, [], 'preparation must not move history');
+  await rm(checkout, { recursive: true });
+  const updated = await reanchor();
 
   assert.deepEqual(
     updated.map((session) => [session.appSessionId, session.cwd, session.updatedAt]),
     [
-      ['at-root', '/repo', 7],
-      ['nested', '/repo/packages/app', 8],
-      ['dotdot-child', '/repo/..foo/bar', 8],
+      ['at-root', directory, 7],
+      ['nested', join(directory, 'packages/app'), 8],
+      ['dotdot-child', join(directory, '..foo/bar'), 8],
     ],
   );
-  assert.equal(registry.resolveSummary('at-root')?.cwd, '/repo');
-  assert.equal(registry.resolveSummary('nested')?.cwd, '/repo/packages/app');
-  assert.equal(registry.resolveSummary('sibling')?.cwd, '/repo/.worktrees/feature-next');
+  assert.equal(registry.resolveSummary('at-root')?.cwd, directory);
+  assert.equal(registry.resolveSummary('nested')?.cwd, join(directory, 'packages/app'));
+  assert.equal(registry.resolveSummary('sibling')?.cwd, `${checkout}-next`);
   assert.deepEqual(published, updated);
   assert.deepEqual(history.persisted, updated);
 });
 
-test('reanchorHistoricalCwd refuses to move a worktree used by a live session', async () => {
+test('prepareCwdReanchor refuses to move a worktree used by a live session', async () => {
   const historical = summary('historical', { cwd: '/repo/.worktrees/feature' });
   const { history, published, registry } = createHarness({ ordinary: [historical] });
   await registry.register(live(summary('live', { cwd: '/repo/.worktrees/feature/subdir' })));
   history.persisted.length = 0;
 
   await assert.rejects(
-    registry.reanchorHistoricalCwd('/repo/.worktrees/feature', '/repo'),
+    registry.prepareCwdReanchor('/repo/.worktrees/feature', '/repo')(),
     /live session is still using/i,
   );
   assert.deepEqual(history.persisted, []);
@@ -363,7 +362,8 @@ test('cancelled reanchoring cannot publish stale folders after a delayed history
       finish = resolve;
     });
   let cancelled = false;
-  const moving = registry.reanchorHistoricalCwd('/repo/wt', '/repo', () => {
+  const reanchor = registry.prepareCwdReanchor('/repo/wt', '/repo');
+  const moving = reanchor(() => {
     if (cancelled) throw new Error('Cleanup cancelled');
   });
   cancelled = true;
@@ -830,7 +830,7 @@ test('direct historical mutations survive reads at a stable history revision', a
   });
   history.revision = 1;
 
-  await registry.reanchorHistoricalCwd('/repo/.worktrees/feature', '/repo');
+  await registry.prepareCwdReanchor('/repo/.worktrees/feature', '/repo')();
   await registry.replaceProvider('provider-old', 'provider-next');
 
   assert.equal(registry.resolveSummary('moved')?.cwd, '/repo');

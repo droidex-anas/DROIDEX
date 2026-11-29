@@ -39,7 +39,7 @@ import type {
 } from '@droidex/protocol';
 import { isAbsolute, resolve } from 'node:path';
 import { errMsg } from './errors.js';
-import { isPathInside } from './usage/isPathInside.js';
+import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { reasoningValue } from './modelCatalog.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
 import { boundedInt, normalizeAutonomy } from './values.js';
@@ -305,15 +305,21 @@ export class SessionManager {
   private readonly lifecycle: SessionLifecycle;
   private readonly worktreeCleanup = new TemporaryWorktreeCleanup({
     reserve: (cwd, cancel) => this.lifecycle.reserveWorktreeRemoval(cwd, cancel),
-    remove: async (root, cwd, commit) => {
+    remove: async (root, cwd, commit, requireActive) => {
       // Releasing only retirable warm runtimes preserves active work while
       // still letting cleanup reclaim the resource the user asked to remove.
-      if (!(await this.releaseWorktreeRuntimes(cwd, () => undefined)))
+      if (!(await this.releaseWorktreeRuntimes(cwd, requireActive)))
         return { ok: false, reason: 'unsafe' };
-      const removal = await removeTemporaryWorktree(root, cwd, commit);
+      const reanchor = this.registry.prepareCwdReanchor(cwd, root);
+      const removal = await removeTemporaryWorktree(
+        root,
+        cwd,
+        commit,
+        async () => !(await this.processUsesWorktree(cwd)),
+      );
       if (!removal.ok) return removal;
       try {
-        await this.registry.reanchorHistoricalCwd(cwd, root);
+        await reanchor();
         return { ...removal, reanchored: true };
       } catch {
         return { ...removal, reanchored: false };
@@ -919,6 +925,7 @@ export class SessionManager {
       hasPendingSettings: (id) =>
         this.modelSettings.hasPending(id) || this.autonomyMutationTails.has(id),
       hasAgentProcesses: (id) => this.agentProcesses.hasProcesses(id),
+      hasOwnedProcesses: (id) => this.agentProcesses.hasOwnedProcesses(id).catch(() => true),
       hasLiveVoice: (id) => this.sessionVoice.isLive(id),
       retire: (id) => this.lifecycle.close(id, 'preserve-pending'),
       emitError: (appSessionId, message) => {
@@ -1154,26 +1161,31 @@ export class SessionManager {
     fromCwd: string,
     requireActive: () => void,
   ): Promise<boolean> {
+    const root = canonicalPath(fromCwd);
     for (const live of this.registry.liveSessionsSnapshot()) {
-      const cwd = resolve(live.summary.cwd);
-      if (cwd !== fromCwd && !isPathInside(fromCwd, cwd)) continue;
+      if (!live.summary.cwd || !pathWithin(root, canonicalPath(live.summary.cwd))) continue;
       requireActive();
-      const released = await this.runtimeRetirement.releaseIfRetirable(live.summary.appSessionId);
+      const released = await this.runtimeRetirement.releaseIfRetirable(
+        live.summary.appSessionId,
+        requireActive,
+      );
       requireActive();
       if (!released) return false;
     }
-    // Adopted dev servers and builds can outlive the provider runtime that
-    // spawned them. Closing every runtime first is intentional: a live close
-    // reaps its own tree, so only genuinely surviving cold-session work remains.
-    for (const [appSessionId, processes] of Object.entries(this.agentProcesses.snapshot())) {
-      if (processes.length === 0) continue;
-      requireActive();
-      const cwd = this.registry.resolveSummary(appSessionId)?.cwd;
-      if (!cwd) return false;
-      const resolved = resolve(cwd);
-      if (resolved === fromCwd || isPathInside(fromCwd, resolved)) return false;
+    // Processes can work in a different checkout from the chat that owns them.
+    const inUse = await this.processUsesWorktree(fromCwd);
+    requireActive();
+    return !inUse;
+  }
+
+  private async processUsesWorktree(cwd: string): Promise<boolean> {
+    try {
+      return await this.agentProcesses.usesWorktree(cwd);
+    } catch {
+      // Ownership changed underneath discovery or OS evidence is unavailable:
+      // unknown means in use, so cleanup skips instead of becoming a failure.
+      return true;
     }
-    return true;
   }
 
   // eslint-disable-next-line complexity -- Routes command families while retaining session-owned dispatch.
@@ -1369,11 +1381,10 @@ export class SessionManager {
             if (!(await this.releaseWorktreeRuntimes(fromCwd, requireActive)))
               throw new Error('A live session is still using this worktree.');
             requireActive();
-            sessions = await this.registry.reanchorHistoricalCwd(
+            sessions = await this.registry.prepareCwdReanchor(
               cmd.fromCwd,
               cmd.toCwd,
-              requireActive,
-            );
+            )(requireActive);
           } finally {
             reservation.release();
           }
@@ -2501,7 +2512,7 @@ export class SessionManager {
   }
 
   private async performShutdown(): Promise<void> {
-    await this.worktreeCleanup.stop();
+    const stoppingCleanup = this.worktreeCleanup.stop();
     this.childHistoryWatch.close();
     this.history.onDurable = undefined;
     this.historyQueries.forget();
@@ -2520,6 +2531,7 @@ export class SessionManager {
     };
 
     const closingSessions = run(() => this.lifecycle.closeAll());
+    await stoppingCleanup;
     await run(() => this.sessionFiles.close());
     await closingSessions;
     await run(() => this.childSessions.shutdown());

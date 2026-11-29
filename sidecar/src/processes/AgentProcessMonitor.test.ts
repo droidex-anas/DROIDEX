@@ -20,6 +20,7 @@ function harness(
   let time = 100_000;
   const monitor = new AgentProcessMonitor({
     listProcesses: async () => rows,
+    listWorkingDirectories: async () => new Map(),
     listListeningPorts: async () => ports,
     kill: (pid, signal) => {
       killed.push([pid, signal]);
@@ -225,6 +226,35 @@ test('processes younger than MIN_AGE_MS are not shown yet', async () => {
   h.advance(1000);
   await h.monitor.scan();
   assert.equal(h.emitted.length, 2);
+});
+
+test('fresh work discovery protects infants while excluding provider plumbing', async () => {
+  const h = harness([rows[0]], new Map(), {
+    listWorkingDirectories: async () => new Map([[800, '/repo/wt']]),
+  });
+  h.monitor.track('s1', 600, () => true);
+  h.monitor.setIgnoredCommands('s1', (command) => command === 'mcp-server');
+  await h.monitor.scan();
+  h.setRows([
+    rows[0],
+    { pid: 700, ppid: 600, startedAt: 99_500, command: 'mcp-server' },
+    { pid: 710, ppid: 700, startedAt: 99_500, command: 'mcp-worker' },
+    { pid: 800, ppid: 600, startedAt: 99_500, command: 'node server.js' },
+  ]);
+  try {
+    assert.equal(h.monitor.hasProcesses('s1'), false);
+    assert.equal(await h.monitor.hasOwnedProcesses('s1'), true);
+    assert.equal(await h.monitor.usesWorktree('/repo/wt'), true);
+    h.setRows([
+      rows[0],
+      { pid: 700, ppid: 600, startedAt: 99_500, command: 'mcp-server' },
+      { pid: 710, ppid: 700, startedAt: 99_500, command: 'mcp-worker' },
+    ]);
+    assert.equal(await h.monitor.hasOwnedProcesses('s1'), false);
+    assert.equal(await h.monitor.usesWorktree('/repo/wt'), false);
+  } finally {
+    h.monitor.dispose();
+  }
 });
 
 test('a tracked root with no visible descendants still emits once', async () => {

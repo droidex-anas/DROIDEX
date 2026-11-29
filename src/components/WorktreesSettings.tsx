@@ -21,7 +21,7 @@ import { removeWorktreeAndReanchor } from '../lib/worktreeRemoval';
 import {
   automaticWorktreeCleanupEnabled,
   setAutomaticWorktreeCleanupEnabled,
-} from '../lib/worktreeCleanup';
+} from '../lib/worktreeCleanupPreference';
 import { workspaceName } from '../lib/workspaces';
 import type { GitActionResult, GitBranchList, GitWorktree, PullRequest } from '../types/vcs';
 import { WorktreeCleanupControls } from './WorktreeCleanupControls';

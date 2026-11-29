@@ -1,3 +1,4 @@
+import { ProcessCheckoutClaims } from './processCheckoutClaims.js';
 import type { AgentProcess } from '@droidex/protocol';
 import { descendantsOf, sameProcess, type ProcessRecord } from './processTree.js';
 import { killProcessTree } from './processTermination.js';
@@ -5,6 +6,7 @@ import { sameProcessList, visibleProcesses } from './processPresentation.js';
 
 export interface AgentProcessMonitorDependencies {
   listProcesses: (signal?: AbortSignal) => Promise<ProcessRecord[]>;
+  listWorkingDirectories: (pids: number[]) => Promise<Map<number, string>>;
   // Resolves null when the port scan produced nothing usable; the previous
   // snapshot is then kept rather than blanking every port chip.
   listListeningPorts: () => Promise<Map<number, number[]> | null>;
@@ -57,6 +59,7 @@ function dedupeByPid(rows: readonly ProcessRecord[]): ProcessRecord[] {
 }
 
 export class AgentProcessMonitor {
+  private readonly checkoutClaims = new ProcessCheckoutClaims();
   private readonly roots = new Map<number, TrackedRoot>();
   private readonly closing = new Map<string, Promise<void>>();
   // appSessionId -> recognises the processes its provider runs for itself
@@ -179,11 +182,49 @@ export class AgentProcessMonitor {
     return Object.fromEntries(this.current);
   }
 
-  // Deliberately the visible list, not the raw descendants: a process the
-  // user cannot see (a shell wrapper, an MCP stdio server, an infant) must
-  // never be the reason a session refuses to retire.
+  // Presentation controls idle scheduling. Explicit cleanup uses fresh raw
+  // ownership instead, so an unpublished server cannot be killed.
   hasProcesses(appSessionId: string): boolean {
     return this.processesFor(appSessionId).length > 0;
+  }
+
+  // Safety checks bypass presentation age filters and the periodic scan.
+  async hasOwnedProcesses(appSessionId: string): Promise<boolean> {
+    return (await this.inspectWork()).some((entry) => entry.appSessionId === appSessionId);
+  }
+
+  async usesWorktree(cwd: string): Promise<boolean> {
+    const work = await this.inspectWork();
+    const directories = await this.d.listWorkingDirectories(work.map(({ row }) => row.pid));
+    const current = await this.inspectWork();
+    return this.checkoutClaims.usesWorktree(cwd, work, directories, current);
+  }
+
+  private async inspectWork(): Promise<{ appSessionId: string; row: ProcessRecord }[]> {
+    const roots = new Map(this.roots);
+    const table = roots.size > 0 ? await this.d.listProcesses() : [];
+    if (
+      this.disposed ||
+      roots.size !== this.roots.size ||
+      [...roots].some(([pid, root]) => this.roots.get(pid) !== root)
+    )
+      throw new Error('Process ownership changed during cleanup. Try again.');
+    const byPid = new Map(table.map((row) => [row.pid, row]));
+    const work: { appSessionId: string; row: ProcessRecord }[] = [];
+    for (const [pid, root] of roots) {
+      const row = byPid.get(pid);
+      if (!row || !matchesRoot(root, row)) continue;
+      root.startedAt ??= row.startedAt;
+      const owned = root.kind === 'adopted' || root.kind === 'work' ? [row] : [];
+      for (const child of this.withoutIgnored(
+        root.appSessionId,
+        [...owned, ...descendantsOf(table, [pid])],
+        table,
+      )) {
+        work.push({ appSessionId: root.appSessionId, row: child });
+      }
+    }
+    return work;
   }
 
   snapshotPids(): { appSessionId: string; pid: number; startedAt: number }[] {

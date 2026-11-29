@@ -9,8 +9,8 @@ import { type McpServerConfig, type SdkMcpServer } from '@factory/droid-sdk';
 import { randomUUID } from 'node:crypto';
 import { accessSync, constants } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { isPathInside } from './usage/isPathInside.js';
+import { join } from 'node:path';
+import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import type {
   CanvasTurnContext,
   ClientCommand,
@@ -552,14 +552,14 @@ export class SessionLifecycle {
   }
 
   private cwdInside(root: string, cwd: string): boolean {
-    return resolve(cwd) === root || isPathInside(root, resolve(cwd));
+    return pathWithin(root, canonicalPath(cwd));
   }
 
   reserveWorktreeRemoval(
     cwd: string,
     cancel: () => void,
   ): { commit(): void; release(): void } | undefined {
-    const root = resolve(cwd);
+    const root = canonicalPath(cwd);
     for (const openingCwd of this.pendingOpenOperations.values()) {
       if (openingCwd.cwd === undefined || this.cwdInside(root, openingCwd.cwd)) return undefined;
     }

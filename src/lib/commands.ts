@@ -392,20 +392,30 @@ export const reanchorSessionsForWorktreeRemoval = (
 export const removeUnusedTemporaryWorktree = (
   fromCwd: string,
   repositoryRoot: string,
+  signal?: AbortSignal,
 ): Promise<'removed' | 'removedWithoutReanchor' | 'skipped' | 'failed'> => {
+  if (signal?.aborted) return Promise.resolve('skipped');
   const requestId = newClientRef();
   return new Promise((resolve) => {
-    const timeout = globalThis.setTimeout(() => {
-      unsubscribe();
+    const cancel = () => {
       bridge.sendIfConnected({ type: 'sessions.worktreeRemoval.cancel', requestId });
+    };
+    const cleanup = () => {
+      globalThis.clearTimeout(timeout);
+      unsubscribe();
+      signal?.removeEventListener('abort', cancel);
+    };
+    const timeout = globalThis.setTimeout(() => {
+      cleanup();
+      cancel();
       resolve('failed');
     }, 20_000);
     const unsubscribe = bridge.subscribe((event) => {
       if (event.type !== 'sessions.worktreeRemoved' || event.requestId !== requestId) return;
-      globalThis.clearTimeout(timeout);
-      unsubscribe();
+      cleanup();
       resolve(event.result.status);
     });
+    signal?.addEventListener('abort', cancel, { once: true });
     if (
       !bridge.sendIfConnected({
         type: 'sessions.worktreeRemoval.remove',
@@ -415,8 +425,7 @@ export const removeUnusedTemporaryWorktree = (
         budgetMs: 10_000,
       })
     ) {
-      globalThis.clearTimeout(timeout);
-      unsubscribe();
+      cleanup();
       resolve('failed');
     }
   });

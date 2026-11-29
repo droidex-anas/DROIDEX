@@ -253,6 +253,7 @@ async function removeWorktree(
   dir,
   { path: target, force = false, deleteBranch = false } = {},
   beforeRemove,
+  checkProcesses,
 ) {
   const root = await repoRootOf(dir);
   if (!root) return { ok: false, reason: 'not_a_repo' };
@@ -278,6 +279,7 @@ async function removeWorktree(
       message: 'Cannot remove the main worktree',
     };
   try {
+    if (checkProcesses && !(await checkProcesses())) return { ok: false, reason: 'unsafe' };
     beforeRemove?.();
     await run(root, ['worktree', 'remove', ...(force ? ['--force'] : []), '--', resolvedTarget], {
       killSignal: 'SIGKILL',
@@ -305,7 +307,7 @@ async function removeWorktree(
 
 // The sidecar supplies the final fence: no async work may separate admission
 // commit from spawning Git. These Node-only helpers are bundled into the sidecar.
-async function removeTemporaryWorktree(dir, target, beforeRemove) {
+async function removeTemporaryWorktree(dir, target, beforeRemove, checkProcesses) {
   const [registered, safety] = await Promise.all([
     worktrees(dir, { live: true }),
     worktreeCleanupSafety(target),
@@ -322,7 +324,7 @@ async function removeTemporaryWorktree(dir, target, beforeRemove) {
     return { ok: false, reason: 'unsafe' };
   if (!safety.clean || !safety.integrated || !['none', 'disposable'].includes(safety.ignoredFiles))
     return { ok: false, reason: 'unsafe' };
-  return removeWorktree(dir, { path: target, force: false }, beforeRemove);
+  return removeWorktree(dir, { path: target, force: false }, beforeRemove, checkProcesses);
 }
 
 module.exports = {

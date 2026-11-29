@@ -7,7 +7,7 @@ import {
   type SessionListPage,
 } from './sessionListFilter.js';
 import { uniqueStrings } from './values.js';
-import { isPathInside } from './usage/isPathInside.js';
+import { canonicalPath, pathWithin } from './filesystemPaths.js';
 
 export interface RegisteredSession {
   summary: SessionSummary;
@@ -174,50 +174,56 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     return updated;
   }
 
-  async reanchorHistoricalCwd(
+  // Capture aliases while the checkout exists; apply only after Git succeeds.
+  prepareCwdReanchor(
     fromCwd: string,
     toCwd: string,
-    requireActive?: () => void,
-  ): Promise<SessionSummary[]> {
+  ): (requireActive?: () => void) => Promise<SessionSummary[]> {
     if (!isAbsolute(fromCwd) || !isAbsolute(toCwd)) {
       throw new Error('Session cwd re-anchoring requires absolute paths.');
     }
+    const from = canonicalPath(fromCwd);
+    const to = canonicalPath(toCwd);
+    const paths = new Map<string, string>();
+    for (const summary of this.mergeCanonicalSummaries().values()) {
+      if (isAbsolute(summary.cwd)) paths.set(summary.cwd, canonicalPath(summary.cwd));
+    }
+    return async (requireActive) => {
+      const summaries = [...this.mergeCanonicalSummaries().values()];
+      const affected = summaries.filter(
+        (summary) =>
+          isAbsolute(summary.cwd) &&
+          pathWithin(from, paths.get(summary.cwd) ?? canonicalPath(summary.cwd)),
+      );
+      if (affected.some((summary) => this.sessions.has(summary.appSessionId))) {
+        throw new Error('A live session is still using this worktree.');
+      }
+      const updated = affected.map((summary) =>
+        this.withPatch(
+          summary,
+          {
+            cwd: resolve(to, relative(from, paths.get(summary.cwd) ?? canonicalPath(summary.cwd))),
+            workspaceKind: 'folder',
+          },
+          false,
+        ),
+      );
+      if (updated.length === 0) return [];
 
-    const from = resolve(fromCwd);
-    const summaries = [...this.mergeCanonicalSummaries().values()];
-    if (
-      summaries.some(
-        (summary) => this.sessions.has(summary.appSessionId) && isInside(from, summary.cwd),
-      )
-    ) {
-      throw new Error('A live session is still using this worktree.');
-    }
-    const affected = summaries.filter((summary) => isInside(from, summary.cwd));
-    const updated = affected.map((summary) =>
-      this.withPatch(
-        summary,
-        {
-          cwd: resolve(toCwd, relative(from, resolve(summary.cwd))),
-          workspaceKind: 'folder',
-        },
-        false,
-      ),
-    );
-    if (updated.length === 0) return [];
-
-    requireActive?.();
-    this.dependencies.history.syncSummaries(updated);
-    await this.dependencies.history.flush?.();
-    requireActive?.();
-    if (affected.some((summary) => this.sessions.has(summary.appSessionId))) {
-      throw new Error('A session opened while its workspace was being re-anchored.');
-    }
-    for (const summary of updated) {
-      this.cacheHistoricalSummary(summary);
-      this.publish(summary);
-    }
-    this.rebuildHistoricalAliases(this.historicalSummaries.values());
-    return updated.map(copySummary);
+      requireActive?.();
+      this.dependencies.history.syncSummaries(updated);
+      await this.dependencies.history.flush?.();
+      requireActive?.();
+      if (affected.some((summary) => this.sessions.has(summary.appSessionId))) {
+        throw new Error('A session opened while its workspace was being re-anchored.');
+      }
+      for (const summary of updated) {
+        this.cacheHistoricalSummary(summary);
+        this.publish(summary);
+      }
+      this.rebuildHistoricalAliases(this.historicalSummaries.values());
+      return updated.map(copySummary);
+    };
   }
 
   async replaceProvider(
@@ -498,10 +504,4 @@ function copyFeature(feature: BridgeFeature): BridgeFeature {
     verificationSteps: [...feature.verificationSteps],
     ...(feature.fulfills ? { fulfills: [...feature.fulfills] } : {}),
   };
-}
-
-function isInside(parent: string, candidate: string): boolean {
-  if (!isAbsolute(candidate)) return false;
-  const path = resolve(candidate);
-  return path === parent || isPathInside(parent, path);
 }

@@ -1,50 +1,10 @@
-import {
-  temporaryWorktreeCandidates,
-  uniqueWorktreeRepositories,
-  type TemporaryWorktreeCandidate,
-} from './worktreeSettings';
-import type { GitWorktree } from '../types/vcs';
+import { temporaryWorktreeCandidates, type TemporaryWorktreeCandidate } from './worktreeSettings';
 import { removeUnusedTemporaryWorktree } from './commands';
 import { getGitWorktreeCleanupSafety, getGitWorktrees, isWorktreeInUse } from './git';
 
-const AUTOMATIC_CLEANUP_STORAGE_KEY = 'droid-worktree-automatic-cleanup-v1';
-export const AUTOMATIC_CLEANUP_PREFERENCE_CHANGED = 'droid-worktree-automatic-cleanup-changed';
-
-function localStorageOrUndefined(): Storage | undefined {
-  return typeof window === 'undefined' ? undefined : window.localStorage;
-}
-
-// Temporary means disposable by default. The setting is an opt-out for users
-// who keep even clean detached checkouts around for inspection or reuse.
-export function automaticWorktreeCleanupEnabled(): boolean {
-  try {
-    return localStorageOrUndefined()?.getItem(AUTOMATIC_CLEANUP_STORAGE_KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-
-export function setAutomaticWorktreeCleanupEnabled(enabled: boolean): void {
-  try {
-    localStorageOrUndefined()?.setItem(AUTOMATIC_CLEANUP_STORAGE_KEY, enabled ? 'on' : 'off');
-    window.dispatchEvent(new Event(AUTOMATIC_CLEANUP_PREFERENCE_CHANGED));
-  } catch {
-    // A full or unavailable localStorage must not break the settings surface.
-  }
-}
-
-export async function cleanupRepositoriesForCwds(
-  cwds: readonly string[],
-): Promise<{ root: string; worktrees: GitWorktree[] }[]> {
-  const candidates = await Promise.all(
-    cwds.map(async (cwd) => ({ cwd, worktrees: await getGitWorktrees(cwd) })),
-  );
-  return uniqueWorktreeRepositories(candidates);
-}
-
 // Re-read the Git-owned shape at deletion time: a user may have attached a
 // branch, locked the checkout, or started using it after the broader scan.
-export async function temporaryWorktreeStillEligible(
+async function temporaryWorktreeStillEligible(
   candidate: TemporaryWorktreeCandidate,
   sessionCwds: Iterable<string>,
 ): Promise<boolean> {
@@ -59,9 +19,7 @@ export async function temporaryWorktreeStillEligible(
 // files and every commit at HEAD is already reachable from the repository
 // default ref. Generated dependency/build output is disposable; squash merges
 // intentionally fail the ancestry proof and stay for explicit review.
-export async function temporaryWorktreeIsSafe(
-  candidate: TemporaryWorktreeCandidate,
-): Promise<boolean> {
+async function temporaryWorktreeIsSafe(candidate: TemporaryWorktreeCandidate): Promise<boolean> {
   const safety = await getGitWorktreeCleanupSafety(candidate.path);
   const ignoredFilesSafe = safety.ignoredFiles === 'none' || safety.ignoredFiles === 'disposable';
   return safety.clean && safety.integrated && ignoredFilesSafe;
@@ -72,6 +30,7 @@ export type TemporaryWorktreeRemoval = 'removed' | 'removedWithoutReanchor' | 's
 export async function removeTemporaryWorktree(
   candidate: TemporaryWorktreeCandidate,
   getSessionCwds: () => string[],
+  subscribe: (listener: () => void) => () => void,
   shouldContinue: () => boolean = () => true,
 ): Promise<TemporaryWorktreeRemoval> {
   const stillSafeAndUnused = async () => {
@@ -85,7 +44,22 @@ export async function removeTemporaryWorktree(
   // The sidecar rechecks Git safety and owns admission through the actual
   // removal. A renderer suspended here carries no lease or deletion authority.
   if (!shouldContinue() || isWorktreeInUse(candidate.path, getSessionCwds())) return 'skipped';
-  return removeUnusedTemporaryWorktree(candidate.path, candidate.repositoryRoot);
+  const cancellation = new AbortController();
+  const checkClaims = () => {
+    if (!shouldContinue() || isWorktreeInUse(candidate.path, getSessionCwds()))
+      cancellation.abort();
+  };
+  const unsubscribe = subscribe(checkClaims);
+  try {
+    checkClaims();
+    return await removeUnusedTemporaryWorktree(
+      candidate.path,
+      candidate.repositoryRoot,
+      cancellation.signal,
+    );
+  } finally {
+    unsubscribe();
+  }
 }
 
 export async function safeTemporaryWorktrees(

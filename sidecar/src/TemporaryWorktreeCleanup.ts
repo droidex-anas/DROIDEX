@@ -11,6 +11,7 @@ interface Dependencies {
     root: string,
     cwd: string,
     commit: () => void,
+    requireActive: () => void,
   ): Promise<{ ok: boolean; reason?: string; reanchored?: boolean }>;
 }
 
@@ -79,12 +80,17 @@ export class TemporaryWorktreeCleanup {
     const run = async (): Promise<WorktreeCleanupResult> => {
       try {
         requireActive();
-        const result = await this.dependencies.remove(root, cwd, () => {
-          requireActive();
-          reservation.commit();
-          phase = 'deleting';
-          clearTimeout(timeout);
-        });
+        const result = await this.dependencies.remove(
+          root,
+          cwd,
+          () => {
+            requireActive();
+            reservation.commit();
+            phase = 'deleting';
+            clearTimeout(timeout);
+          },
+          requireActive,
+        );
         if (result.ok) {
           return { status: result.reanchored === false ? 'removedWithoutReanchor' : 'removed' };
         }

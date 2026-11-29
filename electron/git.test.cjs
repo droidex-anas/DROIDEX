@@ -859,6 +859,32 @@ test('temporary removal rechecks safety and fences the actual Git spawn', async 
   assert.equal(fenced, true);
   assert.equal(refused.ok, false);
   assert.equal((await fsp.stat(target)).isDirectory(), true);
+  let finishCheck;
+  let startedCheck;
+  const checking = new Promise((resolve) => {
+    startedCheck = resolve;
+  });
+  const processCheck = new Promise((resolve) => {
+    finishCheck = resolve;
+  });
+  let committed = false;
+  const processRefusal = removeTemporaryWorktree(
+    root,
+    target,
+    () => {
+      committed = true;
+    },
+    () => {
+      startedCheck();
+      return processCheck;
+    },
+  );
+  await checking;
+  assert.equal(committed, false);
+  finishCheck(false);
+  assert.equal((await processRefusal).reason, 'unsafe');
+  assert.equal(committed, false, 'process discovery must finish before admission commits');
+  assert.equal((await fsp.stat(target)).isDirectory(), true);
   const removed = await removeTemporaryWorktree(root, target, () => {});
   assert.equal(removed.ok, true);
   await assert.rejects(fsp.stat(target), { code: 'ENOENT' });

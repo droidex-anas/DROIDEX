@@ -9,7 +9,7 @@ import type {
 import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import { AUTO_DESIGN_SYSTEM_REF } from './canvas/designSystems.js';
 import { canvasRoot, quietBuilds } from './testing/canvasStorageSupport.js';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -152,6 +152,7 @@ test('extra provider roots reach retirement visibility and recovery, and ignore 
   const killed: number[] = [];
   const monitor = new AgentProcessMonitor({
     listProcesses: async () => table,
+    listWorkingDirectories: async () => new Map(),
     listListeningPorts: async () => new Map(),
     kill: (pid) => {
       killed.push(pid);
@@ -556,6 +557,41 @@ test('only opens in the deleting checkout are rejected until Git settles', async
   reservation.release();
   await h.lifecycle.resume('resume');
   assert.equal(h.runtime.loadCalls.length, 1);
+});
+
+test('committed removal rejects create and resume through filesystem aliases', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'worktree-admission-'));
+  const checkout = join(directory, 'Checkout');
+  const alias = join(directory, 'alias');
+  await mkdir(checkout);
+  await symlink(checkout, alias);
+  const h = createHarness([{ ...summary('aliased', 'provider'), cwd: alias }]);
+  const reservation = h.lifecycle.reserveWorktreeRemoval(checkout, () => {});
+  assert.ok(reservation);
+  reservation.commit();
+  try {
+    queueCreate(h, 'unexpected');
+    queueLoad(h, 'provider');
+    await h.lifecycle.create({ ...createCommand(), cwd: join(alias, 'missing-child') });
+    assert.equal(await h.lifecycle.resume('aliased'), undefined);
+    assert.equal(h.runtime.createCalls.length, 0);
+    assert.equal(h.runtime.loadCalls.length, 0);
+    // Exercise case aliases only on filesystems that actually support them.
+    if (await stat(join(directory, 'checkout')).catch(() => null)) {
+      await h.lifecycle.create({ ...createCommand(), cwd: join(directory, 'checkout') });
+      assert.equal(h.runtime.createCalls.length, 0);
+    }
+    await rm(checkout, { recursive: true });
+    await h.lifecycle.create({ ...createCommand(), cwd: alias });
+    assert.equal(
+      h.runtime.createCalls.length,
+      0,
+      'a dangling alias still belongs to committed removal',
+    );
+  } finally {
+    reservation.release();
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('failed lazy resume emits only the original load error', async () => {

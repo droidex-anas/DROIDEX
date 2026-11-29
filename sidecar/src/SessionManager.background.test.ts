@@ -537,6 +537,7 @@ test('a session whose agent left a dev server running is never retired', async (
     sessionRuntimeIdleMs: 0,
     agentProcessHost: {
       listProcesses: () => Promise.resolve([...table]),
+      listWorkingDirectories: async () => new Map(),
       listListeningPorts: () => Promise.resolve(new Map([[700, [5173]]])),
       kill: (pid) => {
         killed.push(pid);
@@ -718,6 +719,43 @@ test('temporary cleanup releases a settled offscreen runtime while attempting re
     });
 
     assert.deepEqual(providerCloses(h), [created.session.providerSessionId]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('a main-checkout chat cannot reanchor a checkout used by its server', async () => {
+  let table: ProcessRecord[] = [
+    { pid: 600, ppid: 1, startedAt: 0, command: 'droid' },
+    { pid: 700, ppid: 600, startedAt: 0, command: 'node server.js' },
+  ];
+  const h = createSessionManagerTestContext({
+    agentProcessHost: {
+      listProcesses: async () => [...table],
+      listWorkingDirectories: async () => new Map([[700, '/repo/wt']]),
+      listListeningPorts: async () => new Map(),
+      kill: (pid) => {
+        table = table.filter((row) => row.pid !== pid);
+      },
+    },
+  });
+  try {
+    h.runtime.processIds.set('provider-1', 600);
+    await h.create({ ...chatCommand('main-server'), cwd: '/repo' });
+    assert.equal(h.runtime.createCalls.length, 1, JSON.stringify(errorEvents(h.events)));
+    await h.waitForIdle();
+    await h.handle({
+      type: 'sessions.reanchorCwd',
+      requestId: 'server-checkout',
+      fromCwd: '/repo/wt',
+      toCwd: '/repo',
+    });
+    const result = h.events.find(
+      (event) => event.type === 'sessions.cwdReanchored' && event.requestId === 'server-checkout',
+    );
+    assert.ok(result?.type === 'sessions.cwdReanchored');
+    assert.equal(result.ok, false);
+    assert.deepEqual(providerCloses(h), []);
   } finally {
     await h.dispose();
   }
