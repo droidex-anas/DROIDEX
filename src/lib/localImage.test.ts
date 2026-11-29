@@ -53,6 +53,12 @@ test('imageSrc passes remote and inline sources through and rewrites local paths
     imageSrc('/Users/me/Screen Shots/a b.png'),
     'droidex-img://local/?p=%2FUsers%2Fme%2FScreen%20Shots%2Fa%20b.png',
   );
+  // Attachment paths are raw filesystem names, not markdown destinations: a
+  // literal percent sign must not be URI-decoded away.
+  assert.equal(
+    imageSrc('/repo/before%20after.png'),
+    'droidex-img://local/?p=%2Frepo%2Fbefore%2520after.png',
+  );
   // References it cannot resolve or display have no source.
   assert.equal(imageSrc('./relative/a.png'), null);
   assert.equal(imageSrc('/tmp/notes.txt'), null);

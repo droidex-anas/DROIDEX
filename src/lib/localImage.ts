@@ -100,10 +100,10 @@ function rootIsAbsolute(path: string): boolean {
   return path.startsWith('/') || /^[a-z]:\//i.test(path);
 }
 
-// Markdown image destinations are URI-encoded and usually repo-relative. The
+// Markdown file destinations are URI-encoded and usually repo-relative. The
 // workspace root is the only root they can mean, and traversal outside it is
-// refused rather than silently read as another local image.
-function workspaceImageFilePath(
+// refused rather than silently read as another local file.
+export function workspaceFilePath(
   reference: string,
   workspaceRoot: string | undefined,
 ): string | null {
@@ -113,7 +113,8 @@ function workspaceImageFilePath(
     !relative ||
     relative.startsWith('/') ||
     relative.startsWith('~/') ||
-    /^[a-z]:\//i.test(relative)
+    /^[a-z]:\//i.test(relative) ||
+    /^[a-z][a-z0-9+.-]*:/i.test(relative)
   )
     return null;
   const root = normalizePath(workspaceRoot);
@@ -140,7 +141,7 @@ export function imageSrc(reference: string, workspaceRoot?: string | null): stri
   if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
   if (/^droidex-img:/i.test(trimmed)) return loadableLocalImage(trimmed);
   const filePath =
-    localImageFilePath(trimmed) ?? workspaceImageFilePath(trimmed, workspaceRoot ?? undefined);
+    localImageFilePath(trimmed) ?? workspaceFilePath(trimmed, workspaceRoot ?? undefined);
   if (filePath === null || !isImagePath(filePath)) return null;
   return loadableLocalImage(`${LOCAL_IMAGE_SCHEME}://local/?p=${encodeURIComponent(filePath)}`);
 }
