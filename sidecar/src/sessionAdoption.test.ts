@@ -315,6 +315,35 @@ test('a resumed session continues only a turn that was streaming, without a noti
   }
 });
 
+test('an interrupted journal entry cannot reopen a finished or paused session phase', async (t) => {
+  for (const phase of ['completed', 'failed', 'paused'] as const) {
+    const id = `finished-${phase}`;
+    const { journal } = scratchJournal(t);
+    journal.write({
+      sessions: [{ ...runningIdentity(id), phase }],
+      children: [],
+      processes: [],
+    });
+    const persisted: SessionSummary[] = [];
+    const adoption = createAdoption(journal, {
+      registry: {
+        liveSessionsSnapshot: () => [],
+        getCanonicalSummary: () => summary(id, phase),
+        getLive: () => undefined,
+      },
+      persistSummaries: (sessions) => {
+        persisted.push(...sessions);
+      },
+    });
+
+    await adoption.adopt();
+    assert.equal(persisted.length, 1, phase);
+    assert.equal(persisted[0]?.phase, phase);
+    assert.equal(persisted[0]?.streaming, false);
+    assert.match(persisted[0]?.interruptReason ?? '', /turn did not continue/, phase);
+  }
+});
+
 test('a completed or failed boot resume cannot pause a replacement runtime', async (t) => {
   for (const outcome of ['completed', 'failed'] as const) {
     const { journal } = scratchJournal(t);
