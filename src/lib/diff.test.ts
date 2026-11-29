@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { extractFileChange, resetFileChangeMaterializationCacheForTest } from './diff';
+import { extractFileChange } from './diff';
+import { resetFileChangeMaterializationCacheForTest } from './fileChangeMaterialization';
 
 test('apply_patch recovers the edited path from the patch headers', () => {
   const lines = (...parts: string[]) => parts.join('\n');
@@ -194,10 +195,12 @@ test('extraction is cached per tool-args object and the computed diff is memoize
   // Repeated reads share the one computed ops array instead of re-diffing.
   const ops = first?.ops;
   assert.equal(first?.ops, ops);
-  // A new args object (a streaming snapshot replaces them) is a new extraction.
+  // A streaming snapshot replaces the args object, but unchanged edit strings
+  // still canonicalize to the same extraction instead of re-running the diff.
   const snapshot = extractFileChange('Edit', { ...args });
-  assert.notEqual(snapshot, first);
-  assert.deepEqual(snapshot?.ops, first?.ops);
+  assert.equal(snapshot, first);
+  const changed = extractFileChange('Edit', { ...args, new_string: 'x\nzz' });
+  assert.notEqual(changed, first);
 });
 
 test('materialized diffs are bounded and recompute after eviction', () => {
