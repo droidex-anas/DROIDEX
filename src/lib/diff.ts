@@ -156,8 +156,9 @@ function pathFromPatch(patch: string): string | undefined {
 // hunk says how many old and new lines it holds, and until they are read no
 // line is a header: an added "++i" arrives as "+++i" and a removed "-- x" as
 // "--- x". An apply_patch hunk gives no count and runs to the next file.
-function parsePatch(patch: string): DiffOp[] {
-  const ops: DiffOp[] = [];
+// The visitor returns false to stop early, so the emptiness scan does not
+// allocate or walk past the first real change.
+function eachPatchOp(patch: string, visit: (op: DiffOp) => boolean): void {
   let owed = 0;
   // A patch ends with a newline; the empty string after it is not a line.
   for (const line of patch.replace(/\n$/, '').split('\n')) {
@@ -179,13 +180,33 @@ function parsePatch(patch: string): DiffOp[] {
     }
     if (line.startsWith('\\')) continue; // "\ No newline at end of file"
     if (owed === 0 && /^(index |\+\+\+ |--- )/.test(line)) continue;
-    if (line.startsWith('+')) ops.push({ type: 'add', text: line.slice(1) });
-    else if (line.startsWith('-')) ops.push({ type: 'del', text: line.slice(1) });
-    else ops.push({ type: 'ctx', text: line.startsWith(' ') ? line.slice(1) : line });
+    const op: DiffOp = line.startsWith('+')
+      ? { type: 'add', text: line.slice(1) }
+      : line.startsWith('-')
+        ? { type: 'del', text: line.slice(1) }
+        : { type: 'ctx', text: line.startsWith(' ') ? line.slice(1) : line };
+    if (!visit(op)) return;
     // A context line is one old line and one new one.
-    owed = Math.max(0, owed - (line.startsWith('+') || line.startsWith('-') ? 1 : 2));
+    owed = Math.max(0, owed - (op.type === 'ctx' ? 2 : 1));
   }
+}
+
+function parsePatch(patch: string): DiffOp[] {
+  const ops: DiffOp[] = [];
+  eachPatchOp(patch, (op) => {
+    ops.push(op);
+    return true;
+  });
   return ops;
+}
+
+function patchHasChanges(patch: string): boolean {
+  let changed = false;
+  eachPatchOp(patch, (op) => {
+    changed = op.type !== 'ctx';
+    return !changed;
+  });
+  return changed;
 }
 
 // Extraction is cached on the tool-args object: transcript events are immutable
@@ -208,53 +229,87 @@ export function extractFileChange(toolName?: string, args?: unknown): FileChange
   return extracted;
 }
 
-// A change whose diff lines are computed on first access and memoized, so
-// projecting a feed never pays the quadratic LCS cost for edits whose cards
-// are never mounted or opened. The computation inputs are resolved strings
-// captured at extraction time — exactly what an eager diff would have used —
-// and they are released once the ops exist.
+// Derived diff rows are a cache, not part of the transcript. A visible diff
+// can be many times larger than its source strings, so materialized entries
+// share one byte-weighted LRU; an evicted change recomputes on its next read.
+// The input strings are already retained by their transcript event, so keeping
+// the computer does not duplicate them, while the derived ops stay bounded.
+export const DIFF_MATERIALIZATION_BYTE_BUDGET = 2 * 1024 * 1024;
+const DIFF_MATERIALIZATION_ENTRY_LIMIT = 64;
+const DIFF_OP_OVERHEAD_BYTES = 32;
+const DIFF_ENTRY_OVERHEAD_BYTES = 256;
+
+interface MaterializedDiff {
+  ops: DiffOp[];
+  added: number;
+  removed: number;
+  weightBytes: number;
+}
+
+const materializedDiffs = new Map<FileChange, MaterializedDiff>();
+let materializedDiffBytes = 0;
+
+function diffWeight(ops: DiffOp[]): number {
+  let weight = DIFF_ENTRY_OVERHEAD_BYTES;
+  for (const op of ops) weight += DIFF_OP_OVERHEAD_BYTES + op.text.length * 2;
+  return weight;
+}
+
+function cacheMaterializedDiff(change: FileChange, resolved: MaterializedDiff): void {
+  if (resolved.weightBytes > DIFF_MATERIALIZATION_BYTE_BUDGET) return;
+  materializedDiffs.set(change, resolved);
+  materializedDiffBytes += resolved.weightBytes;
+  while (
+    materializedDiffBytes > DIFF_MATERIALIZATION_BYTE_BUDGET ||
+    materializedDiffs.size > DIFF_MATERIALIZATION_ENTRY_LIMIT
+  ) {
+    const oldest = materializedDiffs.keys().next().value;
+    if (oldest === undefined) break;
+    materializedDiffBytes -= materializedDiffs.get(oldest)?.weightBytes ?? 0;
+    materializedDiffs.delete(oldest);
+  }
+}
+
+// A change whose diff lines are computed on first access. Projecting a feed
+// never pays the quadratic LCS cost for edits whose cards are never mounted
+// or opened, and the LRU keeps materialized rows bounded after they unmount.
 function lazyFileChange(
   path: string,
   verb: FileChange['verb'],
   computeOps: () => DiffOp[],
 ): FileChange {
-  interface Resolved {
-    ops: DiffOp[];
-    added: number;
-    removed: number;
-  }
-  // The pending closure is dropped in the same pass that resolves, so a
-  // materialized change never retains the edit strings it was computed from.
-  let state: { kind: 'pending'; compute: () => DiffOp[] } | ({ kind: 'resolved' } & Resolved) = {
-    kind: 'pending',
-    compute: computeOps,
-  };
-  const materialize = (): Resolved => {
-    if (state.kind === 'pending') {
-      const ops = state.compute();
-      let added = 0;
-      let removed = 0;
-      for (const op of ops) {
-        if (op.type === 'add') added++;
-        else if (op.type === 'del') removed++;
-      }
-      state = { kind: 'resolved', ops, added, removed };
+  const change = {} as FileChange;
+  const materialize = (): MaterializedDiff => {
+    const hit = materializedDiffs.get(change);
+    if (hit) {
+      materializedDiffs.delete(change);
+      materializedDiffs.set(change, hit);
+      return hit;
     }
-    return state;
+    const ops = computeOps();
+    let added = 0;
+    let removed = 0;
+    for (const op of ops) {
+      if (op.type === 'add') added++;
+      else if (op.type === 'del') removed++;
+    }
+    const resolved = { ops, added, removed, weightBytes: diffWeight(ops) };
+    cacheMaterializedDiff(change, resolved);
+    return resolved;
   };
-  return {
-    path,
-    verb,
-    get ops() {
-      return materialize().ops;
-    },
-    get added() {
-      return materialize().added;
-    },
-    get removed() {
-      return materialize().removed;
-    },
-  };
+  change.path = path;
+  change.verb = verb;
+  Object.defineProperties(change, {
+    ops: { get: () => materialize().ops, enumerable: true },
+    added: { get: () => materialize().added, enumerable: true },
+    removed: { get: () => materialize().removed, enumerable: true },
+  });
+  return change;
+}
+
+export function resetFileChangeMaterializationCacheForTest(): void {
+  materializedDiffs.clear();
+  materializedDiffBytes = 0;
 }
 
 function computeFileChange(args: unknown): FileChange | null {
@@ -272,8 +327,10 @@ function computeFileChange(args: unknown): FileChange | null {
   const patch =
     firstString(a, ['patch', 'diff', 'input']) ?? (typeof args === 'string' ? args : undefined);
   if (patch && /(^|\n)[+-]/.test(patch)) {
-    const ops = parsePatch(patch);
-    return finalize(argPath ?? pathFromPatch(patch) ?? 'file', 'patch', ops);
+    if (!patchHasChanges(patch)) return null;
+    return lazyFileChange(argPath ?? pathFromPatch(patch) ?? 'file', 'patch', () =>
+      parsePatch(patch),
+    );
   }
 
   const path = argPath ?? 'file';
@@ -313,11 +370,4 @@ function computeFileChange(args: unknown): FileChange | null {
     );
 
   return null;
-}
-
-function finalize(path: string, verb: FileChange['verb'], ops: DiffOp[]): FileChange | null {
-  const added = ops.filter((o) => o.type === 'add').length;
-  const removed = ops.filter((o) => o.type === 'del').length;
-  if (added === 0 && removed === 0) return null;
-  return { path, verb, ops, added, removed };
 }

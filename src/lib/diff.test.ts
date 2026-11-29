@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { extractFileChange } from './diff';
+import { extractFileChange, resetFileChangeMaterializationCacheForTest } from './diff';
 
 test('apply_patch recovers the edited path from the patch headers', () => {
   const lines = (...parts: string[]) => parts.join('\n');
@@ -198,4 +198,34 @@ test('extraction is cached per tool-args object and the computed diff is memoize
   const snapshot = extractFileChange('Edit', { ...args });
   assert.notEqual(snapshot, first);
   assert.deepEqual(snapshot?.ops, first?.ops);
+});
+
+test('materialized diffs are bounded and recompute after eviction', () => {
+  resetFileChangeMaterializationCacheForTest();
+  const first = extractFileChange('Edit', {
+    file_path: 'first.ts',
+    old_string: 'before',
+    new_string: 'after',
+  });
+  assert.ok(first);
+  const firstOps = first.ops;
+  // Entry sixty-five evicts the least-recently-used first entry. The change
+  // remains correct, but recomputes instead of pinning every derived diff row.
+  for (let i = 0; i < 64; i += 1) {
+    const change = extractFileChange('Edit', {
+      file_path: `f${i}.ts`,
+      old_string: `old${i}`,
+      new_string: `new${i}`,
+    });
+    assert.ok(change?.ops.length);
+  }
+  assert.notEqual(first.ops, firstOps);
+  assert.deepEqual(
+    first.ops.map((op) => [op.type, op.text]),
+    [
+      ['del', 'before'],
+      ['add', 'after'],
+    ],
+  );
+  resetFileChangeMaterializationCacheForTest();
 });

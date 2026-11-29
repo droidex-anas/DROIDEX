@@ -842,6 +842,29 @@ test('#27 a completed turn that edited files gets a top-level changes summary', 
   assert.ok(!workedChildren(grouped).some((c) => c.type === 'turnChanges'));
 });
 
+test('turn changes comparison never materializes a lazy diff', () => {
+  const file = {
+    path: 'a.ts',
+    verb: 'edit' as const,
+    get ops(): never {
+      assert.fail('comparator read lazy ops');
+    },
+    get added(): never {
+      assert.fail('comparator read lazy additions');
+    },
+    get removed(): never {
+      assert.fail('comparator read lazy removals');
+    },
+  };
+  const item = {
+    type: 'turnChanges' as const,
+    key: 'changes',
+    files: [file],
+    turnKey: 'turn',
+  };
+  assert.equal(sameFeedEvents({ ...item }, { ...item }), true);
+});
+
 test('#27 no changes summary without file edits, before the turn completes, or without the rich flag', () => {
   const summarized = (events: TranscriptEvent[], pending: boolean, rich: boolean) =>
     groupTurns(buildFeed(events, { childSessionCards: true }), pending, undefined, rich).some(
