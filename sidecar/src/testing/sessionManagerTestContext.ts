@@ -109,6 +109,8 @@ export function createSessionManagerTestContext(
     defaults?: Protocol.FactoryDefaultSettings;
     getFactoryDefaults?: () => Promise<Protocol.FactoryDefaultSettings>;
     startSessionFileWatcher?: SessionManagerDependencies['startSessionFileWatcher'];
+    startFactorySettingsWatcher?: SessionManagerDependencies['startFactorySettingsWatcher'];
+    initialModels?: Protocol.ModelInfo[];
     streamingCoalesceMs?: number;
     childRuntimeIdleMs?: number;
     sessionRuntimeIdleMs?: number;
@@ -175,6 +177,9 @@ export function createSessionManagerTestContext(
     ...(options.startSessionFileWatcher
       ? { startSessionFileWatcher: options.startSessionFileWatcher }
       : {}),
+    ...(options.startFactorySettingsWatcher
+      ? { startFactorySettingsWatcher: options.startFactorySettingsWatcher }
+      : {}),
   };
 
   try {
@@ -196,7 +201,7 @@ export function createSessionManagerTestContext(
   try {
     manager = new SessionManager(recordEvent, {
       dependencies,
-      initialModels: INITIAL_MODELS,
+      initialModels: options.initialModels ?? INITIAL_MODELS,
       providerProbes: NO_PROVIDER_PROBES,
       ...(options.canvasTurns ? { canvasTurns: options.canvasTurns } : {}),
       ...(options.beforeFirstTurn ? { beforeFirstTurn: options.beforeFirstTurn } : {}),

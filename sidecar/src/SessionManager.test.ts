@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -192,14 +192,112 @@ test("a session's live model catalog replaces the help-text catalog and is cache
     );
     const cached = JSON.parse(
       readFileSync(path.join(h.home, '.factory', 'droidex', 'model-catalog.json'), 'utf8'),
-    ) as { source: string; models: { id: string }[] };
-    assert.equal(cached.source, 'session');
+    ) as { sessionModels: { id: string }[] };
     assert.deepEqual(
-      cached.models.map((model) => model.id),
+      cached.sessionModels.map((model) => model.id),
       ['auto'],
     );
   } finally {
     await h.dispose();
+  }
+});
+
+test('Factory settings changes refresh models without holding provider status hostage', async () => {
+  let triggerSettings = (): void => {
+    throw new Error('Factory settings watch was not installed');
+  };
+  let watchCloseCalls = 0;
+  const h = createSessionManagerTestContext({
+    initialModels: [],
+    startFactorySettingsWatcher: (options) => {
+      triggerSettings = options.onSettingsChanged;
+      return {
+        close: () => {
+          watchCloseCalls += 1;
+        },
+      };
+    },
+  });
+  const helpPath = path.join(h.home, 'droid-help.txt');
+  writeFileSync(
+    helpPath,
+    'Available Models:\n  base-a  Base A (default)\n\nCustom Models:\n  custom:one  Custom one\n',
+  );
+  const droidPath = path.join(h.home, 'droid');
+  writeFileSync(droidPath, `#!/bin/sh\ncat "${helpPath}"\n`);
+  chmodSync(droidPath, 0o700);
+  h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
+
+  const scratch = new FakeFactorySession('settings-catalog', {}, h.calls);
+  scratch.initResult = InitializeSessionResultSchema.parse({
+    ...scratch.initResult,
+    availableModels: [
+      {
+        id: 'auto',
+        displayName: 'Auto',
+        shortDisplayName: 'Auto',
+        modelProvider: 'factory',
+        supportedReasoningEfforts: [],
+        defaultReasoningEffort: 'medium',
+      },
+    ],
+  });
+  let notifyScratch = (): void => undefined;
+  const scratchRequested = new Promise<void>((resolve) => {
+    notifyScratch = resolve;
+  });
+  let releaseScratch: (session: FakeFactorySession) => void = () => {
+    throw new Error('Scratch catalog session was not requested');
+  };
+  const scratchOpen = new Promise<FakeFactorySession>((resolve) => {
+    releaseScratch = resolve;
+  });
+  const createSession = h.runtime.createSession.bind(h.runtime);
+  let intercepting = true;
+  h.runtime.createSession = (options) => {
+    if (!intercepting) return createSession(options);
+    intercepting = false;
+    notifyScratch();
+    return scratchOpen;
+  };
+
+  let disposed = false;
+  try {
+    triggerSettings();
+    await scratchRequested;
+    let settled = false;
+    const refresh = h.handle({ type: 'provider.refresh' }).then(() => {
+      settled = true;
+    });
+    await h.waitForIdle();
+    assert.equal(settled, true, 'provider status must not wait for the scratch catalog session');
+    await refresh;
+
+    releaseScratch(scratch);
+    await h.waitForIdle();
+    const catalog = h.events.findLast(
+      (event) => event.type === 'catalog.updated' && event.catalog === 'models',
+    );
+    assert.ok(catalog?.type === 'catalog.updated');
+    assert.deepEqual(
+      (catalog.items as Protocol.ModelInfo[]).map((model) => model.id),
+      ['auto', 'custom:one'],
+    );
+    const statuses = h.events.filter((event) => event.type === 'provider.status');
+    assert.ok(statuses.length >= 2, 'catalog completion republishes provider status');
+    const status = statuses.at(-1);
+    assert.ok(status?.type === 'provider.status');
+    const droid = status.statuses.find((entry) => entry.provider === 'droid');
+    assert.deepEqual(
+      droid?.models.map((model) => model.id),
+      ['auto', 'custom:one'],
+    );
+
+    await h.dispose();
+    disposed = true;
+    assert.equal(watchCloseCalls, 1);
+  } finally {
+    if (!disposed) await h.dispose();
   }
 });
 

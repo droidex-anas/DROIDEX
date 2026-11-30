@@ -9,6 +9,7 @@ import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
 import { childEnv } from './childEnv.js';
 
 const execFileAsync = promisify(execFile);
+const HELP_TIMEOUT_MS = 15_000;
 
 type Section = 'available' | 'custom' | 'details' | null;
 
@@ -17,6 +18,7 @@ export async function readDroidCliModelCatalog(droidPath: string): Promise<Model
   const { execPath, execArgs } = wrapDroidInvocation(droidPath, ['exec', '--help']);
   const { stdout } = await execFileAsync(execPath, execArgs, {
     maxBuffer: 1024 * 1024,
+    timeout: HELP_TIMEOUT_MS,
     env: childEnv(),
   });
   return parseDroidExecHelp(stdout);

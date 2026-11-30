@@ -5,115 +5,191 @@ import { readDroidCliModelCatalog } from './DroidCliCatalog.js';
 import { mergeModelCatalog } from './modelCatalog.js';
 import type { ModelInfo } from '@droidex/protocol';
 
+const CACHE_VERSION = 3;
+
+interface CatalogUpdate {
+  models: ModelInfo[];
+  changed: boolean;
+}
+
 /**
- * Where the catalog came from. A Droid session's init lists the account's live
- * catalog; `droid exec --help` is a static list that lags it (no Auto model, no
- * flag-gated releases) and only stands in until a session has opened.
+ * The Droid model catalog. CLI help owns local and custom rows; sessions own
+ * the account catalog they report, except that custom rows never leave the
+ * help lane. The visible catalog is the session lane when present, otherwise
+ * the help lane's built-in rows, with the current help lane's customs overlaid.
  */
-type CatalogSource = 'session' | 'help';
-
-const CACHE_VERSION = 2;
-
-/** The Droid model catalog: held in memory, persisted per CLI path, and upgraded by sessions. */
 export class DroidModelCatalog {
-  private models: ModelInfo[] | undefined;
-  private source: CatalogSource = 'help';
+  private helpModels: ModelInfo[] | undefined;
+  private sessionModels: ModelInfo[] | undefined;
+  private sessionCatalogInvalidated = false;
   private cacheRead = false;
 
   constructor(
     private readonly droidPath: () => string,
     initialModels?: readonly ModelInfo[],
   ) {
-    if (initialModels) this.models = [...initialModels];
+    if (initialModels) {
+      this.helpModels = mergeModelCatalog([...initialModels]);
+      this.cacheRead = true;
+    }
   }
 
   /** What is known without running the CLI: memory, then the disk cache. */
   known(): ModelInfo[] {
-    if (!this.models && !this.cacheRead) {
-      this.cacheRead = true;
-      const cached = readCache(this.droidPath());
-      if (cached && cached.models.length > 0) {
-        this.models = cached.models;
-        this.source = cached.source;
-      }
+    this.readCacheOnce();
+    return visibleCatalog(this.helpModels ?? [], this.sessionModels);
+  }
+
+  /** Re-reads `droid exec --help` and reports the visible catalog after that update. */
+  async readHelp(): Promise<CatalogUpdate> {
+    const before = this.known();
+    const helpModels = mergeModelCatalog(await readDroidCliModelCatalog(this.droidPath()));
+    if (!sameModelCatalog(this.helpModels ?? [], helpModels)) {
+      this.helpModels = helpModels;
+      this.writeCache();
     }
-    return this.models ?? [];
+    const models = this.known();
+    return { models, changed: !sameModelCatalog(before, models) };
   }
 
-  /** Re-reads `droid exec --help`, unless a session already reported the live catalog. */
-  async readHelp(): Promise<ModelInfo[]> {
-    if (this.hasSessionCatalog()) return this.known();
-    const models = mergeModelCatalog(await readDroidCliModelCatalog(this.droidPath()));
-    // A session may have reported the live catalog while the CLI ran.
-    if (this.hasSessionCatalog()) return this.known();
-    this.replace('help', models);
-    return models;
-  }
-
-  /** Adopts a session's live catalog. True when it changed what callers see. */
+  /** Adopts a session's account catalog. True when it changed what callers see. */
   adoptSession(available: readonly Record<string, unknown>[]): boolean {
-    // Only the help text names the CLI's fallback model; keep marking it.
-    const defaultId = this.known().find((model) => model.isDefault)?.id;
-    const models = mergeModelCatalog([...available]).map((model) =>
-      model.id === defaultId ? { ...model, isDefault: true } : model,
-    );
+    const before = this.known();
+    const models = mergeModelCatalog([...available]).filter((model) => !model.isCustom);
     if (models.length === 0) return false;
-    if (this.hasSessionCatalog() && JSON.stringify(models) === JSON.stringify(this.models))
-      return false;
-    this.replace('session', models);
-    return true;
+    if (!this.sessionModels || !sameModelCatalog(models, this.sessionModels)) {
+      this.sessionModels = models;
+      this.writeCache();
+    }
+    this.sessionCatalogInvalidated = false;
+    return !sameModelCatalog(before, this.known());
   }
 
-  hasSessionCatalog(): boolean {
+  /** Whether the account lane is absent or must be replaced after a Factory settings change. */
+  needsSessionCatalog(): boolean {
     this.known();
-    return this.source === 'session';
+    return this.sessionCatalogInvalidated || !this.sessionModels?.length;
   }
 
   // Factory settings changed; the next refresh must reopen a session rather
-  // than reuse the pre-change session catalog.
+  // than reuse the pre-change session catalog. Existing account rows stay
+  // visible until that replacement lands.
   invalidate(): void {
     this.known();
-    this.source = 'help';
+    this.sessionCatalogInvalidated = true;
   }
 
-  private replace(source: CatalogSource, models: ModelInfo[]): void {
-    this.source = source;
-    this.models = models;
-    writeCache(this.droidPath(), source, models);
+  private readCacheOnce(): void {
+    if (this.cacheRead) return;
+    this.cacheRead = true;
+    const cached = readCache(this.droidPath());
+    if (!cached) return;
+    if (cached.helpModels.length > 0) this.helpModels = cached.helpModels;
+    if (cached.sessionModels.length > 0) this.sessionModels = cached.sessionModels;
   }
+
+  private writeCache(): void {
+    writeCache(this.droidPath(), this.helpModels ?? [], this.sessionModels ?? []);
+  }
+}
+
+function visibleCatalog(
+  helpModels: readonly ModelInfo[],
+  sessionModels: readonly ModelInfo[] | undefined,
+): ModelInfo[] {
+  const rows = new Map<string, ModelInfo>();
+  const defaultId = helpModels.find((model) => model.isDefault && !model.isCustom)?.id;
+  const accountRows = sessionModels?.length
+    ? sessionModels
+    : helpModels.filter((model) => !model.isCustom);
+  for (const model of accountRows) {
+    rows.set(model.id, model.id === defaultId ? { ...model, isDefault: true } : model);
+  }
+  for (const model of helpModels) if (model.isCustom) rows.set(model.id, model);
+  return mergeModelCatalog([...rows.values()]);
 }
 
 function cachePath(): string {
   return join(homedir(), '.factory', 'droidex', 'model-catalog.json');
 }
 
-function readCache(droidPath: string): { source: CatalogSource; models: ModelInfo[] } | undefined {
+function readCache(
+  droidPath: string,
+): { helpModels: ModelInfo[]; sessionModels: ModelInfo[] } | undefined {
   try {
     const path = cachePath();
     if (!existsSync(path)) return undefined;
     const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
     if (raw.version !== CACHE_VERSION || raw.droidPath !== droidPath) return undefined;
-    if (raw.source !== 'session' && raw.source !== 'help') return undefined;
-    if (!Array.isArray(raw.models)) return undefined;
-    const records = raw.models.filter(
-      (item): item is Record<string, unknown> => typeof item === 'object' && item !== null,
-    );
-    return { source: raw.source, models: mergeModelCatalog(records) };
+    const helpRecords = modelRecords(raw.helpModels);
+    const sessionRecords = modelRecords(raw.sessionModels);
+    if (!helpRecords || !sessionRecords) return undefined;
+    return {
+      helpModels: mergeModelCatalog(helpRecords),
+      sessionModels: mergeModelCatalog(sessionRecords).filter((model) => !model.isCustom),
+    };
   } catch {
     return undefined;
   }
 }
 
-function writeCache(droidPath: string, source: CatalogSource, models: ModelInfo[]): void {
+function modelRecords(value: unknown): Record<string, unknown>[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter(
+    (item): item is Record<string, unknown> => typeof item === 'object' && item !== null,
+  );
+}
+
+function writeCache(
+  droidPath: string,
+  helpModels: readonly ModelInfo[],
+  sessionModels: readonly ModelInfo[],
+): void {
   try {
     const path = cachePath();
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(
       path,
-      JSON.stringify({ version: CACHE_VERSION, droidPath, source, updatedAt: Date.now(), models }),
+      JSON.stringify({
+        version: CACHE_VERSION,
+        droidPath,
+        updatedAt: Date.now(),
+        helpModels,
+        sessionModels,
+      }),
       'utf8',
     );
   } catch {
     /* the cache is best-effort */
   }
+}
+
+function sameModelCatalog(left: readonly ModelInfo[], right: readonly ModelInfo[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((model, index) => {
+      const other = right[index];
+      return (
+        model.id === other.id &&
+        model.displayName === other.displayName &&
+        model.provider === other.provider &&
+        model.isCustom === other.isCustom &&
+        Boolean(model.isDefault) === Boolean(other.isDefault) &&
+        model.maxContextTokens === other.maxContextTokens &&
+        model.defaultReasoningEffort === other.defaultReasoningEffort &&
+        model.supportsFastMode === other.supportsFastMode &&
+        model.costTier === other.costTier &&
+        model.costSummary === other.costSummary &&
+        sameReasoningEfforts(model.supportedReasoningEfforts, other.supportedReasoningEfforts)
+      );
+    })
+  );
+}
+
+function sameReasoningEfforts(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  return left.length === right.length && left.every((effort, index) => effort === right[index]);
 }
