@@ -49,6 +49,7 @@ const update=(sessionId,update)=>notify('session/update',{sessionId,update});
 function permissionKind(text){
  if(text.includes('approve-exec'))return 'execute';
  if(text.includes('approve-edit'))return 'edit';
+ if(text.includes('approve-switch'))return 'switch_mode';
  if(text.includes('approve-other'))return 'other';
  return undefined;
 }
@@ -328,6 +329,28 @@ test('revoking autonomy stops later automatic permission approvals', async (t) =
   await session.setAutonomy('off');
   await collect(session.stream('approve-exec'));
   assert.equal(asked, 1);
+});
+
+test('switch-mode permission requests cannot earn always-allow grants', async (t) => {
+  const cwd = await fixture(t);
+  const seen: { kind: string; canAlwaysAllow: boolean }[] = [];
+  const session = await new OpenCodeProvider().create(
+    openInput(
+      cwd,
+      interactions({
+        requestApproval: (approval) => {
+          seen.push({
+            kind: approval.request.kind,
+            canAlwaysAllow: approval.request.canAlwaysAllow,
+          });
+          return Promise.resolve('proceed_once');
+        },
+      }),
+    ),
+  );
+  t.after(() => session.close());
+  await collect(session.stream('approve-switch'));
+  assert.deepEqual(seen, [{ kind: 'spec', canAlwaysAllow: false }]);
 });
 
 test('bridges permissions and form elicitation into provider interactions', async (t) => {

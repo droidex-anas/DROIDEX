@@ -17,7 +17,7 @@ import { openCodeToolName } from './opencodeEvents.js';
 import { isOpenCodeProvider } from './opencodeKind.js';
 
 function signature(toolCall: RequestPermissionRequest['toolCall']): string | undefined {
-  if (toolCall.rawInput == null) return undefined;
+  if (toolCall.kind === 'switch_mode' || toolCall.rawInput == null) return undefined;
   const action = JSON.stringify({
     kind: toolCall.kind,
     input: toolCall.rawInput,
