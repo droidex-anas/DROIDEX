@@ -23,6 +23,7 @@ import { OpenCodeEvents } from './opencodeEvents.js';
 import { startOpenCodeMcp } from './opencodeMcp.js';
 import { OpenCodeCatalog } from './opencodeCatalog.js';
 import { openCodeElicitation, openCodePermission } from './opencodePermissions.js';
+import { consumeOpenCodeForkSeed, readOpenCodeForkSeed } from './opencodeForkSeed.js';
 import { selectValues } from './opencodeModels.js';
 import { openCodePromptContent } from './opencodePrompt.js';
 import { OPENCODE_KIND } from './opencodeKind.js';
@@ -33,6 +34,7 @@ export class OpenCodeSession implements ProviderSession {
   readonly provider = OPENCODE_KIND;
   private readonly client: OpenCodeClient;
   private sessionId?: string;
+  private pendingSeed?: string;
   private mapper?: OpenCodeEvents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private capabilities?: InitializeResponse['agentCapabilities'];
@@ -156,6 +158,9 @@ export class OpenCodeSession implements ProviderSession {
         this.input.appSessionId ?? this.providerSessionId,
         this.providerSessionId,
       );
+      const pendingSeed = await readOpenCodeForkSeed(this.providerSessionId);
+      this.requireOpen();
+      this.pendingSeed = pendingSeed;
       await this.setInteractionMode(this.interactionMode);
       this.requireOpen();
       await this.setModel({
@@ -192,10 +197,22 @@ export class OpenCodeSession implements ProviderSession {
           queue.close();
           return;
         }
+        const content = openCodePromptContent(
+          prompt,
+          mentions,
+          this.pendingSeed === undefined
+            ? undefined
+            : { sessionId: this.providerSessionId, seed: this.pendingSeed },
+          this.capabilities?.promptCapabilities,
+        );
+        if (this.pendingSeed !== undefined) {
+          consumeOpenCodeForkSeed(this.providerSessionId);
+          this.pendingSeed = undefined;
+        }
         this.mapper?.startTurn();
         const response = await this.client.connection.agent.request('session/prompt', {
           sessionId: this.providerSessionId,
-          prompt: openCodePromptContent(prompt, mentions),
+          prompt: content,
         });
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
         if (response.stopReason === 'refusal') throw new Error('OpenCode refused this request.');

@@ -67,25 +67,12 @@ export function selectValues(option: SessionConfigOption | undefined): string[] 
     .map((entry) => entry.value);
 }
 
-// The two-argument call is the pre-integration shape. Passing the listing
-// argument opts into the catalog result that carries OpenCode's default model;
-// the array overload goes away with that integration.
-export function configModelCatalog(
-  model: SessionConfigOption | undefined,
-  effort: SessionConfigOption | undefined,
-): ModelInfo[];
 export function configModelCatalog(
   model: SessionConfigOption | undefined,
   effort: SessionConfigOption | undefined,
   listing: OpenCodeModelListing | undefined,
-): OpenCodeModelCatalog;
-export function configModelCatalog(
-  model: SessionConfigOption | undefined,
-  effort: SessionConfigOption | undefined,
-  ...listing: [OpenCodeModelListing?]
-): ModelInfo[] | OpenCodeModelCatalog {
-  const catalog = buildModelCatalog(model, effort, listing[0]);
-  return listing.length > 0 ? catalog : catalog.models;
+): OpenCodeModelCatalog {
+  return buildModelCatalog(model, effort, listing);
 }
 
 function buildModelCatalog(

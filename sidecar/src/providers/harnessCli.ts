@@ -169,7 +169,8 @@ function findInstall(provider: HarnessCliProvider): InstalledCli | undefined {
 // prints `codex-cli 0.156.1`; the version is the first dotted number either way.
 async function installedVersion(path: string): Promise<string | undefined> {
   try {
-    const { stdout } = await execFileAsync(path, ['--version'], {
+    const invocation = streamingInvocation({ command: path, args: ['--version'] });
+    const { stdout } = await execFileAsync(invocation.command, invocation.args, {
       timeout: VERSION_TIMEOUT_MS,
       env: childEnv(),
     });

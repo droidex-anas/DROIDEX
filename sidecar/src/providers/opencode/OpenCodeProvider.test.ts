@@ -1,17 +1,26 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import test, { after } from 'node:test';
 import type { McpServerConfig } from '@factory/droid-sdk';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { ProviderInteractions } from '../interactions.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
+import { openCodePromptContent } from './opencodePrompt.js';
 
 const fakeCli = `#!/usr/bin/env node
 const fs=require('node:fs');
 const path=require('node:path');
 if(process.argv.includes('--version')){console.log('1.18.30');process.exit(0)}
+if(process.argv.includes('models')&&process.argv.includes('--verbose')){
+ const rows=[
+  ['opencode/big-pickle',{id:'big-pickle',providerID:'opencode',cost:{input:0,output:0},limit:{context:200000},variants:{none:{reasoningEffort:'none'}}}],
+  ['openai/gpt-6.1-sol',{id:'gpt-6.1-sol',providerID:'openai',cost:{input:0,output:0},limit:{context:1050000},variants:{low:{reasoningEffort:'low'},medium:{reasoningEffort:'medium'},high:{reasoningEffort:'high'},xhigh:{reasoningEffort:'xhigh'},max:{reasoningEffort:'max'}}}],
+ ];
+ for(const [model,metadata] of rows)process.stdout.write(model+'\\n'+JSON.stringify(metadata,null,2)+'\\n');
+ process.exit(0)
+}
 process.stdout.write('[auto-update-checker] Package not found, nothing to invalidate: opencode-antigravity-auth\\n');
 let buffer='';
 const pending=new Map();
@@ -102,7 +111,7 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
   if(message.method==='initialize')respond(id,{protocolVersion:1,agentCapabilities:{loadSession:true,mcpCapabilities:{http:true,sse:true},promptCapabilities:{embeddedContext:true,image:true},sessionCapabilities:{close:{},fork:{},list:{},resume:{}}},authMethods:[{id:'opencode-login',name:'Login with opencode',description:'Run \\\`opencode auth login\\\` in the terminal'}],agentInfo:{name:'OpenCode',version:'1.18.30'}});
   else if(message.method==='session/new'){
    if(process.env['OPENCODE_FAKE_AUTH_REQUIRED'])fail(id,-32000,'Authentication required');
-   else{const sessionId='session-'+nextSession++;sessions.set(sessionId,newState());respond(id,{sessionId,configOptions:configFor(sessions.get(sessionId))});}
+   else{const sessionId='session-'+process.pid+'-'+nextSession++;sessions.set(sessionId,newState());respond(id,{sessionId,configOptions:configFor(sessions.get(sessionId))});}
   }
   else if(message.method==='session/resume'||message.method==='session/load'){sessions.set(message.params.sessionId,newState());respond(id,{configOptions:configFor(sessions.get(message.params.sessionId))});}
   else if(message.method==='session/fork')respond(id,{sessionId:'fork-1'});
@@ -165,10 +174,18 @@ function openInput(cwd: string, custom?: ProviderInteractions, mcpServers: McpSe
   };
 }
 
-async function requests(
-  cwd: string,
-): Promise<
-  { method?: string; params?: { configId?: string; value?: unknown; mcpServers?: unknown } }[]
+async function requests(cwd: string): Promise<
+  {
+    method?: string;
+    params?: {
+      configId?: string;
+      value?: unknown;
+      mcpServers?: unknown;
+      prompt?: unknown;
+      sessionId?: string;
+      cwd?: string;
+    };
+  }[]
 > {
   try {
     return (await readFile(join(cwd, 'requests.jsonl'), 'utf8'))
@@ -178,7 +195,14 @@ async function requests(
         (line) =>
           JSON.parse(line) as {
             method?: string;
-            params?: { configId?: string; value?: unknown; mcpServers?: unknown };
+            params?: {
+              configId?: string;
+              value?: unknown;
+              mcpServers?: unknown;
+              prompt?: unknown;
+              sessionId?: string;
+              cwd?: string;
+            };
           },
       );
   } catch (error) {
@@ -393,7 +417,14 @@ test('probe accepts bare 1.18.30 and reports the ACP default model catalog', asy
   assert.equal(status.readiness, 'ready', status.message);
   assert.equal(status.version, '1.18.30');
   assert.equal(status.defaultModelId, 'opencode/big-pickle');
-  assert.ok(status.models.some((model) => model.id === 'opencode/big-pickle' && model.isDefault));
+  const bigPickle = status.models.find((model) => model.id === 'opencode/big-pickle');
+  const sol = status.models.find((model) => model.id === 'openai/gpt-6.1-sol');
+  assert.equal(bigPickle?.isDefault, true);
+  assert.equal(bigPickle?.maxContextTokens, 200000);
+  assert.equal(bigPickle?.costTier, 'Free');
+  assert.deepEqual(sol?.supportedReasoningEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(sol?.defaultReasoningEffort, 'low');
+  assert.equal(sol?.maxContextTokens, 1050000);
   assert.equal(models.at(-1)?.length, 2);
   const entries = await requests(cwd);
   assert.equal(
@@ -460,11 +491,111 @@ test('resumes, forks, and closes whole provider sessions without delete or authe
   assert.equal(fork.providerSessionId, 'fork-1');
   await assert.rejects(
     provider.fork({ providerSessionId: 'session-1', cwd, title: 'copy', forkPointId: 'point' }),
-    /checkpoint-scoped forks/,
+    /transcript is unavailable or empty/,
   );
   await resumed.close();
   const methods = (await requests(cwd)).map((request) => request.method);
   assert.ok(methods.includes('session/close'));
   assert.equal(methods.includes('session/delete'), false);
   assert.equal(methods.includes('authenticate'), false);
+});
+
+test('a launch failure falls back to the next executable candidate', async (t) => {
+  const cwd = await fixture(t);
+  const validDir = join(cwd, 'path-bin');
+  await mkdir(validDir);
+  await writeFile(join(validDir, 'opencode'), fakeCli, { mode: 0o755 });
+  const broken = join(cwd, 'broken-opencode');
+  await writeFile(broken, '#!/bin/sh\nexec /definitely/missing/opencode\n', { mode: 0o755 });
+  process.env.OPENCODE_PATH = broken;
+  const previousPath = process.env.PATH;
+  process.env.PATH = [validDir, '/opt/homebrew/opt/node@22/bin', '/usr/bin', '/bin'].join(
+    delimiter,
+  );
+  t.after(() => {
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+  });
+
+  const session = await new OpenCodeProvider().create(openInput(cwd));
+  t.after(() => session.close());
+  const events = await collect(session.stream('hello'));
+  assert.deepEqual(events.at(-1), { done: true });
+  assert.ok((await requests(cwd)).some((request) => request.method === 'session/new'));
+});
+
+test('checkpoint forks stay idle and seed only their first prompt', async (t) => {
+  const cwd = await fixture(t);
+  const provider = new OpenCodeProvider();
+  const copy = await provider.fork({
+    providerSessionId: 'source',
+    cwd,
+    title: 'copy',
+    forkPointId: 'point',
+    transcriptSeed: 'Earlier conversation',
+  });
+  assert.equal(
+    (await requests(cwd)).some((request) => request.method === 'session/prompt'),
+    false,
+  );
+
+  const first = await provider.resume(copy.providerSessionId, openInput(cwd));
+  await collect(first.stream('First request'));
+  await first.close();
+  const resumed = await provider.resume(copy.providerSessionId, openInput(cwd));
+  t.after(() => resumed.close());
+  await collect(resumed.stream('Second request'));
+
+  const prompts = (await requests(cwd)).filter((request) => request.method === 'session/prompt');
+  assert.deepEqual(
+    prompts.map((request) => request.params?.prompt),
+    [
+      [
+        {
+          type: 'resource',
+          resource: {
+            uri: `droidex://fork-seed/${encodeURIComponent(copy.providerSessionId)}`,
+            mimeType: 'text/markdown',
+            text: 'Conversation so far:\nEarlier conversation',
+          },
+        },
+        { type: 'text', text: 'First request' },
+      ],
+      [{ type: 'text', text: 'Second request' }],
+    ],
+  );
+  assert.equal(
+    (await requests(cwd)).some((request) => request.method === 'session/fork'),
+    false,
+  );
+});
+
+test('copying an unsent seeded fork seeds the next copy instead of cloning incomplete history', async (t) => {
+  const cwd = await fixture(t);
+  const provider = new OpenCodeProvider();
+  const first = await provider.fork({
+    providerSessionId: 'source',
+    cwd,
+    title: 'first copy',
+    forkPointId: 'point',
+    transcriptSeed: 'Earlier conversation',
+  });
+  const second = await provider.fork({
+    providerSessionId: first.providerSessionId,
+    cwd,
+    title: 'second copy',
+    transcriptSeed: 'Earlier conversation',
+  });
+  assert.notEqual(second.providerSessionId, first.providerSessionId);
+  assert.equal(
+    (await requests(cwd)).some((request) => request.method === 'session/fork'),
+    false,
+  );
+});
+
+test('inline fork seeds are plain prompt text when embedded context is not advertised', () => {
+  assert.deepEqual(
+    openCodePromptContent('Current', undefined, { sessionId: 'copy', seed: 'Earlier' }, undefined),
+    [{ type: 'text', text: 'Conversation so far:\nEarlier\n\nCurrent request:\nCurrent' }],
+  );
 });

@@ -28,11 +28,21 @@ export function parseOpenCodeVersion(raw: string): string | undefined {
   return /^opencode\s+v?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)/i.exec(text)?.[1];
 }
 
-export function openCodeMajor(version: string | undefined): number | undefined {
-  const parsed = parseOpenCodeVersion(version ?? '');
-  if (!parsed) return undefined;
-  const major = Number.parseInt(parsed, 10);
-  return Number.isSafeInteger(major) && major > 0 ? major : undefined;
+// Windows npm installs expose opencode as a .cmd shim, which Node cannot spawn
+// directly. Invoke the shim through cmd.exe without enabling shell mode.
+export function wrapOpenCodeInvocation(
+  executable: string,
+  args: string[],
+  platform: NodeJS.Platform = process.platform,
+): { execPath: string; execArgs: string[] } {
+  if (platform === 'win32' && /\.(cmd|bat)$/i.test(executable)) {
+    const commandShell = process.env.ComSpec;
+    return {
+      execPath: commandShell?.trim() ? commandShell : 'cmd.exe',
+      execArgs: ['/c', executable, ...args],
+    };
+  }
+  return { execPath: executable, execArgs: args };
 }
 
 function userBinCandidates(): string[] {

@@ -6,9 +6,9 @@ import test from 'node:test';
 import type { AvailableCommand, SessionConfigOption } from '@agentclientprotocol/sdk/unstable';
 import {
   openCodeExecutableCandidates,
-  openCodeMajor,
   parseOpenCodeVersion,
   resolveOpenCodePath,
+  wrapOpenCodeInvocation,
 } from './opencodeExecutable.js';
 import { configModelCatalog, parseOpenCodeModelListing } from './opencodeModels.js';
 import { OpenCodeCatalog } from './opencodeCatalog.js';
@@ -73,8 +73,6 @@ test('parses bare and prefixed OpenCode versions', () => {
   assert.equal(parseOpenCodeVersion('opencode v1.18.30'), '1.18.30');
   assert.equal(parseOpenCodeVersion('opencode 2.0.0-beta.1'), '2.0.0-beta.1');
   assert.equal(parseOpenCodeVersion('not a version'), undefined);
-  assert.equal(openCodeMajor('1.18.30'), 1);
-  assert.equal(openCodeMajor('not a version'), undefined);
 });
 
 test('falls back past broken wrapper candidates', async (t) => {
@@ -135,6 +133,10 @@ test('puts the Windows user install executable before the extensionless fallback
   assert.notEqual(executable, -1);
   assert.notEqual(extensionless, -1);
   assert.ok(executable < extensionless);
+  assert.deepEqual(wrapOpenCodeInvocation('C:\\npm\\opencode.cmd', ['acp']), {
+    execPath: 'cmd.exe',
+    execArgs: ['/c', 'C:\\npm\\opencode.cmd', 'acp'],
+  });
 });
 
 test('parses verbose model rows with costs, context and heterogeneous variants', () => {
@@ -206,10 +208,6 @@ test('enriches the authoritative ACP model list and reports its default', () => 
       ['opencode-go/hy3', false, ['none', 'low', 'high'], 'none', 256000, 'Metered'],
     ],
   );
-
-  const legacy = configModelCatalog(model, effort);
-  assert.ok(Array.isArray(legacy));
-  assert.equal(legacy[0]?.id, 'openai/gpt-6.1-sol');
 });
 
 test('publishes OpenCode commands once and hides client-owned modes', async () => {

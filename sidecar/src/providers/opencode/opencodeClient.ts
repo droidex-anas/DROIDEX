@@ -13,6 +13,14 @@ import {
   type SessionNotification,
 } from '@agentclientprotocol/sdk/unstable';
 import { childEnv } from '../../childEnv.js';
+import { wrapOpenCodeInvocation } from './opencodeExecutable.js';
+
+export class OpenCodeLaunchError extends Error {
+  constructor(cause: Error) {
+    super(cause.message, { cause });
+    this.name = 'OpenCodeLaunchError';
+  }
+}
 
 export function openCodeAuthRequiredError(error: unknown): Error | undefined {
   if (error instanceof RequestError && error.code === -32000)
@@ -45,7 +53,12 @@ export class OpenCodeClient {
     this.closed = new Promise((resolve) => {
       this.settle = resolve;
     });
-    this.child = spawn(executable, ['acp'], { cwd, env: childEnv(), stdio: 'pipe' });
+    const invocation = wrapOpenCodeInvocation(executable, ['acp']);
+    this.child = spawn(invocation.execPath, invocation.execArgs, {
+      cwd,
+      env: childEnv(),
+      stdio: 'pipe',
+    });
     this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       this.stderr = (this.stderr + chunk).slice(-4096);
     });
@@ -89,23 +102,37 @@ export class OpenCodeClient {
     return pid === undefined ? undefined : { pid, isAlive: () => !this.isClosed };
   }
 
-  initialize(signal?: AbortSignal): Promise<InitializeResponse> {
-    return this.connection.agent.request(
-      'initialize',
-      {
-        protocolVersion: 1,
-        clientInfo: { name: 'droidex', version: '1.0.0' },
-        clientCapabilities: {
-          terminal: false,
-          session: { compaction: {} },
-          elicitation: { form: {} },
+  async initialize(signal?: AbortSignal): Promise<InitializeResponse> {
+    try {
+      return await this.connection.agent.request(
+        'initialize',
+        {
+          protocolVersion: 1,
+          clientInfo: { name: 'droidex', version: '1.0.0' },
+          clientCapabilities: {
+            terminal: false,
+            session: { compaction: {} },
+            elicitation: { form: {} },
+          },
         },
-      },
-      signal ? { cancellationSignal: signal, stopWaitingOnCancel: true } : undefined,
-    );
+        signal ? { cancellationSignal: signal, stopWaitingOnCancel: true } : undefined,
+      );
+    } catch (error) {
+      // A process that cannot start or exits before answering initialize is an
+      // executable failure; a JSON-RPC rejection is not. stdout can close before
+      // the child close event records that failure, so wait for the process.
+      if (!(error instanceof RequestError)) {
+        const failure =
+          this.failure ??
+          (this.connection.signal.aborted && !this.isClosed ? await this.closed : undefined);
+        if (failure) throw new OpenCodeLaunchError(failure);
+      }
+      throw error;
+    }
   }
 
   async diagnostic(error: unknown): Promise<Error> {
+    if (error instanceof OpenCodeLaunchError) return error;
     if (this.connection.signal.aborted && !this.isClosed) await this.closed;
     return this.failure ?? (error instanceof Error ? error : new Error(String(error)));
   }

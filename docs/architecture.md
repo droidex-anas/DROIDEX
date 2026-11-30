@@ -333,20 +333,32 @@ plan exits and requests without raw input cannot create reusable grants.
 
 OpenCode runs `opencode acp` over stdio through the official ACP SDK. Resolution uses
 `OPENCODE_PATH`, then PATH, then `~/.opencode/bin/opencode`,
-`/opt/homebrew/bin/opencode` and `/usr/local/bin/opencode`. It authenticates with
-the `opencode-login` ACP method; the CLI owns the account sign-in
-(`opencode auth login`).
-The probe opens a scratch session and publishes its advertised commands, then
-reads the ACP model config and any effort config. The ACP session id is
-`providerSessionId`; resume uses `session/resume` or `session/load` without
-replaying history into DROIDEX's app-owned transcript. In-app MCP servers use
-the existing per-session loopback HTTP endpoints, and SSE MCP servers are
-rejected. Spec maps to `plan` and Auto to `build`; model and reasoning-effort
-changes are applied through the ACP `model` and `effort` config options when
-those options are advertised. `OpenCodeProvider.fork` uses native
-`session/fork` for whole-session copies and rejects checkpoint-scoped copies.
-Steering uses `_session/steering` when advertised and otherwise queues for the
-next turn. Account plan-limit meters are unavailable.
+`/opt/homebrew/bin/opencode`, `/usr/local/bin/opencode` and
+`~/.local/bin/opencode`. Windows npm `.cmd`/`.bat` shims are invoked through
+`cmd.exe`; a candidate that cannot start or exits before answering `initialize`
+falls back to the next executable candidate, while authentication and protocol
+failures do not. The CLI owns account sign-in. DROIDEX does not authenticate
+eagerly; an ACP `-32000` authentication failure becomes the actionable instruction
+to run `opencode auth login`.
+The probe parses the bare `opencode --version` output, opens a scratch session,
+publishes its advertised commands, reads the ACP model config and any effort
+config, and enriches that catalog with context, cost and reasoning-variant
+metadata from `opencode models --verbose` when the CLI provides it. The ACP
+session id is `providerSessionId`; resume uses `session/resume` or
+`session/load` without replaying history into DROIDEX's app-owned transcript.
+In-app MCP servers use the existing per-session loopback HTTP endpoints when
+HTTP MCP support is advertised; SSE MCP servers are likewise accepted only when
+that capability is advertised. Spec maps to `plan` and Auto to `build`; model
+and reasoning-effort changes are applied through the ACP `model` and `effort`
+config options when those options are advertised. `OpenCodeProvider.fork` uses
+native `session/fork` only for whole-session copies. Checkpoint-scoped copies
+create a fresh `session/new` and seed the source transcript on their first
+prompt through `opencodeForkSeed.ts`, as an embedded resource when advertised
+and otherwise as inline text; the seed is consumed synchronously immediately
+before dispatch. Missing or empty source transcripts fail before a copy is
+created. OpenCode 1.18.30 exposes no mid-turn steering: `steer()` returns
+`false` and callers requeue the message for the next turn. Account plan-limit
+meters are unavailable.
 
 - DROIDEX runs the Claude Code, Codex, Devin and OpenCode CLIs but does not ship them. The sidecar's `HarnessCliInstaller` (`sidecar/src/providers/harnessCli.ts`) resolves each binary the way its provider does, follows it to the real file, and reads the owning installer from that location: a Homebrew `Caskroom`/`Cellar` path updates with that prefix's `brew upgrade`, a global `lib/node_modules` path with that prefix's `npm install --global <package>@latest`, and anything else with the CLI's own update command (`upgrade` for OpenCode). Homebrew Devin installs use `brew upgrade --cask devin-cli`; native Devin installs use `devin update`. The Codex CLI bundled inside `ChatGPT.app` is found last, after PATH, and is left to the ChatGPT app to update. An updater writes its output to a temporary file and runs in its own process group, so quitting DROIDEX mid-update cannot leave a package manager half-done.
 - `harness.cli.install` installs a missing CLI through one of its documented installers (Claude Code: install script, Homebrew cask or npm; Codex: Homebrew cask or npm; Devin: install script or Homebrew cask `devin-cli`; OpenCode: install script, Homebrew formula `anomalyco/tap/opencode-v2` or npm), streams `harness.cli.install.progress` lines, ends with `harness.cli.install.done`, and then reports and re-probes providers so onboarding sees the new binary. Script installers download successfully to a temporary file before executing it.
