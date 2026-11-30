@@ -508,6 +508,28 @@ test('pending resumes prevent cleanup without holding unrelated opens', async ()
   await resume;
 });
 
+test('orphaned removal targets refuse opens and terminals but never removal retries', async () => {
+  const h = createHarness();
+  h.lifecycle.blockOrphanedRemovalTarget('/repo/wt');
+  queueCreate(h, 'blocked-create');
+  assert.equal(await h.lifecycle.create({ ...createCommand(), cwd: '/repo/wt/nested' }), undefined);
+  assert.equal(h.runtime.createCalls.length, 0);
+  assert.equal(h.lifecycle.acquireTerminalAdmission('/repo/wt'), undefined);
+  // The retrying removal itself must still be able to reserve the checkout.
+  const retry = h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {});
+  assert.ok(retry);
+  retry.commit();
+  retry.release();
+  queueCreate(h, 'unrelated-create');
+  await h.lifecycle.create({ ...createCommand(), cwd: '/other' });
+  assert.equal(h.runtime.createCalls.length, 1, 'unrelated checkouts stay open');
+  h.lifecycle.clearOrphanedRemovalTarget('/repo/wt');
+  assert.ok(h.lifecycle.acquireTerminalAdmission('/repo/wt'));
+  queueCreate(h, 'cleared-create');
+  await h.lifecycle.create({ ...createCommand(), cwd: '/repo/wt' });
+  assert.equal(h.runtime.createCalls.length, 2);
+});
+
 test('worktree cleanup skips pending opens and yields checking ownership to new opens', async () => {
   const h = createHarness();
   queueCreate(h, 'first-create');

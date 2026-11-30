@@ -261,6 +261,10 @@ export class SessionLifecycle {
   private readonly resumeOperations = new Map<string, Promise<LiveSession | undefined>>();
   private readonly pendingOpenOperations = new Map<Promise<unknown>, { cwd: string | undefined }>();
   private readonly terminalAdmissions = new Set<{ cwd: string }>();
+  // Removal targets a previous sidecar generation may still be deleting.
+  // Unlike worktreeRemovals these never cancel: the orphan cannot observe
+  // opens, so admission is simply refused until the target is confirmed gone.
+  private readonly orphanedRemovalTargets = new Set<string>();
   private readonly worktreeRemovals = new Map<string, { committed: boolean; cancel(): void }>();
   private closeGeneration = 0;
   private readonly closedAt = new Map<string, number>();
@@ -544,6 +548,9 @@ export class SessionLifecycle {
   // Checking cleanup yields to user intent. Only the Git removal itself owns
   // exclusive admission; an unknown cwd conservatively overlaps every checkout.
   private admitWorktreeOpen(cwd: string | undefined): boolean {
+    for (const orphaned of this.orphanedRemovalTargets) {
+      if (cwd === undefined || this.cwdInside(orphaned, cwd)) return false;
+    }
     for (const [root, removal] of this.worktreeRemovals) {
       if (cwd !== undefined && !this.cwdInside(root, cwd)) continue;
       if (removal.committed) return false;
@@ -555,6 +562,14 @@ export class SessionLifecycle {
 
   private cwdInside(root: string, cwd: string): boolean {
     return pathWithin(root, canonicalPath(cwd));
+  }
+
+  blockOrphanedRemovalTarget(cwd: string): void {
+    this.orphanedRemovalTargets.add(canonicalPath(cwd));
+  }
+
+  clearOrphanedRemovalTarget(cwd: string): void {
+    this.orphanedRemovalTargets.delete(canonicalPath(cwd));
   }
 
   acquireTerminalAdmission(cwd: string): (() => void) | undefined {

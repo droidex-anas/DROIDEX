@@ -13,6 +13,7 @@ import { canvasError } from './canvas/canvasError.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import { type McpServerConfig } from '@factory/droid-sdk';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import type {
   AutomationBridgeCommand,
@@ -221,6 +222,9 @@ export interface SessionManagerDependencies {
 
 export interface SessionManagerOptions {
   beforeFirstTurn?: SessionLifecycleDependencies['beforeFirstTurn'];
+  // Reports removal supervision to the sidecar's parent so fencing can be
+  // reseeded if this process is replaced mid-removal.
+  onRemovalSupervision?: (phase: 'started' | 'settled', cwd: string, root: string) => void;
   // The Canvas lease owner turns mint into. The sidecar entry passes the one the
   // Canvas workspace checks; a harness that opens no workspace gets its own, so
   // turns still mint and revoke exactly as they do in production.
@@ -303,8 +307,16 @@ export class SessionManager {
   private readonly childHistoryWatch: ChildHistoryWatch;
   private readonly missionControlPolicy: MissionControlPolicy;
   private readonly lifecycle: SessionLifecycle;
+  private removalSupervision: SessionManagerOptions['onRemovalSupervision'];
   private readonly worktreeCleanup = new TemporaryWorktreeCleanup({
     reserve: (cwd, cancel) => this.lifecycle.reserveWorktreeRemoval(cwd, cancel),
+    notifyStarted: (cwd, root) => this.removalSupervision?.('started', cwd, root),
+    notifySettled: (cwd) => {
+      // Any settled removal that left no directory behind proves the orphan
+      // is gone too, whatever generation the fence came from.
+      if (!existsSync(cwd)) this.lifecycle.clearOrphanedRemovalTarget(cwd);
+      this.removalSupervision?.('settled', cwd, '');
+    },
     remove: async (root, cwd, commit, requireActive) => {
       // Historical cwds are captured before deletion, so startup cleanup must
       // not race the first session-file reconcile.
@@ -443,10 +455,30 @@ export class SessionManager {
     return this.lifecycle.acquireTerminalAdmission(cwd);
   }
 
+  blockOrphanedRemovalTarget(cwd: string): void {
+    this.lifecycle.blockOrphanedRemovalTarget(cwd);
+  }
+
+  clearOrphanedRemovalTarget(cwd: string): void {
+    this.lifecycle.clearOrphanedRemovalTarget(cwd);
+  }
+
+  // Retries an interrupted removal through the fully revalidating path. A
+  // missing target only needs its fence cleared; the scan is the backstop
+  // for a retry the orphan's own Git process makes fail transiently.
+  async reconcileInterruptedRemoval(cwd: string, root: string): Promise<void> {
+    if (!existsSync(cwd)) {
+      this.lifecycle.clearOrphanedRemovalTarget(cwd);
+      return;
+    }
+    await this.worktreeCleanup.remove(`interrupted-${randomUUID()}`, cwd, root, 10_000);
+  }
+
   constructor(
     private readonly emit: Emit,
     options: SessionManagerOptions = {},
   ) {
+    this.removalSupervision = options.onRemovalSupervision;
     this.providerProbes = new ProviderProbes(
       options.providerProbes ??
         new Map<ProviderKind, ProviderProbe>([

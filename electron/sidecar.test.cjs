@@ -504,3 +504,40 @@ test('terminal admission is bound to the supervised sidecar run', async () => {
   child.emit('exit', 0, null);
   await stopping;
 });
+
+test('interrupted removal targets are handed to a respawned sidecar and forgotten on settlement', async () => {
+  const kids = [fakeChild(), fakeChild(), fakeChild()];
+  const { supervisor, calls, flushScheduled } = harness([...kids]);
+  kids[0].stdout.write('SIDECAR_READY 43001\n');
+  await supervisor.start();
+  assert.equal(calls[0].options.env.DROIDEX_INTERRUPTED_REMOVALS, undefined);
+  kids[0].emit('message', {
+    type: 'worktreeRemoval.supervision',
+    phase: 'started',
+    target: '/repo/.worktrees/task/repo',
+    root: '/repo',
+  });
+  kids[0].emit('exit', 1, null);
+  const restarting = supervisor.getBridgeInfo();
+  flushScheduled();
+  kids[1].stdout.write('SIDECAR_READY 43002\n');
+  await restarting;
+  assert.deepEqual(JSON.parse(calls[1].options.env.DROIDEX_INTERRUPTED_REMOVALS), [
+    { target: '/repo/.worktrees/task/repo', root: '/repo' },
+  ]);
+  kids[1].emit('message', {
+    type: 'worktreeRemoval.supervision',
+    phase: 'settled',
+    target: '/repo/.worktrees/task/repo',
+    root: '',
+  });
+  kids[1].emit('exit', 1, null);
+  const third = supervisor.getBridgeInfo();
+  flushScheduled();
+  kids[2].stdout.write('SIDECAR_READY 43003\n');
+  await third;
+  assert.equal(calls[2].options.env.DROIDEX_INTERRUPTED_REMOVALS, undefined);
+  const stopping = supervisor.stop();
+  kids[2].emit('exit', 0, null);
+  await stopping;
+});

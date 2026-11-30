@@ -167,8 +167,56 @@ const manager = new SessionManager(
         console.error('Automation scheduling capacity observer failed', error);
       });
     },
+    onRemovalSupervision: (phase, cwd, root) => {
+      if (!process.connected) return;
+      process.send?.({ type: 'worktreeRemoval.supervision', phase, target: cwd, root });
+    },
   },
 );
+
+// A replaced sidecar generation may have orphaned a committed Git removal.
+// Electron remembers those targets and hands them back at spawn so admission
+// is fenced before the bridge accepts any work. Reconciliation then retries
+// the removal through the fully revalidating path; settlement reporting and
+// the scan converge the fencing without further wiring.
+const interruptedRemovals: { target: string; root: string }[] = [];
+try {
+  const parsed: unknown = JSON.parse(process.env.DROIDEX_INTERRUPTED_REMOVALS ?? '[]');
+  if (Array.isArray(parsed)) {
+    for (const entry of parsed) {
+      if (
+        entry &&
+        typeof entry === 'object' &&
+        typeof (entry as Record<string, unknown>).target === 'string' &&
+        typeof (entry as Record<string, unknown>).root === 'string'
+      )
+        interruptedRemovals.push(entry as { target: string; root: string });
+    }
+  }
+} catch {
+  // A malformed handoff must not keep the sidecar down; unfenced opens are
+  // the risk it exists to prevent, so a parse failure is loud.
+  console.error('Interrupted removal handoff was malformed.');
+}
+for (const removal of interruptedRemovals) manager.blockOrphanedRemovalTarget(removal.target);
+for (const removal of interruptedRemovals) {
+  void manager
+    .reconcileInterruptedRemoval(removal.target, removal.root)
+    .catch((error: unknown) => {
+      console.error(
+        `Interrupted removal reconciliation failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    })
+    .finally(() => {
+      if (!process.connected) return;
+      process.send?.({
+        type: 'worktreeRemoval.supervision',
+        phase: 'settled',
+        target: removal.target,
+        root: '',
+      });
+    });
+}
 registerTerminalAdmission((cwd) => manager.acquireTerminalAdmission(cwd), process);
 void queueUsageSessions(manager.appSessionIds());
 
