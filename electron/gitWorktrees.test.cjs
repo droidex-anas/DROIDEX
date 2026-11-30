@@ -3,12 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {
-  managedCheckoutRoot,
-  temporaryWorktreeOwnerSync,
-  foreignOwnedTemporaryWorktree,
-  temporaryWorktreeAdmissionBlocked,
-} = require('./gitWorktrees.cjs');
+const { temporaryWorktreeAdmissionBlocked } = require('./gitWorktrees.cjs');
 const { instanceIdentity } = require('./instanceIdentity.cjs');
 
 function temporaryCheckout() {
@@ -30,30 +25,12 @@ function temporaryCheckout() {
   };
 }
 
-test('managedCheckoutRoot derives the checkout root from the managed shape', () => {
-  assert.equal(
-    managedCheckoutRoot('/repo/.worktrees/task-name/repo/src/deep'),
-    '/repo/.worktrees/task-name/repo',
-  );
-  assert.equal(
-    managedCheckoutRoot('/repo/.worktrees/task-name/repo'),
-    '/repo/.worktrees/task-name/repo',
-  );
-  assert.equal(managedCheckoutRoot('/repo/src'), null);
-  assert.equal(managedCheckoutRoot('/repo/.worktrees/task-name'), null);
-  assert.equal(
-    managedCheckoutRoot('/outer/.worktrees/a/outer/.worktrees/b/outer/src'),
-    '/outer/.worktrees/a/outer/.worktrees/b/outer',
-    'nested checkouts resolve to their own root',
-  );
-});
-
 test('foreign-owned temporary worktrees are fenced from this instance', () => {
   const t = temporaryCheckout();
   try {
     t.mark('11111111-2222-3333-4444-555555555555');
-    assert.equal(foreignOwnedTemporaryWorktree(path.join(t.checkout, 'src')), true);
-    assert.equal(temporaryWorktreeOwnerSync(t.checkout), '11111111-2222-3333-4444-555555555555');
+    assert.equal(temporaryWorktreeAdmissionBlocked(path.join(t.checkout, 'src')), true);
+    assert.equal(temporaryWorktreeAdmissionBlocked(t.checkout), true);
   } finally {
     t.cleanup();
   }
@@ -63,10 +40,8 @@ test('own and ownerless temporary worktrees are not foreign', () => {
   const t = temporaryCheckout();
   try {
     t.mark(instanceIdentity());
-    assert.equal(foreignOwnedTemporaryWorktree(t.checkout), false);
-    t.mark('1');
-    assert.equal(foreignOwnedTemporaryWorktree(t.checkout), false);
-    assert.equal(temporaryWorktreeOwnerSync(t.checkout), null);
+    assert.equal(temporaryWorktreeAdmissionBlocked(path.join(t.checkout, 'src')), false);
+    fs.rmSync(path.join(t.checkout, '.git', '..', 'droidex-temporary'), { force: true });
   } finally {
     t.cleanup();
   }
@@ -75,9 +50,9 @@ test('own and ownerless temporary worktrees are not foreign', () => {
 test('missing or malformed metadata is not foreign-owned', () => {
   const t = temporaryCheckout();
   try {
-    assert.equal(foreignOwnedTemporaryWorktree(t.checkout), false);
-    fs.rmSync(path.join(t.checkout, '.git'));
-    assert.equal(foreignOwnedTemporaryWorktree(t.checkout), false);
+    assert.equal(temporaryWorktreeAdmissionBlocked(t.checkout), false, 'unmarked opens');
+    t.mark('not-a-uuid');
+    assert.equal(temporaryWorktreeAdmissionBlocked(t.checkout), false, 'malformed opens');
   } finally {
     t.cleanup();
   }

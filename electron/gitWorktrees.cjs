@@ -354,16 +354,6 @@ function isManagedTemporaryCheckoutRoot(target) {
   );
 }
 
-// The checkout root of a managed temporary worktree containing this cwd, derived
-// syntactically from the `<root>/.worktrees/<name>/<repo>` shape. The last
-// `.worktrees` segment wins so nested checkouts resolve to their own root.
-function managedCheckoutRoot(cwd) {
-  const parts = cwd.split(/[\\/]/);
-  const index = parts.lastIndexOf('.worktrees');
-  if (index < 0 || parts.length < index + 3 || !parts[index + 1] || !parts[index + 2]) return null;
-  return parts.slice(0, index + 3).join('/');
-}
-
 // The owning instance of a checkout's temporary marker, or null when there is
 // no valid owner: ownerless markers are never auto-cleaned, so admitting work
 // beside them is safe. Synchronous because admission cannot await.
@@ -390,25 +380,6 @@ function temporaryWorktreeOwnershipSync(checkoutRoot) {
   return isInstanceId(owner) ? { state: 'owned', owner } : { state: 'ownerless' };
 }
 
-// The owning instance of a checkout's temporary marker, or null when there is
-// no valid owner: ownerless markers are never auto-cleaned, so admitting work
-// beside them is safe. Synchronous because admission cannot await.
-function temporaryWorktreeOwnerSync(checkoutRoot) {
-  const ownership = temporaryWorktreeOwnershipSync(checkoutRoot);
-  return ownership.state === 'owned' ? ownership.owner : null;
-}
-
-// True when this cwd belongs to a temporary worktree another instance owns.
-// Ownerless markers are never auto-cleaned, so work beside them is safe; a
-// foreign owner means the owning instance may delete the checkout at any time
-// and nothing here may pin, scan or otherwise race that removal.
-function foreignOwnedTemporaryWorktree(cwd) {
-  const root = managedCheckoutRoot(cwd);
-  if (!root) return false;
-  const owner = temporaryWorktreeOwnerSync(root);
-  return owner !== null && owner !== instanceIdentity();
-}
-
 // True when opening work in this cwd could race a deletion the shape cannot
 // rule out. A foreign owner may delete the checkout at any moment, and a
 // checkout whose metadata is already unreadable may be disappearing under
@@ -429,10 +400,11 @@ function temporaryWorktreeAdmissionBlocked(cwd) {
   const first = parts.indexOf('.worktrees');
   if (first < 1 || parts.length < first + 2) return false;
   // Every `.worktrees` occurrence can form a temporary boundary, and each is
-  // evaluated independently: deeper noise directories named `.worktrees` must
-  // not discard the enclosing checkout's ownership, and an anchor outside a
-  // boundary's own region cannot prove that boundary is plain content — a
-  // nested temporary's deletion unlinks only its own `.git`.
+  // evaluated independently. An anchor legitimates a boundary only at or
+  // above the boundary root: metadata deeper inside is content of the
+  // boundary's own tree and cannot prove the boundary itself is not being
+  // deleted, while anything shallower than its `<name>` directory governs
+  // another region entirely.
   for (
     let index = first;
     index !== -1 && index < parts.length - 1;
@@ -442,9 +414,6 @@ function temporaryWorktreeAdmissionBlocked(cwd) {
       continue;
     const boundary = parts.slice(0, index + 3).join('/');
     let anchored = false;
-    // The scan reaches the boundary's `<name>` directory but no higher: a
-    // checkout at or inside it (the permanent-collision case) anchors the
-    // boundary as content, while anything shallower governs another region.
     for (let depth = parts.length; depth > index + 1; depth -= 1) {
       const dir = parts.slice(0, depth).join('/');
       if (!fs.existsSync(dir)) continue;
@@ -454,17 +423,21 @@ function temporaryWorktreeAdmissionBlocked(cwd) {
       } catch {
         continue;
       }
-      // A `.git` directory belongs to an independent nested repository, not a
-      // worktree pointer; the walk continues to the checkout that anchors it.
-      if (!metadata.isFile()) continue;
+      if (!metadata.isFile()) {
+        // A `.git` directory is a standalone checkout: never a worktree, so
+        // never an automatic removal target. At or above the boundary root
+        // that settles this boundary; deeper inside it is only content.
+        if (depth <= index + 3) anchored = true;
+        continue;
+      }
       const ownership = temporaryWorktreeOwnershipSync(dir);
       if (ownership.state === 'detached-metadata') return true;
       if (ownership.state === 'owned' && ownership.owner !== instanceIdentity()) return true;
-      anchored = true;
+      if (depth <= index + 3) anchored = true;
       // Safe anchors legitimize their own subtree, but a shallower anchor
       // inside this region could still be foreign, so the scan continues.
     }
-    // No usable anchor inside this boundary's region: a live temporary
+    // No anchoring checkout at or above the boundary: a live temporary
     // boundary without metadata is deletion or corruption in progress. A
     // missing tree cannot be a target, so deeper occurrences decide.
     if (!anchored && fs.existsSync(boundary)) return true;
@@ -475,9 +448,6 @@ function temporaryWorktreeAdmissionBlocked(cwd) {
 module.exports = {
   worktrees,
   isManagedTemporaryCheckoutRoot,
-  managedCheckoutRoot,
-  temporaryWorktreeOwnerSync,
-  foreignOwnedTemporaryWorktree,
   temporaryWorktreeAdmissionBlocked,
   temporaryWorktreeOwnershipSync,
   sanitizeSegment,

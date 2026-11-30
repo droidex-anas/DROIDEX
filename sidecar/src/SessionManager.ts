@@ -347,6 +347,19 @@ export class SessionManager {
       // status was, so the outcome normalizes around the evidence rather
       // than reporting a successful deletion as a failure.
       const settled = targetGone ? { ...removal, ok: true } : removal;
+      if (targetGone) {
+        // Another operation can delete the target before this one commits
+        // its admission, leaving the normalized success without the intent
+        // the reanchor-failure path relies on for recovery. Operation-keyed
+        // writes are idempotent, so a committed operation harmlessly rewrites
+        // identical evidence here.
+        writeRemovalIntent(this.removalIntentsBaseDir, {
+          op,
+          target: cwd,
+          root,
+          startedAt: Date.now(),
+        });
+      }
       if (!settled.ok) {
         // This generation reaped its own Git whatever the outcome, so this
         // operation's intent never represents orphan risk anymore. The tree
