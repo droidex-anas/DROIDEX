@@ -323,42 +323,45 @@ export class SessionManager {
         return { ok: false, reason: 'unsafe' };
       const reanchor = this.registry.prepareCwdReanchor(cwd, root);
       const op = randomUUID();
-      let removal;
-      try {
-        removal = await removeTemporaryWorktree(
-          root,
-          cwd,
-          () => {
-            // Durable before admission commits: no crash after this point can
-            // lose the evidence that Git may still be deleting this checkout.
-            writeRemovalIntent(this.removalIntentsBaseDir, {
-              op,
-              target: cwd,
-              root,
-              startedAt: Date.now(),
-            });
-            commit();
-          },
-          async () => !(await this.processUsesWorktree(cwd)),
-        );
-      } finally {
+      const removal = await removeTemporaryWorktree(
+        root,
+        cwd,
+        () => {
+          // Durable before admission commits: no crash after this point can
+          // lose the evidence that Git may still be deleting this checkout.
+          writeRemovalIntent(this.removalIntentsBaseDir, {
+            op,
+            target: cwd,
+            root,
+            startedAt: Date.now(),
+          });
+          commit();
+        },
+        async () => !(await this.processUsesWorktree(cwd)),
+      );
+      if (!removal.ok) {
         // This generation reaped its own Git whatever the outcome, so this
         // operation's intent never represents orphan risk anymore.
         clearRemovalIntent(this.removalIntentsBaseDir, op);
+        return removal;
       }
+      try {
+        await reanchor();
+      } catch {
+        // The op intent is deliberately retained: startup reconciliation
+        // reanchors orphaned chats once the target is confirmed gone.
+        return { ...removal, reanchored: false };
+      }
+      // Retirement waits for durable reanchoring so a crash cannot lose both
+      // the chats' replacement cwd and the record needed to recover it.
+      clearRemovalIntent(this.removalIntentsBaseDir, op);
       // A gone target resolves every intent and fence for it, whatever
       // generation they came from; a remaining one keeps inherited fencing.
       if (!existsSync(cwd)) {
         clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
         this.lifecycle.clearOrphanedRemovalTarget(cwd);
       }
-      if (!removal.ok) return removal;
-      try {
-        await reanchor();
-        return { ...removal, reanchored: true };
-      } catch {
-        return { ...removal, reanchored: false };
-      }
+      return { ...removal, reanchored: true };
     },
   });
   private readonly runtimeRetirement: SessionRuntimeRetirement;
@@ -485,13 +488,21 @@ export class SessionManager {
   // Retries an interrupted removal through the fully revalidating path. A
   // missing target only needs its fence cleared; the scan is the backstop
   // for a retry the orphan's own Git process makes fail transiently.
-  async reconcileInterruptedRemoval(cwd: string, root: string): Promise<void> {
+  // Returns true only when nothing recoverable remains: the target is gone,
+  // orphaned chats are reanchored, and every intent for it is retired.
+  async reconcileInterruptedRemoval(cwd: string, root: string): Promise<boolean> {
     if (!existsSync(cwd)) {
+      try {
+        await this.registry.prepareCwdReanchor(cwd, root)();
+      } catch {
+        return false;
+      }
       clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
       this.lifecycle.clearOrphanedRemovalTarget(cwd);
-      return;
+      return true;
     }
     await this.worktreeCleanup.remove(`interrupted-${randomUUID()}`, cwd, root, 10_000);
+    return false;
   }
 
   constructor(

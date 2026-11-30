@@ -1,0 +1,83 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {
+  managedCheckoutRoot,
+  temporaryWorktreeOwnerSync,
+  foreignOwnedTemporaryWorktree,
+} = require('./gitWorktrees.cjs');
+const { instanceIdentity } = require('./instanceIdentity.cjs');
+
+function temporaryCheckout() {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'git-worktrees-ownership-'));
+  const checkout = path.join(base, '.worktrees', 'task-name', path.basename(base));
+  const gitdir = path.join(base, '.git', 'worktrees', 'task-name');
+  fs.mkdirSync(checkout, { recursive: true });
+  fs.mkdirSync(gitdir, { recursive: true });
+  fs.writeFileSync(path.join(checkout, '.git'), `gitdir: ${gitdir}\n`);
+  return {
+    base,
+    checkout,
+    mark(owner) {
+      fs.writeFileSync(path.join(gitdir, 'droidex-temporary'), `${owner}\n`);
+    },
+    cleanup() {
+      fs.rmSync(base, { recursive: true, force: true });
+    },
+  };
+}
+
+test('managedCheckoutRoot derives the checkout root from the managed shape', () => {
+  assert.equal(
+    managedCheckoutRoot('/repo/.worktrees/task-name/repo/src/deep'),
+    '/repo/.worktrees/task-name/repo',
+  );
+  assert.equal(
+    managedCheckoutRoot('/repo/.worktrees/task-name/repo'),
+    '/repo/.worktrees/task-name/repo',
+  );
+  assert.equal(managedCheckoutRoot('/repo/src'), null);
+  assert.equal(managedCheckoutRoot('/repo/.worktrees/task-name'), null);
+  assert.equal(
+    managedCheckoutRoot('/outer/.worktrees/a/outer/.worktrees/b/outer/src'),
+    '/outer/.worktrees/a/outer/.worktrees/b/outer',
+    'nested checkouts resolve to their own root',
+  );
+});
+
+test('foreign-owned temporary worktrees are fenced from this instance', () => {
+  const t = temporaryCheckout();
+  try {
+    t.mark('11111111-2222-3333-4444-555555555555');
+    assert.equal(foreignOwnedTemporaryWorktree(path.join(t.checkout, 'src')), true);
+    assert.equal(temporaryWorktreeOwnerSync(t.checkout), '11111111-2222-3333-4444-555555555555');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('own and ownerless temporary worktrees are not foreign', () => {
+  const t = temporaryCheckout();
+  try {
+    t.mark(instanceIdentity());
+    assert.equal(foreignOwnedTemporaryWorktree(t.checkout), false);
+    t.mark('1');
+    assert.equal(foreignOwnedTemporaryWorktree(t.checkout), false);
+    assert.equal(temporaryWorktreeOwnerSync(t.checkout), null);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('missing or malformed metadata is not foreign-owned', () => {
+  const t = temporaryCheckout();
+  try {
+    assert.equal(foreignOwnedTemporaryWorktree(t.checkout), false);
+    fs.rmSync(path.join(t.checkout, '.git'));
+    assert.equal(foreignOwnedTemporaryWorktree(t.checkout), false);
+  } finally {
+    t.cleanup();
+  }
+});

@@ -181,13 +181,24 @@ for (const intent of readRemovalIntents(droidexUserDataDir())) {
   manager.blockOrphanedRemovalTarget(intent.target);
   interruptedRemovals.set(intent.target, intent.root);
 }
-for (const [target, root] of interruptedRemovals) {
-  void manager.reconcileInterruptedRemoval(target, root).catch((error: unknown) => {
-    console.error(
-      `Interrupted removal reconciliation failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  });
-}
+// Reconciliation repeats until nothing recoverable remains: a retry can fail
+// while the orphaned Git is still removing the tree, and only later rounds
+// observe it finished. The interval is unref'd so it never holds the process.
+const reconcileInterruptedRemovals = async (): Promise<void> => {
+  for (const [target, root] of interruptedRemovals) {
+    try {
+      if (await manager.reconcileInterruptedRemoval(target, root))
+        interruptedRemovals.delete(target);
+    } catch (error: unknown) {
+      console.error(
+        `Interrupted removal reconciliation failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+};
+void reconcileInterruptedRemovals();
+const reconciliationTimer = setInterval(() => void reconcileInterruptedRemovals(), 60_000);
+reconciliationTimer.unref();
 registerTerminalAdmission((cwd) => manager.acquireTerminalAdmission(cwd), process);
 void queueUsageSessions(manager.appSessionIds());
 

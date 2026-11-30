@@ -12,6 +12,7 @@ const {
 } = require('./gitRepository.cjs');
 const { rememberBase, resolvesToCommit, worktreeCleanupSafety } = require('./gitEnvironment.cjs');
 const { validBranchName } = require('./gitBranches.cjs');
+const { instanceIdentity, isInstanceId } = require('./instanceIdentity.cjs');
 
 const WORKTREE_ADD_TIMEOUT = 45000;
 
@@ -33,17 +34,18 @@ async function markTemporaryWorktree(worktreePath) {
   const marker = await temporaryMarkerPath(worktreePath);
   if (!marker) return;
   try {
-    await fsp.writeFile(marker, '1\n', { flag: 'wx' });
+    await fsp.writeFile(marker, `${instanceIdentity()}\n`, { flag: 'wx' });
   } catch {
     // A missing marker only means cleanup refuses implicit ownership later.
   }
 }
 
-async function temporaryWorktreeMarkerStat(worktreePath) {
+async function readTemporaryWorktreeMarker(worktreePath) {
   const marker = await temporaryMarkerPath(worktreePath);
   if (!marker) return null;
   try {
-    return await fsp.stat(marker);
+    const [stat, content] = await Promise.all([fsp.stat(marker), fsp.readFile(marker, 'utf8')]);
+    return { stat, owner: content.trim() };
   } catch {
     return null;
   }
@@ -84,9 +86,12 @@ async function annotateTemporaryWorktrees(entries) {
   await Promise.all(
     entries.map(async (entry) => {
       const marker =
-        entry.detached && entry.path ? await temporaryWorktreeMarkerStat(entry.path) : null;
-      entry.droidexTemporary = Boolean(marker);
-      if (marker) entry.droidexTemporaryCreatedAt = marker.mtimeMs;
+        entry.detached && entry.path ? await readTemporaryWorktreeMarker(entry.path) : null;
+      // Only markers this instance owns make the worktree a cleanup candidate
+      // here: foreign-owned checkouts are invisible to the scan, and markers
+      // without a valid owner are never implicitly owned by anyone.
+      entry.droidexTemporary = marker?.owner === instanceIdentity();
+      if (entry.droidexTemporary) entry.droidexTemporaryCreatedAt = marker.stat.mtimeMs;
     }),
   );
   return entries;
@@ -334,8 +339,48 @@ async function removeTemporaryWorktree(dir, target, beforeRemove, checkProcesses
   return removeWorktree(dir, { path: target, force: false }, beforeRemove, checkProcesses);
 }
 
+// The checkout root of a managed temporary worktree containing this cwd, derived
+// syntactically from the `<root>/.worktrees/<name>/<repo>` shape. The last
+// `.worktrees` segment wins so nested checkouts resolve to their own root.
+function managedCheckoutRoot(cwd) {
+  const parts = cwd.split(/[\\/]/);
+  const index = parts.lastIndexOf('.worktrees');
+  if (index < 0 || parts.length < index + 3 || !parts[index + 1] || !parts[index + 2]) return null;
+  return parts.slice(0, index + 3).join('/');
+}
+
+// The owning instance of a checkout's temporary marker, or null when there is
+// no valid owner: ownerless markers are never auto-cleaned, so admitting work
+// beside them is safe. Synchronous because admission cannot await.
+function temporaryWorktreeOwnerSync(checkoutRoot) {
+  try {
+    const pointer = fs.readFileSync(path.join(checkoutRoot, '.git'), 'utf8');
+    const line = pointer.split(/\r?\n/).find((entry) => entry.startsWith('gitdir:'));
+    if (!line) return null;
+    const gitdir = path.resolve(checkoutRoot, line.slice('gitdir:'.length).trim());
+    const owner = fs.readFileSync(path.join(gitdir, TEMPORARY_WORKTREE_MARKER), 'utf8').trim();
+    return isInstanceId(owner) ? owner : null;
+  } catch {
+    return null;
+  }
+}
+
+// True when this cwd belongs to a temporary worktree another instance owns.
+// Ownerless markers are never auto-cleaned, so work beside them is safe; a
+// foreign owner means the owning instance may delete the checkout at any time
+// and nothing here may pin, scan or otherwise race that removal.
+function foreignOwnedTemporaryWorktree(cwd) {
+  const root = managedCheckoutRoot(cwd);
+  if (!root) return false;
+  const owner = temporaryWorktreeOwnerSync(root);
+  return owner !== null && owner !== instanceIdentity();
+}
+
 module.exports = {
   worktrees,
+  managedCheckoutRoot,
+  temporaryWorktreeOwnerSync,
+  foreignOwnedTemporaryWorktree,
   sanitizeSegment,
   allowedWorktreeTarget,
   createWorktree,

@@ -616,6 +616,27 @@ test('committed removal rejects create and resume through filesystem aliases', a
   }
 });
 
+test('foreign-owned temporary worktrees refuse create and resume', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'worktree-foreign-'));
+  const checkout = join(base, '.worktrees', 'task-name', 'repo');
+  const gitdir = join(base, '.git', 'worktrees', 'task-name');
+  await mkdir(checkout, { recursive: true });
+  await mkdir(gitdir, { recursive: true });
+  await writeFile(join(checkout, '.git'), `gitdir: ${gitdir}\n`);
+  await writeFile(join(gitdir, 'droidex-temporary'), '11111111-2222-3333-4444-555555555555\n');
+  const h = createHarness([{ ...summary('foreign-session', 'foreign-provider'), cwd: checkout }]);
+  try {
+    queueCreate(h, 'unexpected');
+    queueLoad(h, 'foreign-provider');
+    await h.lifecycle.create({ ...createCommand(), cwd: join(checkout, 'src') });
+    assert.equal(h.runtime.createCalls.length, 0);
+    assert.equal(await h.lifecycle.resume('foreign-session'), undefined);
+    assert.equal(h.runtime.loadCalls.length, 0);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
 test('failed lazy resume emits only the original load error', async () => {
   const harness = createHarness([summary('lazy-failure-app', 'lazy-failure-provider')]);
   harness.runtime.loadQueue.set('lazy-failure-provider', [new Error('provider load failed')]);

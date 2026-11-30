@@ -7,6 +7,7 @@ import { droidHome } from './droidProfiles.js';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
 import { type McpServerConfig, type SdkMcpServer } from '@factory/droid-sdk';
 import { randomUUID } from 'node:crypto';
+import { foreignOwnedTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
 import { accessSync, constants } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -548,6 +549,10 @@ export class SessionLifecycle {
   // Checking cleanup yields to user intent. Only the Git removal itself owns
   // exclusive admission; an unknown cwd conservatively overlaps every checkout.
   private admitWorktreeOpen(cwd: string | undefined): boolean {
+    // A temporary worktree another instance owns can be deleted underneath
+    // this instance at any time: nothing here may open into it. The refusal
+    // is not a cleanup cancellation — foreign ownership is permanent.
+    if (cwd !== undefined && foreignOwnedTemporaryWorktree(canonicalPath(cwd))) return false;
     for (const orphaned of this.orphanedRemovalTargets) {
       if (cwd === undefined || this.cwdInside(orphaned, cwd)) return false;
     }
