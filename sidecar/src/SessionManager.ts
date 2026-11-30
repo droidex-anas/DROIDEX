@@ -5,6 +5,10 @@ import {
   writeRemovalIntent,
 } from './worktreeRemovalIntents.js';
 import { removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
+import {
+  originalCwdBeforeReanchor,
+  reanchorClaudeTranscript,
+} from './providers/claude/claudeTranscriptReanchor.js';
 import type { SteeredReportDelivery } from './SessionLifecycle.js';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
 import { CanvasScopes } from './canvas/canvasScopes.js';
@@ -367,12 +371,25 @@ export class SessionManager {
         clearRemovalIntent(this.removalIntentsBaseDir, op);
         return removal;
       }
+      let reanchored: Awaited<ReturnType<typeof reanchor>> = [];
       try {
-        await reanchor();
+        reanchored = await reanchor();
       } catch {
         // The op intent is deliberately retained: startup reconciliation
         // reanchors orphaned chats once the target is confirmed gone.
         return { ...settled, reanchored: false };
+      }
+      for (const summary of reanchored) {
+        if (summary.provider !== 'claude' || !summary.providerSessionId) continue;
+        try {
+          reanchorClaudeTranscript(
+            summary.providerSessionId,
+            originalCwdBeforeReanchor(summary.cwd, cwd, root),
+            summary.cwd,
+          );
+        } catch {
+          // Best effort: the copy degrades to pre-fix behavior, never data loss.
+        }
       }
       // Retirement waits for durable reanchoring so a crash cannot lose both
       // the chats' replacement cwd and the record needed to recover it.
