@@ -250,9 +250,21 @@ function createTerminalManager(opts) {
       });
     } catch (err) {
       terminals.delete(id);
-      throw err;
-    } finally {
       admission?.release();
+      throw err;
+    }
+
+    // node-pty's child chdirs only after fork, so right after spawn the
+    // process is not yet observable at its checkout and a cleanup scan could
+    // miss it. A live shell inside the checkout pins it anyway, so holding
+    // the lease for the process lifetime is never wrong and closes that window.
+    if (admission) {
+      let released = false;
+      entry.releaseAdmission = () => {
+        if (released) return;
+        released = true;
+        admission.release();
+      };
     }
 
     entry.pty = ptyInstance;
@@ -282,6 +294,7 @@ function createTerminalManager(opts) {
 
     ptyInstance.onExit(({ exitCode, signal }) => {
       if (entry.disposed) return;
+      entry.releaseAdmission?.();
       entry.exited = true;
       entry.exitCode = typeof exitCode === 'number' ? exitCode : null;
       entry.signal = typeof signal === 'undefined' ? null : signal;
@@ -453,6 +466,7 @@ function createTerminalManager(opts) {
     const e = terminals.get(id);
     if (!e) return;
     e.disposed = true;
+    e.releaseAdmission?.();
     if (e.cleanupTimer) cancelTimeout(e.cleanupTimer);
     e.subscribers.clear();
     e.exitSubscribers.clear();

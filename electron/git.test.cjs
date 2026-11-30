@@ -888,4 +888,15 @@ test('temporary removal rechecks safety and fences the actual Git spawn', async 
   const removed = await removeTemporaryWorktree(root, target, () => {});
   assert.equal(removed.ok, true);
   await assert.rejects(fsp.stat(target), { code: 'ENOENT' });
+  const custom = await createWorktree(root, {
+    detached: true,
+    name: 'custom-temp',
+    base: 'origin/main',
+    location: 'custom-temp-checkout',
+  });
+  assert.equal(custom.ok, true);
+  // A successful removal would prove the fence committed outside the shape.
+  const customResult = await removeTemporaryWorktree(root, custom.path, () => {});
+  assert.equal(customResult.ok, false);
+  assert.equal(customResult.reason, 'unsafe');
 });

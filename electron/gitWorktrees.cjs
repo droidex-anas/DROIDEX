@@ -324,6 +324,13 @@ async function removeTemporaryWorktree(dir, target, beforeRemove, checkProcesses
     return { ok: false, reason: 'unsafe' };
   if (!safety.clean || !safety.integrated || !['none', 'disposable'].includes(safety.ignoredFiles))
     return { ok: false, reason: 'unsafe' };
+  // Terminal admission is gated on the managed `.worktrees` path segment, so
+  // deletion authority must not reach a checkout outside that shape: a
+  // terminal there would spawn unfenced. Canonicalize because terminal cwds
+  // are compared in canonical form.
+  const realTarget = await fsp.realpath(target).catch(() => null);
+  if (!realTarget || !realTarget.split(/[\\/]/).includes('.worktrees'))
+    return { ok: false, reason: 'unsafe' };
   return removeWorktree(dir, { path: target, force: false }, beforeRemove, checkProcesses);
 }
 

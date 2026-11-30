@@ -309,7 +309,10 @@ async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   projects?.close();
-  const forceExit = setTimeout(() => process.exit(1), 5_000);
+  // Committed git removal settles within its six-second SIGKILL deadline, and
+  // shutdown awaits it before anything else. Force-exit must outlast that or
+  // the orphaned removal loses both its kill timer and its admission fence.
+  const forceExit = setTimeout(() => process.exit(1), 8_000);
   forceExit.unref();
   try {
     // Sessions and Canvas invalidate before either cleanup is awaited.
