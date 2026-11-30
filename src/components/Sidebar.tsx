@@ -332,7 +332,13 @@ export default function Sidebar({
         data-electron-drag-region
         className="relative flex h-9 shrink-0 items-center justify-end pr-3.5"
       >
-        <BrandMark size={15} className="absolute left-1/2 -translate-x-1/2 text-primary/90" />
+        {/* At 16px each Silkscreen pixel is two CSS pixels, so the mark stays crisp
+            and its capitals stand as tall as the row labels'. The face has no
+            descenders, so it rises 1px to centre on the toggle and the bell. */}
+        <BrandMark
+          size={16}
+          className="absolute left-1/2 -translate-x-1/2 -translate-y-px text-primary/90"
+        />
         <UnreadFilterButton
           unreadOnly={unreadOnly}
           unreadCount={unreadCount}
