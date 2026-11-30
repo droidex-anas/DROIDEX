@@ -31,7 +31,7 @@ export function SidebarFooter({
   useEffect(() => bindLazySurfaceIntent('settings', settingsButtonRef.current), []);
 
   return (
-    <div className="shrink-0 px-2 pb-2 pt-4">
+    <div className="shrink-0 px-2 pb-4 pt-4">
       <AnimatePresence>
         {welcomeVisible && (
           <SidebarWelcomeCard

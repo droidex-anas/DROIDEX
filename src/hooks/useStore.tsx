@@ -161,6 +161,7 @@ import { reduceSideChats, type SideChatAction } from './storeSideChats';
 import { reduceQueue, type QueueAction } from './storeQueue';
 import { reduceUtilityPanels, type UtilityPanelsAction } from './storeUtilityPanels';
 import { persistStoreChanges } from './storePersistence';
+import { SIDEBAR_DEFAULT_WIDTH_PX, clampSidebarWidth } from '../lib/sidebarWidth';
 import {
   invalidateSelectedChildOpening,
   reduceChildSession,
@@ -320,6 +321,7 @@ export interface AppState {
   reviewFocusRequestId: number;
   diffView: DiffViewMode;
   sidebarCollapsed: boolean;
+  sidebarWidth: number;
   mainView: MainView;
   // Header tabs. The active tab's page, or its focused tile, is the live one
   // above (mainView, activeAppSessionId, draftChat); see features/tabs/tabStrip.
@@ -579,6 +581,7 @@ export type Action =
   | { type: 'TOGGLE_COMMAND_PALETTE' }
   | { type: 'CLOSE_COMMAND_PALETTE' }
   | { type: 'TOGGLE_SIDEBAR' }
+  | { type: 'SET_SIDEBAR_WIDTH'; widthPx: number }
   | { type: 'TOGGLE_SETTINGS' }
   | { type: 'OPEN_SETTINGS'; request: SettingsRequest }
   | { type: 'OPEN_PROJECTS' }
@@ -709,6 +712,7 @@ export const initialState: AppState = {
   canvasChatRequests: {},
   chatModeAppSessionId: null,
   sidebarCollapsed: persistedUiState.sidebarCollapsed ?? false,
+  sidebarWidth: persistedUiState.sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH_PX,
   mainView: persistedUiState.mainView ?? 'session',
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
@@ -1297,6 +1301,8 @@ function reduceAction(state: AppState, action: Action): AppState {
 
     case 'TOGGLE_SIDEBAR':
       return { ...state, sidebarCollapsed: !state.sidebarCollapsed };
+    case 'SET_SIDEBAR_WIDTH':
+      return { ...state, sidebarWidth: clampSidebarWidth(action.widthPx) };
 
     case 'TOGGLE_SETTINGS':
       return { ...state, settingsOpen: !state.settingsOpen, settingsRequest: null };

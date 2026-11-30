@@ -21,6 +21,7 @@ import {
   sanitizeUtilityPanels,
   type UtilityPanelState,
 } from '../lib/utilityPanel';
+import { clampSidebarWidth } from '../lib/sidebarWidth';
 import { loadPersistedBrowsers } from './persistedBrowserSnapshot';
 
 export type MissionRole = 'worker' | 'validator';
@@ -148,6 +149,7 @@ interface PersistedUiState {
   rightPanelOpen: boolean;
   utilityPanels: Record<string, UtilityPanelState>;
   sidebarCollapsed: boolean;
+  sidebarWidth: number;
   specMode: boolean;
   missionControlMode: boolean;
   browsers: Record<string, BrowserState>;
@@ -330,6 +332,10 @@ export function loadPersistedUiState(): Partial<PersistedUiState> {
       utilityPanels: sanitizeUtilityPanels(parsed.utilityPanels),
       sidebarCollapsed:
         typeof parsed.sidebarCollapsed === 'boolean' ? parsed.sidebarCollapsed : undefined,
+      sidebarWidth:
+        typeof parsed.sidebarWidth === 'number'
+          ? clampSidebarWidth(parsed.sidebarWidth)
+          : undefined,
       specMode: typeof parsed.specMode === 'boolean' ? parsed.specMode : undefined,
       missionControlMode:
         typeof parsed.missionControlMode === 'boolean' ? parsed.missionControlMode : undefined,
@@ -352,6 +358,7 @@ export interface PersistedUiStateSource {
   rightPanelOpen: boolean;
   utilityPanels: Record<string, UtilityPanelState>;
   sidebarCollapsed: boolean;
+  sidebarWidth: number;
   specMode: boolean;
   missionControlMode: boolean;
   browsers: Record<string, BrowserState>;
@@ -368,6 +375,7 @@ export function savePersistedUiState(state: PersistedUiStateSource): void {
     rightPanelOpen: state.rightPanelOpen,
     utilityPanels: persistUtilityPanels(state.utilityPanels),
     sidebarCollapsed: state.sidebarCollapsed,
+    sidebarWidth: state.sidebarWidth,
     specMode: state.specMode,
     missionControlMode: state.missionControlMode,
     browsers: state.browsers,

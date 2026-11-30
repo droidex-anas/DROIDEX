@@ -13,7 +13,7 @@ import { Button } from './ui/Button';
 import { Row } from './ui/Row';
 import { Tooltip } from './ui/Tooltip';
 import { useScrolling } from './ui/useScrolling';
-import { UnreadFilterActions } from './UnreadFilterActions';
+import { UnreadFilterButton } from './UnreadFilterButton';
 import { buildWorkspaceSections, resolveNewChatCwd, type WorkspaceScope } from '../lib/workspaces';
 import { SidebarCustomize } from './SidebarCustomize';
 import { SidebarPullRequests } from './SidebarPullRequests';
@@ -47,6 +47,7 @@ import { projectsAnswered, projectThreadIds } from '../lib/projectThreads';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
+import { WINDOW_CONTROLS_LEAD_PX } from '../lib/windowChrome';
 
 export default function Sidebar({
   workspaceScopes,
@@ -321,46 +322,32 @@ export default function Sidebar({
   return (
     <aside
       data-testid="left-navigation"
-      className="flex h-full w-sidebar shrink-0 flex-col"
+      className="flex h-full flex-col"
       style={{
         background: 'var(--sidebar)',
         backdropFilter: 'var(--sidebar-blur)',
         WebkitBackdropFilter: 'var(--sidebar-blur)',
       }}
     >
-      {/* Titlebar strip, under the window's floating controls. */}
-      <div data-electron-drag-region className="h-9 shrink-0" />
-
-      {/* Brand row: the wordmark, then ghost icon actions right (session
-          search palette + unread-only filter). */}
-      <div className="px-3 pb-1 pt-0.5 flex items-center justify-between">
-        <BrandMark size={13} className="pl-2 text-primary" />
-        <div className="flex items-center gap-0.5">
-          <Tooltip label="Search chats, messages, and PRs" placement="bottom">
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={Search}
-              aria-label="Search chats, messages, and PRs"
-              onClick={() => {
-                setSearchOpen(true);
-              }}
-            />
-          </Tooltip>
-          <UnreadFilterActions
-            unreadOnly={unreadOnly}
-            unreadCount={unreadCount}
-            onToggleUnread={() => {
-              setUnreadOnly((value) => !value);
-            }}
-            onMarkAllRead={markAllSessionsRead}
-          />
-        </div>
+      {/* The window's top row: the wordmark starts past the floating controls. */}
+      <div
+        data-electron-drag-region
+        className="flex h-9 shrink-0 items-center justify-between pr-3.5"
+        style={{ paddingLeft: WINDOW_CONTROLS_LEAD_PX }}
+      >
+        <BrandMark size={15} className="text-primary/90" />
+        <UnreadFilterButton
+          unreadOnly={unreadOnly}
+          unreadCount={unreadCount}
+          onToggle={() => {
+            setUnreadOnly((value) => !value);
+          }}
+        />
       </div>
 
       {/* Navigation rows sit at session-row scale so the sidebar reads as one
               list instead of a banner above it. */}
-      <div className="px-2 pb-1.5">
+      <div className="px-2 pb-4 pt-2">
         {/* The plus overlays the row's trailing edge, like a session row's menu. */}
         <div className="relative">
           <Row icon={<SquarePen className="size-icon-md" />} label="New chat" onClick={newChat} />
@@ -380,11 +367,20 @@ export default function Sidebar({
             />
           </Tooltip>
         </div>
+        <Row
+          icon={<Search className="size-icon-md" />}
+          label="Search"
+          aria-label="Search chats, messages, and PRs"
+          onClick={() => {
+            setSearchOpen(true);
+          }}
+        />
         <SidebarNavigation announcementShown={welcomeVisible || remoteLaunch.visible} />
       </div>
 
       <SidebarCustomize
         preferences={preferences}
+        unreadOnly={unreadOnly}
         unreadCount={unreadCount}
         onChange={activity.update}
         onMarkAllRead={markAllSessionsRead}
@@ -393,7 +389,7 @@ export default function Sidebar({
         ref={scrollRef}
         className="scrollbar-while-scrolling scroll-fade-y-end min-h-0 flex-1 overflow-y-auto px-2"
       >
-        <div className="space-y-3">
+        <div className="space-y-4">
           {unreadOnly && unreadCount === 0 && (
             <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
           )}

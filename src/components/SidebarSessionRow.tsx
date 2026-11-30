@@ -47,18 +47,16 @@ const HOVER_ACTION =
 // A blocked chat cannot move until the user acts, so list rows still mark it.
 const WAITING_ON_USER: ReadonlySet<SessionActivityStatus> = new Set(['approval', 'input', 'plan']);
 
-// Hover-swapped slots hide while the row's own hover controls take their place.
+// The trailing slot hides while the "..." menu trigger takes its place.
 const HIDE_ON_HOVER = 'group-hover:invisible group-focus-within:invisible';
 
-// Sits in the row's trailing slot, where the "..." menu trigger takes its
-// place on hover.
 function HarnessMark({ provider, label }: { provider: Provider; label: string }) {
   return (
     <span
       role="img"
       aria-label={label}
       title={label}
-      className={`harness-mark flex shrink-0 text-muted ${HIDE_ON_HOVER}`}
+      className="harness-mark flex shrink-0 text-muted"
     >
       <ModelIcon provider={provider} size={14} />
     </span>
@@ -190,8 +188,9 @@ export const SessionRow = memo(function SessionRow({
   }, []);
   const [marqueePx, setMarqueePx] = useState(0);
   const timeLabel = formatRelativeTime(session.updatedAt, now);
-  // Every row names the harness in the trailing slot. Inbox rows lead with
-  // their state and add a second line saying why the chat is listed.
+  // List rows lead with the harness and keep live state in the trailing slot,
+  // in place of the time. Inbox rows lead with their state, name the harness
+  // beside the title, and add a second line saying why the chat is listed.
   const inbox = detail !== undefined;
   // The main agent sleeps through a wave of agents and wakes when it finishes,
   // so a chat with no turn of its own in flight can still be working. It keeps
@@ -241,7 +240,7 @@ export const SessionRow = memo(function SessionRow({
   if (renaming) {
     return (
       <div className="flex items-center gap-2.5 pl-3 pr-2 py-1.5">
-        <span className="w-3.5 shrink-0" />
+        <span className="w-4 shrink-0" />
         <input
           autoFocus
           defaultValue={title}
@@ -289,34 +288,28 @@ export const SessionRow = memo(function SessionRow({
   );
 
   const leadingMark = () => {
-    if (inbox) {
-      if (working) return spinner;
-      // The mark yields to the settle control on hover when the chat can be settled.
-      return (
-        <ActivityStatusGlyph
-          status={activityStatus}
-          className={onToggleSettled ? 'inbox-mark' : ''}
-        />
-      );
-    }
-    // List rows keep the slot for live state and the linked PR: a working
-    // chat spins and reveals its PR on hover; an idle one shows the PR.
-    if (working && prIcon) {
-      return (
-        <span className="relative flex">
-          <span className="flex transition-opacity group-hover:opacity-0">{spinner}</span>
-          <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
-            {prIcon}
-          </span>
-        </span>
-      );
-    }
+    if (!inbox) return harnessMark;
+    if (working) return spinner;
+    // The mark yields to the settle control on hover when the chat can be settled.
+    return (
+      <ActivityStatusGlyph
+        status={activityStatus}
+        className={onToggleSettled ? 'inbox-mark' : ''}
+      />
+    );
+  };
+  const listState = () => {
     if (working) return spinner;
     if (WAITING_ON_USER.has(activityStatus)) return <ActivityStatusGlyph status={activityStatus} />;
+    return null;
+  };
+  // What kind of chat a list row is, beside its title.
+  const listKindMark = () => {
     if (prIcon) return prIcon;
-    if (design) return <Sketch className="size-icon-sm" role="img" aria-label="Design" />;
+    const kind = 'size-icon-sm shrink-0 text-muted';
+    if (design) return <Sketch className={kind} role="img" aria-label="Design" />;
     if (session.lineage?.kind === 'fork') {
-      return <GitFork className="size-icon-sm" role="img" aria-label="Forked chat" />;
+      return <GitFork className={kind} role="img" aria-label="Forked chat" />;
     }
     return null;
   };
@@ -326,7 +319,7 @@ export const SessionRow = memo(function SessionRow({
       ref={titleRef}
       title={title}
       delayMs={80}
-      className={`block text-body ${marquee ? 'title-marquee whitespace-nowrap' : 'truncate'} ${
+      className={`block whitespace-nowrap text-body ${marquee ? 'title-marquee' : 'overflow-hidden'} ${
         active || unread ? 'text-primary' : 'text-secondary group-hover:text-primary'
       } ${unread && !active ? 'font-semibold' : ''}`}
     />
@@ -334,7 +327,7 @@ export const SessionRow = memo(function SessionRow({
   const titleLine = (
     <span className="flex min-w-0 flex-1 items-center gap-1.5">
       <span
-        className="block min-w-0 flex-1 overflow-hidden"
+        className="title-fade-end block min-w-0 flex-1 overflow-hidden"
         style={
           marquee
             ? // The travel is set here rather than on the title, which a new
@@ -416,12 +409,13 @@ export const SessionRow = memo(function SessionRow({
       >
         {/* On two-line rows the mark sits in a box the height of the title
             line, so it aligns with the title rather than between the lines.
-            The ultra shimmer sits on the slot, not the spinner: it and the spin
-            are both `animation` shorthands and would overwrite each other. */}
+            The ultra shimmer sits on the spinner's slot, not the spinner: it
+            and the spin are both `animation` shorthands and would overwrite
+            each other. */}
         <span
-          className={`flex w-3.5 shrink-0 items-center justify-center ${inbox ? 'h-5' : ''} ${
-            ultra ? 'effort-dot-ultra ' : ''
-          }${active ? 'text-primary' : 'text-secondary group-hover:text-primary'}`}
+          className={`flex w-4 shrink-0 items-center justify-center ${
+            inbox ? `h-5 ${ultra ? 'effort-dot-ultra' : ''}` : ''
+          } ${active ? 'text-primary' : 'text-secondary group-hover:text-primary'}`}
         >
           {leadingMark()}
         </span>
@@ -435,7 +429,7 @@ export const SessionRow = memo(function SessionRow({
                 <AutomationSessionBadge appSessionId={session.appSessionId} />
               </Suspense>
               {prIcon}
-              {harnessMark}
+              <span className={`flex ${HIDE_ON_HOVER}`}>{harnessMark}</span>
             </span>
             {/* While the chat works its live activity shimmers across the whole
                 line; otherwise the reason shares it with the time. */}
@@ -453,11 +447,13 @@ export const SessionRow = memo(function SessionRow({
             <Suspense fallback={null}>
               <AutomationSessionBadge appSessionId={session.appSessionId} />
             </Suspense>
-            <span className="ml-1 flex shrink-0 items-center gap-2">
-              <span className={`w-8 text-right text-caption tabular-nums ${timeTone}`}>
-                {timeLabel}
-              </span>
-              {harnessMark}
+            {listKindMark()}
+            <span
+              className={`ml-1 flex w-8 shrink-0 items-center justify-end text-caption tabular-nums ${HIDE_ON_HOVER} ${
+                ultra ? 'effort-dot-ultra' : ''
+              } ${timeTone}`}
+            >
+              {listState() ?? timeLabel}
             </span>
           </>
         )}
@@ -480,7 +476,7 @@ export const SessionRow = memo(function SessionRow({
           <ActivityToggleGlyph settled={settled} />
         </button>
       )}
-      {/* On hover the trailing harness mark becomes the "..." menu trigger.
+      {/* On hover the trailing slot becomes the "..." menu trigger.
           It stays tabbable while hidden so keyboard users can reach it;
           opacity (not display) keeps it in the tab order. */}
       <button
@@ -492,7 +488,7 @@ export const SessionRow = memo(function SessionRow({
           e.stopPropagation();
           onMenu(session.appSessionId, { anchorRef: actionsButtonRef });
         }}
-        className={`${HOVER_ACTION} right-1.5 ${inbox ? 'top-2 translate-y-0' : ''}`}
+        className={`${HOVER_ACTION} right-2 ${inbox ? 'top-2 translate-y-0' : ''}`}
       >
         <Ellipsis className="size-icon-md" />
       </button>

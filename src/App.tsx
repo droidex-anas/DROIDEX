@@ -61,6 +61,7 @@ import RuntimeStatusBanner from './components/RuntimeStatusBanner';
 import { checkForAppUpdateAutomatically, startAutomaticAppUpdateChecks } from './lib/appUpdate';
 import { toast } from './lib/toast';
 import { PaneResizeHandle } from './components/utility/PaneResizeHandle';
+import { ResizableSidebar } from './components/ResizableSidebar';
 import { UtilityPane } from './components/utility/UtilityPane';
 import { terminalInstances, releaseTerminalInstancesExcept } from './lib/terminalInstanceRegistry';
 import {
@@ -747,24 +748,12 @@ export default function App() {
           <RuntimeStatusBanner />
         </div>
         <div className="flex-1 flex min-h-0 relative">
-          {/* Sidebar with collapse animation */}
-          <AnimatePresence initial={false}>
-            {!state.sidebarCollapsed && (
-              <motion.div
-                key="sidebar"
-                initial={{ width: 0, opacity: 0 }}
-                animate={{ width: 280, opacity: 1 }}
-                exit={{ width: 0, opacity: 0 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="shrink-0 overflow-hidden h-full"
-              >
-                <Sidebar
-                  workspaceScopes={workspaceScopes}
-                  onShowEarlierSessions={showEarlierSessions}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <ResizableSidebar>
+            <Sidebar
+              workspaceScopes={workspaceScopes}
+              onShowEarlierSessions={showEarlierSessions}
+            />
+          </ResizableSidebar>
 
           {/* Every view under `main` owns a drag row as its top row, so a view
             never shifts when the sidebar collapses. Collapsing only moves the

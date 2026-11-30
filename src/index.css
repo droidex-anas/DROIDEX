@@ -522,6 +522,11 @@
     }
   }
 
+  /* A title too long for its row fades out at the row's end. */
+  .title-fade-end {
+    mask-image: linear-gradient(to right, black calc(100% - 16px), transparent);
+  }
+
   .title-marquee {
     animation: title-marquee var(--title-marquee-duration, 4s) ease-in-out infinite;
     will-change: transform;

@@ -145,7 +145,7 @@ test('SessionRow: the active row exposes aria-current, an unread row exposes a h
   assert.doesNotMatch(render(makeProps({ unread: false })), /Unread:/);
 });
 
-test('SessionRow: the leading mark names in words what is working, and keeps the time', () => {
+test('SessionRow: a working row names in words what is working, in place of the time', () => {
   const cases: [string, Partial<SessionRowProps>, string][] = [
     ['a running chat', { running: true }, 'working'],
     [
@@ -170,7 +170,7 @@ test('SessionRow: the leading mark names in words what is working, and keeps the
     const html = render(makeProps({ now: 60_000, ...props }));
     assert.match(html, /data-icon="spinner"/, name);
     assert.match(html, new RegExp(`aria-label="${label}"`), name);
-    assert.match(html, />now</, name);
+    assert.doesNotMatch(html, />now</, name);
   }
 
   const idle = render(makeProps({ now: 60_000 }));
@@ -184,7 +184,7 @@ test('SessionRow: the leading mark names in words what is working, and keeps the
   assert.doesNotMatch(blocked, /data-icon="spinner"/);
 });
 
-test('SessionRow: idle list rows lead with the linked PR, not a status glyph', () => {
+test('SessionRow: list rows lead with the harness and show the linked PR, not a status glyph', () => {
   const html = render(
     makeProps({
       session: makeSession({ provider: 'codex' }),
@@ -194,15 +194,15 @@ test('SessionRow: idle list rows lead with the linked PR, not a status glyph', (
   );
   const pr = html.indexOf('aria-label="Open, checks failing"');
   const harness = html.indexOf('aria-label="Codex chat"');
-  assert.ok(pr >= 0 && harness > pr);
+  assert.ok(harness >= 0 && pr > harness);
   assert.doesNotMatch(html, /aria-label="Failed"/);
 });
 
-test('SessionRow: a working list row puts its spinner before its PR', () => {
+test('SessionRow: a working list row keeps its PR beside the title and spins in the trailing slot', () => {
   const html = render(makeProps({ running: true, pr: { kind: 'open', checks: 'pending' } }));
   const spinner = html.indexOf('aria-label="working"');
   const pr = html.indexOf('aria-label="Open, checks running"');
-  assert.ok(spinner >= 0 && pr > spinner);
+  assert.ok(pr >= 0 && spinner > pr);
 });
 
 test('SessionRow: inbox rows name the harness and show the reason beside the time', () => {

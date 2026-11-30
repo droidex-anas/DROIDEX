@@ -6,7 +6,8 @@ import { isEmbedded } from './embed';
 const macTitleBar =
   typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac OS X') && !isEmbedded();
 
-export const WINDOW_CONTROLS_INSET_PX = macTitleBar ? 92 : 8;
+// On macOS the toggle's glyph sits 16px past the last traffic light.
+export const WINDOW_CONTROLS_INSET_PX = macTitleBar ? 76 : 8;
 
 // The floating control beside the window's own: the sidebar toggle (a 16px
 // icon in a 6px-padded button).
