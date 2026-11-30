@@ -268,7 +268,7 @@ export function SidebarWorkspaceList({
                     layoutScroll
                     values={orderedWorkspaces.map((workspace) => workspace.cwd)}
                     onReorder={previewReorder}
-                    className="flex flex-col gap-2.5"
+                    className="flex flex-col gap-4"
                   >
                     {orderedWorkspaces.map((ws) => {
                       const wsOpen = !collapsed.has(ws.cwd);

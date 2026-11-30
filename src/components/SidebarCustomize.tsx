@@ -19,6 +19,7 @@ import {
 
 interface Props {
   preferences: SidebarActivityPreferences;
+  unreadOnly: boolean;
   unreadCount: number;
   onChange: (preferences: SidebarActivityPreferences) => void;
   onMarkAllRead: () => void;
@@ -164,7 +165,13 @@ function FlyoutRow<T extends string | number>({
   );
 }
 
-export function SidebarCustomize({ preferences, unreadCount, onChange, onMarkAllRead }: Props) {
+export function SidebarCustomize({
+  preferences,
+  unreadOnly,
+  unreadCount,
+  onChange,
+  onMarkAllRead,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [submenu, setSubmenu] = useState<Submenu | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -268,10 +275,19 @@ export function SidebarCustomize({ preferences, unreadCount, onChange, onMarkAll
   };
 
   return (
-    <div className="mb-1 ml-5 mr-3 flex items-center justify-between">
-      <span className="text-label text-muted">
-        {VIEWS.find((view) => view.value === preferences.view)?.label}
+    <div className="mb-1 ml-5 mr-3.5 flex items-center gap-2">
+      <span className="flex-1 text-label text-muted">
+        {unreadOnly ? 'Unread' : VIEWS.find((view) => view.value === preferences.view)?.label}
       </span>
+      {unreadOnly && unreadCount > 0 && (
+        <button
+          type="button"
+          onClick={onMarkAllRead}
+          className="rounded-sm text-label text-muted transition-colors hover:text-primary"
+        >
+          Mark all as read
+        </button>
+      )}
       <Tooltip label="View options">
         <Button
           ref={trigger}

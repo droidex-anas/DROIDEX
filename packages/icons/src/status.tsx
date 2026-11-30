@@ -58,11 +58,17 @@ export const CircleUser = createIcon(
   </>,
 );
 
+// A portrait shape, so it fills a 16 x 20 keyline to read as large as the
+// set's square and landscape glyphs.
+const BELL =
+  'M5.7 8.39a6.3 6.3 0 0 1 12.6 0v3.06c0 1.08.3 1.92.96 2.88l.72 1.02c.78 1.14.24 2.04-1.14 2.04H5.16c-1.38 0-1.92-.9-1.14-2.04l.72-1.02c.66-.96.96-1.8.96-2.88Z';
+const BELL_CLAPPER = <path d="M9 19.79a3.18 3.18 0 0 0 6 0" />;
+
 export const Bell = createIcon(
   'bell',
   <>
-    <path d="M6.75 9.5a5.25 5.25 0 0 1 10.5 0v2.55c0 .9.25 1.6.8 2.4l.6.85c.65.95.2 1.7-.95 1.7H6.3c-1.15 0-1.6-.75-.95-1.7l.6-.85c.55-.8.8-1.5.8-2.4Z" />
-    <path d="M9.5 19a2.65 2.65 0 0 0 5 0" />
+    <path d={BELL} />
+    {BELL_CLAPPER}
   </>,
 );
 
@@ -259,11 +265,8 @@ export const CloudFilled = createIcon('cloud-filled', <path d={CLOUD} fill="curr
 export const BellFilled = createIcon(
   'bell-filled',
   <>
-    <path
-      fill="currentColor"
-      d="M6.75 9.5a5.25 5.25 0 0 1 10.5 0v2.55c0 .9.25 1.6.8 2.4l.6.85c.65.95.2 1.7-.95 1.7H6.3c-1.15 0-1.6-.75-.95-1.7l.6-.85c.55-.8.8-1.5.8-2.4Z"
-    />
-    <path d="M9.5 19a2.65 2.65 0 0 0 5 0" />
+    <path fill="currentColor" d={BELL} />
+    {BELL_CLAPPER}
   </>,
 );
 
