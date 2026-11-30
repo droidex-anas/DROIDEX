@@ -10,6 +10,7 @@ import type {
   Autonomy,
   PermissionKind,
   PermissionOutcome,
+  SessionInteractionMode,
   SessionQuestion,
 } from '@droidex/protocol';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
@@ -33,14 +34,19 @@ export async function openCodePermission(
   request: RequestPermissionRequest,
   interactions: ProviderInteractions,
   signal: AbortSignal,
-  autonomy: Autonomy,
+  control: { autonomy: Autonomy; interactionMode: SessionInteractionMode },
 ): Promise<RequestPermissionResponse> {
   const cancelled: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } };
   const isCancelled = () => signal.aborted || !interactions.isActive();
   if (isCancelled()) return cancelled;
+  if (
+    isTaskPermission(request.toolCall) ||
+    (control.interactionMode === 'spec' && isMutatingKind(request.toolCall.kind))
+  )
+    return rejectedPermission(request.options);
   const kind = permissionKind(request.toolCall.kind);
   const toolSignature = signature(request.toolCall);
-  const outcome = autonomyAllows(kind, autonomy)
+  const outcome = autonomyAllows(kind, control.autonomy)
     ? 'proceed_once'
     : await interactions.requestApproval({
         request: {
@@ -63,6 +69,30 @@ export async function openCodePermission(
   if (outcome === 'cancel' || isCancelled()) return cancelled;
   const option = permissionOption(request.options, outcome);
   return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : cancelled;
+}
+
+function isTaskPermission(toolCall: RequestPermissionRequest['toolCall']): boolean {
+  if (openCodeToolName(toolCall).trim().toLowerCase() === 'task') return true;
+  const input = toolCall.rawInput;
+  return (
+    typeof input === 'object' &&
+    input !== null &&
+    !Array.isArray(input) &&
+    typeof (input as { subagent_type?: unknown }).subagent_type === 'string'
+  );
+}
+
+function isMutatingKind(kind: RequestPermissionRequest['toolCall']['kind']): boolean {
+  return kind === 'edit' || kind === 'delete' || kind === 'move' || kind === 'execute';
+}
+
+function rejectedPermission(
+  options: RequestPermissionRequest['options'],
+): RequestPermissionResponse {
+  const option = options.find((value) => value.kind === 'reject_once');
+  return option
+    ? { outcome: { outcome: 'selected', optionId: option.optionId } }
+    : { outcome: { outcome: 'cancelled' } };
 }
 
 function permissionKind(kind: RequestPermissionRequest['toolCall']['kind']): PermissionKind {

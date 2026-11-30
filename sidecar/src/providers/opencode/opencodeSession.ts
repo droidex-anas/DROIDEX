@@ -71,7 +71,7 @@ export class OpenCodeSession implements ProviderSession {
           request,
           input.interactions,
           this.permissionAbort.signal,
-          this.currentAutonomy,
+          { autonomy: this.currentAutonomy, interactionMode: this.interactionMode },
         );
       },
       elicitation: (request) => {

@@ -84,6 +84,7 @@ test('composes an enforcing agent permission policy without raw env overrides', 
     agent?: {
       build?: { permission?: Record<string, unknown> };
       plan?: { permission?: Record<string, unknown> };
+      general?: { permission?: Record<string, unknown> };
     };
   };
   assert.equal(config.permission?.['*'], 'allow');
@@ -99,13 +100,10 @@ test('composes an enforcing agent permission policy without raw env overrides', 
   );
 
   const planPermission = config.agent.plan?.permission ?? {};
-  const planEdit = planPermission.edit as Record<string, unknown>;
-  assert.equal(planEdit['*'], 'deny');
-  assert.equal(planEdit['.opencode/plans/*.md'], 'allow');
+  assert.equal(planPermission.edit, 'deny');
+  assert.equal(config.agent?.general?.permission?.edit, 'deny');
+  assert.equal(config.agent?.general?.permission?.bash, 'deny');
   assert.ok(Object.keys(planPermission).indexOf('edit') > Object.keys(planPermission).indexOf('*'));
-  assert.ok(
-    Object.keys(planEdit).indexOf('.opencode/plans/*.md') > Object.keys(planEdit).indexOf('*'),
-  );
 });
 
 test('parses bare and prefixed OpenCode versions', () => {

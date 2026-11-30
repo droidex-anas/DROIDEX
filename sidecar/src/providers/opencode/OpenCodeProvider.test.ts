@@ -10,8 +10,9 @@ import type { ProviderInteractions } from '../interactions.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
 import type { OpenCodeClient } from './opencodeClient.js';
 import { openCodePromptContent } from './opencodePrompt.js';
-import { openCodeElicitation } from './opencodePermissions.js';
+import { openCodeElicitation, openCodePermission } from './opencodePermissions.js';
 import { readOpenCodeForkSeed } from './opencodeForkSeed.js';
+import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
 const fakeCli = `#!/usr/bin/env node
 const fs=require('node:fs');
@@ -365,6 +366,98 @@ test('enforces autonomy on provider permission requests', async (t) => {
     });
   }
 });
+
+test('passes spec mode to the permission boundary', async (t) => {
+  const cwd = await fixture(t);
+  let asked = 0;
+  const session = await new OpenCodeProvider().create({
+    ...openInput(
+      cwd,
+      interactions({
+        requestApproval: () => {
+          asked += 1;
+          return Promise.resolve('proceed_once');
+        },
+      }),
+    ),
+    autonomy: 'off',
+  });
+  t.after(() => session.close());
+  await session.setInteractionMode('spec');
+  await collect(session.stream('approve-exec'));
+  assert.equal(asked, 0);
+});
+
+test('openCodePermission rejects task and spec-mutating requests directly', async () => {
+  let asked = 0;
+  const answer = (
+    kind: Parameters<typeof openCodePermission>[1]['toolCall']['kind'],
+    title: string,
+    interactionMode: 'auto' | 'spec',
+  ) =>
+    openCodePermission(
+      'app',
+      {
+        sessionId: 'session',
+        toolCall: {
+          toolCallId: 'permission',
+          title,
+          kind,
+          status: 'pending',
+          rawInput: title === 'task' ? { subagent_type: 'general' } : {},
+        },
+        options: [
+          { optionId: 'once', kind: 'allow_once', name: 'Allow once' },
+          { optionId: 'reject', kind: 'reject_once', name: 'Reject' },
+        ],
+      },
+      interactions({
+        requestApproval: () => {
+          asked += 1;
+          return Promise.resolve('proceed_once');
+        },
+      }),
+      new AbortController().signal,
+      { autonomy: 'high', interactionMode },
+    );
+  const rejected = { outcome: { outcome: 'selected', optionId: 'reject' } };
+  assert.deepEqual(await answer('other', 'task', 'auto'), rejected);
+  for (const kind of ['edit', 'delete', 'move', 'execute'] as const)
+    assert.deepEqual(await answer(kind, 'Mutate', 'spec'), rejected);
+  assert.equal(asked, 0);
+});
+
+test('scalar policy survives remeda-style project key ordering', () => {
+  const config = JSON.parse(openCodeEnvironment({ PATH: '/bin' }).OPENCODE_CONFIG_CONTENT ?? '{}');
+  const merged = mergeJsonInPlace(
+    {
+      agent: {
+        build: { permission: { task: 'allow', '*': 'ask' } },
+        plan: { permission: { edit: { 'plan-bypass.txt': 'allow' }, '*': 'ask' } },
+      },
+    },
+    config,
+  ) as {
+    agent: {
+      build: { permission: Record<string, unknown> };
+      plan: { permission: Record<string, unknown> };
+    };
+  };
+  assert.equal(merged.agent.build.permission.task, 'deny');
+  assert.equal(merged.agent.plan.permission.edit, 'deny');
+});
+
+function mergeJsonInPlace(base: unknown, override: unknown): unknown {
+  if (!isPlainJsonObject(base) || !isPlainJsonObject(override)) return override;
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(override))
+    merged[key] = mergeJsonInPlace(merged[key], value);
+  return merged;
+}
+
+function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 test('revoking autonomy stops later automatic permission approvals', async (t) => {
   const cwd = await fixture(t);

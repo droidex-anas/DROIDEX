@@ -34,10 +34,12 @@ const CONTROLLED_PERMISSIONS = {
   plan_enter: 'ask',
   plan_exit: 'ask',
   workflow_tool_approval: 'ask',
-  external_directory: {
-    '*': 'ask',
-  },
+  external_directory: 'ask',
 } as const;
+
+const DENIED_SUBAGENT_PERMISSIONS = Object.fromEntries(
+  Object.keys(CONTROLLED_PERMISSIONS).map((permission) => [permission, 'deny']),
+);
 
 // Agent-scoped rules are required: a user-level edit or wildcard rule is later
 // than Plan mode's deny rules in OpenCode 1.18.30 and would replace them.
@@ -55,11 +57,14 @@ const PERMISSION_CONFIG = {
         '*': 'ask',
         ...READ_ONLY_PERMISSIONS,
         ...CONTROLLED_PERMISSIONS,
-        edit: {
-          '*': 'deny',
-          '.opencode/plans/*.md': 'allow',
-          '*/opencode/plans/*.md': 'allow',
-        },
+        edit: 'deny',
+      },
+    },
+    general: {
+      permission: {
+        '*': 'deny',
+        ...READ_ONLY_PERMISSIONS,
+        ...DENIED_SUBAGENT_PERMISSIONS,
       },
     },
   },
