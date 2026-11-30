@@ -9,14 +9,20 @@ import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
 import { childEnv } from './childEnv.js';
 
 const execFileAsync = promisify(execFile);
+const HELP_TIMEOUT_MS = 15_000;
 
 type Section = 'available' | 'custom' | 'details' | null;
 
-export async function readDroidCliModelCatalog(droidPath: string): Promise<ModelInfo[]> {
+export async function readDroidCliModelCatalog(
+  droidPath: string,
+  signal?: AbortSignal,
+): Promise<ModelInfo[]> {
   // Route a Windows .cmd/.bat shim through cmd.exe; execFile can't run it directly.
   const { execPath, execArgs } = wrapDroidInvocation(droidPath, ['exec', '--help']);
   const { stdout } = await execFileAsync(execPath, execArgs, {
     maxBuffer: 1024 * 1024,
+    timeout: HELP_TIMEOUT_MS,
+    signal,
     env: childEnv(),
   });
   return parseDroidExecHelp(stdout);

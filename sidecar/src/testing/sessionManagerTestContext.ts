@@ -104,11 +104,21 @@ export interface NativeBrowserTestContext {
   dispose(): Promise<void>;
 }
 
+export function deferred<T = void>() {
+  let resolve: (value: T | PromiseLike<T>) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 export function createSessionManagerTestContext(
   options: {
     defaults?: Protocol.FactoryDefaultSettings;
     getFactoryDefaults?: () => Promise<Protocol.FactoryDefaultSettings>;
     startSessionFileWatcher?: SessionManagerDependencies['startSessionFileWatcher'];
+    startFactorySettingsWatcher?: SessionManagerDependencies['startFactorySettingsWatcher'];
+    initialModels?: Protocol.ModelInfo[];
     streamingCoalesceMs?: number;
     childRuntimeIdleMs?: number;
     sessionRuntimeIdleMs?: number;
@@ -175,6 +185,9 @@ export function createSessionManagerTestContext(
     ...(options.startSessionFileWatcher
       ? { startSessionFileWatcher: options.startSessionFileWatcher }
       : {}),
+    ...(options.startFactorySettingsWatcher
+      ? { startFactorySettingsWatcher: options.startFactorySettingsWatcher }
+      : {}),
   };
 
   try {
@@ -196,7 +209,7 @@ export function createSessionManagerTestContext(
   try {
     manager = new SessionManager(recordEvent, {
       dependencies,
-      initialModels: INITIAL_MODELS,
+      initialModels: options.initialModels ?? INITIAL_MODELS,
       providerProbes: NO_PROVIDER_PROBES,
       ...(options.canvasTurns ? { canvasTurns: options.canvasTurns } : {}),
       ...(options.beforeFirstTurn ? { beforeFirstTurn: options.beforeFirstTurn } : {}),

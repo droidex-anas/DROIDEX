@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
 import {
   AutonomyLevel,
   DecompSessionType,
-  InitializeSessionResultSchema,
   McpServerStatus,
   McpServerType,
   SettingsLevel,
@@ -16,11 +15,16 @@ import type * as Protocol from '@droidex/protocol';
 import type { HistoricalSummaryFilter } from './historySummaryFilter.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
 import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
-import { assistantTextDelta, FakeFactorySession } from './testing/fakeFactoryRuntime.js';
+import {
+  assistantTextDelta,
+  fakeFactorySessionWithAuto,
+  FakeFactorySession,
+} from './testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
+  deferred,
   errorEvents,
   historicalSummary,
   providerCloses,
@@ -163,28 +167,18 @@ test('create maps purpose and interaction mode independently onto provider optio
 
 test("a session's live model catalog replaces the help-text catalog and is cached", async () => {
   const h = createSessionManagerTestContext();
-  const session = new FakeFactorySession('live-catalog', {}, h.calls);
-  session.initResult = InitializeSessionResultSchema.parse({
-    ...session.initResult,
-    availableModels: [
-      {
-        id: 'auto',
-        displayName: 'Auto',
-        shortDisplayName: 'Auto',
-        modelProvider: 'factory',
-        supportedReasoningEfforts: [],
-        defaultReasoningEffort: 'medium',
-      },
-    ],
-  });
+  const session = fakeFactorySessionWithAuto('live-catalog', h.calls);
   h.runtime.createQueue.push(session);
 
   try {
     await h.create(chatCommand('live-catalog'));
 
-    const catalog = h.events.findLast(
-      (event) => event.type === 'catalog.updated' && event.catalog === 'models',
+    const catalogs = h.events.filter(
+      (event): event is Extract<Protocol.ServerEvent, { type: 'catalog.updated' }> =>
+        event.type === 'catalog.updated' && event.catalog === 'models',
     );
+    assert.equal(catalogs.length, 1, 'cold refresh publishes one complete catalog');
+    const catalog = catalogs[0];
     assert.ok(catalog?.type === 'catalog.updated');
     assert.deepEqual(
       (catalog.items as Protocol.ModelInfo[]).map((model) => model.id),
@@ -192,14 +186,120 @@ test("a session's live model catalog replaces the help-text catalog and is cache
     );
     const cached = JSON.parse(
       readFileSync(path.join(h.home, '.factory', 'droidex', 'model-catalog.json'), 'utf8'),
-    ) as { source: string; models: { id: string }[] };
-    assert.equal(cached.source, 'session');
+    ) as { sessionModels: { id: string }[] };
     assert.deepEqual(
-      cached.models.map((model) => model.id),
+      cached.sessionModels.map((model) => model.id),
       ['auto'],
     );
   } finally {
     await h.dispose();
+  }
+});
+
+test('Factory settings changes refresh models without holding provider status hostage', async () => {
+  let triggerSettings = (): void => {
+    throw new Error('Factory settings watch was not installed');
+  };
+  let watchCloseCalls = 0;
+  const h = createSessionManagerTestContext({
+    initialModels: [],
+    startFactorySettingsWatcher: (options) => {
+      triggerSettings = options.onSettingsChanged;
+      return {
+        close: () => {
+          watchCloseCalls += 1;
+        },
+      };
+    },
+  });
+  const helpPath = path.join(h.home, 'droid-help.txt');
+  writeFileSync(
+    helpPath,
+    'Available Models:\n  base-a  Base A (default)\n\nCustom Models:\n  custom:one  Custom one\n',
+  );
+  const droidPath = path.join(h.home, 'droid');
+  writeFileSync(droidPath, `#!/bin/sh\ncat "${helpPath}"\n`);
+  chmodSync(droidPath, 0o700);
+  h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
+
+  const scratch = fakeFactorySessionWithAuto('settings-catalog', h.calls);
+  const scratchRequested = deferred();
+  const failureRequested = deferred();
+  const retryRequested = deferred();
+  const scratchOpen = deferred<FakeFactorySession>();
+  const createSession = h.runtime.createSession.bind(h.runtime);
+  let intercepting = true;
+  let failNextScratch = false;
+  let scratchFailure = Promise.resolve();
+  h.runtime.createSession = (options) => {
+    if (intercepting) {
+      intercepting = false;
+      scratchRequested.resolve();
+      return scratchOpen.promise;
+    }
+    if (failNextScratch) {
+      failNextScratch = false;
+      failureRequested.resolve();
+      const failure = Promise.reject(new Error('transient scratch failure'));
+      scratchFailure = failure.catch(() => undefined);
+      return failure;
+    }
+    retryRequested.resolve();
+    return createSession(options);
+  };
+
+  let disposed = false;
+  try {
+    triggerSettings();
+    await scratchRequested.promise;
+    let settled = false;
+    const refresh = h.handle({ type: 'provider.refresh' }).then(() => {
+      settled = true;
+    });
+    await h.waitForIdle();
+    assert.equal(settled, true, 'provider status must not wait for the scratch catalog session');
+    await refresh;
+
+    scratchOpen.resolve(scratch);
+    await h.waitForIdle();
+    const catalog = h.events.findLast(
+      (event) => event.type === 'catalog.updated' && event.catalog === 'models',
+    );
+    assert.ok(catalog?.type === 'catalog.updated');
+    assert.deepEqual(
+      (catalog.items as Protocol.ModelInfo[]).map((model) => model.id),
+      ['auto', 'custom:one'],
+    );
+    const statuses = h.events.filter((event) => event.type === 'provider.status');
+    assert.ok(statuses.length >= 2, 'catalog completion republishes provider status');
+    const status = statuses.at(-1);
+    assert.ok(status?.type === 'provider.status');
+    const droid = status.statuses.find((entry) => entry.provider === 'droid');
+    assert.deepEqual(
+      droid?.models.map((model) => model.id),
+      ['auto', 'custom:one'],
+    );
+
+    failNextScratch = true;
+    triggerSettings();
+    await failureRequested.promise;
+    await scratchFailure;
+    await h.waitForIdle();
+    h.runtime.createQueue.push(fakeFactorySessionWithAuto('settings-retry', h.calls));
+    await h.handle({ type: 'catalog.models' });
+    await retryRequested.promise;
+    await h.waitForIdle();
+    assert.equal(h.runtime.createCalls.length, 1);
+    const retryCache = JSON.parse(
+      readFileSync(path.join(h.home, '.factory', 'droidex', 'model-catalog.json'), 'utf8'),
+    ) as { sessionInvalidated: boolean };
+    assert.equal(retryCache.sessionInvalidated, false);
+
+    await h.dispose();
+    disposed = true;
+    assert.equal(watchCloseCalls, 1);
+  } finally {
+    if (!disposed) await h.dispose();
   }
 });
 
