@@ -52,8 +52,9 @@ export interface SessionForksDependencies {
   }) => void;
 }
 
-// Native copies preserve the provider's full context. Devin can seed an idle
-// copy instead; cross-provider branches and streaming sources start with context.
+// Native copies preserve the provider's full context. Devin and OpenCode copies
+// also carry an app-owned transcript seed; cross-provider branches and streaming
+// sources start with context.
 export class SessionForks {
   constructor(private readonly d: SessionForksDependencies) {}
 
@@ -146,8 +147,8 @@ export class SessionForks {
   ): Promise<ProviderForkHandle> {
     const live = this.d.registry.getLive(source.appSessionId);
     const seeded =
-      source.provider === 'devin'
-        ? await this.devinTranscriptSeed(source, command.forkPointId)
+      source.provider === 'devin' || source.provider === 'opencode'
+        ? await this.transcriptForkSeed(source, command.forkPointId)
         : undefined;
     this.requireUnchanged(source, live);
     let transcript = seeded?.transcript ?? null;
@@ -208,19 +209,21 @@ export class SessionForks {
     }
   }
 
-  private async devinTranscriptSeed(
+  private async transcriptForkSeed(
     source: SessionSummary,
     forkPointId?: string,
   ): Promise<{ transcript: ForkedTranscript; seed: string }> {
+    const providerName = source.provider === 'opencode' ? 'OpenCode' : 'Devin';
     let stored: string;
     try {
       stored = await this.d.readTranscript(source.appSessionId);
     } catch (error) {
-      throw new Error('Cannot fork Devin: the app-owned transcript is unavailable.', {
+      throw new Error(`Cannot fork ${providerName}: the app-owned transcript is unavailable.`, {
         cause: error,
       });
     }
-    if (!stored.trim()) throw new Error('Cannot fork Devin: the app-owned transcript is empty.');
+    if (!stored.trim())
+      throw new Error(`Cannot fork ${providerName}: the app-owned transcript is empty.`);
     const transcript = forkedTranscript(source.appSessionId, stored, forkPointId);
     const events = parseTranscriptLines(
       source.appSessionId,
@@ -229,7 +232,8 @@ export class SessionForks {
       'primary',
     );
     const seed = branchConversation(events);
-    if (!seed.trim()) throw new Error('Cannot fork Devin: the app-owned transcript is empty.');
+    if (!seed.trim())
+      throw new Error(`Cannot fork ${providerName}: the app-owned transcript is empty.`);
     return { transcript, seed };
   }
 
