@@ -43,20 +43,26 @@ const DENIED_SUBAGENT_PERMISSIONS = Object.fromEntries(
 
 // Agent-scoped rules are required: a user-level edit or wildcard rule is later
 // than Plan mode's deny rules in OpenCode 1.18.30 and would replace them.
+const BUILD_PERMISSION = {
+  '*': 'ask',
+  ...READ_ONLY_PERMISSIONS,
+  ...CONTROLLED_PERMISSIONS,
+} as const;
+
 const PERMISSION_CONFIG = {
+  default_agent: 'build',
+  permission: BUILD_PERMISSION,
   agent: {
     build: {
-      permission: {
-        '*': 'ask',
-        ...READ_ONLY_PERMISSIONS,
-        ...CONTROLLED_PERMISSIONS,
-      },
+      disable: false,
+      hidden: false,
+      permission: BUILD_PERMISSION,
     },
     plan: {
+      disable: false,
+      hidden: false,
       permission: {
-        '*': 'ask',
-        ...READ_ONLY_PERMISSIONS,
-        ...CONTROLLED_PERMISSIONS,
+        ...BUILD_PERMISSION,
         edit: 'deny',
       },
     },

@@ -287,10 +287,20 @@ export class OpenCodeSession implements ProviderSession {
 
   setInteractionMode(mode: SessionInteractionMode): Promise<void> {
     return this.change(async () => {
-      const option = this.configOptions.find((value) => value.id === 'mode');
       const selected = mode === 'spec' ? 'plan' : 'build';
-      if (selectValues(option).includes(selected) && option?.currentValue !== selected)
+      let option = this.configOptions.find((value) => value.id === 'mode');
+      if (!option) {
+        this.interactionMode = mode;
+        return;
+      }
+      if (!selectValues(option).includes(selected))
+        throw new Error(`OpenCode ${selected} mode is unavailable for this session.`);
+      if (option.currentValue !== selected) {
         await this.configure('mode', selected);
+        option = this.configOptions.find((value) => value.id === 'mode');
+      }
+      if (option?.currentValue !== selected)
+        throw new Error(`OpenCode could not activate ${selected} mode.`);
       this.interactionMode = mode;
     });
   }

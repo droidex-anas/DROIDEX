@@ -58,7 +58,10 @@ const effortValues=['low','medium','high','xhigh','max'];
 const reasoningModel='openai/gpt-6.1-sol';
 const configFor=(state)=>{
  const model={id:'model',name:'Model',category:'model',type:'select',currentValue:state.model,options:models};
- const mode={id:'mode',name:'Session Mode',category:'mode',type:'select',currentValue:state.mode,options:[
+ const customOnly=fs.existsSync(path.join(process.cwd(),'custom-mode-only'));
+ const mode={id:'mode',name:'Session Mode',category:'mode',type:'select',currentValue:state.mode,options:customOnly?[
+  {value:'custom',name:'custom',description:'Custom agent'},
+ ]:[
   {value:'build',name:'build',description:'The default agent. Executes tools based on configured permissions.'},
   {value:'plan',name:'plan',description:'Plan mode. Disallows all edit tools.'},
  ]};
@@ -66,7 +69,7 @@ const configFor=(state)=>{
  const effort={id:'effort',name:'Effort',description:'Available effort levels for this model',category:'thought_level',type:'select',currentValue:state.effort,options:effortValues.map((value)=>({value,name:value[0].toUpperCase()+value.slice(1)}))};
  return [model,effort,mode];
 };
-const newState=()=>({model:'opencode/big-pickle',effort:null,mode:'build'});
+const newState=()=>({model:'opencode/big-pickle',effort:null,mode:fs.existsSync(path.join(process.cwd(),'custom-mode-only'))?'custom':'build'});
 const update=(sessionId,update)=>notify('session/update',{sessionId,update});
 function permissionKind(text){
  if(text.includes('approve-exec'))return 'execute';
@@ -458,6 +461,30 @@ function mergeJsonInPlace(base: unknown, override: unknown): unknown {
 function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+test('forces a visible build policy and fails closed without build mode', async (t) => {
+  const config = JSON.parse(
+    openCodeEnvironment({ PATH: '/bin' }).OPENCODE_CONFIG_CONTENT ?? '{}',
+  ) as {
+    default_agent?: string;
+    permission?: Record<string, unknown>;
+    agent?: Record<string, Record<string, unknown> | undefined>;
+  };
+  assert.equal(config.default_agent, 'build');
+  assert.equal(config.permission?.edit, 'ask');
+  assert.equal(config.permission?.bash, 'ask');
+  assert.equal(config.agent?.build?.disable, false);
+  assert.equal(config.agent?.build?.hidden, false);
+  assert.equal(config.agent?.plan?.disable, false);
+  assert.equal(config.agent?.plan?.hidden, false);
+
+  const cwd = await fixture(t);
+  await writeFile(join(cwd, 'custom-mode-only'), '');
+  await assert.rejects(
+    new OpenCodeProvider().create(openInput(cwd)),
+    /OpenCode build mode is unavailable/,
+  );
+});
 
 test('revoking autonomy stops later automatic permission approvals', async (t) => {
   const cwd = await fixture(t);

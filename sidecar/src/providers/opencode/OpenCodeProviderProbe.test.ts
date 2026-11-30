@@ -80,14 +80,22 @@ test('composes an enforcing agent permission policy without raw env overrides', 
   });
   assert.equal(env.OPENCODE_PERMISSION, undefined);
   const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+    default_agent?: string;
     permission?: Record<string, unknown>;
     agent?: {
-      build?: { permission?: Record<string, unknown> };
-      plan?: { permission?: Record<string, unknown> };
+      build?: { disable?: boolean; hidden?: boolean; permission?: Record<string, unknown> };
+      plan?: { disable?: boolean; hidden?: boolean; permission?: Record<string, unknown> };
       general?: { permission?: Record<string, unknown> };
     };
   };
+  assert.equal(config.default_agent, 'build');
   assert.equal(config.permission?.['*'], 'allow');
+  assert.equal(config.permission?.edit, 'ask');
+  assert.equal(config.permission?.bash, 'ask');
+  assert.equal(config.agent?.build?.disable, false);
+  assert.equal(config.agent?.build?.hidden, false);
+  assert.equal(config.agent?.plan?.disable, false);
+  assert.equal(config.agent?.plan?.hidden, false);
   assert.equal(config.agent?.build?.permission?.['*'], 'ask');
   assert.equal(config.agent?.build?.permission?.glob, 'allow');
   assert.equal(config.agent?.build?.permission?.edit, 'ask');
