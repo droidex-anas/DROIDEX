@@ -15,7 +15,7 @@ const EFFORT_ORDER: readonly ReasoningEffort[] = [
 ];
 const EFFORT_SET = new Set<string>(EFFORT_ORDER);
 
-export interface OpenCodeModelMetadata {
+interface OpenCodeModelMetadata {
   maxContextTokens?: number;
   supportedReasoningEfforts?: ReasoningEffort[];
   defaultReasoningEffort?: ReasoningEffort;

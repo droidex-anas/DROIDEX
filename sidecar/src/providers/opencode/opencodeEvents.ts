@@ -12,6 +12,8 @@ export class OpenCodeEvents {
   private readonly completed = new Set<string>();
   private tokensIn?: number;
   private tokensOut?: number;
+  private contextTokens?: number;
+  private maxContextTokens?: number;
   private forkPointId?: string;
 
   constructor(
@@ -21,6 +23,8 @@ export class OpenCodeEvents {
   ) {}
 
   startTurn(): void {
+    this.contextTokens = undefined;
+    this.maxContextTokens = undefined;
     this.forkPointId = `opencode-turn-${randomUUID()}`;
   }
 
@@ -53,6 +57,10 @@ export class OpenCodeEvents {
         tokens: {
           tokensIn: this.tokensIn,
           tokensOut: this.tokensOut,
+          ...(this.contextTokens !== undefined ? { contextTokens: this.contextTokens } : {}),
+          ...(this.maxContextTokens !== undefined
+            ? { maxContextTokens: this.maxContextTokens }
+            : {}),
         },
       },
     ];
@@ -119,14 +127,15 @@ export class OpenCodeEvents {
           ? [{ sessionTitle: update.title }]
           : [];
       case 'usage_update':
-        if (this.tokensIn === undefined || this.tokensOut === undefined) return [];
+        this.contextTokens = update.used;
+        this.maxContextTokens = update.size;
         return [
           {
             tokens: {
-              tokensIn: this.tokensIn,
-              tokensOut: this.tokensOut,
-              contextTokens: update.used,
-              maxContextTokens: update.size,
+              tokensIn: this.tokensIn ?? 0,
+              tokensOut: this.tokensOut ?? 0,
+              contextTokens: this.contextTokens,
+              maxContextTokens: this.maxContextTokens,
             },
           },
         ];

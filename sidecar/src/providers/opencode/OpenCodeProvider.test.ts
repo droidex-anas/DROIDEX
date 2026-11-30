@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { watch } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import type { McpServerConfig } from '@factory/droid-sdk';
 import type { NormalizedEvent } from '../../normalize.js';
@@ -9,8 +10,9 @@ import type { ProviderInteractions } from '../interactions.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
 import type { OpenCodeClient } from './opencodeClient.js';
 import { openCodePromptContent } from './opencodePrompt.js';
-import { openCodeElicitation } from './opencodePermissions.js';
+import { openCodeElicitation, openCodePermission } from './opencodePermissions.js';
 import { readOpenCodeForkSeed } from './opencodeForkSeed.js';
+import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
 const fakeCli = `#!/usr/bin/env node
 const fs=require('node:fs');
@@ -40,6 +42,14 @@ const log=(message)=>{
  if(!requestLog||!message.method)return;
  fs.appendFileSync(requestLog,JSON.stringify({method:message.method,params:message.params})+'\\n');
 };
+fs.watch(process.cwd(),(_event,file)=>{
+ if(file==='close-stdout-now')process.stdout.end();
+ if(file==='close-stdin-now'){
+  process.stdin.destroy();
+  fs.closeSync(0);
+  fs.writeFileSync(path.join(process.cwd(),'stdin-closed'),'');
+ }
+});
 const models=[
  {value:'opencode/big-pickle',name:'OpenCode/Big Pickle'},
  {value:'openai/gpt-6.1-sol',name:'OpenAI/GPT-6.1 Sol'},
@@ -48,7 +58,10 @@ const effortValues=['low','medium','high','xhigh','max'];
 const reasoningModel='openai/gpt-6.1-sol';
 const configFor=(state)=>{
  const model={id:'model',name:'Model',category:'model',type:'select',currentValue:state.model,options:models};
- const mode={id:'mode',name:'Session Mode',category:'mode',type:'select',currentValue:state.mode,options:[
+ const customOnly=fs.existsSync(path.join(process.cwd(),'custom-mode-only'));
+ const mode={id:'mode',name:'Session Mode',category:'mode',type:'select',currentValue:state.mode,options:customOnly?[
+  {value:'custom',name:'custom',description:'Custom agent'},
+ ]:[
   {value:'build',name:'build',description:'The default agent. Executes tools based on configured permissions.'},
   {value:'plan',name:'plan',description:'Plan mode. Disallows all edit tools.'},
  ]};
@@ -56,7 +69,7 @@ const configFor=(state)=>{
  const effort={id:'effort',name:'Effort',description:'Available effort levels for this model',category:'thought_level',type:'select',currentValue:state.effort,options:effortValues.map((value)=>({value,name:value[0].toUpperCase()+value.slice(1)}))};
  return [model,effort,mode];
 };
-const newState=()=>({model:'opencode/big-pickle',effort:null,mode:'build'});
+const newState=()=>({model:'opencode/big-pickle',effort:null,mode:fs.existsSync(path.join(process.cwd(),'custom-mode-only'))?'custom':'build'});
 const update=(sessionId,update)=>notify('session/update',{sessionId,update});
 function permissionKind(text){
  if(text.includes('approve-exec'))return 'execute';
@@ -76,7 +89,7 @@ async function prompt(id,params){
  update(sessionId,{sessionUpdate:'agent_message_chunk',messageId:'message-1',content:{type:'text',text:'answer'}});
  update(sessionId,{sessionUpdate:'tool_call',toolCallId:'tool-1',title:'Read file',status:'in_progress',rawInput:{path:'a.txt'}});
  update(sessionId,{sessionUpdate:'tool_call_update',toolCallId:'tool-1',status:'completed',content:[{type:'content',content:{type:'text',text:'file text'}}]});
- update(sessionId,{sessionUpdate:'usage_update',used:100,size:200});
+ if(!text.includes('no-usage-update'))update(sessionId,{sessionUpdate:'usage_update',used:100,size:200});
  update(sessionId,{sessionUpdate:'session_info_update',title:'OpenCode generated title'});
  respond(id,{stopReason:'end_turn',usage:{totalTokens:30,inputTokens:10,outputTokens:15,thoughtTokens:5}});
 }
@@ -116,7 +129,7 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
    if(process.env['OPENCODE_FAKE_AUTH_REQUIRED'])fail(id,-32000,'Authentication required');
    else{const sessionId='session-'+process.pid+'-'+nextSession++;sessions.set(sessionId,newState());respond(id,{sessionId,configOptions:configFor(sessions.get(sessionId))});}
   }
-  else if(message.method==='session/resume'||message.method==='session/load'){sessions.set(message.params.sessionId,newState());respond(id,{configOptions:configFor(sessions.get(message.params.sessionId))});if(fs.existsSync(path.join(process.cwd(),'close-stdout-after-open')))process.stdout.end();}
+  else if(message.method==='session/resume'||message.method==='session/load'){sessions.set(message.params.sessionId,newState());respond(id,{configOptions:configFor(sessions.get(message.params.sessionId))});}
   else if(message.method==='session/fork')respond(id,{sessionId:'fork-1'});
   else if(message.method==='session/close')respond(id,{});
   else if(message.method==='session/set_config_option')setConfig(id,message.params);
@@ -141,6 +154,20 @@ async function collect<T>(stream: AsyncIterable<T>): Promise<T[]> {
   const events: T[] = [];
   for await (const event of stream) events.push(event);
   return events;
+}
+
+function fileCreated(path: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const watcher = watch(dirname(path), (_event, file) => {
+      if (file !== basename(path)) return;
+      watcher.close();
+      resolve();
+    });
+    watcher.on('error', (error) => {
+      watcher.close();
+      reject(error);
+    });
+  });
 }
 
 const temporaryDirectories: string[] = [];
@@ -253,7 +280,15 @@ test('creates an ACP session and maps config, commands, transcript, tools, usage
       sessionTitle: 'OpenCode generated title',
     },
   );
-  assert.deepEqual(events.find((event) => event.tokens)?.tokens, {
+  assert.deepEqual(
+    events.filter((event) => event.tokens).map((event) => event.tokens),
+    [
+      { tokensIn: 0, tokensOut: 0, contextTokens: 100, maxContextTokens: 200 },
+      { tokensIn: 10, tokensOut: 20, contextTokens: 100, maxContextTokens: 200 },
+    ],
+  );
+  const nextTurn = await collect(session.stream('no-usage-update'));
+  assert.deepEqual(nextTurn.find((event) => event.tokens)?.tokens, {
     tokensIn: 10,
     tokensOut: 20,
   });
@@ -335,6 +370,122 @@ test('enforces autonomy on provider permission requests', async (t) => {
   }
 });
 
+test('passes spec mode to the permission boundary', async (t) => {
+  const cwd = await fixture(t);
+  let asked = 0;
+  const session = await new OpenCodeProvider().create({
+    ...openInput(
+      cwd,
+      interactions({
+        requestApproval: () => {
+          asked += 1;
+          return Promise.resolve('proceed_once');
+        },
+      }),
+    ),
+    autonomy: 'off',
+  });
+  t.after(() => session.close());
+  await session.setInteractionMode('spec');
+  await collect(session.stream('approve-exec'));
+  assert.equal(asked, 0);
+});
+
+test('openCodePermission rejects task and spec-mutating requests directly', async () => {
+  let asked = 0;
+  const answer = (
+    kind: Parameters<typeof openCodePermission>[1]['toolCall']['kind'],
+    title: string,
+    interactionMode: 'auto' | 'spec',
+  ) =>
+    openCodePermission(
+      'app',
+      {
+        sessionId: 'session',
+        toolCall: {
+          toolCallId: 'permission',
+          title,
+          kind,
+          status: 'pending',
+          rawInput: title === 'task' ? { subagent_type: 'general' } : {},
+        },
+        options: [
+          { optionId: 'once', kind: 'allow_once', name: 'Allow once' },
+          { optionId: 'reject', kind: 'reject_once', name: 'Reject' },
+        ],
+      },
+      interactions({
+        requestApproval: () => {
+          asked += 1;
+          return Promise.resolve('proceed_once');
+        },
+      }),
+      new AbortController().signal,
+      { autonomy: 'high', interactionMode },
+    );
+  const rejected = { outcome: { outcome: 'selected', optionId: 'reject' } };
+  assert.deepEqual(await answer('other', 'task', 'auto'), rejected);
+  for (const kind of ['edit', 'delete', 'move', 'execute'] as const)
+    assert.deepEqual(await answer(kind, 'Mutate', 'spec'), rejected);
+  assert.equal(asked, 0);
+});
+
+test('scalar policy survives remeda-style project key ordering', () => {
+  const config = JSON.parse(openCodeEnvironment({ PATH: '/bin' }).OPENCODE_CONFIG_CONTENT ?? '{}');
+  const merged = mergeJsonInPlace(
+    {
+      agent: {
+        build: { permission: { task: 'allow', '*': 'ask' } },
+        plan: { permission: { edit: { 'plan-bypass.txt': 'allow' }, '*': 'ask' } },
+      },
+    },
+    config,
+  ) as {
+    agent: {
+      build: { permission: Record<string, unknown> };
+      plan: { permission: Record<string, unknown> };
+    };
+  };
+  assert.equal(merged.agent.build.permission.task, 'deny');
+  assert.equal(merged.agent.plan.permission.edit, 'deny');
+});
+
+function mergeJsonInPlace(base: unknown, override: unknown): unknown {
+  if (!isPlainJsonObject(base) || !isPlainJsonObject(override)) return override;
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(override))
+    merged[key] = mergeJsonInPlace(merged[key], value);
+  return merged;
+}
+
+function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+test('forces a visible build policy and fails closed without build mode', async (t) => {
+  const config = JSON.parse(
+    openCodeEnvironment({ PATH: '/bin' }).OPENCODE_CONFIG_CONTENT ?? '{}',
+  ) as {
+    default_agent?: string;
+    permission?: Record<string, unknown>;
+    agent?: Record<string, Record<string, unknown> | undefined>;
+  };
+  assert.equal(config.default_agent, 'build');
+  assert.equal(config.permission?.edit, 'ask');
+  assert.equal(config.permission?.bash, 'ask');
+  assert.equal(config.agent?.build?.disable, false);
+  assert.equal(config.agent?.build?.hidden, false);
+  assert.equal(config.agent?.plan?.disable, false);
+  assert.equal(config.agent?.plan?.hidden, false);
+
+  const cwd = await fixture(t);
+  await writeFile(join(cwd, 'custom-mode-only'), '');
+  await assert.rejects(
+    new OpenCodeProvider().create(openInput(cwd)),
+    /OpenCode build mode is unavailable/,
+  );
+});
+
 test('revoking autonomy stops later automatic permission approvals', async (t) => {
   const cwd = await fixture(t);
   let asked = 0;
@@ -411,7 +562,6 @@ test('bridges permissions and form elicitation into provider interactions', asyn
 
 test('a closed connection preserves a fork seed instead of consuming it', async (t) => {
   const cwd = await fixture(t);
-  await writeFile(join(cwd, 'close-stdout-after-open'), '');
   const provider = new OpenCodeProvider();
   const copy = await provider.fork({
     providerSessionId: 'source',
@@ -423,7 +573,28 @@ test('a closed connection preserves a fork seed instead of consuming it', async 
   const session = await provider.resume(copy.providerSessionId, openInput(cwd));
   t.after(() => session.close().catch(() => undefined));
   const client = Reflect.get(session, 'client') as OpenCodeClient;
+  await writeFile(join(cwd, 'close-stdout-now'), '');
   await client.connection.closed;
+  await assert.rejects(collect(session.stream('First request')));
+  assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
+});
+
+test('a transport write failure preserves a fork seed instead of consuming it', async (t) => {
+  const cwd = await fixture(t);
+  const provider = new OpenCodeProvider();
+  const copy = await provider.fork({
+    providerSessionId: 'source',
+    cwd,
+    title: 'copy',
+    forkPointId: 'point',
+    transcriptSeed: 'Earlier conversation',
+  });
+  const session = await provider.resume(copy.providerSessionId, openInput(cwd));
+  t.after(() => session.close().catch(() => undefined));
+
+  const stdinClosed = fileCreated(join(cwd, 'stdin-closed'));
+  await writeFile(join(cwd, 'close-stdin-now'), '');
+  await stdinClosed;
   await assert.rejects(collect(session.stream('First request')));
   assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
 });
@@ -569,7 +740,7 @@ test('a launch failure falls back to the next executable candidate', async (t) =
   assert.ok((await requests(cwd)).some((request) => request.method === 'session/new'));
 });
 
-test('checkpoint forks stay idle and seed only their first prompt', async (t) => {
+test('checkpoint forks stay idle and seed their first non-command prompt', async (t) => {
   const cwd = await fixture(t);
   const provider = new OpenCodeProvider();
   const copy = await provider.fork({
@@ -585,6 +756,8 @@ test('checkpoint forks stay idle and seed only their first prompt', async (t) =>
   );
 
   const first = await provider.resume(copy.providerSessionId, openInput(cwd));
+  await collect(first.stream('/review'));
+  assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
   await collect(first.stream('First request'));
   await first.close();
   const resumed = await provider.resume(copy.providerSessionId, openInput(cwd));
@@ -595,6 +768,7 @@ test('checkpoint forks stay idle and seed only their first prompt', async (t) =>
   assert.deepEqual(
     prompts.map((request) => request.params?.prompt),
     [
+      [{ type: 'text', text: '/review' }],
       [
         {
           type: 'resource',

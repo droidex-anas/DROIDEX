@@ -47,6 +47,7 @@ export class OpenCodeSession implements ProviderSession {
   private currentAutonomy: Autonomy;
   private interactionMode: SessionInteractionMode;
   private selectedReasoningEffort?: string;
+  private acknowledgeSeedInFlight?: () => void;
   private changes: Promise<void> = Promise.resolve();
   readonly closed: Promise<Error | undefined>;
   configOptions: SessionConfigOption[] = [];
@@ -70,7 +71,7 @@ export class OpenCodeSession implements ProviderSession {
           request,
           input.interactions,
           this.permissionAbort.signal,
-          this.currentAutonomy,
+          { autonomy: this.currentAutonomy, interactionMode: this.interactionMode },
         );
       },
       elicitation: (request) => {
@@ -197,25 +198,40 @@ export class OpenCodeSession implements ProviderSession {
           queue.close();
           return;
         }
+        // OpenCode 1.18.30 command execution cannot carry embedded context as
+        // anything except corrupted command arguments. Run first-turn slash
+        // commands natively and keep the seed for the first non-command prompt.
+        const deferSeed = this.pendingSeed !== undefined && prompt.trimStart().startsWith('/');
+        const includeSeed = this.pendingSeed !== undefined && !deferSeed;
         const content = openCodePromptContent(
           prompt,
           mentions,
-          this.pendingSeed === undefined
-            ? undefined
-            : { sessionId: this.providerSessionId, seed: this.pendingSeed },
+          includeSeed
+            ? { sessionId: this.providerSessionId, seed: this.pendingSeed ?? '' }
+            : undefined,
           this.capabilities?.promptCapabilities,
         );
         this.mapper?.startTurn();
-        const connectionOpen = !this.client.connection.signal.aborted;
         const promptResponse = this.client.connection.agent.request('session/prompt', {
           sessionId: this.providerSessionId,
           prompt: content,
         });
-        if (this.pendingSeed !== undefined && connectionOpen) {
-          consumeOpenCodeForkSeed(this.providerSessionId);
-          this.pendingSeed = undefined;
+        const acknowledgeSeed = includeSeed
+          ? () => {
+              if (this.pendingSeed === undefined) return;
+              consumeOpenCodeForkSeed(this.providerSessionId);
+              this.pendingSeed = undefined;
+            }
+          : undefined;
+        this.acknowledgeSeedInFlight = acknowledgeSeed;
+        let response;
+        try {
+          response = await promptResponse;
+        } finally {
+          if (this.acknowledgeSeedInFlight === acknowledgeSeed)
+            this.acknowledgeSeedInFlight = undefined;
         }
-        const response = await promptResponse;
+        acknowledgeSeed?.();
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
         if (response.stopReason === 'refusal') throw new Error('OpenCode refused this request.');
         if (response.stopReason === 'cancelled')
@@ -271,10 +287,20 @@ export class OpenCodeSession implements ProviderSession {
 
   setInteractionMode(mode: SessionInteractionMode): Promise<void> {
     return this.change(async () => {
-      const option = this.configOptions.find((value) => value.id === 'mode');
       const selected = mode === 'spec' ? 'plan' : 'build';
-      if (selectValues(option).includes(selected) && option?.currentValue !== selected)
+      let option = this.configOptions.find((value) => value.id === 'mode');
+      if (!option) {
+        this.interactionMode = mode;
+        return;
+      }
+      if (!selectValues(option).includes(selected))
+        throw new Error(`OpenCode ${selected} mode is unavailable for this session.`);
+      if (option.currentValue !== selected) {
         await this.configure('mode', selected);
+        option = this.configOptions.find((value) => value.id === 'mode');
+      }
+      if (option?.currentValue !== selected)
+        throw new Error(`OpenCode could not activate ${selected} mode.`);
       this.interactionMode = mode;
     });
   }
@@ -372,6 +398,16 @@ export class OpenCodeSession implements ProviderSession {
     }
     if (!this.mapper) return;
     if (this.queue && !this.queue.isEnded) {
+      if (
+        this.acknowledgeSeedInFlight &&
+        (update.sessionUpdate === 'agent_message_chunk' ||
+          update.sessionUpdate === 'agent_thought_chunk' ||
+          update.sessionUpdate === 'tool_call' ||
+          update.sessionUpdate === 'tool_call_update' ||
+          update.sessionUpdate === 'usage_update' ||
+          update.sessionUpdate === 'compaction_update')
+      )
+        this.acknowledgeSeedInFlight();
       for (const event of this.mapper.map(notification)) this.queue.push(event);
       return;
     }

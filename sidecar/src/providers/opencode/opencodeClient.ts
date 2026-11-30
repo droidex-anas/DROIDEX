@@ -12,8 +12,8 @@ import {
   type RequestPermissionResponse,
   type SessionNotification,
 } from '@agentclientprotocol/sdk/unstable';
-import { childEnv } from '../../childEnv.js';
 import { wrapOpenCodeInvocation } from './opencodeExecutable.js';
+import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
 export class OpenCodeLaunchError extends Error {
   constructor(cause: Error) {
@@ -56,7 +56,7 @@ export class OpenCodeClient {
     const invocation = wrapOpenCodeInvocation(executable, ['acp']);
     this.child = spawn(invocation.execPath, invocation.execArgs, {
       cwd,
-      env: childEnv(),
+      env: openCodeEnvironment(),
       stdio: 'pipe',
       windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     });
