@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sessionSummary } from '../../testing/sessionSummaryFixture.js';
@@ -20,6 +28,9 @@ function fixture() {
     read(key: string, sessionId: string) {
       const file = join(projects, key, `${sessionId}.jsonl`);
       return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+    },
+    files(key: string) {
+      return readdirSync(join(projects, key));
     },
     cleanup() {
       rmSync(config, { recursive: true, force: true });
@@ -45,6 +56,7 @@ test('reanchored Claude chats take their transcripts into the new project direct
     );
     assert.equal(f.read('-repo', 's1'), 'root\n');
     assert.equal(f.read('-repo-packages-app', 's2'), 'nested\n');
+    assert.deepEqual(f.files('-repo'), ['s1.jsonl'], 'no staged copy is left behind');
     assert.equal(f.read('-repo', 's3'), undefined, 'only Claude files transcripts by cwd');
   } finally {
     f.cleanup();

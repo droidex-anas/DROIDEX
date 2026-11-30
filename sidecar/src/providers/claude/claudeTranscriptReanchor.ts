@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { copyFileSync, existsSync, linkSync, mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import type { SessionSummary } from '@droidex/protocol';
@@ -41,10 +42,19 @@ function copyTranscript(providerSessionId: string, fromCwd: string, toCwd: strin
   const target = join(targetDir, `${providerSessionId}.jsonl`);
   if (existsSync(target)) return;
   mkdirSync(targetDir, { recursive: true });
-  copyFileSync(source, target);
+  // Published by hard link so a crash mid-copy never leaves a partial target
+  // that later recovery would mistake for a finished one. Linking refuses an
+  // existing target, so a transcript that appears meanwhile is kept.
+  const staged = `${target}.${randomUUID()}.tmp`;
+  try {
+    copyFileSync(source, staged);
+    linkSync(staged, target);
+  } finally {
+    rmSync(staged, { force: true });
+  }
 }
 
-// Takes chats already reanchored from \`checkout\` into \`anchor\` and copies each
+// Takes chats already reanchored from `checkout` into `anchor` and copies each
 // Claude transcript from the project directory of its former cwd. Repeating it
 // is harmless, so crash recovery can run it whether or not the chats had
 // already moved before the crash.
