@@ -426,19 +426,28 @@ function foreignOwnedTemporaryWorktree(cwd) {
 // auto-cleaned, so those open, and a missing tree cannot be a target at all.
 function temporaryWorktreeAdmissionBlocked(cwd) {
   const parts = cwd.split(/[\\/]/);
-  const index = parts.lastIndexOf('.worktrees');
-  if (index < 1 || parts.length < index + 2) return false;
-  const repoBase = parts[index - 1];
-  const boundary =
-    parts.length >= index + 3 && parts[index + 2] === repoBase
-      ? parts.slice(0, index + 3).join('/')
-      : null;
-  if (!boundary) return false;
-  let crossesLiveBoundary = false;
-  for (let depth = parts.length; depth > index + 1; depth -= 1) {
+  const first = parts.indexOf('.worktrees');
+  if (first < 1 || parts.length < first + 2) return false;
+  // Every `.worktrees` occurrence can form a temporary boundary: deeper noise
+  // directories named `.worktrees` must not discard the enclosing checkout's
+  // ownership, so the walk runs from the outermost occurrence and foreign or
+  // disappearing anchors anywhere along it refuse admission.
+  const liveBoundaries = [];
+  for (
+    let index = first;
+    index !== -1 && index < parts.length - 1;
+    index = parts.indexOf('.worktrees', index + 1)
+  ) {
+    if (parts.length >= index + 3 && parts[index + 2] === parts[index - 1] && parts[index + 1]) {
+      liveBoundaries.push(parts.slice(0, index + 3).join('/'));
+    }
+  }
+  let anchored = false;
+  let boundaryIsLive = false;
+  for (let depth = parts.length; depth > first + 1; depth -= 1) {
     const dir = parts.slice(0, depth).join('/');
     if (!fs.existsSync(dir)) continue;
-    if (dir === boundary) crossesLiveBoundary = true;
+    if (liveBoundaries.includes(dir)) boundaryIsLive = true;
     let metadata;
     try {
       metadata = fs.lstatSync(path.join(dir, '.git'));
@@ -448,14 +457,17 @@ function temporaryWorktreeAdmissionBlocked(cwd) {
     // A `.git` directory belongs to an independent nested repository, not a
     // worktree pointer; the walk continues to the checkout that anchors it.
     if (!metadata.isFile()) continue;
+    anchored = true;
     const ownership = temporaryWorktreeOwnershipSync(dir);
     if (ownership.state === 'detached-metadata') return true;
-    if (ownership.state !== 'owned') return false;
-    return ownership.owner !== instanceIdentity();
+    if (ownership.state === 'owned' && ownership.owner !== instanceIdentity()) return true;
+    // Own, unmarked and ownerless anchors are safe in themselves, but outer
+    // checkouts can still be foreign, so the walk continues upward.
   }
-  // No checkout metadata anywhere in the subtree. A live temporary boundary
-  // proves the cwd was inside a temporary checkout whose .git is already gone.
-  return crossesLiveBoundary;
+  // No usable anchor anywhere: a live temporary boundary without metadata is
+  // deletion or corruption in progress. Anchored trees are governed by their
+  // anchor's probe outcome above, and a missing tree cannot be a target.
+  return boundaryIsLive && !anchored;
 }
 
 module.exports = {
