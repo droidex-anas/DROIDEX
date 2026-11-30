@@ -7,6 +7,7 @@ import type { McpServerConfig } from '@factory/droid-sdk';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { ProviderInteractions } from '../interactions.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
+import type { OpenCodeClient } from './opencodeClient.js';
 import { openCodePromptContent } from './opencodePrompt.js';
 import { openCodeElicitation } from './opencodePermissions.js';
 import { readOpenCodeForkSeed } from './opencodeForkSeed.js';
@@ -421,6 +422,8 @@ test('a closed connection preserves a fork seed instead of consuming it', async 
   });
   const session = await provider.resume(copy.providerSessionId, openInput(cwd));
   t.after(() => session.close().catch(() => undefined));
+  const client = Reflect.get(session, 'client') as OpenCodeClient;
+  await client.connection.closed;
   await assert.rejects(collect(session.stream('First request')));
   assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
 });
