@@ -73,6 +73,11 @@ export class DroidModelCatalog {
     return this.sessionModels !== undefined && this.sessionModels.length > 0;
   }
 
+  isSessionInvalidated(): boolean {
+    this.known();
+    return this.sessionCatalogInvalidated;
+  }
+
   /** Whether the account lane is absent or must be replaced after a Factory settings change. */
   needsSessionCatalog(): boolean {
     this.known();

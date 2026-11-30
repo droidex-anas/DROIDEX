@@ -278,6 +278,8 @@ function runtimeLimits(dependencies: SessionManagerDependencies | undefined) {
   };
 }
 
+const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
+
 const ignoreError = (): undefined => undefined;
 
 const nextChildSessionId = () => `child-${randomUUID()}`;
@@ -1602,11 +1604,13 @@ export class SessionManager {
         catalogChanged = help.changed;
         if (this.shutdownPromise) return help.models;
         if (this.droidModels.needsSessionCatalog()) {
-          const { session, close } = await this.catalogSession(undefined, freshSession);
+          const freshCatalogSession = freshSession || this.droidModels.isSessionInvalidated();
+          const { session, close } = await this.catalogSession(undefined, freshCatalogSession);
           try {
             if (
+              !this.isShuttingDown() &&
               this.droidModels.adoptSession(session.initResult.availableModels ?? [], {
-                clearInvalidation: freshSession,
+                clearInvalidation: freshCatalogSession,
               })
             ) {
               catalogChanged = true;
@@ -2545,7 +2549,18 @@ export class SessionManager {
     await run(() => this.history.close());
     if (catalogRefresh) {
       await run(async () => {
-        await catalogRefresh;
+        let drainTimer: NodeJS.Timeout | undefined;
+        try {
+          await Promise.race([
+            catalogRefresh,
+            new Promise<void>((resolve) => {
+              drainTimer = setTimeout(resolve, CATALOG_REFRESH_SHUTDOWN_DRAIN_MS);
+              drainTimer.unref();
+            }),
+          ]);
+        } finally {
+          if (drainTimer !== undefined) clearTimeout(drainTimer);
+        }
       });
     }
     if (firstError !== undefined)

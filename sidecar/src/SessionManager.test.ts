@@ -24,6 +24,7 @@ import { writeProviderConversation } from './testing/historyCharacterizationSupp
 import {
   chatCommand,
   createSessionManagerTestContext,
+  deferred,
   errorEvents,
   historicalSummary,
   providerCloses,
@@ -222,29 +223,35 @@ test('Factory settings changes refresh models without holding provider status ho
   h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
 
   const scratch = fakeFactorySessionWithAuto('settings-catalog', h.calls);
-  let notifyScratch = (): void => undefined;
-  const scratchRequested = new Promise<void>((resolve) => {
-    notifyScratch = resolve;
-  });
-  let releaseScratch: (session: FakeFactorySession) => void = () => {
-    throw new Error('Scratch catalog session was not requested');
-  };
-  const scratchOpen = new Promise<FakeFactorySession>((resolve) => {
-    releaseScratch = resolve;
-  });
+  const scratchRequested = deferred();
+  const failureRequested = deferred();
+  const retryRequested = deferred();
+  const scratchOpen = deferred<FakeFactorySession>();
   const createSession = h.runtime.createSession.bind(h.runtime);
   let intercepting = true;
+  let failNextScratch = false;
+  let scratchFailure = Promise.resolve();
   h.runtime.createSession = (options) => {
-    if (!intercepting) return createSession(options);
-    intercepting = false;
-    notifyScratch();
-    return scratchOpen;
+    if (intercepting) {
+      intercepting = false;
+      scratchRequested.resolve();
+      return scratchOpen.promise;
+    }
+    if (failNextScratch) {
+      failNextScratch = false;
+      failureRequested.resolve();
+      const failure = Promise.reject(new Error('transient scratch failure'));
+      scratchFailure = failure.catch(() => undefined);
+      return failure;
+    }
+    retryRequested.resolve();
+    return createSession(options);
   };
 
   let disposed = false;
   try {
     triggerSettings();
-    await scratchRequested;
+    await scratchRequested.promise;
     let settled = false;
     const refresh = h.handle({ type: 'provider.refresh' }).then(() => {
       settled = true;
@@ -253,7 +260,7 @@ test('Factory settings changes refresh models without holding provider status ho
     assert.equal(settled, true, 'provider status must not wait for the scratch catalog session');
     await refresh;
 
-    releaseScratch(scratch);
+    scratchOpen.resolve(scratch);
     await h.waitForIdle();
     const catalog = h.events.findLast(
       (event) => event.type === 'catalog.updated' && event.catalog === 'models',
@@ -272,6 +279,21 @@ test('Factory settings changes refresh models without holding provider status ho
       droid?.models.map((model) => model.id),
       ['auto', 'custom:one'],
     );
+
+    failNextScratch = true;
+    triggerSettings();
+    await failureRequested.promise;
+    await scratchFailure;
+    await h.waitForIdle();
+    h.runtime.createQueue.push(fakeFactorySessionWithAuto('settings-retry', h.calls));
+    await h.handle({ type: 'catalog.models' });
+    await retryRequested.promise;
+    await h.waitForIdle();
+    assert.equal(h.runtime.createCalls.length, 1);
+    const retryCache = JSON.parse(
+      readFileSync(path.join(h.home, '.factory', 'droidex', 'model-catalog.json'), 'utf8'),
+    ) as { sessionInvalidated: boolean };
+    assert.equal(retryCache.sessionInvalidated, false);
 
     await h.dispose();
     disposed = true;

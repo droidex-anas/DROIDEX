@@ -104,6 +104,14 @@ export interface NativeBrowserTestContext {
   dispose(): Promise<void>;
 }
 
+export function deferred<T = void>() {
+  let resolve: (value: T | PromiseLike<T>) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 export function createSessionManagerTestContext(
   options: {
     defaults?: Protocol.FactoryDefaultSettings;

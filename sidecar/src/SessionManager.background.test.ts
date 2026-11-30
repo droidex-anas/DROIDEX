@@ -12,6 +12,7 @@ import { writeProviderConversation } from './testing/historyCharacterizationSupp
 import {
   chatCommand,
   createSessionManagerTestContext,
+  deferred,
   errorEvents,
   historicalSummary,
   providerCloses,
@@ -50,14 +51,6 @@ const modelCatalogs = (h: SessionManagerTestContext) =>
     (event): event is Extract<Protocol.ServerEvent, { type: 'catalog.updated' }> =>
       event.type === 'catalog.updated' && event.catalog === 'models' && event.items.length > 0,
   );
-
-function deferred<T = void>() {
-  let resolve: (value: T | PromiseLike<T>) => void = () => undefined;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 
 function useFakeDroid(h: SessionManagerTestContext, beforeOutput = ''): void {
   const droidPath = writeDroidExecutable(h.home, HELP_WITH_CUSTOM, beforeOutput);
