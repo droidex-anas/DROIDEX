@@ -85,13 +85,19 @@ export class SessionForks {
         clientRef: command.clientRef,
         message: errMsg(error),
       });
-      return;
+    }
+    try {
+      // Outside the fork's own failure path: the copy exists by now, so a model
+      // or a send that fails is that chat's error, not a failed fork.
+      if (copy) await this.openCopy(copy, command);
     } finally {
+      // A stored copy has no runtime to pin its checkout until its first
+      // prompt opens one, so admission holds through that open.
       releaseFork?.();
     }
-    // Outside the fork's own failure path: the copy exists by now, so a model
-    // or a send that fails is that chat's error, not a failed fork.
-    if (!copy) return;
+  }
+
+  private async openCopy(copy: ProviderForkHandle, command: SessionForkCommand): Promise<void> {
     try {
       if (this.d.isCloseRequested(copy.providerSessionId)) return;
       if (command.modelId && !(await this.applyPickedModel(copy.providerSessionId, command)))

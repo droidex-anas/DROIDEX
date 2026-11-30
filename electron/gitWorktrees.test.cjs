@@ -1,9 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { temporaryWorktreeAdmissionBlocked } = require('./gitWorktrees.cjs');
+const {
+  createWorktree,
+  removeTemporaryWorktree,
+  temporaryWorktreeAdmissionBlocked,
+} = require('./gitWorktrees.cjs');
 const { instanceIdentity } = require('./instanceIdentity.cjs');
 
 function temporaryCheckout() {
@@ -151,4 +156,45 @@ test('a nested temporary boundary stands on its own evidence, not the enclosing 
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
+});
+
+test('a temporary worktree never nests inside a persistent worktree of the same name', async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-worktrees-names-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  git(
+    '-c',
+    'user.email=t@example.com',
+    '-c',
+    'user.name=T',
+    'commit',
+    '--allow-empty',
+    '-qm',
+    'init',
+  );
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const persistent = await createWorktree(root, { branch: 'task', base: 'HEAD', newBranch: true });
+  assert.equal(persistent.ok, true);
+
+  const temporary = await createWorktree(root, {
+    detached: true,
+    name: 'task',
+    base: 'origin/main',
+  });
+  assert.equal(temporary.path, path.join(root, '.worktrees', 'task-2', path.basename(root)));
+
+  // A custom location can still place one there; cleanup then never removes it.
+  const nested = await createWorktree(root, {
+    detached: true,
+    name: 'nested',
+    base: 'origin/main',
+    location: path.join(persistent.path, path.basename(root)),
+  });
+  assert.equal(nested.ok, true);
+  const refused = await removeTemporaryWorktree(root, nested.path, () => {
+    assert.fail('a nested temporary must be refused before admission commits');
+  });
+  assert.equal(refused.reason, 'unsafe');
+  assert.equal(fs.statSync(nested.path).isDirectory(), true);
 });

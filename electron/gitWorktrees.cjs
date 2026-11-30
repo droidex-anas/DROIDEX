@@ -204,7 +204,9 @@ async function createWorktree(dir, options = {}) {
   } else {
     // Default-location worktrees auto-suffix so a second worktree for the same
     // branch (or a leftover directory) never collides — keeps the flow workable.
-    for (let n = 2; fs.existsSync(target); n++) {
+    // Both kinds claim the whole `.worktrees/<name>` directory, so a temporary
+    // checkout never lands inside a persistent worktree of the same name.
+    for (let n = 2; fs.existsSync(detached ? path.dirname(target) : target); n++) {
       target = detached
         ? detachedWorktreeLocation(root, `${worktreeName}-${String(n)}`)
         : `${defaultWorktreeLocation(root, worktreeName)}-${String(n)}`;
@@ -337,7 +339,19 @@ async function removeTemporaryWorktree(dir, target, beforeRemove, checkProcesses
   const realTarget = await fsp.realpath(target).catch(() => null);
   if (!realTarget || !isManagedTemporaryCheckoutRoot(realTarget))
     return { ok: false, reason: 'unsafe' };
+  // Admission treats a checkout at `.worktrees/<name>` as the authority for
+  // everything beneath it, so a temporary nested inside one could not stay
+  // fenced once Git unlinks its own `.git`. That layout is never removed.
+  if (await pathEntryExists(path.join(path.dirname(realTarget), '.git')))
+    return { ok: false, reason: 'unsafe' };
   return removeWorktree(dir, { path: target, force: false }, beforeRemove, checkProcesses);
+}
+
+function pathEntryExists(target) {
+  return fsp.lstat(target).then(
+    () => true,
+    () => false,
+  );
 }
 
 // True when the path is exactly a managed temporary checkout root:

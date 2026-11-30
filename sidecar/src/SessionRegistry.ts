@@ -231,7 +231,13 @@ export class SessionRegistry<TLive extends RegisteredSession> {
             false,
           ),
         );
-        if (updated.length === 0) return [];
+        if (updated.length === 0) {
+          // A retry after a failed flush finds the earlier attempt's cwds already
+          // in history's overlay, so nothing looks affected; success must still
+          // mean those cwds are durable.
+          await this.dependencies.history.flush?.();
+          return [];
+        }
 
         requireActive?.();
         this.dependencies.history.syncSummaries(updated);

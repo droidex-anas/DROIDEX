@@ -237,6 +237,25 @@ test('cancelled reanchoring cannot publish stale folders after a delayed history
   assert.deepEqual(published, []);
 });
 
+test('a reanchor retry after a failed flush still waits for durability', async () => {
+  const { history, registry } = createHarness({
+    ordinary: [summary('idle', { cwd: '/repo/wt' })],
+  });
+  let flushes = 0;
+  history.flush = () => {
+    flushes += 1;
+    return Promise.reject(new Error('checkpoint failed'));
+  };
+  await assert.rejects(registry.prepareCwdReanchor('/repo/wt', '/repo')(), /checkpoint failed/);
+  // History's overlay already holds the new cwd, so the retry has nothing left to move.
+  await assert.rejects(registry.prepareCwdReanchor('/repo/wt', '/repo')(), /checkpoint failed/);
+  assert.equal(flushes, 2);
+
+  history.flush = () => Promise.resolve();
+  assert.deepEqual(await registry.prepareCwdReanchor('/repo/wt', '/repo')(), []);
+  assert.equal(registry.resolveSummary('idle')?.cwd, '/repo');
+});
+
 test('replaceProvider retains the alias chain and supports live and historical sessions', async () => {
   let timestamp = 10;
   const retiredProviders: string[] = [];
