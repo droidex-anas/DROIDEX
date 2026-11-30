@@ -173,6 +173,7 @@ async function installedVersion(path: string): Promise<string | undefined> {
     const { stdout } = await execFileAsync(invocation.command, invocation.args, {
       timeout: VERSION_TIMEOUT_MS,
       env: childEnv(),
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     });
     return /\d+\.\d+\.\d+[\w.-]*/.exec(stdout)?.[0];
   } catch {
@@ -197,6 +198,7 @@ async function runUpdater(cmd: ShellCommand): Promise<{ exitCode: number; lastLi
         detached: true,
         stdio: ['ignore', log.fd, log.fd],
         env: childEnv(invocation.env ?? process.env),
+        windowsVerbatimArguments: invocation.windowsVerbatimArguments,
       });
       child.on('error', (error) => {
         spawnError = error.message;
