@@ -30,7 +30,12 @@ export function AgentDockLine({
   const reduceMotion = useReducedMotion() === true;
   const bodyId = useId();
   const morphId = useId();
-  const wave = useAgentWave({ sessions, models, live: true });
+  const wave = useAgentWave({
+    sessions,
+    models,
+    live: true,
+    ...(provider !== undefined ? { provider } : {}),
+  });
   const visibleRows = foldedAgentRows(wave.rows, showAllRows);
 
   return (

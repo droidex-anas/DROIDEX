@@ -1,4 +1,4 @@
-import type { ChildSessionSummary, ChildStatus, ModelInfo } from '@droidex/protocol';
+import type { ChildSessionSummary, ChildStatus, ModelInfo, ProviderKind } from '@droidex/protocol';
 import {
   childSessionKey,
   childSessionLabel,
@@ -11,7 +11,8 @@ import {
   childStreamSnapshot,
   type ChildStreamSnapshot,
 } from '../../lib/childSessionStream';
-import { providerOf, type Provider } from '../ModelIcon';
+import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
+import { resolveModelProvider, type Provider } from '../ModelIcon';
 
 /* The row model behind the agent monitor card, its docked line, and the agent
    pane. Every harness reaches these surfaces through ChildSessionSummary, so
@@ -71,6 +72,7 @@ export function buildAgentRows(
   models: readonly ModelInfo[],
   activity?: (target: ChildSessionTarget) => ChildSessionActivity | undefined,
   snapshots?: ReadonlyMap<string, ChildStreamSnapshot>,
+  provider?: ProviderKind,
 ): AgentRow[] {
   return orderedChildSessions(sessions).map((child, index) => {
     const target = agentRowTarget(child);
@@ -89,7 +91,11 @@ export function buildAgentRows(
       startedAt: child.startedAt ?? resolved?.startedAt,
       settledAt: child.settledAt,
       snapshot,
-      provider: providerOf(model, child.modelId),
+      provider: resolveModelProvider(
+        model,
+        child.modelId,
+        provider === undefined ? 'default' : PROVIDER_MARKS[provider],
+      ),
       name,
       agentName,
       description: agentRowDescription(child, snapshot, agentName === name ? '' : agentName),
