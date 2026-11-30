@@ -119,6 +119,10 @@ export function createSessionManagerTestContext(
     beforeFirstTurn?: NonNullable<
       ConstructorParameters<typeof SessionManager>[1]
     >['beforeFirstTurn'];
+    leadsProject?: NonNullable<ConstructorParameters<typeof SessionManager>[1]>['leadsProject'];
+    startsProjectThread?: NonNullable<
+      ConstructorParameters<typeof SessionManager>[1]
+    >['startsProjectThread'];
     configuredMcpServers?: McpServerConfig[];
     createLocalMcpResource?: SessionManagerDependencies['createLocalMcpResource'];
   } = {},
@@ -201,6 +205,8 @@ export function createSessionManagerTestContext(
       ...(options.canvasTurns ? { canvasTurns: options.canvasTurns } : {}),
       ...(options.beforeFirstTurn ? { beforeFirstTurn: options.beforeFirstTurn } : {}),
       ...(options.onSessionAvailable ? { onSessionAvailable: options.onSessionAvailable } : {}),
+      ...(options.leadsProject ? { leadsProject: options.leadsProject } : {}),
+      ...(options.startsProjectThread ? { startsProjectThread: options.startsProjectThread } : {}),
     });
   } catch (error) {
     sessionFileMirror.close();

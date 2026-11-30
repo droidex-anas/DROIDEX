@@ -134,6 +134,7 @@ import {
   type ChatMetadataMap,
 } from '../lib/chatMetadata';
 import { createSnapshotScheduler, loadSessionSnapshot } from '../lib/sessionSnapshot';
+import { loadKnownThreadIds, projectThreadIds, saveKnownThreadIds } from '../lib/projectThreads';
 import { createComposerSeed, type ComposerSeed } from '../lib/composerReset';
 import { toast } from '../lib/toast';
 import { type DiffScope } from '../types/vcs';
@@ -210,6 +211,9 @@ export interface AppState {
   projectsLoaded: boolean;
   /** What projects last failed at; the next snapshot retires it. Empty when fine. */
   projectsError: string;
+  /** The sessions the last project snapshot named as threads, kept across
+      launches so the chat list can leave them out without a fresh answer. */
+  knownThreadIds: ReadonlySet<string>;
   // Ids vouched for by the last authoritative listing: the boot snapshot
   // before the first SESSION_LIST, then the sessions of the most recent
   // SESSION_LIST. A SESSION_LIST prunes confirmed rows it no longer reports,
@@ -664,6 +668,7 @@ export const initialState: AppState = {
   projects: [],
   projectsLoaded: false,
   projectsError: '',
+  knownThreadIds: loadKnownThreadIds(),
   listConfirmedSessionIds: sessionSnapshot?.listConfirmedSessionIds ?? null,
   earlierSessionsByCwd: {},
   revealEarlierCwds: persistedUiState.revealEarlierCwds ?? [],
@@ -958,7 +963,13 @@ function reduceAction(state: AppState, action: Action): AppState {
       };
 
     case 'PROJECTS_SNAPSHOT':
-      return { ...state, projects: action.projects, projectsLoaded: true, projectsError: '' };
+      return {
+        ...state,
+        projects: action.projects,
+        projectsLoaded: true,
+        projectsError: '',
+        knownThreadIds: projectThreadIds(action.projects, state.knownThreadIds),
+      };
 
     case 'PROJECTS_UNAVAILABLE':
       return { ...state, projectsLoaded: true, projectsError: action.message };
@@ -1624,6 +1635,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     state.activeAppSessionId,
     activeTranscriptEvents,
   ]);
+  useEffect(() => {
+    saveKnownThreadIds(state.knownThreadIds);
+  }, [state.knownThreadIds]);
   useEffect(
     () => () => {
       snapshotScheduler.cancel();

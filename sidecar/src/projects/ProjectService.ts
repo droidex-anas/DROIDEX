@@ -11,26 +11,21 @@ import {
   type ThreadState,
 } from './projectTurns.js';
 import { randomUUID } from 'node:crypto';
-import type {
-  ServerEvent,
-  SessionSummary,
-  ProjectStep,
-  ProjectView,
-  ThreadInput,
-} from '@droidex/protocol';
-import { findPlanStep, planFromSteps, stepNumber } from './plan.js';
+import type { ServerEvent, SessionSummary, ProjectView, ThreadInput } from '@droidex/protocol';
 import { SpawnedChats, type StartedChat } from './spawnedChats.js';
 import { fitLedger, LEDGER_LIMITS, type ProjectPersistence } from './store.js';
 import { ProjectReads, acknowledgeReply, type ThreadReadout } from './projectReads.js';
 import { ProjectInbox, requireMessageText } from './projectInbox.js';
 import { ThreadLaunches } from './threadLaunches.js';
+import type { ProjectFiles } from './projectFiles.js';
+import type { Fact, FactList } from './factList.js';
 import { ProjectTodos } from './projectTodos.js';
 import { ProjectHolds } from './projectHolds.js';
+import { ProjectWorkClock, workChangeSession } from './projectWorkClock.js';
 import {
   checkWithinAutonomy,
   discardThreadCheckout,
   type CheckoutClaim,
-  LEAD_BRIEF,
   resolveModelId,
   spawnSettings,
   threadCheckout,
@@ -45,8 +40,6 @@ import type {
   ThreadSpawnInput,
   RuntimeLoad,
 } from './types.js';
-
-type PlanStepInput = Omit<ProjectStep, 'id'> & { id?: string };
 
 // Closing a side chat deletes it, so it cannot be the chat a project reports to.
 const SIDE_CHAT_CANNOT_LEAD =
@@ -67,7 +60,6 @@ interface StartedThread {
   title: string;
   cwd?: string;
   branch?: string;
-  step?: string;
   state: ThreadState;
   delivery: 'started' | 'queued';
   runtimeLoad: RuntimeLoad;
@@ -83,10 +75,13 @@ export class ProjectService {
   private readonly sending = new WeakMap<Project, number>();
   // Sessions last seen mid-turn, so a settle is told from any other update.
   private readonly streamingSessions = new Set<string>();
+  private readonly workClock = new ProjectWorkClock();
   private readonly membership = new Map<string, Project>();
-  // First spawns share a provisional project until a thread or plan binds.
+  // First spawns share a provisional project until a thread or brief binds.
   // Once all launches settle, empty adoptions are forgotten.
   private readonly adopting = new Map<string, Project>();
+  // A title-only brief is deliberate content too, though the ledger has no field for that fact.
+  private readonly briefed = new WeakSet<Project>();
   private readonly launches = new Set<Promise<unknown>>();
   /** Starting checkouts transfer their reservation to the queued ledger or live session. */
   private readonly checkoutClaims = new Set<CheckoutClaim>();
@@ -104,6 +99,7 @@ export class ProjectService {
     private readonly sessions: ProjectPort,
     private readonly store: ProjectPersistence,
     private readonly emit: (event: ServerEvent) => void,
+    private readonly files: ProjectFiles,
   ) {
     this.wakes = new ProjectWakeQueue(
       sessions,
@@ -168,13 +164,15 @@ export class ProjectService {
         this.fail(project, error);
       },
       wakes: this.wakes,
+      files,
     });
     this.chats = new SpawnedChats(sessions);
-    this.reads = new ProjectReads(sessions, this.wakes);
+    this.reads = new ProjectReads(sessions, this.wakes, this.workClock, files);
     this.inbox = new ProjectInbox(
       sessions,
       () => this.save(),
       () => !this.closed,
+      (project) => this.files.hasPlan(project),
     );
     this.holds = new ProjectHolds(
       sessions,
@@ -195,6 +193,7 @@ export class ProjectService {
       (project, thread, text, replyId, leadAlert) => {
         this.inbox.report(project, thread, text, replyId, leadAlert);
       },
+      files,
     );
   }
 
@@ -202,8 +201,9 @@ export class ProjectService {
     sessions: ProjectPort,
     store: ProjectPersistence,
     emit: (event: ServerEvent) => void,
+    files: ProjectFiles,
   ): Promise<ProjectService> {
-    const owner = new ProjectService(sessions, store, emit);
+    const owner = new ProjectService(sessions, store, emit, files);
     const saved = await store.load();
     for (const project of saved) {
       project.launching = 0;
@@ -262,7 +262,7 @@ export class ProjectService {
     const work = this.save().then(() => {
       if (!isCurrent()) throw new Error('Project launch was cancelled.');
       return this.sessions.create(
-        { ...input, prompt: `${LEAD_BRIEF}\n\nTask:\n${input.prompt}` },
+        input,
         async (session) => {
           if (this.membership.has(session.appSessionId))
             throw new Error('The harness reused an existing thread identity.');
@@ -280,7 +280,7 @@ export class ProjectService {
         },
         clientRef,
         undefined,
-        'user',
+        'lead',
       );
     });
     this.launches.add(work);
@@ -316,8 +316,6 @@ export class ProjectService {
       // came while the settings resolved is only known here.
       if (spawn.stopped) throw new Error('Project launch was cancelled.');
       const joined = this.membership.get(source);
-      if (!joined && requested.step)
-        throw new Error('This chat keeps no plan yet. Call plan_set first, or spawn without step.');
       if (!joined && requested.workspaceOf)
         throw new Error('This chat has started no threads to share a checkout with.');
       const project = joined ?? this.adoption(source, owner);
@@ -349,7 +347,7 @@ export class ProjectService {
     }
   }
 
-  /** Admits, checks out and launches one thread of a project, and links the step it carries. */
+  /** Admits, checks out and launches one thread of a project. */
   private async startThread(
     project: Project,
     spawn: SpawnUnderWay,
@@ -371,7 +369,6 @@ export class ProjectService {
         ...requested,
         workspaceOf: this.resolveThreadId(spawn.source, requested.workspaceOf),
       };
-    const named = requested.step ? findPlanStep(project.plan, requested.step) : undefined;
     // Checkout preparation counts as starting until the launch takes ownership.
     project.launching += 1;
     const claim: CheckoutClaim = { project };
@@ -418,15 +415,6 @@ export class ProjectService {
       // Checkout ownership has transferred to the queued thread or runtime.
       this.checkoutClaims.delete(claim);
     }
-    // Follow the named step if plan_set replaced its object during opening.
-    const step =
-      named && !project.plan.includes(named)
-        ? project.plan.find((candidate) => candidate.title === named.title)
-        : named;
-    if (step) {
-      step.threadAppSessionId = appSessionId;
-      await this.save(project);
-    }
     const status = this.reads.threadStatus(project, requireThread(project, appSessionId));
     const reuse = scopedThreads(project, spawn.source).find((thread) => {
       if (
@@ -451,75 +439,54 @@ export class ProjectService {
       ...(reuseNote ? { reuseNote } : {}),
       ...(workspace ? { cwd: workspace.cwd } : {}),
       ...(workspace && !('joined' in workspace) ? { branch: workspace.branch } : {}),
-      ...(step ? { step: step.title } : {}),
     };
   }
 
   /**
-   * Replaces the plan a chat keeps for its project, in its own words. A chat
-   * that leads no project yet becomes one with its first plan, so it can plan
-   * first and then spawn a thread for each step.
+   * Records the goal a chat agreed with its user. A chat that leads no project
+   * yet becomes one with its first brief or project title.
    */
-  async setPlan(
-    source: string,
-    steps: readonly PlanStepInput[],
-    title?: string,
-    brief?: string,
-  ): Promise<number> {
-    let prepared = this.preparePlan(source, steps, brief);
-    if (!prepared) return 0;
+  async setBrief(source: string, title?: string, brief?: string): Promise<void> {
+    if (title === undefined && brief === undefined)
+      throw new Error('Pass a project title, a brief, or both.');
+    let prepared = this.prepareBrief(source, brief);
     const name = title?.slice(0, LEDGER_LIMITS.title);
     if (name && name !== prepared.project?.title) {
       await this.sessions.rename(source, name);
-      // Membership and step identities can change while the provider renames.
-      prepared = this.preparePlan(source, steps, brief);
-      if (!prepared) return 0;
+      // Membership can change while the provider renames.
+      prepared = this.prepareBrief(source, brief);
     }
-    const { owner, plan } = prepared;
-    const project = owner ? this.adoption(source, owner) : prepared.project;
-    if (owner) this.commitAdoption(source, project);
+    const project = prepared.owner ? this.adoption(source, prepared.owner) : prepared.project;
+    this.briefed.add(project);
+    if (prepared.owner) this.commitAdoption(source, project);
     if (name) {
       project.title = name;
       requireThread(project, source).title = name;
     }
-    project.plan = plan;
-    project.lastStepId = Math.max(
-      project.lastStepId ?? 0,
-      // Only whole-number ids advance the counter; a lead may name steps "1.1".
-      ...plan.map((step) => stepNumber(step.id)),
-    );
-    if (brief !== undefined) project.brief = brief;
-    if (plan.some((step) => step.state !== 'done')) delete project.done;
+    if (brief !== undefined) {
+      // A changed brief is new scope, so the outcome it replaced no longer stands.
+      if (brief !== project.brief) delete project.done;
+      project.brief = brief;
+    }
     this.settleAdoption(project);
     await this.save();
-    return project.plan.length;
   }
 
-  private preparePlan(source: string, steps: readonly PlanStepInput[], brief: string | undefined) {
+  private prepareBrief(source: string, brief: string | undefined) {
     this.requireOpen();
     if (brief !== undefined && brief.length > LEDGER_LIMITS.brief)
       throw new Error('Project brief must be at most 2000 characters.');
-    if (steps.length > LEDGER_LIMITS.planSteps)
-      throw new Error(`A project plan holds at most ${String(LEDGER_LIMITS.planSteps)} steps.`);
     const project = this.membership.get(source);
     if (!project) {
-      if (!steps.length) return;
       const owner = this.requireSession(source);
       if (owner.sessionPurpose !== 'chat')
-        throw new Error('Only ordinary chats can keep a project plan.');
+        throw new Error('Only ordinary chats can set a project brief.');
       if (owner.lineage?.kind === 'side') throw new Error(SIDE_CHAT_CANNOT_LEAD);
-      if (steps.some((step) => step.threadAppSessionId))
-        throw new Error('This chat has started no threads yet; leave threadId out.');
-      return { owner, plan: planFromSteps(steps, []) };
+      return { owner };
     }
     if (requireThread(project, source).ownerAppSessionId)
-      throw new Error('Only the chat that leads a project keeps its plan.');
-    const resolved = steps.map((step) =>
-      step.threadAppSessionId
-        ? { ...step, threadAppSessionId: this.resolveThreadId(source, step.threadAppSessionId) }
-        : step,
-    );
-    return { project, plan: planFromSteps(resolved, project.plan, project.lastStepId) };
+      throw new Error('Only the chat that leads a project sets its brief.');
+    return { project };
   }
 
   /** The lead's word that the goal is achieved. Spawning again reopens the project. */
@@ -717,6 +684,12 @@ export class ProjectService {
     return this.reads.listThreads(this.requireProjectFor(source), source, all);
   }
 
+  /** Whether this conversation is a project's lead, which its harness is told when it opens. */
+  leads(appSessionId: string): boolean {
+    const project = this.membership.get(appSessionId);
+    return project !== undefined && !requireThread(project, appSessionId).ownerAppSessionId;
+  }
+
   projectRead(source: string) {
     return this.reads.projectRead(this.requireLeadProject(source), source);
   }
@@ -743,11 +716,41 @@ export class ProjectService {
     await this.todos.done(project, id);
   }
 
+  /** Any conversation of a project leaves the others a note; only the lead takes one back. */
+  addNote(source: string, text: string): Fact {
+    this.requireOpen();
+    const project = this.requireProjectFor(source);
+    return this.files.notes(project).add(text, requireThread(project, source).title);
+  }
+
+  removeNote(source: string, id: string): void {
+    this.files.notes(this.requireLeadProject(source)).remove(id);
+  }
+
+  /** What the lead keeps about its workspace for the projects that come after this one. */
+  remember(source: string, text: string, evidence: string): Fact {
+    return this.leadMemory(source).add(text, evidence);
+  }
+
+  forget(source: string, id: string): void {
+    this.leadMemory(source).remove(id);
+  }
+
+  private leadMemory(source: string): FactList {
+    this.requireLeadProject(source);
+    const memory = this.files.memory(this.requireSession(source).cwd);
+    if (!memory)
+      throw new Error(
+        'This project has no workspace folder to remember anything under. Use note_add for this project.',
+      );
+    return memory;
+  }
+
   private requireLeadProject(source: string): Project {
     this.requireOpen();
     const project = this.requireProjectFor(source);
     if (requireThread(project, source).ownerAppSessionId)
-      throw new Error('Only the chat that leads a project keeps its to-dos.');
+      throw new Error('Only the chat that leads the project can do this.');
     return project;
   }
 
@@ -932,8 +935,9 @@ export class ProjectService {
         event.session.appSessionId,
         this.membership.get(event.session.appSessionId),
       );
+    const clocked = this.clockWork(event, Date.now());
     await this.turns.observe(event);
-    if (reopened || recovered) await this.save();
+    if (reopened || recovered || clocked) await this.save();
     // A delivered turn that stops on the user's approval frees its slot.
     if (event.type === 'approval.requested') {
       const project = this.membership.get(event.request.appSessionId);
@@ -980,6 +984,21 @@ export class ProjectService {
     return true;
   }
 
+  /** Runs the project's work clock while any of its conversations is mid-turn
+      and not stopped on an approval or a question. */
+  private clockWork(event: ServerEvent, now: number): boolean {
+    const appSessionId = workChangeSession(event);
+    const project = appSessionId === undefined ? undefined : this.membership.get(appSessionId);
+    if (!project) return false;
+    const updated = event.type === 'session.updated' ? event.session : undefined;
+    const working = project.threads.some(({ appSessionId: id }) => {
+      if (event.type === 'session.closed' && id === event.appSessionId) return false;
+      const session = id === updated?.appSessionId ? updated : this.sessions.get(id);
+      return session?.streaming === true && !this.sessions.awaitingAnswer(id);
+    });
+    return this.workClock.update(project, working, now);
+  }
+
   /** True when this update ends a turn the session was last seen running. */
   private noteStreaming(session: SessionSummary): boolean {
     if (session.streaming) {
@@ -1023,6 +1042,7 @@ export class ProjectService {
   async flush(): Promise<void> {
     await Promise.allSettled(this.launches);
     await this.wakes.flush();
+    this.workClock.settleAll(this.projects.values(), Date.now());
     await this.save();
   }
 
@@ -1070,8 +1090,6 @@ export class ProjectService {
       delete thread.queuedSpawn;
       removeThread(project, thread);
       this.membership.delete(target);
-      for (const step of project.plan)
-        if (step.threadAppSessionId === target) delete step.threadAppSessionId;
       for (const todo of project.todos) if (todo.after === target) delete todo.after;
     }
     this.inbox.withdraw(project, thread);
@@ -1089,14 +1107,13 @@ export class ProjectService {
       startedAt: Date.now(),
       paused: false,
       launching: 0,
-      plan: [],
       todos: [],
       threads: [],
       pending: [],
     };
   }
 
-  /** The project a chat builds with its first spawn or plan, shared by first spawns made in parallel. */
+  /** The project a chat builds with its first spawn or brief, shared by first spawns made in parallel. */
   private adoption(source: string, owner: SessionSummary): Project {
     const pending = this.adopting.get(source);
     if (pending) return pending;
@@ -1111,7 +1128,7 @@ export class ProjectService {
     return project;
   }
 
-  /** Puts an adoption in the ledger, as its first thread binds or it writes a plan. */
+  /** Puts an adoption in the ledger, as its first thread binds or it writes the brief. */
   private commitAdoption(source: string, project: Project): void {
     if (this.adopting.get(source) !== project || this.projects.has(project.id)) return;
     this.projects.set(project.id, project);
@@ -1124,10 +1141,12 @@ export class ProjectService {
     const lead = project.threads.find((thread) => !thread.ownerAppSessionId);
     if (!lead || project.launching > 0 || this.adopting.get(lead.appSessionId) !== project)
       return false;
+    // A parallel first spawn that has not bound yet still commits through it.
+    if (project.threads.length > 1 && !this.projects.has(project.id)) return false;
     this.adopting.delete(lead.appSessionId);
     if (
       project.threads.length > 1 ||
-      project.plan.length ||
+      this.briefed.has(project) ||
       project.todos.length ||
       !this.projects.has(project.id)
     )

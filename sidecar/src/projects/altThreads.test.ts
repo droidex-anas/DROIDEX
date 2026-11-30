@@ -3,7 +3,7 @@ import test, { type TestContext } from 'node:test';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSdkMcpServer } from '@factory/droid-sdk';
+import { createSdkMcpServer } from '@factory/droid-sdk/node';
 import type { ModelSwitch } from '@droidex/protocol';
 import { drain, harness, projectWithThread, summary } from '../testing/projectServiceHarness.js';
 import { registerProjectService } from './service.js';
@@ -27,7 +27,11 @@ test('Alt thread requests fail closed unless explicitly enabled locally', async 
   assert.ok('url' in config);
   const response = await fetch(config.url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      ...Object.fromEntries(config.headers?.map((header) => [header.name, header.value]) ?? []),
+    },
     body: JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
@@ -170,7 +174,11 @@ async function advertisedProfiles(t: TestContext): Promise<unknown> {
   assert.ok('url' in config);
   const response = await fetch(config.url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      ...Object.fromEntries(config.headers?.map((header) => [header.name, header.value]) ?? []),
+    },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
   });
   const body = await response.text();

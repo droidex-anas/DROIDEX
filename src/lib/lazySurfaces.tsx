@@ -79,9 +79,13 @@ export const LAZY_SURFACE_LOADERS = {
     const module = await import('../features/canvas/CanvasChatBootstrap');
     return { default: module.CanvasChatBootstrap };
   },
+  projectChatBar: async () => {
+    const module = await import('../features/projects/ProjectChatBar');
+    return { default: module.ProjectChatBar };
+  },
   threads: async () => {
-    const module = await import('../features/projects/ThreadsWorkspace');
-    return { default: module.ThreadsWorkspace };
+    const module = await import('../features/projects/ProjectAgentsPanel');
+    return { default: module.ProjectAgentsPanel };
   },
   background: async () => {
     const module = await import('../features/background/BackgroundWorkspace');
@@ -126,7 +130,8 @@ export const LazyDesignColumnHeader = lazy(LAZY_SURFACE_LOADERS.designColumnHead
 export const LazyCanvasColumnTabs = lazy(LAZY_SURFACE_LOADERS.canvasColumnTabs);
 export const LazyCanvasChatBootstrap = lazy(LAZY_SURFACE_LOADERS.canvasChatBootstrap);
 export const LazyCanvasTabName = lazy(LAZY_SURFACE_LOADERS.canvasTabName);
-export const LazyThreadsWorkspace = lazy(LAZY_SURFACE_LOADERS.threads);
+export const LazyProjectChatBar = lazy(LAZY_SURFACE_LOADERS.projectChatBar);
+export const LazyProjectAgentsPanel = lazy(LAZY_SURFACE_LOADERS.threads);
 export const LazyBackgroundWorkspace = lazy(LAZY_SURFACE_LOADERS.background);
 export const LazyThreadAttentionNotifier = lazy(LAZY_SURFACE_LOADERS.threadNotifier);
 export const LazySideChatsWorkspace = lazy(LAZY_SURFACE_LOADERS.sideChats);

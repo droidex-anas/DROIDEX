@@ -1,7 +1,9 @@
 import type { DroidProfile, ProjectView, ThreadWait } from '@droidex/protocol';
 import { hasUndeliveredReport } from './projectInbox.js';
+import type { ProjectFiles } from './projectFiles.js';
 import type { ProjectPort } from './sessions.js';
 import type { ProjectWakeQueue } from './ProjectWakeQueue.js';
+import type { ProjectWorkClock } from './projectWorkClock.js';
 import type { Project, ProjectThreadRecord, ProjectTodo, RuntimeLoad } from './types.js';
 import {
   requireThread,
@@ -37,6 +39,8 @@ export interface ThreadReadout {
   live?: boolean;
   /** Why replies is empty when the thread did reply. */
   note?: string;
+  /** The file in the project's shared folder it keeps its handoff in, once written. */
+  handoffFile?: string;
   error?: string;
   /** The id answers to `question` must name. */
   questionId?: string;
@@ -52,6 +56,8 @@ export class ProjectReads {
   constructor(
     private readonly sessions: ProjectPort,
     private readonly wakes: ProjectWakeQueue,
+    private readonly workClock: ProjectWorkClock,
+    private readonly files: ProjectFiles,
   ) {}
 
   view(project: Project): ProjectView {
@@ -62,21 +68,19 @@ export class ProjectReads {
     // fractional part; the renderer takes whole milliseconds only and drops the
     // whole event batch otherwise.
     const startedAt = Math.floor(project.startedAt ?? lead?.createdAt ?? 0);
+    const workingSince = this.workClock.workingSince(project);
     return {
       id: project.id,
       title: project.title,
       ...(startedAt ? { startedAt } : {}),
+      ...(project.workedMs ? { workedMs: project.workedMs } : {}),
+      ...(workingSince !== undefined ? { workingSince } : {}),
       ...(project.done ? { done: project.done } : {}),
       ...(cwd ? { cwd } : {}),
       paused: project.paused,
       ...(project.leadStopped ? { leadStopped: true as const } : {}),
       launching: project.launching,
       ...(project.brief !== undefined ? { brief: project.brief } : {}),
-      plan: project.plan.map(({ milestone, note, ...step }) => ({
-        ...step,
-        ...(milestone ? { milestone } : {}),
-        ...(note ? { note } : {}),
-      })),
       todos: this.openTodos(project),
       runtimeLoad: this.sessions.runtimeLoad(),
       threads: project.threads.map((thread) => {
@@ -155,6 +159,7 @@ export class ProjectReads {
     const selection = thread.queuedSpawn?.input ?? session;
     const kept = thread.reply ? [...(thread.earlierReplies ?? []), thread.reply] : [];
     const wanted = Math.min(Math.max(replies, 1), LEDGER_LIMITS.earlierReplies + 1);
+    const handoffFile = this.files.handoff(project, thread);
     return {
       threadId: target,
       title: thread.title,
@@ -170,6 +175,7 @@ export class ProjectReads {
             note: 'DROIDEX dropped its replies to keep the project ledger small. Read its latest settled final reply with thread_read full: true.',
           }
         : {}),
+      ...(handoffFile ? { handoffFile } : {}),
       ...(thread.error ? { error: thread.error } : {}),
       ...(thread.ask ? { questionId: thread.ask.requestId, question: thread.ask.questions } : {}),
       ...(selection
@@ -229,16 +235,16 @@ export class ProjectReads {
   /** Recovers the lead's agreement and current work without changing unread or starting work. */
   projectRead(project: Project, source: string) {
     const threads = this.listThreads(project, source);
-    const current = project.plan.find((step) => step.state !== 'done');
+    const sharedFolder = this.files.folder(project);
     return {
       projectId: project.id,
       title: project.title,
       brief: project.brief ?? null,
-      currentMilestone: current?.milestone ?? null,
-      plan: project.plan.map((step) => ({ ...step, state: step.state ?? 'planned' })),
-      decisions: project.plan
-        .filter((step) => step.note)
-        .map((step) => ({ stepId: step.id, note: step.note })),
+      sharedFolder,
+      planFile: this.files.planPath(project),
+      plan: this.files.plan(project) ?? null,
+      notes: this.files.notes(project).read(),
+      ...this.memory(source),
       todos: threads.todos,
       unreadThreads: scopedThreads(project, source)
         .filter((thread) => thread.unread)
@@ -249,6 +255,12 @@ export class ProjectReads {
       ...(project.leadStopped ? { leadStopped: true as const } : {}),
       ...(project.done ? { done: project.done } : {}),
     };
+  }
+
+  /* The file is named so the lead can tell the user where their memory is kept. */
+  private memory(lead: string) {
+    const memory = this.files.memory(this.sessions.get(lead)?.cwd);
+    return memory ? { memory: memory.read(), memoryFile: memory.path } : { memory: [] };
   }
 
   openTodos(project: Project): Omit<ProjectTodo, 'notified'>[] {

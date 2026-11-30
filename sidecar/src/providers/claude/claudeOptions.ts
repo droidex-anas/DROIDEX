@@ -11,7 +11,7 @@ import {
   claudePermissionMode,
 } from './claudePermissions.js';
 import { claudeCanvasHook } from './claudeCanvasHook.js';
-import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
+import { sessionGuidance } from '../../sessionGuidance.js';
 
 export function sessionOptions(
   input: ClaudeSessionInput,
@@ -21,6 +21,7 @@ export function sessionOptions(
   getAutonomy: () => Autonomy,
 ): Options {
   const effort = claudeEffort(input.reasoningEffort);
+  const guidance = sessionGuidance(input.sessionPurpose, input.leadsProject);
   return {
     abortController,
     cwd: input.cwd,
@@ -39,7 +40,7 @@ export function sessionOptions(
     systemPrompt: {
       type: 'preset',
       preset: 'claude_code',
-      ...(input.sessionPurpose === 'design' ? { append: DESIGN_SESSION_GUIDANCE } : {}),
+      ...(guidance ? { append: guidance } : {}),
     },
     // 'project' is what loads the repository's CLAUDE.md.
     settingSources: ['user', 'project', 'local'],

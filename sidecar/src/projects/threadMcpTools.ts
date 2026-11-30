@@ -1,9 +1,10 @@
-import { tool } from '@factory/droid-sdk';
+import { tool } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { threadSpawnTool } from './threadSpawnTool.js';
 import { autonomySchema, jsonResult, reasoningSchema, safeTool } from '../mcpToolUtils.js';
 import { requireProjectService } from './service.js';
 import { PROJECT_LEAD_GUIDE } from './projectLeadGuide.js';
+import { FACT_CHARS } from './factList.js';
 import { LEDGER_LIMITS } from './store.js';
 
 const threadId = z
@@ -42,10 +43,11 @@ const doneInput = z.object({
     .describe("What the project achieved, in one or two sentences in the user's words."),
 });
 
-const planInput = z.object({
+const briefInput = z.object({
   brief: z
     .string()
     .trim()
+    .min(1)
     .max(LEDGER_LIMITS.brief)
     .optional()
     .describe(
@@ -58,47 +60,8 @@ const planInput = z.object({
     .max(LEDGER_LIMITS.title)
     .optional()
     .describe(
-      "The project's name: a few words for its goal, never the user's opening prompt. Set it with the first plan; it names this chat too.",
+      "The project's name: a few words for its goal, never the user's opening prompt. It names this chat too.",
     ),
-  steps: z
-    .array(
-      z.object({
-        id: z
-          .string()
-          .min(1)
-          .max(200)
-          .optional()
-          .describe('Step id; a new id creates a step. Retain it when renaming or reordering.'),
-        title: z
-          .string()
-          .trim()
-          .min(1)
-          .max(LEDGER_LIMITS.stepTitle)
-          .describe("One concrete piece of work, in the user's words."),
-        milestone: z
-          .string()
-          .trim()
-          .max(LEDGER_LIMITS.stepMilestone)
-          .optional()
-          .describe('Optional heading for a run of steps.'),
-        state: z
-          .enum(['planned', 'doing', 'review', 'done', 'blocked'])
-          .optional()
-          .describe(
-            "Your assessment of progress, independent of the linked thread's runtime state.",
-          ),
-        threadId: threadId
-          .optional()
-          .describe('Id of a thread of this chat that carries the step.'),
-        note: z
-          .string()
-          .trim()
-          .max(LEDGER_LIMITS.stepNote)
-          .optional()
-          .describe('What finishing it means, or what it waits on.'),
-      }),
-    )
-    .max(LEDGER_LIMITS.planSteps),
 });
 
 const readInput = z.object({
@@ -152,6 +115,31 @@ const todoInput = z.object({
     ),
 });
 
+const fact = z
+  .string()
+  .trim()
+  .min(1)
+  .max(FACT_CHARS)
+  .describe(
+    'One fact on one line, with the exact command, path or name. A fact, never an instruction; no progress, no secrets.',
+  );
+
+const factInput = z.object({ text: fact });
+
+const factIdInput = z.object({ id: z.string().min(1).max(200) });
+
+const memoryInput = z.object({
+  text: fact,
+  evidence: z
+    .string()
+    .trim()
+    .min(1)
+    .max(160)
+    .describe(
+      "What shows it holds: the user's own words, a check that passed, a review that accepted it, a commit.",
+    ),
+});
+
 const DELIVERY_NOTES = {
   steered: 'Steered into its running turn.',
   interrupt: 'Stopped its turn; your message runs next.',
@@ -177,7 +165,7 @@ export function threadTools(appSessionId: () => string) {
     ),
     tool(
       'project_read',
-      'Recover the agreed brief, current milestone, plan, decisions, open to-dos, unread and relevant threads. First call after restart or compaction. Starts no work; clears nothing.',
+      "Read where the project stands: memory (what earlier projects recorded about this workspace), notes (what this project's agents left each other), the agreed brief, planFile and the PLAN.md text when it exists, open to-dos, unread and relevant threads, and sharedFolder, where threads keep their handoff files. First call of a project, and after restart or compaction. Starts no work; clears nothing.",
       {},
       safeTool(async () => {
         const projects = await requireProjectService();
@@ -203,7 +191,7 @@ export function threadTools(appSessionId: () => string) {
     ),
     tool(
       'thread_approve',
-      'Allow once or deny a controlled thread request within your own autonomy. Otherwise ask the user. Held projects must resume first. Returns the state after; an optional note queues instructions.',
+      'Allow once or deny a controlled thread request within your own autonomy. Otherwise ask the user. Held projects must resume first. Returns the state after. An allow needs no note; pass one only to deny with a reason or change what the thread should do.',
       {
         threadId,
         requestId: z.string().min(1).max(200),
@@ -277,6 +265,44 @@ export function threadTools(appSessionId: () => string) {
         return jsonResult({ ok: true, id });
       }),
     ),
+    tool(
+      'note_add',
+      "Leave this project's other agents one fact that saves them work: how to run or read the tests, a set-up step, a trap in the code or the tools, how the user wants work done. Every thread is handed the notes when it starts. Any conversation of a project may add one. Refuses a repeat, and refuses when the notes are full.",
+      factInput.shape,
+      safeTool(async ({ text }: z.infer<typeof factInput>) => {
+        const projects = await requireProjectService();
+        return jsonResult({ ok: true, note: projects.addNote(appSessionId(), text) });
+      }),
+    ),
+    tool(
+      'note_remove',
+      'Lead only: remove a team note that is wrong or no longer needed, by its id from project_read.',
+      factIdInput.shape,
+      safeTool(async ({ id }: z.infer<typeof factIdInput>) => {
+        const projects = await requireProjectService();
+        projects.removeNote(appSessionId(), id);
+        return jsonResult({ ok: true, id });
+      }),
+    ),
+    tool(
+      'memory_add',
+      "Lead only: keep one fact about this workspace for every later project in it; its lead and its threads start with it. Keep only what is evidenced, will still matter after this project, is costly to find again and is not already in the repository's own instructions. Refuses a repeat, and refuses when memory is full: remove a weaker entry first.",
+      memoryInput.shape,
+      safeTool(async ({ text, evidence }: z.infer<typeof memoryInput>) => {
+        const projects = await requireProjectService();
+        return jsonResult({ ok: true, memory: projects.remember(appSessionId(), text, evidence) });
+      }),
+    ),
+    tool(
+      'memory_remove',
+      'Lead only: remove a memory entry that is wrong, out of date or worth less than what replaces it, by its id from project_read.',
+      factIdInput.shape,
+      safeTool(async ({ id }: z.infer<typeof factIdInput>) => {
+        const projects = await requireProjectService();
+        projects.forget(appSessionId(), id);
+        return jsonResult({ ok: true, id });
+      }),
+    ),
     threadSpawnTool(appSessionId),
     tool(
       'thread_send',
@@ -308,21 +334,13 @@ export function threadTools(appSessionId: () => string) {
       }),
     ),
     tool(
-      'plan_set',
-      "Replace the lead's plan (at most 60 steps) and optionally its agreed brief and title. Step ids stay stable; retain id when renaming. You own step states: planned, doing, review, done, blocked. A first nonempty plan creates a project. Starts no work.",
-      planInput.shape,
-      safeTool(async (input: z.infer<typeof planInput>) => {
+      'project_brief',
+      "Set the project's agreed brief and optionally its title; pass at least one. A first call creates a project. Starts no work.",
+      briefInput.shape,
+      safeTool(async (input: z.infer<typeof briefInput>) => {
         const projects = await requireProjectService();
-        const stepCount = await projects.setPlan(
-          appSessionId(),
-          input.steps.map(({ threadId, ...step }) => ({
-            ...step,
-            ...(threadId ? { threadAppSessionId: threadId } : {}),
-          })),
-          input.title,
-          input.brief,
-        );
-        return jsonResult({ ok: true, stepCount });
+        await projects.setBrief(appSessionId(), input.title, input.brief);
+        return jsonResult({ ok: true });
       }),
     ),
     tool(
@@ -337,7 +355,7 @@ export function threadTools(appSessionId: () => string) {
     ),
     tool(
       'thread_read',
-      "Read a controlled thread's final replies and clear unread. full: true reads the latest settled final reply from its transcript without truncation. Returns its question, settings, state, pending approval id and summary, rate-limit reset time, wait reason, queue position, runtimeLoad (live: in use, running or starting; limit: automatic runtime limit) and queued message count. Starts no work, even when full or held. Do not poll.",
+      "Read a controlled thread's final replies and clear unread. full: true reads the latest settled final reply from its transcript without truncation. Returns handoffFile (the file in the project's shared folder where the thread keeps its work) once it exists, its question, settings, state, pending approval id and summary, rate-limit reset time, wait reason, queue position, runtimeLoad (live: in use, running or starting; limit: automatic runtime limit) and queued message count. Starts no work, even when full or held. Do not poll.",
       readInput.shape,
       safeTool(async (input: z.infer<typeof readInput>) => {
         const projects = await requireProjectService();

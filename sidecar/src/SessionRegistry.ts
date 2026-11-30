@@ -59,6 +59,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   private ordinaryHistoricalSummaries = new Map<string, SessionSummary>();
   private historicalPatches = new Map<string, Partial<SessionSummary>>();
   private hiddenHistoricalProviderSessionIds = new Set<string>();
+  private readonly unownedProjectThreads = new Map<string, SessionSummary>();
   private historicalRevision: number | undefined;
   private historicalLoaded = false;
 
@@ -161,8 +162,11 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   async updateStoredSummary(
     id: string,
     patch: SessionSummaryPatch,
+    options: { claimProjectThread?: boolean } = {},
   ): Promise<SessionSummary | undefined> {
-    const current = this.resolveCanonicalSummary(id);
+    const current =
+      this.resolveCanonicalSummary(id) ??
+      (options.claimProjectThread ? this.unownedProjectThreads.get(id) : undefined);
     if (!current || this.sessions.has(current.appSessionId)) return undefined;
     const updated = this.withPatch(current, patch, false);
     // Durable before it is published: a closed chat has no live session to
@@ -350,6 +354,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
 
     const { patches, hiddenProviderSessionIds } =
       this.dependencies.history.summaryPatchesAndHidden();
+    this.unownedProjectThreads.clear();
     const ordinarySummaries = new Map<string, SessionSummary>();
     this.mergeHistoricalSummaries(
       ordinarySummaries,
@@ -384,6 +389,12 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       const summary = applyCachedSummary(historical.summary, patches);
       const providerSessionId = summary.providerSessionId ?? summary.appSessionId;
       if (hiddenProviderSessionIds.has(providerSessionId)) continue;
+      // Another profile's project thread: Droid's shared session store shows
+      // its file here, and no row of this profile's history claims it.
+      if (summary.projectThread && !patches.has(providerSessionId)) {
+        this.unownedProjectThreads.set(summary.appSessionId, summary);
+        continue;
+      }
 
       target.set(summary.appSessionId, summary);
     }
@@ -457,6 +468,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
 
   private cacheHistoricalSummary(summary: SessionSummary): void {
     const cached = copySummary(summary);
+    this.unownedProjectThreads.delete(cached.appSessionId);
     this.historicalSummaries.set(cached.appSessionId, cached);
     if (cached.sessionPurpose !== 'mission-control') {
       this.ordinaryHistoricalSummaries.set(cached.appSessionId, cached);

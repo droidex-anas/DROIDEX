@@ -1,21 +1,18 @@
 import {
   AutonomyLevel,
-  ContextBreakdownResultSchema,
   DroidClient,
   DroidInteractionMode,
-  DroidSession,
   ReasoningEffort as SdkReasoningEffort,
   SessionNotFoundError,
-  type AskUserHandler,
+  type ClientAskUserHandler,
+  type ClientPermissionHandler,
   type DecompSessionType,
   type DroidStreamEvent,
   type InitializeSessionRequestParams,
   type LoadSessionRequestParams,
   type McpServerConfig,
   type MessageOptions,
-  type MissionFeature,
-  type PermissionHandler,
-} from '@factory/droid-sdk';
+} from '@factory/droid-sdk/node';
 import { childEnv } from './childEnv.js';
 import type {
   DroidProfile,
@@ -26,17 +23,21 @@ import type {
 import { droidHome } from './droidProfiles.js';
 import { createDroidTransport, type ConnectableDroidTransport } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
-import { sessionOrganizationId } from './history.js';
+import { PROJECT_THREAD_TAG, sessionOrganizationId } from './history.js';
 import { DroidTurn } from './DroidTurn.js';
-
+import {
+  RuntimeDroidSession,
+  successResult,
+  type FactorySession,
+  type RuntimeSessionInit,
+} from './DroidRuntimeSession.js';
 import type { SteerOutcome } from './providers/session.js';
 
-const EXEC_ARGS = ['exec', '--input-format', 'stream-jsonrpc', '--output-format', 'stream-jsonrpc'];
 const ignoreError = (): void => undefined;
 
 export interface RuntimeHandlers {
-  permissionHandler?: PermissionHandler;
-  askUserHandler?: AskUserHandler;
+  permissionHandler?: ClientPermissionHandler;
+  askUserHandler?: ClientAskUserHandler;
   mcpServers?: McpServerConfig[];
   cwd?: string;
   /** Process-native context, never part of a user message. */
@@ -47,6 +48,10 @@ export interface RuntimeHandlers {
 export interface CreateRuntimeSessionOptions extends RuntimeHandlers {
   cwd: string;
   interactionMode: SessionInteractionMode;
+  /** Appended to Droid's own system prompt and kept with the session, so loads and compactions restore it. */
+  systemPrompt?: string;
+  /** A project's thread, tagged so no other DROIDEX profile lists it as a chat. */
+  projectThread?: boolean;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
   compactionModel?: string;
@@ -63,68 +68,13 @@ export interface CreateRuntimeSessionOptions extends RuntimeHandlers {
   validatorReasoningEffort?: ReasoningEffort;
 }
 
-// The part of a Droid session's init result DROIDEX reads back.
-export interface SessionInitResult {
-  cwd?: string | undefined;
-  session?:
-    | {
-        decompSessionType?: unknown;
-        decompMissionId?: unknown;
-        cwd?: unknown;
-        title?: unknown;
-        sessionTitle?: unknown;
-        [key: string]: unknown;
-      }
-    | undefined;
-  settings?:
-    | {
-        modelId?: string | undefined;
-        reasoningEffort?: string | undefined;
-        compactionModel?: string | undefined;
-        compactionTokenLimit?: number | undefined;
-        compactionTokenLimitPerModel?: Record<string, number> | undefined;
-        interactionMode?: string | undefined;
-        autonomyLevel?: string | undefined;
-      }
-    | undefined;
-  mission?: { state?: string | undefined; features?: MissionFeature[] | undefined } | undefined;
-}
+export type { FactorySession, SessionInitResult } from './DroidRuntimeSession.js';
 
 export interface RuntimeStatus {
   mode: 'cli_auth';
   droidPath: string;
   apiKeyConfigured: boolean;
 }
-
-type FactorySessionMethods = Pick<
-  DroidSession,
-  | 'sessionId'
-  | 'initResult'
-  | 'interrupt'
-  | 'updateSettings'
-  | 'enterSpecMode'
-  | 'compactSession'
-  | 'close'
-  | 'onNotification'
-  | 'getContextStats'
-  | 'forkSession'
-  | 'renameSession'
-  | 'executeRewind'
-  | 'listSkills'
-  | 'listMcpServers'
-  | 'listMcpTools'
-  | 'addMcpServer'
-  | 'removeMcpServer'
-  | 'toggleMcpServer'
-  | 'authenticateMcpServer'
->;
-
-export type FactorySession = FactorySessionMethods & {
-  stream(
-    prompt: string,
-    options: MessageOptions & { includePartialMessages: true },
-  ): AsyncGenerator<DroidStreamEvent, void, undefined>;
-};
 
 export interface FactoryRuntime {
   connect(apiKey?: string): void;
@@ -192,14 +142,21 @@ export class DroidRuntime implements FactoryRuntime {
     this.turnExits.set(session, exit);
     let result: DroidStreamEvent | undefined;
     try {
-      for await (const event of session.stream(prompt, { ...options, abortSignal: exit.signal })) {
-        turn.observeMainEvent(event);
-        if (event.type === 'result') result = event;
-        else yield event;
-        // Called once for every SDK event, in order, since it counts idles. At
-        // the idle of a loop the SDK would wait on for good, the tail takes over:
-        // it holds every notice after that idle and settles the turn.
-        if (turn.consumeIdleEndsOpenLoop(event)) break;
+      try {
+        for await (const event of session.stream(prompt, {
+          ...options,
+          abortSignal: exit.signal,
+        })) {
+          turn.observeMainEvent(event);
+          if (event.type === 'result') result = event;
+          else yield event;
+          // Called once for every SDK event, in order, since it counts idles. At
+          // the idle of a loop the SDK would wait on for good, the tail takes over:
+          // it holds every notice after that idle and settles the turn.
+          if (turn.consumeIdleEndsOpenLoop(event)) break;
+        }
+      } catch (error) {
+        if (!turn.isStopped || exit.signal.aborted) throw error;
       }
       yield* turn.streamTail();
       exit.signal.throwIfAborted();
@@ -233,22 +190,9 @@ export class DroidRuntime implements FactoryRuntime {
 
   async readContextBreakdown(session: FactorySession): Promise<unknown> {
     try {
-      const exposed = session as unknown as { getContextBreakdown?: () => Promise<unknown> };
-      if (typeof exposed.getContextBreakdown === 'function')
-        return await exposed.getContextBreakdown();
-
-      const client = (
-        session as unknown as {
-          _client?: {
-            _sessionRpcWithoutParams?: (method: string, schema: unknown) => Promise<unknown>;
-          };
-        }
-      )._client;
-      if (!client?._sessionRpcWithoutParams) return undefined;
-      return await client._sessionRpcWithoutParams(
-        'droid.get_context_breakdown',
-        ContextBreakdownResultSchema,
-      );
+      const client = this.processes.get(session)?.client;
+      if (!client) return undefined;
+      return successResult(await client.getContextBreakdown());
     } catch {
       return undefined;
     }
@@ -267,15 +211,26 @@ export class DroidRuntime implements FactoryRuntime {
     this.processes.get(session)?.transport.onError(listener);
   }
 
-  async createSession(options: CreateRuntimeSessionOptions): Promise<DroidSession> {
+  async createSession(options: CreateRuntimeSessionOptions): Promise<FactorySession> {
     const { client, transport } = await this.createClient(options.cwd, options);
 
     // Built inside the try: a level the SDK cannot represent throws here, and
     // the process that just started must go with it.
     try {
       const params = createInitializeSessionParams(options);
-      const init = await client.initializeSession(params);
-      const session = new DroidSession(client, init.sessionId, init);
+      const init = successResult<RuntimeSessionInit & { sessionId: string }>(
+        await client.initializeSession(params),
+      );
+      const session = new RuntimeDroidSession(
+        client,
+        init.sessionId,
+        init,
+        { sessionId: init.sessionId },
+        options.cwd,
+        () => {
+          this.stopTurn(session);
+        },
+      );
       this.own(session, transport, client, options.droidProfile);
       return session;
     } catch (err) {
@@ -284,13 +239,15 @@ export class DroidRuntime implements FactoryRuntime {
     }
   }
 
-  async loadSession(sessionId: string, handlers: RuntimeHandlers = {}): Promise<DroidSession> {
+  async loadSession(sessionId: string, handlers: RuntimeHandlers = {}): Promise<FactorySession> {
     const { client, transport } = await this.createClient(handlers.cwd, handlers);
     const params: LoadSessionRequestParams = { sessionId };
     if (handlers.mcpServers?.length) params.mcpServers = handlers.mcpServers;
     try {
-      const init = await client.loadSession(params);
-      const session = new DroidSession(client, sessionId, init);
+      const init = successResult<RuntimeSessionInit>(await client.loadSession(params));
+      const session = new RuntimeDroidSession(client, sessionId, init, params, handlers.cwd, () => {
+        this.stopTurn(session);
+      });
       this.own(session, transport, client, handlers.droidProfile);
       return session;
     } catch (err) {
@@ -300,7 +257,7 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   private own(
-    session: DroidSession,
+    session: FactorySession,
     transport: ConnectableDroidTransport,
     client: DroidClient,
     droidProfile?: DroidProfile,
@@ -312,9 +269,6 @@ export class DroidRuntime implements FactoryRuntime {
       this.turnExits.get(session)?.abort(error);
       this.stopTurn(session);
     });
-    session.addCleanup(() => {
-      this.stopTurn(session);
-    });
   }
 
   private async createClient(
@@ -324,19 +278,25 @@ export class DroidRuntime implements FactoryRuntime {
     // Droid's exec subcommand owns this option; its top-level equivalent is
     // not applied to sessions initialized through stream-jsonrpc.
     const args = handlers.systemPromptAppend
-      ? [EXEC_ARGS[0], '--append-system-prompt', handlers.systemPromptAppend, ...EXEC_ARGS.slice(1)]
-      : EXEC_ARGS;
+      ? ['--append-system-prompt', handlers.systemPromptAppend]
+      : [];
     const { execPath, execArgs } = buildDroidInvocation(args);
     const transport = createDroidTransport({
-      execPath,
-      execArgs,
+      droidExecPath: execPath,
+      droidExecExtraArgs: execArgs,
       cwd,
       env: this.env(handlers.droidProfile),
     });
     await transport.connect();
     const client = new DroidClient({ transport });
-    if (handlers.permissionHandler) client.setPermissionHandler(handlers.permissionHandler);
-    if (handlers.askUserHandler) client.setAskUserHandler(handlers.askUserHandler);
+    if (handlers.permissionHandler) {
+      const handler = handlers.permissionHandler;
+      client.setPermissionHandler((event) => handler(event.params));
+    }
+    if (handlers.askUserHandler) {
+      const handler = handlers.askUserHandler;
+      client.setAskUserHandler((event) => handler(event.params));
+    }
     return { client, transport };
   }
 
@@ -379,6 +339,8 @@ export function createInitializeSessionParams(
     tags: tagsFor(options),
   };
 
+  if (options.systemPrompt)
+    params.systemPrompt = { type: 'preset', preset: 'droid', append: options.systemPrompt };
   if (options.modelId) params.modelId = options.modelId;
   if (options.reasoningEffort)
     params.reasoningEffort = factoryReasoningEffort(options.reasoningEffort);
@@ -402,7 +364,7 @@ export function createInitializeSessionParams(
 
 export function mapInteractionMode(mode: SessionInteractionMode): DroidInteractionMode {
   if (mode === 'spec') return DroidInteractionMode.Spec;
-  if (mode === 'agi') return DroidInteractionMode.AGI;
+  if (mode === 'agi') return DroidInteractionMode.Mission;
   return DroidInteractionMode.Auto;
 }
 
@@ -448,6 +410,7 @@ function tagsFor(options: CreateRuntimeSessionOptions): InitializeSessionRequest
   return [
     { name: 'droid-control', metadata: { source: 'droid-control' } },
     { name: 'kind', metadata: { kind } },
+    ...(options.projectThread ? [{ name: PROJECT_THREAD_TAG }] : []),
     ...(options.missionId
       ? [{ name: 'missionId', metadata: { missionId: options.missionId } }]
       : []),

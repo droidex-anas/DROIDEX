@@ -919,9 +919,11 @@ export default function PromptInput({
   // Autonomy snapshot for a session this composer would create: the draft
   // override when the user picked one, otherwise the persisted app default.
   // Design chats always start at High, so iterating on a canvas never stops
-  // to ask permission.
+  // to ask permission. A project starts at High unless the user picked a
+  // level, because a lead's threads cannot exceed the lead's autonomy.
   const designComposer = state.designComposer;
-  const draftAutonomy: Autonomy = designComposer
+  const startsAtHigh = designComposer || (projectDraft && state.draftAutonomy === null);
+  const draftAutonomy: Autonomy = startsAtHigh
     ? 'high'
     : (state.draftAutonomy ?? state.defaultAutonomy);
   // The Design composer keeps only the autonomy control of a chat that is

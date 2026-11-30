@@ -1,6 +1,5 @@
 import type {
   ThreadInput,
-  ProjectStep,
   ProjectDone,
   ProjectTodo as ProjectTodoContract,
   DroidProfile,
@@ -46,8 +45,6 @@ interface ThreadWorkspaceChoice {
 export type ThreadSpawnInput = Omit<ThreadInput, 'cwd' | 'provider' | 'autonomy' | 'droidProfile'> &
   Partial<Pick<ThreadInput, 'provider' | 'autonomy'>> &
   ThreadWorkspaceChoice & {
-    /** The plan step this thread carries, by its number or exact title. */
-    step?: string;
     profile?: 'main' | DroidProfile;
   };
 
@@ -128,13 +125,12 @@ export interface Project {
   wakePending?: 'team-idle' | 'resume';
   /** When it began. Projects from before this was kept show their lead's start. */
   startedAt?: number;
+  /** Time its conversations have spent mid-turn, up to the last settled stretch. */
+  workedMs?: number;
   /** Set when the lead marks the goal achieved; new work clears it. */
   done?: ProjectDone;
   launching: number;
   brief?: string;
-  /** Largest assigned plan id, retained when steps are removed. */
-  lastStepId?: number;
-  plan: ProjectStep[];
   todos: ProjectTodo[];
   threads: ProjectThreadRecord[];
   pending: ThreadMessage[];

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { SessionSummary, ThreadInput } from '@droidex/protocol';
 import type { ProjectPort } from './sessions.js';
+import type { ProjectFiles } from './projectFiles.js';
 import type { ProjectWakeQueue } from './ProjectWakeQueue.js';
 import type { Project, ProjectThreadRecord } from './types.js';
 import {
   checkWithinAutonomy,
-  THREAD_BRIEF,
+  threadBrief,
   threadPrompt,
   type ThreadCheckout,
 } from './threadStart.js';
@@ -34,6 +35,7 @@ export class ThreadLaunches {
       replyId?: string,
       leadAlert?: boolean,
     ) => void,
+    private readonly files: ProjectFiles,
   ) {}
 
   loaded(thread: ProjectThreadRecord): void {
@@ -100,7 +102,13 @@ export class ThreadLaunches {
     try {
       await this.persist(project);
       if (!isCurrent()) throw new Error('Project launch was cancelled.');
-      const prompt = `${THREAD_BRIEF}\n\nTask:\n${threadPrompt(input.prompt, workspace)}`;
+      const brief = threadBrief(
+        this.files.folder(project),
+        this.files.handoffPath(project, thread),
+        this.files.notes(project),
+        this.files.memory(input.cwd),
+      );
+      const prompt = `${brief}\n\nTask:\n${threadPrompt(input.prompt, workspace)}`;
       const bound = this.sessions.get(thread.appSessionId);
       if (bound?.providerSessionId) {
         checkWithinAutonomy(this.requireSession(owner), input.autonomy);
@@ -133,6 +141,7 @@ export class ThreadLaunches {
         },
         undefined,
         thread.appSessionId,
+        'thread',
       );
       if (session === null) {
         this.commit(owner, project);
@@ -176,7 +185,7 @@ export class ThreadLaunches {
     if (!project.threads.includes(thread)) project.threads.push(thread);
     this.membership.set(thread.appSessionId, project);
     if (thread.ownerAppSessionId) this.commit(thread.ownerAppSessionId, project);
-    // Name it before its first turn, so its own plan_set title wins.
+    // Name it before its first turn; the provider may otherwise title it from the opening prompt.
     await this.sessions.rename(thread.appSessionId, thread.title).catch((error: unknown) => {
       console.warn(`Could not name project thread ${thread.appSessionId}:`, error);
     });

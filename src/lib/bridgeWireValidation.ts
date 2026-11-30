@@ -441,6 +441,7 @@ function isSessionSummary(value: unknown): boolean {
     isOptionalString(value.interruptReason) &&
     isOptionalString(value.resumeId) &&
     isOptionalCanvasTools(value.canvasTools) &&
+    (value.projectThread === undefined || value.projectThread === true) &&
     (value.droidProfile === undefined ||
       (value.provider === 'droid' && isDroidProfile(value.droidProfile))) &&
     isOptionalBoolean(value.fastMode) &&

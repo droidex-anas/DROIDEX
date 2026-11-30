@@ -31,6 +31,7 @@ delete process.env.DROIDEX_USER_DATA_DIR;
 
 const {
   HistoryIndex,
+  PROJECT_THREAD_TAG,
   SESSION_INDEX_FILENAME,
   createHistorySessionFileCache,
   loadSessionTranscriptWindow,
@@ -85,6 +86,18 @@ test('files created, rewritten, given settings, or deleted between scans show in
 
   unlinkSync(join(home, '.factory', 'sessions', `${id}.jsonl`));
   assert.equal(scanned(), undefined);
+});
+
+test('a Droid session tagged as a project thread is summarised as one', () => {
+  seq += 1;
+  const id = `scan-thread-${seq}`;
+  writeSession(id, 'thread');
+  writeFileSync(
+    join(home, '.factory', 'sessions', `${id}.settings.json`),
+    JSON.stringify({ tags: [{ name: 'droid-control' }, { name: PROJECT_THREAD_TAG }] }),
+  );
+  const scanned = reconciledHistorySessions().find((row) => row.summary.appSessionId === id);
+  assert.equal(scanned?.summary.projectThread, true);
 });
 
 function sessionScanCache(t: TestContext) {

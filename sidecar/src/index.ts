@@ -8,6 +8,7 @@ import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import { importKitImage } from './canvas/kitAssets.js';
 import { KitPreviews } from './canvas/kitPreviews.js';
 import { prepareSessionFirstTurn } from './canvas/canvasSessionCreate.js';
+import { ProjectFiles } from './projects/projectFiles.js';
 import { ProjectService } from './projects/ProjectService.js';
 import { ProjectStore } from './projects/store.js';
 import { ProjectSessions } from './projects/sessions.js';
@@ -156,6 +157,11 @@ const manager = new SessionManager(
         },
         admission,
       ),
+    leadsProject: ({ appSessionId, clientRef }): boolean =>
+      (clientRef !== undefined && projectSessions.isLeadLaunch(clientRef)) ||
+      (appSessionId !== undefined && projects?.leads(appSessionId) === true),
+    startsProjectThread: (clientRef): boolean =>
+      clientRef !== undefined && projectSessions.isThreadLaunch(clientRef),
     onSessionAvailable: (appSessionId) => {
       projects?.sessionAvailable(appSessionId);
       void automationManager?.observeSessionAvailability(appSessionId).catch((error: unknown) => {
@@ -205,12 +211,16 @@ void queueUsageSessions(manager.appSessionIds());
 // Declared after the manager it wraps, and reached only from its callbacks,
 // which run long after this module has finished loading.
 const projectSessions = new ProjectSessions(manager);
+const projectFiles = new ProjectFiles(join(droidexUserDataDir(), 'project-files'));
 const projectsReady = ProjectService.open(
   projectSessions,
-  new ProjectStore(join(droidexUserDataDir(), 'projects.json')),
+  new ProjectStore(join(droidexUserDataDir(), 'projects.json'), (projectId, plan) => {
+    projectFiles.keepLegacyPlan(projectId, plan);
+  }),
   (event) => {
     server.broadcast(event);
   },
+  projectFiles,
 ).then((service) => {
   projects = service;
   if (shuttingDown) service.close();

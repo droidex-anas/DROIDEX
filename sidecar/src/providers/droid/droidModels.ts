@@ -8,7 +8,7 @@ export function requireAltDroidModel(
   modelId: string,
   profile: DroidProfile,
 ): void {
-  const models = mergeModelCatalog(session.initResult.availableModels ?? []);
+  const models = mergeModelCatalog([...(session.initResult.availableModels ?? [])]);
   if (models.some((model) => model.id === modelId)) return;
   const label = droidProfileLabel(profile);
   throw new Error(

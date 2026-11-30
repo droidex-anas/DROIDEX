@@ -1,7 +1,6 @@
 import {
   type AutonomyLevel,
   ContextStatsAccuracy,
-  dispatchNotification,
   InitializeSessionResultSchema,
   MissionSnapshotSchema,
   ReasoningEffort as SdkReasoningEffort,
@@ -9,11 +8,27 @@ import {
   type DroidStreamEvent,
   type MessageOptions,
   type MissionFeature,
-  type NotificationCallback,
-  type NotificationFilter,
-  type NotificationListener,
   type UpdateSessionSettingsRequestParams,
-} from '@factory/droid-sdk';
+} from '@factory/droid-sdk/node';
+
+type NotificationCallback = (notification: Record<string, unknown>) => void;
+interface NotificationFilter {
+  type?: string;
+}
+interface NotificationListener {
+  callback: NotificationCallback;
+  filter?: NotificationFilter;
+}
+
+function dispatchNotification(
+  note: Record<string, unknown>,
+  listeners: ReadonlySet<NotificationListener>,
+): void {
+  for (const listener of listeners) {
+    if (listener.filter?.type && listener.filter.type !== note.type) continue;
+    listener.callback(note);
+  }
+}
 
 import type { Autonomy, ReasoningEffort } from '@droidex/protocol';
 import { mapAutonomy } from '../DroidRuntime.js';
@@ -555,7 +570,7 @@ function buildInitResult(
   const settings = init.settings ?? {};
   return InitializeSessionResultSchema.parse({
     sessionId,
-    session: {},
+    session: { messages: [] },
     settings: {
       modelId: settings.modelId ?? 'model-default',
       reasoningEffort: settings.reasoningEffort ?? SdkReasoningEffort.Medium,
@@ -582,15 +597,13 @@ export function successfulResultEvent(sessionId: string): DroidResultMessage {
     type: 'result',
     sessionId,
     durationMs: 0,
-    numTurns: 1,
-    result: '',
     tokenUsage: null,
     messages: [],
     text: '',
     turnCount: 1,
     success: true,
+    interrupted: false,
     subtype: 'success',
-    isError: false,
     error: null,
   };
 }

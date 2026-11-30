@@ -197,6 +197,10 @@ export interface SessionSummary {
   // `thread/start`, so a Codex session records which: 'none' is a thread started
   // without them, which no resume can add.
   canvasTools?: 'at_start' | 'none';
+  // A project started this Droid session as one of its threads, which the
+  // session's own tags record. Droid keeps every DROIDEX profile's sessions in
+  // one place, so history lists a thread only in the profile that started it.
+  projectThread?: true;
   sessionPurpose: SessionPurpose;
   interactionMode: SessionInteractionMode;
   role: 'primary' | 'user';

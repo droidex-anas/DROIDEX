@@ -1,4 +1,4 @@
-import { createSdkMcpServer } from '@factory/droid-sdk';
+import { createSdkMcpServer } from '@factory/droid-sdk/node';
 import { createAutomationMcpTools } from './automationMcpTools.js';
 import { AUTOMATION_MCP_SERVER_NAME } from './permissionPolicy.js';
 

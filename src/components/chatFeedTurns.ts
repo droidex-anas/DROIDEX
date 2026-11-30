@@ -14,6 +14,7 @@ import {
   type FeedItem,
 } from './chatFeed';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
+import { threadReports } from '../features/projects/threadNotices';
 import { isThreadSpawnCall } from '../features/projects/threadToolNames';
 
 function isTurnBoundary(item: FeedItem): boolean {
@@ -57,7 +58,13 @@ export function promptAnchorsFromItems(items: FeedItem[]): ConversationAnchor[] 
   for (const it of items) {
     if (it.type !== 'message') continue;
     if (it.event.author === 'user') {
-      out.push({ id: it.key, label: turnLabel(it.event.text) });
+      // What threads report arrives as a prompt; its tick names who spoke, not
+      // the notice the report was wrapped in.
+      const reports = threadReports(it.event.text);
+      const label = reports
+        ? reports.map((report) => report.lead).join(', ')
+        : turnLabel(it.event.text);
+      out.push({ id: it.key, label });
       continue;
     }
     const current = out.at(-1);

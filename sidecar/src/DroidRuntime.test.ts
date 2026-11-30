@@ -4,10 +4,11 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DroidRuntime, createInitializeSessionParams } from './DroidRuntime.js';
-import { HistoryIndex } from './history.js';
+import { HistoryIndex, PROJECT_THREAD_TAG } from './history.js';
 import { FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 import { DroidProviderSession } from './providers/droid/DroidProviderSession.js';
 import type { DroidStreamEvent } from '@factory/droid-sdk';
+import { ReasoningEffort } from '@factory/droid-sdk/node';
 
 // Answers every request the way Droid answers load_session for a session it
 // will not open.
@@ -34,13 +35,19 @@ const notify = (notification) => write({
 });
 const state = (newState) => notify({ type: 'droid_working_state_changed', newState });
 const text = (textDelta) => notify({ type: 'assistant_text_delta', messageId: 'answer', blockIndex: 0, textDelta });
-const usage = (inputTokens, outputTokens) => notify({
-  type: 'session_token_usage_changed', sessionId: 'steer-session', tokenUsage: {
-    inputTokens, outputTokens, cacheReadTokens: 0, cacheCreationTokens: 0, thinkingTokens: 0,
-  },
-});
+const usage = (inputTokens, outputTokens) => {
+  latestUsage = { inputTokens, outputTokens, cacheReadTokens: 0, cacheCreationTokens: 0, thinkingTokens: 0 };
+  notify({ type: 'session_token_usage_changed', sessionId: 'steer-session', tokenUsage: latestUsage });
+};
 let heldMessage;
 let heldReply;
+let mainTurnId;
+let holdCompletionForReply = false;
+let latestUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, thinkingTokens: 0 };
+const completeTurn = (reason = 'completed') => {
+  if (!mainTurnId || (reason === 'completed' && holdCompletionForReply)) return;
+  notify({ type: 'agent_turn_completed', reason, turnId: mainTurnId, tokenUsage: latestUsage, durationMs: 1 });
+};
 const deliver = ({ messageId, prompt }) => {
   const message = () => notify({
     type: 'create_message',
@@ -52,6 +59,7 @@ const deliver = ({ messageId, prompt }) => {
   // Droid can show the message while still idle, a moment before its reply
   // loop starts.
   if (prompt === 'idle-gap') {
+    holdCompletionForReply = true;
     message();
     setTimeout(() => deliver({ messageId: 'shown', prompt: 'reply' }), 50);
     return;
@@ -61,6 +69,10 @@ const deliver = ({ messageId, prompt }) => {
   notify({ type: 'tool_result', messageId: 'tool-message', toolUseId: 'task', content: 'done', isError: false });
   text('tail');
   usage(20, 10);
+  if (prompt === 'reply') {
+    holdCompletionForReply = false;
+    completeTurn();
+  }
 };
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const request = JSON.parse(line);
@@ -70,16 +82,18 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   };
   const reply = (result) => write({ ...envelope, result });
   if (request.method === 'droid.initialize_session') {
-    reply({ sessionId: 'steer-session', session: {}, settings: { modelId: 'test-model', reasoningEffort: 'medium' } });
+    reply({ sessionId: 'steer-session', session: { messages: [] }, settings: { modelId: 'test-model', reasoningEffort: 'medium' } });
   } else if (request.method === 'droid.add_user_message') {
     const { text: prompt, messageId } = request.params;
-    if (request.params.queuePlacement !== undefined) throw new Error('steer must use default queue placement');
+    if (request.params.queuePlacement !== 'end_of_turn') throw new Error('steer must use the SDK end-of-turn default');
     if (prompt === 'reject') {
       state('idle');
       write({ ...envelope, error: { code: -32603, message: 'steer rejected' } });
+      completeTurn();
       return;
     }
-    if (!messageId) {
+    if (!messageId?.startsWith('droidex-steer-')) {
+      mainTurnId = messageId;
       reply({});
       state('streaming_assistant_message');
       text('main');
@@ -102,6 +116,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     reply({});
     if (prompt === 'discard') {
       notify({ type: 'queued_messages_discarded', text: prompt });
+      completeTurn();
       return;
     }
     deliver({ messageId, prompt });
@@ -111,6 +126,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
       heldMessage = undefined;
     } else {
       state('idle');
+      if (request.params.reasoningEffort === 'low') completeTurn();
     }
     if (request.params.modelId === 'release-rpc') {
       heldReply?.({});
@@ -118,6 +134,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     }
     reply({});
   } else {
+    if (request.method === 'droid.interrupt_session' || request.method === 'droid.close_session')
+      completeTurn('cancelled');
     reply({});
   }
 });
@@ -144,7 +162,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   }) + '\\n');
   const result = launch ? {
     sessionId: request.params.sessionId ?? 'profile-' + process.pid,
-    session: {}, settings: { modelId: 'test-model', reasoningEffort: 'medium' },
+    session: { messages: [] }, settings: { modelId: 'test-model', reasoningEffort: 'medium' },
   } : {};
   process.stdout.write(JSON.stringify({ jsonrpc: request.jsonrpc,
     factoryApiVersion: request.factoryApiVersion, type: 'response', id: request.id, result }) + '\\n');
@@ -233,7 +251,7 @@ test('Droid steer preserves delivery, tail completion, and interrupt ordering', 
   const readIdle = (stream: AsyncGenerator<DroidStreamEvent>) =>
     readUntil(stream, (event) => event.type === 'working_state_changed' && event.state === 'idle');
   const finish = async (stream: AsyncGenerator<DroidStreamEvent>) => {
-    await droid.updateSettings({ modelId: 'test-model' });
+    await droid.updateSettings({ reasoningEffort: ReasoningEffort.Low });
     for await (const event of stream) events.push(event);
   };
   try {
@@ -254,8 +272,8 @@ test('Droid steer preserves delivery, tail completion, and interrupt ordering', 
         assert.equal(events.at(-1)?.type, 'result');
         const result = events.at(-1);
         assert.ok(result?.type === 'result');
-        assert.equal(result.result, 'tail');
-        assert.equal(result.numTurns, 2);
+        assert.equal(result.text, 'tail');
+        assert.equal(result.turnCount, 1);
         assert.equal(result.tokenUsage?.inputTokens, 20);
         assert.equal(result.tokenUsage?.outputTokens, 10);
         assert.equal(await runtime.steer(droid, 'after settlement', 'after settlement'), false);
@@ -305,7 +323,7 @@ test('Droid steer preserves delivery, tail completion, and interrupt ordering', 
           acknowledge();
           await stopping;
           assert.equal(await pending, true);
-          await droid.updateSettings({ modelId: 'test-model' });
+          await droid.updateSettings({ reasoningEffort: ReasoningEffort.Low });
           await tail;
           assert.equal(events.at(-1)?.type, 'result');
           await droid.updateSettings({ modelId: 'release-rpc' });
@@ -337,19 +355,21 @@ test('Droid steer preserves delivery, tail completion, and interrupt ordering', 
           else {
             // The main idle arrives before this read. The tail has no more notices.
             await readIdle(waiting);
-            const tail = waiting.next();
             if (ending === 'stop') await provider.interrupt();
             else await provider.close();
             assert.equal(await pending, false);
-            assert.equal((await tail).value?.type, 'result');
           }
-          for await (const event of waiting)
+          let settled = false;
+          for await (const event of waiting) {
+            if (event.type === 'result') settled = true;
             assert.ok(
               event.type === 'tool_call_delta' ||
                 event.type === 'token_usage_update' ||
                 event.type === 'working_state_changed' ||
                 event.type === 'result',
             );
+          }
+          assert.equal(settled, ending !== 'close');
         }
       },
     );
@@ -443,7 +463,7 @@ require('node:fs').appendFileSync(${JSON.stringify(capture)}, JSON.stringify({
         interactionMode: 'auto',
         systemPromptAppend: guidance,
       }),
-      /Session not found/,
+      /Initialize session request failed/,
     );
     await assert.rejects(
       runtime.loadSession('design-session', { cwd: dir, systemPromptAppend: guidance }),
@@ -453,7 +473,10 @@ require('node:fs').appendFileSync(${JSON.stringify(capture)}, JSON.stringify({
     assert.equal(captured.length, 2);
     for (const raw of captured) {
       const entry = JSON.parse(raw) as { args: string[]; request: Record<string, unknown> };
-      assert.deepEqual(entry.args.slice(0, 3), ['exec', '--append-system-prompt', guidance]);
+      assert.equal(entry.args[0], 'exec');
+      const appendAt = entry.args.indexOf('--append-system-prompt');
+      assert.notEqual(appendAt, -1);
+      assert.equal(entry.args[appendAt + 1], guidance);
       assert.equal(JSON.stringify(entry.request).includes(guidance), false);
     }
   } finally {
@@ -484,6 +507,35 @@ test('passes compaction settings, including the current-model sentinel, when ini
   assert.equal(sentinel.compactionModel, 'current-model');
 });
 
+test('a session system prompt is appended to the Droid preset, never replacing it', () => {
+  const params = createInitializeSessionParams({
+    cwd: '/tmp/project',
+    interactionMode: 'auto',
+    systemPrompt: 'Lead the project.',
+  });
+  assert.deepEqual(params.systemPrompt, {
+    type: 'preset',
+    preset: 'droid',
+    append: 'Lead the project.',
+  });
+  assert.equal(
+    'systemPrompt' in
+      createInitializeSessionParams({ cwd: '/tmp/project', interactionMode: 'auto' }),
+    false,
+  );
+});
+
+test('only a project thread is created with the tag that marks it as one', () => {
+  const tagNames = (projectThread: boolean) =>
+    createInitializeSessionParams({
+      cwd: '/tmp/project',
+      interactionMode: 'auto',
+      projectThread,
+    }).tags?.map((tag) => tag.name);
+  assert.deepEqual(tagNames(true), ['droid-control', 'kind', PROJECT_THREAD_TAG]);
+  assert.deepEqual(tagNames(false), ['droid-control', 'kind']);
+});
+
 test('edits-only uses native Off so commands still reach the permission callback', () => {
   for (const [autonomyLevel, expected] of [
     ['off', 'off'],
@@ -500,25 +552,8 @@ test('edits-only uses native Off so commands still reach the permission callback
   }
 });
 
-test('readContextBreakdown tries the public seam, then the private RPC, best effort', async () => {
+test('readContextBreakdown is best effort and uses no private RPC fallback', async () => {
   const session = new FakeFactorySession('backend', {}, []);
   const runtime = new DroidRuntime();
-  Reflect.set(session, 'getContextBreakdown', () => Promise.resolve({ usedTokens: 10 }));
-  assert.deepEqual(await runtime.readContextBreakdown(session), { usedTokens: 10 });
-
-  Reflect.deleteProperty(session, 'getContextBreakdown');
-  let rpcMethod = '';
-  Reflect.set(session, '_client', {
-    _sessionRpcWithoutParams: (method: string) => {
-      rpcMethod = method;
-      return Promise.resolve({ freeTokens: 90 });
-    },
-  });
-  assert.deepEqual(await runtime.readContextBreakdown(session), { freeTokens: 90 });
-  assert.equal(rpcMethod, 'droid.get_context_breakdown');
-
-  Reflect.set(session, '_client', {
-    _sessionRpcWithoutParams: () => Promise.reject(new Error('transport closed')),
-  });
   assert.equal(await runtime.readContextBreakdown(session), undefined);
 });

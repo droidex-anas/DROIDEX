@@ -5,7 +5,7 @@ import {
 import { readFactoryDefaults } from './history.js';
 import { droidHome } from './droidProfiles.js';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
-import { type McpServerConfig, type SdkMcpServer } from '@factory/droid-sdk';
+import { type McpServerConfig, type SdkMcpServer } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { foreignOwnedTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
 import { accessSync, constants } from 'node:fs';
@@ -160,7 +160,7 @@ export interface LiveSession {
   mcpServers: LocalMcpResource[];
   // Running MCP handles reused when compaction swaps the provider session.
   mcpConfigs: McpServerConfig[];
-  todoDisabledForDesign?: boolean;
+  todoDisabled?: boolean;
   compacting?: boolean; // Manual-compaction overlap guard; auto-compaction is separate.
   unsubscribe?: () => void; // Primary provider notification subscription, replaced on swap.
   catalogUnsubscribe?: () => void;
@@ -182,6 +182,10 @@ export interface SessionLifecycleDependencies {
   onScheduledCapacityChanged?: (() => void) | undefined;
   provider: (kind: ProviderKind) => Provider;
   providerDefaultModelId?: (kind: ProviderKind) => string | undefined;
+  // A lead is known by its launch before it has an identity, and by its identity after.
+  leadsProject?: (ref: { appSessionId?: string; clientRef?: string }) => boolean;
+  // A thread is known by its launch; once created, its session says so itself.
+  startsProjectThread?: (clientRef: string | undefined) => boolean;
   registry: SessionRegistry<LiveSession>;
   ensureConnected: () => void;
   whenSessionHistoryReady: () => Promise<void>;
@@ -431,6 +435,8 @@ export class SessionLifecycle {
         ...(command.droidProfile ? { droidProfile: command.droidProfile } : {}),
         cwd: runtimeCwd,
         sessionPurpose: command.sessionPurpose,
+        leadsProject: d.leadsProject?.({ clientRef: command.clientRef }),
+        projectThread: d.startsProjectThread?.(command.clientRef),
         interactionMode,
         autonomy,
         ...primary,
@@ -745,6 +751,7 @@ export class SessionLifecycle {
       const providerSession = await provider.resume(providerSessionId, {
         appSessionId,
         sessionPurpose: historical?.sessionPurpose,
+        leadsProject: d.leadsProject?.({ appSessionId }),
         ...resumeHandle(historical),
         ...(historical?.droidProfile ? { droidProfile: historical.droidProfile } : {}),
         interactions: d.interactionsFor(ref),

@@ -25,7 +25,7 @@ export interface ProjectPort {
     bind: (session: SessionSummary) => Promise<void>,
     clientRef?: string,
     appSessionId?: string,
-    start?: 'user' | 'automatic',
+    role?: LaunchRole,
   ): Promise<SessionSummary | null | undefined>;
   deliver(
     appSessionId: string,
@@ -38,6 +38,8 @@ export interface ProjectPort {
   isAsking(appSessionId: string, requestId: string): boolean;
   /** Whether the conversation is waiting on a permission request. */
   awaitingApproval(appSessionId: string): boolean;
+  /** Whether its turn is stopped on an approval or a question, rather than working. */
+  awaitingAnswer(appSessionId: string): boolean;
   pendingApproval(appSessionId: string, requestId?: string): PermissionRequest | undefined;
   approveFor(
     source: string,
@@ -67,8 +69,13 @@ export interface ProjectPort {
   ): boolean;
 }
 
+/** The user starts a project's lead. Its threads, and the sidebar chats a chat
+    spawns, start automatically. */
+export type LaunchRole = 'lead' | 'thread' | 'chat';
+
 interface Launch {
   bind: (session: SessionSummary) => Promise<void>;
+  role: LaunchRole;
   session?: SessionSummary;
   error?: string;
 }
@@ -84,6 +91,7 @@ type Host = Pick<
   | 'isSessionLive'
   | 'isQuestionPending'
   | 'isApprovalPending'
+  | 'isAwaitingAnswer'
   | 'pendingApproval'
   | 'approveFor'
   | 'deliverScheduledMessage'
@@ -124,12 +132,12 @@ export class ProjectSessions implements ProjectPort {
     bind: Launch['bind'],
     clientRef = `project:${randomUUID()}`,
     appSessionId?: string,
-    start: 'user' | 'automatic' = 'automatic',
+    role: LaunchRole = 'chat',
   ): Promise<SessionSummary | null | undefined> {
     // A launch is found again by its clientRef, so two in flight must not share one.
     if (this.launching.has(clientRef))
       throw new Error('A project with this request is already starting.');
-    const launch: Launch = { bind };
+    const launch: Launch = { bind, role };
     this.launching.set(clientRef, launch);
     try {
       const { prompt, ...settings } = input;
@@ -141,7 +149,7 @@ export class ProjectSessions implements ProjectPort {
         sessionPurpose: 'chat' as const,
         interactionMode: 'auto' as const,
       };
-      if (start === 'user') await this.host.handle(command);
+      if (role === 'lead') await this.host.handle(command);
       else if (!(await this.host.createAutomaticSession(command, appSessionId))) return null;
       if (launch.error) throw new Error(launch.error);
       // Admission can close after the bind (a shutdown, a cancelled resume),
@@ -153,6 +161,16 @@ export class ProjectSessions implements ProjectPort {
     } finally {
       if (this.launching.get(clientRef) === launch) this.launching.delete(clientRef);
     }
+  }
+
+  /** Whether the session being created under this clientRef is a project's lead. */
+  isLeadLaunch(clientRef: string): boolean {
+    return this.launching.get(clientRef)?.role === 'lead';
+  }
+
+  /** Whether the session being created under this clientRef is a project's thread. */
+  isThreadLaunch(clientRef: string): boolean {
+    return this.launching.get(clientRef)?.role === 'thread';
   }
 
   async beforeFirstTurn(session: SessionSummary, clientRef: string): Promise<void> {
@@ -187,6 +205,10 @@ export class ProjectSessions implements ProjectPort {
 
   awaitingApproval(appSessionId: string): boolean {
     return this.host.isApprovalPending(appSessionId);
+  }
+
+  awaitingAnswer(appSessionId: string): boolean {
+    return this.host.isAwaitingAnswer(appSessionId);
   }
 
   pendingApproval(appSessionId: string, requestId?: string) {
