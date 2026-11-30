@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -31,6 +32,73 @@ const listed = (h: SessionManagerTestContext, appSessionId: string): boolean =>
   lists(h)
     .at(-1)
     ?.sessions.some((session) => session.appSessionId === appSessionId) ?? false;
+
+function writeDroidExecutable(home: string, help: string, beforeOutput = ''): string {
+  const helpPath = path.join(home, 'droid-help.txt');
+  writeFileSync(helpPath, help);
+  const droidPath = path.join(home, 'droid');
+  writeFileSync(droidPath, `#!/bin/sh\n${beforeOutput}cat "${helpPath}"\n`);
+  chmodSync(droidPath, 0o700);
+  return droidPath;
+}
+
+const HELP_WITH_CUSTOM =
+  'Available Models:\n  base-a  Base A (default)\n\nCustom Models:\n  custom:one  Custom one\n';
+
+test('shutdown during the help probe does not start a scratch catalog session', async () => {
+  const h = createSessionManagerTestContext({ initialModels: [] });
+  const controlPath = path.join(h.home, 'help-control');
+  execFileSync('mkfifo', [controlPath]);
+  const droidPath = writeDroidExecutable(
+    h.home,
+    HELP_WITH_CUSTOM,
+    `cat "${controlPath}" >/dev/null\n`,
+  );
+  h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
+
+  try {
+    await h.handle({ type: 'catalog.models' });
+    const closing = h.shutdown();
+    writeFileSync(controlPath, '');
+    await closing;
+    assert.deepEqual(h.runtime.createCalls, []);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('help catalog rows publish even when the scratch catalog session fails', async () => {
+  const h = createSessionManagerTestContext({ initialModels: [] });
+  const droidPath = writeDroidExecutable(h.home, HELP_WITH_CUSTOM);
+  h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
+  let notifyScratch = (): void => undefined;
+  const scratchRequested = new Promise<void>((resolve) => {
+    notifyScratch = resolve;
+  });
+  h.runtime.createSession = () => {
+    notifyScratch();
+    return Promise.reject(new Error('scratch daemon unavailable'));
+  };
+
+  try {
+    await h.handle({ type: 'catalog.models' });
+    await scratchRequested;
+    await h.waitForIdle();
+    const catalog = h.events.findLast(
+      (event) => event.type === 'catalog.updated' && event.catalog === 'models',
+    );
+    assert.ok(catalog?.type === 'catalog.updated');
+    assert.deepEqual(
+      (catalog.items as Protocol.ModelInfo[]).map((model) => model.id),
+      ['base-a', 'custom:one'],
+    );
+    assert.ok(
+      errorEvents(h.events).some((event) => /scratch daemon unavailable/.test(event.message)),
+    );
+  } finally {
+    await h.dispose();
+  }
+});
 
 // Scheduled delivery: an automation prompt is reported delivered only once the
 // runtime acknowledged it, and a busy target asks to be retried.

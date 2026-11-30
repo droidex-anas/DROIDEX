@@ -118,7 +118,20 @@ test('invalidation keeps account rows visible while requiring their replacement'
   catalog.invalidate();
   assert.equal(catalog.needsSessionCatalog(), true);
   assert.deepEqual(ids(catalog.known()), ['auto', 'custom:one']);
+  await catalog.readHelp();
 
-  assert.equal(catalog.adoptSession([{ id: 'auto', displayName: 'Auto' }]), false);
-  assert.equal(catalog.needsSessionCatalog(), false);
+  const reloaded = new DroidModelCatalog(() => writeFakeDroid(home, helpPath));
+  assert.equal(
+    reloaded.needsSessionCatalog(),
+    true,
+    'invalidation survives a help write and a restart',
+  );
+  assert.deepEqual(ids(reloaded.known()), ['auto', 'custom:one']);
+
+  assert.equal(reloaded.adoptSession([{ id: 'auto', displayName: 'Auto' }]), false);
+  assert.equal(reloaded.needsSessionCatalog(), false);
+  assert.equal(
+    new DroidModelCatalog(() => writeFakeDroid(home, helpPath)).needsSessionCatalog(),
+    false,
+  );
 });

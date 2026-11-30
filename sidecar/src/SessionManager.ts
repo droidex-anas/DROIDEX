@@ -292,6 +292,7 @@ export class SessionManager {
   private readonly droidModels: DroidModelCatalog;
   private readonly factorySettingsWatch: FactorySettingsWatcher | null;
   private modelRefresh: Promise<ModelInfo[] | null> | null = null;
+  private factoryRefresh: Promise<void> | null = null;
   // Context windows observed from provider stats for catalog-missing models.
   private readonly learnedModelContextWindows = new Map<string, number>();
   private readonly runtime: FactoryRuntime;
@@ -1588,16 +1589,21 @@ export class SessionManager {
 
   private refreshModelCatalog(freshSession = false): Promise<ModelInfo[] | null> {
     if (this.modelRefresh) return this.modelRefresh;
+    if (this.shutdownPromise) return Promise.resolve(null);
     this.modelRefresh = (async () => {
       try {
         const help = await this.droidModels.readHelp();
-        let changed = help.changed;
-        if (this.droidModels.needsSessionCatalog()) {
-          changed = (await this.adoptCatalogSessionModels(freshSession)) || changed;
+        if (this.shutdownPromise) return help.models;
+        if (help.changed) {
+          this.emit({ type: 'catalog.updated', catalog: 'models', items: help.models });
         }
+        const sessionChanged = this.droidModels.needsSessionCatalog()
+          ? await this.adoptCatalogSessionModels(freshSession)
+          : false;
         const models = this.droidModels.known();
-        if (this.shutdownPromise) return models;
-        if (changed) this.emit({ type: 'catalog.updated', catalog: 'models', items: models });
+        if (this.isShuttingDown()) return models;
+        if (sessionChanged)
+          this.emit({ type: 'catalog.updated', catalog: 'models', items: models });
         await this.emitProviderStatus();
         return models;
       } catch (err) {
@@ -1611,10 +1617,19 @@ export class SessionManager {
     return this.modelRefresh;
   }
 
-  private async refreshModelsAfterFactoryChange(): Promise<void> {
-    if (this.modelRefresh) await this.modelRefresh;
-    this.droidModels.invalidate();
-    await this.refreshModelCatalog(true);
+  private refreshModelsAfterFactoryChange(): Promise<void> {
+    if (this.factoryRefresh) return this.factoryRefresh;
+    this.factoryRefresh = (async () => {
+      try {
+        if (this.modelRefresh) await this.modelRefresh;
+        if (this.shutdownPromise) return;
+        this.droidModels.invalidate();
+        await this.refreshModelCatalog(true);
+      } finally {
+        this.factoryRefresh = null;
+      }
+    })();
+    return this.factoryRefresh;
   }
 
   // The help text lags the account's catalog (no Auto model), so until any
@@ -1632,6 +1647,10 @@ export class SessionManager {
     if (!this.droidModels.adoptSession(available)) return;
     this.emit({ type: 'catalog.updated', catalog: 'models', items: this.droidModels.known() });
     void this.emitProviderStatus();
+  }
+
+  private isShuttingDown(): boolean {
+    return this.shutdownPromise !== undefined;
   }
 
   // Droid's readiness follows the resolved CLI path and the catalog this
@@ -2456,6 +2475,7 @@ export class SessionManager {
 
   private async performShutdown(): Promise<void> {
     this.factorySettingsWatch?.close();
+    const catalogRefresh = this.modelRefresh;
     this.childHistoryWatch.close();
     this.history.onDurable = undefined;
     this.historyQueries.forget();
@@ -2495,6 +2515,11 @@ export class SessionManager {
       this.timeline.flushStreaming();
     });
     await run(() => this.history.close());
+    if (catalogRefresh) {
+      await run(async () => {
+        await catalogRefresh;
+      });
+    }
     if (firstError !== undefined)
       throw firstError instanceof Error ? firstError : new Error(errMsg(firstError));
   }

@@ -57,11 +57,11 @@ export class DroidModelCatalog {
     const before = this.known();
     const models = mergeModelCatalog([...available]).filter((model) => !model.isCustom);
     if (models.length === 0) return false;
-    if (!this.sessionModels || !sameModelCatalog(models, this.sessionModels)) {
-      this.sessionModels = models;
-      this.writeCache();
-    }
+    const laneChanged = !this.sessionModels || !sameModelCatalog(models, this.sessionModels);
+    const wasInvalidated = this.sessionCatalogInvalidated;
+    if (laneChanged) this.sessionModels = models;
     this.sessionCatalogInvalidated = false;
+    if (laneChanged || wasInvalidated) this.writeCache();
     return !sameModelCatalog(before, this.known());
   }
 
@@ -77,6 +77,7 @@ export class DroidModelCatalog {
   invalidate(): void {
     this.known();
     this.sessionCatalogInvalidated = true;
+    this.writeCache();
   }
 
   private readCacheOnce(): void {
@@ -86,10 +87,16 @@ export class DroidModelCatalog {
     if (!cached) return;
     if (cached.helpModels.length > 0) this.helpModels = cached.helpModels;
     if (cached.sessionModels.length > 0) this.sessionModels = cached.sessionModels;
+    this.sessionCatalogInvalidated = cached.sessionInvalidated;
   }
 
   private writeCache(): void {
-    writeCache(this.droidPath(), this.helpModels ?? [], this.sessionModels ?? []);
+    writeCache(
+      this.droidPath(),
+      this.helpModels ?? [],
+      this.sessionModels ?? [],
+      this.sessionCatalogInvalidated,
+    );
   }
 }
 
@@ -115,7 +122,9 @@ function cachePath(): string {
 
 function readCache(
   droidPath: string,
-): { helpModels: ModelInfo[]; sessionModels: ModelInfo[] } | undefined {
+):
+  | { helpModels: ModelInfo[]; sessionModels: ModelInfo[]; sessionInvalidated: boolean }
+  | undefined {
   try {
     const path = cachePath();
     if (!existsSync(path)) return undefined;
@@ -127,6 +136,7 @@ function readCache(
     return {
       helpModels: mergeModelCatalog(helpRecords),
       sessionModels: mergeModelCatalog(sessionRecords).filter((model) => !model.isCustom),
+      sessionInvalidated: raw.sessionInvalidated === true,
     };
   } catch {
     return undefined;
@@ -144,6 +154,7 @@ function writeCache(
   droidPath: string,
   helpModels: readonly ModelInfo[],
   sessionModels: readonly ModelInfo[],
+  sessionInvalidated: boolean,
 ): void {
   try {
     const path = cachePath();
@@ -156,6 +167,7 @@ function writeCache(
         updatedAt: Date.now(),
         helpModels,
         sessionModels,
+        sessionInvalidated,
       }),
       'utf8',
     );
