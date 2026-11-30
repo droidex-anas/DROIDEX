@@ -42,14 +42,12 @@ export function HarnessModelSettings() {
     shallowEqual,
   );
 
-  // Readiness can be stale when settings open, and Droid's catalog arrives on request.
-  const needsDroidCatalog = state.models.length === 0;
+  // Opening the model defaults is explicit refresh intent; Factory custom
+  // models can change while DROIDEX is running.
   useEffect(() => {
     refreshProviders();
+    listModels();
   }, []);
-  useEffect(() => {
-    if (needsDroidCatalog) listModels();
-  }, [needsDroidCatalog]);
 
   return (
     <div className="rounded-xl bg-surface shadow-lg mb-8">
