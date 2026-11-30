@@ -7,6 +7,7 @@ const {
   managedCheckoutRoot,
   temporaryWorktreeOwnerSync,
   foreignOwnedTemporaryWorktree,
+  temporaryWorktreeAdmissionBlocked,
 } = require('./gitWorktrees.cjs');
 const { instanceIdentity } = require('./instanceIdentity.cjs');
 
@@ -77,6 +78,32 @@ test('missing or malformed metadata is not foreign-owned', () => {
     assert.equal(foreignOwnedTemporaryWorktree(t.checkout), false);
     fs.rmSync(path.join(t.checkout, '.git'));
     assert.equal(foreignOwnedTemporaryWorktree(t.checkout), false);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('admission refusal is continuous while deletion can still be in flight', () => {
+  const t = temporaryCheckout();
+  try {
+    t.mark('11111111-2222-3333-4444-555555555555');
+    assert.equal(temporaryWorktreeAdmissionBlocked(t.checkout), true, 'foreign-owned refuses');
+
+    t.mark(instanceIdentity());
+    assert.equal(temporaryWorktreeAdmissionBlocked(t.checkout), false, 'own checkout opens');
+
+    // Git unlinks the .git pointer mid-deletion while the tree still exists:
+    // refusal must survive the handoff from owned to unreadable metadata.
+    fs.rmSync(path.join(t.checkout, '.git'));
+    assert.equal(temporaryWorktreeAdmissionBlocked(t.checkout), true, 'detached metadata refuses');
+
+    // Once the tree is gone nothing can be deleted underneath new work.
+    fs.rmSync(t.checkout, { recursive: true, force: true });
+    assert.equal(
+      temporaryWorktreeAdmissionBlocked(t.checkout),
+      false,
+      'a gone tree cannot be a target',
+    );
   } finally {
     t.cleanup();
   }

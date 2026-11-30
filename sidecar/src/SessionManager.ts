@@ -341,9 +341,11 @@ export class SessionManager {
         },
         async () => !(await this.processUsesWorktree(cwd)),
       );
-      if (!removal.ok) {
+      const targetGone = !existsSync(cwd);
+      if (!removal.ok && !targetGone) {
         // This generation reaped its own Git whatever the outcome, so this
-        // operation's intent never represents orphan risk anymore.
+        // operation's intent never represents orphan risk anymore. The tree
+        // remains, so no history needs reanchoring either.
         clearRemovalIntent(this.removalIntentsBaseDir, op);
         return removal;
       }
@@ -359,7 +361,7 @@ export class SessionManager {
       clearRemovalIntent(this.removalIntentsBaseDir, op);
       // A gone target resolves every intent and fence for it, whatever
       // generation they came from; a remaining one keeps inherited fencing.
-      if (!existsSync(cwd)) {
+      if (targetGone) {
         clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
         this.lifecycle.clearOrphanedRemovalTarget(cwd);
       }
@@ -495,6 +497,10 @@ export class SessionManager {
   // orphaned chats are reanchored, and every intent for it is retired.
   async reconcileInterruptedRemoval(cwd: string, root: string): Promise<boolean> {
     if (!existsSync(cwd)) {
+      // Without the boot mirror the reanchor below would update nothing and
+      // still retire the intent, permanently stranding chats on the deleted
+      // directory — the same ordering the removal path enforces.
+      await this.sessionFiles.whenBootReconciled();
       try {
         await this.registry.prepareCwdReanchor(cwd, root)();
       } catch {

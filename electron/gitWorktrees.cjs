@@ -352,17 +352,35 @@ function managedCheckoutRoot(cwd) {
 // The owning instance of a checkout's temporary marker, or null when there is
 // no valid owner: ownerless markers are never auto-cleaned, so admitting work
 // beside them is safe. Synchronous because admission cannot await.
-function temporaryWorktreeOwnerSync(checkoutRoot) {
+// What the checkout's metadata proves about ownership. 'detached-metadata'
+// means the .git pointer is unreadable while the checkout root still exists:
+// Git unlinks that pointer during recursive deletion, so the checkout may be
+// disappearing underneath any work admitted into it.
+function temporaryWorktreeOwnershipSync(checkoutRoot) {
+  let pointer;
   try {
-    const pointer = fs.readFileSync(path.join(checkoutRoot, '.git'), 'utf8');
-    const line = pointer.split(/\r?\n/).find((entry) => entry.startsWith('gitdir:'));
-    if (!line) return null;
-    const gitdir = path.resolve(checkoutRoot, line.slice('gitdir:'.length).trim());
-    const owner = fs.readFileSync(path.join(gitdir, TEMPORARY_WORKTREE_MARKER), 'utf8').trim();
-    return isInstanceId(owner) ? owner : null;
+    pointer = fs.readFileSync(path.join(checkoutRoot, '.git'), 'utf8');
   } catch {
-    return null;
+    return { state: 'detached-metadata' };
   }
+  const line = pointer.split(/\r?\n/).find((entry) => entry.startsWith('gitdir:'));
+  if (!line) return { state: 'detached-metadata' };
+  const gitdir = path.resolve(checkoutRoot, line.slice('gitdir:'.length).trim());
+  let owner;
+  try {
+    owner = fs.readFileSync(path.join(gitdir, TEMPORARY_WORKTREE_MARKER), 'utf8').trim();
+  } catch {
+    return { state: 'unmarked' };
+  }
+  return isInstanceId(owner) ? { state: 'owned', owner } : { state: 'ownerless' };
+}
+
+// The owning instance of a checkout's temporary marker, or null when there is
+// no valid owner: ownerless markers are never auto-cleaned, so admitting work
+// beside them is safe. Synchronous because admission cannot await.
+function temporaryWorktreeOwnerSync(checkoutRoot) {
+  const ownership = temporaryWorktreeOwnershipSync(checkoutRoot);
+  return ownership.state === 'owned' ? ownership.owner : null;
 }
 
 // True when this cwd belongs to a temporary worktree another instance owns.
@@ -376,11 +394,29 @@ function foreignOwnedTemporaryWorktree(cwd) {
   return owner !== null && owner !== instanceIdentity();
 }
 
+// True when opening work in this cwd could race a deletion the shape cannot
+// rule out. A foreign owner may delete the checkout at any moment, and a
+// checkout root whose metadata is already unreadable may be disappearing under
+// deletion right now: refusal must be continuous from the owning instance's
+// commit until the tree is gone. A missing root cannot be a deletion target,
+// and unmarked or ownerless checkouts are never auto-cleaned, so those open.
+function temporaryWorktreeAdmissionBlocked(cwd) {
+  const root = managedCheckoutRoot(cwd);
+  if (!root) return false;
+  if (!fs.existsSync(root)) return false;
+  const ownership = temporaryWorktreeOwnershipSync(root);
+  if (ownership.state === 'detached-metadata') return true;
+  if (ownership.state !== 'owned') return false;
+  return ownership.owner !== instanceIdentity();
+}
+
 module.exports = {
   worktrees,
   managedCheckoutRoot,
   temporaryWorktreeOwnerSync,
   foreignOwnedTemporaryWorktree,
+  temporaryWorktreeAdmissionBlocked,
+  temporaryWorktreeOwnershipSync,
   sanitizeSegment,
   allowedWorktreeTarget,
   createWorktree,

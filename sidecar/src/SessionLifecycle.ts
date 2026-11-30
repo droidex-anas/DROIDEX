@@ -7,7 +7,7 @@ import { droidHome } from './droidProfiles.js';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
 import { type McpServerConfig, type SdkMcpServer } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
-import { foreignOwnedTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
+import { temporaryWorktreeAdmissionBlocked } from '../../electron/gitWorktrees.cjs';
 import { accessSync, constants } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -558,7 +558,7 @@ export class SessionLifecycle {
     // A temporary worktree another instance owns can be deleted underneath
     // this instance at any time: nothing here may open into it. The refusal
     // is not a cleanup cancellation — foreign ownership is permanent.
-    if (cwd !== undefined && foreignOwnedTemporaryWorktree(canonicalPath(cwd))) return false;
+    if (cwd !== undefined && temporaryWorktreeAdmissionBlocked(canonicalPath(cwd))) return false;
     for (const orphaned of this.orphanedRemovalTargets) {
       if (cwd === undefined || this.cwdInside(orphaned, cwd)) return false;
     }
