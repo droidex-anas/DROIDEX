@@ -83,6 +83,32 @@ test('missing or malformed metadata is not foreign-owned', () => {
   }
 });
 
+test('permanent worktree layouts and colliding subfolders do not refuse admission', () => {
+  const t = temporaryCheckout();
+  try {
+    // A permanent named worktree at .worktrees/feature with a subfolder named
+    // after the repository: the shape matches a temporary boundary, but the
+    // walk up finds the permanent checkout metadata first.
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'permanent-layout-'));
+    const repoBase = path.basename(base);
+    const permanent = path.join(base, '.worktrees', 'feature');
+    const colliding = path.join(permanent, repoBase);
+    fs.mkdirSync(colliding, { recursive: true });
+    fs.writeFileSync(
+      path.join(permanent, '.git'),
+      `gitdir: ${path.join(base, '.git', 'worktrees', 'feature')}\n`,
+    );
+    try {
+      assert.equal(temporaryWorktreeAdmissionBlocked(path.join(colliding, 'src')), false);
+      assert.equal(temporaryWorktreeAdmissionBlocked(path.join(permanent, 'src')), false);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('admission refusal is continuous while deletion can still be in flight', () => {
   const t = temporaryCheckout();
   try {

@@ -11,7 +11,7 @@ import { AUTO_DESIGN_SYSTEM_REF } from './canvas/designSystems.js';
 import { canvasRoot, quietBuilds } from './testing/canvasStorageSupport.js';
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test from 'node:test';
 import { ReasoningEffort } from '@factory/droid-sdk';
 
@@ -618,7 +618,7 @@ test('committed removal rejects create and resume through filesystem aliases', a
 
 test('foreign-owned temporary worktrees refuse create and resume', async () => {
   const base = await mkdtemp(join(tmpdir(), 'worktree-foreign-'));
-  const checkout = join(base, '.worktrees', 'task-name', 'repo');
+  const checkout = join(base, '.worktrees', 'task-name', basename(base));
   const gitdir = join(base, '.git', 'worktrees', 'task-name');
   await mkdir(checkout, { recursive: true });
   await mkdir(gitdir, { recursive: true });

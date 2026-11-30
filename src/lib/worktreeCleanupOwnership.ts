@@ -1,4 +1,5 @@
 import { selectedChats } from '../features/tabs/tabStrip';
+import { gridTiles } from '../features/tabs/tileGrid';
 import { comparablePath } from './pathComparison';
 import { activeSessionCwds } from './sessions';
 import { sessionWorkingDirectoryForSource } from './sessionWorkingDirectory';
@@ -12,10 +13,21 @@ function pathInside(root: string, path: string): boolean {
   return comparable === comparableRoot || comparable.startsWith(`${comparableRoot}/`);
 }
 
+type TabPage = AppState['tabStrip']['tabs'][number]['page'];
+
+function draftCwds(page: TabPage): string[] {
+  if (page.kind === 'new-chat') return page.draft?.cwd ? [page.draft.cwd] : [];
+  if (page.kind !== 'tiles') return [];
+  return gridTiles(page.grid).flatMap((tile) => draftCwds(tile.page));
+}
+
 export function cleanupActiveCwds(
   state: AppState,
   repositories: { root: string; worktrees: GitWorktree[] }[] = [],
 ): string[] {
+  // Every draft page still parked anywhere in the strip is uncommitted user
+  // intent: focusing away from it must not drop its checkout's cleanup claim.
+  const parkedDraftCwds = state.tabStrip.tabs.flatMap((tab) => draftCwds(tab.page));
   const transcripts = new Map(Object.entries(state.transcripts));
   const inferredCwds = new Map<string, string>();
   const sessions = Object.values(state.sessions).map((session) => {
@@ -50,6 +62,7 @@ export function cleanupActiveCwds(
           ]),
         ),
       ),
+      ...parkedDraftCwds,
       ...Object.entries(state.agentProcesses).flatMap(([appSessionId, processes]) => {
         const cwd = inferredCwds.get(appSessionId);
         return processes.length > 0 && cwd ? [cwd] : [];

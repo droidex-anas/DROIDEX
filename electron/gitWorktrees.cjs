@@ -396,18 +396,51 @@ function foreignOwnedTemporaryWorktree(cwd) {
 
 // True when opening work in this cwd could race a deletion the shape cannot
 // rule out. A foreign owner may delete the checkout at any moment, and a
-// checkout root whose metadata is already unreadable may be disappearing under
+// checkout whose metadata is already unreadable may be disappearing under
 // deletion right now: refusal must be continuous from the owning instance's
-// commit until the tree is gone. A missing root cannot be a deletion target,
-// and unmarked or ownerless checkouts are never auto-cleaned, so those open.
+// commit until the tree is gone.
+//
+// Shape alone cannot decide which directory is the checkout: permanent named
+// worktrees live at `.worktrees/<name>` while temporary ones live at
+// `.worktrees/<name>/<repo>`, and a permanent checkout can hold a subfolder
+// named after the repository. Git resolves this by walking up to the nearest
+// `.git`, so the probe does the same: the first metadata found anchoring the
+// cwd is authoritative. Only when no `.git` exists anywhere inside the
+// worktree subtree does a matching temporary boundary mean deletion or
+// corruption in progress. Unmarked and ownerless checkouts are never
+// auto-cleaned, so those open, and a missing tree cannot be a target at all.
 function temporaryWorktreeAdmissionBlocked(cwd) {
-  const root = managedCheckoutRoot(cwd);
-  if (!root) return false;
-  if (!fs.existsSync(root)) return false;
-  const ownership = temporaryWorktreeOwnershipSync(root);
-  if (ownership.state === 'detached-metadata') return true;
-  if (ownership.state !== 'owned') return false;
-  return ownership.owner !== instanceIdentity();
+  const parts = cwd.split(/[\\/]/);
+  const index = parts.lastIndexOf('.worktrees');
+  if (index < 1 || parts.length < index + 2) return false;
+  const repoBase = parts[index - 1];
+  const boundary =
+    parts.length >= index + 3 && parts[index + 2] === repoBase
+      ? parts.slice(0, index + 3).join('/')
+      : null;
+  if (!boundary) return false;
+  let crossesLiveBoundary = false;
+  for (let depth = parts.length; depth > index + 1; depth -= 1) {
+    const dir = parts.slice(0, depth).join('/');
+    if (!fs.existsSync(dir)) continue;
+    if (dir === boundary) crossesLiveBoundary = true;
+    let metadata;
+    try {
+      metadata = fs.lstatSync(path.join(dir, '.git'));
+    } catch {
+      continue;
+    }
+    // A `.git` directory belongs to an independent nested repository, not a
+    // worktree pointer; the walk continues to the checkout that anchors it.
+    if (!metadata.isFile()) continue;
+    const ownership = temporaryWorktreeOwnershipSync(dir);
+    if (ownership.state === 'detached-metadata') return true;
+    if (ownership.state !== 'owned') return false;
+    return ownership.owner !== instanceIdentity();
+  }
+  // No checkout metadata anywhere in the subtree. A live temporary boundary
+  // proves the cwd was inside a temporary checkout whose .git is already gone.
+  return crossesLiveBoundary;
 }
 
 module.exports = {

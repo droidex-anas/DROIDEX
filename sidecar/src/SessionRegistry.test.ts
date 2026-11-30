@@ -228,6 +228,9 @@ test('cancelled reanchoring cannot publish stale folders after a delayed history
   const moving = reanchor(() => {
     if (cancelled) throw new Error('Cleanup cancelled');
   });
+  // Canonical mutations are serialized, so the flush is enqueued one macrotask
+  // behind the call rather than inside it.
+  await new Promise<void>((resolve) => setImmediate(resolve));
   cancelled = true;
   finish();
   await assert.rejects(moving, /Cleanup cancelled/);
