@@ -6,7 +6,6 @@ import test from 'node:test';
 import {
   AutonomyLevel,
   DecompSessionType,
-  InitializeSessionResultSchema,
   McpServerStatus,
   McpServerType,
   SettingsLevel,
@@ -16,7 +15,11 @@ import type * as Protocol from '@droidex/protocol';
 import type { HistoricalSummaryFilter } from './historySummaryFilter.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
 import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
-import { assistantTextDelta, FakeFactorySession } from './testing/fakeFactoryRuntime.js';
+import {
+  assistantTextDelta,
+  fakeFactorySessionWithAuto,
+  FakeFactorySession,
+} from './testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import {
   chatCommand,
@@ -163,20 +166,7 @@ test('create maps purpose and interaction mode independently onto provider optio
 
 test("a session's live model catalog replaces the help-text catalog and is cached", async () => {
   const h = createSessionManagerTestContext();
-  const session = new FakeFactorySession('live-catalog', {}, h.calls);
-  session.initResult = InitializeSessionResultSchema.parse({
-    ...session.initResult,
-    availableModels: [
-      {
-        id: 'auto',
-        displayName: 'Auto',
-        shortDisplayName: 'Auto',
-        modelProvider: 'factory',
-        supportedReasoningEfforts: [],
-        defaultReasoningEffort: 'medium',
-      },
-    ],
-  });
+  const session = fakeFactorySessionWithAuto('live-catalog', h.calls);
   h.runtime.createQueue.push(session);
 
   try {
@@ -231,20 +221,7 @@ test('Factory settings changes refresh models without holding provider status ho
   chmodSync(droidPath, 0o700);
   h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
 
-  const scratch = new FakeFactorySession('settings-catalog', {}, h.calls);
-  scratch.initResult = InitializeSessionResultSchema.parse({
-    ...scratch.initResult,
-    availableModels: [
-      {
-        id: 'auto',
-        displayName: 'Auto',
-        shortDisplayName: 'Auto',
-        modelProvider: 'factory',
-        supportedReasoningEfforts: [],
-        defaultReasoningEffort: 'medium',
-      },
-    ],
-  });
+  const scratch = fakeFactorySessionWithAuto('settings-catalog', h.calls);
   let notifyScratch = (): void => undefined;
   const scratchRequested = new Promise<void>((resolve) => {
     notifyScratch = resolve;

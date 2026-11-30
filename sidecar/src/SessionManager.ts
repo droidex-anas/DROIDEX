@@ -291,6 +291,7 @@ export class SessionManager {
   private ready = false;
   private readonly droidModels: DroidModelCatalog;
   private readonly factorySettingsWatch: FactorySettingsWatcher | null;
+  private readonly shutdownController = new AbortController();
   private modelRefresh: Promise<ModelInfo[] | null> | null = null;
   private factoryRefresh: Promise<void> | null = null;
   private factoryRefreshDirty = false;
@@ -1190,11 +1191,13 @@ export class SessionManager {
         await this.droidProxy.handle(cmd);
         return;
       case 'catalog.models': {
-        this.emit({
-          type: 'catalog.updated',
-          catalog: 'models',
-          items: this.droidModels.known(),
-        });
+        if (!this.modelRefresh || this.droidModels.hasSessionCatalog()) {
+          this.emit({
+            type: 'catalog.updated',
+            catalog: 'models',
+            items: this.droidModels.known(),
+          });
+        }
         await this.emitProviderStatus();
         void this.refreshModelCatalog();
         return;
@@ -1595,15 +1598,19 @@ export class SessionManager {
       let catalogChanged = false;
       let failure: unknown;
       try {
-        const help = await this.droidModels.readHelp();
+        const help = await this.droidModels.readHelp(this.shutdownController.signal);
         catalogChanged = help.changed;
         if (this.shutdownPromise) return help.models;
         if (this.droidModels.needsSessionCatalog()) {
           const { session, close } = await this.catalogSession(undefined, freshSession);
           try {
-            catalogChanged = this.droidModels.adoptSession(session.initResult.availableModels ?? [])
-              ? true
-              : catalogChanged;
+            if (
+              this.droidModels.adoptSession(session.initResult.availableModels ?? [], {
+                clearInvalidation: freshSession,
+              })
+            ) {
+              catalogChanged = true;
+            }
           } finally {
             await close();
           }
@@ -2494,6 +2501,7 @@ export class SessionManager {
   }
 
   private async performShutdown(): Promise<void> {
+    this.shutdownController.abort();
     this.factorySettingsWatch?.close();
     const catalogRefresh = this.modelRefresh;
     this.childHistoryWatch.close();

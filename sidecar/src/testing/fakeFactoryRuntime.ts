@@ -61,6 +61,27 @@ export interface FakeFactorySessionInit {
   };
 }
 
+export function fakeFactorySessionWithAuto(
+  sessionId: string,
+  calls: RecordedCall[],
+): FakeFactorySession {
+  const session = new FakeFactorySession(sessionId, {}, calls);
+  session.initResult = InitializeSessionResultSchema.parse({
+    ...session.initResult,
+    availableModels: [
+      {
+        id: 'auto',
+        displayName: 'Auto',
+        shortDisplayName: 'Auto',
+        modelProvider: 'factory',
+        supportedReasoningEfforts: [],
+        defaultReasoningEffort: 'medium',
+      },
+    ],
+  });
+  return session;
+}
+
 export class FakeFactorySession implements FactorySession {
   readonly prompts: string[] = [];
   readonly settings: Record<string, unknown>[] = [];

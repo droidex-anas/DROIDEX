@@ -41,9 +41,9 @@ export class DroidModelCatalog {
   }
 
   /** Re-reads `droid exec --help` and reports the visible catalog after that update. */
-  async readHelp(): Promise<CatalogUpdate> {
+  async readHelp(signal?: AbortSignal): Promise<CatalogUpdate> {
     const before = this.known();
-    const helpModels = mergeModelCatalog(await readDroidCliModelCatalog(this.droidPath()));
+    const helpModels = mergeModelCatalog(await readDroidCliModelCatalog(this.droidPath(), signal));
     if (!sameModelCatalog(this.helpModels ?? [], helpModels)) {
       this.helpModels = helpModels;
       this.writeCache();
@@ -53,16 +53,24 @@ export class DroidModelCatalog {
   }
 
   /** Adopts a session's account catalog. True when it changed what callers see. */
-  adoptSession(available: readonly Record<string, unknown>[]): boolean {
+  adoptSession(
+    available: readonly Record<string, unknown>[],
+    options: { clearInvalidation?: boolean } = {},
+  ): boolean {
     const before = this.known();
     const models = mergeModelCatalog([...available]).filter((model) => !model.isCustom);
     if (models.length === 0) return false;
     const laneChanged = !this.sessionModels || !sameModelCatalog(models, this.sessionModels);
     const wasInvalidated = this.sessionCatalogInvalidated;
     if (laneChanged) this.sessionModels = models;
-    this.sessionCatalogInvalidated = false;
-    if (laneChanged || wasInvalidated) this.writeCache();
+    if (options.clearInvalidation === true) this.sessionCatalogInvalidated = false;
+    if (laneChanged || (wasInvalidated && options.clearInvalidation === true)) this.writeCache();
     return !sameModelCatalog(before, this.known());
+  }
+
+  hasSessionCatalog(): boolean {
+    this.known();
+    return this.sessionModels !== undefined && this.sessionModels.length > 0;
   }
 
   /** Whether the account lane is absent or must be replaced after a Factory settings change. */

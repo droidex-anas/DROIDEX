@@ -129,6 +129,8 @@ test('invalidation keeps account rows visible while requiring their replacement'
   assert.deepEqual(ids(reloaded.known()), ['auto', 'custom:one']);
 
   assert.equal(reloaded.adoptSession([{ id: 'auto', displayName: 'Auto' }]), false);
+  assert.equal(reloaded.needsSessionCatalog(), true, 'a pre-change session cannot clear it');
+  reloaded.adoptSession([{ id: 'auto', displayName: 'Auto' }], { clearInvalidation: true });
   assert.equal(reloaded.needsSessionCatalog(), false);
   assert.equal(
     new DroidModelCatalog(() => writeFakeDroid(home, helpPath)).needsSessionCatalog(),
