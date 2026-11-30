@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { watch } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -34,13 +34,37 @@ const listed = (h: SessionManagerTestContext, appSessionId: string): boolean =>
     .at(-1)
     ?.sessions.some((session) => session.appSessionId === appSessionId) ?? false;
 
-function writeDroidExecutable(home: string, help: string, beforeOutput = ''): string {
+function writeNodeExecutable(pathname: string, source: string): void {
+  writeFileSync(pathname, `#!/usr/bin/env node\n${source}\n`);
+  chmodSync(pathname, 0o700);
+}
+
+function writeDroidExecutable(home: string, help: string): string {
   const helpPath = path.join(home, 'droid-help.txt');
   writeFileSync(helpPath, help);
   const droidPath = path.join(home, 'droid');
-  writeFileSync(droidPath, `#!/bin/sh\n${beforeOutput}cat "${helpPath}"\n`);
-  chmodSync(droidPath, 0o700);
+  writeNodeExecutable(
+    droidPath,
+    'process.stdout.write(require("node:fs").readFileSync(__dirname + "/droid-help.txt", "utf8"));',
+  );
   return droidPath;
+}
+
+function writeBlockingDroidExecutable(home: string): string {
+  const droidPath = path.join(home, 'droid');
+  writeNodeExecutable(
+    droidPath,
+    'require("node:fs").writeFileSync(__dirname + "/help-probe-started", "started");\n' +
+      'process.stdin.resume();',
+  );
+  return droidPath;
+}
+
+async function waitForNewFile(filePath: string): Promise<void> {
+  const events = watch(path.dirname(filePath), { signal: AbortSignal.timeout(5_000) });
+  for await (const event of events) {
+    if (event.filename === path.basename(filePath) && existsSync(filePath)) return;
+  }
 }
 
 const HELP_WITH_CUSTOM =
@@ -52,25 +76,24 @@ const modelCatalogs = (h: SessionManagerTestContext) =>
       event.type === 'catalog.updated' && event.catalog === 'models' && event.items.length > 0,
   );
 
-function useFakeDroid(h: SessionManagerTestContext, beforeOutput = ''): void {
-  const droidPath = writeDroidExecutable(h.home, HELP_WITH_CUSTOM, beforeOutput);
-  h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
-}
+const modelIds = (models: readonly Protocol.ModelInfo[]) => models.map((model) => model.id);
 
-function scratchWithAuto(h: SessionManagerTestContext, sessionId: string): FakeFactorySession {
-  return fakeFactorySessionWithAuto(sessionId, h.calls);
+function useFakeDroid(h: SessionManagerTestContext): void {
+  const droidPath = writeDroidExecutable(h.home, HELP_WITH_CUSTOM);
+  h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
 }
 
 test('shutdown during the help probe does not start a scratch catalog session', async () => {
   const h = createSessionManagerTestContext({ initialModels: [] });
-  const controlPath = path.join(h.home, 'help-control');
-  execFileSync('mkfifo', [controlPath]);
-  useFakeDroid(h, `cat "${controlPath}" >/dev/null\n`);
+  const probeStarted = path.join(h.home, 'help-probe-started');
+  const droidPath = writeBlockingDroidExecutable(h.home);
+  h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
 
   try {
+    const probeVisible = waitForNewFile(probeStarted);
     await h.handle({ type: 'catalog.models' });
-    const closing = h.shutdown();
-    await closing;
+    await probeVisible;
+    await h.shutdown();
     assert.deepEqual(h.runtime.createCalls, []);
   } finally {
     await h.dispose();
@@ -94,7 +117,7 @@ test('scratch failure still publishes the settled catalog rows once', async () =
     if (stage === 'create') {
       h.runtime.createSession = () => Promise.reject(new Error('create failed'));
     } else {
-      const scratch = scratchWithAuto(h, 'close-failure');
+      const scratch = fakeFactorySessionWithAuto('close-failure', h.calls);
       scratch.nextCloseError = new Error('close failed');
       h.runtime.createQueue.push(scratch);
     }
@@ -104,10 +127,7 @@ test('scratch failure still publishes the settled catalog rows once', async () =
       await failed.promise;
       const catalogs = modelCatalogs(h);
       assert.equal(catalogs.length, 1);
-      assert.deepEqual(
-        (catalogs[0]?.items as Protocol.ModelInfo[]).map((model) => model.id),
-        expected,
-      );
+      assert.deepEqual(modelIds(catalogs[0]?.items as Protocol.ModelInfo[]), expected);
     } finally {
       await h.dispose();
     }
@@ -117,7 +137,7 @@ test('scratch failure still publishes the settled catalog rows once', async () =
 test('overlapping cold catalog requests wait for the settled merged catalog', async () => {
   const h = createSessionManagerTestContext({ initialModels: [] });
   useFakeDroid(h);
-  const scratch = scratchWithAuto(h, 'cold-scratch');
+  const scratch = fakeFactorySessionWithAuto('cold-scratch', h.calls);
   const requested = deferred();
   const opened = deferred<FakeFactorySession>();
   const createSession = h.runtime.createSession.bind(h.runtime);
@@ -138,10 +158,7 @@ test('overlapping cold catalog requests wait for the settled merged catalog', as
     await h.waitForIdle();
     const catalogs = modelCatalogs(h);
     assert.equal(catalogs.length, 1);
-    assert.deepEqual(
-      (catalogs[0]?.items as Protocol.ModelInfo[]).map((model) => model.id),
-      ['auto', 'custom:one'],
-    );
+    assert.deepEqual(modelIds(catalogs[0]?.items as Protocol.ModelInfo[]), ['auto', 'custom:one']);
   } finally {
     await h.dispose();
   }
