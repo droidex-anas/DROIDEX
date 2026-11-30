@@ -240,7 +240,10 @@ export class OpenCodeSession implements ProviderSession {
     }
   }
 
-  steer(_text: string, _mentions: ProviderMention[] | undefined, _steerId: string): Promise<false> {
+  steer(text: string, mentions: ProviderMention[] | undefined, steerId: string): Promise<false> {
+    void text;
+    void mentions;
+    void steerId;
     return Promise.resolve(false);
   }
 

@@ -170,7 +170,7 @@ export class OpenCodeClient {
 function jsonRpcLines(
   stdout: ChildProcessWithoutNullStreams['stdout'],
 ): ReadableStream<Uint8Array> {
-  const chunks = stdout[Symbol.asyncIterator]();
+  const chunks: AsyncIterableIterator<Uint8Array> = stdout[Symbol.asyncIterator]();
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let buffered = '';

@@ -180,7 +180,7 @@ export class OpenCodeProvider implements ProbedProvider {
   private async withExecutableFallback<T>(start: (executable: string) => Promise<T>): Promise<T> {
     const candidates = openCodeExecutableCandidates().filter(isExecutable);
     if (candidates.length === 0) throw new Error(INSTALL_HINT);
-    let failure: unknown;
+    let failure: Error | undefined;
     for (const executable of candidates) {
       try {
         return await start(executable);

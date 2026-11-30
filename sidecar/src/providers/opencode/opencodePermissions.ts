@@ -117,14 +117,12 @@ export async function openCodeElicitation(
   const content: Record<string, string | number | boolean | string[]> = {};
   for (const answer of result.answers) {
     const entry = entries[answer.index];
-    if (!entry) continue;
     const [key, schema] = entry;
     const values = [...answer.selected, ...(answer.custom ? [answer.custom] : [])];
     if (schema.type === 'array') content[key] = values;
     else if (values.length > 0) {
       const value = values[0];
-      if (value === undefined) continue;
-      if (schema.type === 'number' || schema.type === 'integer') content[key] = Number(value);
+      if (schema.type === 'number') content[key] = Number(value);
       else if (schema.type === 'boolean') content[key] = value === 'true';
       else content[key] = value;
     }
@@ -136,20 +134,20 @@ function schemaOptions(
   schema: ElicitationPropertySchema,
 ): { label: string; description?: string }[] {
   const record = schema as unknown as Record<string, unknown>;
-  const titled = (Array.isArray(record['oneOf']) ? record['oneOf'] : undefined) as
+  const titled = (Array.isArray(record.oneOf) ? record.oneOf : undefined) as
     | { const?: unknown; title?: string; description?: string }[]
     | undefined;
   if (titled) return titledOptions(titled);
-  const strings = Array.isArray(record['enum']) ? record['enum'] : [];
+  const strings = Array.isArray(record.enum) ? record.enum : [];
   if (strings.length > 0) return stringOptions(strings);
   if (schema.type !== 'array' || typeof schema.items !== 'object' || schema.items === null)
     return [];
   const items = schema.items as unknown as Record<string, unknown>;
-  const itemTitled = (Array.isArray(items['anyOf']) ? items['anyOf'] : undefined) as
+  const itemTitled = (Array.isArray(items.anyOf) ? items.anyOf : undefined) as
     | { const?: unknown; title?: string; description?: string }[]
     | undefined;
   if (itemTitled) return titledOptions(itemTitled);
-  return stringOptions(Array.isArray(items['enum']) ? items['enum'] : []);
+  return stringOptions(Array.isArray(items.enum) ? items.enum : []);
 }
 
 function titledOptions(
