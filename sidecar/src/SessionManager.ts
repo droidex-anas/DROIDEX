@@ -1,4 +1,9 @@
 import { TemporaryWorktreeCleanup } from './TemporaryWorktreeCleanup.js';
+import {
+  clearRemovalIntent,
+  clearRemovalIntentsForTarget,
+  writeRemovalIntent,
+} from './worktreeRemovalIntents.js';
 import { removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
 import type { SteeredReportDelivery } from './SessionLifecycle.js';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
@@ -222,9 +227,6 @@ export interface SessionManagerDependencies {
 
 export interface SessionManagerOptions {
   beforeFirstTurn?: SessionLifecycleDependencies['beforeFirstTurn'];
-  // Reports removal supervision to the sidecar's parent so fencing can be
-  // reseeded if this process is replaced mid-removal.
-  onRemovalSupervision?: (phase: 'started' | 'settled', cwd: string, root: string) => void;
   // The Canvas lease owner turns mint into. The sidecar entry passes the one the
   // Canvas workspace checks; a harness that opens no workspace gets its own, so
   // turns still mint and revoke exactly as they do in production.
@@ -307,16 +309,9 @@ export class SessionManager {
   private readonly childHistoryWatch: ChildHistoryWatch;
   private readonly missionControlPolicy: MissionControlPolicy;
   private readonly lifecycle: SessionLifecycle;
-  private removalSupervision: SessionManagerOptions['onRemovalSupervision'];
+  private readonly removalIntentsBaseDir = droidexUserDataDir();
   private readonly worktreeCleanup = new TemporaryWorktreeCleanup({
     reserve: (cwd, cancel) => this.lifecycle.reserveWorktreeRemoval(cwd, cancel),
-    notifyStarted: (cwd, root) => this.removalSupervision?.('started', cwd, root),
-    notifySettled: (cwd) => {
-      // Any settled removal that left no directory behind proves the orphan
-      // is gone too, whatever generation the fence came from.
-      if (!existsSync(cwd)) this.lifecycle.clearOrphanedRemovalTarget(cwd);
-      this.removalSupervision?.('settled', cwd, '');
-    },
     remove: async (root, cwd, commit, requireActive) => {
       // Historical cwds are captured before deletion, so startup cleanup must
       // not race the first session-file reconcile.
@@ -327,12 +322,36 @@ export class SessionManager {
       if (!(await this.releaseWorktreeRuntimes(cwd, requireActive)))
         return { ok: false, reason: 'unsafe' };
       const reanchor = this.registry.prepareCwdReanchor(cwd, root);
-      const removal = await removeTemporaryWorktree(
-        root,
-        cwd,
-        commit,
-        async () => !(await this.processUsesWorktree(cwd)),
-      );
+      const op = randomUUID();
+      let removal;
+      try {
+        removal = await removeTemporaryWorktree(
+          root,
+          cwd,
+          () => {
+            // Durable before admission commits: no crash after this point can
+            // lose the evidence that Git may still be deleting this checkout.
+            writeRemovalIntent(this.removalIntentsBaseDir, {
+              op,
+              target: cwd,
+              root,
+              startedAt: Date.now(),
+            });
+            commit();
+          },
+          async () => !(await this.processUsesWorktree(cwd)),
+        );
+      } finally {
+        // This generation reaped its own Git whatever the outcome, so this
+        // operation's intent never represents orphan risk anymore.
+        clearRemovalIntent(this.removalIntentsBaseDir, op);
+      }
+      // A gone target resolves every intent and fence for it, whatever
+      // generation they came from; a remaining one keeps inherited fencing.
+      if (!existsSync(cwd)) {
+        clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
+        this.lifecycle.clearOrphanedRemovalTarget(cwd);
+      }
       if (!removal.ok) return removal;
       try {
         await reanchor();
@@ -468,6 +487,7 @@ export class SessionManager {
   // for a retry the orphan's own Git process makes fail transiently.
   async reconcileInterruptedRemoval(cwd: string, root: string): Promise<void> {
     if (!existsSync(cwd)) {
+      clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
       this.lifecycle.clearOrphanedRemovalTarget(cwd);
       return;
     }
@@ -478,7 +498,6 @@ export class SessionManager {
     private readonly emit: Emit,
     options: SessionManagerOptions = {},
   ) {
-    this.removalSupervision = options.onRemovalSupervision;
     this.providerProbes = new ProviderProbes(
       options.providerProbes ??
         new Map<ProviderKind, ProviderProbe>([

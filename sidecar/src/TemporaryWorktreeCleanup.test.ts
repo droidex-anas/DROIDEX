@@ -105,27 +105,3 @@ test('the final fence rejects an elapsed deadline even before its timer callback
   assert.equal((await result).status, 'skipped');
   assert.equal(deleted, false);
 });
-
-test('supervision straddles orphan risk from reservation to settlement', async () => {
-  const events: string[] = [];
-  const cleanup = new TemporaryWorktreeCleanup({
-    reserve: () => ({
-      commit() {},
-      release() {},
-    }),
-    remove: async () => ({ ok: true }),
-    notifyStarted: (cwd, root) => events.push(`started:${cwd}:${root}`),
-    notifySettled: (cwd) => events.push(`settled:${cwd}`),
-  });
-  assert.equal((await cleanup.remove('one', '/repo/wt', '/repo', 1000)).status, 'removed');
-  assert.deepEqual(events, ['started:/repo/wt:/repo', 'settled:/repo/wt']);
-  // A refused reservation never reports: no Git risk ever existed for it.
-  const refused = new TemporaryWorktreeCleanup({
-    reserve: () => undefined,
-    remove: async () => ({ ok: true }),
-    notifyStarted: (cwd) => events.push(`refused-started:${cwd}`),
-    notifySettled: (cwd) => events.push(`refused-settled:${cwd}`),
-  });
-  assert.equal((await refused.remove('two', '/repo/wt', '/repo', 1000)).status, 'skipped');
-  assert.equal(events.length, 2);
-});

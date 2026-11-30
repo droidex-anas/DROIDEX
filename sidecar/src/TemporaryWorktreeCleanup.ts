@@ -13,11 +13,6 @@ interface Dependencies {
     commit: () => void,
     requireActive: () => void,
   ): Promise<{ ok: boolean; reason?: string; reanchored?: boolean }>;
-  // Supervision for sidecar replacement: started fires at reservation so the
-  // notification has the whole checking phase to flush before Git can spawn;
-  // settled fires only when no orphaned removal risk remains for this request.
-  notifyStarted?(cwd: string, root: string): void;
-  notifySettled?(cwd: string): void;
 }
 
 interface Removal {
@@ -68,7 +63,6 @@ export class TemporaryWorktreeCleanup {
     });
     const reservation = this.dependencies.reserve(cwd, cancel);
     if (!reservation) return { status: 'skipped' };
-    this.dependencies.notifyStarted?.(cwd, root);
     let finish!: () => void;
     const finished = new Promise<void>((resolve) => {
       finish = resolve;
@@ -113,9 +107,6 @@ export class TemporaryWorktreeCleanup {
       clearTimeout(timeout);
       finish();
       if (this.requests.get(requestId) === request) this.requests.delete(requestId);
-      // Cancellation cannot happen after commit, so reaching this point means
-      // either no Git process was ever spawned or it has been reaped.
-      this.dependencies.notifySettled?.(cwd);
     }
   }
 }

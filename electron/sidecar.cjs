@@ -155,13 +155,6 @@ function createSidecarSupervisor(options) {
     for (const waiter of waiters) waiter.reject(error);
   }
 
-  // Removal targets a replaced sidecar generation may still be deleting.
-  // The sidecar reports started/settled over the private IPC channel; the
-  // map survives the child that sent it, so a respawned sidecar can fence
-  // admissions before accepting work. Entries virtually never outlive the
-  // seconds a Git removal takes.
-  const interruptedRemovals = new Map();
-
   function spawnSidecar() {
     if (pendingStart) return pendingStart;
     if (isLiveChild(child) && bridgeInfo) return Promise.resolve(bridgeInfo);
@@ -194,11 +187,6 @@ function createSidecarSupervisor(options) {
     const canvasRuntimeDir = options.canvasRuntimeDir?.();
     if (canvasRuntimeDir) env.DROIDEX_CANVAS_RUNTIME_DIR = canvasRuntimeDir;
     else delete env.DROIDEX_CANVAS_RUNTIME_DIR;
-    if (interruptedRemovals.size > 0)
-      env.DROIDEX_INTERRUPTED_REMOVALS = JSON.stringify(
-        [...interruptedRemovals].map(([target, root]) => ({ target, root })),
-      );
-    else delete env.DROIDEX_INTERRUPTED_REMOVALS;
     // The 'ipc' channel is main's private line to this run of the sidecar.
     const nextChild = spawnProcess(process.execPath, [options.entryPath()], {
       cwd: options.cwd(),
@@ -221,17 +209,6 @@ function createSidecarSupervisor(options) {
       nextChild,
       () => activeRun === run,
     );
-    nextChild.on('message', (message) => {
-      if (
-        !message ||
-        message.type !== 'worktreeRemoval.supervision' ||
-        typeof message.target !== 'string'
-      )
-        return;
-      if (message.phase === 'started' && typeof message.root === 'string' && message.root)
-        interruptedRemovals.set(message.target, message.root);
-      if (message.phase === 'settled') interruptedRemovals.delete(message.target);
-    });
 
     const startPromise = new Promise((resolve, reject) => {
       let stdoutBuffer = '';
