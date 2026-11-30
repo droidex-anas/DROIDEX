@@ -118,9 +118,10 @@ it is one of the sidebar's announcements (`src/lib/sidebarCards.ts`, id
 
 ## Starting threads
 
-A chat on Droid, Claude Code, Codex or Devin is given DROIDEX's in-app session tools.
-Droid, Claude Code and Devin receive the `droidex-sessions` MCP server; Codex receives
-the same tools as deferred dynamic tools in `droidex_sessions`. Sixteen run a
+A chat on Droid, Claude Code, Codex, Devin or OpenCode is given DROIDEX's
+in-app session tools. Droid, Claude Code, Devin and OpenCode receive the
+`droidex-sessions` MCP server; Codex receives the same tools as deferred dynamic
+tools in `droidex_sessions`. Sixteen run a
 project: `thread_spawn`, `thread_send`, `thread_list`, `thread_read`,
 `thread_configure`, `thread_stop`, `thread_answer`, `thread_approve`,
 `project_guide`, `project_read`, `project_pause`, `project_resume`, `plan_set`,
@@ -131,11 +132,12 @@ without them because Codex cannot add dynamic tools to an existing thread;
 start a new Codex chat to use them. Asking a chat to run work in parallel is
 enough; it has the tools to start the work itself.
 
-The project's new-chat composer offers Devin through the same harness picker
-as an ordinary chat. A thread inherits its owner's provider unless
-`thread_spawn` explicitly selects another one, including `provider: 'devin'`.
-Devin uses the existing CLI login (`devin auth login`) and serves in-app MCP
-tools over a session-owned loopback HTTP endpoint.
+The project's new-chat composer uses the same harness picker as an ordinary
+chat. A thread inherits its owner's provider unless `thread_spawn` explicitly
+selects another one, including `provider: 'devin'` or `provider: 'opencode'`.
+Devin reads the key saved by `devin auth login`; OpenCode authenticates through
+its `opencode-login` ACP method. Both receive in-app MCP tools over
+session-owned loopback HTTP endpoints.
 
 `thread_spawn` takes a required `reportBack`. With `true` it starts a thread,
 which reports back to the chat that started it. That chat becomes a project's
@@ -208,8 +210,9 @@ user can decide the request in the thread.
 
 `thread_send` reaches a working thread the way the user's Steer does: the
 harness takes the message at its next step inside the running turn, with its
-own steer on Droid, Claude Code and Codex alike, or right after that turn when
-it cannot take it sooner. Devin always queues steering until the turn ends.
+own steer on Droid, Claude Code and Codex alike, and on OpenCode when it
+advertises steering, or right after that turn when it cannot take it sooner.
+Devin always queues steering until the turn ends.
 `delivery: 'interrupt'` is Send now: DROIDEX
 stops the running turn and the message runs next. `delivery: 'queue'` waits for
 the turn to end. A stopped or idle thread queues the message through the
