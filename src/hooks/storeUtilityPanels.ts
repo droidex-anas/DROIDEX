@@ -30,7 +30,6 @@ export type UtilityPanelsAction =
       prNumber?: number;
       label?: string;
       agentId?: string;
-      threadId?: string;
       canvasId?: string | null;
       frameId?: string | null;
       designSystemId?: string | null;
@@ -47,7 +46,6 @@ export type UtilityPanelsAction =
       filePath?: string;
       label?: string;
       agentId?: string | null;
-      threadId?: string | null;
     }
   | { type: 'SET_UTILITY_PANEL_OPEN'; open: boolean }
   | { type: 'SET_REVIEW_OPEN'; open: boolean }
@@ -116,7 +114,6 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
           prNumber: action.prNumber,
           label: action.label,
           agentId: action.agentId,
-          threadId: action.threadId,
           canvasId: action.canvasId,
           frameId: action.frameId,
           designSystemId: action.designSystemId,
@@ -176,7 +173,6 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
         filePath: action.filePath,
         label: action.label,
         agentId: action.agentId,
-        threadId: action.threadId,
       });
       if (panel === current) return state;
       return {

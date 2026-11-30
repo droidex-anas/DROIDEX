@@ -1,4 +1,4 @@
-import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk';
+import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk/node';
 import type { McpServer } from '@agentclientprotocol/sdk';
 
 function devinMcpServers(configs: McpServerConfig[]): McpServer[] {

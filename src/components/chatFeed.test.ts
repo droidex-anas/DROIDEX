@@ -158,6 +158,17 @@ test('conversation timeline anchors one dot per user prompt', () => {
   // A leading model message before any prompt does not add a stray dot.
   const restored = [asst('restored summary'), userMsg('one'), asst('a'), userMsg('two'), asst('b')];
   assert.deepEqual(promptLabels(restored), ['one', 'two']);
+  // What threads report arrives as a prompt; its dot names who spoke.
+  const wake = [
+    'Project update — lead action required',
+    'Tell the user only what matters.',
+    '',
+    'Port the client reported back (thread abc):\nDone.',
+    'Draft the notes needs a decision (thread def, question ask-1):\nWhich format?',
+  ].join('\n');
+  assert.deepEqual(promptLabels([userMsg(wake), asst('noted')]), [
+    'Port the client reported back, Draft the notes needs a decision',
+  ]);
 });
 
 test('#20 repeated TodoWrite calls are deduped to the latest snapshot', () => {
@@ -554,6 +565,48 @@ test('#20 a reclaimed result is not re-emitted as raw activity in a later group'
     (e) => e.kind === 'tool_result' && e.toolUseId === 'g',
   ).length;
   assert.equal(occurrences, 1);
+});
+
+test('a result split by the final answer never starts a raw result-only group', () => {
+  // Project-tool replay can end the assistant text before late MCP/edit results.
+  // The todo result rejoins its call; the Create result is represented by the
+  // diff card, so neither renders as a bare JSON block after the answer.
+  const spawn = call('droidex_sessions___thread_spawn', 's', { title: 'Port the client' });
+  const todo = call('droidex_sessions___todo_add', 'todo', { text: 'check the builder' });
+  const edit = call('Create', 'edit', { file_path: 'PLAN.md', content: '# Plan\n' });
+  const items = buildFeed([
+    userMsg('port the client'),
+    spawn,
+    result('s', '{"ok":true,"title":"Port the client","threadId":"thread-1","reportBack":true}'),
+    todo,
+    edit,
+    asst('Done.'),
+    result('todo', '{"ok":true,"id":"todo-1","text":"check the builder"}'),
+    result('edit', '{"success":true,"file_path":"PLAN.md"}'),
+  ]);
+
+  const todoGroup = toolGroups(items).find((it) => it.events.some((e) => e.toolUseId === 'todo'));
+  assert.ok(todoGroup, 'expected the todo call to keep its group');
+  const isResultOf = (id: string) => (e: TranscriptEvent) =>
+    e.kind === 'tool_result' && e.toolUseId === id;
+  assert.equal(todoGroup.events.some(isResultOf('todo')), true);
+  assert.equal(toolEvents(items).some(isResultOf('edit')), false);
+});
+
+test('a repeated tool-use id pairs each result with the call before it', () => {
+  const items = buildFeed([
+    userMsg('read a'),
+    call('Read', 'same', { file_path: 'a.ts' }),
+    result('same', 'contents of a'),
+    asst('Read a.'),
+    userMsg('read b'),
+    call('Read', 'same', { file_path: 'b.ts' }),
+    result('same', 'contents of b'),
+  ]);
+  assert.deepEqual(
+    toolEvents(items).map((e) => (e.kind === 'tool_result' ? e.text : e.toolName)),
+    ['Read', 'contents of a', 'Read', 'contents of b'],
+  );
 });
 
 test('#20 a child session completion result is dropped group-wide even when batched', () => {

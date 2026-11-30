@@ -1,4 +1,4 @@
-import { createSdkMcpServer } from '@factory/droid-sdk';
+import { createSdkMcpServer } from '@factory/droid-sdk/node';
 import { enabledDroidProfiles } from './droidProfiles.js';
 import { factoryUsageTool } from './projects/factoryUsageTool.js';
 import { threadTools } from './projects/threadMcpTools.js';

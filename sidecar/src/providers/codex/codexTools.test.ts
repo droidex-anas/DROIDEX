@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createSdkMcpServer, tool } from '@factory/droid-sdk';
+import { createSdkMcpServer, tool } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { createCanvasMcpServer } from '../../canvas/canvasMcpServer.js';
 import { CanvasScopes } from '../../canvas/canvasScopes.js';

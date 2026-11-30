@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   ToolConfirmationOutcome,
   ToolConfirmationType,
+  ToolUseBlockSchema,
   type AskUserRequestParams,
   type RequestPermissionRequestParams,
 } from '@factory/droid-sdk';
@@ -39,12 +40,12 @@ function specApprovalInput(toolUseId: string): RequestPermissionRequestParams {
   return {
     toolUses: [
       {
-        toolUse: {
+        toolUse: ToolUseBlockSchema.parse({
           type: 'tool_use',
           id: toolUseId,
           name: 'ExitSpecMode',
           input: {},
-        },
+        }),
         confirmationType: ToolConfirmationType.ExitSpecMode,
         details: {
           type: ToolConfirmationType.ExitSpecMode,

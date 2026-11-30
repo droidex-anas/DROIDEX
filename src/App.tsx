@@ -68,6 +68,7 @@ import { terminalInstances, releaseTerminalInstancesExcept } from './lib/termina
 import {
   isExpandableTool,
   utilityPanelForSession,
+  utilityPaneSize,
   terminalTabIds,
   type UtilityTab,
   type UtilityTool,
@@ -111,7 +112,7 @@ import {
   LazyCanvasWorkspace,
   LazyCommandPalette,
   LazyAgentsWorkspace,
-  LazyThreadsWorkspace,
+  LazyProjectAgentsPanel,
   LazyBackgroundWorkspace,
   LazyThreadAttentionNotifier,
   LazyFilesWorkspace,
@@ -384,7 +385,7 @@ export default function App() {
     contentRowWidth,
     setWidth: setUtilityPaneWidth,
     persistWidth: persistUtilityPaneWidth,
-  } = useUtilityPaneWidth(contentRowRef);
+  } = useUtilityPaneWidth(contentRowRef, utilityPaneSize(activeUtilityTab?.tool));
   const boardSideColumns = useSideColumns(activeSession?.appSessionId ?? null);
   const chatBesideBoard = useDesignChatColumn(contentRowWidth, boardSideColumns);
   // Design's board takes the row beside its chat column, and the column keeps
@@ -1015,7 +1016,7 @@ export default function App() {
                         if (tab.tool === 'threads') {
                           return (
                             <Suspense fallback={utilityToolFallback('threads')}>
-                              <LazyThreadsWorkspace tab={tab} />
+                              <LazyProjectAgentsPanel />
                             </Suspense>
                           );
                         }

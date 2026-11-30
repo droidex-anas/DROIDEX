@@ -5,7 +5,6 @@ import type {
   DroidProfile,
   ProviderKind,
   SessionSummary,
-  ProjectStep,
   ProjectThread,
   ProjectView,
 } from '@droidex/protocol';
@@ -78,6 +77,11 @@ export function leadRow(project: ProjectView, signals: ThreadSignals): ThreadRow
   return lead ? threadRow(lead, project, signals, 0) : undefined;
 }
 
+/** At rest a thread's mark and time say everything; otherwise it is at work, waiting or asking. */
+export function threadAtRest(row: Pick<ThreadRow, 'status' | 'live'>): boolean {
+  return !row.live && (row.status === 'ready' || row.status === 'settled');
+}
+
 /** Inbox groups extended with project waits and queued starts. */
 export function threadGroups(rows: readonly ThreadRow[]): ThreadGroup[] {
   const groups: { key: string; label: string; statuses: readonly ThreadRow['status'][] }[] = [
@@ -93,11 +97,6 @@ export function threadGroups(rows: readonly ThreadRow[]): ThreadGroup[] {
       rows: rows.filter((row) => group.statuses.includes(row.status)),
     }))
     .filter((group) => group.rows.length > 0);
-}
-
-/** Steps the lead has marked done. */
-export function finishedSteps(plan: readonly ProjectStep[]): number {
-  return plan.filter((step) => step.state === 'done').length;
 }
 
 /** Counts for the project summary. */

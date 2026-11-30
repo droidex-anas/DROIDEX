@@ -119,6 +119,7 @@ function hasOptionalSummaryFields(summary: Record<string, unknown>): boolean {
     ]) &&
     (streaming === undefined || typeof streaming === 'boolean') &&
     (summary.fastMode === undefined || typeof summary.fastMode === 'boolean') &&
+    (summary.projectThread === undefined || summary.projectThread === true) &&
     (summary.contextWindowTokens === undefined ||
       summary.contextWindowTokens === 200000 ||
       summary.contextWindowTokens === 1000000) &&

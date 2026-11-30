@@ -608,7 +608,8 @@ function summarizeSessionFile(
     file.path,
     file.sizeBytes,
   );
-  const settings = readSessionModelSettings(start, file.path);
+  const sidecarSettings = readAdjacentSessionSettings(file.path);
+  const settings = readSessionModelSettings(start, file.path, sidecarSettings);
   // Resuming a session needs its model even when the session never earns a
   // sidebar row, so launch settings are cached independently of admission.
   const launch = launchSettings(settings);
@@ -636,6 +637,7 @@ function summarizeSessionFile(
       ...(provider === 'codex'
         ? { canvasTools: start.canvasTools === 'at_start' ? 'at_start' : 'none' }
         : {}),
+      ...(hasProjectThreadTag(sidecarSettings) ? { projectThread: true } : {}),
       sessionPurpose: classification.sessionPurpose,
       interactionMode: classification.interactionMode,
       role: classification.role,
@@ -700,6 +702,15 @@ function classifyStoredSession(
   };
 }
 
+// The tag DROIDEX puts on a Droid session a project starts as a thread. Droid
+// keeps a session's tags in its settings file and copies them to its forks.
+export const PROJECT_THREAD_TAG = 'droidex-project-thread';
+
+function hasProjectThreadTag(sidecarSettings: Record<string, unknown>): boolean {
+  const { tags } = sidecarSettings;
+  return Array.isArray(tags) && tags.some((tag) => objectValue(tag)?.name === PROJECT_THREAD_TAG);
+}
+
 function sessionInteractionMode(start: StoredSessionStart): string | undefined {
   const direct = objectValue(start)?.interactionMode;
   const settings = objectValue(objectValue(start)?.settings);
@@ -709,10 +720,10 @@ function sessionInteractionMode(start: StoredSessionStart): string | undefined {
 function readSessionModelSettings(
   start: StoredSessionStart | undefined,
   sessionPath: string,
+  sidecarSettings: Record<string, unknown>,
 ): FactoryDefaults & Pick<SessionSummary, 'fastMode' | 'contextWindowTokens'> {
   const raw = objectValue(start) ?? {};
   const settings = objectValue(raw.settings) ?? objectValue(raw.sessionSettings) ?? {};
-  const sidecarSettings = readAdjacentSessionSettings(sessionPath);
   return {
     fastMode: fastModeValue(
       sidecarSettings.fastMode !== undefined ? sidecarSettings.fastMode : raw.fastMode,

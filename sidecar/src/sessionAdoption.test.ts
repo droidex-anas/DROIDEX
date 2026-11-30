@@ -370,7 +370,6 @@ test('project restart continues only an interrupted turn, once, and preserves a 
     title: 'Finished project',
     paused: false,
     launching: 0,
-    plan: [],
     todos: [],
     pending: [],
     done: { at: NOW - 1, outcome: 'Shipped' },

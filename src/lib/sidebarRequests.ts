@@ -13,7 +13,7 @@ import type {
 import { isChatInView } from '../features/tabs/tabStrip';
 
 import { chatDisplayTitle, isChatHidden, isChatPinned, type ChatMetadataMap } from './chatMetadata';
-import { projectThreadIds } from './projectThreads';
+
 import { isSideChat } from './sideChats';
 import {
   ACTIVITY_LABELS,
@@ -39,7 +39,7 @@ type SidebarState = Pick<
   | 'sessions'
   | 'sessionOrder'
   | 'chatMetadata'
-  | 'projects'
+  | 'knownThreadIds'
   | 'pendingPermissions'
   | 'pendingQuestions'
   | 'activeAppSessionId'
@@ -173,7 +173,7 @@ function applyMark(
 // the chat it branched from.
 function sidebarChat(state: SidebarState, appSessionId: string): SessionSummary | undefined {
   if (!Object.hasOwn(state.sessions, appSessionId)) return undefined;
-  if (projectThreadIds(state.projects).has(appSessionId)) return undefined;
+  if (state.knownThreadIds.has(appSessionId)) return undefined;
   if (isSideChat(state.sessions[appSessionId])) return undefined;
   const metadata: Partial<ChatMetadataMap> = state.chatMetadata;
   return isChatHidden(metadata[appSessionId]) ? undefined : state.sessions[appSessionId];

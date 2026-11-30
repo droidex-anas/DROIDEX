@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 
-import { ToolConfirmationType, type RequestPermissionRequestParams } from '@factory/droid-sdk';
+import {
+  ToolConfirmationType,
+  ToolUseBlockSchema,
+  type RequestPermissionRequestParams,
+} from '@factory/droid-sdk';
 
 import type { ServerEvent } from '@droidex/protocol';
 import { droidInteractionHandlers } from '../providers/droid/droidInteractions.js';
@@ -90,12 +94,12 @@ export function permissionInput(
   return {
     toolUses: [
       {
-        toolUse: {
+        toolUse: ToolUseBlockSchema.parse({
           type: 'tool_use',
           id: toolUseId,
           name: 'Bash',
           input: { command },
-        },
+        }),
         confirmationType: ToolConfirmationType.Execute,
         details: {
           type: ToolConfirmationType.Execute,

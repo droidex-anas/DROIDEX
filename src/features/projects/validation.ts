@@ -1,9 +1,8 @@
 import { isDroidProfile } from '../providers/wireValidation';
-import type { ProjectStep, ProjectThread, ProjectView } from '@droidex/protocol';
+import type { ProjectThread, ProjectView } from '@droidex/protocol';
 
 export function isProjectView(value: unknown): value is ProjectView {
   if (!record(value) || !isProjectMetadata(value) || !isThreadList(value.threads)) return false;
-  if (!isPlan(value.plan)) return false;
   if (!Array.isArray(value.todos) || value.todos.length > 40 || !value.todos.every(isTodo))
     return false;
   if (
@@ -38,6 +37,8 @@ function isProjectMetadata(value: Record<string, unknown>): boolean {
       (typeof value.brief === 'string' && value.brief.length <= 2_000)) &&
     (value.cwd === undefined || text(value.cwd, 4_096)) &&
     (value.startedAt === undefined || count(value.startedAt)) &&
+    (value.workedMs === undefined || count(value.workedMs)) &&
+    (value.workingSince === undefined || count(value.workingSince)) &&
     (value.done === undefined ||
       (record(value.done) && count(value.done.at) && text(value.done.outcome, 600))) &&
     typeof value.paused === 'boolean' &&
@@ -47,24 +48,6 @@ function isProjectMetadata(value: Record<string, unknown>): boolean {
     count(value.queued, 64) &&
     count(value.uncertain, 64) &&
     (value.error === undefined || text(value.error, 2_000))
-  );
-}
-
-function isPlan(value: unknown): value is ProjectStep[] {
-  return (
-    Array.isArray(value) &&
-    value.length <= 60 &&
-    value.every(
-      (step: unknown) =>
-        record(step) &&
-        text(step.id, 200) &&
-        text(step.title, 200) &&
-        (step.milestone === undefined || text(step.milestone, 80)) &&
-        (step.note === undefined || text(step.note, 400)) &&
-        (step.threadAppSessionId === undefined || text(step.threadAppSessionId, 200)) &&
-        (step.state === undefined ||
-          ['planned', 'doing', 'review', 'done', 'blocked'].includes(step.state as string)),
-    )
   );
 }
 

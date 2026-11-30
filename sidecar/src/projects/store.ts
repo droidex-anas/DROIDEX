@@ -15,10 +15,6 @@ export const LEDGER_LIMITS = {
   /** A project's or a thread's title. */
   title: 120,
   brief: 2_000,
-  planSteps: 60,
-  stepTitle: 200,
-  stepMilestone: 80,
-  stepNote: 400,
   todos: 40,
   todoText: 400,
   /** What a finished project achieved, in the lead's words. */
@@ -105,6 +101,7 @@ const project = z
     interrupted: z.array(id).optional(),
     wakePending: z.enum(['team-idle', 'resume']).optional(),
     startedAt: z.number().int().min(0).optional(),
+    workedMs: z.number().int().min(0).optional(),
     done: z
       .object({
         at: z.number().int().min(0),
@@ -113,23 +110,7 @@ const project = z
       .strict()
       .optional(),
     launching: z.number().int().min(0),
-    lastStepId: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     brief: z.string().max(LEDGER_LIMITS.brief).optional(),
-    plan: z
-      .array(
-        z
-          .object({
-            id,
-            title: z.string().min(1).max(LEDGER_LIMITS.stepTitle),
-            milestone: z.string().max(LEDGER_LIMITS.stepMilestone).optional(),
-            state: z.enum(['planned', 'doing', 'review', 'done', 'blocked']).optional(),
-            threadAppSessionId: id.optional(),
-            note: z.string().max(LEDGER_LIMITS.stepNote).optional(),
-          })
-          .strict(),
-      )
-      .max(LEDGER_LIMITS.planSteps)
-      .optional(),
     todos: z
       .array(
         z
@@ -205,6 +186,26 @@ const project = z
   })
   .strict();
 const ledger = z.array(project);
+const legacyStep = z.object({
+  title: z.string(),
+  milestone: z.string().optional(),
+  state: z.string().optional(),
+  note: z.string().optional(),
+});
+
+/** A step list from before the plan moved to PLAN.md, as the file a lead keeps now. */
+function legacyPlanText(steps: unknown): string | undefined {
+  const parsed = z.array(legacyStep).safeParse(steps);
+  if (!parsed.success || parsed.data.length === 0) return undefined;
+  const lines = parsed.data.map((step) => {
+    const done = step.state === 'done';
+    const state = step.state && !done && step.state !== 'planned' ? ` (${step.state})` : '';
+    const milestone = step.milestone ? ` · ${step.milestone}` : '';
+    const note = step.note ? `\n  ${step.note}` : '';
+    return `- [${done ? 'x' : ' '}] ${step.title}${state}${milestone}${note}`;
+  });
+  return `# Plan\n\nCarried over from this project's earlier step list.\n\n${lines.join('\n')}\n`;
+}
 // The backstop on the ledger's size, since no count bounds its projects or threads.
 const MAX_BYTES = 8 * 1024 * 1024;
 /* What keeps the ledger short of that backstop, which refuses the save and so
@@ -248,7 +249,15 @@ export interface ProjectPersistence {
 export class ProjectStore implements ProjectPersistence {
   private writing = Promise.resolve();
 
-  constructor(private readonly path: string) {}
+  /**
+   * @param keepLegacyPlan Files a step list found in a ledger written before
+   *   the plan moved to PLAN.md. A failure stops the load, so the ledger is
+   *   never saved without the plan it held.
+   */
+  constructor(
+    private readonly path: string,
+    private readonly keepLegacyPlan: (projectId: string, plan: string) => void = () => undefined,
+  ) {}
 
   async load(): Promise<Project[]> {
     let raw: string;
@@ -260,17 +269,31 @@ export class ProjectStore implements ProjectPersistence {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
       throw error;
     }
-    const projects: Project[] = ledger
-      .parse(JSON.parse(raw))
-      .map((entry) => ({ ...entry, plan: entry.plan ?? [] }));
+    const entries: unknown = JSON.parse(raw);
+    const projects: Project[] = ledger.parse(
+      Array.isArray(entries) ? entries.map((entry) => this.withoutLegacyPlan(entry)) : entries,
+    );
     validateLedger(projects);
     return projects;
+  }
+
+  // The strict schema refuses the fields older ledgers kept the plan in, so
+  // they come off here, after the plan is filed where the lead now keeps it.
+  private withoutLegacyPlan(entry: unknown): unknown {
+    if (!entry || typeof entry !== 'object' || !('plan' in entry || 'lastStepId' in entry))
+      return entry;
+    const current: Record<string, unknown> = { ...entry };
+    const text = legacyPlanText(current.plan);
+    delete current.plan;
+    delete current.lastStepId;
+    if (text && typeof current.id === 'string') this.keepLegacyPlan(current.id, text);
+    return current;
   }
 
   async save(projects: Project[]): Promise<void> {
     const json = JSON.stringify(projects);
     if (Buffer.byteLength(json) > MAX_BYTES) throw new Error('Project ledger exceeds 8 MiB.');
-    validateLedger(ledger.parse(projects).map((entry) => ({ ...entry, plan: entry.plan ?? [] })));
+    validateLedger(ledger.parse(projects));
     // The failing caller sees the rejection; the next write can repair the ledger.
     const next = this.writing.catch(() => undefined).then(() => this.write(json));
     this.writing = next;

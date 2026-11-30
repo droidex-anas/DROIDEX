@@ -315,6 +315,14 @@ export class SessionInteractions {
     return [...(scope?.pendingPermissions.values() ?? [])].some((pending) => !pending.responding);
   }
 
+  /** Stopped on an approval no one has answered yet, or on a question. */
+  isAwaitingAnswer(appSessionId: string): boolean {
+    if (this.hasPendingApproval(appSessionId)) return true;
+    const liveSession = this.dependencies.getLiveSession(appSessionId);
+    const scope = liveSession ? this.scopes.get(liveSession.summary.appSessionId) : undefined;
+    return (scope?.pendingQuestions.size ?? 0) > 0;
+  }
+
   pendingApproval(appSessionId: string, requestId?: string): PermissionRequest | undefined {
     const live = this.dependencies.getLiveSession(appSessionId);
     const scope = live ? this.scopes.get(live.summary.appSessionId) : undefined;

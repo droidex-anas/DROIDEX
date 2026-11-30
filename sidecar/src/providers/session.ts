@@ -1,4 +1,4 @@
-import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk';
+import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk/node';
 
 import type { NormalizedEvent } from '../normalize.js';
 import type { PersistedChildSpawnLink } from '../history.js';
@@ -31,6 +31,10 @@ export interface ProviderOpenInput {
   appSessionId?: string;
   cwd: string;
   sessionPurpose?: SessionPurpose;
+  /** The conversation leads a project, which its system prompt says. */
+  leadsProject?: boolean;
+  /** A project starts it as a thread, which Droid records on the session. */
+  projectThread?: boolean;
   interactionMode: SessionInteractionMode;
   autonomy: Autonomy;
   modelId?: string;
@@ -52,6 +56,7 @@ export interface ProviderResumeInput {
   // does not carry and which stamps everything the session streams.
   appSessionId: string;
   sessionPurpose?: SessionPurpose;
+  leadsProject?: boolean;
   // The provider's own resume handle when it differs from providerSessionId
   // (a Codex thread id); absent for providers that resume by session id.
   resumeId?: string;

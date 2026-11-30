@@ -1,5 +1,5 @@
 import { CanvasMcpServer } from './canvasMcpTransport.js';
-import { tool } from '@factory/droid-sdk';
+import { tool } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { applyDesignSystem } from './applyDesignSystem.js';
 import {

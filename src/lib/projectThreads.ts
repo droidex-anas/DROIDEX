@@ -12,20 +12,50 @@ export function projectsAnswered(state: Pick<AppState, 'projectsLoaded' | 'conne
   return state.projectsLoaded || state.connection === 'error';
 }
 
-// Kept per snapshot so selectors get the same Set until the projects change.
-const threadIdsBySnapshot = new WeakMap<readonly ProjectView[], ReadonlySet<string>>();
-
-export function projectThreadIds(projects: readonly ProjectView[]): ReadonlySet<string> {
-  const cached = threadIdsBySnapshot.get(projects);
-  if (cached) return cached;
+/** The threads `projects` names. Returns `known` itself when they are the same
+    sessions, so the chat list keeps its rows through an unrelated update. */
+export function projectThreadIds(
+  projects: readonly ProjectView[],
+  known: ReadonlySet<string>,
+): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const project of projects) {
     for (const thread of project.threads) {
       if (thread.ownerAppSessionId) ids.add(thread.appSessionId);
     }
   }
-  threadIdsBySnapshot.set(projects, ids);
-  return ids;
+  const unchanged = ids.size === known.size && [...ids].every((id) => known.has(id));
+  return unchanged ? known : ids;
+}
+
+const KNOWN_THREADS_STORAGE_KEY = 'droid-project-thread-ids-v1';
+
+function getLocalStorage(): Storage | undefined {
+  if (typeof window !== 'undefined') return window.localStorage;
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
+}
+
+/* The chat list is restored from a local snapshot before the runtime connects,
+   and that snapshot holds threads too. Remembering which ones the last project
+   snapshot named keeps them out of the list when the runtime never answers for
+   projects: a bridge that cannot connect, or a ledger this build cannot read. */
+export function loadKnownThreadIds(): ReadonlySet<string> {
+  try {
+    const stored: unknown = JSON.parse(getLocalStorage()?.getItem(KNOWN_THREADS_STORAGE_KEY) ?? '');
+    if (!Array.isArray(stored)) return new Set();
+    return new Set(stored.filter((id): id is string => typeof id === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveKnownThreadIds(ids: ReadonlySet<string>): void {
+  try {
+    getLocalStorage()?.setItem(KNOWN_THREADS_STORAGE_KEY, JSON.stringify([...ids]));
+  } catch {
+    /* A full or denied store costs only the next launch's memory of threads. */
+  }
 }
 
 /** The project a conversation belongs to, if it is in one. */

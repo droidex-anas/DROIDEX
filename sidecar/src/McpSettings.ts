@@ -174,14 +174,12 @@ function serverInfo(server: McpServerStatusInfo, host: string | undefined): McpS
     status: server.status,
     source: server.source,
     isManaged: server.isManaged,
-    ...(server.serverType === undefined ? {} : { serverType: server.serverType }),
+    serverType: server.serverType,
     ...(host === undefined ? {} : { host }),
     ...(server.error === undefined ? {} : { error: server.error }),
     ...(server.toolCount === undefined ? {} : { toolCount: server.toolCount }),
     ...(server.hasAuthTokens === undefined ? {} : { hasAuthTokens: server.hasAuthTokens }),
-    ...('requiresAuth' in server && typeof server.requiresAuth === 'boolean'
-      ? { requiresAuth: server.requiresAuth }
-      : {}),
+    ...(server.requiresAuth === undefined ? {} : { requiresAuth: server.requiresAuth }),
   };
 }
 

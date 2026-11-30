@@ -21,6 +21,8 @@ import { Caret, ErrorTag, Expand, firstLine, linkify, useElapsed } from './primi
 import { CommandCard, CommandLine } from './commandCard';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { ToolLine } from './toolLine';
+import { ProjectToolLine } from '../../features/projects/ProjectToolLine';
+import { sessionToolName } from '../../features/projects/threadToolNames';
 import { ToolFilesCard, type ExplorationCall } from './toolFilesCard';
 import { SkillCard } from './skillCard';
 import { isQuestionTool, QuestionLine } from './questionLine';
@@ -475,18 +477,23 @@ export function renderToolEvents(
         // them; landing the loop past them keeps the walk linear.
         i = end - 1;
       } else {
+        const line = {
+          event: e,
+          output: result?.text,
+          images: result?.images,
+          error: isError,
+          interrupted,
+          running,
+          forceOpen: detailed,
+          onOpenReviewFile,
+        };
+        const sessionTool = sessionToolName(e.toolName);
         nodes.push(
-          <ToolLine
-            key={e.id}
-            event={e}
-            output={result?.text}
-            images={result?.images}
-            error={isError}
-            interrupted={interrupted}
-            running={running}
-            forceOpen={detailed}
-            onOpenReviewFile={onOpenReviewFile}
-          />,
+          sessionTool ? (
+            <ProjectToolLine key={e.id} tool={sessionTool} {...line} />
+          ) : (
+            <ToolLine key={e.id} {...line} />
+          ),
         );
       }
       continue;

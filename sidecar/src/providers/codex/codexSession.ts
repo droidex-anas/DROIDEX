@@ -2,7 +2,7 @@
 // run on that thread; model, effort and autonomy ride on each `turn/start`,
 // which Codex applies to that turn and the ones after it.
 import type { NormalizedEvent } from '../../normalize.js';
-import type { SdkMcpServer } from '@factory/droid-sdk';
+import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import type {
   Autonomy,
@@ -25,7 +25,7 @@ import type { AppServerClient } from './appServer.js';
 import { codexAutonomy, codexSandboxPolicy, OpenPrompts } from './codexApprovals.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { isCodexHarnessProcess } from './codexHarnessProcesses.js';
-import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
+import { sessionGuidance } from '../../sessionGuidance.js';
 import { CodexRateLimits } from './codexRateLimits.js';
 import { canApproveWorkspaceEdits } from './codexEditPermissions.js';
 import {
@@ -53,6 +53,7 @@ export interface CodexSessionInput {
   cwd: string;
   autonomy: Autonomy;
   sessionPurpose?: SessionPurpose;
+  leadsProject?: boolean;
   model: ProviderModelSettings;
   interactions: ProviderInteractions;
   inAppMcpServers?: SdkMcpServer[];
@@ -82,7 +83,7 @@ export class CodexSession implements ProviderSession {
   private readonly mapper: CodexEventMapper;
   private readonly childThreads: CodexChildThreads;
   private readonly cwd: string;
-  private readonly isDesignSession: boolean;
+  private readonly guidance: string | undefined;
   private readonly declaresCanvasTools: boolean;
   private readonly permissions: SessionAutonomy;
   private settingsChanges: Promise<void> = Promise.resolve();
@@ -147,7 +148,7 @@ export class CodexSession implements ProviderSession {
     this.client = input.client;
     this.usage = new CodexRateLimits(this.client, input.onUsage);
     this.cwd = input.cwd;
-    this.isDesignSession = input.sessionPurpose === 'design';
+    this.guidance = sessionGuidance(input.sessionPurpose, input.leadsProject);
     this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
       (server) => server.name === CANVAS_MCP_SERVER_NAME,
     );
@@ -290,12 +291,7 @@ export class CodexSession implements ProviderSession {
   // Codex takes developerInstructions in place of the configured ones, so the
   // user's own developer_instructions for this folder go first.
   private async developerInstructions(): Promise<string | undefined> {
-    const note = [
-      this.tools.instructions,
-      this.isDesignSession ? DESIGN_SESSION_GUIDANCE : undefined,
-    ]
-      .filter(Boolean)
-      .join('\n\n');
+    const note = [this.tools.instructions, this.guidance].filter(Boolean).join('\n\n');
     if (!note) return undefined;
     try {
       const { config } = await this.client.request<{

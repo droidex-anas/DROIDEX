@@ -227,8 +227,16 @@ import { join } from 'node:path';
 // the sidebar's direct-manipulation reordering: workspace rows paint at first
 // frame and the grip must capture the pointer as soon as it is pressed. The
 // raise leaves ~4.5KB, in line with the earlier sidebar primitives.
+//
+// Raised from 1_508_000 to 1_520_000 for the project chat. Main at 8fa0d36de
+// measures 1_506_093 and this branch 1_515_240. The ~9.1KB is transcript
+// rendering a project's chat paints at first frame: the agent notice bubble
+// and its fold, the spawn card, plain project tool rows and their labels, and
+// the approval fold. Loading them lazily would flash a placeholder inside
+// feed rows. The agents panel and the project tab bar stay lazy. The raise
+// leaves ~4.8KB.
 const BUDGETS = {
-  initialRendererJsBytes: 1_508_000,
+  initialRendererJsBytes: 1_520_000,
   initialCssBytes: 110_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,

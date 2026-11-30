@@ -203,7 +203,9 @@ test('Canvas results with reused tool IDs project by occurrence regardless of pa
   flow.beginTurn(appSessionId, appSessionId);
   flow.applyStreamEvent(appSessionId, appSessionId, 'primary', {
     type: 'tool_call',
-    toolUse: call(tool),
+    name: tool,
+    toolUseId: 'same',
+    input: { designId: 'design-1' },
   });
   flow.applyStreamEvent(appSessionId, appSessionId, 'primary', {
     type: 'tool_result',
@@ -215,7 +217,9 @@ test('Canvas results with reused tool IDs project by occurrence regardless of pa
   flow.beginTurn(appSessionId, appSessionId);
   flow.applyStreamEvent(appSessionId, appSessionId, 'primary', {
     type: 'tool_call',
-    toolUse: call(tool, 'design-2'),
+    name: tool,
+    toolUseId: 'same',
+    input: { designId: 'design-2' },
   });
   const bindings = readCanvasToolBindings(appSessionId);
   assert.equal(new Set(bindings.map((binding) => binding.occurrenceId)).size, 2);
