@@ -588,6 +588,7 @@ export type Action =
   | { type: 'OPEN_SIDEBAR_SEARCH' }
   | { type: 'CLOSE_SIDEBAR_SEARCH' }
   | { type: 'TOGGLE_SIDEBAR' }
+  | { type: 'COLLAPSE_SIDEBAR' }
   | { type: 'SET_SIDEBAR_WIDTH'; widthPx: number }
   | { type: 'TOGGLE_SETTINGS' }
   | { type: 'OPEN_SETTINGS'; request: SettingsRequest }
@@ -1323,6 +1324,8 @@ function reduceAction(state: AppState, action: Action): AppState {
 
     case 'TOGGLE_SIDEBAR':
       return { ...state, sidebarCollapsed: !state.sidebarCollapsed };
+    case 'COLLAPSE_SIDEBAR':
+      return { ...state, sidebarCollapsed: true };
     case 'SET_SIDEBAR_WIDTH':
       return { ...state, sidebarWidth: clampSidebarWidth(action.widthPx) };
 

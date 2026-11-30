@@ -61,7 +61,9 @@ export function ResizableSidebar({ children }: { children: ReactNode }) {
               belowPx: SIDEBAR_COLLAPSE_BELOW_PX,
               onCollapse: () => {
                 setDragWidth(null);
-                dispatch({ type: 'TOGGLE_SIDEBAR' });
+                // The handle stays live while a shortcut fold plays out, so
+                // crossing the fold point then must not reopen the sidebar.
+                dispatch({ type: 'COLLAPSE_SIDEBAR' });
               },
             }}
           />
