@@ -82,6 +82,9 @@ export function useAppKeyboardShortcuts({
       openCommandPalette: () => {
         dispatch({ type: 'TOGGLE_COMMAND_PALETTE' });
       },
+      openSearch: () => {
+        dispatch({ type: 'OPEN_SIDEBAR_SEARCH' });
+      },
       openSettings: () => {
         dispatch({ type: 'TOGGLE_SETTINGS' });
       },

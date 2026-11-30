@@ -1,13 +1,11 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
 import { dismissSidebarCard, loadSidebarCardSeen } from '../lib/sidebarCards';
 import { SIDEBAR_WELCOME_CARD_ID } from './SidebarWelcomeCard';
 import { BrandMark } from './BrandMark';
-import SidebarSearch from './SidebarSearch';
 import { MessageCirclePlus, Search, SquarePen } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { Row } from './ui/Row';
@@ -44,10 +42,10 @@ import { sessionAttention } from '../lib/sessionAttention';
 import type { SessionSummary } from '@droidex/protocol';
 import { sessionResumeId } from '../features/providers/providerIdentity';
 import { projectsAnswered, projectThreadIds } from '../lib/projectThreads';
+import { formatChord } from '../lib/shortcuts';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
-import { WINDOW_CONTROLS_LEAD_PX } from '../lib/windowChrome';
 
 export default function Sidebar({
   workspaceScopes,
@@ -78,9 +76,9 @@ export default function Sidebar({
     shallowEqual,
   );
   const activeSession = state.activeAppSessionId ? state.sessions[state.activeAppSessionId] : null;
-  // Sidebar-local chrome state: the search palette and the unread-only filter
-  // (Codex-style bell toggle) belong to the sidebar, not the root store.
-  const [searchOpen, setSearchOpen] = useState(false);
+  const searchShortcut = useStoreSelector((current) => current.shortcutBindings.openSearch);
+  // The unread-only filter (Codex-style bell toggle) belongs to the sidebar,
+  // not the root store.
   const [unreadOnly, setUnreadOnly] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrolling(scrollRef);
@@ -329,13 +327,12 @@ export default function Sidebar({
         WebkitBackdropFilter: 'var(--sidebar-blur)',
       }}
     >
-      {/* The window's top row: the wordmark starts past the floating controls. */}
+      {/* The window's top row, under the floating sidebar toggle. */}
       <div
         data-electron-drag-region
-        className="flex h-9 shrink-0 items-center justify-between pr-3.5"
-        style={{ paddingLeft: WINDOW_CONTROLS_LEAD_PX }}
+        className="relative flex h-9 shrink-0 items-center justify-end pr-3.5"
       >
-        <BrandMark size={15} className="text-primary/90" />
+        <BrandMark size={15} className="absolute left-1/2 -translate-x-1/2 text-primary/90" />
         <UnreadFilterButton
           unreadOnly={unreadOnly}
           unreadCount={unreadCount}
@@ -370,9 +367,10 @@ export default function Sidebar({
         <Row
           icon={<Search className="size-icon-md" />}
           label="Search"
+          meta={formatChord(searchShortcut)}
           aria-label="Search chats, messages, and PRs"
           onClick={() => {
-            setSearchOpen(true);
+            dispatch({ type: 'OPEN_SIDEBAR_SEARCH' });
           }}
         />
         <SidebarNavigation announcementShown={welcomeVisible || remoteLaunch.visible} />
@@ -443,17 +441,6 @@ export default function Sidebar({
         remoteLaunchVisible={remoteLaunch.visible}
         onRetireRemoteLaunch={remoteLaunch.retire}
       />
-
-      <AnimatePresence>
-        {searchOpen && (
-          <SidebarSearch
-            onClose={() => {
-              setSearchOpen(false);
-            }}
-            onOpen={handleSelectSession}
-          />
-        )}
-      </AnimatePresence>
 
       {rowMenu && (
         <SessionContextMenu

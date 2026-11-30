@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight } from '@droidex/icons';
 import { useSidebarContentSearch } from '../hooks/useSidebarContentSearch';
-import { shallowEqual, useStoreSelector } from '../hooks/useStore';
+import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import {
   chatDisplayTitle,
   chatMatchesPullRequest,
@@ -27,13 +27,8 @@ const MAX_ENTRIES = 12;
 const RECENT_ENTRIES = 8;
 const SNIPPETS_PER_ROW = 2;
 
-export default function SidebarSearch({
-  onClose,
-  onOpen,
-}: {
-  onClose: () => void;
-  onOpen: (appSessionId: string) => void;
-}) {
+export default function SidebarSearch() {
+  const dispatch = useStoreDispatch();
   const state = useStoreSelector(
     (current) => ({
       chatMetadata: current.chatMetadata,
@@ -86,13 +81,18 @@ export default function SidebarSearch({
     contentResults,
   ]);
 
+  const close = () => {
+    dispatch({ type: 'CLOSE_SIDEBAR_SEARCH' });
+  };
+
   const open = (entry: SearchEntry) => {
-    onOpen(entry.session.appSessionId);
-    onClose();
+    dispatch({ type: 'SET_ACTIVE_SESSION', id: entry.session.appSessionId });
+    dispatch({ type: 'SELECT_CHILD', selection: null });
+    close();
   };
 
   const { selected, selectedRowRef, setSelected, handleKeyDown, handleWheel } =
-    usePaletteNavigation(query, entries, open, onClose);
+    usePaletteNavigation(query, entries, open, close);
 
   const now = Date.now();
   const trimmed = query.trim();
@@ -106,7 +106,7 @@ export default function SidebarSearch({
 
   return (
     <PaletteShell
-      onClose={onClose}
+      onClose={close}
       query={query}
       onQueryChange={setQuery}
       onKeyDown={handleKeyDown}

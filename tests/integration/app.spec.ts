@@ -214,6 +214,39 @@ test('Enter runs the palette command without reopening chat search', async ({ pa
   await expect(settingsSearch).toBeFocused();
 });
 
+// Chat search has its own rebindable chord, shown on the Search row, and the
+// window answers it even while the sidebar, and so the row, is collapsed.
+test('the chat search shortcut follows its binding and works with the sidebar collapsed', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('droid-workspaces', JSON.stringify(['/repo']));
+    window.localStorage.setItem(
+      'droid-shortcuts-v1',
+      JSON.stringify({ openSearch: 'Meta+Shift+O' }),
+    );
+  });
+  await sessionBridge(page, [session]);
+  await page.goto(appUrl);
+
+  const isMac = await page.evaluate(() => navigator.userAgent.includes('Mac OS X'));
+  const searchLabel = 'Search chats, messages, and PRs';
+  const searchRow = page.getByRole('button', { name: searchLabel, exact: true });
+  await expect(searchRow).toContainText(isMac ? '⌘⇧O' : 'Ctrl+Shift+O');
+
+  const toggleSidebar = page.getByRole('button', { name: 'Toggle sidebar' });
+  await toggleSidebar.click();
+  await expect(searchRow).toHaveCount(0);
+
+  await page.keyboard.press(`${isMac ? 'Meta' : 'Control'}+Shift+O`);
+  const chatSearch = page.getByRole('dialog', { name: searchLabel });
+  await chatSearch.getByRole('button', { name: new RegExp(session.title) }).click();
+  await expect(chatSearch).toHaveCount(0);
+
+  await toggleSidebar.click();
+  await expect(page.getByTestId('session-row')).toHaveAttribute('aria-current', 'true');
+});
+
 // The sidebar's right-click menus are ui/Menu: a right-click anchors them at
 // the pointer, the chat row's trailing button anchors its menu to its own right
 // edge, and Escape closes either one.

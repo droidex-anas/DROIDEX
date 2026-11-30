@@ -336,6 +336,7 @@ export interface AppState {
   /** Where Settings opens when something outside it asks for a specific place. */
   settingsRequest: SettingsRequest | null;
   commandPaletteOpen: boolean;
+  sidebarSearchOpen: boolean;
   theme: ThemeConfig;
   // User-saved theme presets (built-ins live in lib/theme). Persisted to
   // localStorage; the active one is referenced by theme.presetId.
@@ -580,6 +581,8 @@ export type Action =
   | { type: 'SET_DRAFT_PRODUCT'; mode: ProductMode }
   | { type: 'TOGGLE_COMMAND_PALETTE' }
   | { type: 'CLOSE_COMMAND_PALETTE' }
+  | { type: 'OPEN_SIDEBAR_SEARCH' }
+  | { type: 'CLOSE_SIDEBAR_SEARCH' }
   | { type: 'TOGGLE_SIDEBAR' }
   | { type: 'SET_SIDEBAR_WIDTH'; widthPx: number }
   | { type: 'TOGGLE_SETTINGS' }
@@ -724,6 +727,7 @@ export const initialState: AppState = {
   settingsOpen: false,
   settingsRequest: null,
   commandPaletteOpen: false,
+  sidebarSearchOpen: false,
   theme: loadTheme(initialCustomThemes),
   customThemes: initialCustomThemes,
   missionControlMode: persistedUiState.missionControlMode ?? false,
@@ -1293,11 +1297,18 @@ function reduceAction(state: AppState, action: Action): AppState {
       );
     }
 
+    // The command palette and chat search are both modal; one replaces the other.
     case 'TOGGLE_COMMAND_PALETTE':
-      return { ...state, commandPaletteOpen: !state.commandPaletteOpen };
+      return { ...state, commandPaletteOpen: !state.commandPaletteOpen, sidebarSearchOpen: false };
 
     case 'CLOSE_COMMAND_PALETTE':
       return { ...state, commandPaletteOpen: false };
+
+    case 'OPEN_SIDEBAR_SEARCH':
+      return { ...state, sidebarSearchOpen: true, commandPaletteOpen: false };
+
+    case 'CLOSE_SIDEBAR_SEARCH':
+      return { ...state, sidebarSearchOpen: false };
 
     case 'TOGGLE_SIDEBAR':
       return { ...state, sidebarCollapsed: !state.sidebarCollapsed };

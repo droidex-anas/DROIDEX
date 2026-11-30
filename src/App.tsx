@@ -36,6 +36,7 @@ import { answerSidebarRequest } from './lib/sidebarRequests';
 import { shouldOpenSelectedChild } from './lib/childSessions';
 import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
+import SidebarSearch from './components/SidebarSearch';
 import RightPanel from './components/RightPanel';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import Toaster from './components/ui/Toaster';
@@ -198,6 +199,7 @@ function selectShellState(current: AppState) {
     rightPanelOpen: current.rightPanelOpen,
     selectedChild: current.selectedChild,
     settingsOpen: current.settingsOpen,
+    sidebarSearchOpen: current.sidebarSearchOpen,
     sideChatPlacement: activeSession
       ? sideChatPanel(current.sideChats, activeSession.appSessionId).placement
       : 'docked',
@@ -1180,6 +1182,8 @@ export default function App() {
             <LazyCommandPalette onOpenTool={openUtilityTool} />
           </Suspense>
         )}
+        {/* Here rather than in the sidebar, so its shortcut works while the sidebar is collapsed. */}
+        <AnimatePresence>{state.sidebarSearchOpen && <SidebarSearch />}</AnimatePresence>
         <Suspense fallback={null}>
           <LazySpecWikiModal />
         </Suspense>
