@@ -15,7 +15,7 @@ export interface TestLiveSession extends RegisteredSession {
   name: string;
 }
 
-export class FakeHistory {
+class FakeHistory {
   readonly persisted: SessionSummary[] = [];
   readonly hiddenProviderIds = new Set<string>();
   readonly trace: string[] = [];
@@ -131,7 +131,7 @@ export function streamingStates(summaries: readonly SessionSummary[]): (boolean 
   return summaries.map((value) => value.streaming);
 }
 
-export function copyFeature(feature: BridgeFeature): BridgeFeature {
+function copyFeature(feature: BridgeFeature): BridgeFeature {
   return {
     ...feature,
     preconditions: [...feature.preconditions],
