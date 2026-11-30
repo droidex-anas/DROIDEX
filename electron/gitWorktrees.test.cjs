@@ -134,3 +134,46 @@ test('admission refusal is continuous while deletion can still be in flight', ()
     t.cleanup();
   }
 });
+
+test('a nested temporary boundary stands on its own evidence, not the enclosing anchor', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'nested-boundary-'));
+  try {
+    // A temporary worktree created from inside a permanent checkout:
+    // .worktrees/permanent is the outer checkout, and the nested repository
+    // root's own temporary lives at .worktrees/permanent/.worktrees/task/permanent.
+    const permanent = path.join(base, '.worktrees', 'permanent');
+    fs.mkdirSync(permanent, { recursive: true });
+    fs.writeFileSync(
+      path.join(permanent, '.git'),
+      `gitdir: ${path.join(base, '.git', 'worktrees', 'permanent')}\n`,
+    );
+    const nested = path.join(permanent, '.worktrees', 'task', 'permanent');
+    const nestedGitdir = path.join(permanent, '.git-admin', 'task');
+    fs.mkdirSync(nested, { recursive: true });
+    fs.mkdirSync(nestedGitdir, { recursive: true });
+    fs.writeFileSync(path.join(nested, '.git'), `gitdir: ${nestedGitdir}\n`);
+    fs.writeFileSync(
+      path.join(nestedGitdir, 'droidex-temporary'),
+      '11111111-2222-3333-4444-555555555555\n',
+    );
+    const inner = path.join(nested, 'src');
+    fs.mkdirSync(inner, { recursive: true });
+
+    assert.equal(temporaryWorktreeAdmissionBlocked(inner), true, 'foreign nested refuses');
+
+    // Mid-deletion the inner `.git` is gone while the tree remains: the
+    // outer permanent anchor must not clear the inner boundary's evidence.
+    fs.rmSync(path.join(nested, '.git'));
+    assert.equal(
+      temporaryWorktreeAdmissionBlocked(inner),
+      true,
+      'mid-deletion refusal survives the enclosing anchor',
+    );
+
+    // With the nested tree fully gone nothing can be deleted underneath.
+    fs.rmSync(path.join(permanent, '.worktrees'), { recursive: true, force: true });
+    assert.equal(temporaryWorktreeAdmissionBlocked(inner), false, 'gone nested tree opens');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
