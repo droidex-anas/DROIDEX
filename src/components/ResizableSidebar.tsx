@@ -21,7 +21,14 @@ export function ResizableSidebar({ children }: { children: ReactNode }) {
   const width = dragWidth ?? savedWidth;
 
   return (
-    <AnimatePresence initial={false}>
+    // A fold mid-drag unmounts the handle before the pointer is released, so
+    // the drag width is dropped once the fold ends rather than on release.
+    <AnimatePresence
+      initial={false}
+      onExitComplete={() => {
+        setDragWidth(null);
+      }}
+    >
       {!collapsed && (
         <motion.div
           key="sidebar"

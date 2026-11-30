@@ -326,7 +326,7 @@ export const SessionRow = memo(function SessionRow({
       ref={titleRef}
       title={title}
       delayMs={80}
-      className={`block whitespace-nowrap text-body ${marquee ? 'title-marquee' : 'overflow-hidden'} ${
+      className={`block whitespace-nowrap text-body ${marquee ? 'title-marquee' : 'title-fade-end overflow-hidden'} ${
         active || unread ? 'text-primary' : 'text-secondary group-hover:text-primary'
       } ${unread && !active ? 'font-semibold' : ''}`}
     />
@@ -334,7 +334,7 @@ export const SessionRow = memo(function SessionRow({
   const titleLine = (
     <span className="flex min-w-0 flex-1 items-center gap-1.5">
       <span
-        className="title-fade-end block min-w-0 flex-1 overflow-hidden"
+        className="block min-w-0 flex-1 overflow-hidden"
         style={
           marquee
             ? // The travel is set here rather than on the title, which a new

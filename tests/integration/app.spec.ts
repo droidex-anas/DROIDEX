@@ -247,6 +247,36 @@ test('the chat search shortcut follows its binding and works with the sidebar co
   await expect(page.getByTestId('session-row')).toHaveAttribute('aria-current', 'true');
 });
 
+// The store hears only the width a drag ends on, so a sidebar folded by its
+// shortcut while a drag is still held reopens at its saved width.
+test('a sidebar folded mid-drag reopens at its saved width', async ({ page }) => {
+  await page.goto(appUrl);
+  const primary = await page.evaluate(() =>
+    navigator.userAgent.includes('Mac OS X') ? 'Meta' : 'Control',
+  );
+  const handle = page.getByRole('separator', { name: 'Resize sidebar' });
+  const sidebarWidth = async () =>
+    Math.round((await handle.locator('..').boundingBox())?.width ?? 0);
+  await expect(handle).toBeVisible();
+  const savedWidth = await sidebarWidth();
+
+  const grip = await handle.boundingBox();
+  if (!grip) throw new Error('The resize handle has no box.');
+  const y = grip.y + grip.height / 2;
+  await page.mouse.move(grip.x + grip.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 80, y, { steps: 8 });
+  await expect.poll(sidebarWidth).toBe(savedWidth + 80);
+
+  await page.keyboard.press(`${primary}+Backslash`);
+  await expect(handle).toHaveCount(0);
+  await page.mouse.up();
+
+  await page.keyboard.press(`${primary}+Backslash`);
+  await expect(handle).toBeVisible();
+  await expect.poll(sidebarWidth).toBe(savedWidth);
+});
+
 // The sidebar's right-click menus are ui/Menu: a right-click anchors them at
 // the pointer, the chat row's trailing button anchors its menu to its own right
 // edge, and Escape closes either one.
