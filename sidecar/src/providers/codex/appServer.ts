@@ -3,8 +3,8 @@
 // request correlation and the lifetime of the one process it speaks to.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 
-import { childEnv } from '../../childEnv.js';
 import { errMsg } from '../../errors.js';
+import { wrapCodexInvocation } from './codexExecutable.js';
 
 // A line this long is a runaway payload rather than a message: fail the client
 // instead of buffering until the sidecar runs out of memory. The bound has to
@@ -51,9 +51,10 @@ export class AppServerClient {
   // variables: Codex reads its home, login and config from it, and a relocated
   // home would report the user as signed out.
   constructor(executable: string, cwd: string) {
-    this.child = spawn(executable, ['app-server'], {
+    const invocation = wrapCodexInvocation(executable, ['app-server']);
+    this.child = spawn(invocation.execPath, invocation.execArgs, {
       cwd,
-      env: childEnv(),
+      env: invocation.env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.child.stdout.setEncoding('utf8');

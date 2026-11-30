@@ -21,7 +21,7 @@ import type {
   ServerEvent,
 } from '@droidex/protocol';
 import { resolveClaudePath } from './claude/claudeExecutable.js';
-import { resolveCodexPath } from './codex/codexExecutable.js';
+import { resolveCodexPath, wrapCodexInvocation } from './codex/codexExecutable.js';
 import { resolveDevinPath } from './devin/devinExecutable.js';
 import { childEnv } from '../childEnv.js';
 
@@ -143,11 +143,18 @@ function findInstall(provider: HarnessCliProvider): InstalledCli | undefined {
 
 // `claude --version` prints `2.1.280 (Claude Code)`, `codex --version`
 // prints `codex-cli 0.156.1`; the version is the first dotted number either way.
-async function installedVersion(path: string): Promise<string | undefined> {
+async function installedVersion(
+  provider: HarnessCliProvider,
+  path: string,
+): Promise<string | undefined> {
+  const invocation =
+    provider === 'codex'
+      ? wrapCodexInvocation(path, ['--version'])
+      : { execPath: path, execArgs: ['--version'], env: childEnv() };
   try {
-    const { stdout } = await execFileAsync(path, ['--version'], {
+    const { stdout } = await execFileAsync(invocation.execPath, invocation.execArgs, {
       timeout: VERSION_TIMEOUT_MS,
-      env: childEnv(),
+      env: invocation.env,
     });
     return /\d+\.\d+\.\d+[\w.-]*/.exec(stdout)?.[0];
   } catch {
@@ -264,7 +271,7 @@ export class HarnessCliInstaller {
     let lastLine: string | undefined;
     let exitCode: number;
     try {
-      previousVersion = await installedVersion(install.path);
+      previousVersion = await installedVersion(provider, install.path);
       await this.report();
       ({ exitCode, lastLine } = await runUpdater(install.update));
     } finally {
@@ -279,7 +286,7 @@ export class HarnessCliInstaller {
     }
     // An update can move where the CLI resolves: one run through the version
     // store writes the launcher back.
-    const version = await installedVersion(resolveHarnessPath(provider) ?? install.path);
+    const version = await installedVersion(provider, resolveHarnessPath(provider) ?? install.path);
     this.emit({
       type: 'harness.cli.update.done',
       provider,
@@ -294,7 +301,7 @@ export class HarnessCliInstaller {
   private async state(provider: HarnessCliProvider): Promise<HarnessCliState> {
     const install = findInstall(provider);
     if (!install) return { provider, installed: false };
-    const version = await installedVersion(install.path);
+    const version = await installedVersion(provider, install.path);
     const updateError = this.updateErrors.get(provider);
     return {
       provider,
