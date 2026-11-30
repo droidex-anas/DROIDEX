@@ -1,22 +1,89 @@
-import { statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { isExecutable, resolveOnPathSync } from '../../Environment.js';
+import { delimiter, join } from 'node:path';
+import { isExecutable, windowsExecutableExtensions } from '../../Environment.js';
 
-export function resolveOpenCodePath(): string | undefined {
+// Candidates stay in spawn order even when they are missing or unusable, so a
+// caller that fails to launch one can fall back to the next.
+export function openCodeExecutableCandidates(): string[] {
   const candidates = [
     process.env.OPENCODE_PATH,
-    resolveOnPathSync('opencode'),
-    join(homedir(), '.opencode', 'bin', 'opencode'),
+    ...pathCandidates(),
+    ...userBinCandidates(),
     '/opt/homebrew/bin/opencode',
     '/usr/local/bin/opencode',
-  ];
-  return candidates.find((path): path is string =>
-    Boolean(path && isExecutable(path) && statSync(path, { throwIfNoEntry: false })?.isFile()),
-  );
+    join(homedir(), '.local', 'bin', 'opencode'),
+  ].filter((path): path is string => Boolean(path));
+  return [...new Set(candidates)];
+}
+
+export function resolveOpenCodePath(): string | undefined {
+  return openCodeExecutableCandidates().find(isRunnableFile);
+}
+
+export function parseOpenCodeVersion(raw: string): string | undefined {
+  const text = raw.trim();
+  const bare = /^(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)$/.exec(text);
+  if (bare) return bare[1];
+  return /^opencode\s+v?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)/i.exec(text)?.[1];
 }
 
 export function openCodeMajor(version: string | undefined): number | undefined {
-  const major = Number.parseInt(version ?? '', 10);
+  const parsed = parseOpenCodeVersion(version ?? '');
+  if (!parsed) return undefined;
+  const major = Number.parseInt(parsed, 10);
   return Number.isSafeInteger(major) && major > 0 ? major : undefined;
+}
+
+function userBinCandidates(): string[] {
+  const directory = join(homedir(), '.opencode', 'bin');
+  if (process.platform === 'win32')
+    return [join(directory, 'opencode.exe'), join(directory, 'opencode')];
+  return [join(directory, 'opencode')];
+}
+
+function pathCandidates(): string[] {
+  const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
+  if (process.platform !== 'win32') return dirs.map((dir) => join(dir, 'opencode'));
+  return dirs.flatMap((dir) =>
+    windowsExecutableExtensions(process.env.PATHEXT).map((extension) =>
+      join(dir, `opencode${extension}`),
+    ),
+  );
+}
+
+function isRunnableFile(path: string): boolean {
+  if (!isExecutable(path)) return false;
+  const stat = statSync(path, { throwIfNoEntry: false });
+  if (!stat?.isFile()) return false;
+  return !hasMissingExecTarget(path, stat.size);
+}
+
+// The script installer's launcher is a tiny shell script that execs an absolute
+// binary. Its own executable bit survives an upgrade that removed that binary.
+function hasMissingExecTarget(path: string, size: number): boolean {
+  if (size > 8192) return false;
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    return false;
+  }
+  if (!text.startsWith('#!')) return false;
+  const execLine = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('exec '))
+    .at(-1);
+  if (!execLine) return false;
+  return absoluteShellWords(execLine).some((target) => !existsSync(target));
+}
+
+function absoluteShellWords(line: string): string[] {
+  return [
+    ...line.matchAll(/(?:^|\s)(?:'(?<single>\/[^']+)'|"(?<double>\/[^"]+)"|(?<bare>\/[^\s'"]+))/g),
+  ].flatMap((match) => {
+    const target = match.groups?.single ?? match.groups?.double ?? match.groups?.bare;
+    return target ? [target] : [];
+  });
 }
