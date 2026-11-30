@@ -89,6 +89,10 @@ test('composes an enforcing agent permission policy without raw env overrides', 
   assert.equal(config.permission?.['*'], 'allow');
   assert.equal(config.agent?.build?.permission?.['*'], 'ask');
   assert.equal(config.agent?.build?.permission?.glob, 'allow');
+  assert.equal(config.agent?.build?.permission?.edit, 'ask');
+  assert.equal(config.agent?.build?.permission?.bash, 'ask');
+  assert.equal(config.agent?.build?.permission?.task, 'deny');
+  assert.equal(config.agent?.plan?.permission?.task, 'deny');
   assert.equal(
     (config.agent?.build?.permission?.read as Record<string, unknown> | undefined)?.['*.env'],
     'ask',

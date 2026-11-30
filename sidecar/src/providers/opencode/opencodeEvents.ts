@@ -23,6 +23,8 @@ export class OpenCodeEvents {
   ) {}
 
   startTurn(): void {
+    this.contextTokens = undefined;
+    this.maxContextTokens = undefined;
     this.forkPointId = `opencode-turn-${randomUUID()}`;
   }
 

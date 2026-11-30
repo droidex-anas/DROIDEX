@@ -16,6 +16,29 @@ const READ_ONLY_PERMISSIONS = {
   todowrite: 'allow',
 } as const;
 
+// OpenCode 1.18.30 deep-merges config keys in place. Every built-in key that
+// can mutate, execute, delegate, or otherwise need DROIDEX approval must be
+// present explicitly; a later user key would otherwise beat the wildcard.
+// `task` is denied rather than asked because ACP child sessions never reach the
+// parent session registry, so their permission requests cannot be answered.
+const CONTROLLED_PERMISSIONS = {
+  edit: 'ask',
+  bash: 'ask',
+  task: 'deny',
+  webfetch: 'ask',
+  websearch: 'ask',
+  skill: 'ask',
+  lsp: 'ask',
+  execute: 'ask',
+  doom_loop: 'ask',
+  plan_enter: 'ask',
+  plan_exit: 'ask',
+  workflow_tool_approval: 'ask',
+  external_directory: {
+    '*': 'ask',
+  },
+} as const;
+
 // Agent-scoped rules are required: a user-level edit or wildcard rule is later
 // than Plan mode's deny rules in OpenCode 1.18.30 and would replace them.
 const PERMISSION_CONFIG = {
@@ -24,15 +47,14 @@ const PERMISSION_CONFIG = {
       permission: {
         '*': 'ask',
         ...READ_ONLY_PERMISSIONS,
+        ...CONTROLLED_PERMISSIONS,
       },
     },
     plan: {
       permission: {
         '*': 'ask',
         ...READ_ONLY_PERMISSIONS,
-        task: {
-          general: 'deny',
-        },
+        ...CONTROLLED_PERMISSIONS,
         edit: {
           '*': 'deny',
           '.opencode/plans/*.md': 'allow',

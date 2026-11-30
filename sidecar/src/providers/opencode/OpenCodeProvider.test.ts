@@ -85,7 +85,7 @@ async function prompt(id,params){
  update(sessionId,{sessionUpdate:'agent_message_chunk',messageId:'message-1',content:{type:'text',text:'answer'}});
  update(sessionId,{sessionUpdate:'tool_call',toolCallId:'tool-1',title:'Read file',status:'in_progress',rawInput:{path:'a.txt'}});
  update(sessionId,{sessionUpdate:'tool_call_update',toolCallId:'tool-1',status:'completed',content:[{type:'content',content:{type:'text',text:'file text'}}]});
- update(sessionId,{sessionUpdate:'usage_update',used:100,size:200});
+ if(!text.includes('no-usage-update'))update(sessionId,{sessionUpdate:'usage_update',used:100,size:200});
  update(sessionId,{sessionUpdate:'session_info_update',title:'OpenCode generated title'});
  respond(id,{stopReason:'end_turn',usage:{totalTokens:30,inputTokens:10,outputTokens:15,thoughtTokens:5}});
 }
@@ -283,6 +283,11 @@ test('creates an ACP session and maps config, commands, transcript, tools, usage
       { tokensIn: 10, tokensOut: 20, contextTokens: 100, maxContextTokens: 200 },
     ],
   );
+  const nextTurn = await collect(session.stream('no-usage-update'));
+  assert.deepEqual(nextTurn.find((event) => event.tokens)?.tokens, {
+    tokensIn: 10,
+    tokensOut: 20,
+  });
   assert.ok(catalogs.at(-1)?.some((item) => (item as { name?: string }).name === 'review'));
   assert.deepEqual(background, []);
   assert.equal(await session.steer('continue', undefined, 'steer-1'), false);
