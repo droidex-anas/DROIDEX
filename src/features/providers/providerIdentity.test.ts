@@ -7,6 +7,7 @@ import {
   PROVIDER_MARKS,
   PROVIDER_SIGN_IN_COMMANDS,
   harnessChoice,
+  providerDefaultModel,
   sessionResumeCommand,
   sessionResumeId,
   supportsSpecMode,
@@ -33,6 +34,19 @@ test('OpenCode identity uses its CLI login, session handle and planning mode', (
   assert.equal(sessionResumeCommand('opencode', "'ses_4f2a1c'"), "opencode --session 'ses_4f2a1c'");
   assert.equal(supportsSpecMode('opencode'), true);
   assert.equal(offersFastMode('opencode'), false);
+});
+
+test("a provider default can come from the catalog's default row", () => {
+  const catalog = [
+    { id: 'opencode/big-pickle', displayName: 'Big Pickle', isCustom: false, isDefault: true },
+    { id: 'openai/gpt-5.4', displayName: 'GPT 5.4', isCustom: false },
+  ];
+  const ready: ProviderStatus = { provider: 'opencode', readiness: 'ready', models: catalog };
+  assert.equal(providerDefaultModel('opencode', catalog, [ready])?.id, 'opencode/big-pickle');
+  assert.equal(
+    providerDefaultModel('opencode', catalog, [{ ...ready, readiness: 'unauthenticated' }]),
+    undefined,
+  );
 });
 
 test('Devin is selectable only when its provider probe is ready', () => {

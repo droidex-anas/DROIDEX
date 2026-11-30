@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DroidProxyMark, isDroidProxyModel, providerOf, shortModelName } from './ModelIcon';
+import {
+  DroidProxyMark,
+  isDroidProxyModel,
+  providerOf,
+  resolveModelProvider,
+  shortModelName,
+} from './ModelIcon';
 import type { ModelInfo } from '@droidex/protocol';
 
 function custom(id: string, displayName: string, provider = 'openai'): ModelInfo {
@@ -68,6 +74,16 @@ test('makers win over subscription wrappers, with word-boundary tokens', () => {
   // path prefix is not Copilot.
   assert.equal(providerOf(custom('custom:acme:amused-1', 'Amused 1')), 'default');
   assert.equal(providerOf(custom('github/gpt-4o', 'github/gpt-4o')), 'openai');
+});
+
+test("a model with no maker mark falls back to its harness's", () => {
+  const served = { id: 'opencode/big-pickle', displayName: 'Big Pickle', isCustom: false };
+  assert.equal(providerOf(served), 'default');
+  assert.equal(resolveModelProvider(served, undefined, 'opencode'), 'opencode');
+  assert.equal(
+    providerOf({ id: 'deepseek/deepseek-v4', displayName: 'DeepSeek V4', isCustom: false }),
+    'default',
+  );
 });
 
 test('droidproxy models are detected by id and shown without the text prefix', () => {

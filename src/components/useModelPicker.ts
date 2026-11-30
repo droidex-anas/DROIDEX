@@ -26,7 +26,6 @@ import useFastMode from '../hooks/useFastMode';
 import useContextWindow from '../hooks/useContextWindow';
 import { fastModeBlockedReason } from '../lib/fastMode';
 import { contextWindowForModel } from '../lib/contextWindow';
-import { defaultModelOf } from './ModelCatalogList';
 import { categoryOf, categoryOptions, type ModelCategory } from './modelCategories';
 
 /**
@@ -153,9 +152,7 @@ export default function useModelPicker({
   // The row a chat with no model of its own runs on: the default its harness
   // reports, and the catalog's own default row only where none is reported.
   const defaultModel = useMemo(
-    () =>
-      providerDefaultModel(state.provider, source, state.providerStatuses) ??
-      defaultModelOf(source),
+    () => providerDefaultModel(state.provider, source, state.providerStatuses),
     [state.provider, state.providerStatuses, source],
   );
   // Saved ids remain authoritative even while the catalog omits their row.

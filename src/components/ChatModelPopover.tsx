@@ -85,6 +85,7 @@ export default function ChatModelPopover({ appSessionId }: { appSessionId: strin
       <ChatModelList
         models={models}
         hasRealModels={hasRealModels}
+        provider={provider}
         selectedModelId={selectedRowId}
         query={query}
         onSelectModel={updateModel}

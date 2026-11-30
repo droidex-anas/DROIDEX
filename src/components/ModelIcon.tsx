@@ -60,7 +60,7 @@ function providerForIdentity(hay: string): Provider | undefined {
   if (/mistral|mixtral/.test(hay)) return 'mistral';
   if (hay.includes('copilot')) return 'copilot';
   if (/junie|jetbrains/.test(hay)) return 'junie';
-  if (/glm|deepseek|minimax|qwen|droid core|factory/.test(hay)) return 'factory';
+  if (/droid core|factory/.test(hay)) return 'factory';
   return undefined;
 }
 

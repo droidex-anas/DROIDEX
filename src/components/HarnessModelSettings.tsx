@@ -17,7 +17,7 @@ import {
   providerUnavailableReason,
 } from '../features/providers/providerIdentity';
 import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
-import { ModelIcon, providerOf } from './ModelIcon';
+import { ModelIcon, resolveModelProvider } from './ModelIcon';
 import { Dropdown } from './settingsKit';
 
 const HARNESSES = Object.keys(PROVIDER_LABELS) as ProviderKind[];
@@ -102,7 +102,12 @@ function HarnessModelRow({
     ...catalog.map((entry) => ({
       value: entry.id,
       label: entry.displayName,
-      icon: <ModelIcon provider={providerOf(entry)} size={14} />,
+      icon: (
+        <ModelIcon
+          provider={resolveModelProvider(entry, undefined, PROVIDER_MARKS[provider])}
+          size={14}
+        />
+      ),
     })),
   ];
   const defaultEffort = model?.defaultReasoningEffort;

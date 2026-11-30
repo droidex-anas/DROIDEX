@@ -129,8 +129,8 @@ export function providerModelCatalog(
 
 // The model a chat on this provider starts on when it pins none: the default its
 // harness reports, named by the provider's own catalog. An id the catalog does
-// not list still names itself, which is better than calling it "Default"; a
-// provider that reports no default has nothing to name.
+// not list still names itself, which is better than calling it "Default". A
+// catalog that carries its default only as a row flag still names that row.
 export function providerDefaultModel(
   provider: ProviderKind,
   catalog: ModelInfo[],
@@ -139,9 +139,11 @@ export function providerDefaultModel(
   const status = statuses.find((entry) => entry.provider === provider);
   // A provider that cannot run offers no models, so it offers no default to
   // start on either — the same rule its catalog follows.
-  const id = status && status.readiness !== 'ready' ? undefined : status?.defaultModelId;
-  if (!id) return undefined;
-  return catalog.find((model) => model.id === id) ?? { id, displayName: id, isCustom: false };
+  if (status && status.readiness !== 'ready') return undefined;
+  const id = status?.defaultModelId;
+  if (id)
+    return catalog.find((model) => model.id === id) ?? { id, displayName: id, isCustom: false };
+  return catalog.find((model) => model.isDefault && !model.isCustom);
 }
 
 // A model that is not in this provider's catalog is not a selection here — a
