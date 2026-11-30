@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { childEnv } from './childEnv.js';
+import { windowsCmdInvocation } from './windowsCmd.js';
 import type { InstallChannel } from '@droidex/protocol';
 
 export interface ShellCommand {
@@ -57,8 +58,7 @@ export function streamingInvocation(
     return cmd;
   }
   return {
-    command: commandShell?.trim() ? commandShell : 'cmd.exe',
-    args: ['/d', '/s', '/c', cmd.command, ...cmd.args],
+    ...windowsCmdInvocation(cmd.command, cmd.args, commandShell),
     ...(cmd.env ? { env: cmd.env } : {}),
   };
 }

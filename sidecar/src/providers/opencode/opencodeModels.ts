@@ -72,14 +72,6 @@ export function configModelCatalog(
   effort: SessionConfigOption | undefined,
   listing: OpenCodeModelListing | undefined,
 ): OpenCodeModelCatalog {
-  return buildModelCatalog(model, effort, listing);
-}
-
-function buildModelCatalog(
-  model: SessionConfigOption | undefined,
-  effort: SessionConfigOption | undefined,
-  listing: OpenCodeModelListing | undefined,
-): OpenCodeModelCatalog {
   if (model?.type !== 'select') return { models: [] };
   const live = {
     efforts: orderedEfforts(selectValues(effort)),

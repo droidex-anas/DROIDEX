@@ -58,6 +58,7 @@ export class OpenCodeClient {
       cwd,
       env: childEnv(),
       stdio: 'pipe',
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     });
     this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       this.stderr = (this.stderr + chunk).slice(-4096);

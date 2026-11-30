@@ -122,7 +122,7 @@ export async function openCodeElicitation(
     if (schema.type === 'array') content[key] = values;
     else if (values.length > 0) {
       const value = values[0];
-      if (schema.type === 'number') content[key] = Number(value);
+      if (['number', 'integer'].includes(schema.type)) content[key] = Number(value);
       else if (schema.type === 'boolean') content[key] = value === 'true';
       else content[key] = value;
     }

@@ -8,6 +8,8 @@ import type { NormalizedEvent } from '../../normalize.js';
 import type { ProviderInteractions } from '../interactions.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
 import { openCodePromptContent } from './opencodePrompt.js';
+import { openCodeElicitation } from './opencodePermissions.js';
+import { readOpenCodeForkSeed } from './opencodeForkSeed.js';
 
 const fakeCli = `#!/usr/bin/env node
 const fs=require('node:fs');
@@ -113,7 +115,7 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
    if(process.env['OPENCODE_FAKE_AUTH_REQUIRED'])fail(id,-32000,'Authentication required');
    else{const sessionId='session-'+process.pid+'-'+nextSession++;sessions.set(sessionId,newState());respond(id,{sessionId,configOptions:configFor(sessions.get(sessionId))});}
   }
-  else if(message.method==='session/resume'||message.method==='session/load'){sessions.set(message.params.sessionId,newState());respond(id,{configOptions:configFor(sessions.get(message.params.sessionId))});}
+  else if(message.method==='session/resume'||message.method==='session/load'){sessions.set(message.params.sessionId,newState());respond(id,{configOptions:configFor(sessions.get(message.params.sessionId))});if(fs.existsSync(path.join(process.cwd(),'close-stdout-after-open')))process.stdout.end();}
   else if(message.method==='session/fork')respond(id,{sessionId:'fork-1'});
   else if(message.method==='session/close')respond(id,{});
   else if(message.method==='session/set_config_option')setConfig(id,message.params);
@@ -404,6 +406,46 @@ test('bridges permissions and form elicitation into provider interactions', asyn
   assert.equal(approvalKind, 'exec');
   assert.equal(asked, 1);
   assert.ok(events.some((event) => event.done));
+});
+
+test('a closed connection preserves a fork seed instead of consuming it', async (t) => {
+  const cwd = await fixture(t);
+  await writeFile(join(cwd, 'close-stdout-after-open'), '');
+  const provider = new OpenCodeProvider();
+  const copy = await provider.fork({
+    providerSessionId: 'source',
+    cwd,
+    title: 'copy',
+    forkPointId: 'point',
+    transcriptSeed: 'Earlier conversation',
+  });
+  const session = await provider.resume(copy.providerSessionId, openInput(cwd));
+  t.after(() => session.close().catch(() => undefined));
+  await assert.rejects(collect(session.stream('First request')));
+  assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
+});
+
+test('integer elicitation answers become numbers', async () => {
+  const result = await openCodeElicitation(
+    {
+      mode: 'form',
+      sessionId: 'session',
+      message: 'Choose a count',
+      requestedSchema: {
+        type: 'object',
+        properties: { count: { type: 'integer', title: 'Count' } },
+        required: ['count'],
+      },
+    },
+    interactions({
+      requestQuestion: () =>
+        Promise.resolve({
+          cancelled: false,
+          answers: [{ index: 0, question: 'Count', selected: ['42'] }],
+        }),
+    }),
+  );
+  assert.deepEqual(result, { action: 'accept', content: { count: 42 } });
 });
 
 test('probe accepts bare 1.18.30 and reports the ACP default model catalog', async (t) => {

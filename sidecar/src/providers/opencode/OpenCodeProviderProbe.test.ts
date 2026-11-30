@@ -135,8 +135,14 @@ test('puts the Windows user install executable before the extensionless fallback
   assert.ok(executable < extensionless);
   assert.deepEqual(wrapOpenCodeInvocation('C:\\npm\\opencode.cmd', ['acp']), {
     execPath: 'cmd.exe',
-    execArgs: ['/c', 'C:\\npm\\opencode.cmd', 'acp'],
+    execArgs: ['/d', '/s', '/c', String.raw`"C:\npm\opencode.cmd ^^^"acp^^^""`],
+    windowsVerbatimArguments: true,
   });
+  assert.deepEqual(
+    wrapOpenCodeInvocation('C:\\Program Files\\npm\\opencode.cmd', ['a&b', '100%', 'x^y'])
+      .execArgs[3],
+    String.raw`"C:\Program^ Files\npm\opencode.cmd ^^^"a^^^&b^^^" ^^^"100^^^%^^^" ^^^"x^^^^y^^^""`,
+  );
 });
 
 test('parses verbose model rows with costs, context and heterogeneous variants', () => {

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { isExecutable, windowsExecutableExtensions } from '../../Environment.js';
+import { windowsCmdInvocation } from '../../windowsCmd.js';
 
 // Candidates stay in spawn order even when they are missing or unusable, so a
 // caller that fails to launch one can fall back to the next.
@@ -34,12 +35,13 @@ export function wrapOpenCodeInvocation(
   executable: string,
   args: string[],
   platform: NodeJS.Platform = process.platform,
-): { execPath: string; execArgs: string[] } {
+): { execPath: string; execArgs: string[]; windowsVerbatimArguments?: boolean } {
   if (platform === 'win32' && /\.(cmd|bat)$/i.test(executable)) {
-    const commandShell = process.env.ComSpec;
+    const invocation = windowsCmdInvocation(executable, args);
     return {
-      execPath: commandShell?.trim() ? commandShell : 'cmd.exe',
-      execArgs: ['/c', executable, ...args],
+      execPath: invocation.command,
+      execArgs: invocation.args,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     };
   }
   return { execPath: executable, execArgs: args };

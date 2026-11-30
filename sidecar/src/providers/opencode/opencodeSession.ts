@@ -205,15 +205,17 @@ export class OpenCodeSession implements ProviderSession {
             : { sessionId: this.providerSessionId, seed: this.pendingSeed },
           this.capabilities?.promptCapabilities,
         );
-        if (this.pendingSeed !== undefined) {
-          consumeOpenCodeForkSeed(this.providerSessionId);
-          this.pendingSeed = undefined;
-        }
         this.mapper?.startTurn();
-        const response = await this.client.connection.agent.request('session/prompt', {
+        const connectionOpen = !this.client.connection.signal.aborted;
+        const promptResponse = this.client.connection.agent.request('session/prompt', {
           sessionId: this.providerSessionId,
           prompt: content,
         });
+        if (this.pendingSeed !== undefined && connectionOpen) {
+          consumeOpenCodeForkSeed(this.providerSessionId);
+          this.pendingSeed = undefined;
+        }
+        const response = await promptResponse;
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
         if (response.stopReason === 'refusal') throw new Error('OpenCode refused this request.');
         if (response.stopReason === 'cancelled')

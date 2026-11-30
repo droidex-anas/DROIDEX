@@ -46,12 +46,14 @@ test('streamingInvocation never enables a generic shell', () => {
     ),
     {
       command: 'C:\\Windows\\System32\\cmd.exe',
-      args: ['/d', '/s', '/c', 'C:\\npm\\droid.cmd', 'update'],
+      args: ['/d', '/s', '/c', String.raw`"C:\npm\droid.cmd ^^^"update^^^""`],
+      windowsVerbatimArguments: true,
     },
   );
   assert.deepEqual(streamingInvocation({ command: 'npm', args: ['install', '-g'] }, 'win32'), {
     command: 'cmd.exe',
-    args: ['/d', '/s', '/c', 'npm', 'install', '-g'],
+    args: ['/d', '/s', '/c', String.raw`"npm ^"install^" ^"-g^""`],
+    windowsVerbatimArguments: true,
   });
 });
 

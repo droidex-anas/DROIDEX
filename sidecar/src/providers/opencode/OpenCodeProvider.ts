@@ -200,7 +200,10 @@ async function execOpenCode(
 ): Promise<{ stdout: string; stderr: string }> {
   const invocation = wrapOpenCodeInvocation(executable, args);
   try {
-    return await exec(invocation.execPath, invocation.execArgs, options);
+    return await exec(invocation.execPath, invocation.execArgs, {
+      ...options,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+    });
   } catch (error) {
     if (options.signal.aborted) throw error;
     throw new OpenCodeLaunchError(error instanceof Error ? error : new Error(String(error)));
