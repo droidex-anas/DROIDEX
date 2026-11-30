@@ -193,6 +193,14 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     });
   }
 
+  // Every chat, live or stored, whose cwd lies inside a directory.
+  summariesWithin(directory: string): SessionSummary[] {
+    const root = canonicalPath(directory);
+    return [...this.mergeCanonicalSummaries().values()]
+      .filter((summary) => isAbsolute(summary.cwd) && pathWithin(root, canonicalPath(summary.cwd)))
+      .map(copySummary);
+  }
+
   // Capture aliases while the checkout exists; apply only after Git succeeds.
   prepareCwdReanchor(
     fromCwd: string,

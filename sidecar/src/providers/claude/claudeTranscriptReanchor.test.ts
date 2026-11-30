@@ -3,15 +3,24 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { originalCwdBeforeReanchor, reanchorClaudeTranscript } from './claudeTranscriptReanchor.js';
+import { sessionSummary } from '../../testing/sessionSummaryFixture.js';
+import { relocateClaudeTranscripts } from './claudeTranscriptReanchor.js';
 
-const key = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, '-');
+const checkout = '/repo/.worktrees/task-x/repo';
 
 function fixture() {
   const config = mkdtempSync(join(tmpdir(), 'claude-reanchor-'));
   process.env.CLAUDE_CONFIG_DIR = config;
+  const projects = join(config, 'projects');
   return {
-    projects: join(config, 'projects'),
+    write(key: string, sessionId: string, content: string) {
+      mkdirSync(join(projects, key), { recursive: true });
+      writeFileSync(join(projects, key, `${sessionId}.jsonl`), content);
+    },
+    read(key: string, sessionId: string) {
+      const file = join(projects, key, `${sessionId}.jsonl`);
+      return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+    },
     cleanup() {
       rmSync(config, { recursive: true, force: true });
       delete process.env.CLAUDE_CONFIG_DIR;
@@ -19,45 +28,54 @@ function fixture() {
   };
 }
 
-test('reanchoring copies the transcript into the new project directory', () => {
-  const f = fixture();
-  try {
-    const from = '/repo/.worktrees/task-x/repo';
-    const to = '/repo';
-    mkdirSync(join(f.projects, key(from)), { recursive: true });
-    writeFileSync(join(f.projects, key(from), 's1.jsonl'), '{"a":1}\n');
-    reanchorClaudeTranscript('s1', from, to);
-    assert.equal(readFileSync(join(f.projects, key(to), 's1.jsonl'), 'utf8'), '{"a":1}\n');
-  } finally {
-    f.cleanup();
-  }
-});
+function chat(providerSessionId: string, cwd: string, provider: 'claude' | 'codex' = 'claude') {
+  return sessionSummary({ appSessionId: providerSessionId, providerSessionId, provider, cwd });
+}
 
-test('an existing target transcript is never overwritten', () => {
+test('reanchored Claude chats take their transcripts into the new project directory', () => {
   const f = fixture();
   try {
-    const from = '/repo/.worktrees/task-x/repo';
-    const to = '/repo';
-    mkdirSync(join(f.projects, key(from)), { recursive: true });
-    mkdirSync(join(f.projects, key(to)), { recursive: true });
-    writeFileSync(join(f.projects, key(from), 's2.jsonl'), 'copy\n');
-    writeFileSync(join(f.projects, key(to), 's2.jsonl'), 'original\n');
-    reanchorClaudeTranscript('s2', from, to);
-    assert.equal(readFileSync(join(f.projects, key(to), 's2.jsonl'), 'utf8'), 'original\n');
-  } finally {
-    f.cleanup();
-  }
-});
-
-test('a missing source is a no-op and the reverse rebase recovers the original cwd', () => {
-  const f = fixture();
-  try {
-    reanchorClaudeTranscript('missing', '/repo/.worktrees/t/repo', '/repo');
-    assert.equal(existsSync(join(f.projects, key('/repo'), 'missing.jsonl')), false);
-    assert.equal(
-      originalCwdBeforeReanchor('/repo/sub', '/repo/.worktrees/t/repo', '/repo'),
-      '/repo/.worktrees/t/repo/sub',
+    f.write('-repo--worktrees-task-x-repo', 's1', 'root\n');
+    f.write('-repo--worktrees-task-x-repo-packages-app', 's2', 'nested\n');
+    f.write('-repo--worktrees-task-x-repo', 's3', 'codex\n');
+    relocateClaudeTranscripts(
+      [chat('s1', '/repo'), chat('s2', '/repo/packages/app'), chat('s3', '/repo', 'codex')],
+      checkout,
+      '/repo',
     );
+    assert.equal(f.read('-repo', 's1'), 'root\n');
+    assert.equal(f.read('-repo-packages-app', 's2'), 'nested\n');
+    assert.equal(f.read('-repo', 's3'), undefined, 'only Claude files transcripts by cwd');
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('relocation never overwrites and repeating it changes nothing', () => {
+  const f = fixture();
+  try {
+    f.write('-repo--worktrees-task-x-repo', 's1', 'copy\n');
+    f.write('-repo', 's1', 'original\n');
+    relocateClaudeTranscripts([chat('s1', '/repo'), chat('s1', '/repo')], checkout, '/repo');
+    assert.equal(f.read('-repo', 's1'), 'original\n');
+    relocateClaudeTranscripts([chat('missing', '/repo')], checkout, '/repo');
+    assert.equal(f.read('-repo', 'missing'), undefined);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('long checkout paths use the truncated, hashed key Claude Code derives', () => {
+  const f = fixture();
+  try {
+    const anchor = `/Users/dev/${'deeply-nested-folder/'.repeat(10)}`.slice(0, -1);
+    const longCheckout = `${anchor}/.worktrees/a-very-long-temporary-name/repo`;
+    // Both keys come from the Claude Agent SDK's own function for these paths:
+    // they share the 200-character cut and differ only in the hash.
+    const prefix = `-Users-dev-${'deeply-nested-folder-'.repeat(9)}`;
+    f.write(`${prefix}-sqcbmz`, 's1', 'long\n');
+    relocateClaudeTranscripts([chat('s1', anchor)], longCheckout, anchor);
+    assert.equal(f.read(`${prefix}-bdxovz`, 's1'), 'long\n');
   } finally {
     f.cleanup();
   }

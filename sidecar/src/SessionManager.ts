@@ -5,10 +5,7 @@ import {
   writeRemovalIntent,
 } from './worktreeRemovalIntents.js';
 import { removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
-import {
-  originalCwdBeforeReanchor,
-  reanchorClaudeTranscript,
-} from './providers/claude/claudeTranscriptReanchor.js';
+import { relocateClaudeTranscripts } from './providers/claude/claudeTranscriptReanchor.js';
 import type { SteeredReportDelivery } from './SessionLifecycle.js';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
 import { CanvasScopes } from './canvas/canvasScopes.js';
@@ -371,28 +368,16 @@ export class SessionManager {
         clearRemovalIntent(this.removalIntentsBaseDir, op);
         return removal;
       }
-      let reanchored: Awaited<ReturnType<typeof reanchor>> = [];
       try {
-        reanchored = await reanchor();
+        await reanchor();
       } catch {
         // The op intent is deliberately retained: startup reconciliation
         // reanchors orphaned chats once the target is confirmed gone.
         return { ...settled, reanchored: false };
       }
-      for (const summary of reanchored) {
-        if (summary.provider !== 'claude' || !summary.providerSessionId) continue;
-        try {
-          reanchorClaudeTranscript(
-            summary.providerSessionId,
-            originalCwdBeforeReanchor(summary.cwd, cwd, root),
-            summary.cwd,
-          );
-        } catch {
-          // Best effort: the copy degrades to pre-fix behavior, never data loss.
-        }
-      }
-      // Retirement waits for durable reanchoring so a crash cannot lose both
-      // the chats' replacement cwd and the record needed to recover it.
+      relocateClaudeTranscripts(this.registry.summariesWithin(root), cwd, root);
+      // Retirement waits for durable reanchoring and transcript relocation so
+      // a crash cannot lose the chats' new home and the record to recover it.
       clearRemovalIntent(this.removalIntentsBaseDir, op);
       // A gone target resolves every intent and fence for it, whatever
       // generation they came from; a remaining one keeps inherited fencing.
@@ -541,6 +526,9 @@ export class SessionManager {
       } catch {
         return false;
       }
+      // The crash may have come after the chats moved but before their
+      // transcripts did, so relocation runs whether or not anything moved now.
+      relocateClaudeTranscripts(this.registry.summariesWithin(root), cwd, root);
       clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
       this.lifecycle.clearOrphanedRemovalTarget(cwd);
       return true;
