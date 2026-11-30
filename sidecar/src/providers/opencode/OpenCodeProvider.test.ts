@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { watch } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import type { McpServerConfig } from '@factory/droid-sdk';
 import type { NormalizedEvent } from '../../normalize.js';
@@ -40,6 +41,14 @@ const log=(message)=>{
  if(!requestLog||!message.method)return;
  fs.appendFileSync(requestLog,JSON.stringify({method:message.method,params:message.params})+'\\n');
 };
+fs.watch(process.cwd(),(_event,file)=>{
+ if(file==='close-stdout-now')process.stdout.end();
+ if(file==='close-stdin-now'){
+  process.stdin.destroy();
+  fs.closeSync(0);
+  fs.writeFileSync(path.join(process.cwd(),'stdin-closed'),'');
+ }
+});
 const models=[
  {value:'opencode/big-pickle',name:'OpenCode/Big Pickle'},
  {value:'openai/gpt-6.1-sol',name:'OpenAI/GPT-6.1 Sol'},
@@ -116,7 +125,7 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
    if(process.env['OPENCODE_FAKE_AUTH_REQUIRED'])fail(id,-32000,'Authentication required');
    else{const sessionId='session-'+process.pid+'-'+nextSession++;sessions.set(sessionId,newState());respond(id,{sessionId,configOptions:configFor(sessions.get(sessionId))});}
   }
-  else if(message.method==='session/resume'||message.method==='session/load'){sessions.set(message.params.sessionId,newState());respond(id,{configOptions:configFor(sessions.get(message.params.sessionId))});if(fs.existsSync(path.join(process.cwd(),'close-stdout-after-open')))process.stdout.end();}
+  else if(message.method==='session/resume'||message.method==='session/load'){sessions.set(message.params.sessionId,newState());respond(id,{configOptions:configFor(sessions.get(message.params.sessionId))});}
   else if(message.method==='session/fork')respond(id,{sessionId:'fork-1'});
   else if(message.method==='session/close')respond(id,{});
   else if(message.method==='session/set_config_option')setConfig(id,message.params);
@@ -141,6 +150,20 @@ async function collect<T>(stream: AsyncIterable<T>): Promise<T[]> {
   const events: T[] = [];
   for await (const event of stream) events.push(event);
   return events;
+}
+
+function fileCreated(path: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const watcher = watch(dirname(path), (_event, file) => {
+      if (file !== basename(path)) return;
+      watcher.close();
+      resolve();
+    });
+    watcher.on('error', (error) => {
+      watcher.close();
+      reject(error);
+    });
+  });
 }
 
 const temporaryDirectories: string[] = [];
@@ -253,10 +276,13 @@ test('creates an ACP session and maps config, commands, transcript, tools, usage
       sessionTitle: 'OpenCode generated title',
     },
   );
-  assert.deepEqual(events.find((event) => event.tokens)?.tokens, {
-    tokensIn: 10,
-    tokensOut: 20,
-  });
+  assert.deepEqual(
+    events.filter((event) => event.tokens).map((event) => event.tokens),
+    [
+      { tokensIn: 0, tokensOut: 0, contextTokens: 100, maxContextTokens: 200 },
+      { tokensIn: 10, tokensOut: 20, contextTokens: 100, maxContextTokens: 200 },
+    ],
+  );
   assert.ok(catalogs.at(-1)?.some((item) => (item as { name?: string }).name === 'review'));
   assert.deepEqual(background, []);
   assert.equal(await session.steer('continue', undefined, 'steer-1'), false);
@@ -411,7 +437,6 @@ test('bridges permissions and form elicitation into provider interactions', asyn
 
 test('a closed connection preserves a fork seed instead of consuming it', async (t) => {
   const cwd = await fixture(t);
-  await writeFile(join(cwd, 'close-stdout-after-open'), '');
   const provider = new OpenCodeProvider();
   const copy = await provider.fork({
     providerSessionId: 'source',
@@ -423,7 +448,28 @@ test('a closed connection preserves a fork seed instead of consuming it', async 
   const session = await provider.resume(copy.providerSessionId, openInput(cwd));
   t.after(() => session.close().catch(() => undefined));
   const client = Reflect.get(session, 'client') as OpenCodeClient;
+  await writeFile(join(cwd, 'close-stdout-now'), '');
   await client.connection.closed;
+  await assert.rejects(collect(session.stream('First request')));
+  assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
+});
+
+test('a transport write failure preserves a fork seed instead of consuming it', async (t) => {
+  const cwd = await fixture(t);
+  const provider = new OpenCodeProvider();
+  const copy = await provider.fork({
+    providerSessionId: 'source',
+    cwd,
+    title: 'copy',
+    forkPointId: 'point',
+    transcriptSeed: 'Earlier conversation',
+  });
+  const session = await provider.resume(copy.providerSessionId, openInput(cwd));
+  t.after(() => session.close().catch(() => undefined));
+
+  const stdinClosed = fileCreated(join(cwd, 'stdin-closed'));
+  await writeFile(join(cwd, 'close-stdin-now'), '');
+  await stdinClosed;
   await assert.rejects(collect(session.stream('First request')));
   assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
 });
@@ -569,7 +615,7 @@ test('a launch failure falls back to the next executable candidate', async (t) =
   assert.ok((await requests(cwd)).some((request) => request.method === 'session/new'));
 });
 
-test('checkpoint forks stay idle and seed only their first prompt', async (t) => {
+test('checkpoint forks stay idle and seed their first non-command prompt', async (t) => {
   const cwd = await fixture(t);
   const provider = new OpenCodeProvider();
   const copy = await provider.fork({
@@ -585,6 +631,8 @@ test('checkpoint forks stay idle and seed only their first prompt', async (t) =>
   );
 
   const first = await provider.resume(copy.providerSessionId, openInput(cwd));
+  await collect(first.stream('/review'));
+  assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
   await collect(first.stream('First request'));
   await first.close();
   const resumed = await provider.resume(copy.providerSessionId, openInput(cwd));
@@ -595,6 +643,7 @@ test('checkpoint forks stay idle and seed only their first prompt', async (t) =>
   assert.deepEqual(
     prompts.map((request) => request.params?.prompt),
     [
+      [{ type: 'text', text: '/review' }],
       [
         {
           type: 'resource',

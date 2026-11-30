@@ -12,6 +12,7 @@ import {
 } from './opencodeExecutable.js';
 import { configModelCatalog, parseOpenCodeModelListing } from './opencodeModels.js';
 import { OpenCodeCatalog } from './opencodeCatalog.js';
+import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
 const verboseListing = [
   '[rtk] rtk binary not found in PATH — plugin disabled',
@@ -67,6 +68,41 @@ const verboseListing = [
 function verboseBlock(id: string, metadata: unknown): string {
   return `${id}\n${JSON.stringify(metadata, null, 2)}`;
 }
+
+test('composes an enforcing agent permission policy without raw env overrides', () => {
+  const env = openCodeEnvironment({
+    PATH: '/bin',
+    OPENCODE_PERMISSION: JSON.stringify({ '*': 'allow' }),
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      permission: { edit: 'allow' },
+      agent: { plan: { permission: { edit: { '*': 'allow' } } } },
+    }),
+  });
+  assert.equal(env.OPENCODE_PERMISSION, undefined);
+  const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+    permission?: Record<string, unknown>;
+    agent?: {
+      build?: { permission?: Record<string, unknown> };
+      plan?: { permission?: Record<string, unknown> };
+    };
+  };
+  assert.equal(config.permission?.['*'], 'allow');
+  assert.equal(config.agent?.build?.permission?.['*'], 'ask');
+  assert.equal(config.agent?.build?.permission?.glob, 'allow');
+  assert.equal(
+    (config.agent?.build?.permission?.read as Record<string, unknown> | undefined)?.['*.env'],
+    'ask',
+  );
+
+  const planPermission = config.agent.plan?.permission ?? {};
+  const planEdit = planPermission.edit as Record<string, unknown>;
+  assert.equal(planEdit['*'], 'deny');
+  assert.equal(planEdit['.opencode/plans/*.md'], 'allow');
+  assert.ok(Object.keys(planPermission).indexOf('edit') > Object.keys(planPermission).indexOf('*'));
+  assert.ok(
+    Object.keys(planEdit).indexOf('.opencode/plans/*.md') > Object.keys(planEdit).indexOf('*'),
+  );
+});
 
 test('parses bare and prefixed OpenCode versions', () => {
   assert.equal(parseOpenCodeVersion('1.18.30\n'), '1.18.30');

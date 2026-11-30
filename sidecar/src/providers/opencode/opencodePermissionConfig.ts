@@ -1,0 +1,103 @@
+import { childEnv } from '../../childEnv.js';
+
+const READ_PERMISSION = {
+  '*': 'allow',
+  '*.env': 'ask',
+  '*.env.*': 'ask',
+  '*.env.example': 'allow',
+} as const;
+
+const READ_ONLY_PERMISSIONS = {
+  read: READ_PERMISSION,
+  glob: 'allow',
+  grep: 'allow',
+  list: 'allow',
+  question: 'allow',
+  todowrite: 'allow',
+} as const;
+
+// Agent-scoped rules are required: a user-level edit or wildcard rule is later
+// than Plan mode's deny rules in OpenCode 1.18.30 and would replace them.
+const PERMISSION_CONFIG = {
+  agent: {
+    build: {
+      permission: {
+        '*': 'ask',
+        ...READ_ONLY_PERMISSIONS,
+      },
+    },
+    plan: {
+      permission: {
+        '*': 'ask',
+        ...READ_ONLY_PERMISSIONS,
+        task: {
+          general: 'deny',
+        },
+        edit: {
+          '*': 'deny',
+          '.opencode/plans/*.md': 'allow',
+          '*/opencode/plans/*.md': 'allow',
+        },
+      },
+    },
+  },
+} as const;
+
+type JsonObject = Record<string, unknown>;
+
+/** The environment to hand an OpenCode ACP process. */
+export function openCodeEnvironment(base: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const env = childEnv(base);
+  const existingContent = parseJsonObject(env.OPENCODE_CONFIG_CONTENT);
+  const existingPermission = parsePermission(env.OPENCODE_PERMISSION);
+  delete env.OPENCODE_PERMISSION;
+
+  const config = mergeJson(existingContent ?? {}, PERMISSION_CONFIG);
+  if (existingPermission)
+    config.permission = mergeJson(
+      isJsonObject(config.permission) ? config.permission : {},
+      existingPermission,
+    );
+  env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
+  return env;
+}
+
+function parsePermission(text: string | undefined): JsonObject | undefined {
+  if (!text) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === 'string') return { '*': parsed };
+    return isJsonObject(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseJsonObject(text: string | undefined): JsonObject | undefined {
+  if (!text) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isJsonObject(parsed) ? parsed : undefined;
+  } catch {
+    // OpenCode accepts JSONC here, but env-supplied JSONC cannot be merged
+    // without a parser dependency; do not let it replace enforcement.
+    return undefined;
+  }
+}
+
+function mergeJson(base: JsonObject, override: JsonObject): JsonObject {
+  const merged: JsonObject = {};
+  for (const [key, value] of Object.entries(base))
+    if (!Object.hasOwn(override, key)) merged[key] = value;
+  // Permission rule order is significant. Override keys are inserted after
+  // untouched base keys so the harness policy composes as the later ruleset.
+  for (const [key, value] of Object.entries(override)) {
+    const current = base[key];
+    merged[key] = isJsonObject(current) && isJsonObject(value) ? mergeJson(current, value) : value;
+  }
+  return merged;
+}
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
