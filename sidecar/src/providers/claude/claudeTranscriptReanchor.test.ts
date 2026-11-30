@@ -29,6 +29,13 @@ function fixture() {
       const file = join(projects, key, `${sessionId}.jsonl`);
       return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
     },
+    // A file where a project directory belongs makes copies into it fail.
+    block(key: string) {
+      writeFileSync(join(projects, key), '');
+    },
+    unblock(key: string) {
+      rmSync(join(projects, key));
+    },
     files(key: string) {
       return readdirSync(join(projects, key));
     },
@@ -72,6 +79,20 @@ test('relocation never overwrites and repeating it changes nothing', () => {
     assert.equal(f.read('-repo', 's1'), 'original\n');
     relocateClaudeTranscripts([chat('missing', '/repo')], checkout, '/repo');
     assert.equal(f.read('-repo', 'missing'), undefined);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('a failed copy is reported so the removal can retry it', () => {
+  const f = fixture();
+  try {
+    f.write('-repo--worktrees-task-x-repo', 's1', 'kept\n');
+    f.block('-repo');
+    assert.throws(() => relocateClaudeTranscripts([chat('s1', '/repo')], checkout, '/repo'));
+    f.unblock('-repo');
+    relocateClaudeTranscripts([chat('s1', '/repo')], checkout, '/repo');
+    assert.equal(f.read('-repo', 's1'), 'kept\n');
   } finally {
     f.cleanup();
   }

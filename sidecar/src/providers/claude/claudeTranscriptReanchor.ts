@@ -9,8 +9,7 @@ import { nonEmptyEnv } from '../../droidexPaths.js';
 // Reanchoring a chat whose worktree was deleted moves its cwd, so the
 // transcript must move project directories with it or resume and fork can no
 // longer find the session. The copy never overwrites: a target that already
-// exists belongs to a session that genuinely ran there, and a wrong or missing
-// copy degrades to the pre-relocation behavior rather than destroying anything.
+// exists belongs to a session that genuinely ran there.
 const MAX_PROJECT_KEY_LENGTH = 200;
 
 // The key Claude Code's CLI and SDK derive from a cwd: every non-alphanumeric
@@ -43,21 +42,23 @@ function copyTranscript(providerSessionId: string, fromCwd: string, toCwd: strin
   if (existsSync(target)) return;
   mkdirSync(targetDir, { recursive: true });
   // Published by hard link so a crash mid-copy never leaves a partial target
-  // that later recovery would mistake for a finished one. Linking refuses an
-  // existing target, so a transcript that appears meanwhile is kept.
+  // that later recovery would mistake for a finished one.
   const staged = `${target}.${randomUUID()}.tmp`;
   try {
     copyFileSync(source, staged);
     linkSync(staged, target);
+  } catch (error) {
+    // Linking refuses an existing target: a transcript that appeared meanwhile is kept.
+    if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
   } finally {
     rmSync(staged, { force: true });
   }
 }
 
 // Takes chats already reanchored from `checkout` into `anchor` and copies each
-// Claude transcript from the project directory of its former cwd. Repeating it
-// is harmless, so crash recovery can run it whether or not the chats had
-// already moved before the crash.
+// Claude transcript from the project directory of its former cwd. Throws when
+// a copy fails, so the caller keeps its removal intent and retries; repeating
+// is harmless whether or not the chats had already moved.
 export function relocateClaudeTranscripts(
   summaries: readonly SessionSummary[],
   checkout: string,
@@ -66,10 +67,6 @@ export function relocateClaudeTranscripts(
   for (const summary of summaries) {
     if (summary.provider !== 'claude' || !summary.providerSessionId) continue;
     const formerCwd = resolve(checkout, relative(anchor, summary.cwd));
-    try {
-      copyTranscript(summary.providerSessionId, formerCwd, summary.cwd);
-    } catch {
-      // A missed copy only leaves that chat's resume where it was before.
-    }
+    copyTranscript(summary.providerSessionId, formerCwd, summary.cwd);
   }
 }

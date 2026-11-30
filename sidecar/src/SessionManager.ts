@@ -370,12 +370,12 @@ export class SessionManager {
       }
       try {
         await reanchor();
+        relocateClaudeTranscripts(this.registry.summariesWithin(root), cwd, root);
       } catch {
         // The op intent is deliberately retained: startup reconciliation
-        // reanchors orphaned chats once the target is confirmed gone.
+        // finishes moving orphaned chats once the target is confirmed gone.
         return { ...settled, reanchored: false };
       }
-      relocateClaudeTranscripts(this.registry.summariesWithin(root), cwd, root);
       // Retirement waits for durable reanchoring and transcript relocation so
       // a crash cannot lose the chats' new home and the record to recover it.
       clearRemovalIntent(this.removalIntentsBaseDir, op);
@@ -523,12 +523,12 @@ export class SessionManager {
       await this.sessionFiles.whenBootReconciled();
       try {
         await this.registry.prepareCwdReanchor(cwd, root)();
+        // The crash may have come after the chats moved but before their
+        // transcripts did, so relocation runs whether or not anything moved now.
+        relocateClaudeTranscripts(this.registry.summariesWithin(root), cwd, root);
       } catch {
         return false;
       }
-      // The crash may have come after the chats moved but before their
-      // transcripts did, so relocation runs whether or not anything moved now.
-      relocateClaudeTranscripts(this.registry.summariesWithin(root), cwd, root);
       clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
       this.lifecycle.clearOrphanedRemovalTarget(cwd);
       return true;
