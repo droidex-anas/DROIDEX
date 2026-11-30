@@ -1,6 +1,8 @@
+import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { childEnv } from '../../childEnv.js';
 import { isExecutable, resolveOnPathSync } from '../../Environment.js';
 
 // Mirrors the Droid and Claude CLI resolution order (Environment.ts): an
@@ -25,4 +27,37 @@ export function resolveCodexPath(): string | undefined {
     resolveOnPathSync('codex') ??
     CHATGPT_BUNDLED_CLIS.find((candidate) => isExecutable(candidate))
   );
+}
+
+// JavaScript shims need the Node runtime that owns their installation when one
+// is on PATH: the shim chooses a native dependency from process.arch. The
+// embedded runtime is the fallback for a desktop PATH with no node; its wrapper
+// removes the Electron-only switch before the shim hands off.
+export function wrapCodexInvocation(
+  executable: string,
+  args: string[],
+): { execPath: string; execArgs: string[]; env: Record<string, string> } {
+  const env = childEnv();
+  if (!isJavaScriptLauncher(executable)) return { execPath: executable, execArgs: args, env };
+  const node = resolveOnPathSync('node');
+  if (node) return { execPath: node, execArgs: [executable, ...args], env };
+  return {
+    execPath: process.execPath,
+    execArgs: ['--input-type=module', '--eval', NODE_LAUNCHER, executable, ...args],
+    env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
+  };
+}
+
+const NODE_LAUNCHER = `
+import { pathToFileURL } from 'node:url';
+delete process.env.ELECTRON_RUN_AS_NODE;
+await import(pathToFileURL(process.argv[1]).href);
+`;
+
+function isJavaScriptLauncher(executable: string): boolean {
+  try {
+    return /\.[cm]?js$/i.test(realpathSync(executable));
+  } catch {
+    return false;
+  }
 }
