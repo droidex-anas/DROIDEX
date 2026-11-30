@@ -108,7 +108,15 @@ export type FeedItem =
   // `ended` once a later turn has begun: the card's work is over then.
   | { type: 'browser'; key: string; events: TranscriptEvent[]; ended: boolean }
   // `runningSince` is set while the fold still belongs to the running turn.
-  | { type: 'worked'; key: string; items: FeedItem[]; durationMs: number; runningSince?: number }
+  | {
+      type: 'worked';
+      key: string;
+      items: FeedItem[];
+      durationMs: number;
+      runningSince?: number;
+      /** What the fold holds when it is not one turn's work. */
+      label?: string;
+    }
   | CanvasArtifactItem
   | TurnChangesItem;
 
@@ -162,6 +170,7 @@ export function sameFeedEvents(a: FeedItem, b: FeedItem): boolean {
     return (
       a.durationMs === b.durationMs &&
       a.runningSince === b.runningSince &&
+      a.label === b.label &&
       a.items.length === b.items.length &&
       a.items.every((item, i) => sameFeedEvents(item, b.items[i]))
     );
@@ -283,18 +292,24 @@ export function buildFeed(
     (childSessionResultIds.has(e.toolUseId) ||
       planResultIds.has(e.toolUseId) ||
       imageResultIds.has(e.toolUseId));
-  // toolUseId → its successful result, so a tools group can reclaim a result that
-  // a child session spawn split away from its call (the spawn breaks the group, so the
-  // call is finalized before its result is reached). Pulled results are marked
+  // Each successful result and the call it answers, so a tools group can
+  // reclaim a result split away from its call. Pulled results are marked
   // claimed and skipped when iteration later reaches them, instead of rendering
-  // as a detached raw "Tool result".
-  const resultById = new Map<string, TranscriptEvent>();
+  // as a detached raw "Tool result". Tool-use ids can repeat across turns, so a
+  // result answers the latest call before it.
+  const latestCall = new Map<string, TranscriptEvent>();
+  const callOfResult = new Map<TranscriptEvent, TranscriptEvent>();
+  const resultOfCall = new Map<TranscriptEvent, TranscriptEvent>();
   const answeredToolUseIds = new Set<string>();
   for (const e of events) {
+    if (e.kind === 'tool_call' && e.toolUseId) latestCall.set(e.toolUseId, e);
     if (e.kind !== 'tool_result' || !e.toolUseId) continue;
     answeredToolUseIds.add(e.toolUseId);
     if (imageResultIds.has(e.toolUseId)) imageResults.set(e.toolUseId, e);
-    if (!e.isError) resultById.set(e.toolUseId, e);
+    const call = latestCall.get(e.toolUseId);
+    if (e.isError || !call) continue;
+    callOfResult.set(e, call);
+    resultOfCall.set(call, e);
   }
   const claimed = new Set<TranscriptEvent>();
   // This turn's "Compacting…" line still waiting for its completion, and the
@@ -523,6 +538,14 @@ export function buildFeed(
           i++;
           continue;
         }
+        // A successful result is owned by its call's group. A file edit has no
+        // tools group; the diff state already represents that success. Neither
+        // case may become raw output in an unrelated group.
+        const owner = callOfResult.get(t);
+        if (owner && !group.includes(owner)) {
+          i++;
+          continue;
+        }
         group.push(t);
         i++;
         continue;
@@ -554,9 +577,8 @@ export function buildFeed(
       // detached raw result later. Card/plan results are intentionally left
       // out (handled by their card/checklist or dropped as noise).
       for (const c of group) {
-        if (c.kind !== 'tool_call' || !c.toolUseId) continue;
-        const r = resultById.get(c.toolUseId);
-        if (r && !group.includes(r) && !isCardResult(r)) {
+        const r = resultOfCall.get(c);
+        if (r && !group.includes(r) && !claimed.has(r) && !isCardResult(r)) {
           group.push(r);
           claimed.add(r);
         }

@@ -169,18 +169,19 @@ export class SessionCompaction {
     const epoch = this.epoch;
     if (!this.isCurrent(target, epoch)) return false;
     try {
-      await target.session.updateSettings(daemonCompactionSettings(limit) as never);
+      await target.session.updateSettings(daemonCompactionSettings(limit));
       return this.isCurrent(target, epoch);
     } catch (error) {
       // An unarmed session silently grows past its window and wedges once the
       // provider rejects oversized requests, so the failure must be visible.
-      if (this.isCurrent(target, epoch))
+      if (this.isCurrent(target, epoch)) {
         this.dependencies.emitError({
           ...(target.appSessionId === undefined ? {} : { appSessionId: target.appSessionId }),
           providerSessionId: target.session.sessionId,
           message: `Could not arm auto-compaction: ${errMsg(error)}. This session will not compact automatically until its settings are reapplied.`,
           recoverable: true,
         });
+      }
       return false;
     }
   }

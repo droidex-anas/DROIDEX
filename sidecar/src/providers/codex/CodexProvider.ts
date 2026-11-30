@@ -72,6 +72,7 @@ export class CodexProvider implements Provider {
     fastMode,
     autonomy,
     sessionPurpose,
+    leadsProject,
     inAppMcpServers,
   }: ProviderOpenInput): Promise<ProviderSession> {
     // Codex's thread id is the separate resume handle, never the application identity.
@@ -80,6 +81,7 @@ export class CodexProvider implements Provider {
       cwd,
       autonomy,
       sessionPurpose,
+      leadsProject,
       model: {
         ...(modelId ? { modelId } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
@@ -101,6 +103,7 @@ export class CodexProvider implements Provider {
       fastMode,
       autonomy,
       sessionPurpose,
+      leadsProject,
       resumeId,
       inAppMcpServers,
     }: ProviderResumeInput,
@@ -116,6 +119,7 @@ export class CodexProvider implements Provider {
         cwd: cwd ?? tmpdir(),
         autonomy: autonomy ?? 'off',
         sessionPurpose,
+        leadsProject,
         model: {
           ...(modelId ? { modelId } : {}),
           ...(reasoningEffort ? { reasoningEffort } : {}),

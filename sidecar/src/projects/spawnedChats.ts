@@ -64,10 +64,8 @@ export class SpawnedChats {
       throw new Error(
         'A chat another chat started cannot start chats of its own. Pass reportBack true to give it a thread.',
       );
-    if (requested.step || requested.workspaceOf)
-      throw new Error(
-        'step and workspaceOf belong to threads; leave them out with reportBack false.',
-      );
+    if (requested.workspaceOf)
+      throw new Error('workspaceOf belongs to threads; leave it out with reportBack false.');
     if (this.working(source) >= WORKING_CHATS_LIMIT)
       throw new Error(
         `This chat already has ${String(WORKING_CHATS_LIMIT)} chats it started that are still working. Tell the user; another can start once one of them finishes.`,

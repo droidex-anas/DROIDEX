@@ -283,12 +283,9 @@ function buildTurn(
         atMs: atMs + Math.round(intervalMs / 3),
         event: {
           type: 'tool_call',
-          toolUse: {
-            type: 'tool_use',
-            id: toolUseId,
-            name: toolName,
-            input: { path: `/tmp/replay-${String(toolCounter)}.txt` },
-          },
+          name: toolName,
+          toolUseId,
+          input: { path: `/tmp/replay-${String(toolCounter)}.txt` },
         },
         marker: `call:${toolUseId}`,
       });

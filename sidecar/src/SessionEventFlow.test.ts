@@ -62,12 +62,9 @@ function sideEffectKind(sideEffects: NormalizedSideEffects): string {
 function taskToolCall(toolUseId: string): DroidStreamEvent {
   return {
     type: 'tool_call',
-    toolUse: {
-      type: 'tool_use',
-      id: toolUseId,
-      name: 'Task',
-      input: { subagent_type: 'worker', prompt: 'Inspect the event flow' },
-    },
+    name: 'Task',
+    toolUseId,
+    input: { subagent_type: 'worker', prompt: 'Inspect the event flow' },
   };
 }
 
@@ -393,7 +390,15 @@ test('Task admission carries one spawn identity: the transcript id when idless, 
   const call = taskToolCall('stable-spawn');
   assert.equal(call.type, 'tool_call');
   if (call.type !== 'tool_call') return;
-  const delta: DroidStreamEvent = { ...call, type: 'tool_call_delta' };
+  const delta: DroidStreamEvent = {
+    type: 'tool_call_delta',
+    toolUse: {
+      type: 'tool_use',
+      id: call.toolUseId,
+      name: call.name,
+      input: call.input,
+    },
+  };
   harness.eventFlow.applyStreamEvent('app-1', 'provider-1', 'primary', delta);
   harness.eventFlow.applyStreamEvent('app-1', 'provider-1', 'primary', delta);
   assert.deepEqual(

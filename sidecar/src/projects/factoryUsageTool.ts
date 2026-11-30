@@ -1,4 +1,4 @@
-import { tool } from '@factory/droid-sdk';
+import { tool } from '@factory/droid-sdk/node';
 import { homedir } from 'node:os';
 import type { DroidProfile } from '@droidex/protocol';
 import { droidHome, droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';

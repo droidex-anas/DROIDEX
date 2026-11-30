@@ -1,4 +1,4 @@
-import type { DroidSession } from '@factory/droid-sdk';
+import type { FactorySession } from './DroidRuntime.js';
 import type { FactoryDefaultSettings } from '@droidex/protocol';
 import { objectValue } from './values.js';
 
@@ -151,7 +151,7 @@ export function daemonCompactionSettings(limit: number | undefined): DaemonCompa
 // compacting_conversation / session_compacted notifications.
 // ---------------------------------------------------------------------------
 
-export type CompactableSession = Pick<DroidSession, 'sessionId' | 'compactSession'>;
+export type CompactableSession = Pick<FactorySession, 'sessionId' | 'compactSession'>;
 
 export interface CompactionSink {
   // Emit a transcript status routed to the owning chat/worker.

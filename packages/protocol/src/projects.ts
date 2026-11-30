@@ -14,18 +14,6 @@ export interface ThreadInput {
   cwd?: string;
 }
 
-export interface ProjectStep {
-  id: string;
-  title: string;
-  /** Optional grouping, the way a mission groups features under milestones. */
-  milestone?: string;
-  state?: 'planned' | 'doing' | 'review' | 'done' | 'blocked';
-  /** The thread carrying the step. */
-  threadAppSessionId?: string;
-  /** One line of outcome or blocker, in the lead's words. */
-  note?: string;
-}
-
 export type ThreadWait =
   | { kind: 'slot'; position: number }
   | { kind: 'turn' }
@@ -71,13 +59,16 @@ export interface ProjectView {
   title: string;
   /** When it began; the main chat's start for projects from before this was kept. */
   startedAt?: number;
+  /** Time its conversations have spent mid-turn, up to the last settled stretch. */
+  workedMs?: number;
+  /** Set while any of them is mid-turn: the running stretch began then. */
+  workingSince?: number;
   done?: ProjectDone;
   cwd?: string;
   paused: boolean;
   leadStopped?: true;
   launching: number;
   brief?: string;
-  plan: ProjectStep[];
   todos: ProjectTodo[];
   runtimeLoad: { live: number; limit: number };
   threads: ProjectThread[];

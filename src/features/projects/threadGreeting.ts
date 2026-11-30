@@ -1,26 +1,31 @@
-import { workspaceName } from '../../lib/workspaces';
 import { formatDuration } from '../usage/usageCopy';
-import type { ProjectDone } from '@droidex/protocol';
+import type { ProjectView } from '@droidex/protocol';
 
+const SECOND = 1_000;
 const MINUTE = 60_000;
+const HOUR = 3_600_000;
 
-function elapsed(ms: number): string {
-  return ms < MINUTE ? 'under a minute' : formatDuration(ms);
+/** Time the project's conversations have spent mid-turn; idle stretches never count. */
+export function projectWorkedMs(
+  project: Pick<ProjectView, 'workedMs' | 'workingSince'>,
+  now: number,
+): number {
+  const running = project.workingSince === undefined ? 0 : Math.max(0, now - project.workingSince);
+  return (project.workedMs ?? 0) + running;
 }
 
-/** How long the project has run, or took, and where it works. */
-export function projectTimeline(
-  startedAt: number | undefined,
-  done: ProjectDone | undefined,
-  cwd: string | undefined,
-  now: number,
-): string {
-  const parts: string[] = [];
-  if (done && startedAt) parts.push(`Done in ${elapsed(done.at - startedAt)}`);
-  else if (done) parts.push('Done');
-  else if (startedAt) parts.push(`Running for ${elapsed(now - startedAt)}`);
-  if (cwd) parts.push(workspaceName(cwd));
-  return parts.join(' · ');
+/** A running clock: seconds while it is short, so the count visibly moves. */
+export function liveWorkTime(ms: number): string {
+  if (ms < MINUTE) return `${String(Math.floor(ms / SECOND))}s`;
+  if (ms >= HOUR) return formatDuration(ms);
+  const seconds = Math.floor((ms % MINUTE) / SECOND);
+  return `${String(Math.floor(ms / MINUTE))}m ${String(seconds).padStart(2, '0')}s`;
+}
+
+/** Settled work time for a line that refreshes slowly, or nothing before any. */
+export function workedLabel(ms: number): string {
+  if (ms <= 0) return '';
+  return ms < MINUTE ? 'Under a minute of work' : `${formatDuration(ms)} of work`;
 }
 
 export function plural(count: number, one: string, many: string): string {

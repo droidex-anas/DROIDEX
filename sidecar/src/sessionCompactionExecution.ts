@@ -239,7 +239,7 @@ export class SessionCompactionExecution {
       this.effects.subscribePrimary(liveSession);
       await this.effects.rearmPrimary(liveSession).catch(ignoreError);
       if (!this.effects.primaryTarget(liveSession).isCurrent()) return;
-      liveSession.todoDisabledForDesign = undefined;
+      liveSession.todoDisabled = undefined;
       this.dependencies.context.preserveUsage(appSessionId, carryover);
       await this.replaceProvider(appSessionId, providerSessionId, carryover);
     } finally {

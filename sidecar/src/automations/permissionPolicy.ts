@@ -80,15 +80,34 @@ interface McpToolTarget {
  * edit with an MCP call must never be approved on the MCP tool's behalf.
  */
 export function mcpPermissionTargets(params: unknown): McpToolTarget[] {
-  const raw = recordValue(params);
-  const toolUses: unknown[] = raw && Array.isArray(raw.toolUses) ? raw.toolUses : [];
   const targets: McpToolTarget[] = [];
-  for (const toolUse of toolUses) {
+  for (const toolUse of effectivePermissionToolUses(params)) {
     const target = mcpToolTarget(toolUse);
     if (!target) return [];
     targets.push(target);
   }
   return targets;
+}
+
+// A native script permission bundles the calls its script will make. For
+// policy and display each call is the tool being permitted; the script wrapper
+// itself is never the trusted action.
+export function effectivePermissionToolUses(params: unknown): Record<string, unknown>[] {
+  const raw = recordValue(params);
+  const toolUses: unknown[] = raw && Array.isArray(raw.toolUses) ? raw.toolUses : [];
+  return toolUses.flatMap((toolUse) => {
+    const use = recordValue(toolUse) ?? {};
+    const details = recordValue(use.details) ?? {};
+    if (stringValue(details.type) !== 'script' || !Array.isArray(details.calls)) return [use];
+    return details.calls.map((call) => {
+      const entry = recordValue(call) ?? {};
+      return {
+        details: recordValue(entry.confirmation) ?? {},
+        toolUse: { input: recordValue(entry.toolInput) ?? {} },
+        scriptToolName: entry.toolName,
+      };
+    });
+  });
 }
 
 function mcpToolTarget(toolUse: unknown): McpToolTarget | null {

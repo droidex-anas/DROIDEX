@@ -1,4 +1,4 @@
-import { tool } from '@factory/droid-sdk';
+import { tool } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { jsonResult, safeTool } from '../mcpToolUtils.js';
 import type { SidebarSessions } from './SidebarSessions.js';

@@ -510,6 +510,17 @@ test('historical provider replacement is applied before hidden-provider filterin
   assert.equal(listed[0]?.providerSessionId, 'mission-provider-current');
 });
 
+test("a project thread is listed only once this profile's history has its row", () => {
+  const thread = summary('thread', { projectThread: true });
+  const { history, registry } = createHarness({ ordinary: [thread, summary('chat')] });
+  const listed = () => registry.listSummaries().sessions.map((item) => item.appSessionId);
+
+  assert.deepEqual(listed(), ['chat']);
+
+  history.syncSummaries([thread]);
+  assert.deepEqual(listed().sort(), ['chat', 'thread']);
+});
+
 test('resolve and list project copies after ordinary, Mission Control, and live merging', async () => {
   const ordinary = [
     summary('ordinary-only', { title: 'ordinary', updatedAt: 10 }),

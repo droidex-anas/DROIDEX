@@ -2,8 +2,12 @@ import { useRef, useEffect, useMemo, useCallback, Suspense, type ReactNode } fro
 import { Button } from './ui/Button';
 import { ChatHeader } from './ChatHeader';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
-import { threadOrigin, type ThreadOrigin } from '../lib/projectThreads';
-import { LazyCanvasColumnTabs, LazyDesignColumnHeader } from '../lib/lazySurfaces';
+import { projectForSession, threadOrigin, type ThreadOrigin } from '../lib/projectThreads';
+import {
+  LazyCanvasColumnTabs,
+  LazyDesignColumnHeader,
+  LazyProjectChatBar,
+} from '../lib/lazySurfaces';
 import { utilityPanelForSession } from '../lib/utilityPanel';
 import { openReviewAt, type OpenReviewFileHandler } from '../lib/reviewFocus';
 import type { FileChange } from '../lib/diff';
@@ -55,6 +59,7 @@ import {
   type ChatViewState,
 } from './chatViewState';
 import { createChatFeedProjector } from './chatFeedProjector';
+import { foldApprovalRuns } from '../features/projects/approvalFold';
 import { setMountedFeedRows } from '../lib/rendererPerf';
 import { firstUserTranscriptEvent } from '../lib/transcriptIngestion';
 import { useChatSpec } from './useChatSpec';
@@ -434,12 +439,7 @@ export default function ChatView({
   // The projector owns visibility filtering because transcript mutation indices
   // refer to the interleaved parent array. It reuses completed feed turns for a
   // proven append and falls back to the canonical full builder on uncertainty.
-  const {
-    visibleTranscript: transcript,
-    feedItems,
-    updateKind: feedUpdateKind,
-    rebuiltFromFeedItemIndex,
-  } = feedProjectorRef.current({
+  const projection = feedProjectorRef.current({
     conversationKey: visibleConversationKey ?? 'none:primary',
     allTranscript,
     transcriptMutation: state.transcriptMutation,
@@ -454,6 +454,18 @@ export default function ChatView({
       foldLiveTurn: toolActivity.density === 'compact',
     },
   });
+  const transcript = projection.visibleTranscript;
+  const approvalFolds = useMemo(
+    () => foldApprovalRuns(projection.feedItems, projection.rebuiltFromFeedItemIndex),
+    [projection.feedItems, projection.rebuiltFromFeedItemIndex],
+  );
+  const feedItems = approvalFolds.items;
+  const rebuiltFromFeedItemIndex = approvalFolds.rebuiltFromIndex;
+  // Older history prepended ahead of a fold can regroup it, so that reads as a rebuild.
+  const feedUpdateKind =
+    projection.updateKind === 'prepend' && feedItems !== projection.feedItems
+      ? 'full'
+      : projection.updateKind;
   const tailLen = transcript.at(-1)?.text?.length ?? 0;
   const { timelineAnchors, isTimelinePriming, isAutoPagingOlderHistory } = useConversationTimeline({
     feedItems,
@@ -518,6 +530,9 @@ export default function ChatView({
     (current) => threadOrigin(current.projects, appSessionId ?? undefined),
     equalOrigin,
   );
+  const inProject = useStoreSelector(
+    (current) => projectForSession(current.projects, appSessionId) !== undefined,
+  );
   // Mid-turn but stopped on the user is not working, so the header drops its shimmer.
   const blockedOnUser = useStoreSelector(
     (current) =>
@@ -539,7 +554,7 @@ export default function ChatView({
       ? {
           label: origin.threadTitle,
           running: working,
-          backTitle: 'Back to the chat that started this thread',
+          backTitle: 'Back to the chat that started this agent',
           onBack: () => {
             dispatch({ type: 'SET_ACTIVE_SESSION', id: origin.ownerAppSessionId });
           },
@@ -722,6 +737,18 @@ export default function ChatView({
           appSessionId={activeSession.appSessionId}
           canvasId={boardCanvasId}
           leadPx={leadPx}
+        />
+      </Suspense>
+    );
+  } else if (activeSession && inProject && !viewingChildSession && !tile) {
+    // A project's chats share one header: the project, and its open conversations
+    // as tabs. Loading holds both rows' height, so the conversation does not drop.
+    header = (
+      <Suspense fallback={<div data-electron-drag-region className="mb-10 h-9 shrink-0" />}>
+        <LazyProjectChatBar
+          appSessionId={activeSession.appSessionId}
+          leadPx={leadPx}
+          trailPx={trailPx}
         />
       </Suspense>
     );

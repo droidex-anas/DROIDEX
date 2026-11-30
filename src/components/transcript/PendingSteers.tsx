@@ -153,7 +153,7 @@ export function PendingSteers({ appSessionId }: { appSessionId: string }) {
         {reports ? (
           <div className="group/msg relative">
             <Suspense fallback={null}>
-              <ThreadReportNotice reports={reports} />
+              <ThreadReportNotice reports={reports} to={appSessionId} />
             </Suspense>
             <PromptActions
               text={reports.map((report) => report.body).join('\n\n')}

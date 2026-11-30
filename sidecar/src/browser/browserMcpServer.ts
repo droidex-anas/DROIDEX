@@ -1,4 +1,4 @@
-import { createSdkMcpServer, tool } from '@factory/droid-sdk';
+import { createSdkMcpServer, tool } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import type { BrowserSessionManager } from './BrowserSessionManager.js';
 import type { BrowserViewportMode } from '@droidex/protocol';

@@ -248,7 +248,6 @@ function project(): Project {
     title: 'Example',
     paused: false,
     launching: 0,
-    plan: [],
     todos: [],
     threads: [{ appSessionId: 'main', title: 'Main', reply: '', waiting: false }],
     pending: [],
@@ -391,8 +390,6 @@ test('to-dos and queued spawns restore, while v1.3.8 ledgers and stale to-do lin
   const path = await ledgerPath(t);
   const saved = project();
   saved.brief = 'Goal, scope, out of scope, done criteria and authority.';
-  saved.lastStepId = 5;
-  saved.plan = [{ id: '5', title: 'Review', state: 'review' }];
   saved.todos = [
     { id: 'todo', text: 'Review', after: 'main', dueAt: 123, due: true, notified: true },
   ];
@@ -401,19 +398,31 @@ test('to-dos and queued spawns restore, while v1.3.8 ledgers and stale to-do lin
   const loaded = (await store.load())[0];
   assert.deepEqual(loaded?.todos, saved.todos);
   assert.equal(loaded?.brief, saved.brief);
-  assert.equal(loaded?.lastStepId, 5);
-  assert.equal(loaded?.plan[0]?.state, 'review');
-  const older = {
+  const current = {
     id: saved.id,
     title: saved.title,
     paused: saved.paused,
     launching: saved.launching,
-    plan: saved.plan,
     threads: saved.threads,
     pending: saved.pending,
   };
+  // A ledger from before the plan moved to PLAN.md loads, and its steps are
+  // filed as the plan file before they leave the ledger.
+  const older = {
+    ...current,
+    lastStepId: 5,
+    plan: [
+      { id: '4', title: 'Build', state: 'done' },
+      { id: '5', title: 'Review', state: 'review', note: 'Waiting on checks' },
+    ],
+  };
   await writeFile(path, JSON.stringify([older]));
-  assert.deepEqual(await store.load(), [{ ...older, todos: [] }]);
+  const kept: string[] = [];
+  const upgrading = new ProjectStore(path, (projectId, plan) => kept.push(`${projectId}\n${plan}`));
+  assert.deepEqual(await upgrading.load(), [{ ...current, todos: [] }]);
+  assert.equal(kept.length, 1);
+  assert.match(kept[0], new RegExp(`^${saved.id}\n# Plan`));
+  assert.match(kept[0], /- \[x\] Build\n- \[ \] Review \(review\)\n {2}Waiting on checks/);
   saved.threads.push({
     appSessionId: 'queued',
     ownerAppSessionId: 'main',
@@ -467,7 +476,6 @@ test('a main-shaped ledger loads string owed reports and saves the canonical rep
   assert.deepEqual(loaded, [
     {
       ...saved,
-      plan: [],
       todos: [],
       threads: [
         saved.threads[0],
@@ -490,11 +498,16 @@ test('a refused report waits outside a full inbox, persists and delivers when ro
   h.sessions.set('main', summary('main'));
   h.sessions.set('worker', summary('worker'));
   const reportSaved = deferred();
-  const projects = await ProjectService.open(h.port, store, (event) => {
-    h.events.push(event);
-    if (h.steered.some(({ prompt }) => prompt.includes('Retain this report.')))
-      reportSaved.resolve();
-  });
+  const projects = await ProjectService.open(
+    h.port,
+    store,
+    (event) => {
+      h.events.push(event);
+      if (h.steered.some(({ prompt }) => prompt.includes('Retain this report.')))
+        reportSaved.resolve();
+    },
+    h.files,
+  );
   t.after(() => projects.close());
   t.mock.method(h.projects, 'observe', projects.observe.bind(projects));
   const refusal = deferred<boolean>();
@@ -550,11 +563,11 @@ test('workspace-free spawns persist at either capacity and a failed spawn holds 
   h.projects.close();
   h.sessions.set('free', { ...summary('free'), cwd: '' });
   h.sessions.set('other', summary('other'));
-  const projects = await ProjectService.open(h.port, store, () => undefined);
+  const projects = await ProjectService.open(h.port, store, () => undefined, h.files);
   t.after(() => projects.close());
   t.mock.method(h.projects, 'observe', projects.observe.bind(projects));
-  await projects.setPlan('free', [{ title: 'Build' }]);
-  await projects.setPlan('other', [{ title: 'Unrelated work' }]);
+  await projects.setBrief('free', undefined, 'Build');
+  await projects.setBrief('other', undefined, 'Unrelated work');
 
   const started = await projects.spawn('free', { ...input, title: 'Started' });
   assert.equal(started.delivery, 'started');

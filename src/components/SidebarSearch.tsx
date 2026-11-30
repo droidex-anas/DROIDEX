@@ -11,7 +11,7 @@ import {
 } from '../lib/chatMetadata';
 import { isSideChat } from '../lib/sideChats';
 import { sidebarSearchNotice } from '../lib/sidebarSearchStatus';
-import { projectsAnswered, projectThreadIds } from '../lib/projectThreads';
+import { projectsAnswered } from '../lib/projectThreads';
 import { formatRelativeTime } from '../lib/time';
 import type { SessionSearchMatch, SessionSummary } from '@droidex/protocol';
 import PaletteShell from './PaletteShell';
@@ -39,7 +39,7 @@ export default function SidebarSearch({
       chatMetadata: current.chatMetadata,
       sessionOrder: current.sessionOrder,
       sessions: current.sessions,
-      projectThreads: projectThreadIds(current.projects),
+      projectThreads: current.knownThreadIds,
       projectsKnown: projectsAnswered(current),
     }),
     shallowEqual,

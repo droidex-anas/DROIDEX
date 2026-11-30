@@ -18,6 +18,8 @@ import type { ProjectView } from '@droidex/protocol';
 export interface ProjectBoardEntry {
   project: ProjectView;
   rows: ThreadRow[];
+  /** The conversation that leads it, read without its last step. */
+  lead?: ThreadRow;
   pulse: ProjectPulse;
 }
 
@@ -52,7 +54,13 @@ export function useProjectBoard(): {
         const lead = projectLead(project);
         const title = lead ? leadTitles[lead.appSessionId] : undefined;
         const named = title && title !== project.title ? { ...project, title } : project;
-        return { project: named, rows, pulse: projectPulse(named, rows, leadRow(named, signals)) };
+        const leadThread = leadRow(named, signals);
+        return {
+          project: named,
+          rows,
+          ...(leadThread ? { lead: leadThread } : {}),
+          pulse: projectPulse(named, rows, leadThread),
+        };
       }),
     [snapshot.projects, signals, leadTitles],
   );

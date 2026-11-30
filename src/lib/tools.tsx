@@ -123,6 +123,9 @@ function toolObjectKind(
   return 'text';
 }
 
+// Past this many, a row of loaded tools says how many instead of naming each.
+const NAMED_LOADED_TOOLS = 3;
+
 // A tool search that names its tools (`select:server___tool_a,server___tool_b`)
 // loads those definitions rather than searching, so it reads as the tools it
 // loaded, by their readable names, with the server as the source when they
@@ -142,7 +145,10 @@ function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
   return {
     verb: 'Loaded',
     liveVerb: 'Loading',
-    object: tools.map((tool) => humanizeToolName(tool.tool)).join(', '),
+    object:
+      tools.length > NAMED_LOADED_TOOLS
+        ? `${String(tools.length)} tools`
+        : tools.map((tool) => humanizeToolName(tool.tool)).join(', '),
     objectKind: 'text',
     source: servers.size === 1 && server ? server.replace(/[_-]+/g, ' ') : undefined,
   };
@@ -201,8 +207,10 @@ export function parseTodos(args: unknown): TodoItem[] {
   return items;
 }
 
-export function isTodoTool(name?: string): boolean {
-  return /todo/i.test(name ?? '');
+/* A tool that rewrites the agent's whole checklist. A project's `todo_add` and
+   `todo_done` each handle one reminder, so they read as their own rows. */
+export function isTodoTool(name = ''): boolean {
+  return /todo/i.test(name) && !/todo_(add|done)$/.test(name);
 }
 
 // A directory listing (LS, list_directory) reads as a read, but its target is

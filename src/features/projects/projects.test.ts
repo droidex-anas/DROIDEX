@@ -13,14 +13,18 @@ import {
 import { initialState, reducer, StaticStoreProvider, type AppState } from '../../hooks/useStore';
 import { adaptEvent } from '../../hooks/storeEvents';
 import { isServerEvent } from '../../lib/bridgeWireValidation';
+import { loadKnownThreadIds, saveKnownThreadIds } from '../../lib/projectThreads';
+import { withLocalStorageMap } from '../../test/localStorage';
 import type { SessionSummary, TranscriptEvent, ProjectView } from '@droidex/protocol';
 
 import { projectPulse } from './projectBoard';
 import { leadRow, threadCounts, threadGroups, threadRows } from './threadBoard';
-import { threadReports } from './threadNotices';
-import { ProjectPlan } from './ProjectPlan';
-import { ThreadDetail } from './ThreadDetail';
-import { ThreadList } from './ThreadList';
+import type { FeedItem } from '../../components/chatFeed';
+import { foldApprovalRuns } from './approvalFold';
+import { approvalRequest, threadReports } from './threadNotices';
+import { projectToolLabel } from './projectToolLabels';
+import { sessionToolName } from './threadToolNames';
+
 import { ThreadRow } from './ThreadRow';
 import { ThreadSpawnLine } from './ThreadSpawnLine';
 
@@ -29,7 +33,6 @@ const project: ProjectView = {
   title: 'Build',
   paused: false,
   launching: 0,
-  plan: [{ id: '1', title: 'Port the client', threadAppSessionId: 'worker' }],
   todos: [],
   runtimeLoad: { live: 0, limit: 20 },
   threads: [
@@ -94,7 +97,6 @@ test('queued threads, wait reasons, load and due to-dos cross the bridge togethe
     assert.equal(wire({ type: 'projects.snapshot', projects: [malformed] }), null);
   }
   snapshot.brief = 'Agreed goal and authority';
-  snapshot.plan[0].state = 'review';
   snapshot.threads[1].state = 'approval';
   snapshot.threads[1].approval = { requestId: 'request', summary: 'Run checks' };
   snapshot.threads[1].resetsAt = 123;
@@ -200,6 +202,47 @@ test('a message from another chat renders as a notice naming that chat, not a us
   ]);
 });
 
+test("the app's own tools read as what the agent did, by the thread's name", () => {
+  // The harness that ran the call decides how the tool name is namespaced.
+  assert.equal(sessionToolName('droidex-sessions___thread_stop'), 'thread_stop');
+  assert.equal(sessionToolName('mcp__droidex-sessions__project_brief'), 'project_brief');
+  assert.equal(sessionToolName('Read'), undefined);
+
+  const sent = projectToolLabel('thread_send', { threadId: 'abc', text: 'Rebase.' }, 'Port client');
+  assert.deepEqual(
+    [sent?.verb, sent?.liveVerb, sent?.object],
+    ['Messaged', 'Messaging', 'Port client'],
+  );
+  // A thread this window does not know still reads as a sentence.
+  assert.equal(projectToolLabel('thread_stop', { threadId: 'abc' }, '')?.object, 'an agent');
+  assert.equal(
+    projectToolLabel('project_brief', { title: 'Port client' }, '')?.object,
+    'Port client',
+  );
+  assert.equal(projectToolLabel('thread_approve', { decision: 'deny' }, 'Port')?.verb, 'Denied');
+  assert.equal(projectToolLabel('note_add', { text: 'Tests need Node 22.' }, '')?.verb, 'Noted');
+  // What the agent wrote reads as plain text on the one line a row has.
+  assert.equal(
+    projectToolLabel('project_done', { outcome: '`tally reset` works.\n\n- merged' }, '')?.object,
+    'tally reset works. merged',
+  );
+  assert.equal(projectToolLabel('some_later_tool', {}, ''), null);
+});
+test('threads stay out of the chat list when a later launch cannot read the ledger', () => {
+  const answered = adaptEvent({ type: 'projects.snapshot', projects: [project] });
+  const failed = adaptEvent({ type: 'error', code: 'project.load_failed', message: 'Unreadable.' });
+  assert.ok(answered);
+  assert.ok(failed);
+  const loaded = reducer(initialState, answered);
+  assert.deepEqual([...loaded.knownThreadIds], ['worker']);
+  // The same threads keep the same Set, so the list does not rebuild.
+  assert.equal(reducer(loaded, answered).knownThreadIds, loaded.knownThreadIds);
+  withLocalStorageMap({}, () => {
+    saveKnownThreadIds(loaded.knownThreadIds);
+    const relaunched = { ...initialState, knownThreadIds: loadKnownThreadIds() };
+    assert.deepEqual([...reducer(relaunched, failed).knownThreadIds], ['worker']);
+  });
+});
 test('a runtime that cannot answer for projects still lets the chat list paint', () => {
   // The list holds its rows until it knows which sessions are threads. A
   // ledger it cannot read is an answer too, or the list would never draw.
@@ -267,13 +310,12 @@ test('Alt account labels remain visible from queued spawn through the live threa
       reduceMotion: true,
       onOpen: () => undefined,
     }),
-    createElement(ThreadDetail, {
+    createElement(ThreadRow, {
       row: working,
-      transcript: [],
-      historyError: '',
-      toolActivity: { density: 'compact', inlineDiffs: false },
-      onBack: () => undefined,
-      onOpenInChat: () => undefined,
+      now: 1,
+      active: false,
+      reduceMotion: true,
+      onOpen: () => undefined,
     }),
     createElement(ThreadSpawnLine, { call, sessionLive: true }),
     createElement(ThreadSpawnLine, {
@@ -309,7 +351,6 @@ test('Alt account labels remain visible from queued spawn through the live threa
 test('a project reads its lead: working before any thread, and idle threads are not settled', () => {
   const lead = {
     ...project,
-    plan: [],
     threads: project.threads.filter((thread) => !thread.ownerAppSessionId),
   };
   const signals = { sessions: { main: session('main') }, attention: () => null, digests: {} };
@@ -371,7 +412,6 @@ test('authority framing follows validated ownership and reports stay data', () =
     title: 'Project',
     paused: false,
     launching: 0,
-    plan: [],
     todos: [],
     threads: [
       { appSessionId: 'main', title: 'Main', reply: '', waiting: false },
@@ -429,38 +469,7 @@ test('authority framing follows validated ownership and reports stay data', () =
   assert.match(threadReports(updates)?.[2].body ?? '', /^Reminder —/);
 });
 
-test('the plan shows lead-owned progress even when its linked thread is working', () => {
-  const plan: ProjectView['plan'] = [
-    { id: '1', title: 'Build', state: 'done', threadAppSessionId: 'worker' },
-    { id: '2', title: 'Review', state: 'review', threadAppSessionId: 'worker' },
-  ];
-  const rows = threadRows(project, {
-    sessions: { worker: session('worker') },
-    attention: () => null,
-    digests: {},
-  });
-  const rendered = renderToStaticMarkup(
-    createElement(ProjectPlan, { plan, rows, onOpenThread: () => undefined }),
-  );
-  assert.match(rendered, /aria-label="done"/);
-  assert.match(rendered, /aria-label="review"/);
-  const list = renderToStaticMarkup(
-    createElement(ThreadList, {
-      rows,
-      plan,
-      held: false,
-      now: 1,
-      error: '',
-      view: 'threads',
-      onViewChange: () => undefined,
-      onOpenThread: () => undefined,
-    }),
-  );
-  assert.match(list, /aria-label="1 of 2 steps done"/);
-  assert.match(list, /role="tab"[^>]*aria-selected="false"[^>]*>.*Plan<\/span><span[^>]*>1\/2</);
-});
-
-test('opening spawns publish queued rows and disable Open until their session is registered', async (t) => {
+test('opening spawns publish queued rows that open only once their session is registered', async (t) => {
   const h = await harness(t);
   const { main } = await h.root();
   const opening = deferred();
@@ -495,19 +504,16 @@ test('opening spawns publish queued rows and disable Open until their session is
       createElement(
         StaticStoreProvider,
         { state: initialState, dispatch: () => undefined },
-        createElement(ThreadDetail, {
+        createElement(ThreadRow, {
           row,
-          transcript: undefined,
-          historyError: '',
-          toolActivity: { density: 'compact', inlineDiffs: false },
-          onBack: () => undefined,
-          onOpenInChat: () => undefined,
+          now: 1,
+          active: false,
+          reduceMotion: true,
+          onOpen: () => undefined,
         }),
       ),
     );
-  const waiting = render(unregistered);
-  assert.match(waiting, /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*>Open</);
-  assert.doesNotMatch(waiting, /Loading this thread/);
+  assert.match(render(unregistered), /<button[^>]*disabled=""/);
 
   opening.resolve();
   const started = await spawning;
@@ -515,7 +521,98 @@ test('opening spawns publish queued rows and disable Open until their session is
   assert.equal(started.appSessionId, unregistered.appSessionId);
   assert.equal(h.sessions.has(registered.appSessionId), true);
   assert.equal(registered.status, 'working');
-  const ready = render(registered);
-  assert.doesNotMatch(ready, /disabled=""/);
-  assert.match(ready, /Loading this thread/);
+  assert.doesNotMatch(render(registered), /disabled=""/);
+});
+
+test('a run of approval requests folds to one line, keeping the latest in view', () => {
+  const lead: Project = {
+    id: 'project',
+    title: 'Project',
+    paused: false,
+    launching: 0,
+    todos: [],
+    threads: [
+      { appSessionId: 'main', title: 'Main', reply: '', waiting: false },
+      {
+        appSessionId: 'worker',
+        ownerAppSessionId: 'main',
+        title: 'Reviewer',
+        reply: '',
+        waiting: false,
+      },
+    ],
+    pending: [],
+  };
+  const message = (id: string, author: 'user' | 'assistant', text: string): FeedItem => ({
+    type: 'message',
+    key: id,
+    event: {
+      id,
+      appSessionId: 'main',
+      sourceSessionId: 'main',
+      role: 'primary',
+      ts: 1,
+      kind: 'message',
+      author,
+      text,
+    },
+  });
+  const request = (id: string) =>
+    wakePrompt(lead, 'main', [
+      {
+        id,
+        from: 'worker',
+        to: 'main',
+        kind: 'approval',
+        approvalId: id,
+        text: `Waiting on approval: ls ${id}. Decide with thread_approve, or ask the user one question if it exceeds your autonomy.`,
+      },
+    ]);
+  assert.equal(approvalRequest(threadReports(request('a'))?.[0].body ?? ''), 'ls a');
+  assert.equal(approvalRequest('The tests pass.'), null);
+
+  const worked = (id: string, toolName: string): FeedItem => ({
+    type: 'worked',
+    key: `reply-${id}`,
+    durationMs: 1,
+    items: [
+      {
+        type: 'tools',
+        key: `call-${id}`,
+        events: [{ ...message(id, 'assistant', '').event, kind: 'tool_call', toolName }],
+      },
+    ],
+  });
+  const requests = (ids: string[], toolName = 'droidex-sessions___thread_approve') =>
+    ids.flatMap((id) => [
+      message(`ask-${id}`, 'user', request(id)),
+      worked(id, toolName),
+      message(`note-${id}`, 'assistant', 'Approved.'),
+    ]);
+  const short = requests(['a', 'b']);
+  assert.equal(foldApprovalRuns(short).items, short);
+  // Requests nobody answered are not folded away.
+  const unanswered = ['a', 'b', 'c', 'd'].map((id) => message(`ask-${id}`, 'user', request(id)));
+  assert.equal(foldApprovalRuns(unanswered).items, unanswered);
+  // Work that decided nothing may end in a question to the user, which stays in view.
+  const asked = requests(['a', 'b', 'c', 'd'], 'Read');
+  assert.equal(foldApprovalRuns(asked).items, asked);
+
+  const answered = requests(['a', 'b', 'c']);
+  const first = foldApprovalRuns([...answered, message('ask-d', 'user', request('d'))], 9);
+  assert.deepEqual(
+    first.items.map((item) => item.key),
+    ['approvals-ask-a', 'ask-c', 'reply-c', 'note-c', 'ask-d'],
+  );
+  assert.equal(first.items[0].type === 'worked' && first.items[0].label, '2 approval requests');
+  // An appended request rebuilds from the fold it grows, and the fold keeps its key.
+  assert.equal(first.rebuiltFromIndex, 0);
+  const grown = foldApprovalRuns(
+    [...answered, ...requests(['d']), message('ask-e', 'user', request('e'))],
+    12,
+  );
+  assert.deepEqual(
+    grown.items.map((item) => item.key),
+    ['approvals-ask-a', 'ask-d', 'reply-d', 'note-d', 'ask-e'],
+  );
 });

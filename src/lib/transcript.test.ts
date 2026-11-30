@@ -25,6 +25,11 @@ test('classifyEvent separates chat, plan, child, edit, tool, and error content',
       { kind: 'tool_call', toolName: 'TodoWrite', toolArgs: { todos: '1. [pending] x' } },
       'plan_update',
     ],
+    // A project lead's reminder is one to-do, not a rewritten checklist.
+    [
+      { kind: 'tool_call', toolName: 'droidex-sessions___todo_add', toolArgs: { text: 'Check' } },
+      'tool_activity',
+    ],
     [
       { kind: 'tool_call', toolName: 'Task', toolArgs: { subagent_type: 'worker' } },
       'child_session_event',

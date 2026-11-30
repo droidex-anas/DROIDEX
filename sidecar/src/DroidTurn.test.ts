@@ -27,7 +27,13 @@ test('steering accepts paths inside reports and refuses only a leading slash com
           content: [{ type: 'text', text }],
         },
       });
-      return {};
+      return {
+        type: 'response' as const,
+        id: 'add-user-message',
+        jsonrpc: '2.0' as const,
+        factoryApiVersion: '1.0.0' as const,
+        result: {},
+      };
     },
   };
   for (const text of [
@@ -46,7 +52,13 @@ test('stop after a Droid steer echo leaves delivery unconfirmed', async () => {
   const client = {
     addUserMessage: async ({ messageId }: { messageId?: string }) => {
       turn.observe({ type: 'create_message', message: { role: 'user', id: messageId } });
-      return {};
+      return {
+        type: 'response' as const,
+        id: 'add-user-message',
+        jsonrpc: '2.0' as const,
+        factoryApiVersion: '1.0.0' as const,
+        result: {},
+      };
     },
   };
   const delivered = turn.steer(client, 'follow up', 'follow-up');

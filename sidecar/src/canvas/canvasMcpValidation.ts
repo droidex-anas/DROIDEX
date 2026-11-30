@@ -1,4 +1,4 @@
-import type { DroidTool } from '@factory/droid-sdk';
+import type { DroidTool } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { canvasError, type CanvasCommandError, UNKNOWN_SCOPE } from './canvasError.js';
 

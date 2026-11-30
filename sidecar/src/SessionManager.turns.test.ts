@@ -95,12 +95,9 @@ function taskRun(toolUseId: string, subagentType: string, result: string): Droid
   return [
     {
       type: 'tool_call',
-      toolUse: {
-        type: 'tool_use',
-        id: toolUseId,
-        name: 'Task',
-        input: { subagent_type: subagentType, description: `${subagentType} work` },
-      },
+      name: 'Task',
+      toolUseId,
+      input: { subagent_type: subagentType, description: `${subagentType} work` },
     },
     { type: 'tool_result', toolName: 'Task', toolUseId, content: result, isError: false },
   ];
@@ -275,6 +272,25 @@ test('the title Droid names a chat with after its turn renames it without liftin
 
     assert.equal(latestSummary(h)?.title, 'Fix the login redirect');
     assert.equal(latestSummary(h)?.updatedAt, settled.updatedAt);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a project lead's turns run without TodoWrite", async () => {
+  const h = createSessionManagerTestContext({
+    leadsProject: ({ appSessionId }) => appSessionId === 'provider-1',
+  });
+  try {
+    const provider = await createSession(h);
+    await send(h, 'What is left?');
+
+    assert.deepEqual(
+      provider.settings.flatMap((settings) =>
+        settings['disabledToolIds'] === undefined ? [] : [settings['disabledToolIds']],
+      ),
+      [['TodoWrite']],
+    );
   } finally {
     await h.dispose();
   }

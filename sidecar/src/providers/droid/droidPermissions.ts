@@ -1,6 +1,9 @@
-import type { RequestPermissionRequestParams } from '@factory/droid-sdk';
+import { ToolConfirmationType, type RequestPermissionRequestParams } from '@factory/droid-sdk';
 import type { PermissionKind, PermissionRequest } from '@droidex/protocol';
-import { automationToolDisplayTitle } from '../../automations/permissionPolicy.js';
+import {
+  automationToolDisplayTitle,
+  effectivePermissionToolUses,
+} from '../../automations/permissionPolicy.js';
 import { mcpGrantSignature } from '../../mcpGrant.js';
 import { sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { uniqueStrings } from '../../values.js';
@@ -50,8 +53,26 @@ export function classifyPermission(
   requestId: string,
   params: RequestPermissionRequestParams,
 ): PermissionRequest {
-  if (params.toolUses.length > 1) return classifyPermissionBundle(appSessionId, requestId, params);
-  const c = primaryConfirmation(params);
+  const toolUses = effectivePermissionToolUses(params);
+  if (toolUses.length > 1)
+    return classifyPermissionBundle(appSessionId, requestId, params, toolUses);
+  return classifyPermissionDetails(
+    appSessionId,
+    requestId,
+    params,
+    toolUses[0] ?? {},
+    Boolean(permissionSignature(params)),
+  );
+}
+
+function classifyPermissionDetails(
+  appSessionId: string,
+  requestId: string,
+  params: RequestPermissionRequestParams,
+  toolUse: Record<string, unknown>,
+  canAlwaysAllow: boolean,
+): PermissionRequest {
+  const c = confirmationDetails(toolUse);
   const type = typeof c.type === 'string' ? c.type : 'other';
   let title = 'Permission required';
   let detail = '';
@@ -109,7 +130,7 @@ export function classifyPermission(
       const serverName =
         typeof c.serverName === 'string' && c.serverName ? c.serverName : splitServer;
       const toolName = splitTool;
-      const input = primaryToolInput(params);
+      const input = toolInput(toolUse);
       const display = sessionsToolDisplay(serverName, toolName, input);
       const droidexTitle = display?.title ?? automationToolDisplayTitle(serverName, toolName);
       if (droidexTitle) title = droidexTitle;
@@ -130,11 +151,27 @@ export function classifyPermission(
     kind,
     title,
     detail,
-    canAlwaysAllow: Boolean(permissionSignature(params)),
+    canAlwaysAllow,
     plan,
     options,
     raw: params,
   };
+}
+
+function confirmationDetails(toolUse: Record<string, unknown>): ConfirmationDetail {
+  const details = toolUse.details;
+  return details && typeof details === 'object' && !Array.isArray(details)
+    ? (details as ConfirmationDetail)
+    : {};
+}
+
+function toolInput(toolUse: Record<string, unknown>): Record<string, unknown> {
+  const use = toolUse.toolUse;
+  if (!use || typeof use !== 'object' || Array.isArray(use)) return {};
+  const input = (use as Record<string, unknown>).input;
+  return input && typeof input === 'object' && !Array.isArray(input)
+    ? (input as Record<string, unknown>)
+    : {};
 }
 
 // One answer covers every tool in a bundle, so the card names them all and
@@ -143,9 +180,10 @@ function classifyPermissionBundle(
   appSessionId: string,
   requestId: string,
   params: RequestPermissionRequestParams,
+  toolUses: Record<string, unknown>[],
 ): PermissionRequest {
-  const tools = params.toolUses.map((toolUse) =>
-    classifyPermission(appSessionId, requestId, { ...params, toolUses: [toolUse] }),
+  const tools = toolUses.map((toolUse) =>
+    classifyPermissionDetails(appSessionId, requestId, params, toolUse, false),
   );
   const kind = tools.every((tool) => tool.kind === tools[0].kind) ? tools[0].kind : 'other';
   return {
@@ -174,8 +212,9 @@ export function confirmationType(params: RequestPermissionRequestParams): string
 // daemon reads "always" for a script as allowing every command of its impact.
 export function permissionSignature(params: RequestPermissionRequestParams): string {
   if (params.toolUses.length > 1) return '';
+  if (params.toolUses.some(({ details }) => details.type === ToolConfirmationType.Script))
+    return '';
   const c = primaryConfirmation(params);
-  if (c.inScript === true) return '';
   const type = typeof c.type === 'string' ? c.type : 'other';
   switch (type) {
     case 'exec': {

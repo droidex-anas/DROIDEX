@@ -8,7 +8,23 @@ import { parseToolResultObject } from '../automations/toolNames';
 const THREAD_SERVER_PREFIXES: readonly string[] = ['droidex_sessions', 'mcp_droidex_sessions'];
 
 export function isThreadSpawnCall(event: { kind?: string; toolName?: string }): boolean {
-  return event.kind === 'tool_call' && threadToolBaseName(event.toolName) === 'thread_spawn';
+  if (event.kind !== 'tool_call') return false;
+  return (sessionToolName(event.toolName) ?? normalized(event.toolName)) === 'thread_spawn';
+}
+
+/** The bare name of a call to the app's project and chat tools; undefined for any other tool. */
+export function sessionToolName(name: string | undefined): string | undefined {
+  const full = normalized(name);
+  const server = THREAD_SERVER_PREFIXES.find((prefix) => full.startsWith(`${prefix}_`));
+  return server ? full.slice(server.length + 1) : undefined;
+}
+
+function normalized(name: string | undefined): string {
+  return (name ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
 }
 
 export interface SpawnedChat {
@@ -40,19 +56,4 @@ export function spawnedThread(value: string | undefined): SpawnedChat | null {
       ...(droidProfile ? { droidProfile } : {}),
     };
   return null;
-}
-
-function threadToolBaseName(name: string | undefined): string {
-  if (!name) return '';
-  const normalized = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  const suffix = '_thread_spawn';
-  if (normalized === 'thread_spawn') return 'thread_spawn';
-  if (!normalized.endsWith(suffix)) return normalized;
-  return THREAD_SERVER_PREFIXES.includes(normalized.slice(0, -suffix.length))
-    ? 'thread_spawn'
-    : normalized;
 }

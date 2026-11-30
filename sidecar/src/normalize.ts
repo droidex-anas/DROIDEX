@@ -208,21 +208,20 @@ export function normalizeStreamEvent(
     case 'tool_call':
     case 'tool_call_delta': {
       const toolUse =
-        (ev as { toolUse?: { id?: string; name?: string; input?: Record<string, unknown> } })
-          .toolUse ?? {};
+        ev.type === 'tool_call' ? { id: ev.toolUseId, name: ev.name, input: ev.input } : ev.toolUse;
       const toolUseId = toolUseIdFrom(toolUse.id, eventToolUseId);
       if (!toolUseId && !toolUse.name) return null;
       const toolProvenance = canvasToolProvenance(toolUse.name, toolUseId);
       const childSession = detectChildSession(
         toolUse.name,
-        toolUse.input ?? {},
+        toolUse.input,
         subagentSessionId,
         toolUseId,
       );
       return {
         transcript: transcript(appSessionId, sourceProviderSessionId, role, 'tool_call', {
           toolName: toolUse.name,
-          toolArgs: childSession ? slimChildSessionArgs(toolUse.input ?? {}) : toolUse.input,
+          toolArgs: childSession ? slimChildSessionArgs(toolUse.input) : toolUse.input,
           // Stamp every tool_call with its stable id so the store/chat feed can
           // collapse the many streaming deltas of one call into a single event
           // (matching the replay path, which derives one block per tool-use).
