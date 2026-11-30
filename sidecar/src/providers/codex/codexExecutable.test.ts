@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 
@@ -78,8 +78,9 @@ test(
       { mode: 0o755 },
     );
 
-    await withPath(nodeBin, async () => {
+    await withPath(relative(process.cwd(), nodeBin), async () => {
       const invocation = wrapCodexInvocation(shim, ['--version']);
+      assert.ok(isAbsolute(invocation.execPath));
       const { stdout } = await execFileAsync(invocation.execPath, invocation.execArgs, {
         env: { ...invocation.env, REAL_NODE: process.execPath },
       });

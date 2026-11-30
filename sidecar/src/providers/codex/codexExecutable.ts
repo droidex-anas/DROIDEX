@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { childEnv } from '../../childEnv.js';
 import { isExecutable, resolveOnPathSync } from '../../Environment.js';
@@ -40,7 +40,7 @@ export function wrapCodexInvocation(
   const env = childEnv();
   if (!isJavaScriptLauncher(executable)) return { execPath: executable, execArgs: args, env };
   const node = resolveOnPathSync('node');
-  if (node) return { execPath: node, execArgs: [executable, ...args], env };
+  if (node) return { execPath: resolve(node), execArgs: [executable, ...args], env };
   return {
     execPath: process.execPath,
     execArgs: ['--input-type=module', '--eval', NODE_LAUNCHER, executable, ...args],
