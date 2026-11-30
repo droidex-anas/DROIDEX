@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ServerEvent } from '@droidex/protocol';
 import { buildHarnessInstallCommand, HarnessCliInstaller, locateInstall } from './harnessCli.js';
 
 test('each harness installs through its documented installers', () => {
@@ -135,4 +136,34 @@ test('a Homebrew Devin update runs the owning brew cask updater', async (t) => {
   );
   await installer.handle({ type: 'harness.cli.update', provider: 'devin' });
   assert.deepEqual(JSON.parse(await readFile(output, 'utf8')), ['upgrade', '--cask', 'devin-cli']);
+});
+
+test('OpenCode status reads a bare dotted version', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'opencode-version-'));
+  const executable = join(dir, 'opencode');
+  const previous = process.env.OPENCODE_PATH;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.OPENCODE_PATH;
+    else process.env.OPENCODE_PATH = previous;
+    await rm(dir, { recursive: true, force: true });
+  });
+  await writeFile(executable, '#!/bin/sh\necho "1.18.30"\n', { mode: 0o755 });
+  process.env.OPENCODE_PATH = executable;
+  const events: ServerEvent[] = [];
+  const installer = new HarnessCliInstaller(
+    (event) => {
+      events.push(event);
+    },
+    () => Promise.resolve(),
+  );
+
+  await installer.handle({ type: 'harness.cli.check' });
+
+  const report = events.find((event) => event.type === 'harness.cli.report');
+  if (report?.type !== 'harness.cli.report') assert.fail('expected harness.cli.report');
+  const opencode = report.clis.find((cli) => cli.provider === 'opencode');
+  assert.equal(opencode?.installed, true);
+  if (opencode?.installed !== true) return;
+  assert.equal(opencode.path, executable);
+  assert.equal(opencode.version, '1.18.30');
 });
