@@ -81,11 +81,12 @@ export default function useModelPicker({
   // child pickers have no say in it either.
   const showHarness = singleAgent && !childMode && state.activeSessionAppSessionId === undefined;
 
-  // The harness selector disables harnesses on a stale status, so refresh as it
-  // opens; a refresh re-probes every CLI.
+  // Opening the picker is explicit refresh intent. One round is enough; the
+  // sidecar coalesces overlapping probes.
   useEffect(() => {
-    if (showHarness) refreshProviders();
-  }, [showHarness]);
+    refreshProviders();
+    listModels();
+  }, []);
 
   const selectHarness = (provider: ProviderKind) => {
     dispatch({ type: 'SET_DRAFT_PROVIDER', provider });
@@ -131,12 +132,6 @@ export default function useModelPicker({
         (model.supportedReasoningEfforts?.length ?? 0) > 0 ||
         model.defaultReasoningEffort !== undefined,
     );
-  const needsDroidCatalog = state.provider === 'droid' && !hasRealModels;
-
-  // The catalog is Droid CLI's source of truth; if it hasn't arrived yet, fetch it.
-  useEffect(() => {
-    if (needsDroidCatalog) listModels();
-  }, [needsDroidCatalog]);
 
   const catOptions = useMemo(() => categoryOptions(source, cat), [source, cat]);
 
