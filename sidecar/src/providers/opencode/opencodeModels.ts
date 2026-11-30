@@ -143,8 +143,9 @@ function modelMetadata(value: unknown, modelId: string): OpenCodeModelMetadata |
   if (!isRecord(value)) return undefined;
   if (typeof value.providerID !== 'string' || typeof value.id !== 'string') return undefined;
   if (`${value.providerID}/${value.id}` !== modelId) return undefined;
-  const efforts = isRecord(value.variants) ? orderedEfforts(Object.keys(value.variants)) : [];
-  const defaultReasoningEffort = defaultEffort(efforts);
+  const variantKeys = isRecord(value.variants) ? Object.keys(value.variants) : [];
+  const efforts = orderedEfforts(variantKeys);
+  const defaultReasoningEffort = defaultEffort(variantKeys);
   return {
     ...(isRecord(value.limit) && positiveInteger(value.limit.context)
       ? { maxContextTokens: value.limit.context }
@@ -163,18 +164,20 @@ function costMetadata(value: unknown): Pick<OpenCodeModelMetadata, 'costTier' | 
   if (value.input === 0 && value.output === 0) {
     return { costTier: 'Free', costSummary: 'No per-token charge' };
   }
+  const summary = `$${String(value.input)}/M input · $${String(value.output)}/M output`;
+  const tiered =
+    (Array.isArray(value.tiers) && value.tiers.length > 0) || isRecord(value.experimentalOver200K);
   return {
     costTier: 'Metered',
-    costSummary: `$${String(value.input)}/M input · $${String(value.output)}/M output`,
+    costSummary: tiered ? `${summary}; higher tiered rates apply` : summary,
   };
 }
 
-// ACP starts OpenCode's effort selector at low where low exists. The verbose
-// catalog has no default field, so other reasoning models use their lowest
-// positive level rather than treating none as a default.
-function defaultEffort(efforts: readonly ReasoningEffort[]): ReasoningEffort | undefined {
-  if (efforts.includes('low')) return 'low';
-  return efforts.find((effort) => effort !== 'off' && effort !== 'none');
+// OpenCode falls back to a literal `default` variant when present, otherwise
+// the first variant key in the verbose listing. Custom keys are not efforts.
+function defaultEffort(variantKeys: readonly string[]): ReasoningEffort | undefined {
+  const key = variantKeys.includes('default') ? 'default' : variantKeys.at(0);
+  return effortValue(key);
 }
 
 function orderedEfforts(values: readonly string[]): ReasoningEffort[] {

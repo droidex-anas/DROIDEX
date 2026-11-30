@@ -54,10 +54,9 @@ function openCodeCatalogItems(commands: readonly AvailableCommand[]): SkillInfo[
 
 function sameItems(left: readonly SkillInfo[], right: readonly SkillInfo[]): boolean {
   if (left.length !== right.length) return false;
-  const rightItems = right.values();
-  for (const item of left) {
-    const other = rightItems.next().value;
-    if (!other) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const item = left[index];
+    const other = right[index];
     if (
       other.name !== item.name ||
       other.description !== item.description ||

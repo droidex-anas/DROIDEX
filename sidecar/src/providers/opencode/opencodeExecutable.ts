@@ -9,7 +9,7 @@ export function openCodeExecutableCandidates(): string[] {
   const candidates = [
     process.env.OPENCODE_PATH,
     ...pathCandidates(),
-    join(homedir(), '.opencode', 'bin', 'opencode'),
+    ...userBinCandidates(),
     '/opt/homebrew/bin/opencode',
     '/usr/local/bin/opencode',
     join(homedir(), '.local', 'bin', 'opencode'),
@@ -33,6 +33,13 @@ export function openCodeMajor(version: string | undefined): number | undefined {
   if (!parsed) return undefined;
   const major = Number.parseInt(parsed, 10);
   return Number.isSafeInteger(major) && major > 0 ? major : undefined;
+}
+
+function userBinCandidates(): string[] {
+  const directory = join(homedir(), '.opencode', 'bin');
+  if (process.platform === 'win32')
+    return [join(directory, 'opencode.exe'), join(directory, 'opencode')];
+  return [join(directory, 'opencode')];
 }
 
 function pathCandidates(): string[] {

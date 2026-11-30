@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import type { AvailableCommand, SessionConfigOption } from '@agentclientprotocol/sdk/unstable';
@@ -28,21 +28,34 @@ const verboseListing = [
       max: { reasoningEffort: 'max', reasoningSummary: 'auto' },
     },
   }),
-  verboseBlock('opencode-go/qwen3.8-flash', {
-    id: 'qwen3.8-flash',
+  verboseBlock('opencode-go/hy3', {
+    id: 'hy3',
     providerID: 'opencode-go',
-    cost: { input: 0.15, output: 0.47, cache: { read: 0.016, write: 0.2 } },
-    limit: { context: 1000000, output: 131072 },
+    cost: { input: 0.14, output: 0.58, cache: { read: 0.035, write: 0 } },
+    limit: { context: 256000, input: 192000, output: 128000 },
     variants: {
-      xhigh: { effort: 'xhigh' },
-      low: { effort: 'low' },
-      medium: { effort: 'medium' },
+      none: { reasoningEffort: 'none' },
+      low: { reasoningEffort: 'low' },
+      high: { reasoningEffort: 'high' },
     },
   }),
   verboseBlock('opencode-go/minimax-m3', {
     id: 'minimax-m3',
     providerID: 'opencode-go',
-    cost: { input: 0.3, output: 1.2 },
+    cost: {
+      input: 0.3,
+      output: 1.2,
+      cache: { read: 0.06, write: 0 },
+      tiers: [
+        {
+          input: 0.6,
+          output: 2.4,
+          cache: { read: 0.12, write: 0 },
+          tier: { type: 'context', size: 512000 },
+        },
+      ],
+      experimentalOver200K: { input: 0.6, output: 2.4, cache: { read: 0.12, write: 0 } },
+    },
     limit: { context: 1000000, output: 131072 },
     variants: {
       none: { thinking: { type: 'disabled' } },
@@ -99,6 +112,31 @@ test('falls back past broken wrapper candidates', async (t) => {
   assert.equal(resolveOpenCodePath(), validCandidate);
 });
 
+test('puts the Windows user install executable before the extensionless fallback', (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  if (!platform) throw new Error('process.platform cannot be controlled');
+  const previousOpenCodePath = process.env.OPENCODE_PATH;
+  const previousPath = process.env.PATH;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  delete process.env.OPENCODE_PATH;
+  delete process.env.PATH;
+  t.after(() => {
+    Object.defineProperty(process, 'platform', platform);
+    if (previousOpenCodePath === undefined) delete process.env.OPENCODE_PATH;
+    else process.env.OPENCODE_PATH = previousOpenCodePath;
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+  });
+
+  const directory = join(homedir(), '.opencode', 'bin');
+  const candidates = openCodeExecutableCandidates();
+  const executable = candidates.indexOf(join(directory, 'opencode.exe'));
+  const extensionless = candidates.indexOf(join(directory, 'opencode'));
+  assert.notEqual(executable, -1);
+  assert.notEqual(extensionless, -1);
+  assert.ok(executable < extensionless);
+});
+
 test('parses verbose model rows with costs, context and heterogeneous variants', () => {
   const listing = parseOpenCodeModelListing(verboseListing);
   if (!listing) throw new Error('listing did not parse');
@@ -110,18 +148,19 @@ test('parses verbose model rows with costs, context and heterogeneous variants',
     costTier: 'Free',
     costSummary: 'No per-token charge',
   });
-  assert.deepEqual(listing.get('opencode-go/qwen3.8-flash'), {
-    maxContextTokens: 1000000,
-    supportedReasoningEfforts: ['low', 'medium', 'xhigh'],
-    defaultReasoningEffort: 'low',
+  assert.deepEqual(listing.get('opencode-go/hy3'), {
+    maxContextTokens: 256000,
+    supportedReasoningEfforts: ['none', 'low', 'high'],
+    defaultReasoningEffort: 'none',
     costTier: 'Metered',
-    costSummary: '$0.15/M input · $0.47/M output',
+    costSummary: '$0.14/M input · $0.58/M output',
   });
   assert.deepEqual(listing.get('opencode-go/minimax-m3'), {
     maxContextTokens: 1000000,
     supportedReasoningEfforts: ['none'],
+    defaultReasoningEffort: 'none',
     costTier: 'Metered',
-    costSummary: '$0.3/M input · $1.2/M output',
+    costSummary: '$0.3/M input · $1.2/M output; higher tiered rates apply',
   });
 });
 
@@ -136,7 +175,7 @@ test('enriches the authoritative ACP model list and reports its default', () => 
     currentValue: 'openai/gpt-6.1-sol',
     options: [
       { value: 'openai/gpt-6.1-sol', name: 'GPT-6.1 Sol' },
-      { value: 'opencode-go/qwen3.8-flash', name: 'Qwen3.8 Flash' },
+      { value: 'opencode-go/hy3', name: 'Hy3' },
     ],
   };
   const effort: SessionConfigOption = {
@@ -164,7 +203,7 @@ test('enriches the authoritative ACP model list and reports its default', () => 
     ]),
     [
       ['openai/gpt-6.1-sol', true, ['medium', 'high'], 'high', 1050000, 'Free'],
-      ['opencode-go/qwen3.8-flash', false, ['low', 'medium', 'xhigh'], 'low', 1000000, 'Metered'],
+      ['opencode-go/hy3', false, ['none', 'low', 'high'], 'none', 256000, 'Metered'],
     ],
   );
 
