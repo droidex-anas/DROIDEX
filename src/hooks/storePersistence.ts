@@ -35,6 +35,7 @@ const UI_STATE_FIELDS = [
   'rightPanelOpen',
   'utilityPanels',
   'sidebarCollapsed',
+  'sidebarWidth',
   'specMode',
   'missionControlMode',
   'browsers',

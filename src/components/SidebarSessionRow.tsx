@@ -241,7 +241,7 @@ export const SessionRow = memo(function SessionRow({
   if (renaming) {
     return (
       <div className="flex items-center gap-2.5 pl-3 pr-2 py-1.5">
-        <span className="w-3.5 shrink-0" />
+        <span className="w-4 shrink-0" />
         <input
           autoFocus
           defaultValue={title}
@@ -326,7 +326,7 @@ export const SessionRow = memo(function SessionRow({
       ref={titleRef}
       title={title}
       delayMs={80}
-      className={`block text-body ${marquee ? 'title-marquee whitespace-nowrap' : 'truncate'} ${
+      className={`block whitespace-nowrap text-body ${marquee ? 'title-marquee' : 'title-fade-end overflow-hidden'} ${
         active || unread ? 'text-primary' : 'text-secondary group-hover:text-primary'
       } ${unread && !active ? 'font-semibold' : ''}`}
     />
@@ -419,7 +419,7 @@ export const SessionRow = memo(function SessionRow({
             The ultra shimmer sits on the slot, not the spinner: it and the spin
             are both `animation` shorthands and would overwrite each other. */}
         <span
-          className={`flex w-3.5 shrink-0 items-center justify-center ${inbox ? 'h-5' : ''} ${
+          className={`flex w-4 shrink-0 items-center justify-center ${inbox ? 'h-5' : ''} ${
             ultra ? 'effort-dot-ultra ' : ''
           }${active ? 'text-primary' : 'text-secondary group-hover:text-primary'}`}
         >

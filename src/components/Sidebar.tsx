@@ -1,19 +1,17 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
 import { dismissSidebarCard, loadSidebarCardSeen } from '../lib/sidebarCards';
 import { SIDEBAR_WELCOME_CARD_ID } from './SidebarWelcomeCard';
 import { BrandMark } from './BrandMark';
-import SidebarSearch from './SidebarSearch';
 import { MessageCirclePlus, Search, SquarePen } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { Row } from './ui/Row';
 import { Tooltip } from './ui/Tooltip';
 import { useScrolling } from './ui/useScrolling';
-import { UnreadFilterActions } from './UnreadFilterActions';
+import { UnreadFilterButton } from './UnreadFilterButton';
 import { buildWorkspaceSections, resolveNewChatCwd, type WorkspaceScope } from '../lib/workspaces';
 import { SidebarCustomize } from './SidebarCustomize';
 import { SidebarPullRequests } from './SidebarPullRequests';
@@ -44,6 +42,7 @@ import { sessionAttention } from '../lib/sessionAttention';
 import type { SessionSummary } from '@droidex/protocol';
 import { sessionResumeId } from '../features/providers/providerIdentity';
 import { projectsAnswered } from '../lib/projectThreads';
+import { formatChord } from '../lib/shortcuts';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
@@ -77,9 +76,9 @@ export default function Sidebar({
     shallowEqual,
   );
   const activeSession = state.activeAppSessionId ? state.sessions[state.activeAppSessionId] : null;
-  // Sidebar-local chrome state: the search palette and the unread-only filter
-  // (Codex-style bell toggle) belong to the sidebar, not the root store.
-  const [searchOpen, setSearchOpen] = useState(false);
+  const searchShortcut = useStoreSelector((current) => current.shortcutBindings.openSearch);
+  // The unread-only filter (Codex-style bell toggle) belongs to the sidebar,
+  // not the root store.
   const [unreadOnly, setUnreadOnly] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrolling(scrollRef);
@@ -321,46 +320,37 @@ export default function Sidebar({
   return (
     <aside
       data-testid="left-navigation"
-      className="flex h-full w-sidebar shrink-0 flex-col"
+      className="flex h-full flex-col"
       style={{
         background: 'var(--sidebar)',
         backdropFilter: 'var(--sidebar-blur)',
         WebkitBackdropFilter: 'var(--sidebar-blur)',
       }}
     >
-      {/* Titlebar strip, under the window's floating controls. */}
-      <div data-electron-drag-region className="h-9 shrink-0" />
-
-      {/* Brand row: the wordmark, then ghost icon actions right (session
-          search palette + unread-only filter). */}
-      <div className="px-3 pb-1 pt-0.5 flex items-center justify-between">
-        <BrandMark size={13} className="pl-2 text-primary" />
-        <div className="flex items-center gap-0.5">
-          <Tooltip label="Search chats, messages, and PRs" placement="bottom">
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={Search}
-              aria-label="Search chats, messages, and PRs"
-              onClick={() => {
-                setSearchOpen(true);
-              }}
-            />
-          </Tooltip>
-          <UnreadFilterActions
-            unreadOnly={unreadOnly}
-            unreadCount={unreadCount}
-            onToggleUnread={() => {
-              setUnreadOnly((value) => !value);
-            }}
-            onMarkAllRead={markAllSessionsRead}
-          />
-        </div>
+      {/* The window's top row, under the floating sidebar toggle. */}
+      <div
+        data-electron-drag-region
+        className="relative flex h-9 shrink-0 items-center justify-end pr-3.5"
+      >
+        {/* At 16px each Silkscreen pixel is two CSS pixels, so the mark stays crisp
+            and its capitals stand as tall as the row labels'. The face has no
+            descenders, so it rises 1px to centre on the toggle and the bell. */}
+        <BrandMark
+          size={16}
+          className="absolute left-1/2 -translate-x-1/2 -translate-y-px text-primary/90"
+        />
+        <UnreadFilterButton
+          unreadOnly={unreadOnly}
+          unreadCount={unreadCount}
+          onToggle={() => {
+            setUnreadOnly((value) => !value);
+          }}
+        />
       </div>
 
       {/* Navigation rows sit at session-row scale so the sidebar reads as one
               list instead of a banner above it. */}
-      <div className="px-2 pb-1.5">
+      <div className="px-2 pb-4 pt-2">
         {/* The plus overlays the row's trailing edge, like a session row's menu. */}
         <div className="relative">
           <Row icon={<SquarePen className="size-icon-md" />} label="New chat" onClick={newChat} />
@@ -380,11 +370,21 @@ export default function Sidebar({
             />
           </Tooltip>
         </div>
+        <Row
+          icon={<Search className="size-icon-md" />}
+          label="Search"
+          meta={formatChord(searchShortcut)}
+          aria-label="Search chats, messages, and PRs"
+          onClick={() => {
+            dispatch({ type: 'OPEN_SIDEBAR_SEARCH' });
+          }}
+        />
         <SidebarNavigation announcementShown={welcomeVisible || remoteLaunch.visible} />
       </div>
 
       <SidebarCustomize
         preferences={preferences}
+        unreadOnly={unreadOnly}
         unreadCount={unreadCount}
         onChange={activity.update}
         onMarkAllRead={markAllSessionsRead}
@@ -393,7 +393,7 @@ export default function Sidebar({
         ref={scrollRef}
         className="scrollbar-while-scrolling scroll-fade-y-end min-h-0 flex-1 overflow-y-auto px-2"
       >
-        <div className="space-y-3">
+        <div className="space-y-4">
           {unreadOnly && unreadCount === 0 && (
             <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
           )}
@@ -447,17 +447,6 @@ export default function Sidebar({
         remoteLaunchVisible={remoteLaunch.visible}
         onRetireRemoteLaunch={remoteLaunch.retire}
       />
-
-      <AnimatePresence>
-        {searchOpen && (
-          <SidebarSearch
-            onClose={() => {
-              setSearchOpen(false);
-            }}
-            onOpen={handleSelectSession}
-          />
-        )}
-      </AnimatePresence>
 
       {rowMenu && (
         <SessionContextMenu

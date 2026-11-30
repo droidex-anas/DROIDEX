@@ -522,6 +522,21 @@
     }
   }
 
+  /* A title too long for its row fades out at the row's end. The fade rides
+     the title's own scroll timeline, which is active only while the text
+     overflows, so a title that fits keeps its last letters. */
+  @keyframes title-fade-end {
+    from,
+    to {
+      mask-image: linear-gradient(to right, black calc(100% - 16px), transparent);
+    }
+  }
+
+  .title-fade-end {
+    animation: title-fade-end auto linear both;
+    animation-timeline: scroll(self inline);
+  }
+
   .title-marquee {
     animation: title-marquee var(--title-marquee-duration, 4s) ease-in-out infinite;
     will-change: transform;

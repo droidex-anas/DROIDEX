@@ -162,6 +162,7 @@ import { reduceSideChats, type SideChatAction } from './storeSideChats';
 import { reduceQueue, type QueueAction } from './storeQueue';
 import { reduceUtilityPanels, type UtilityPanelsAction } from './storeUtilityPanels';
 import { persistStoreChanges } from './storePersistence';
+import { SIDEBAR_DEFAULT_WIDTH_PX, clampSidebarWidth } from '../lib/sidebarWidth';
 import {
   invalidateSelectedChildOpening,
   reduceChildSession,
@@ -324,6 +325,7 @@ export interface AppState {
   reviewFocusRequestId: number;
   diffView: DiffViewMode;
   sidebarCollapsed: boolean;
+  sidebarWidth: number;
   mainView: MainView;
   // Header tabs. The active tab's page, or its focused tile, is the live one
   // above (mainView, activeAppSessionId, draftChat); see features/tabs/tabStrip.
@@ -338,6 +340,7 @@ export interface AppState {
   /** Where Settings opens when something outside it asks for a specific place. */
   settingsRequest: SettingsRequest | null;
   commandPaletteOpen: boolean;
+  sidebarSearchOpen: boolean;
   theme: ThemeConfig;
   // User-saved theme presets (built-ins live in lib/theme). Persisted to
   // localStorage; the active one is referenced by theme.presetId.
@@ -582,7 +585,11 @@ export type Action =
   | { type: 'SET_DRAFT_PRODUCT'; mode: ProductMode }
   | { type: 'TOGGLE_COMMAND_PALETTE' }
   | { type: 'CLOSE_COMMAND_PALETTE' }
+  | { type: 'OPEN_SIDEBAR_SEARCH' }
+  | { type: 'CLOSE_SIDEBAR_SEARCH' }
   | { type: 'TOGGLE_SIDEBAR' }
+  | { type: 'COLLAPSE_SIDEBAR' }
+  | { type: 'SET_SIDEBAR_WIDTH'; widthPx: number }
   | { type: 'TOGGLE_SETTINGS' }
   | { type: 'OPEN_SETTINGS'; request: SettingsRequest }
   | { type: 'OPEN_PROJECTS' }
@@ -714,6 +721,7 @@ export const initialState: AppState = {
   canvasChatRequests: {},
   chatModeAppSessionId: null,
   sidebarCollapsed: persistedUiState.sidebarCollapsed ?? false,
+  sidebarWidth: persistedUiState.sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH_PX,
   mainView: persistedUiState.mainView ?? 'session',
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
@@ -725,6 +733,7 @@ export const initialState: AppState = {
   settingsOpen: false,
   settingsRequest: null,
   commandPaletteOpen: false,
+  sidebarSearchOpen: false,
   theme: loadTheme(initialCustomThemes),
   customThemes: initialCustomThemes,
   missionControlMode: persistedUiState.missionControlMode ?? false,
@@ -1300,14 +1309,25 @@ function reduceAction(state: AppState, action: Action): AppState {
       );
     }
 
+    // The command palette and chat search are both modal; one replaces the other.
     case 'TOGGLE_COMMAND_PALETTE':
-      return { ...state, commandPaletteOpen: !state.commandPaletteOpen };
+      return { ...state, commandPaletteOpen: !state.commandPaletteOpen, sidebarSearchOpen: false };
 
     case 'CLOSE_COMMAND_PALETTE':
       return { ...state, commandPaletteOpen: false };
 
+    case 'OPEN_SIDEBAR_SEARCH':
+      return { ...state, sidebarSearchOpen: true, commandPaletteOpen: false };
+
+    case 'CLOSE_SIDEBAR_SEARCH':
+      return { ...state, sidebarSearchOpen: false };
+
     case 'TOGGLE_SIDEBAR':
       return { ...state, sidebarCollapsed: !state.sidebarCollapsed };
+    case 'COLLAPSE_SIDEBAR':
+      return { ...state, sidebarCollapsed: true };
+    case 'SET_SIDEBAR_WIDTH':
+      return { ...state, sidebarWidth: clampSidebarWidth(action.widthPx) };
 
     case 'TOGGLE_SETTINGS':
       return { ...state, settingsOpen: !state.settingsOpen, settingsRequest: null };
