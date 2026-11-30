@@ -182,9 +182,12 @@ test("a session's live model catalog replaces the help-text catalog and is cache
   try {
     await h.create(chatCommand('live-catalog'));
 
-    const catalog = h.events.findLast(
-      (event) => event.type === 'catalog.updated' && event.catalog === 'models',
+    const catalogs = h.events.filter(
+      (event): event is Extract<Protocol.ServerEvent, { type: 'catalog.updated' }> =>
+        event.type === 'catalog.updated' && event.catalog === 'models',
     );
+    assert.equal(catalogs.length, 1, 'cold refresh publishes one complete catalog');
+    const catalog = catalogs[0];
     assert.ok(catalog?.type === 'catalog.updated');
     assert.deepEqual(
       (catalog.items as Protocol.ModelInfo[]).map((model) => model.id),

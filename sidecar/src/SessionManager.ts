@@ -293,6 +293,7 @@ export class SessionManager {
   private readonly factorySettingsWatch: FactorySettingsWatcher | null;
   private modelRefresh: Promise<ModelInfo[] | null> | null = null;
   private factoryRefresh: Promise<void> | null = null;
+  private factoryRefreshDirty = false;
   // Context windows observed from provider stats for catalog-missing models.
   private readonly learnedModelContextWindows = new Map<string, number>();
   private readonly runtime: FactoryRuntime;
@@ -1591,56 +1592,75 @@ export class SessionManager {
     if (this.modelRefresh) return this.modelRefresh;
     if (this.shutdownPromise) return Promise.resolve(null);
     this.modelRefresh = (async () => {
+      let catalogChanged = false;
+      let failure: unknown;
       try {
         const help = await this.droidModels.readHelp();
+        catalogChanged = help.changed;
         if (this.shutdownPromise) return help.models;
-        if (help.changed) {
-          this.emit({ type: 'catalog.updated', catalog: 'models', items: help.models });
+        if (this.droidModels.needsSessionCatalog()) {
+          const { session, close } = await this.catalogSession(undefined, freshSession);
+          try {
+            catalogChanged = this.droidModels.adoptSession(session.initResult.availableModels ?? [])
+              ? true
+              : catalogChanged;
+          } finally {
+            await close();
+          }
         }
-        const sessionChanged = this.droidModels.needsSessionCatalog()
-          ? await this.adoptCatalogSessionModels(freshSession)
-          : false;
-        const models = this.droidModels.known();
-        if (this.isShuttingDown()) return models;
-        if (sessionChanged)
-          this.emit({ type: 'catalog.updated', catalog: 'models', items: models });
-        await this.emitProviderStatus();
-        return models;
+        return this.droidModels.known();
       } catch (err) {
-        await this.emitProviderStatus();
-        this.emitError({ message: `catalog.models failed: ${errMsg(err)}` });
+        failure = err;
         return null;
       } finally {
         this.modelRefresh = null;
+        if (!this.isShuttingDown()) {
+          if (catalogChanged) {
+            this.emit({
+              type: 'catalog.updated',
+              catalog: 'models',
+              items: this.droidModels.known(),
+            });
+          }
+          await this.emitProviderStatus();
+          if (failure !== undefined) {
+            this.emitError({ message: `catalog.models failed: ${errMsg(failure)}` });
+          }
+        }
       }
     })();
     return this.modelRefresh;
   }
 
   private refreshModelsAfterFactoryChange(): Promise<void> {
-    if (this.factoryRefresh) return this.factoryRefresh;
+    if (this.factoryRefresh) {
+      this.factoryRefreshDirty = true;
+      return this.factoryRefresh;
+    }
     this.factoryRefresh = (async () => {
       try {
-        if (this.modelRefresh) await this.modelRefresh;
-        if (this.shutdownPromise) return;
-        this.droidModels.invalidate();
-        await this.refreshModelCatalog(true);
+        let dirty = true;
+        while (dirty && !this.isShuttingDown()) {
+          this.consumeFactoryRefreshDirty();
+          if (this.modelRefresh) await this.modelRefresh;
+          if (!this.isShuttingDown()) {
+            this.droidModels.invalidate();
+            await this.refreshModelCatalog(true);
+          }
+          dirty = this.consumeFactoryRefreshDirty();
+        }
       } finally {
         this.factoryRefresh = null;
+        this.factoryRefreshDirty = false;
       }
     })();
     return this.factoryRefresh;
   }
 
-  // The help text lags the account's catalog (no Auto model), so until any
-  // session has reported the live one, a catalog session stands in once.
-  private async adoptCatalogSessionModels(freshSession = false): Promise<boolean> {
-    const { session, close } = await this.catalogSession(undefined, freshSession);
-    try {
-      return this.droidModels.adoptSession(session.initResult.availableModels ?? []);
-    } finally {
-      await close();
-    }
+  private consumeFactoryRefreshDirty(): boolean {
+    const dirty = this.factoryRefreshDirty;
+    this.factoryRefreshDirty = false;
+    return dirty;
   }
 
   private adoptSessionModels(available: readonly Record<string, unknown>[]): void {
