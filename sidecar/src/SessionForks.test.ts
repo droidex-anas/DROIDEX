@@ -216,6 +216,7 @@ function harness(
         });
       return options.updateModel?.(appSessionId, settings) ?? Promise.resolve(true);
     },
+    admitForkOpen: () => () => undefined,
     beginForkOpen: (appSessionId) => {
       forkOpens.add(appSessionId);
     },

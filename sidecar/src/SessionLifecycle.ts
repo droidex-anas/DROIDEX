@@ -265,6 +265,10 @@ export class SessionLifecycle {
   >();
   private readonly resumeOperations = new Map<string, Promise<LiveSession | undefined>>();
   private readonly pendingOpenOperations = new Map<Promise<unknown>, { cwd: string | undefined }>();
+  // Native forks inherit their source cwd and bypass session create/resume,
+  // so they register here for the same reservation overlap and admission
+  // fencing instead of spawning underneath a committed removal.
+  private readonly pendingForkCwds = new Map<symbol, string | undefined>();
   private readonly terminalAdmissions = new Set<{ cwd: string }>();
   // Removal targets a previous sidecar generation may still be deleting.
   // Unlike worktreeRemovals these never cancel: the orphan cannot observe
@@ -289,6 +293,18 @@ export class SessionLifecycle {
   >();
 
   constructor(private readonly dependencies: SessionLifecycleDependencies) {}
+
+  // Fork admission carries the same fencing as every other open: refused
+  // outright into committed or foreign-owned removal, and its cwd pins the
+  // checkout against reservations for the fork's full duration.
+  admitForkOpen(cwd: string | undefined): (() => void) | undefined {
+    if (this.dependencies.isShutdownStarted() || !this.admitWorktreeOpen(cwd)) return undefined;
+    const key = Symbol('fork-open');
+    this.pendingForkCwds.set(key, cwd === undefined ? undefined : canonicalPath(cwd));
+    return () => {
+      this.pendingForkCwds.delete(key);
+    };
+  }
 
   beginForkOpen(appSessionId: string): void {
     this.forkOpens.set(this.chatKey(appSessionId), 'pending');
@@ -602,6 +618,9 @@ export class SessionLifecycle {
     }
     for (const openingCwd of this.pendingOpenOperations.values()) {
       if (openingCwd.cwd === undefined || this.cwdInside(root, openingCwd.cwd)) return undefined;
+    }
+    for (const forkCwd of this.pendingForkCwds.values()) {
+      if (forkCwd === undefined || this.cwdInside(root, forkCwd)) return undefined;
     }
     for (const other of this.worktreeRemovals.keys()) {
       if (this.cwdInside(root, other) || this.cwdInside(other, root)) return undefined;

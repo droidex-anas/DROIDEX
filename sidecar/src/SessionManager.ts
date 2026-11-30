@@ -1065,6 +1065,7 @@ export class SessionManager {
         this.timeline.readTranscript(appSessionId) ?? readProviderTranscript(appSessionId),
       updateModel: (appSessionId, settings) =>
         this.modelSettings.update(appSessionId, 'primary', settings),
+      admitForkOpen: (cwd) => this.lifecycle.admitForkOpen(cwd),
       beginForkOpen: (appSessionId) => {
         this.lifecycle.beginForkOpen(appSessionId);
       },

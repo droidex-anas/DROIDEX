@@ -329,14 +329,29 @@ async function removeTemporaryWorktree(dir, target, beforeRemove, checkProcesses
     return { ok: false, reason: 'unsafe' };
   if (!safety.clean || !safety.integrated || !['none', 'disposable'].includes(safety.ignoredFiles))
     return { ok: false, reason: 'unsafe' };
-  // Terminal admission is gated on the managed `.worktrees` path segment, so
-  // deletion authority must not reach a checkout outside that shape: a
-  // terminal there would spawn unfenced. Canonicalize because terminal cwds
-  // are compared in canonical form.
+  // Deletion authority and admission fencing enforce one shape invariant:
+  // exactly `<root>/.worktrees/<name>/<repo-basename>`. A custom location that
+  // merely carries a `.worktrees` segment — or sits outside the shape entirely
+  // — can never be both removable and unfenced. Canonicalize because admission
+  // compares canonical paths.
   const realTarget = await fsp.realpath(target).catch(() => null);
-  if (!realTarget || !realTarget.split(/[\\/]/).includes('.worktrees'))
+  if (!realTarget || !isManagedTemporaryCheckoutRoot(realTarget))
     return { ok: false, reason: 'unsafe' };
   return removeWorktree(dir, { path: target, force: false }, beforeRemove, checkProcesses);
+}
+
+// True when the path is exactly a managed temporary checkout root:
+// `<root>/.worktrees/<name>/<repo-basename>`. Deletion and admission enforce
+// this one invariant together, so no path can be removable yet unfenced.
+function isManagedTemporaryCheckoutRoot(target) {
+  const parts = target.split(/[\\/]/);
+  const index = parts.lastIndexOf('.worktrees');
+  return (
+    index >= 1 &&
+    parts.length === index + 3 &&
+    Boolean(parts[index + 1]) &&
+    parts[index + 2] === parts[index - 1]
+  );
 }
 
 // The checkout root of a managed temporary worktree containing this cwd, derived
@@ -445,6 +460,7 @@ function temporaryWorktreeAdmissionBlocked(cwd) {
 
 module.exports = {
   worktrees,
+  isManagedTemporaryCheckoutRoot,
   managedCheckoutRoot,
   temporaryWorktreeOwnerSync,
   foreignOwnedTemporaryWorktree,
