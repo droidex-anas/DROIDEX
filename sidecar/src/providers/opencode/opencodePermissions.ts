@@ -6,7 +6,12 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
-import type { PermissionKind, PermissionOutcome, SessionQuestion } from '@droidex/protocol';
+import type {
+  Autonomy,
+  PermissionKind,
+  PermissionOutcome,
+  SessionQuestion,
+} from '@droidex/protocol';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { openCodeToolName } from './opencodeEvents.js';
 import { isOpenCodeProvider } from './opencodeKind.js';
@@ -19,7 +24,8 @@ function signature(toolCall: RequestPermissionRequest['toolCall']): string | und
     locations: toolCall.locations,
     content: toolCall.content,
   });
-  return `opencode::${openCodeToolName(toolCall)}::${createHash('sha256').update(action).digest('hex')}`;
+  const digest = createHash('sha256').update(action).digest('hex');
+  return `opencode::${openCodeToolName(toolCall)}::${digest}`;
 }
 
 export async function openCodePermission(
@@ -27,66 +33,80 @@ export async function openCodePermission(
   request: RequestPermissionRequest,
   interactions: ProviderInteractions,
   signal: AbortSignal,
+  autonomy: Autonomy,
 ): Promise<RequestPermissionResponse> {
   const cancelled: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } };
   const isCancelled = () => signal.aborted || !interactions.isActive();
   if (isCancelled()) return cancelled;
-  let kind: PermissionKind = 'other';
-  if (request.toolCall.kind === 'edit') kind = 'edit';
-  else if (request.toolCall.kind === 'execute') kind = 'exec';
+  const kind = permissionKind(request.toolCall.kind);
   const toolSignature = signature(request.toolCall);
-  const outcome = await interactions.requestApproval({
-    request: {
-      appSessionId,
-      requestId: nextInteractionRequestId(),
-      kind,
-      title: request.toolCall.title ?? openCodeToolName(request.toolCall),
-      detail: JSON.stringify(request.toolCall.rawInput ?? request.toolCall.title ?? ''),
-      canAlwaysAllow:
-        Boolean(toolSignature) && request.options.some((option) => option.kind === 'allow_always'),
-      raw: request.toolCall,
-    },
-    confirmationType: kind,
-    ...(toolSignature ? { signature: toolSignature } : {}),
-    signal,
-    canApproveFor: (actor) =>
-      isOpenCodeProvider(actor.provider) &&
-      ((kind !== 'exec' && actor.autonomy !== 'off') ||
-        (kind === 'exec' && actor.autonomy === 'high')),
-  });
-  const cancelledOutcome: PermissionOutcome = 'cancel';
-  if (outcome === cancelledOutcome) return cancelled;
-  if (isCancelled()) return cancelled;
-  let preferred = 'reject_once';
-  if (outcome === 'proceed_always') preferred = 'allow_always';
-  else if (outcome.startsWith('proceed')) preferred = 'allow_once';
-  const option =
-    request.options.find((value) => value.kind === preferred) ??
-    (preferred === 'allow_always'
-      ? request.options.find((value) => value.kind === 'allow_once')
-      : undefined);
+  const outcome = autonomyAllows(kind, autonomy)
+    ? 'proceed_once'
+    : await interactions.requestApproval({
+        request: {
+          appSessionId,
+          requestId: nextInteractionRequestId(),
+          kind,
+          title: request.toolCall.title ?? openCodeToolName(request.toolCall),
+          detail: JSON.stringify(request.toolCall.rawInput ?? request.toolCall.title ?? ''),
+          canAlwaysAllow:
+            Boolean(toolSignature) &&
+            request.options.some((option) => option.kind === 'allow_always'),
+          raw: request.toolCall,
+        },
+        confirmationType: kind,
+        ...(toolSignature ? { signature: toolSignature } : {}),
+        signal,
+        canApproveFor: (actor) =>
+          isOpenCodeProvider(actor.provider) && autonomyAllows(kind, actor.autonomy),
+      });
+  if (outcome === 'cancel' || isCancelled()) return cancelled;
+  const option = permissionOption(request.options, outcome);
   return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : cancelled;
+}
+
+function permissionKind(kind: RequestPermissionRequest['toolCall']['kind']): PermissionKind {
+  if (kind === 'edit' || kind === 'delete' || kind === 'move') return 'edit';
+  if (kind === 'execute') return 'exec';
+  if (kind === 'switch_mode') return 'spec';
+  return 'other';
+}
+
+function autonomyAllows(kind: PermissionKind, autonomy: Autonomy): boolean {
+  return (kind === 'edit' && autonomy !== 'off') || (kind === 'exec' && autonomy === 'high');
+}
+
+function permissionOption(
+  options: RequestPermissionRequest['options'],
+  outcome: PermissionOutcome,
+): RequestPermissionRequest['options'][number] | undefined {
+  if (outcome === 'proceed_always')
+    return (
+      options.find((option) => option.kind === 'allow_always') ??
+      options.find((option) => option.kind === 'allow_once')
+    );
+  if (outcome.startsWith('proceed')) return options.find((option) => option.kind === 'allow_once');
+  return options.find((option) => option.kind === 'reject_once');
 }
 
 export async function openCodeElicitation(
   request: CreateElicitationRequest,
   interactions: ProviderInteractions,
 ): Promise<CreateElicitationResponse> {
-  if (!('requestedSchema' in request) || !interactions.isActive()) return { action: 'cancel' };
+  if (request.mode !== 'form' || !interactions.isActive()) return { action: 'cancel' };
   const requested = (
     request as { requestedSchema?: { properties?: Record<string, ElicitationPropertySchema> } }
   ).requestedSchema;
   const entries = Object.entries(requested?.properties ?? {});
   const questions = entries.flatMap(([key, schema], index): SessionQuestion['questions'] => {
-    const property = schema;
-    const options = schemaOptions(property);
-    const question = typeof property.title === 'string' ? property.title : key;
+    const options = schemaOptions(schema);
+    const question = typeof schema.title === 'string' ? schema.title : key;
     return [
       {
         index,
         question,
         ...(request.message ? { header: request.message } : {}),
-        ...(property.type === 'array' ? { multiSelect: true } : {}),
+        ...(schema.type === 'array' ? { multiSelect: true } : {}),
         options,
       },
     ];
@@ -97,14 +117,15 @@ export async function openCodeElicitation(
   const content: Record<string, string | number | boolean | string[]> = {};
   for (const answer of result.answers) {
     const entry = entries[answer.index];
+    if (!entry) continue;
     const [key, schema] = entry;
     const values = [...answer.selected, ...(answer.custom ? [answer.custom] : [])];
-    const property = schema;
-    if (property.type === 'array') content[key] = values;
+    if (schema.type === 'array') content[key] = values;
     else if (values.length > 0) {
       const value = values[0];
-      if (property.type === 'number' || property.type === 'integer') content[key] = Number(value);
-      else if (property.type === 'boolean') content[key] = value === 'true';
+      if (value === undefined) continue;
+      if (schema.type === 'number' || schema.type === 'integer') content[key] = Number(value);
+      else if (schema.type === 'boolean') content[key] = value === 'true';
       else content[key] = value;
     }
   }
@@ -115,20 +136,20 @@ function schemaOptions(
   schema: ElicitationPropertySchema,
 ): { label: string; description?: string }[] {
   const record = schema as unknown as Record<string, unknown>;
-  const titled = (Array.isArray(record.oneOf) ? record.oneOf : undefined) as
+  const titled = (Array.isArray(record['oneOf']) ? record['oneOf'] : undefined) as
     | { const?: unknown; title?: string; description?: string }[]
     | undefined;
   if (titled) return titledOptions(titled);
-  const strings = Array.isArray(record.enum) ? record.enum : [];
+  const strings = Array.isArray(record['enum']) ? record['enum'] : [];
   if (strings.length > 0) return stringOptions(strings);
   if (schema.type !== 'array' || typeof schema.items !== 'object' || schema.items === null)
     return [];
   const items = schema.items as unknown as Record<string, unknown>;
-  const itemTitled = (Array.isArray(items.anyOf) ? items.anyOf : undefined) as
+  const itemTitled = (Array.isArray(items['anyOf']) ? items['anyOf'] : undefined) as
     | { const?: unknown; title?: string; description?: string }[]
     | undefined;
   if (itemTitled) return titledOptions(itemTitled);
-  return stringOptions(Array.isArray(items.enum) ? items.enum : []);
+  return stringOptions(Array.isArray(items['enum']) ? items['enum'] : []);
 }
 
 function titledOptions(

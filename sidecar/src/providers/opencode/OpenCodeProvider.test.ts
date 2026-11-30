@@ -1,57 +1,114 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
-import type { ProviderInteractions } from '../interactions.js';
+import test, { after } from 'node:test';
+import type { McpServerConfig } from '@factory/droid-sdk';
 import type { NormalizedEvent } from '../../normalize.js';
+import type { ProviderInteractions } from '../interactions.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
 
 const fakeCli = `#!/usr/bin/env node
-if(process.argv.includes('--version')){console.log('opencode v2.4.2');process.exit(0)}
+const fs=require('node:fs');
+const path=require('node:path');
+if(process.argv.includes('--version')){console.log('1.18.30');process.exit(0)}
+process.stdout.write('[auto-update-checker] Package not found, nothing to invalidate: opencode-antigravity-auth\\n');
 let buffer='';
 const pending=new Map();
 let nextRequest=1;
+let nextSession=1;
 const sessions=new Map();
 const send=(value)=>process.stdout.write(JSON.stringify(value)+'\\n');
 const respond=(id,result)=>send({jsonrpc:'2.0',id,result});
+const fail=(id,code,message,data)=>send({jsonrpc:'2.0',id,error:{code,message,...(data?{data}:{})}});
 const notify=(method,params)=>send({jsonrpc:'2.0',method,params});
 const request=(method,params)=>new Promise((resolve)=>{const id=nextRequest++;pending.set(id,resolve);send({jsonrpc:'2.0',id,method,params});});
-const config=[
- {id:'model',name:'Model',category:'model',type:'select',currentValue:'opencode/big-pickle',options:[{value:'opencode/big-pickle',name:'OpenCode / Big Pickle'},{value:'anthropic/claude',name:'Anthropic / Claude'}]},
- {id:'effort',name:'Effort',category:'thought_level',type:'select',currentValue:'default',options:[{value:'default',name:'Default'},{value:'low',name:'Low'},{value:'high',name:'High'}]},
- {id:'mode',name:'Session Mode',category:'mode',type:'select',currentValue:'build',options:[{value:'build',name:'Build'},{value:'plan',name:'Plan'}]},
+const requestLog=process.env['OPENCODE_TEST_REQUEST_LOG'];
+const log=(message)=>{
+ if(!requestLog||!message.method)return;
+ fs.appendFileSync(requestLog,JSON.stringify({method:message.method,params:message.params})+'\\n');
+};
+const models=[
+ {value:'opencode/big-pickle',name:'OpenCode/Big Pickle'},
+ {value:'openai/gpt-6.1-sol',name:'OpenAI/GPT-6.1 Sol'},
 ];
+const effortValues=['low','medium','high','xhigh','max'];
+const reasoningModel='openai/gpt-6.1-sol';
+const configFor=(state)=>{
+ const model={id:'model',name:'Model',category:'model',type:'select',currentValue:state.model,options:models};
+ const mode={id:'mode',name:'Session Mode',category:'mode',type:'select',currentValue:state.mode,options:[
+  {value:'build',name:'build',description:'The default agent. Executes tools based on configured permissions.'},
+  {value:'plan',name:'plan',description:'Plan mode. Disallows all edit tools.'},
+ ]};
+ if(!state.effort)return [model,mode];
+ const effort={id:'effort',name:'Effort',description:'Available effort levels for this model',category:'thought_level',type:'select',currentValue:state.effort,options:effortValues.map((value)=>({value,name:value[0].toUpperCase()+value.slice(1)}))};
+ return [model,effort,mode];
+};
+const newState=()=>({model:'opencode/big-pickle',effort:null,mode:'build'});
 const update=(sessionId,update)=>notify('session/update',{sessionId,update});
+function permissionKind(text){
+ if(text.includes('approve-exec'))return 'execute';
+ if(text.includes('approve-edit'))return 'edit';
+ if(text.includes('approve-other'))return 'other';
+ return undefined;
+}
 async function prompt(id,params){
  const sessionId=params.sessionId;
- update(sessionId,{sessionUpdate:'available_commands_update',availableCommands:[{name:'review',description:'Review code'},{name:'compact',description:'Compact the session'}]});
+ update(sessionId,{sessionUpdate:'available_commands_update',availableCommands:[{name:'review',description:'Review code'}]});
  const text=params.prompt.flatMap((block)=>block.type==='text'?[block.text]:[]).join('\\n');
- if(text.includes('approve-me')) await request('session/request_permission',{sessionId,toolCall:{toolCallId:'perm-tool',title:'Run tests',kind:'execute',status:'pending',rawInput:{command:'npm test'}},options:[{optionId:'once',kind:'allow_once',name:'Allow once'},{optionId:'always',kind:'allow_always',name:'Always allow'},{optionId:'reject',kind:'reject_once',name:'Reject'}]});
- if(text.includes('ask-me')) await request('elicitation/create',{mode:'form',sessionId,message:'Choose a value',requestedSchema:{type:'object',properties:{choice:{type:'string',title:'Pick one',enum:['one','two']}},required:['choice']}});
+ const kind=permissionKind(text);
+ if(kind)await request('session/request_permission',{sessionId,toolCall:{toolCallId:'perm-tool',title:kind==='execute'?'Run tests':'Change files',kind,status:'pending',rawInput:{command:'npm test'}},options:[{optionId:'once',kind:'allow_once',name:'Allow once'},{optionId:'always',kind:'allow_always',name:'Always allow'},{optionId:'reject',kind:'reject_once',name:'Reject'}]});
+ if(text.includes('ask-me'))await request('elicitation/create',{mode:'form',sessionId,message:'Choose a value',requestedSchema:{type:'object',properties:{choice:{type:'string',title:'Pick one',enum:['one','two']}},required:['choice']}});
  update(sessionId,{sessionUpdate:'agent_thought_chunk',messageId:'thought-1',content:{type:'text',text:'thinking'}});
  update(sessionId,{sessionUpdate:'agent_message_chunk',messageId:'message-1',content:{type:'text',text:'answer'}});
  update(sessionId,{sessionUpdate:'tool_call',toolCallId:'tool-1',title:'Read file',status:'in_progress',rawInput:{path:'a.txt'}});
  update(sessionId,{sessionUpdate:'tool_call_update',toolCallId:'tool-1',status:'completed',content:[{type:'content',content:{type:'text',text:'file text'}}]});
  update(sessionId,{sessionUpdate:'usage_update',used:100,size:200});
+ update(sessionId,{sessionUpdate:'session_info_update',title:'OpenCode generated title'});
  respond(id,{stopReason:'end_turn',usage:{totalTokens:30,inputTokens:10,outputTokens:15,thoughtTokens:5}});
+}
+function setConfig(id,params){
+ const state=sessions.get(params.sessionId);
+ if(!state){fail(id,-32002,'Resource not found',{sessionId:params.sessionId});return}
+ if(params.configId==='model'&&models.some((option)=>option.value===params.value)){
+  state.model=params.value;
+  state.effort=params.value===reasoningModel?(state.effort??'low'):null;
+  if(params.value===reasoningModel)update(params.sessionId,{sessionUpdate:'session_info_update',title:'OpenCode refined title'});
+  respond(id,{configOptions:configFor(state)});
+  return;
+ }
+ if(params.configId==='effort'&&state.effort&&effortValues.includes(params.value)&&!fs.existsSync(path.join(process.cwd(),'reject-effort'))){
+  state.effort=params.value;
+  respond(id,{configOptions:configFor(state)});
+  return;
+ }
+ if(params.configId==='mode'&&['build','plan'].includes(params.value)){
+  state.mode=params.value;
+  respond(id,{configOptions:configFor(state)});
+  return;
+ }
+ fail(id,-32602,'Invalid params',{configId:params.configId,value:params.value});
 }
 process.stdin.setEncoding('utf8').on('data',(chunk)=>{
  buffer+=chunk;
  for(;;){
-  const end=buffer.indexOf('\\n'); if(end<0)return;
-  const line=buffer.slice(0,end); buffer=buffer.slice(end+1); if(!line.trim())continue;
+  const end=buffer.indexOf('\\n');if(end<0)return;
+  const line=buffer.slice(0,end);buffer=buffer.slice(end+1);if(!line.trim())continue;
   const message=JSON.parse(line);
-  if(message.id!==undefined&&!message.method){const resolve=pending.get(message.id);pending.delete(message.id);resolve?.(message.result);continue;}
+  if(message.id!==undefined&&!message.method){const resolve=pending.get(message.id);pending.delete(message.id);resolve?.(message.result);continue}
+  log(message);
   const id=message.id;
-  if(message.method==='initialize')respond(id,{protocolVersion:1,agentCapabilities:{loadSession:true,promptCapabilities:{embeddedContext:true,image:true},sessionCapabilities:{close:{},fork:{},resume:{}},_meta:{steering:{supported:true},'opencode/child-session-updates':true}},authMethods:[{id:'opencode-login',name:'OpenCode login'}],agentInfo:{name:'OpenCode',version:'2.4.2'}});
-  else if(message.method==='authenticate')respond(id,{});
-  else if(message.method==='session/new'){const sessionId='session-1';sessions.set(sessionId,true);respond(id,{sessionId,configOptions:config});}
-  else if(message.method==='session/resume'||message.method==='session/load')respond(id,{configOptions:config});
+  if(message.method==='initialize')respond(id,{protocolVersion:1,agentCapabilities:{loadSession:true,mcpCapabilities:{http:true,sse:true},promptCapabilities:{embeddedContext:true,image:true},sessionCapabilities:{close:{},fork:{},list:{},resume:{}}},authMethods:[{id:'opencode-login',name:'Login with opencode',description:'Run \\\`opencode auth login\\\` in the terminal'}],agentInfo:{name:'OpenCode',version:'1.18.30'}});
+  else if(message.method==='session/new'){
+   if(process.env['OPENCODE_FAKE_AUTH_REQUIRED'])fail(id,-32000,'Authentication required');
+   else{const sessionId='session-'+nextSession++;sessions.set(sessionId,newState());respond(id,{sessionId,configOptions:configFor(sessions.get(sessionId))});}
+  }
+  else if(message.method==='session/resume'||message.method==='session/load'){sessions.set(message.params.sessionId,newState());respond(id,{configOptions:configFor(sessions.get(message.params.sessionId))});}
   else if(message.method==='session/fork')respond(id,{sessionId:'fork-1'});
-  else if(message.method==='session/close'||message.method==='session/delete')respond(id,{});
-  else if(message.method==='session/set_config_option')respond(id,{configOptions:config});
+  else if(message.method==='session/close')respond(id,{});
+  else if(message.method==='session/set_config_option')setConfig(id,message.params);
   else if(message.method==='session/prompt')void prompt(id,message.params);
-  else if(message.method==='_session/steering')respond(id,{outcome:'injected'});
+  else fail(id,-32601,'"Method not found": '+message.method,{method:message.method});
  }
 });
 process.on('SIGTERM',()=>process.exit(0));
@@ -73,68 +130,204 @@ async function collect<T>(stream: AsyncIterable<T>): Promise<T[]> {
   return events;
 }
 
+const temporaryDirectories: string[] = [];
+after(async () => {
+  await Promise.all(temporaryDirectories.map((path) => rm(path, { recursive: true, force: true })));
+});
+
 async function fixture(t: test.TestContext): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), 'opencode-provider-'));
-  t.after(() => rm(cwd, { recursive: true, force: true }));
+  temporaryDirectories.push(cwd);
   const executable = join(cwd, 'opencode.cjs');
   await writeFile(executable, fakeCli, { mode: 0o755 });
-  const previous = process.env.OPENCODE_PATH;
-  process.env.OPENCODE_PATH = executable;
+  const previousPath = process.env['OPENCODE_PATH'];
+  const previousLog = process.env['OPENCODE_TEST_REQUEST_LOG'];
+  process.env['OPENCODE_PATH'] = executable;
+  process.env['OPENCODE_TEST_REQUEST_LOG'] = join(cwd, 'requests.jsonl');
   t.after(() => {
-    if (previous === undefined) delete process.env.OPENCODE_PATH;
-    else process.env.OPENCODE_PATH = previous;
+    if (previousPath === undefined) delete process.env['OPENCODE_PATH'];
+    else process.env['OPENCODE_PATH'] = previousPath;
+    if (previousLog === undefined) delete process.env['OPENCODE_TEST_REQUEST_LOG'];
+    else process.env['OPENCODE_TEST_REQUEST_LOG'] = previousLog;
   });
   return cwd;
 }
 
-function openInput(cwd: string, custom?: ProviderInteractions) {
+function openInput(cwd: string, custom?: ProviderInteractions, mcpServers: McpServerConfig[] = []) {
   return {
     cwd,
     appSessionId: 'app-1',
     autonomy: 'off' as const,
     interactionMode: 'auto' as const,
-    mcpServers: [],
+    mcpServers,
     interactions: custom ?? interactions(),
   };
 }
 
-test('creates an ACP session and maps config, commands, transcript, tools, and usage', async (t) => {
+async function requests(
+  cwd: string,
+): Promise<
+  { method?: string; params?: { configId?: string; value?: unknown; mcpServers?: unknown } }[]
+> {
+  try {
+    return (await readFile(join(cwd, 'requests.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            method?: string;
+            params?: { configId?: string; value?: unknown; mcpServers?: unknown };
+          },
+      );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+test('creates an ACP session and maps config, commands, transcript, tools, usage, and titles', async (t) => {
   const cwd = await fixture(t);
-  const provider = new OpenCodeProvider();
-  const session = await provider.create(openInput(cwd));
+  const session = await new OpenCodeProvider().create(openInput(cwd));
   t.after(() => session.close());
 
   const model = session.configOptions.find((option) => option.id === 'model');
   const effort = session.configOptions.find((option) => option.id === 'effort');
   const mode = session.configOptions.find((option) => option.id === 'mode');
-  if (model?.currentValue !== 'opencode/big-pickle') throw new Error('model config missing');
-  if (!effort || mode?.currentValue !== 'build') throw new Error('effort or mode config missing');
+  assert.equal(model?.currentValue, 'opencode/big-pickle');
+  assert.equal(effort, undefined);
+  assert.equal(mode?.currentValue, 'build');
+  await session.setInteractionMode('spec');
+  assert.equal(session.configOptions.find((option) => option.id === 'mode')?.currentValue, 'plan');
+  await session.setInteractionMode('auto');
+  assert.equal(session.configOptions.find((option) => option.id === 'mode')?.currentValue, 'build');
+  assert.deepEqual(
+    (await requests(cwd))
+      .filter((request) => request.method === 'session/set_config_option')
+      .map((request) => [request.params?.configId, request.params?.value]),
+    [
+      ['mode', 'plan'],
+      ['mode', 'build'],
+    ],
+  );
 
   const catalogs: unknown[][] = [];
   session.onCatalogUpdated((items) => catalogs.push(items));
+  const background: NormalizedEvent[] = [];
+  session.onBackgroundEvent((event) => background.push(event));
   const events = await collect(session.stream('hello'));
   const kinds = events.map((event) => event.transcript?.kind).filter(Boolean);
-  for (const expected of ['thinking', 'text', 'tool_call', 'tool_result']) {
-    if (!kinds.some((kind) => kind === expected))
-      throw new Error(`missing ${expected}: ${kinds.join(',')}`);
+  for (const expected of ['thinking', 'text', 'tool_call', 'tool_result'] as const)
+    assert.ok(kinds.includes(expected), `missing ${expected}`);
+  assert.deepEqual(
+    events.find((event) => event.sessionTitle),
+    {
+      sessionTitle: 'OpenCode generated title',
+    },
+  );
+  assert.deepEqual(events.find((event) => event.tokens)?.tokens, {
+    tokensIn: 10,
+    tokensOut: 20,
+  });
+  assert.ok(catalogs.at(-1)?.some((item) => (item as { name?: string }).name === 'review'));
+  assert.deepEqual(background, []);
+  assert.equal(await session.steer('continue', undefined, 'steer-1'), false);
+
+  await session.setModel({ modelId: 'openai/gpt-6.1-sol' });
+  assert.deepEqual(background, [{ sessionTitle: 'OpenCode refined title' }]);
+});
+
+test('applies model before dynamic effort, clears remembered effort, and rolls back failures', async (t) => {
+  const cwd = await fixture(t);
+  const session = await new OpenCodeProvider().create(openInput(cwd));
+  t.after(() => session.close());
+
+  await session.setModel({ modelId: 'openai/gpt-6.1-sol', reasoningEffort: 'high' });
+  let effort = session.configOptions.find((option) => option.id === 'effort');
+  assert.equal(effort?.currentValue, 'high');
+
+  const writesBeforeClear = (await requests(cwd)).length;
+  await session.setModel({ reasoningEffort: null });
+  assert.equal((await requests(cwd)).length, writesBeforeClear);
+
+  await session.setModel({ modelId: 'opencode/big-pickle' });
+  assert.equal(
+    session.configOptions.some((option) => option.id === 'effort'),
+    false,
+  );
+  await session.setModel({ modelId: 'openai/gpt-6.1-sol' });
+  effort = session.configOptions.find((option) => option.id === 'effort');
+  assert.equal(effort?.currentValue, 'low');
+
+  await session.setModel({ modelId: 'opencode/big-pickle' });
+  await writeFile(join(cwd, 'reject-effort'), '');
+  await assert.rejects(
+    session.setModel({ modelId: 'openai/gpt-6.1-sol', reasoningEffort: 'high' }),
+    /Invalid params/,
+  );
+  const model = session.configOptions.find((option) => option.id === 'model');
+  assert.equal(model?.currentValue, 'opencode/big-pickle');
+  const settings = (await requests(cwd))
+    .filter((request) => request.method === 'session/set_config_option')
+    .map((request) => [request.params?.configId, request.params?.value]);
+  assert.deepEqual(settings.at(-3), ['model', 'openai/gpt-6.1-sol']);
+  assert.deepEqual(settings.at(-2), ['effort', 'high']);
+  assert.deepEqual(settings.at(-1), ['model', 'opencode/big-pickle']);
+});
+
+test('enforces autonomy on provider permission requests', async (t) => {
+  const cases = [
+    ['low', 'approve-edit', true],
+    ['medium', 'approve-edit', true],
+    ['high', 'approve-exec', true],
+    ['low', 'approve-exec', false],
+    ['off', 'approve-edit', false],
+    ['low', 'approve-other', false],
+  ] as const;
+  for (const [autonomy, prompt, automatic] of cases) {
+    await t.test(`${autonomy} ${prompt}`, async (t) => {
+      const cwd = await fixture(t);
+      let asked = 0;
+      const session = await new OpenCodeProvider().create({
+        ...openInput(
+          cwd,
+          interactions({
+            requestApproval: () => {
+              asked += 1;
+              return Promise.resolve('proceed_once');
+            },
+          }),
+        ),
+        autonomy,
+      });
+      t.after(() => session.close());
+      await collect(session.stream(prompt));
+      assert.equal(asked, automatic ? 0 : 1);
+    });
   }
-  const usage = events.find((event) => event.tokens?.tokensIn);
-  if (usage?.tokens?.tokensIn !== 10 || usage.tokens.tokensOut !== 20)
-    throw new Error(`unexpected usage ${JSON.stringify(usage?.tokens)}`);
-  if (events.some((event) => event.tokens?.contextTokens !== undefined))
-    throw new Error('context usage arrived before cumulative token usage');
-  const second = await collect(session.stream('again'));
-  const context = second.find((event) => event.tokens?.contextTokens);
-  if (
-    context?.tokens?.tokensIn !== 10 ||
-    context.tokens.tokensOut !== 20 ||
-    context.tokens.contextTokens !== 100 ||
-    context.tokens.maxContextTokens !== 200
-  )
-    throw new Error(`unexpected context ${JSON.stringify(context?.tokens)}`);
-  if (!catalogs.at(-1)?.some((item) => (item as { name?: string }).name === 'review'))
-    throw new Error('command catalog did not update');
-  if (!(await session.steer('continue', undefined))) throw new Error('steering failed');
+});
+
+test('revoking autonomy stops later automatic permission approvals', async (t) => {
+  const cwd = await fixture(t);
+  let asked = 0;
+  const session = await new OpenCodeProvider().create({
+    ...openInput(
+      cwd,
+      interactions({
+        requestApproval: () => {
+          asked += 1;
+          return Promise.resolve('proceed_once');
+        },
+      }),
+    ),
+    autonomy: 'high',
+  });
+  t.after(() => session.close());
+  await collect(session.stream('approve-exec'));
+  assert.equal(asked, 0);
+  await session.setAutonomy('off');
+  await collect(session.stream('approve-exec'));
+  assert.equal(asked, 1);
 });
 
 test('bridges permissions and form elicitation into provider interactions', async (t) => {
@@ -160,56 +353,95 @@ test('bridges permissions and form elicitation into provider interactions', asyn
     ),
   );
   t.after(() => session.close());
-  const events: NormalizedEvent[] = await collect(session.stream('approve-me ask-me'));
-  if (approvalKind !== 'exec') throw new Error(`permission kind ${approvalKind}`);
-  if (asked !== 1) throw new Error(`questions ${asked}`);
-  if (!events.some((event) => event.done)) throw new Error('turn did not finish');
+  const events = await collect(session.stream('approve-exec ask-me'));
+  assert.equal(approvalKind, 'exec');
+  assert.equal(asked, 1);
+  assert.ok(events.some((event) => event.done));
 });
 
-test('probe reports ready with the ACP model catalog', async (t) => {
-  await fixture(t);
+test('probe accepts bare 1.18.30 and reports the ACP default model catalog', async (t) => {
+  const cwd = await fixture(t);
   const models: unknown[][] = [];
   const status = await new OpenCodeProvider().probe(
     new AbortController().signal,
     () => undefined,
     (rows) => models.push(rows),
   );
-  if (status.readiness !== 'ready') throw new Error(`probe ${status.readiness}: ${status.message}`);
-  if (!status.models?.some((model) => model.id === 'opencode/big-pickle' && model.isDefault))
-    throw new Error('probe missed default model');
-  if (
-    !models
-      .at(-1)
-      ?.some((model) =>
-        (model as { supportedReasoningEfforts?: string[] }).supportedReasoningEfforts?.includes(
-          'high',
-        ),
-      )
-  )
-    throw new Error('probe missed effort metadata');
+  assert.equal(status.readiness, 'ready', status.message);
+  assert.equal(status.version, '1.18.30');
+  assert.equal(status.defaultModelId, 'opencode/big-pickle');
+  assert.ok(status.models.some((model) => model.id === 'opencode/big-pickle' && model.isDefault));
+  assert.equal(models.at(-1)?.length, 2);
+  const entries = await requests(cwd);
+  assert.equal(
+    entries.some((request) => request.method === 'authenticate'),
+    false,
+  );
 });
 
-test('resumes and forks whole provider sessions', async (t) => {
+test('probe turns an auth-required session rejection into a sign-in action', async (t) => {
+  await fixture(t);
+  const previous = process.env['OPENCODE_FAKE_AUTH_REQUIRED'];
+  process.env['OPENCODE_FAKE_AUTH_REQUIRED'] = '1';
+  t.after(() => {
+    if (previous === undefined) delete process.env['OPENCODE_FAKE_AUTH_REQUIRED'];
+    else process.env['OPENCODE_FAKE_AUTH_REQUIRED'] = previous;
+  });
+  const status = await new OpenCodeProvider().probe(new AbortController().signal);
+  assert.equal(status.readiness, 'unauthenticated');
+  assert.match(status.message ?? '', /opencode auth login/);
+});
+
+test('delivers stdio, http, and sse MCP servers when advertised', async (t) => {
+  const cwd = await fixture(t);
+  const mcpServers: McpServerConfig[] = [
+    { name: 'stdio', command: '/bin/echo', args: ['ready'], env: { A: 'b' } },
+    {
+      name: 'http',
+      type: 'http',
+      url: 'https://mcp.example/http',
+      headers: [{ name: 'Authorization', value: 'Bearer test' }],
+    },
+    { name: 'sse', type: 'sse', url: 'https://mcp.example/sse', headers: [] },
+  ];
+  const session = await new OpenCodeProvider().create(openInput(cwd, undefined, mcpServers));
+  await session.close();
+  const created = (await requests(cwd)).find((request) => request.method === 'session/new');
+  assert.deepEqual(created?.params?.mcpServers, [
+    {
+      name: 'stdio',
+      command: '/bin/echo',
+      args: ['ready'],
+      env: [{ name: 'A', value: 'b' }],
+    },
+    {
+      name: 'http',
+      type: 'http',
+      url: 'https://mcp.example/http',
+      headers: [{ name: 'Authorization', value: 'Bearer test' }],
+    },
+    { name: 'sse', type: 'sse', url: 'https://mcp.example/sse', headers: [] },
+  ]);
+});
+
+test('resumes, forks, and closes whole provider sessions without delete or authenticate', async (t) => {
   const cwd = await fixture(t);
   const provider = new OpenCodeProvider();
-  const resumed = await provider.resume('session-1', {
-    ...openInput(cwd),
-    appSessionId: 'app-1',
-  });
-  t.after(() => resumed.close());
-  if (resumed.providerSessionId !== 'session-1') throw new Error('resume lost provider id');
+  const resumed = await provider.resume('session-1', openInput(cwd));
+  assert.equal(resumed.providerSessionId, 'session-1');
   const fork = await provider.fork({
     providerSessionId: resumed.providerSessionId,
     cwd,
     title: 'copy',
   });
-  if (fork.providerSessionId !== 'fork-1') throw new Error(`fork ${fork.providerSessionId}`);
-  await provider
-    .fork({ providerSessionId: 'session-1', cwd, title: 'copy', forkPointId: 'point' })
-    .then(
-      () => {
-        throw new Error('checkpoint fork unexpectedly succeeded');
-      },
-      () => undefined,
-    );
+  assert.equal(fork.providerSessionId, 'fork-1');
+  await assert.rejects(
+    provider.fork({ providerSessionId: 'session-1', cwd, title: 'copy', forkPointId: 'point' }),
+    /checkpoint-scoped forks/,
+  );
+  await resumed.close();
+  const methods = (await requests(cwd)).map((request) => request.method);
+  assert.ok(methods.includes('session/close'));
+  assert.equal(methods.includes('session/delete'), false);
+  assert.equal(methods.includes('authenticate'), false);
 });

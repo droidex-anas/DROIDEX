@@ -3,6 +3,8 @@ import { Writable } from 'node:stream';
 import {
   ClientApp,
   ndJsonStream,
+  RequestError,
+  type ClientConnection,
   type CreateElicitationRequest,
   type CreateElicitationResponse,
   type InitializeResponse,
@@ -12,13 +14,21 @@ import {
 } from '@agentclientprotocol/sdk/unstable';
 import { childEnv } from '../../childEnv.js';
 
+export function openCodeAuthRequiredError(error: unknown): Error | undefined {
+  if (error instanceof RequestError && error.code === -32000)
+    return new Error(
+      'OpenCode requires authentication. Run `opencode auth login` in the terminal, then retry.',
+    );
+  return undefined;
+}
+
 export class OpenCodeClient {
-  readonly connection: ReturnType<ClientApp['connect']>;
+  readonly connection: ClientConnection;
   readonly closed: Promise<Error | undefined>;
   private readonly child: ChildProcessWithoutNullStreams;
   private stderr = '';
   private stopping = false;
-  private failure?: Error;
+  private failure: Error | undefined;
   private settle!: (error: Error | undefined) => void;
   private stopPromise?: Promise<void>;
   isClosed = false;
@@ -39,24 +49,13 @@ export class OpenCodeClient {
     this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       this.stderr = (this.stderr + chunk).slice(-4096);
     });
-    const output = this.child.stdout[Symbol.asyncIterator]();
-    const readable = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        const chunk = await output.next();
-        if (chunk.done) controller.close();
-        else controller.enqueue(new Uint8Array(chunk.value));
-      },
-      async cancel() {
-        await output.return?.();
-      },
-    });
     this.connection = new ClientApp()
       .onNotification('session/update', ({ params }) => {
         handlers.update(params);
       })
       .onRequest('session/request_permission', ({ params }) => handlers.permission(params))
       .onRequest('elicitation/create', ({ params }) => handlers.elicitation(params))
-      .connect(ndJsonStream(Writable.toWeb(this.child.stdin), readable));
+      .connect(ndJsonStream(Writable.toWeb(this.child.stdin), jsonRpcLines(this.child.stdout)));
     this.child.on('error', (error) => {
       this.finish(error);
     });
@@ -100,25 +99,8 @@ export class OpenCodeClient {
           terminal: false,
           session: { compaction: {} },
           elicitation: { form: {} },
-          _meta: { 'opencode/child-session-updates': true },
         },
       },
-      signal ? { cancellationSignal: signal, stopWaitingOnCancel: true } : undefined,
-    );
-  }
-
-  async authenticate(
-    methods: InitializeResponse['authMethods'],
-    signal?: AbortSignal,
-  ): Promise<void> {
-    const method = methods?.find((value) => value.id === 'opencode-login');
-    if (!method)
-      throw new Error(
-        'OpenCode authentication is unavailable. Run opencode auth login, then retry.',
-      );
-    await this.connection.agent.request(
-      'authenticate',
-      { methodId: method.id },
       signal ? { cancellationSignal: signal, stopWaitingOnCancel: true } : undefined,
     );
   }
@@ -154,5 +136,60 @@ export class OpenCodeClient {
     this.child.stdout.destroy();
     this.child.stderr.destroy();
     this.settle(error);
+  }
+}
+
+// OpenCode plugins can write plain stdout lines; JSON-RPC frames are objects.
+function jsonRpcLines(
+  stdout: ChildProcessWithoutNullStreams['stdout'],
+): ReadableStream<Uint8Array> {
+  const chunks = stdout[Symbol.asyncIterator]();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffered = '';
+  let inputDone = false;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      for (;;) {
+        const end = buffered.indexOf('\n');
+        if (end >= 0) {
+          const line = buffered.slice(0, end);
+          buffered = buffered.slice(end + 1);
+          if (!isJsonObjectLine(line)) continue;
+          controller.enqueue(encoder.encode(`${line}\n`));
+          return;
+        }
+        if (inputDone) {
+          if (!buffered) {
+            controller.close();
+            return;
+          }
+          const line = buffered;
+          buffered = '';
+          if (!isJsonObjectLine(line)) continue;
+          controller.enqueue(encoder.encode(line));
+          return;
+        }
+        const chunk = await chunks.next();
+        if (chunk.done) {
+          inputDone = true;
+          buffered += decoder.decode();
+        } else {
+          buffered += decoder.decode(chunk.value, { stream: true });
+        }
+      }
+    },
+    async cancel() {
+      await chunks.return?.();
+    },
+  });
+}
+
+function isJsonObjectLine(line: string): boolean {
+  try {
+    const value: unknown = JSON.parse(line);
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
   }
 }

@@ -16,10 +16,9 @@ import type {
   ProviderOpenInput,
   ProviderResumeInput,
   ProviderSession,
-  SteerOutcome,
 } from '../session.js';
 import { MessageQueue } from '../claude/claudeMessages.js';
-import { OpenCodeClient } from './opencodeClient.js';
+import { OpenCodeClient, openCodeAuthRequiredError } from './opencodeClient.js';
 import { OpenCodeEvents } from './opencodeEvents.js';
 import { startOpenCodeMcp } from './opencodeMcp.js';
 import { OpenCodeCatalog } from './opencodeCatalog.js';
@@ -30,13 +29,12 @@ import { OPENCODE_KIND } from './opencodeKind.js';
 
 type SessionInput = ProviderOpenInput | ProviderResumeInput;
 
-type SteeringResponse = 'injected' | { outcome?: 'injected' | 'promptRequired'; reason?: string };
-
 export class OpenCodeSession implements ProviderSession {
   readonly provider = OPENCODE_KIND;
   private readonly client: OpenCodeClient;
   private sessionId?: string;
   private mapper?: OpenCodeEvents;
+  private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private capabilities?: InitializeResponse['agentCapabilities'];
   private queue?: MessageQueue<NormalizedEvent>;
   private permissionAbort = new AbortController();
@@ -70,6 +68,7 @@ export class OpenCodeSession implements ProviderSession {
           request,
           input.interactions,
           this.permissionAbort.signal,
+          this.currentAutonomy,
         );
       },
       elicitation: (request) => {
@@ -80,6 +79,7 @@ export class OpenCodeSession implements ProviderSession {
     this.closed = this.client.closed.then(async (error) => {
       this.permissionAbort.abort();
       input.interactions.cancelPending();
+      this.backgroundListeners.clear();
       this.queue?.close(error);
       try {
         await this.releaseMcp();
@@ -118,14 +118,13 @@ export class OpenCodeSession implements ProviderSession {
     abort.addEventListener('abort', stop, { once: true });
     try {
       abort.throwIfAborted();
-      const initialized = await this.client.initialize();
+      const initialized = await this.client.initialize(abort);
       this.requireOpen();
       this.capabilities = initialized.agentCapabilities;
-      await this.client.authenticate(initialized.authMethods, abort);
-      this.requireOpen();
       this.mcpStart = startOpenCodeMcp(
         this.input.mcpServers ?? [],
         this.input.inAppMcpServers ?? [],
+        this.capabilities?.mcpCapabilities,
       );
       const mcpServers = await this.mcpStart;
       this.requireOpen();
@@ -165,7 +164,7 @@ export class OpenCodeSession implements ProviderSession {
       });
       this.requireOpen();
     } catch (error) {
-      const failure = await this.client.diagnostic(error);
+      const failure = openCodeAuthRequiredError(error) ?? (await this.client.diagnostic(error));
       await this.close();
       throw failure;
     } finally {
@@ -224,21 +223,15 @@ export class OpenCodeSession implements ProviderSession {
     }
   }
 
-  async steer(text: string, mentions: ProviderMention[] | undefined): Promise<SteerOutcome> {
-    if (this.isClosed || !steeringSupported(this.capabilities)) return false;
-    try {
-      const response = await this.client.connection.agent.request<SteeringResponse>(
-        '_session/steering',
-        {
-          sessionId: this.providerSessionId,
-          prompt: openCodePromptContent(text, mentions),
-        },
-      );
-      if (response === 'injected') return true;
-      return response.outcome === 'injected';
-    } catch {
-      return false;
-    }
+  steer(_text: string, _mentions: ProviderMention[] | undefined, _steerId: string): Promise<false> {
+    return Promise.resolve(false);
+  }
+
+  onBackgroundEvent(listener: (event: NormalizedEvent) => void): () => void {
+    if (!this.isClosed) this.backgroundListeners.add(listener);
+    return () => {
+      this.backgroundListeners.delete(listener);
+    };
   }
 
   catalogItems(): Promise<SkillInfo[]> {
@@ -256,36 +249,56 @@ export class OpenCodeSession implements ProviderSession {
 
   setInteractionMode(mode: SessionInteractionMode): Promise<void> {
     return this.change(async () => {
-      const modes = selectValues(this.configOptions.find((option) => option.id === 'mode'));
+      const option = this.configOptions.find((value) => value.id === 'mode');
       const selected = mode === 'spec' ? 'plan' : 'build';
-      if (modes.includes(selected)) await this.configure('mode', selected);
+      if (selectValues(option).includes(selected) && option?.currentValue !== selected)
+        await this.configure('mode', selected);
       this.interactionMode = mode;
     });
   }
 
   setModel(settings: ProviderModelSettings): Promise<void> {
-    if (settings.modelId === undefined && settings.reasoningEffort === undefined)
-      return Promise.resolve();
+    if (!settings.modelId && settings.reasoningEffort === undefined) return Promise.resolve();
     return this.change(async () => {
-      if (settings.modelId) await this.configure('model', settings.modelId);
-      else if (settings.modelId === null) {
-        const fallback = this.configOptions.find((option) => option.id === 'model')?.currentValue;
-        if (typeof fallback === 'string') await this.configure('model', fallback);
+      const currentModel = this.configOptions.find((option) => option.id === 'model')?.currentValue;
+      const currentEffort = this.configOptions.find(
+        (option) => option.id === 'effort',
+      )?.currentValue;
+      const previousModel = typeof currentModel === 'string' ? currentModel : undefined;
+      const previousEffort = typeof currentEffort === 'string' ? currentEffort : undefined;
+      let modelChanged = false;
+      try {
+        // OpenCode adds the effort selector only after a reasoning model is selected.
+        if (settings.modelId) {
+          await this.configure('model', settings.modelId);
+          modelChanged = true;
+        }
+        if (settings.reasoningEffort) {
+          await this.configure('effort', settings.reasoningEffort);
+          this.selectedReasoningEffort = settings.reasoningEffort;
+          return;
+        }
+        if (settings.reasoningEffort === null) {
+          this.selectedReasoningEffort = undefined;
+          return;
+        }
+        const effort = this.selectedReasoningEffort;
+        if (!settings.modelId || !effort) return;
+        const option = this.configOptions.find((value) => value.id === 'effort');
+        if (selectValues(option).includes(effort)) await this.configure('effort', effort);
+      } catch (error) {
+        if (modelChanged && previousModel && previousModel !== settings.modelId) {
+          try {
+            await this.configure('model', previousModel);
+            const effort = this.configOptions.find((option) => option.id === 'effort');
+            if (previousEffort && selectValues(effort).includes(previousEffort))
+              await this.configure('effort', previousEffort);
+          } catch {
+            await this.close().catch(() => undefined);
+          }
+        }
+        throw error;
       }
-      if (settings.reasoningEffort) {
-        await this.configure('effort', settings.reasoningEffort);
-        this.selectedReasoningEffort = settings.reasoningEffort;
-        return;
-      }
-      if (settings.reasoningEffort === null) {
-        await this.configure('effort', 'default');
-        this.selectedReasoningEffort = undefined;
-        return;
-      }
-      const effort = this.selectedReasoningEffort;
-      if (!settings.modelId || !effort) return;
-      const option = this.configOptions.find((value) => value.id === 'effort');
-      if (selectValues(option).includes(effort)) await this.configure('effort', effort);
     });
   }
 
@@ -303,6 +316,7 @@ export class OpenCodeSession implements ProviderSession {
     this.closing = true;
     this.permissionAbort.abort();
     this.input.interactions.cancelPending();
+    this.backgroundListeners.clear();
     this.closePromise = (async () => {
       try {
         if (
@@ -327,20 +341,30 @@ export class OpenCodeSession implements ProviderSession {
   }
 
   private update(notification: SessionNotification): void {
-    if (notification.sessionId !== this.sessionId) return;
+    if (this.isClosed || notification.sessionId !== this.sessionId) return;
     const update = notification.update;
     if (update.sessionUpdate === 'config_option_update') this.configOptions = update.configOptions;
     if (update.sessionUpdate === 'available_commands_update') {
       this.catalog.update(update.availableCommands);
       return;
     }
-    for (const event of this.mapper?.map(notification) ?? []) this.queue?.push(event);
+    if (!this.mapper) return;
+    if (this.queue && !this.queue.isEnded) {
+      for (const event of this.mapper.map(notification)) this.queue.push(event);
+      return;
+    }
+    // OpenCode can name a chat after the turn that prompted it has settled.
+    if (update.sessionUpdate === 'session_info_update')
+      for (const event of this.mapper.map(notification)) this.emitBackground(event);
+  }
+
+  private emitBackground(event: NormalizedEvent): void {
+    if (this.isClosed || !this.input.interactions.isActive()) return;
+    for (const listener of this.backgroundListeners) listener(event);
   }
 
   private async configure(configId: string, value: string): Promise<void> {
     this.requireOpen();
-    if (!selectValues(this.configOptions.find((option) => option.id === configId)).includes(value))
-      return;
     const response = await this.client.connection.agent.request('session/set_config_option', {
       sessionId: this.providerSessionId,
       configId,
@@ -365,22 +389,9 @@ export class OpenCodeSession implements ProviderSession {
       try {
         await this.mcpStart;
       } finally {
-        await Promise.allSettled(
-          (this.input.inAppMcpServers ?? []).map((server) => server.close()),
-        );
+        await Promise.all((this.input.inAppMcpServers ?? []).map((server) => server.close()));
       }
     })();
     await this.mcpRelease;
   }
-}
-
-function steeringSupported(
-  capabilities: InitializeResponse['agentCapabilities'] | undefined,
-): boolean {
-  const steering = capabilities?._meta?.steering;
-  return (
-    typeof steering === 'object' &&
-    steering !== null &&
-    (steering as { supported?: unknown }).supported === true
-  );
 }
