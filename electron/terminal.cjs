@@ -293,8 +293,10 @@ function createTerminalManager(opts) {
     });
 
     ptyInstance.onExit(({ exitCode, signal }) => {
-      if (entry.disposed) return;
+      // The lease belongs to the process, not the UI entry: even a disposed
+      // terminal's shell keeps its checkout pinned until exit is confirmed.
       entry.releaseAdmission?.();
+      if (entry.disposed) return;
       entry.exited = true;
       entry.exitCode = typeof exitCode === 'number' ? exitCode : null;
       entry.signal = typeof signal === 'undefined' ? null : signal;
@@ -466,7 +468,6 @@ function createTerminalManager(opts) {
     const e = terminals.get(id);
     if (!e) return;
     e.disposed = true;
-    e.releaseAdmission?.();
     if (e.cleanupTimer) cancelTimeout(e.cleanupTimer);
     e.subscribers.clear();
     e.exitSubscribers.clear();

@@ -342,7 +342,12 @@ export class SessionManager {
         async () => !(await this.processUsesWorktree(cwd)),
       );
       const targetGone = !existsSync(cwd);
-      if (!removal.ok && !targetGone) {
+      // Git can delete the whole tree and still fail administrative cleanup;
+      // once the target is gone the deletion is confirmed whatever the exit
+      // status was, so the outcome normalizes around the evidence rather
+      // than reporting a successful deletion as a failure.
+      const settled = targetGone ? { ...removal, ok: true } : removal;
+      if (!settled.ok) {
         // This generation reaped its own Git whatever the outcome, so this
         // operation's intent never represents orphan risk anymore. The tree
         // remains, so no history needs reanchoring either.
@@ -354,7 +359,7 @@ export class SessionManager {
       } catch {
         // The op intent is deliberately retained: startup reconciliation
         // reanchors orphaned chats once the target is confirmed gone.
-        return { ...removal, reanchored: false };
+        return { ...settled, reanchored: false };
       }
       // Retirement waits for durable reanchoring so a crash cannot lose both
       // the chats' replacement cwd and the record needed to recover it.
@@ -365,7 +370,7 @@ export class SessionManager {
         clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
         this.lifecycle.clearOrphanedRemovalTarget(cwd);
       }
-      return { ...removal, reanchored: true };
+      return { ...settled, reanchored: true };
     },
   });
   private readonly runtimeRetirement: SessionRuntimeRetirement;

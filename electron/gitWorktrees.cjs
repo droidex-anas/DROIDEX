@@ -428,46 +428,48 @@ function temporaryWorktreeAdmissionBlocked(cwd) {
   const parts = cwd.split(/[\\/]/);
   const first = parts.indexOf('.worktrees');
   if (first < 1 || parts.length < first + 2) return false;
-  // Every `.worktrees` occurrence can form a temporary boundary: deeper noise
-  // directories named `.worktrees` must not discard the enclosing checkout's
-  // ownership, so the walk runs from the outermost occurrence and foreign or
-  // disappearing anchors anywhere along it refuse admission.
-  const liveBoundaries = [];
+  // Every `.worktrees` occurrence can form a temporary boundary, and each is
+  // evaluated independently: deeper noise directories named `.worktrees` must
+  // not discard the enclosing checkout's ownership, and an anchor outside a
+  // boundary's own region cannot prove that boundary is plain content — a
+  // nested temporary's deletion unlinks only its own `.git`.
   for (
     let index = first;
     index !== -1 && index < parts.length - 1;
     index = parts.indexOf('.worktrees', index + 1)
   ) {
-    if (parts.length >= index + 3 && parts[index + 2] === parts[index - 1] && parts[index + 1]) {
-      liveBoundaries.push(parts.slice(0, index + 3).join('/'));
-    }
-  }
-  let anchored = false;
-  let boundaryIsLive = false;
-  for (let depth = parts.length; depth > first + 1; depth -= 1) {
-    const dir = parts.slice(0, depth).join('/');
-    if (!fs.existsSync(dir)) continue;
-    if (liveBoundaries.includes(dir)) boundaryIsLive = true;
-    let metadata;
-    try {
-      metadata = fs.lstatSync(path.join(dir, '.git'));
-    } catch {
+    if (parts.length < index + 3 || parts[index + 2] !== parts[index - 1] || !parts[index + 1])
       continue;
+    const boundary = parts.slice(0, index + 3).join('/');
+    let anchored = false;
+    // The scan reaches the boundary's `<name>` directory but no higher: a
+    // checkout at or inside it (the permanent-collision case) anchors the
+    // boundary as content, while anything shallower governs another region.
+    for (let depth = parts.length; depth > index + 1; depth -= 1) {
+      const dir = parts.slice(0, depth).join('/');
+      if (!fs.existsSync(dir)) continue;
+      let metadata;
+      try {
+        metadata = fs.lstatSync(path.join(dir, '.git'));
+      } catch {
+        continue;
+      }
+      // A `.git` directory belongs to an independent nested repository, not a
+      // worktree pointer; the walk continues to the checkout that anchors it.
+      if (!metadata.isFile()) continue;
+      const ownership = temporaryWorktreeOwnershipSync(dir);
+      if (ownership.state === 'detached-metadata') return true;
+      if (ownership.state === 'owned' && ownership.owner !== instanceIdentity()) return true;
+      anchored = true;
+      // Safe anchors legitimize their own subtree, but a shallower anchor
+      // inside this region could still be foreign, so the scan continues.
     }
-    // A `.git` directory belongs to an independent nested repository, not a
-    // worktree pointer; the walk continues to the checkout that anchors it.
-    if (!metadata.isFile()) continue;
-    anchored = true;
-    const ownership = temporaryWorktreeOwnershipSync(dir);
-    if (ownership.state === 'detached-metadata') return true;
-    if (ownership.state === 'owned' && ownership.owner !== instanceIdentity()) return true;
-    // Own, unmarked and ownerless anchors are safe in themselves, but outer
-    // checkouts can still be foreign, so the walk continues upward.
+    // No usable anchor inside this boundary's region: a live temporary
+    // boundary without metadata is deletion or corruption in progress. A
+    // missing tree cannot be a target, so deeper occurrences decide.
+    if (!anchored && fs.existsSync(boundary)) return true;
   }
-  // No usable anchor anywhere: a live temporary boundary without metadata is
-  // deletion or corruption in progress. Anchored trees are governed by their
-  // anchor's probe outcome above, and a missing tree cannot be a target.
-  return boundaryIsLive && !anchored;
+  return false;
 }
 
 module.exports = {
