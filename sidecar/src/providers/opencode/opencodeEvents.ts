@@ -66,8 +66,8 @@ export class OpenCodeEvents {
         const messageId =
           typeof update.messageId === 'string'
             ? update.messageId
-            : typeof update._meta?.messageId === 'string'
-              ? update._meta.messageId
+            : typeof update._meta?.['messageId'] === 'string'
+              ? update._meta['messageId']
               : undefined;
         return [
           this.transcript({
@@ -141,7 +141,7 @@ export class OpenCodeEvents {
                   ? (update.error ?? 'OpenCode compaction failed.')
                   : 'OpenCode is compacting the conversation.',
             compactType: 'auto',
-            transient: update.status === 'in_progress' ? true : undefined,
+            ...(update.status === 'in_progress' ? { transient: true } : {}),
           }),
         ];
       default:

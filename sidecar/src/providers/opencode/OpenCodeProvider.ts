@@ -11,14 +11,14 @@ import type {
   ProbedProvider,
   UsageReading,
 } from '../session.js';
-import { openCodeMajor, resolveOpenCodePath } from './opencodeExecutable.js';
+import { resolveOpenCodePath } from './opencodeExecutable.js';
 import { OpenCodeSession } from './opencodeSession.js';
-import { OpenCodeClient } from './opencodeClient.js';
+import { OpenCodeClient, openCodeAuthRequiredError } from './opencodeClient.js';
 import { configModelCatalog } from './opencodeModels.js';
 import { OPENCODE_KIND } from './opencodeKind.js';
 
 const exec = promisify(execFile);
-const INSTALL_HINT = 'Install OpenCode 2.x, then run opencode auth login.';
+const INSTALL_HINT = 'Install OpenCode, then run opencode auth login.';
 
 export class OpenCodeProvider implements ProbedProvider {
   readonly kind = OPENCODE_KIND;
@@ -51,7 +51,6 @@ export class OpenCodeProvider implements ProbedProvider {
       const initialized = await client.initialize(signal);
       if (!initialized.agentCapabilities?.sessionCapabilities?.fork)
         throw new Error('This OpenCode CLI cannot fork sessions.');
-      await client.authenticate(initialized.authMethods, signal);
       const copy = await client.connection.agent.request(
         'session/fork',
         {
@@ -62,6 +61,8 @@ export class OpenCodeProvider implements ProbedProvider {
         { cancellationSignal: signal, stopWaitingOnCancel: true },
       );
       return { providerSessionId: copy.sessionId };
+    } catch (error) {
+      throw openCodeAuthRequiredError(error) ?? error;
     } finally {
       await client.stop();
     }
@@ -80,6 +81,7 @@ export class OpenCodeProvider implements ProbedProvider {
     if (!executable) return unavailable('missing', INSTALL_HINT);
     const abort = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
     let session: OpenCodeSession | undefined;
+    let version: string | undefined;
     let stopCatalogUpdates: (() => void) | undefined;
     try {
       const reported = await exec(executable, ['--version'], {
@@ -87,14 +89,7 @@ export class OpenCodeProvider implements ProbedProvider {
         signal: abort,
         timeout: 15_000,
       });
-      const version = /opencode\s+v?(\S+)/i.exec(reported.stdout)?.[1];
-      const major = openCodeMajor(version);
-      if (major !== undefined && major < 2)
-        return unavailable(
-          'unsupported',
-          'OpenCode 1.x is unsupported; install OpenCode 2.x.',
-          version,
-        );
+      version = /\b(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\b/.exec(reported.stdout)?.[1];
       session = probeSession(executable);
       if (publishItems)
         stopCatalogUpdates = session.onCatalogUpdated((items) => {
@@ -111,6 +106,7 @@ export class OpenCodeProvider implements ProbedProvider {
         readiness: 'ready',
         models,
         ...(version ? { version } : {}),
+        ...(model?.type === 'select' ? { defaultModelId: model.currentValue } : {}),
       };
     } catch (error) {
       if (signal.aborted) throw error;
@@ -119,6 +115,7 @@ export class OpenCodeProvider implements ProbedProvider {
       return unavailable(
         login ? 'unauthenticated' : 'error',
         login ? 'Run opencode auth login to sign in.' : message,
+        version,
       );
     } finally {
       stopCatalogUpdates?.();
