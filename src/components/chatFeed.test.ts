@@ -54,6 +54,14 @@ const result = (toolUseId: string, text: string) =>
 const failure = (toolUseId: string, text: string) =>
   ev({ kind: 'tool_result', toolName: '', toolUseId, isError: true, text });
 const spawnCall = (toolUseId: string) => call('Task', toolUseId, { subagent_type: 'worker' });
+const browserCall = (
+  tool: string,
+  toolArgs: Record<string, unknown>,
+  toolUseId: string,
+  server = 'droidex-browser___',
+) => call(`${server}${tool}`, toolUseId, toolArgs);
+const browserResult = (toolUseId: string, text: string, isError = false) =>
+  ev({ kind: 'tool_result', toolUseId, text, isError });
 
 // Find all top-level assistant chat messages (non-user) in a grouped feed.
 function topLevelAnswers(items: FeedItem[]): string[] {
@@ -328,23 +336,9 @@ test('an automation proposal stays at conversation level after the turn settles'
 });
 
 test('a turn that used the browser gets one Browser card outside the Worked fold', () => {
-  const open = ev({
-    kind: 'tool_call',
-    toolName: 'droidex-browser___browser_open',
-    toolArgs: { url: 'https://example.com/pricing' },
-    toolUseId: 'b1',
-  });
-  const opened = ev({
-    kind: 'tool_result',
-    toolUseId: 'b1',
-    text: 'Opened.\n[Pricing · https://example.com/pricing]',
-  });
-  const click = ev({
-    kind: 'tool_call',
-    toolName: 'mcp__droidex-browser__browser_click',
-    toolArgs: { ref: 'e3' },
-    toolUseId: 'b2',
-  });
+  const open = browserCall('browser_open', { url: 'https://example.com/pricing' }, 'b1');
+  const opened = browserResult('b1', 'Opened.\n[Pricing · https://example.com/pricing]');
+  const click = browserCall('browser_click', { ref: 'e3' }, 'b2', 'mcp__droidex-browser__');
   const running = buildFeed([userMsg('check the pricing page'), open, opened, grep(), click]);
   const cards = running.filter(
     (it): it is Extract<FeedItem, { type: 'browser' }> => it.type === 'browser',
@@ -359,19 +353,15 @@ test('a turn that used the browser gets one Browser card outside the Worked fold
   assert.equal(browserStepInFlight(cards[0].events)?.liveVerb, 'Clicking');
   // An address being opened reads as its site; a search for one reads as typed.
   assert.equal(browserStepLabel([open]), 'Opening example.com');
-  const find = ev({
-    kind: 'tool_call',
-    toolName: 'mcp__droidex-browser__browser_find',
-    toolArgs: { query: 'https://example.com/pricing?plan=pro' },
-    toolUseId: 'b9',
-  });
+  const find = browserCall(
+    'browser_find',
+    { query: 'https://example.com/pricing?plan=pro' },
+    'b9',
+    'mcp__droidex-browser__',
+  );
   assert.equal(browserStepLabel([find]), 'Looking for https://example.com/pricing?plan=pro');
 
-  const clicked = ev({
-    kind: 'tool_result',
-    toolUseId: 'b2',
-    text: '[Plans · https://example.com/plans]',
-  });
+  const clicked = browserResult('b2', '[Plans · https://example.com/plans]');
   const completed = buildFeed([
     userMsg('check the pricing page'),
     open,
@@ -411,10 +401,6 @@ test('a turn that used the browser gets one Browser card outside the Worked fold
 });
 
 test('a Browser card names the last page a result confirmed', () => {
-  const browserCall = (tool: string, toolArgs: unknown, toolUseId: string) =>
-    ev({ kind: 'tool_call', toolName: `droidex-browser___${tool}`, toolArgs, toolUseId });
-  const browserResult = (toolUseId: string, text: string, isError = false) =>
-    ev({ kind: 'tool_result', toolUseId, text, isError });
   const shot = browserCall('browser_screenshot', {}, 's1');
   // A screenshot's answer goes on after its page line.
   const shown = browserResult('s1', '[Docs · https://example.com/docs]\nSaved at /tmp/shot.jpg');
@@ -911,30 +897,36 @@ test('#27 no changes summary without file edits, before the turn completes, or w
 // ── viewport identity: prepending older history must not remount a row ──
 
 test('prepending older events keeps each row viewport identity while its key changes', () => {
+  const sameViewportRow = (before: FeedItem | undefined, after: FeedItem | undefined) => {
+    assert.ok(before);
+    assert.ok(after);
+    assert.notEqual(before.key, after.key);
+    assert.equal(feedRowId(before), feedRowId(after));
+  };
+
   // A worked group gaining older activity.
   const tail = grep();
   const answer = asst('done');
-  const beforeWorked = rowOfType(groupTurns(buildFeed([tail, answer]), false), 'worked');
-  const afterWorked = rowOfType(
-    groupTurns(buildFeed([todo('1. [completed] inspect'), tail, answer]), false),
-    'worked',
+  sameViewportRow(
+    rowOfType(groupTurns(buildFeed([tail, answer]), false), 'worked'),
+    rowOfType(
+      groupTurns(buildFeed([todo('1. [completed] inspect'), tail, answer]), false),
+      'worked',
+    ),
   );
-  assert.ok(beforeWorked);
-  assert.ok(afterWorked);
-  assert.notEqual(beforeWorked.key, afterWorked.key);
-  assert.equal(feedRowId(beforeWorked), feedRowId(afterWorked));
 
   // An answer that a reconciliation merges with an older fragment.
   const secondHalf = asst('second half');
-  const beforeMessage = rowOfType(groupTurns(buildFeed([secondHalf]), false), 'message');
-  const afterMessage = rowOfType(
-    groupTurns(buildFeed([asst('first half'), todo('1. [completed] inspect'), secondHalf]), false),
-    'message',
+  sameViewportRow(
+    rowOfType(groupTurns(buildFeed([secondHalf]), false), 'message'),
+    rowOfType(
+      groupTurns(
+        buildFeed([asst('first half'), todo('1. [completed] inspect'), secondHalf]),
+        false,
+      ),
+      'message',
+    ),
   );
-  assert.ok(beforeMessage);
-  assert.ok(afterMessage);
-  assert.notEqual(beforeMessage.key, afterMessage.key);
-  assert.equal(feedRowId(beforeMessage), feedRowId(afterMessage));
 
   // A singleton diff that becomes a diffs group when an older edit joins it.
   const latest = editFile('src/x.ts', 2, 'latest-edit');
@@ -946,18 +938,10 @@ test('prepending older events keeps each row viewport identity while its key cha
 
   // A turn's changes summary when older turn activity arrives.
   const edit = editFile('src/a.ts', 2, 'stable-edit');
-  const beforeChanges = rowOfType(
-    groupTurns(buildFeed([edit, answer]), false, undefined, true),
-    'turnChanges',
+  sameViewportRow(
+    rowOfType(groupTurns(buildFeed([edit, answer]), false, undefined, true), 'turnChanges'),
+    rowOfType(groupTurns(buildFeed([grep(), edit, answer]), false, undefined, true), 'turnChanges'),
   );
-  const afterChanges = rowOfType(
-    groupTurns(buildFeed([grep(), edit, answer]), false, undefined, true),
-    'turnChanges',
-  );
-  assert.ok(beforeChanges);
-  assert.ok(afterChanges);
-  assert.notEqual(beforeChanges.key, afterChanges.key);
-  assert.equal(feedRowId(beforeChanges), feedRowId(afterChanges));
 });
 
 test('consecutive connection retries fold into one row that keeps the latest state', () => {

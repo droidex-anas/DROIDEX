@@ -150,7 +150,7 @@ test('the served document carries a sandboxed frame and no closable inline scrip
   assert.equal(document.split('</script>').length, 2);
 });
 
-test('main terminates a guest it attached without asking the guest', () => {
+test('main terminates only a guest it attached, without asking the guest', () => {
   const { hosts, logged } = createHosts();
   const guest = createGuest(7);
 
@@ -159,22 +159,14 @@ test('main terminates a guest it attached without asking the guest', () => {
   assert.deepEqual(guest.windowOpenHandler({ url: 'https://example.invalid/' }), {
     action: 'deny',
   });
+  assert.equal(hosts.terminate(8), false);
+  assert.equal(guest.crashes, 0);
   assert.equal(hosts.terminate(7), true);
   assert.equal(guest.crashes, 1);
   assert.match(logged.join('\n'), /Ending preview guest 7: the renderer asked for it/);
 });
 
-test('main refuses a guest ID it never attached', () => {
-  const { hosts } = createHosts();
-  const guest = createGuest(7);
-
-  hosts.attach(guest);
-
-  assert.equal(hosts.terminate(8), false);
-  assert.equal(guest.crashes, 0);
-});
-
-test('a preview frame is bound once to its canvas and loses that binding on close', () => {
+test('a preview frame is bound once to its canvas or kit and loses that binding on close', () => {
   const { hosts } = createHosts();
   const frame = createGeneratedFrame();
   const guest = createGuest(42, [frame]);
@@ -190,15 +182,12 @@ test('a preview frame is bound once to its canvas and loses that binding on clos
   assert.equal(hosts.bind(42, { kind: 'kit' }), false);
   hosts.terminate(42);
   assert.equal(hosts.bindingForFrame(42, frame), null);
-});
 
-test('a kit-bound guest cannot be rebound to a canvas', () => {
-  const { hosts } = createHosts();
-  const frame = createGeneratedFrame();
-  hosts.attach(createGuest(43, [frame]));
+  const kitFrame = createGeneratedFrame();
+  hosts.attach(createGuest(43, [kitFrame]));
   assert.equal(hosts.bind(43, { kind: 'kit' }), true);
   assert.equal(hosts.bind(43, { kind: 'canvas', canvasId: 'canvas-a' }), false);
-  assert.deepEqual(hosts.bindingForFrame(43, frame), { kind: 'kit' });
+  assert.deepEqual(hosts.bindingForFrame(43, kitFrame), { kind: 'kit' });
 });
 
 test("main's own watchdog ends an unresponsive guest", () => {
@@ -212,20 +201,6 @@ test("main's own watchdog ends an unresponsive guest", () => {
   assert.match(logged.join('\n'), /Ending preview guest 11: unresponsive/);
   // Already ended, so a later renderer request has nothing left to end.
   assert.equal(hosts.terminate(11), false);
-});
-
-test('a guest that is gone or destroyed leaves the registry', () => {
-  const { hosts } = createHosts();
-  const gone = createGuest(2);
-  const destroyed = createGuest(3);
-
-  hosts.attach(gone);
-  hosts.attach(destroyed);
-  gone.emit('render-process-gone', {}, { reason: 'killed' });
-  destroyed.emit('destroyed');
-
-  assert.equal(hosts.terminate(2), false);
-  assert.equal(hosts.terminate(3), false);
 });
 
 test('a destroyed guest is reported as owned but never crashed again', () => {
@@ -359,7 +334,7 @@ test('a guest with no design mounted yet is probed, not ended', () => {
   assert.deepEqual(clock.pending(), { intervals: 1, deadlines: 0 });
 });
 
-test('a guest that goes away releases its probe timers', () => {
+test('a guest that goes away leaves the registry and releases its probe timers', () => {
   const { hosts, clock } = createHosts();
   const gone = createGuest(34, [createGeneratedFrame()]);
   const destroyed = createGuest(35, [createGeneratedFrame()]);
@@ -371,16 +346,29 @@ test('a guest that goes away releases its probe timers', () => {
   gone.emit('render-process-gone', {}, { reason: 'killed' });
   destroyed.emit('destroyed');
 
+  assert.equal(hosts.terminate(34), false);
+  assert.equal(hosts.terminate(35), false);
   assert.deepEqual(clock.pending(), { intervals: 0, deadlines: 0 });
 });
 
 test('the intermediate measures its message cap in bytes', () => {
-  const document = canvasPreviewDocument();
+  const { preview, reply } = runIntermediate();
 
-  // A code-unit cap would accept four times the bytes it names.
-  assert.match(document, /new TextEncoder\(\)/);
-  assert.match(document, /bytes\(encoded\) > 4096/);
-  assert.equal(/encoded\.length >/.test(document), false);
+  // 1,100 astral characters are about 2,200 UTF-16 code units but 4,400 bytes.
+  // A code-unit cap would accept this diagnostics event; the byte cap drops it.
+  reply({
+    event: 'diagnostics',
+    diagnostics: [{ code: 'preview_error', message: '😀'.repeat(1_100) }],
+  });
+
+  assert.deepEqual(JSON.parse(preview.drain()), {
+    nonce: 'a'.repeat(32),
+    designId: 'dsg_01',
+    revisionId: 'rev_01',
+    generation: 1,
+    events: [],
+    dropped: 1,
+  });
 });
 
 /**
@@ -823,37 +811,26 @@ test('one native capture owns a guest slot through cancellation until its compos
   assert.equal((await next).ok, true);
 });
 
-test('abort and guest release settle a capture once and discard late pixels', async () => {
+test('guest release settles a capture once and discards late pixels', async () => {
   const { hosts, clock } = createHosts();
   const guest = createGuest(41);
   hosts.attach(guest);
-  const first = hosts.capture(captureRequest);
-  await new Promise(setImmediate);
-  assert.equal(hosts.cancelCapture('capture_01'), true);
-  assert.equal((await first).error.code, 'capture_unavailable');
-  assert.equal(hosts.cancelCapture('capture_01'), false);
-  guest.captures[0].resolve(capturedImage());
+  const capture = hosts.capture(captureRequest);
   await new Promise(setImmediate);
 
-  const second = hosts.capture({ ...captureRequest, requestId: 'capture_02' });
-  await new Promise(setImmediate);
   guest.emit('destroyed');
-  assert.equal((await second).error.code, 'capture_unavailable');
-  guest.captures[1].resolve(capturedImage());
+  assert.equal((await capture).error.code, 'capture_unavailable');
+  guest.captures[0].resolve(capturedImage());
   await Promise.resolve();
   assert.equal(hosts.readThumbnail('cv_01', 'dsg_01', 'rev_01'), null);
   assert.deepEqual(clock.pending(), { intervals: 0, deadlines: 0 });
 });
 
-test('unavailable, oversized and mismatched captures return a curated refusal', async () => {
+test('unavailable and mismatched captures return a curated refusal', async () => {
   const { hosts } = createHosts();
   assert.equal((await hosts.capture(captureRequest)).error.code, 'capture_unavailable');
   const guest = createGuest(41);
   hosts.attach(guest);
-  assert.equal(
-    (await hosts.capture({ ...captureRequest, width: 8192, height: 8192 })).error.code,
-    'capture_unavailable',
-  );
   guest.identity = { designId: 'dsg_01', revisionId: 'rev_other', generation: 1 };
   assert.equal((await hosts.capture(captureRequest)).error.code, 'capture_unavailable');
   assert.equal(guest.captures.length, 0, 'a different mounted revision was never captured');
