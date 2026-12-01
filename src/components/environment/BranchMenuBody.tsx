@@ -6,7 +6,6 @@ import { Input } from '../ui/Field';
 import { Menu } from '../ui/Menu';
 import { checkoutGitBranch, createGitBranch, aheadBehindLabel } from '../../lib/git';
 import { useGitFetchOnOpen } from '../../hooks/useGitFetchOnOpen';
-import { useBusyAction } from '../../hooks/useBusyAction';
 import { toast } from '../../lib/toast';
 import type { GitActionResult, GitBranchList, GitEnvironment } from '../../types/vcs';
 
@@ -23,17 +22,20 @@ export default function BranchMenuBody({
   branches,
   live,
   onChanged,
-  close,
+  busy,
+  run,
+  closeFromAction,
 }: {
   cwd: string;
   env: GitEnvironment | null;
   branches: GitBranchList | null;
   live: boolean;
   onChanged: () => void;
-  close: () => void;
+  busy: boolean;
+  run: (fn: () => Promise<void>) => Promise<void>;
+  closeFromAction: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const { busy, run } = useBusyAction();
   const [dirtyRef, setDirtyRef] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -60,7 +62,7 @@ export default function BranchMenuBody({
   const finish = (res: GitActionResult, label: string) => {
     if (res.ok) {
       toast.success(`Switched to ${label}`);
-      close();
+      closeFromAction();
       onChanged();
     } else if (res.reason === 'dirty') {
       setDirtyRef(label);
@@ -103,7 +105,7 @@ export default function BranchMenuBody({
         });
         if (res.ok) {
           toast.success(`Created and checked out ${name}`);
-          close();
+          closeFromAction();
           onChanged();
         } else {
           toast.error(res.message ?? 'Could not create branch');

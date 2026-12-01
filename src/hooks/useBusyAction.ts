@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 // Serializes async UI actions. The `busy` state drives disabled/spinner UI,
 // while the ref guards synchronously: state only updates on the next render,
@@ -19,4 +19,38 @@ export function useBusyAction() {
     }
   }, []);
   return { busy, run };
+}
+
+// For popover menus whose body unmounts on close: busy lives in the persistent
+// parent so closing and reopening mid-action cannot start an overlapping git
+// operation. Every close bumps the epoch, so an action completion may close
+// the popover only when it stayed continuously open since the action started;
+// a completion that settles across a close/reopen never dismisses the new menu.
+export function usePopoverBusyAction(closePopover: () => void) {
+  const { busy, run: serialize } = useBusyAction();
+  const closePopoverRef = useRef(closePopover);
+  useEffect(() => {
+    closePopoverRef.current = closePopover;
+  });
+  const closeEpoch = useRef(0);
+  const actionEpoch = useRef(0);
+
+  const close = useCallback(() => {
+    closeEpoch.current += 1;
+    closePopoverRef.current();
+  }, []);
+
+  const run = useCallback(
+    (fn: () => Promise<void>) => {
+      actionEpoch.current = closeEpoch.current;
+      return serialize(fn);
+    },
+    [serialize],
+  );
+
+  const closeFromAction = useCallback(() => {
+    if (closeEpoch.current === actionEpoch.current) close();
+  }, [close]);
+
+  return { busy, run, close, closeFromAction };
 }

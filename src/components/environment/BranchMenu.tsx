@@ -3,6 +3,7 @@ import { Popover } from '../ui/Popover';
 import { Row, RowCaret } from '../ui/Row';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { GitBranchIcon, GitCommitIcon } from './GithubIcons';
+import { usePopoverBusyAction } from '../../hooks/useBusyAction';
 import type { GitBranchList, GitEnvironment } from '../../types/vcs';
 
 const LazyBody = lazy(() => import('./BranchMenuBody'));
@@ -25,6 +26,9 @@ export function BranchMenu({
 }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
+  const { busy, run, close, closeFromAction } = usePopoverBusyAction(() => {
+    setOpen(false);
+  });
 
   const current = env?.branch ?? null;
   // Detached HEAD has no branch name; show the short SHA with a commit glyph,
@@ -33,10 +37,6 @@ export function BranchMenu({
   let title = 'Detached HEAD';
   if (current) title = `On branch ${current}`;
   else if (detachedSha) title = `Detached HEAD at ${detachedSha}`;
-
-  const close = () => {
-    setOpen(false);
-  };
 
   return (
     <>
@@ -73,7 +73,9 @@ export function BranchMenu({
               branches={branches}
               live={live}
               onChanged={onChanged}
-              close={close}
+              busy={busy}
+              run={run}
+              closeFromAction={closeFromAction}
             />
           </Suspense>
         </LazyBoundary>

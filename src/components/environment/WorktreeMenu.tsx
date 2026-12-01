@@ -3,6 +3,7 @@ import { Popover } from '../ui/Popover';
 import { Row, RowCaret } from '../ui/Row';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { worktreeName } from '../../lib/git';
+import { usePopoverBusyAction } from '../../hooks/useBusyAction';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
 import { WorktreeIcon } from '../icons/WorktreeIcon';
 
@@ -26,6 +27,9 @@ export function WorktreeMenu({
 }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
+  const { busy, run, close } = usePopoverBusyAction(() => {
+    setOpen(false);
+  });
   const current = worktrees.find((w) => w.isCurrent);
 
   return (
@@ -36,7 +40,8 @@ export function WorktreeMenu({
         label={current ? worktreeName(current) : 'Worktree'}
         title="Worktrees"
         onClick={() => {
-          setOpen((v) => !v);
+          if (open) close();
+          else setOpen(true);
         }}
         active={open}
         aria-expanded={open}
@@ -47,9 +52,7 @@ export function WorktreeMenu({
 
       <Popover
         open={open}
-        onClose={() => {
-          setOpen(false);
-        }}
+        onClose={close}
         anchorRef={anchorRef}
         label="Worktrees"
         placement="bottom-end"
@@ -65,9 +68,9 @@ export function WorktreeMenu({
               worktrees={worktrees}
               branches={branches}
               onChanged={onChanged}
-              close={() => {
-                setOpen(false);
-              }}
+              busy={busy}
+              run={run}
+              close={close}
             />
           </Suspense>
         </LazyBoundary>

@@ -8,7 +8,6 @@ import { createGitWorktree, isWorktreeInUse, removeGitWorktree, worktreeName } f
 import { activeSessionCwds } from '../../lib/sessions';
 import { selectedChats } from '../../features/tabs/tabStrip';
 import { utilityTerminalCwds } from '../../lib/utilityPanel';
-import { useBusyAction } from '../../hooks/useBusyAction';
 import { toast } from '../../lib/toast';
 import { reanchorSessionsForWorktreeRemoval } from '../../lib/commands';
 import { removeWorktreeAndReanchor } from '../../lib/worktreeRemoval';
@@ -45,6 +44,8 @@ export default function WorktreeMenuBody({
   worktrees,
   branches,
   onChanged,
+  busy,
+  run,
   close,
 }: {
   cwd: string;
@@ -52,6 +53,8 @@ export default function WorktreeMenuBody({
   worktrees: GitWorktree[];
   branches: GitBranchList | null;
   onChanged: () => void;
+  busy: boolean;
+  run: (fn: () => Promise<void>) => Promise<void>;
   close: () => void;
 }) {
   const dispatch = useStoreDispatch();
@@ -61,7 +64,6 @@ export default function WorktreeMenuBody({
   const defaultBase = env?.branch ?? env?.defaultBranch ?? 'main';
   const [base, setBase] = useState<string>(defaultBase);
   const [pickingBase, setPickingBase] = useState(false);
-  const { busy, run } = useBusyAction();
   const [confirming, setConfirming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
 

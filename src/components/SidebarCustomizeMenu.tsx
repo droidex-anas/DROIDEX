@@ -216,6 +216,18 @@ export default function SidebarCustomizeMenu({
   // An open flyout is its own Escape layer above the popover's, so Escape
   // backs out one level and returns focus to the row that opened it.
   const menuRef = useRef<HTMLDivElement>(null);
+  // Cold first open: the popover's focus effect ran while only the loading
+  // fallback existed, leaving focus on the dialog panel, outside this menu's
+  // arrow-key handler. If focus is inside the panel but not yet in the menu,
+  // hand it to the first row so keyboard navigation works immediately.
+  useEffect(() => {
+    const root = menuRef.current;
+    const panel = root?.closest('[role="dialog"]');
+    if (!root || !panel) return;
+    const active = document.activeElement;
+    if (!panel.contains(active) || root.contains(active)) return;
+    root.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+  }, []);
   useEffect(() => {
     if (submenu === null) return;
     return pushEscapeLayer(() => {
