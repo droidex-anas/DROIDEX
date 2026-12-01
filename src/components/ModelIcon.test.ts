@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   DroidProxyMark,
+  ModelIcon,
   isDroidProxyModel,
   providerOf,
   resolveModelProvider,
@@ -113,4 +114,21 @@ test('the droidproxy mark masks the vendored glyph', () => {
   const html = renderToStaticMarkup(createElement(DroidProxyMark, { size: 14 }));
   assert.match(html, /droidproxy-glyph\.png/);
   assert.match(html, /via DroidProxy/);
+});
+
+test('the OpenCode mark keeps the official transparent two-tone geometry', () => {
+  const html = renderToStaticMarkup(createElement(ModelIcon, { provider: 'opencode', size: 16 }));
+  assert.match(html, /<svg[^>]*viewBox="0 0 240 300"/);
+  assert.match(
+    html,
+    /<path(?=[^>]*d="M180 240H60V120H180V240Z")(?=[^>]*fill-opacity="0\.2")[^>]*>/,
+  );
+  assert.match(
+    html,
+    /<path(?=[^>]*d="M180 240H60V120H180V240Z")(?=[^>]*fill-opacity="0\.28")[^>]*>/,
+  );
+  assert.match(
+    html,
+    /<path(?=[^>]*d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z")(?=[^>]*fill="currentColor")[^>]*>/,
+  );
 });
