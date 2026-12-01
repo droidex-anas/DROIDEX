@@ -602,6 +602,13 @@ export type Action =
       // Absent for an ordinary New chat, which starts with no canvas at all.
       canvas?: CanvasDraft;
     }
+  // Moves the current unsent draft without resetting its draft-scoped settings.
+  | {
+      type: 'SET_DRAFT_WORKSPACE';
+      cwd: string;
+      executionMode: 'worktree' | 'local';
+      branch?: string;
+    }
   | {
       type: 'SEED_COMPOSER';
       text: string;
@@ -874,6 +881,7 @@ function reduceAction(state: AppState, action: Action): AppState {
     case 'SESSION_LIST':
     case 'SET_ACTIVE_SESSION':
     case 'START_CHAT':
+    case 'SET_DRAFT_WORKSPACE':
       return reduceSessions(state, action, reducer);
 
     case 'BATCH':

@@ -1583,9 +1583,7 @@ export default function PromptInput({
       now.activeAppSessionId === null &&
       now.draftChat === project.draft
     ) {
-      const override = now.draftAutonomy;
-      dispatch({ type: 'START_CHAT', cwd: project.dir, executionMode: 'local', project: true });
-      if (override) dispatch({ type: 'SET_DRAFT_AUTONOMY', autonomy: override });
+      dispatch({ type: 'SET_DRAFT_WORKSPACE', cwd: project.dir, executionMode: 'local' });
     }
     createProject(
       {
