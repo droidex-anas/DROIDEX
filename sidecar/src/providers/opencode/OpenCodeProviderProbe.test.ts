@@ -10,64 +10,9 @@ import {
   resolveOpenCodePath,
   wrapOpenCodeInvocation,
 } from './opencodeExecutable.js';
-import { configModelCatalog, parseOpenCodeModelListing } from './opencodeModels.js';
+import { configModelCatalog, effortMetadata } from './opencodeModels.js';
 import { OpenCodeCatalog } from './opencodeCatalog.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
-
-const verboseListing = [
-  '[rtk] rtk binary not found in PATH — plugin disabled',
-  verboseBlock('openai/gpt-6.1-sol', {
-    id: 'gpt-6.1-sol',
-    providerID: 'openai',
-    cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
-    limit: { context: 1050000, input: 922000, output: 128000 },
-    variants: {
-      low: { reasoningEffort: 'low', reasoningSummary: 'auto' },
-      medium: { reasoningEffort: 'medium', reasoningSummary: 'auto' },
-      high: { reasoningEffort: 'high', reasoningSummary: 'auto' },
-      xhigh: { reasoningEffort: 'xhigh', reasoningSummary: 'auto' },
-      max: { reasoningEffort: 'max', reasoningSummary: 'auto' },
-    },
-  }),
-  verboseBlock('opencode-go/hy3', {
-    id: 'hy3',
-    providerID: 'opencode-go',
-    cost: { input: 0.14, output: 0.58, cache: { read: 0.035, write: 0 } },
-    limit: { context: 256000, input: 192000, output: 128000 },
-    variants: {
-      none: { reasoningEffort: 'none' },
-      low: { reasoningEffort: 'low' },
-      high: { reasoningEffort: 'high' },
-    },
-  }),
-  verboseBlock('opencode-go/minimax-m3', {
-    id: 'minimax-m3',
-    providerID: 'opencode-go',
-    cost: {
-      input: 0.3,
-      output: 1.2,
-      cache: { read: 0.06, write: 0 },
-      tiers: [
-        {
-          input: 0.6,
-          output: 2.4,
-          cache: { read: 0.12, write: 0 },
-          tier: { type: 'context', size: 512000 },
-        },
-      ],
-      experimentalOver200K: { input: 0.6, output: 2.4, cache: { read: 0.12, write: 0 } },
-    },
-    limit: { context: 1000000, output: 131072 },
-    variants: {
-      none: { thinking: { type: 'disabled' } },
-      thinking: { thinking: { type: 'adaptive' } },
-    },
-  }),
-].join('\n');
-
-function verboseBlock(id: string, metadata: unknown): string {
-  return `${id}\n${JSON.stringify(metadata, null, 2)}`;
-}
 
 test('composes an enforcing agent permission policy without raw env overrides', () => {
   const env = openCodeEnvironment({
@@ -100,6 +45,7 @@ test('composes an enforcing agent permission policy without raw env overrides', 
   assert.equal(config.agent?.build?.permission?.glob, 'allow');
   assert.equal(config.agent?.build?.permission?.edit, 'ask');
   assert.equal(config.agent?.build?.permission?.bash, 'ask');
+  assert.equal(config.agent?.build?.permission?.execute, 'deny');
   assert.equal(config.agent?.build?.permission?.task, 'deny');
   assert.equal(config.agent?.plan?.permission?.task, 'deny');
   assert.equal(
@@ -191,36 +137,7 @@ test('puts the Windows user install executable before the extensionless fallback
   );
 });
 
-test('parses verbose model rows with costs, context and heterogeneous variants', () => {
-  const listing = parseOpenCodeModelListing(verboseListing);
-  if (!listing) throw new Error('listing did not parse');
-  assert.equal(listing.size, 3);
-  assert.deepEqual(listing.get('openai/gpt-6.1-sol'), {
-    maxContextTokens: 1050000,
-    supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    defaultReasoningEffort: 'low',
-    costTier: 'Free',
-    costSummary: 'No per-token charge',
-  });
-  assert.deepEqual(listing.get('opencode-go/hy3'), {
-    maxContextTokens: 256000,
-    supportedReasoningEfforts: ['none', 'low', 'high'],
-    defaultReasoningEffort: 'none',
-    costTier: 'Metered',
-    costSummary: '$0.14/M input · $0.58/M output',
-  });
-  assert.deepEqual(listing.get('opencode-go/minimax-m3'), {
-    maxContextTokens: 1000000,
-    supportedReasoningEfforts: ['none'],
-    defaultReasoningEffort: 'none',
-    costTier: 'Metered',
-    costSummary: '$0.3/M input · $1.2/M output; higher tiered rates apply',
-  });
-});
-
-test('enriches the authoritative ACP model list and reports its default', () => {
-  const listing = parseOpenCodeModelListing(verboseListing);
-  if (!listing) throw new Error('listing did not parse');
+test('annotates each ACP model only with its own valid effort scan', () => {
   const model: SessionConfigOption = {
     id: 'model',
     name: 'Model',
@@ -230,21 +147,26 @@ test('enriches the authoritative ACP model list and reports its default', () => 
     options: [
       { value: 'openai/gpt-6.1-sol', name: 'GPT-6.1 Sol' },
       { value: 'opencode-go/hy3', name: 'Hy3' },
+      { value: 'opencode-go/step-5', name: 'Step 5' },
     ],
   };
-  const effort: SessionConfigOption = {
+  const effort = (currentValue: string, values: string[]): SessionConfigOption => ({
     id: 'effort',
     name: 'Effort',
     category: 'thought_level',
     type: 'select',
-    currentValue: 'high',
-    options: [
-      { value: 'medium', name: 'Medium' },
-      { value: 'high', name: 'High' },
+    currentValue,
+    options: values.map((value) => ({ value, name: value })),
+  });
+  const efforts = new Map([
+    [
+      'openai/gpt-6.1-sol',
+      effortMetadata(effort('default', ['low', 'medium', 'high', 'xhigh', 'max', 'default'])),
     ],
-  };
+    ['opencode-go/hy3', effortMetadata(effort('none', ['none', 'thinking', 'low', 'high']))],
+  ]);
 
-  const catalog = configModelCatalog(model, effort, listing);
+  const catalog = configModelCatalog(model, efforts);
   assert.equal(catalog.defaultModelId, 'openai/gpt-6.1-sol');
   assert.deepEqual(
     catalog.models.map((row) => [
@@ -252,12 +174,11 @@ test('enriches the authoritative ACP model list and reports its default', () => 
       row.isDefault,
       row.supportedReasoningEfforts,
       row.defaultReasoningEffort,
-      row.maxContextTokens,
-      row.costTier,
     ]),
     [
-      ['openai/gpt-6.1-sol', true, ['medium', 'high'], 'high', 1050000, 'Free'],
-      ['opencode-go/hy3', false, ['none', 'low', 'high'], 'none', 256000, 'Metered'],
+      ['openai/gpt-6.1-sol', true, ['low', 'medium', 'high', 'xhigh', 'max'], undefined],
+      ['opencode-go/hy3', false, ['none', 'low', 'high'], 'none'],
+      ['opencode-go/step-5', false, undefined, undefined],
     ],
   );
 });

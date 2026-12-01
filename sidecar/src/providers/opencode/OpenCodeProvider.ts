@@ -24,7 +24,12 @@ import {
   OpenCodeLaunchError,
   openCodeAuthRequiredError,
 } from './opencodeClient.js';
-import { configModelCatalog, parseOpenCodeModelListing } from './opencodeModels.js';
+import {
+  configModelCatalog,
+  effortMetadata,
+  selectValues,
+  type OpenCodeEffortMetadata,
+} from './opencodeModels.js';
 import { OPENCODE_KIND } from './opencodeKind.js';
 
 const exec = promisify(execFile);
@@ -140,14 +145,9 @@ export class OpenCodeProvider implements ProbedProvider {
           await session.open(undefined, abort);
           abort.throwIfAborted();
           const model = session.configOptions.find((option) => option.id === 'model');
-          const effort = session.configOptions.find((option) => option.id === 'effort');
-          const listing = await readOpenCodeModelListing(executable, {
-            env: childEnv(),
-            signal: abort,
-            timeout: 15_000,
-          });
+          const efforts = await scanEffortMetadata(session, model, abort);
           abort.throwIfAborted();
-          const catalog = configModelCatalog(model, effort, listing);
+          const catalog = configModelCatalog(model, efforts);
           if (catalog.models.length > 0) publishModels?.(catalog.models);
           return {
             provider: OPENCODE_KIND,
@@ -210,18 +210,39 @@ async function execOpenCode(
   }
 }
 
-async function readOpenCodeModelListing(
-  executable: string,
-  options: OpenCodeCommandOptions,
-): Promise<ReturnType<typeof parseOpenCodeModelListing>> {
+// Choosing each advertised model once is the only authoritative way ACP reveals
+// that model's own effort selector. The probe session is disposable and sends no prompt.
+async function scanEffortMetadata(
+  session: OpenCodeSession,
+  model: OpenCodeSession['configOptions'][number] | undefined,
+  signal: AbortSignal,
+): Promise<ReadonlyMap<string, OpenCodeEffortMetadata>> {
+  const scanned = new Map<string, OpenCodeEffortMetadata>();
+  const closeOnAbort = () => {
+    void session.close().catch(() => undefined);
+  };
+  signal.addEventListener('abort', closeOnAbort, { once: true });
+  let firstFailure: Error | undefined;
   try {
-    const listed = await execOpenCode(executable, ['models', '--verbose'], options);
-    return parseOpenCodeModelListing(listed.stdout);
-  } catch {
-    // Cost, context and variant metadata enrich the picker; an older or
-    // signed-out CLI still has a usable ACP catalog without it.
-    return undefined;
+    for (const modelId of selectValues(model)) {
+      signal.throwIfAborted();
+      try {
+        await session.setModel({ modelId });
+        scanned.set(
+          modelId,
+          effortMetadata(session.configOptions.find((option) => option.id === 'effort')),
+        );
+      } catch (error) {
+        if (signal.aborted || session.isClosed) throw error;
+        // A row that refuses selection remains in the ACP catalog without reasoning metadata.
+        firstFailure ??= error instanceof Error ? error : new Error(String(error));
+      }
+    }
+  } finally {
+    signal.removeEventListener('abort', closeOnAbort);
   }
+  if (scanned.size === 0 && firstFailure !== undefined) throw firstFailure;
+  return scanned;
 }
 
 function probeSession(executable: string): OpenCodeSession {

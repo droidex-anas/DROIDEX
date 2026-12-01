@@ -3,7 +3,7 @@ import type { AutomationDeliveryReceipt } from './automations/types.js';
 import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
 import { ProjectExports, type ProjectExportAdmission } from './canvas/projectExports.js';
-import { createCanvasMcpServer } from './canvas/canvasMcpServer.js';
+import { canvasMcpInstructions, createCanvasMcpServer } from './canvas/canvasMcpServer.js';
 import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { CanvasCapture } from './canvas/canvasCaptures.js';
 import type { ImportProjectImage } from './canvas/desktopImageChannel.js';
@@ -1789,7 +1789,7 @@ export class SessionManager {
       () => ref.id,
       (appSessionId) => this.projectFolder(appSessionId),
       this.importProjectImage,
-      ref.purpose,
+      canvasMcpInstructions(kind, ref.purpose),
     );
     if (kind === 'codex') {
       const inAppServers = [

@@ -17,6 +17,27 @@ import { nextInteractionRequestId, type ProviderInteractions } from '../interact
 import { openCodeToolName } from './opencodeEvents.js';
 import { isOpenCodeProvider } from './opencodeKind.js';
 
+const DROIDEX_MCP_SERVER_NAMES = [
+  'droidex-canvas',
+  'droidex-browser',
+  'droidex-sessions',
+  'droidex-automations',
+] as const;
+
+function directMcpTool(
+  toolCall: RequestPermissionRequest['toolCall'],
+): { serverName: string; toolName: string } | undefined {
+  for (const candidate of [toolCall.name, toolCall.title]) {
+    if (typeof candidate !== 'string') continue;
+    for (const serverName of DROIDEX_MCP_SERVER_NAMES) {
+      const prefix = `${serverName}_`;
+      if (candidate.startsWith(prefix) && candidate.length > prefix.length)
+        return { serverName, toolName: candidate.slice(prefix.length) };
+    }
+  }
+  return undefined;
+}
+
 function signature(toolCall: RequestPermissionRequest['toolCall']): string | undefined {
   if (toolCall.kind === 'switch_mode' || toolCall.rawInput == null) return undefined;
   const action = JSON.stringify({
@@ -46,6 +67,7 @@ export async function openCodePermission(
     return rejectedPermission(request.options);
   const kind = permissionKind(request.toolCall.kind);
   const toolSignature = signature(request.toolCall);
+  const mcpTool = directMcpTool(request.toolCall);
   const outcome = autonomyAllows(kind, control.autonomy)
     ? 'proceed_once'
     : await interactions.requestApproval({
@@ -62,6 +84,7 @@ export async function openCodePermission(
         },
         confirmationType: kind,
         ...(toolSignature ? { signature: toolSignature } : {}),
+        ...(mcpTool ? { mcpTools: [mcpTool] } : {}),
         signal,
         canApproveFor: (actor) =>
           isOpenCodeProvider(actor.provider) && autonomyAllows(kind, actor.autonomy),
