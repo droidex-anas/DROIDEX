@@ -78,10 +78,13 @@ export default function HarnessSegments({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     let target = -1;
-    if (event.key === 'ArrowRight') target = nextEnabledIndex(focusIndex, 1, disabledFlags);
-    else if (event.key === 'ArrowLeft') target = nextEnabledIndex(focusIndex, -1, disabledFlags);
-    else if (event.key === 'Home') target = disabledFlags.findIndex((disabled) => !disabled);
-    else if (event.key === 'End') {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      target = nextEnabledIndex(focusIndex, 1, disabledFlags);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      target = nextEnabledIndex(focusIndex, -1, disabledFlags);
+    } else if (event.key === 'Home') {
+      target = disabledFlags.findIndex((disabled) => !disabled);
+    } else if (event.key === 'End') {
       for (let i = count - 1; i >= 0; i--) {
         if (!disabledFlags[i]) {
           target = i;
@@ -93,6 +96,8 @@ export default function HarnessSegments({
     }
 
     event.preventDefault();
+    event.stopPropagation();
+    event.nativeEvent.stopPropagation();
     if (target < 0) return;
     const choice = choices[target];
     if (!choice.selected) onSelect(choice.kind);
