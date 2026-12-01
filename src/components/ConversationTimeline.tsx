@@ -81,6 +81,9 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   const railSize = railSizeFor(useTranscriptGutter(scrollRef));
   const railRef = useRef<HTMLDivElement | null>(null);
   const hideTimerRef = useRef<number | undefined>(undefined);
+  // Hover truth for the preview card, kept outside state because the close
+  // timer reads it after the crossing events have all settled.
+  const previewCardHoveredRef = useRef(false);
   // The prompt a jump is scrolling to, until its virtual row reaches the viewport.
   const jumpTargetRef = useRef<string | null>(null);
   const anchorsRef = useRef(anchors);
@@ -194,11 +197,20 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   const hidePreviewSoon = () => {
     window.clearTimeout(hideTimerRef.current);
     hideTimerRef.current = window.setTimeout(() => {
+      // Crossing onto the card interleaves leave and enter across the pointer
+      // and mouse streams, so the timer can outlive the entering handler; only
+      // close when the pointer truly left both surfaces.
+      if (previewCardHoveredRef.current) return;
       setPreviewTarget(null);
     }, PREVIEW_HIDE_DELAY_MS);
   };
   const keepPreview = () => {
+    previewCardHoveredRef.current = true;
     window.clearTimeout(hideTimerRef.current);
+  };
+  const leavePreview = () => {
+    previewCardHoveredRef.current = false;
+    hidePreviewSoon();
   };
 
   // Roving focus: one tick is in the tab order, the arrows walk the rest. The
@@ -298,7 +310,9 @@ export const ConversationTimeline = memo(function ConversationTimeline({
           anchorRef={previewAnchorRef}
           anchor={preview}
           onPointerEnter={keepPreview}
-          onPointerLeave={hidePreviewSoon}
+          onPointerLeave={leavePreview}
+          onMouseEnter={keepPreview}
+          onMouseLeave={leavePreview}
           onAnchorHidden={() => {
             setPreviewTarget(null);
           }}
@@ -381,6 +395,8 @@ function PromptPreview({
   anchor,
   onPointerEnter,
   onPointerLeave,
+  onMouseEnter,
+  onMouseLeave,
   onAnchorHidden,
   onJump,
 }: {
@@ -388,6 +404,8 @@ function PromptPreview({
   anchor: ConversationAnchor;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
   onAnchorHidden: () => void;
   onJump: () => void;
 }) {
@@ -419,6 +437,8 @@ function PromptPreview({
         data-side={side}
         onPointerEnter={onPointerEnter}
         onPointerLeave={onPointerLeave}
+        onMouseEnter={onMouseEnter}
+        onMouseLeave={onMouseLeave}
         onClick={onJump}
         className={cn(
           'floating-layer w-64 cursor-pointer rounded-lg bg-raised px-3 py-2 shadow-lg',

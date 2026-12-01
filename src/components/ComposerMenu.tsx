@@ -229,7 +229,18 @@ export default function ComposerMenu({
       const anchor = panelRef.current?.parentElement;
       if (!anchor) return;
       const rect = anchor.getBoundingClientRect();
-      const abovePx = rect.top - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
+      // The visible top edge is not the raw viewport: the chat shell clips
+      // content below the window chrome and any setup banner, so a menu that
+      // opens upward past that edge hides its heading behind the banner.
+      let visibleTopPx = 0;
+      for (let node = anchor.parentElement; node; node = node.parentElement) {
+        const overflowY = getComputedStyle(node).overflowY;
+        if (overflowY === 'hidden' || overflowY === 'auto' || overflowY === 'scroll') {
+          visibleTopPx = node.getBoundingClientRect().top;
+          break;
+        }
+      }
+      const abovePx = rect.top - visibleTopPx - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
       const belowPx = window.innerHeight - rect.bottom - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
       const side = abovePx >= MENU_MAX_HEIGHT_PX || abovePx >= belowPx ? 'above' : 'below';
       const room = side === 'above' ? abovePx : belowPx;
