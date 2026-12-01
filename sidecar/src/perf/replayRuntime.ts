@@ -123,6 +123,8 @@ export class ReplayFactorySession implements FactorySession {
     Promise.reject(new Error('executeRewind is not replayable.'));
   readonly listSkills: FactorySession['listSkills'] = () =>
     Promise.reject(new Error('listSkills is not replayable.'));
+  readonly listCommands: FactorySession['listCommands'] = () =>
+    Promise.reject(new Error('listCommands is not replayable.'));
   readonly listMcpServers: FactorySession['listMcpServers'] = () =>
     Promise.resolve({
       servers: [],

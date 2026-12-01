@@ -23,6 +23,48 @@ export function droidCatalogItems(values: unknown[]): SkillInfo[] {
   });
 }
 
+// The composer runs these itself before a prompt reaches the harness, so a
+// custom command sharing one of their names could never execute.
+const CLIENT_OWNED_COMMANDS = new Set([
+  'usage',
+  'fast',
+  'bug',
+  'feedback',
+  'side',
+  'btw',
+  'compact',
+  'compaction',
+  'compression',
+]);
+
+// Droid's daemon lists every custom slash command — Markdown templates and
+// executable scripts both resolve when their `/name args` text streams in —
+// but not where one was defined, so they surface as personal entries.
+export function droidCommandItems(values: unknown[]): SkillInfo[] {
+  return values.flatMap((value) => {
+    if (!isRecord(value)) throw new Error('Droid returned an invalid command catalog entry.');
+    const name = requiredString(value.name, 'name');
+    if (CLIENT_OWNED_COMMANDS.has(name.toLowerCase())) return [];
+    return [
+      {
+        provider: 'droid' as const,
+        kind: 'command' as const,
+        name,
+        description: typeof value.description === 'string' ? value.description : '',
+        scope: 'user',
+        ...(typeof value.argumentHint === 'string' && value.argumentHint.trim()
+          ? { argumentHint: value.argumentHint }
+          : {}),
+        execution: 'harness' as const,
+        location: 'personal' as const,
+        filePath: `droid://command/${name}`,
+        enabled: true,
+        userInvocable: true,
+      },
+    ];
+  });
+}
+
 function skillLocation(value: unknown): SkillLocation {
   if (value === 'project' || value === 'personal' || value === 'builtin') return value;
   throw new Error('Droid returned an invalid skill location.');

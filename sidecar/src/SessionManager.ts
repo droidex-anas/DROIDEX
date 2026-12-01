@@ -127,7 +127,7 @@ import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
 import { assertValidResponseFormat, formatAppPrompt, formatAppRepairPrompt } from './appPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { AccountUsage } from './providers/accountUsage.js';
-import { droidCatalogItems } from './providers/catalog.js';
+import { droidCatalogItems, droidCommandItems } from './providers/catalog.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { runPrimaryTurn, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { agentWakePrompt, AGENT_WAKE_NOTICE } from './childWaveWake.js';
@@ -2386,11 +2386,14 @@ export class SessionManager {
     }
     const { session, close } = await this.catalogSession(providerSessionId);
     try {
-      const result = await session.listSkills();
+      const [skills, commands] = await Promise.all([session.listSkills(), session.listCommands()]);
       this.emit({
         type: 'catalog.updated',
         catalog: 'skills',
-        items: droidCatalogItems(arrayItems(result, 'skills')),
+        items: [
+          ...droidCatalogItems(arrayItems(skills, 'skills')),
+          ...droidCommandItems(arrayItems(commands, 'commands')),
+        ],
         providerSessionId: providerSessionId ?? null,
       });
     } finally {

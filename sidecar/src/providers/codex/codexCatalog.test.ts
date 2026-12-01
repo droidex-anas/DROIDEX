@@ -34,6 +34,38 @@ test('a failed app listing is asked once more before the apps are given up', asy
   assert.equal(attempts, 2);
   assert.deepEqual(
     items.map((item) => [item.kind, item.displayName]),
-    [['app', 'Figma']],
+    [
+      ['command', undefined],
+      ['command', undefined],
+      ['app', 'Figma'],
+    ],
   );
+});
+
+test('the catalog carries the harness commands its session can execute', async () => {
+  const client = {
+    isAlive: () => true,
+    request: (method: string) => {
+      if (method === 'skills/list') return Promise.resolve({ data: [] });
+      if (method === 'plugin/installed') return Promise.resolve({ marketplaces: [] });
+      return Promise.resolve({ data: [], nextCursor: null });
+    },
+  } as unknown as AppServerClient;
+
+  const items = await new CodexCatalog(client, ['/tmp'], 0).catalogItems();
+  const commands = items.filter((item) => item.kind === 'command');
+
+  assert.deepEqual(
+    commands.map((item) => [item.name, item.argumentHint]),
+    [
+      ['compact', undefined],
+      ['review', '[instructions]'],
+    ],
+  );
+  for (const command of commands) {
+    assert.equal(command.provider, 'codex');
+    assert.equal(command.execution, 'harness');
+    assert.equal(command.userInvocable, true);
+    assert.equal(command.enabled, true);
+  }
 });

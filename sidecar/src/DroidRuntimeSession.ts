@@ -55,6 +55,7 @@ type ExecuteRewindResult = ResponseEnvelopeResult<
   Awaited<ReturnType<DroidClient['executeRewind']>>
 >;
 type ListMcpToolsResult = ResponseEnvelopeResult<Awaited<ReturnType<DroidClient['listMcpTools']>>>;
+type ListCommandsResult = ResponseEnvelopeResult<Awaited<ReturnType<DroidClient['listCommands']>>>;
 
 export type RuntimeSessionInit = SessionInitResult &
   (InitializeSessionResult | LoadSessionResult) & {
@@ -92,6 +93,7 @@ export interface FactorySession {
   renameSession(params: Parameters<DroidClient['renameSession']>[0]): Promise<RenameSessionResult>;
   executeRewind(params: Parameters<DroidClient['executeRewind']>[0]): Promise<ExecuteRewindResult>;
   listSkills(params?: Parameters<DroidClient['listSkills']>[0]): Promise<ListSkillsResult>;
+  listCommands(): Promise<ListCommandsResult>;
   listMcpServers(): Promise<ListMcpServersResult>;
   listMcpTools(): Promise<ListMcpToolsResult>;
   addMcpServer(params: Parameters<DroidClient['addMcpServer']>[0]): Promise<AddMcpServerResult>;
@@ -199,6 +201,10 @@ export class RuntimeDroidSession implements FactorySession {
 
   async listSkills(params?: Parameters<DroidClient['listSkills']>[0]): Promise<ListSkillsResult> {
     return successResult<ListSkillsResult>(await this.client.listSkills(params));
+  }
+
+  async listCommands(): Promise<ListCommandsResult> {
+    return successResult<ListCommandsResult>(await this.client.listCommands());
   }
 
   async listMcpServers(): Promise<ListMcpServersResult> {

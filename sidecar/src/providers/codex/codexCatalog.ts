@@ -77,9 +77,41 @@ export class CodexCatalog {
   }
 
   private items(): SkillInfo[] {
-    return SOURCES.flatMap((source) => this.loaded.get(source) ?? []);
+    return [...CODEX_COMMANDS, ...SOURCES.flatMap((source) => this.loaded.get(source) ?? [])];
   }
 }
+
+// Codex exposes no command listing of its own. These two are the TUI slash
+// commands with a real app-server operation behind them — `thread/compact/start`
+// and `review/start`, which CodexSession routes their `/name` text to; the rest
+// of the TUI menu is composer-local UI DROIDEX already owns or cannot drive.
+const CODEX_COMMANDS: SkillInfo[] = [
+  {
+    provider: 'codex',
+    kind: 'command',
+    name: 'compact',
+    description: 'summarize conversation to prevent hitting the context limit',
+    scope: 'system',
+    execution: 'harness',
+    location: 'builtin',
+    filePath: 'codex://command/compact',
+    enabled: true,
+    userInvocable: true,
+  },
+  {
+    provider: 'codex',
+    kind: 'command',
+    name: 'review',
+    description: 'review my current changes and find issues',
+    scope: 'system',
+    argumentHint: '[instructions]',
+    execution: 'harness',
+    location: 'builtin',
+    filePath: 'codex://command/review',
+    enabled: true,
+    userInvocable: true,
+  },
+];
 
 async function loadCodexSkills(client: AppServerClient, cwds: string[]): Promise<SkillInfo[]> {
   const response = await client.request<unknown>('skills/list', { cwds });
