@@ -667,6 +667,24 @@ test('the mutation fixtures parse, and the parsed values fit the shared contract
   assert.deepEqual(annotate, wire.annotate);
 });
 
+test('an element path edit rejects data that is not whole SVG path data', () => {
+  assert.match(
+    rejection(editElementInputSchema, {
+      mutationId: 'edit-path',
+      edit: {
+        element: {
+          designId: 'dsg_hey',
+          revisionId: 'rev_02',
+          elementId: 'el_17',
+          instancePath: '0',
+        },
+        change: { kind: 'path', d: 'M0 0"/><script>' },
+      },
+    }),
+    /whole path data/,
+  );
+});
+
 test('a reorder names each frame once', () => {
   assert.match(
     rejection(reorderFramesInputSchema, { mutationId: 'reorder', designIds: ['dsg_a', 'dsg_a'] }),

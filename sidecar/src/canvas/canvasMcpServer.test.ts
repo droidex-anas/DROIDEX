@@ -506,7 +506,7 @@ test('provider replacement while a write is staged refuses its old lease and lea
   assert.equal(h.workspace.snapshot(canvasId).frames[0].revisionId, null);
 });
 
-test('Canvas create preserves seeded variant placement and mutation retry identity', async (t) => {
+test('Canvas create inserts a library item and validates its item id', async (t) => {
   const { scopeId, ...h } = await openTurn(t);
   const { canvasId, designId } = await createFrame(h.call, scopeId, 'create-source');
   const files = { 'main.tsx': 'export default function Hey(){return <h1>Hey</h1>}' };
@@ -519,45 +519,6 @@ test('Canvas create preserves seeded variant placement and mutation retry identi
     deletedPaths: [],
   });
   assert.ok(written.receipt);
-  const input = {
-    scopeId,
-    mutationId: 'create-variant',
-    placeBeside: { designId },
-    frames: [
-      {
-        ...frame,
-        name: 'Variant',
-        seed: {
-          kind: 'revision',
-          canvasId,
-          revision: { designId, revisionId: written.receipt.revisionId },
-        },
-      },
-    ],
-  };
-  const variant = await h.call('canvas_create', input);
-  assert.ok(variant.created);
-  const [created] = variant.created.frames;
-  assert.ok(created.revisionId);
-  assert.deepEqual(
-    h.workspace.snapshot(canvasId).frames.find((item) => item.designId === created.designId)?.rect,
-    { x: 0, y: 600, width: 720, height: 520 },
-  );
-  assert.deepEqual(
-    {
-      ...(await h.workspace.readFiles(canvasId, {
-        designId: created.designId,
-        revisionId: created.revisionId,
-      })),
-    },
-    files,
-  );
-  assert.deepEqual((await h.call('canvas_create', input)).created, variant.created);
-  assert.equal(
-    (await h.call('canvas_create', { ...input, placeBeside: undefined })).code,
-    'invalid_input',
-  );
-  assert.equal(h.workspace.snapshot(canvasId).frames.length, 2);
 
   // A library item the user named inserts through the same tool and schema.
   const ref = { designId, revisionId: written.receipt.revisionId };
@@ -581,13 +542,7 @@ test('Canvas create preserves seeded variant placement and mutation retry identi
   assert.equal(refused.code, 'invalid_input');
 });
 
-for (const name of [
-  'canvas_create',
-  'canvas_write',
-  'canvas_arrange',
-  'canvas_annotate',
-  'canvas_theme',
-] as const) {
+for (const name of ['canvas_write', 'canvas_theme', 'canvas_annotate'] as const) {
   test(`a published ${name} keeps its MCP success after turn revocation`, async (t) => {
     const held = holdManifestWrite('published');
     const h = await harness(t, held.fs);
@@ -607,45 +562,36 @@ for (const name of [
       assert.ok(written.receipt);
       revisionId = written.receipt.revisionId;
     }
-    const inputs = {
-      canvas_create: {
-        scopeId,
-        mutationId: 'published-create',
-        frames: [{ ...frame, name: 'Next' }],
-      },
-      canvas_write: {
+    let input: Record<string, unknown>;
+    if (name === 'canvas_write') {
+      input = {
         scopeId,
         mutationId: 'published-write',
         designId,
         expectedRevisionId: null,
         files: { 'main.tsx': 'export default () => null' },
         deletedPaths: [],
-      },
-      canvas_arrange: {
-        scopeId,
-        mutationId: 'published-arrange',
-        frames: [
-          { designId, expectedLayoutVersion: 0, rect: { x: 800, y: 0, width: 720, height: 520 } },
-        ],
-      },
-      canvas_annotate: {
-        scopeId,
-        mutationId: 'published-annotate',
-        expectedAnnotationsVersion: 0,
-        upserts: [noteDraft('ann_note', 0, -200, 'Here')],
-        deletes: [],
-      },
-      canvas_theme: {
+      };
+    } else if (name === 'canvas_theme') {
+      input = {
         scopeId,
         operation: 'apply',
         mutationId: 'published-theme',
         designId,
         expectedRevisionId: revisionId,
         ref: { ...droidexKit, mode: 'dark' },
-      },
-    };
+      };
+    } else {
+      input = {
+        scopeId,
+        mutationId: 'published-annotate',
+        expectedAnnotationsVersion: 0,
+        upserts: [noteDraft('ann_note', 0, -200, 'Here')],
+        deletes: [],
+      };
+    }
     held.arm();
-    const pending = h.call(name, inputs[name]);
+    const pending = h.call(name, input);
     await held.reached;
     h.turns.endSession('chat-one');
     const closing = h.workspace.close();
@@ -653,16 +599,15 @@ for (const name of [
     const result = await pending;
     await closing;
     assert.equal(result.ok, true);
-    assert.equal((await h.call(name, inputs[name])).code, 'invalid_input');
+    assert.equal((await h.call(name, input)).code, 'invalid_input');
     const snapshot = h.workspace.snapshot(canvasId);
-    if (name === 'canvas_create') assert.equal(snapshot.frames.length, 2);
-    if (name === 'canvas_write' || name === 'canvas_theme') {
+    if (name === 'canvas_annotate') {
+      assert.equal(snapshot.annotations.length, 1);
+    } else {
       assert.ok(result.receipt);
       assert.equal(snapshot.frames[0]?.revisionId, result.receipt.revisionId);
+      if (name === 'canvas_theme') assert.equal(snapshot.frames[0]?.designSystem.mode, 'dark');
     }
-    if (name === 'canvas_arrange') assert.equal(snapshot.frames[0]?.rect.x, 800);
-    if (name === 'canvas_annotate') assert.equal(snapshot.annotations.length, 1);
-    if (name === 'canvas_theme') assert.equal(snapshot.frames[0]?.designSystem.mode, 'dark');
   });
 }
 

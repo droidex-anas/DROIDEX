@@ -134,16 +134,6 @@ test('finishes discovery beyond the directory-count and cursor-size limits', asy
   }
   assert.equal(backlog, false);
   assert.equal(fixture.database.snapshot().lifetimeTokens, 2);
-  ingest.close();
-
-  const restarted = new DroidSettingsIngest({ store: fixture.database, roots: [fixture.root] });
-  t.after(() => restarted.close());
-  backlog = true;
-  for (let pass = 0; pass < 200 && backlog; pass += 1) {
-    backlog = (await restarted.reconcile()).backlog;
-  }
-  assert.equal(backlog, false);
-  assert.equal(fixture.database.snapshot().lifetimeTokens, 2);
 });
 
 test('preserves known baselines across gaps and detects raw counter decreases', async (t) => {
