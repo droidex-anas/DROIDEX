@@ -260,6 +260,10 @@
   border-radius: 8px;
   background: var(--bg);
 }
+.ob-segments[data-multiline] {
+  height: auto;
+  gap: 2px;
+}
 .ob-segment-pill {
   position: absolute;
   top: 2px;
@@ -278,14 +282,24 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  overflow: hidden;
+  padding: 0 8px;
   border-radius: 6px;
   color: var(--text-muted);
   white-space: nowrap;
   user-select: none;
-  transition: color 150ms ease-out;
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out;
+}
+.ob-segments[data-multiline] .ob-segment {
+  height: 28px;
 }
 .ob-segment[aria-checked='true'] {
   color: var(--text);
+}
+.ob-segments[data-multiline] .ob-segment[aria-checked='true'] {
+  background: var(--elevated);
 }
 .ob-segment:disabled {
   opacity: 0.4;

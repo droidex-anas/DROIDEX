@@ -23,8 +23,7 @@ export function Welcome({
         className="droid-rise mt-5 max-w-sm text-body-lg text-secondary"
         style={{ animationDelay: '80ms' }}
       >
-        One desktop for your coding agents. Run Droid, Claude Code and Codex side by side, each in
-        its own chats.
+        One desktop for your coding agents. Run them side by side, each in its own chats.
       </p>
       <div className="droid-rise mt-9 flex w-80 flex-col gap-2" style={{ animationDelay: '160ms' }}>
         <Button variant="primary" size="lg" data-primary className="w-full" onClick={onStart}>
@@ -42,16 +41,21 @@ export function Welcome({
         </Button>
       </div>
       <div
-        className="droid-rise mt-12 flex items-center gap-4 text-caption text-muted"
+        className="droid-rise mt-12 flex flex-col gap-2 text-caption"
         style={{ animationDelay: '240ms' }}
       >
-        <span>Works with</span>
-        {AGENTS.map((agent) => (
-          <span key={agent} className="flex items-center gap-1.5">
-            <ModelIcon provider={PROVIDER_MARKS[agent]} size={14} />
-            {PROVIDER_LABELS[agent]}
-          </span>
-        ))}
+        <span className="whitespace-nowrap text-quiet">Works with</span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted">
+          {AGENTS.map((agent) => (
+            <span
+              key={agent}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
+            >
+              <ModelIcon provider={PROVIDER_MARKS[agent]} size={14} />
+              {PROVIDER_LABELS[agent]}
+            </span>
+          ))}
+        </div>
       </div>
     </div>
   );

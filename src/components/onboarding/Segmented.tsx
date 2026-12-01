@@ -14,7 +14,21 @@ function arrowStep(key: string): number {
   return 0;
 }
 
-/** Equal segments with a pill that slides to the choice. Arrow keys move between enabled segments. */
+function gridTracks(count: number): number {
+  if (count === 4) return 2;
+  if (count % 3 === 0) return 3;
+  return 6;
+}
+
+// Rows of three stay balanced until a remainder of 1 or 2 would leave an empty
+// corner; pairing the final 2 or 4 options in halves fills the track evenly.
+function itemSpan(index: number, count: number): number | undefined {
+  if (count <= 4 || count % 3 === 0) return undefined;
+  const halfRowItems = count % 3 === 1 ? 4 : 2;
+  return index >= count - halfRowItems ? 3 : 2;
+}
+
+/** Equal segments with a pill that slides to the choice, wrapping into balanced rows past three. */
 export function Segmented<T extends string>({
   label,
   value,
@@ -27,6 +41,8 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
 }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const count = options.length;
+  const multiline = count > 3;
   const index = options.findIndex((option) => option.value === value);
   // With nothing picked, the first enabled segment holds the tab stop so the
   // group stays reachable from the keyboard.
@@ -37,7 +53,6 @@ export function Segmented<T extends string>({
     const step = arrowStep(event.key);
     if (step === 0) return;
     event.preventDefault();
-    const count = options.length;
     for (let k = 1; k < count; k++) {
       const next = (((focusIndex + step * k) % count) + count) % count;
       const option = options.at(next);
@@ -52,38 +67,43 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
+      data-multiline={multiline ? '' : undefined}
       className="ob-segments"
-      style={{ '--ob-count': options.length } as CSSProperties}
+      style={{ '--ob-count': multiline ? gridTracks(count) : count } as CSSProperties}
       onKeyDown={onKeyDown}
     >
-      {index >= 0 && (
+      {!multiline && index >= 0 && (
         <span
           className="ob-segment-pill"
           aria-hidden="true"
           style={{ '--ob-index': index } as CSSProperties}
         />
       )}
-      {options.map((option, i) => (
-        <button
-          key={option.value}
-          ref={(element) => {
-            buttons.current[i] = element;
-          }}
-          type="button"
-          role="radio"
-          aria-checked={i === index}
-          tabIndex={i === focusIndex ? 0 : -1}
-          disabled={option.disabledReason !== undefined}
-          title={option.disabledReason}
-          className="ob-segment text-label"
-          onClick={() => {
-            onChange(option.value);
-          }}
-        >
-          {option.icon}
-          {option.label}
-        </button>
-      ))}
+      {options.map((option, i) => {
+        const span = multiline ? itemSpan(i, count) : undefined;
+        return (
+          <button
+            key={option.value}
+            ref={(element) => {
+              buttons.current[i] = element;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={i === index}
+            tabIndex={i === focusIndex ? 0 : -1}
+            disabled={option.disabledReason !== undefined}
+            title={option.disabledReason}
+            className="ob-segment text-label"
+            style={span ? { gridColumn: `span ${String(span)}` } : undefined}
+            onClick={() => {
+              onChange(option.value);
+            }}
+          >
+            {option.icon}
+            <span className="truncate">{option.label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
