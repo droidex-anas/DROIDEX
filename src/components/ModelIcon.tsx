@@ -97,9 +97,7 @@ export function DroidProxyMark({ size = 14 }: { size?: number }) {
   );
 }
 
-const OPENCODE_SHADE_PATH = 'M180 240H60V120H180V240Z';
-
-// The harness marks as single paths, shared with artwork that rasterizes one.
+// Harness mark geometry, shared with artwork that rasterizes it.
 export const MARK_PATHS = {
   factory: {
     width: 67,
@@ -121,6 +119,10 @@ export const MARK_PATHS = {
     width: 240,
     height: 300,
     d: 'M180 60H60V240H180V60ZM240 300H0V0H240V300Z',
+    shade: {
+      d: 'M180 240H60V120H180V240Z',
+      opacity: { light: 0.2, dark: 0.28 },
+    },
   },
   openai: {
     width: 24,
@@ -188,15 +190,15 @@ export function ModelIcon({ provider, size = 18 }: { provider: Provider; size?: 
       <svg {...s} viewBox="0 0 240 300" className="shrink-0 text-primary" aria-hidden>
         <path
           fill="currentColor"
-          fillOpacity="0.2"
+          fillOpacity={MARK_PATHS.opencode.shade.opacity.light}
           className="dark:hidden"
-          d={OPENCODE_SHADE_PATH}
+          d={MARK_PATHS.opencode.shade.d}
         />
         <path
           fill="currentColor"
-          fillOpacity="0.28"
+          fillOpacity={MARK_PATHS.opencode.shade.opacity.dark}
           className="hidden dark:inline"
-          d={OPENCODE_SHADE_PATH}
+          d={MARK_PATHS.opencode.shade.d}
         />
         <path fill="currentColor" fillRule="nonzero" d={MARK_PATHS.opencode.d} />
       </svg>

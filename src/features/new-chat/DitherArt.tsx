@@ -34,9 +34,11 @@ function alphaChannel(context: CanvasRenderingContext2D, grid: ArtGrid): Float32
 
 // The harness mark, oversized and tilted into the lower right, blurred a
 // little for the body and a lot for the halo around it.
-function rasterizeMark(provider: ProviderKind, grid: ArtGrid): ArtSamples {
+function rasterizeMark(provider: ProviderKind, grid: ArtGrid, dark: boolean): ArtSamples {
   const mark = MARK_PATHS[PROVIDER_MARKS[provider]];
   const path = new Path2D(mark.d);
+  const shade = 'shade' in mark ? new Path2D(mark.shade.d) : undefined;
+  const shadeOpacity = 'shade' in mark ? mark.shade.opacity[dark ? 'dark' : 'light'] : 1;
   const draw = (blurCells: number) => {
     const context = scratchContext(grid);
     const scale = (grid.rows * 1.1) / Math.max(mark.width, mark.height);
@@ -45,6 +47,11 @@ function rasterizeMark(provider: ProviderKind, grid: ArtGrid): ArtSamples {
     context.rotate(-0.22);
     context.scale(scale, scale);
     context.translate(-mark.width / 2, -mark.height / 2);
+    if (shade) {
+      context.globalAlpha = shadeOpacity;
+      context.fill(shade);
+      context.globalAlpha = 1;
+    }
     context.fill(path);
     return alphaChannel(context, grid);
   };
@@ -77,11 +84,12 @@ async function renderPixels(
   grid: ArtGrid,
 ): Promise<Uint8ClampedArray<ArrayBuffer>> {
   const palette = artPalette(HARNESS_ART_COLORS[provider], canvasColor);
+  const dark = isDarkCanvas(canvasColor);
   if (source.kind === 'image') {
     const brightness = await imageBrightness(source.url, grid);
-    return ditherField(imageField(brightness, grid, isDarkCanvas(canvasColor)), grid, palette);
+    return ditherField(imageField(brightness, grid, dark), grid, palette);
   }
-  const samples = source.preset === 'rotor' ? rasterizeMark(provider, grid) : {};
+  const samples = source.preset === 'rotor' ? rasterizeMark(provider, grid, dark) : {};
   return ditherField(artField(source.preset, grid, samples), grid, palette);
 }
 
