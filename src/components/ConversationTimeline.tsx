@@ -147,13 +147,15 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   }, [scrollRef, viewportLayoutRef]);
 
   // Keep the "you are here" tick inside the rail's own scroller, except while
-  // the pointer is inside the rail: auto-revealing then would move ticks out
-  // from under the cursor. Leaving the rail reveals the current prompt once.
+  // the pointer is inside the rail or its preview card is open: auto-revealing
+  // then would move ticks out from under the cursor and scroll the hovered
+  // tick — and its card — away. Once both close, the current prompt reveals.
+  const isPreviewHeld = previewTarget !== null;
   useEffect(() => {
-    if (!activeId || isRailHovered) return;
+    if (!activeId || isRailHovered || isPreviewHeld) return;
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     revealTick(railRef.current, activeId, prefersReducedMotion ? 'auto' : 'smooth');
-  }, [activeId, anchors, isRailHovered]);
+  }, [activeId, anchors, isRailHovered, isPreviewHeld]);
 
   useEffect(
     () => () => {

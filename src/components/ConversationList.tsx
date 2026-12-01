@@ -11,6 +11,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 
 import type { FeedItem } from './chatFeed';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
+import { jumpSettlementAction } from './conversationJumpSettlement';
 import {
   updateConversationRowLookup,
   type ConversationRowLookup,
@@ -68,12 +69,76 @@ export function ConversationList({
   const onResizeRef = useRef(onResize);
   onResizeRef.current = onResize;
   const totalSizeRef = useRef<number | null>(null);
+  // The row a piano-rail jump is settling onto, keyed so a prepend cannot
+  // re-point it at the wrong row. Cleared by genuine user input, by jumping to
+  // the latest output, or when the conversation no longer holds the row.
+  const jumpTargetKeyRef = useRef<string | null>(null);
 
   const getScrollElement = useCallback((): HTMLElement | null => {
     if (scrollElementRef?.current) return scrollElementRef.current;
     const host = hostRef.current;
     return host ? nearestOverflowParent(host) : null;
   }, [scrollElementRef]);
+
+  const virtualizerInstanceRef = useRef<{
+    scrollToIndex: (index: number, options: { align: 'start' }) => void;
+  } | null>(null);
+  // Re-align the jump target while row measurements refine. Correcting writes
+  // the scroller directly, so the resulting scroll event re-enters the
+  // virtualizer and the next check measures the row's real position again.
+  const settleJump = useCallback(() => {
+    const key = jumpTargetKeyRef.current;
+    if (key === null) return;
+    const scroll = getScrollElement();
+    const list = listElRef.current;
+    if (!scroll || !list) return;
+    const index = lookupRef.current && findConversationRowIndex(lookupRef.current, key);
+    const row =
+      index != null ? list.querySelector<HTMLElement>(`[data-index="${String(index)}"]`) : null;
+    const action = jumpSettlementAction({
+      targetIndex: index ?? null,
+      targetMounted: row !== null,
+      rowViewportDeltaPx: row
+        ? row.getBoundingClientRect().top - scroll.getBoundingClientRect().top
+        : null,
+      distanceFromEndPx: scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight,
+      pinThresholdPx: CONVERSATION_LIST_PIN_THRESHOLD_PX,
+    });
+    if (action.type === 'yield') {
+      jumpTargetKeyRef.current = null;
+    } else if (action.type === 'rescroll' && index != null) {
+      virtualizerInstanceRef.current?.scrollToIndex(index, { align: 'start' });
+    } else if (action.type === 'correct') {
+      scroll.scrollTop += action.deltaPx;
+    }
+  }, [getScrollElement]);
+  const settleJumpRef = useRef(settleJump);
+  settleJumpRef.current = settleJump;
+
+  // Any genuine input scrolling the feed yields jump ownership at once, so
+  // the settlement never fights the reader.
+  useLayoutEffect(() => {
+    const scroll = getScrollElement();
+    if (!scroll) return undefined;
+    const yieldJump = () => {
+      jumpTargetKeyRef.current = null;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
+        yieldJump();
+      }
+    };
+    scroll.addEventListener('wheel', yieldJump, { passive: true });
+    scroll.addEventListener('pointerdown', yieldJump);
+    scroll.addEventListener('touchstart', yieldJump, { passive: true });
+    scroll.addEventListener('keydown', onKeyDown);
+    return () => {
+      scroll.removeEventListener('wheel', yieldJump);
+      scroll.removeEventListener('pointerdown', yieldJump);
+      scroll.removeEventListener('touchstart', yieldJump);
+      scroll.removeEventListener('keydown', onKeyDown);
+    };
+  }, [getScrollElement]);
 
   useLayoutEffect(() => {
     lookupRef.current = updateConversationRowLookup(
@@ -111,6 +176,7 @@ export function ConversationList({
     directDomUpdates: true,
     onChange: (instance) => {
       onMountedRowsChangeRef.current?.(instance.getVirtualIndexes().length);
+      settleJumpRef.current();
       const totalSize = instance.getTotalSize();
       if (totalSize === totalSizeRef.current) return;
       totalSizeRef.current = totalSize;
@@ -118,6 +184,7 @@ export function ConversationList({
     },
   });
 
+  virtualizerInstanceRef.current = virtualizer;
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = shouldAdjustConversationRowOnSizeChange;
 
   const syncScrollMargin = useConversationListLayout(
@@ -172,6 +239,7 @@ export function ConversationList({
       scrollToRow(rowId: string) {
         const index = lookupRef.current && findConversationRowIndex(lookupRef.current, rowId);
         if (index == null) return;
+        jumpTargetKeyRef.current = rowId;
         virtualizer.scrollToIndex(index, { align: 'start' });
       },
     }),
