@@ -108,6 +108,7 @@ export interface StartedLocalMcpResources {
   servers: LocalMcpResource[];
   configs: McpServerConfig[];
   inAppServers?: SdkMcpServer[];
+  ownedMcpServerNames?: readonly string[];
 }
 export interface SessionPrompt {
   text: string;
@@ -642,6 +643,7 @@ export class SessionLifecycle {
           ? { modelId: d.providerDefaultModelId?.(kind) }
           : {}),
         mcpServers: mcp.configs,
+        ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
       });
       pendingSession = providerSession;
       requireCurrentResume();

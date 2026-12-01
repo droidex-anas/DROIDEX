@@ -44,6 +44,7 @@ export class OpenCodeSession implements ProviderSession {
   private closePromise?: Promise<void>;
   private mcpRelease?: Promise<void>;
   private mcpStart?: ReturnType<typeof startOpenCodeMcp>;
+  private ownedServerAliases: ReadonlyMap<string, string> = new Map();
   private currentAutonomy: Autonomy;
   private interactionMode: SessionInteractionMode;
   private selectedReasoningEffort?: string;
@@ -71,7 +72,11 @@ export class OpenCodeSession implements ProviderSession {
           request,
           input.interactions,
           this.permissionAbort.signal,
-          { autonomy: this.currentAutonomy, interactionMode: this.interactionMode },
+          {
+            autonomy: this.currentAutonomy,
+            interactionMode: this.interactionMode,
+            ownedServerAliases: this.ownedServerAliases,
+          },
         );
       },
       elicitation: (request) => {
@@ -128,8 +133,11 @@ export class OpenCodeSession implements ProviderSession {
         this.input.mcpServers ?? [],
         this.input.inAppMcpServers ?? [],
         this.capabilities?.mcpCapabilities,
+        this.input.ownedMcpServerNames ?? [],
       );
-      const mcpServers = await this.mcpStart;
+      const startedMcp = await this.mcpStart;
+      this.ownedServerAliases = startedMcp.ownedServerAliases;
+      const mcpServers = startedMcp.servers;
       this.requireOpen();
       const cwd = this.input.cwd ?? homedir();
       if (resumeId) {

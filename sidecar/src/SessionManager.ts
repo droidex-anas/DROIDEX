@@ -1818,9 +1818,11 @@ export class SessionManager {
       workspace !== undefined && workspace.length > 0 ? workspace : undefined,
     );
     const configs: StartedLocalMcpResources['configs'] = [...configured];
+    const ownedMcpServerNames: string[] = [];
     try {
       for (const server of servers) {
         const config = await server.start();
+        ownedMcpServerNames.push(config.name);
         const collision = configs.find(
           (candidate) =>
             normalizeMcpServerName(candidate.name) === normalizeMcpServerName(config.name),
@@ -1836,7 +1838,7 @@ export class SessionManager {
         }
         configs.push(config);
       }
-      return { servers, configs };
+      return { servers, configs, ownedMcpServerNames };
     } catch (err) {
       await Promise.all(servers.map((server) => server.close().catch(ignoreError)));
       throw err;

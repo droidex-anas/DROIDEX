@@ -17,20 +17,15 @@ import { nextInteractionRequestId, type ProviderInteractions } from '../interact
 import { openCodeToolName } from './opencodeEvents.js';
 import { isOpenCodeProvider } from './opencodeKind.js';
 
-const DROIDEX_MCP_SERVER_NAMES = [
-  'droidex-canvas',
-  'droidex-browser',
-  'droidex-sessions',
-  'droidex-automations',
-] as const;
-
 function directMcpTool(
   toolCall: RequestPermissionRequest['toolCall'],
+  ownedServerAliases: ReadonlyMap<string, string> | undefined,
 ): { serverName: string; toolName: string } | undefined {
+  if (!ownedServerAliases) return undefined;
   for (const candidate of [toolCall.name, toolCall.title]) {
     if (typeof candidate !== 'string') continue;
-    for (const serverName of DROIDEX_MCP_SERVER_NAMES) {
-      const prefix = `${serverName}_`;
+    for (const [alias, serverName] of ownedServerAliases) {
+      const prefix = `${alias}_`;
       if (candidate.startsWith(prefix) && candidate.length > prefix.length)
         return { serverName, toolName: candidate.slice(prefix.length) };
     }
@@ -55,7 +50,11 @@ export async function openCodePermission(
   request: RequestPermissionRequest,
   interactions: ProviderInteractions,
   signal: AbortSignal,
-  control: { autonomy: Autonomy; interactionMode: SessionInteractionMode },
+  control: {
+    autonomy: Autonomy;
+    interactionMode: SessionInteractionMode;
+    ownedServerAliases?: ReadonlyMap<string, string>;
+  },
 ): Promise<RequestPermissionResponse> {
   const cancelled: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } };
   const isCancelled = () => signal.aborted || !interactions.isActive();
@@ -67,7 +66,7 @@ export async function openCodePermission(
     return rejectedPermission(request.options);
   const kind = permissionKind(request.toolCall.kind);
   const toolSignature = signature(request.toolCall);
-  const mcpTool = directMcpTool(request.toolCall);
+  const mcpTool = directMcpTool(request.toolCall, control.ownedServerAliases);
   const outcome = autonomyAllows(kind, control.autonomy)
     ? 'proceed_once'
     : await interactions.requestApproval({
