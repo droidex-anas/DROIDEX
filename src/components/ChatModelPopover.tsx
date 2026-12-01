@@ -38,7 +38,9 @@ export default function ChatModelPopover({ appSessionId }: { appSessionId: strin
   // ↑/↓ walk the filtered list from the search field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (filterOpen || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      if (e.defaultPrevented || filterOpen || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) {
+        return;
+      }
       e.preventDefault();
       const next = stepModel(models, selectedRowId, e.key === 'ArrowDown');
       if (next) updateModel(next);
