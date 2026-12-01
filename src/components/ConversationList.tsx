@@ -27,6 +27,7 @@ import {
 } from './conversationListState';
 import { useConversationDragSelection } from './useConversationDragSelection';
 import { useConversationListLayout } from './useConversationListLayout';
+import { useConversationVirtualItemKey } from './useConversationVirtualItemKey';
 
 export interface ConversationListHandle {
   scrollToRow: (rowId: string) => void;
@@ -155,6 +156,7 @@ export function ConversationList({
   const getItemKey = useCallback((index: number) => {
     return itemsRef.current[index]?.key ?? index;
   }, []);
+  const getVirtualItemKey = useConversationVirtualItemKey(items);
 
   const rangeExtractor = useConversationDragSelection(
     listElRef,
@@ -170,7 +172,7 @@ export function ConversationList({
     estimateSize: () => CONVERSATION_LIST_ESTIMATE_PX,
     overscan: CONVERSATION_LIST_OVERSCAN,
     gap: CONVERSATION_LIST_GAP_PX,
-    getItemKey,
+    getItemKey: getVirtualItemKey,
     scrollMargin,
     initialRect: CONVERSATION_LIST_INITIAL_RECT,
     initialOffset: initialScrollOffset ?? estimatedListEndOffset(items.length),

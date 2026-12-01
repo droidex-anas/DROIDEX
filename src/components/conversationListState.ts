@@ -12,6 +12,18 @@ export const CONVERSATION_LIST_WIDTH_SETTLE_MS = 240;
 // Pre-measure guess so the first window exists before the scroller is observed; a wrong size only changes overscan until measure.
 export const CONVERSATION_LIST_INITIAL_RECT = { width: 720, height: 900 } as const;
 
+export function sameConversationItemKeys(
+  previous: readonly FeedItem[],
+  next: readonly FeedItem[],
+): boolean {
+  if (previous === next) return true;
+  if (previous.length !== next.length) return false;
+  for (let index = 0; index < next.length; index += 1) {
+    if (previous[index].key !== next[index].key) return false;
+  }
+  return true;
+}
+
 export interface ConversationRowLookup {
   items: readonly FeedItem[];
   byMountKey: Map<string, number>;

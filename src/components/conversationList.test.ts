@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 
 import { MessageFeed } from './MessageFeed';
 import type { FeedItem } from './chatFeed';
+import { useConversationVirtualItemKey } from './useConversationVirtualItemKey';
 import {
   updateConversationRowLookup,
   findConversationRowIndex,
@@ -243,6 +246,94 @@ test('a prompt sent moments ago animates once even when the projection rebuilt i
   assert.equal(shouldAnimateFeedRow(prompt('user:chat:0:text', 500), none, entered, now), false);
   entered.add('local-1');
   assert.equal(shouldAnimateFeedRow(sent, none, entered, now), false);
+});
+
+test('same-length feed key reorders invalidate virtual measurements without rebuilding streamed rows', async (t) => {
+  const document = {
+    nodeType: 9,
+    activeElement: null,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const window = { document, HTMLIFrameElement: class {} };
+  const container = {
+    nodeType: 1,
+    tagName: 'DIV',
+    ownerDocument: document,
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    addEventListener() {},
+    removeEventListener() {},
+    textContent: '',
+  };
+
+  let keyFn!: (index: number) => string | number | bigint;
+  let virtualizer!: Virtualizer<HTMLElement, Element>;
+  function Harness({ items }: { items: readonly FeedItem[] }) {
+    const getVirtualItemKey = useConversationVirtualItemKey(items);
+    keyFn = getVirtualItemKey;
+    virtualizer = useVirtualizer({
+      count: items.length,
+      getScrollElement: () => null,
+      estimateSize: () => 96,
+      overscan: 0,
+      gap: 16,
+      getItemKey: getVirtualItemKey,
+      initialRect: { width: 720, height: 900 },
+      directDomUpdates: true,
+      useFlushSync: false,
+    });
+    return null;
+  }
+
+  const root = createRoot(container as unknown as HTMLElement);
+  t.after(async () => {
+    await act(async () => root.unmount());
+  });
+  for (const [key, value] of Object.entries({ window, document, IS_REACT_ACT_ENVIRONMENT: true })) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    t.after(() => {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  const render = async (items: readonly FeedItem[]) => {
+    await act(async () => root.render(createElement(Harness, { items })));
+  };
+  const virtualRows = () =>
+    virtualizer.getVirtualItems().map((row) => ({ key: row.key, start: row.start, end: row.end }));
+
+  const user = messageItem('u1', 'user');
+  const spawn = messageItem('spawn');
+  const thinking = messageItem('thinking');
+  const reply = messageItem('reply');
+  await render([user, spawn, thinking, reply]);
+  // Real rows are virtualized before they are measured; initialize the same cache.
+  virtualRows();
+  await act(async () => {
+    for (const [index, size] of [30, 86, 40, 130].entries()) virtualizer.resizeItem(index, size);
+  });
+  const initialKeyFn = keyFn;
+  assert.deepEqual(virtualRows(), [
+    { key: 'u1', start: 0, end: 30 },
+    { key: 'spawn', start: 46, end: 132 },
+    { key: 'thinking', start: 148, end: 188 },
+    { key: 'reply', start: 204, end: 334 },
+  ]);
+
+  const streamedReply = { ...reply, event: { ...reply.event, text: 'reply continued' } };
+  await render([user, spawn, thinking, streamedReply]);
+  assert.equal(keyFn, initialKeyFn, 'content-only streaming must not rebuild measurements');
+
+  const worked = messageItem('worked');
+  await render([user, worked, spawn, reply]);
+  assert.notEqual(keyFn, initialKeyFn, 'a same-length key reorder must invalidate measurements');
+  assert.deepEqual(virtualRows(), [
+    { key: 'u1', start: 0, end: 30 },
+    { key: 'worked', start: 46, end: 142 },
+    { key: 'spawn', start: 158, end: 244 },
+    { key: 'reply', start: 260, end: 390 },
+  ]);
 });
 
 test('MessageFeed mounts a bounded window for a long synthetic history', () => {

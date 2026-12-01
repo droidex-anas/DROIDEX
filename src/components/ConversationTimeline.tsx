@@ -6,11 +6,8 @@ import type { ConversationAnchor } from './chatFeedTurns';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
 import { activeTimelineAnchorId } from '../hooks/useConversationTimeline';
 import { cn } from './ui/cn';
-import { pushEscapeLayer } from './ui/escapeStack';
 import { usePopoverPosition } from './ui/usePopoverPosition';
-
-// Moving from a tick onto its preview card crosses a small gap.
-const PREVIEW_HIDE_DELAY_MS = 100;
+import { useTimelinePreview } from './useTimelinePreview';
 
 // The rail lives in the space left of the transcript text. A roomy gutter gets
 // the full rail; a tight one gets shorter ticks that never reach the text, even
@@ -71,23 +68,26 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   onJumpToAnchor: (id: string) => void;
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [previewTarget, setPreviewTarget] = useState<{
-    id: string;
-    tick: HTMLElement;
-  } | null>(null);
   const [isRailHovered, setIsRailHovered] = useState(false);
   // The focused tick, which holds the rail's tab stop while focus is inside it.
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const railSize = railSizeFor(useTranscriptGutter(scrollRef));
   const railRef = useRef<HTMLDivElement | null>(null);
-  const hideTimerRef = useRef<number | undefined>(undefined);
-  // Hover truth for the preview card, kept outside state because the close
-  // timer reads it after the crossing events have all settled.
-  const previewCardHoveredRef = useRef(false);
   // The prompt a jump is scrolling to, until its virtual row reaches the viewport.
   const jumpTargetRef = useRef<string | null>(null);
   const anchorsRef = useRef(anchors);
   const updateActiveRef = useRef<() => void>(() => undefined);
+  const {
+    closePreview,
+    hidePreviewSoon,
+    isPreviewOpen,
+    keepPreview,
+    leavePreview,
+    preview,
+    previewIndex,
+    previewTarget,
+    showPreview,
+  } = useTimelinePreview(anchors);
 
   useEffect(() => {
     anchorsRef.current = anchors;
@@ -153,64 +153,26 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   // the pointer is inside the rail or its preview card is open: auto-revealing
   // then would move ticks out from under the cursor and scroll the hovered
   // tick — and its card — away. Once both close, the current prompt reveals.
-  const isPreviewHeld = previewTarget !== null;
+  const isPreviewHeld = isPreviewOpen;
   useEffect(() => {
     if (!activeId || isRailHovered || isPreviewHeld) return;
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     revealTick(railRef.current, activeId, prefersReducedMotion ? 'auto' : 'smooth');
   }, [activeId, anchors, isRailHovered, isPreviewHeld]);
 
-  useEffect(
-    () => () => {
-      window.clearTimeout(hideTimerRef.current);
-    },
-    [],
-  );
-
-  const previewIndex = previewTarget
-    ? anchors.findIndex((anchor) => anchor.id === previewTarget.id)
-    : -1;
-  const preview = previewIndex >= 0 ? anchors[previewIndex] : undefined;
   const previewTick = previewTarget?.tick ?? null;
   const previewAnchorRef = useMemo(() => ({ current: previewTick }), [previewTick]);
-  const isPreviewOpen = preview !== undefined;
+  const isRailVisible = anchors.length >= 2 && railSize !== 'hidden';
   useEffect(() => {
-    if (!isPreviewOpen) return undefined;
-    return pushEscapeLayer(() => {
-      setPreviewTarget(null);
-    });
-  }, [isPreviewOpen]);
+    if (!isRailVisible) closePreview();
+  }, [closePreview, isRailVisible]);
 
-  if (anchors.length < 2 || railSize === 'hidden') return null;
+  if (!isRailVisible) return null;
 
   const jump = (id: string) => {
     jumpTargetRef.current = id;
     setActiveId(id);
     onJumpToAnchor(id);
-  };
-  const showPreview = (tick: HTMLElement, id: string) => {
-    window.clearTimeout(hideTimerRef.current);
-    setPreviewTarget((current) =>
-      current?.id === id && current.tick === tick ? current : { id, tick },
-    );
-  };
-  const hidePreviewSoon = () => {
-    window.clearTimeout(hideTimerRef.current);
-    hideTimerRef.current = window.setTimeout(() => {
-      // Crossing onto the card interleaves leave and enter across the pointer
-      // and mouse streams, so the timer can outlive the entering handler; only
-      // close when the pointer truly left both surfaces.
-      if (previewCardHoveredRef.current) return;
-      setPreviewTarget(null);
-    }, PREVIEW_HIDE_DELAY_MS);
-  };
-  const keepPreview = () => {
-    previewCardHoveredRef.current = true;
-    window.clearTimeout(hideTimerRef.current);
-  };
-  const leavePreview = () => {
-    previewCardHoveredRef.current = false;
-    hidePreviewSoon();
   };
 
   // Roving focus: one tick is in the tab order, the arrows walk the rest. The
@@ -313,9 +275,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
           onPointerLeave={leavePreview}
           onMouseEnter={keepPreview}
           onMouseLeave={leavePreview}
-          onAnchorHidden={() => {
-            setPreviewTarget(null);
-          }}
+          onAnchorHidden={closePreview}
           onJump={() => {
             jump(preview.id);
           }}

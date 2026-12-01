@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import {
   activeTimelineAnchorId,
   projectTimelineAnchors,
@@ -27,6 +29,98 @@ function message(
   };
   return { type: 'message', key: id, event };
 }
+
+test('Escape resets card hover truth so the next preview can close after both surfaces are left', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const document = {
+    nodeType: 9,
+    activeElement: null,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const keydownListeners = new Set<EventListener>();
+  const window = {
+    document,
+    HTMLIFrameElement: class {},
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+    addEventListener(type: string, listener: EventListener) {
+      if (type === 'keydown') keydownListeners.add(listener);
+    },
+    removeEventListener(type: string, listener: EventListener) {
+      if (type === 'keydown') keydownListeners.delete(listener);
+    },
+  };
+  const container = {
+    nodeType: 1,
+    tagName: 'DIV',
+    ownerDocument: document,
+    namespaceURI: 'http://www.w3.org/1999/xhtml',
+    addEventListener() {},
+    removeEventListener() {},
+    textContent: '',
+  };
+  const pressEscape = () => {
+    const event = {
+      key: 'Escape',
+      preventDefault() {},
+      stopImmediatePropagation() {},
+    } as unknown as Event;
+    for (const listener of keydownListeners) listener(event);
+  };
+
+  const root = createRoot(container as unknown as HTMLElement);
+  t.after(async () => {
+    await act(async () => root.unmount());
+  });
+  for (const [key, value] of Object.entries({ window, document, IS_REACT_ACT_ENVIRONMENT: true })) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    t.after(() => {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+
+  const { useTimelinePreview } = await import('./useTimelinePreview');
+  const anchors = [
+    { id: 'prompt-1', label: 'First question' },
+    { id: 'prompt-2', label: 'Second question' },
+  ];
+  let preview!: ReturnType<typeof useTimelinePreview>;
+  function Harness() {
+    preview = useTimelinePreview(anchors);
+    return null;
+  }
+  await act(async () => root.render(createElement(Harness)));
+  const firstTick = {} as unknown as HTMLElement;
+  const secondTick = {} as unknown as HTMLElement;
+
+  await act(async () => preview.showPreview(firstTick, 'prompt-1'));
+  await act(async () => preview.keepPreview());
+  assert.equal(preview.previewTarget?.id, 'prompt-1');
+  await act(async () => pressEscape());
+  assert.equal(preview.previewTarget, null);
+
+  await act(async () => preview.showPreview(secondTick, 'prompt-2'));
+  await act(async () => preview.hidePreviewSoon());
+  await act(async () => t.mock.timers.tick(100));
+  assert.equal(
+    preview.previewTarget,
+    null,
+    'the old card hover must not keep the next preview open after both surfaces are left',
+  );
+  assert.equal(preview.isPreviewOpen, false, 'the rail reveal hold is released');
+
+  await act(async () => preview.showPreview(secondTick, 'prompt-2'));
+  await act(async () => preview.keepPreview());
+  await act(async () => preview.hidePreviewSoon());
+  await act(async () => t.mock.timers.tick(100));
+  assert.equal(preview.previewTarget?.id, 'prompt-2', 'a genuinely hovered card remains open');
+  await act(async () => preview.leavePreview());
+  await act(async () => t.mock.timers.tick(100));
+  assert.equal(preview.previewTarget, null);
+});
 
 test('timeline capacity blocks survive conversation switches', () => {
   let blocked = rememberTimelineCapacityBlock(new Set(), 'app-1:primary', true);
