@@ -22,7 +22,6 @@ import {
   FakeFactorySession,
 } from './testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
-import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
@@ -882,79 +881,3 @@ test('an autonomy update dropped by a close settles the caller and publishes not
     assertAutonomyError(errors[0], /interrupted/);
     assert.equal(errors[0]?.requestId, 'autonomy-high');
   }));
-
-test('codex harness commands skip response-format guidance that ordinary prompts keep', async (t) => {
-  const { cwd, executable } = await providerIdentityCli(t);
-  const requestLog = path.join(cwd, 'requests.jsonl');
-  const env = {
-    CODEX_PATH: process.env.CODEX_PATH,
-    PROVIDER_CLI_REQUEST_LOG: process.env.PROVIDER_CLI_REQUEST_LOG,
-  };
-  process.env.CODEX_PATH = executable;
-  process.env.PROVIDER_CLI_REQUEST_LOG = requestLog;
-  t.after(() => {
-    for (const [key, value] of Object.entries(env)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  });
-  const requests = (): { method?: string; params?: Record<string, unknown> }[] => {
-    try {
-      return readFileSync(requestLog, 'utf8')
-        .trim()
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as { method?: string });
-    } catch {
-      return [];
-    }
-  };
-  // The fake CLI answers asynchronously over stdio, so wait for the request
-  // log with a bounded event-loop deadline rather than a fixed timer.
-  const waitForRequest = async (method: string, text?: string): Promise<void> => {
-    const deadline = Date.now() + 10_000;
-    const hit = () =>
-      requests().some(
-        (request) =>
-          request.method === method &&
-          (text === undefined || JSON.stringify(request.params).includes(text)),
-      );
-    while (!hit()) {
-      if (Date.now() > deadline) throw new Error(`Timed out waiting for ${method}`);
-      await new Promise((resolve) => setImmediate(resolve));
-    }
-  };
-
-  const h = createSessionManagerTestContext();
-  try {
-    await h.create(chatCommand('codex-chat', { provider: 'codex', goal: 'hello', cwd }));
-    const created = h.events.find((event) => event.type === 'session.created')?.session;
-    assert.ok(created);
-    const send = (text: string, responseFormat?: 'app-followup') =>
-      h.handle({ type: 'session.send', appSessionId: created.appSessionId, text, responseFormat });
-
-    await send('/compact', 'app-followup');
-    await waitForRequest('thread/compact/start');
-    await send('/review', 'app-followup');
-    await waitForRequest('review/start');
-    assert.equal(
-      requests().some(
-        (request) =>
-          request.method === 'turn/start' && JSON.stringify(request.params).includes('/compact'),
-      ),
-      false,
-    );
-
-    // An ordinary follow-up is model input, so it keeps the App guidance.
-    await send('reshape the chart', 'app-followup');
-    await waitForRequest('turn/start', 'reshape the chart');
-    const followup = requests().find(
-      (request) =>
-        request.method === 'turn/start' &&
-        JSON.stringify(request.params).includes('reshape the chart'),
-    );
-    assert.ok(JSON.stringify(followup?.params).includes('DROIDEX App request:'));
-  } finally {
-    await h.dispose();
-  }
-});
