@@ -30,6 +30,9 @@ import { useConversationListLayout } from './useConversationListLayout';
 
 export interface ConversationListHandle {
   scrollToRow: (rowId: string) => void;
+  /** Yields jump settlement synchronously; jumping to the latest output must
+      not race a re-scroll back to the jump target while it leaves the feed. */
+  cancelScrollToRow: () => void;
 }
 
 interface ConversationListProps {
@@ -241,6 +244,9 @@ export function ConversationList({
         if (index == null) return;
         jumpTargetKeyRef.current = rowId;
         virtualizer.scrollToIndex(index, { align: 'start' });
+      },
+      cancelScrollToRow() {
+        jumpTargetKeyRef.current = null;
       },
     }),
     [virtualizer],

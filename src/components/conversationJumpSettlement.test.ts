@@ -70,3 +70,31 @@ test('a target missing from the conversation yields ownership', () => {
     { type: 'yield' },
   );
 });
+
+test('a cancelled settlement never corrects or rescrolls, even mid-feed', () => {
+  // Jumping to the latest output clears ownership synchronously, so the
+  // settle pass resolves no target and yields instead of rescrolling back
+  // to the jump row while the scroller is still travelling to the end.
+  assert.deepEqual(
+    jumpSettlementAction({
+      targetIndex: null,
+      targetMounted: false,
+      rowViewportDeltaPx: null,
+      distanceFromEndPx: 900,
+      pinThresholdPx: PIN,
+    }),
+    { type: 'yield' },
+  );
+  // An uncancelled target mid-travel still rescrolls: end-yield alone cannot
+  // cover the jump, which is why latest-navigation cancels explicitly.
+  assert.deepEqual(
+    jumpSettlementAction({
+      targetIndex: 95,
+      targetMounted: false,
+      rowViewportDeltaPx: null,
+      distanceFromEndPx: 900,
+      pinThresholdPx: PIN,
+    }),
+    { type: 'rescroll' },
+  );
+});

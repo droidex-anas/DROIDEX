@@ -241,8 +241,14 @@ export default function ComposerMenu({
       );
     };
     measure();
+    // Typing a multiline draft grows the anchor while the menu stays open;
+    // the placement and height cap must follow it, not just window resizes.
+    const anchor = panelRef.current?.parentElement;
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    if (anchor) observer?.observe(anchor);
     window.addEventListener('resize', measure);
     return () => {
+      observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
   }, [open, entries.length]);

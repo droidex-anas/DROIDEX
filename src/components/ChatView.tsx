@@ -836,7 +836,10 @@ export default function ChatView({
           </div>
           <JumpToLatest
             visible={isAwayFromLatest}
-            onJump={jumpToLatest}
+            onJump={() => {
+              conversationListRef.current?.cancelScrollToRow();
+              jumpToLatest();
+            }}
             {...(rightInset ? { rightInsetPx: 312 } : {})}
           />
         </TranscriptReachHost>
