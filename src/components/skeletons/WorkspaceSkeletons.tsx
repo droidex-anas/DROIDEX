@@ -130,12 +130,21 @@ export function SettingsPanelSkeleton() {
   );
 }
 
-export function CommandPaletteSkeleton() {
+export function CommandPaletteSkeleton({
+  label = 'Loading command palette',
+  onBackdropClick,
+}: {
+  label?: string;
+  onBackdropClick?: () => void;
+} = {}) {
   return (
     <div
       role="status"
-      aria-label="Loading command palette"
+      aria-label={label}
       className="fixed inset-0 z-dialog flex items-center justify-center bg-bg/60 p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onBackdropClick?.();
+      }}
     >
       <div className="w-full max-w-palette rounded-2xl bg-raised p-4 shadow-lg">
         <SkeletonLine width="100%" height="h-10" />

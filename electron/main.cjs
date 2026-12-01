@@ -40,9 +40,7 @@ const { createCanvasImageSave } = require('./canvasImageSave.cjs');
 const { createSidecarSupervisor } = require('./sidecar.cjs');
 const { installAppQuit } = require('./appQuit.cjs');
 const { installApplicationMenu } = require('./applicationMenu.cjs');
-const { autoUpdater } = require('electron-updater');
 const { createAppUpdater } = require('./appUpdater.cjs');
-const Sentry = require('@sentry/electron/main');
 const { createDiagnostics } = require('./diagnostics.cjs');
 const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 const { createRemoteAccess } = require('./remoteAccess.cjs');
@@ -123,7 +121,7 @@ const performanceMetrics = createPerformanceMetricsCollector({
 const filesRootAccess = createRootAccessRegistry();
 const diagnostics = createDiagnostics({
   app,
-  sentry: Sentry,
+  loadSentry: () => require('@sentry/electron/main'),
   dsn: buildMetadata.sentryDsn,
   logError: (message, error) => console.error('[diagnostics] %s:', message, error),
 });
@@ -155,7 +153,7 @@ sidecarSupervisor.subscribe((status) => {
 });
 const appUpdater = createAppUpdater({
   app,
-  autoUpdater,
+  loadAutoUpdater: () => require('electron-updater').autoUpdater,
   installMode: buildMetadata.updateInstallMode,
   sparkleFeedUrl: buildMetadata.sparkleFeedUrl,
   sparkleUpdater: () => require('@droidex/sparkle-updater'),

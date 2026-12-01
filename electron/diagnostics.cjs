@@ -2,12 +2,6 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const {
-  createEventEnvelope,
-  dsnFromString,
-  getEnvelopeEndpointWithUrlEncodedAuth,
-  serializeEnvelope,
-} = require('@sentry/core');
 const { loadBooleanPreference, saveBooleanPreference } = require('./preferenceFile.cjs');
 
 const FEEDBACK_CATEGORIES = new Set(['bug', 'bad_result', 'good_result', 'safety', 'other']);
@@ -28,17 +22,24 @@ const MANUAL_FEEDBACK_TAGS = new Set([
 ]);
 
 function createDiagnostics(options) {
-  const sentry = options.sentry;
   const dsn = options.dsn || '';
+  let sentry = options.sentry ?? null;
   let identityPromise = null;
   let isInitialized = false;
+
+  // The Electron Sentry SDK is a large cold require and is only useful in
+  // builds with a DSN whose owner has automatic diagnostics enabled.
+  function sentryClient() {
+    if (!sentry) sentry = options.loadSentry();
+    return sentry;
+  }
 
   async function initialize() {
     if (!dsn || isInitialized) return isInitialized;
     try {
       if (!(await automaticDiagnosticsPreference()).enabled) return false;
       const { userId } = await installationIdentity();
-      sentry.init({
+      sentryClient().init({
         dsn,
         release: `droidex@${options.app.getVersion()}`,
         environment: options.app.isPackaged ? 'production' : 'development',
@@ -77,9 +78,9 @@ function createDiagnostics(options) {
       return { enabled: true };
     }
 
-    if (isInitialized && typeof sentry.close === 'function') {
+    if (isInitialized && typeof sentryClient().close === 'function') {
       try {
-        await sentry.close(2_000);
+        await sentryClient().close(2_000);
       } catch (error) {
         options.logError?.('Sentry shutdown failed', error);
       }
@@ -133,9 +134,9 @@ function createDiagnostics(options) {
 
   function captureException(error, tags = {}) {
     if (!dsn || !isInitialized) return undefined;
-    return sentry.withScope((scope) => {
+    return sentryClient().withScope((scope) => {
       scope.setTags(tags);
-      return sentry.captureException(error);
+      return sentryClient().captureException(error);
     });
   }
 
@@ -390,6 +391,12 @@ function buildContexts(attachmentData) {
 }
 
 async function deliverFeedbackEvent(event, options) {
+  const {
+    createEventEnvelope,
+    dsnFromString,
+    getEnvelopeEndpointWithUrlEncodedAuth,
+    serializeEnvelope,
+  } = require('@sentry/core');
   const dsn = dsnFromString(options.dsn);
   if (!dsn) throw new Error('Feedback reporting configuration is invalid.');
   const fetchImpl = options.fetch || globalThis.fetch;

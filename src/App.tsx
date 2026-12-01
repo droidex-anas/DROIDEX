@@ -36,7 +36,6 @@ import { answerSidebarRequest } from './lib/sidebarRequests';
 import { shouldOpenSelectedChild } from './lib/childSessions';
 import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
-import SidebarSearch from './components/SidebarSearch';
 import RightPanel from './components/RightPanel';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import Toaster from './components/ui/Toaster';
@@ -114,6 +113,7 @@ import {
   LazyCanvasHeader,
   LazyCanvasWorkspace,
   LazyCommandPalette,
+  SidebarSearchLazySurface,
   LazyAgentsWorkspace,
   LazyProjectAgentsPanel,
   LazyBackgroundWorkspace,
@@ -125,7 +125,7 @@ import {
   LazyReviewPanel,
   LazySideChatsWorkspace,
   LazySideChatWindow,
-  LazySpecWikiModal,
+  SpecWikiLazySurface,
   LazyTerminalWorkspace,
   utilityToolFallback,
 } from './lib/lazySurfaces';
@@ -204,6 +204,7 @@ function selectShellState(current: AppState) {
     selectedChild: current.selectedChild,
     settingsOpen: current.settingsOpen,
     sidebarSearchOpen: current.sidebarSearchOpen,
+    specWikiOpen: current.specWikiAppSessionId !== null,
     sideChatPlacement: activeSession
       ? sideChatPanel(current.sideChats, activeSession.appSessionId).placement
       : 'docked',
@@ -237,6 +238,17 @@ export default function App() {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const state = useStoreSelector(selectShellState, equalShellState);
+  const closeSidebarSearch = useCallback(() => {
+    dispatch({ type: 'CLOSE_SIDEBAR_SEARCH' });
+  }, [dispatch]);
+  const recoverSidebarSearch = useCallback(() => {
+    closeSidebarSearch();
+    toast.error('Search could not be loaded. Try again.');
+  }, [closeSidebarSearch]);
+  const recoverSpecWiki = useCallback(() => {
+    dispatch({ type: 'SPEC_CLOSE_WIKI' });
+    toast.error('The specification could not be loaded. Try again.');
+  }, [dispatch]);
   const embedded = isEmbedded();
   useEffect(() => {
     if (!embedded) return;
@@ -1236,10 +1248,12 @@ export default function App() {
           </Suspense>
         )}
         {/* Here rather than in the sidebar, so its shortcut works while the sidebar is collapsed. */}
-        <AnimatePresence>{state.sidebarSearchOpen && <SidebarSearch />}</AnimatePresence>
-        <Suspense fallback={null}>
-          <LazySpecWikiModal />
-        </Suspense>
+        <AnimatePresence>
+          {state.sidebarSearchOpen && (
+            <SidebarSearchLazySurface onClose={closeSidebarSearch} onError={recoverSidebarSearch} />
+          )}
+        </AnimatePresence>
+        <SpecWikiLazySurface open={state.specWikiOpen} onError={recoverSpecWiki} />
         {/* Each design draft whose chat now exists: the canvas it was started
           for is already committed and the board opens beside it (spec §4). Two drafts
           sent in a row each keep their own canvas. */}

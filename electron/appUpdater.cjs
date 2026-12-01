@@ -1,14 +1,24 @@
 function createAppUpdater(options) {
-  const updater = options.autoUpdater;
   const scheduleInstall = options.scheduleInstall || setImmediate;
   const platform = options.platform || process.platform;
   const arch = options.arch || process.arch;
   const installMode = options.installMode || 'automatic';
   const fetchText = options.fetchText || defaultFetchText;
-  updater.autoDownload = false;
-  updater.autoInstallOnAppQuit = false;
-  updater.allowDowngrade = false;
-  updater.allowPrerelease = false;
+  let updater = null;
+
+  // electron-updater is a large cold require, and Sparkle/dev builds never use
+  // it. Resolve and configure it only when an automatic-mode update operation
+  // actually runs.
+  function loadUpdater() {
+    if (!updater) {
+      updater = options.autoUpdater ?? options.loadAutoUpdater();
+      updater.autoDownload = false;
+      updater.autoInstallOnAppQuit = false;
+      updater.allowDowngrade = false;
+      updater.allowPrerelease = false;
+    }
+    return updater;
+  }
 
   async function check(checkOptions = {}) {
     const current = options.app.getVersion();
@@ -37,7 +47,9 @@ function createAppUpdater(options) {
           installMode,
         );
       }
-      const latest = String((await updater.checkForUpdates())?.updateInfo?.version || current);
+      const latest = String(
+        (await loadUpdater().checkForUpdates())?.updateInfo?.version || current,
+      );
       return updateInfo(
         current,
         latest,
@@ -60,9 +72,9 @@ function createAppUpdater(options) {
       options.sparkleUpdater().checkForUpdates(true, true, false);
       return { status: 'presented' };
     }
-    await updater.downloadUpdate();
+    await loadUpdater().downloadUpdate();
     await options.prepareToInstall();
-    scheduleInstall(() => updater.quitAndInstall(false, true));
+    scheduleInstall(() => loadUpdater().quitAndInstall(false, true));
     return { status: 'downloaded' };
   }
 

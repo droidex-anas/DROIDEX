@@ -3,6 +3,7 @@ import { Component, type ReactNode } from 'react';
 interface Props {
   fallback: ReactNode;
   children: ReactNode;
+  onError?: (error: Error) => void;
 }
 
 // Contains a failed lazy chunk inside the surface that asked for it instead of
@@ -13,6 +14,10 @@ export class LazyBoundary extends Component<Props, { failed: boolean }> {
 
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+
+  componentDidCatch(error: Error) {
+    this.props.onError?.(error);
   }
 
   render() {
