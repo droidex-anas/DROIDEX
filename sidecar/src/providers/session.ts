@@ -42,6 +42,7 @@ export interface ProviderOpenInput {
   fastMode?: boolean;
   contextWindowTokens?: ContextWindowTokens;
   mcpServers: McpServerConfig[];
+  ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];
   /** Claude's session-local PreToolUse binds a read to this turn's Canvas lease. */
   canvasScopeForRead?: () => string | undefined;
@@ -62,6 +63,7 @@ export interface ProviderResumeInput {
   resumeId?: string;
   cwd?: string;
   mcpServers?: McpServerConfig[];
+  ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];
   canvasScopeForRead?: () => string | undefined;
   // The stored launch settings, for a provider that keeps no session file of

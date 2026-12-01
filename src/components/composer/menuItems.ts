@@ -341,6 +341,7 @@ const HARNESS_COMMAND_LABELS: Record<ProviderKind, string> = {
   claude: 'Claude commands',
   codex: 'Codex commands',
   devin: 'Devin commands',
+  opencode: 'OpenCode commands',
 };
 
 function slashSections(

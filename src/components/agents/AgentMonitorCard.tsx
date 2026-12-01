@@ -48,6 +48,7 @@ export function AgentMonitorCard({
     sessions,
     models,
     live,
+    ...(provider !== undefined ? { provider } : {}),
     ...(activity !== undefined ? { activity } : {}),
     ...(snapshots !== undefined ? { snapshots } : {}),
   });

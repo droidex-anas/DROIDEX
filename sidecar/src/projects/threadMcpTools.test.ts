@@ -213,6 +213,30 @@ test('todo_add keeps a lead follow-up and todo_done removes it durably', async (
   assert.deepEqual(h.state.saved[0]?.todos, []);
 });
 
+test('thread_spawn accepts an OpenCode thread at full autonomy', async (t) => {
+  const h = await harness(t);
+  const { appSessionId: main } = await h.projects.create({
+    ...input,
+    provider: 'opencode',
+    autonomy: 'high',
+  });
+  assert.ok(main);
+  await h.finish(main);
+  registerProjectService(Promise.resolve(h.projects));
+
+  const started = await call(main, 'thread_spawn', {
+    title: 'Inspect the workspace',
+    prompt: 'Inspect the workspace and report what matters.',
+    reportBack: true,
+    provider: 'opencode',
+    autonomy: 'high',
+  });
+
+  assert.equal(started.delivery, 'started');
+  assert.equal(h.launched.at(-1)?.provider, 'opencode');
+  assert.equal(h.launched.at(-1)?.autonomy, 'high');
+});
+
 test('thread_spawn reports a real queued start with its position and a matching-thread hint', async (t) => {
   const h = await harness(t);
   const { main } = await h.root();

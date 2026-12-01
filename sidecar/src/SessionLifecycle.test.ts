@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type {
   CanvasTurnContext,
+  ProviderKind,
   ProviderMention,
   ServerEvent,
   SessionSummary,
@@ -1622,7 +1623,7 @@ test('scheduled delivery waits outside pendingSends for turns, compaction, inter
     summary('scheduled-busy', 'scheduled-busy', { provider: 'claude' }),
   ]);
   const provider = new FakeFactorySession('scheduled-busy', {}, harness.calls);
-  harness.setProvider(claudeResumeProvider(harness, provider));
+  harness.setProvider(harnessResumeProvider(harness, provider, 'claude'));
   await harness.lifecycle.resume('scheduled-busy');
   const live = requireLive(harness, 'scheduled-busy');
   const busy = async () => {
@@ -1776,7 +1777,7 @@ test('typed preparation waits for delegated flush without losing its prompt or d
   });
   const fake = new FakeFactorySession('overlap', {}, h.calls);
   const typed = fake.deferNextStream();
-  const base = claudeResumeProvider(h, fake);
+  const base = harnessResumeProvider(h, fake, 'claude');
   h.setProvider({
     ...base,
     resume: async (id, input) => {
@@ -2009,20 +2010,24 @@ test('closing a pending fork refuses its first open but permits a later resume',
   );
 });
 
-test('a cold Claude resume seeds historical billing usage once before new turns', async (context) => {
-  const h = createHarness([
-    summary('claude-chat', 'claude-provider', { provider: 'claude', tokensIn: 100, tokensOut: 40 }),
-  ]);
-  context.after(() => h.lifecycle.closeAll());
-  const provider = queueLoad(h, 'claude-provider');
-  h.setProvider(claudeResumeProvider(h, provider));
-  const resumed = await h.lifecycle.resume('claude-chat');
-  assert.ok(resumed);
-  assert.equal(await h.lifecycle.resume('claude-chat'), resumed);
-  assert.deepEqual(
-    h.calls.filter((call) => call.method === 'context.preserveUsage').map((call) => call.args),
-    [['claude-chat', { tokensIn: 100, tokensOut: 40 }]],
-  );
+test('a cold Claude or OpenCode resume seeds historical billing usage once', async (context) => {
+  for (const provider of ['claude', 'opencode'] as const) {
+    const appSessionId = `${provider}-chat`;
+    const providerSessionId = `${provider}-provider`;
+    const h = createHarness([
+      summary(appSessionId, providerSessionId, { provider, tokensIn: 100, tokensOut: 40 }),
+    ]);
+    context.after(() => h.lifecycle.closeAll());
+    const session = new FakeFactorySession(providerSessionId, {}, h.calls);
+    h.setProvider(harnessResumeProvider(h, session, provider));
+    const resumed = await h.lifecycle.resume(appSessionId);
+    assert.ok(resumed);
+    assert.equal(await h.lifecycle.resume(appSessionId), resumed);
+    assert.deepEqual(
+      h.calls.filter((call) => call.method === 'context.preserveUsage').map((call) => call.args),
+      [[appSessionId, { tokensIn: 100, tokensOut: 40 }]],
+    );
+  }
 });
 
 test('Devin resume preserves saved spend through context-only and inference updates without reseeding live runtimes', async (t) => {
@@ -2179,24 +2184,25 @@ test('a Stop takes back a prompt that has not started its turn', async () => {
   await h.lifecycle.close('app-1');
 });
 
-// A Claude provider whose resume hands back a Droid fake, optionally after the
+// A provider whose resume hands back a Droid fake, optionally after the
 // caller's hook (an assertion or a gate) has run.
-function claudeResumeProvider(
+function harnessResumeProvider(
   harness: Harness,
   session: FakeFactorySession,
+  kind: ProviderKind,
   beforeResume: (id: string, input: ProviderResumeInput) => Promise<void> | void = () => undefined,
   setInteractionMode?: (mode: string) => Promise<void>,
 ): Provider {
   const resumed = new DroidProviderSession(session.sessionId, session, harness.runtime);
   return {
-    kind: 'claude',
+    kind,
     create: () => Promise.reject(new Error('unexpected create')),
     fork: () => Promise.reject(new Error('unexpected fork')),
     readUsage: () => Promise.reject(new Error('unexpected usage read')),
     resume: async (id, input) => {
       await beforeResume(id, input);
       return {
-        provider: 'claude',
+        provider: kind,
         get autonomy() {
           return resumed.autonomy;
         },
@@ -2227,9 +2233,10 @@ test('a context switch waits for the turn and resumes the same chat before queue
   live.summary.maxContextTokens = 1000000;
   const replacement = new FakeFactorySession('context-switch', {}, h.calls);
   h.setProvider(
-    claudeResumeProvider(
+    harnessResumeProvider(
       h,
       replacement,
+      'claude',
       (id, input) => {
         assert.equal(id, 'context-switch');
         assert.equal(input.contextWindowTokens, 200000);
@@ -2293,7 +2300,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
     finishResume = resolve;
   });
   const relaunched = new FakeFactorySession('context-switch', {}, h.calls);
-  h.setProvider(claudeResumeProvider(h, relaunched, () => resuming));
+  h.setProvider(harnessResumeProvider(h, relaunched, 'claude', () => resuming));
   const sending = h.lifecycle.send('context-switch', 'stopped before it was sent');
   while (h.registry.getLive('context-switch'))
     await new Promise((resolve) => setImmediate(resolve));
@@ -2324,7 +2331,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
     finishSecondResume = resolve;
   });
   const again = new FakeFactorySession('context-switch', {}, h.calls);
-  h.setProvider(claudeResumeProvider(h, again, () => resumingAgain));
+  h.setProvider(harnessResumeProvider(h, again, 'claude', () => resumingAgain));
   let prepareSecond: () => void = () => undefined;
   let applies = 0;
   h.setPendingApply(async () => {
@@ -3067,7 +3074,7 @@ test('a report refused during a context relaunch never joins the typed prompt qu
   const entered = turnGate();
   const replacement = new FakeFactorySession('owner', {}, h.calls);
   h.setProvider(
-    claudeResumeProvider(h, replacement, async () => {
+    harnessResumeProvider(h, replacement, 'claude', async () => {
       entered.resolve();
       await resuming.promise;
     }),

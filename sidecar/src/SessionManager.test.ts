@@ -6,7 +6,6 @@ import test from 'node:test';
 import {
   AutonomyLevel,
   DecompSessionType,
-  InitializeSessionResultSchema,
   McpServerStatus,
   McpServerType,
   SettingsLevel,
@@ -17,12 +16,17 @@ import type { HistoricalSummaryFilter } from './historySummaryFilter.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
 import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
 import { PROJECT_LEAD_INSTRUCTIONS } from './projects/projectLeadGuide.js';
-import { assistantTextDelta, FakeFactorySession } from './testing/fakeFactoryRuntime.js';
+import {
+  assistantTextDelta,
+  fakeFactorySessionWithAuto,
+  FakeFactorySession,
+} from './testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
+  deferred,
   errorEvents,
   historicalSummary,
   providerCloses,
@@ -192,28 +196,18 @@ test('only a project thread opens its Droid session marked as one', async () => 
 });
 test("a session's live model catalog replaces the help-text catalog and is cached", async () => {
   const h = createSessionManagerTestContext();
-  const session = new FakeFactorySession('live-catalog', {}, h.calls);
-  session.initResult = InitializeSessionResultSchema.parse({
-    ...session.initResult,
-    availableModels: [
-      {
-        id: 'auto',
-        displayName: 'Auto',
-        shortDisplayName: 'Auto',
-        modelProvider: 'factory',
-        supportedReasoningEfforts: [],
-        defaultReasoningEffort: 'medium',
-      },
-    ],
-  });
+  const session = fakeFactorySessionWithAuto('live-catalog', h.calls);
   h.runtime.createQueue.push(session);
 
   try {
     await h.create(chatCommand('live-catalog'));
 
-    const catalog = h.events.findLast(
-      (event) => event.type === 'catalog.updated' && event.catalog === 'models',
+    const catalogs = h.events.filter(
+      (event): event is Extract<Protocol.ServerEvent, { type: 'catalog.updated' }> =>
+        event.type === 'catalog.updated' && event.catalog === 'models',
     );
+    assert.equal(catalogs.length, 1, 'cold refresh publishes one complete catalog');
+    const catalog = catalogs[0];
     assert.ok(catalog?.type === 'catalog.updated');
     assert.deepEqual(
       (catalog.items as Protocol.ModelInfo[]).map((model) => model.id),
@@ -221,14 +215,119 @@ test("a session's live model catalog replaces the help-text catalog and is cache
     );
     const cached = JSON.parse(
       readFileSync(path.join(h.home, '.factory', 'droidex', 'model-catalog.json'), 'utf8'),
-    ) as { source: string; models: { id: string }[] };
-    assert.equal(cached.source, 'session');
+    ) as { sessionModels: { id: string }[] };
     assert.deepEqual(
-      cached.models.map((model) => model.id),
+      cached.sessionModels.map((model) => model.id),
       ['auto'],
     );
   } finally {
     await h.dispose();
+  }
+});
+
+test('Factory settings changes refresh models without holding provider status hostage', async () => {
+  let triggerSettings = (): void => {
+    throw new Error('Factory settings watch was not installed');
+  };
+  let watchCloseCalls = 0;
+  const h = createSessionManagerTestContext({
+    initialModels: [],
+    startFactorySettingsWatcher: (options) => {
+      triggerSettings = options.onSettingsChanged;
+      return {
+        close: () => {
+          watchCloseCalls += 1;
+        },
+      };
+    },
+  });
+  const helpPath = path.join(h.home, 'droid-help.txt');
+  writeFileSync(
+    helpPath,
+    'Available Models:\n  base-a  Base A (default)\n\nCustom Models:\n  custom:one  Custom one\n',
+  );
+  const droidPath = path.join(h.home, 'droid');
+  writeFileSync(droidPath, `#!/bin/sh\ncat "${helpPath}"\n`, { mode: 0o700 });
+  h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
+
+  const scratch = fakeFactorySessionWithAuto('settings-catalog', h.calls);
+  const scratchRequested = deferred();
+  const failureRequested = deferred();
+  const retryRequested = deferred();
+  const scratchOpen = deferred<FakeFactorySession>();
+  const createSession = h.runtime.createSession.bind(h.runtime);
+  let intercepting = true;
+  let failNextScratch = false;
+  let scratchFailure = Promise.resolve();
+  h.runtime.createSession = (options) => {
+    if (intercepting) {
+      intercepting = false;
+      scratchRequested.resolve();
+      return scratchOpen.promise;
+    }
+    if (failNextScratch) {
+      failNextScratch = false;
+      failureRequested.resolve();
+      const failure = Promise.reject(new Error('transient scratch failure'));
+      scratchFailure = failure.catch(() => undefined);
+      return failure;
+    }
+    retryRequested.resolve();
+    return createSession(options);
+  };
+
+  let disposed = false;
+  try {
+    triggerSettings();
+    await scratchRequested.promise;
+    let settled = false;
+    const refresh = h.handle({ type: 'provider.refresh' }).then(() => {
+      settled = true;
+    });
+    await h.waitForIdle();
+    assert.equal(settled, true, 'provider status must not wait for the scratch catalog session');
+    await refresh;
+
+    scratchOpen.resolve(scratch);
+    await h.waitForIdle();
+    const catalog = h.events.findLast(
+      (event) => event.type === 'catalog.updated' && event.catalog === 'models',
+    );
+    assert.ok(catalog?.type === 'catalog.updated');
+    assert.deepEqual(
+      (catalog.items as Protocol.ModelInfo[]).map((model) => model.id),
+      ['auto', 'custom:one'],
+    );
+    const statuses = h.events.filter((event) => event.type === 'provider.status');
+    assert.ok(statuses.length >= 2, 'catalog completion republishes provider status');
+    const status = statuses.at(-1);
+    assert.ok(status?.type === 'provider.status');
+    const droid = status.statuses.find((entry) => entry.provider === 'droid');
+    assert.deepEqual(
+      droid?.models.map((model) => model.id),
+      ['auto', 'custom:one'],
+    );
+
+    failNextScratch = true;
+    triggerSettings();
+    await failureRequested.promise;
+    await scratchFailure;
+    await h.waitForIdle();
+    h.runtime.createQueue.push(fakeFactorySessionWithAuto('settings-retry', h.calls));
+    await h.handle({ type: 'catalog.models' });
+    await retryRequested.promise;
+    await h.waitForIdle();
+    assert.equal(h.runtime.createCalls.length, 1);
+    const retryCache = JSON.parse(
+      readFileSync(path.join(h.home, '.factory', 'droidex', 'model-catalog.json'), 'utf8'),
+    ) as { sessionInvalidated: boolean };
+    assert.equal(retryCache.sessionInvalidated, false);
+
+    await h.dispose();
+    disposed = true;
+    assert.equal(watchCloseCalls, 1);
+  } finally {
+    if (!disposed) await h.dispose();
   }
 });
 
@@ -430,9 +529,18 @@ test('closed provider sessions preserve fast-only, explicit off and omitted sett
     assert.equal(patch()?.reasoningEffort, 'low');
 
     await h.create({ ...chatCommand('unsupported-fast', { goal: '' }), fastMode: true });
+    await h.create({
+      ...chatCommand('unsupported-opencode-fast', { goal: '', provider: 'opencode' }),
+      fastMode: true,
+    });
     assert.equal(h.runtime.createCalls.length, 0);
     assert.ok(
       errorEvents(h.events).some((event) => /does not support fast mode/.test(event.message)),
+    );
+    assert.ok(
+      errorEvents(h.events).some((event) =>
+        /Fast mode is supported only for Claude Code and Codex/.test(event.message),
+      ),
     );
   } finally {
     await h.dispose();
@@ -583,8 +691,9 @@ test('summary patches preserve existing provider transcripts', async () => {
 
 // Autonomy is written to the provider first and only the confirmed level is published.
 
-function createAutonomyChat(h: SessionManagerTestContext): Promise<void> {
-  return h.create(chatCommand('autonomy-chat', { goal: 'go' }));
+async function createAutonomyChat(h: SessionManagerTestContext): Promise<void> {
+  await h.create(chatCommand('autonomy-chat', { goal: 'go' }));
+  await h.waitForIdle();
 }
 
 function updateAutonomy(
@@ -606,6 +715,16 @@ function assertAutonomyError(error: ErrorEvent | undefined, message: RegExp): vo
   assert.match(error.message, message);
 }
 
+async function withAutonomyChat(run: (h: SessionManagerTestContext) => Promise<void>) {
+  const h = createSessionManagerTestContext();
+  try {
+    await createAutonomyChat(h);
+    await run(h);
+  } finally {
+    await h.dispose();
+  }
+}
+
 test('live autonomy update writes the provider first and publishes the confirmed level', async () => {
   const h = createSessionManagerTestContext();
   try {
@@ -614,7 +733,6 @@ test('live autonomy update writes the provider first and publishes the confirmed
     assertAutonomyError(errorEvents(h.events)[0], /live session/);
 
     await createAutonomyChat(h);
-    await h.waitForIdle();
     await updateAutonomy(h, 'provider-1', 'high');
     await h.waitForIdle();
 
@@ -642,11 +760,8 @@ test('live autonomy update writes the provider first and publishes the confirmed
   }
 });
 
-test('queued autonomy updates serialize and apply in request order', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    await createAutonomyChat(h);
-    await h.waitForIdle();
+test('queued autonomy updates serialize and apply in request order', () =>
+  withAutonomyChat(async (h) => {
     const writes = h.provider.session('provider-1').settings;
     const writesBefore = writes.length;
 
@@ -668,16 +783,10 @@ test('queued autonomy updates serialize and apply in request order', async () =>
       { autonomyLevel: AutonomyLevel.High },
     ]);
     assert.equal(sessionUpdates(h.events, 'provider-1').at(-1)?.autonomy, 'high');
-  } finally {
-    await h.dispose();
-  }
-});
+  }));
 
-test('a superseded native rejection applies the latest autonomy and settles each request once', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    await createAutonomyChat(h);
-    await h.waitForIdle();
+test('a superseded native rejection applies the latest autonomy and settles each request once', () =>
+  withAutonomyChat(async (h) => {
     const session = h.provider.session('provider-1');
     session.nextUpdateSettingsError = new Error('provider rejected');
     const writesBefore = session.settings.length;
@@ -705,16 +814,10 @@ test('a superseded native rejection applies the latest autonomy and settles each
       { autonomyLevel: AutonomyLevel.High },
     ]);
     assert.equal(sessionUpdates(h.events, 'provider-1').at(-1)?.autonomy, 'high');
-  } finally {
-    await h.dispose();
-  }
-});
+  }));
 
-test('a later failed escalation still publishes the level native already accepted', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    await createAutonomyChat(h);
-    await h.waitForIdle();
+test('a later failed escalation still publishes the level native already accepted', () =>
+  withAutonomyChat(async (h) => {
     const session = h.provider.session('provider-1');
     const write = session.updateSettings.bind(session);
     session.updateSettings = async (settings) => {
@@ -732,16 +835,10 @@ test('a later failed escalation still publishes the level native already accepte
     assert.equal(h.history.summaryPatchesAndHidden().patches.get('provider-1')?.autonomy, 'medium');
     assertAutonomyError(errorEvents(h.events).at(-1), /grant refused/);
     assert.equal(errorEvents(h.events).at(-1)?.requestId, 'autonomy-high');
-  } finally {
-    await h.dispose();
-  }
-});
+  }));
 
-test('choosing confirmed Off after a failed grant replaces the pending native choice', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    await createAutonomyChat(h);
-    await h.waitForIdle();
+test('choosing confirmed Off after a failed grant replaces the pending native choice', () =>
+  withAutonomyChat(async (h) => {
     await updateAutonomy(h, 'provider-1', 'off');
     const session = h.provider.session('provider-1');
     const write = session.updateSettings.bind(session);
@@ -762,17 +859,10 @@ test('choosing confirmed Off after a failed grant replaces the pending native ch
     assert.equal(highAttempts, attemptsBeforeOff);
     assert.deepEqual(session.prompts, ['go', 'continue']);
     assert.equal(sessionUpdates(h.events, 'provider-1').at(-1)?.autonomy, 'off');
-  } finally {
-    await h.dispose();
-  }
-});
+  }));
 
-test('an autonomy update dropped by a close settles the caller and publishes nothing', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    await createAutonomyChat(h);
-    await h.waitForIdle();
-
+test('an autonomy update dropped by a close settles the caller and publishes nothing', () =>
+  withAutonomyChat(async (h) => {
     const gate = h.provider.deferNextUpdateSettings('provider-1');
     const update = updateAutonomy(h, 'provider-1', 'high');
     await h.waitForIdle();
@@ -791,10 +881,7 @@ test('an autonomy update dropped by a close settles the caller and publishes not
     assert.equal(errors.length, 1);
     assertAutonomyError(errors[0], /interrupted/);
     assert.equal(errors[0]?.requestId, 'autonomy-high');
-  } finally {
-    await h.dispose();
-  }
-});
+  }));
 
 test('codex harness commands skip response-format guidance that ordinary prompts keep', async (t) => {
   const { cwd, executable } = await providerIdentityCli(t);

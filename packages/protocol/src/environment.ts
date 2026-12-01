@@ -45,7 +45,7 @@ export interface ProviderStatus {
   items?: SkillInfo[];
 }
 
-// The harnesses whose CLI DROIDEX runs but does not ship: Claude Code and Codex.
+// The harnesses whose CLI DROIDEX runs but does not ship.
 export type HarnessCliProvider = Exclude<ProviderKind, 'droid'>;
 
 // Where a harness CLI was installed from, read off its resolved binary. It

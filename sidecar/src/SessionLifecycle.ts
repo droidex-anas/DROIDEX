@@ -108,6 +108,7 @@ export interface StartedLocalMcpResources {
   servers: LocalMcpResource[];
   configs: McpServerConfig[];
   inAppServers?: SdkMcpServer[];
+  ownedMcpServerNames?: readonly string[];
 }
 export interface SessionPrompt {
   text: string;
@@ -364,6 +365,13 @@ export class SessionLifecycle {
       }
       if (kind === 'droid' && command.fastMode !== undefined)
         throw new Error('Droid does not support fast mode.');
+      if (
+        kind !== 'droid' &&
+        kind !== 'claude' &&
+        kind !== 'codex' &&
+        command.fastMode !== undefined
+      )
+        throw new Error('Fast mode is supported only for Claude Code and Codex chats.');
       if (command.contextWindowTokens !== undefined && kind !== 'claude')
         throw new Error('Context window selection is only supported for Claude Code chats.');
       const provider = d.provider(kind);
@@ -408,6 +416,7 @@ export class SessionLifecycle {
           : {}),
         contextWindowTokens: command.contextWindowTokens,
         mcpServers: mcp.configs,
+        ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
         ...(kind === 'claude'
           ? { canvasScopeForRead: () => d.canvasTurns.activeScope(ref.id)?.scopeId }
           : {}),
@@ -424,7 +433,9 @@ export class SessionLifecycle {
                 compactionTokenLimit,
               }),
             }
-          : { fastMode: command.fastMode ?? false }),
+          : kind === 'claude' || kind === 'codex'
+            ? { fastMode: command.fastMode ?? false }
+            : {}),
         ...(mcp.inAppServers ? { inAppMcpServers: mcp.inAppServers } : {}),
       });
       pendingSession = providerSession;
@@ -640,6 +651,7 @@ export class SessionLifecycle {
           ? { modelId: d.providerDefaultModelId?.(kind) }
           : {}),
         mcpServers: mcp.configs,
+        ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
       });
       pendingSession = providerSession;
       requireCurrentResume();
@@ -666,7 +678,7 @@ export class SessionLifecycle {
       pendingLiveSession = liveSession;
       this.subscribeAutomaticCompaction(liveSession);
       await d.registry.register(liveSession, requireCurrentResume);
-      if (kind === 'claude' || kind === 'devin')
+      if (kind === 'claude' || kind === 'devin' || kind === 'opencode')
         d.context.preserveUsage(appSessionId, {
           tokensIn: projectedSummary.tokensIn,
           tokensOut: projectedSummary.tokensOut,

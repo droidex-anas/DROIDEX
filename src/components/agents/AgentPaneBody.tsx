@@ -59,7 +59,13 @@ export function AgentPaneBody({
   onToggleExpanded: () => void;
 }) {
   const reduceMotion = useReducedMotion() === true;
-  const wave = useAgentWave({ sessions: childSessions, models, live, snapshots });
+  const wave = useAgentWave({
+    sessions: childSessions,
+    models,
+    live,
+    snapshots,
+    ...(provider !== undefined ? { provider } : {}),
+  });
   const open = wave.rows.find((row) => row.key === openAgentId);
 
   return (

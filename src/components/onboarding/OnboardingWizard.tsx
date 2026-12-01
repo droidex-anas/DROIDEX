@@ -228,6 +228,7 @@ export default function OnboardingWizard({
       claude: agentProgress(statuses.claude, runs.claude),
       codex: agentProgress(statuses.codex, runs.codex),
       devin: agentProgress(statuses.devin, runs.devin),
+      opencode: agentProgress(statuses.opencode, runs.opencode),
     },
   });
 

@@ -17,7 +17,7 @@ import {
   providerUnavailableReason,
 } from '../features/providers/providerIdentity';
 import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
-import { ModelIcon, providerOf } from './ModelIcon';
+import { ModelIcon, resolveModelProvider } from './ModelIcon';
 import { Dropdown } from './settingsKit';
 
 const HARNESSES = Object.keys(PROVIDER_LABELS) as ProviderKind[];
@@ -42,14 +42,12 @@ export function HarnessModelSettings() {
     shallowEqual,
   );
 
-  // Readiness can be stale when settings open, and Droid's catalog arrives on request.
-  const needsDroidCatalog = state.models.length === 0;
+  // Opening the model defaults is explicit refresh intent; Factory custom
+  // models can change while DROIDEX is running.
   useEffect(() => {
     refreshProviders();
+    listModels();
   }, []);
-  useEffect(() => {
-    if (needsDroidCatalog) listModels();
-  }, [needsDroidCatalog]);
 
   return (
     <div className="rounded-xl bg-surface shadow-lg mb-8">
@@ -102,7 +100,12 @@ function HarnessModelRow({
     ...catalog.map((entry) => ({
       value: entry.id,
       label: entry.displayName,
-      icon: <ModelIcon provider={providerOf(entry)} size={14} />,
+      icon: (
+        <ModelIcon
+          provider={resolveModelProvider(entry, undefined, PROVIDER_MARKS[provider])}
+          size={14}
+        />
+      ),
     })),
   ];
   const defaultEffort = model?.defaultReasoningEffort;

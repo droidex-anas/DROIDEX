@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { watch } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
 import type * as Protocol from '@droidex/protocol';
 import type { ProcessRecord } from './processes/processTree.js';
 import type { SessionFileChange } from './sessionFileCache.js';
-import { FakeFactorySession } from './testing/fakeFactoryRuntime.js';
+import { fakeFactorySessionWithAuto, FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
+  deferred,
   errorEvents,
   historicalSummary,
   providerCloses,
@@ -31,6 +33,188 @@ const listed = (h: SessionManagerTestContext, appSessionId: string): boolean =>
   lists(h)
     .at(-1)
     ?.sessions.some((session) => session.appSessionId === appSessionId) ?? false;
+
+function writeNodeExecutable(pathname: string, source: string): void {
+  writeFileSync(pathname, `#!/usr/bin/env node\n${source}\n`);
+  chmodSync(pathname, 0o700);
+}
+
+function writeDroidExecutable(home: string, help: string): string {
+  const helpPath = path.join(home, 'droid-help.txt');
+  writeFileSync(helpPath, help);
+  const droidPath = path.join(home, 'droid');
+  writeNodeExecutable(
+    droidPath,
+    'process.stdout.write(require("node:fs").readFileSync(__dirname + "/droid-help.txt", "utf8"));',
+  );
+  return droidPath;
+}
+
+function writeBlockingDroidExecutable(home: string): string {
+  const droidPath = path.join(home, 'droid');
+  writeNodeExecutable(
+    droidPath,
+    'require("node:fs").writeFileSync(__dirname + "/help-probe-started", "started");\n' +
+      'process.stdin.resume();',
+  );
+  return droidPath;
+}
+
+async function waitForNewFile(filePath: string): Promise<void> {
+  const events = watch(path.dirname(filePath), { signal: AbortSignal.timeout(5_000) });
+  for await (const event of events) {
+    if (event.filename === path.basename(filePath) && existsSync(filePath)) return;
+  }
+}
+
+const HELP_WITH_CUSTOM =
+  'Available Models:\n  base-a  Base A (default)\n\nCustom Models:\n  custom:one  Custom one\n';
+
+const modelCatalogs = (h: SessionManagerTestContext) =>
+  h.events.filter(
+    (event): event is Extract<Protocol.ServerEvent, { type: 'catalog.updated' }> =>
+      event.type === 'catalog.updated' && event.catalog === 'models' && event.items.length > 0,
+  );
+
+const modelIds = (models: readonly Protocol.ModelInfo[]) => models.map((model) => model.id);
+
+function useFakeDroid(h: SessionManagerTestContext): void {
+  const droidPath = writeDroidExecutable(h.home, HELP_WITH_CUSTOM);
+  h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
+}
+
+test('shutdown during the help probe does not start a scratch catalog session', async () => {
+  const h = createSessionManagerTestContext({ initialModels: [] });
+  const probeStarted = path.join(h.home, 'help-probe-started');
+  const droidPath = writeBlockingDroidExecutable(h.home);
+  h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
+
+  try {
+    const probeVisible = waitForNewFile(probeStarted);
+    await h.handle({ type: 'catalog.models' });
+    await probeVisible;
+    await h.shutdown();
+    assert.deepEqual(h.runtime.createCalls, []);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('scratch failure still publishes the settled catalog rows once', async () => {
+  for (const [stage, expected] of [
+    ['create', ['base-a', 'custom:one']],
+    ['close', ['auto', 'custom:one']],
+  ] as const) {
+    const failed = deferred();
+    const h = createSessionManagerTestContext({
+      initialModels: [],
+      onEvent: (event) => {
+        if (event.type === 'error' && /catalog\.models failed/.test(event.message))
+          failed.resolve();
+      },
+    });
+    useFakeDroid(h);
+    if (stage === 'create') {
+      h.runtime.createSession = () => Promise.reject(new Error('create failed'));
+    } else {
+      const scratch = fakeFactorySessionWithAuto('close-failure', h.calls);
+      scratch.nextCloseError = new Error('close failed');
+      h.runtime.createQueue.push(scratch);
+    }
+
+    try {
+      await h.handle({ type: 'catalog.models' });
+      await failed.promise;
+      const catalogs = modelCatalogs(h);
+      assert.equal(catalogs.length, 1);
+      assert.deepEqual(modelIds(catalogs[0]?.items as Protocol.ModelInfo[]), expected);
+    } finally {
+      await h.dispose();
+    }
+  }
+});
+
+test('overlapping cold catalog requests wait for the settled merged catalog', async () => {
+  const h = createSessionManagerTestContext({ initialModels: [] });
+  useFakeDroid(h);
+  const scratch = fakeFactorySessionWithAuto('cold-scratch', h.calls);
+  const requested = deferred();
+  const opened = deferred<FakeFactorySession>();
+  const createSession = h.runtime.createSession.bind(h.runtime);
+  let intercepting = true;
+  h.runtime.createSession = (options) => {
+    if (!intercepting) return createSession(options);
+    intercepting = false;
+    requested.resolve();
+    return opened.promise;
+  };
+
+  try {
+    await h.handle({ type: 'catalog.models' });
+    await requested.promise;
+    await h.handle({ type: 'catalog.models' });
+    assert.deepEqual(modelCatalogs(h), [], 'no intermediate help-only catalog is published');
+    opened.resolve(scratch);
+    await h.waitForIdle();
+    const catalogs = modelCatalogs(h);
+    assert.equal(catalogs.length, 1);
+    assert.deepEqual(modelIds(catalogs[0]?.items as Protocol.ModelInfo[]), ['auto', 'custom:one']);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('a settings write during factory refresh earns one trailing catalog pass', async () => {
+  let trigger = (): void => undefined;
+  const h = createSessionManagerTestContext({
+    initialModels: [],
+    startFactorySettingsWatcher: (options) => {
+      trigger = options.onSettingsChanged;
+      return { close: () => undefined };
+    },
+  });
+  const helpPath = path.join(h.home, 'droid-help.txt');
+  useFakeDroid(h);
+  const first = new FakeFactorySession('first-scratch', {}, h.calls);
+  const firstRequested = deferred();
+  const secondRequested = deferred();
+  const firstOpen = deferred<FakeFactorySession>();
+  const createSession = h.runtime.createSession.bind(h.runtime);
+  let createAttempts = 0;
+  let intercepting = true;
+  h.runtime.createSession = (options) => {
+    createAttempts += 1;
+    if (intercepting) {
+      intercepting = false;
+      firstRequested.resolve();
+      return firstOpen.promise;
+    }
+    secondRequested.resolve();
+    return createSession(options);
+  };
+
+  try {
+    trigger();
+    await firstRequested.promise;
+    writeFileSync(helpPath, HELP_WITH_CUSTOM.replaceAll('custom:one', 'custom:two'));
+    trigger();
+    firstOpen.resolve(first);
+    await secondRequested.promise;
+    await h.waitForIdle();
+    assert.equal(createAttempts, 2);
+    const catalog = h.events.findLast(
+      (event): event is Extract<Protocol.ServerEvent, { type: 'catalog.updated' }> =>
+        event.type === 'catalog.updated' && event.catalog === 'models',
+    );
+    assert.ok(
+      (catalog?.items as Protocol.ModelInfo[] | undefined)?.some(
+        (model) => model.id === 'custom:two',
+      ),
+    );
+  } finally {
+    await h.dispose();
+  }
+});
 
 // Scheduled delivery: an automation prompt is reported delivered only once the
 // runtime acknowledged it, and a busy target asks to be retried.

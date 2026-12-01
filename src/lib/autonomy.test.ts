@@ -68,4 +68,14 @@ test('a mode names its consequence only where the harness qualifies it', () => {
   );
   for (const level of ['off', 'low'] as const)
     assert.match(autonomyConsequence('devin', level) ?? '', /no mode that asks before edits/);
+  assert.deepEqual(
+    AUTONOMY_LEVELS.filter((level) => autonomyConsequence('opencode', level)),
+    AUTONOMY_LEVELS,
+  );
+  assert.match(autonomyConsequence('opencode', 'off') ?? '', /asks before file edits and commands/);
+  assert.match(
+    autonomyConsequence('opencode', 'low') ?? '',
+    /commands and other actions still ask/,
+  );
+  assert.match(autonomyConsequence('opencode', 'high') ?? '', /mode switches still ask/);
 });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ServerEvent } from '@droidex/protocol';
 import { buildHarnessInstallCommand, HarnessCliInstaller, locateInstall } from './harnessCli.js';
 
 test('each harness installs through its documented installers', () => {
@@ -35,6 +36,21 @@ test('each harness installs through its documented installers', () => {
     args: ['install', '--cask', 'devin-cli'],
   });
   assert.throws(() => buildHarnessInstallCommand('devin', 'npm'), /no npm installer/);
+  const opencode = buildHarnessInstallCommand('opencode', 'script');
+  assert.equal(opencode.command, 'sh');
+  assert.match(
+    opencode.args[1] ?? '',
+    /curl -fsSL https:\/\/opencode\.ai\/v2\/install -o "\$f" && bash "\$f"/,
+  );
+  assert.deepEqual(buildHarnessInstallCommand('opencode', 'npm').args, [
+    'install',
+    '-g',
+    '@opencode/cli',
+  ]);
+  assert.deepEqual(buildHarnessInstallCommand('opencode', 'brew').args, [
+    'install',
+    'anomalyco/tap/opencode-v2',
+  ]);
 });
 
 test('locateInstall picks the updater that owns the resolved binary', () => {
@@ -72,6 +88,16 @@ test('locateInstall picks the updater that owns the resolved binary', () => {
   assert.equal(native.source, 'native');
   assert.deepEqual(native.update, { command: '/Users/me/.local/bin/claude', args: ['update'] });
 
+  const opencodeNative = locateInstall(
+    '/Users/me/.opencode/bin/opencode',
+    '/Users/me/.opencode/bin/opencode',
+  );
+  assert.equal(opencodeNative.source, 'native');
+  assert.deepEqual(opencodeNative.update, {
+    command: '/Users/me/.opencode/bin/opencode',
+    args: ['upgrade'],
+  });
+
   const bundled = locateInstall(
     '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex',
     '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex',
@@ -85,7 +111,7 @@ test('a Homebrew Devin update runs the owning brew cask updater', async (t) => {
   const bin = join(prefix, 'bin');
   const cask = join(prefix, 'Caskroom', 'devin-cli', '1.0.0', 'bin');
   const output = join(prefix, 'brew-args.json');
-  const keys = ['DEVIN_PATH', 'CLAUDE_PATH', 'CODEX_PATH'] as const;
+  const keys = ['DEVIN_PATH', 'CLAUDE_PATH', 'CODEX_PATH', 'OPENCODE_PATH'] as const;
   const previous = keys.map((key) => process.env[key]);
   t.after(async () => {
     keys.forEach((key, index) => {
@@ -110,4 +136,34 @@ test('a Homebrew Devin update runs the owning brew cask updater', async (t) => {
   );
   await installer.handle({ type: 'harness.cli.update', provider: 'devin' });
   assert.deepEqual(JSON.parse(await readFile(output, 'utf8')), ['upgrade', '--cask', 'devin-cli']);
+});
+
+test('OpenCode status reads a bare dotted version', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'opencode-version-'));
+  const executable = join(dir, 'opencode');
+  const previous = process.env.OPENCODE_PATH;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.OPENCODE_PATH;
+    else process.env.OPENCODE_PATH = previous;
+    await rm(dir, { recursive: true, force: true });
+  });
+  await writeFile(executable, '#!/bin/sh\necho "1.18.30"\n', { mode: 0o755 });
+  process.env.OPENCODE_PATH = executable;
+  const events: ServerEvent[] = [];
+  const installer = new HarnessCliInstaller(
+    (event) => {
+      events.push(event);
+    },
+    () => Promise.resolve(),
+  );
+
+  await installer.handle({ type: 'harness.cli.check' });
+
+  const report = events.find((event) => event.type === 'harness.cli.report');
+  if (report?.type !== 'harness.cli.report') assert.fail('expected harness.cli.report');
+  const opencode = report.clis.find((cli) => cli.provider === 'opencode');
+  assert.equal(opencode?.installed, true);
+  if (opencode?.installed !== true) return;
+  assert.equal(opencode.path, executable);
+  assert.equal(opencode.version, '1.18.30');
 });
