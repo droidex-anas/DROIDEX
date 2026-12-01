@@ -37,7 +37,9 @@ afterEach(() => {
 
 test('send stays available without a sidecar supervisor: in a browser, Vite, or a bare window', () => {
   assert.equal(getRuntimeHealth().lifecycle, 'starting');
-  assert.equal(getRuntimeHealth().transport, 'disconnected');
+  // Starts 'connecting': the first bridge attempt opens with the renderer, so
+  // a pre-first-connect 'disconnected' can only mean that attempt failed.
+  assert.equal(getRuntimeHealth().transport, 'connecting');
   assert.equal(canRunAgents(), true);
 
   for (const window of [{}, { droidex: { bridgeInfo: async () => ({ port: 1, token: '' }) } }]) {

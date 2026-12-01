@@ -573,6 +573,7 @@ for (const mode of ['close', 'shutdown'] as const) {
 test('shutdown marks later parents before blocked earlier cleanup', async () => {
   const h = createSessionManagerTestContext();
   const timers = observeTimers();
+  let releaseFirstClose = (): void => undefined;
   try {
     const first = new FakeFactorySession('parent-a', {}, h.calls);
     const second = new FakeFactorySession('parent-b', {}, h.calls);
@@ -596,6 +597,7 @@ test('shutdown marks later parents before blocked earlier cleanup', async () => 
     notifyDaemonCompaction(h, 'child-b-backend', 'started');
 
     const firstCloseGate = first.deferNextClose();
+    releaseFirstClose = firstCloseGate.resolve;
     const shutdown = h.shutdown();
     await h.waitForIdle();
     const timersWhileFirstBlocked = timers.created();
@@ -608,11 +610,17 @@ test('shutdown marks later parents before blocked earlier cleanup', async () => 
     assert.deepEqual(child.prompts, ['running on B']);
     assert.equal(timers.created(), timersWhileFirstBlocked);
     assert.equal(h.events.length, eventsWhileFirstBlocked);
-    assert.deepEqual(providerCloses(h, 'parent-b'), []);
+    // closeAll marks every parent up front and closes them concurrently:
+    // parent B does not wait on the blocked parent A, and its in-flight turn
+    // still settles without starting new work.
+    assert.deepEqual(providerCloses(h, 'parent-b'), ['parent-b']);
 
     firstCloseGate.resolve();
     await shutdown;
+    assert.deepEqual(providerCloses(h, 'parent-a'), ['parent-a']);
+    assert.deepEqual(providerCloses(h, 'parent-b'), ['parent-b']);
   } finally {
+    releaseFirstClose();
     timers.restore();
     await h.dispose().catch(() => undefined);
   }

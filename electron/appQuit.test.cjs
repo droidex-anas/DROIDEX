@@ -52,6 +52,7 @@ function harness({ working, answer = 0, window = {} }) {
     getMainWindow: () => window,
     openMainWindow: async () => calls.push('open window'),
     keepsSidecarWithoutWindows: () => false,
+    hideWindows: () => calls.push('hide windows'),
     closeServices: () => calls.push('close services'),
     logError: () => {},
   });
@@ -71,12 +72,13 @@ test('a confirmed quit exits only after the sidecar has stopped', async () => {
   app.quit();
   await settle();
   assert.deepEqual(dialogs, ['An agent is still working']);
-  assert.deepEqual(calls, ['quit', 'stop sidecar']);
+  assert.deepEqual(calls, ['quit', 'hide windows', 'stop sidecar']);
 
   finishStop();
   await settle();
   assert.deepEqual(calls, [
     'quit',
+    'hide windows',
     'stop sidecar',
     'quit',
     'close services',
@@ -91,12 +93,13 @@ test('a second quit while the sidecar stops still waits for it to exit', async (
   await settle();
   app.quit();
   await settle();
-  assert.deepEqual(calls, ['quit', 'stop sidecar', 'quit']);
+  assert.deepEqual(calls, ['quit', 'hide windows', 'stop sidecar', 'quit']);
 
   finishStop();
   await settle();
   assert.deepEqual(calls, [
     'quit',
+    'hide windows',
     'stop sidecar',
     'quit',
     'quit',
@@ -124,6 +127,7 @@ test('a sidecar started while a confirmed quit waits is stopped before the app e
   await settle();
   assert.deepEqual(calls, [
     'quit',
+    'hide windows',
     'stop sidecar',
     'stop sidecar',
     'quit',
@@ -150,12 +154,13 @@ test('a quit while the sidecar starts asks first and waits for it to exit', asyn
   app.quit();
   await settle();
   assert.deepEqual(dialogs, ['Agents may still be working']);
-  assert.deepEqual(calls, ['quit', 'stop sidecar']);
+  assert.deepEqual(calls, ['quit', 'hide windows', 'stop sidecar']);
 
   finishStop();
   await settle();
   assert.deepEqual(calls, [
     'quit',
+    'hide windows',
     'stop sidecar',
     'quit',
     'close services',

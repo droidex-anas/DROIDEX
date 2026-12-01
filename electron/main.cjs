@@ -1,5 +1,6 @@
 const {
   app,
+  BrowserWindow,
   Menu,
   clipboard,
   dialog,
@@ -64,6 +65,7 @@ const { createAppProtocols } = require('./appProtocols.cjs');
 const { createWebContentsPolicy } = require('./webContentsPolicy.cjs');
 const {
   createMainWindowController,
+  cancelMainWindowReveal,
   getMainWindow,
   assertMainRenderer,
   focusMainWindow,
@@ -331,7 +333,9 @@ function openMainWindow() {
 }
 
 app.whenReady().then(async () => {
-  await diagnosticsInitialization;
+  void diagnosticsInitialization.catch((error) => {
+    console.error('[diagnostics] initialization failed:', error);
+  });
   installApplicationMenu({
     Menu,
     app,
@@ -372,6 +376,7 @@ app.whenReady().then(async () => {
   registerLocalImageProtocol();
   registerMediaPermissions();
   registerFaviconProtocol();
+  void sidecarSupervisor.start().catch((error) => console.error(error));
   await openMainWindow();
   powerTier.start();
   const metricsTimer = setInterval(() => performanceMetrics.collect(), 30_000);
@@ -394,7 +399,6 @@ app.whenReady().then(async () => {
   nativeTheme.on('updated', () => {
     if (getAppIconMode() === 'system') applyAppIcon();
   });
-  void sidecarSupervisor.start().catch((error) => console.error(error));
   void remoteAccess
     .resume()
     .catch(() =>
@@ -416,6 +420,12 @@ installAppQuit({
   getMainWindow: () => (isWindowUsable(getMainWindow()) ? getMainWindow() : null),
   openMainWindow,
   keepsSidecarWithoutWindows: () => remoteAccess.isEnabled(),
+  hideWindows: () => {
+    cancelMainWindowReveal();
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed() && window.isVisible()) window.hide();
+    }
+  },
   closeServices: () => {
     logExit(quitReason ?? 'Quit from the app menu, the Dock, or a signal logged above');
     void remoteAccess.close().catch(() => console.error('[remote] Could not flush local state'));

@@ -364,7 +364,7 @@ export function newCustomThemeId(): string {
 const SYSTEM_FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 export const UI_FONTS: { id: string; label: string; stack: string }[] = [
   { id: 'system', label: 'System', stack: SYSTEM_FONT_STACK },
-  { id: 'inter', label: 'Inter', stack: `"Inter", ${SYSTEM_FONT_STACK}` },
+  { id: 'inter', label: 'Inter', stack: `"Inter", "Inter Fallback", ${SYSTEM_FONT_STACK}` },
   { id: 'sf', label: 'SF Pro', stack: `"SF Pro Display", "SF Pro Text", ${SYSTEM_FONT_STACK}` },
   { id: 'geist', label: 'Geist', stack: `"Geist", ${SYSTEM_FONT_STACK}` },
   { id: 'helvetica', label: 'Helvetica', stack: `"Helvetica Neue", Helvetica, Arial, sans-serif` },

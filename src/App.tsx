@@ -75,6 +75,7 @@ import {
 } from './lib/utilityPanel';
 import { formatChord } from './lib/shortcuts';
 import { useSessionWorkingDirectory } from './hooks/useSessionWorkingDirectory';
+import { useRuntimeHealth } from './hooks/useRuntimeHealth';
 import { useDiagnosticsContext } from './hooks/useDiagnosticsContext';
 import { listProjects, restoreBrowsersCommand } from './lib/commands';
 import { useFinishNotifications } from './hooks/useFinishNotifications';
@@ -102,6 +103,8 @@ import {
   MissionControlSkeleton,
   PanelSkeleton,
   PullRequestsSkeleton,
+  SidebarShellSkeleton,
+  WorkspaceShellSkeleton,
 } from './components/skeletons/WorkspaceSkeletons';
 import {
   LazyAutomationsRoute,
@@ -209,11 +212,18 @@ function selectShellState(current: AppState) {
     productMode: activeProduct(current),
     // A design draft's canvas lands only once its chat exists.
     canvasChatRequests: current.canvasChatRequests,
+    connection: current.connection,
+    hasCachedWorkspace:
+      current.draftChat !== null ||
+      Object.keys(current.sessions).length > 0 ||
+      Object.keys(current.transcripts).length > 0,
     tabStripShown: showsTabStrip(current),
     utilityPanels: current.utilityPanels,
     workspaceCwds: current.workspaceCwds,
   };
 }
+
+const shellSkeletonExit = { opacity: 0, transition: { duration: 0.2, ease: 'easeOut' as const } };
 
 type ShellState = ReturnType<typeof selectShellState>;
 
@@ -249,6 +259,20 @@ export default function App() {
   const appUpdateLaunchCheckHandled = useRef(false);
   const showWizard =
     !embedded && onboard.ready && (forceWizard || shouldShowOnboarding(onboard.onboarding));
+  // A failed startup must never keep a blocking skeleton over the recovery
+  // controls: the store connection stays 'idle' when the bridge cannot even
+  // open, so the runtime/transport health is the failure authority.
+  const runtimeHealth = useRuntimeHealth();
+  const startupFailed =
+    runtimeHealth.lifecycle === 'recovery-required' ||
+    runtimeHealth.lifecycle === 'stopped' ||
+    runtimeHealth.transport === 'disconnected';
+  const showShellSkeleton =
+    !embedded &&
+    !showWizard &&
+    !state.hasCachedWorkspace &&
+    !startupFailed &&
+    (state.connection === 'idle' || state.connection === 'connecting');
   // Desktop-only: toast when a model turn finishes (snippet + optional sound).
   useFinishNotifications(!embedded && !showWizard);
   const hasProjects = useStoreSelector((current) => current.projects.length > 0);
@@ -752,10 +776,25 @@ export default function App() {
         </div>
         <div className="flex-1 flex min-h-0 relative">
           <ResizableSidebar>
-            <Sidebar
-              workspaceScopes={workspaceScopes}
-              onShowEarlierSessions={showEarlierSessions}
-            />
+            <div className="relative h-full">
+              <Sidebar
+                workspaceScopes={workspaceScopes}
+                onShowEarlierSessions={showEarlierSessions}
+              />
+              <AnimatePresence initial={false}>
+                {showShellSkeleton && (
+                  <motion.div
+                    key="sidebar-shell-skeleton"
+                    className="pointer-events-none absolute inset-0 z-10"
+                    initial={false}
+                    animate={{ opacity: 1 }}
+                    exit={shellSkeletonExit}
+                  >
+                    <SidebarShellSkeleton />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </ResizableSidebar>
 
           {/* Every view under `main` owns a drag row as its top row, so a view
@@ -845,6 +884,19 @@ export default function App() {
                     onResizeEnd={chatBesideBoard.commit}
                   />
                 )}
+                <AnimatePresence initial={false}>
+                  {showShellSkeleton && (
+                    <motion.div
+                      key="workspace-shell-skeleton"
+                      className="pointer-events-none absolute inset-0 z-30 bg-bg"
+                      initial={false}
+                      animate={{ opacity: 1 }}
+                      exit={shellSkeletonExit}
+                    >
+                      <WorkspaceShellSkeleton />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </section>
               {/* Holds the chat column's place while it floats, so the pane stays
               {browserExpanded && <div className="min-w-0 flex-1" />}
