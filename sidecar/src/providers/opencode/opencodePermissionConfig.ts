@@ -29,7 +29,7 @@ const CONTROLLED_PERMISSIONS = {
   websearch: 'ask',
   skill: 'ask',
   lsp: 'ask',
-  execute: 'ask',
+  execute: 'deny',
   doom_loop: 'ask',
   plan_enter: 'ask',
   plan_exit: 'ask',

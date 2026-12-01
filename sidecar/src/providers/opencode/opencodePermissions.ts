@@ -17,6 +17,20 @@ import { nextInteractionRequestId, type ProviderInteractions } from '../interact
 import { openCodeToolName } from './opencodeEvents.js';
 import { isOpenCodeProvider } from './opencodeKind.js';
 
+function directMcpTool(
+  toolCall: RequestPermissionRequest['toolCall'],
+  ownedServerAliases: ReadonlyMap<string, string> | undefined,
+): { serverName: string; toolName: string } | undefined {
+  if (!ownedServerAliases || toolCall.kind !== 'other' || typeof toolCall.name !== 'string')
+    return undefined;
+  for (const [alias, serverName] of ownedServerAliases) {
+    const prefix = `${alias}_`;
+    if (toolCall.name.startsWith(prefix) && toolCall.name.length > prefix.length)
+      return { serverName, toolName: toolCall.name.slice(prefix.length) };
+  }
+  return undefined;
+}
+
 function signature(toolCall: RequestPermissionRequest['toolCall']): string | undefined {
   if (toolCall.kind === 'switch_mode' || toolCall.rawInput == null) return undefined;
   const action = JSON.stringify({
@@ -34,7 +48,11 @@ export async function openCodePermission(
   request: RequestPermissionRequest,
   interactions: ProviderInteractions,
   signal: AbortSignal,
-  control: { autonomy: Autonomy; interactionMode: SessionInteractionMode },
+  control: {
+    autonomy: Autonomy;
+    interactionMode: SessionInteractionMode;
+    ownedServerAliases?: ReadonlyMap<string, string>;
+  },
 ): Promise<RequestPermissionResponse> {
   const cancelled: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } };
   const isCancelled = () => signal.aborted || !interactions.isActive();
@@ -46,6 +64,7 @@ export async function openCodePermission(
     return rejectedPermission(request.options);
   const kind = permissionKind(request.toolCall.kind);
   const toolSignature = signature(request.toolCall);
+  const mcpTool = directMcpTool(request.toolCall, control.ownedServerAliases);
   const outcome = autonomyAllows(kind, control.autonomy)
     ? 'proceed_once'
     : await interactions.requestApproval({
@@ -62,6 +81,7 @@ export async function openCodePermission(
         },
         confirmationType: kind,
         ...(toolSignature ? { signature: toolSignature } : {}),
+        ...(mcpTool ? { mcpTools: [mcpTool] } : {}),
         signal,
         canApproveFor: (actor) =>
           isOpenCodeProvider(actor.provider) && autonomyAllows(kind, actor.autonomy),

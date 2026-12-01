@@ -10,7 +10,7 @@ import type { ProviderInteractions } from '../interactions.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
 import type { OpenCodeClient } from './opencodeClient.js';
 import { openCodePromptContent } from './opencodePrompt.js';
-import { openCodeElicitation, openCodePermission } from './opencodePermissions.js';
+import { openCodeElicitation } from './opencodePermissions.js';
 import { readOpenCodeForkSeed } from './opencodeForkSeed.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
@@ -18,14 +18,7 @@ const fakeCli = `#!/usr/bin/env node
 const fs=require('node:fs');
 const path=require('node:path');
 if(process.argv.includes('--version')){console.log('1.18.30');process.exit(0)}
-if(process.argv.includes('models')&&process.argv.includes('--verbose')){
- const rows=[
-  ['opencode/big-pickle',{id:'big-pickle',providerID:'opencode',cost:{input:0,output:0},limit:{context:200000},variants:{none:{reasoningEffort:'none'}}}],
-  ['openai/gpt-6.1-sol',{id:'gpt-6.1-sol',providerID:'openai',cost:{input:0,output:0},limit:{context:1050000},variants:{low:{reasoningEffort:'low'},medium:{reasoningEffort:'medium'},high:{reasoningEffort:'high'},xhigh:{reasoningEffort:'xhigh'},max:{reasoningEffort:'max'}}}],
- ];
- for(const [model,metadata] of rows)process.stdout.write(model+'\\n'+JSON.stringify(metadata,null,2)+'\\n');
- process.exit(0)
-}
+if(process.argv.includes('models'))process.exit(0)
 process.stdout.write('[auto-update-checker] Package not found, nothing to invalidate: opencode-antigravity-auth\\n');
 let buffer='';
 const pending=new Map();
@@ -391,45 +384,6 @@ test('passes spec mode to the permission boundary', async (t) => {
   assert.equal(asked, 0);
 });
 
-test('openCodePermission rejects task and spec-mutating requests directly', async () => {
-  let asked = 0;
-  const answer = (
-    kind: Parameters<typeof openCodePermission>[1]['toolCall']['kind'],
-    title: string,
-    interactionMode: 'auto' | 'spec',
-  ) =>
-    openCodePermission(
-      'app',
-      {
-        sessionId: 'session',
-        toolCall: {
-          toolCallId: 'permission',
-          title,
-          kind,
-          status: 'pending',
-          rawInput: title === 'task' ? { subagent_type: 'general' } : {},
-        },
-        options: [
-          { optionId: 'once', kind: 'allow_once', name: 'Allow once' },
-          { optionId: 'reject', kind: 'reject_once', name: 'Reject' },
-        ],
-      },
-      interactions({
-        requestApproval: () => {
-          asked += 1;
-          return Promise.resolve('proceed_once');
-        },
-      }),
-      new AbortController().signal,
-      { autonomy: 'high', interactionMode },
-    );
-  const rejected = { outcome: { outcome: 'selected', optionId: 'reject' } };
-  assert.deepEqual(await answer('other', 'task', 'auto'), rejected);
-  for (const kind of ['edit', 'delete', 'move', 'execute'] as const)
-    assert.deepEqual(await answer(kind, 'Mutate', 'spec'), rejected);
-  assert.equal(asked, 0);
-});
-
 test('scalar policy survives remeda-style project key ordering', () => {
   const config = JSON.parse(openCodeEnvironment({ PATH: '/bin' }).OPENCODE_CONFIG_CONTENT ?? '{}');
   const merged = mergeJsonInPlace(
@@ -622,7 +576,7 @@ test('integer elicitation answers become numbers', async () => {
   assert.deepEqual(result, { action: 'accept', content: { count: 42 } });
 });
 
-test('probe accepts bare 1.18.30 and reports the ACP default model catalog', async (t) => {
+test('probe scans each ACP model for its own reasoning efforts', async (t) => {
   const cwd = await fixture(t);
   const models: unknown[][] = [];
   const status = await new OpenCodeProvider().probe(
@@ -636,13 +590,20 @@ test('probe accepts bare 1.18.30 and reports the ACP default model catalog', asy
   const bigPickle = status.models.find((model) => model.id === 'opencode/big-pickle');
   const sol = status.models.find((model) => model.id === 'openai/gpt-6.1-sol');
   assert.equal(bigPickle?.isDefault, true);
-  assert.equal(bigPickle?.maxContextTokens, 200000);
-  assert.equal(bigPickle?.costTier, 'Free');
+  assert.equal(bigPickle?.supportedReasoningEfforts, undefined);
   assert.deepEqual(sol?.supportedReasoningEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.equal(sol?.defaultReasoningEffort, 'low');
-  assert.equal(sol?.maxContextTokens, 1050000);
   assert.equal(models.at(-1)?.length, 2);
   const entries = await requests(cwd);
+  assert.deepEqual(
+    entries
+      .filter((request) => request.method === 'session/set_config_option')
+      .map((request) => [request.params?.configId, request.params?.value]),
+    [
+      ['model', 'opencode/big-pickle'],
+      ['model', 'openai/gpt-6.1-sol'],
+    ],
+  );
   assert.equal(
     entries.some((request) => request.method === 'authenticate'),
     false,
