@@ -376,24 +376,32 @@ export function reconcileRestoredTranscript(
   // Live primary events carry the provider identity while restored history
   // canonicalizes the source to "primary". Logical child identities already
   // match on both paths and therefore remain isolated from siblings.
-  const contentSignature = (event: TranscriptEvent) => {
+  // Keep full text out of concatenated signature keys: copying a large answer
+  // into a template string costs as much as retaining another copy of it. The
+  // inner map still compares the exact text content without allocating a
+  // concatenated signature.
+  const contentScope = (event: TranscriptEvent) => {
     if (event.toolUseId) return `tool:${sessionKey(event)}:${event.kind}:${event.toolUseId}`;
-    return `${sessionKey(event)}:${event.author ?? event.role}:${event.kind}:${event.text ?? ''}`;
+    return `${sessionKey(event)}:${event.author ?? event.role}:${event.kind}`;
   };
-  const pageSignatures = new Map<string, number[]>();
+  const contentText = (event: TranscriptEvent) => (event.toolUseId ? '' : (event.text ?? ''));
+  const pageSignatures = new Map<string, Map<string, number[]>>();
   for (const event of authoritativePage) {
     if (event.textUpdate) continue;
-    const signature = contentSignature(event);
-    const timestamps = pageSignatures.get(signature);
+    const scope = contentScope(event);
+    const text = contentText(event);
+    const scoped = pageSignatures.get(scope) ?? new Map<string, number[]>();
+    if (!pageSignatures.has(scope)) pageSignatures.set(scope, scoped);
+    const timestamps = scoped.get(text);
     if (timestamps) timestamps.push(event.ts);
-    else pageSignatures.set(signature, [event.ts]);
+    else scoped.set(text, [event.ts]);
   }
   const isReplayedDuplicate = (event: TranscriptEvent) => {
     // Echo reconciliation intentionally has stricter time-window semantics.
     if (isOptimisticEcho(event)) return false;
     const messageKey = textMessageKey(event);
     if (messageKey) return pageMessages.has(messageKey);
-    const timestamps = pageSignatures.get(contentSignature(event));
+    const timestamps = pageSignatures.get(contentScope(event))?.get(contentText(event));
     if (!timestamps || timestamps.length === 0) return false;
     const startTs = Math.min(event.ts, event.endTs ?? event.ts);
     const endTs = Math.max(event.ts, event.endTs ?? event.ts);

@@ -142,6 +142,7 @@ import { settleSideChatStart, type SideChatPanel } from '../lib/sideChats';
 import type { FileChange } from '../lib/diff';
 import type { ImagePasteQuality } from '../lib/images';
 import { estimateTranscriptCost, VIEWPORT_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
+import { enforceInactiveTranscriptCache } from '../lib/inactiveTranscriptCache';
 import {
   appendTranscriptEvent,
   applyMemoryPressureRelease,
@@ -245,6 +246,9 @@ export interface AppState {
   // Primary transcript viewport state. Normal eviction is allowed only after
   // the viewport is bottom-pinned; scrolled-up reading stays resident.
   transcriptViewportPinned: Partial<Record<string, boolean>>;
+  // Most-recently inactive first. This is cache eviction order only; unread
+  // state stays owned by sessionLastSeen.
+  inactiveTranscriptOrder: string[];
   progress: Record<string, ProgressEntry[]>;
   childSessions: Record<string, Record<string, ChildSessionInfo>>;
   agentsWorkingByParent: Partial<Record<string, true>>;
@@ -696,6 +700,7 @@ export const initialState: AppState = {
       }
     : {},
   transcriptViewportPinned: {},
+  inactiveTranscriptOrder: [],
   progress: {},
   childSessions: {},
   agentsWorkingByParent: {},
@@ -1223,8 +1228,12 @@ function reduceAction(state: AppState, action: Action): AppState {
     case 'SESSION_HISTORY_FAILED':
       return reduceSessionHistoryFailed(state, action);
 
-    case 'SESSION_HISTORY':
-      return reduceSessionHistory(state, action);
+    case 'SESSION_HISTORY': {
+      const restored = reduceSessionHistory(state, action);
+      return enforceInactiveTranscriptCache(restored, (appSessionId) =>
+        isChatInView(restored, appSessionId),
+      );
+    }
 
     case 'MARK_ALL_SESSIONS_READ': {
       const sessionLastSeen = { ...state.sessionLastSeen };

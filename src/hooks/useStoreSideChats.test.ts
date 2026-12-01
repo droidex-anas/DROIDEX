@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { initialState, reducer, type AppState } from './useStore';
 import { currentSideChat } from '../lib/sideChats';
-import type { SessionSummary } from '@droidex/protocol';
+import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { sessionSummary } from '../test/sessionSummary';
 
 const chat = (appSessionId: string, overrides: Partial<SessionSummary> = {}) =>
@@ -233,4 +233,52 @@ test('a side-chat answer waits in the composer until the prompt that carries it 
     replies: ['Second answer'],
   });
   assert.equal(state.sideChats['source']?.attachedReplies, undefined);
+});
+
+test('a persisted docked side chat uses the default panel and stays warm', () => {
+  const rowsFor = (appSessionId: string): TranscriptEvent[] =>
+    Array.from({ length: 10 }, (_, index) => ({
+      id: `${appSessionId}-${index}`,
+      appSessionId,
+      sourceSessionId: 'primary',
+      role: 'primary',
+      kind: 'text',
+      text: `row ${index}`,
+      ts: index,
+    }));
+  const ids = Array.from({ length: 8 }, (_, index) => `session-${index}`);
+  const rows = rowsFor('side');
+  const state: AppState = {
+    ...initialState,
+    sessions: {
+      source: chat('source'),
+      side: chat('side', { lineage: sideLineage }),
+      ...Object.fromEntries(ids.map((id) => [id, chat(id)])),
+    },
+    sessionOrder: ['source', 'side', ...ids],
+    activeAppSessionId: 'source',
+    transcripts: Object.fromEntries(ids.map((id) => [id, rowsFor(id)])),
+    transcriptViewportPinned: Object.fromEntries(ids.map((id) => [id, true])),
+    historyLoaded: Object.fromEntries(ids.map((id) => [id, true])),
+    inactiveTranscriptOrder: ids,
+    sideChats: {},
+    utilityPanels: {
+      source: {
+        open: true,
+        activeTabId: 'side:source',
+        tabs: [{ id: 'side:source', tool: 'side', label: 'Side chat' }],
+      },
+    },
+  };
+
+  const next = reducer(state, {
+    type: 'SESSION_HISTORY',
+    appSessionId: 'side',
+    progress: [],
+    transcripts: rows,
+    mode: 'replace',
+  });
+
+  assert.equal(next.historyLoaded.side, true);
+  assert.deepEqual(next.transcripts.side, rows);
 });

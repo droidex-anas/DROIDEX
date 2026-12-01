@@ -11,6 +11,7 @@ import { buildGroupedFeed, type GroupedFeedOptions } from './chatFeedTurns';
 import {
   CHAT_FEED_WARM_CACHE_MAX_RETAINED_COST,
   CHAT_FEED_WARM_CACHE_MAX_VISIBLE_EVENTS,
+  CHAT_FEED_WARM_CACHE_TOTAL_RETAINED_COST,
   createChatFeedProjector,
   type ChatFeedProjection,
   type ChatFeedProjectorInput,
@@ -520,16 +521,16 @@ test('the warm cache restores recent conversations exactly and is count- and tra
       { conversationKey: `${id}:primary` },
     );
 
-  const [sessionA, sessionB, sessionC, sessionD] = ['a', 'b', 'c', 'd'].map((id) =>
+  const sessions = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].map((id) =>
     forSession(`session-${id}`),
   );
-  const firstA = project(sessionA);
-  project(sessionB);
-  const firstC = project(sessionC);
-  project(sessionD);
-  // Two conversations stay warm beside the open one; the oldest is evicted.
-  assert.notEqual(project(sessionA).feedItems, firstA.feedItems);
-  const restoredC = project(sessionC);
+  const firstA = project(sessions[0]);
+  project(sessions[1]);
+  const firstC = project(sessions[2]);
+  for (const session of sessions.slice(3)) project(session);
+  // Eight conversations stay warm beside the open one; the oldest are evicted.
+  assert.notEqual(project(sessions[0]).feedItems, firstA.feedItems);
+  const restoredC = project(sessions[2]);
   assert.equal(restoredC.visibleTranscript, firstC.visibleTranscript);
   assert.equal(restoredC.feedItems, firstC.feedItems);
 
@@ -567,6 +568,25 @@ test('the warm cache restores recent conversations exactly and is count- and tra
   project(forSession('after-payload'));
   const rebuiltPayload = project(oversizedPayload);
   assert.notEqual(rebuiltPayload.feedItems, firstPayload.feedItems);
+
+  const costProjector = createChatFeedProjector();
+  const heavyCost = Math.floor(CHAT_FEED_WARM_CACHE_TOTAL_RETAINED_COST / 4) + 1;
+  const costlyInputs = Object.fromEntries(
+    ['cost-a', 'cost-b', 'cost-c', 'cost-d', 'cost-e'].map((id) => [
+      id,
+      input([user(`${id}-user`, 1)], undefined, {
+        conversationKey: `${id}:primary`,
+        retainedCost: heavyCost,
+      }),
+    ]),
+  );
+  const firstCostlyA = costProjector(costlyInputs['cost-a']);
+  costProjector(costlyInputs['cost-b']);
+  costProjector(costlyInputs['cost-c']);
+  const firstCostlyD = costProjector(costlyInputs['cost-d']);
+  costProjector(costlyInputs['cost-e']);
+  assert.notEqual(costProjector(costlyInputs['cost-a']).feedItems, firstCostlyA.feedItems);
+  assert.strictEqual(costProjector(costlyInputs['cost-d']).feedItems, firstCostlyD.feedItems);
 });
 
 test('long-history appends rebuild only the final turn', () => {

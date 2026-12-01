@@ -1,7 +1,11 @@
 import type { ChildSessionSummary, ContextStatsSnapshot, TranscriptEvent } from '@droidex/protocol';
 import { releaseSessionChildTranscriptWindow } from '../lib/transcriptStoreMemory';
 import type { TranscriptMutation } from '../lib/transcriptMutation';
-import { INACTIVE_TRANSCRIPT_POLICY, VIEWPORT_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
+import {
+  INACTIVE_TRANSCRIPT_POLICY,
+  VIEWPORT_TRANSCRIPT_POLICY,
+  type TranscriptWindowPolicy,
+} from '../lib/transcriptWindow';
 import type { UtilityPanelState } from '../lib/utilityPanel';
 import { lookupChild } from './storeLookup';
 
@@ -179,6 +183,7 @@ export function releaseInactiveChildTranscript<S extends ChildSessionStore>(
   state: S,
   parentAppSessionId: string,
   childSessionId: string,
+  policy: TranscriptWindowPolicy = INACTIVE_TRANSCRIPT_POLICY,
 ): S {
   const panels: Partial<ChildSessionStore['utilityPanels']> = state.utilityPanels;
   const panel = panels[parentAppSessionId];
@@ -191,16 +196,13 @@ export function releaseInactiveChildTranscript<S extends ChildSessionStore>(
     );
   if (readingInPane) return state;
   const history = lookupChild(state.childHistory, parentAppSessionId, childSessionId);
-  if (history && (!history.isLoaded || !history.isViewportPinned)) return state;
+  if (history && (!history.isLoaded || !history.isViewportPinned || history.isLoadingOlder)) {
+    return state;
+  }
   const child = lookupChild(state.childSessions, parentAppSessionId, childSessionId);
   const runtime = lookupChild(state.childRuntime, parentAppSessionId, childSessionId);
   if (child?.status === 'running' && runtime?.available) return state;
-  return releaseSessionChildTranscriptWindow(
-    state,
-    parentAppSessionId,
-    childSessionId,
-    INACTIVE_TRANSCRIPT_POLICY,
-  );
+  return releaseSessionChildTranscriptWindow(state, parentAppSessionId, childSessionId, policy);
 }
 
 export function releaseInactiveSelectedChild<S extends ChildSessionStore>(state: S): S {

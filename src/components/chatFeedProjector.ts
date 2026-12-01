@@ -1,5 +1,6 @@
 import { transcriptEventIsVisible } from '../lib/childSessions';
 import { asChunkedSequence, replaceChunkedSequenceSuffix } from '../lib/chunkedSequence';
+import { INACTIVE_TRANSCRIPT_CACHE_MAX_COST } from '../lib/inactiveTranscriptCache';
 import { noteFeedProjection } from '../lib/rendererPerf';
 import type { TranscriptMutation } from '../lib/transcriptMutation';
 import { INACTIVE_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
@@ -56,11 +57,13 @@ interface ProjectionCache extends ChatFeedProjection {
 
 type ProjectionMode = 'full' | 'incremental' | 'cache' | 'invisible';
 
-// Keep switching instant for the two most recent ordinary transcript windows
-// without retaining pathological histories after their store window is released.
+// Keep switching instant for recent ordinary transcript windows without
+// retaining pathological histories after their store window is released.
 export const CHAT_FEED_WARM_CACHE_MAX_VISIBLE_EVENTS = 1_600;
 export const CHAT_FEED_WARM_CACHE_MAX_RETAINED_COST = INACTIVE_TRANSCRIPT_POLICY.highWaterCost;
-const CHAT_FEED_WARM_CACHE_MAX_CONVERSATIONS = 2;
+export const CHAT_FEED_WARM_CACHE_MAX_CONVERSATIONS = 8;
+export const CHAT_FEED_WARM_CACHE_TOTAL_VISIBLE_EVENTS = 6_400;
+export const CHAT_FEED_WARM_CACHE_TOTAL_RETAINED_COST = INACTIVE_TRANSCRIPT_CACHE_MAX_COST;
 
 export function createChatFeedProjector(): (input: ChatFeedProjectorInput) => ChatFeedProjection {
   let cache: ProjectionCache | undefined;
@@ -184,7 +187,20 @@ function rememberWarmCache(warmCaches: Map<string, ProjectionCache>, cache: Proj
   }
   warmCaches.delete(cache.conversationKey);
   warmCaches.set(cache.conversationKey, cache);
-  while (warmCaches.size > CHAT_FEED_WARM_CACHE_MAX_CONVERSATIONS) {
+  while (warmCaches.size > 0) {
+    let visibleEvents = 0;
+    let retainedCost = 0;
+    for (const warmCache of warmCaches.values()) {
+      visibleEvents += warmCache.visibleTranscript.length;
+      retainedCost += warmCache.retainedCost ?? 0;
+    }
+    if (
+      warmCaches.size <= CHAT_FEED_WARM_CACHE_MAX_CONVERSATIONS &&
+      visibleEvents <= CHAT_FEED_WARM_CACHE_TOTAL_VISIBLE_EVENTS &&
+      retainedCost <= CHAT_FEED_WARM_CACHE_TOTAL_RETAINED_COST
+    ) {
+      return;
+    }
     const oldest = warmCaches.keys().next().value;
     if (oldest === undefined) return;
     warmCaches.delete(oldest);

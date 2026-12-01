@@ -8,6 +8,8 @@
 
 import type { AppState } from '../../hooks/useStore';
 import { isDesignChat } from '../../lib/chatMetadata';
+import { shownSideChat, sideChatPanel } from '../../lib/sideChats';
+import { utilityPanelForSession } from '../../lib/utilityPanel';
 import { isEmbedded } from '../../lib/embed';
 import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
 import { resolveNewChatCwd } from '../../lib/workspaces';
@@ -242,11 +244,30 @@ export function chatsOnScreen(state: Omit<LivePageSource, 'draftChat'>): string[
   return state.mainView === 'session' ? selectedChats(state) : [];
 }
 
-export function isChatInView(
-  state: Omit<LivePageSource, 'draftChat'>,
-  appSessionId: string,
-): boolean {
-  return chatsOnScreen(state).includes(appSessionId);
+type ChatVisibilitySource = Omit<LivePageSource, 'draftChat'> &
+  Partial<Pick<AppState, 'sessions' | 'chatMetadata' | 'sideChats' | 'utilityPanels'>>;
+
+export function isChatInView(state: ChatVisibilitySource, appSessionId: string): boolean {
+  return chatsOnScreen(state).includes(appSessionId) || sideChatInView(state, appSessionId);
+}
+
+// Side chats never become the active session, but their docked or floating
+// surface keeps a transcript hook alive beside their visible source chat.
+function sideChatInView(state: ChatVisibilitySource, appSessionId: string): boolean {
+  const { sessions, chatMetadata, sideChats, utilityPanels } = state;
+  if (!sessions || !chatMetadata || !sideChats || !utilityPanels) return false;
+  const sourceAppSessionId = state.activeAppSessionId;
+  if (!sourceAppSessionId || !chatsOnScreen(state).includes(sourceAppSessionId)) return false;
+  const panel = sideChatPanel(sideChats, sourceAppSessionId);
+  if (panel.placement === 'minimized') return false;
+  const shown = shownSideChat(sessions, chatMetadata, sourceAppSessionId, panel.view);
+  if (shown?.appSessionId !== appSessionId) return false;
+  if (panel.placement === 'floating') return true;
+  const utilityPanel = utilityPanelForSession(utilityPanels, sourceAppSessionId);
+  return (
+    utilityPanel.open &&
+    utilityPanel.tabs.some((tab) => tab.id === utilityPanel.activeTabId && tab.tool === 'side')
+  );
 }
 
 export function pageShowsChat(page: TabPage, appSessionId: string): boolean {

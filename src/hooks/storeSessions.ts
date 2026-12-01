@@ -6,10 +6,10 @@ import { isChatHidden } from '../lib/chatMetadata';
 import { isRemoteClient } from '../lib/desktop';
 import { sessionIsLive } from '../lib/sessions';
 import {
-  pruneRemovedSessionState,
-  releaseSessionTranscriptWindow,
-} from '../lib/transcriptStoreMemory';
-import { INACTIVE_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
+  enforceInactiveTranscriptCache,
+  withInactiveTranscriptVisit,
+} from '../lib/inactiveTranscriptCache';
+import { pruneRemovedSessionState } from '../lib/transcriptStoreMemory';
 import { invalidateSelectedChildOpening, releaseInactiveSelectedChild } from './storeChildSession';
 import { closeLiveChat, withTilesSeen } from './storeSessionNavigation';
 import { reduceSessionCreated, reduceSessionForked } from './storeSessionArrivals';
@@ -101,7 +101,7 @@ function reduceSessionUpdated(
     state.transcriptViewportPinned[m.appSessionId] === false
   )
     return next;
-  return releaseSessionTranscriptWindow(next, m.appSessionId, INACTIVE_TRANSCRIPT_POLICY);
+  return enforceInactiveTranscriptCache(next, (appSessionId) => isChatInView(next, appSessionId));
 }
 
 function reduceSessionClosed(
@@ -237,38 +237,33 @@ function reduceSetActiveSession(
   const tabStrip = action.id ? showChat(state, action.id) : showNewChat(state, null);
   let next = invalidateSelectedChildOpening(releaseInactiveSelectedChild(state));
   const outgoingAppSessionId = state.activeAppSessionId;
-  const outgoingSession = outgoingAppSessionId ? sessionsById[outgoingAppSessionId] : undefined;
-  if (
-    outgoingAppSessionId &&
-    outgoingSession &&
-    !sessionIsLive(outgoingSession) &&
-    state.transcriptViewportPinned[outgoingAppSessionId] !== false &&
-    // A chat left for another tile stays on screen.
-    !isChatInView(
-      { mainView: 'session', activeAppSessionId: action.id, tabStrip },
-      outgoingAppSessionId,
-    )
-  ) {
-    next = releaseSessionTranscriptWindow(next, outgoingAppSessionId, INACTIVE_TRANSCRIPT_POLICY);
-  }
+  const enteredView = { mainView: 'session' as const, activeAppSessionId: action.id, tabStrip };
+  // A chat left for another tile stays on screen.
+  const outgoingVisible = outgoingAppSessionId
+    ? isChatInView(enteredView, outgoingAppSessionId)
+    : false;
+  next = withInactiveTranscriptVisit(next, outgoingAppSessionId, action.id, outgoingVisible);
+  const switched = {
+    ...next,
+    activeAppSessionId: action.id,
+    sessionLastSeen,
+    draftChat: null,
+    draftAutonomy: null,
+    draftFastMode: false,
+    draftContextWindowTokens: null,
+    selectedChild: null,
+    // A pending review-focus request belongs to the session that issued
+    // it; never let it fire in another session's panel after a switch.
+    reviewFocusPath: action.id === state.activeAppSessionId ? state.reviewFocusPath : null,
+    reviewFocusChange: action.id === state.activeAppSessionId ? state.reviewFocusChange : null,
+    mainView: 'session' as const,
+    automationEditorRequest: null,
+    tabStrip,
+  };
   return withTilesSeen(
-    {
-      ...next,
-      activeAppSessionId: action.id,
-      sessionLastSeen,
-      draftChat: null,
-      draftAutonomy: null,
-      draftFastMode: false,
-      draftContextWindowTokens: null,
-      selectedChild: null,
-      // A pending review-focus request belongs to the session that issued
-      // it; never let it fire in another session's panel after a switch.
-      reviewFocusPath: action.id === state.activeAppSessionId ? state.reviewFocusPath : null,
-      reviewFocusChange: action.id === state.activeAppSessionId ? state.reviewFocusChange : null,
-      mainView: 'session',
-      automationEditorRequest: null,
-      tabStrip,
-    },
+    enforceInactiveTranscriptCache(switched, (appSessionId) =>
+      isChatInView(switched, appSessionId),
+    ),
     now,
   );
 }
@@ -298,8 +293,15 @@ function reduceStartChat(
     ...(action.project ? { project: action.project } : {}),
     ...(action.canvas ? { canvas: action.canvas } : {}),
   };
-  return {
-    ...next,
+  const tabStrip = showNewChat(state, draftChat);
+  const outgoingAppSessionId = state.activeAppSessionId;
+  const enteredView = { mainView: 'session' as const, activeAppSessionId: null, tabStrip };
+  const outgoingVisible = outgoingAppSessionId
+    ? isChatInView(enteredView, outgoingAppSessionId)
+    : false;
+  const withVisit = withInactiveTranscriptVisit(next, outgoingAppSessionId, null, outgoingVisible);
+  const started = {
+    ...withVisit,
     draftChat,
     draftAutonomy: null,
     draftFastMode: false,
@@ -311,10 +313,13 @@ function reduceStartChat(
     reviewFocusPath: null,
     reviewFocusChange: null,
     sessionLastSeen,
-    mainView: 'session',
+    mainView: 'session' as const,
     automationEditorRequest: null,
-    tabStrip: showNewChat(state, draftChat),
+    tabStrip,
   };
+  return enforceInactiveTranscriptCache(started, (appSessionId) =>
+    isChatInView(started, appSessionId),
+  );
 }
 
 export function reduceSessions(
