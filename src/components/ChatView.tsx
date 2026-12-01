@@ -20,6 +20,7 @@ import { AppBlockRepairSessionContext } from './appBlockRepairContext';
 import { LiveProcessesContext } from './transcript/liveProcessesContext';
 import type { AgentProcess, ChildSessionSummary } from '@droidex/protocol';
 import { WorkingIndicator, UserBubble, ChatSkeleton, TranscriptSkeleton } from './chat';
+import { EarlierHistorySkeleton } from './transcript/primitives';
 import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
 import { interruptChild, loadChildHistory, loadSessionHistory } from '../lib/commands';
@@ -111,28 +112,9 @@ function RestoreFailedState({ message, onRetry }: { message?: string; onRetry: (
   );
 }
 
-// Opening an old chat first restores a window, then the timeline primer pages
-// in older history until the rail has enough dots. Watching that assembly is
-// noisy, so the skeleton stays over the feed until the opening settles. Live
-// conversations are never covered: streaming output outranks a quiet open.
-export function isConversationOpeningSettling(options: {
-  isConversationLive: boolean;
-  isViewingChildSession: boolean;
-  isTimelinePriming: boolean;
-  hasOlderHistory: boolean;
-  isLoadingOlder: boolean;
-}): boolean {
-  return (
-    !options.isConversationLive &&
-    !options.isViewingChildSession &&
-    options.isTimelinePriming &&
-    (options.hasOlderHistory || options.isLoadingOlder)
-  );
-}
-
-// Older history loads by itself once the reader settles near the top, so the
-// feed's top edge only announces the load in flight. The row keeps one height
-// while more history exists so pages never nudge the reader's scroll position.
+// Older history loads by itself once the reader settles near the top. While
+// more history exists the top edge reserves the skeleton's height, so starting
+// or finishing a page never moves the rows underneath it.
 export function EarlierHistoryControl({
   hasMore,
   loading,
@@ -141,20 +123,32 @@ export function EarlierHistoryControl({
   loading: boolean;
 }) {
   return (
-    <div
-      className={
-        hasMore || loading ? 'flex h-9 items-start justify-center pb-2 text-center' : 'text-center'
-      }
-    >
-      <div
-        aria-atomic="true"
-        aria-live="polite"
-        className={loading ? 'py-1 text-caption text-muted' : ''}
-      >
+    <div className={hasMore || loading ? 'h-32 overflow-hidden' : 'h-0 overflow-hidden'}>
+      <div aria-atomic="true" aria-live="polite" className="sr-only">
         {loading ? 'Loading earlier messages…' : ''}
       </div>
+      <AnimatePresence initial={false}>
+        {loading && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+          >
+            <EarlierHistorySkeleton />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
+}
+
+function timelineAnchorProjectionMode(
+  updateKind: 'full' | 'append' | 'prepend',
+): 'full' | 'incremental' | 'prepend' {
+  if (updateKind === 'append') return 'incremental';
+  if (updateKind === 'prepend') return 'prepend';
+  return 'full';
 }
 
 function RestoreFailedBanner({ message, onRetry }: { message?: string; onRetry: () => void }) {
@@ -467,9 +461,9 @@ export default function ChatView({
       ? 'full'
       : projection.updateKind;
   const tailLen = transcript.at(-1)?.text?.length ?? 0;
-  const { timelineAnchors, isTimelinePriming, isAutoPagingOlderHistory } = useConversationTimeline({
+  const { timelineAnchors, isAutoPagingOlderHistory } = useConversationTimeline({
     feedItems,
-    projectionMode: feedUpdateKind === 'append' ? 'incremental' : 'full',
+    projectionMode: timelineAnchorProjectionMode(feedUpdateKind),
     isViewingChildSession: viewingChildSession,
     conversationKey: visibleConversationKey,
     historyAppSessionId,
@@ -813,9 +807,10 @@ export default function ChatView({
           enabled={Boolean(activeSession && transcript.length > 0)}
           takesShortcuts={tile?.focused ?? true}
         >
-          {activeSession && !isTimelinePriming && timelineAnchors.length >= 2 && (
+          {activeSession && timelineAnchors.length >= 2 && (
             <ConversationTimeline
               scrollRef={scrollRef}
+              viewportLayoutRef={viewportLayoutRef}
               anchors={timelineAnchors}
               onJumpToAnchor={(id) => {
                 conversationListRef.current?.scrollToRow(id);
@@ -844,26 +839,6 @@ export default function ChatView({
             onJump={jumpToLatest}
             {...(rightInset ? { rightInsetPx: 312 } : {})}
           />
-          <AnimatePresence>
-            {transcript.length > 0 &&
-              isConversationOpeningSettling({
-                isConversationLive: live,
-                isViewingChildSession: viewingChildSession,
-                isTimelinePriming,
-                hasOlderHistory: Boolean(olderCursor),
-                isLoadingOlder: loadingOlder,
-              }) && (
-                <motion.div
-                  key="opening-settling-skeleton"
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.2, ease: 'easeOut' }}
-                  className="absolute inset-0 z-10 overflow-hidden bg-bg"
-                  style={{ paddingRight: rightInset ? 312 : undefined }}
-                >
-                  <RestoringState />
-                </motion.div>
-              )}
-          </AnimatePresence>
         </TranscriptReachHost>
       </div>
     </div>

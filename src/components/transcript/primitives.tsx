@@ -249,6 +249,37 @@ export function TranscriptSkeleton() {
   );
 }
 
+// Two compact turns held at the top edge while an older page is in flight.
+// The fixed parent reserves this height, so the shimmer never becomes a jump.
+export function EarlierHistorySkeleton() {
+  return (
+    <div className="mx-auto max-w-2xl space-y-2 py-1" aria-hidden="true">
+      <div className="space-y-1.5">
+        <div className="flex justify-end">
+          <div className="h-4 overflow-hidden rounded-full bg-elevated" style={{ width: '36%' }}>
+            <div className="skeleton-block h-full w-full" />
+          </div>
+        </div>
+        <div className="space-y-1">
+          <SkeletonLine width="78%" />
+          <SkeletonLine width="56%" />
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <div className="flex justify-end">
+          <div className="h-4 overflow-hidden rounded-full bg-elevated" style={{ width: '29%' }}>
+            <div className="skeleton-block h-full w-full" />
+          </div>
+        </div>
+        <div className="space-y-1">
+          <SkeletonLine width="84%" />
+          <SkeletonLine width="68%" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ── Working indicator — one shimmer label in a fixed line box, fading in so
    the feed's rhythm never jumps when the cue appears ── */
 export function WorkingIndicator({

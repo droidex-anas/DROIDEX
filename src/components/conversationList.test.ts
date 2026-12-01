@@ -147,6 +147,19 @@ test('scroll-to-row lookup remains accurate for prompt, tool, and turn identitie
   assert.equal(findConversationRowIndex(lookup, 'missing'), undefined);
 });
 
+test('prepend lookup shifts retained rows through one offset instead of rewriting them', () => {
+  const initial = history(20);
+  const lookup = updateConversationRowLookup(null, initial);
+  const retainedRelativeIndex = lookup.byMountKey.get('row-5');
+  const prepended = [messageItem('older-1', 'user'), messageItem('older-2'), ...initial];
+
+  updateConversationRowLookup(lookup, prepended, 0, 'prepend');
+
+  assert.equal(findConversationRowIndex(lookup, 'row-5'), 7);
+  assert.equal(findConversationRowIndex(lookup, 'older-1'), 0);
+  assert.equal(lookup.byMountKey.get('row-5'), retainedRelativeIndex);
+});
+
 test('suffix lookup removes obsolete group anchors and rows without replacing settled indexes', () => {
   const settled = messageItem('prompt', 'user');
   const firstTool = { ...messageItem('tool-1').event, kind: 'tool_call' as const };

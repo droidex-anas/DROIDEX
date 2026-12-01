@@ -1,11 +1,12 @@
 import {
   captureViewportAnchor,
   restoreViewportAnchor,
+  shouldCancelViewportRestore,
   type ConversationViewportLayout,
   type ViewportAnchor,
 } from './conversationViewportAnchor';
 
-export const TOP_AUTO_LOAD_PX = 600;
+export const TOP_AUTO_LOAD_PX = 480;
 const MAX_SCROLL_SNAPSHOTS = 100;
 
 export type ScrollDispatch = (
@@ -160,6 +161,28 @@ export function shouldReleaseConversationTranscript(options: {
   );
 }
 
+// Programmatic restoration writes are not reader input. The prepend owner covers
+// measurement-driven correction writes; exact targets cover deferred browser
+// delivery after the reader has taken control again.
+export function isProgrammaticViewportRestoreScroll(options: {
+  scrollTop: number;
+  ownsPrependAnchor: boolean;
+  restoreWriteScrollTop: number | null;
+  isRestoringViewport: boolean;
+  expectedRestoredScrollTop: number | null;
+}): boolean {
+  if (options.ownsPrependAnchor) return true;
+  if (
+    options.restoreWriteScrollTop !== null &&
+    Math.abs(options.scrollTop - options.restoreWriteScrollTop) <= 0.75
+  )
+    return true;
+  return (
+    options.isRestoringViewport &&
+    !shouldCancelViewportRestore(options.expectedRestoredScrollTop, options.scrollTop)
+  );
+}
+
 // Older history loads only once the reader has settled near the top: close
 // enough to want more, with no page already on the way.
 export function shouldLoadOlderHistoryAtTop(options: {
@@ -289,10 +312,9 @@ export function disclosureAnchorDelta(
 
 export function shouldCompensateConversationContentResize(options: {
   isPinned: boolean;
-  isSettlingHistoryPrepend: boolean;
   isUserScrolling: boolean;
 }): boolean {
-  return options.isPinned || options.isSettlingHistoryPrepend || !options.isUserScrolling;
+  return options.isPinned || !options.isUserScrolling;
 }
 
 export function deferredViewportRestoreAction(

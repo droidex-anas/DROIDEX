@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  activeTimelineAnchorId,
   projectTimelineAnchors,
   rememberTimelineCapacityBlock,
   restoreStatusForConversationTimeline,
@@ -142,6 +143,82 @@ test('history rebuilds and conversation switches never reuse timeline anchors', 
   assert.deepEqual(
     switched.anchors.map((anchor) => anchor.id),
     ['prompt-2'],
+  );
+});
+
+test('prepended history reuses the anchor objects already on the rail', () => {
+  const currentPrompt = message('prompt-2', 'Current question', 'user');
+  const initial = projectTimelineAnchors(undefined, {
+    conversationKey: 'app-1:primary',
+    feedItems: [currentPrompt],
+    projectionMode: 'full',
+  });
+  const prepended = projectTimelineAnchors(initial, {
+    conversationKey: 'app-1:primary',
+    feedItems: [message('prompt-1', 'Older question', 'user'), currentPrompt],
+    projectionMode: 'prepend',
+  });
+
+  assert.deepEqual(
+    prepended.anchors.map((anchor) => anchor.id),
+    ['prompt-1', 'prompt-2'],
+  );
+  assert.strictEqual(prepended.anchors[1], initial.anchors[0]);
+});
+
+test('the active timeline anchor resolves through virtual row offsets', () => {
+  const anchors = [
+    { id: 'prompt-1', label: 'One' },
+    { id: 'prompt-2', label: 'Two' },
+    { id: 'prompt-3', label: 'Three' },
+  ];
+  const offsets = new Map([
+    ['prompt-1', 0],
+    ['prompt-2', 1_000],
+    ['prompt-3', 2_000],
+  ]);
+  const active = (scrollTop: number) =>
+    activeTimelineAnchorId({
+      anchors,
+      scrollTop,
+      viewportHeight: 800,
+      rowContentOffset: (anchorId) => offsets.get(anchorId),
+    });
+
+  assert.equal(active(0), 'prompt-1');
+  assert.equal(active(900), 'prompt-2');
+  assert.equal(active(1_900), 'prompt-3');
+  assert.equal(
+    activeTimelineAnchorId({
+      anchors,
+      scrollTop: 0,
+      viewportHeight: 800,
+      rowContentOffset: () => undefined,
+    }),
+    null,
+  );
+});
+
+test('the active timeline anchor is the earliest prompt in the top reading band', () => {
+  const anchors = [
+    { id: 'row-0', label: 'First' },
+    { id: 'row-1', label: 'Second' },
+    { id: 'row-2', label: 'Third' },
+  ];
+  const offsets = new Map([
+    ['row-0', 0],
+    ['row-1', 120],
+    ['row-2', 240],
+  ]);
+
+  assert.equal(
+    activeTimelineAnchorId({
+      anchors,
+      scrollTop: 0,
+      viewportHeight: 800,
+      rowContentOffset: (anchorId) => offsets.get(anchorId),
+    }),
+    'row-0',
   );
 });
 

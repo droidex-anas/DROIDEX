@@ -14,6 +14,53 @@ export interface TimelineAnchorProjection {
   anchors: ConversationAnchor[];
 }
 
+function latestPromptIn(feedItems: FeedItem[]): TranscriptEvent | undefined {
+  for (let index = feedItems.length - 1; index >= 0; index -= 1) {
+    const item = feedItems[index];
+    if (item.type === 'message' && item.event.author === 'user') return item.event;
+  }
+  return undefined;
+}
+
+// The prompt nearest the reading position, found through virtual row offsets
+// rather than mounted DOM rows. Binary search keeps this cheap in long chats;
+// unmeasured rows use the virtualizer's current estimates until it refines them.
+export function activeTimelineAnchorId({
+  anchors,
+  scrollTop,
+  viewportHeight,
+  rowContentOffset,
+}: {
+  anchors: readonly ConversationAnchor[];
+  scrollTop: number;
+  viewportHeight: number;
+  rowContentOffset: (anchorId: string) => number | undefined;
+}): string | null {
+  if (anchors.length === 0) return null;
+  const tolerance = 1;
+  const bandStart = scrollTop - tolerance;
+  const bandEnd = scrollTop + viewportHeight * 0.35;
+  let low = 0;
+  let high = anchors.length;
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2);
+    const anchor = anchors.at(middle);
+    if (!anchor) return null;
+    const offset = rowContentOffset(anchor.id);
+    if (offset === undefined) return null;
+    if (offset < bandStart) low = middle + 1;
+    else high = middle;
+  }
+
+  const firstInBand = anchors.at(low);
+  if (firstInBand) {
+    const offset = rowContentOffset(firstInBand.id);
+    if (offset === undefined) return null;
+    if (offset <= bandEnd) return firstInBand.id;
+  }
+  return (low > 0 ? anchors.at(low - 1) : anchors.at(0))?.id ?? null;
+}
+
 export function projectTimelineAnchors(
   previous: TimelineAnchorProjection | undefined,
   {
@@ -23,17 +70,39 @@ export function projectTimelineAnchors(
   }: {
     conversationKey: string | null;
     feedItems: FeedItem[];
-    projectionMode: 'full' | 'incremental';
+    projectionMode: 'full' | 'incremental' | 'prepend';
   },
 ): TimelineAnchorProjection {
-  let latestPromptEvent: TranscriptEvent | undefined;
-  for (let index = feedItems.length - 1; index >= 0; index -= 1) {
-    const item = feedItems[index];
-    if (item.type === 'message' && item.event.author === 'user') {
-      latestPromptEvent = item.event;
-      break;
+  // A prepend leaves the loaded suffix untouched. Parse only the older prefix
+  // and retain every existing anchor object, so the rail does not rebuild or
+  // remount the ticks the reader can already see.
+  if (
+    projectionMode === 'prepend' &&
+    previous?.conversationKey === conversationKey &&
+    previous.anchors.length > 0
+  ) {
+    const firstRetainedId = previous.anchors[0]?.id;
+    let retainedIndex = -1;
+    for (let index = 0; index < feedItems.length; index += 1) {
+      const item = feedItems[index];
+      if (item.type === 'message' && item.event.author === 'user' && item.key === firstRetainedId) {
+        retainedIndex = index;
+        break;
+      }
+    }
+    if (retainedIndex >= 0) {
+      return {
+        conversationKey,
+        latestPromptEvent: previous.latestPromptEvent,
+        anchors: [
+          ...promptAnchorsFromItems(feedItems.slice(0, retainedIndex)),
+          ...previous.anchors,
+        ],
+      };
     }
   }
+
+  const latestPromptEvent = latestPromptIn(feedItems);
 
   // Incremental projection can only change the transcript tail. If the latest
   // user event is still the same object, every timeline id and label is still
@@ -115,7 +184,7 @@ export function useConversationTimeline({
   restoreStatus,
 }: {
   feedItems: FeedItem[];
-  projectionMode: 'full' | 'incremental';
+  projectionMode: 'full' | 'incremental' | 'prepend';
   isViewingChildSession: boolean;
   conversationKey: string | null;
   historyAppSessionId: string | undefined;
@@ -125,7 +194,6 @@ export function useConversationTimeline({
   restoreStatus: SessionRestoreStatus | undefined;
 }): {
   timelineAnchors: ReturnType<typeof promptAnchorsFromItems>;
-  isTimelinePriming: boolean;
   isAutoPagingOlderHistory: boolean;
 } {
   // Every loaded prompt gets a tick so the rail mirrors the whole reachable
@@ -167,7 +235,6 @@ export function useConversationTimeline({
   });
   return {
     timelineAnchors,
-    isTimelinePriming,
     isAutoPagingOlderHistory:
       isTimelinePriming &&
       !!historyAppSessionId &&

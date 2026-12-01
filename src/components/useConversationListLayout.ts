@@ -1,4 +1,11 @@
-import { useLayoutEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import type { Virtualizer } from '@tanstack/react-virtual';
 import type { FeedItem } from './chatFeed';
 import {
@@ -12,9 +19,20 @@ export function useConversationListLayout(
   virtualizer: Virtualizer<HTMLElement, Element>,
   items: readonly FeedItem[],
   setScrollMargin: Dispatch<SetStateAction<number>>,
-): void {
+): () => void {
   const getScrollElement = virtualizer.options.getScrollElement;
   const measured = useRef(new WeakMap<Element, FeedItem>());
+  const measureMargin = useCallback(() => {
+    const list = listRef.current;
+    const scroll = getScrollElement();
+    if (!list || !scroll) return;
+    const next = scrollMarginBetween(list, scroll);
+    if (Math.abs(next - virtualizer.options.scrollMargin) <= 0.5) return;
+    // Restoration reads offsets synchronously before React can commit a margin
+    // state update, so the virtualizer's measurement inputs must move first.
+    virtualizer.setOptions({ ...virtualizer.options, scrollMargin: next });
+    setScrollMargin(next);
+  }, [getScrollElement, listRef, setScrollMargin, virtualizer]);
   const bindingRef = useRef<{
     chrome: Element[];
     observer: ResizeObserver;
@@ -25,10 +43,6 @@ export function useConversationListLayout(
     const list = listRef.current;
     const scroll = getScrollElement();
     if (!list || !scroll) return;
-    const measureMargin = () => {
-      const next = scrollMarginBetween(list, scroll);
-      setScrollMargin((current) => (Math.abs(next - current) > 0.5 ? next : current));
-    };
     measureMargin();
     if (typeof ResizeObserver === 'undefined') return;
     let lastWidth = list.clientWidth;
@@ -64,7 +78,7 @@ export function useConversationListLayout(
       clearTimeout(settle);
       bindingRef.current = null;
     };
-  }, [getScrollElement, listRef, virtualizer, setScrollMargin]);
+  }, [getScrollElement, listRef, measureMargin, virtualizer]);
 
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -97,4 +111,5 @@ export function useConversationListLayout(
     binding.chrome = chrome;
     binding.measureMargin();
   });
+  return measureMargin;
 }

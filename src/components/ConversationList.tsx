@@ -80,6 +80,7 @@ export function ConversationList({
       lookupRef.current,
       items,
       updateKind === 'append' ? rebuiltFromItemIndex : 0,
+      updateKind,
     );
   }, [items, updateKind, rebuiltFromItemIndex]);
 
@@ -119,7 +120,12 @@ export function ConversationList({
 
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = shouldAdjustConversationRowOnSizeChange;
 
-  useConversationListLayout(listElRef, virtualizer, items, setScrollMargin);
+  const syncScrollMargin = useConversationListLayout(
+    listElRef,
+    virtualizer,
+    items,
+    setScrollMargin,
+  );
 
   const setListNode = useCallback(
     (node: HTMLDivElement | null) => {
@@ -152,14 +158,13 @@ export function ConversationList({
     },
     [virtualizer],
   );
-
   useLayoutEffect(() => {
     if (!viewportLayoutRef) return;
-    viewportLayoutRef.current = { rowContentOffset };
+    viewportLayoutRef.current = { rowContentOffset, syncScrollMargin };
     return () => {
       viewportLayoutRef.current = null;
     };
-  }, [rowContentOffset, viewportLayoutRef]);
+  }, [rowContentOffset, syncScrollMargin, viewportLayoutRef]);
 
   useImperativeHandle(
     listRef,

@@ -1,8 +1,10 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { KeyboardEvent, RefObject } from 'react';
 import { CornerDownLeft } from '@droidex/icons';
 import type { ConversationAnchor } from './chatFeedTurns';
+import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
+import { activeTimelineAnchorId } from '../hooks/useConversationTimeline';
 import { cn } from './ui/cn';
 import { pushEscapeLayer } from './ui/escapeStack';
 import { usePopoverPosition } from './ui/usePopoverPosition';
@@ -51,72 +53,79 @@ function useTranscriptGutter(scrollRef: RefObject<HTMLDivElement | null>): numbe
 /**
  * A quiet navigation rail in the chat's left gutter: one short tick per user
  * prompt. The tick list is derived from transcript data (so it always matches
- * the feed), while scrolling and the "you are here" highlight resolve the
- * rendered row by its `data-anchor-id`. Hovering or keyboard focus previews the
- * prompt and its reply; clicking or Enter scrolls the prompt to the top. Long
- * threads scroll the rail itself rather than growing past the viewport.
+ * the feed), while scrolling and the "you are here" highlight resolve prompt
+ * rows through the virtualizer's offsets, including rows outside the mounted
+ * window. Hovering or keyboard focus previews the prompt and its reply;
+ * clicking or Enter scrolls the prompt to the top. Long threads scroll the
+ * rail itself rather than growing past the viewport.
  */
 export const ConversationTimeline = memo(function ConversationTimeline({
   scrollRef,
+  viewportLayoutRef,
   anchors,
   onJumpToAnchor,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
+  viewportLayoutRef: RefObject<ConversationViewportLayout | null>;
   anchors: ConversationAnchor[];
   onJumpToAnchor: (id: string) => void;
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<{
+    id: string;
+    tick: HTMLElement;
+  } | null>(null);
+  const [isRailHovered, setIsRailHovered] = useState(false);
   // The focused tick, which holds the rail's tab stop while focus is inside it.
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const railSize = railSizeFor(useTranscriptGutter(scrollRef));
   const railRef = useRef<HTMLDivElement | null>(null);
-  const previewAnchorRef = useRef<HTMLElement | null>(null);
   const hideTimerRef = useRef<number | undefined>(undefined);
-  // The prompt a jump is scrolling to, until the feed has mounted it.
+  // The prompt a jump is scrolling to, until its virtual row reaches the viewport.
   const jumpTargetRef = useRef<string | null>(null);
+  const anchorsRef = useRef(anchors);
+  const updateActiveRef = useRef<() => void>(() => undefined);
 
-  // A stable identity for the anchor set. `anchors` is rebuilt on every
-  // transcript token, but the highlight reader only needs to reset when the
-  // actual set of prompt ids changes.
-  const anchorKey = anchors.map((a) => a.id).join('\n');
+  useEffect(() => {
+    anchorsRef.current = anchors;
+    updateActiveRef.current();
+  }, [anchors]);
 
-  // Highlight the prompt nearest the top of the viewport as the user scrolls,
-  // including one a jump placed exactly at the top.
-  // Query currently mounted anchors on rAF so a virtual window can remount rows
-  // without rebuilding an IntersectionObserver.
+  // One scroll binding for the life of the rail. Anchor arrays and the virtual
+  // layout arrive through refs, so a history prepend never tears down listeners
+  // or strands an in-flight jump.
   useEffect(() => {
     const root = scrollRef.current;
-    // A jump belongs to the anchor set it was made in; a new conversation or
-    // history page must never be held back by it.
-    jumpTargetRef.current = null;
-    if (!root || anchors.length === 0) return undefined;
+    if (!root) return undefined;
     let frame = 0;
     const update = () => {
       frame = 0;
-      // While a jump is in flight the windowed feed can still hold the rows it
-      // is leaving, so keep the jump target highlighted until it mounts.
+      const currentAnchors = anchorsRef.current;
+      const layout = viewportLayoutRef.current;
+      if (!layout || currentAnchors.length === 0) return;
       const jumpTarget = jumpTargetRef.current;
       if (jumpTarget) {
-        if (!root.querySelector(`[data-anchor-id="${CSS.escape(jumpTarget)}"]`)) return;
-        jumpTargetRef.current = null;
-      }
-      const rootRect = root.getBoundingClientRect();
-      const cutoff = rootRect.top + rootRect.height * 0.35;
-      let bestId: string | null = null;
-      let bestTop = Infinity;
-      for (const el of root.querySelectorAll<HTMLElement>('[data-anchor-id]')) {
-        const id = el.dataset.anchorId;
-        if (!id) continue;
-        const top = el.getBoundingClientRect().top;
-        if (top < rootRect.top - 1 || top > cutoff) continue;
-        if (top < bestTop) {
-          bestTop = top;
-          bestId = id;
+        if (!currentAnchors.some((anchor) => anchor.id === jumpTarget)) {
+          jumpTargetRef.current = null;
+        } else {
+          const targetOffset = layout.rowContentOffset(jumpTarget);
+          if (targetOffset === undefined) return;
+          const targetViewportTop = targetOffset - root.scrollTop;
+          if (targetViewportTop < -1 || targetViewportTop > root.clientHeight + 1) return;
+          jumpTargetRef.current = null;
         }
       }
-      if (bestId) setActiveId(bestId);
+      const nextActiveId = activeTimelineAnchorId({
+        anchors: currentAnchors,
+        scrollTop: root.scrollTop,
+        viewportHeight: root.clientHeight,
+        rowContentOffset: (anchorId) => layout.rowContentOffset(anchorId),
+      });
+      if (nextActiveId) {
+        setActiveId((current) => (current === nextActiveId ? current : nextActiveId));
+      }
     };
+    updateActiveRef.current = update;
     const onScroll = () => {
       if (frame) return;
       frame = requestAnimationFrame(update);
@@ -129,22 +138,22 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     root.addEventListener('pointerdown', onUserScroll);
     update();
     return () => {
+      updateActiveRef.current = () => undefined;
       root.removeEventListener('scroll', onScroll);
       root.removeEventListener('wheel', onUserScroll);
       root.removeEventListener('pointerdown', onUserScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- anchorKey stands in for anchors
-  }, [scrollRef, anchorKey]);
+  }, [scrollRef, viewportLayoutRef]);
 
-  // Keep the "you are here" tick inside the rail's own scroller. Re-run when
-  // the tick set changes too: an older-history page prepends ticks above the
-  // active one, sliding it down without any activeId change.
+  // Keep the "you are here" tick inside the rail's own scroller, except while
+  // the pointer is inside the rail: auto-revealing then would move ticks out
+  // from under the cursor. Leaving the rail reveals the current prompt once.
   useEffect(() => {
-    if (!activeId) return;
+    if (!activeId || isRailHovered) return;
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     revealTick(railRef.current, activeId, prefersReducedMotion ? 'auto' : 'smooth');
-  }, [activeId, anchorKey]);
+  }, [activeId, anchors, isRailHovered]);
 
   useEffect(
     () => () => {
@@ -153,13 +162,17 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     [],
   );
 
-  const previewIndex = previewId ? anchors.findIndex((a) => a.id === previewId) : -1;
+  const previewIndex = previewTarget
+    ? anchors.findIndex((anchor) => anchor.id === previewTarget.id)
+    : -1;
   const preview = previewIndex >= 0 ? anchors[previewIndex] : undefined;
+  const previewTick = previewTarget?.tick ?? null;
+  const previewAnchorRef = useMemo(() => ({ current: previewTick }), [previewTick]);
   const isPreviewOpen = preview !== undefined;
   useEffect(() => {
     if (!isPreviewOpen) return undefined;
     return pushEscapeLayer(() => {
-      setPreviewId(null);
+      setPreviewTarget(null);
     });
   }, [isPreviewOpen]);
 
@@ -172,13 +185,14 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   };
   const showPreview = (tick: HTMLElement, id: string) => {
     window.clearTimeout(hideTimerRef.current);
-    previewAnchorRef.current = tick;
-    setPreviewId(id);
+    setPreviewTarget((current) =>
+      current?.id === id && current.tick === tick ? current : { id, tick },
+    );
   };
   const hidePreviewSoon = () => {
     window.clearTimeout(hideTimerRef.current);
     hideTimerRef.current = window.setTimeout(() => {
-      setPreviewId(null);
+      setPreviewTarget(null);
     }, PREVIEW_HIDE_DELAY_MS);
   };
   const keepPreview = () => {
@@ -222,6 +236,12 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         role="navigation"
         aria-label="Prompts in this chat"
         onKeyDown={onRailKeyDown}
+        onPointerEnter={() => {
+          setIsRailHovered(true);
+        }}
+        onPointerLeave={() => {
+          setIsRailHovered(false);
+        }}
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(null);
         }}
@@ -230,6 +250,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         {anchors.map((a, index) => {
           const isActive = a.id === activeId;
           const distance = previewIndex >= 0 ? Math.abs(index - previewIndex) : Infinity;
+          const presentation = tickPresentation(distance, isActive, railSize);
           return (
             <button
               key={a.id}
@@ -260,9 +281,11 @@ export const ConversationTimeline = memo(function ConversationTimeline({
             >
               <span
                 className={cn(
-                  'h-0.5 rounded-full transition-all duration-150 ease-smooth-out motion-reduce:transition-none',
-                  tickTone(distance, isActive, railSize),
+                  'h-0.5 origin-left rounded-full transition-transform duration-150 ease-smooth-out motion-reduce:transition-none',
+                  presentation.width,
+                  presentation.tone,
                 )}
+                style={{ transform: `scaleX(${String(presentation.scale)})` }}
               />
             </button>
           );
@@ -270,13 +293,12 @@ export const ConversationTimeline = memo(function ConversationTimeline({
       </div>
       {preview && (
         <PromptPreview
-          key={preview.id}
           anchorRef={previewAnchorRef}
           anchor={preview}
           onPointerEnter={keepPreview}
           onPointerLeave={hidePreviewSoon}
           onAnchorHidden={() => {
-            setPreviewId(null);
+            setPreviewTarget(null);
           }}
           onJump={() => {
             jump(preview.id);
@@ -288,26 +310,50 @@ export const ConversationTimeline = memo(function ConversationTimeline({
 });
 
 // Dock-style magnification: the previewed tick grows longest and brightest and
-// its neighbours less, falling off over three ticks. At rest the ticks stay
-// short and only the current prompt stands out a little.
-const TICK_WIDTHS: Record<Exclude<RailSize, 'hidden'>, string[]> = {
-  // previewed, its neighbours by distance 1-3, the current prompt, any other
-  roomy: ['w-6', 'w-4', 'w-3', 'w-2', 'w-2.5', 'w-1'],
-  compact: ['w-3', 'w-2.5', 'w-2', 'w-1.5', 'w-2', 'w-1'],
+// its neighbours less, falling off over three ticks. Widths stay fixed and the
+// wave is a left-anchored scale transform, so hover never triggers layout.
+const TICK_PRESENTATIONS: Record<
+  Exclude<RailSize, 'hidden'>,
+  {
+    width: string;
+    magnified: { scale: number; tone: string }[];
+    active: { scale: number; tone: string };
+    rest: { scale: number; tone: string };
+  }
+> = {
+  roomy: {
+    width: 'w-6',
+    magnified: [
+      { scale: 1, tone: 'bg-primary' },
+      { scale: 0.67, tone: 'bg-secondary' },
+      { scale: 0.5, tone: 'bg-muted' },
+      { scale: 0.33, tone: 'bg-muted/70' },
+    ],
+    active: { scale: 0.42, tone: 'bg-secondary' },
+    rest: { scale: 0.17, tone: 'bg-muted/40' },
+  },
+  compact: {
+    width: 'w-3',
+    magnified: [
+      { scale: 1, tone: 'bg-primary' },
+      { scale: 0.83, tone: 'bg-secondary' },
+      { scale: 0.67, tone: 'bg-muted' },
+      { scale: 0.5, tone: 'bg-muted/70' },
+    ],
+    active: { scale: 0.67, tone: 'bg-secondary' },
+    rest: { scale: 0.33, tone: 'bg-muted/40' },
+  },
 };
 
-function tickTone(
+function tickPresentation(
   distanceFromPreview: number,
   isActive: boolean,
   size: Exclude<RailSize, 'hidden'>,
-): string {
-  const [previewed, near, nearer, far, active, rest] = TICK_WIDTHS[size];
-  if (distanceFromPreview === 0) return `${previewed} bg-primary`;
-  if (distanceFromPreview === 1) return `${near} bg-secondary`;
-  if (distanceFromPreview === 2) return `${nearer} bg-muted`;
-  if (distanceFromPreview === 3) return `${far} bg-muted/70`;
-  if (isActive) return `${active} bg-secondary`;
-  return `${rest} bg-muted/40`;
+): { width: string; scale: number; tone: string } {
+  const presentation = TICK_PRESENTATIONS[size];
+  const magnified = presentation.magnified.at(distanceFromPreview);
+  const state = magnified ?? (isActive ? presentation.active : presentation.rest);
+  return { width: presentation.width, scale: state.scale, tone: state.tone };
 }
 
 // Scroll only the rail: scrollIntoView could also move ancestor scrollers,
@@ -324,8 +370,10 @@ function revealTick(rail: HTMLElement | null, id: string, behavior: ScrollBehavi
   }
 }
 
-// The hover card beside a tick. It is keyed per tick so each opening anchors
-// afresh; the tick's own label already names the prompt for screen readers.
+// The hover card beside a tick. One persistent portal follows the hovered
+// tick, so scrubbing the rail updates its content and transform instead of
+// tearing down and reopening the layer. The tick's own label already names the
+// prompt for screen readers.
 function PromptPreview({
   anchorRef,
   anchor,
@@ -347,12 +395,23 @@ function PromptPreview({
     placement: 'right',
     offsetPx: 8,
   });
+  const positionSettledRef = useRef(false);
   // A tick scrolled out of the rail takes its card with it.
   useEffect(() => {
+    if (isPositioned) positionSettledRef.current = true;
     if (isPositioned && anchorHidden) onAnchorHidden();
   }, [isPositioned, anchorHidden, onAnchorHidden]);
   return createPortal(
-    <div ref={setFloating} style={floatingStyles} className="z-tooltip">
+    <div
+      ref={setFloating}
+      style={{ ...floatingStyles, visibility: isPositioned ? 'visible' : 'hidden' }}
+      className={cn(
+        'z-tooltip',
+        positionSettledRef.current
+          ? 'transition-transform duration-fast ease-smooth-out motion-reduce:transition-none'
+          : '',
+      )}
+    >
       <div
         aria-hidden
         data-side={side}
@@ -361,7 +420,7 @@ function PromptPreview({
         onClick={onJump}
         className={cn(
           'floating-layer w-64 cursor-pointer rounded-lg bg-raised px-3 py-2 shadow-lg',
-          isPositioned ? 'floating-layer-enter' : 'opacity-0',
+          isPositioned ? 'floating-layer-enter' : '',
         )}
       >
         <div className="truncate text-body-strong text-primary">{anchor.label}</div>
