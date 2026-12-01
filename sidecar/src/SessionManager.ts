@@ -126,7 +126,7 @@ import { McpSettings } from './McpSettings.js';
 import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
 import { assertValidResponseFormat, formatAppPrompt, formatAppRepairPrompt } from './appPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
-import { harnessCommand } from './providers/codex/codexTurn.js';
+import { harnessSlashCommand } from './providers/harnessSlashCommand.js';
 import { AccountUsage } from './providers/accountUsage.js';
 import { droidCatalogItems, droidCommandItems } from './providers/catalog.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
@@ -1578,9 +1578,9 @@ export class SessionManager {
     responseFormat?: ResponseFormat,
   ): string {
     const summary = this.registry.resolveSummary(appSessionId);
-    // Codex routes an exact /compact or /review invocation to its harness
-    // operation, so guidance prefixes must not hide it from that matcher.
-    if (summary?.provider === 'codex' && harnessCommand(text)) return text;
+    // A harness slash command reaches the CLI exactly as typed: wrapping it in
+    // guidance would hide the leading slash from the harness's own dispatch.
+    if (summary && harnessSlashCommand(summary.provider, text)) return text;
     if (!responseFormat && summary?.lineage?.kind === 'side') {
       return formatSideChatPrompt(text);
     }
