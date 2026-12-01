@@ -189,6 +189,10 @@ export function useConversationScrollWindow({
     isPinned.current = restored.pinned;
     lastScrollTop.current = element.scrollTop;
     viewportAnchor.current = restored.anchor;
+    // A warm restore positions the anchor row by estimated heights; keep the
+    // anchor owned so each refined measurement re-aligns it exactly, exactly
+    // like a prepend settle. Genuine input releases ownership as usual.
+    ownsPrependAnchor.current = !restored.pinned && restored.anchor !== null;
     if (activeAppSessionId) {
       reportedPinned.current = {
         conversationKey: visibleConversationKey,
