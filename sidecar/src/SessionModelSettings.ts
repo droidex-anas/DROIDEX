@@ -140,7 +140,7 @@ export class SessionModelSettings {
         }
         if (
           settings.fastMode !== undefined &&
-          (agent !== 'primary' || summary.provider === DEFAULT_PROVIDER)
+          (agent !== 'primary' || (summary.provider !== 'claude' && summary.provider !== 'codex'))
         )
           throw new Error(
             'Fast mode is supported only for top-level Claude Code and Codex sessions.',

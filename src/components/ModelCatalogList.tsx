@@ -1,19 +1,15 @@
 import { memo, useCallback, useRef } from 'react';
 import { offersReasoningEffort, reasoningEffortLabel } from '../lib/reasoningEffort';
+import { PROVIDER_MARKS } from '../features/providers/providerIdentity';
 import type { ModelInfo, ProviderKind, ReasoningEffort } from '@droidex/protocol';
 import {
   ModelIcon,
   DroidProxyMark,
   isDroidProxyModel,
-  providerOf,
+  resolveModelProvider,
   shortModelName,
 } from './ModelIcon';
 import VirtualModelListbox from './VirtualModelListbox';
-
-/** The catalog entry Droid CLI falls back to when no model is chosen. */
-export function defaultModelOf(models: ModelInfo[]) {
-  return models.find((m) => m.isDefault && !m.isCustom);
-}
 
 /** Effort choices a row exposes: the model's supported set, or its single fixed default. */
 export function effortsFor(model: ModelInfo | undefined, fallback?: ReasoningEffort) {
@@ -67,7 +63,7 @@ function ModelCatalogList({
 }: {
   models: ModelInfo[];
   hasRealModels: boolean;
-  /** The harness these rows belong to; it names the top effort level. */
+  /** The harness these rows belong to, for effort vocabulary and unrecognized model marks. */
   provider: ProviderKind;
   selectedModelId: string | undefined;
   reasoning: ReasoningEffort | undefined;
@@ -195,7 +191,10 @@ const ModelRow = memo(function ModelRow({
       <span
         className={`w-4 h-4 shrink-0 flex items-center justify-center ${selected ? '' : 'opacity-70'}`}
       >
-        <ModelIcon provider={providerOf(model)} size={16} />
+        <ModelIcon
+          provider={resolveModelProvider(model, undefined, PROVIDER_MARKS[provider])}
+          size={16}
+        />
       </span>
       {isDroidProxyModel(model) && (
         <span className="shrink-0 flex items-center">

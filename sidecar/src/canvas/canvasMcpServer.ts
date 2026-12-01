@@ -32,10 +32,19 @@ import { KitBuildError, kitSaveShape, saveKit } from './canvasMcpDesignSystemSav
 import { readCatalogEntries } from './kitCatalog.js';
 import { invalidCanvasArguments, validateCanvasTool } from './canvasMcpValidation.js';
 import { CANVAS_MCP_SERVER_NAME } from './canvasMcpNames.js';
-import { DESIGN_CANVAS_MCP_INSTRUCTIONS } from './designSessionGuidance.js';
+import {
+  DESIGN_CANVAS_MCP_INSTRUCTIONS,
+  DESIGN_SESSION_GUIDANCE,
+} from './designSessionGuidance.js';
 import { designSystemBrief } from './designSystemBrief.js';
 import type { ToolHandlerResult } from '../mcpToolUtils.js';
-import type { SessionPurpose, CanvasFrame, CanvasSnapshot, CaptureImage } from '@droidex/protocol';
+import type {
+  SessionPurpose,
+  CanvasFrame,
+  CanvasSnapshot,
+  CaptureImage,
+  ProviderKind,
+} from '@droidex/protocol';
 import type { CanvasCapture } from './canvasCaptures.js';
 import type { CanvasWorkspace } from './CanvasWorkspace.js';
 import type { CanvasTurns } from './canvasTurnContext.js';
@@ -48,6 +57,14 @@ import { listDesignSystems, readDesignSystem } from './designSystems.js';
 /** The facts a tool answers with, and a base64 PNG the model sees beside them. */
 type ToolValue = Record<string, unknown> & { png?: string };
 
+export function canvasMcpInstructions(
+  kind: ProviderKind,
+  purpose?: SessionPurpose,
+): string | undefined {
+  if (purpose !== 'design') return undefined;
+  return kind === 'opencode' ? DESIGN_SESSION_GUIDANCE : DESIGN_CANVAS_MCP_INSTRUCTIONS;
+}
+
 /** One endpoint belongs to one chat; no tool argument can choose another chat. */
 export function createCanvasMcpServer(
   workspace: () => Promise<CanvasWorkspace>,
@@ -57,7 +74,7 @@ export function createCanvasMcpServer(
   getAppSessionId: () => string,
   projectFolder: (appSessionId: string) => string | null,
   importImage: ImportProjectImage,
-  purpose?: SessionPurpose,
+  instructions?: string,
 ) {
   const dispatch = async (
     input: unknown,
@@ -463,7 +480,7 @@ export function createCanvasMcpServer(
       version: '1.0.0',
       tools: tools.map(validateCanvasTool),
     },
-    purpose === 'design' ? DESIGN_CANVAS_MCP_INSTRUCTIONS : undefined,
+    instructions,
   );
 }
 

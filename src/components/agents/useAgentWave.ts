@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ChildSessionSummary, ModelInfo } from '@droidex/protocol';
+import type { ChildSessionSummary, ModelInfo, ProviderKind } from '@droidex/protocol';
 import type { ChildSessionActivity, ChildSessionTarget } from '../../lib/childSessions';
 import type { ChildStreamSnapshot } from '../../lib/childSessionStream';
 import {
@@ -35,8 +35,15 @@ export function useAgentWave(input: {
   live: boolean;
   activity?: (target: ChildSessionTarget) => ChildSessionActivity | undefined;
   snapshots?: ReadonlyMap<string, ChildStreamSnapshot>;
+  provider?: ProviderKind;
 }): AgentWave {
-  const rows = buildAgentRows(input.sessions, input.models, input.activity, input.snapshots);
+  const rows = buildAgentRows(
+    input.sessions,
+    input.models,
+    input.activity,
+    input.snapshots,
+    input.provider,
+  );
   const counts = countAgentStatuses(rows);
   // Paused is ambiguous in the protocol: it can mean awaiting approval, but it
   // also marks interrupted and restored children that nothing is driving. Only

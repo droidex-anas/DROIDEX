@@ -1,12 +1,12 @@
 # Session tools
 
-An ordinary chat on Droid, Claude Code, Codex or Devin is given DROIDEX's in-app
-session tools, whether or not it belongs to a project. On Droid, Claude Code and Devin,
-`droidex-sessions` carries all twenty-five tools on one listener per session. Codex
-receives the same tools as deferred dynamic tools in the `droidex_sessions`
-namespace, with no local MCP listener. Unattended automation runs, missions and
-design sessions never get it, since none of them may call its tools, and nothing
-in it runs until a tool is called.
+An ordinary chat on Droid, Claude Code, Codex, Devin or OpenCode is given
+DROIDEX's in-app session tools, whether or not it belongs to a project. On Droid,
+Claude Code, Devin and OpenCode, `droidex-sessions` carries all twenty-five tools
+on one listener per session. Codex receives the same tools as deferred dynamic
+tools in the `droidex_sessions` namespace, with no local MCP listener. Unattended
+automation runs, missions and design sessions never get it, since none of them
+may call its tools, and nothing in it runs until a tool is called.
 
 | Tool | What it does | Below High | One Always allow covers |
 | --- | --- | --- | --- |
@@ -161,10 +161,10 @@ it does not apply a change the tool already reported as failed.
 Codex declares the session and automation tools in the deferred
 `droidex_sessions` and `droidex_automations` namespaces when a new thread starts.
 It loads a tool when needed, calls DROIDEX's handler, and follows the same
-approval and Always allow rules as Droid and Claude Code. Typed and spoken turns
-share the thread and its tools. Codex restores the declarations on resume, but
-cannot add them to a thread started before this feature; that chat keeps working
-without in-app tools. Start a new Codex chat to use them.
+approval and Always allow rules as Droid, Claude Code, Devin and OpenCode.
+Typed and spoken turns share the thread and its tools. Codex restores the
+declarations on resume, but cannot add them to a thread started before this
+feature; that chat keeps working without in-app tools. Start a new Codex chat to use them.
 
 ## Known gaps
 

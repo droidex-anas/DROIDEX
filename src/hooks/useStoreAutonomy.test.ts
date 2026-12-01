@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { initialState, reducer } from './useStore';
 import { adaptEvent, toastMessageForEvent } from './storeEvents';
 import { sessionSummary } from '../test/sessionSummary';
+import { draftSessionAutonomy } from '../components/composer/draftSessionAutonomy';
 
 const session = sessionSummary('app-1', {
   providerSessionId: 'provider-1',
@@ -51,6 +52,51 @@ test('the draft override resets at every draft lifecycle point', () => {
     executionMode: 'worktree',
   });
   assert.equal(newChat.draftAutonomy, null);
+});
+
+test('moving a project draft preserves explicit autonomy; a fresh project starts full', () => {
+  const project = reducer(initialState, {
+    type: 'START_CHAT',
+    cwd: '/repo',
+    executionMode: 'worktree',
+    project: true,
+  });
+  const explicit = reducer(project, { type: 'SET_DRAFT_AUTONOMY', autonomy: 'off' });
+  const moved = reducer(explicit, {
+    type: 'SET_DRAFT_WORKSPACE',
+    cwd: '/repo-copy',
+    executionMode: 'local',
+    branch: 'fix-branch',
+  });
+
+  assert.equal(moved.draftChat?.project, true);
+  assert.equal(moved.draftAutonomy, 'off');
+  assert.equal(
+    draftSessionAutonomy({
+      design: false,
+      project: true,
+      override: moved.draftAutonomy,
+      appDefault: 'medium',
+    }),
+    'off',
+  );
+
+  const fresh = reducer(moved, {
+    type: 'START_CHAT',
+    cwd: '/fresh',
+    executionMode: 'local',
+    project: true,
+  });
+  assert.equal(fresh.draftAutonomy, null);
+  assert.equal(
+    draftSessionAutonomy({
+      design: false,
+      project: true,
+      override: fresh.draftAutonomy,
+      appDefault: 'medium',
+    }),
+    'high',
+  );
 });
 
 test('autonomy summaries and older settlements never clear the latest pending request', () => {

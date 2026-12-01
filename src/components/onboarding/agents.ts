@@ -12,13 +12,14 @@ import type {
 } from '@droidex/protocol';
 
 // The agents setup offers, in the order it lists them.
-export const AGENTS: readonly ProviderKind[] = ['droid', 'claude', 'codex', 'devin'];
+export const AGENTS: readonly ProviderKind[] = ['droid', 'claude', 'codex', 'devin', 'opencode'];
 
 export const AGENT_MAKERS: Record<ProviderKind, string> = {
   droid: 'Factory',
   claude: 'Anthropic',
   codex: 'OpenAI',
   devin: 'Cognition',
+  opencode: 'Anomaly',
 };
 
 export interface AgentInstall {
@@ -171,6 +172,19 @@ const INSTALL_OPTIONS: Record<ProviderKind, InstallOption[]> = {
       command: 'curl -fsSL https://cli.devin.ai/install.sh | bash',
     },
     { channel: 'brew', label: 'Homebrew', command: 'brew install --cask devin-cli' },
+  ],
+  opencode: [
+    {
+      channel: 'script',
+      label: 'Official installer',
+      command: 'curl -fsSL https://opencode.ai/v2/install | bash',
+    },
+    { channel: 'npm', label: 'npm', command: 'npm install -g @opencode/cli' },
+    {
+      channel: 'brew',
+      label: 'Homebrew',
+      command: 'brew install anomalyco/tap/opencode-v2',
+    },
   ],
 };
 

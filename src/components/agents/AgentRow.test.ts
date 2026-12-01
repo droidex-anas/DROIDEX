@@ -57,6 +57,17 @@ test('a row is keyed by the child, never by the spawn tool-use id', () => {
   );
 });
 
+test("an unrecognized child model uses its session harness's mark", () => {
+  const rows = buildAgentRows(
+    [child({ modelId: 'opencode/big-pickle' })],
+    [],
+    undefined,
+    undefined,
+    'opencode',
+  );
+  assert.equal(rows[0]?.provider, 'opencode');
+});
+
 test('a row names the agent and its effort; a placeholder has no stable id to name', () => {
   const html = renderToStaticMarkup(
     createElement(AgentRow, {

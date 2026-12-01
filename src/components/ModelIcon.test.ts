@@ -2,7 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DroidProxyMark, isDroidProxyModel, providerOf, shortModelName } from './ModelIcon';
+import {
+  DroidProxyMark,
+  ModelIcon,
+  isDroidProxyModel,
+  providerOf,
+  resolveModelProvider,
+  shortModelName,
+} from './ModelIcon';
 import type { ModelInfo } from '@droidex/protocol';
 
 function custom(id: string, displayName: string, provider = 'openai'): ModelInfo {
@@ -70,6 +77,16 @@ test('makers win over subscription wrappers, with word-boundary tokens', () => {
   assert.equal(providerOf(custom('github/gpt-4o', 'github/gpt-4o')), 'openai');
 });
 
+test("a model with no maker mark falls back to its harness's", () => {
+  const served = { id: 'opencode/big-pickle', displayName: 'Big Pickle', isCustom: false };
+  assert.equal(providerOf(served), 'default');
+  assert.equal(resolveModelProvider(served, undefined, 'opencode'), 'opencode');
+  assert.equal(
+    providerOf({ id: 'deepseek/deepseek-v4', displayName: 'DeepSeek V4', isCustom: false }),
+    'default',
+  );
+});
+
 test('droidproxy models are detected by id and shown without the text prefix', () => {
   const proxied = custom('custom:droidproxy:gpt-6-sol', 'DroidProxy: GPT 6 Sol');
   assert.equal(isDroidProxyModel(proxied), true);
@@ -97,4 +114,21 @@ test('the droidproxy mark masks the vendored glyph', () => {
   const html = renderToStaticMarkup(createElement(DroidProxyMark, { size: 14 }));
   assert.match(html, /droidproxy-glyph\.png/);
   assert.match(html, /via DroidProxy/);
+});
+
+test('the OpenCode mark keeps the official transparent two-tone geometry', () => {
+  const html = renderToStaticMarkup(createElement(ModelIcon, { provider: 'opencode', size: 16 }));
+  assert.match(html, /<svg[^>]*viewBox="0 0 240 300"/);
+  assert.match(
+    html,
+    /<path(?=[^>]*d="M180 240H60V120H180V240Z")(?=[^>]*fill-opacity="0\.2")[^>]*>/,
+  );
+  assert.match(
+    html,
+    /<path(?=[^>]*d="M180 240H60V120H180V240Z")(?=[^>]*fill-opacity="0\.28")[^>]*>/,
+  );
+  assert.match(
+    html,
+    /<path(?=[^>]*d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z")(?=[^>]*fill="currentColor")[^>]*>/,
+  );
 });

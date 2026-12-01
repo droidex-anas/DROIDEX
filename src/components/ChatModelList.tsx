@@ -1,9 +1,10 @@
-import type { ModelInfo } from '@droidex/protocol';
+import type { ModelInfo, ProviderKind } from '@droidex/protocol';
+import { PROVIDER_MARKS } from '../features/providers/providerIdentity';
 import {
   ModelIcon,
   DroidProxyMark,
   isDroidProxyModel,
-  providerOf,
+  resolveModelProvider,
   shortModelName,
 } from './ModelIcon';
 import VirtualModelListbox from './VirtualModelListbox';
@@ -12,12 +13,15 @@ import VirtualModelListbox from './VirtualModelListbox';
 export default function ChatModelList({
   models,
   hasRealModels,
+  provider,
   selectedModelId,
   query,
   onSelectModel,
 }: {
   models: ModelInfo[];
   hasRealModels: boolean;
+  /** The harness these rows belong to, for a model with no recognizable maker. */
+  provider: ProviderKind;
   selectedModelId: string | undefined;
   query: string;
   onSelectModel: (modelId: string) => void;
@@ -31,6 +35,7 @@ export default function ChatModelList({
       renderRow={(model, selected) => (
         <ModelRow
           model={model}
+          provider={provider}
           selected={selected}
           onSelect={() => {
             if (!selected) onSelectModel(model.id);
@@ -43,10 +48,12 @@ export default function ChatModelList({
 
 function ModelRow({
   model,
+  provider,
   selected,
   onSelect,
 }: {
   model: ModelInfo;
+  provider: ProviderKind;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -74,7 +81,10 @@ function ModelRow({
       <span
         className={`flex h-4 w-4 shrink-0 items-center justify-center ${selected ? '' : 'opacity-70'}`}
       >
-        <ModelIcon provider={providerOf(model)} size={16} />
+        <ModelIcon
+          provider={resolveModelProvider(model, undefined, PROVIDER_MARKS[provider])}
+          size={16}
+        />
       </span>
       {isDroidProxyModel(model) && (
         <span className="shrink-0 flex items-center">

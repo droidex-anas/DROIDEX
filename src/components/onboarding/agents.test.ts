@@ -20,7 +20,14 @@ const signIn: AgentStatus = { state: 'signin', install, canRun: false };
 const missing: AgentStatus = { state: 'missing' };
 
 function statuses(overrides: Partial<AgentStatuses>): AgentStatuses {
-  return { droid: missing, claude: missing, codex: missing, devin: missing, ...overrides };
+  return {
+    droid: missing,
+    claude: missing,
+    codex: missing,
+    devin: missing,
+    opencode: missing,
+    ...overrides,
+  };
 }
 
 function providerStatus(overrides: Partial<ProviderStatus>): ProviderStatus {
@@ -72,6 +79,17 @@ test('the picked installer stands while it is offered, else the first offered on
   assert.equal(installOptionFor(offered, 'npm')?.channel, 'npm');
   assert.equal(installOptionFor(offered, 'script')?.channel, 'brew');
   assert.equal(installOptionFor([], 'brew'), null);
+});
+
+test('OpenCode setup offers its documented installers', () => {
+  const offered = installOptions('opencode', ['script', 'brew', 'npm']);
+  assert.deepEqual(
+    offered.map((option) => option.channel),
+    ['script', 'npm', 'brew'],
+  );
+  assert.equal(offered[0]?.command, 'curl -fsSL https://opencode.ai/v2/install | bash');
+  assert.equal(offered[1]?.command, 'npm install -g @opencode/cli');
+  assert.equal(offered[2]?.command, 'brew install anomalyco/tap/opencode-v2');
 });
 
 test('Devin setup offers its own installers and requires the CLI login before starting', () => {

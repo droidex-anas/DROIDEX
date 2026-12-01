@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ProviderStatus, ProviderKind } from '@droidex/protocol';
+import type { ProviderStatus, ProviderKind, SkillInfo } from '@droidex/protocol';
 
 import { ProviderProbes, type ProviderProbe } from './providerProbes.js';
 
@@ -113,4 +113,47 @@ test('model enrichment published after readiness replaces the announced catalog'
   publishModels?.(models);
   assert.deepEqual(probes.status('devin')?.models, models);
   assert.deepEqual(announced, ['devin', 'devin']);
+});
+
+test('OpenCode rows published during probing ride on the readiness answer', async () => {
+  const items: SkillInfo[] = [
+    {
+      provider: 'opencode',
+      kind: 'command',
+      name: 'review',
+      description: 'Review code',
+      execution: 'harness',
+      location: 'builtin',
+      filePath: 'opencode://command/review',
+    },
+  ];
+  const models = [
+    {
+      id: 'openai/gpt-6.1-sol',
+      displayName: 'GPT-6.1 Sol',
+      isCustom: false,
+      supportsFastMode: false,
+      isDefault: true,
+    },
+  ];
+  const probes = new ProviderProbes(
+    new Map<ProviderKind, ProviderProbe>([
+      [
+        'opencode',
+        (_signal, publishItems, publishModels) => {
+          publishItems(items);
+          publishModels?.(models);
+          return Promise.resolve({ provider: 'opencode', readiness: 'ready', models: [] });
+        },
+      ],
+    ]),
+  );
+
+  await probes.refresh();
+  assert.deepEqual(probes.status('opencode'), {
+    provider: 'opencode',
+    readiness: 'ready',
+    models,
+    items,
+  });
 });
