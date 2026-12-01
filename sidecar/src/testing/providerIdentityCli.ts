@@ -6,12 +6,16 @@ import type { TestContext } from 'node:test';
 // Answers only the launch and turn protocols, leaving identity and event mapping to the adapters.
 const cli = String.raw`#!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
 const codex = process.argv[2] === 'app-server';
+const requestLog = process.env.PROVIDER_CLI_REQUEST_LOG;
 let threadId;
 createInterface({ input: process.stdin }).on('line', (line) => {
   const message = JSON.parse(line);
+  if (requestLog && message.method)
+    appendFileSync(requestLog, JSON.stringify({ method: message.method, params: message.params }) + '\n');
   if (!codex) {
     if (message.type === 'control_request') {
       send({ type: 'control_response', response: {
@@ -35,13 +39,23 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   if (message.method === 'plugin/installed') result = { marketplaces: [] };
   if (message.method === 'turn/start') result = { turn: { id: 'turn', status: 'inProgress' } };
+  if (message.method === 'thread/compact/start') result = {};
+  if (message.method === 'review/start') result = { turn: { id: 'turn-review', status: 'inProgress' } };
   send({ id: message.id, result });
-  if (message.method === 'turn/start') {
-    send({ method: 'turn/started', params: { threadId, turn: { id: 'turn', status: 'inProgress' } } });
+  const openedTurn =
+    message.method === 'turn/start'
+      ? 'turn'
+      : message.method === 'review/start'
+        ? 'turn-review'
+        : message.method === 'thread/compact/start'
+          ? 'turn-compact'
+          : undefined;
+  if (openedTurn) {
+    send({ method: 'turn/started', params: { threadId, turn: { id: openedTurn, status: 'inProgress' } } });
     send({ method: 'item/agentMessage/delta', params: {
-      threadId, turnId: 'turn', itemId: 'answer', delta: 'Mapped reply.',
+      threadId, turnId: openedTurn, itemId: 'answer', delta: 'Mapped reply.',
     } });
-    send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn', status: 'completed' } } });
+    send({ method: 'turn/completed', params: { threadId, turn: { id: openedTurn, status: 'completed' } } });
   }
 });
 `;

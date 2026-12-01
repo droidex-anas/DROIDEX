@@ -44,7 +44,7 @@ test('droid commands map to harness command entries with their argument hints', 
 test('droid commands named like client-owned commands are filtered out', () => {
   const items = droidCommandItems([
     { name: 'compact', description: 'custom compaction' },
-    { name: 'Fast', description: 'custom fast switch' },
+    { name: 'usage', description: 'custom usage switch' },
     { name: 'side', description: 'custom side chat' },
     { name: 'deploy', description: 'Ship the release' },
   ]);
@@ -53,4 +53,10 @@ test('droid commands named like client-owned commands are filtered out', () => {
     items.map((item) => item.name),
     ['deploy'],
   );
+});
+
+// Droid has no client fast mode, so the composer never intercepts `/fast` and
+// a custom command under that name really does execute in the harness.
+test('a custom droid fast command is offered', () => {
+  assert.equal(droidCommandItems([{ name: 'fast', description: 'Custom template' }]).length, 1);
 });

@@ -24,10 +24,11 @@ export function droidCatalogItems(values: unknown[]): SkillInfo[] {
 }
 
 // The composer runs these itself before a prompt reaches the harness, so a
-// custom command sharing one of their names could never execute.
+// custom command sharing one of their names could never execute. `fast` is
+// not one of them for Droid: the composer only intercepts it for providers
+// with a real fast mode, which Droid does not offer.
 const CLIENT_OWNED_COMMANDS = new Set([
   'usage',
-  'fast',
   'bug',
   'feedback',
   'side',

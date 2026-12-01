@@ -126,6 +126,7 @@ import { McpSettings } from './McpSettings.js';
 import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
 import { assertValidResponseFormat, formatAppPrompt, formatAppRepairPrompt } from './appPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
+import { harnessCommand } from './providers/codex/codexTurn.js';
 import { AccountUsage } from './providers/accountUsage.js';
 import { droidCatalogItems, droidCommandItems } from './providers/catalog.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
@@ -1558,7 +1559,11 @@ export class SessionManager {
     text: string,
     responseFormat?: ResponseFormat,
   ): string {
-    if (!responseFormat && this.registry.resolveSummary(appSessionId)?.lineage?.kind === 'side') {
+    const summary = this.registry.resolveSummary(appSessionId);
+    // Codex routes an exact /compact or /review invocation to its harness
+    // operation, so guidance prefixes must not hide it from that matcher.
+    if (summary?.provider === 'codex' && harnessCommand(text)) return text;
+    if (!responseFormat && summary?.lineage?.kind === 'side') {
       return formatSideChatPrompt(text);
     }
     return formatResponsePrompt(text, responseFormat);
