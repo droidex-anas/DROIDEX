@@ -1,7 +1,6 @@
-import type { CanvasFrame, CatalogListing, SkillInfo } from '@droidex/protocol';
+import type { CanvasFrame, CatalogListing, ProviderKind, SkillInfo } from '@droidex/protocol';
 import { menuMatchRank, rankMenuCandidates } from '../../lib/composerMenuRanking';
 import { VISUALIZE_COMMAND } from '../../lib/composePrompt';
-import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
 import { catalogRowKey } from './composerCatalog';
 
 import type { SlashCommand } from '../ComposerMenu';
@@ -59,6 +58,12 @@ export type MenuEntry =
 export interface ComposerMenu {
   entries: MenuEntry[];
   rows: MenuItem[];
+}
+
+/** DROIDEX's client-run commands, scoped to the harness the composer is bound to. */
+export interface ProviderAppCommands {
+  provider: ProviderKind;
+  commands: SlashCommand[];
 }
 
 /**
@@ -136,8 +141,9 @@ function rankHarnessCommands(
   const superseded = new Set(
     commands.filter((c) => c.supersedesHarnessCommand).map((c) => c.cmd.slice(1).toLowerCase()),
   );
+  // Only built-ins are replaced; a user command with the same name is a custom command.
   const offered = offerable(catalog, 'command').filter(
-    (item) => !superseded.has(item.name.toLowerCase()),
+    (item) => rowScope(item) !== 'system' || !superseded.has(item.name.toLowerCase()),
   );
   return catalogRows(
     rankMenuCandidates(query, offered, (item) => ({ name: item.name })).items.slice(
@@ -261,9 +267,9 @@ function flatten(sections: Section[]): ComposerMenu {
 }
 
 export interface ComposerMenuSources {
-  /** DROIDEX's own client-run commands, already filtered to the bound harness. */
-  commands: SlashCommand[];
-  /** The bound harness's catalog, as far as it has landed. */
+  /** DROIDEX's own client-run commands and the harness they are scoped to. */
+  commands: ProviderAppCommands;
+  /** Catalog rows as far as they have landed; rows for other harnesses never paint. */
   catalog: SkillInfo[];
   files: string[];
   /** The frames of the chat's canvas, which `@` tags in the next prompt. */
@@ -281,10 +287,12 @@ export function composerMenu(
   { commands, catalog, files, frames, components }: ComposerMenuSources,
 ): ComposerMenu {
   const { query } = trigger;
+  const { provider, commands: appCommands } = commands;
+  const scopedCatalog = catalog.filter((item) => item.provider === provider);
   if (trigger.kind === 'file')
-    return flatten(mentionSections(query, catalog, files, frames, components));
-  const named = exactlyNamed(query, commands, catalog);
-  return flatten(slashSections(query, named.commands, named.catalog));
+    return flatten(mentionSections(query, scopedCatalog, files, frames, components));
+  const named = exactlyNamed(query, appCommands, scopedCatalog);
+  return flatten(slashSections(query, provider, named.commands, named.catalog));
 }
 
 function isNamed(name: string, query: string): boolean {
@@ -328,15 +336,26 @@ export function chipNamedBy(trigger: ComposerTrigger, menu: ComposerMenu): MenuI
   return null;
 }
 
-function slashSections(query: string, commands: SlashCommand[], catalog: SkillInfo[]): Section[] {
-  const harness = catalog.find((item) => item.kind === 'command')?.provider ?? 'droid';
+const HARNESS_COMMAND_LABELS: Record<ProviderKind, string> = {
+  droid: 'Droid commands',
+  claude: 'Claude commands',
+  codex: 'Codex commands',
+  devin: 'Devin commands',
+};
+
+function slashSections(
+  query: string,
+  provider: ProviderKind,
+  commands: SlashCommand[],
+  catalog: SkillInfo[],
+): Section[] {
   return orderByRank(query, [
-    ...section('DROIDEX Commands', [group(rankCommands(query, commands), query)], query),
     ...section(
-      `${PROVIDER_LABELS[harness]} Commands`,
+      HARNESS_COMMAND_LABELS[provider],
       [group(rankHarnessCommands(query, commands, catalog), query)],
       query,
     ),
+    ...section('App commands', [group(rankCommands(query, commands), query)], query),
     ...section('Skills', skillGroups(query, catalog), query),
   ]);
 }

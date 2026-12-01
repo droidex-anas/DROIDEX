@@ -14,6 +14,7 @@ import { CatalogRowIcon } from './composer/CatalogRowIcon';
 import { frameSizeLabel } from '../features/canvas/canvasGeometry';
 import { catalogLabel, rowScope, type MenuEntry, type MenuItem } from './composer/menuItems';
 import { inlineCardMotion } from './inlineCardMotion';
+import { Tooltip } from './ui/Tooltip';
 import type { SkillInfo } from '@droidex/protocol';
 
 /** One of DROIDEX's own commands, run on the client instead of sent to the agent. */
@@ -96,8 +97,12 @@ function Row({
   );
 }
 
-function Name({ children }: { children: ReactNode }) {
-  return <span className="shrink-0 text-body-strong text-primary">{children}</span>;
+function Name({ children }: { children: string }) {
+  return (
+    <Tooltip label={children} className="min-w-0">
+      <span className="block min-w-0 truncate text-body-strong text-primary">{children}</span>
+    </Tooltip>
+  );
 }
 
 function Detail({ children }: { children: ReactNode }) {
@@ -150,15 +155,22 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
   return (
     <>
       <CatalogRowIcon item={row} />
-      <Name>{catalogLabel(row)}</Name>
-      {row.argumentHint && (
-        <span className="shrink-0 text-caption text-muted">{row.argumentHint}</span>
-      )}
-      <Detail>{row.description}</Detail>
-      {/* Where a command or skill comes from is worth saying; an app or a
-          plugin is already named by the section it sits in, and its
-          marketplace would only crowd the row. */}
-      {(row.kind === 'command' || row.kind === 'skill') && <Scope>{rowScope(row)}</Scope>}
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <Name>{catalogLabel(row)}</Name>
+        {row.argumentHint && (
+          <Tooltip label={row.argumentHint} className="min-w-0">
+            <span className="block min-w-0 truncate text-caption text-secondary">
+              {row.argumentHint}
+            </span>
+          </Tooltip>
+        )}
+        <Detail>{row.description}</Detail>
+        {/* A skill's source is worth saying. A command's system scope only repeats
+            the harness section; a plugin scope still names where it came from. */}
+        {(row.kind === 'skill' || (row.kind === 'command' && rowScope(row) !== 'system')) && (
+          <Scope>{rowScope(row)}</Scope>
+        )}
+      </span>
     </>
   );
 }

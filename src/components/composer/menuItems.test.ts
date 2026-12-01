@@ -53,10 +53,17 @@ const menuFor = (
   files: string[] = [],
   frames: CanvasFrame[] = [],
   components: CatalogListing[] = [],
+  provider: ProviderKind = 'droid',
 ) => {
   const trigger = composerTrigger(text, text.length);
   assert.ok(trigger, `expected a trigger in ${JSON.stringify(text)}`);
-  return composerMenu(trigger, { commands, catalog, files, frames, components });
+  return composerMenu(trigger, {
+    commands: { provider, commands },
+    catalog,
+    files,
+    frames,
+    components,
+  });
 };
 
 const rowsFor = (...args: Parameters<typeof menuFor>) =>
@@ -119,7 +126,7 @@ test('a fully typed name narrows the menu to it, and a space stages a named skil
     const trigger = composerTrigger(text, text.length);
     assert.ok(trigger);
     const menu = composerMenu(trigger, {
-      commands: [...commands, ...extra],
+      commands: { provider: 'droid', commands: [...commands, ...extra] },
       catalog,
       files: [],
       frames: [],
@@ -138,28 +145,49 @@ test('a fully typed name narrows the menu to it, and a space stages a named skil
 test("a harness's commands read apart from the app's own, and skills read by scope", () => {
   const catalog = [
     row('security-review', { kind: 'command', provider: 'claude', scope: 'system' }),
-    row('deploy', { scope: 'repo' }),
-    row('notes', { scope: 'user' }),
-    row('atomic-agents:create', { scope: 'atomic-agents' }),
+    row('deploy', { provider: 'claude', scope: 'repo' }),
+    row('notes', { provider: 'claude', scope: 'user' }),
+    row('atomic-agents:create', { provider: 'claude', scope: 'atomic-agents' }),
     row('atomic-agents', {
+      provider: 'claude',
       kind: 'plugin',
       scope: 'system',
       displayName: 'Atomic Agents',
       filePath: 'plugin://atomic-agents',
     }),
   ];
-  assert.deepEqual(painted(menuFor('/', catalog).entries), [
-    'DROIDEX Commands:',
+  assert.deepEqual(painted(menuFor('/', catalog, [], [], [], 'claude').entries), [
+    'Claude commands:',
+    'security-review',
+    'App commands:',
     '/compact',
     '/model',
     '/review',
-    'Claude Code Commands:',
-    'security-review',
     'Skills:',
     'deploy',
     'notes',
     'Atomic Agents:',
     'atomic-agents:create',
+  ]);
+});
+
+test('rows left over from another harness never paint in the selected harness menu', () => {
+  const catalog = [
+    row('security-review', { kind: 'command', provider: 'claude', scope: 'system' }),
+    row('review-diff', { provider: 'claude', scope: 'repo' }),
+    row('exec-plan', { kind: 'command', provider: 'codex', scope: 'system' }),
+    row('implementation-notes', { provider: 'codex', scope: 'repo' }),
+  ];
+
+  assert.deepEqual(painted(menuFor('/', catalog, [], [], [], 'codex').entries), [
+    'Codex commands:',
+    'exec-plan',
+    'App commands:',
+    '/compact',
+    '/model',
+    '/review',
+    'Skills:',
+    'implementation-notes',
   ]);
 });
 
@@ -247,14 +275,61 @@ test("a command that supersedes the harness's own hides that catalog row", () =>
   const trigger = composerTrigger('/fast', 5);
   assert.ok(trigger);
   const menu = composerMenu(trigger, {
-    commands: [{ ...command('/fast'), supersedesHarnessCommand: true }],
+    commands: {
+      provider: 'claude',
+      commands: [{ ...command('/fast'), supersedesHarnessCommand: true }],
+    },
     catalog: [harnessFast],
     files: [],
     frames: [],
+    components: [],
   });
 
   assert.deepEqual(
     painted(menu.entries).filter((label) => !label.endsWith(':')),
     ['/fast'],
+  );
+});
+
+test("a user command sharing an app command's name stays offered", () => {
+  const catalog = [
+    row('model', {
+      kind: 'command',
+      location: 'builtin',
+      scope: 'system',
+      filePath: '/commands/system/model.md',
+    }),
+    row('model', { kind: 'command', scope: 'user', filePath: '/commands/user/model.md' }),
+    row('settings', {
+      kind: 'command',
+      location: 'builtin',
+      scope: 'system',
+      filePath: '/commands/system/settings.md',
+    }),
+    row('settings', { kind: 'command', scope: 'user', filePath: '/commands/user/settings.md' }),
+  ];
+  const trigger = composerTrigger('/', 1);
+  assert.ok(trigger);
+  const menu = composerMenu(trigger, {
+    commands: {
+      provider: 'droid',
+      commands: [
+        { ...command('/model'), supersedesHarnessCommand: true },
+        { ...command('/settings'), supersedesHarnessCommand: true },
+      ],
+    },
+    catalog,
+    files: [],
+    frames: [],
+    components: [],
+  });
+
+  assert.deepEqual(
+    menu.rows.map((menuRow) =>
+      menuRow.type === 'catalog'
+        ? `${menuRow.item.name}:${menuRow.item.scope ?? ''}`
+        : menuRow.command.cmd,
+    ),
+    ['model:user', 'settings:user', '/model', '/settings'],
   );
 });
