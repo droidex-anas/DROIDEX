@@ -358,8 +358,8 @@ export interface AppState {
   // (compact), one line per tool (balanced), or lines with bodies inline
   // (detailed); plus whether folded diff runs default to expanded.
   toolActivity: ToolActivitySettings;
-  // Autonomy override for the current unsent draft. Null means the draft
-  // follows `defaultAutonomy`; reset whenever the draft lifecycle resets.
+  // Autonomy override for the current unsent draft. Null means no picked level;
+  // the composer applies the surface's default. Reset with the draft lifecycle.
   draftAutonomy: Autonomy | null;
   // Fast mode the current unsent draft will be created with. A new chat never
   // inherits it, so it resets with the rest of the draft lifecycle.
