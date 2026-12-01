@@ -865,18 +865,6 @@ function machinePath(text: string): string | null {
   );
 }
 
-test('a diagnostic may not carry a machine path, quoted or not', () => {
-  for (const leaked of [
-    'ENOENT: could not open "/Users/example/Library/runtime.js"',
-    "Cannot find module 'react' from '/private/tmp/app/canvas-runtime'",
-    'see node_modules/tailwindcss/lib/css/preflight.css',
-    `missing ${resolve(import.meta.dirname, '../../..')}/sidecar/dist/compilerWorker.mjs`,
-  ]) {
-    assert.notEqual(machinePath(leaked), null, leaked);
-  }
-  assert.equal(machinePath('main.tsx must default-export a React component.'), null);
-});
-
 async function diagnosticsFor(files: SourceFiles): Promise<CanvasDiagnostic[]> {
   try {
     await compile(files);

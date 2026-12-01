@@ -6,6 +6,9 @@ import test from 'node:test';
 
 import { loadOpenTranscriptTail } from './history.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
+import { sessionSummary } from './testing/sessionSummaryFixture.js';
+import { createSessionTimelineHarness as createHarness } from './testing/sessionTimelineHarness.js';
+import { transcriptDelta as delta } from './testing/transcriptEventFixture.js';
 
 import type {
   ChildSessionSummary,
@@ -14,106 +17,20 @@ import type {
   SessionSummary,
   TranscriptEvent,
 } from '@droidex/protocol';
-import {
-  SessionTimeline,
-  type SessionTimelineLoaders,
-  type SessionTimelineRegistry,
-} from './SessionTimeline.js';
-
-interface HarnessOptions {
-  summaries?: SessionSummary[];
-  liveAppSessionIds?: string[];
-  childSessions?: ChildSessionSummary[];
-  loaders?: Partial<SessionTimelineLoaders>;
-  now?: () => number;
-  onRecordEvent?: (event: TranscriptEvent) => boolean | void;
-  streamingCoalesceMs?: number;
-  streamingCoalesceMaxBytes?: number;
-  liveSessionFile?: (providerSessionId: string) => string | undefined;
-}
-
-function createHarness(options: HarnessOptions = {}) {
-  const emitted: ServerEvent[] = [];
-  const errors: Array<Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>> = [];
-  const recorded: TranscriptEvent[] = [];
-  const trace: string[] = [];
-  const summaries = options.summaries ?? [];
-  const liveAppSessionIds = new Set(options.liveAppSessionIds ?? []);
-  const loaders: SessionTimelineLoaders = {
-    list: () => [],
-    hydrateMission: async () => ({ progress: [], transcripts: [] }),
-    resolveChain: (_appSessionId, providerSessionId) => [providerSessionId],
-    transcriptWindow: async () => ({ events: [] }),
-    openTranscriptTail: async () => [],
-    ...options.loaders,
-  };
-  const registry: SessionTimelineRegistry = {
-    resolveSummary: (id) =>
-      summaries.find(
-        (summary) =>
-          summary.appSessionId === id ||
-          summary.providerSessionId === id ||
-          summary.compactedFromProviderSessionIds?.includes(id),
-      ),
-    getLive: (id) => (liveAppSessionIds.has(id) ? true : undefined),
-  };
-  const timeline = new SessionTimeline({
-    registry,
-    history: {
-      recordEvent: (event) => {
-        trace.push(`record:${event.id}`);
-        const durable = options.onRecordEvent?.(event);
-        recorded.push(event);
-        return durable;
-      },
-    },
-    getChildSessions: () => options.childSessions ?? [],
-    emit: (event) => {
-      trace.push(`emit:${event.type}`);
-      emitted.push(event);
-    },
-    emitError: (error) => {
-      errors.push(error);
-    },
-    loaders,
-    ...(options.now ? { now: options.now } : {}),
-    ...(options.liveSessionFile ? { liveSessionFile: options.liveSessionFile } : {}),
-    ...(options.streamingCoalesceMs !== undefined
-      ? { streamingCoalesceMs: options.streamingCoalesceMs }
-      : {}),
-    ...(options.streamingCoalesceMaxBytes !== undefined
-      ? { streamingCoalesceMaxBytes: options.streamingCoalesceMaxBytes }
-      : {}),
-  });
-  return { emitted, errors, recorded, timeline, trace };
-}
+import type { SessionTimeline } from './SessionTimeline.js';
 
 function summary(
   appSessionId: string,
   providerSessionId: string,
   overrides: Partial<SessionSummary> = {},
 ): SessionSummary {
-  return {
+  return sessionSummary({
     appSessionId,
     providerSessionId,
-    provider: 'droid',
-    sessionPurpose: 'chat',
-    interactionMode: 'auto',
-    role: 'primary',
-    title: appSessionId,
-    goal: appSessionId,
     cwd: '/workspace',
     workspaceKind: 'folder',
-    autonomy: 'low',
-    phase: 'paused',
-    features: [],
-    tokensIn: 0,
-    tokensOut: 0,
-    contextTokens: 0,
-    createdAt: 1,
-    updatedAt: 1,
     ...overrides,
-  };
+  });
 }
 
 function child(
@@ -129,6 +46,26 @@ function child(
     modelId: 'model-default',
     transcriptAvailable: true,
     streamFidelity: 'state',
+  };
+}
+
+type HistoryPage = Extract<ServerEvent, { type: 'session.history' }>;
+
+function historyPage(emitted: ServerEvent[], index = 0): HistoryPage {
+  const page = emitted[index];
+  if (page?.type !== 'session.history') throw new Error('expected a session.history page');
+  return page;
+}
+
+type ChildHistoryQuery = Parameters<SessionTimeline['loadChildHistory']>[0];
+
+function childHistoryQuery(overrides: Partial<ChildHistoryQuery> = {}): ChildHistoryQuery {
+  return {
+    appSessionId: 'app-1',
+    childSessionId: 'child-logical',
+    childProviderSessionIds: ['child-provider'],
+    role: 'worker',
+    ...overrides,
   };
 }
 
@@ -153,22 +90,6 @@ function historyEntry(providerSessionId: string, modifiedTime: number): SessionH
     modifiedTime,
     createdTime: 1,
     messageCount: 1,
-  };
-}
-
-function delta(
-  id: string,
-  overrides: Partial<TranscriptEvent> & { appSessionId?: string } = {},
-): TranscriptEvent {
-  return {
-    id,
-    appSessionId: 'app-1',
-    sourceSessionId: 'source-1',
-    role: 'primary',
-    ts: 1,
-    kind: 'text',
-    text: id,
-    ...overrides,
   };
 }
 
@@ -301,51 +222,6 @@ test('one child persistence failure does not abort another child append', async 
   await assert.doesNotReject(timeline.settleStreaming('parent-1', 'child-b'));
 });
 
-test('streaming byte budget flushes early without dropping or truncating content', () => {
-  const { recorded, timeline } = createHarness({
-    streamingCoalesceMs: 1_000,
-    streamingCoalesceMaxBytes: 400,
-  });
-
-  timeline.appendStreaming(delta('a', { text: 'a'.repeat(120) }));
-  timeline.appendStreaming(delta('b', { text: 'b'.repeat(120) }));
-  timeline.appendStreaming(delta('c', { text: 'c'.repeat(1_000) }));
-  timeline.flushStreaming();
-
-  assert.equal(
-    recorded.map((event) => event.text ?? '').join(''),
-    `${'a'.repeat(120)}${'b'.repeat(120)}${'c'.repeat(1_000)}`,
-  );
-  assert.equal(
-    recorded.every((event) => (event.text?.length ?? 0) > 0),
-    true,
-  );
-});
-
-test('a non-mergeable event or a kind or source change ends the buffered run in order', () => {
-  const { recorded, timeline, trace } = createHarness({ streamingCoalesceMs: 1000 });
-
-  timeline.appendStreaming(delta('a', { text: 'thought ', kind: 'thinking' }));
-  timeline.appendStreaming(delta('b', { text: 'stream', kind: 'thinking' }));
-  timeline.appendStreaming(delta('echo', { author: 'user' }));
-  assert.deepEqual(trace, [
-    'record:a',
-    'emit:event.appended',
-    'record:echo',
-    'emit:event.appended',
-  ]);
-  assert.equal(recorded[0]?.text, 'thought stream');
-
-  timeline.appendStreaming(delta('c', { kind: 'thinking' }));
-  timeline.appendStreaming(delta('d', { kind: 'text' }));
-  timeline.appendStreaming(delta('e', { kind: 'text', sourceSessionId: 'source-2' }));
-  timeline.flushStreaming();
-  assert.deepEqual(
-    recorded.map((event) => event.id),
-    ['a', 'echo', 'c', 'd', 'e'],
-  );
-});
-
 test('plain append flushes the buffered run first and flush is idempotent', () => {
   const { timeline, trace } = createHarness({ streamingCoalesceMs: 1000 });
 
@@ -360,45 +236,6 @@ test('plain append flushes the buffered run first and flush is idempotent', () =
     'record:status-line',
     'emit:event.appended',
   ]);
-});
-
-test('tool_call deltas of one toolUseId collapse onto the latest snapshot', () => {
-  const { recorded, timeline } = createHarness({ streamingCoalesceMs: 1000 });
-
-  timeline.appendStreaming(
-    delta('a', { kind: 'tool_call', text: undefined, toolUseId: 'tool-1', ts: 10 }),
-  );
-  timeline.appendStreaming(
-    delta('b', {
-      kind: 'tool_call',
-      text: undefined,
-      toolName: 'Edit',
-      toolUseId: 'tool-1',
-      toolArgs: { path: '/tmp/file' },
-      ts: 12,
-    }),
-  );
-  timeline.appendStreaming(
-    delta('c', {
-      kind: 'tool_call',
-      text: undefined,
-      toolUseId: 'tool-1',
-      toolArgs: { content: 'body' },
-      ts: 14,
-    }),
-  );
-  timeline.appendStreaming(
-    delta('d', { kind: 'tool_call', text: undefined, toolUseId: 'tool-2', ts: 16 }),
-  );
-  timeline.flushStreaming();
-
-  assert.deepEqual(
-    recorded.map((event) => [event.id, event.toolName, event.toolArgs, event.endTs]),
-    [
-      ['a', 'Edit', { path: '/tmp/file', content: 'body' }, 14],
-      ['d', undefined, undefined, undefined],
-    ],
-  );
 });
 
 test('plain restore resolves aliases, records in order, and emits replace telemetry', async () => {
@@ -437,9 +274,7 @@ test('plain restore resolves aliases, records in order, and emits replace teleme
     ],
   );
   assert.deepEqual(harness.trace, ['record:first', 'record:second', 'emit:session.history']);
-  const page = harness.emitted[0];
-  assert.equal(page?.type, 'session.history');
-  if (page?.type !== 'session.history') return;
+  const page = historyPage(harness.emitted);
   assert.equal(page.appSessionId, 'app-1');
   assert.equal(page.mode, 'replace');
   assert.equal(page.olderCursor, 'older-1');
@@ -498,9 +333,7 @@ test('Mission Control restore preserves progress, child links, cursor, identity,
     harness.recorded.map((event) => event.id),
     ['mission-first', 'mission-second'],
   );
-  const page = harness.emitted[0];
-  assert.equal(page?.type, 'session.history');
-  if (page?.type !== 'session.history') return;
+  const page = historyPage(harness.emitted);
   assert.equal(page.appSessionId, 'mission-app');
   assert.deepEqual(page.progress, progress);
   assert.deepEqual(page.childSessions, childSessions);
@@ -508,9 +341,9 @@ test('Mission Control restore preserves progress, child links, cursor, identity,
   assert.equal(page.mode, 'replace');
 });
 
-test('older restore prepends only transcripts and preserves page telemetry', async () => {
+test('older restore prepends transcripts, and failure emits a terminal empty page', async () => {
   const event = transcript('older');
-  const harness = createHarness({
+  const loaded = createHarness({
     summaries: [summary('app-1', 'provider-1')],
     childSessions: [child('app-1', 'worker-1', 'running')],
     loaders: {
@@ -522,21 +355,17 @@ test('older restore prepends only transcripts and preserves page telemetry', asy
     },
   });
 
-  await harness.timeline.load('provider-1', 'cursor-1');
+  await loaded.timeline.load('provider-1', 'cursor-1');
 
-  const page = harness.emitted[0];
-  assert.equal(page?.type, 'session.history');
-  if (page?.type !== 'session.history') return;
+  const page = historyPage(loaded.emitted);
   assert.equal(page.mode, 'prepend');
   assert.deepEqual(page.progress, []);
   assert.equal(page.childSessions, undefined, 'child links belong to the first page only');
   assert.equal(page.olderCursor, 'cursor-2');
   assert.equal(page.loadedCount, 1);
   assert.equal(page.hasMore, true);
-});
 
-test('older failure emits an empty terminal prepend without an error', async () => {
-  const harness = createHarness({
+  const failing = createHarness({
     summaries: [summary('app-1', 'provider-1')],
     loaders: {
       transcriptWindow: async () => {
@@ -545,17 +374,15 @@ test('older failure emits an empty terminal prepend without an error', async () 
     },
   });
 
-  await harness.timeline.load('provider-1', 'cursor-1');
+  await failing.timeline.load('provider-1', 'cursor-1');
 
-  assert.equal(harness.errors.length, 0);
-  assert.equal(harness.emitted.length, 1);
-  const page = harness.emitted[0];
-  assert.equal(page?.type, 'session.history');
-  if (page?.type !== 'session.history') return;
-  assert.equal(page.mode, 'prepend');
-  assert.deepEqual(page.transcripts, []);
-  assert.equal(page.olderCursor, undefined);
-  assert.equal(page.hasMore, false);
+  assert.equal(failing.errors.length, 0);
+  assert.equal(failing.emitted.length, 1);
+  const terminal = historyPage(failing.emitted);
+  assert.equal(terminal.mode, 'prepend');
+  assert.deepEqual(terminal.transcripts, []);
+  assert.equal(terminal.olderCursor, undefined);
+  assert.equal(terminal.hasMore, false);
 });
 
 test('history loads serialize per conversation but never block other conversations', async () => {
@@ -698,9 +525,7 @@ test('missing live history emits an authoritative empty replace page', async () 
   await harness.timeline.load('provider-live');
 
   assert.equal(harness.errors.length, 0);
-  const page = harness.emitted[0];
-  assert.equal(page?.type, 'session.history');
-  if (page?.type !== 'session.history') return;
+  const page = historyPage(harness.emitted);
   assert.equal(page.mode, 'replace');
   assert.deepEqual(page.transcripts, []);
   assert.deepEqual(page.childSessions, childSessions);
@@ -797,17 +622,12 @@ test('child history loads a canonical replace batch and reports replay failures 
     },
   });
 
-  await harness.timeline.loadChildHistory({
-    appSessionId: 'app-1',
-    childSessionId: 'child-logical',
-    childProviderSessionIds: ['child-old', 'child-provider'],
-    role: 'worker',
-  });
+  await harness.timeline.loadChildHistory(
+    childHistoryQuery({ childProviderSessionIds: ['child-old', 'child-provider'] }),
+  );
 
   assert.deepEqual(harness.trace, ['emit:session.history']);
-  const page = harness.emitted[0];
-  assert.equal(page?.type, 'session.history');
-  if (page?.type !== 'session.history') return;
+  const page = historyPage(harness.emitted);
   assert.equal(page.appSessionId, 'app-1');
   assert.equal(page.childSessionId, 'child-logical');
   assert.equal(page.mode, 'replace');
@@ -823,12 +643,9 @@ test('child history loads a canonical replace batch and reports replay failures 
     ],
   );
   fail = true;
-  await harness.timeline.loadChildHistory({
-    appSessionId: 'app-1',
-    childSessionId: 'child-logical',
-    childProviderSessionIds: ['child-old', 'child-provider'],
-    role: 'worker',
-  });
+  await harness.timeline.loadChildHistory(
+    childHistoryQuery({ childProviderSessionIds: ['child-old', 'child-provider'] }),
+  );
   assert.deepEqual(harness.errors.at(-1), {
     appSessionId: 'app-1',
     providerSessionId: 'child-provider',
@@ -851,12 +668,7 @@ test('unchanged child refresh windows do not republish, while explicit loads sti
       transcriptWindow: async () => ({ events }),
     },
   });
-  const query = {
-    appSessionId: 'app-1',
-    childSessionId: 'child-logical',
-    childProviderSessionIds: ['child-provider'],
-    role: 'worker' as const,
-  };
+  const query = childHistoryQuery();
 
   await harness.timeline.loadChildHistory(query);
   await harness.timeline.loadChildHistory({ ...query, mode: 'refresh' });
@@ -899,12 +711,7 @@ test('a live child with no flushed provider file returns an empty successful his
     },
   });
 
-  await harness.timeline.loadChildHistory({
-    appSessionId: 'app-1',
-    childSessionId: 'child-logical',
-    childProviderSessionIds: ['child-provider'],
-    role: 'worker',
-  });
+  await harness.timeline.loadChildHistory(childHistoryQuery());
 
   assert.equal(harness.errors.length, 0);
   assert.deepEqual(harness.emitted, [
@@ -930,28 +737,17 @@ test('child history older page prepends and reports cursor exhaustion', async ()
     },
   });
 
-  await harness.timeline.loadChildHistory({
-    appSessionId: 'app-1',
-    childSessionId: 'child-logical',
-    childProviderSessionIds: ['child-provider'],
-    role: 'validator',
-    cursor: 'older',
-    limit: 50,
-  });
-  await harness.timeline.loadChildHistory({
-    appSessionId: 'app-1',
-    childSessionId: 'child-logical',
-    childProviderSessionIds: ['child-provider'],
-    role: 'validator',
-    cursor: 'done',
-    limit: 50,
-  });
+  await harness.timeline.loadChildHistory(
+    childHistoryQuery({ role: 'validator', cursor: 'older', limit: 50 }),
+  );
+  await harness.timeline.loadChildHistory(
+    childHistoryQuery({ role: 'validator', cursor: 'done', limit: 50 }),
+  );
 
   const pages = harness.emitted.filter((event) => event.type === 'session.history');
   assert.equal(pages.length, 2);
-  const first = pages[0];
-  const second = pages[1];
-  if (first?.type !== 'session.history' || second?.type !== 'session.history') return;
+  const first = historyPage(pages, 0);
+  const second = historyPage(pages, 1);
   assert.equal(first.mode, 'prepend');
   assert.equal(first.loadedCount, 1);
   assert.equal(first.hasMore, false);
@@ -962,19 +758,20 @@ test('child history older page prepends and reports cursor exhaustion', async ()
   assert.equal(second.hasMore, false);
 });
 
-test('notice appends keep unique IDs, one clock read, compact type, source, and role', () => {
-  const times = [100, 101, 102, 103];
+test('notice appends keep unique IDs, clock, compact type, source, role, and compaction identity', () => {
+  const times = [100, 101, 102, 103, 200];
   const harness = createHarness({ now: () => times.shift() ?? 0 });
 
   harness.timeline.appendStatus('app-1', 'first', 'auto', 'worker-1', 'worker');
   harness.timeline.appendStatus('app-1', 'second', undefined, 'validator-1', 'validator');
   harness.timeline.appendProgress('app-1', 'booting');
   harness.timeline.appendError('app-1', 'it crashed', { errorKind: 'usage_limit', resetsAt: 7 });
+  harness.timeline.appendCompaction('app-1', 42, 'worker-1', 'worker', 'summary-1');
 
-  assert.equal(harness.recorded.length, 4);
-  const [first, second, progress, failure] = harness.recorded;
-  assert.ok(first && second && progress && failure);
-  assert.equal(new Set(harness.recorded.map((event) => event.id)).size, 4);
+  assert.equal(harness.recorded.length, 5);
+  const [first, second, progress, failure, compaction] = harness.recorded;
+  assert.ok(first && second && progress && failure && compaction);
+  assert.equal(new Set(harness.recorded.map((event) => event.id)).size, 5);
   // The id carries the same clock reading as the row it identifies.
   assert.deepEqual(first, {
     id: 'status-2s-0',
@@ -1004,26 +801,20 @@ test('notice appends keep unique IDs, one clock read, compact type, source, and 
     errorKind: 'usage_limit',
     resetsAt: 7,
   });
-});
-
-test('automatic compaction appends a persistent provider-identified divider', () => {
-  const harness = createHarness({ now: () => 200 });
-
-  harness.timeline.appendCompaction('app-1', 42, 'worker-1', 'worker', 'summary-1');
-
-  assert.deepEqual(harness.recorded, [
-    {
-      id: 'compaction-worker-1-summary-1',
-      appSessionId: 'app-1',
-      sourceSessionId: 'worker-1',
-      role: 'worker',
-      ts: 200,
-      kind: 'compaction',
-      removedCount: 42,
-      compactType: 'auto',
-    },
+  assert.deepEqual(compaction, {
+    id: 'compaction-worker-1-summary-1',
+    appSessionId: 'app-1',
+    sourceSessionId: 'worker-1',
+    role: 'worker',
+    ts: 200,
+    kind: 'compaction',
+    removedCount: 42,
+    compactType: 'auto',
+  });
+  assert.deepEqual(harness.trace.slice(-2), [
+    'record:compaction-worker-1-summary-1',
+    'emit:event.appended',
   ]);
-  assert.deepEqual(harness.trace, ['record:compaction-worker-1-summary-1', 'emit:event.appended']);
 });
 
 test('history listing preserves loader ordering and reports loader failures', () => {

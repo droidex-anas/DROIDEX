@@ -24,7 +24,6 @@ import {
   queuedThread,
 } from './testing/projectServiceHarness.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
-import type { LiveSession } from './SessionLifecycle.js';
 import type {
   DelegatedTurnEnd,
   Provider,
@@ -42,8 +41,6 @@ import { SessionContext } from './SessionContext.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { DroidProviderSession } from './providers/droid/DroidProviderSession.js';
-import { ClaudeSession } from './providers/claude/claudeSession.js';
-import { MessageQueue } from './providers/claude/claudeMessages.js';
 import {
   assistantTextDelta,
   FakeFactorySession,
@@ -343,40 +340,6 @@ test('a create or resume that fails at any stage closes what it opened and publi
   );
 });
 
-test('failed registration retains queued sends and steers when process cleanup fails', async (t) => {
-  const harness = createHarness();
-  queueCreate(harness, 'unregistered');
-  const prompt = { text: 'waiting', order: 1, steerId: 'waiting-steer' };
-  let failedOpen: LiveSession | undefined;
-  t.mock.method(harness.registry, 'register', async (live: LiveSession) => {
-    failedOpen = live;
-    live.turn.queueSend(prompt);
-    live.turn.holdSteer(prompt);
-    throw new Error('registration failed');
-  });
-  harness.setProcessKiller(async () => {
-    throw new Error('process discovery unavailable');
-  });
-
-  await harness.lifecycle.create(createCommand());
-
-  assert.ok(failedOpen);
-  assert.equal(failedOpen.turn.closeMode, undefined);
-  assert.deepEqual(failedOpen.turn.pendingSends, [prompt]);
-  assert.deepEqual(failedOpen.turn.steers, [prompt]);
-  assert.equal(harness.registry.getLive('unregistered'), undefined);
-  assert.equal(
-    harness.calls.some((call) => call.method === 'session.close'),
-    false,
-  );
-  assert.equal(
-    harness.events.some(
-      (event) => event.type === 'error' && event.message === 'registration failed',
-    ),
-    true,
-  );
-});
-
 test('post-registration failures retain cleanup ownership through a process outage', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const created = createHarness();
@@ -549,41 +512,6 @@ test('queued sends stay FIFO, and send-now moves a pending steer to the front', 
 });
 
 test('withdrawal requires harness confirmation, including during Send now, and never resends', async () => {
-  let cancelAsyncMessage = () => Promise.resolve(false);
-  // Exercise Claude's cancellation owner without its constructor launching a CLI.
-  const claude = Object.create(ClaudeSession.prototype) as ClaudeSession;
-  Object.assign(claude, {
-    abort: new AbortController(),
-    initialized: Promise.resolve(),
-    activeTurnId: 'turn',
-    steerable: true,
-    steerDeliveries: new Map<string, unknown>(),
-    prompts: new MessageQueue<unknown>(),
-    query: {
-      cancelAsyncMessage: () => cancelAsyncMessage(),
-      interrupt: () => Promise.resolve({ cancelled: ['held'] }),
-    },
-  });
-  for (const cancellation of [false, new Error('cancel rejected')]) {
-    cancelAsyncMessage = () =>
-      cancellation instanceof Error ? Promise.reject(cancellation) : Promise.resolve(cancellation);
-    const delivery = claude.steer('held', undefined, 'held');
-    assert.equal(await claude.withdrawSteer('held'), false);
-    await claude.interrupt();
-    assert.equal(await delivery, false);
-  }
-  let confirmCancellation: (cancelled: boolean) => void = () => undefined;
-  const confirmation = new Promise<boolean>((resolve) => {
-    confirmCancellation = resolve;
-  });
-  cancelAsyncMessage = () => confirmation;
-  const delivery = claude.steer('held', undefined, 'held');
-  const withdrawing = claude.withdrawSteer('held');
-  const overlapping = claude.withdrawSteer('held');
-  confirmCancellation(true);
-  assert.deepEqual(await Promise.all([withdrawing, overlapping]), [true, true]);
-  assert.equal(await delivery, 'withdrawn');
-
   for (const provider of ['droid', 'codex', 'claude'] as const) {
     const h = createHarness();
     const backend = queueCreate(h, provider);

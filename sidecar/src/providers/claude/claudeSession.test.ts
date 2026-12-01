@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import type { NormalizedEvent } from '../../normalize.js';
 
 import { ClaudeSession } from './claudeSession.js';
@@ -68,9 +68,15 @@ const steerCli = String.raw`#!/usr/bin/env node
 import { createInterface } from 'node:readline';
 const cancellations = [];
 let waitingForCancellation;
+let cancellationMode;
 const reply = (message, response = {}) => process.stdout.write(JSON.stringify({
   type: 'control_response', response: {
     subtype: 'success', request_id: message.request_id, response,
+  },
+}) + '\n');
+const fail = (message, error) => process.stdout.write(JSON.stringify({
+  type: 'control_response', response: {
+    subtype: 'error', request_id: message.request_id, error,
   },
 }) + '\n');
 createInterface({ input: process.stdin }).on('line', (line) => {
@@ -87,7 +93,22 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   const request = message.request;
   if (request.subtype === 'cancel_async_message') {
     cancellations.push(message);
+    if (cancellationMode === 'false') reply(message, { cancelled: false });
+    if (cancellationMode === 'error') fail(message, 'cancellation transport failed');
     if (waitingForCancellation) reply(waitingForCancellation);
+    return;
+  }
+  if (request.subtype === 'set_model' && request.model === 'cancel-false') {
+    cancellationMode = 'false';
+  }
+  if (request.subtype === 'set_model' && request.model === 'cancel-error') {
+    cancellationMode = 'error';
+  }
+  if (request.subtype === 'interrupt') {
+    reply(message, {
+      still_queued: [],
+      cancelled: [...new Set(cancellations.map((pending) => pending.request.message_uuid))],
+    });
     return;
   }
   if (request.subtype === 'set_model' && request.model === 'wait-for-cancellation') {
@@ -290,8 +311,8 @@ test('native child text continues after the parent settles without a delegated p
   }
 });
 
-test('a confirmed withdrawal wins over concurrent turn finalization', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'claude-steer-withdrawal-'));
+function createSteerSession(t: TestContext, name: string): ClaudeSession {
+  const directory = mkdtempSync(join(tmpdir(), `claude-${name}-`));
   const executable = join(directory, 'fake-cli.mjs');
   writeFileSync(executable, steerCli);
   chmodSync(executable, 0o755);
@@ -310,6 +331,15 @@ test('a confirmed withdrawal wins over concurrent turn finalization', async () =
       cancelPending: () => undefined,
     },
   });
+  t.after(async () => {
+    await session.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  return session;
+}
+
+test('a confirmed withdrawal wins over concurrent turn finalization', async (t) => {
+  const session = createSteerSession(t, 'steer-withdrawal');
   try {
     const turn = session.stream('first');
     assert.equal((await turn.next()).value?.transcript?.text, 'Ready');
@@ -325,30 +355,11 @@ test('a confirmed withdrawal wins over concurrent turn finalization', async () =
     await ending;
   } finally {
     await session.close();
-    rmSync(directory, { recursive: true, force: true });
   }
 });
 
-test('a withdrawal re-ask waits for the shared cancellation receipt', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'claude-withdrawal-reask-'));
-  const executable = join(directory, 'fake-cli.mjs');
-  writeFileSync(executable, steerCli);
-  chmodSync(executable, 0o755);
-  const session = new ClaudeSession({
-    appSessionId: randomUUID(),
-    executable,
-    cwd: directory,
-    autonomy: 'low',
-    interactionMode: 'auto',
-    models: [],
-    mcpServers: {},
-    interactions: {
-      requestApproval: () => Promise.reject(new Error('unused')),
-      requestQuestion: () => Promise.reject(new Error('unused')),
-      isActive: () => true,
-      cancelPending: () => undefined,
-    },
-  });
+test('a withdrawal re-ask waits for the shared cancellation receipt', async (t) => {
+  const session = createSteerSession(t, 'withdrawal-reask');
   try {
     const turn = session.stream('first');
     await turn.next();
@@ -370,30 +381,11 @@ test('a withdrawal re-ask waits for the shared cancellation receipt', async () =
     await turn.return(undefined);
   } finally {
     await session.close();
-    rmSync(directory, { recursive: true, force: true });
   }
 });
 
-test('a lifecycle-confirmed withdrawal survives shutdown before its control reply', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'claude-withdrawal-shutdown-'));
-  const executable = join(directory, 'fake-cli.mjs');
-  writeFileSync(executable, steerCli);
-  chmodSync(executable, 0o755);
-  const session = new ClaudeSession({
-    appSessionId: randomUUID(),
-    executable,
-    cwd: directory,
-    autonomy: 'low',
-    interactionMode: 'auto',
-    models: [],
-    mcpServers: {},
-    interactions: {
-      requestApproval: () => Promise.reject(new Error('unused')),
-      requestQuestion: () => Promise.reject(new Error('unused')),
-      isActive: () => true,
-      cancelPending: () => undefined,
-    },
-  });
+test('a lifecycle-confirmed withdrawal survives shutdown before its control reply', async (t) => {
+  const session = createSteerSession(t, 'withdrawal-shutdown');
   try {
     const turn = session.stream('first');
     await turn.next();
@@ -408,7 +400,23 @@ test('a lifecycle-confirmed withdrawal survives shutdown before its control repl
     await turn.return(undefined);
   } finally {
     await session.close();
-    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('a refused or failed cancellation receipt does not mark a later Stop withdrawal', async (t) => {
+  for (const modelId of ['cancel-false', 'cancel-error'] as const) {
+    const session = createSteerSession(t, `withdrawal-${modelId}`);
+    const turn = session.stream('first');
+    await turn.next();
+    const steerId = randomUUID();
+    const delivery = session.steer('held', undefined, steerId);
+    await session.setModel({ modelId });
+
+    assert.equal(await session.withdrawSteer(steerId), false);
+    await session.interrupt();
+    assert.equal(await delivery, false);
+    await turn.return(undefined);
+    await session.close();
   }
 });
 

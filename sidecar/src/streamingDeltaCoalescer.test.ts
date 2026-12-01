@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import type { TranscriptEvent } from '@droidex/protocol';
 import { StreamingDeltaCoalescer, streamingEventOwner } from './streamingDeltaCoalescer.js';
+import { transcriptDelta } from './testing/transcriptEventFixture.js';
 
 const WINDOW_MS = 40;
 const SETTLE_MARGIN_MS = 25;
@@ -31,16 +32,12 @@ function childDelta(
   childSessionId: string,
   overrides: Partial<TranscriptEvent> = {},
 ): TranscriptEvent {
-  return {
-    id,
+  return transcriptDelta(id, {
     appSessionId: 'parent-1',
     sourceSessionId: childSessionId,
     role: 'worker',
-    ts: 1,
-    kind: 'text',
-    text: id,
     ...overrides,
-  };
+  });
 }
 
 test('a turn opens at tick speed and then coalesces for the full window, unless the window is disabled', (t) => {
@@ -127,6 +124,107 @@ test('a non-mergeable event lands behind its own source and ahead of nothing els
   assert.deepEqual(
     delivered.map((event) => event.id),
     ['a1', 'a2', 'b1'],
+  );
+});
+
+test('the byte budget flushes early without dropping or truncating content', () => {
+  const { coalescer, delivered } = createCoalescer({ windowMs: 1_000, maxBytes: 400 });
+
+  coalescer.accept(childDelta('a', 'child-1', { text: 'a'.repeat(120) }));
+  coalescer.accept(childDelta('b', 'child-1', { text: 'b'.repeat(120) }));
+  coalescer.accept(childDelta('c', 'child-1', { text: 'c'.repeat(1_000) }));
+  coalescer.flushAll();
+
+  assert.equal(
+    delivered.map((event) => event.text ?? '').join(''),
+    `${'a'.repeat(120)}${'b'.repeat(120)}${'c'.repeat(1_000)}`,
+  );
+  assert.equal(
+    delivered.every((event) => (event.text?.length ?? 0) > 0),
+    true,
+  );
+});
+
+test('a kind change ends the buffered run before the next kind', () => {
+  const { coalescer, delivered } = createCoalescer({ windowMs: 1_000 });
+
+  coalescer.accept(childDelta('thinking', 'child-1', { kind: 'thinking' }));
+  coalescer.accept(childDelta('answer', 'child-1', { kind: 'text' }));
+  assert.deepEqual(
+    delivered.map((event) => event.id),
+    ['thinking'],
+  );
+  coalescer.flushAll();
+  assert.deepEqual(
+    delivered.map((event) => event.id),
+    ['thinking', 'answer'],
+  );
+});
+
+test('a user-authored row ends the buffered machine-generated run', () => {
+  const { coalescer, delivered } = createCoalescer({ windowMs: 1_000 });
+
+  coalescer.accept(childDelta('thinking', 'child-1', { kind: 'thinking' }));
+  coalescer.accept(childDelta('echo', 'child-1', { author: 'user' }));
+
+  assert.deepEqual(
+    delivered.map((event) => event.id),
+    ['thinking', 'echo'],
+  );
+});
+
+test('primary rows from different source sessions do not merge', () => {
+  const { coalescer, delivered } = createCoalescer({ windowMs: 1_000 });
+
+  coalescer.accept(transcriptDelta('d', { kind: 'text' }));
+  coalescer.accept(transcriptDelta('e', { kind: 'text', sourceSessionId: 'source-2' }));
+  coalescer.flushAll();
+
+  assert.deepEqual(
+    delivered.map((event) => [event.id, event.sourceSessionId, event.text]),
+    [
+      ['d', 'source-1', 'd'],
+      ['e', 'source-2', 'e'],
+    ],
+  );
+});
+
+test('tool_call deltas of one toolUseId collapse onto the latest snapshot', () => {
+  const { coalescer, delivered } = createCoalescer({ windowMs: 1_000 });
+
+  coalescer.accept(
+    transcriptDelta('a', { kind: 'tool_call', text: undefined, toolUseId: 'tool-1', ts: 10 }),
+  );
+  coalescer.accept(
+    transcriptDelta('b', {
+      kind: 'tool_call',
+      text: undefined,
+      toolName: 'Edit',
+      toolUseId: 'tool-1',
+      toolArgs: { path: '/tmp/file' },
+      ts: 12,
+    }),
+  );
+  coalescer.accept(
+    transcriptDelta('c', {
+      kind: 'tool_call',
+      text: undefined,
+      toolUseId: 'tool-1',
+      toolArgs: { content: 'body' },
+      ts: 14,
+    }),
+  );
+  coalescer.accept(
+    transcriptDelta('d', { kind: 'tool_call', text: undefined, toolUseId: 'tool-2', ts: 16 }),
+  );
+  coalescer.flushAll();
+
+  assert.deepEqual(
+    delivered.map((event) => [event.id, event.toolName, event.toolArgs, event.endTs]),
+    [
+      ['a', 'Edit', { path: '/tmp/file', content: 'body' }, 14],
+      ['d', undefined, undefined, undefined],
+    ],
   );
 });
 
