@@ -40,11 +40,15 @@ export function usePopoverBusyAction(closePopover: () => void) {
     closePopoverRef.current();
   }, []);
 
+  // The epoch is captured inside the serialized callback, not before it: a
+  // duplicate call rejected by the busy guard must not overwrite the pending
+  // action's epoch, or that action's completion would close a reopened menu.
   const run = useCallback(
-    (fn: () => Promise<void>) => {
-      actionEpoch.current = closeEpoch.current;
-      return serialize(fn);
-    },
+    (fn: () => Promise<void>) =>
+      serialize(async () => {
+        actionEpoch.current = closeEpoch.current;
+        await fn();
+      }),
     [serialize],
   );
 
