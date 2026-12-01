@@ -775,7 +775,46 @@ test('copying an unsent seeded fork seeds the next copy instead of cloning incom
 
 test('inline fork seeds are plain prompt text when embedded context is not advertised', () => {
   assert.deepEqual(
-    openCodePromptContent('Current', undefined, { sessionId: 'copy', seed: 'Earlier' }, undefined),
+    openCodePromptContent(
+      'Current',
+      undefined,
+      { fork: { sessionId: 'copy', seed: 'Earlier' } },
+      undefined,
+    ),
     [{ type: 'text', text: 'Conversation so far:\nEarlier\n\nCurrent request:\nCurrent' }],
   );
+});
+
+test('project lead instructions reach create and resume prompts as assistant context', async (t) => {
+  const cwd = await fixture(t);
+  const provider = new OpenCodeProvider();
+  const created = await provider.create({ ...openInput(cwd), leadsProject: true });
+  await collect(created.stream('lead the project'));
+  const createdSessionId = created.providerSessionId;
+  await created.close();
+
+  const prompts = async () =>
+    (await requests(cwd))
+      .filter((request) => request.method === 'session/prompt')
+      .map((request) => request.params?.prompt);
+  const leadContext = (prompt: unknown) =>
+    Array.isArray(prompt) &&
+    prompt.some((block) => {
+      if (typeof block !== 'object' || block === null) return false;
+      const candidate = block as { annotations?: { audience?: string[] }; text?: string };
+      return (
+        candidate.annotations?.audience?.includes('assistant') === true &&
+        candidate.text?.startsWith('# You lead a DROIDEX project') === true
+      );
+    });
+  assert.equal(leadContext((await prompts())[0]), true);
+
+  const resumed = await provider.resume(createdSessionId, {
+    ...openInput(cwd),
+    appSessionId: 'app-1',
+    leadsProject: true,
+  });
+  await collect(resumed.stream('continue leading'));
+  await resumed.close();
+  assert.equal(leadContext((await prompts())[1]), true);
 });

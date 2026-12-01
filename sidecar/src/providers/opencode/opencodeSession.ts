@@ -25,7 +25,8 @@ import { OpenCodeCatalog } from './opencodeCatalog.js';
 import { openCodeElicitation, openCodePermission } from './opencodePermissions.js';
 import { consumeOpenCodeForkSeed, readOpenCodeForkSeed } from './opencodeForkSeed.js';
 import { selectValues } from './opencodeModels.js';
-import { openCodePromptContent } from './opencodePrompt.js';
+import { openCodePromptContent, type OpenCodePromptContext } from './opencodePrompt.js';
+import { PROJECT_LEAD_INSTRUCTIONS } from '../../projects/projectLeadGuide.js';
 import { OPENCODE_KIND } from './opencodeKind.js';
 
 type SessionInput = ProviderOpenInput | ProviderResumeInput;
@@ -35,6 +36,7 @@ export class OpenCodeSession implements ProviderSession {
   private readonly client: OpenCodeClient;
   private sessionId?: string;
   private pendingSeed?: string;
+  private pendingLeadInstructions?: string;
   private mapper?: OpenCodeEvents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private capabilities?: InitializeResponse['agentCapabilities'];
@@ -58,6 +60,7 @@ export class OpenCodeSession implements ProviderSession {
     executable: string,
     private readonly input: SessionInput,
   ) {
+    this.pendingLeadInstructions = input.leadsProject ? PROJECT_LEAD_INSTRUCTIONS : undefined;
     this.currentAutonomy = input.autonomy ?? 'low';
     this.interactionMode = input.interactionMode ?? 'auto';
     this.client = new OpenCodeClient(executable, input.cwd ?? homedir(), {
@@ -209,14 +212,17 @@ export class OpenCodeSession implements ProviderSession {
         // OpenCode 1.18.30 command execution cannot carry embedded context as
         // anything except corrupted command arguments. Run first-turn slash
         // commands natively and keep the seed for the first non-command prompt.
-        const deferSeed = this.pendingSeed !== undefined && prompt.trimStart().startsWith('/');
-        const includeSeed = this.pendingSeed !== undefined && !deferSeed;
+        const slashCommand = prompt.trimStart().startsWith('/');
+        const includeSeed = this.pendingSeed !== undefined && !slashCommand;
+        const includeLeadInstructions = this.pendingLeadInstructions !== undefined && !slashCommand;
+        const context: OpenCodePromptContext = {};
+        if (includeSeed)
+          context.fork = { sessionId: this.providerSessionId, seed: this.pendingSeed ?? '' };
+        if (includeLeadInstructions) context.guidance = this.pendingLeadInstructions;
         const content = openCodePromptContent(
           prompt,
           mentions,
-          includeSeed
-            ? { sessionId: this.providerSessionId, seed: this.pendingSeed ?? '' }
-            : undefined,
+          context,
           this.capabilities?.promptCapabilities,
         );
         this.mapper?.startTurn();
@@ -240,6 +246,7 @@ export class OpenCodeSession implements ProviderSession {
             this.acknowledgeSeedInFlight = undefined;
         }
         acknowledgeSeed?.();
+        if (includeLeadInstructions) this.pendingLeadInstructions = undefined;
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
         if (response.stopReason === 'refusal') throw new Error('OpenCode refused this request.');
         if (response.stopReason === 'cancelled')
