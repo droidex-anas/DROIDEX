@@ -18,10 +18,16 @@ export function sameConversationItemKeys(
 ): boolean {
   if (previous === next) return true;
   if (previous.length !== next.length) return false;
-  for (let index = 0; index < next.length; index += 1) {
-    if (previous[index].key !== next[index].key) return false;
+  // Iterators instead of indexed lookups: chunked rows back these arrays with
+  // proxies, and a proxy get per row dominates the scan on long threads.
+  const before = previous[Symbol.iterator]();
+  const after = next[Symbol.iterator]();
+  for (;;) {
+    const left = before.next();
+    const right = after.next();
+    if (left.done || right.done) return true;
+    if (left.value.key !== right.value.key) return false;
   }
-  return true;
 }
 
 export interface ConversationRowLookup {

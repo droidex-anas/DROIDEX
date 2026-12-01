@@ -71,6 +71,21 @@ export function sameSessionExceptTelemetry(
   return true;
 }
 
+// Usage/context telemetry rewrites session objects on streaming frames without
+// changing anything a session list shows, so comparators that feed snapshot
+// scheduling and sidebar rendering ignore those fields per session.
+export function sameSessionsExceptTelemetry(
+  previous: Readonly<Record<string, Parameters<typeof sameSessionExceptTelemetry>[0] | undefined>>,
+  next: Readonly<Record<string, Parameters<typeof sameSessionExceptTelemetry>[0] | undefined>>,
+): boolean {
+  if (Object.is(previous, next)) return true;
+  const ids = Object.keys(previous);
+  if (ids.length !== Object.keys(next).length) return false;
+  return ids.every(
+    (id) => Object.hasOwn(next, id) && sameSessionExceptTelemetry(previous[id], next[id]),
+  );
+}
+
 interface SessionActivity {
   sessions: Record<string, Pick<SessionSummary, 'phase' | 'streaming'>>;
   childSessions: Record<string, Record<string, Pick<ChildSessionSummary, 'status'>>>;

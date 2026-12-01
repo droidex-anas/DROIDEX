@@ -243,11 +243,11 @@ export default function App() {
   }, [dispatch]);
   const recoverSidebarSearch = useCallback(() => {
     closeSidebarSearch();
-    toast.error('Search could not be loaded. Try again.');
+    toast.error('Search could not be loaded. Reload the window to retry.');
   }, [closeSidebarSearch]);
   const recoverSpecWiki = useCallback(() => {
     dispatch({ type: 'SPEC_CLOSE_WIKI' });
-    toast.error('The specification could not be loaded. Try again.');
+    toast.error('The specification could not be loaded. Reload the window to retry.');
   }, [dispatch]);
   const embedded = isEmbedded();
   useEffect(() => {

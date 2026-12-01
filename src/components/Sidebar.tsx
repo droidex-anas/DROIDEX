@@ -35,7 +35,7 @@ import { sessionModelDisplay } from '../features/providers/sessionModelDisplay';
 import { useForkChat } from '../hooks/useForkChat';
 import { SessionContextMenu } from './SessionContextMenu';
 import { SessionRow } from './SidebarSessionRow';
-import { sameSessionExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
+import { sameSessionsExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
 import { isSideChat } from '../lib/sideChats';
 import { prKind } from '../lib/github';
 import { sessionAttention } from '../lib/sessionAttention';
@@ -69,18 +69,6 @@ function selectSidebarState(current: AppState) {
 
 type SidebarState = ReturnType<typeof selectSidebarState>;
 
-function equalSidebarSessions(
-  previous: SidebarState['sessions'],
-  next: SidebarState['sessions'],
-): boolean {
-  if (Object.is(previous, next)) return true;
-  const previousKeys = Object.keys(previous);
-  if (previousKeys.length !== Object.keys(next).length) return false;
-  return previousKeys.every(
-    (id) => Object.hasOwn(next, id) && sameSessionExceptTelemetry(previous[id], next[id]),
-  );
-}
-
 // Token/context telemetry rewrites session objects on every streaming frame,
 // but none of those readings appears in the sidebar. Compare each summary
 // display-wise so a background fleet cannot re-sort and re-render the list
@@ -100,7 +88,7 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
     Object.is(previous.pendingQuestions, next.pendingQuestions) &&
     Object.is(previous.sessionLastSeen, next.sessionLastSeen) &&
     Object.is(previous.sessionOrder, next.sessionOrder) &&
-    equalSidebarSessions(previous.sessions, next.sessions)
+    sameSessionsExceptTelemetry(previous.sessions, next.sessions)
   );
 }
 

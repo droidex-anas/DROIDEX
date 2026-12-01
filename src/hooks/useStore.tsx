@@ -110,7 +110,7 @@ import {
   loadCompactionTokenLimitPerModel,
 } from '../lib/compactionSettings';
 import { sanitizeForLog } from '../lib/sensitiveLogRedaction';
-import { sameSessionExceptTelemetry, sessionIsLive } from '../lib/sessions';
+import { sameSessionsExceptTelemetry, sessionIsLive } from '../lib/sessions';
 import { noteStoreCommitted, discardPendingBridgeEvent } from '../lib/rendererPerf';
 import {
   addSessionNote,
@@ -1590,18 +1590,6 @@ interface StoreContextValue {
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
-
-function sameSessionsExceptTelemetry(
-  previous: AppState['sessions'],
-  next: AppState['sessions'],
-): boolean {
-  if (Object.is(previous, next)) return true;
-  const ids = Object.keys(previous);
-  if (ids.length !== Object.keys(next).length) return false;
-  return ids.every(
-    (id) => Object.hasOwn(next, id) && sameSessionExceptTelemetry(previous[id], next[id]),
-  );
-}
 
 // Usage and context readings rewrite the sessions map on streaming frames,
 // but they are not a session-list change worth snapshotting. Keep the input

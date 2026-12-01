@@ -1,5 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import type { ComponentType } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { UtilityTool } from './utilityPanel';
 import {
   CommandPaletteSkeleton,
@@ -144,17 +143,6 @@ export const LazyThreadAttentionNotifier = lazy(LAZY_SURFACE_LOADERS.threadNotif
 export const LazySideChatsWorkspace = lazy(LAZY_SURFACE_LOADERS.sideChats);
 export const LazySideChatWindow = lazy(LAZY_SURFACE_LOADERS.sideChatWindow);
 
-// React.lazy caches a rejected import forever. Each retryable surface creates
-// a fresh lazy component for a mount/attempt so a transient chunk failure can
-// genuinely be retried instead of replaying the cached rejection.
-function useRetryableLazy(loader: () => Promise<{ default: ComponentType }>) {
-  const [Component, setComponent] = useState(() => lazy(loader));
-  const retry = useCallback(() => {
-    setComponent(() => lazy(loader));
-  }, [loader]);
-  return { Component, retry };
-}
-
 function SidebarSearchLoading({ onClose }: { onClose: () => void }) {
   useEffect(() => pushEscapeLayer(onClose), [onClose]);
   return <CommandPaletteSkeleton label="Loading search" onBackdropClick={onClose} />;
@@ -180,8 +168,12 @@ export function SidebarSearchLazySurface({
 }
 
 export function SpecWikiLazySurface({ open, onError }: { open: boolean; onError: () => void }) {
+  // Latched so the modal stays mounted through its exit animation after close.
+  // Chromium caches a failed dynamic-import URL for the document's lifetime,
+  // so a chunk failure can only be retried by reloading the window; recreating
+  // the lazy component would replay the cached rejection.
   const [hasOpened, setHasOpened] = useState(open);
-  const { Component, retry } = useRetryableLazy(LAZY_SURFACE_LOADERS.specWiki);
+  const Component = useMemo(() => lazy(LAZY_SURFACE_LOADERS.specWiki), []);
 
   useEffect(() => {
     if (open) setHasOpened(true);
@@ -193,7 +185,6 @@ export function SpecWikiLazySurface({ open, onError }: { open: boolean; onError:
       fallback={null}
       onError={() => {
         setHasOpened(false);
-        retry();
         onError();
       }}
     >
