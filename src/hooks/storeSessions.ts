@@ -25,7 +25,8 @@ type SessionsAction = Extract<
       | 'SESSION_CLOSED'
       | 'SESSION_LIST'
       | 'SET_ACTIVE_SESSION'
-      | 'START_CHAT';
+      | 'START_CHAT'
+      | 'SET_DRAFT_WORKSPACE';
   }
 >;
 
@@ -273,6 +274,29 @@ function reduceSetActiveSession(
   );
 }
 
+function reduceSetDraftWorkspace(
+  state: AppState,
+  action: Extract<SessionsAction, { type: 'SET_DRAFT_WORKSPACE' }>,
+): AppState {
+  const draft = state.draftChat;
+  if (!draft) return state;
+  if (
+    draft.cwd === action.cwd &&
+    draft.executionMode === action.executionMode &&
+    draft.branch === action.branch
+  )
+    return state;
+  return {
+    ...state,
+    draftChat: {
+      ...draft,
+      cwd: action.cwd,
+      executionMode: action.executionMode,
+      branch: action.branch,
+    },
+  };
+}
+
 function reduceStartChat(
   state: AppState,
   action: Extract<SessionsAction, { type: 'START_CHAT' }>,
@@ -337,5 +361,7 @@ export function reduceSessions(
       return reduceSetActiveSession(state, action);
     case 'START_CHAT':
       return reduceStartChat(state, action, reducer);
+    case 'SET_DRAFT_WORKSPACE':
+      return reduceSetDraftWorkspace(state, action);
   }
 }

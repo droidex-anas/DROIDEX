@@ -103,11 +103,10 @@ export function StartInBar({
     }
     // Moving the draft keeps what it starts, a chat or a project.
     dispatch({
-      type: 'START_CHAT',
+      type: 'SET_DRAFT_WORKSPACE',
       cwd: path,
       executionMode,
       branch,
-      ...(state.draftChat?.project ? { project: true } : {}),
     });
   };
 

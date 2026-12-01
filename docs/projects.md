@@ -183,6 +183,8 @@ the chevron opens the project inside the Projects view instead, where its plan,
 threads and held state live. **New project** opens the new-chat screen in project
 mode: the same composer, with its folder, worktree, harness, model and autonomy,
 whose first message starts the project's main chat instead of an ordinary one.
+A project starts at full autonomy unless the user picks another level in the
+composer, because the lead's threads can never exceed the lead's own.
 On Codex the orb starts one by voice: its main chat opens on a turn that asks
 for the goal, and the conversation opens on that chat. A project shows its main
 chat's current name, so one started by voice is named from what was said.

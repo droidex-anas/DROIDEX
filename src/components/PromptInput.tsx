@@ -73,6 +73,7 @@ import {
 import { catalogRowKey, mentionsForRows } from './composer/composerCatalog';
 import { useComposerCatalog } from './composer/useComposerCatalog';
 import { useDraftSelections } from './composer/useDraftSelections';
+import { draftSessionAutonomy } from './composer/draftSessionAutonomy';
 import { useComposerReferences } from './composer/useComposerReferences';
 import { useComponentMentions } from './composer/useComponentMentions';
 import { useFrameMentions } from './composer/useFrameMentions';
@@ -916,14 +917,13 @@ export default function PromptInput({
     if (projectStartRef.current === clientRef) projectStartRef.current = null;
   };
 
-  // Autonomy snapshot for a session this composer would create: the draft
-  // override when the user picked one, otherwise the persisted app default.
-  // Design chats always start at High, so iterating on a canvas never stops
-  // to ask permission.
   const designComposer = state.designComposer;
-  const draftAutonomy: Autonomy = designComposer
-    ? 'high'
-    : (state.draftAutonomy ?? state.defaultAutonomy);
+  const draftAutonomy: Autonomy = draftSessionAutonomy({
+    design: designComposer,
+    project: projectDraft,
+    override: state.draftAutonomy,
+    appDefault: state.defaultAutonomy,
+  });
   // The Design composer keeps only the autonomy control of a chat that is
   // not at High yet, so the user can still raise it.
   const showsAutonomy =
@@ -1583,9 +1583,7 @@ export default function PromptInput({
       now.activeAppSessionId === null &&
       now.draftChat === project.draft
     ) {
-      const override = now.draftAutonomy;
-      dispatch({ type: 'START_CHAT', cwd: project.dir, executionMode: 'local', project: true });
-      if (override) dispatch({ type: 'SET_DRAFT_AUTONOMY', autonomy: override });
+      dispatch({ type: 'SET_DRAFT_WORKSPACE', cwd: project.dir, executionMode: 'local' });
     }
     createProject(
       {
