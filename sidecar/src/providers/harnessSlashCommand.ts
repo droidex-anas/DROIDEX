@@ -9,7 +9,11 @@ import { harnessCommand } from './codex/codexTurn.js';
 // its harness operations client-side and treats every other slash as ordinary
 // model input, which keeps the wrapping.
 export function harnessSlashCommand(kind: ProviderKind, prompt: string): boolean {
-  if (!prompt.trimStart().startsWith('/')) return false;
+  const trimmed = prompt.trimStart();
+  if (!trimmed.startsWith('/')) return false;
+  // `/visualize` is DROIDEX's own App command, delivered as prompt text exactly
+  // so the guidance wrapping can build on it; no harness owns it.
+  if (/^\/visualize(?:\s|$)/i.test(trimmed)) return false;
   if (kind === 'codex') return harnessCommand(prompt) !== undefined;
   return true;
 }

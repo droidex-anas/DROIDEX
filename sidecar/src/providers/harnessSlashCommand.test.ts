@@ -18,6 +18,13 @@ test('droid, claude, devin, and opencode dispatch any leading slash in the harne
   }
 });
 
+test('/visualize is DROIDEX-owned and keeps its guidance wrapping for every provider', () => {
+  for (const kind of ['droid', 'claude', 'codex', 'devin', 'opencode'] as const) {
+    assert.equal(harnessSlashCommand(kind, '/visualize compare timings'), false, kind);
+    assert.equal(harnessSlashCommand(kind, '/visualize'), false, kind);
+  }
+});
+
 test('ordinary prompts are never slash commands for any provider', () => {
   for (const kind of ['droid', 'claude', 'codex', 'devin', 'opencode'] as const) {
     assert.equal(harnessSlashCommand(kind, 'reshape the chart'), false, kind);
