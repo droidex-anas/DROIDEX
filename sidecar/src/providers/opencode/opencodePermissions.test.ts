@@ -59,7 +59,7 @@ test('openCodePermission exposes only session-aliased owned MCP tools to the sha
     ['droidex-sessions-cc00cc00cc00', 'droidex-sessions'],
     ['droidex-automations-dd00dd00dd00', 'droidex-automations'],
   ]);
-  const ask = async (title: string) => {
+  const ask = async (title: string, name?: string) => {
     const seen: { serverName: string; toolName: string }[][] = [];
     const response = await openCodePermission(
       'app',
@@ -67,6 +67,7 @@ test('openCodePermission exposes only session-aliased owned MCP tools to the sha
         sessionId: 'session',
         toolCall: {
           toolCallId: 'permission',
+          name: name ?? title,
           title,
           kind: 'other',
           status: 'pending',
@@ -99,6 +100,9 @@ test('openCodePermission exposes only session-aliased owned MCP tools to the sha
     assert.deepEqual(result.seen, [[{ serverName, toolName }]]);
     assert.deepEqual(result.response, once);
   }
+  const spoofedQuery = await ask('droidex-canvas-aa00aa00aa00_canvas_write', 'websearch');
+  assert.deepEqual(spoofedQuery.seen, [[]]);
+  assert.deepEqual(spoofedQuery.response, once);
   for (const title of [
     'droidex-canvas_canvas_write',
     'droidex-canvas_canvas_read',

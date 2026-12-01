@@ -410,6 +410,7 @@ export class SessionLifecycle {
           : {}),
         contextWindowTokens: command.contextWindowTokens,
         mcpServers: mcp.configs,
+        ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
         ...(kind === 'claude'
           ? { canvasScopeForRead: () => d.canvasTurns.activeScope(ref.id)?.scopeId }
           : {}),

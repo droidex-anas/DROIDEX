@@ -21,14 +21,12 @@ function directMcpTool(
   toolCall: RequestPermissionRequest['toolCall'],
   ownedServerAliases: ReadonlyMap<string, string> | undefined,
 ): { serverName: string; toolName: string } | undefined {
-  if (!ownedServerAliases) return undefined;
-  for (const candidate of [toolCall.name, toolCall.title]) {
-    if (typeof candidate !== 'string') continue;
-    for (const [alias, serverName] of ownedServerAliases) {
-      const prefix = `${alias}_`;
-      if (candidate.startsWith(prefix) && candidate.length > prefix.length)
-        return { serverName, toolName: candidate.slice(prefix.length) };
-    }
+  if (!ownedServerAliases || toolCall.kind !== 'other' || typeof toolCall.name !== 'string')
+    return undefined;
+  for (const [alias, serverName] of ownedServerAliases) {
+    const prefix = `${alias}_`;
+    if (toolCall.name.startsWith(prefix) && toolCall.name.length > prefix.length)
+      return { serverName, toolName: toolCall.name.slice(prefix.length) };
   }
   return undefined;
 }
