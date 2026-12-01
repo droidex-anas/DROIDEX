@@ -7,8 +7,9 @@ interface Props {
 }
 
 // Contains a failed lazy chunk inside the surface that asked for it instead of
-// unmounting the whole app. Closed popovers unmount their children, so the
-// next open remounts the boundary and naturally retries the import.
+// unmounting the whole app. Chromium caches a rejected import URL for the
+// document's lifetime, so remounting replays the cached rejection; recovery
+// means reloading the window, which the surface's error copy must say.
 export class LazyBoundary extends Component<Props, { failed: boolean }> {
   state = { failed: false };
 

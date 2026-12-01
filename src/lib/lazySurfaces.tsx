@@ -155,8 +155,9 @@ export function SidebarSearchLazySurface({
   onClose: () => void;
   onError: () => void;
 }) {
-  // This surface unmounts when closed, so its fresh lazy component is enough
-  // to retry a rejected chunk on the next open.
+  // Chromium caches a rejected dynamic-import URL for the document's lifetime,
+  // so a failed chunk can only be retried by reloading the window; the boundary
+  // contains the failure inside this surface instead of unmounting the app.
   const Component = useMemo(() => lazy(LAZY_SURFACE_LOADERS.sidebarSearch), []);
   return (
     <LazyBoundary fallback={null} onError={onError}>
