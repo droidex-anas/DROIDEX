@@ -110,7 +110,7 @@ import {
   loadCompactionTokenLimitPerModel,
 } from '../lib/compactionSettings';
 import { sanitizeForLog } from '../lib/sensitiveLogRedaction';
-import { sessionIsLive } from '../lib/sessions';
+import { sameSessionExceptTelemetry, sessionIsLive } from '../lib/sessions';
 import { noteStoreCommitted, discardPendingBridgeEvent } from '../lib/rendererPerf';
 import {
   addSessionNote,
@@ -1591,6 +1591,28 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
+function sameSessionsExceptTelemetry(
+  previous: AppState['sessions'],
+  next: AppState['sessions'],
+): boolean {
+  if (Object.is(previous, next)) return true;
+  const ids = Object.keys(previous);
+  if (ids.length !== Object.keys(next).length) return false;
+  return ids.every(
+    (id) => Object.hasOwn(next, id) && sameSessionExceptTelemetry(previous[id], next[id]),
+  );
+}
+
+// Usage and context readings rewrite the sessions map on streaming frames,
+// but they are not a session-list change worth snapshotting. Keep the input
+// reference stable across telemetry-only commits so the debounced snapshot
+// scheduler does not clear and restart its write timer once per frame.
+function useSnapshotSessions(sessions: AppState['sessions']): AppState['sessions'] {
+  const snapshotRef = useRef(sessions);
+  if (!sameSessionsExceptTelemetry(snapshotRef.current, sessions)) snapshotRef.current = sessions;
+  return snapshotRef.current;
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, reduceDispatch] = useReducer(reducer, initialState);
   const stateRef = useRef(state);
@@ -1644,13 +1666,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // effect depends on the derived active transcript so background sessions'
   // transcript updates do not retrigger it.
   const [snapshotScheduler] = useState(() => createSnapshotScheduler(400));
+  const snapshotSessions = useSnapshotSessions(state.sessions);
   const activeTranscriptEvents = state.activeAppSessionId
     ? state.transcripts[state.activeAppSessionId]
     : undefined;
   useEffect(() => {
     const activeId = state.activeAppSessionId;
     snapshotScheduler.push({
-      sessions: state.sessions,
+      sessions: snapshotSessions,
       sessionOrder: state.sessionOrder,
       listConfirmedSessionIds: state.listConfirmedSessionIds,
       activeTranscript:
@@ -1660,7 +1683,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, [
     snapshotScheduler,
-    state.sessions,
+    snapshotSessions,
     state.sessionOrder,
     state.listConfirmedSessionIds,
     state.activeAppSessionId,
