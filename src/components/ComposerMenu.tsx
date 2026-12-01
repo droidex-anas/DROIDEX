@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentType,
   type MouseEvent,
   type ReactNode,
@@ -197,6 +198,15 @@ interface ComposerMenuProps {
 // query, the highlight, or the rows already painted. Rows paint at once — a
 // per-row fade left rows blank and the panel looking empty whenever a query
 // narrowed the list.
+// The menu opens above the composer, which the bottom-docked chat layout has
+// room for. A vertically centered composer (the welcome screen) can leave less
+// viewport above than the menu is tall, so the panel measures the real space
+// on both sides of its anchor: it flips below when that side has more room,
+// and its height is always clamped so no row clips past the window edges.
+const MENU_MAX_HEIGHT_PX = 320;
+const VIEWPORT_SAFE_MARGIN_PX = 8;
+const ANCHOR_GAP_PX = 8;
+
 export default function ComposerMenu({
   open,
   entries,
@@ -207,12 +217,46 @@ export default function ComposerMenu({
 }: ComposerMenuProps) {
   const reduceMotion = useReducedMotion();
   const motionProps = inlineCardMotion(reduceMotion);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = useState<{ side: 'above' | 'below'; maxHeightPx: number }>({
+    side: 'above',
+    maxHeightPx: MENU_MAX_HEIGHT_PX,
+  });
+
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const measure = () => {
+      const anchor = panelRef.current?.parentElement;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const abovePx = rect.top - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
+      const belowPx = window.innerHeight - rect.bottom - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
+      const side = abovePx >= MENU_MAX_HEIGHT_PX || abovePx >= belowPx ? 'above' : 'below';
+      const room = side === 'above' ? abovePx : belowPx;
+      const maxHeightPx = Math.max(0, Math.min(MENU_MAX_HEIGHT_PX, room));
+      setPlacement((current) =>
+        current.side === side && current.maxHeightPx === maxHeightPx
+          ? current
+          : { side, maxHeightPx },
+      );
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+    };
+  }, [open, entries.length]);
+
   return (
     <AnimatePresence>
       {open && (
         <motion.div
           {...motionProps}
-          className="absolute bottom-full left-0 right-0 z-popover mb-2 max-h-80 overflow-y-auto overscroll-contain rounded-lg bg-raised p-1.5 shadow-lg"
+          ref={panelRef}
+          style={{ maxHeight: placement.maxHeightPx }}
+          className={`absolute left-0 right-0 z-popover overflow-y-auto overscroll-contain rounded-lg bg-raised p-1.5 shadow-lg ${
+            placement.side === 'above' ? 'bottom-full mb-2' : 'top-full mt-2'
+          }`}
         >
           {entries.map((entry, i) => {
             if (entry.kind === 'section') {
