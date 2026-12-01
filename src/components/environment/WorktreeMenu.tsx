@@ -1,43 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ExternalLink, Plus, Spinner, Trash, X } from '@droidex/icons';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Popover } from '../ui/Popover';
-import { Button } from '../ui/Button';
-import { Input } from '../ui/Field';
-import { Menu } from '../ui/Menu';
 import { Row, RowCaret } from '../ui/Row';
-import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
-import { createGitWorktree, isWorktreeInUse, removeGitWorktree, worktreeName } from '../../lib/git';
-import { activeSessionCwds } from '../../lib/sessions';
-import { selectedChats } from '../../features/tabs/tabStrip';
-import { utilityTerminalCwds } from '../../lib/utilityPanel';
-import { useBusyAction } from '../../hooks/useBusyAction';
-import { toast } from '../../lib/toast';
-import { reanchorSessionsForWorktreeRemoval } from '../../lib/commands';
-import { removeWorktreeAndReanchor } from '../../lib/worktreeRemoval';
+import { LazyBoundary } from '../ui/LazyBoundary';
+import { worktreeName } from '../../lib/git';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
 import { WorktreeIcon } from '../icons/WorktreeIcon';
 
-// The pointer is the highlight in these popover lists: elevated on light,
-// active on dark, where the raised layer already is the elevated rung.
-const ITEM_HOVER = 'hover:bg-elevated dark:hover:bg-active';
+const LazyBody = lazy(() => import('./WorktreeMenuBody'));
 
-function notifyWorktreeRemoved(reanchored: number, reanchorFailed: boolean): void {
-  if (reanchorFailed) {
-    toast.error('Worktree removed, but linked chats could not be moved to main');
-    return;
-  }
-  const sessionsLabel = reanchored === 1 ? 'chat now uses' : 'chats now use';
-  const message =
-    reanchored > 0
-      ? `Worktree removed; ${String(reanchored)} historical ${sessionsLabel} the main checkout`
-      : 'Worktree removed';
-  toast.success(message);
-}
-
-function sameStringList(left: string[], right: string[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
-}
-
+// The always-visible Row trigger stays synchronous: only the closed-by-default
+// popover body is lazy, so first paint never pops in or shifts, and a failed
+// chunk is contained inside the popover by the boundary.
 export function WorktreeMenu({
   cwd,
   env,
@@ -51,131 +24,9 @@ export function WorktreeMenu({
   branches: GitBranchList | null;
   onChanged: () => void;
 }) {
-  const dispatch = useStoreDispatch();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
-  const baseRef = useRef<HTMLButtonElement>(null);
-  const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
-  const defaultBase = env?.branch ?? env?.defaultBranch ?? 'main';
-  const [base, setBase] = useState<string>(defaultBase);
-  const [pickingBase, setPickingBase] = useState(false);
-  const { busy, run } = useBusyAction();
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
-
-  // Reset transient menu state when it closes so reopening never shows a stale
-  // confirm affordance or a half-filled create form from the previous open.
-  useEffect(() => {
-    if (open) return;
-    setConfirming(null);
-    setCreating(false);
-    setName('');
-    setPickingBase(false);
-  }, [open]);
-
-  // The create form is opened on demand; seed its base from the current branch
-  // each time so a useState-once default doesn't go stale after branch changes.
-  const startCreating = () => {
-    setBase(defaultBase);
-    setCreating(true);
-  };
-
   const current = worktrees.find((w) => w.isCurrent);
-  const mainWorktree = worktrees.find((w) => w.isMain);
-  const others = worktrees.filter((w) => !w.isCurrent && !w.bare && w.path);
-  const sessionCwds = useStoreSelector(
-    (state) =>
-      activeSessionCwds({
-        sessions: Object.values(state.sessions),
-        selectedAppSessionIds: selectedChats(state),
-        draftCwd: state.draftChat?.cwd,
-        childSessions: state.childSessions,
-        childRuntime: state.childRuntime,
-        pinnedCwds: utilityTerminalCwds(
-          state.utilityPanels,
-          Object.fromEntries(
-            Object.entries(state.sessions).map(([id, session]) => [id, session.cwd]),
-          ),
-        ),
-      }).sort(),
-    sameStringList,
-  );
-
-  const openInNewChat = (path: string, branch?: string | null) => {
-    dispatch({
-      type: 'START_CHAT',
-      cwd: path,
-      executionMode: 'local',
-      branch: branch ?? undefined,
-    });
-    setOpen(false);
-  };
-
-  const removeWorktree = (path: string) =>
-    run(async () => {
-      setRemoving(path);
-      try {
-        const mainPath = mainWorktree?.path;
-        if (!mainPath) {
-          toast.error('Could not find the main checkout for this repository');
-          return;
-        }
-        const {
-          result: res,
-          reanchored,
-          reanchorFailed,
-        } = await removeWorktreeAndReanchor(
-          () => removeGitWorktree(cwd, { path }),
-          () => reanchorSessionsForWorktreeRemoval(path, mainPath),
-        );
-        if (res.ok) {
-          notifyWorktreeRemoved(reanchored, reanchorFailed);
-          onChanged();
-        } else if (
-          res.reason === 'git_error' &&
-          /not.*clean|dirty|contains modified/i.test(res.message ?? '')
-        ) {
-          toast.error('Worktree has changes — commit or discard first');
-        } else {
-          toast.error(res.message ?? 'Could not remove worktree');
-        }
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Could not prepare worktree removal');
-      } finally {
-        setRemoving(null);
-      }
-    });
-
-  const doCreate = () =>
-    run(async () => {
-      const branch = name.trim();
-      if (!branch) return;
-      try {
-        const res = await createGitWorktree(cwd, { branch, base, newBranch: true });
-        if (res.ok && res.path) {
-          toast.success(`Created worktree ${branch}`);
-          setCreating(false);
-          setName('');
-          onChanged();
-          openInNewChat(res.path, res.branch ?? branch);
-        } else if (res.reason === 'exists') {
-          toast.error('A worktree already exists at that path');
-        } else {
-          toast.error(res.message ?? 'Could not create worktree');
-        }
-      } catch {
-        toast.error('Could not create worktree');
-      }
-    });
-
-  const baseOptions = useMemo(
-    () => [
-      ...(branches?.local ?? []).map((b) => b.name),
-      ...(branches?.remote ?? []).map((b) => b.name),
-    ],
-    [branches],
-  );
 
   return (
     <>
@@ -204,179 +55,22 @@ export function WorktreeMenu({
         placement="bottom-end"
         width={288}
       >
-        <div className="min-h-0 flex-1 overflow-y-auto py-1">
-          <Menu.Label className="px-2.5">This session</Menu.Label>
-          {current && (
-            <div className="flex items-center gap-2 px-2.5 py-1.5">
-              <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-              <span className="min-w-0 flex-1 truncate text-body text-primary">
-                {worktreeName(current)}
-              </span>
-              <span className="shrink-0 text-caption text-muted">{current.head}</span>
-            </div>
-          )}
-
-          {others.length > 0 && <Menu.Label className="px-2.5 pt-2">Other worktrees</Menu.Label>}
-          {others.map((w) => (
-            <div
-              key={w.path}
-              className={`group flex items-center gap-2 px-2.5 py-1.5 transition-colors ${ITEM_HOVER}`}
-            >
-              <button
-                onClick={() => {
-                  if (w.path) openInNewChat(w.path, w.branch);
-                }}
-                title="Open this worktree in a new chat"
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-              >
-                <WorktreeIcon className="size-icon-sm shrink-0 text-muted" />
-                <span className="min-w-0 flex-1 truncate text-body text-secondary">
-                  {worktreeName(w)}
-                </span>
-                <ExternalLink className="size-icon-sm shrink-0 text-muted/60" />
-              </button>
-              {w.isMain ? (
-                <span
-                  title="The repository's main worktree can't be removed"
-                  className="shrink-0 rounded-xs bg-elevated px-1.5 py-0.5 text-caption text-muted"
-                >
-                  main
-                </span>
-              ) : w.path && isWorktreeInUse(w.path, sessionCwds) ? (
-                <span
-                  title="A chat is currently using this worktree"
-                  className="shrink-0 rounded-xs bg-elevated px-1.5 py-0.5 text-caption text-muted"
-                >
-                  in use
-                </span>
-              ) : removing === w.path ? (
-                <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow text-muted" />
-              ) : confirming === w.path ? (
-                <div className="flex shrink-0 items-center gap-0.5">
-                  <button
-                    onClick={() => {
-                      setConfirming(null);
-                      if (w.path) void removeWorktree(w.path);
-                    }}
-                    disabled={busy}
-                    title="Confirm removal"
-                    className="rounded-xs p-1 text-warning hover:bg-warning-soft disabled:opacity-40"
-                  >
-                    <Check className="size-icon-sm" />
-                  </button>
-                  <button
-                    onClick={() => {
-                      setConfirming(null);
-                    }}
-                    title="Cancel"
-                    className="rounded-xs p-1 text-muted hover:bg-elevated"
-                  >
-                    <X className="size-icon-sm" />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={() => {
-                    if (w.path) setConfirming(w.path);
-                  }}
-                  disabled={busy}
-                  title="Remove worktree"
-                  className="shrink-0 rounded-xs p-1 text-muted/0 transition-colors group-hover:text-muted hover:!text-warning disabled:opacity-40"
-                >
-                  <Trash className="size-icon-sm" />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-
-        <div className="shrink-0 bg-bg/40 p-1.5">
-          {creating ? (
-            <div className="space-y-1.5">
-              <Input
-                variant="compact"
-                autoFocus
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                }}
-                onKeyDown={(e) => e.key === 'Enter' && !pickingBase && void doCreate()}
-                placeholder="new-branch-name"
-                aria-label="New branch name"
-                spellCheck={false}
-                autoCorrect="off"
-                autoCapitalize="off"
-              />
-              <button
-                ref={baseRef}
-                onClick={() => {
-                  setPickingBase((v) => !v);
-                }}
-                aria-haspopup="menu"
-                aria-expanded={pickingBase}
-                className="flex w-full items-center gap-1.5 rounded-md bg-field px-2.5 py-1.5 text-label text-secondary hover:bg-active"
-              >
-                <span className="text-muted">Base</span>
-                <span className="flex-1 truncate text-left text-primary">{base}</span>
-                <ChevronDown
-                  className={`size-icon-sm transition-transform ${pickingBase ? 'rotate-180' : ''}`}
-                />
-              </button>
-              <Menu
-                open={pickingBase}
-                onClose={() => {
-                  setPickingBase(false);
-                }}
-                anchorRef={baseRef}
-                label="Base branch"
-                placement="bottom-start"
-                width={248}
-              >
-                {baseOptions.map((option) => (
-                  <Menu.Item
-                    key={option}
-                    onSelect={() => {
-                      setBase(option);
-                    }}
-                  >
-                    <span className="flex-1 truncate">{option}</span>
-                    {option === base && (
-                      <Check aria-hidden="true" className="size-icon-sm text-accent" />
-                    )}
-                  </Menu.Item>
-                ))}
-              </Menu>
-              <div className="flex items-center justify-end gap-1.5">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setCreating(false);
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  loading={busy}
-                  disabled={!name.trim() || busy}
-                  onClick={() => void doCreate()}
-                >
-                  Create & open
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <button
-              onClick={startCreating}
-              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary transition-colors ${ITEM_HOVER}`}
-            >
-              <Plus className="size-icon-sm shrink-0 text-muted" />
-              New worktree…
-            </button>
-          )}
-        </div>
+        <LazyBoundary
+          fallback={<div className="p-3 text-label text-muted">Worktrees unavailable</div>}
+        >
+          <Suspense fallback={<div className="h-40" />}>
+            <LazyBody
+              cwd={cwd}
+              env={env}
+              worktrees={worktrees}
+              branches={branches}
+              onChanged={onChanged}
+              close={() => {
+                setOpen(false);
+              }}
+            />
+          </Suspense>
+        </LazyBoundary>
       </Popover>
     </>
   );

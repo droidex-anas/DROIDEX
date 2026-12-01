@@ -4,14 +4,6 @@ import { PanelSkeleton, UtilityPaneSkeleton } from '../components/skeletons/Work
 
 export const LAZY_SURFACE_LOADERS = {
   settings: () => import('../components/SettingsPanel'),
-  sidebarCustomize: async () => {
-    const module = await import('../components/SidebarCustomize');
-    return { default: module.SidebarCustomize };
-  },
-  worktreeMenu: async () => {
-    const module = await import('../components/environment/WorktreeMenu');
-    return { default: module.WorktreeMenu };
-  },
   commandPalette: () => import('../components/CommandPalette'),
   specWiki: () => import('../components/SpecWikiModal'),
   onboarding: () => import('../components/onboarding/OnboardingWizard'),
@@ -116,8 +108,6 @@ export const LAZY_SURFACE_LOADERS = {
 export type LazySurface = keyof typeof LAZY_SURFACE_LOADERS;
 
 export const LazySettingsPanel = lazy(LAZY_SURFACE_LOADERS.settings);
-export const LazySidebarCustomize = lazy(LAZY_SURFACE_LOADERS.sidebarCustomize);
-export const LazyWorktreeMenu = lazy(LAZY_SURFACE_LOADERS.worktreeMenu);
 export const LazyCommandPalette = lazy(LAZY_SURFACE_LOADERS.commandPalette);
 export const LazySpecWikiModal = lazy(LAZY_SURFACE_LOADERS.specWiki);
 export const LazyOnboardingWizard = lazy(LAZY_SURFACE_LOADERS.onboarding);

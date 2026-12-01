@@ -1,6 +1,5 @@
-import { Suspense } from 'react';
 import { Folder } from 'lucide-react';
-import { LazyWorktreeMenu } from '../../lib/lazySurfaces';
+import { WorktreeMenu } from './WorktreeMenu';
 import { Row } from '../ui/Row';
 import { DiffStat } from './DiffStat';
 import { BranchMenu } from './BranchMenu';
@@ -105,15 +104,13 @@ export function EnvironmentSection({
             onModeChange={onDiffModeChange}
             onOpenReview={onOpenReview}
           />
-          <Suspense fallback={<div className="h-9" />}>
-            <LazyWorktreeMenu
-              cwd={cwd}
-              env={env}
-              worktrees={worktrees}
-              branches={branches}
-              onChanged={refresh}
-            />
-          </Suspense>
+          <WorktreeMenu
+            cwd={cwd}
+            env={env}
+            worktrees={worktrees}
+            branches={branches}
+            onChanged={refresh}
+          />
           <BranchMenu cwd={cwd} env={env} branches={branches} live={live} onChanged={refresh} />
           <GitActionsBar
             cwd={cwd}

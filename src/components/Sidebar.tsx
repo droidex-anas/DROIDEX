@@ -1,6 +1,5 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LazySidebarCustomize } from '../lib/lazySurfaces';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
@@ -14,6 +13,7 @@ import { Tooltip } from './ui/Tooltip';
 import { useScrolling } from './ui/useScrolling';
 import { UnreadFilterButton } from './UnreadFilterButton';
 import { buildWorkspaceSections, resolveNewChatCwd, type WorkspaceScope } from '../lib/workspaces';
+import { SidebarCustomize } from './SidebarCustomize';
 import { SidebarPullRequests } from './SidebarPullRequests';
 import { SidebarActivity } from './SidebarActivity';
 import { useSidebarActivity } from '../hooks/useSidebarActivity';
@@ -382,15 +382,13 @@ export default function Sidebar({
         <SidebarNavigation announcementShown={welcomeVisible || remoteLaunch.visible} />
       </div>
 
-      <Suspense fallback={<div className="mb-1 ml-5 mr-3.5 h-control-sm" />}>
-        <LazySidebarCustomize
-          preferences={preferences}
-          unreadOnly={unreadOnly}
-          unreadCount={unreadCount}
-          onChange={activity.update}
-          onMarkAllRead={markAllSessionsRead}
-        />
-      </Suspense>
+      <SidebarCustomize
+        preferences={preferences}
+        unreadOnly={unreadOnly}
+        unreadCount={unreadCount}
+        onChange={activity.update}
+        onMarkAllRead={markAllSessionsRead}
+      />
       <div
         ref={scrollRef}
         className="scrollbar-while-scrolling scroll-fade-y-end min-h-0 flex-1 overflow-y-auto px-2"
