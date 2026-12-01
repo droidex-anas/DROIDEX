@@ -9,7 +9,6 @@ import { measureChildPreviews } from './perfAbChildPreviewProbe';
 import { measureSidecarStartup } from './perfAbSidecarStartupProbe';
 import { measureTerminalFlood, measureTerminalPump } from './perfAbTerminalProbe';
 
-
 export interface AbProbeMetric {
   id: string;
   value: number;
