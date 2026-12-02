@@ -721,6 +721,7 @@ test('a session whose agent left a dev server running is never retired', async (
     sessionRuntimeIdleMs: 0,
     agentProcessHost: {
       listProcesses: () => Promise.resolve([...table]),
+      listWorkingDirectories: async () => new Map(),
       listListeningPorts: () => Promise.resolve(new Map([[700, [5173]]])),
       kill: (pid) => {
         killed.push(pid);

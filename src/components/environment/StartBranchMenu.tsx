@@ -6,6 +6,7 @@ import { Input } from '../ui/Field';
 import { Popover } from '../ui/Popover';
 import { Menu } from '../ui/Menu';
 import { checkoutGitBranch, createGitBranch, stripRemotePrefix } from '../../lib/git';
+import type { ChatExecutionMode } from '../../lib/chatWorkspace';
 import { searchItems } from '../../lib/searchMatch';
 import { useGitFetchOnOpen } from '../../hooks/useGitFetchOnOpen';
 import { useBusyAction } from '../../hooks/useBusyAction';
@@ -39,8 +40,8 @@ export function StartBranchMenu({
   worktrees: GitWorktree[];
   uncommittedFiles: number;
   base: string;
-  executionMode: 'worktree' | 'local';
-  onStartIn: (path: string, branch?: string, executionMode?: 'worktree' | 'local') => void;
+  executionMode: ChatExecutionMode;
+  onStartIn: (path: string, branch?: string, executionMode?: ChatExecutionMode) => void;
   onRefresh: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -52,7 +53,8 @@ export function StartBranchMenu({
 
   const repoRoot = worktrees.find((worktree) => worktree.isMain)?.path ?? env?.repoRoot ?? cwd;
   const current = env?.branch ?? null;
-  const selected = executionMode === 'worktree' ? base : current;
+  const createsWorktree = executionMode !== 'local';
+  const selected = createsWorktree ? base : current;
 
   const reset = () => {
     setPending(null);
@@ -74,17 +76,23 @@ export function StartBranchMenu({
     const locals = searchItems(query, recentFirst, (b) => [b.name]);
     // Keep remote entries visible even when a local branch shares the short
     // name — the user may want to create a worktree from a different remote's
-    // version (e.g. upstream/foo vs origin/foo).
-    const remotes = searchItems(query, branches?.remote ?? [], (r) => [r.name]);
+    // version (e.g. upstream/foo vs origin/foo). The repository default stays
+    // first, including inside search ties, because it is the expected base.
+    const remoteFirst = [...(branches?.remote ?? [])].sort((a, b) => {
+      if (a.name === env?.defaultRef) return -1;
+      if (b.name === env?.defaultRef) return 1;
+      return 0;
+    });
+    const remotes = searchItems(query, remoteFirst, (r) => [r.name]);
     return { locals, remotes };
-  }, [branches, query, selected]);
+  }, [branches, env?.defaultRef, query, selected]);
 
   const worktreeFor = (branch: string) =>
     worktrees.find((w) => w.branch === branch && w.path && !w.bare);
 
   const pickBranch = (branch: string, remote: boolean) => {
-    if (executionMode === 'worktree') {
-      onStartIn(repoRoot, branch, 'worktree');
+    if (createsWorktree) {
+      onStartIn(repoRoot, branch, executionMode);
       close();
       return;
     }
@@ -158,11 +166,32 @@ export function StartBranchMenu({
       }
     });
 
+  const defaultRemote = createsWorktree
+    ? remotes.find((remote) => remote.name === env?.defaultRef)
+    : undefined;
+  const otherRemotes = remotes.filter((remote) => remote !== defaultRemote);
+  const remoteRow = (remote: { name: string }) => (
+    <button
+      key={remote.name}
+      onClick={() => {
+        pickBranch(remote.name, true);
+      }}
+      aria-pressed={remote.name === selected}
+      className={`flex w-full items-center gap-2.5 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
+    >
+      <GitBranchIcon size={14} className="shrink-0 text-muted" />
+      <span className="min-w-0 flex-1 truncate text-body text-secondary">{remote.name}</span>
+      {remote.name === selected && (
+        <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
+      )}
+    </button>
+  );
+
   let popoverLabel = 'Choose local branch';
-  if (executionMode === 'worktree') popoverLabel = 'Choose worktree base';
+  if (createsWorktree) popoverLabel = 'Choose worktree base';
   if (pending) popoverLabel = `Checkout ${pending.branch}`;
   let selectedDescription = 'No uncommitted changes';
-  if (executionMode === 'worktree') selectedDescription = 'Selected base';
+  if (createsWorktree) selectedDescription = 'Selected base';
   else if (uncommittedFiles > 0) {
     selectedDescription = `Uncommitted: ${String(uncommittedFiles)} file${uncommittedFiles === 1 ? '' : 's'}`;
   }
@@ -227,6 +256,13 @@ export function StartBranchMenu({
             )}
           </div>
           <div className="max-h-72 overflow-y-auto py-1">
+            {defaultRemote && (
+              <>
+                <Menu.Label className="px-2.5">Default base</Menu.Label>
+                {remoteRow(defaultRemote)}
+              </>
+            )}
+
             <Menu.Label className="px-2.5">Branches</Menu.Label>
             {locals.map((b) => (
               <button
@@ -256,23 +292,8 @@ export function StartBranchMenu({
               </button>
             ))}
 
-            {remotes.length > 0 && <Menu.Label className="px-2.5 pt-2">Remote</Menu.Label>}
-            {remotes.map((r) => (
-              <button
-                key={r.name}
-                onClick={() => {
-                  pickBranch(r.name, true);
-                }}
-                aria-pressed={r.name === selected}
-                className={`flex w-full items-center gap-2.5 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
-              >
-                <GitBranchIcon size={14} className="shrink-0 text-muted" />
-                <span className="min-w-0 flex-1 truncate text-body text-secondary">{r.name}</span>
-                {r.name === selected && (
-                  <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-                )}
-              </button>
-            ))}
+            {otherRemotes.length > 0 && <Menu.Label className="px-2.5 pt-2">Remote</Menu.Label>}
+            {otherRemotes.map(remoteRow)}
 
             {locals.length === 0 && remotes.length === 0 && (
               <div className="px-2.5 py-2 text-caption text-muted">No branches match</div>

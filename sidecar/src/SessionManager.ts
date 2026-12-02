@@ -1,3 +1,11 @@
+import { TemporaryWorktreeCleanup } from './TemporaryWorktreeCleanup.js';
+import {
+  clearRemovalIntent,
+  clearRemovalIntentsForTarget,
+  writeRemovalIntent,
+} from './worktreeRemovalIntents.js';
+import { removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
+import { relocateClaudeTranscripts } from './providers/claude/claudeTranscriptReanchor.js';
 import type { SteeredReportDelivery } from './SessionLifecycle.js';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
 import { CanvasScopes } from './canvas/canvasScopes.js';
@@ -11,6 +19,7 @@ import { canvasError } from './canvas/canvasError.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import { type McpServerConfig } from '@factory/droid-sdk';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import type {
   AutomationBridgeCommand,
@@ -35,7 +44,9 @@ import type {
   TranscriptEvent,
   ProviderKind,
 } from '@droidex/protocol';
+import { isAbsolute, resolve } from 'node:path';
 import { errMsg } from './errors.js';
+import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { reasoningValue } from './modelCatalog.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
 import { boundedInt, normalizeAutonomy } from './values.js';
@@ -313,6 +324,82 @@ export class SessionManager {
   private readonly childHistoryWatch: ChildHistoryWatch;
   private readonly missionControlPolicy: MissionControlPolicy;
   private readonly lifecycle: SessionLifecycle;
+  private readonly removalIntentsBaseDir = droidexUserDataDir();
+  private readonly worktreeCleanup = new TemporaryWorktreeCleanup({
+    reserve: (cwd, cancel) => this.lifecycle.reserveWorktreeRemoval(cwd, cancel),
+    remove: async (root, cwd, commit, requireActive) => {
+      // Historical cwds are captured before deletion, so startup cleanup must
+      // not race the first session-file reconcile.
+      await this.sessionFiles.whenBootReconciled();
+      requireActive();
+      // Releasing only retirable warm runtimes preserves active work while
+      // still letting cleanup reclaim the resource the user asked to remove.
+      if (!(await this.releaseWorktreeRuntimes(cwd, requireActive)))
+        return { ok: false, reason: 'unsafe' };
+      const reanchor = this.registry.prepareCwdReanchor(cwd, root);
+      const op = randomUUID();
+      const removal = await removeTemporaryWorktree(
+        root,
+        cwd,
+        () => {
+          // Durable before admission commits: no crash after this point can
+          // lose the evidence that Git may still be deleting this checkout.
+          writeRemovalIntent(this.removalIntentsBaseDir, {
+            op,
+            target: cwd,
+            root,
+            startedAt: Date.now(),
+          });
+          commit();
+        },
+        async () => !(await this.processUsesWorktree(cwd)),
+      );
+      const targetGone = !existsSync(cwd);
+      // Git can delete the whole tree and still fail administrative cleanup;
+      // once the target is gone the deletion is confirmed whatever the exit
+      // status was, so the outcome normalizes around the evidence rather
+      // than reporting a successful deletion as a failure.
+      const settled = targetGone ? { ...removal, ok: true } : removal;
+      if (targetGone) {
+        // Another operation can delete the target before this one commits
+        // its admission, leaving the normalized success without the intent
+        // the reanchor-failure path relies on for recovery. Operation-keyed
+        // writes are idempotent, so a committed operation harmlessly rewrites
+        // identical evidence here.
+        writeRemovalIntent(this.removalIntentsBaseDir, {
+          op,
+          target: cwd,
+          root,
+          startedAt: Date.now(),
+        });
+      }
+      if (!settled.ok) {
+        // This generation reaped its own Git whatever the outcome, so this
+        // operation's intent never represents orphan risk anymore. The tree
+        // remains, so no history needs reanchoring either.
+        clearRemovalIntent(this.removalIntentsBaseDir, op);
+        return removal;
+      }
+      try {
+        await reanchor();
+        relocateClaudeTranscripts(this.registry.summariesWithin(root), cwd, root);
+      } catch {
+        // The op intent is deliberately retained: startup reconciliation
+        // finishes moving orphaned chats once the target is confirmed gone.
+        return { ...settled, reanchored: false };
+      }
+      // Retirement waits for durable reanchoring and transcript relocation so
+      // a crash cannot lose the chats' new home and the record to recover it.
+      clearRemovalIntent(this.removalIntentsBaseDir, op);
+      // A gone target resolves every intent and fence for it, whatever
+      // generation they came from; a remaining one keeps inherited fencing.
+      if (targetGone) {
+        clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
+        this.lifecycle.clearOrphanedRemovalTarget(cwd);
+      }
+      return { ...settled, reanchored: true };
+    },
+  });
   private readonly runtimeRetirement: SessionRuntimeRetirement;
   private readonly runtimeWarmUp: SessionRuntimeWarmUp;
   private readonly adoption: SessionAdoption;
@@ -426,6 +513,45 @@ export class SessionManager {
       void this.refreshModelsAfterFactoryChange();
     },
   );
+
+  acquireTerminalAdmission(cwd: string): (() => void) | undefined {
+    return this.lifecycle.acquireTerminalAdmission(cwd);
+  }
+
+  blockOrphanedRemovalTarget(cwd: string): void {
+    this.lifecycle.blockOrphanedRemovalTarget(cwd);
+  }
+
+  clearOrphanedRemovalTarget(cwd: string): void {
+    this.lifecycle.clearOrphanedRemovalTarget(cwd);
+  }
+
+  // Retries an interrupted removal through the fully revalidating path. A
+  // missing target only needs its fence cleared; the scan is the backstop
+  // for a retry the orphan's own Git process makes fail transiently.
+  // Returns true only when nothing recoverable remains: the target is gone,
+  // orphaned chats are reanchored, and every intent for it is retired.
+  async reconcileInterruptedRemoval(cwd: string, root: string): Promise<boolean> {
+    if (!existsSync(cwd)) {
+      // Without the boot mirror the reanchor below would update nothing and
+      // still retire the intent, permanently stranding chats on the deleted
+      // directory — the same ordering the removal path enforces.
+      await this.sessionFiles.whenBootReconciled();
+      try {
+        await this.registry.prepareCwdReanchor(cwd, root)();
+        // The crash may have come after the chats moved but before their
+        // transcripts did, so relocation runs whether or not anything moved now.
+        relocateClaudeTranscripts(this.registry.summariesWithin(root), cwd, root);
+      } catch {
+        return false;
+      }
+      clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
+      this.lifecycle.clearOrphanedRemovalTarget(cwd);
+      return true;
+    }
+    await this.worktreeCleanup.remove(`interrupted-${randomUUID()}`, cwd, root, 10_000);
+    return false;
+  }
 
   constructor(
     private readonly emit: Emit,
@@ -933,6 +1059,7 @@ export class SessionManager {
       hasPendingSettings: (id) =>
         this.modelSettings.hasPending(id) || this.autonomyMutationTails.has(id),
       hasAgentProcesses: (id) => this.agentProcesses.hasProcesses(id),
+      hasOwnedProcesses: (id) => this.agentProcesses.hasOwnedProcesses(id).catch(() => true),
       hasLiveVoice: (id) => this.sessionVoice.isLive(id),
       retire: (id) => this.lifecycle.close(id, 'preserve-pending'),
       emitError: (appSessionId, message) => {
@@ -990,6 +1117,7 @@ export class SessionManager {
         this.timeline.readTranscript(appSessionId) ?? readProviderTranscript(appSessionId),
       updateModel: (appSessionId, settings) =>
         this.modelSettings.update(appSessionId, 'primary', settings),
+      admitForkOpen: (cwd) => this.lifecycle.admitForkOpen(cwd),
       beginForkOpen: (appSessionId) => {
         this.lifecycle.beginForkOpen(appSessionId);
       },
@@ -1164,6 +1292,37 @@ export class SessionManager {
     };
   }
 
+  private async releaseWorktreeRuntimes(
+    fromCwd: string,
+    requireActive: () => void,
+  ): Promise<boolean> {
+    const root = canonicalPath(fromCwd);
+    for (const live of this.registry.liveSessionsSnapshot()) {
+      if (!live.summary.cwd || !pathWithin(root, canonicalPath(live.summary.cwd))) continue;
+      requireActive();
+      const released = await this.runtimeRetirement.releaseIfRetirable(
+        live.summary.appSessionId,
+        requireActive,
+      );
+      requireActive();
+      if (!released) return false;
+    }
+    // Processes can work in a different checkout from the chat that owns them.
+    const inUse = await this.processUsesWorktree(fromCwd);
+    requireActive();
+    return !inUse;
+  }
+
+  private async processUsesWorktree(cwd: string): Promise<boolean> {
+    try {
+      return await this.agentProcesses.usesWorktree(cwd);
+    } catch {
+      // Ownership changed underneath discovery or OS evidence is unavailable:
+      // unknown means in use, so cleanup skips instead of becoming a failure.
+      return true;
+    }
+  }
+
   // eslint-disable-next-line complexity -- Routes command families while retaining session-owned dispatch.
   async handle(cmd: ClientCommand): Promise<void> {
     if (this.shutdownPromise) throw new Error('Session manager is shutting down.');
@@ -1329,9 +1488,46 @@ export class SessionManager {
       case 'session.exportMarkdown':
         await this.historyQueries.exportMarkdown(cmd);
         return;
+      case 'sessions.worktreeRemoval.remove': {
+        if (!isAbsolute(cmd.fromCwd) || !isAbsolute(cmd.repositoryRoot))
+          throw new Error('Worktree cleanup requires absolute checkout and repository paths.');
+        const result = await this.worktreeCleanup.remove(
+          cmd.requestId,
+          resolve(cmd.fromCwd),
+          resolve(cmd.repositoryRoot),
+          cmd.budgetMs,
+        );
+        this.emit({ type: 'sessions.worktreeRemoved', requestId: cmd.requestId, result });
+        return;
+      }
+      case 'sessions.worktreeRemoval.cancel':
+        this.worktreeCleanup.cancel(cmd.requestId);
+        return;
       case 'sessions.reanchorCwd':
         try {
-          const sessions = await this.registry.reanchorHistoricalCwd(cmd.fromCwd, cmd.toCwd);
+          const fromCwd = resolve(cmd.fromCwd);
+          let cancelled = false;
+          const reservation = this.lifecycle.reserveWorktreeRemoval(fromCwd, () => {
+            cancelled = true;
+            reservation?.release();
+          });
+          if (!reservation) throw new Error('A session is opening in this worktree. Try again.');
+          const requireActive = () => {
+            if (cancelled || this.shutdownPromise)
+              throw new Error('A session opened during cleanup. Try again.');
+          };
+          let sessions: SessionSummary[];
+          try {
+            if (!(await this.releaseWorktreeRuntimes(fromCwd, requireActive)))
+              throw new Error('A live session is still using this worktree.');
+            requireActive();
+            sessions = await this.registry.prepareCwdReanchor(
+              cmd.fromCwd,
+              cmd.toCwd,
+            )(requireActive);
+          } finally {
+            reservation.release();
+          }
           this.emit({
             type: 'sessions.cwdReanchored',
             requestId: cmd.requestId,
@@ -2522,6 +2718,7 @@ export class SessionManager {
     this.shutdownController.abort();
     this.factorySettingsWatch?.close();
     const catalogRefresh = this.modelRefresh;
+    const stoppingCleanup = this.worktreeCleanup.stop();
     this.childHistoryWatch.close();
     this.history.onDurable = undefined;
     this.historyQueries.forget();
@@ -2540,6 +2737,7 @@ export class SessionManager {
     };
 
     const closingSessions = run(() => this.lifecycle.closeAll());
+    await stoppingCleanup;
     await run(() => this.sessionFiles.close());
     await closingSessions;
     await run(() => this.childSessions.shutdown());

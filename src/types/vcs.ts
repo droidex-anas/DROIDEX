@@ -107,6 +107,10 @@ export interface GitWorktree {
   locked: boolean;
   isMain: boolean;
   isCurrent: boolean;
+  // Written inside the Git metadata of detached chat worktrees DROIDEX creates;
+  // automatic cleanup never infers ownership from the directory shape alone.
+  droidexTemporary?: boolean;
+  droidexTemporaryCreatedAt?: number;
 }
 
 export interface GitDiffStat {
@@ -115,6 +119,15 @@ export interface GitDiffStat {
   additions: number;
   deletions: number;
   files: number;
+}
+
+// Live deletion-time proof for a temporary worktree. Git status excludes
+// ignored files, so they carry a separate classification: conventional build or
+// dependency output is disposable, while unknown ignored files may be user data.
+export interface GitWorktreeCleanupSafety {
+  clean: boolean;
+  integrated: boolean;
+  ignoredFiles: 'none' | 'disposable' | 'unsafe' | 'unknown';
 }
 
 export interface GitActionResult {

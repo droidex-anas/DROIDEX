@@ -14,6 +14,7 @@ const {
 function fixture(options = {}) {
   const instances = [];
   const manager = createTerminalManager({
+    ...(options.acquireAdmission ? { acquireAdmission: options.acquireAdmission } : {}),
     platform: 'darwin',
     randomId: (() => {
       let id = 0;
@@ -31,13 +32,15 @@ function fixture(options = {}) {
     resolveShell: () => ({ file: '/bin/zsh', args: ['-l'] }),
     buildEnv: () => ({ TERM: 'xterm-256color' }),
     loadPty: () => ({
-      spawn(file, args, options) {
+      spawn(file, args, spawnOptions) {
+        options.onSpawn?.();
+        if (options.spawnError) throw options.spawnError;
         let dataHandler = () => {};
         let exitHandler = () => {};
         const instance = {
           file,
           args,
-          options,
+          options: spawnOptions,
           writes: [],
           resizes: [],
           killed: false,
@@ -455,4 +458,134 @@ test('both copies of the app-private key list are identical', () => {
   };
 
   assert.deepEqual(keys('childEnv.cjs'), keys('../sidecar/src/childEnv.ts'));
+});
+
+test('terminal creation refuses denied admission without spawning or retaining a slot', async () => {
+  const { manager, instances } = fixture({
+    acquireAdmission: async () => {
+      throw new Error('being removed');
+    },
+  });
+  await assert.rejects(
+    manager.create({ appSessionId: 'chat', cwd: '/repo/.worktrees/task/repo' }),
+    /being removed/,
+  );
+  assert.equal(instances.length, 0);
+  assert.equal(manager.count(), 0);
+});
+
+test('terminals outside the managed worktree shape never consult admission', async () => {
+  const { manager, instances } = fixture({
+    acquireAdmission: async () => {
+      throw new Error('sidecar unavailable');
+    },
+  });
+  await manager.create({ appSessionId: 'chat', cwd: '/repo' });
+  assert.equal(instances.length, 1);
+  for (const terminal of manager.list()) manager.kill(terminal.id);
+});
+
+test('terminal creation holds canonical cwd admission for the process lifetime', async () => {
+  let held = false;
+  let releases = 0;
+  const { manager, instances } = fixture({
+    onSpawn: () => assert.equal(held, true),
+    acquireAdmission: async (cwd) => {
+      assert.equal(cwd, '/real/repo/.worktrees/task/repo');
+      held = true;
+      return {
+        requireCurrent() {
+          assert.equal(held, true);
+        },
+        release() {
+          held = false;
+          releases++;
+        },
+      };
+    },
+  });
+  const created = await manager.create({
+    appSessionId: 'chat',
+    cwd: '/repo/.worktrees/task/repo',
+  });
+  assert.equal(held, true, 'the fork-to-chdir window must stay fenced after spawn returns');
+  instances[0].emitExit(0, 0);
+  assert.equal(releases, 1);
+  assert.equal(held, false);
+  manager.kill(created.id);
+  assert.equal(releases, 1, 'release is idempotent across exit and kill');
+});
+
+test('terminal creation releases admission immediately when spawn fails', async () => {
+  let releases = 0;
+  const { manager, instances } = fixture({
+    spawnError: new Error('spawn failed'),
+    acquireAdmission: async () => ({
+      requireCurrent() {},
+      release() {
+        releases++;
+      },
+    }),
+  });
+  await assert.rejects(
+    manager.create({ appSessionId: 'chat', cwd: '/repo/.worktrees/task/repo' }),
+    /spawn failed/,
+  );
+  assert.equal(releases, 1);
+  assert.equal(instances.length, 0);
+  assert.equal(manager.count(), 0);
+});
+
+test('terminal creation releases a stale sidecar admission without spawning', async () => {
+  let releases = 0;
+  const { manager, instances } = fixture({
+    acquireAdmission: async () => ({
+      requireCurrent() {
+        throw new Error('sidecar stopped');
+      },
+      release() {
+        releases++;
+      },
+    }),
+  });
+  await assert.rejects(
+    manager.create({ appSessionId: 'chat', cwd: '/repo/.worktrees/task/repo' }),
+    /sidecar stopped/,
+  );
+  assert.equal(releases, 1);
+  assert.equal(instances.length, 0);
+  assert.equal(manager.count(), 0);
+});
+
+test('closing terminals during admission prevents a late spawn and releases its lease', async () => {
+  let finishAdmission;
+  let started;
+  const acquiring = new Promise((resolve) => {
+    started = resolve;
+  });
+  let releases = 0;
+  const { manager, instances } = fixture({
+    acquireAdmission: () => {
+      started();
+      return new Promise((resolve) => {
+        finishAdmission = resolve;
+      });
+    },
+  });
+  const creating = manager.create({
+    appSessionId: 'chat',
+    cwd: '/repo/.worktrees/task/repo',
+  });
+  await acquiring;
+  manager.closeAll();
+  finishAdmission({
+    requireCurrent() {},
+    release() {
+      releases++;
+    },
+  });
+  await assert.rejects(creating, /cancelled/);
+  assert.equal(instances.length, 0);
+  assert.equal(manager.count(), 0);
+  assert.equal(releases, 1);
 });

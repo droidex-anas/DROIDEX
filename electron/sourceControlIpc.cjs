@@ -33,8 +33,11 @@ function registerSourceControlIpc({ desktopIpc }) {
   desktopIpc.handle('git-branches', ({ dir }) => {
     return gitBranches.branches(dir);
   });
-  desktopIpc.handle('git-worktrees', ({ dir }) => {
-    return gitWorktrees.worktrees(dir);
+  desktopIpc.handle('git-worktrees', ({ dir, options }) => {
+    return gitWorktrees.worktrees(dir, { live: options?.live === true });
+  });
+  desktopIpc.handle('git-worktree-cleanup-safety', ({ dir }) => {
+    return gitEnvironment.worktreeCleanupSafety(dir);
   });
   desktopIpc.handle('git-diff-stat', ({ dir, options }) => {
     return gitDiff.diffStat(dir, options);

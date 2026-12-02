@@ -477,3 +477,30 @@ test('an error during an intentional stop does not restart', async () => {
   assert.equal(scheduled.filter((item) => !item.cancelled).length, 0);
   assert.equal(calls.length, 1);
 });
+
+test('terminal admission is bound to the supervised sidecar run', async () => {
+  const child = fakeChild();
+  child.connected = true;
+  const messages = [];
+  child.send = (message, callback) => {
+    messages.push(message);
+    callback();
+  };
+  const { supervisor } = harness([child]);
+  const starting = supervisor.start();
+  child.stdout.write('SIDECAR_READY 43123\n');
+  await starting;
+  const acquiring = supervisor.acquireTerminalAdmission('/repo/wt');
+  await new Promise((resolve) => setImmediate(resolve));
+  const request = messages[0];
+  assert.equal(request.cwd, '/repo/wt');
+  child.emit('message', { type: 'terminal.admitted', id: request.id, ok: true });
+  const admission = await acquiring;
+  admission.requireCurrent();
+  const stopping = supervisor.stop();
+  assert.throws(() => admission.requireCurrent(), /sidecar stopped/);
+  admission.release();
+  assert.deepEqual(messages.at(-1), { type: 'terminal.release', id: request.id });
+  child.emit('exit', 0, null);
+  await stopping;
+});

@@ -136,6 +136,76 @@ async function environment(dir) {
   return cachedRead(root, 'environment', () => environmentOf(root));
 }
 
+// Generated dependency/build output is disposable in a temporary checkout.
+// Unknown ignored files are not: .env files, local data, logs, and credentials
+// can all be user work even though Git ignores them.
+const DISPOSABLE_IGNORED_SEGMENTS = new Set([
+  'node_modules',
+  'dist',
+  'build',
+  'out',
+  'target',
+  'coverage',
+  '.next',
+  '.nuxt',
+  '.turbo',
+  '.cache',
+  '.parcel-cache',
+  '.venv',
+  'venv',
+  '__pycache__',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+]);
+
+function disposableIgnoredPath(entry) {
+  // `--directory` marks collapsed directories with a trailing slash. A plain
+  // file that merely has a generated-looking name remains unknown user data.
+  if (!entry.endsWith('/')) return false;
+  return entry
+    .split('/')
+    .filter(Boolean)
+    .some((segment) => DISPOSABLE_IGNORED_SEGMENTS.has(segment));
+}
+
+function classifyIgnoredFiles(output) {
+  if (output === null) return 'unknown';
+  const entries = output.split('\0').filter(Boolean);
+  if (entries.length === 0) return 'none';
+  return entries.every(disposableIgnoredPath) ? 'disposable' : 'unsafe';
+}
+
+// Cleanup safety must be computed live, not through the renderer's short-lived
+// diff cache: the final check happens immediately before deletion. Porcelain
+// status excludes ignored files, so ignored output is checked separately; an
+// error in any probe reads as unsafe rather than as permission to delete.
+async function localCleanupRef(root) {
+  for (const candidate of ['main', 'master']) {
+    if (await tryRun(root, ['rev-parse', '--verify', '--quiet', candidate])) return candidate;
+  }
+  return null;
+}
+
+async function worktreeCleanupSafety(dir) {
+  const root = await repoRootOf(dir);
+  if (!root) return { clean: false, integrated: false, ignoredFiles: 'unknown' };
+  // A remote default is the ordinary proof. Local-only repositories can still
+  // prove the same thing against their principal local branch; without either
+  // ref, integration remains unknown and therefore unsafe.
+  const defaultRef = (await resolveBaseRef(root)) ?? (await localCleanupRef(root));
+  const [status, ignored, ancestor] = await Promise.all([
+    tryRun(root, ['status', '--porcelain=v1', '-z', '--untracked-files=normal']),
+    tryRun(root, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']),
+    defaultRef ? tryRun(root, ['merge-base', '--is-ancestor', 'HEAD', defaultRef]) : null,
+  ]);
+  return {
+    clean: status !== null && status.length === 0,
+    integrated: defaultRef !== null && ancestor !== null,
+    ignoredFiles: classifyIgnoredFiles(ignored),
+  };
+}
+
 async function environmentOf(root) {
   const [statusOut, head, dirs, remotes] = await Promise.all([
     // -uno: only the `# branch.*` headers matter here, so skip the untracked
@@ -230,6 +300,7 @@ module.exports = {
   matchRemote,
   stripRemotePrefix,
   effectiveBaseRef,
+  worktreeCleanupSafety,
   rememberBase,
   resolvesToCommit,
 };

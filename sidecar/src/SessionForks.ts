@@ -37,6 +37,7 @@ export interface SessionForksDependencies {
   readTranscript: (appSessionId: string) => Promise<string>;
   // The settings owner's model change: it reaches the provider as well as the stored row.
   updateModel: (appSessionId: string, settings: ProviderModelSettings) => Promise<boolean>;
+  admitForkOpen: (cwd: string | undefined) => (() => void) | undefined;
   beginForkOpen: (appSessionId: string) => void;
   endForkOpen: (appSessionId: string) => void;
   isCloseRequested: (appSessionId: string) => boolean;
@@ -60,8 +61,14 @@ export class SessionForks {
 
   async fork(command: SessionForkCommand): Promise<void> {
     let copy: ProviderForkHandle | undefined;
+    let releaseFork: (() => void) | undefined;
     try {
       const source = this.forkableSource(command);
+      // The copy inherits the source cwd, so it pins that checkout exactly as
+      // a create or resume would: cleanup cannot commit underneath an in-flight
+      // fork, and a committed or foreign-owned removal refuses it outright.
+      releaseFork = this.d.admitForkOpen(source.cwd);
+      if (!releaseFork) throw new Error('This workspace is being removed right now.');
       const lineage: SessionLineage = {
         kind: command.lineage,
         sourceAppSessionId: source.appSessionId,
@@ -79,11 +86,19 @@ export class SessionForks {
         clientRef: command.clientRef,
         message: errMsg(error),
       });
-      return;
     }
-    // Outside the fork's own failure path: the copy exists by now, so a model
-    // or a send that fails is that chat's error, not a failed fork.
-    if (!copy) return;
+    try {
+      // Outside the fork's own failure path: the copy exists by now, so a model
+      // or a send that fails is that chat's error, not a failed fork.
+      if (copy) await this.openCopy(copy, command);
+    } finally {
+      // A stored copy has no runtime to pin its checkout until its first
+      // prompt opens one, so admission holds through that open.
+      releaseFork?.();
+    }
+  }
+
+  private async openCopy(copy: ProviderForkHandle, command: SessionForkCommand): Promise<void> {
     try {
       if (this.d.isCloseRequested(copy.providerSessionId)) return;
       if (command.modelId && !(await this.applyPickedModel(copy.providerSessionId, command)))

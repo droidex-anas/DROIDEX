@@ -20,6 +20,7 @@ function harness(
   let time = 100_000;
   const monitor = new AgentProcessMonitor({
     listProcesses: async () => rows,
+    listWorkingDirectories: async () => new Map(),
     listListeningPorts: async () => ports,
     kill: (pid, signal) => {
       killed.push([pid, signal]);
@@ -225,6 +226,39 @@ test('processes younger than MIN_AGE_MS are not shown yet', async () => {
   h.advance(1000);
   await h.monitor.scan();
   assert.equal(h.emitted.length, 2);
+});
+
+test('fresh work discovery protects infants while excluding provider plumbing', async () => {
+  const h = harness([rows[0]], new Map(), {
+    listWorkingDirectories: async () => new Map([[800, '/repo/wt']]),
+  });
+  h.monitor.track('s1', 600, () => true);
+  h.monitor.setIgnoredCommands('s1', (command) => command === 'mcp-server');
+  await h.monitor.scan();
+  const mcp = { pid: 700, ppid: 600, startedAt: 99_500, command: 'mcp-server' };
+  const worker = { pid: 710, ppid: 700, startedAt: 99_500, command: 'mcp-worker' };
+  const server = { pid: 800, ppid: 600, startedAt: 99_500, command: 'node server.js' };
+  const plumbing = [rows[0], mcp, worker];
+  h.setRows([...plumbing, server]);
+  try {
+    assert.equal(h.monitor.hasProcesses('s1'), false);
+    assert.equal(await h.monitor.hasOwnedProcesses('s1'), true);
+    assert.equal(await h.monitor.usesWorktree('/repo/wt'), true);
+    h.setRows(plumbing);
+    assert.equal(await h.monitor.hasOwnedProcesses('s1'), false);
+    assert.equal(await h.monitor.usesWorktree('/repo/wt'), false);
+  } finally {
+    h.monitor.dispose();
+  }
+});
+
+test('a utility terminal process outside agent ownership pins its checkout', async () => {
+  const terminal = { pid: 900, ppid: 1, startedAt: 0, command: '/bin/zsh' };
+  const h = harness([terminal], new Map(), {
+    listWorkingDirectories: async (pids) =>
+      new Map(pids.includes(terminal.pid) ? [[terminal.pid, '/repo/wt']] : []),
+  });
+  assert.equal(await h.monitor.usesWorktree('/repo/wt'), true);
 });
 
 test('a tracked root with no visible descendants still emits once', async () => {

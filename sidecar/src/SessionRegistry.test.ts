@@ -1,167 +1,19 @@
+import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { HistoricalSession } from './history.js';
-import type { BridgeFeature, SessionSummary } from '@droidex/protocol';
+import type { SessionSummary } from '@droidex/protocol';
 import {
-  SessionRegistry,
-  type RegisteredSession,
-  type SessionRegistryDependencies,
-} from './SessionRegistry.js';
-
-interface TestLiveSession extends RegisteredSession {
-  name: string;
-}
-
-class FakeHistory {
-  readonly persisted: SessionSummary[] = [];
-  readonly hiddenProviderIds = new Set<string>();
-  readonly trace: string[] = [];
-  nextSyncError?: Error;
-  nextDurabilityPending = false;
-  revision?: number;
-  flush?: () => Promise<void>;
-  forgetSession?: (appSessionId: string) => void;
-  private readonly patches = new Map<string, Partial<SessionSummary>>();
-
-  syncSummaries(summaries: SessionSummary[]): boolean | undefined {
-    const error = this.nextSyncError;
-    delete this.nextSyncError;
-    if (error) throw error;
-    this.trace.push('persist');
-    for (const summary of summaries) {
-      const copy = copySummary(summary);
-      this.persisted.push(copy);
-      this.patches.set(summary.appSessionId, copy);
-      if (summary.providerSessionId) this.patches.set(summary.providerSessionId, copy);
-    }
-    if (this.nextDurabilityPending) {
-      this.nextDurabilityPending = false;
-      return false;
-    }
-    return undefined;
-  }
-
-  summaryPatchesAndHidden(): {
-    patches: Map<string, Partial<SessionSummary>>;
-    hiddenProviderSessionIds: Set<string>;
-  } {
-    return {
-      patches: new Map(this.patches),
-      hiddenProviderSessionIds: new Set(this.hiddenProviderIds),
-    };
-  }
-
-  clearPatches(): void {
-    this.patches.clear();
-  }
-}
-
-interface HarnessOptions {
-  ordinary?: SessionSummary[];
-  missionControl?: SessionSummary[];
-  loadOrdinarySessions?: SessionRegistryDependencies['loadOrdinarySessions'];
-  loadMissionControlSessions?: SessionRegistryDependencies['loadMissionControlSessions'];
-  projectSummary?: SessionRegistryDependencies['projectSummary'];
-  now?: () => number;
-  onLiveProviderReplaced?: (providerSessionId: string) => void;
-}
-
-function createHarness(options: HarnessOptions = {}) {
-  const history = new FakeHistory();
-  const published: SessionSummary[] = [];
-  const dependencies: SessionRegistryDependencies = {
-    history,
-    loadOrdinarySessions:
-      options.loadOrdinarySessions ?? (() => historicalRows(options.ordinary ?? [])),
-    loadMissionControlSessions:
-      options.loadMissionControlSessions ?? (() => historicalRows(options.missionControl ?? [])),
-    projectSummary: options.projectSummary ?? ((summary) => copySummary(summary)),
-    onSummaryUpdated: (summary) => {
-      history.trace.push('publish');
-      published.push(copySummary(summary));
-    },
-    ...(options.onLiveProviderReplaced
-      ? { onLiveProviderReplaced: options.onLiveProviderReplaced }
-      : {}),
-    now: options.now ?? (() => 100),
-  };
-
-  return {
-    history,
-    published,
-    registry: new SessionRegistry<TestLiveSession>(dependencies),
-  };
-}
-
-function historicalRows(summaries: SessionSummary[]): HistoricalSession[] {
-  return summaries.map((summary) => ({ summary, progress: [] }));
-}
-
-function live(summary: SessionSummary): TestLiveSession {
-  return { name: summary.title, summary };
-}
-
-function summary(appSessionId: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
-  return {
-    appSessionId,
-    providerSessionId: `provider-${appSessionId}`,
-    provider: 'droid',
-    sessionPurpose: 'chat',
-    interactionMode: 'auto',
-    role: 'primary',
-    title: appSessionId,
-    goal: appSessionId,
-    cwd: '/workspace',
-    workspaceKind: 'folder',
-    autonomy: 'low',
-    phase: 'paused',
-    features: [],
-    tokensIn: 0,
-    tokensOut: 0,
-    contextTokens: 0,
-    createdAt: 1,
-    updatedAt: 1,
-    ...overrides,
-  };
-}
-
-function copySummary(value: Readonly<SessionSummary>): SessionSummary {
-  return {
-    ...value,
-    ...(value.compactedFromProviderSessionIds
-      ? { compactedFromProviderSessionIds: [...value.compactedFromProviderSessionIds] }
-      : {}),
-    features: value.features.map(copyFeature),
-  };
-}
-
-function streamingStates(summaries: readonly SessionSummary[]): Array<boolean | undefined> {
-  return summaries.map((value) => value.streaming);
-}
-
-function copyFeature(feature: BridgeFeature): BridgeFeature {
-  return {
-    ...feature,
-    preconditions: [...feature.preconditions],
-    expectedBehavior: [...feature.expectedBehavior],
-    verificationSteps: [...feature.verificationSteps],
-    ...(feature.fulfills ? { fulfills: [...feature.fulfills] } : {}),
-  };
-}
-
-function feature(id: string): BridgeFeature {
-  return {
-    id,
-    description: 'Keep nested summary state isolated',
-    status: 'pending',
-    skillName: 'registry',
-    preconditions: ['source-precondition'],
-    expectedBehavior: ['source-behavior'],
-    verificationSteps: ['source-verification'],
-    fulfills: ['source-requirement'],
-  };
-}
+  copySummary,
+  createHarness,
+  feature,
+  historicalRows,
+  live,
+  streamingStates,
+  summary,
+} from './testing/sessionRegistryHarness.js';
 
 test('register persists once and resolves stable, current, and superseded identities', async () => {
   const { history, published, registry } = createHarness();
@@ -312,45 +164,96 @@ test('a retained settlement publishes only after durability recovery', async () 
   assert.equal(continued.registry.listSummaries().sessions[0]?.streaming, true);
 });
 
-test('reanchorHistoricalCwd moves idle sessions and preserves nested directories', async () => {
+test('reanchoring captures aliases before deletion and preserves nested historical folders', async (t) => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'worktree-history-')));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const checkout = join(directory, 'Checkout');
+  const alias = join(directory, 'alias');
+  await mkdir(checkout);
+  await symlink(checkout, alias);
   const historical = [
-    summary('at-root', { cwd: '/repo/.worktrees/feature', updatedAt: 7 }),
-    summary('nested', { cwd: '/repo/.worktrees/feature/packages/app', updatedAt: 8 }),
-    summary('dotdot-child', { cwd: '/repo/.worktrees/feature/..foo/bar', updatedAt: 8 }),
-    summary('sibling', { cwd: '/repo/.worktrees/feature-next', updatedAt: 9 }),
+    summary('at-root', { cwd: alias, updatedAt: 7 }),
+    summary('nested', { cwd: join(alias, 'packages/app'), updatedAt: 8 }),
+    summary('dotdot-child', { cwd: join(checkout, '..foo/bar'), updatedAt: 8 }),
+    summary('sibling', { cwd: `${checkout}-next`, updatedAt: 9 }),
   ];
   const { history, published, registry } = createHarness({ ordinary: historical });
 
-  const updated = await registry.reanchorHistoricalCwd('/repo/.worktrees/feature', '/repo');
+  const reanchor = registry.prepareCwdReanchor(checkout, directory);
+  assert.deepEqual(history.persisted, [], 'preparation must not move history');
+  await rm(checkout, { recursive: true });
+  const updated = await reanchor();
 
   assert.deepEqual(
     updated.map((session) => [session.appSessionId, session.cwd, session.updatedAt]),
     [
-      ['at-root', '/repo', 7],
-      ['nested', '/repo/packages/app', 8],
-      ['dotdot-child', '/repo/..foo/bar', 8],
+      ['at-root', directory, 7],
+      ['nested', join(directory, 'packages/app'), 8],
+      ['dotdot-child', join(directory, '..foo/bar'), 8],
     ],
   );
-  assert.equal(registry.resolveSummary('at-root')?.cwd, '/repo');
-  assert.equal(registry.resolveSummary('nested')?.cwd, '/repo/packages/app');
-  assert.equal(registry.resolveSummary('sibling')?.cwd, '/repo/.worktrees/feature-next');
+  assert.equal(registry.resolveSummary('at-root')?.cwd, directory);
+  assert.equal(registry.resolveSummary('nested')?.cwd, join(directory, 'packages/app'));
+  assert.equal(registry.resolveSummary('sibling')?.cwd, `${checkout}-next`);
   assert.deepEqual(published, updated);
   assert.deepEqual(history.persisted, updated);
 });
 
-test('reanchorHistoricalCwd refuses to move a worktree used by a live session', async () => {
+test('prepareCwdReanchor refuses to move a worktree used by a live session', async () => {
   const historical = summary('historical', { cwd: '/repo/.worktrees/feature' });
   const { history, published, registry } = createHarness({ ordinary: [historical] });
   await registry.register(live(summary('live', { cwd: '/repo/.worktrees/feature/subdir' })));
   history.persisted.length = 0;
 
   await assert.rejects(
-    registry.reanchorHistoricalCwd('/repo/.worktrees/feature', '/repo'),
+    registry.prepareCwdReanchor('/repo/.worktrees/feature', '/repo')(),
     /live session is still using/i,
   );
   assert.deepEqual(history.persisted, []);
   assert.deepEqual(published, []);
   assert.equal(registry.resolveSummary('historical')?.cwd, '/repo/.worktrees/feature');
+});
+
+test('cancelled reanchoring cannot publish stale folders after a delayed history flush', async () => {
+  const { registry, history, published } = createHarness({
+    ordinary: [summary('idle', { cwd: '/repo/wt' })],
+  });
+  let finish!: () => void;
+  history.flush = () =>
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+  let cancelled = false;
+  const reanchor = registry.prepareCwdReanchor('/repo/wt', '/repo');
+  const moving = reanchor(() => {
+    if (cancelled) throw new Error('Cleanup cancelled');
+  });
+  // Canonical mutations are serialized, so the flush is enqueued one macrotask
+  // behind the call rather than inside it.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  cancelled = true;
+  finish();
+  await assert.rejects(moving, /Cleanup cancelled/);
+  assert.deepEqual(published, []);
+});
+
+test('a reanchor retry after a failed flush still waits for durability', async () => {
+  const { history, registry } = createHarness({
+    ordinary: [summary('idle', { cwd: '/repo/wt' })],
+  });
+  let flushes = 0;
+  history.flush = () => {
+    flushes += 1;
+    return Promise.reject(new Error('checkpoint failed'));
+  };
+  await assert.rejects(registry.prepareCwdReanchor('/repo/wt', '/repo')(), /checkpoint failed/);
+  // History's overlay already holds the new cwd, so the retry has nothing left to move.
+  await assert.rejects(registry.prepareCwdReanchor('/repo/wt', '/repo')(), /checkpoint failed/);
+  assert.equal(flushes, 2);
+
+  history.flush = () => Promise.resolve();
+  assert.deepEqual(await registry.prepareCwdReanchor('/repo/wt', '/repo')(), []);
+  assert.equal(registry.resolveSummary('idle')?.cwd, '/repo');
 });
 
 test('replaceProvider retains the alias chain and supports live and historical sessions', async () => {
@@ -822,7 +725,7 @@ test('direct historical mutations survive reads at a stable history revision', a
   });
   history.revision = 1;
 
-  await registry.reanchorHistoricalCwd('/repo/.worktrees/feature', '/repo');
+  await registry.prepareCwdReanchor('/repo/.worktrees/feature', '/repo')();
   await registry.replaceProvider('provider-old', 'provider-next');
 
   assert.equal(registry.resolveSummary('moved')?.cwd, '/repo');
