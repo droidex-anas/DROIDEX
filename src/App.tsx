@@ -85,6 +85,7 @@ import { useBoardShare, useDesignChatColumn } from './features/canvas/designChat
 import { useFirstArtifactPane } from './features/canvas/useFirstArtifactPane';
 import { useSharedStorage } from './hooks/useSharedStorage';
 import { useWorkspaceScopes } from './hooks/useWorkspaceScopes';
+import { useCanvasDocumentExpansion } from './hooks/useCanvasDocumentExpansion';
 import { useWorkspaceSessionList } from './hooks/useWorkspaceSessionList';
 import { useHistoryIndexingIdle } from './hooks/useHistoryIndexingIdle';
 import { useBackgroundWorkTier } from './hooks/useBackgroundWorkTier';
@@ -221,6 +222,7 @@ function selectShellState(current: AppState) {
       Object.keys(current.transcripts).length > 0,
     tabStripShown: showsTabStrip(current),
     utilityPanels: current.utilityPanels,
+    expandedUtilityPaneAppSessionId: current.expandedUtilityPaneAppSessionId,
     workspaceCwds: current.workspaceCwds,
   };
 }
@@ -267,7 +269,13 @@ export default function App() {
   useBackgroundWorkTier();
   const [forceWizard, setForceWizard] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
-  const [expandedPaneAppSessionId, setExpandedPaneAppSessionId] = useState<string | null>(null);
+  const expandedPaneAppSessionId = state.expandedUtilityPaneAppSessionId;
+  const setExpandedPaneAppSessionId = useCallback(
+    (appSessionId: string | null) => {
+      dispatch({ type: 'SET_UTILITY_PANE_EXPANDED', appSessionId });
+    },
+    [dispatch],
+  );
   const cliLaunchHandled = useRef(false);
   const appUpdateLaunchCheckHandled = useRef(false);
   const showWizard =
@@ -323,23 +331,15 @@ export default function App() {
     utilityPanel.tabs.find((tab) => tab.id === utilityPanel.activeTabId) ?? null;
   // A document opened in an ordinary chat's docked canvas pane expands it
   // (spec §4); Back to board leaves the size as it is.
-  const shownDocument = {
-    appSessionId: activeSession?.appSessionId ?? null,
-    designSystemId:
-      activeUtilityTab?.tool === 'canvas' ? (activeUtilityTab.designSystemId ?? null) : null,
-  };
-  const [lastDocument, setLastDocument] = useState(shownDocument);
-  if (
-    lastDocument.appSessionId !== shownDocument.appSessionId ||
-    lastDocument.designSystemId !== shownDocument.designSystemId
-  ) {
-    setLastDocument(shownDocument);
-    const opened =
-      lastDocument.appSessionId === shownDocument.appSessionId &&
-      shownDocument.designSystemId !== null;
-    if (opened && state.productMode !== 'design')
-      setExpandedPaneAppSessionId(shownDocument.appSessionId);
-  }
+  const shownDocument = useMemo(
+    () => ({
+      appSessionId: activeSession?.appSessionId ?? null,
+      designSystemId:
+        activeUtilityTab?.tool === 'canvas' ? (activeUtilityTab.designSystemId ?? null) : null,
+    }),
+    [activeSession?.appSessionId, activeUtilityTab?.tool, activeUtilityTab?.designSystemId],
+  );
+  useCanvasDocumentExpansion(shownDocument, state.productMode, setExpandedPaneAppSessionId);
   // The pull request and Automations workspaces own the whole content area and
   // the top-right corner of their own toolbar, so the session-scoped panes and
   // overlays (utility pane, Context panel) and floating window buttons stay out
@@ -493,7 +493,7 @@ export default function App() {
     // Only the active tab's TerminalWorkspace can render its confirmation.
     setExpandedPaneAppSessionId(null);
     dispatch({ type: 'ACTIVATE_UTILITY_TAB', tabId: closeConfirmation.tabId });
-  }, [closeConfirmation, dispatch]);
+  }, [closeConfirmation, dispatch, setExpandedPaneAppSessionId]);
 
   // A chat that is deleted or archived drops its utility panel from the store
   // (see the useStore reducer — a closing session keeps its panel, because the
@@ -545,7 +545,7 @@ export default function App() {
     // it later brings the pane back at its normal width beside the chat.
     if (utilityPanel.open) setExpandedPaneAppSessionId(null);
     dispatch({ type: 'SET_UTILITY_PANEL_OPEN', open: !utilityPanel.open });
-  }, [dispatch, utilityPanel.open]);
+  }, [dispatch, setExpandedPaneAppSessionId, utilityPanel.open]);
 
   const openUtilityTool = useCallback(
     (tool: UtilityTool) => {

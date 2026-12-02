@@ -61,11 +61,13 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   viewportLayoutRef,
   anchors,
   onJumpToAnchor,
+  measureRefreshRef,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   viewportLayoutRef: RefObject<ConversationViewportLayout | null>;
   anchors: ConversationAnchor[];
   onJumpToAnchor: (id: string) => void;
+  measureRefreshRef: RefObject<() => void>;
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [isRailHovered, setIsRailHovered] = useState(false);
@@ -88,6 +90,15 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     previewTarget,
     showPreview,
   } = useTimelinePreview(anchors);
+
+  useEffect(() => {
+    measureRefreshRef.current = () => {
+      updateActiveRef.current();
+    };
+    return () => {
+      measureRefreshRef.current = () => undefined;
+    };
+  }, [measureRefreshRef]);
 
   useEffect(() => {
     anchorsRef.current = anchors;

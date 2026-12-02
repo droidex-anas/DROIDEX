@@ -150,7 +150,7 @@ import {
   releaseSessionTranscriptWindow,
 } from '../lib/transcriptStoreMemory';
 import { type TranscriptMutation } from '../lib/transcriptMutation';
-import { reduceSessions } from './storeSessions';
+import { reduceSessions, withInactiveTranscriptTileVisits } from './storeSessions';
 import { closeLiveChat, withTilesSeen } from './storeSessionNavigation';
 import { withoutKey } from '../lib/records';
 import { reduceSessionChildren } from './storeSessionChildren';
@@ -298,6 +298,9 @@ export interface AppState {
   // UI flags
   rightPanelOpen: boolean;
   utilityPanels: Record<string, UtilityPanelState>;
+  // Ephemeral full-row utility expansion; stored here because transcript
+  // visibility depends on whether an expanded browser covers a floating side chat.
+  expandedUtilityPaneAppSessionId: string | null;
   // The canvas each chat is attached to, as the sidecar last reported it. A
   // missing entry means nobody has asked yet. The manifest owns the attachment,
   // so this is only what keeps a reopened Canvas pane from blinking through its
@@ -583,6 +586,7 @@ export type Action =
   | { type: 'SET_ACTIVE_SESSION'; id: string | null }
   | { type: 'MARK_ALL_SESSIONS_READ'; seenAt: number }
   | UtilityPanelsAction
+  | { type: 'SET_UTILITY_PANE_EXPANDED'; appSessionId: string | null }
   | { type: 'SET_CANVAS_ATTACHMENT'; appSessionId: string; canvasId: string | null }
   // The design bootstrap finished with this chat, either way; it must not run again.
   | { type: 'CANVAS_CHAT_SETTLED'; appSessionId: string }
@@ -727,6 +731,7 @@ export const initialState: AppState = {
   agentProcesses: {},
   rightPanelOpen: persistedUiState.rightPanelOpen ?? true,
   utilityPanels: persistedUiState.utilityPanels ?? {},
+  expandedUtilityPaneAppSessionId: null,
   canvasAttachments: {},
   canvasChatRequests: {},
   chatModeAppSessionId: null,
@@ -1257,6 +1262,11 @@ function reduceAction(state: AppState, action: Action): AppState {
       return changed ? { ...state, sessionLastSeen } : state;
     }
 
+    case 'SET_UTILITY_PANE_EXPANDED':
+      return state.expandedUtilityPaneAppSessionId === action.appSessionId
+        ? state
+        : { ...state, expandedUtilityPaneAppSessionId: action.appSessionId };
+
     case 'SET_RIGHT_PANEL':
     case 'OPEN_UTILITY_TOOL':
     case 'CLOSE_UTILITY_TAB':
@@ -1423,7 +1433,26 @@ function reduceAction(state: AppState, action: Action): AppState {
       const composes =
         action.type === 'CLOSE_TILE' ? withComposeTileClosed(state, action.tileId) : null;
       const entered: AppState = { ...state, ...composes, tabStrip };
-      const navigated = navigation ? reducer(entered, navigation) : entered;
+      const navigatesChat =
+        navigation?.type === 'SET_ACTIVE_SESSION' || navigation?.type === 'START_CHAT';
+      const staysInSession = navigation === null && state.mainView === 'session';
+      let navigationSessionId: string | null = null;
+      if (navigation?.type === 'SET_ACTIVE_SESSION') navigationSessionId = navigation.id;
+      else if (staysInSession) navigationSessionId = state.activeAppSessionId;
+      const withVisits =
+        navigatesChat || staysInSession
+          ? withInactiveTranscriptTileVisits(
+              entered,
+              state,
+              {
+                mainView: 'session',
+                activeAppSessionId: navigationSessionId,
+                tabStrip,
+              },
+              navigationSessionId,
+            )
+          : entered;
+      const navigated = navigation ? reducer(withVisits, navigation) : withVisits;
       return withTilesSeen({ ...navigated, tabStrip }, Date.now());
     }
 
@@ -1603,8 +1632,13 @@ const StoreContext = createContext<StoreContextValue | null>(null);
 // scheduler does not clear and restart its write timer once per frame.
 function useSnapshotSessions(sessions: AppState['sessions']): AppState['sessions'] {
   const snapshotRef = useRef(sessions);
-  if (!sameSessionsExceptTelemetry(snapshotRef.current, sessions)) snapshotRef.current = sessions;
-  return snapshotRef.current;
+  const snapshot = sameSessionsExceptTelemetry(snapshotRef.current, sessions)
+    ? snapshotRef.current
+    : sessions;
+  useLayoutEffect(() => {
+    snapshotRef.current = snapshot;
+  }, [snapshot]);
+  return snapshot;
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {

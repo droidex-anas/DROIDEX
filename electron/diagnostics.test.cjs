@@ -553,3 +553,92 @@ test('manual feedback attachments deliver the session log, app state, and raw sc
   assert.equal(attachmentHeader.length, fakePng.length);
   assert.deepEqual(attachment, fakePng);
 });
+
+test('concurrent initialization shares one Sentry client setup', async () => {
+  let initializationCount = 0;
+  const diagnostics = createDiagnostics(
+    diagnosticsOptions({
+      init: () => {
+        initializationCount += 1;
+      },
+    }),
+  );
+
+  const first = diagnostics.initialize();
+  const second = diagnostics.initialize();
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.equal(initializationCount, 1);
+});
+
+test('a crash captured while initialization is in flight is delivered after init', async () => {
+  const captured = [];
+  const diagnostics = createDiagnostics(
+    diagnosticsOptions({
+      init: () => undefined,
+      withScope: (callback) =>
+        callback({
+          setTags: () => undefined,
+        }),
+      captureException: (error) => {
+        captured.push(error);
+        return 'event-id';
+      },
+    }),
+  );
+  const crash = new Error('sidecar exited before init settled');
+
+  const initialization = diagnostics.initialize();
+  diagnostics.captureException(crash, { process: 'sidecar' });
+  assert.equal(await initialization, true);
+  assert.deepEqual(captured, [crash]);
+});
+
+test('a queued crash is dropped when diagnostics are disabled during initialization', async () => {
+  let identityReadStarted;
+  let releaseIdentityRead;
+  const identityStarted = new Promise((resolve) => {
+    identityReadStarted = resolve;
+  });
+  const identityGate = new Promise((resolve) => {
+    releaseIdentityRead = resolve;
+  });
+  const gatedFs = {
+    readFile: async (filePath) => {
+      if (filePath.endsWith('diagnostics-preferences.json')) throw missingFile('preference');
+      identityReadStarted();
+      await identityGate;
+      return JSON.stringify({ version: 1, userId: 'USR-123456781234' });
+    },
+    mkdir: async () => undefined,
+    writeFile: async () => undefined,
+    unlink: async () => undefined,
+    rename: async () => undefined,
+  };
+  const captured = [];
+  const diagnostics = createDiagnostics(
+    diagnosticsOptions(
+      {
+        init: () => undefined,
+        withScope: (callback) =>
+          callback({
+            setTags: () => undefined,
+          }),
+        captureException: (error) => {
+          captured.push(error);
+          return 'event-id';
+        },
+      },
+      { fs: gatedFs },
+    ),
+  );
+  const crash = new Error('crash while opening');
+
+  const initialization = diagnostics.initialize();
+  await identityStarted;
+  diagnostics.captureException(crash, { process: 'sidecar' });
+  await diagnostics.setAutomaticDiagnosticsEnabled(false);
+  releaseIdentityRead();
+  await initialization;
+
+  assert.deepEqual(captured, []);
+});

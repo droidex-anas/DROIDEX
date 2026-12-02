@@ -245,7 +245,16 @@ export function chatsOnScreen(state: Omit<LivePageSource, 'draftChat'>): string[
 }
 
 type ChatVisibilitySource = Omit<LivePageSource, 'draftChat'> &
-  Partial<Pick<AppState, 'sessions' | 'chatMetadata' | 'sideChats' | 'utilityPanels'>>;
+  Partial<
+    Pick<
+      AppState,
+      | 'sessions'
+      | 'chatMetadata'
+      | 'sideChats'
+      | 'utilityPanels'
+      | 'expandedUtilityPaneAppSessionId'
+    >
+  >;
 
 export function isChatInView(state: ChatVisibilitySource, appSessionId: string): boolean {
   return chatsOnScreen(state).includes(appSessionId) || sideChatInView(state, appSessionId);
@@ -262,11 +271,26 @@ function sideChatInView(state: ChatVisibilitySource, appSessionId: string): bool
   if (panel.placement === 'minimized') return false;
   const shown = shownSideChat(sessions, chatMetadata, sourceAppSessionId, panel.view);
   if (shown?.appSessionId !== appSessionId) return false;
-  if (panel.placement === 'floating') return true;
   const utilityPanel = utilityPanelForSession(utilityPanels, sourceAppSessionId);
+  if (panel.placement === 'floating') {
+    return !browserExpansionCoversChat(state, utilityPanel, sourceAppSessionId);
+  }
   return (
     utilityPanel.open &&
     utilityPanel.tabs.some((tab) => tab.id === utilityPanel.activeTabId && tab.tool === 'side')
+  );
+}
+
+function browserExpansionCoversChat(
+  state: ChatVisibilitySource,
+  utilityPanel: ReturnType<typeof utilityPanelForSession>,
+  sourceAppSessionId: string,
+): boolean {
+  const activeUtilityTab = utilityPanel.tabs.find((tab) => tab.id === utilityPanel.activeTabId);
+  return (
+    utilityPanel.open &&
+    activeUtilityTab?.tool === 'browser' &&
+    state.expandedUtilityPaneAppSessionId === sourceAppSessionId
   );
 }
 
