@@ -10,6 +10,7 @@ import {
 import type { DiffStyle } from '../hooks/persistedThemePreferences';
 import type { DiffViewMode, LiveEnterBehavior } from '../hooks/persistedUiPreferences';
 import { diffPaletteForTheme } from '../lib/diffTheme';
+import { searchModels } from '../lib/modelSearch';
 import { applyTheme, resolveScheme } from '../lib/theme';
 import { ModelIcon, providerOf } from './ModelIcon';
 import { Dropdown, GroupLabel, SectionTitle, SettingRow, type DropdownOption } from './settingsKit';
@@ -142,12 +143,7 @@ function CompactionModelPicker({
   const selModel = isCurrent ? undefined : models.find((m) => m.id === selected);
   const label = isCurrent ? 'Current model' : (selModel?.displayName ?? selected);
 
-  const q = query.trim().toLowerCase();
-  const filtered = q
-    ? models.filter(
-        (m) => m.displayName.toLowerCase().includes(q) || m.id.toLowerCase().includes(q),
-      )
-    : models;
+  const filtered = searchModels(models, query);
 
   const choose = useCallback(
     (id: string) => {

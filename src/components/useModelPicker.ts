@@ -27,6 +27,7 @@ import useContextWindow from '../hooks/useContextWindow';
 import { fastModeBlockedReason } from '../lib/fastMode';
 import { contextWindowForModel } from '../lib/contextWindow';
 import { categoryOf, categoryOptions, type ModelCategory } from './modelCategories';
+import { searchModels } from '../lib/modelSearch';
 
 /**
  * Everything a model picker popover needs from the store: the active harness's
@@ -136,12 +137,8 @@ export default function useModelPicker({
   const catOptions = useMemo(() => categoryOptions(source, cat), [source, cat]);
 
   const models = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return source.filter((m) => {
-      if (cat !== 'all' && categoryOf(m) !== cat) return false;
-      if (!q) return true;
-      return m.displayName.toLowerCase().includes(q) || m.id.toLowerCase().includes(q);
-    });
+    const visible = cat === 'all' ? source : source.filter((m) => categoryOf(m) === cat);
+    return searchModels(visible, query);
   }, [source, query, cat]);
 
   // The row a chat with no model of its own runs on: the default its harness
