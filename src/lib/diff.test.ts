@@ -131,6 +131,44 @@ test('string edits extract exact ops and stats through the lazy computation', ()
   );
 });
 
+test('counts read before rows match the materialized row counts', () => {
+  const countOps = (change: ReturnType<typeof extractFileChange>) => {
+    let added = 0;
+    let removed = 0;
+    for (const op of change?.ops ?? []) {
+      if (op.type === 'add') added++;
+      else if (op.type === 'del') removed++;
+    }
+    return { added, removed };
+  };
+  for (const [oldText, newText] of [
+    // Repetition makes the common-edge trim overlap-sensitive.
+    ['a', 'b\na\na'],
+    ['x\na\nx', 'x\nx\ny'],
+    ['same\nrepeat\nrepeat\nend', 'same\nrepeat\nchanged\nrepeat\nend'],
+  ]) {
+    const change = extractFileChange('Edit', {
+      file_path: 'a.ts',
+      old_string: oldText,
+      new_string: newText,
+    });
+    const counted = { added: change?.added, removed: change?.removed };
+    assert.deepEqual(counted, countOps(change), JSON.stringify([oldText, newText]));
+    assert.deepEqual({ added: change?.added, removed: change?.removed }, counted);
+  }
+
+  const oldLarge = Array.from({ length: 501 }, (_, i) => `old ${i}`).join('\n');
+  const newLarge = Array.from({ length: 500 }, (_, i) => `old ${i}`).join('\n');
+  const large = extractFileChange('Edit', {
+    file_path: 'a.ts',
+    old_string: oldLarge,
+    new_string: newLarge,
+  });
+  const largeCounts = { added: large?.added, removed: large?.removed };
+  assert.deepEqual(largeCounts, countOps(large));
+  assert.deepEqual(largeCounts, { added: 500, removed: 501 });
+});
+
 test('an edit that changes nothing extracts to nothing', () => {
   // The emptiness decision is structural: it decides whether the call becomes
   // a diff card or a plain tool row, and it must hold without running the LCS.

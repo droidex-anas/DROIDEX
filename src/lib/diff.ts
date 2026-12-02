@@ -96,7 +96,9 @@ function firstString(obj: Record<string, unknown>, keys: string[]): string | und
   return undefined;
 }
 
-// Line-level LCS diff. Guarded against very large inputs.
+// Line-level LCS diff. Guarded against very large inputs. The matrix stays
+// flat: at the guard's upper end nested arrays allocate thousands of row
+// objects and several times more memory than the one typed array here.
 function lineDiff(oldStr: string, newStr: string): DiffOp[] {
   const a = oldStr.split('\n');
   const b = newStr.split('\n');
@@ -108,10 +110,16 @@ function lineDiff(oldStr: string, newStr: string): DiffOp[] {
       ...b.map((t) => ({ type: 'add' as const, text: t })),
     ];
   }
-  const dp = Array.from({ length: n + 1 }, () => Array.from({ length: m + 1 }, () => 0));
-  for (let i = n - 1; i >= 0; i--)
-    for (let j = m - 1; j >= 0; j--)
-      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const width = m + 1;
+  const dp = new Uint32Array((n + 1) * width);
+  for (let i = n - 1; i >= 0; i--) {
+    const row = i * width;
+    const nextRow = (i + 1) * width;
+    for (let j = m - 1; j >= 0; j--) {
+      dp[row + j] =
+        a[i] === b[j] ? dp[nextRow + j + 1] + 1 : Math.max(dp[nextRow + j], dp[row + j + 1]);
+    }
+  }
 
   const ops: DiffOp[] = [];
   let i = 0;
@@ -121,7 +129,7 @@ function lineDiff(oldStr: string, newStr: string): DiffOp[] {
       ops.push({ type: 'ctx', text: a[i] });
       i++;
       j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+    } else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
       ops.push({ type: 'del', text: a[i] });
       i++;
     } else {
@@ -132,6 +140,41 @@ function lineDiff(oldStr: string, newStr: string): DiffOp[] {
   while (i < n) ops.push({ type: 'del', text: a[i++] });
   while (j < m) ops.push({ type: 'add', text: b[j++] });
   return ops;
+}
+
+// Counts need only the LCS length, not the exact op ordering. Keeping two
+// rows and trimming equal edges avoids the matrix and most cells for a small
+// edit inside a large string. The fallback threshold applies to the original
+// inputs so it preserves lineDiff's all-add/all-delete contract.
+function lineDiffCounts(oldStr: string, newStr: string): { added: number; removed: number } {
+  const a = oldStr.split('\n');
+  const b = newStr.split('\n');
+  const n = a.length;
+  const m = b.length;
+  if (n * m > 250_000) return { added: m, removed: n };
+
+  let prefix = 0;
+  while (prefix < n && prefix < m && a[prefix] === b[prefix]) prefix++;
+  let suffix = 0;
+  while (suffix < n - prefix && suffix < m - prefix && a[n - 1 - suffix] === b[m - 1 - suffix])
+    suffix++;
+  const innerN = n - prefix - suffix;
+  const innerM = m - prefix - suffix;
+  let previous = new Uint32Array(innerM + 1);
+  let current = new Uint32Array(innerM + 1);
+  for (let i = 1; i <= innerN; i++) {
+    for (let j = 1; j <= innerM; j++) {
+      current[j] =
+        a[prefix + i - 1] === b[prefix + j - 1]
+          ? previous[j - 1] + 1
+          : Math.max(previous[j], current[j - 1]);
+    }
+    const swap = previous;
+    previous = current;
+    current = swap.fill(0);
+  }
+  const lcs = prefix + suffix + previous[innerM];
+  return { added: m - lcs, removed: n - lcs };
 }
 
 // apply_patch / unified-diff bodies carry the file path in their header lines
@@ -217,42 +260,51 @@ function lazyFileChange(
   path: string,
   verb: FileChange['verb'],
   computeOps: () => DiffOp[],
+  computeCounts: () => { added: number; removed: number },
 ): FileChange {
-  interface Resolved {
-    ops: DiffOp[];
+  interface Counts {
     added: number;
     removed: number;
   }
-  // The pending closure is dropped in the same pass that resolves, so a
-  // materialized change never retains the edit strings it was computed from.
-  let state: { kind: 'pending'; compute: () => DiffOp[] } | ({ kind: 'resolved' } & Resolved) = {
-    kind: 'pending',
-    compute: computeOps,
-  };
-  const materialize = (): Resolved => {
-    if (state.kind === 'pending') {
-      const ops = state.compute();
-      let added = 0;
-      let removed = 0;
-      for (const op of ops) {
-        if (op.type === 'add') added++;
-        else if (op.type === 'del') removed++;
-      }
-      state = { kind: 'resolved', ops, added, removed };
+  type State =
+    | { kind: 'pending'; computeOps: () => DiffOp[]; computeCounts: () => Counts }
+    | { kind: 'counted'; computeOps: () => DiffOp[]; counts: Counts }
+    | { kind: 'resolved'; ops: DiffOp[]; counts: Counts };
+  let state: State = { kind: 'pending', computeOps, computeCounts };
+  const countOps = (resolved: DiffOp[]): Counts => {
+    let added = 0;
+    let removed = 0;
+    for (const op of resolved) {
+      if (op.type === 'add') added++;
+      else if (op.type === 'del') removed++;
     }
-    return state;
+    return { added, removed };
+  };
+  const materializeOps = (): DiffOp[] => {
+    if (state.kind === 'resolved') return state.ops;
+    const resolveOps = state.computeOps;
+    const priorCounts = state.kind === 'counted' ? state.counts : undefined;
+    const ops = resolveOps();
+    state = { kind: 'resolved', ops, counts: priorCounts ?? countOps(ops) };
+    return ops;
+  };
+  const materializeCounts = (): Counts => {
+    if (state.kind !== 'pending') return state.counts;
+    const counts = state.computeCounts();
+    state = { kind: 'counted', computeOps: state.computeOps, counts };
+    return counts;
   };
   return {
     path,
     verb,
     get ops() {
-      return materialize().ops;
+      return materializeOps();
     },
     get added() {
-      return materialize().added;
+      return materializeCounts().added;
     },
     get removed() {
-      return materialize().removed;
+      return materializeCounts().removed;
     },
   };
 }
@@ -289,8 +341,20 @@ function computeFileChange(args: unknown): FileChange | null {
     // A diff of identical strings is all context lines, which `finalize` drops:
     // the emptiness check is exact without running the LCS.
     if (pairs.every(([oldText, newText]) => oldText === newText)) return null;
-    return lazyFileChange(path, 'edit', () =>
-      pairs.flatMap(([oldText, newText]) => lineDiff(oldText, newText)),
+    return lazyFileChange(
+      path,
+      'edit',
+      () => pairs.flatMap(([oldText, newText]) => lineDiff(oldText, newText)),
+      () => {
+        let added = 0;
+        let removed = 0;
+        for (const [oldText, newText] of pairs) {
+          const counts = lineDiffCounts(oldText, newText);
+          added += counts.added;
+          removed += counts.removed;
+        }
+        return { added, removed };
+      },
     );
   }
 
@@ -300,7 +364,12 @@ function computeFileChange(args: unknown): FileChange | null {
     const oldText = oldS ?? '';
     const newText = newS ?? '';
     if (oldText === newText) return null;
-    return lazyFileChange(path, 'edit', () => lineDiff(oldText, newText));
+    return lazyFileChange(
+      path,
+      'edit',
+      () => lineDiff(oldText, newText),
+      () => lineDiffCounts(oldText, newText),
+    );
   }
 
   const content = firstString(a, ['content', 'contents', 'text']);
@@ -310,6 +379,7 @@ function computeFileChange(args: unknown): FileChange | null {
       'create',
       // One add per line, so a create is never empty — not even for "".
       () => content.split('\n').map((t) => ({ type: 'add' as const, text: t })),
+      () => ({ added: content.split('\n').length, removed: 0 }),
     );
 
   return null;
