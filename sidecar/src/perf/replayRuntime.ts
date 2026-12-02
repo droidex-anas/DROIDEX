@@ -43,6 +43,7 @@ export class ReplayFactorySession implements FactorySession {
     private readonly handlers: RuntimeHandlers,
     private readonly turns: ReplayTurnPlan[],
     private readonly hooks: ReplayTurnHooks,
+    private readonly releaseSlot: () => void,
   ) {
     this.initResult = InitializeSessionResultSchema.parse({
       sessionId,
@@ -97,6 +98,7 @@ export class ReplayFactorySession implements FactorySession {
 
   close(): Promise<void> {
     this.notifications.clear();
+    this.releaseSlot();
     return Promise.resolve();
   }
 
@@ -141,7 +143,7 @@ export class ReplayFactorySession implements FactorySession {
 }
 
 export class ReplayFactoryRuntime implements FactoryRuntime {
-  private readonly sessions: ReplayFactorySession[] = [];
+  private readonly sessions: (ReplayFactorySession | undefined)[] = [];
 
   constructor(
     private readonly turnsBySession: Map<number, ReplayTurnPlan[]>,
@@ -186,13 +188,11 @@ export class ReplayFactoryRuntime implements FactoryRuntime {
 
   createSession(options: CreateRuntimeSessionOptions): Promise<ReplayFactorySession> {
     const index = this.sessions.length;
-    const session = new ReplayFactorySession(
+    const session = this.addSession(
       `replay-provider-${String(index)}`,
       options,
       this.turnsBySession.get(index) ?? [],
-      this.hooks,
     );
-    this.sessions.push(session);
     return Promise.resolve(session);
   }
 
@@ -200,11 +200,9 @@ export class ReplayFactoryRuntime implements FactoryRuntime {
     providerSessionId: string,
     handlers?: RuntimeHandlers,
   ): Promise<ReplayFactorySession> {
-    const existing = this.sessions.find((session) => session.sessionId === providerSessionId);
+    const existing = this.sessions.find((session) => session?.sessionId === providerSessionId);
     if (existing) return Promise.resolve(existing);
-    const session = new ReplayFactorySession(providerSessionId, handlers ?? {}, [], this.hooks);
-    this.sessions.push(session);
-    return Promise.resolve(session);
+    return Promise.resolve(this.addSession(providerSessionId, handlers ?? {}, []));
   }
 
   readContextBreakdown(): Promise<unknown> {
@@ -225,6 +223,19 @@ export class ReplayFactoryRuntime implements FactoryRuntime {
 
   sessionByIndex(index: number): ReplayFactorySession | undefined {
     return this.sessions[index];
+  }
+
+  private addSession(
+    sessionId: string,
+    handlers: RuntimeHandlers,
+    turns: ReplayTurnPlan[],
+  ): ReplayFactorySession {
+    const index = this.sessions.length;
+    const session = new ReplayFactorySession(sessionId, handlers, turns, this.hooks, () => {
+      this.sessions[index] = undefined;
+    });
+    this.sessions.push(session);
+    return session;
   }
 }
 
