@@ -117,6 +117,14 @@ export function useOnboarding(): OnboardingController {
     return subscribeOnboardingState(setOnboardingState);
   }, []);
 
+  // A detect sent on a dying socket is never answered or replayed. Keep the
+  // same deferral choice, but let the replacement sidecar run the probe again.
+  useEffect(() => {
+    return bridge.onReconnected(() => {
+      scheduleDetect(deferEnvDetect.current);
+    });
+  }, [scheduleDetect]);
+
   useEffect(() => {
     let cancelled = false;
     const initialRevision = onboardingStateRevision();
