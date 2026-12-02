@@ -233,15 +233,21 @@ export default function ComposerMenu({
       // content below the window chrome and any setup banner, so a menu that
       // opens upward past that edge hides its heading behind the banner.
       let visibleTopPx = 0;
+      // Split tiles clip at their own bottom edge too: space below the anchor
+      // is measured against the same clipping ancestor, not the window, or a
+      // downward menu renders into the tile's clipped-away overflow.
+      let visibleBottomPx = window.innerHeight;
       for (let node = anchor.parentElement; node; node = node.parentElement) {
         const overflowY = getComputedStyle(node).overflowY;
         if (overflowY === 'hidden' || overflowY === 'auto' || overflowY === 'scroll') {
-          visibleTopPx = node.getBoundingClientRect().top;
+          const clip = node.getBoundingClientRect();
+          visibleTopPx = clip.top;
+          visibleBottomPx = Math.min(clip.bottom, window.innerHeight);
           break;
         }
       }
       const abovePx = rect.top - visibleTopPx - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
-      const belowPx = window.innerHeight - rect.bottom - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
+      const belowPx = visibleBottomPx - rect.bottom - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
       const side = abovePx >= MENU_MAX_HEIGHT_PX || abovePx >= belowPx ? 'above' : 'below';
       const room = side === 'above' ? abovePx : belowPx;
       const maxHeightPx = Math.max(0, Math.min(MENU_MAX_HEIGHT_PX, room));
