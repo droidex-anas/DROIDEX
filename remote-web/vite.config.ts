@@ -2,10 +2,24 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import autoprefixer from 'autoprefixer';
 import tailwindcss from 'tailwindcss';
+import { copyFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import desktopTailwind from '../tailwind.config.js';
 
 const BASE = '/__droidex_remote/';
+
+function shipNotice(): Plugin {
+  return {
+    name: 'droidex-ship-notice',
+    apply: 'build',
+    writeBundle() {
+      copyFileSync(
+        fileURLToPath(new URL('../NOTICE', import.meta.url)),
+        fileURLToPath(new URL('./dist/NOTICE', import.meta.url)),
+      );
+    },
+  };
+}
 
 // Mirrors vercel.json in development: every top-level route is the app, and the
 // worker under BASE may control the whole origin.
@@ -27,7 +41,7 @@ export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   base: BASE,
   cacheDir: fileURLToPath(new URL('../node_modules/.vite-remote', import.meta.url)),
-  plugins: [react(), productionRoutes()],
+  plugins: [react(), productionRoutes(), shipNotice()],
   // The browser bundle also carries the pairing screens, whose classes must
   // stay out of the desktop renderer's CSS budget.
   css: {
@@ -54,5 +68,9 @@ export default defineConfig({
     ],
   },
   server: { port: 1421, strictPort: true },
-  build: { outDir: 'dist', emptyOutDir: true },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    assetsInlineLimit: (filePath) => (filePath.endsWith('.woff2') ? false : undefined),
+  },
 });

@@ -7,6 +7,9 @@ import { RemoteConnection } from './remoteConnection';
 import { createRemoteBrowserControls, createRemoteDesktopApi } from './remoteDesktopApi';
 import { applySystemTheme } from './systemTheme';
 import { Welcome } from './Welcome';
+import '@fontsource/jetbrains-mono/latin-400.css';
+import '@fontsource/jetbrains-mono/latin-500.css';
+import '@fontsource/jetbrains-mono/latin-600.css';
 import '../../src/index.css';
 
 const PIN_PATTERN = /^[A-Za-z0-9_-]{43}$/;

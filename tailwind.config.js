@@ -176,7 +176,7 @@ export default {
         // The Appearance font (applyTheme's --ui-font-family), which defaults
         // to the system face so macOS switches SF Pro Text/Display optically.
         sans: ['var(--ui-font-family)'],
-        pixel: ['Silkscreen', '"Silkscreen Fallback"', '"JetBrains Mono"', 'monospace'],
+        pixel: ['Silkscreen', '"JetBrains Mono"', 'monospace'],
         // Native mono stack first: ui-monospace resolves to SF Mono on macOS,
         // matching what dev tools render; the bundled JetBrains Mono webfont
         // stays ahead only of Chromium's default `monospace` (Courier), which

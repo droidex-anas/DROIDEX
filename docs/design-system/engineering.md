@@ -145,7 +145,7 @@ Small engineering choices that decide whether the app feels finished.
 
 **Fonts**
 
-- **Ship fonts with the app.** DROIDEX loads Inter, JetBrains Mono and Silkscreen from Google Fonts, so offline or packaged sessions fall back and the text jumps when the font arrives. Bundle the `woff2` files in the app instead: no network, no swap.
+- **Ship fonts with the app.** DROIDEX bundles Inter, JetBrains Mono and Silkscreen as `woff2` files: no network font loading. Inter is the full variable face; Silkscreen and the JetBrains Mono subsets cover latin.
 - **If a web font must load late, make the fallback the same size.** Define a fallback `@font-face` from a local font with `size-adjust`, `ascent-override`, `descent-override` and `line-gap-override` set so the fallback takes exactly the same space as the real font. The swap then changes the letterforms, but nothing moves. Measure the values with a tool such as Capsize or fontaine; don't guess them.
 
 **Focus and state**
