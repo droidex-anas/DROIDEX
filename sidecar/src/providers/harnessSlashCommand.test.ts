@@ -25,6 +25,16 @@ test('/visualize is DROIDEX-owned and keeps its guidance wrapping for every prov
   }
 });
 
+test('path-like prompts keep their guidance on every provider', () => {
+  for (const kind of ['droid', 'claude', 'codex', 'devin', 'opencode'] as const) {
+    assert.equal(harnessSlashCommand(kind, '/tmp/notes.md summarise this'), false, kind);
+    assert.equal(harnessSlashCommand(kind, '/Users/ana/src check this'), false, kind);
+    assert.equal(harnessSlashCommand(kind, '/etc/host.conf'), false, kind);
+    assert.equal(harnessSlashCommand(kind, '//double-slash'), false, kind);
+    assert.equal(harnessSlashCommand(kind, '/'), false, kind);
+  }
+});
+
 test('ordinary prompts are never slash commands for any provider', () => {
   for (const kind of ['droid', 'claude', 'codex', 'devin', 'opencode'] as const) {
     assert.equal(harnessSlashCommand(kind, 'reshape the chart'), false, kind);

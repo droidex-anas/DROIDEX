@@ -1219,7 +1219,7 @@ export class SessionManager {
       case 'session.create':
         await this.lifecycle.create({
           ...cmd,
-          goal: formatResponsePrompt(cmd.goal, cmd.responseFormat),
+          goal: this.sessionPrompt('', cmd.goal, cmd.responseFormat, cmd.provider),
         });
         return;
       case 'session.send':
@@ -1276,7 +1276,10 @@ export class SessionManager {
         await this.childSessions.open(cmd);
         return;
       case 'child.send':
-        await this.childSessions.send(cmd, formatResponsePrompt(cmd.text, cmd.responseFormat));
+        await this.childSessions.send(
+          cmd,
+          this.sessionPrompt(cmd.parentAppSessionId, cmd.text, cmd.responseFormat),
+        );
         return;
       case 'child.interrupt':
         await this.childSessions.interrupt(cmd);
@@ -1572,15 +1575,20 @@ export class SessionManager {
     assertAutomationSelectionSupported(modelId, reasoningEffort, await this.getModels());
   }
 
+  // Every path that turns composer text into a provider prompt — top-level
+  // sends, child sends, and the creation goal — goes through here so the
+  // harness-command decision cannot drift between call sites.
   private sessionPrompt(
     appSessionId: string,
     text: string,
     responseFormat?: ResponseFormat,
+    provider?: ProviderKind,
   ): string {
-    const summary = this.registry.resolveSummary(appSessionId);
+    const kind = provider ?? this.sessionProvider(appSessionId);
     // A harness slash command reaches the CLI exactly as typed: wrapping it in
     // guidance would hide the leading slash from the harness's own dispatch.
-    if (summary && harnessSlashCommand(summary.provider, text)) return text;
+    if (harnessSlashCommand(kind, text)) return text;
+    const summary = this.registry.resolveSummary(appSessionId);
     if (!responseFormat && summary?.lineage?.kind === 'side') {
       return formatSideChatPrompt(text);
     }
