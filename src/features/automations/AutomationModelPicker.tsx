@@ -8,6 +8,7 @@ import ModelCatalogList from '../../components/ModelCatalogList';
 import { isDroidCoreModel } from '../../components/modelCategories';
 import { ModelIcon, providerOf } from '../../components/ModelIcon';
 import { listModels } from '../../lib/commands';
+import { searchModels } from '../../lib/modelSearch';
 import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
 import { reasoningForModel } from './modelSelection';
 
@@ -61,16 +62,9 @@ export function AutomationModelPicker({
   }, [models.length]);
 
   const filteredModels = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    return models.filter((model) => {
-      if (category !== 'all' && categoryOf(model) !== category) return false;
-      if (!normalized) return true;
-      return (
-        model.displayName.toLowerCase().includes(normalized) ||
-        model.id.toLowerCase().includes(normalized) ||
-        (model.provider ?? '').toLowerCase().includes(normalized)
-      );
-    });
+    const visible =
+      category === 'all' ? models : models.filter((model) => categoryOf(model) === category);
+    return searchModels(visible, query);
   }, [category, models, query]);
 
   const categoryCounts = useMemo(() => {
