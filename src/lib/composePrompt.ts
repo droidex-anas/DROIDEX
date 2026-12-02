@@ -34,7 +34,7 @@ export function runsAsCompactCommand(
 // Harness command names come from the provider catalog the composer already
 // holds. Anything absent from it stays ordinary prompt text: an unknown catalog
 // must not turn a path or prose into a guessed command.
-export function isHarnessCommandPrompt(
+function isHarnessCommandPrompt(
   text: string,
   commands: readonly Pick<SkillInfo, 'name' | 'aliases'>[],
 ): boolean {
