@@ -1,4 +1,4 @@
-import type { TranscriptEvent } from '@droidex/protocol';
+import type { SkillInfo, TranscriptEvent } from '@droidex/protocol';
 import { hasCompleteAppBlock } from './appBlocks';
 
 export const VISUALIZE_COMMAND = {
@@ -31,12 +31,28 @@ export function runsAsCompactCommand(
   return COMPACT_COMMANDS.has(text);
 }
 
+// Harness command names come from the provider catalog the composer already
+// holds. Anything absent from it stays ordinary prompt text: an unknown catalog
+// must not turn a path or prose into a guessed command.
+export function isHarnessCommandPrompt(
+  text: string,
+  commands: readonly Pick<SkillInfo, 'name' | 'aliases'>[],
+): boolean {
+  const token = text.trimStart().split(/\s/, 1)[0] ?? '';
+  if (!token.startsWith('/') || /^\/visualize$/i.test(token)) return false;
+  const name = token.slice(1);
+  return commands.some((command) => command.name === name || command.aliases?.includes(name));
+}
+
 export function responseFormatForPrompt(
   text: string,
   hasAppContext: boolean,
+  harnessCommands: readonly Pick<SkillInfo, 'name' | 'aliases'>[] = [],
 ): 'app-create' | 'app-followup' | undefined {
   if (isVisualizeCommand(text)) return 'app-create';
-  return hasAppContext ? 'app-followup' : undefined;
+  return hasAppContext && !isHarnessCommandPrompt(text, harnessCommands)
+    ? 'app-followup'
+    : undefined;
 }
 
 export function hasAppContextForTranscript(

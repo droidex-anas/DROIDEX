@@ -73,6 +73,7 @@ interface ComposerPromptSubmission {
   runtimeReady: boolean;
   hasAppContext: boolean;
   provider: ProviderKind;
+  harnessCommands: readonly Pick<SkillInfo, 'name' | 'aliases'>[];
   draft: {
     input: string;
     visualizeSelected: boolean;
@@ -118,6 +119,7 @@ export async function submitComposerPrompt({
   runtimeReady,
   hasAppContext,
   provider,
+  harnessCommands,
   draft,
   attachments,
   references,
@@ -249,7 +251,7 @@ export async function submitComposerPrompt({
       ? parseSlashSkillInvocation(promptText, invocableSkills)
       : undefined;
   const displayText = slashSkill?.prompt ?? promptText;
-  const responseFormat = responseFormatForPrompt(displayText, hasAppContext);
+  const responseFormat = responseFormatForPrompt(displayText, hasAppContext, harnessCommands);
   const skillNames = slashSkill ? [slashSkill.skillName] : activeSkills.map((skill) => skill.name);
   // What the harness takes as structured items travels beside the prompt, so
   // it must not also be written into the prompt's words.

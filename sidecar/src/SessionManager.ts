@@ -126,7 +126,6 @@ import { McpSettings } from './McpSettings.js';
 import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
 import { assertValidResponseFormat, formatAppPrompt, formatAppRepairPrompt } from './appPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
-import { harnessSlashCommand } from './providers/harnessSlashCommand.js';
 import { AccountUsage } from './providers/accountUsage.js';
 import { droidCatalogItems, droidCommandItems } from './providers/catalog.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
@@ -1219,7 +1218,7 @@ export class SessionManager {
       case 'session.create':
         await this.lifecycle.create({
           ...cmd,
-          goal: this.sessionPrompt('', cmd.goal, cmd.responseFormat, cmd.provider),
+          goal: this.sessionPrompt('', cmd.goal, cmd.responseFormat),
         });
         return;
       case 'session.send':
@@ -1576,18 +1575,12 @@ export class SessionManager {
   }
 
   // Every path that turns composer text into a provider prompt — top-level
-  // sends, child sends, and the creation goal — goes through here so the
-  // harness-command decision cannot drift between call sites.
+  // sends, child sends, and the creation goal — shares the same formatting.
   private sessionPrompt(
     appSessionId: string,
     text: string,
     responseFormat?: ResponseFormat,
-    provider?: ProviderKind,
   ): string {
-    const kind = provider ?? this.sessionProvider(appSessionId);
-    // A harness slash command reaches the CLI exactly as typed: wrapping it in
-    // guidance would hide the leading slash from the harness's own dispatch.
-    if (harnessSlashCommand(kind, text)) return text;
     const summary = this.registry.resolveSummary(appSessionId);
     if (!responseFormat && summary?.lineage?.kind === 'side') {
       return formatSideChatPrompt(text);

@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   composePrompt,
+  isHarnessCommandPrompt,
   isVisualizeCommand,
   parseSlashSkillInvocation,
   promptDisplayParts,
@@ -123,6 +124,30 @@ test('the Visualize chip sends what typing the command sends, and an existing Ap
   assert.equal(responseFormatForPrompt('make the points larger', true), 'app-followup');
   assert.equal(responseFormatForPrompt('ordinary question', false), undefined);
   assert.equal(responseFormatForPrompt('/visualize a histogram', false), 'app-create');
+});
+
+test('only catalog harness commands suppress App follow-up formatting', () => {
+  const commands = [
+    { name: 'team/review' },
+    { name: 'compact' },
+    { name: 'review', aliases: ['inspect'] },
+  ];
+
+  assert.equal(isHarnessCommandPrompt('/team/review src', commands), true);
+  assert.equal(isHarnessCommandPrompt('  /compact', commands), true);
+  assert.equal(isHarnessCommandPrompt('/review uncommitted', commands), true);
+  assert.equal(isHarnessCommandPrompt('/inspect uncommitted', commands), true);
+  assert.equal(isHarnessCommandPrompt('/tmp', commands), false);
+  assert.equal(isHarnessCommandPrompt('/tmp/notes.md summarise this', commands), false);
+  assert.equal(isHarnessCommandPrompt('/Users/x', commands), false);
+  assert.equal(isHarnessCommandPrompt('//y', commands), false);
+  assert.equal(isHarnessCommandPrompt('/', commands), false);
+  assert.equal(isHarnessCommandPrompt('/visualize compare timings', commands), false);
+
+  assert.equal(responseFormatForPrompt('/team/review src', true, commands), undefined);
+  assert.equal(responseFormatForPrompt('/compact', true, commands), undefined);
+  assert.equal(responseFormatForPrompt('/tmp', true, commands), 'app-followup');
+  assert.equal(responseFormatForPrompt('/visualize compare timings', true, commands), 'app-create');
 });
 
 const nothingStaged = { visualizeSelected: false, skillCount: 0, fileCount: 0 };

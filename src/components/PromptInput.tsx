@@ -732,7 +732,7 @@ export default function PromptInput({
     [],
   );
 
-  const { catalog, invocableSkills } = useComposerCatalog({
+  const { catalog, invocableSkills, harnessCommands } = useComposerCatalog({
     provider: composerProvider,
     providerSessionId: skillsProviderSessionId,
     skills: state.skills,
@@ -1124,6 +1124,7 @@ export default function PromptInput({
         runtimeReady,
         hasAppContext,
         provider: composerProvider,
+        harnessCommands,
         draft: {
           input,
           visualizeSelected,
@@ -1290,6 +1291,7 @@ export default function PromptInput({
     usageLimited: usageLimit !== undefined,
     appUpdateInstalling,
     appUpdateInstallResult,
+    harnessCommands,
   });
 
   const restorePromptToComposer = (p: QueuedPrompt) => {

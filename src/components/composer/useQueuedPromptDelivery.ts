@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { browserTranscriptReferencesFromDesignReferences } from '@droidex/protocol';
+import { browserTranscriptReferencesFromDesignReferences, type SkillInfo } from '@droidex/protocol';
 import { useStoreApi, useStoreDispatch, type AppState } from '../../hooks/useStore';
 import { promptWithCanvasPins } from '../../features/canvas/framePins';
 import { isAppUpdateInstalling } from '../../lib/appUpdate';
@@ -27,11 +27,13 @@ export function useQueuedPromptDelivery({
   usageLimited,
   appUpdateInstalling,
   appUpdateInstallResult,
+  harnessCommands,
 }: {
   appSessionId: string | null;
   cwd: string | null;
   isLive: boolean;
   hasQueuedPrompt: boolean;
+  harnessCommands: SkillInfo[];
   // The chat is held on a usage limit: its queue waits until the limit lifts.
   usageLimited: boolean;
   appUpdateInstalling: boolean;
@@ -92,7 +94,11 @@ export function useQueuedPromptDelivery({
         const head = (store.getState().promptQueue[appSessionId] ?? []).at(0);
         if (!head) return;
         const transcript = store.getState().transcripts[appSessionId] ?? [];
-        const { text, options } = queuedSend(head, hasAppContextForTranscript(transcript, null));
+        const { text, options } = queuedSend(
+          head,
+          hasAppContextForTranscript(transcript, null),
+          harnessCommands,
+        );
         // A design prompt goes with its own snapshots of its marks, which hold
         // all it needs even once the browser they were picked in has closed.
         if (head.design) {
@@ -130,7 +136,7 @@ export function useQueuedPromptDelivery({
     } catch (error) {
       console.error('[PromptInput] queued delivery failed:', error);
     }
-  }, [appSessionId, cwd, dispatch, guard, store]);
+  }, [appSessionId, cwd, dispatch, guard, harnessCommands, store]);
 
   useEffect(() => {
     const was = previous.current;
@@ -175,6 +181,7 @@ export function useQueuedPromptDelivery({
 export function queuedSend(
   head: QueuedPrompt,
   hasAppContext: boolean,
+  harnessCommands: readonly Pick<SkillInfo, 'name' | 'aliases'>[] = [],
 ): { text: string; options: NonNullable<Parameters<typeof sendToSession>[2]> } {
   // Rows queued as mentions kept their place in the chip list for the
   // preview; the text they are sent with must still leave them out.
@@ -195,7 +202,7 @@ export function queuedSend(
   return {
     text,
     options: {
-      responseFormat: responseFormatForPrompt(head.text, hasAppContext),
+      responseFormat: responseFormatForPrompt(head.text, hasAppContext, harnessCommands),
       mentions: head.mentions,
       canvasContext: head.canvasContext,
     },

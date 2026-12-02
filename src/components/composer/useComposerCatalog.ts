@@ -29,6 +29,17 @@ export function useComposerCatalog({
       ),
     [catalog],
   );
+  const harnessCommands = useMemo(
+    () =>
+      catalog.filter(
+        (row) =>
+          row.kind === 'command' &&
+          row.execution === 'harness' &&
+          row.userInvocable !== false &&
+          row.enabled !== false,
+      ),
+    [catalog],
+  );
 
-  return { catalog, invocableSkills };
+  return { catalog, invocableSkills, harnessCommands };
 }
