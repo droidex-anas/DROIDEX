@@ -34,9 +34,8 @@ export function parseOpenCodeVersion(raw: string): string | undefined {
 export function wrapOpenCodeInvocation(
   executable: string,
   args: string[],
-  platform: NodeJS.Platform = process.platform,
 ): { execPath: string; execArgs: string[]; windowsVerbatimArguments?: boolean } {
-  if (platform === 'win32' && /\.(cmd|bat)$/i.test(executable)) {
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable)) {
     const invocation = windowsCmdInvocation(executable, args);
     return {
       execPath: invocation.command,

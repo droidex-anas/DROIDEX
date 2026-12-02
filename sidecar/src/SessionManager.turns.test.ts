@@ -12,7 +12,7 @@ import type * as Protocol from '@droidex/protocol';
 import type { SessionFileWatcherOptions } from './sessionFileWatcher.js';
 import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
-import { deferred } from './testing/canvasStorageSupport.js';
+import { deferred, openWorkspace } from './testing/canvasStorageSupport.js';
 import {
   nativeSnapshot,
   nativeSuccess,
@@ -45,8 +45,16 @@ const send = (h: SessionManagerTestContext, text: string): Promise<void> =>
 
 const latestSummary = (h: SessionManagerTestContext) => sessionUpdates(h.events).at(-1);
 
-test('a fresh chat can read Canvas through its configured endpoint while its turn runs', async () => {
-  const h = createSessionManagerTestContext();
+test('a fresh chat can read Canvas through its configured endpoint while its turn runs', async (t) => {
+  const canvas = await openWorkspace(t);
+  const scopes = new CanvasScopes();
+  const canvasTurns = new CanvasTurns(scopes, (appSessionId) =>
+    canvas.workspace.attachedCanvasId(appSessionId),
+  );
+  const h = createSessionManagerTestContext({
+    canvasTurns,
+    canvasWorkspace: () => Promise.resolve(canvas.workspace),
+  });
   let gate;
   try {
     await h.create(chatCommand('canvas-admission', { goal: '' }));

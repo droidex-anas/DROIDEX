@@ -198,7 +198,11 @@ export class SessionTimeline {
         summary?.sessionPurpose === 'mission-control'
           ? await this.loaders.hydrateMission(appSessionId, historyWindowOptions(cursor, limit))
           : await this.loadStandard(appSessionId, providerSessionId, cursor, limit);
-      const transcripts = history.transcripts.map((event) => ({ ...event, appSessionId }));
+      // Parser events already carry this session's identity; only a loader
+      // row stamped otherwise (never the transcript chain) needs the copy.
+      const transcripts = history.transcripts.map((event) =>
+        event.appSessionId === appSessionId ? event : { ...event, appSessionId },
+      );
       this.record(transcripts);
       if (cursor) {
         this.emitHistory({

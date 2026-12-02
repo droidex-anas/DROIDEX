@@ -170,7 +170,7 @@ export function taskResultChildUpdate(
   // Poll bodies can arrive with CRLF endings. Normalizing them once keeps the
   // blank-line header bound working: without it the whole body counts as header
   // and a body line like "Status: completed" can settle a running child.
-  const text = content.replace(/\r\n/g, '\n');
+  const text = content.includes('\r') ? content.replace(/\r\n/g, '\n') : content;
   // The header is the field block before the first blank line. Bounding it by
   // structure rather than a character budget keeps a long Description from
   // pushing the Status line out of range and making a running task look done.
@@ -216,7 +216,8 @@ export function taskResultChildUpdate(
 export function backgroundTaskCompletion(
   content: string,
 ): { providerSessionId: string; status: ChildStatus } | undefined {
-  const firstLine = content.replace(/\r\n/g, '\n').trimStart().split('\n', 1)[0]?.trim();
+  const flattened = content.includes('\r') ? content.replace(/\r\n/g, '\n') : content;
+  const firstLine = flattened.trimStart().split('\n', 1)[0]?.trim();
   if (!firstLine || !BACKGROUND_TASK_TERMINAL_RE.test(firstLine)) return undefined;
   const providerSessionId = BACKGROUND_TASK_ID_RE.exec(content)?.[1];
   if (!providerSessionId) return undefined;

@@ -442,7 +442,8 @@ export class AgentProcessMonitor {
       if (this.disposed || !rootsUnchanged()) return;
       const table = this.stableStartTimes(rawTable);
       now = this.d.now();
-      const { sawNew } = this.computeDescendants(table);
+      const firstComputation = this.computeDescendants(table);
+      const { sawNew } = firstComputation;
       if (sawNew) this.lastActivityAt = now;
       const nextTick = this.ticks + 1;
       // Fetch ports before committing anything, so a rejection here leaves
@@ -454,8 +455,8 @@ export class AgentProcessMonitor {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can occur during port discovery.
       if (this.disposed || !rootsUnchanged()) return;
 
-      this.pruneDeadRoots(table, observedRoots);
-      const { computed } = this.computeDescendants(table);
+      const prunedRoots = this.pruneDeadRoots(table, observedRoots);
+      const { computed } = prunedRoots ? this.computeDescendants(table) : firstComputation;
       this.ticks = nextTick;
       this.ports = nextPorts;
       this.descendants.clear();
@@ -522,7 +523,7 @@ export class AgentProcessMonitor {
   private pruneDeadRoots(
     table: readonly ProcessRecord[],
     observedRoots: ReadonlyMap<number, TrackedRoot>,
-  ): void {
+  ): boolean {
     const byPid = new Map(table.map((row) => [row.pid, row] as const));
     const orphaned = new Set<string>();
     for (const [pid, root] of observedRoots) {
@@ -538,5 +539,6 @@ export class AgentProcessMonitor {
     // Same cleanup `untrack` does: a session whose last root just died must
     // stop reporting the processes that root used to own.
     for (const appSessionId of orphaned) this.dropIfRootless(appSessionId);
+    return orphaned.size > 0;
   }
 }

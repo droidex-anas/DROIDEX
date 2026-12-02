@@ -287,7 +287,7 @@ test('creates an ACP session and maps config, commands, transcript, tools, usage
   });
   assert.ok(catalogs.at(-1)?.some((item) => (item as { name?: string }).name === 'review'));
   assert.deepEqual(background, []);
-  assert.equal(await session.steer('continue', undefined, 'steer-1'), false);
+  assert.equal(await session.steer(), false);
 
   await session.setModel({ modelId: 'openai/gpt-6.1-sol' });
   assert.deepEqual(background, [{ sessionTitle: 'OpenCode refined title' }]);

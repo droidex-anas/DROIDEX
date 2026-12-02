@@ -266,7 +266,15 @@ export class SessionTranscriptReader {
     }
     collected.reverse().sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0));
     return {
-      events: collected.map((e) => ({ ...messageSnapshot(e), seq: seqBase + (e.seq ?? 0) })),
+      events: collected.map((e) => {
+        const seq = seqBase + (e.seq ?? 0);
+        if (!e.textUpdate) return { ...e, seq };
+        return {
+          ...e,
+          seq,
+          textUpdate: { messageId: e.textUpdate.messageId, kind: 'snapshot' },
+        };
+      }),
       ...(older ? { older } : {}),
     };
   }

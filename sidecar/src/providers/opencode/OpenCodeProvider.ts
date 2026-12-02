@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 import { childEnv } from '../../childEnv.js';
 import { isExecutable } from '../../Environment.js';
-import type { ProviderStatus } from '@droidex/protocol';
+import type { ModelInfo, ProviderStatus, SkillInfo } from '@droidex/protocol';
 import type {
   ProviderForkHandle,
   ProviderForkSource,
@@ -118,8 +118,8 @@ export class OpenCodeProvider implements ProbedProvider {
 
   async probe(
     signal: AbortSignal,
-    publishItems?: Parameters<ProbedProvider['probe']>[1],
-    publishModels?: Parameters<ProbedProvider['probe']>[2],
+    publishItems?: (items: SkillInfo[]) => void,
+    publishModels?: (models: ModelInfo[]) => void,
   ): Promise<ProviderStatus> {
     if (!openCodeExecutableCandidates().some(isExecutable))
       return unavailable('missing', INSTALL_HINT);
@@ -171,10 +171,6 @@ export class OpenCodeProvider implements ProbedProvider {
         version,
       );
     }
-  }
-
-  validateModelSettings(): void {
-    // ACP rejects an unknown option value when it is applied.
   }
 
   private async withExecutableFallback<T>(start: (executable: string) => Promise<T>): Promise<T> {

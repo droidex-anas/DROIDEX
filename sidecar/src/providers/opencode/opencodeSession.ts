@@ -213,12 +213,11 @@ export class OpenCodeSession implements ProviderSession {
         // anything except corrupted command arguments. Run first-turn slash
         // commands natively and keep the seed for the first non-command prompt.
         const slashCommand = prompt.trimStart().startsWith('/');
-        const includeSeed = this.pendingSeed !== undefined && !slashCommand;
-        const includeLeadInstructions = this.pendingLeadInstructions !== undefined && !slashCommand;
+        const seed = slashCommand ? undefined : this.pendingSeed;
+        const leadInstructions = slashCommand ? undefined : this.pendingLeadInstructions;
         const context: OpenCodePromptContext = {};
-        if (includeSeed)
-          context.fork = { sessionId: this.providerSessionId, seed: this.pendingSeed ?? '' };
-        if (includeLeadInstructions) context.guidance = this.pendingLeadInstructions;
+        if (seed !== undefined) context.fork = { sessionId: this.providerSessionId, seed };
+        if (leadInstructions !== undefined) context.guidance = leadInstructions;
         const content = openCodePromptContent(
           prompt,
           mentions,
@@ -230,13 +229,14 @@ export class OpenCodeSession implements ProviderSession {
           sessionId: this.providerSessionId,
           prompt: content,
         });
-        const acknowledgeSeed = includeSeed
-          ? () => {
-              if (this.pendingSeed === undefined) return;
-              consumeOpenCodeForkSeed(this.providerSessionId);
-              this.pendingSeed = undefined;
-            }
-          : undefined;
+        const acknowledgeSeed =
+          seed !== undefined
+            ? () => {
+                if (this.pendingSeed === undefined) return;
+                consumeOpenCodeForkSeed(this.providerSessionId);
+                this.pendingSeed = undefined;
+              }
+            : undefined;
         this.acknowledgeSeedInFlight = acknowledgeSeed;
         let response;
         try {
@@ -246,7 +246,7 @@ export class OpenCodeSession implements ProviderSession {
             this.acknowledgeSeedInFlight = undefined;
         }
         acknowledgeSeed?.();
-        if (includeLeadInstructions) this.pendingLeadInstructions = undefined;
+        if (leadInstructions !== undefined) this.pendingLeadInstructions = undefined;
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
         if (response.stopReason === 'refusal') throw new Error('OpenCode refused this request.');
         if (response.stopReason === 'cancelled')
@@ -273,10 +273,8 @@ export class OpenCodeSession implements ProviderSession {
     }
   }
 
-  steer(text: string, mentions: ProviderMention[] | undefined, steerId: string): Promise<false> {
-    void text;
-    void mentions;
-    void steerId;
+  // ACP has no way to fold a prompt into a running turn, so every steer requeues.
+  steer(): Promise<false> {
     return Promise.resolve(false);
   }
 

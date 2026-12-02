@@ -122,7 +122,13 @@ export class HistoryPersistenceDatabase {
         );
       }
     }
-    this.writeWriterLease.run(JSON.stringify(lease), Date.now());
+    if (
+      currentLease?.owner !== lease.owner ||
+      currentLease.generation !== lease.generation ||
+      currentLease.processId !== lease.processId
+    ) {
+      this.writeWriterLease.run(JSON.stringify(lease), Date.now());
+    }
     this.claimedLease = lease;
   }
 }

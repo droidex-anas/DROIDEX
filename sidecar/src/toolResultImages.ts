@@ -39,7 +39,7 @@ export function toolResultParts(content: unknown): ToolResultParts {
     else text.push(UNSHOWN);
   }
   if (images.length === 0) return { text: text.join('\n') };
-  const lines = text.join('\n').split('\n');
+  const lines = text.flatMap((part) => part.split('\n'));
   return { text: lines.filter((line) => !SAVED_IMAGE_LINE.test(line)).join('\n'), images };
 }
 
