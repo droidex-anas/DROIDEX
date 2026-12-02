@@ -4,7 +4,6 @@ import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Menu } from '../ui/Menu';
 import { createGitWorktree } from '../../lib/git';
-import { useBusyAction } from '../../hooks/useBusyAction';
 import { toast } from '../../lib/toast';
 import type { GitBranchList, GitEnvironment } from '../../types/vcs';
 
@@ -17,19 +16,22 @@ export function BranchWorktreeCreateForm({
   branches,
   onCancel,
   onCreated,
+  busy,
+  run,
 }: {
   cwd: string;
   env: GitEnvironment | null;
   branches: GitBranchList | null;
   onCancel: () => void;
   onCreated: (path: string, branch: string) => void;
+  busy: boolean;
+  run: (fn: () => Promise<void>) => Promise<void>;
 }) {
   const baseRef = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState('');
   const defaultBase = env?.defaultRef ?? env?.branch ?? env?.defaultBranch ?? 'main';
   const [baseChoice, setBaseChoice] = useState<string | null>(null);
   const [pickingBase, setPickingBase] = useState(false);
-  const { busy, run } = useBusyAction();
   const base = baseChoice ?? defaultBase;
 
   const baseOptions = useMemo(() => {

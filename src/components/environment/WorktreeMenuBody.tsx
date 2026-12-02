@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, ExternalLink, Plus, Spinner, Trash, X } from '@droidex/icons';
 import { Menu } from '../ui/Menu';
 import { BranchWorktreeCreateForm } from './BranchWorktreeCreateForm';
@@ -9,6 +9,7 @@ import { selectedChats } from '../../features/tabs/tabStrip';
 import { utilityTerminalCwds } from '../../lib/utilityPanel';
 import { toast } from '../../lib/toast';
 import { reanchorSessionsForWorktreeRemoval } from '../../lib/commands';
+import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import { removeWorktreeAndReanchor } from '../../lib/worktreeRemoval';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
 import { WorktreeIcon } from '../icons/WorktreeIcon';
@@ -46,6 +47,9 @@ export default function WorktreeMenuBody({
   busy,
   run,
   close,
+  closeFromAction,
+  removing,
+  setRemoving,
 }: {
   cwd: string;
   env: GitEnvironment | null;
@@ -55,11 +59,26 @@ export default function WorktreeMenuBody({
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
   close: () => void;
+  closeFromAction: () => void;
+  removing: string | null;
+  setRemoving: (path: string | null) => void;
 }) {
   const dispatch = useStoreDispatch();
+  const listRef = useRef<HTMLDivElement>(null);
+  // The lazy body mounts after the Popover's initial focus scan has already
+  // run, when the fallback left focus on the panel itself; hand it to the
+  // first actionable control, as the scan would have for a synchronous body.
+  // Focus anywhere else means the user already moved it, so leave it alone.
+  useEffect(() => {
+    const panel = listRef.current?.closest('[role="dialog"]');
+    if (!(panel instanceof HTMLElement) || document.activeElement !== panel) return;
+    const first = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
+      (element) => element.tabIndex >= 0,
+    );
+    first?.focus({ preventScroll: true });
+  }, []);
   const [creating, setCreating] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
 
   const current = worktrees.find((w) => w.isCurrent);
   const mainWorktree = worktrees.find((w) => w.isMain);
@@ -129,7 +148,7 @@ export default function WorktreeMenuBody({
 
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto py-1">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1">
         <Menu.Label className="px-2.5">This session</Menu.Label>
         {current && (
           <div className="flex items-center gap-2 px-2.5 py-1.5">
@@ -221,13 +240,23 @@ export default function WorktreeMenuBody({
             cwd={cwd}
             env={env}
             branches={branches}
+            busy={busy}
+            run={run}
             onCancel={() => {
               setCreating(false);
             }}
             onCreated={(path, branch) => {
               setCreating(false);
               onChanged();
-              openInNewChat(path, branch);
+              dispatch({
+                type: 'START_CHAT',
+                cwd: path,
+                executionMode: 'local',
+                branch,
+              });
+              // Completion-driven closure: a close/reopen during creation keeps
+              // the reopened menu open, exactly like a completed checkout.
+              closeFromAction();
             }}
           />
         ) : (
