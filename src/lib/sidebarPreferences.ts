@@ -4,6 +4,7 @@ import {
   saveSidebarActivity,
   type SidebarActivityPreferences,
 } from './sidebarActivity';
+import { getLocalStorage } from './localStorage';
 
 /* The one copy of the sidebar's saved preferences, settle markers included.
    The Sidebar reads it while mounted, and the window's answer to a chat's
@@ -13,16 +14,10 @@ import {
 let current: SidebarActivityPreferences | undefined;
 const listeners = new Set<() => void>();
 
-function storage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
-}
-
 export function sidebarPreferences(): SidebarActivityPreferences {
   if (current) return current;
   try {
-    const saved = storage();
+    const saved = getLocalStorage();
     current = saved ? loadSidebarActivity(saved) : { ...DEFAULT_SIDEBAR_PREFERENCES, settled: {} };
   } catch (error) {
     console.error('Unable to load sidebar activity preferences', error);
@@ -55,7 +50,7 @@ export function updateSidebarPreferences(
 
 function save(next: SidebarActivityPreferences): boolean {
   try {
-    const target = storage();
+    const target = getLocalStorage();
     if (!target) return false;
     saveSidebarActivity(target, next);
     return true;

@@ -30,6 +30,28 @@ interface SessionRestoreStore extends ChildSessionStore {
   };
 }
 
+function withHistorySettled<S extends SessionRestoreStore>(
+  state: S,
+  appSessionId: string,
+  olderCursor: string | undefined,
+  loadedCount: number,
+  hasMore: boolean,
+): S {
+  return {
+    ...state,
+    historyCursor: { ...state.historyCursor, [appSessionId]: olderCursor },
+    historyLoadingOlder: { ...state.historyLoadingOlder, [appSessionId]: false },
+    sessionRestore: {
+      ...state.sessionRestore,
+      [appSessionId]: {
+        status: hasMore ? 'paged' : 'loaded',
+        loadedCount,
+        hasMore,
+      },
+    },
+  };
+}
+
 function withHistoricalCompactionGeneration<S extends SessionRestoreStore>(
   state: S,
   appSessionId: string,
@@ -202,19 +224,13 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
   if (action.mode === 'prepend') {
     const mergedTranscript = reconcilePrependedTranscript(existing, action.transcripts);
     const transcriptChanged = mergedTranscript !== existing;
-    const historyState = {
-      ...state,
-      historyCursor: { ...state.historyCursor, [action.appSessionId]: action.olderCursor },
-      historyLoadingOlder: { ...state.historyLoadingOlder, [action.appSessionId]: false },
-      sessionRestore: {
-        ...state.sessionRestore,
-        [action.appSessionId]: {
-          status: hasMore ? 'paged' : 'loaded',
-          loadedCount: mergedTranscript.length,
-          hasMore,
-        },
-      },
-    };
+    const historyState = withHistorySettled(
+      state,
+      action.appSessionId,
+      action.olderCursor,
+      mergedTranscript.length,
+      hasMore,
+    );
     const next = transcriptChanged
       ? withUpdatedTranscript(
           historyState,
@@ -247,20 +263,16 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
   const existingProgress = state.progress[action.appSessionId] ?? [];
   const mergedProgress = action.progress.length > 0 ? action.progress : existingProgress;
   const historyState = {
-    ...state,
+    ...withHistorySettled(
+      state,
+      action.appSessionId,
+      action.olderCursor,
+      mergedTranscript.length,
+      hasMore,
+    ),
     progress: { ...state.progress, [action.appSessionId]: mergedProgress },
     childSessions,
     historyLoaded: { ...state.historyLoaded, [action.appSessionId]: true },
-    historyCursor: { ...state.historyCursor, [action.appSessionId]: action.olderCursor },
-    historyLoadingOlder: { ...state.historyLoadingOlder, [action.appSessionId]: false },
-    sessionRestore: {
-      ...state.sessionRestore,
-      [action.appSessionId]: {
-        status: hasMore ? 'paged' : 'loaded',
-        loadedCount: mergedTranscript.length,
-        hasMore,
-      },
-    },
   };
   const next = transcriptChanged
     ? withUpdatedTranscript(

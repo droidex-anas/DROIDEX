@@ -19,6 +19,7 @@ import { markdownToPlainText } from './markdownText';
 import { toast } from './toast';
 import { prKind } from './github';
 import type { PrChecksRollup, PullRequest } from '../types/vcs';
+import { getLocalStorage } from './localStorage';
 
 export type ChatPullRequest = Pick<
   PullRequest,
@@ -41,12 +42,6 @@ export const CHAT_METADATA_STORAGE_KEY = 'droid-chat-metadata';
 const MAX_TRACKED_CHATS = 1000;
 export const MAX_CHAT_TITLE_LENGTH = 200;
 export const MAX_CHAT_PULL_REQUESTS = 10;
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
-}
 
 function asTimestamp(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;

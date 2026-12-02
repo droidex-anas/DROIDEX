@@ -10,6 +10,7 @@ import {
   type ThemeColors,
   type ThemePreset,
 } from '../lib/theme';
+import { getLocalStorage } from '../lib/localStorage';
 
 export type DiffStyle = 'soft' | 'focused';
 
@@ -47,12 +48,6 @@ const defaultTheme: ThemeConfig = {
 
 const THEME_STORAGE_KEY = 'droid-theme';
 const CUSTOM_THEMES_STORAGE_KEY = 'droid-theme-presets';
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
-}
 
 export function normalizeDiffStyle(value: unknown): DiffStyle {
   return value === 'focused' ? 'focused' : 'soft';

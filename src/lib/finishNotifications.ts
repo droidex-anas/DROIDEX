@@ -5,6 +5,7 @@ import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { classifyEvent } from './transcript';
 import { sessionIsLive } from './sessions';
 import { resetLabel } from './usageLimit';
+import { getLocalStorage } from './localStorage';
 
 export interface FinishNotificationSettings {
   enabled: boolean;
@@ -24,12 +25,6 @@ export const DEFAULT_FINISH_NOTIFICATION_SETTINGS: FinishNotificationSettings = 
 
 const STORAGE_KEY = 'droid-finish-notifications-v1';
 const NOTIFICATION_SNIPPET_MAX = 160;
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
-}
 
 export function normalizeFinishNotificationSettings(value: unknown): FinishNotificationSettings {
   const base = { ...DEFAULT_FINISH_NOTIFICATION_SETTINGS };

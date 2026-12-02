@@ -1,15 +1,10 @@
 import { PROVIDER_KINDS, type ProviderKind, type ProviderStatus } from '@droidex/protocol';
+import { getLocalStorage } from '../../lib/localStorage';
 
 // The provider the next new session is created on. Sticky: the last pick is
 // what the composer offers on the next chat and after a restart.
 const STORAGE_KEY = 'droid-draft-provider';
 const FALLBACK_PROVIDER: ProviderKind = 'droid';
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
-}
 
 function normalizeProvider(value: unknown): ProviderKind | undefined {
   return PROVIDER_KINDS.find((kind) => kind === value);

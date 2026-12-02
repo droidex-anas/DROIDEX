@@ -346,6 +346,5 @@ module.exports = {
   withSaveLock,
   MAX_ATTACHMENT_BYTES,
   MAX_DATA_URL_BASE64_CHARS,
-  MAX_DIR_BYTES,
   EVICTION_GRACE_MS,
 };

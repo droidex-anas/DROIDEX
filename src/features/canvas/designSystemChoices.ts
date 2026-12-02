@@ -6,6 +6,7 @@
 
 import { useSyncExternalStore } from 'react';
 import type { DesignSystemRef, DesignSystemSummary } from '@droidex/protocol';
+import { getLocalStorage } from '../../lib/localStorage';
 
 export interface DesignSystemChoice {
   ref: DesignSystemRef;
@@ -32,12 +33,6 @@ const listeners = new Set<() => void>();
 // What a Design home send was pinned to, until the canvas it makes exists.
 const owedByCreate = new Map<string, DesignSystemChoice>();
 
-function storage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
-}
-
 function isChoice(value: unknown): value is DesignSystemChoice {
   if (typeof value !== 'object' || value === null) return false;
   const { ref, name } = value as { ref?: unknown; name?: unknown };
@@ -60,7 +55,7 @@ function loaded(): Readonly<Record<string, DesignSystemChoice>> {
   if (choices) return choices;
   choices = {};
   try {
-    const raw = storage()?.getItem(STORAGE_KEY);
+    const raw = getLocalStorage()?.getItem(STORAGE_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (typeof parsed === 'object' && parsed !== null)
       choices = Object.fromEntries(Object.entries(parsed).filter(([, choice]) => isChoice(choice)));
@@ -73,7 +68,7 @@ function loaded(): Readonly<Record<string, DesignSystemChoice>> {
 function publish(next: Record<string, DesignSystemChoice>) {
   choices = Object.fromEntries(Object.entries(next).slice(-MAX_CHOICES));
   try {
-    storage()?.setItem(STORAGE_KEY, JSON.stringify(choices));
+    getLocalStorage()?.setItem(STORAGE_KEY, JSON.stringify(choices));
   } catch {
     // Still in effect for this window when storage is full or unavailable.
   }

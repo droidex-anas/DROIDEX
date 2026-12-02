@@ -1,4 +1,5 @@
 import type { FactoryDefaultSettings } from '@droidex/protocol';
+import { getLocalStorage } from './localStorage';
 
 // Compaction token limit settings: localStorage persistence, the "did the
 // user actually configure this?" distinction, and the snapshot pushed to the
@@ -16,12 +17,6 @@ const COMPACTION_TOKEN_LIMIT_CONFIGURED_STORAGE_KEY = 'droid-compaction-token-li
 const COMPACTION_TOKEN_LIMIT_PER_MODEL_STORAGE_KEY = 'droid-compaction-token-limit-per-model';
 const COMPACTION_TOKEN_LIMIT_PER_MODEL_CONFIGURED_STORAGE_KEY =
   'droid-compaction-token-limit-per-model-configured';
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
-}
 
 export function normalizeTokenLimit(value: unknown): number | undefined {
   const n = typeof value === 'number' ? value : Number(value);

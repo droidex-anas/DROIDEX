@@ -12,6 +12,7 @@
 // versioned; bump it when the stored shape changes.
 
 import type { BridgeFeature, SessionSummary, TranscriptEvent } from '@droidex/protocol';
+import { getLocalStorage } from './localStorage';
 
 const SESSION_SNAPSHOT_STORAGE_KEY = 'droid-session-snapshot-v2';
 // Nothing reads it; a v2 write clears what earlier builds left behind.
@@ -38,12 +39,6 @@ interface SnapshotInput {
 export interface SnapshotScheduler {
   push(input: SnapshotInput): void;
   cancel(): void;
-}
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
 }
 
 function isFiniteNumber(value: unknown): value is number {

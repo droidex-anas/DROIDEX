@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { getLocalStorage } from '../../lib/localStorage';
 
 // What a new chat shows above and behind its composer. The new-chat home and
 // Appearance settings live in separate trees, so the look owns a small
@@ -45,12 +46,6 @@ interface StoredPreferences {
   logo: LogoChoice;
   ditherImage: boolean;
   savedBackgroundIds: SavedBackgroundId[];
-}
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
 }
 
 function isSavedBackgroundId(value: unknown): value is SavedBackgroundId {

@@ -23,6 +23,7 @@ import {
 } from '../lib/utilityPanel';
 import { clampSidebarWidth } from '../lib/sidebarWidth';
 import { loadPersistedBrowsers } from './persistedBrowserSnapshot';
+import { getLocalStorage } from '../lib/localStorage';
 
 export type MissionRole = 'worker' | 'validator';
 export type AgentKind = 'primary' | MissionRole;
@@ -76,12 +77,6 @@ export function loadHarnessModels(): HarnessModels {
 
 export function saveHarnessModels(models: HarnessModels): void {
   saveItem(HARNESS_MODELS_STORAGE_KEY, JSON.stringify(models));
-}
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
 }
 
 // A failed write (quota, restricted storage) keeps the in-memory value, so the

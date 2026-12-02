@@ -49,7 +49,4 @@ function createRendererOomRecovery(options = {}) {
 module.exports = {
   createRendererOomRecovery,
   isRendererMemoryExit,
-  DEFAULT_RECOVERY_DELAY_MS,
-  DEFAULT_RECOVERY_WINDOW_MS,
-  DEFAULT_MAX_RECOVERIES,
 };
