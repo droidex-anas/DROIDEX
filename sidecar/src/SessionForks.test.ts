@@ -115,6 +115,7 @@ function harness(
     readTranscript?: SessionForksDependencies['readTranscript'];
     providerInstance?: Provider;
     send?: (appSessionId: string, text: string) => Promise<void>;
+    admitForkOpen?: SessionForksDependencies['admitForkOpen'];
     updateModel?: SessionForksDependencies['updateModel'];
     isCloseRequested?: (appSessionId: string) => boolean;
     releaseCopy?: () => Promise<void>;
@@ -216,6 +217,7 @@ function harness(
         });
       return options.updateModel?.(appSessionId, settings) ?? Promise.resolve(true);
     },
+    admitForkOpen: options.admitForkOpen ?? (() => () => undefined),
     beginForkOpen: (appSessionId) => {
       forkOpens.add(appSessionId);
     },
@@ -504,6 +506,32 @@ test('a same-harness side chat takes its question as the first message after the
   const [kept] = unchanged.events;
   if (kept.type !== 'session.forked') return assert.fail('expected session.forked');
   assert.equal(kept.session.contextWindowTokens, 1000000);
+});
+
+test('a native copy keeps its checkout admitted until its first prompt has been sent', async (t) => {
+  const steps: string[] = [];
+  const h = harness(t, {
+    admitForkOpen: () => {
+      steps.push('admit');
+      return () => steps.push('release');
+    },
+    send: () => {
+      steps.push('send');
+      return Promise.resolve();
+    },
+  });
+
+  await h.forks.fork({
+    type: 'session.fork',
+    clientRef: 'admitted',
+    appSessionId: 'source',
+    lineage: 'side',
+    title: 'Side chat',
+    prompt: 'What changed?',
+  });
+
+  assert.deepEqual(h.errors, []);
+  assert.deepEqual(steps, ['admit', 'send', 'release']);
 });
 
 test('closing a native side chat before its first prompt releases the copy without sending', async (t) => {

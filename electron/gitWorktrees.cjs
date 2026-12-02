@@ -10,10 +10,46 @@ const {
   cachedRead,
   invalidateReads,
 } = require('./gitRepository.cjs');
-const { rememberBase, resolvesToCommit } = require('./gitEnvironment.cjs');
+const { rememberBase, resolvesToCommit, worktreeCleanupSafety } = require('./gitEnvironment.cjs');
 const { validBranchName } = require('./gitBranches.cjs');
+const { instanceIdentity, isInstanceId } = require('./instanceIdentity.cjs');
 
 const WORKTREE_ADD_TIMEOUT = 45000;
+
+const TEMPORARY_WORKTREE_MARKER = 'droidex-temporary';
+
+async function temporaryMarkerPath(worktreePath) {
+  try {
+    const pointer = await fsp.readFile(path.join(worktreePath, '.git'), 'utf8');
+    const line = pointer.split(/\r?\n/).find((entry) => entry.startsWith('gitdir:'));
+    if (!line) return null;
+    const gitdir = path.resolve(worktreePath, line.slice('gitdir:'.length).trim());
+    return path.join(gitdir, TEMPORARY_WORKTREE_MARKER);
+  } catch {
+    return null;
+  }
+}
+
+async function markTemporaryWorktree(worktreePath) {
+  const marker = await temporaryMarkerPath(worktreePath);
+  if (!marker) return;
+  try {
+    await fsp.writeFile(marker, `${instanceIdentity()}\n`, { flag: 'wx' });
+  } catch {
+    // A missing marker only means cleanup refuses implicit ownership later.
+  }
+}
+
+async function readTemporaryWorktreeMarker(worktreePath) {
+  const marker = await temporaryMarkerPath(worktreePath);
+  if (!marker) return null;
+  try {
+    const [stat, content] = await Promise.all([fsp.stat(marker), fsp.readFile(marker, 'utf8')]);
+    return { stat, owner: content.trim() };
+  } catch {
+    return null;
+  }
+}
 
 function parseWorktrees(stdout, currentRoot, separator) {
   const blocks = String(stdout || '')
@@ -46,20 +82,37 @@ function parseWorktrees(stdout, currentRoot, separator) {
   });
 }
 
-async function worktrees(dir) {
+async function annotateTemporaryWorktrees(entries) {
+  await Promise.all(
+    entries.map(async (entry) => {
+      const marker =
+        entry.detached && entry.path ? await readTemporaryWorktreeMarker(entry.path) : null;
+      // Only markers this instance owns make the worktree a cleanup candidate
+      // here: foreign-owned checkouts are invisible to the scan, and markers
+      // without a valid owner are never implicitly owned by anyone.
+      entry.droidexTemporary = marker?.owner === instanceIdentity();
+      if (entry.droidexTemporary) entry.droidexTemporaryCreatedAt = marker.stat.mtimeMs;
+    }),
+  );
+  return entries;
+}
+
+async function worktrees(dir, { live = false } = {}) {
   const root = await repoRootOf(dir);
   if (!root) return [];
-  return cachedRead(root, 'worktrees', async () => {
+  const read = async () => {
     try {
       const out = await run(root, ['worktree', 'list', '--porcelain', '-z']);
-      return parseWorktrees(out, root, '\0');
+      return annotateTemporaryWorktrees(parseWorktrees(out, root, '\0'));
     } catch (error) {
       if (error.code !== 129) return [];
       // Git < 2.36 lacks NUL-framed worktree listings; drop this fallback once DROIDEX requires Git 2.36+.
       const out = await tryRun(root, ['worktree', 'list', '--porcelain']);
-      return parseWorktrees(out, root, '\n');
+      return annotateTemporaryWorktrees(parseWorktrees(out, root, '\n'));
     }
-  });
+  };
+  if (live) return read();
+  return cachedRead(root, 'worktrees', read);
 }
 
 function sanitizeSegment(value) {
@@ -151,7 +204,9 @@ async function createWorktree(dir, options = {}) {
   } else {
     // Default-location worktrees auto-suffix so a second worktree for the same
     // branch (or a leftover directory) never collides — keeps the flow workable.
-    for (let n = 2; fs.existsSync(target); n++) {
+    // Both kinds claim the whole `.worktrees/<name>` directory, so a temporary
+    // checkout never lands inside a persistent worktree of the same name.
+    for (let n = 2; fs.existsSync(detached ? path.dirname(target) : target); n++) {
       target = detached
         ? detachedWorktreeLocation(root, `${worktreeName}-${String(n)}`)
         : `${defaultWorktreeLocation(root, worktreeName)}-${String(n)}`;
@@ -193,6 +248,7 @@ async function createWorktree(dir, options = {}) {
         // upstream config failed; worktree is usable without it
       }
     }
+    if (detached) await markTemporaryWorktree(target);
     invalidateReads(root);
     return detached ? { ok: true, path: target } : { ok: true, path: target, branch };
   } catch (err) {
@@ -200,7 +256,12 @@ async function createWorktree(dir, options = {}) {
   }
 }
 
-async function removeWorktree(dir, { path: target, force = false, deleteBranch = false } = {}) {
+async function removeWorktree(
+  dir,
+  { path: target, force = false, deleteBranch = false } = {},
+  beforeRemove,
+  checkProcesses,
+) {
   const root = await repoRootOf(dir);
   if (!root) return { ok: false, reason: 'not_a_repo' };
   if (!target)
@@ -225,7 +286,11 @@ async function removeWorktree(dir, { path: target, force = false, deleteBranch =
       message: 'Cannot remove the main worktree',
     };
   try {
-    await run(root, ['worktree', 'remove', ...(force ? ['--force'] : []), '--', resolvedTarget]);
+    if (checkProcesses && !(await checkProcesses())) return { ok: false, reason: 'unsafe' };
+    beforeRemove?.();
+    await run(root, ['worktree', 'remove', ...(force ? ['--force'] : []), '--', resolvedTarget], {
+      killSignal: 'SIGKILL',
+    });
     invalidateReads(root);
     if (!deleteBranch || !match.branch) return { ok: true, branch: match.branch };
     try {
@@ -247,10 +312,161 @@ async function removeWorktree(dir, { path: target, force = false, deleteBranch =
   }
 }
 
+// The sidecar supplies the final fence: no async work may separate admission
+// commit from spawning Git. These Node-only helpers are bundled into the sidecar.
+async function removeTemporaryWorktree(dir, target, beforeRemove, checkProcesses) {
+  const [registered, safety] = await Promise.all([
+    worktrees(dir, { live: true }),
+    worktreeCleanupSafety(target),
+  ]);
+  const match = registered.find((entry) => entry.path === target);
+  if (
+    !match ||
+    match.isMain ||
+    match.bare ||
+    match.locked ||
+    !match.detached ||
+    !match.droidexTemporary
+  )
+    return { ok: false, reason: 'unsafe' };
+  if (!safety.clean || !safety.integrated || !['none', 'disposable'].includes(safety.ignoredFiles))
+    return { ok: false, reason: 'unsafe' };
+  // Deletion authority and admission fencing enforce one shape invariant:
+  // exactly `<root>/.worktrees/<name>/<repo-basename>`. A custom location that
+  // merely carries a `.worktrees` segment — or sits outside the shape entirely
+  // — can never be both removable and unfenced. Canonicalize because admission
+  // compares canonical paths.
+  const realTarget = await fsp.realpath(target).catch(() => null);
+  if (!realTarget || !isManagedTemporaryCheckoutRoot(realTarget))
+    return { ok: false, reason: 'unsafe' };
+  // Admission treats a checkout at `.worktrees/<name>` as the authority for
+  // everything beneath it, so a temporary nested inside one could not stay
+  // fenced once Git unlinks its own `.git`. That layout is never removed.
+  if (await pathEntryExists(path.join(path.dirname(realTarget), '.git')))
+    return { ok: false, reason: 'unsafe' };
+  return removeWorktree(dir, { path: target, force: false }, beforeRemove, checkProcesses);
+}
+
+function pathEntryExists(target) {
+  return fsp.lstat(target).then(
+    () => true,
+    () => false,
+  );
+}
+
+// True when the path is exactly a managed temporary checkout root:
+// `<root>/.worktrees/<name>/<repo-basename>`. Deletion and admission enforce
+// this one invariant together, so no path can be removable yet unfenced.
+function isManagedTemporaryCheckoutRoot(target) {
+  const parts = target.split(/[\\/]/);
+  const index = parts.lastIndexOf('.worktrees');
+  return (
+    index >= 1 &&
+    parts.length === index + 3 &&
+    Boolean(parts[index + 1]) &&
+    parts[index + 2] === parts[index - 1]
+  );
+}
+
+// The owning instance of a checkout's temporary marker, or null when there is
+// no valid owner: ownerless markers are never auto-cleaned, so admitting work
+// beside them is safe. Synchronous because admission cannot await.
+// What the checkout's metadata proves about ownership. 'detached-metadata'
+// means the .git pointer is unreadable while the checkout root still exists:
+// Git unlinks that pointer during recursive deletion, so the checkout may be
+// disappearing underneath any work admitted into it.
+function temporaryWorktreeOwnershipSync(checkoutRoot) {
+  let pointer;
+  try {
+    pointer = fs.readFileSync(path.join(checkoutRoot, '.git'), 'utf8');
+  } catch {
+    return { state: 'detached-metadata' };
+  }
+  const line = pointer.split(/\r?\n/).find((entry) => entry.startsWith('gitdir:'));
+  if (!line) return { state: 'detached-metadata' };
+  const gitdir = path.resolve(checkoutRoot, line.slice('gitdir:'.length).trim());
+  let owner;
+  try {
+    owner = fs.readFileSync(path.join(gitdir, TEMPORARY_WORKTREE_MARKER), 'utf8').trim();
+  } catch {
+    return { state: 'unmarked' };
+  }
+  return isInstanceId(owner) ? { state: 'owned', owner } : { state: 'ownerless' };
+}
+
+// True when opening work in this cwd could race a deletion the shape cannot
+// rule out. A foreign owner may delete the checkout at any moment, and a
+// checkout whose metadata is already unreadable may be disappearing under
+// deletion right now: refusal must be continuous from the owning instance's
+// commit until the tree is gone.
+//
+// Shape alone cannot decide which directory is the checkout: permanent named
+// worktrees live at `.worktrees/<name>` while temporary ones live at
+// `.worktrees/<name>/<repo>`, and a permanent checkout can hold a subfolder
+// named after the repository. Git resolves this by walking up to the nearest
+// `.git`, so the probe does the same: the first metadata found anchoring the
+// cwd is authoritative. Only when no `.git` exists anywhere inside the
+// worktree subtree does a matching temporary boundary mean deletion or
+// corruption in progress. Unmarked and ownerless checkouts are never
+// auto-cleaned, so those open, and a missing tree cannot be a target at all.
+function temporaryWorktreeAdmissionBlocked(cwd) {
+  const parts = cwd.split(/[\\/]/);
+  const first = parts.indexOf('.worktrees');
+  if (first < 1 || parts.length < first + 2) return false;
+  // Every `.worktrees` occurrence can form a temporary boundary, and each is
+  // evaluated independently. An anchor legitimates a boundary only at or
+  // above the boundary root: metadata deeper inside is content of the
+  // boundary's own tree and cannot prove the boundary itself is not being
+  // deleted, while anything shallower than its `<name>` directory governs
+  // another region entirely.
+  for (
+    let index = first;
+    index !== -1 && index < parts.length - 1;
+    index = parts.indexOf('.worktrees', index + 1)
+  ) {
+    if (parts.length < index + 3 || parts[index + 2] !== parts[index - 1] || !parts[index + 1])
+      continue;
+    const boundary = parts.slice(0, index + 3).join('/');
+    let anchored = false;
+    for (let depth = parts.length; depth > index + 1; depth -= 1) {
+      const dir = parts.slice(0, depth).join('/');
+      if (!fs.existsSync(dir)) continue;
+      let metadata;
+      try {
+        metadata = fs.lstatSync(path.join(dir, '.git'));
+      } catch {
+        continue;
+      }
+      if (!metadata.isFile()) {
+        // A `.git` directory is a standalone checkout: never a worktree, so
+        // never an automatic removal target. At or above the boundary root
+        // that settles this boundary; deeper inside it is only content.
+        if (depth <= index + 3) anchored = true;
+        continue;
+      }
+      const ownership = temporaryWorktreeOwnershipSync(dir);
+      if (ownership.state === 'detached-metadata') return true;
+      if (ownership.state === 'owned' && ownership.owner !== instanceIdentity()) return true;
+      if (depth <= index + 3) anchored = true;
+      // Safe anchors legitimize their own subtree, but a shallower anchor
+      // inside this region could still be foreign, so the scan continues.
+    }
+    // No anchoring checkout at or above the boundary: a live temporary
+    // boundary without metadata is deletion or corruption in progress. A
+    // missing tree cannot be a target, so deeper occurrences decide.
+    if (!anchored && fs.existsSync(boundary)) return true;
+  }
+  return false;
+}
+
 module.exports = {
   worktrees,
+  isManagedTemporaryCheckoutRoot,
+  temporaryWorktreeAdmissionBlocked,
+  temporaryWorktreeOwnershipSync,
   sanitizeSegment,
   allowedWorktreeTarget,
   createWorktree,
   removeWorktree,
+  removeTemporaryWorktree,
 };

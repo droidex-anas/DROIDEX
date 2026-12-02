@@ -172,6 +172,14 @@ export type ClientCommand =
       title?: string;
     }
   | { type: 'sessions.reanchorCwd'; requestId: string; fromCwd: string; toCwd: string }
+  | {
+      type: 'sessions.worktreeRemoval.remove';
+      requestId: string;
+      fromCwd: string;
+      repositoryRoot: string;
+      budgetMs: number;
+    }
+  | { type: 'sessions.worktreeRemoval.cancel'; requestId: string }
   | { type: 'session.close'; appSessionId: string }
   | { type: 'session.processes.stop'; appSessionId: string; pid: number }
   | {

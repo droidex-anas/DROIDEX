@@ -7,7 +7,7 @@ import {
   type SessionListPage,
 } from './sessionListFilter.js';
 import { uniqueStrings } from './values.js';
-import { isPathInside } from './usage/isPathInside.js';
+import { canonicalPath, pathWithin } from './filesystemPaths.js';
 
 export interface RegisteredSession {
   summary: SessionSummary;
@@ -47,6 +47,10 @@ export interface SessionRegistryDependencies {
 
 export class SessionRegistry<TLive extends RegisteredSession> {
   private readonly sessions = new Map<string, TLive>();
+  // Canonical stored-summary mutations read, persist, then publish; without
+  // serialization a concurrent writer can persist a pre-reanchor cwd into the
+  // same durability boundary and silently revert the move.
+  private storedSummaryMutations: Promise<unknown> = Promise.resolve();
   private readonly pendingStrictWrites = new Map<string, SessionSummary>();
   private readonly publishedLiveSummaries = new Map<string, SessionSummary>();
   private readonly summariesAwaitingDurability = new Map<
@@ -64,6 +68,15 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   private historicalLoaded = false;
 
   constructor(private readonly dependencies: SessionRegistryDependencies) {}
+
+  private serializeStoredSummaryMutation<T>(mutation: () => Promise<T>): Promise<T> {
+    const result = this.storedSummaryMutations.then(mutation, mutation);
+    this.storedSummaryMutations = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
 
   async register(liveSession: TLive, assertCurrent?: () => void): Promise<void> {
     // Runtime boundary guard: live session data can carry a child role even
@@ -164,58 +177,90 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     patch: SessionSummaryPatch,
     options: { claimProjectThread?: boolean } = {},
   ): Promise<SessionSummary | undefined> {
-    const current =
-      this.resolveCanonicalSummary(id) ??
-      (options.claimProjectThread ? this.unownedProjectThreads.get(id) : undefined);
-    if (!current || this.sessions.has(current.appSessionId)) return undefined;
-    const updated = this.withPatch(current, patch, false);
-    // Durable before it is published: a closed chat has no live session to
-    // republish it later, so an enqueued-only write must not read as stored.
-    await this.persistStrict(updated);
-    if (this.sessions.has(current.appSessionId)) return undefined;
-    this.cacheHistoricalSummary(updated);
-    this.publish(updated);
-    return updated;
+    return this.serializeStoredSummaryMutation(async () => {
+      const current =
+        this.resolveCanonicalSummary(id) ??
+        (options.claimProjectThread ? this.unownedProjectThreads.get(id) : undefined);
+      if (!current || this.sessions.has(current.appSessionId)) return undefined;
+      const updated = this.withPatch(current, patch, false);
+      // Durable before it is published: a closed chat has no live session to
+      // republish it later, so an enqueued-only write must not read as stored.
+      await this.persistStrict(updated);
+      if (this.sessions.has(current.appSessionId)) return undefined;
+      this.cacheHistoricalSummary(updated);
+      this.publish(updated);
+      return updated;
+    });
   }
 
-  async reanchorHistoricalCwd(fromCwd: string, toCwd: string): Promise<SessionSummary[]> {
+  // Every chat, live or stored, whose cwd lies inside a directory.
+  summariesWithin(directory: string): SessionSummary[] {
+    const root = canonicalPath(directory);
+    return [...this.mergeCanonicalSummaries().values()]
+      .filter((summary) => isAbsolute(summary.cwd) && pathWithin(root, canonicalPath(summary.cwd)))
+      .map(copySummary);
+  }
+
+  // Capture aliases while the checkout exists; apply only after Git succeeds.
+  prepareCwdReanchor(
+    fromCwd: string,
+    toCwd: string,
+  ): (requireActive?: () => void) => Promise<SessionSummary[]> {
     if (!isAbsolute(fromCwd) || !isAbsolute(toCwd)) {
       throw new Error('Session cwd re-anchoring requires absolute paths.');
     }
+    const from = canonicalPath(fromCwd);
+    const to = canonicalPath(toCwd);
+    const paths = new Map<string, string>();
+    for (const summary of this.mergeCanonicalSummaries().values()) {
+      if (isAbsolute(summary.cwd)) paths.set(summary.cwd, canonicalPath(summary.cwd));
+    }
+    return async (requireActive) =>
+      this.serializeStoredSummaryMutation(async () => {
+        const summaries = [...this.mergeCanonicalSummaries().values()];
+        const affected = summaries.filter(
+          (summary) =>
+            isAbsolute(summary.cwd) &&
+            pathWithin(from, paths.get(summary.cwd) ?? canonicalPath(summary.cwd)),
+        );
+        if (affected.some((summary) => this.sessions.has(summary.appSessionId))) {
+          throw new Error('A live session is still using this worktree.');
+        }
+        const updated = affected.map((summary) =>
+          this.withPatch(
+            summary,
+            {
+              cwd: resolve(
+                to,
+                relative(from, paths.get(summary.cwd) ?? canonicalPath(summary.cwd)),
+              ),
+              workspaceKind: 'folder',
+            },
+            false,
+          ),
+        );
+        if (updated.length === 0) {
+          // A retry after a failed flush finds the earlier attempt's cwds already
+          // in history's overlay, so nothing looks affected; success must still
+          // mean those cwds are durable.
+          await this.dependencies.history.flush?.();
+          return [];
+        }
 
-    const from = resolve(fromCwd);
-    const summaries = [...this.mergeCanonicalSummaries().values()];
-    if (
-      summaries.some(
-        (summary) => this.sessions.has(summary.appSessionId) && isInside(from, summary.cwd),
-      )
-    ) {
-      throw new Error('A live session is still using this worktree.');
-    }
-    const affected = summaries.filter((summary) => isInside(from, summary.cwd));
-    const updated = affected.map((summary) =>
-      this.withPatch(
-        summary,
-        {
-          cwd: resolve(toCwd, relative(from, resolve(summary.cwd))),
-          workspaceKind: 'folder',
-        },
-        false,
-      ),
-    );
-    if (updated.length === 0) return [];
-
-    this.dependencies.history.syncSummaries(updated);
-    await this.dependencies.history.flush?.();
-    if (affected.some((summary) => this.sessions.has(summary.appSessionId))) {
-      throw new Error('A session opened while its workspace was being re-anchored.');
-    }
-    for (const summary of updated) {
-      this.cacheHistoricalSummary(summary);
-      this.publish(summary);
-    }
-    this.rebuildHistoricalAliases(this.historicalSummaries.values());
-    return updated.map(copySummary);
+        requireActive?.();
+        this.dependencies.history.syncSummaries(updated);
+        await this.dependencies.history.flush?.();
+        requireActive?.();
+        if (affected.some((summary) => this.sessions.has(summary.appSessionId))) {
+          throw new Error('A session opened while its workspace was being re-anchored.');
+        }
+        for (const summary of updated) {
+          this.cacheHistoricalSummary(summary);
+          this.publish(summary);
+        }
+        this.rebuildHistoricalAliases(this.historicalSummaries.values());
+        return updated.map(copySummary);
+      });
   }
 
   async replaceProvider(
@@ -240,12 +285,27 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     };
 
     if (!liveSession) {
-      await this.persistStrict(updated);
-      if (this.sessions.has(current.appSessionId)) return undefined;
-      this.cacheHistoricalSummary(updated);
-      this.rebuildHistoricalAliases(this.historicalSummaries.values());
-      this.publish(updated);
-      return updated;
+      return this.serializeStoredSummaryMutation(async () => {
+        // Canonical state may have moved (reanchoring is serialized through
+        // the same chain), so the replacement rebase starts from a fresh read.
+        const stored = this.resolveCanonicalSummary(id);
+        if (!stored) return undefined;
+        if (stored.providerSessionId === providerSessionId) return stored;
+        const rebased = {
+          ...this.withPatch(stored, patch, false),
+          providerSessionId,
+          compactedFromProviderSessionIds: uniqueStrings([
+            ...(stored.compactedFromProviderSessionIds ?? []),
+            stored.providerSessionId,
+          ]),
+        };
+        await this.persistStrict(rebased);
+        if (this.sessions.has(stored.appSessionId)) return undefined;
+        this.cacheHistoricalSummary(rebased);
+        this.rebuildHistoricalAliases(this.historicalSummaries.values());
+        this.publish(rebased);
+        return rebased;
+      });
     }
 
     // The runtime already speaks for the new provider, so once the write is
@@ -504,10 +564,4 @@ function copyFeature(feature: BridgeFeature): BridgeFeature {
     verificationSteps: [...feature.verificationSteps],
     ...(feature.fulfills ? { fulfills: [...feature.fulfills] } : {}),
   };
-}
-
-function isInside(parent: string, candidate: string): boolean {
-  if (!isAbsolute(candidate)) return false;
-  const path = resolve(candidate);
-  return path === parent || isPathInside(parent, path);
 }

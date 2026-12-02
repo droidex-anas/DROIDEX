@@ -128,6 +128,7 @@ function ownerHarness(overrides: Partial<SessionRuntimeRetirementDependencies> =
     hasOpenBrowser: () => false,
     hasPendingSettings: () => false,
     hasAgentProcesses: () => false,
+    hasOwnedProcesses: async () => false,
     hasLiveVoice: () => false,
     retire: (appSessionId) => {
       retired.push(appSessionId);
@@ -157,6 +158,38 @@ function ownerHarness(overrides: Partial<SessionRuntimeRetirementDependencies> =
     },
   };
 }
+
+test('explicit cleanup releases a settled off-screen runtime but never one owning work', async () => {
+  const harness = ownerHarness({
+    hasOwnedProcesses: async (appSessionId) => appSessionId === 'busy',
+  });
+  harness.add('settled', 1_000);
+  harness.add('busy', 1_000);
+  harness.show();
+
+  assert.equal(await harness.owner.releaseIfRetirable('settled'), true);
+  assert.equal(await harness.owner.releaseIfRetirable('busy'), false);
+  assert.deepEqual(harness.retired, ['settled']);
+});
+
+test('cleanup rechecks runtime ownership after fresh process discovery yields', async () => {
+  let finish!: (hasWork: boolean) => void;
+  const discovery = new Promise<boolean>((resolve) => {
+    finish = resolve;
+  });
+  const h = ownerHarness({ hasOwnedProcesses: () => discovery });
+  const original = h.add('session', 1_000);
+  h.show();
+  try {
+    const releasing = h.owner.releaseIfRetirable('session');
+    original.turn.beginTypedTurn();
+    finish(false);
+    assert.equal(await releasing, false);
+    assert.deepEqual(h.retired, []);
+  } finally {
+    h.owner.stop();
+  }
+});
 
 test('only three settled off-screen runtimes stay warm, longest idle released first', async () => {
   const h = ownerHarness();

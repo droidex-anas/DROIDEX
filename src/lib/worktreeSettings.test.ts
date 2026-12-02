@@ -4,6 +4,7 @@ import type { SessionSummary } from '@droidex/protocol';
 import type { GitWorktree } from '../types/vcs';
 import {
   linkedSessionsForWorktree,
+  temporaryWorktreeCandidates,
   uniqueWorktreeRepositories,
   worktreeChatStatus,
 } from './worktreeSettings';
@@ -21,7 +22,7 @@ const session = (
     updatedAt: overrides.updatedAt ?? 1,
   });
 
-function worktree(path: string, isMain = false): GitWorktree {
+function worktree(path: string, isMain = false, overrides: Partial<GitWorktree> = {}): GitWorktree {
   return {
     path,
     head: null,
@@ -31,6 +32,7 @@ function worktree(path: string, isMain = false): GitWorktree {
     locked: false,
     isMain,
     isCurrent: false,
+    ...overrides,
   };
 }
 
@@ -73,6 +75,31 @@ test('linkedSessionsForWorktree matches exact and nested chat paths without pref
     ),
     ['main', 'prefix'],
   );
+});
+
+test('temporaryWorktreeCandidates only selects unused DROIDEX chat checkouts', () => {
+  const chatPath = '/repo/.worktrees/fix-empty-sidebar-fmwg0/droid-control';
+  const repositories = [
+    {
+      root: '/repo',
+      worktrees: [
+        worktree('/repo', true),
+        worktree(chatPath, false, { detached: true, droidexTemporary: true }),
+        worktree('/repo/.worktrees/user-shaped/droid-control', false, { detached: true }),
+        worktree('/repo/.worktrees/manual', false, { detached: true }),
+        worktree('/repo/.worktrees/branch-backed', false, { branch: 'feature' }),
+        worktree('/repo/.worktrees/locked-fmwg0/droid-control', false, {
+          detached: true,
+          locked: true,
+        }),
+      ],
+    },
+  ];
+
+  assert.deepEqual(temporaryWorktreeCandidates(repositories, []), [
+    { repositoryRoot: '/repo', path: chatPath },
+  ]);
+  assert.deepEqual(temporaryWorktreeCandidates(repositories, [chatPath]), []);
 });
 
 test('worktreeChatStatus distinguishes the open chat, background work, and idle history', () => {

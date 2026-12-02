@@ -47,6 +47,7 @@ import type {
   GitDiffStat,
   GitEnvironment,
   GitWorktree,
+  GitWorktreeCleanupSafety,
   GithubAvailability,
   GithubSetupResult,
   PostCommentResult,
@@ -361,7 +362,8 @@ export interface DroidexApi {
   openProject: (dir: string, editor: EditorId, target: EditorTarget) => Promise<void>;
   gitEnvironment: (dir: string) => Promise<GitEnvironment>;
   gitBranches: (dir: string) => Promise<GitBranchList>;
-  gitWorktrees: (dir: string) => Promise<GitWorktree[]>;
+  gitWorktrees: (dir: string, options?: { live?: boolean }) => Promise<GitWorktree[]>;
+  gitWorktreeCleanupSafety: (dir: string) => Promise<GitWorktreeCleanupSafety>;
   gitDiffStat: (dir: string, options: { mode: DiffStatMode }) => Promise<GitDiffStat>;
   gitDiffFiles: (
     dir: string,

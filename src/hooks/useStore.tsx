@@ -12,6 +12,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { bridge } from '../lib/bridge';
+import type { ChatExecutionMode } from '../lib/chatWorkspace';
 import { updateCompactionSettings } from '../lib/commands';
 import { reducePrInbox, type PrInboxAction } from '../features/pull-requests/lib/prInboxState';
 import {
@@ -352,7 +353,7 @@ export interface AppState {
   missionControlMode: boolean;
   draftChat: {
     cwd: string;
-    executionMode: 'worktree' | 'local';
+    executionMode: ChatExecutionMode;
     branch?: string;
     /** The draft starts a project: its first message goes to the project's lead. */
     project?: true;
@@ -611,7 +612,7 @@ export type Action =
   | {
       type: 'START_CHAT';
       cwd: string;
-      executionMode: 'worktree' | 'local';
+      executionMode: ChatExecutionMode;
       branch?: string;
       project?: true;
       // Absent for an ordinary New chat, which starts with no canvas at all.
@@ -621,7 +622,7 @@ export type Action =
   | {
       type: 'SET_DRAFT_WORKSPACE';
       cwd: string;
-      executionMode: 'worktree' | 'local';
+      executionMode: ChatExecutionMode;
       branch?: string;
     }
   | {
@@ -663,11 +664,8 @@ const restoredTabStrip = loadTabStrip();
 const restoresNewChat =
   (persistedUiState.mainView ?? 'session') === 'session' && !persistedUiState.activeAppSessionId;
 
-/** A Settings destination: the Remote tab, opened at the username step. */
-export interface SettingsRequest {
-  tab: 'Remote';
-  step: 'claim-username';
-}
+/** A Settings destination outside the normal navigation flow. */
+export type SettingsRequest = { tab: 'Remote'; step: 'claim-username' } | { tab: 'Worktrees' };
 
 export interface AutomationEditorRequest {
   automationId: string;

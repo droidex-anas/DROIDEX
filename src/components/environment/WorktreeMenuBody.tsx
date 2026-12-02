@@ -1,10 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ExternalLink, Plus, Spinner, Trash, X } from '@droidex/icons';
-import { Button } from '../ui/Button';
-import { Input } from '../ui/Field';
+import { useState } from 'react';
+import { Check, ExternalLink, Plus, Spinner, Trash, X } from '@droidex/icons';
 import { Menu } from '../ui/Menu';
+import { BranchWorktreeCreateForm } from './BranchWorktreeCreateForm';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
-import { createGitWorktree, isWorktreeInUse, removeGitWorktree, worktreeName } from '../../lib/git';
+import { isWorktreeInUse, removeGitWorktree, worktreeName } from '../../lib/git';
 import { activeSessionCwds } from '../../lib/sessions';
 import { selectedChats } from '../../features/tabs/tabStrip';
 import { utilityTerminalCwds } from '../../lib/utilityPanel';
@@ -58,21 +57,9 @@ export default function WorktreeMenuBody({
   close: () => void;
 }) {
   const dispatch = useStoreDispatch();
-  const baseRef = useRef<HTMLButtonElement>(null);
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
-  const defaultBase = env?.branch ?? env?.defaultBranch ?? 'main';
-  const [base, setBase] = useState<string>(defaultBase);
-  const [pickingBase, setPickingBase] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-
-  // The create form is opened on demand; seed its base from the current branch
-  // each time so a useState-once default doesn't go stale after branch changes.
-  const startCreating = () => {
-    setBase(defaultBase);
-    setCreating(true);
-  };
 
   const current = worktrees.find((w) => w.isCurrent);
   const mainWorktree = worktrees.find((w) => w.isMain);
@@ -139,36 +126,6 @@ export default function WorktreeMenuBody({
         setRemoving(null);
       }
     });
-
-  const doCreate = () =>
-    run(async () => {
-      const branch = name.trim();
-      if (!branch) return;
-      try {
-        const res = await createGitWorktree(cwd, { branch, base, newBranch: true });
-        if (res.ok && res.path) {
-          toast.success(`Created worktree ${branch}`);
-          setCreating(false);
-          setName('');
-          onChanged();
-          openInNewChat(res.path, res.branch ?? branch);
-        } else if (res.reason === 'exists') {
-          toast.error('A worktree already exists at that path');
-        } else {
-          toast.error(res.message ?? 'Could not create worktree');
-        }
-      } catch {
-        toast.error('Could not create worktree');
-      }
-    });
-
-  const baseOptions = useMemo(
-    () => [
-      ...(branches?.local ?? []).map((b) => b.name),
-      ...(branches?.remote ?? []).map((b) => b.name),
-    ],
-    [branches],
-  );
 
   return (
     <>
@@ -260,88 +217,28 @@ export default function WorktreeMenuBody({
 
       <div className="shrink-0 bg-bg/40 p-1.5">
         {creating ? (
-          <div className="space-y-1.5">
-            <Input
-              variant="compact"
-              autoFocus
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-              }}
-              onKeyDown={(e) => e.key === 'Enter' && !pickingBase && void doCreate()}
-              placeholder="new-branch-name"
-              aria-label="New branch name"
-              spellCheck={false}
-              autoCorrect="off"
-              autoCapitalize="off"
-            />
-            <button
-              ref={baseRef}
-              onClick={() => {
-                setPickingBase((v) => !v);
-              }}
-              aria-haspopup="menu"
-              aria-expanded={pickingBase}
-              className="flex w-full items-center gap-1.5 rounded-md bg-field px-2.5 py-1.5 text-label text-secondary hover:bg-active"
-            >
-              <span className="text-muted">Base</span>
-              <span className="flex-1 truncate text-left text-primary">{base}</span>
-              <ChevronDown
-                className={`size-icon-sm transition-transform ${pickingBase ? 'rotate-180' : ''}`}
-              />
-            </button>
-            <Menu
-              open={pickingBase}
-              onClose={() => {
-                setPickingBase(false);
-              }}
-              anchorRef={baseRef}
-              label="Base branch"
-              placement="bottom-start"
-              width={248}
-            >
-              {baseOptions.map((option) => (
-                <Menu.Item
-                  key={option}
-                  onSelect={() => {
-                    setBase(option);
-                  }}
-                >
-                  <span className="flex-1 truncate">{option}</span>
-                  {option === base && (
-                    <Check aria-hidden="true" className="size-icon-sm text-accent" />
-                  )}
-                </Menu.Item>
-              ))}
-            </Menu>
-            <div className="flex items-center justify-end gap-1.5">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setCreating(false);
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                loading={busy}
-                disabled={!name.trim() || busy}
-                onClick={() => void doCreate()}
-              >
-                Create & open
-              </Button>
-            </div>
-          </div>
+          <BranchWorktreeCreateForm
+            cwd={cwd}
+            env={env}
+            branches={branches}
+            onCancel={() => {
+              setCreating(false);
+            }}
+            onCreated={(path, branch) => {
+              setCreating(false);
+              onChanged();
+              openInNewChat(path, branch);
+            }}
+          />
         ) : (
           <button
-            onClick={startCreating}
+            onClick={() => {
+              setCreating(true);
+            }}
             className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary transition-colors ${ITEM_HOVER}`}
           >
             <Plus className="size-icon-sm shrink-0 text-muted" />
-            New worktree…
+            New persistent worktree…
           </button>
         )}
       </div>

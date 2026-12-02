@@ -3,6 +3,18 @@ import { Check, FolderGit, FolderPlus } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 import { WorktreeIcon } from '../icons/WorktreeIcon';
+import { StartBranchMenu } from './StartBranchMenu';
+import { LocalGlyph, StartLocationMenu } from './StartLocationMenu';
+import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { useGitEnvironment } from '../../hooks/useGitEnvironment';
+import { pickDirectory } from '../../lib/desktop';
+import { worktreeName } from '../../lib/git';
+import { resolveMainCheckout, type ChatExecutionMode } from '../../lib/chatWorkspace';
+import { workspaceName } from '../../lib/workspaces';
+
+// The pointer is the highlight in these popover lists: elevated on light,
+// active on dark, where the raised layer already is the elevated rung.
+const ITEM_HOVER = 'hover:bg-elevated dark:hover:bg-active';
 
 // Custom composer-bar glyph (16x16, currentColor) for the branch pill.
 function BranchGlyph({ className }: { className?: string }) {
@@ -24,23 +36,10 @@ function BranchGlyph({ className }: { className?: string }) {
   );
 }
 
-import { StartBranchMenu } from './StartBranchMenu';
-import { LocalGlyph, StartLocationMenu } from './StartLocationMenu';
-import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
-import { useGitEnvironment } from '../../hooks/useGitEnvironment';
-import { pickDirectory } from '../../lib/desktop';
-import { worktreeName } from '../../lib/git';
-import { resolveMainCheckout } from '../../lib/chatWorkspace';
-import { workspaceName } from '../../lib/workspaces';
-
-// The pointer is the highlight in these popover lists: elevated on light,
-// active on dark, where the raised layer already is the elevated rung.
-const ITEM_HOVER = 'hover:bg-elevated dark:hover:bg-active';
-
 /** Where a conversation will start, as the bar reads and writes it. */
 export interface StartInSelection {
   cwd: string;
-  executionMode: 'worktree' | 'local';
+  executionMode: ChatExecutionMode;
   branch?: string;
 }
 
@@ -81,21 +80,24 @@ export function StartInBar({
   const mainCheckout = env ? resolveMainCheckout(env, worktrees) : null;
   const repoRoot = mainCheckout?.path ?? env?.repoRoot ?? cwd;
   const isRepo = !!env?.isRepo;
-  const base = draft.branch ?? env?.branch ?? env?.head ?? env?.defaultBranch ?? 'main';
+  const base =
+    draft.branch ?? env?.defaultRef ?? env?.branch ?? env?.head ?? env?.defaultBranch ?? 'main';
   const localWorktrees = worktrees.filter((w) => !w.bare && w.path);
   // Match on the resolved worktree root, not the raw draft cwd, so a chat whose
   // cwd is a subdirectory of a worktree still maps to that worktree.
   const currentWtPath = env?.worktreePath ?? cwd;
   const currentWt = localWorktrees.find((w) => w.path === currentWtPath && w.path !== repoRoot);
-  const createsWorktree = draft.executionMode === 'worktree';
+  const createsWorktree = draft.executionMode !== 'local';
+  const branchLabel = createsWorktree ? base : (draft.branch ?? env?.branch ?? 'detached');
   let workLocationLabel = 'Local';
-  if (createsWorktree) workLocationLabel = 'New worktree';
+  if (draft.executionMode === 'worktree') workLocationLabel = 'Temporary worktree';
+  else if (draft.executionMode === 'persistent-worktree') workLocationLabel = 'Persistent worktree';
   else if (currentWt) workLocationLabel = worktreeName(currentWt);
 
   const startIn = (
     path: string,
     branch?: string,
-    executionMode: 'worktree' | 'local' = 'worktree',
+    executionMode: ChatExecutionMode = 'worktree',
   ) => {
     if (onChange) {
       onChange({ cwd: path, executionMode, ...(branch ? { branch } : {}) });
@@ -241,11 +243,25 @@ export function StartInBar({
             mainCheckout={mainCheckout}
             worktrees={localWorktrees.filter((w) => w.path !== repoRoot)}
             currentPath={currentWtPath}
-            createsWorktree={createsWorktree}
-            onNewWorktree={() => {
-              startIn(repoRoot, draft.branch ?? env.branch ?? undefined, 'worktree');
+            executionMode={draft.executionMode}
+            onTemporaryWorktree={() => {
+              startIn(
+                repoRoot,
+                draft.branch ?? env.defaultRef ?? env.branch ?? undefined,
+                'worktree',
+              );
+            }}
+            onPersistentWorktree={() => {
+              startIn(
+                repoRoot,
+                draft.branch ?? env.defaultRef ?? env.branch ?? undefined,
+                'persistent-worktree',
+              );
             }}
             onStartIn={startIn}
+            onOpenSettings={() => {
+              dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Worktrees' } });
+            }}
           />
 
           <Button
@@ -255,8 +271,8 @@ export function StartInBar({
             icon={<BranchGlyph className="size-icon-sm" />}
             labelClassName="max-w-36"
             shrinkable
-            title={`Branch: ${draft.branch ?? env.branch ?? 'detached'}`}
-            aria-label={`Branch: ${draft.branch ?? env.branch ?? 'detached'}`}
+            title={`Branch: ${branchLabel}`}
+            aria-label={`Branch: ${branchLabel}`}
             aria-expanded={branchOpen}
             aria-haspopup="dialog"
             onClick={() => {
@@ -265,7 +281,7 @@ export function StartInBar({
               setBranchOpen((v) => !v);
             }}
           >
-            {draft.branch ?? env.branch ?? 'detached'}
+            {branchLabel}
           </Button>
           <StartBranchMenu
             open={branchOpen}

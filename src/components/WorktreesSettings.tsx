@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { RefreshCw } from '@droidex/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import { shallowEqual, useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { reanchorSessionsForWorktreeRemoval } from '../lib/commands';
 import {
   getGitBranches,
@@ -15,13 +15,20 @@ import { activeSessionCwds } from '../lib/sessions';
 import { selectedChats } from '../features/tabs/tabStrip';
 import { toast } from '../lib/toast';
 import { utilityTerminalCwds } from '../lib/utilityPanel';
+import { cleanupActiveCwds } from '../lib/worktreeCleanupOwnership';
 import { linkedSessionsForWorktree, uniqueWorktreeRepositories } from '../lib/worktreeSettings';
 import { removeWorktreeAndReanchor } from '../lib/worktreeRemoval';
+import {
+  automaticWorktreeCleanupEnabled,
+  setAutomaticWorktreeCleanupEnabled,
+} from '../lib/worktreeCleanupPreference';
 import { workspaceName } from '../lib/workspaces';
 import type { GitActionResult, GitBranchList, GitWorktree, PullRequest } from '../types/vcs';
+import { WorktreeCleanupControls } from './WorktreeCleanupControls';
 import { WorktreeRemovalDialog } from './WorktreeRemovalDialog';
 import { WorktreeSettingsRow } from './WorktreeSettingsRow';
-import { SectionTitle } from './settingsKit';
+import { SectionTitle, SettingRow } from './settingsKit';
+import { Switch } from './Switch';
 import { Button } from './ui/Button';
 
 const VISIBLE_WORKTREE_LIMIT = 5;
@@ -109,6 +116,7 @@ async function enrichPullRequests(
 
 export function WorktreesSettings() {
   const dispatch = useStoreDispatch();
+  const store = useStoreApi();
   const state = useStoreSelector(
     (current) => ({
       sessions: current.sessions,
@@ -129,6 +137,7 @@ export function WorktreesSettings() {
   const [confirmation, setConfirmation] = useState<RemovalConfirmation | null>(null);
   const [expandedWorktrees, setExpandedWorktrees] = useState<Set<string>>(() => new Set());
   const [expandedRepositories, setExpandedRepositories] = useState<Set<string>>(() => new Set());
+  const [automaticCleanup, setAutomaticCleanup] = useState(() => automaticWorktreeCleanupEnabled());
   const loadRequest = useRef(0);
   const removalCheckRequest = useRef(0);
   const removingRef = useRef(false);
@@ -138,7 +147,10 @@ export function WorktreesSettings() {
     const requestId = ++loadRequest.current;
     setLoading(true);
     const candidates = await Promise.all(
-      state.workspaceCwds.map(async (cwd) => ({ cwd, worktrees: await getGitWorktrees(cwd) })),
+      state.workspaceCwds.map(async (cwd) => ({
+        cwd,
+        worktrees: await getGitWorktrees(cwd, { live: true }),
+      })),
     );
     const loadedRepositories = await Promise.all(
       uniqueWorktreeRepositories(candidates).map(
@@ -188,6 +200,19 @@ export function WorktreesSettings() {
       Object.fromEntries(sessions.map((session) => [session.appSessionId, session.cwd])),
     ),
   });
+  const cleanupRepositories = useMemo(
+    () =>
+      repositories.map((repository) => ({
+        root: repository.root,
+        worktrees: repository.worktrees.map((details) => details.worktree),
+      })),
+    [repositories],
+  );
+
+  const getCleanupSessionCwds = useCallback(
+    () => cleanupActiveCwds(store.getState(), cleanupRepositories),
+    [cleanupRepositories, store],
+  );
 
   const beginRemoval = async (
     repository: RepositoryWorktrees,
@@ -288,14 +313,38 @@ export function WorktreesSettings() {
           title="Worktrees"
           sub="Manage worktrees and open their linked conversations."
         />
-        <Button
-          variant="ghost"
-          icon={RefreshCw}
-          loading={loading}
-          onClick={() => void load()}
-          title="Refresh worktrees"
-          aria-label="Refresh worktrees"
-        />
+        <div className="flex shrink-0 items-center gap-2">
+          <WorktreeCleanupControls
+            repositories={cleanupRepositories}
+            getSessionCwds={getCleanupSessionCwds}
+            disabled={loading || linkedCount === 0}
+            onComplete={load}
+          />
+          <Button
+            variant="ghost"
+            icon={RefreshCw}
+            loading={loading}
+            onClick={() => void load()}
+            title="Refresh worktrees"
+            aria-label="Refresh worktrees"
+          />
+        </div>
+      </div>
+
+      <div className="mb-6 overflow-hidden rounded-xl bg-surface shadow-lg">
+        <SettingRow
+          label="Automatic cleanup"
+          description="Finished temporary worktrees are removed only when no source changes or unique commits remain. Generated dependency and build output is disposable; anything uncertain stays listed here."
+        >
+          <Switch
+            label="Automatic temporary worktree cleanup"
+            checked={automaticCleanup}
+            onChange={(enabled) => {
+              setAutomaticWorktreeCleanupEnabled(enabled);
+              setAutomaticCleanup(enabled);
+            }}
+          />
+        </SettingRow>
       </div>
 
       {linkedCount === 0 ? (

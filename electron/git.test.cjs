@@ -19,6 +19,7 @@ const {
   allowedWorktreeTarget,
   createWorktree,
   removeWorktree,
+  removeTemporaryWorktree,
   sanitizeSegment,
   worktrees,
 } = require('./gitWorktrees.cjs');
@@ -510,6 +511,10 @@ test('detached worktree creation uses the selected base without creating a branc
   assert.equal(created.path, path.join(root, '.worktrees', 'chat-client123', path.basename(root)));
   assert.equal((await git(created.path, ['rev-parse', 'HEAD'])).trim(), baseCommit);
   assert.equal((await git(created.path, ['branch', '--show-current'])).trim(), '');
+  assert.equal(
+    (await worktrees(root)).find((entry) => entry.path === created.path)?.droidexTemporary,
+    true,
+  );
 });
 
 test('detached worktree names cannot escape the default worktree directory', async () => {
@@ -832,4 +837,66 @@ test('matchRemote prefers the longest configured remote name', () => {
   assert.equal(matchRemote('origin/main', []), null);
   assert.equal(matchRemote(null, ['origin']), null);
   assert.equal(matchRemote('origin/main', null), null);
+});
+
+test('temporary removal rechecks safety and fences the actual Git spawn', async () => {
+  const root = await fsp.realpath(await makeRepo());
+  await git(root, ['commit', '--allow-empty', '-qm', 'init']);
+  await git(root, ['branch', '-M', 'main']);
+  await git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+  const created = await createWorktree(root, {
+    detached: true,
+    name: 'cleanup-fence',
+    base: 'origin/main',
+  });
+  assert.equal(created.ok, true);
+  const target = created.path;
+  let fenced = false;
+  const refused = await removeTemporaryWorktree(root, target, () => {
+    fenced = true;
+    throw new Error('Cleanup cancelled');
+  });
+  assert.equal(fenced, true);
+  assert.equal(refused.ok, false);
+  assert.equal((await fsp.stat(target)).isDirectory(), true);
+  let finishCheck;
+  let startedCheck;
+  const checking = new Promise((resolve) => {
+    startedCheck = resolve;
+  });
+  const processCheck = new Promise((resolve) => {
+    finishCheck = resolve;
+  });
+  let committed = false;
+  const processRefusal = removeTemporaryWorktree(
+    root,
+    target,
+    () => {
+      committed = true;
+    },
+    () => {
+      startedCheck();
+      return processCheck;
+    },
+  );
+  await checking;
+  assert.equal(committed, false);
+  finishCheck(false);
+  assert.equal((await processRefusal).reason, 'unsafe');
+  assert.equal(committed, false, 'process discovery must finish before admission commits');
+  assert.equal((await fsp.stat(target)).isDirectory(), true);
+  const removed = await removeTemporaryWorktree(root, target, () => {});
+  assert.equal(removed.ok, true);
+  await assert.rejects(fsp.stat(target), { code: 'ENOENT' });
+  const custom = await createWorktree(root, {
+    detached: true,
+    name: 'custom-temp',
+    base: 'origin/main',
+    location: 'custom-temp-checkout',
+  });
+  assert.equal(custom.ok, true);
+  // A successful removal would prove the fence committed outside the shape.
+  const customResult = await removeTemporaryWorktree(root, custom.path, () => {});
+  assert.equal(customResult.ok, false);
+  assert.equal(customResult.reason, 'unsafe');
 });
