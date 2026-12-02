@@ -25,6 +25,8 @@ export default function BranchMenuBody({
   busy,
   run,
   closeFromAction,
+  dirtyRef,
+  setDirtyRef,
 }: {
   cwd: string;
   env: GitEnvironment | null;
@@ -34,9 +36,10 @@ export default function BranchMenuBody({
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
   closeFromAction: () => void;
+  dirtyRef: string | null;
+  setDirtyRef: (ref: string | null) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [dirtyRef, setDirtyRef] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const fetching = useGitFetchOnOpen(true, cwd, onChanged, env?.repoRoot ?? undefined);
