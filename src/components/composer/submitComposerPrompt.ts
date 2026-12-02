@@ -12,6 +12,7 @@ import {
 import { compactSession, sendDesignPrompt, sendToChild, sendToSession } from '../../lib/commands';
 import {
   composePrompt,
+  isHarnessCommandPrompt,
   isVisualizeCommand,
   parseSlashSkillInvocation,
   promptTextWithVisualize,
@@ -246,8 +247,13 @@ export async function submitComposerPrompt({
   if (visibleTarget.kind === 'child' && !visibleTarget.canSend) return;
 
   const promptText = promptTextWithVisualize(text, visualizeSelected);
+  // A harness command is classified from the typed text before any skill
+  // expansion can strip its token: the provider's own command wins, so an
+  // invocable skill sharing the name never even expands.
   const slashSkill =
-    activeSkills.length === 0 && !isVisualizeCommand(promptText)
+    activeSkills.length === 0 &&
+    !isVisualizeCommand(promptText) &&
+    !isHarnessCommandPrompt(promptText, harnessCommands)
       ? parseSlashSkillInvocation(promptText, invocableSkills)
       : undefined;
   const displayText = slashSkill?.prompt ?? promptText;

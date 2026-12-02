@@ -77,9 +77,17 @@ export class CodexCatalog {
   }
 
   private items(): SkillInfo[] {
-    return [...CODEX_COMMANDS, ...SOURCES.flatMap((source) => this.loaded.get(source) ?? [])];
+    // `/compact` and `/review` are harness operations CodexSession dispatches
+    // before any prompt text, so a skill under either name could never run;
+    // publishing it would only shadow the built-in row with a dead one.
+    const skills = SOURCES.flatMap((source) => this.loaded.get(source) ?? []).filter(
+      (item) => item.kind !== 'skill' || !RESERVED_HARNESS_COMMANDS.has(item.name),
+    );
+    return [...CODEX_COMMANDS, ...skills];
   }
 }
+
+const RESERVED_HARNESS_COMMANDS = new Set(['compact', 'review']);
 
 // Codex exposes no command listing of its own. These two are the TUI slash
 // commands with a real app-server operation behind them — `thread/compact/start`
