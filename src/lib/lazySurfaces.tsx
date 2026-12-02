@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { UtilityTool } from './utilityPanel';
 import {
   CommandPaletteSkeleton,
@@ -123,6 +123,12 @@ export const LazyPullRequestPane = lazy(LAZY_SURFACE_LOADERS.pullRequestPane);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
 export const LazyProjectsRoute = lazy(LAZY_SURFACE_LOADERS.projects);
 export const LazyReviewPanel = lazy(LAZY_SURFACE_LOADERS.review);
+
+// Declared once at module scope: Chromium caches a rejected dynamic-import URL
+// for the document's lifetime, so a recreated lazy component would replay the
+// cached rejection, and a memoized one can be discarded mid-suspension.
+const LazySidebarSearch = lazy(LAZY_SURFACE_LOADERS.sidebarSearch);
+const LazySpecWikiModal = lazy(LAZY_SURFACE_LOADERS.specWiki);
 export const LazyBrowserFocusWorkspace = lazy(LAZY_SURFACE_LOADERS.browser);
 export const LazyTerminalWorkspace = lazy(LAZY_SURFACE_LOADERS.terminal);
 export const LazyFilesWorkspace = lazy(LAZY_SURFACE_LOADERS.files);
@@ -155,14 +161,12 @@ export function SidebarSearchLazySurface({
   onClose: () => void;
   onError: () => void;
 }) {
-  // Chromium caches a rejected dynamic-import URL for the document's lifetime,
-  // so a failed chunk can only be retried by reloading the window; the boundary
+  // A failed chunk can only be retried by reloading the window; the boundary
   // contains the failure inside this surface instead of unmounting the app.
-  const Component = useMemo(() => lazy(LAZY_SURFACE_LOADERS.sidebarSearch), []);
   return (
     <LazyBoundary fallback={null} onError={onError}>
       <Suspense fallback={<SidebarSearchLoading onClose={onClose} />}>
-        <Component />
+        <LazySidebarSearch />
       </Suspense>
     </LazyBoundary>
   );
@@ -170,11 +174,7 @@ export function SidebarSearchLazySurface({
 
 export function SpecWikiLazySurface({ open, onError }: { open: boolean; onError: () => void }) {
   // Latched so the modal stays mounted through its exit animation after close.
-  // Chromium caches a failed dynamic-import URL for the document's lifetime,
-  // so a chunk failure can only be retried by reloading the window; recreating
-  // the lazy component would replay the cached rejection.
   const [hasOpened, setHasOpened] = useState(open);
-  const Component = useMemo(() => lazy(LAZY_SURFACE_LOADERS.specWiki), []);
 
   useEffect(() => {
     if (open) setHasOpened(true);
@@ -190,7 +190,7 @@ export function SpecWikiLazySurface({ open, onError }: { open: boolean; onError:
       }}
     >
       <Suspense fallback={null}>
-        <Component />
+        <LazySpecWikiModal />
       </Suspense>
     </LazyBoundary>
   );
