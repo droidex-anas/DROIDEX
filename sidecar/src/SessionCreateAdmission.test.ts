@@ -200,3 +200,30 @@ for (const pendingRunning of [false, true]) {
     }
   });
 }
+
+test('fresh create forwards owned MCP server names to the provider', async () => {
+  const h = createHarness([], undefined, {
+    startLocalMcpServers: () =>
+      Promise.resolve({
+        servers: [],
+        configs: [],
+        ownedMcpServerNames: ['droidex-canvas'],
+      }),
+  });
+  const session = new FakeFactorySession('owned-mcp-create', {}, h.calls);
+  const provider = delegatingProvider(h, session, () => undefined);
+  const inputs: Parameters<typeof provider.create>[0][] = [];
+  h.setProvider({
+    ...provider,
+    create: (input) => {
+      inputs.push(input);
+      return provider.create(input);
+    },
+  });
+  try {
+    await h.lifecycle.create({ ...createCommand(), goal: '' });
+    assert.deepEqual(inputs[0]?.ownedMcpServerNames, ['droidex-canvas']);
+  } finally {
+    await h.lifecycle.closeAll();
+  }
+});

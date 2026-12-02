@@ -65,7 +65,7 @@ test('malformed agent config sanitizes to defaults', () => {
 });
 
 test('loadHarnessModels restores current per-harness defaults', () => {
-  const expected = {
+  const stored = {
     droid: { modelId: 'model-a', reasoning: 'low' },
     claude: { modelId: 'model-b', reasoning: 'high' },
     codex: {},
@@ -73,10 +73,10 @@ test('loadHarnessModels restores current per-harness defaults', () => {
   };
   withLocalStorageMap(
     {
-      'droid-harness-models-v1': JSON.stringify(expected),
+      'droid-harness-models-v1': JSON.stringify(stored),
     },
     () => {
-      assert.deepEqual(loadHarnessModels(), expected);
+      assert.deepEqual(loadHarnessModels(), { ...stored, opencode: {} });
     },
   );
 });

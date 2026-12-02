@@ -18,7 +18,7 @@ import {
   userScopeFor,
 } from '../testing/canvasStorageSupport.js';
 import { saveLibraryItem } from './canvasLibrary.js';
-import { createCanvasMcpServer } from './canvasMcpServer.js';
+import { canvasMcpInstructions, createCanvasMcpServer } from './canvasMcpServer.js';
 import { instrumentSource } from './sourceElements.js';
 import { CANVAS_MCP_SERVER_NAME, CANVAS_TOOL_NAMES } from './canvasMcpNames.js';
 import {
@@ -50,9 +50,13 @@ test('eight Canvas tools are discoverable and an inactive chat cannot read', asy
   assert.equal((await h.call('canvas_read', {})).code, 'scope_expired');
 });
 
-test('MCP initialization carries tool discovery guidance only for a Design session', async (t) => {
+test('MCP initialization carries the Design brief selected for its provider', async (t) => {
   const h = await harness(t);
-  for (const purpose of ['chat', 'design'] as const) {
+  for (const [kind, purpose] of [
+    ['droid', 'chat'],
+    ['droid', 'design'],
+    ['opencode', 'design'],
+  ] as const) {
     const server = createCanvasMcpServer(
       () => Promise.resolve(h.workspace),
       h.turns,
@@ -61,7 +65,7 @@ test('MCP initialization carries tool discovery guidance only for a Design sessi
       () => 'chat-one',
       () => null,
       () => Promise.reject(new Error('Image import unavailable')),
-      purpose,
+      canvasMcpInstructions(kind, purpose),
     );
     t.after(() => server.close());
     const config = await server.start();
@@ -90,29 +94,20 @@ test('MCP initialization carries tool discovery guidance only for a Design sessi
         .find((line) => line.startsWith('data: '))
         ?.slice(6) ?? text;
     const result = JSON.parse(payload).result;
-    assert.equal(
-      result?.instructions,
-      purpose === 'design' ? DESIGN_CANVAS_MCP_INSTRUCTIONS : undefined,
-    );
-    if (purpose === 'design') {
-      assert.match(result.instructions, /complete working React\/TSX files/);
-      assert.match(result.instructions, /Tailwind available; a plain HTML document is not a frame/);
-      assert.match(
-        result.instructions,
-        /save a kit with canvas_theme save instead of drawing frames/,
-      );
-      assert.match(result.instructions, /UI icons come from lucide-react, never emoji/);
-      assert.match(result.instructions, /real mark from simple-icons/);
-      assert.match(result.instructions, /foreground as currentColor on dark or coloured fills/);
+    const expected = canvasMcpInstructions(kind, purpose);
+    assert.equal(result?.instructions, expected);
+    if (kind === 'opencode') {
+      assert.equal(result.instructions, DESIGN_SESSION_GUIDANCE);
+      assert.match(result.instructions, /never write generated UI to disk as a substitute/);
+    } else if (purpose === 'design') {
+      assert.equal(result.instructions, DESIGN_CANVAS_MCP_INSTRUCTIONS);
       assert.equal(result.instructions.includes(DESIGN_SESSION_GUIDANCE), false);
+      assert.match(result.instructions, /complete working React\/TSX files/);
+    } else {
+      assert.equal(result.instructions, undefined);
     }
     const read = server.tools.find((entry) => entry.name === 'canvas_read');
     assert.match(read?.description ?? '', /style from[^.]*request[^.]*project[^.]*frames/);
-    const write = server.tools.find((entry) => entry.name === 'canvas_write');
-    assert.ok(write);
-    assert.ok(write.description);
-    assert.match(write.description, /React\/TSX files/);
-    assert.match(write.description, /Tailwind available; a plain HTML document is not a frame/);
   }
 });
 

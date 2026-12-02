@@ -130,7 +130,7 @@ session does not.
 The remaining tables support that event log:
 
 - `harness` names current and external harnesses without constraining them to
-  the three providers that can launch inside DROIDEX.
+  the provider kinds that can launch inside DROIDEX.
 - `usage_session` namespaces session identifiers by harness.
 - `usage_session_model` is a rebuildable distinct set used only for per-harness
   and per-model usage-session rankings without rescanning raw events.

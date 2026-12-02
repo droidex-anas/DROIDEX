@@ -107,7 +107,7 @@ export function SignIn({
   onSkip: () => void;
 }) {
   const label = PROVIDER_LABELS[agent];
-  const account = `${AGENT_MAKERS[agent]} account`;
+  const account = agent === 'opencode' ? 'a model provider' : `your ${AGENT_MAKERS[agent]} account`;
   const [showKey, setShowKey] = useState(false);
   // The status the last check started from: a new status object means its
   // answer arrived, so the check is over without a flag to reset.
@@ -125,8 +125,8 @@ export function SignIn({
   }, [checking]);
 
   const intro = status.canRun
-    ? `${installedPhrase(status.install)}, but it reports no sign-in. Sign in to your ${account} in Terminal, or skip this if ${label} reaches its models another way.`
-    : `${installedPhrase(status.install)}. Sign in to your ${account} in Terminal, then check here.`;
+    ? `${installedPhrase(status.install)}, but it reports no sign-in. Sign in to ${account} in Terminal, or skip this if ${label} reaches its models another way.`
+    : `${installedPhrase(status.install)}. Sign in to ${account} in Terminal, then check here.`;
 
   return (
     <div className="flex flex-col gap-3">

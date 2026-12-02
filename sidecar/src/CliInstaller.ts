@@ -1,11 +1,23 @@
-import { spawn } from 'node:child_process';
+import {
+  spawn,
+  type ChildProcessWithoutNullStreams,
+  type SpawnOptionsWithoutStdio,
+} from 'node:child_process';
 import { childEnv } from './childEnv.js';
+import { windowsCmdInvocation } from './windowsCmd.js';
 import type { InstallChannel } from '@droidex/protocol';
+
+type StreamingSpawn = (
+  command: string,
+  args: readonly string[],
+  options: Omit<SpawnOptionsWithoutStdio, 'stdio'>,
+) => ChildProcessWithoutNullStreams;
 
 export interface ShellCommand {
   command: string;
   args: string[];
   env?: NodeJS.ProcessEnv;
+  windowsVerbatimArguments?: boolean;
 }
 
 export function buildInstallCommand(channel: InstallChannel): ShellCommand {
@@ -57,8 +69,7 @@ export function streamingInvocation(
     return cmd;
   }
   return {
-    command: commandShell?.trim() ? commandShell : 'cmd.exe',
-    args: ['/d', '/s', '/c', cmd.command, ...cmd.args],
+    ...windowsCmdInvocation(cmd.command, cmd.args, commandShell),
     ...(cmd.env ? { env: cmd.env } : {}),
   };
 }
@@ -66,6 +77,7 @@ export function streamingInvocation(
 export function runStreaming(
   cmd: ShellCommand,
   onLine: (line: ProgressLine) => void,
+  spawnProcess: StreamingSpawn = spawn,
 ): Promise<number> {
   return new Promise((resolve) => {
     // Windows npm and Droid `.cmd` shims require cmd.exe. Invoke that executable
@@ -73,9 +85,10 @@ export function runStreaming(
     const invocation = streamingInvocation(cmd);
     // An installer runs npm and package lifecycle scripts, so it gets the same
     // scrubbed environment a harness does rather than the app's own.
-    const child = spawn(invocation.command, invocation.args, {
+    const child = spawnProcess(invocation.command, invocation.args, {
       shell: false,
       env: childEnv(invocation.env ?? process.env),
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     });
 
     const pump = (stream: 'stdout' | 'stderr') => (chunk: Buffer) => {

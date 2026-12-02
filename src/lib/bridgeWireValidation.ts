@@ -673,7 +673,7 @@ function isEnvironmentReport(value: unknown): boolean {
 }
 
 function isHarnessCliProvider(value: unknown): boolean {
-  return value === 'claude' || value === 'codex' || value === 'devin';
+  return value === 'claude' || value === 'codex' || value === 'devin' || value === 'opencode';
 }
 
 function isHarnessCliState(value: unknown): boolean {

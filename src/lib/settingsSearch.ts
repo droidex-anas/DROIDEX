@@ -162,6 +162,8 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'signed in',
     'connect devin',
     'devin auth login',
+    'connect opencode',
+    'opencode auth login',
   ]),
   e('Setup & updates', 'Current version', ['app version', 'installed version']),
   e('Setup & updates', 'Check for updates', ['check for updates', 'update check']),
@@ -189,6 +191,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'claude code',
     'codex',
     'devin',
+    'opencode',
     'new chat model',
   ]),
   e('Configuration', 'Tool activity', [
