@@ -1314,16 +1314,15 @@
     min-width: 100%;
   }
 
-  .review-diff-row,
-  .review-split-cell {
-    border-left: 2px solid transparent;
-  }
-
   .review-diff-add {
+    --diff-sign: var(--diff-add-fg);
+    --diff-gutter: var(--diff-add-gutter);
     background: var(--diff-add-bg);
   }
 
   .review-diff-del {
+    --diff-sign: var(--diff-del-fg);
+    --diff-gutter: var(--diff-del-gutter);
     background: var(--diff-del-bg);
   }
 
@@ -1335,20 +1334,49 @@
     border-left-color: var(--diff-del-fg);
   }
 
-  .review-diff-add .review-diff-gutter {
-    background: var(--diff-add-gutter);
-  }
-
-  .review-diff-del .review-diff-gutter {
-    background: var(--diff-del-gutter);
-  }
-
   .review-diff-gutter {
-    width: 2.5rem;
+    background: var(--diff-gutter);
   }
 
-  .review-diff-meta-gutter {
-    width: 5rem;
+  /* Plain diffs generate their unselectable line numbers and signs instead of
+     mounting three extra spans per row; reviewable diffs keep real elements
+     because the annotate control overlays the gutter. Generated content is not
+     selectable in Chromium, so no extra selection rule is needed there. */
+  .review-diff-row[data-old-line]::before,
+  .review-diff-row[data-old-line]::after,
+  .review-split-cell[data-line-number]::before {
+    flex: 0 0 40px;
+    min-width: 0;
+    padding: 0 6px;
+    background: var(--diff-gutter);
+    color: color-mix(in srgb, var(--text-muted) 60%, transparent);
+    text-align: right;
+  }
+
+  .review-diff-row[data-old-line]::before {
+    content: attr(data-old-line);
+  }
+
+  .review-diff-row[data-old-line]::after {
+    content: attr(data-new-line);
+  }
+
+  .review-split-cell[data-line-number]::before {
+    content: attr(data-line-number);
+  }
+
+  .review-diff-row [data-sign] {
+    order: 1;
+  }
+
+  :is(.review-diff-row, .review-split-cell) [data-sign]::before {
+    content: attr(data-sign);
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1rem;
+    color: var(--diff-sign);
+    text-align: center;
   }
 
   .review-diff-code {
@@ -1370,62 +1398,28 @@
      as a background-image so it layers over the add/del background-color
      instead of replacing it. */
   @media (hover: hover) {
-    .review-diff-row:hover,
-    .review-split-cell:hover {
-      background-image: linear-gradient(
-        color-mix(in srgb, var(--text) 4%, transparent),
-        color-mix(in srgb, var(--text) 4%, transparent)
-      );
+    :is(.review-diff-row, .review-split-cell):hover {
+      background-image: linear-gradient(color-mix(in srgb, var(--text) 4%, transparent) 0 100%);
     }
   }
 
   /* Centred on the old-line gutter, a square on the 4px grid like every other
      control, so the plus reads as part of the line numbers it sits over. */
   .review-diff-annotate {
-    --annotate-size: 20px;
-    position: absolute;
-    top: 50%;
-    left: calc((2.5rem - var(--annotate-size)) / 2);
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--annotate-size);
-    height: var(--annotate-size);
-    padding: 0;
-    border: 0;
-    border-radius: 6px;
-    background: var(--text);
-    color: var(--bg);
-    box-shadow: var(--shadow-sm);
-    cursor: pointer;
-    opacity: 0;
+    left: 10px;
     transform: translateY(-50%) scale(0.85);
-    pointer-events: none;
   }
 
   .review-diff-row,
   .review-split-cell {
-    position: relative;
+    border-left: 2px solid transparent;
   }
 
-  .review-diff-row:hover .review-diff-annotate,
-  .review-diff-row:focus-within .review-diff-annotate,
-  .review-split-cell:hover .review-diff-annotate,
-  .review-split-cell:focus-within .review-diff-annotate,
+  :is(.review-diff-row, .review-split-cell):is(:hover, :focus-within) .review-diff-annotate,
   .review-diff-annotate:focus-visible {
     opacity: 1;
     transform: translateY(-50%) scale(1);
     pointer-events: auto;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .review-diff-annotate {
-      transition:
-        opacity 140ms cubic-bezier(0.16, 1, 0.3, 1),
-        transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
-        background-color 120ms ease;
-    }
   }
 
   .review-diff-annotate:hover {
@@ -1439,6 +1433,13 @@
   /* Anchored note editors and cards rise into place with opacity and
      transform only; insertion never starts a layout animation. */
   @media (prefers-reduced-motion: no-preference) {
+    .review-diff-annotate {
+      transition:
+        opacity 140ms cubic-bezier(0.16, 1, 0.3, 1),
+        transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+        background-color 120ms ease;
+    }
+
     .pr-note-enter {
       animation: pr-note-in 180ms var(--ease-smooth-out) backwards;
     }
@@ -1454,19 +1455,11 @@
   /* A folded unchanged run is one quiet row. It is prose chrome inside the
      mono diff, so it uses the UI face and the caption scale. */
   .review-diff-fold {
-    display: flex;
-    align-items: center;
-    width: 100%;
     min-height: 28px;
     padding: 3px 8px 3px 88px;
-    border: 0;
     background: color-mix(in srgb, var(--surface) 78%, transparent);
-    color: var(--text-muted);
-    cursor: pointer;
-    font-family: var(--ui-font-family);
     font-size: 11px;
     line-height: 16px;
-    text-align: left;
     transition:
       background-color 120ms ease,
       color 120ms ease;
@@ -1484,7 +1477,6 @@
     padding: 4px 8px 6px 88px;
     /* Injected rows carry review UI — notes, comments, editors — which is
        prose, not code; the design system reserves mono for the diff itself. */
-    font-family: var(--ui-font-family);
   }
 
   .review-diff-review-row:empty {
@@ -1518,9 +1510,7 @@
 
     /* Narrow panes wrap instead of scrolling, so the rows are viewport-width
        again and an intrinsic width would only defeat the wrapping. */
-    /* Only content whose code wraps at this width gives up its intrinsic
-       width; inline hunks keep `white-space: pre` and stay scrollable. */
-    .review-diff-content:has(.review-diff-code) {
+    .review-diff-content {
       width: auto;
     }
 
@@ -1529,17 +1519,20 @@
       white-space: pre-wrap;
     }
 
-    .review-diff-gutter {
-      width: 2rem;
-      padding-inline: 0.25rem;
+    .review-diff-gutter,
+    .review-diff-row[data-old-line]::before,
+    .review-diff-row[data-old-line]::after,
+    .review-split-cell[data-line-number]::before {
+      flex-basis: 2rem;
+      padding: 0 4px;
     }
 
     .review-diff-annotate {
-      left: calc((2rem - var(--annotate-size)) / 2);
+      left: 6px;
     }
 
     .review-diff-meta-gutter {
-      width: 4rem;
+      flex-basis: 4rem;
     }
 
     .review-diff-fold {
