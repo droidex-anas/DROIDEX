@@ -346,13 +346,13 @@ test('the worker client recreates a failed worker before the next persistence at
 });
 
 test('a persistence timeout fails every outstanding call and recreates the worker without a caller waiting', async (t) => {
-  const { workers } = workerDatabase(t);
+  const { dbPath, workers } = workerDatabase(t);
   const watchdogs = createWatchdogScheduler();
   const hungWorker = new Worker('setInterval(() => undefined, 1_000);', { eval: true });
   workers.push(hungWorker);
   const client = new HistoryWorkerClient({
     worker: hungWorker,
-    workerFactory: responsivePersistenceWorkerFactory(workers),
+    workerFactory: persistenceWorkerFactory(dbPath, workers),
     scheduleWatchdog: watchdogs.schedule,
     cancelWatchdog: watchdogs.cancel,
   });
@@ -416,7 +416,7 @@ test('an asynchronous worker timeout lets the queue retry without a caller waiti
   workers.push(hungWorker);
   const client = new HistoryWorkerClient({
     worker: hungWorker,
-    workerFactory: responsivePersistenceWorkerFactory(workers),
+    workerFactory: persistenceWorkerFactory(dbPath, workers),
     scheduleWatchdog: watchdogs.schedule,
     cancelWatchdog: watchdogs.cancel,
   });
@@ -455,6 +455,7 @@ test('an asynchronous worker timeout lets the queue retry without a caller waiti
   assert.equal(queue.snapshot().retries, 1);
   assert.equal(workers.length, 2);
   assert.equal(watchdogs.pendingCount(), 0);
+  assert.equal(countEvents(dbPath), 1);
   await client.close();
 });
 
@@ -497,39 +498,6 @@ test('a postMessage failure does not leak an unhandled rejection', async (t) => 
   assert.deepEqual(unhandled, []);
   await client.close();
 });
-
-function responsivePersistenceWorkerFactory(workers: Worker[]): () => Worker {
-  return () => {
-    const worker = new Worker(
-      `
-        const { parentPort } = require('node:worker_threads');
-        parentPort.on('message', ({ request, replyPort }) => {
-          if (request.type === 'persist') {
-            replyPort.postMessage({
-              ok: true,
-              value: {
-                durationMs: 0,
-                eventsWritten: request.batch.events.length,
-                summariesWritten: request.batch.summaries.length,
-                childrenWritten: request.batch.children.length,
-              },
-            });
-          } else if (request.type === 'durability-barrier') {
-            replyPort.postMessage({ ok: true, value: { durable: true } });
-          } else if (request.type === 'close') {
-            replyPort.postMessage({ ok: true, value: { closed: true } });
-          } else {
-            replyPort.postMessage({ ok: false, error: { name: 'Error', message: 'Unexpected request.' } });
-          }
-          replyPort.close();
-        });
-      `,
-      { eval: true },
-    );
-    workers.push(worker);
-    return worker;
-  };
-}
 
 function persistenceWorkerFactory(dbPath: string, workers: Worker[]): () => Worker {
   return () => {
