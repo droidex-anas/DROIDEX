@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowUp, Square } from 'lucide-react';
 import { Spinner } from '@droidex/icons';
+import { Button } from '../ui/Button';
 
 export function ComposerSendButton({
   starting,
@@ -37,30 +38,30 @@ export function ComposerSendButton({
     : {};
   if (starting) {
     return (
-      <button
-        type="button"
-        disabled
+      <Button
+        variant="primary"
+        shape="round"
+        motion="opacity"
+        busy
         title="Starting turn"
         aria-label="Starting turn"
+        icon={<Spinner className="h-4 w-4 motion-safe:animate-spin-slow" />}
         {...parkedProps}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-text text-bg opacity-90"
-      >
-        <Spinner className="h-4 w-4 motion-safe:animate-spin-slow" />
-      </button>
+      />
     );
   }
   if (live && !hasContent) {
     return (
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        shape="round"
+        motion="opacity"
         onClick={onStop}
         title="Working — click to stop"
         aria-label="Stop turn"
+        icon={<Square className="h-3.5 w-3.5" fill="currentColor" strokeWidth={0} />}
         {...parkedProps}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-text text-bg transition-opacity hover:opacity-90"
-      >
-        <Square className="h-3.5 w-3.5" fill="currentColor" strokeWidth={0} />
-      </button>
+      />
     );
   }
   const setHint = (open: boolean) => () => {
@@ -116,17 +117,17 @@ export function ComposerSendButton({
           </motion.div>
         )}
       </AnimatePresence>
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        shape="round"
+        motion="opacity"
         onClick={onSend}
         disabled={disabled || (!live && !hasContent)}
         title={disabled ? title : undefined}
         aria-label={live ? (enterSteers ? 'Steer' : 'Queue prompt') : 'Send prompt'}
+        icon={<ArrowUp className="h-4 w-4" />}
         {...parkedProps}
-        className="flex h-8 w-8 items-center justify-center rounded-full bg-text text-bg transition-opacity enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        <ArrowUp className="h-4 w-4" />
-      </button>
+      />
     </div>
   );
 }

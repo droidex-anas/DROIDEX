@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ArrowUp } from '@droidex/icons';
+import { Button } from '../ui/Button';
 
 function fitToContent(el: HTMLTextAreaElement, maxHeight: number) {
   el.style.height = 'auto';
@@ -109,15 +110,16 @@ export function CompactComposer({
     <>
       {status}
       {action ?? (
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          size="sm"
+          shape="round"
+          motion="opacity"
           onClick={onSend}
           disabled={!canSend}
           aria-label={sendLabel}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-text text-bg transition-opacity enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <ArrowUp className="h-3.5 w-3.5" />
-        </button>
+          icon={<ArrowUp className="h-3.5 w-3.5" />}
+        />
       )}
     </>
   );

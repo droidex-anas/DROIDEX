@@ -45,6 +45,10 @@ interface ButtonBaseProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   labelClassName?: string;
   /** Lets the button shrink in a crowded row, truncating its label. */
   shrinkable?: boolean;
+  /** Uses opacity-only feedback for circular actions that predate the standard press motion. */
+  motion?: 'press' | 'opacity';
+  /** Work is already in flight: block repeat activation without the unavailable disabled treatment. */
+  busy?: boolean;
 }
 
 // Icon-only buttons have no visible label, so they must name themselves.
@@ -63,7 +67,10 @@ export function Button({
   icon: Icon,
   labelClassName,
   shrinkable = false,
+  motion = 'press',
+  busy = false,
   type = 'button',
+  disabled,
   className,
   children,
   ...rest
@@ -79,9 +86,14 @@ export function Button({
       aria-busy={loading || undefined}
       data-loading={loading || undefined}
       {...rest}
+      disabled={disabled === true || busy}
       className={cn(
-        'relative inline-flex select-none items-center justify-center gap-1.5 transition duration-150 ease-out',
-        'enabled:active:scale-97 enabled:active:duration-75 disabled:cursor-not-allowed disabled:opacity-40',
+        'relative inline-flex select-none items-center justify-center gap-1.5',
+        motion === 'press'
+          ? 'transition duration-150 ease-out enabled:active:scale-97 enabled:active:duration-75'
+          : 'transition-opacity',
+        disabled === true && 'disabled:cursor-not-allowed disabled:opacity-40',
+        busy && 'opacity-90',
         !shrinkable && 'shrink-0',
         shape === 'round' ? 'rounded-full' : 'rounded-md',
         iconOnly ? SIZE[size].square : SIZE[size].text,

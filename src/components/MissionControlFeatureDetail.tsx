@@ -54,13 +54,13 @@ function SpecList({ title, items }: { title: string; items: string[] }) {
   if (items.length === 0) return null;
   return (
     <div>
-      <div className="text-[11px] font-medium uppercase tracking-wider text-muted mb-1.5">
+      <div className="text-mission-meta font-medium uppercase tracking-wider text-muted mb-1.5">
         {title}
       </div>
       <ul className="space-y-1">
         {items.map((it, i) => (
-          <li key={i} className="flex gap-2 text-[13px] text-secondary leading-relaxed">
-            <span className="mt-[7px] w-1 h-1 rounded-full bg-muted shrink-0" />
+          <li key={i} className="flex gap-2 text-mission-body text-secondary leading-relaxed">
+            <span className="mt-bullet w-1 h-1 rounded-full bg-muted shrink-0" />
             <span className="break-words">{it}</span>
           </li>
         ))}
@@ -99,7 +99,7 @@ export default function FeatureFocus({
       <div className="max-w-3xl mx-auto px-8 py-6">
         <button
           onClick={onBack}
-          className="flex items-center gap-1.5 text-[12px] text-muted hover:text-primary transition-colors mb-4"
+          className="flex items-center gap-1.5 text-mission-label text-muted hover:text-primary transition-colors mb-4"
         >
           <ArrowLeft className="w-3.5 h-3.5" /> Back to chat
         </button>
@@ -107,22 +107,22 @@ export default function FeatureFocus({
         <div className="flex items-start gap-3 mb-5">
           <StatusDot status={feature.status} />
           <div className="min-w-0">
-            <h2 className="text-[16px] font-semibold text-primary leading-snug break-words">
+            <h2 className="text-mission-detail font-semibold text-primary leading-snug break-words">
               {feature.description}
             </h2>
             <div className="flex flex-wrap items-center gap-2 mt-2">
               {feature.skillName && (
                 <span
-                  className="px-1.5 py-0.5 rounded-xs text-[11px] font-medium"
+                  className="px-1.5 py-0.5 rounded-xs text-mission-meta font-medium"
                   style={{ color: ACCENT, background: accentMix(10) }}
                 >
                   [{feature.skillName}]
                 </span>
               )}
               {feature.milestone && (
-                <span className="text-[11px] text-muted">{feature.milestone}</span>
+                <span className="text-mission-meta text-muted">{feature.milestone}</span>
               )}
-              <span className="text-[11px] text-muted capitalize">
+              <span className="text-mission-meta text-muted capitalize">
                 {feature.status.replace(/_/g, ' ')}
               </span>
             </div>
@@ -131,7 +131,9 @@ export default function FeatureFocus({
 
         <div className="space-y-4 rounded-lg bg-elevated/25 p-4 mb-6">
           {noSpec ? (
-            <div className="text-[13px] text-muted">No spec details provided for this feature.</div>
+            <div className="text-mission-body text-muted">
+              No spec details provided for this feature.
+            </div>
           ) : (
             <>
               <SpecList title="Preconditions" items={feature.preconditions} />
@@ -143,17 +145,17 @@ export default function FeatureFocus({
 
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-secondary">
+            <span className="text-mission-meta font-medium uppercase tracking-wider text-secondary">
               Worker actions
             </span>
-            <span className="tabular-nums text-[11px] text-muted">{shown.length}</span>
+            <span className="tabular-nums text-mission-meta text-muted">{shown.length}</span>
           </div>
           {toolCalls.length > curated.length && (
             <button
               onClick={() => {
                 setShowAll((v) => !v);
               }}
-              className="text-[11px] text-muted hover:text-primary transition-colors"
+              className="text-mission-meta text-muted hover:text-primary transition-colors"
             >
               {showAll ? 'Show key actions' : `Reveal all (${String(toolCalls.length)})`}
             </button>
@@ -164,7 +166,7 @@ export default function FeatureFocus({
             <ActionRow key={e.id} event={e} cwd={cwd} onOpenDiff={onOpenDiff} />
           ))}
           {shown.length === 0 && (
-            <div className="py-8 text-center text-[13px] text-muted">
+            <div className="py-8 text-center text-mission-body text-muted">
               No worker activity recorded yet.
             </div>
           )}

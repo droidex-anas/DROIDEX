@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Square } from '@droidex/icons';
 import { CompactComposer } from '../composer/CompactComposer';
+import { Button } from '../ui/Button';
 
 /* The side chat's own small composer: a question, send, and stop while the
    side chat answers. A side question is short,
@@ -50,15 +51,16 @@ export function SideChatComposer({
         }
         action={
           live && onStop ? (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              shape="round"
+              motion="opacity"
               onClick={onStop}
               aria-label="Stop side chat"
               title="Stop"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-text text-bg transition-opacity hover:opacity-90"
-            >
-              <Square className="h-3 w-3" fill="currentColor" strokeWidth={0} />
-            </button>
+              icon={<Square className="h-3 w-3" fill="currentColor" strokeWidth={0} />}
+            />
           ) : undefined
         }
       />

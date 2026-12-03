@@ -157,7 +157,7 @@ function FeaturesColumn({
     >
       {milestones.map(([milestone, feats]) => (
         <div key={milestone}>
-          <span className="block px-2 mb-1 text-[11px] font-medium text-muted/70 uppercase tracking-wider">
+          <span className="block px-2 mb-1 text-mission-meta font-medium text-muted/70 uppercase tracking-wider">
             {milestone}
           </span>
           <div className="space-y-px">
@@ -175,14 +175,14 @@ function FeaturesColumn({
                   style={active ? { background: accentMix(7) } : undefined}
                 >
                   <span
-                    className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full transition-opacity"
+                    className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full transition-opacity"
                     style={{ background: ACCENT, opacity: active ? 1 : running ? 0.45 : 0 }}
                   />
-                  <span className="tabular-nums text-[11px] text-muted/70 w-4 shrink-0 text-right">
+                  <span className="tabular-nums text-mission-meta text-muted/70 w-4 shrink-0 text-right">
                     {numberOf.get(f.id)}
                   </span>
                   <span
-                    className={`min-w-0 flex-1 truncate ${big ? 'text-[13px]' : 'text-[12px]'} ${
+                    className={`min-w-0 flex-1 truncate ${big ? 'text-mission-body' : 'text-mission-label'} ${
                       completed
                         ? 'text-muted'
                         : active
@@ -193,7 +193,7 @@ function FeaturesColumn({
                     {f.skillName || f.description}
                   </span>
                   {running && !paused ? (
-                    <span className="shimmer-text text-[11px] font-medium uppercase tracking-wide shrink-0">
+                    <span className="shimmer-text text-mission-meta font-medium uppercase tracking-wide shrink-0">
                       working
                     </span>
                   ) : completed ? (
@@ -206,7 +206,7 @@ function FeaturesColumn({
         </div>
       ))}
       {features.length === 0 && (
-        <div className="px-3 py-8 text-[12px] text-muted">Planning features…</div>
+        <div className="px-3 py-8 text-mission-label text-muted">Planning features…</div>
       )}
     </div>
   );
@@ -242,10 +242,10 @@ function PanelHeader({
       className="flex items-center justify-between px-4 h-11 shrink-0 border-b border-divider"
     >
       <span className="flex items-center gap-2">
-        <span className="text-[11px] font-medium tracking-[0.09em] text-secondary uppercase">
+        <span className="text-mission-meta font-medium tracking-panel text-secondary uppercase">
           {title}
         </span>
-        {count && <span className="tabular-nums text-[11px] text-muted">{count}</span>}
+        {count && <span className="tabular-nums text-mission-meta text-muted">{count}</span>}
       </span>
       <div className="flex items-center gap-0.5">
         <button
@@ -471,12 +471,12 @@ export default function MissionControl() {
             >
               <PanelLeft className="w-4 h-4" />
             </button>
-            <span className="mt-3 text-[11px] font-medium tracking-[0.15em] text-muted uppercase [writing-mode:vertical-rl]">
+            <span className="mt-3 text-mission-meta font-medium tracking-rail text-muted uppercase vertical-rl">
               Features
             </span>
           </div>
         ) : (
-          <aside className="w-[248px] shrink-0 flex flex-col border-r border-divider bg-surface/20">
+          <aside className="w-mission-rail shrink-0 flex flex-col border-r border-divider bg-surface/20">
             <PanelHeader
               title="Features"
               count={features.length > 0 ? `${String(done)}/${String(features.length)}` : undefined}
@@ -502,18 +502,20 @@ export default function MissionControl() {
             data-electron-drag-region
             className="shrink-0 flex items-center justify-between gap-3 pr-6 pl-6 h-12 border-b border-divider"
           >
-            <h1 className="text-[14px] font-medium text-primary truncate">{mission.title}</h1>
+            <h1 className="text-mission-title font-medium text-primary truncate">
+              {mission.title}
+            </h1>
             <div className="flex items-center gap-2 shrink-0">
               {visibleIsLive ? (
                 <>
-                  <span className="shimmer-text text-[12px] font-medium leading-none">
+                  <span className="shimmer-text text-label leading-none">
                     {visibleAgentLabel} working
                   </span>
                   <button
                     onClick={() => {
                       interruptVisibleSession(mission.appSessionId, visibleChildSessionId);
                     }}
-                    className="px-2 py-1 rounded-sm text-[11px] text-muted hover:text-primary border border-divider hover:border-divider-strong transition-colors"
+                    className="px-2 py-1 rounded-sm text-mission-meta text-muted hover:text-primary border border-divider hover:border-divider-strong transition-colors"
                   >
                     Stop
                   </button>
@@ -560,7 +562,7 @@ export default function MissionControl() {
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               className="shrink-0 overflow-hidden flex flex-col border-l border-divider bg-surface/20"
             >
-              <div className="flex h-full w-[272px] flex-col">
+              <div className="flex h-full w-mission-context flex-col">
                 <PanelHeader
                   title="Context"
                   onExpand={() => {
