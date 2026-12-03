@@ -458,6 +458,12 @@ export default function ChatView({
     },
   });
   const transcript = projection.visibleTranscript;
+  const mutatedEvent =
+    live && state.transcriptMutation?.kind === 'append'
+      ? allTranscript.at(state.transcriptMutation.firstChangedIndex)
+      : undefined;
+  const streamingTextEvent =
+    mutatedEvent?.kind === 'text' && mutatedEvent.author === undefined ? mutatedEvent : undefined;
   const approvalFolds = useMemo(
     () => foldApprovalRuns(projection.feedItems, projection.rebuiltFromFeedItemIndex),
     [projection.feedItems, projection.rebuiltFromFeedItemIndex],
@@ -642,6 +648,7 @@ export default function ChatView({
             updateKind={feedUpdateKind}
             rebuiltFromItemIndex={rebuiltFromFeedItemIndex}
             pending={live}
+            streamingTextEvent={streamingTextEvent}
             {...(cwd !== undefined ? { cwd } : {})}
             onOpenDiff={openDiff}
             onOpenReviewFile={openReviewFile}

@@ -122,6 +122,7 @@ export function MessageFeed({
   events,
   items: providedItems,
   pending,
+  streamingTextEvent,
   cwd,
   onOpenDiff,
   onOpenReviewFile,
@@ -151,6 +152,9 @@ export function MessageFeed({
   events: TranscriptEvent[];
   items?: FeedItem[];
   pending: boolean;
+  // The transcript event still receiving streamed text, identified from the
+  // transcript mutation even when tool rows after it make it non-tail.
+  streamingTextEvent?: TranscriptEvent;
   cwd?: string;
   onOpenDiff?: (c: FileChange) => void;
   onOpenReviewFile?: OpenReviewFileHandler;
@@ -393,6 +397,10 @@ export function MessageFeed({
                   animateOnMount={shouldAnimateFeedRow(item, animateKeys, enteredKeys)}
                   onEnter={recordEntrance}
                   live={pending && index === lastIdx && !subagentPoll}
+                  textStreaming={
+                    (pending && index === lastIdx && !subagentPoll) ||
+                      (item.type === 'message' && item.event === streamingTextEvent)
+                  }
                   sessionLive={pending && index >= liveTurnFrom}
                   compacting={compacting && index === lastIdx}
                   cwd={cwd}

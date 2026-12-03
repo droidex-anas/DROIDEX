@@ -171,6 +171,9 @@ function ToolGroupWithCards({
 export interface FeedItemViewProps {
   item: FeedItem;
   live: boolean;
+  // The message body is still receiving streamed text, even when tool rows
+  // after it mean this is not the feed's live tail and must not draw a caret.
+  textStreaming?: boolean;
   // True while the item's owning turn is still streaming, regardless of where
   // it sits. Subagent waves need this rather than `live`: work continues after
   // the wave stops being the last item (a plan update or assistant text follows it),
@@ -245,6 +248,7 @@ const AssistantMessage = memo(function AssistantMessage({
   ts,
   streamId,
   live,
+  textStreaming = live,
   isFinalResponse,
   onFork,
   forkPointId,
@@ -259,6 +263,7 @@ const AssistantMessage = memo(function AssistantMessage({
   // never shared with another session whose tail happens to read the same.
   streamId: string;
   live: boolean;
+  textStreaming?: boolean;
   isFinalResponse?: boolean;
   onFork?: (forkPointId?: string) => void;
   forkPointId?: string;
@@ -293,7 +298,7 @@ const AssistantMessage = memo(function AssistantMessage({
           <SpokenMark />
         </div>
       )}
-      <MessageBody text={text} live={live} />
+      <MessageBody text={text} live={textStreaming} />
       {hasActions ? (
         <ResponseActions
           text={copyTextForMessage(text)}
@@ -369,6 +374,7 @@ export function feedItemPropsEqual(prev: FeedItemViewProps, next: FeedItemViewPr
   if (next.item.type === 'child_sessions') {
     return (
       prev.live === next.live &&
+      prev.textStreaming === next.textStreaming &&
       prev.sessionLive === next.sessionLive &&
       prev.agentMonitor === next.agentMonitor &&
       prev.onOpenAgent === next.onOpenAgent &&
@@ -378,6 +384,7 @@ export function feedItemPropsEqual(prev: FeedItemViewProps, next: FeedItemViewPr
   }
   return (
     prev.live === next.live &&
+    prev.textStreaming === next.textStreaming &&
     prev.sessionLive === next.sessionLive &&
     prev.compacting === next.compacting &&
     prev.liveTiming === next.liveTiming &&
@@ -401,6 +408,7 @@ export function feedItemPropsEqual(prev: FeedItemViewProps, next: FeedItemViewPr
 export const FeedItemView = memo(function FeedItemView({
   item,
   live,
+  textStreaming,
   sessionLive,
   compacting,
   cwd,
@@ -452,6 +460,7 @@ export const FeedItemView = memo(function FeedItemView({
           ts={item.event.endTs ?? item.event.ts}
           streamId={item.event.appSessionId}
           live={live}
+          textStreaming={textStreaming}
           isFinalResponse={isFinalResponse}
           isLatestReply={isLatestReply}
           {...(onFork !== undefined ? { onFork } : {})}
