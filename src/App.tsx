@@ -607,7 +607,10 @@ export default function App() {
       // without it a custom model shows as its raw id until the selector opens.
       listModels();
     };
-    const stopReconnectRefresh = bridge.onReconnected(refreshStartupData);
+    const stopReconnectRefresh = bridge.onReconnected(() => {
+      connect();
+      refreshStartupData();
+    });
     void (async () => {
       await bridge.start();
       connect();

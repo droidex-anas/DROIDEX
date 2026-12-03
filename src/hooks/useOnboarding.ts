@@ -152,6 +152,8 @@ function initializeController(): void {
   // A detect sent on a dying socket is never answered or replayed. Keep the
   // same deferral choice, but let the replacement sidecar run the probe again.
   bridge.onReconnected(() => {
+    // This probe itself refreshes auth state for the replacement runtime.
+    reDetectedForKey = true;
     scheduleControllerDetect(deferEnvDetect);
   });
 
