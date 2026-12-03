@@ -31,6 +31,8 @@ test('a closed replay session releases its slot without reusing the index', asyn
   await first.close();
 
   assert.equal(runtime.sessionByIndex(0), undefined);
+  const loaded = await runtime.loadSession(first.sessionId);
+  await loaded.close();
   const second = await runtime.createSession(options);
   assert.equal(runtime.sessionByIndex(0), undefined);
   assert.equal(runtime.sessionByIndex(1), second);

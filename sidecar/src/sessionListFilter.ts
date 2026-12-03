@@ -73,15 +73,21 @@ function groupByWorkspace(
 ): { byCwd: Map<string, SessionSummary[]>; plainChats: SessionSummary[] } {
   const byCwd = new Map<string, SessionSummary[]>();
   const plainChats: SessionSummary[] = [];
+  const canonicalByCwd = new Map<string, string>();
   for (const summary of summaries) {
     if (!summary.cwd) {
       plainChats.push(summary);
       continue;
     }
-    if (!requested.has(summary.cwd)) continue;
-    const group = byCwd.get(summary.cwd) ?? [];
+    let canonicalCwd = summary.cwd;
+    if (!requested.has(canonicalCwd)) {
+      canonicalCwd = canonicalByCwd.get(summary.cwd) ?? canonicalPath(summary.cwd);
+      canonicalByCwd.set(summary.cwd, canonicalCwd);
+    }
+    if (!requested.has(canonicalCwd)) continue;
+    const group = byCwd.get(canonicalCwd) ?? [];
     group.push(summary);
-    byCwd.set(summary.cwd, group);
+    byCwd.set(canonicalCwd, group);
   }
   return { byCwd, plainChats };
 }

@@ -202,7 +202,10 @@ export class ReplayFactoryRuntime implements FactoryRuntime {
   ): Promise<ReplayFactorySession> {
     const existing = this.sessions.find((session) => session?.sessionId === providerSessionId);
     if (existing) return Promise.resolve(existing);
-    return Promise.resolve(this.addSession(providerSessionId, handlers ?? {}, []));
+    // Temporary loads are not creates: they must not consume the scripted index.
+    return Promise.resolve(
+      new ReplayFactorySession(providerSessionId, handlers ?? {}, [], this.hooks, () => undefined),
+    );
   }
 
   readContextBreakdown(): Promise<unknown> {

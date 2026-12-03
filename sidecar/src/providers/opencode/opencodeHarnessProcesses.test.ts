@@ -35,3 +35,11 @@ test('the OpenCode control plane is hidden without hiding or sparing its user-wo
   await monitor.killSession('s1');
   assert.deepEqual(killed, [720, 710]);
 });
+
+test('the control plane is recognized when its executable path contains spaces', () => {
+  assert.equal(
+    isOpenCodeHarnessProcess('/opt/Open Code/bin/opencode serve --stdio --port 0'),
+    'self',
+  );
+  assert.equal(isOpenCodeHarnessProcess('/opt/Open Code/bin/opencode serve --port 0'), false);
+});
