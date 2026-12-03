@@ -19,6 +19,7 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
     return selected;
   });
   desktopIpc.handle('canonical-path', ({ path: target }) => {
+    if (typeof target !== 'string') throw new Error('path must be a string');
     return canonicalPath(expandHome(target));
   });
   // A Remote browser has no folder dialog for the laptop; it browses with this.

@@ -45,7 +45,11 @@ export function toolResultParts(content: unknown): ToolResultParts {
 
 function textOf(block: unknown): string {
   const text = (block as { text?: unknown } | null)?.text;
-  return typeof text === 'string' ? text : JSON.stringify(block);
+  if (typeof text === 'string') return text;
+  // JSON.stringify returns undefined for undefined at runtime even though its
+  // declared result is string.
+  const serialized = JSON.stringify(block) as string | undefined;
+  return serialized ?? '';
 }
 
 interface ImageBlock {

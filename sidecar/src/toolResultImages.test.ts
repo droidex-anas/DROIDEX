@@ -63,6 +63,16 @@ test('text results and unknown content read as before', () => {
   );
 });
 
+test('a sparse malformed text block beside a picture degrades to empty text', () => {
+  const content: unknown[] = new Array(2);
+  content[1] = { type: 'image', data: JPEG, mimeType: 'image/jpeg' };
+
+  const result = toolResultParts(content);
+
+  assert.equal(result.text, '');
+  assert.equal(result.images?.length, 1);
+});
+
 test('an image the app cannot save is one plain line, never its bytes', () => {
   const unshown = { text: 'An image this build cannot show.' };
   // Bytes that are not a picture, whatever the block calls them.
