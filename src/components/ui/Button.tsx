@@ -83,7 +83,7 @@ export function Button({
     <button
       ref={ref}
       type={type}
-      aria-busy={loading || undefined}
+      aria-busy={loading || busy || undefined}
       data-loading={loading || undefined}
       {...rest}
       disabled={disabled === true || busy}
