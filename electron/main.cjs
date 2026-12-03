@@ -98,6 +98,7 @@ const devInstance = app.isPackaged ? null : describeDevInstance();
 let quitReason = null;
 const buildMetadata = readBuildMetadata();
 const terminalManager = createTerminalManager({
+  acquireAdmission: (cwd) => sidecarSupervisor.acquireTerminalAdmission(cwd),
   defaultCwd: async () => {
     const chatCwd = path.join(app.getPath('userData'), 'chats');
     await fsp.mkdir(chatCwd, { recursive: true });

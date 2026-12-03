@@ -1517,7 +1517,8 @@ export default function PromptInput({
   const viewerSrc = viewerPath === null ? null : imageSrc(viewerPath, cwd);
   // The "Start in" repo/worktree/branch row only applies while drafting a brand
   // new chat; it renders as the top section of the composer card.
-  const showStartIn = !activeSession && !missionPreview && (!!cwd || projectDraft);
+  const showStartIn =
+    !activeSession && !missionPreview && (!!cwd || projectDraft || designComposer);
   const enterSteers = state.liveEnterBehavior === 'steer';
   let chatPlaceholder =
     placeholder ??

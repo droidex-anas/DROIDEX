@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -13,6 +13,7 @@ import { writeProviderConversation } from './testing/historyCharacterizationSupp
 import { canvasRoot, deferred, quietBuilds } from './testing/canvasStorageSupport.js';
 import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import { prepareSessionFirstTurn } from './canvas/canvasSessionCreate.js';
+import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
@@ -678,6 +679,95 @@ test('an arm failure emits a visible recoverable error and clears the published 
     const latest = sessionUpdates(h.events).at(-1);
     assert.ok(latest);
     assert.equal(latest.compactionTokenLimit, undefined);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('codex harness commands skip formatting in App and side-chat sends', async (t) => {
+  const { cwd, executable } = await providerIdentityCli(t);
+  const requestLog = path.join(cwd, 'requests.jsonl');
+  const prior = {
+    CODEX_PATH: process.env.CODEX_PATH,
+    PROVIDER_CLI_REQUEST_LOG: process.env.PROVIDER_CLI_REQUEST_LOG,
+  };
+  process.env.CODEX_PATH = executable;
+  process.env.PROVIDER_CLI_REQUEST_LOG = requestLog;
+  t.after(() => {
+    for (const [key, value] of Object.entries(prior)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const requests = (): { method?: string; params?: Record<string, unknown> }[] => {
+    try {
+      return readFileSync(requestLog, 'utf8')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { method?: string });
+    } catch {
+      return [];
+    }
+  };
+  const countRequests = (method: string) =>
+    requests().filter((request) => request.method === method).length;
+  const waitForCount = async (method: string, count: number) => {
+    const deadline = Date.now() + 10000;
+    while (countRequests(method) < count) {
+      if (Date.now() > deadline) throw new Error(`Timed out waiting for ${method}`);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const h = createSessionManagerTestContext();
+  try {
+    await h.create(chatCommand('codex-chat', { provider: 'codex', goal: 'hello', cwd }));
+    const created = h.events.find((event) => event.type === 'session.created')?.session;
+    assert.ok(created);
+    const send = (appSessionId: string, text: string, responseFormat?: 'app-followup') =>
+      h.handle({ type: 'session.send', appSessionId, text, responseFormat });
+    await send(created.appSessionId, '/compact', 'app-followup');
+    await waitForCount('thread/compact/start', 1);
+    await send(created.appSessionId, '/review', 'app-followup');
+    await waitForCount('review/start', 1);
+    assert.equal(
+      requests().some(
+        (request) =>
+          request.method === 'turn/start' && JSON.stringify(request.params).includes('/compact'),
+      ),
+      false,
+    );
+
+    await h.handle({
+      type: 'session.fork',
+      clientRef: 'side-ref',
+      appSessionId: created.appSessionId,
+      lineage: 'side',
+      title: 'Side',
+      prompt: 'context',
+    });
+    const forkedEvent = h.events.find(
+      (event) => event.type === 'session.created' && event.clientRef === 'side-ref',
+    );
+    if (forkedEvent?.type !== 'session.created') return assert.fail('expected side session');
+    const forked = forkedEvent.session;
+    await send(forked.appSessionId, '/compact');
+    await waitForCount('thread/compact/start', 2);
+    await send(forked.appSessionId, '/review');
+    await waitForCount('review/start', 2);
+    await send(created.appSessionId, 'reshape the chart', 'app-followup');
+    const deadline = Date.now() + 10000;
+    let followup: { params?: unknown } | undefined;
+    while (!followup) {
+      followup = requests().find(
+        (request) =>
+          request.method === 'turn/start' &&
+          JSON.stringify(request.params).includes('reshape the chart'),
+      );
+      if (!followup && Date.now() > deadline) throw new Error('Timed out waiting for turn/start');
+      if (!followup) await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.ok(JSON.stringify(followup.params).includes('DROIDEX App request:'));
   } finally {
     await h.dispose();
   }

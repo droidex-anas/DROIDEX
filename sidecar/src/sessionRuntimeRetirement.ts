@@ -162,6 +162,7 @@ export interface SessionRuntimeRetirementDependencies {
   hasOpenBrowser: (appSessionId: string) => boolean;
   hasPendingSettings: (appSessionId: string) => boolean;
   hasAgentProcesses: (appSessionId: string) => boolean;
+  hasOwnedProcesses: (appSessionId: string) => Promise<boolean>;
   hasLiveVoice: (appSessionId: string) => boolean;
   retire: (appSessionId: string) => Promise<void>;
   emitError: (appSessionId: string, message: string) => void;
@@ -216,6 +217,30 @@ export class SessionRuntimeRetirement {
 
   armedFor(): number | undefined {
     return this.timer.armedFor();
+  }
+
+  // Explicit cleanup may release a settled runtime before its idle budget ends,
+  // but only under the same ownership rules that protect active work.
+  async releaseIfRetirable(appSessionId: string, requireActive?: () => void): Promise<boolean> {
+    const onScreen = this.dependencies.onScreenAppSessionIds();
+    if (!onScreen) return false;
+    const live = this.dependencies
+      .liveSessions()
+      .find((session) => session.summary.appSessionId === appSessionId);
+    if (!live) return false;
+    if (!isRetirableSession(this.describe(live, onScreen, this.dependencies.now()))) return false;
+    if (await this.dependencies.hasOwnedProcesses(appSessionId)) return false;
+    requireActive?.();
+    const currentScreen = this.dependencies.onScreenAppSessionIds();
+    if (
+      this.stopped ||
+      !currentScreen ||
+      !this.dependencies.liveSessions().includes(live) ||
+      !isRetirableSession(this.describe(live, currentScreen, this.dependencies.now()))
+    )
+      return false;
+    await this.dependencies.retire(appSessionId);
+    return true;
   }
 
   // Release settled off-screen runtimes over the cap or past the idle budget.

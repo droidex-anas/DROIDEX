@@ -1,3 +1,4 @@
+import { listWorkingDirectories } from './processWorkingDirectories.js';
 import type { AgentProcess } from '@droidex/protocol';
 import {
   AgentProcessMonitor,
@@ -11,7 +12,7 @@ import { defaultCommandRunner, listProcesses, tolerantCommandRunner } from './pr
 // and never signal one of the host's own pids.
 export type AgentProcessHost = Pick<
   AgentProcessMonitorDependencies,
-  'listProcesses' | 'listListeningPorts' | 'kill'
+  'listProcesses' | 'listListeningPorts' | 'listWorkingDirectories' | 'kill'
 >;
 
 export type CreateAgentProcessMonitorOptions = Partial<AgentProcessHost> & {
@@ -35,6 +36,7 @@ export function createAgentProcessMonitor(
   return new AgentProcessMonitor({
     listProcesses:
       options.listProcesses ?? ((signal) => listProcesses(defaultCommandRunner, Date.now, signal)),
+    listWorkingDirectories: options.listWorkingDirectories ?? listWorkingDirectories,
     listListeningPorts:
       options.listListeningPorts ?? (() => listListeningPorts(tolerantCommandRunner)),
     kill:

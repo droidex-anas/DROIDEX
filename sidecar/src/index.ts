@@ -18,11 +18,13 @@ import {
   configureAutomationManager,
   type AutomationManager,
 } from './automations/AutomationManager.js';
+import { registerTerminalAdmission } from './terminalAdmission.js';
 import { SessionManager } from './SessionManager.js';
 import { startBridgeServer } from './bridgeServer.js';
 import { createDesktopBrowserChannel } from './browser/desktopBrowserChannel.js';
 import { createDesktopImageChannel } from './canvas/desktopImageChannel.js';
 import { canvasDir, droidexUserDataDir } from './droidexPaths.js';
+import { readRemovalIntents } from './worktreeRemovalIntents.js';
 import { canvasShutdownReply, shutdownCanvas, shutdownSidecar } from './shutdown.js';
 import type { ClientCommand } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
@@ -177,6 +179,36 @@ const manager = new SessionManager(
     },
   },
 );
+
+// A replaced generation may have orphaned a committed Git removal. Its
+// durable intents survive it, so admission is fenced synchronously before the
+// bridge accepts any work; reconciliation then retries each removal through
+// the fully revalidating path. Intents are retired only with their target,
+// because nothing else proves the orphaned Git process finished.
+const interruptedRemovals = new Map<string, string>();
+for (const intent of readRemovalIntents(droidexUserDataDir())) {
+  manager.blockOrphanedRemovalTarget(intent.target);
+  interruptedRemovals.set(intent.target, intent.root);
+}
+// Reconciliation repeats until nothing recoverable remains: a retry can fail
+// while the orphaned Git is still removing the tree, and only later rounds
+// observe it finished. The interval is unref'd so it never holds the process.
+const reconcileInterruptedRemovals = async (): Promise<void> => {
+  for (const [target, root] of interruptedRemovals) {
+    try {
+      if (await manager.reconcileInterruptedRemoval(target, root))
+        interruptedRemovals.delete(target);
+    } catch (error: unknown) {
+      console.error(
+        `Interrupted removal reconciliation failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+};
+void reconcileInterruptedRemovals();
+const reconciliationTimer = setInterval(() => void reconcileInterruptedRemovals(), 60_000);
+reconciliationTimer.unref();
+registerTerminalAdmission((cwd) => manager.acquireTerminalAdmission(cwd), process);
 void queueUsageSessions(manager.appSessionIds());
 
 // Declared after the manager it wraps, and reached only from its callbacks,
@@ -320,7 +352,10 @@ async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   projects?.close();
-  const forceExit = setTimeout(() => process.exit(1), 5_000);
+  // Committed git removal settles within its six-second SIGKILL deadline, and
+  // shutdown awaits it before anything else. Force-exit must outlast that or
+  // the orphaned removal loses both its kill timer and its admission fence.
+  const forceExit = setTimeout(() => process.exit(1), 8_000);
   forceExit.unref();
   try {
     // Sessions and Canvas invalidate before either cleanup is awaited.

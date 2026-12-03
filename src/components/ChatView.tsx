@@ -222,6 +222,10 @@ export default function ChatView({
   useScrolling(scrollRef, besidePane);
   const conversationListRef = useRef<ConversationListHandle>(null);
   const viewportLayoutRef = useRef<ConversationViewportLayout | null>(null);
+  const timelineMeasureRefreshRef = useRef<() => void>(() => undefined);
+  const refreshTimelineMeasurements = useCallback(() => {
+    timelineMeasureRefreshRef.current();
+  }, []);
   const activeSession = state.activeSession;
   const allTranscript = state.allTranscript;
 
@@ -661,6 +665,7 @@ export default function ChatView({
               : {})}
             onMountedRowsChange={setMountedFeedRows}
             onListResize={onListResize}
+            onRowsMeasure={refreshTimelineMeasurements}
             scrollElementRef={scrollRef}
             viewportLayoutRef={viewportLayoutRef}
             listRef={conversationListRef}
@@ -817,6 +822,7 @@ export default function ChatView({
               scrollRef={scrollRef}
               viewportLayoutRef={viewportLayoutRef}
               anchors={timelineAnchors}
+              measureRefreshRef={timelineMeasureRefreshRef}
               onJumpToAnchor={(id) => {
                 conversationListRef.current?.scrollToRow(id);
               }}

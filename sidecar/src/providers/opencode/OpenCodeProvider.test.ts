@@ -686,9 +686,7 @@ test('a launch failure falls back to the next executable candidate', async (t) =
   await writeFile(broken, '#!/bin/sh\nexec /definitely/missing/opencode\n', { mode: 0o755 });
   process.env.OPENCODE_PATH = broken;
   const previousPath = process.env.PATH;
-  process.env.PATH = [validDir, '/opt/homebrew/opt/node@22/bin', '/usr/bin', '/bin'].join(
-    delimiter,
-  );
+  process.env.PATH = [validDir, dirname(process.execPath), '/usr/bin', '/bin'].join(delimiter);
   t.after(() => {
     if (previousPath === undefined) delete process.env.PATH;
     else process.env.PATH = previousPath;

@@ -48,6 +48,8 @@ interface ConversationListProps {
   onMountedRowsChange?: (count: number) => void;
   /** The list's height changed; called within the measurement that changed it. */
   onResize?: () => void;
+  /** Mounted row measurements changed, including offset-only re-measurement. */
+  onMeasure?: () => void;
 }
 
 export function ConversationList({
@@ -61,6 +63,7 @@ export function ConversationList({
   initialScrollOffset,
   onMountedRowsChange,
   onResize,
+  onMeasure,
 }: ConversationListProps) {
   const listElRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -72,7 +75,10 @@ export function ConversationList({
   onMountedRowsChangeRef.current = onMountedRowsChange;
   const onResizeRef = useRef(onResize);
   onResizeRef.current = onResize;
+  const onMeasureRef = useRef(onMeasure);
+  onMeasureRef.current = onMeasure;
   const totalSizeRef = useRef<number | null>(null);
+  const measurementFingerprintRef = useRef('');
   // The row a piano-rail jump is settling onto, keyed so a prepend cannot
   // re-point it at the wrong row. Cleared by genuine user input, by jumping to
   // the latest output, or when the conversation no longer holds the row.
@@ -182,6 +188,14 @@ export function ConversationList({
     onChange: (instance) => {
       onMountedRowsChangeRef.current?.(instance.getVirtualIndexes().length);
       settleJumpRef.current();
+      const measurementFingerprint = instance
+        .getVirtualItems()
+        .map((row) => `${String(row.key)}:${String(row.size)}`)
+        .join('|');
+      if (measurementFingerprint !== measurementFingerprintRef.current) {
+        measurementFingerprintRef.current = measurementFingerprint;
+        onMeasureRef.current?.();
+      }
       const totalSize = instance.getTotalSize();
       if (totalSize === totalSizeRef.current) return;
       totalSizeRef.current = totalSize;

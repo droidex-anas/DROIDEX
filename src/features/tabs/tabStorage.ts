@@ -38,7 +38,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function sanitizeDraft(value: unknown): NewChatDraft | null {
   if (!isRecord(value)) return null;
   if (typeof value.cwd !== 'string') return null;
-  if (value.executionMode !== 'worktree' && value.executionMode !== 'local') return null;
+  if (
+    value.executionMode !== 'worktree' &&
+    value.executionMode !== 'persistent-worktree' &&
+    value.executionMode !== 'local'
+  ) {
+    return null;
+  }
   return {
     cwd: value.cwd,
     executionMode: value.executionMode,

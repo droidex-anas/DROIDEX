@@ -29,6 +29,9 @@ export function BranchMenu({
   const { busy, run, close, closeFromAction } = usePopoverBusyAction(() => {
     setOpen(false);
   });
+  // A checkout keeps running when the menu closes: its dirty result must greet
+  // the reopened menu, so the pending target lives in the persistent shell.
+  const [dirtyRef, setDirtyRef] = useState<string | null>(null);
 
   const current = env?.branch ?? null;
   // Detached HEAD has no branch name; show the short SHA with a commit glyph,
@@ -76,6 +79,8 @@ export function BranchMenu({
               busy={busy}
               run={run}
               closeFromAction={closeFromAction}
+              dirtyRef={dirtyRef}
+              setDirtyRef={setDirtyRef}
             />
           </Suspense>
         </LazyBoundary>

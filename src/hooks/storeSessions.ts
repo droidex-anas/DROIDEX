@@ -1,6 +1,6 @@
 import type { SessionSummary } from '@droidex/protocol';
 import { showChat, showNewChat } from '../features/tabs/tabNavigation';
-import { isChatInView, newDraft, withoutChats } from '../features/tabs/tabStrip';
+import { chatsOnScreen, isChatInView, newDraft, withoutChats } from '../features/tabs/tabStrip';
 import { withoutVoiceSession } from '../features/voice/voiceSessions';
 import { isChatHidden } from '../lib/chatMetadata';
 import { isRemoteClient } from '../lib/desktop';
@@ -221,6 +221,24 @@ function reduceSessionList(
   return goneTile?.type === 'CLOSE_TILE' ? reducer(listed, goneTile) : listed;
 }
 
+export function withInactiveTranscriptTileVisits(
+  state: AppState,
+  previous: AppState,
+  enteredView: Pick<AppState, 'mainView' | 'activeAppSessionId' | 'tabStrip'>,
+  incomingAppSessionId: string | null,
+): AppState {
+  let next = state;
+  for (const appSessionId of [...chatsOnScreen(previous)].reverse()) {
+    next = withInactiveTranscriptVisit(
+      next,
+      appSessionId,
+      incomingAppSessionId,
+      isChatInView(enteredView, appSessionId),
+    );
+  }
+  return next;
+}
+
 function reduceSetActiveSession(
   state: AppState,
   action: Extract<SessionsAction, { type: 'SET_ACTIVE_SESSION' }>,
@@ -237,13 +255,10 @@ function reduceSetActiveSession(
   if (action.id) sessionLastSeen[action.id] = now;
   const tabStrip = action.id ? showChat(state, action.id) : showNewChat(state, null);
   let next = invalidateSelectedChildOpening(releaseInactiveSelectedChild(state));
-  const outgoingAppSessionId = state.activeAppSessionId;
   const enteredView = { mainView: 'session' as const, activeAppSessionId: action.id, tabStrip };
-  // A chat left for another tile stays on screen.
-  const outgoingVisible = outgoingAppSessionId
-    ? isChatInView(enteredView, outgoingAppSessionId)
-    : false;
-  next = withInactiveTranscriptVisit(next, outgoingAppSessionId, action.id, outgoingVisible);
+  // Chats left in other tiles stay on screen; the ones the navigation hides
+  // keep their recency rather than falling behind unrelated cold sessions.
+  next = withInactiveTranscriptTileVisits(next, state, enteredView, action.id);
   const switched = {
     ...next,
     activeAppSessionId: action.id,
@@ -318,12 +333,8 @@ function reduceStartChat(
     ...(action.canvas ? { canvas: action.canvas } : {}),
   };
   const tabStrip = showNewChat(state, draftChat);
-  const outgoingAppSessionId = state.activeAppSessionId;
   const enteredView = { mainView: 'session' as const, activeAppSessionId: null, tabStrip };
-  const outgoingVisible = outgoingAppSessionId
-    ? isChatInView(enteredView, outgoingAppSessionId)
-    : false;
-  const withVisit = withInactiveTranscriptVisit(next, outgoingAppSessionId, null, outgoingVisible);
+  const withVisit = withInactiveTranscriptTileVisits(next, state, enteredView, null);
   const started = {
     ...withVisit,
     draftChat,

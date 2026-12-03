@@ -231,6 +231,11 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'remove worktree',
     'branch worktree',
   ]),
+  e('Worktrees', 'Automatic cleanup', [
+    'auto clean worktrees',
+    'temporary worktree cleanup',
+    'delete finished worktrees',
+  ]),
   e('Worktrees', 'Refresh', ['scan worktrees', 'reload worktrees']),
   e('Worktrees', 'Remove worktree', ['delete worktree', 'clean worktree']),
 

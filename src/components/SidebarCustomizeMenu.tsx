@@ -244,27 +244,36 @@ export default function SidebarCustomizeMenu({
     preferences.limit !== DEFAULT_SIDEBAR_PREFERENCES.limit;
   // Arrow keys walk the rows; Right opens a flyout and enters it, Left leaves.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const buttons = Array.from(event.currentTarget.querySelectorAll('button:not([disabled])'));
-    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const active = document.activeElement as HTMLElement | null;
+    const openFlyout = active?.closest('[role="menu"]');
+    const allButtons = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])'),
+    );
+    const buttons = openFlyout
+      ? Array.from(openFlyout.querySelectorAll<HTMLButtonElement>('button:not([disabled])'))
+      : allButtons.filter((button) => !button.closest('[role="menu"]'));
+    const current = buttons.indexOf(active as HTMLButtonElement);
     const focus = (index: number) => {
-      (buttons.at(index % buttons.length) as HTMLElement | undefined)?.focus();
+      buttons.at(index % buttons.length)?.focus();
     };
     if (event.key === 'ArrowDown') focus(current + 1);
     else if (event.key === 'ArrowUp') focus(current - 1);
     else if (event.key === 'Home') focus(0);
     else if (event.key === 'End') focus(-1);
     else if (event.key === 'ArrowLeft') {
-      const row = (document.activeElement as HTMLElement | null)?.closest('[data-submenu]');
+      const row = active?.closest('[data-submenu]');
       row?.querySelector<HTMLElement>('button')?.focus();
       closeSubmenu();
     } else if (event.key === 'ArrowRight') {
-      const row = (document.activeElement as HTMLElement | null)?.closest('[data-submenu]');
-      const id = row?.getAttribute('data-submenu') as Submenu | null;
-      if (id) {
-        setSubmenu(id);
-        requestAnimationFrame(() => {
-          row?.querySelector<HTMLElement>('[role="menu"] button')?.focus();
-        });
+      if (!openFlyout) {
+        const row = active?.closest('[data-submenu]');
+        const id = row?.getAttribute('data-submenu') as Submenu | null;
+        if (id) {
+          setSubmenu(id);
+          requestAnimationFrame(() => {
+            row?.querySelector<HTMLElement>('[role="menu"] button')?.focus();
+          });
+        }
       }
     } else return;
     event.preventDefault();
@@ -344,7 +353,9 @@ export default function SidebarCustomizeMenu({
         {customized && (
           <button
             className="rounded-xs transition-colors hover:text-primary"
+            onMouseEnter={closeSubmenu}
             onClick={() => {
+              closeSubmenu();
               onChange({
                 ...DEFAULT_SIDEBAR_PREFERENCES,
                 view: preferences.view,

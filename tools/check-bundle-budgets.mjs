@@ -228,15 +228,16 @@ import { join } from 'node:path';
 // frame and the grip must capture the pointer as soon as it is pressed. The
 // raise leaves ~4.5KB, in line with the earlier sidebar primitives.
 //
-// Raised from 1_508_000 to 1_520_000 for the project chat. Main at 8fa0d36de
-// measures 1_506_093 and this branch 1_515_240. The ~9.1KB is transcript
-// rendering a project's chat paints at first frame: the agent notice bubble
-// and its fold, the spawn card, plain project tool rows and their labels, and
-// the approval fold. Loading them lazily would flash a placeholder inside
-// feed rows. The agents panel and the project tab bar stay lazy. The raise
-// leaves ~4.8KB.
+// Raised from 1_508_000 to 1_528_000 across two first-frame features. The
+// project chat paints transcript rows at first frame (agent notice bubble and
+// fold, spawn card, plain project tool rows and labels, approval fold), and
+// worktree lifecycle cleanup paints composer start-in and worktree rows with
+// the app frame while automatic cleanup watches active workspace ownership in
+// the entry store. The scan, Git safety proof, settings pane, deletion
+// workflow, agents panel, and project tab bar stay lazy. The merged entry
+// measures 1_524_086, leaving ~3.9KB in line with the sidebar primitives.
 const BUDGETS = {
-  initialRendererJsBytes: 1_520_000,
+  initialRendererJsBytes: 1_528_000,
   initialCssBytes: 110_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,

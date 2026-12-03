@@ -25,6 +25,9 @@ function createDiagnostics(options) {
   const dsn = options.dsn || '';
   let sentry = options.sentry ?? null;
   let identityPromise = null;
+  let initializationPromise = null;
+  let initializationPromiseGeneration = -1;
+  let consentGeneration = 0;
   let isInitialized = false;
 
   // The Electron Sentry SDK is a large cold require and is only useful in
@@ -34,11 +37,25 @@ function createDiagnostics(options) {
     return sentry;
   }
 
-  async function initialize() {
-    if (!dsn || isInitialized) return isInitialized;
+  function initialize() {
+    if (!dsn) return Promise.resolve(false);
+    if (isInitialized) return Promise.resolve(true);
+    if (!initializationPromise || initializationPromiseGeneration !== consentGeneration) {
+      initializationPromiseGeneration = consentGeneration;
+      const pending = initializeSentry(initializationPromiseGeneration).finally(() => {
+        if (initializationPromise === pending) initializationPromise = null;
+      });
+      initializationPromise = pending;
+    }
+    return initializationPromise;
+  }
+
+  async function initializeSentry(generation) {
     try {
       if (!(await automaticDiagnosticsPreference()).enabled) return false;
+      if (generation !== consentGeneration) return false;
       const { userId } = await installationIdentity();
+      if (generation !== consentGeneration) return false;
       sentryClient().init({
         dsn,
         release: `droidex@${options.app.getVersion()}`,
@@ -73,24 +90,31 @@ function createDiagnostics(options) {
       enabled,
       fs: fileSystem,
     });
+    consentGeneration += 1;
     if (enabled) {
       await initialize();
       return { enabled: true };
     }
 
-    if (isInitialized && typeof sentryClient().close === 'function') {
+    const disableGeneration = consentGeneration;
+    const initializedClient = isInitialized ? sentryClient() : null;
+    isInitialized = false;
+    if (initializedClient && typeof initializedClient.close === 'function') {
       try {
-        await sentryClient().close(2_000);
+        await initializedClient.close(2_000);
       } catch (error) {
         options.logError?.('Sentry shutdown failed', error);
       }
     }
-    isInitialized = false;
-    identityPromise = null;
-    try {
-      await fileSystem.unlink(identityFilePath());
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw error;
+    // A re-enable inside the close window owns the identity now; the stale
+    // disable must not clobber its cache or delete its file.
+    if (disableGeneration === consentGeneration) {
+      identityPromise = null;
+      try {
+        await fileSystem.unlink(identityFilePath());
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error;
+      }
     }
     return { enabled: false };
   }
@@ -133,7 +157,14 @@ function createDiagnostics(options) {
   }
 
   function captureException(error, tags = {}) {
-    if (!dsn || !isInitialized) return undefined;
+    if (!dsn) return undefined;
+    if (!isInitialized) {
+      const generation = consentGeneration;
+      void initialize().then((ready) => {
+        if (ready && generation === consentGeneration) captureException(error, tags);
+      });
+      return undefined;
+    }
     return sentryClient().withScope((scope) => {
       scope.setTags(tags);
       return sentryClient().captureException(error);

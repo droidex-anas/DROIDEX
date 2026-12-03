@@ -62,7 +62,7 @@ Muted and status text are tuned in code against `active`, the surface they read 
 
 ## Type
 
-The UI uses the platform system face (`sans`: SF Pro on macOS), code uses the native mono stack (`mono`), and the wordmark uses Silkscreen (`pixel`, from Google Fonts, falling back to JetBrains Mono). Users can switch the UI face (Inter, SF Pro, Geist, Helvetica, Georgia, Mono) and the size in Appearance; the base is 14px, and the whole UI scales from it.
+The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundled JetBrains Mono (`mono`), and the wordmark uses bundled Silkscreen (`pixel`, falling back to JetBrains Mono). Users can switch the UI face (Inter, SF Pro, Geist, Helvetica, Georgia, Mono) and the size in Appearance; the base is 14px, and the whole UI scales from it.
 
 - Messages and markdown paragraphs: `prose` (14/22).
 - Rows, menu items and most labels: `body` (13/18). Button labels, row titles and selected items: `body-strong`.
@@ -138,6 +138,6 @@ The built-in DROIDEX kit in Design canvases is this system as a kit: its tokens,
 ## Not covered yet
 
 - Only the **Default** preset is here. Midnight, Ember, Ocean and the branded presets in `src/lib/theme.ts` aren't, and neither is the "focused" diff style or the translucent sidebar variant.
-- No font files. Silkscreen, Inter and JetBrains Mono are served by Google Fonts, and SF Pro and SF Mono are system faces.
+- The shell bundles Inter, JetBrains Mono and Silkscreen as WOFF2 files. Inter is the full variable face; Silkscreen covers latin, and JetBrains Mono covers latin. SF Pro and SF Mono are system faces.
 - The component guidelines were drawn from how the app styled its controls, redrawn without borders. The primitives that implement them live in `src/components/ui/`. Older surfaces still carry borders, raw values and per-component focus rings; the migration moves them onto the primitives one surface at a time, and the token ratchet (see [engineering.md](engineering.md#enforcement)) keeps the count falling.
 - Not brought in: `assets/brand/dmg-background.*` (installer art), motion as tokens (the timings live in feel.md), and the per-component Tailwind one-offs.

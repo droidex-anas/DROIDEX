@@ -3,7 +3,6 @@ import test from 'node:test';
 
 import {
   composePrompt,
-  isHarnessCommandPrompt,
   isVisualizeCommand,
   parseSlashSkillInvocation,
   promptDisplayParts,
@@ -133,20 +132,21 @@ test('only catalog harness commands suppress App follow-up formatting', () => {
     { name: 'review', aliases: ['inspect'] },
   ];
 
-  assert.equal(isHarnessCommandPrompt('/team/review src', commands), true);
-  assert.equal(isHarnessCommandPrompt('  /compact', commands), true);
-  assert.equal(isHarnessCommandPrompt('/review uncommitted', commands), true);
-  assert.equal(isHarnessCommandPrompt('/inspect uncommitted', commands), true);
-  assert.equal(isHarnessCommandPrompt('/tmp', commands), false);
-  assert.equal(isHarnessCommandPrompt('/tmp/notes.md summarise this', commands), false);
-  assert.equal(isHarnessCommandPrompt('/Users/x', commands), false);
-  assert.equal(isHarnessCommandPrompt('//y', commands), false);
-  assert.equal(isHarnessCommandPrompt('/', commands), false);
-  assert.equal(isHarnessCommandPrompt('/visualize compare timings', commands), false);
-
-  assert.equal(responseFormatForPrompt('/team/review src', true, commands), undefined);
   assert.equal(responseFormatForPrompt('/compact', true, commands), undefined);
+  assert.equal(responseFormatForPrompt('  /compact', true, commands), undefined);
+  assert.equal(responseFormatForPrompt('/team/review src', true, commands), undefined);
+  assert.equal(responseFormatForPrompt('/review uncommitted', true, commands), undefined);
+  assert.equal(responseFormatForPrompt('/inspect uncommitted', true, commands), undefined);
+
+  assert.equal(
+    responseFormatForPrompt('/tmp/notes.md summarise this', true, commands),
+    'app-followup',
+  );
   assert.equal(responseFormatForPrompt('/tmp', true, commands), 'app-followup');
+  assert.equal(responseFormatForPrompt('/Users/x', true, commands), 'app-followup');
+  assert.equal(responseFormatForPrompt('//y', true, commands), 'app-followup');
+
+  assert.equal(responseFormatForPrompt('/', true, commands), 'app-followup');
   assert.equal(responseFormatForPrompt('/visualize compare timings', true, commands), 'app-create');
 });
 

@@ -1,8 +1,10 @@
 import { useState, type RefObject } from 'react';
-import { Check, Search } from '@droidex/icons';
+import { Check, Search, Settings } from '@droidex/icons';
 import { Input } from '../ui/Field';
 import { Popover } from '../ui/Popover';
 import { WorktreeIcon } from '../icons/WorktreeIcon';
+import { GitBranchIcon } from './GithubIcons';
+import type { ChatExecutionMode } from '../../lib/chatWorkspace';
 import { worktreeName } from '../../lib/git';
 import { searchItems } from '../../lib/searchMatch';
 import { workspaceName } from '../../lib/workspaces';
@@ -30,8 +32,8 @@ export function LocalGlyph({ className }: { className?: string }) {
   );
 }
 
-// Where the composer's chat runs: a new worktree, the main checkout, or one of
-// the repository's other worktrees, which the search narrows by name.
+// Where the composer's chat runs: an automatically named worktree, the main
+// checkout, or one of the repository's other worktrees, which search narrows.
 export function StartLocationMenu({
   open,
   onClose,
@@ -39,9 +41,11 @@ export function StartLocationMenu({
   mainCheckout,
   worktrees,
   currentPath,
-  createsWorktree,
-  onNewWorktree,
+  executionMode,
+  onTemporaryWorktree,
+  onPersistentWorktree,
   onStartIn,
+  onOpenSettings,
 }: {
   open: boolean;
   onClose: () => void;
@@ -49,9 +53,11 @@ export function StartLocationMenu({
   mainCheckout: { path: string; branch?: string } | null;
   worktrees: GitWorktree[];
   currentPath: string;
-  createsWorktree: boolean;
-  onNewWorktree: () => void;
+  executionMode: ChatExecutionMode;
+  onTemporaryWorktree: () => void;
+  onPersistentWorktree: () => void;
   onStartIn: (path: string, branch: string | undefined, executionMode: 'local') => void;
+  onOpenSettings: () => void;
 }) {
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
@@ -59,8 +65,10 @@ export function StartLocationMenu({
     worktreeName(w),
     workspaceName(w.path ?? ''),
   ]);
+  const temporarySelected = executionMode === 'worktree';
+  const persistentSelected = executionMode === 'persistent-worktree';
   const onLocal =
-    !createsWorktree && !!mainCheckout && !worktrees.some((w) => w.path === currentPath);
+    executionMode === 'local' && !!mainCheckout && !worktrees.some((w) => w.path === currentPath);
 
   const close = () => {
     setQuery('');
@@ -106,20 +114,39 @@ export function StartLocationMenu({
           <>
             <button
               onClick={() => {
-                onNewWorktree();
+                onTemporaryWorktree();
                 close();
               }}
-              aria-pressed={createsWorktree}
+              aria-pressed={temporarySelected}
               className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
             >
               <WorktreeIcon className="size-icon-sm shrink-0 text-muted" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-body text-primary">New worktree</span>
+                <span className="block truncate text-body text-primary">Temporary worktree</span>
                 <span className="block truncate text-caption text-muted">
-                  Isolated checkout for this chat
+                  Auto-cleaned when no work remains
                 </span>
               </span>
-              {createsWorktree && (
+              {temporarySelected && (
+                <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
+              )}
+            </button>
+            <button
+              onClick={() => {
+                onPersistentWorktree();
+                close();
+              }}
+              aria-pressed={persistentSelected}
+              className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
+            >
+              <GitBranchIcon size={14} className="shrink-0 text-muted" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body text-primary">Persistent worktree</span>
+                <span className="block truncate text-caption text-muted">
+                  Auto-named branch; stays until you remove it
+                </span>
+              </span>
+              {persistentSelected && (
                 <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
               )}
             </button>
@@ -168,6 +195,18 @@ export function StartLocationMenu({
             )}
           </button>
         ))}
+      </div>
+      <div className="bg-bg/40 p-1.5">
+        <button
+          onClick={() => {
+            onOpenSettings();
+            close();
+          }}
+          className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary transition-colors ${ITEM_HOVER}`}
+        >
+          <Settings className="size-icon-sm shrink-0 text-muted" />
+          Worktree settings…
+        </button>
       </div>
     </Popover>
   );

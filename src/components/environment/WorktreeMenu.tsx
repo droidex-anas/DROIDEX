@@ -27,9 +27,12 @@ export function WorktreeMenu({
 }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
-  const { busy, run, close } = usePopoverBusyAction(() => {
+  const { busy, run, close, closeFromAction } = usePopoverBusyAction(() => {
     setOpen(false);
   });
+  // A removal keeps running when the menu closes, so its progress state lives
+  // here in the persistent shell rather than in the unmounting lazy body.
+  const [removing, setRemoving] = useState<string | null>(null);
   const current = worktrees.find((w) => w.isCurrent);
 
   return (
@@ -71,6 +74,9 @@ export function WorktreeMenu({
               busy={busy}
               run={run}
               close={close}
+              closeFromAction={closeFromAction}
+              removing={removing}
+              setRemoving={setRemoving}
             />
           </Suspense>
         </LazyBoundary>

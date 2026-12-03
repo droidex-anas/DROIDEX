@@ -2,24 +2,20 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Inter and Silkscreen load after first paint (src/main.tsx). These fallback
-   faces take the same space as the real ones, so the swap changes letterforms
-   without moving anything. Silkscreen: the wordmark measured 62.73px in mono
-   versus 73.55px in Silkscreen at 16px (73.55/62.73). Monospace faces share a
-   ~0.6em advance, so any local mono scales alike. Inter: fontaine's measured
-   Arial metrics. */
 @font-face {
-  font-family: 'Silkscreen Fallback';
-  src: local('Menlo'), local('Consolas'), local('Courier New');
-  size-adjust: 117.24%;
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url('./fonts/inter-variable.woff2') format('woff2');
 }
+
 @font-face {
-  font-family: 'Inter Fallback';
-  src: local('Arial'), local('ArialMT');
-  size-adjust: 107.4%;
-  ascent-override: 90.2%;
-  descent-override: 22.48%;
-  line-gap-override: 0%;
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('./fonts/silkscreen-latin-400-normal.woff2') format('woff2');
 }
 
 /* Motion tokens (transitions.dev scale). Usage decides the token, not the

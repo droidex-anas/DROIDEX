@@ -139,6 +139,8 @@ function createTerminalManager(opts) {
   const exitRetentionMs = config.exitRetentionMs ?? EXIT_RETENTION_MS;
   const defaultCwd = config.defaultCwd;
   const listChildPids = config.listChildPids || defaultListChildPids;
+  const acquireAdmission =
+    config.acquireAdmission || (async () => ({ requireCurrent() {}, release() {} }));
   // Lazy-load node-pty only when the first PTY is spawned. require()ing this
   // module must never throw if node-pty has not been added to package.json.
   const loadPty =
@@ -226,7 +228,15 @@ function createTerminalManager(opts) {
     terminals.set(id, entry);
 
     let ptyInstance;
+    let admission;
     try {
+      // Only `.worktrees`-shaped checkouts can be cleanup targets. Other
+      // terminals never overlap a removal root, so they must not depend on
+      // the sidecar being up.
+      if (cwdResult.cwd.split(/[\\/]/).includes('.worktrees'))
+        admission = await acquireAdmission(cwdResult.cwd);
+      if (entry.disposed) throw new Error('Terminal creation was cancelled.');
+      admission?.requireCurrent();
       const ptyLib = loadPty();
       ptyInstance = ptyLib.spawn(file, fileArgs, {
         name: TERM,
@@ -240,7 +250,21 @@ function createTerminalManager(opts) {
       });
     } catch (err) {
       terminals.delete(id);
+      admission?.release();
       throw err;
+    }
+
+    // node-pty's child chdirs only after fork, so right after spawn the
+    // process is not yet observable at its checkout and a cleanup scan could
+    // miss it. A live shell inside the checkout pins it anyway, so holding
+    // the lease for the process lifetime is never wrong and closes that window.
+    if (admission) {
+      let released = false;
+      entry.releaseAdmission = () => {
+        if (released) return;
+        released = true;
+        admission.release();
+      };
     }
 
     entry.pty = ptyInstance;
@@ -269,6 +293,9 @@ function createTerminalManager(opts) {
     });
 
     ptyInstance.onExit(({ exitCode, signal }) => {
+      // The lease belongs to the process, not the UI entry: even a disposed
+      // terminal's shell keeps its checkout pinned until exit is confirmed.
+      entry.releaseAdmission?.();
       if (entry.disposed) return;
       entry.exited = true;
       entry.exitCode = typeof exitCode === 'number' ? exitCode : null;

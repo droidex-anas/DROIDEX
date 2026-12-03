@@ -137,6 +137,7 @@ export function MessageFeed({
   createdWorktreePath,
   onMountedRowsChange,
   onListResize,
+  onRowsMeasure,
   scrollElementRef,
   viewportLayoutRef,
   listRef,
@@ -170,6 +171,7 @@ export function MessageFeed({
   createdWorktreePath?: string;
   onMountedRowsChange?: (count: number) => void;
   onListResize?: () => void;
+  onRowsMeasure?: () => void;
   scrollElementRef?: RefObject<HTMLElement | null>;
   viewportLayoutRef?: RefObject<ConversationViewportLayout | null>;
   listRef?: RefObject<ConversationListHandle | null>;
@@ -380,6 +382,7 @@ export function MessageFeed({
           initialScrollOffset={initialScrollOffset}
           onMountedRowsChange={onMountedRowsChange}
           onResize={onListResize}
+          onMeasure={onRowsMeasure}
         >
           {(item, index) => {
             const fork = pending || !onFork ? undefined : forkOffer(item, finalResponseState);

@@ -807,3 +807,43 @@ test('child history failures preserve the retry cursor and settle only that chil
   });
   assert.equal(next.sessionRestore.m1, undefined);
 });
+
+test('a failed child older-history load releases the inactive child window it had pinned', () => {
+  const transcript = Array.from({ length: 900 }, (_, index) =>
+    childEv('child-1', `child-${index}`, index),
+  );
+  const seeded = {
+    ...initialState,
+    transcripts: { m1: transcript },
+    childSessions: {
+      m1: { 'child-1': childSummary('m1', 'child-1', { status: 'completed', modelId: 'model-1' }) },
+    },
+    childHistory: {
+      m1: {
+        'child-1': {
+          status: 'paged',
+          loadedCount: transcript.length,
+          hasMore: true,
+          isLoaded: true,
+          isLoadingOlder: true,
+          olderCursor: 'child-older',
+          isViewportPinned: true,
+        },
+      },
+    },
+  } as unknown as AppState;
+
+  const next = reducer(seeded, {
+    type: 'SESSION_HISTORY_FAILED',
+    appSessionId: 'm1',
+    childSessionId: 'child-1',
+    message: 'history unavailable',
+  });
+
+  assert.ok(
+    next.transcripts.m1.filter((event) => event.sourceSessionId === 'child-1').length <
+      transcript.length,
+  );
+  assert.equal(next.childHistory.m1['child-1'].isLoaded, false);
+  assert.equal(next.childHistory.m1['child-1'].isLoadingOlder, false);
+});

@@ -15,9 +15,6 @@ import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-600.css';
 import './index.css';
 
-const OPTIONAL_DISPLAY_FONTS_URL =
-  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Silkscreen:wght@400&display=swap';
-
 if (window.droidex) void initializeRendererDiagnostics();
 
 // Perf phase 0 instrumentation: long-task tracking plus a console-accessible
@@ -44,21 +41,6 @@ createRoot(root).render(
       </VoiceProvider>
     </StoreProvider>
   </StrictMode>,
-);
-
-// Inter and Silkscreen are personality fonts, not first-paint requirements:
-// JetBrains Mono is bundled locally above, and these arrive only after load.
-window.addEventListener(
-  'load',
-  () => {
-    window.setTimeout(() => {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = OPTIONAL_DISPLAY_FONTS_URL;
-      document.head.append(link);
-    }, 0);
-  },
-  { once: true },
 );
 
 // Anonymous installation counting, loaded after the first render so neither the

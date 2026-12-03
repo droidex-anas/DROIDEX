@@ -22,6 +22,7 @@ export const REMOTE_DESKTOP_METHODS = [
   'gitEnvironment',
   'gitBranches',
   'gitWorktrees',
+  'gitWorktreeCleanupSafety',
   'gitDiffStat',
   'gitDiffFiles',
   'gitFileDiff',

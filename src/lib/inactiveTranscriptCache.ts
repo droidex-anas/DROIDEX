@@ -107,6 +107,12 @@ export function enforceInactiveTranscriptCache<S extends InactiveTranscriptCache
       retainedCost + estimatedCost <= INACTIVE_TRANSCRIPT_CACHE_MAX_COST;
     if (!fitsCache) {
       next = releaseEvictedTranscript(next, appSessionId);
+      const remainingTranscript = next.transcripts[appSessionId] ?? [];
+      if (remainingTranscript.length > 0) {
+        retainedEvents += remainingTranscript.length;
+        retainedCost +=
+          next.transcriptRetainedCost[appSessionId] ?? estimateTranscriptCost(remainingTranscript);
+      }
       continue;
     }
     retainedSessions += 1;

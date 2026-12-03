@@ -10,9 +10,9 @@ import type {
 import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import { AUTO_DESIGN_SYSTEM_REF } from './canvas/designSystems.js';
 import { canvasRoot, quietBuilds } from './testing/canvasStorageSupport.js';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test from 'node:test';
 import { ReasoningEffort } from '@factory/droid-sdk';
 
@@ -150,6 +150,7 @@ test('extra provider roots reach retirement visibility and recovery, and ignore 
   const killed: number[] = [];
   const monitor = new AgentProcessMonitor({
     listProcesses: async () => table,
+    listWorkingDirectories: async () => new Map(),
     listListeningPorts: async () => new Map(),
     kill: (pid) => {
       killed.push(pid);
@@ -446,6 +447,158 @@ test('an eager resume and immediate send share one provider load', async () => {
   await sending;
   assert.deepEqual(provider.prompts, ['send while warming']);
   assert.equal(harness.runtime.loadCalls.length, 1);
+});
+
+test('pending resumes prevent cleanup without holding unrelated opens', async () => {
+  const h = createHarness([{ ...summary('pending', 'provider'), cwd: '/repo/wt' }]);
+  queueLoad(h, 'provider');
+  let releaseLimit: (limit: number) => void = () => undefined;
+  h.setCompactionLimit(
+    () =>
+      new Promise<number>((resolve) => {
+        releaseLimit = resolve;
+      }),
+  );
+  const resume = h.lifecycle.resume('pending');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(
+    h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {}),
+    undefined,
+  );
+  const unrelated = h.lifecycle.reserveWorktreeRemoval('/other', () => {});
+  assert.ok(unrelated);
+  unrelated.release();
+  releaseLimit(800);
+  await resume;
+});
+
+test('orphaned removal targets refuse opens and terminals but never removal retries', async () => {
+  const h = createHarness();
+  h.lifecycle.blockOrphanedRemovalTarget('/repo/wt');
+  queueCreate(h, 'blocked-create');
+  assert.equal(await h.lifecycle.create({ ...createCommand(), cwd: '/repo/wt/nested' }), undefined);
+  assert.equal(h.runtime.createCalls.length, 0);
+  assert.equal(h.lifecycle.acquireTerminalAdmission('/repo/wt'), undefined);
+  // The retrying removal itself must still be able to reserve the checkout.
+  const retry = h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {});
+  assert.ok(retry);
+  retry.commit();
+  retry.release();
+  queueCreate(h, 'unrelated-create');
+  await h.lifecycle.create({ ...createCommand(), cwd: '/other' });
+  assert.equal(h.runtime.createCalls.length, 1, 'unrelated checkouts stay open');
+  h.lifecycle.clearOrphanedRemovalTarget('/repo/wt');
+  assert.ok(h.lifecycle.acquireTerminalAdmission('/repo/wt'));
+  queueCreate(h, 'cleared-create');
+  await h.lifecycle.create({ ...createCommand(), cwd: '/repo/wt' });
+  assert.equal(h.runtime.createCalls.length, 2);
+});
+
+test('worktree cleanup skips pending opens and yields checking ownership to new opens', async () => {
+  const h = createHarness();
+  queueCreate(h, 'first-create');
+  let releaseLimit: (limit: number) => void = () => undefined;
+  h.setCompactionLimit(
+    () =>
+      new Promise<number>((resolve) => {
+        releaseLimit = resolve;
+      }),
+  );
+  const first = h.lifecycle.create({ ...createCommand(), cwd: '/repo/wt' });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(
+    h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {}),
+    undefined,
+  );
+  let cancelled = false;
+  const other = h.lifecycle.reserveWorktreeRemoval('/other', () => {
+    cancelled = true;
+  });
+  assert.ok(other, 'unrelated pending opens do not prevent cleanup');
+  other.release();
+  releaseLimit(800);
+  await first;
+  h.setCompactionLimit(() => Promise.resolve(800));
+  const reservation = h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {
+    cancelled = true;
+    reservation?.release();
+  });
+  assert.ok(reservation);
+  queueCreate(h, 'second-create');
+  await h.lifecycle.create({ ...createCommand(), cwd: '/repo/wt/nested' });
+  assert.equal(cancelled, true);
+  assert.equal(h.runtime.createCalls.length, 2);
+});
+
+test('only opens in the deleting checkout are rejected until Git settles', async () => {
+  const h = createHarness([{ ...summary('resume', 'resume-provider'), cwd: '/repo/wt' }]);
+  const reservation = h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {});
+  assert.ok(reservation);
+  reservation.commit();
+  queueLoad(h, 'resume-provider');
+  assert.equal(await h.lifecycle.resume('resume'), undefined);
+  queueCreate(h, 'unrelated');
+  await h.lifecycle.create({ ...createCommand(), cwd: '/other' });
+  assert.equal(h.runtime.loadCalls.length, 0);
+  reservation.release();
+  await h.lifecycle.resume('resume');
+  assert.equal(h.runtime.loadCalls.length, 1);
+});
+
+test('committed removal rejects create and resume through filesystem aliases', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'worktree-admission-'));
+  const checkout = join(directory, 'Checkout');
+  const alias = join(directory, 'alias');
+  await mkdir(checkout);
+  await symlink(checkout, alias);
+  const h = createHarness([{ ...summary('aliased', 'provider'), cwd: alias }]);
+  const reservation = h.lifecycle.reserveWorktreeRemoval(checkout, () => {});
+  assert.ok(reservation);
+  reservation.commit();
+  try {
+    queueCreate(h, 'unexpected');
+    queueLoad(h, 'provider');
+    await h.lifecycle.create({ ...createCommand(), cwd: join(alias, 'missing-child') });
+    assert.equal(await h.lifecycle.resume('aliased'), undefined);
+    assert.equal(h.runtime.createCalls.length, 0);
+    assert.equal(h.runtime.loadCalls.length, 0);
+    // Exercise case aliases only on filesystems that actually support them.
+    if (await stat(join(directory, 'checkout')).catch(() => null)) {
+      await h.lifecycle.create({ ...createCommand(), cwd: join(directory, 'checkout') });
+      assert.equal(h.runtime.createCalls.length, 0);
+    }
+    await rm(checkout, { recursive: true });
+    await h.lifecycle.create({ ...createCommand(), cwd: alias });
+    assert.equal(
+      h.runtime.createCalls.length,
+      0,
+      'a dangling alias still belongs to committed removal',
+    );
+  } finally {
+    reservation.release();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('foreign-owned temporary worktrees refuse create and resume', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'worktree-foreign-'));
+  const checkout = join(base, '.worktrees', 'task-name', basename(base));
+  const gitdir = join(base, '.git', 'worktrees', 'task-name');
+  await mkdir(checkout, { recursive: true });
+  await mkdir(gitdir, { recursive: true });
+  await writeFile(join(checkout, '.git'), `gitdir: ${gitdir}\n`);
+  await writeFile(join(gitdir, 'droidex-temporary'), '11111111-2222-3333-4444-555555555555\n');
+  const h = createHarness([{ ...summary('foreign-session', 'foreign-provider'), cwd: checkout }]);
+  try {
+    queueCreate(h, 'unexpected');
+    queueLoad(h, 'foreign-provider');
+    await h.lifecycle.create({ ...createCommand(), cwd: join(checkout, 'src') });
+    assert.equal(h.runtime.createCalls.length, 0);
+    assert.equal(await h.lifecycle.resume('foreign-session'), undefined);
+    assert.equal(h.runtime.loadCalls.length, 0);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
 });
 
 test('failed lazy resume emits only the original load error', async () => {
