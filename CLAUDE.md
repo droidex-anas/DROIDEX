@@ -21,11 +21,11 @@ doing real review work instead of Claude usage doing everything.
 | GPT-6.2 Sol | Codex `task --model gpt-6.2-sol` | **every review and bug hunt**, adversarial review, root-cause hunts, planning risky changes; also parallel implementation of backend, sidecar, test and tooling slices | `xhigh` for reviews and bug hunts; `high` for implementation |
 | GPT-6 Astra | Codex `task --model gpt-6-astra` | a second opinion only | `xhigh` |
 
-GPT-6.2 Sol replaces earlier Sol models for this work. It reviews close to Astra's
-level and costs far less than either, so it is the default reviewer. Do not use
-earlier Sol models. Use Astra only when the user asks for it, or when a 6.2 Sol finding and your own
-reading of the code disagree and a third view is worth paying for. Never select
-any `*-fast` variant.
+GPT-6.2 Sol replaces earlier Sol models for this work. Its reviews are close to
+Astra's level at far lower cost, so it is the default reviewer. Do not use earlier
+Sol models. Use Astra only when the user asks for it, or when a 6.2 Sol finding
+and your own reading of the code disagree and a third view is worth paying for.
+Never select any `*-fast` variant.
 
 ### Who writes the code
 
