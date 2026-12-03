@@ -1,3 +1,11 @@
+// A terminal or launcher can close its end of these pipes while the app keeps
+// running. Logging is best-effort there; other stdio errors still surface.
+for (const output of [process.stdout, process.stderr]) {
+  output.on('error', (error) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
+}
+
 const {
   app,
   BrowserWindow,
