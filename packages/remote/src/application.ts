@@ -54,7 +54,6 @@ export const REMOTE_DESKTOP_METHODS = [
   'setAutomaticDiagnostics',
   'getUsageAnalytics',
   'setUsageAnalytics',
-  'getApiKey',
   'setApiKey',
   'terminalCreate',
   'terminalResize',

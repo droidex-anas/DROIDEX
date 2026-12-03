@@ -23,7 +23,6 @@ function createDesktopApi({ invoke, on }) {
     readPendingNotificationSession: () => invoke('notification-read-pending'),
     ackNotificationActivate: (appSessionId) =>
       invoke('notification-activate-ack', { appSessionId }),
-    getApiKey: () => invoke('get-api-key'),
     setApiKey: (key) => invoke('set-api-key', { key }),
     listFiles: (dir) => invoke('list-files', { dir }),
     getPerformanceMetrics: () => invoke('get-performance-metrics'),

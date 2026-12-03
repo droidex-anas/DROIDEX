@@ -463,7 +463,7 @@ export class FakeFactoryRuntime implements FactoryRuntime {
   constructor(private readonly calls: RecordedCall[]) {}
 
   connect(apiKey?: string): void {
-    if (apiKey) this.apiKey = apiKey;
+    if (apiKey !== undefined) this.apiKey = apiKey;
     this.calls.push({ target: 'runtime', method: 'connect', args: [apiKey] });
   }
 

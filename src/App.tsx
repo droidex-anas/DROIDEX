@@ -29,7 +29,7 @@ import {
   updateCli,
 } from './lib/commands';
 import { isEmbedded } from './lib/embed';
-import { getApiKey, isRemoteClient, terminalHasChildren } from './lib/desktop';
+import { isRemoteClient, terminalHasChildren } from './lib/desktop';
 import { hasNativeBrowser } from './lib/nativeBrowser';
 import { BrowserHost } from './components/browser/BrowserHost';
 import { answerSidebarRequest } from './lib/sidebarRequests';
@@ -607,11 +607,8 @@ export default function App() {
     };
     const stopReconnectRefresh = bridge.onReconnected(refreshStartupData);
     void (async () => {
-      // Bridge info and the saved API key are independent IPCs; fetch them
-      // together so the connect command reaches the sidecar one round-trip
-      // sooner. Queued commands flush in order once the socket opens.
-      const [, key] = await Promise.all([bridge.start(), getApiKey()]);
-      connect(key ?? '');
+      await bridge.start();
+      connect();
       refreshStartupData();
     })();
     return stopReconnectRefresh;

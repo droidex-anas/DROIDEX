@@ -27,7 +27,9 @@ import { canvasShutdownReply, shutdownCanvas, shutdownSidecar } from './shutdown
 import type { ClientCommand } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { UsageWorkerClient } from './usage/UsageWorkerClient.js';
+import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
 
+const initialFactoryApiKey = await requestFactoryApiKey();
 const REQUESTED_PORT = bridgePort(process.env.BRIDGE_PORT ?? '0');
 const TOKEN = requiredSecret('BRIDGE_TOKEN');
 const CANVAS_ASSET_SECRET = requiredSecret('CANVAS_ASSET_SECRET');
@@ -134,6 +136,7 @@ const manager = new SessionManager(
     server.broadcast(event);
   },
   {
+    initialFactoryApiKey: initialFactoryApiKey ?? undefined,
     canvasTurns,
     canvasWorkspace: () => canvasReady,
     canvasCapture: (canvasId, ref, signal, image) =>

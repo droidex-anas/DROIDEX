@@ -48,6 +48,7 @@ function harness(children, extras = {}) {
       return child;
     },
     ...('onUnexpectedExit' in extras ? { onUnexpectedExit: extras.onUnexpectedExit } : {}),
+    ...('readFactoryApiKey' in extras ? { readFactoryApiKey: extras.readFactoryApiKey } : {}),
     ...('maxRestarts' in extras ? { maxRestarts: extras.maxRestarts } : {}),
     ...('restartWindowMs' in extras ? { restartWindowMs: extras.restartWindowMs } : {}),
     ...('restartBackoffMs' in extras ? { restartBackoffMs: extras.restartBackoffMs } : {}),
@@ -130,6 +131,68 @@ test('the Canvas runtime is passed only when the app owns one', async (t) => {
     child.stdout.write('SIDECAR_READY 43123\n');
     await started;
   }
+});
+
+test('each sidecar run is answered with the current Factory API key', async () => {
+  let key = 'first-key';
+  const firstChild = fakeChild();
+  const secondChild = fakeChild();
+  const firstAnswers = [];
+  const secondAnswers = [];
+  firstChild.connected = true;
+  secondChild.connected = true;
+  firstChild.send = (message) => firstAnswers.push(message);
+  secondChild.send = (message) => secondAnswers.push(message);
+  const { supervisor, flushScheduled } = harness([firstChild, secondChild], {
+    readFactoryApiKey: () => key,
+  });
+
+  const firstStart = supervisor.start();
+  firstChild.emit('message', { type: 'factoryApiKey.request' });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(firstAnswers, [{ type: 'factoryApiKey.response', apiKey: 'first-key' }]);
+  firstChild.stdout.write('SIDECAR_READY 43001\n');
+  await firstStart;
+
+  key = 'replacement-key';
+  firstChild.emit('exit', 1, null);
+  flushScheduled();
+  secondChild.emit('message', { type: 'factoryApiKey.request' });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(secondAnswers, [{ type: 'factoryApiKey.response', apiKey: 'replacement-key' }]);
+  secondChild.stdout.write('SIDECAR_READY 43002\n');
+  assert.equal((await supervisor.getBridgeInfo()).port, 43002);
+});
+
+test('a secure-store read failure answers no key and does not fail startup', async () => {
+  const child = fakeChild();
+  const answers = [];
+  const stderr = new PassThrough();
+  let diagnostics = '';
+  stderr.on('data', (chunk) => {
+    diagnostics += String(chunk);
+  });
+  child.connected = true;
+  child.send = (message) => answers.push(message);
+  const { supervisor } = harness([child], {
+    readFactoryApiKey: () => {
+      throw new Error('decrypt failed');
+    },
+    stderr,
+  });
+
+  const started = supervisor.start();
+  child.emit('message', { type: 'factoryApiKey.request' });
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(answers, [{ type: 'factoryApiKey.response', apiKey: null }]);
+  assert.match(diagnostics, /could not be read; continuing without it/);
+  assert.doesNotMatch(diagnostics, /decrypt failed/);
+  child.stdout.write('SIDECAR_READY 43001\n');
+  assert.equal((await started).port, 43001);
 });
 
 test('sidecar startup rejects when the child exits before ready', async () => {

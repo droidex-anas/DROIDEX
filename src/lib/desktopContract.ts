@@ -317,7 +317,6 @@ export interface DroidexApi {
   onNotificationActivate: (handler: (payload: { appSessionId: string }) => void) => () => void;
   readPendingNotificationSession: () => Promise<{ appSessionId: string } | null>;
   ackNotificationActivate: (appSessionId: string) => Promise<{ ok: boolean }>;
-  getApiKey: () => Promise<string | null>;
   setApiKey: (key: string) => Promise<void>;
   listFiles: (dir: string) => Promise<string[]>;
   getPerformanceMetrics: () => Promise<DesktopPerformanceMetrics>;

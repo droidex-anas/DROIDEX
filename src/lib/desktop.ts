@@ -242,12 +242,6 @@ export async function ackNotificationActivate(appSessionId: string): Promise<voi
   }
 }
 
-export async function getApiKey(): Promise<string | null> {
-  const api = desktopApi();
-  if (!api) return null;
-  return api.getApiKey();
-}
-
 export async function setApiKey(key: string): Promise<void> {
   const api = desktopApi();
   if (!api) return;

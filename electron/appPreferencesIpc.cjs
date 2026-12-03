@@ -1,6 +1,6 @@
 const { app } = require('electron');
 const { setAppIcon } = require('./appIcon.cjs');
-const { getApiKey, setApiKey } = require('./apiKeyStore.cjs');
+const { setApiKey } = require('./apiKeyStore.cjs');
 const { getOnboarding, setOnboarding } = require('./onboardingStore.cjs');
 const { openExternal } = require('./externalLinks.cjs');
 const {
@@ -16,9 +16,6 @@ function registerAppPreferencesIpc({
 }) {
   desktopIpc.handle('app-version', () => {
     return app.getVersion();
-  });
-  desktopIpc.handle('get-api-key', () => {
-    return getApiKey();
   });
   desktopIpc.handle('set-api-key', ({ key }) => {
     return setApiKey(key);

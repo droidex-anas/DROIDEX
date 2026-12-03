@@ -174,9 +174,9 @@ function initializeController(): void {
     switch (ev.type) {
       case 'runtime.updated':
         publishControllerState({ runtime: ev.status });
-        // App restores a saved API key via connect() after the initial
-        // detect; connect only emits runtime.updated, so re-detect once to
-        // refresh auth state instead of leaving the user shown as signed out.
+        // The sidecar owns the saved key before startup; connect only emits
+        // runtime.updated, so re-detect once to refresh auth state instead of
+        // leaving the user shown as signed out.
         // Gated on onboarding readiness so a runtime.updated that lands
         // before getOnboarding resolves cannot fire an immediate probe that
         // the mount effect then duplicates with a deferred one.
