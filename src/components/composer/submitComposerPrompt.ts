@@ -12,6 +12,7 @@ import {
 import { compactSession, sendDesignPrompt, sendToChild, sendToSession } from '../../lib/commands';
 import {
   composePrompt,
+  isHarnessCommandPrompt,
   isVisualizeCommand,
   parseSlashSkillInvocation,
   promptTextWithVisualize,
@@ -73,6 +74,7 @@ interface ComposerPromptSubmission {
   runtimeReady: boolean;
   hasAppContext: boolean;
   provider: ProviderKind;
+  harnessCommands: readonly Pick<SkillInfo, 'name' | 'aliases'>[];
   draft: {
     input: string;
     visualizeSelected: boolean;
@@ -118,6 +120,7 @@ export async function submitComposerPrompt({
   runtimeReady,
   hasAppContext,
   provider,
+  harnessCommands,
   draft,
   attachments,
   references,
@@ -244,12 +247,17 @@ export async function submitComposerPrompt({
   if (visibleTarget.kind === 'child' && !visibleTarget.canSend) return;
 
   const promptText = promptTextWithVisualize(text, visualizeSelected);
+  // A harness command is classified from the typed text before any skill
+  // expansion can strip its token: the provider's own command wins, so an
+  // invocable skill sharing the name never even expands.
   const slashSkill =
-    activeSkills.length === 0 && !isVisualizeCommand(promptText)
+    activeSkills.length === 0 &&
+    !isVisualizeCommand(promptText) &&
+    !isHarnessCommandPrompt(promptText, harnessCommands)
       ? parseSlashSkillInvocation(promptText, invocableSkills)
       : undefined;
   const displayText = slashSkill?.prompt ?? promptText;
-  const responseFormat = responseFormatForPrompt(displayText, hasAppContext);
+  const responseFormat = responseFormatForPrompt(displayText, hasAppContext, harnessCommands);
   const skillNames = slashSkill ? [slashSkill.skillName] : activeSkills.map((skill) => skill.name);
   // What the harness takes as structured items travels beside the prompt, so
   // it must not also be written into the prompt's words.

@@ -38,6 +38,21 @@ const canvasId = 'export-canvas';
 const ref = { designId: 'hey', revisionId: 'revision-1' };
 const defaultKit = { id: 'droidex', version: 1, mode: 'light' } as const;
 
+/** The smallest valid kit: export staging and path behavior do not depend on a built-in kit's content. */
+async function saveTinyKit() {
+  return await saveDesignSystem(
+    {
+      id: 'export-tiny',
+      name: 'Export tiny',
+      cover: null,
+      sections: [],
+      files: { 'index.tsx': 'export {};\n' },
+      examples: {},
+    },
+    { mutationId: 'export-tiny-kit', baseVersion: null, savedBy: { actor: 'user' } },
+  );
+}
+
 /** An image as a canvas or the kit store keeps it: the bytes and the record beside them. */
 async function ownImage(owner: string, image: Buffer): Promise<string> {
   const assetId = createHash('sha256').update(image).digest('hex');
@@ -172,7 +187,7 @@ test('exports the exact revision, referenced image, and complete pinned kit', as
 
 test('a collision leaves the existing file byte-identical', async (t) => {
   const { root, destination } = await profile(t);
-  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, defaultKit);
+  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, await saveTinyKit());
   const existing = Buffer.from([0, 255, 1, 2]);
   await writeFile(join(destination, 'README.md'), existing);
 
@@ -187,7 +202,7 @@ test('a collision leaves the existing file byte-identical', async (t) => {
 
 test('a failed later write leaves no partial export and can be retried', async (t) => {
   const { root, destination } = await profile(t);
-  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, defaultKit);
+  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, await saveTinyKit());
   const probe = await open(join(destination, 'probe'), 'w');
   const fileHandle = Object.getPrototypeOf(probe) as { writeFile: typeof probe.writeFile };
   const originalWrite = fileHandle.writeFile;
@@ -224,7 +239,7 @@ test('a failed later write leaves no partial export and can be retried', async (
 
 test('an aborted export removes its staging directory', async (t) => {
   const { root, destination } = await profile(t);
-  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, defaultKit);
+  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, await saveTinyKit());
   const probe = await open(join(destination, 'probe'), 'w');
   const fileHandle = Object.getPrototypeOf(probe) as { writeFile: typeof probe.writeFile };
   const originalWrite = fileHandle.writeFile;
@@ -259,7 +274,7 @@ test('an aborted export removes its staging directory', async (t) => {
 
 test('the renderer bridge token cannot invoke host-only export', async (t) => {
   const { root, destination } = await profile(t);
-  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, defaultKit);
+  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, await saveTinyKit());
   const bridge = startBridgeServer({
     requestedPort: 0,
     token: 'renderer-token',
@@ -353,7 +368,7 @@ test('an export to project writes a new folder inside the chat project and never
   // A revision that cannot be read makes no folder in the project.
   assert.equal((await exportTo('project-chat', 'design/hey')).status, 400);
   assert.deepEqual(await readdir(project), []);
-  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, defaultKit);
+  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, await saveTinyKit());
   const written = await exportTo('project-chat', 'design/hey');
   assert.equal(written.status, 200);
   assert.ok((await fileSet(join(project, 'design/hey'))).includes('src/main.tsx'));
@@ -383,7 +398,7 @@ test('an export to project writes a new folder inside the chat project and never
 
 test('a project folder whose parent becomes a link mid-export writes nothing outside and publishes nothing', async (t) => {
   const { root } = await profile(t);
-  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, defaultKit);
+  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, await saveTinyKit());
   const project = join(root, 'project');
   await mkdir(project);
   const outside = join(root, 'outside');
@@ -411,7 +426,7 @@ test('a project folder whose parent becomes a link mid-export writes nothing out
 
 test('closing the chat for good stops its export to project before anything is published', async (t) => {
   const { root } = await profile(t);
-  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, defaultKit);
+  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, await saveTinyKit());
   const project = join(root, 'project');
   await mkdir(project);
   const exports = new ProjectExports();
@@ -436,7 +451,7 @@ test('closing the chat for good stops its export to project before anything is p
 });
 test('refuses linked destination paths and escaping revision paths', async (t) => {
   const { root, destination } = await profile(t);
-  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, defaultKit);
+  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, await saveTinyKit());
   const outside = join(root, 'outside');
   await mkdir(outside);
   await symlink(outside, join(destination, 'src'));
@@ -659,7 +674,7 @@ import { clsx } from 'cl\\u0073x';
 const { Slot } = require('@radix-ui/react-slot');
 const icons = import('@radix-ui/react-icons');
 export default function Hey() { return <Slot className={twMerge(clsx('p-2'))}>{String(icons)}</Slot>; }`;
-  await saveRevision(root, { 'main.tsx': source }, defaultKit);
+  await saveRevision(root, { 'main.tsx': source }, await saveTinyKit());
 
   await exportCanvasSource(canvasId, ref, destination);
   const manifest = JSON.parse(await readFile(join(destination, 'package.json'), 'utf8')) as {

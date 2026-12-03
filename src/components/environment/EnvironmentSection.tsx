@@ -1,8 +1,8 @@
 import { Folder } from 'lucide-react';
+import { WorktreeMenu } from './WorktreeMenu';
 import { Row } from '../ui/Row';
 import { DiffStat } from './DiffStat';
 import { BranchMenu } from './BranchMenu';
-import { WorktreeMenu } from './WorktreeMenu';
 import { GitActionsBar } from './GitActionsBar';
 import { GithubSetupCard } from './GithubSetupCard';
 import { openCodebase } from '../EditorOpenMenu';

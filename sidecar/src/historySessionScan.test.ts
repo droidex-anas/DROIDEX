@@ -13,12 +13,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import type { ServerEvent, SessionSummary, TranscriptEvent } from '@droidex/protocol';
+import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { SessionEventFlow } from './SessionEventFlow.js';
-import { SessionTimeline } from './SessionTimeline.js';
 import type { ProviderSession, ProviderVoiceEvent } from './providers/session.js';
 import { providerSessionJsonl } from './testing/providerSessionFixtures.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
+import { createSessionTimelineHarness } from './testing/sessionTimelineHarness.js';
 import { reconciledHistorySessions } from './testing/historyCharacterizationSupport.js';
 
 const originalHome = process.env.HOME;
@@ -328,14 +328,10 @@ test('a transcript DROIDEX writes for a non-Droid session is enumerated and repl
     ],
   );
 
-  const emitted: ServerEvent[] = [];
-  const timeline = new SessionTimeline({
-    registry: { resolveSummary: () => summary, getLive: () => undefined },
-    history: { recordEvent: () => undefined },
-    getChildSessions: () => [],
-    emit: (event) => emitted.push(event),
-    emitError: (error) => assert.fail(error.message),
+  const { emitted, errors, timeline } = createSessionTimelineHarness({
+    resolveSummary: () => summary,
     streamingCoalesceMs: 0,
+    useProductionLoaders: true,
   });
   timeline.useTranscript(appSessionId, transcript);
   const flow = new SessionEventFlow({
@@ -385,6 +381,7 @@ test('a transcript DROIDEX writes for a non-Droid session is enumerated and repl
         childProviderSessionIds: [`provider-${childSessionId}`],
         role: childSessionId === 'child-a' ? 'worker' : 'validator',
       });
+      assert.deepEqual(errors, []);
       const page = emitted.at(-1);
       assert.equal(page?.type, 'session.history');
       if (page?.type !== 'session.history') assert.fail('Expected child history');

@@ -346,6 +346,9 @@ export class FakeFactorySession implements FactorySession {
 
   readonly listSkills: FactorySession['listSkills'] = () => unsupportedSessionMethod('listSkills');
 
+  readonly listCommands: FactorySession['listCommands'] = () =>
+    unsupportedSessionMethod('listCommands');
+
   listMcpServers(): ReturnType<FactorySession['listMcpServers']> {
     this.calls.push({ target: 'provider', method: 'listMcpServers', args: [this.sessionId] });
     return Promise.resolve(this.nextMcpServers);

@@ -8,7 +8,14 @@ const { installContextMenu } = require('./contextMenu.cjs');
 const { createRendererOomRecovery, isRendererMemoryExit } = require('./rendererOomRecovery.cjs');
 const { openExternal } = require('./externalLinks.cjs');
 
+const WINDOW_REVEAL_FALLBACK_MS = 1_500;
+
 let mainWindow = null;
+// The first paint is gated behind ready-to-show. A focus request or a
+// confirmed quit landing inside that gate must not show the window early.
+let revealPending = false;
+let focusOnReveal = false;
+let revealFallbackTimer = null;
 
 function getMainWindow() {
   return mainWindow;
@@ -27,10 +34,23 @@ function assertMainRenderer(event) {
 function focusMainWindow() {
   // Never creates one: `openMainWindow` owns that, behind the preview session.
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (revealPending) {
+    focusOnReveal = true;
+    return;
+  }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
   if (process.platform === 'darwin' && app.dock) app.dock.bounce('informational');
+}
+
+// A confirmed quit hides every window; a reveal still waiting for
+// ready-to-show must never pop one back up while the sidecar drains.
+function cancelMainWindowReveal() {
+  revealPending = false;
+  focusOnReveal = false;
+  clearTimeout(revealFallbackTimer);
+  revealFallbackTimer = null;
 }
 
 function isWindowUsable(window) {
@@ -70,6 +90,7 @@ function createMainWindowController({
       titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
       // Centres the 14px buttons on the renderer's 36px top row.
       trafficLightPosition: { x: 14, y: 11 },
+      show: false,
       webPreferences: {
         preload: path.join(__dirname, 'preload.cjs'),
         contextIsolation: true,
@@ -96,6 +117,25 @@ function createMainWindowController({
       logError: (message) => console.error('[context-menu] %s', message),
     });
 
+    const createdWindow = mainWindow;
+    revealPending = true;
+    focusOnReveal = false;
+    clearTimeout(revealFallbackTimer);
+    revealFallbackTimer = setTimeout(revealMainWindow, WINDOW_REVEAL_FALLBACK_MS);
+    revealFallbackTimer.unref?.();
+    function revealMainWindow() {
+      if (!revealPending || createdWindow.isDestroyed()) return;
+      revealPending = false;
+      clearTimeout(revealFallbackTimer);
+      revealFallbackTimer = null;
+      if (!createdWindow.isVisible()) createdWindow.show();
+      if (focusOnReveal) {
+        focusOnReveal = false;
+        createdWindow.focus();
+      }
+    }
+    createdWindow.once('ready-to-show', revealMainWindow);
+
     if (devStartUrl) mainWindow.loadURL(devStartUrl);
     else mainWindow.loadFile(rendererFile);
 
@@ -112,6 +152,7 @@ function createMainWindowController({
     });
 
     mainWindow.on('closed', () => {
+      cancelMainWindowReveal();
       rendererOomRecovery.cancel();
       githubVcs.cancelSetup();
       cleanupClosedWindow();
@@ -183,4 +224,5 @@ module.exports = {
   assertMainRenderer,
   focusMainWindow,
   isWindowUsable,
+  cancelMainWindowReveal,
 };

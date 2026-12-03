@@ -1,7 +1,7 @@
 import { getSidecarStatus, onSidecarStatus } from './desktop';
 import type { SidecarLifecycle, SidecarSupervisorSnapshot } from './desktopContract';
 
-export type TransportHealth = 'connected' | 'disconnected';
+export type TransportHealth = 'connecting' | 'connected' | 'disconnected';
 
 export interface RuntimeHealthSnapshot {
   lifecycle: SidecarLifecycle;
@@ -22,7 +22,9 @@ let supervisor: SidecarSupervisorSnapshot = {
   lastHeartbeatAt: null,
   restartCount: 0,
 };
-let transport: TransportHealth = 'disconnected';
+// Starts 'connecting': the bridge always opens its first attempt with the
+// renderer, and a pre-first-connect 'disconnected' means that attempt failed.
+let transport: TransportHealth = 'connecting';
 let hasConnectedTransport = false;
 let subscribed = false;
 let receivedSupervisorStatus = false;
@@ -114,7 +116,7 @@ export function resetRuntimeHealthForTests(): void {
     lastHeartbeatAt: null,
     restartCount: 0,
   };
-  transport = 'disconnected';
+  transport = 'connecting';
   hasConnectedTransport = false;
   subscribed = false;
   receivedSupervisorStatus = false;

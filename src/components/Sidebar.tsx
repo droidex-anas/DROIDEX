@@ -1,6 +1,6 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
 import { dismissSidebarCard, loadSidebarCardSeen } from '../lib/sidebarCards';
@@ -35,7 +35,7 @@ import { sessionModelDisplay } from '../features/providers/sessionModelDisplay';
 import { useForkChat } from '../hooks/useForkChat';
 import { SessionContextMenu } from './SessionContextMenu';
 import { SessionRow } from './SidebarSessionRow';
-import { sessionIsLive, sessionIsUnread } from '../lib/sessions';
+import { sameSessionsExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
 import { isSideChat } from '../lib/sideChats';
 import { prKind } from '../lib/github';
 import { sessionAttention } from '../lib/sessionAttention';
@@ -47,6 +47,51 @@ import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
 
+function selectSidebarState(current: AppState) {
+  return {
+    activeAppSessionId: current.activeAppSessionId,
+    // A chat's own map of running agents, not the child sessions themselves:
+    // this one is rewritten only when an agent starts or stops.
+    agentsWorkingByParent: current.agentsWorkingByParent,
+    chatMetadata: current.chatMetadata,
+    draftChat: current.draftChat,
+    earlierSessionsByCwd: current.earlierSessionsByCwd,
+    mainView: current.mainView,
+    models: current.models,
+    providerStatuses: current.providerStatuses,
+    pendingPermissions: current.pendingPermissions,
+    pendingQuestions: current.pendingQuestions,
+    sessionLastSeen: current.sessionLastSeen,
+    sessionOrder: current.sessionOrder,
+    sessions: current.sessions,
+  };
+}
+
+type SidebarState = ReturnType<typeof selectSidebarState>;
+
+// Token/context telemetry rewrites session objects on every streaming frame,
+// but none of those readings appears in the sidebar. Compare each summary
+// display-wise so a background fleet cannot re-sort and re-render the list
+// once per frame; updatedAt, streaming state, titles, modes and workspace
+// fields still invalidate normally.
+function equalSidebarState(previous: SidebarState, next: SidebarState): boolean {
+  return (
+    previous.activeAppSessionId === next.activeAppSessionId &&
+    Object.is(previous.agentsWorkingByParent, next.agentsWorkingByParent) &&
+    Object.is(previous.chatMetadata, next.chatMetadata) &&
+    Object.is(previous.draftChat, next.draftChat) &&
+    Object.is(previous.earlierSessionsByCwd, next.earlierSessionsByCwd) &&
+    previous.mainView === next.mainView &&
+    Object.is(previous.models, next.models) &&
+    Object.is(previous.providerStatuses, next.providerStatuses) &&
+    Object.is(previous.pendingPermissions, next.pendingPermissions) &&
+    Object.is(previous.pendingQuestions, next.pendingQuestions) &&
+    Object.is(previous.sessionLastSeen, next.sessionLastSeen) &&
+    Object.is(previous.sessionOrder, next.sessionOrder) &&
+    sameSessionsExceptTelemetry(previous.sessions, next.sessions)
+  );
+}
+
 export default function Sidebar({
   workspaceScopes,
   onShowEarlierSessions,
@@ -55,26 +100,7 @@ export default function Sidebar({
   onShowEarlierSessions: (executionCwds: readonly string[]) => void;
 }) {
   const dispatch = useStoreDispatch();
-  const state = useStoreSelector(
-    (current) => ({
-      activeAppSessionId: current.activeAppSessionId,
-      // A chat's own map of running agents, not the child sessions themselves:
-      // this one is rewritten only when an agent starts or stops.
-      agentsWorkingByParent: current.agentsWorkingByParent,
-      chatMetadata: current.chatMetadata,
-      draftChat: current.draftChat,
-      earlierSessionsByCwd: current.earlierSessionsByCwd,
-      mainView: current.mainView,
-      models: current.models,
-      providerStatuses: current.providerStatuses,
-      pendingPermissions: current.pendingPermissions,
-      pendingQuestions: current.pendingQuestions,
-      sessionLastSeen: current.sessionLastSeen,
-      sessionOrder: current.sessionOrder,
-      sessions: current.sessions,
-    }),
-    shallowEqual,
-  );
+  const state = useStoreSelector(selectSidebarState, equalSidebarState);
   const activeSession = state.activeAppSessionId ? state.sessions[state.activeAppSessionId] : null;
   const searchShortcut = useStoreSelector((current) => current.shortcutBindings.openSearch);
   // The unread-only filter (Codex-style bell toggle) belongs to the sidebar,

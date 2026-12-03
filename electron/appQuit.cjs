@@ -11,6 +11,7 @@ function installAppQuit({
   getMainWindow,
   openMainWindow,
   keepsSidecarWithoutWindows,
+  hideWindows,
   closeServices,
   logError,
 }) {
@@ -48,6 +49,7 @@ function installAppQuit({
       await openMainWindow();
       return;
     }
+    hideWindows();
     // A Dock click while the sidecar stops opens a window that starts a new one.
     do {
       await sidecar.stop();

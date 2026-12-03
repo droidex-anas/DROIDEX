@@ -58,6 +58,30 @@ export function turnInput(prompt: string, mentions: ProviderMention[] = []) {
   ];
 }
 
+// The two TUI slash commands backed by a real app-server operation. Codex
+// does not resolve slash text in a prompt, so the session routes the exact
+// invocation to the operation instead; anything else stays model input.
+export type HarnessCommand = { kind: 'compact' } | { kind: 'review'; instructions?: string };
+
+export function harnessCommand(prompt: string): HarnessCommand | undefined {
+  const text = prompt.trim();
+  if (text === '/compact') return { kind: 'compact' };
+  if (text === '/review') return { kind: 'review' };
+  if (text.startsWith('/review ')) return { kind: 'review', instructions: text.slice(8).trim() };
+  return undefined;
+}
+
+// Bare `/review` takes the target the TUI's popup leads with; inline words are
+// custom instructions, exactly as the TUI dispatches them.
+export function reviewStartParams(threadId: string, instructions?: string) {
+  return {
+    threadId,
+    target: instructions
+      ? { type: 'custom' as const, instructions }
+      : { type: 'uncommittedChanges' as const },
+  };
+}
+
 // One turn's output and delivery acknowledgements, filled by notification
 // handlers and drained by the streaming turn. Events outside a turn have no
 // transcript to land in and are dropped.

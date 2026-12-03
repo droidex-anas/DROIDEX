@@ -111,7 +111,7 @@ import {
   loadCompactionTokenLimitPerModel,
 } from '../lib/compactionSettings';
 import { sanitizeForLog } from '../lib/sensitiveLogRedaction';
-import { sessionIsLive } from '../lib/sessions';
+import { sameSessionsExceptTelemetry, sessionIsLive } from '../lib/sessions';
 import { noteStoreCommitted, discardPendingBridgeEvent } from '../lib/rendererPerf';
 import {
   addSessionNote,
@@ -143,13 +143,14 @@ import { settleSideChatStart, type SideChatPanel } from '../lib/sideChats';
 import type { FileChange } from '../lib/diff';
 import type { ImagePasteQuality } from '../lib/images';
 import { estimateTranscriptCost, VIEWPORT_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
+import { enforceInactiveTranscriptCache } from '../lib/inactiveTranscriptCache';
 import {
   appendTranscriptEvent,
   applyMemoryPressureRelease,
   releaseSessionTranscriptWindow,
 } from '../lib/transcriptStoreMemory';
 import { type TranscriptMutation } from '../lib/transcriptMutation';
-import { reduceSessions } from './storeSessions';
+import { reduceSessions, withInactiveTranscriptTileVisits } from './storeSessions';
 import { closeLiveChat, withTilesSeen } from './storeSessionNavigation';
 import { withoutKey } from '../lib/records';
 import { reduceSessionChildren } from './storeSessionChildren';
@@ -246,6 +247,9 @@ export interface AppState {
   // Primary transcript viewport state. Normal eviction is allowed only after
   // the viewport is bottom-pinned; scrolled-up reading stays resident.
   transcriptViewportPinned: Partial<Record<string, boolean>>;
+  // Most-recently inactive first. This is cache eviction order only; unread
+  // state stays owned by sessionLastSeen.
+  inactiveTranscriptOrder: string[];
   progress: Record<string, ProgressEntry[]>;
   childSessions: Record<string, Record<string, ChildSessionInfo>>;
   agentsWorkingByParent: Partial<Record<string, true>>;
@@ -294,6 +298,9 @@ export interface AppState {
   // UI flags
   rightPanelOpen: boolean;
   utilityPanels: Record<string, UtilityPanelState>;
+  // Ephemeral full-row utility expansion; stored here because transcript
+  // visibility depends on whether an expanded browser covers a floating side chat.
+  expandedUtilityPaneAppSessionId: string | null;
   // The canvas each chat is attached to, as the sidecar last reported it. A
   // missing entry means nobody has asked yet. The manifest owns the attachment,
   // so this is only what keeps a reopened Canvas pane from blinking through its
@@ -579,6 +586,7 @@ export type Action =
   | { type: 'SET_ACTIVE_SESSION'; id: string | null }
   | { type: 'MARK_ALL_SESSIONS_READ'; seenAt: number }
   | UtilityPanelsAction
+  | { type: 'SET_UTILITY_PANE_EXPANDED'; appSessionId: string | null }
   | { type: 'SET_CANVAS_ATTACHMENT'; appSessionId: string; canvasId: string | null }
   // The design bootstrap finished with this chat, either way; it must not run again.
   | { type: 'CANVAS_CHAT_SETTLED'; appSessionId: string }
@@ -701,6 +709,7 @@ export const initialState: AppState = {
       }
     : {},
   transcriptViewportPinned: {},
+  inactiveTranscriptOrder: [],
   progress: {},
   childSessions: {},
   agentsWorkingByParent: {},
@@ -722,6 +731,7 @@ export const initialState: AppState = {
   agentProcesses: {},
   rightPanelOpen: persistedUiState.rightPanelOpen ?? true,
   utilityPanels: persistedUiState.utilityPanels ?? {},
+  expandedUtilityPaneAppSessionId: null,
   canvasAttachments: {},
   canvasChatRequests: {},
   chatModeAppSessionId: null,
@@ -1229,8 +1239,12 @@ function reduceAction(state: AppState, action: Action): AppState {
     case 'SESSION_HISTORY_FAILED':
       return reduceSessionHistoryFailed(state, action);
 
-    case 'SESSION_HISTORY':
-      return reduceSessionHistory(state, action);
+    case 'SESSION_HISTORY': {
+      const restored = reduceSessionHistory(state, action);
+      return enforceInactiveTranscriptCache(restored, (appSessionId) =>
+        isChatInView(restored, appSessionId),
+      );
+    }
 
     case 'MARK_ALL_SESSIONS_READ': {
       const sessionLastSeen = { ...state.sessionLastSeen };
@@ -1247,6 +1261,11 @@ function reduceAction(state: AppState, action: Action): AppState {
       }
       return changed ? { ...state, sessionLastSeen } : state;
     }
+
+    case 'SET_UTILITY_PANE_EXPANDED':
+      return state.expandedUtilityPaneAppSessionId === action.appSessionId
+        ? state
+        : { ...state, expandedUtilityPaneAppSessionId: action.appSessionId };
 
     case 'SET_RIGHT_PANEL':
     case 'OPEN_UTILITY_TOOL':
@@ -1414,7 +1433,26 @@ function reduceAction(state: AppState, action: Action): AppState {
       const composes =
         action.type === 'CLOSE_TILE' ? withComposeTileClosed(state, action.tileId) : null;
       const entered: AppState = { ...state, ...composes, tabStrip };
-      const navigated = navigation ? reducer(entered, navigation) : entered;
+      const navigatesChat =
+        navigation?.type === 'SET_ACTIVE_SESSION' || navigation?.type === 'START_CHAT';
+      const staysInSession = navigation === null && state.mainView === 'session';
+      let navigationSessionId: string | null = null;
+      if (navigation?.type === 'SET_ACTIVE_SESSION') navigationSessionId = navigation.id;
+      else if (staysInSession) navigationSessionId = state.activeAppSessionId;
+      const withVisits =
+        navigatesChat || staysInSession
+          ? withInactiveTranscriptTileVisits(
+              entered,
+              state,
+              {
+                mainView: 'session',
+                activeAppSessionId: navigationSessionId,
+                tabStrip,
+              },
+              navigationSessionId,
+            )
+          : entered;
+      const navigated = navigation ? reducer(withVisits, navigation) : withVisits;
       return withTilesSeen({ ...navigated, tabStrip }, Date.now());
     }
 
@@ -1588,6 +1626,21 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
+// Usage and context readings rewrite the sessions map on streaming frames,
+// but they are not a session-list change worth snapshotting. Keep the input
+// reference stable across telemetry-only commits so the debounced snapshot
+// scheduler does not clear and restart its write timer once per frame.
+function useSnapshotSessions(sessions: AppState['sessions']): AppState['sessions'] {
+  const snapshotRef = useRef(sessions);
+  const snapshot = sameSessionsExceptTelemetry(snapshotRef.current, sessions)
+    ? snapshotRef.current
+    : sessions;
+  useLayoutEffect(() => {
+    snapshotRef.current = snapshot;
+  }, [snapshot]);
+  return snapshot;
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, reduceDispatch] = useReducer(reducer, initialState);
   const stateRef = useRef(state);
@@ -1641,13 +1694,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // effect depends on the derived active transcript so background sessions'
   // transcript updates do not retrigger it.
   const [snapshotScheduler] = useState(() => createSnapshotScheduler(400));
+  const snapshotSessions = useSnapshotSessions(state.sessions);
   const activeTranscriptEvents = state.activeAppSessionId
     ? state.transcripts[state.activeAppSessionId]
     : undefined;
   useEffect(() => {
     const activeId = state.activeAppSessionId;
     snapshotScheduler.push({
-      sessions: state.sessions,
+      sessions: snapshotSessions,
       sessionOrder: state.sessionOrder,
       listConfirmedSessionIds: state.listConfirmedSessionIds,
       activeTranscript:
@@ -1657,7 +1711,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, [
     snapshotScheduler,
-    state.sessions,
+    snapshotSessions,
     state.sessionOrder,
     state.listConfirmedSessionIds,
     state.activeAppSessionId,

@@ -177,11 +177,10 @@ export default {
         // to the system face so macOS switches SF Pro Text/Display optically.
         sans: ['var(--ui-font-family)'],
         pixel: ['Silkscreen', '"JetBrains Mono"', 'monospace'],
-        // Native mono stack first: the JetBrains Mono webfont is fetched from
-        // Google Fonts, so offline/packaged sessions would otherwise fall all
-        // the way to Chromium's default `monospace` (Courier), which is what
-        // made diff counts and gutters look off. ui-monospace resolves to
-        // SF Mono on macOS, matching what dev tools render.
+        // Native mono stack first: ui-monospace resolves to SF Mono on macOS,
+        // matching what dev tools render; the bundled JetBrains Mono webfont
+        // stays ahead only of Chromium's default `monospace` (Courier), which
+        // is what made diff counts and gutters look off.
         mono: [
           'ui-monospace',
           'SFMono-Regular',

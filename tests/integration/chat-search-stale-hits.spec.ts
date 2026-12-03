@@ -87,6 +87,14 @@ test('query changes discard content hits immediately without blocking title matc
   await page.goto(process.env.DROIDEX_TEST_URL || '/');
   await page.getByRole('button', { name: 'Search chats, messages, and PRs', exact: true }).click();
   const input = page.getByRole('textbox', { name: 'Search chats, messages, and PRs' });
+  // SidebarSearch is a lazily imported surface, and resolving its chunk commits
+  // through timer-driven machinery that the paused clock freezes. Advance the
+  // clock until the input mounts; the pause is still what makes the timestamps
+  // and the search debounce below deterministic. Verified: with the clock
+  // merely installed (never paused) no advancement is needed.
+  for (let step = 0; step < 50 && (await input.count()) === 0; step += 1) {
+    await page.clock.runFor(100);
+  }
   await input.fill('alpha');
   await page.clock.runFor(250);
   await expect.poll(() => searches.length).toBe(1);

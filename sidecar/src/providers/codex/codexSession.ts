@@ -42,7 +42,13 @@ import { CodexChildThreads } from './codexChildThreads.js';
 import { threadItem } from './codexItems.js';
 import { SessionAutonomy } from '../sessionAutonomy.js';
 import { CodexVoice } from './codexVoice.js';
-import { TurnStream, turnInput, turnStartParams } from './codexTurn.js';
+import {
+  harnessCommand,
+  reviewStartParams,
+  TurnStream,
+  turnInput,
+  turnStartParams,
+} from './codexTurn.js';
 
 export interface CodexSessionInput {
   // DROIDEX's own identity for the session. Codex mints its thread id itself,
@@ -344,18 +350,13 @@ export class CodexSession implements ProviderSession {
       this.turnStarted = new Promise<void>((resolve) => {
         this.resolveTurnStarted = resolve;
       });
-      const started = await this.client.request<{ turn: CodexTurn }>(
-        'turn/start',
-        turnStartParams(threadId, prompt, mentions, {
-          autonomy: this.turnAutonomy,
-          model: this.model,
-          ...(this.threadModel ? { threadModel: this.threadModel } : {}),
-        }),
-      );
+      const startedTurnId = await this.startTurn(threadId, prompt, mentions);
       // Process death retains the stream's original failure and echoed deliveries.
       if (this.isClosed) yield* turn.drain();
       this.permissions.requireOpen();
-      this.adoptTurn(started.turn.id);
+      // A fast turn can settle on its notifications before its start answers;
+      // re-adopting its id here would resurrect it as a stale turn.
+      if (startedTurnId && this.turn === turn) this.adoptTurn(startedTurnId);
       // Only a turn that started can carry them; one that Codex refused would
       // have dropped them with it.
       if (this.heldNotices.length > 0) turn.push(this.heldNotices.splice(0));
@@ -374,6 +375,37 @@ export class CodexSession implements ProviderSession {
       }
       this.pendingInterrupt = false;
     }
+  }
+
+  // Codex resolves no slash text itself; the two commands with a real
+  // app-server operation route there instead of reaching the model. A
+  // compaction answers no turn of its own: its `turn/started` notification is
+  // what adopts the turn it opens, so only the other starts answer a turn id.
+  private async startTurn(
+    threadId: string,
+    prompt: string,
+    mentions: ProviderMention[] | undefined,
+  ): Promise<string | undefined> {
+    const command = harnessCommand(prompt);
+    if (command?.kind === 'compact') {
+      await this.client.request('thread/compact/start', { threadId });
+      return undefined;
+    }
+    const started =
+      command?.kind === 'review'
+        ? await this.client.request<{ turn: CodexTurn }>(
+            'review/start',
+            reviewStartParams(threadId, command.instructions),
+          )
+        : await this.client.request<{ turn: CodexTurn }>(
+            'turn/start',
+            turnStartParams(threadId, prompt, mentions, {
+              autonomy: this.autonomy,
+              model: this.model,
+              ...(this.threadModel ? { threadModel: this.threadModel } : {}),
+            }),
+          );
+    return started.turn.id;
   }
 
   setAutonomy(autonomy: Autonomy): Promise<void> {
@@ -535,6 +567,10 @@ export class CodexSession implements ProviderSession {
     mentions: ProviderMention[] | undefined,
     steerId: string,
   ): Promise<SteerOutcome> {
+    // Harness commands steer nowhere: Codex would echo their text without
+    // running them. Refusing queues them behind the turn, where stream()
+    // routes them to their operation once it ends.
+    if (harnessCommand(text)) return Promise.resolve(false);
     const threadId = this.threadId;
     // A turn started for a spoken request takes a typed prompt the same way.
     const turnId = this.turn ? this.turnId : this.delegatedTurnId;

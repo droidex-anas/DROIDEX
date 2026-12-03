@@ -2,11 +2,21 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { composePrompt } from './composePrompt';
 import { promptWithSideChatReplies } from './sideChats';
 import { hasCompleteAppBlock, hasIncompleteAppBlock } from './appBlocks';
+import {
+  REPLAY_DEDUP_TOLERANCE_MS,
+  TRUNCATED_TEXT_TAIL,
+  closestFullTextForReplay,
+  indexReplayCandidates,
+  isFullTextForTruncatedReplay,
+  isUnpersistedTextPrefix,
+  nearbyReplayCandidates,
+  replayScope,
+  replayTextKey,
+  replayTimeDifferenceMs,
+  sessionKey,
+} from './transcriptReplayIndex';
+import type { ReplayCandidateTree } from './transcriptReplayIndex';
 
-// A persisted twin is emitted within moments of its live event. Same-content
-// events further apart are independent occurrences and must both survive.
-const REPLAY_DEDUP_TOLERANCE_MS = 5_000;
-const TRUNCATED_TEXT_TAIL = /\n\n\[truncated (\d+) chars\]$/;
 const PARTIAL_REPLAY_ANCHOR_CHARS = 64;
 
 function isOptimisticEcho(event: TranscriptEvent): boolean {
@@ -43,180 +53,11 @@ function echoMatchesPersisted(event: TranscriptEvent, persisted: Set<string>): b
   });
 }
 
-function sessionKey(event: TranscriptEvent): string {
-  return event.role === 'primary' && event.sourceSessionId !== 'user'
-    ? 'primary'
-    : event.sourceSessionId;
-}
-
-function replayScope(event: TranscriptEvent): string {
-  return `${sessionKey(event)}:${event.author ?? event.role}:${event.kind}`;
-}
-
 export function textMessageKey(event: TranscriptEvent): string | undefined {
   if (!event.textUpdate || event.author || (event.kind !== 'text' && event.kind !== 'thinking')) {
     return undefined;
   }
   return `${sessionKey(event)}:${event.kind}:${event.textUpdate.messageId}`;
-}
-
-function replayTimeDifferenceMs(left: TranscriptEvent, right: TranscriptEvent): number {
-  const leftStart = Math.min(left.ts, left.endTs ?? left.ts);
-  const leftEnd = Math.max(left.ts, left.endTs ?? left.ts);
-  const rightStart = Math.min(right.ts, right.endTs ?? right.ts);
-  const rightEnd = Math.max(right.ts, right.endTs ?? right.ts);
-  if (leftEnd < rightStart) return rightStart - leftEnd;
-  if (rightEnd < leftStart) return leftStart - rightEnd;
-  return 0;
-}
-
-interface ReplayCandidate {
-  event: TranscriptEvent;
-  order: number;
-  start: number;
-  end: number;
-}
-
-interface ReplayCandidateTree {
-  candidate: ReplayCandidate;
-  maxEnd: number;
-  left?: ReplayCandidateTree;
-  right?: ReplayCandidateTree;
-}
-
-function indexReplayCandidates(
-  events: TranscriptEvent[],
-  candidateKey: (event: TranscriptEvent) => string | undefined,
-): Map<string, ReplayCandidateTree> {
-  const buckets = new Map<string, ReplayCandidate[]>();
-  events.forEach((event, order) => {
-    const bucketKey = candidateKey(event);
-    if (bucketKey === undefined) return;
-    const candidates = buckets.get(bucketKey) ?? [];
-    candidates.push({
-      event,
-      order,
-      start: Math.min(event.ts, event.endTs ?? event.ts),
-      end: Math.max(event.ts, event.endTs ?? event.ts),
-    });
-    buckets.set(bucketKey, candidates);
-  });
-  const build = (
-    candidates: ReplayCandidate[],
-    from: number,
-    to: number,
-  ): ReplayCandidateTree | undefined => {
-    if (from >= to) return undefined;
-    const middle = (from + to) >>> 1;
-    const candidate = candidates[middle];
-    const left = build(candidates, from, middle);
-    const right = build(candidates, middle + 1, to);
-    return {
-      candidate,
-      left,
-      right,
-      maxEnd: Math.max(candidate.end, left?.maxEnd ?? -Infinity, right?.maxEnd ?? -Infinity),
-    };
-  };
-  const index = new Map<string, ReplayCandidateTree>();
-  for (const [bucketKey, candidates] of buckets) {
-    candidates.sort((left, right) => left.start - right.start);
-    const tree = build(candidates, 0, candidates.length);
-    if (tree) index.set(bucketKey, tree);
-  }
-  return index;
-}
-
-function nearbyReplayCandidates(
-  index: Map<string, ReplayCandidateTree>,
-  event: TranscriptEvent,
-  key: string,
-  limit = Infinity,
-): ReplayCandidate[] {
-  const start = Math.min(event.ts, event.endTs ?? event.ts);
-  const end = Math.max(event.ts, event.endTs ?? event.ts);
-  const candidates: ReplayCandidate[] = [];
-  const visit = (tree: ReplayCandidateTree | undefined) => {
-    if (!tree || candidates.length >= limit || start - tree.maxEnd > REPLAY_DEDUP_TOLERANCE_MS)
-      return;
-    visit(tree.left);
-    if (candidates.length >= limit || tree.candidate.start - end > REPLAY_DEDUP_TOLERANCE_MS)
-      return;
-    if (replayTimeDifferenceMs(tree.candidate.event, event) <= REPLAY_DEDUP_TOLERANCE_MS)
-      candidates.push(tree.candidate);
-    visit(tree.right);
-  };
-  visit(index.get(key));
-  return candidates;
-}
-
-function closestFullTextForReplay(
-  index: Map<string, ReplayCandidateTree>,
-  replayed: TranscriptEvent,
-  matchedLiveIds: Set<string>,
-): TranscriptEvent | undefined {
-  const truncated = parseTruncatedReplay(replayed.text ?? '');
-  if (!truncated) return undefined;
-  let closest: ReplayCandidate | undefined;
-  let closestDifferenceMs = Infinity;
-  const key = `${replayScope(replayed)}:${String(truncated.fullLength)}`;
-  for (const candidate of nearbyReplayCandidates(index, replayed, key)) {
-    const live = candidate.event;
-    if (matchedLiveIds.has(live.id) || !live.text?.startsWith(truncated.retainedPrefix)) continue;
-    const differenceMs = replayTimeDifferenceMs(live, replayed);
-    if (
-      differenceMs < closestDifferenceMs ||
-      (differenceMs === closestDifferenceMs && candidate.order < (closest?.order ?? Infinity))
-    ) {
-      closest = candidate;
-      closestDifferenceMs = differenceMs;
-    }
-  }
-  return closest?.event;
-}
-
-function parseTruncatedReplay(
-  replayed: string,
-): { retainedPrefix: string; fullLength: number } | undefined {
-  const tail = TRUNCATED_TEXT_TAIL.exec(replayed);
-  if (!tail) return undefined;
-  const removedCount = Number(tail[1]);
-  if (!Number.isSafeInteger(removedCount) || removedCount <= 0) return undefined;
-  return {
-    retainedPrefix: replayed.slice(0, tail.index),
-    fullLength: tail.index + removedCount,
-  };
-}
-
-function isFullTextForTruncatedReplay(full: string, replayed: string): boolean {
-  const truncated = parseTruncatedReplay(replayed);
-  return full.length === truncated?.fullLength && full.startsWith(truncated.retainedPrefix);
-}
-
-function isUnpersistedTextPrefix(
-  candidate: TranscriptEvent,
-  full: TranscriptEvent,
-  persistedById: Map<string, ReplayCandidateTree>,
-  persistedByText: Map<string, ReplayCandidateTree>,
-): boolean {
-  if (replayScope(candidate) !== replayScope(full)) return false;
-  if (typeof candidate.text !== 'string' || typeof full.text !== 'string') return false;
-  if (
-    candidate.text.length === 0 ||
-    candidate.text.length >= full.text.length ||
-    !full.text.startsWith(candidate.text) ||
-    replayTimeDifferenceMs(candidate, full) > REPLAY_DEDUP_TOLERANCE_MS
-  ) {
-    return false;
-  }
-  return (
-    nearbyReplayCandidates(persistedById, candidate, candidate.id, 1).length === 0 &&
-    nearbyReplayCandidates(persistedByText, candidate, replayTextKey(candidate), 1).length === 0
-  );
-}
-
-function replayTextKey(event: TranscriptEvent): string {
-  return JSON.stringify([replayScope(event), event.text]);
 }
 
 function replayedTextSupersedesLiveGap(live: TranscriptEvent, replayed: TranscriptEvent): boolean {
@@ -376,24 +217,32 @@ export function reconcileRestoredTranscript(
   // Live primary events carry the provider identity while restored history
   // canonicalizes the source to "primary". Logical child identities already
   // match on both paths and therefore remain isolated from siblings.
-  const contentSignature = (event: TranscriptEvent) => {
+  // Keep full text out of concatenated signature keys: copying a large answer
+  // into a template string costs as much as retaining another copy of it. The
+  // inner map still compares the exact text content without allocating a
+  // concatenated signature.
+  const contentScope = (event: TranscriptEvent) => {
     if (event.toolUseId) return `tool:${sessionKey(event)}:${event.kind}:${event.toolUseId}`;
-    return `${sessionKey(event)}:${event.author ?? event.role}:${event.kind}:${event.text ?? ''}`;
+    return `${sessionKey(event)}:${event.author ?? event.role}:${event.kind}`;
   };
-  const pageSignatures = new Map<string, number[]>();
+  const contentText = (event: TranscriptEvent) => (event.toolUseId ? '' : (event.text ?? ''));
+  const pageSignatures = new Map<string, Map<string, number[]>>();
   for (const event of authoritativePage) {
     if (event.textUpdate) continue;
-    const signature = contentSignature(event);
-    const timestamps = pageSignatures.get(signature);
+    const scope = contentScope(event);
+    const text = contentText(event);
+    const scoped = pageSignatures.get(scope) ?? new Map<string, number[]>();
+    if (!pageSignatures.has(scope)) pageSignatures.set(scope, scoped);
+    const timestamps = scoped.get(text);
     if (timestamps) timestamps.push(event.ts);
-    else pageSignatures.set(signature, [event.ts]);
+    else scoped.set(text, [event.ts]);
   }
   const isReplayedDuplicate = (event: TranscriptEvent) => {
     // Echo reconciliation intentionally has stricter time-window semantics.
     if (isOptimisticEcho(event)) return false;
     const messageKey = textMessageKey(event);
     if (messageKey) return pageMessages.has(messageKey);
-    const timestamps = pageSignatures.get(contentSignature(event));
+    const timestamps = pageSignatures.get(contentScope(event))?.get(contentText(event));
     if (!timestamps || timestamps.length === 0) return false;
     const startTs = Math.min(event.ts, event.endTs ?? event.ts);
     const endTs = Math.max(event.ts, event.endTs ?? event.ts);

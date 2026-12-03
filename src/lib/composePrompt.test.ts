@@ -125,6 +125,31 @@ test('the Visualize chip sends what typing the command sends, and an existing Ap
   assert.equal(responseFormatForPrompt('/visualize a histogram', false), 'app-create');
 });
 
+test('only catalog harness commands suppress App follow-up formatting', () => {
+  const commands = [
+    { name: 'team/review' },
+    { name: 'compact' },
+    { name: 'review', aliases: ['inspect'] },
+  ];
+
+  assert.equal(responseFormatForPrompt('/compact', true, commands), undefined);
+  assert.equal(responseFormatForPrompt('  /compact', true, commands), undefined);
+  assert.equal(responseFormatForPrompt('/team/review src', true, commands), undefined);
+  assert.equal(responseFormatForPrompt('/review uncommitted', true, commands), undefined);
+  assert.equal(responseFormatForPrompt('/inspect uncommitted', true, commands), undefined);
+
+  assert.equal(
+    responseFormatForPrompt('/tmp/notes.md summarise this', true, commands),
+    'app-followup',
+  );
+  assert.equal(responseFormatForPrompt('/tmp', true, commands), 'app-followup');
+  assert.equal(responseFormatForPrompt('/Users/x', true, commands), 'app-followup');
+  assert.equal(responseFormatForPrompt('//y', true, commands), 'app-followup');
+
+  assert.equal(responseFormatForPrompt('/', true, commands), 'app-followup');
+  assert.equal(responseFormatForPrompt('/visualize compare timings', true, commands), 'app-create');
+});
+
 const nothingStaged = { visualizeSelected: false, skillCount: 0, fileCount: 0 };
 
 // Skills and files already made the same words a prompt. Visualize did not, so

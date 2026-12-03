@@ -12,10 +12,31 @@ export const CONVERSATION_LIST_WIDTH_SETTLE_MS = 240;
 // Pre-measure guess so the first window exists before the scroller is observed; a wrong size only changes overscan until measure.
 export const CONVERSATION_LIST_INITIAL_RECT = { width: 720, height: 900 } as const;
 
+export function sameConversationItemKeys(
+  previous: readonly FeedItem[],
+  next: readonly FeedItem[],
+): boolean {
+  if (previous === next) return true;
+  if (previous.length !== next.length) return false;
+  // Iterators instead of indexed lookups: chunked rows back these arrays with
+  // proxies, and a proxy get per row dominates the scan on long threads.
+  const before = previous[Symbol.iterator]();
+  const after = next[Symbol.iterator]();
+  for (;;) {
+    const left = before.next();
+    const right = after.next();
+    if (left.done || right.done) return true;
+    if (left.value.key !== right.value.key) return false;
+  }
+}
+
 export interface ConversationRowLookup {
   items: readonly FeedItem[];
   byMountKey: Map<string, number>;
   byViewportId: Map<string, number>;
+  // Map values are relative to this offset, so a prepend can shift every
+  // retained row by changing one number instead of rewriting both large maps.
+  indexOffset: number;
 }
 
 function estimatedListSize(count: number): number {
@@ -39,14 +60,55 @@ export function isConversationAtLatest(
   return scrollHeight - scrollTop - clientHeight < thresholdPx;
 }
 
-// Mutate only during commit: interrupted renders must not change find or anchor targets.
-export function updateConversationRowLookup(
-  previous: ConversationRowLookup | null,
+function deleteLookupRow(lookup: ConversationRowLookup, item: FeedItem): void {
+  lookup.byMountKey.delete(item.key);
+  lookup.byViewportId.delete(feedRowId(item));
+}
+
+function setLookupRow(lookup: ConversationRowLookup, item: FeedItem, index: number): void {
+  const relativeIndex = index - lookup.indexOffset;
+  lookup.byMountKey.set(item.key, relativeIndex);
+  lookup.byViewportId.set(feedRowId(item), relativeIndex);
+}
+
+function retainLookupThroughPrepend(
+  lookup: ConversationRowLookup,
   items: readonly FeedItem[],
-  rebuiltFromIndex = 0,
-): ConversationRowLookup {
-  if (previous?.items === items) return previous;
-  const lookup = previous ?? { items: [], byMountKey: new Map(), byViewportId: new Map() };
+): boolean {
+  // The projector retains item object identity from the first safe user-turn
+  // boundary. Scan only the new prefix for that boundary; every retained row
+  // behind it is then shifted by the single lookup offset.
+  for (let newIndex = 0; newIndex < items.length; newIndex += 1) {
+    const item = items.at(newIndex);
+    if (!item) continue;
+    const oldRelativeIndex =
+      lookup.byViewportId.get(feedRowId(item)) ?? lookup.byMountKey.get(item.key);
+    if (oldRelativeIndex === undefined) continue;
+    const oldIndex = oldRelativeIndex + lookup.indexOffset;
+    if (lookup.items.at(oldIndex) !== item) continue;
+
+    const shift = newIndex - oldIndex;
+    if (shift < 0) return false;
+    for (let index = 0; index < oldIndex; index += 1) {
+      const obsolete = lookup.items.at(index);
+      if (obsolete) deleteLookupRow(lookup, obsolete);
+    }
+    lookup.indexOffset += shift;
+    for (let index = 0; index < newIndex; index += 1) {
+      const prepended = items.at(index);
+      if (prepended) setLookupRow(lookup, prepended, index);
+    }
+    lookup.items = items;
+    return true;
+  }
+  return false;
+}
+
+function rebuildLookupSuffix(
+  lookup: ConversationRowLookup,
+  items: readonly FeedItem[],
+  rebuiltFromIndex: number,
+): void {
   const { byMountKey, byViewportId } = lookup;
   let start = Math.min(rebuiltFromIndex, lookup.items.length, items.length);
   if (lookup.items.at(0) !== items.at(0)) start = 0;
@@ -56,21 +118,40 @@ export function updateConversationRowLookup(
   if (start === 0) {
     byMountKey.clear();
     byViewportId.clear();
+    lookup.indexOffset = 0;
   } else {
     for (let index = start; index < lookup.items.length; index += 1) {
       const item = lookup.items.at(index);
       if (!item) continue;
-      byMountKey.delete(item.key);
-      byViewportId.delete(feedRowId(item));
+      deleteLookupRow(lookup, item);
     }
   }
   for (let index = start; index < items.length; index += 1) {
     const item = items.at(index);
     if (!item) continue;
-    byMountKey.set(item.key, index);
-    byViewportId.set(feedRowId(item), index);
+    setLookupRow(lookup, item, index);
   }
   lookup.items = items;
+}
+
+// Mutate only during commit: interrupted renders must not change find or anchor targets.
+export function updateConversationRowLookup(
+  previous: ConversationRowLookup | null,
+  items: readonly FeedItem[],
+  rebuiltFromIndex = 0,
+  updateKind: 'full' | 'append' | 'prepend' = 'full',
+): ConversationRowLookup {
+  if (previous?.items === items) return previous;
+  const lookup = previous ?? {
+    items: [],
+    byMountKey: new Map(),
+    byViewportId: new Map(),
+    indexOffset: 0,
+  };
+  if (previous && updateKind === 'prepend' && retainLookupThroughPrepend(lookup, items)) {
+    return lookup;
+  }
+  rebuildLookupSuffix(lookup, items, rebuiltFromIndex);
   return lookup;
 }
 
@@ -78,7 +159,8 @@ export function findConversationRowIndex(
   lookup: ConversationRowLookup,
   rowId: string,
 ): number | undefined {
-  return lookup.byViewportId.get(rowId) ?? lookup.byMountKey.get(rowId);
+  const relativeIndex = lookup.byViewportId.get(rowId) ?? lookup.byMountKey.get(rowId);
+  return relativeIndex === undefined ? undefined : relativeIndex + lookup.indexOffset;
 }
 
 export function scrollMarginBetween(list: HTMLElement, scroll: HTMLElement): number {

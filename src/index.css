@@ -2,6 +2,22 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url('./fonts/inter-variable.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('./fonts/silkscreen-latin-400-normal.woff2') format('woff2');
+}
+
 /* Motion tokens (transitions.dev scale). Usage decides the token, not the
    number: position change and open/close on --ease-smooth-out, icon and text
    swaps on --ease-in-out. */

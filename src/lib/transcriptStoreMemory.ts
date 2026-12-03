@@ -22,15 +22,19 @@ import {
 
 type TranscriptMemoryState = ChildSessionStore;
 
-// Protocol mirror of sidecar/src/SessionTimeline.ts. Normal older-page scrolls
-// stay smaller; this larger one-shot page only repairs a released recent tail.
+// Protocol mirrors of sidecar history paging. Normal older-page scrolls stay
+// smaller; a one-shot recent repair must at least match the standard first page.
+const MIN_RECENT_REHYDRATION_EVENTS = 400;
 const MAX_RECENT_REHYDRATION_EVENTS = 1_600;
 
 export function transcriptRehydrationLimit(
   restore: SessionRestore | undefined,
 ): number | undefined {
   if (restore?.status !== 'paged') return undefined;
-  return Math.min(MAX_RECENT_REHYDRATION_EVENTS, Math.max(1, restore.loadedCount));
+  return Math.min(
+    MAX_RECENT_REHYDRATION_EVENTS,
+    Math.max(MIN_RECENT_REHYDRATION_EVENTS, restore.loadedCount),
+  );
 }
 
 export function appendTranscriptEvent(state: AppState, event: TranscriptEvent): AppState {
@@ -104,43 +108,33 @@ function couldReachEmergencyWindow(
   return false;
 }
 
-export function releaseSessionTranscriptWindow<S extends TranscriptMemoryState>(
+export function withTranscriptCostEstimate<S extends TranscriptMemoryState>(
   state: S,
   appSessionId: string,
-  policy: TranscriptWindowPolicy,
+  estimatedCost: number,
 ): S {
-  const transcript = state.transcripts[appSessionId] ?? [];
-  if (transcript.length === 0) return state;
-  const estimatedCost =
-    state.transcriptRetainedCost[appSessionId] ?? estimateTranscriptCost(transcript);
-  if (!shouldReleaseTranscriptWindow(transcript, estimatedCost, policy)) {
-    if (Object.hasOwn(state.transcriptRetainedCost, appSessionId)) return state;
-    return {
-      ...state,
-      transcriptRetainedCost: {
-        ...state.transcriptRetainedCost,
-        [appSessionId]: estimatedCost,
-      },
-    };
-  }
-  const window = releasePrimaryTranscriptWindow(transcript, estimatedCost, policy);
-  if (!window.released) {
-    if (Object.hasOwn(state.transcriptRetainedCost, appSessionId)) return state;
-    return {
-      ...state,
-      transcriptRetainedCost: {
-        ...state.transcriptRetainedCost,
-        [appSessionId]: estimatedCost,
-      },
-    };
-  }
+  if (Object.hasOwn(state.transcriptRetainedCost, appSessionId)) return state;
+  return {
+    ...state,
+    transcriptRetainedCost: {
+      ...state.transcriptRetainedCost,
+      [appSessionId]: estimatedCost,
+    },
+  };
+}
 
+function withReleasedTranscriptWindow<S extends TranscriptMemoryState>(
+  state: S,
+  appSessionId: string,
+  previousLength: number,
+  window: TranscriptWindow,
+): S {
   const next = replaceTranscript(
     state,
     appSessionId,
     window.events,
     window.estimatedCost,
-    resetTranscript(transcript.length),
+    resetTranscript(previousLength),
   );
   return {
     ...next,
@@ -159,6 +153,23 @@ export function releaseSessionTranscriptWindow<S extends TranscriptMemoryState>(
       },
     },
   };
+}
+
+export function releaseSessionTranscriptWindow<S extends TranscriptMemoryState>(
+  state: S,
+  appSessionId: string,
+  policy: TranscriptWindowPolicy,
+): S {
+  const transcript = state.transcripts[appSessionId] ?? [];
+  if (transcript.length === 0) return state;
+  const estimatedCost =
+    state.transcriptRetainedCost[appSessionId] ?? estimateTranscriptCost(transcript);
+  if (!shouldReleaseTranscriptWindow(transcript, estimatedCost, policy)) {
+    return withTranscriptCostEstimate(state, appSessionId, estimatedCost);
+  }
+  const window = releasePrimaryTranscriptWindow(transcript, estimatedCost, policy);
+  if (!window.released) return withTranscriptCostEstimate(state, appSessionId, estimatedCost);
+  return withReleasedTranscriptWindow(state, appSessionId, transcript.length, window);
 }
 
 export function applyMemoryPressureRelease(state: AppState): AppState {
@@ -347,9 +358,16 @@ export function pruneRemovedSessionState(
     state.chatModeAppSessionId && retainedSessionIds.has(state.chatModeAppSessionId)
       ? state.chatModeAppSessionId
       : null;
+  const inactiveTranscriptOrder = state.inactiveTranscriptOrder.filter((appSessionId) =>
+    retainedSessionIds.has(appSessionId),
+  );
   return {
     ...state,
     sessionLastSeen: pruneSessionRecord(state.sessionLastSeen, retainedSessionIds),
+    inactiveTranscriptOrder:
+      inactiveTranscriptOrder.length === state.inactiveTranscriptOrder.length
+        ? state.inactiveTranscriptOrder
+        : inactiveTranscriptOrder,
     transcripts: pruneSessionRecord(state.transcripts, retainedSessionIds),
     transcriptMutations: pruneSessionRecord(state.transcriptMutations, retainedSessionIds),
     transcriptRetainedCost: pruneSessionRecord(state.transcriptRetainedCost, retainedSessionIds),

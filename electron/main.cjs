@@ -1,5 +1,6 @@
 const {
   app,
+  BrowserWindow,
   Menu,
   clipboard,
   dialog,
@@ -39,9 +40,7 @@ const { createCanvasImageSave } = require('./canvasImageSave.cjs');
 const { createSidecarSupervisor } = require('./sidecar.cjs');
 const { installAppQuit } = require('./appQuit.cjs');
 const { installApplicationMenu } = require('./applicationMenu.cjs');
-const { autoUpdater } = require('electron-updater');
 const { createAppUpdater } = require('./appUpdater.cjs');
-const Sentry = require('@sentry/electron/main');
 const { createDiagnostics } = require('./diagnostics.cjs');
 const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 const { createRemoteAccess } = require('./remoteAccess.cjs');
@@ -64,6 +63,7 @@ const { createAppProtocols } = require('./appProtocols.cjs');
 const { createWebContentsPolicy } = require('./webContentsPolicy.cjs');
 const {
   createMainWindowController,
+  cancelMainWindowReveal,
   getMainWindow,
   assertMainRenderer,
   focusMainWindow,
@@ -122,7 +122,7 @@ const performanceMetrics = createPerformanceMetricsCollector({
 const filesRootAccess = createRootAccessRegistry();
 const diagnostics = createDiagnostics({
   app,
-  sentry: Sentry,
+  loadSentry: () => require('@sentry/electron/main'),
   dsn: buildMetadata.sentryDsn,
   logError: (message, error) => console.error('[diagnostics] %s:', message, error),
 });
@@ -154,7 +154,7 @@ sidecarSupervisor.subscribe((status) => {
 });
 const appUpdater = createAppUpdater({
   app,
-  autoUpdater,
+  loadAutoUpdater: () => require('electron-updater').autoUpdater,
   installMode: buildMetadata.updateInstallMode,
   sparkleFeedUrl: buildMetadata.sparkleFeedUrl,
   sparkleUpdater: () => require('@droidex/sparkle-updater'),
@@ -332,7 +332,9 @@ function openMainWindow() {
 }
 
 app.whenReady().then(async () => {
-  await diagnosticsInitialization;
+  void diagnosticsInitialization.catch((error) => {
+    console.error('[diagnostics] initialization failed:', error);
+  });
   installApplicationMenu({
     Menu,
     app,
@@ -373,6 +375,7 @@ app.whenReady().then(async () => {
   registerLocalImageProtocol();
   registerMediaPermissions();
   registerFaviconProtocol();
+  void sidecarSupervisor.start().catch((error) => console.error(error));
   await openMainWindow();
   powerTier.start();
   const metricsTimer = setInterval(() => performanceMetrics.collect(), 30_000);
@@ -395,7 +398,6 @@ app.whenReady().then(async () => {
   nativeTheme.on('updated', () => {
     if (getAppIconMode() === 'system') applyAppIcon();
   });
-  void sidecarSupervisor.start().catch((error) => console.error(error));
   void remoteAccess
     .resume()
     .catch(() =>
@@ -417,6 +419,12 @@ installAppQuit({
   getMainWindow: () => (isWindowUsable(getMainWindow()) ? getMainWindow() : null),
   openMainWindow,
   keepsSidecarWithoutWindows: () => remoteAccess.isEnabled(),
+  hideWindows: () => {
+    cancelMainWindowReveal();
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed() && window.isVisible()) window.hide();
+    }
+  },
   closeServices: () => {
     logExit(quitReason ?? 'Quit from the app menu, the Dock, or a signal logged above');
     void remoteAccess.close().catch(() => console.error('[remote] Could not flush local state'));

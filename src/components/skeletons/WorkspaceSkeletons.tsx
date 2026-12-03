@@ -2,6 +2,75 @@ function SkeletonLine({ width, height = 'h-3' }: { width: string; height?: strin
   return <div className={`skeleton-block ${height}`} style={{ width }} aria-hidden="true" />;
 }
 
+function SkeletonSidebarRow({ width }: { width: string }) {
+  return (
+    <div className="flex items-center gap-2.5 px-3 py-2">
+      <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
+      <SkeletonLine width={width} />
+    </div>
+  );
+}
+
+export function SidebarShellSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading workspace navigation"
+      className="flex h-full flex-col"
+      style={{
+        background: 'var(--sidebar)',
+        backdropFilter: 'var(--sidebar-blur)',
+        WebkitBackdropFilter: 'var(--sidebar-blur)',
+      }}
+    >
+      <div data-electron-drag-region className="flex h-9 shrink-0 items-center justify-center">
+        <SkeletonLine width="4.5rem" height="h-3.5" />
+      </div>
+      <div className="px-2 pb-4 pt-2">
+        <SkeletonSidebarRow width="42%" />
+        <SkeletonSidebarRow width="36%" />
+        <SkeletonSidebarRow width="48%" />
+      </div>
+      <div className="px-5 pb-2 pt-1">
+        <SkeletonLine width="34%" height="h-2.5" />
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden px-2">
+        <SkeletonSidebarRow width="68%" />
+        <SkeletonSidebarRow width="82%" />
+      </div>
+    </div>
+  );
+}
+
+export function WorkspaceShellSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading workspace"
+      className="flex h-full min-h-0 flex-col overflow-hidden bg-bg"
+    >
+      <div data-electron-drag-region className="flex h-9 shrink-0 items-center justify-center">
+        <SkeletonLine width="9rem" height="h-3.5" />
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col justify-center px-6 py-3">
+        <div className="mx-auto w-full min-w-0" style={{ maxWidth: 'calc(42rem + 44px)' }}>
+          <div className="rounded-xl bg-elevated p-3 shadow-sm">
+            <SkeletonLine width="46%" height="h-4" />
+            <div className="mt-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="skeleton-block size-6" aria-hidden="true" />
+                <div className="skeleton-block size-6" aria-hidden="true" />
+                <SkeletonLine width="5rem" height="h-3" />
+              </div>
+              <div className="skeleton-block size-7 rounded-lg" aria-hidden="true" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function PanelSkeleton({ title }: { title: string }) {
   return (
     <div
@@ -61,12 +130,21 @@ export function SettingsPanelSkeleton() {
   );
 }
 
-export function CommandPaletteSkeleton() {
+export function CommandPaletteSkeleton({
+  label = 'Loading command palette',
+  onBackdropClick,
+}: {
+  label?: string;
+  onBackdropClick?: () => void;
+} = {}) {
   return (
     <div
       role="status"
-      aria-label="Loading command palette"
+      aria-label={label}
       className="fixed inset-0 z-dialog flex items-center justify-center bg-bg/60 p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onBackdropClick?.();
+      }}
     >
       <div className="w-full max-w-palette rounded-2xl bg-raised p-4 shadow-lg">
         <SkeletonLine width="100%" height="h-10" />

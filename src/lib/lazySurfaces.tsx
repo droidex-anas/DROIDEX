@@ -1,10 +1,17 @@
-import { lazy } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { UtilityTool } from './utilityPanel';
-import { PanelSkeleton, UtilityPaneSkeleton } from '../components/skeletons/WorkspaceSkeletons';
+import {
+  CommandPaletteSkeleton,
+  PanelSkeleton,
+  UtilityPaneSkeleton,
+} from '../components/skeletons/WorkspaceSkeletons';
+import { LazyBoundary } from '../components/ui/LazyBoundary';
+import { pushEscapeLayer } from '../components/ui/escapeStack';
 
 export const LAZY_SURFACE_LOADERS = {
   settings: () => import('../components/SettingsPanel'),
   commandPalette: () => import('../components/CommandPalette'),
+  sidebarSearch: () => import('../components/SidebarSearch'),
   specWiki: () => import('../components/SpecWikiModal'),
   onboarding: () => import('../components/onboarding/OnboardingWizard'),
   missionControl: () => import('../components/MissionControl'),
@@ -109,7 +116,6 @@ export type LazySurface = keyof typeof LAZY_SURFACE_LOADERS;
 
 export const LazySettingsPanel = lazy(LAZY_SURFACE_LOADERS.settings);
 export const LazyCommandPalette = lazy(LAZY_SURFACE_LOADERS.commandPalette);
-export const LazySpecWikiModal = lazy(LAZY_SURFACE_LOADERS.specWiki);
 export const LazyOnboardingWizard = lazy(LAZY_SURFACE_LOADERS.onboarding);
 export const LazyMissionControl = lazy(LAZY_SURFACE_LOADERS.missionControl);
 export const LazyPullRequestsView = lazy(LAZY_SURFACE_LOADERS.pullRequests);
@@ -117,6 +123,12 @@ export const LazyPullRequestPane = lazy(LAZY_SURFACE_LOADERS.pullRequestPane);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
 export const LazyProjectsRoute = lazy(LAZY_SURFACE_LOADERS.projects);
 export const LazyReviewPanel = lazy(LAZY_SURFACE_LOADERS.review);
+
+// Declared once at module scope: Chromium caches a rejected dynamic-import URL
+// for the document's lifetime, so a recreated lazy component would replay the
+// cached rejection, and a memoized one can be discarded mid-suspension.
+const LazySidebarSearch = lazy(LAZY_SURFACE_LOADERS.sidebarSearch);
+const LazySpecWikiModal = lazy(LAZY_SURFACE_LOADERS.specWiki);
 export const LazyBrowserFocusWorkspace = lazy(LAZY_SURFACE_LOADERS.browser);
 export const LazyTerminalWorkspace = lazy(LAZY_SURFACE_LOADERS.terminal);
 export const LazyFilesWorkspace = lazy(LAZY_SURFACE_LOADERS.files);
@@ -136,6 +148,53 @@ export const LazyBackgroundWorkspace = lazy(LAZY_SURFACE_LOADERS.background);
 export const LazyThreadAttentionNotifier = lazy(LAZY_SURFACE_LOADERS.threadNotifier);
 export const LazySideChatsWorkspace = lazy(LAZY_SURFACE_LOADERS.sideChats);
 export const LazySideChatWindow = lazy(LAZY_SURFACE_LOADERS.sideChatWindow);
+
+function SidebarSearchLoading({ onClose }: { onClose: () => void }) {
+  useEffect(() => pushEscapeLayer(onClose), [onClose]);
+  return <CommandPaletteSkeleton label="Loading search" onBackdropClick={onClose} />;
+}
+
+export function SidebarSearchLazySurface({
+  onClose,
+  onError,
+}: {
+  onClose: () => void;
+  onError: () => void;
+}) {
+  // A failed chunk can only be retried by reloading the window; the boundary
+  // contains the failure inside this surface instead of unmounting the app.
+  return (
+    <LazyBoundary fallback={null} onError={onError}>
+      <Suspense fallback={<SidebarSearchLoading onClose={onClose} />}>
+        <LazySidebarSearch />
+      </Suspense>
+    </LazyBoundary>
+  );
+}
+
+export function SpecWikiLazySurface({ open, onError }: { open: boolean; onError: () => void }) {
+  // Latched so the modal stays mounted through its exit animation after close.
+  const [hasOpened, setHasOpened] = useState(open);
+
+  useEffect(() => {
+    if (open) setHasOpened(true);
+  }, [open]);
+
+  if (!hasOpened) return null;
+  return (
+    <LazyBoundary
+      fallback={null}
+      onError={() => {
+        setHasOpened(false);
+        onError();
+      }}
+    >
+      <Suspense fallback={null}>
+        <LazySpecWikiModal />
+      </Suspense>
+    </LazyBoundary>
+  );
+}
 
 export function utilityToolFallback(tool: UtilityTool) {
   switch (tool) {

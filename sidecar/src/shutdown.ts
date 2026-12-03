@@ -37,27 +37,49 @@ export async function shutdownCanvas(
 
 /** Attempts every owned cleanup stage and reports the first failure afterward. */
 export async function shutdownSidecar(stages: SidecarShutdownStages): Promise<void> {
-  let firstError: Error | undefined;
-  const attempt = async (cleanup: () => void | Promise<void>): Promise<void> => {
+  // Drains run concurrently, so failure precedence stays deterministic by
+  // stage order instead of whichever rejection happens to land first.
+  const failures = new Map<string, Error>();
+  const attempt = async (
+    stage: keyof SidecarShutdownStages,
+    cleanup: () => void | Promise<void>,
+  ): Promise<void> => {
     try {
       await cleanup();
     } catch (error) {
-      firstError ??= error instanceof Error ? error : new Error(String(error));
+      failures.set(stage, error instanceof Error ? error : new Error(String(error)));
     }
   };
 
-  const admission = attempt(stages.closeCanvasAdmission);
-  const sessions = attempt(stages.shutdownSessions);
-  const canvas = attempt(stages.shutdownCanvas);
+  const admission = attempt('closeCanvasAdmission', stages.closeCanvasAdmission);
+  const sessions = attempt('shutdownSessions', stages.shutdownSessions);
+  const canvas = attempt('shutdownCanvas', stages.shutdownCanvas);
+  const metrics = attempt('disableMetrics', stages.disableMetrics);
   await admission;
   await sessions;
-  await attempt(stages.shutdownAutomations);
-  await canvas;
-  await attempt(stages.shutdownUsage);
-  await attempt(stages.disableMetrics);
-  await attempt(stages.closeBridge);
+  // Usage and automations read final session state, so they follow session
+  // settlement; canvas, usage, automations, and metrics drain independently.
+  await Promise.all([
+    attempt('shutdownAutomations', stages.shutdownAutomations),
+    canvas,
+    attempt('shutdownUsage', stages.shutdownUsage),
+    metrics,
+  ]);
+  await attempt('closeBridge', stages.closeBridge);
 
-  if (firstError) throw firstError;
+  const precedence: (keyof SidecarShutdownStages)[] = [
+    'closeCanvasAdmission',
+    'shutdownSessions',
+    'shutdownAutomations',
+    'shutdownCanvas',
+    'shutdownUsage',
+    'disableMetrics',
+    'closeBridge',
+  ];
+  for (const stage of precedence) {
+    const failure = failures.get(stage);
+    if (failure) throw failure;
+  }
 }
 
 /** Canvas dispatch precedes the session manager's own shutdown admission guard. */

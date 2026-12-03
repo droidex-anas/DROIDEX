@@ -11,7 +11,6 @@ import type { AutomationDeliveryReceipt } from './automations/types.js';
 import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
 import { ProjectExports, type ProjectExportAdmission } from './canvas/projectExports.js';
-import { canvasMcpInstructions, createCanvasMcpServer } from './canvas/canvasMcpServer.js';
 import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { CanvasCapture } from './canvas/canvasCaptures.js';
 import type { ImportProjectImage } from './canvas/desktopImageChannel.js';
@@ -92,14 +91,11 @@ import {
   type FactorySettingsWatcher,
 } from './FactorySettingsWatch.js';
 import { BrowserSessionManager } from './browser/BrowserSessionManager.js';
-import { createAutomationMcpServer } from './automations/automationMcpServer.js';
-import { createSessionsMcpServer } from './sessionsMcpServer.js';
 import { isUnattendedAutomationSession } from './automations/AutomationManager.js';
 import {
   normalizeMcpServerName,
   shouldAttachAutomationMcp,
 } from './automations/permissionPolicy.js';
-import { createBrowserMcpServer } from './browser/browserMcpServer.js';
 import { SessionRegistry } from './SessionRegistry.js';
 import { SessionEventFlow, type NormalizedSideEffects } from './SessionEventFlow.js';
 import { SessionInteractions } from './SessionInteractions.js';
@@ -141,8 +137,9 @@ import { McpSettings } from './McpSettings.js';
 import { loadFactoryMcpServers } from './FactoryMcpConfig.js';
 import { assertValidResponseFormat, formatAppPrompt, formatAppRepairPrompt } from './appPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
+import { harnessCommand } from './providers/codex/codexTurn.js';
 import { AccountUsage } from './providers/accountUsage.js';
-import { droidCatalogItems } from './providers/catalog.js';
+import { droidCatalogItems, droidCommandItems } from './providers/catalog.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { runPrimaryTurn, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { agentWakePrompt, AGENT_WAKE_NOTICE } from './childWaveWake.js';
@@ -447,13 +444,14 @@ export class SessionManager {
   private readonly importProjectImage: ImportProjectImage;
   private readonly kitPreviews: Pick<KitPreviews, 'check'>;
   private readonly browsers: SessionBrowsers;
-  private readonly createLocalMcpResource: SessionManagerDependencies['createLocalMcpResource'];
-  private readonly createAutomationMcpResource: NonNullable<
-    SessionManagerDependencies['createAutomationMcpResource']
-  >;
-  private readonly createSessionsMcpResource: NonNullable<
-    SessionManagerDependencies['createSessionsMcpResource']
-  >;
+  private readonly createLocalMcpResource:
+    | SessionManagerDependencies['createLocalMcpResource']
+    | undefined;
+  private readonly createAutomationMcpResource: SessionManagerDependencies['createAutomationMcpResource'];
+  private readonly createSessionsMcpResource: SessionManagerDependencies['createSessionsMcpResource'];
+  // The browser MCP factory needs the concrete manager, which exists only in
+  // the production branch — the only branch the factory fallback can reach.
+  private browserSessionManager: BrowserSessionManager | undefined;
   private readonly mcpConfiguration: McpConfiguration;
   private readonly loadConfiguredMcpServers: SessionManagerDependencies['loadConfiguredMcpServers'];
   private readonly mcpSettings: McpSettings;
@@ -611,15 +609,8 @@ export class SessionManager {
       this.history = options.dependencies.history;
       this.browsers = options.dependencies.browsers;
       this.createLocalMcpResource = options.dependencies.createLocalMcpResource;
-      this.createAutomationMcpResource =
-        options.dependencies.createAutomationMcpResource ??
-        ((appSessionId) => createAutomationMcpServer(appSessionId));
-      this.createSessionsMcpResource =
-        options.dependencies.createSessionsMcpResource ??
-        ((appSessionId) =>
-          createSessionsMcpServer(appSessionId, this.sidebarSessions, () =>
-            this.runtime.factoryApiKey(),
-          ));
+      this.createAutomationMcpResource = options.dependencies.createAutomationMcpResource;
+      this.createSessionsMcpResource = options.dependencies.createSessionsMcpResource;
       this.mcpConfiguration = options.dependencies.mcpConfiguration;
       this.loadConfiguredMcpServers = options.dependencies.loadConfiguredMcpServers;
       this.factoryDefaultsOverride = options.dependencies.getFactoryDefaults;
@@ -641,13 +632,7 @@ export class SessionManager {
           this.sessionBrowser.createRuntime(browserSessionId, viewport, appSessionId),
       });
       this.browsers = browsers;
-      this.createLocalMcpResource = (appSessionId) =>
-        createBrowserMcpServer(browsers, appSessionId);
-      this.createAutomationMcpResource = (appSessionId) => createAutomationMcpServer(appSessionId);
-      this.createSessionsMcpResource = (appSessionId) =>
-        createSessionsMcpServer(appSessionId, this.sidebarSessions, () =>
-          this.runtime.factoryApiKey(),
-        );
+      this.browserSessionManager = browsers;
       this.mcpConfiguration = new DroidMcpConfiguration();
       this.loadConfiguredMcpServers = loadFactoryMcpServers;
       this.factoryDefaultsOverride = undefined;
@@ -1393,7 +1378,7 @@ export class SessionManager {
       case 'session.create':
         await this.lifecycle.create({
           ...cmd,
-          goal: formatResponsePrompt(cmd.goal, cmd.responseFormat),
+          goal: this.sessionPrompt('', cmd.goal, cmd.responseFormat),
         });
         return;
       case 'session.send':
@@ -1450,7 +1435,10 @@ export class SessionManager {
         await this.childSessions.open(cmd);
         return;
       case 'child.send':
-        await this.childSessions.send(cmd, formatResponsePrompt(cmd.text, cmd.responseFormat));
+        await this.childSessions.send(
+          cmd,
+          this.sessionPrompt(cmd.parentAppSessionId, cmd.text, cmd.responseFormat),
+        );
         return;
       case 'child.interrupt':
         await this.childSessions.interrupt(cmd);
@@ -1783,12 +1771,18 @@ export class SessionManager {
     assertAutomationSelectionSupported(modelId, reasoningEffort, await this.getModels());
   }
 
+  // Every path that turns composer text into a provider prompt — top-level
+  // sends, child sends, and the creation goal — shares the same formatting.
   private sessionPrompt(
     appSessionId: string,
     text: string,
     responseFormat?: ResponseFormat,
   ): string {
-    if (!responseFormat && this.registry.resolveSummary(appSessionId)?.lineage?.kind === 'side') {
+    const summary = this.registry.resolveSummary(appSessionId);
+    // Codex owns these operations in the sidecar, so they never depend on the
+    // renderer catalog or tolerate formatting prefixes.
+    if (summary?.provider === 'codex' && harnessCommand(text)) return text;
+    if (!responseFormat && summary?.lineage?.kind === 'side') {
       return formatSideChatPrompt(text);
     }
     return formatResponsePrompt(text, responseFormat);
@@ -1975,11 +1969,59 @@ export class SessionManager {
     this.emit({ type: 'settings.defaults', defaults: startupFactoryDefaults(defaults, models) });
   }
 
+  // Tests and the perf harness inject their own resources; the production
+  // fallbacks build the real servers from the factories startLocalMcpServers
+  // has already imported.
+  private browserMcpResource(
+    createServer: (
+      manager: BrowserSessionManager,
+      appSessionId: () => string,
+    ) => StartableLocalMcpResource,
+    appSessionId: () => string,
+  ): StartableLocalMcpResource {
+    if (this.createLocalMcpResource) return this.createLocalMcpResource(appSessionId);
+    if (!this.browserSessionManager)
+      throw new Error('Browser MCP tools need the desktop browser manager.');
+    return createServer(this.browserSessionManager, appSessionId);
+  }
+
+  private automationMcpResource(
+    createServer: (appSessionId: () => string) => StartableLocalMcpResource,
+    appSessionId: () => string,
+  ): StartableLocalMcpResource {
+    return (this.createAutomationMcpResource ?? createServer)(appSessionId);
+  }
+
+  private sessionsMcpResource(
+    createServer: (
+      appSessionId: () => string,
+      sidebarSessions: SidebarSessions,
+      factoryApiKey: () => string | undefined,
+    ) => StartableLocalMcpResource,
+    appSessionId: () => string,
+  ): StartableLocalMcpResource {
+    if (this.createSessionsMcpResource) return this.createSessionsMcpResource(appSessionId);
+    return createServer(appSessionId, this.sidebarSessions, () => this.runtime.factoryApiKey());
+  }
+
   private async startLocalMcpServers(
     ref: { id: string; clientRef?: string; purpose?: SessionPurpose },
     kind: ProviderKind,
     cwd?: string,
   ): Promise<StartedLocalMcpResources> {
+    // In-app MCP server modules pull in the provider SDKs and the canvas kit
+    // chain; they load with the first session that needs them, not at boot.
+    const [
+      { createCanvasMcpServer, canvasMcpInstructions },
+      { createAutomationMcpServer },
+      { createSessionsMcpServer },
+      { createBrowserMcpServer },
+    ] = await Promise.all([
+      import('./canvas/canvasMcpServer.js'),
+      import('./automations/automationMcpServer.js'),
+      import('./sessionsMcpServer.js'),
+      import('./browser/browserMcpServer.js'),
+    ]);
     const attended = shouldAttachAutomationMcp(
       ref.clientRef,
       await isUnattendedAutomationSession(ref.id),
@@ -2015,9 +2057,9 @@ export class SessionManager {
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
       return { servers: [], configs: [], inAppServers };
     }
-    const servers = [this.createLocalMcpResource(() => ref.id), canvas];
-    if (attended) servers.push(this.createAutomationMcpResource(() => ref.id));
-    if (managesChats) servers.push(this.createSessionsMcpResource(() => ref.id));
+    const servers = [this.browserMcpResource(createBrowserMcpServer, () => ref.id), canvas];
+    if (attended) servers.push(this.automationMcpResource(createAutomationMcpServer, () => ref.id));
+    if (managesChats) servers.push(this.sessionsMcpResource(createSessionsMcpServer, () => ref.id));
     // A folderless session has no project scope: user-level config only, the
     // same rule the MCP settings flows follow.
     const workspace = cwd?.trim();
@@ -2673,11 +2715,14 @@ export class SessionManager {
     }
     const { session, close } = await this.catalogSession(providerSessionId);
     try {
-      const result = await session.listSkills();
+      const [skills, commands] = await Promise.all([session.listSkills(), session.listCommands()]);
       this.emit({
         type: 'catalog.updated',
         catalog: 'skills',
-        items: droidCatalogItems(arrayItems(result, 'skills')),
+        items: [
+          ...droidCatalogItems(arrayItems(skills, 'skills')),
+          ...droidCommandItems(arrayItems(commands, 'commands')),
+        ],
         providerSessionId: providerSessionId ?? null,
       });
     } finally {

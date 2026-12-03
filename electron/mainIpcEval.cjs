@@ -54,9 +54,13 @@ function createBrowserWindowStub() {
       return false;
     }
     show() {}
+    hide() {}
     focus() {}
     restore() {}
     setIcon() {}
+    static getAllWindows() {
+      return windows;
+    }
   }
   return { BrowserWindow, created: created.promise, windows };
 }

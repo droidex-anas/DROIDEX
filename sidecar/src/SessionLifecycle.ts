@@ -1595,14 +1595,13 @@ export class SessionLifecycle {
         liveSession,
         close: this.beginClose(liveSession, 'discard-pending'),
       }));
-    for (const { liveSession, close } of scheduled) {
-      if (close.created || close.deferred.retryTimer) await this.finishClose(liveSession);
-      try {
+    const closed = await Promise.allSettled(
+      scheduled.map(async ({ liveSession, close }) => {
+        if (close.created || close.deferred.retryTimer) await this.finishClose(liveSession);
         await close.deferred.promise;
-      } catch (error) {
-        firstError ??= error;
-      }
-    }
+      }),
+    );
+    firstError ??= closed.find((result) => result.status === 'rejected')?.reason;
     if (firstError !== undefined) throw errorFromUnknown(firstError);
   }
 

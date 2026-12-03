@@ -36,7 +36,6 @@ import { answerSidebarRequest } from './lib/sidebarRequests';
 import { shouldOpenSelectedChild } from './lib/childSessions';
 import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
-import SidebarSearch from './components/SidebarSearch';
 import RightPanel from './components/RightPanel';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import Toaster from './components/ui/Toaster';
@@ -75,6 +74,7 @@ import {
 } from './lib/utilityPanel';
 import { formatChord } from './lib/shortcuts';
 import { useSessionWorkingDirectory } from './hooks/useSessionWorkingDirectory';
+import { useRuntimeHealth } from './hooks/useRuntimeHealth';
 import { useDiagnosticsContext } from './hooks/useDiagnosticsContext';
 import { listProjects, restoreBrowsersCommand } from './lib/commands';
 import { useFinishNotifications } from './hooks/useFinishNotifications';
@@ -85,6 +85,7 @@ import { useBoardShare, useDesignChatColumn } from './features/canvas/designChat
 import { useFirstArtifactPane } from './features/canvas/useFirstArtifactPane';
 import { useSharedStorage } from './hooks/useSharedStorage';
 import { useWorkspaceScopes } from './hooks/useWorkspaceScopes';
+import { useCanvasDocumentExpansion } from './hooks/useCanvasDocumentExpansion';
 import { useWorkspaceSessionList } from './hooks/useWorkspaceSessionList';
 import { useHistoryIndexingIdle } from './hooks/useHistoryIndexingIdle';
 import { useBackgroundWorkTier } from './hooks/useBackgroundWorkTier';
@@ -103,6 +104,8 @@ import {
   MissionControlSkeleton,
   PanelSkeleton,
   PullRequestsSkeleton,
+  SidebarShellSkeleton,
+  WorkspaceShellSkeleton,
 } from './components/skeletons/WorkspaceSkeletons';
 import {
   LazyAutomationsRoute,
@@ -112,6 +115,7 @@ import {
   LazyCanvasHeader,
   LazyCanvasWorkspace,
   LazyCommandPalette,
+  SidebarSearchLazySurface,
   LazyAgentsWorkspace,
   LazyProjectAgentsPanel,
   LazyBackgroundWorkspace,
@@ -123,7 +127,7 @@ import {
   LazyReviewPanel,
   LazySideChatsWorkspace,
   LazySideChatWindow,
-  LazySpecWikiModal,
+  SpecWikiLazySurface,
   LazyTerminalWorkspace,
   utilityToolFallback,
 } from './lib/lazySurfaces';
@@ -202,6 +206,7 @@ function selectShellState(current: AppState) {
     selectedChild: current.selectedChild,
     settingsOpen: current.settingsOpen,
     sidebarSearchOpen: current.sidebarSearchOpen,
+    specWikiOpen: current.specWikiAppSessionId !== null,
     sideChatPlacement: activeSession
       ? sideChatPanel(current.sideChats, activeSession.appSessionId).placement
       : 'docked',
@@ -210,11 +215,19 @@ function selectShellState(current: AppState) {
     productMode: activeProduct(current),
     // A design draft's canvas lands only once its chat exists.
     canvasChatRequests: current.canvasChatRequests,
+    connection: current.connection,
+    hasCachedWorkspace:
+      current.draftChat !== null ||
+      Object.keys(current.sessions).length > 0 ||
+      Object.keys(current.transcripts).length > 0,
     tabStripShown: showsTabStrip(current),
     utilityPanels: current.utilityPanels,
+    expandedUtilityPaneAppSessionId: current.expandedUtilityPaneAppSessionId,
     workspaceCwds: current.workspaceCwds,
   };
 }
+
+const shellSkeletonExit = { opacity: 0, transition: { duration: 0.2, ease: 'easeOut' as const } };
 
 type ShellState = ReturnType<typeof selectShellState>;
 
@@ -228,6 +241,17 @@ export default function App() {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const state = useStoreSelector(selectShellState, equalShellState);
+  const closeSidebarSearch = useCallback(() => {
+    dispatch({ type: 'CLOSE_SIDEBAR_SEARCH' });
+  }, [dispatch]);
+  const recoverSidebarSearch = useCallback(() => {
+    closeSidebarSearch();
+    toast.error('Search could not be loaded. Reload the window to retry.');
+  }, [closeSidebarSearch]);
+  const recoverSpecWiki = useCallback(() => {
+    dispatch({ type: 'SPEC_CLOSE_WIKI' });
+    toast.error('The specification could not be loaded. Reload the window to retry.');
+  }, [dispatch]);
   const embedded = isEmbedded();
   useEffect(() => {
     if (!embedded) return;
@@ -245,11 +269,31 @@ export default function App() {
   useBackgroundWorkTier();
   const [forceWizard, setForceWizard] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
-  const [expandedPaneAppSessionId, setExpandedPaneAppSessionId] = useState<string | null>(null);
+  const expandedPaneAppSessionId = state.expandedUtilityPaneAppSessionId;
+  const setExpandedPaneAppSessionId = useCallback(
+    (appSessionId: string | null) => {
+      dispatch({ type: 'SET_UTILITY_PANE_EXPANDED', appSessionId });
+    },
+    [dispatch],
+  );
   const cliLaunchHandled = useRef(false);
   const appUpdateLaunchCheckHandled = useRef(false);
   const showWizard =
     !embedded && onboard.ready && (forceWizard || shouldShowOnboarding(onboard.onboarding));
+  // A failed startup must never keep a blocking skeleton over the recovery
+  // controls: the store connection stays 'idle' when the bridge cannot even
+  // open, so the runtime/transport health is the failure authority.
+  const runtimeHealth = useRuntimeHealth();
+  const startupFailed =
+    runtimeHealth.lifecycle === 'recovery-required' ||
+    runtimeHealth.lifecycle === 'stopped' ||
+    runtimeHealth.transport === 'disconnected';
+  const showShellSkeleton =
+    !embedded &&
+    !showWizard &&
+    !state.hasCachedWorkspace &&
+    !startupFailed &&
+    (state.connection === 'idle' || state.connection === 'connecting');
   // Desktop-only: toast when a model turn finishes (snippet + optional sound).
   useFinishNotifications(!embedded && !showWizard);
   useAutomaticWorktreeCleanup(!embedded && !isRemoteClient() && !showWizard);
@@ -287,23 +331,15 @@ export default function App() {
     utilityPanel.tabs.find((tab) => tab.id === utilityPanel.activeTabId) ?? null;
   // A document opened in an ordinary chat's docked canvas pane expands it
   // (spec §4); Back to board leaves the size as it is.
-  const shownDocument = {
-    appSessionId: activeSession?.appSessionId ?? null,
-    designSystemId:
-      activeUtilityTab?.tool === 'canvas' ? (activeUtilityTab.designSystemId ?? null) : null,
-  };
-  const [lastDocument, setLastDocument] = useState(shownDocument);
-  if (
-    lastDocument.appSessionId !== shownDocument.appSessionId ||
-    lastDocument.designSystemId !== shownDocument.designSystemId
-  ) {
-    setLastDocument(shownDocument);
-    const opened =
-      lastDocument.appSessionId === shownDocument.appSessionId &&
-      shownDocument.designSystemId !== null;
-    if (opened && state.productMode !== 'design')
-      setExpandedPaneAppSessionId(shownDocument.appSessionId);
-  }
+  const shownDocument = useMemo(
+    () => ({
+      appSessionId: activeSession?.appSessionId ?? null,
+      designSystemId:
+        activeUtilityTab?.tool === 'canvas' ? (activeUtilityTab.designSystemId ?? null) : null,
+    }),
+    [activeSession?.appSessionId, activeUtilityTab?.tool, activeUtilityTab?.designSystemId],
+  );
+  useCanvasDocumentExpansion(shownDocument, state.productMode, setExpandedPaneAppSessionId);
   // The pull request and Automations workspaces own the whole content area and
   // the top-right corner of their own toolbar, so the session-scoped panes and
   // overlays (utility pane, Context panel) and floating window buttons stay out
@@ -457,7 +493,7 @@ export default function App() {
     // Only the active tab's TerminalWorkspace can render its confirmation.
     setExpandedPaneAppSessionId(null);
     dispatch({ type: 'ACTIVATE_UTILITY_TAB', tabId: closeConfirmation.tabId });
-  }, [closeConfirmation, dispatch]);
+  }, [closeConfirmation, dispatch, setExpandedPaneAppSessionId]);
 
   // A chat that is deleted or archived drops its utility panel from the store
   // (see the useStore reducer — a closing session keeps its panel, because the
@@ -509,7 +545,7 @@ export default function App() {
     // it later brings the pane back at its normal width beside the chat.
     if (utilityPanel.open) setExpandedPaneAppSessionId(null);
     dispatch({ type: 'SET_UTILITY_PANEL_OPEN', open: !utilityPanel.open });
-  }, [dispatch, utilityPanel.open]);
+  }, [dispatch, setExpandedPaneAppSessionId, utilityPanel.open]);
 
   const openUtilityTool = useCallback(
     (tool: UtilityTool) => {
@@ -754,10 +790,25 @@ export default function App() {
         </div>
         <div className="flex-1 flex min-h-0 relative">
           <ResizableSidebar>
-            <Sidebar
-              workspaceScopes={workspaceScopes}
-              onShowEarlierSessions={showEarlierSessions}
-            />
+            <div className="relative h-full">
+              <Sidebar
+                workspaceScopes={workspaceScopes}
+                onShowEarlierSessions={showEarlierSessions}
+              />
+              <AnimatePresence initial={false}>
+                {showShellSkeleton && (
+                  <motion.div
+                    key="sidebar-shell-skeleton"
+                    className="pointer-events-none absolute inset-0 z-10"
+                    initial={false}
+                    animate={{ opacity: 1 }}
+                    exit={shellSkeletonExit}
+                  >
+                    <SidebarShellSkeleton />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </ResizableSidebar>
 
           {/* Every view under `main` owns a drag row as its top row, so a view
@@ -847,6 +898,19 @@ export default function App() {
                     onResizeEnd={chatBesideBoard.commit}
                   />
                 )}
+                <AnimatePresence initial={false}>
+                  {showShellSkeleton && (
+                    <motion.div
+                      key="workspace-shell-skeleton"
+                      className="pointer-events-none absolute inset-0 z-30 bg-bg"
+                      initial={false}
+                      animate={{ opacity: 1 }}
+                      exit={shellSkeletonExit}
+                    >
+                      <WorkspaceShellSkeleton />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </section>
               {/* Holds the chat column's place while it floats, so the pane stays
               {browserExpanded && <div className="min-w-0 flex-1" />}
@@ -1186,10 +1250,12 @@ export default function App() {
           </Suspense>
         )}
         {/* Here rather than in the sidebar, so its shortcut works while the sidebar is collapsed. */}
-        <AnimatePresence>{state.sidebarSearchOpen && <SidebarSearch />}</AnimatePresence>
-        <Suspense fallback={null}>
-          <LazySpecWikiModal />
-        </Suspense>
+        <AnimatePresence>
+          {state.sidebarSearchOpen && (
+            <SidebarSearchLazySurface onClose={closeSidebarSearch} onError={recoverSidebarSearch} />
+          )}
+        </AnimatePresence>
+        <SpecWikiLazySurface open={state.specWikiOpen} onError={recoverSpecWiki} />
         {/* Each design draft whose chat now exists: the canvas it was started
           for is already committed and the board opens beside it (spec §4). Two drafts
           sent in a row each keep their own canvas. */}

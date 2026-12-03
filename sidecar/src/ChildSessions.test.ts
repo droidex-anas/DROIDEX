@@ -1116,61 +1116,47 @@ test('completed child publication waits for durability recovery', async () => {
   );
 });
 
-test('completion invalidates a role observation queued behind settings', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record]);
-  const runtime = await h.open(record);
-  h.events.length = 0;
-  const gate = runtime.deferNextUpdateSettings();
-  const update = updateModel(h, record, 'stale-model');
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  observe(h, {
-    providerSessionId: record.providerSessionId,
-    role: 'validator',
-    ...(record.spawnLink ? { spawnLink: record.spawnLink } : {}),
-  });
+test('completion rejects a stale role observation, whether queued behind settings or after it', async () => {
+  for (const order of ['queued behind settings', 'after completion'] as const) {
+    const record = childRecord('child', 'provider');
+    const h = createHarness([record]);
+    const runtime = await h.open(record);
+    h.events.length = 0;
+    const observeStaleRole = () =>
+      observe(h, {
+        providerSessionId: record.providerSessionId,
+        role: 'validator',
+        ...(record.spawnLink ? { spawnLink: record.spawnLink } : {}),
+      });
+    const complete = () =>
+      observe(h, { providerSessionId: 'provider', role: 'worker', done: true });
 
-  observe(h, {
-    providerSessionId: 'provider',
-    role: 'worker',
-    done: true,
-  });
-  gate.resolve();
-  await update;
-  await new Promise<void>((resolve) => setImmediate(resolve));
+    if (order === 'queued behind settings') {
+      const gate = runtime.deferNextUpdateSettings();
+      const update = updateModel(h, record, 'stale-model');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      observeStaleRole();
+      complete();
+      gate.resolve();
+      await update;
+    } else {
+      complete();
+      observeStaleRole();
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
 
-  assert.equal(h.owner.list(h.parentId)[0]?.status, 'completed');
-  assert.equal(h.owner.list(h.parentId)[0]?.role, 'worker');
-  assert.equal(
-    h.events.some((event) => event.type === 'session.child' && event.child.role === 'validator'),
-    false,
-  );
-});
-
-test('completion rejects an immediate stale provider observation', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record]);
-  await h.open(record);
-  h.events.length = 0;
-
-  observe(h, {
-    providerSessionId: 'provider',
-    role: 'worker',
-    done: true,
-  });
-  observe(h, {
-    providerSessionId: record.providerSessionId,
-    role: 'validator',
-    ...(record.spawnLink ? { spawnLink: record.spawnLink } : {}),
-  });
-  await new Promise<void>((resolve) => setImmediate(resolve));
-
-  assert.equal(h.owner.list(h.parentId)[0]?.status, 'completed');
-  assert.equal(h.owner.list(h.parentId)[0]?.role, 'worker');
-  assert.equal(
-    h.events.some((event) => event.type === 'session.child' && event.child.status === 'running'),
-    false,
-  );
+    assert.equal(h.owner.list(h.parentId)[0]?.status, 'completed', order);
+    assert.equal(h.owner.list(h.parentId)[0]?.role, 'worker', order);
+    assert.equal(
+      h.events.some(
+        (event) =>
+          event.type === 'session.child' &&
+          (event.child.role === 'validator' || event.child.status === 'running'),
+      ),
+      false,
+      order,
+    );
+  }
 });
 
 test('repeated child observations publish only new task prompts', () => {
@@ -1200,43 +1186,35 @@ test('repeated child observations publish only new task prompts', () => {
   assert.deepEqual(publishedPrompts(droid), []);
 });
 
-test('repeated same-provider observation preserves automatic compaction settlement', async () => {
+test('a repeated same-provider observation preserves in-flight compaction and settings settlement', async () => {
   const record = childRecord('child', 'provider');
-  const h = createHarness([record]);
-  const runtime = await h.open(record);
-  const target = h.target(record.childSessionId);
+  const repeat = (h: Harness) =>
+    observe(h, {
+      providerSessionId: record.providerSessionId,
+      role: record.role,
+      ...(record.spawnLink ? { spawnLink: record.spawnLink } : {}),
+    });
+
+  const compacting = createHarness([record]);
+  const compactingRuntime = await compacting.open(record);
+  const target = compacting.target(record.childSessionId);
   const captured = settlement(target);
   target.setAutoCompacting(true);
-  await h.owner.send(record, 'queued after compaction');
-
-  observe(h, {
-    providerSessionId: record.providerSessionId,
-    role: record.role,
-    ...(record.spawnLink ? { spawnLink: record.spawnLink } : {}),
-  });
-  h.owner.settleAutomatic(captured);
+  await compacting.owner.send(record, 'queued after compaction');
+  repeat(compacting);
+  compacting.owner.settleAutomatic(captured);
   await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(compactingRuntime.prompts, ['queued after compaction']);
 
-  assert.deepEqual(runtime.prompts, ['queued after compaction']);
-});
-
-test('repeated same-provider observation preserves in-flight settings settlement', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record]);
-  const runtime = await h.open(record);
-  const gate = runtime.deferNextUpdateSettings();
-  const update = updateModel(h, record, 'accepted-model');
+  const updating = createHarness([record]);
+  const updatingRuntime = await updating.open(record);
+  const gate = updatingRuntime.deferNextUpdateSettings();
+  const update = updateModel(updating, record, 'accepted-model');
   await new Promise<void>((resolve) => setImmediate(resolve));
-
-  observe(h, {
-    providerSessionId: record.providerSessionId,
-    role: record.role,
-    ...(record.spawnLink ? { spawnLink: record.spawnLink } : {}),
-  });
+  repeat(updating);
   gate.resolve();
   await update;
-
-  assert.equal(h.owner.list(h.parentId)[0]?.modelId, 'accepted-model');
+  assert.equal(updating.owner.list(updating.parentId)[0]?.modelId, 'accepted-model');
 });
 
 test('changed role is serialized after accepted in-flight settings', async () => {
@@ -2042,57 +2020,50 @@ test('parent close waits for pending child adoption without reviving the child',
   assert.equal(h.calls.filter((call) => call.method === 'processes.untrack').length, 1);
 });
 
-test('a child still working is never retired, however long its runtime sat unused', async () => {
+test('a child is retired only once its turn settled and its result reached history', async () => {
   const record = childRecord('child', 'provider');
-  const h = createHarness([record], { childRuntimeIdleMs: 0 });
-  const runtime = await h.open(record);
+  const working = createHarness([record], { childRuntimeIdleMs: 0 });
+  const runtime = await working.open(record);
   const gate = runtime.deferNextStream();
-  const sending = h.owner.send(
-    { parentAppSessionId: h.parentId, childSessionId: record.childSessionId },
-    'still working',
-  );
+  const sending = working.owner.send(record, 'still working');
   await new Promise<void>((resolve) => setImmediate(resolve));
 
-  await h.owner.retireIdleRuntimes();
-  assert.equal(h.owner.counts().live, 1);
+  await working.owner.retireIdleRuntimes();
+  assert.equal(working.owner.counts().live, 1);
   assert.equal(
-    recorded(h, 'cleanup', 'session.close'),
+    recorded(working, 'cleanup', 'session.close'),
     false,
     'a streaming child must keep its provider session',
   );
 
   gate.resolve();
   await sending;
+  await working.owner.retireIdleRuntimes();
+  assert.equal(working.owner.counts().live, 0);
 
-  // Once its output has settled and been persisted the same child is releasable.
-  await h.owner.retireIdleRuntimes();
-  assert.equal(h.owner.counts().live, 0);
-});
-
-test('a child whose result has not reached history is not retired until it does', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record], { childRuntimeIdleMs: 0 });
-  await h.open(record);
+  const undelivered = createHarness([record], { childRuntimeIdleMs: 0 });
+  await undelivered.open(record);
   // Fail the settlement write once, so the turn's result exists but has not
   // reached history yet.
-  const upsert = h.history.upsertChildSession.bind(h.history);
-  h.history.upsertChildSession = (child) => {
+  const upsert = undelivered.history.upsertChildSession.bind(undelivered.history);
+  undelivered.history.upsertChildSession = (child) => {
     const durable = upsert(child);
     if (child.status !== 'paused') return durable;
-    h.history.upsertChildSession = upsert;
+    undelivered.history.upsertChildSession = upsert;
     return false;
   };
-  await h.owner.send(
-    { parentAppSessionId: h.parentId, childSessionId: record.childSessionId },
-    'produce a result',
+  await undelivered.owner.send(record, 'produce a result');
+
+  await undelivered.owner.retireIdleRuntimes();
+  assert.equal(
+    undelivered.owner.counts().live,
+    1,
+    'an undelivered result must hold the runtime open',
   );
 
-  await h.owner.retireIdleRuntimes();
-  assert.equal(h.owner.counts().live, 1, 'an undelivered result must hold the runtime open');
-
-  h.owner.retryPendingDurability();
-  await h.owner.retireIdleRuntimes();
-  assert.equal(h.owner.counts().live, 0);
+  undelivered.owner.retryPendingDurability();
+  await undelivered.owner.retireIdleRuntimes();
+  assert.equal(undelivered.owner.counts().live, 0);
 });
 
 test('child usage accumulates cumulative provider series across reopen and replacement', async () => {

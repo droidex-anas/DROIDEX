@@ -147,8 +147,9 @@ const TilePane = memo(function TilePane({
       ? 'loading'
       : 'unavailable';
   });
-  // App loads the focused chat's history; the other tiles load their own.
-  useSessionHistory(focused || isEmbedded() || availability !== 'ready' ? null : appSessionId);
+  // Every ready tile asks for its history before paint; the hook dedupes the
+  // focused chat's shared request with App and across rapid pane switches.
+  useSessionHistory(!isEmbedded() && availability === 'ready' ? appSessionId : null);
   const tile: TileChrome | undefined = tileId ? { id: tileId, focused, atTop, atLeft } : undefined;
   // A new chat centres this same composer between its heading and its
   // starting points, so the first send only has to carry it down.

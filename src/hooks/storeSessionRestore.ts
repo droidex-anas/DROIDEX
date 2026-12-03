@@ -103,7 +103,7 @@ export function reduceSessionHistoryFailed<S extends SessionRestoreStore>(
 ): S {
   if (action.childSessionId) {
     const prev = lookupChild(state.childHistory, action.appSessionId, action.childSessionId);
-    return withChildHistory(state, action.appSessionId, action.childSessionId, {
+    const failed = withChildHistory(state, action.appSessionId, action.childSessionId, {
       status: 'failed',
       loadedCount: prev?.loadedCount ?? 0,
       hasMore: prev?.hasMore ?? false,
@@ -113,6 +113,12 @@ export function reduceSessionHistoryFailed<S extends SessionRestoreStore>(
       olderCursor: prev?.olderCursor,
       isViewportPinned: prev?.isViewportPinned ?? true,
     });
+    const isSelected =
+      failed.selectedChild?.parentAppSessionId === action.appSessionId &&
+      failed.selectedChild.childSessionId === action.childSessionId;
+    return isSelected
+      ? failed
+      : releaseInactiveChildTranscript(failed, action.appSessionId, action.childSessionId);
   }
   const prev = state.sessionRestore[action.appSessionId];
   return {

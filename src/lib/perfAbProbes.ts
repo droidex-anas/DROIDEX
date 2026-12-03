@@ -9,8 +9,6 @@ import { measureChildPreviews } from './perfAbChildPreviewProbe';
 import { measureSidecarStartup } from './perfAbSidecarStartupProbe';
 import { measureTerminalFlood, measureTerminalPump } from './perfAbTerminalProbe';
 
-export { TERMINAL_FLOOD_CHUNKS } from './perfAbTerminalProbe';
-
 export interface AbProbeMetric {
   id: string;
   value: number;
@@ -24,7 +22,7 @@ export interface AbProbeResult {
   notes: string[];
 }
 
-export const HISTORY_10K = 10_000;
+const HISTORY_10K = 10_000;
 const STREAM_DELTAS = 40;
 const STREAM_PREFIX_EVENTS = 200;
 
@@ -65,7 +63,7 @@ async function capture(
   }
 }
 
-export function measureBundle(treeRoot: string): AbProbeMetric[] | null {
+function measureBundle(treeRoot: string): AbProbeMetric[] | null {
   const distDir = join(treeRoot, 'dist');
   const assetsDir = join(distDir, 'assets');
   const htmlPath = join(distDir, 'index.html');
@@ -94,7 +92,7 @@ export function measureBundle(treeRoot: string): AbProbeMetric[] | null {
   ];
 }
 
-export async function measureMountedRows(treeRoot: string, count: number): Promise<AbProbeMetric> {
+async function measureMountedRows(treeRoot: string, count: number): Promise<AbProbeMetric> {
   const statePath = join(treeRoot, 'src/components/conversationListState.ts');
   if (!existsSync(statePath)) {
     return metric(

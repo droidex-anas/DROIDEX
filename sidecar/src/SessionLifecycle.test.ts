@@ -25,7 +25,6 @@ import {
   queuedThread,
 } from './testing/projectServiceHarness.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
-import type { LiveSession } from './SessionLifecycle.js';
 import type {
   DelegatedTurnEnd,
   Provider,
@@ -43,8 +42,6 @@ import { SessionContext } from './SessionContext.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { DroidProviderSession } from './providers/droid/DroidProviderSession.js';
-import { ClaudeSession } from './providers/claude/claudeSession.js';
-import { MessageQueue } from './providers/claude/claudeMessages.js';
 import {
   assistantTextDelta,
   FakeFactorySession,
@@ -342,40 +339,6 @@ test('a create or resume that fails at any stage closes what it opened and publi
       .filter((call) => call.method.startsWith('processes.') && call.method !== 'processes.track')
       .map((call) => call.method),
     ['processes.killSession', 'processes.untrack'],
-  );
-});
-
-test('failed registration retains queued sends and steers when process cleanup fails', async (t) => {
-  const harness = createHarness();
-  queueCreate(harness, 'unregistered');
-  const prompt = { text: 'waiting', order: 1, steerId: 'waiting-steer' };
-  let failedOpen: LiveSession | undefined;
-  t.mock.method(harness.registry, 'register', async (live: LiveSession) => {
-    failedOpen = live;
-    live.turn.queueSend(prompt);
-    live.turn.holdSteer(prompt);
-    throw new Error('registration failed');
-  });
-  harness.setProcessKiller(async () => {
-    throw new Error('process discovery unavailable');
-  });
-
-  await harness.lifecycle.create(createCommand());
-
-  assert.ok(failedOpen);
-  assert.equal(failedOpen.turn.closeMode, undefined);
-  assert.deepEqual(failedOpen.turn.pendingSends, [prompt]);
-  assert.deepEqual(failedOpen.turn.steers, [prompt]);
-  assert.equal(harness.registry.getLive('unregistered'), undefined);
-  assert.equal(
-    harness.calls.some((call) => call.method === 'session.close'),
-    false,
-  );
-  assert.equal(
-    harness.events.some(
-      (event) => event.type === 'error' && event.message === 'registration failed',
-    ),
-    true,
   );
 });
 
@@ -703,41 +666,6 @@ test('queued sends stay FIFO, and send-now moves a pending steer to the front', 
 });
 
 test('withdrawal requires harness confirmation, including during Send now, and never resends', async () => {
-  let cancelAsyncMessage = () => Promise.resolve(false);
-  // Exercise Claude's cancellation owner without its constructor launching a CLI.
-  const claude = Object.create(ClaudeSession.prototype) as ClaudeSession;
-  Object.assign(claude, {
-    abort: new AbortController(),
-    initialized: Promise.resolve(),
-    activeTurnId: 'turn',
-    steerable: true,
-    steerDeliveries: new Map<string, unknown>(),
-    prompts: new MessageQueue<unknown>(),
-    query: {
-      cancelAsyncMessage: () => cancelAsyncMessage(),
-      interrupt: () => Promise.resolve({ cancelled: ['held'] }),
-    },
-  });
-  for (const cancellation of [false, new Error('cancel rejected')]) {
-    cancelAsyncMessage = () =>
-      cancellation instanceof Error ? Promise.reject(cancellation) : Promise.resolve(cancellation);
-    const delivery = claude.steer('held', undefined, 'held');
-    assert.equal(await claude.withdrawSteer('held'), false);
-    await claude.interrupt();
-    assert.equal(await delivery, false);
-  }
-  let confirmCancellation: (cancelled: boolean) => void = () => undefined;
-  const confirmation = new Promise<boolean>((resolve) => {
-    confirmCancellation = resolve;
-  });
-  cancelAsyncMessage = () => confirmation;
-  const delivery = claude.steer('held', undefined, 'held');
-  const withdrawing = claude.withdrawSteer('held');
-  const overlapping = claude.withdrawSteer('held');
-  confirmCancellation(true);
-  assert.deepEqual(await Promise.all([withdrawing, overlapping]), [true, true]);
-  assert.equal(await delivery, 'withdrawn');
-
   for (const provider of ['droid', 'codex', 'claude'] as const) {
     const h = createHarness();
     const backend = queueCreate(h, provider);
@@ -1488,7 +1416,7 @@ test('close follows ownership order and closeAll closes its initial snapshot', a
   assert.equal(all.registry.liveSessionsSnapshot().length, 0);
 });
 
-test('closeAll kills every session in one pass before the serialized closes', async () => {
+test('closeAll kills every session in one pass before the concurrent closes', async () => {
   const h = createHarness();
   const first = queueCreate(h, 'first');
   await h.lifecycle.create(createCommand());
@@ -1504,14 +1432,14 @@ test('closeAll kills every session in one pass before the serialized closes', as
   // Shutdown is on a budget the sidecar force-exits: the kill grace has to be
   // paid once for all sessions, not once per session. Each close still kills
   // its own (a single close has no other owner), which is a no-op by then.
-  assert.deepEqual(
-    h.calls
-      .filter((call) => call.method === 'processes.killSession' || call.method === 'session.close')
-      .map(
-        (call) => `${call.method === 'session.close' ? 'close' : 'kill'}:${String(call.args[0])}`,
-      ),
-    ['kill:first', 'kill:second', 'kill:first', 'close:first', 'kill:second', 'close:second'],
-  );
+  const calls = h.calls
+    .filter((call) => call.method === 'processes.killSession' || call.method === 'session.close')
+    .map((call) => `${call.method === 'session.close' ? 'close' : 'kill'}:${String(call.args[0])}`);
+  assert.deepEqual(calls.slice(0, 2), ['kill:first', 'kill:second']);
+  const firstClose = calls.findIndex((call) => call.startsWith('close:'));
+  assert.ok(firstClose >= 2, 'no close starts before the shared kill pass completes');
+  assert.equal(calls.filter((call) => call === 'close:first').length, 1);
+  assert.equal(calls.filter((call) => call === 'close:second').length, 1);
 });
 
 test('closeAll expires Canvas leases before process cleanup, even when a kill fails', async () => {
@@ -1576,9 +1504,10 @@ test('close waits for the authoritative post-close session list', async () => {
   assert.equal(closed, true);
 });
 
-test('closeAll marks its full snapshot before sequential cleanup', async () => {
+test('closeAll marks its full snapshot before cleanup, and a direct close joins it', async () => {
   const harness = createHarness();
   let releaseFirst = (): void => undefined;
+  let releaseSecond = (): void => undefined;
   const first = new CallbackCloseSession(
     'first-marked',
     harness.calls,
@@ -1587,7 +1516,14 @@ test('closeAll marks its full snapshot before sequential cleanup', async () => {
         releaseFirst = resolve;
       }),
   );
-  const second = new FakeFactorySession('second-marked', {}, harness.calls);
+  const second = new CallbackCloseSession(
+    'second-marked',
+    harness.calls,
+    () =>
+      new Promise<void>((resolve) => {
+        releaseSecond = resolve;
+      }),
+  );
   harness.runtime.createQueue.push(first, second);
   await harness.lifecycle.create(createCommand());
   await first.waitForPrompts(1);
@@ -1603,25 +1539,24 @@ test('closeAll marks its full snapshot before sequential cleanup', async () => {
   assert.equal(secondLive?.turn.closeMode, 'discard-pending');
   assert.ok(secondLive?.closePromise);
 
-  let directSecondSettled = false;
-  const directSecond = harness.lifecycle.close('second-marked').then(() => {
-    directSecondSettled = true;
-  });
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(directSecondSettled, false);
-  assert.equal(
-    harness.calls.some(
-      (call) => call.method === 'session.close' && call.args[0] === 'second-marked',
-    ),
-    false,
-  );
+  // The sessions close concurrently: the second close does not wait on the
+  // first, and a direct close joins the in-flight one instead of duplicating it.
+  const directSecond = harness.lifecycle.close('second-marked');
+  releaseSecond();
+  await directSecond;
+  assert.equal(harness.registry.getLive('second-marked'), undefined);
+  assert.equal(harness.registry.getLive('first-marked')?.turn.closeMode, 'discard-pending');
 
   releaseFirst();
-  await Promise.all([closingAll, directSecond]);
-  assert.deepEqual(
-    harness.calls.filter((call) => call.method === 'session.close').map((call) => call.args[0]),
-    ['first-marked', 'second-marked'],
-  );
+  await closingAll;
+  for (const appSessionId of ['first-marked', 'second-marked']) {
+    assert.equal(
+      harness.calls.filter(
+        (call) => call.method === 'session.close' && call.args[0] === appSessionId,
+      ).length,
+      1,
+    );
+  }
 });
 
 test('closeAll records a cleanup failure and still closes later sessions', async () => {

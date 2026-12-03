@@ -18,6 +18,10 @@ test('lazy Suspense fallbacks render skeleton status regions', () => {
     /Loading command palette/,
   );
   assert.match(
+    renderToStaticMarkup(createElement(CommandPaletteSkeleton, { label: 'Loading search' })),
+    /Loading search/,
+  );
+  assert.match(
     renderToStaticMarkup(createElement(MissionControlSkeleton)),
     /Loading mission control/,
   );

@@ -8,6 +8,8 @@
 
 import type { AppState } from '../../hooks/useStore';
 import { isDesignChat } from '../../lib/chatMetadata';
+import { shownSideChat, sideChatPanel } from '../../lib/sideChats';
+import { utilityPanelForSession } from '../../lib/utilityPanel';
 import { isEmbedded } from '../../lib/embed';
 import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
 import { resolveNewChatCwd } from '../../lib/workspaces';
@@ -242,11 +244,54 @@ export function chatsOnScreen(state: Omit<LivePageSource, 'draftChat'>): string[
   return state.mainView === 'session' ? selectedChats(state) : [];
 }
 
-export function isChatInView(
-  state: Omit<LivePageSource, 'draftChat'>,
-  appSessionId: string,
+type ChatVisibilitySource = Omit<LivePageSource, 'draftChat'> &
+  Partial<
+    Pick<
+      AppState,
+      | 'sessions'
+      | 'chatMetadata'
+      | 'sideChats'
+      | 'utilityPanels'
+      | 'expandedUtilityPaneAppSessionId'
+    >
+  >;
+
+export function isChatInView(state: ChatVisibilitySource, appSessionId: string): boolean {
+  return chatsOnScreen(state).includes(appSessionId) || sideChatInView(state, appSessionId);
+}
+
+// Side chats never become the active session, but their docked or floating
+// surface keeps a transcript hook alive beside their visible source chat.
+function sideChatInView(state: ChatVisibilitySource, appSessionId: string): boolean {
+  const { sessions, chatMetadata, sideChats, utilityPanels } = state;
+  if (!sessions || !chatMetadata || !sideChats || !utilityPanels) return false;
+  const sourceAppSessionId = state.activeAppSessionId;
+  if (!sourceAppSessionId || !chatsOnScreen(state).includes(sourceAppSessionId)) return false;
+  const panel = sideChatPanel(sideChats, sourceAppSessionId);
+  if (panel.placement === 'minimized') return false;
+  const shown = shownSideChat(sessions, chatMetadata, sourceAppSessionId, panel.view);
+  if (shown?.appSessionId !== appSessionId) return false;
+  const utilityPanel = utilityPanelForSession(utilityPanels, sourceAppSessionId);
+  if (panel.placement === 'floating') {
+    return !browserExpansionCoversChat(state, utilityPanel, sourceAppSessionId);
+  }
+  return (
+    utilityPanel.open &&
+    utilityPanel.tabs.some((tab) => tab.id === utilityPanel.activeTabId && tab.tool === 'side')
+  );
+}
+
+function browserExpansionCoversChat(
+  state: ChatVisibilitySource,
+  utilityPanel: ReturnType<typeof utilityPanelForSession>,
+  sourceAppSessionId: string,
 ): boolean {
-  return chatsOnScreen(state).includes(appSessionId);
+  const activeUtilityTab = utilityPanel.tabs.find((tab) => tab.id === utilityPanel.activeTabId);
+  return (
+    utilityPanel.open &&
+    activeUtilityTab?.tool === 'browser' &&
+    state.expandedUtilityPaneAppSessionId === sourceAppSessionId
+  );
 }
 
 export function pageShowsChat(page: TabPage, appSessionId: string): boolean {

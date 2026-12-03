@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import type { createTerminalOutputPump } from './terminalOutputPump';
 
-export const TERMINAL_FLOOD_CHUNKS = 1_000;
+const TERMINAL_FLOOD_CHUNKS = 1_000;
 const TERMINAL_CHUNK = 'x'.repeat(64);
 
 export async function measureTerminalPump(treeRoot: string): Promise<AbProbeMetric[]> {

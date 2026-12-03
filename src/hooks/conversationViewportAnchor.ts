@@ -14,6 +14,7 @@ export interface ViewportAnchorRestore {
 
 export interface ConversationViewportLayout {
   rowContentOffset(rowId: string): number | undefined;
+  syncScrollMargin?(): void;
 }
 
 export function feedItemTailId(item: FeedItem): string {
@@ -40,13 +41,6 @@ export function feedItemTailId(item: FeedItem): string {
 export function feedRowId(item: FeedItem): string {
   const rowType = item.type === 'diffs' ? 'diff' : item.type;
   return `${rowType}:${feedItemTailId(item)}`;
-}
-
-export function scrollTopForPreservedAnchor(
-  captured: { scrollTop: number; rowOffsetTop: number },
-  nextRowOffsetTop: number,
-): number {
-  return Math.max(0, captured.scrollTop + nextRowOffsetTop - captured.rowOffsetTop);
 }
 
 function updateViewportAnchorGeometry(
@@ -182,10 +176,10 @@ export function restoreViewportAnchor(
   allowHeightFallback = true,
   layout?: ConversationViewportLayout | null,
 ): ViewportAnchorRestore {
+  layout?.syncScrollMargin?.();
   const contentOffset = layout?.rowContentOffset(anchor.rowId);
   if (contentOffset !== undefined) {
-    const nextRowOffsetTop = contentOffset - element.scrollTop;
-    const nextScrollTop = scrollTopForPreservedAnchor(anchor, nextRowOffsetTop);
+    const nextScrollTop = Math.max(0, contentOffset - anchor.rowOffsetTop);
     if (Math.abs(element.scrollTop - nextScrollTop) > 0.5) element.scrollTop = nextScrollTop;
     return {
       anchor: updateViewportAnchorGeometry(

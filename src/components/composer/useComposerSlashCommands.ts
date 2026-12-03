@@ -19,6 +19,7 @@ import { FAST_MODE_HINT, offersFastMode } from '../../lib/fastMode';
 import { toast } from '../../lib/toast';
 import { supportsSpecMode } from '../../features/providers/providerIdentity';
 import type { SlashCommand } from '../ComposerMenu';
+import type { ProviderAppCommands } from './menuItems';
 import { USAGE_COMMAND } from './submitComposerPrompt';
 import { VisualizeIcon } from '../icons/VisualizeIcon';
 import { useAskSideChat } from '../sidechats/useAskSideChat';
@@ -96,7 +97,7 @@ export function useComposerSlashCommands({
     return true;
   };
 
-  const slashCommands: SlashCommand[] = [
+  const commands: SlashCommand[] = [
     {
       ...VISUALIZE_COMMAND,
       icon: VisualizeIcon,
@@ -131,12 +132,14 @@ export function useComposerSlashCommands({
       cmd: '/model',
       desc: 'Open model selector',
       icon: Models,
+      supersedesHarnessCommand: true,
       run: openModels,
     },
     {
       cmd: '/compact',
       desc: 'Compact current session',
       icon: FoldVertical,
+      supersedesHarnessCommand: true,
       run: () => {
         if (primaryActionsEnabled && activeSessionId !== null) compactSession(activeSessionId);
       },
@@ -145,12 +148,14 @@ export function useComposerSlashCommands({
       cmd: '/spec',
       desc: 'Toggle spec mode',
       icon: ListTodo,
+      supersedesHarnessCommand: true,
       run: toggleSpec,
     },
     {
       cmd: '/settings',
       desc: 'Open settings',
       icon: Settings,
+      supersedesHarnessCommand: true,
       run: () => {
         dispatch({ type: 'TOGGLE_SETTINGS' });
       },
@@ -194,10 +199,11 @@ export function useComposerSlashCommands({
     if (command.cmd.startsWith('/fast')) return offersFastMode(composerProvider);
     return droidComposer || !DROID_ONLY_COMMANDS.has(command.cmd);
   });
+  const slashCommands: ProviderAppCommands = { provider: composerProvider, commands };
 
   // /fast, /fast on or /fast off, when this harness offers fast mode.
   const findFastCommand = (text: string) =>
-    slashCommands.find((command) => command.cmd.startsWith('/fast') && command.cmd === text);
+    commands.find((command) => command.cmd.startsWith('/fast') && command.cmd === text);
 
   return { slashCommands, openSideChat, findFastCommand, fastMode };
 }

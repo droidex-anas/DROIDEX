@@ -670,3 +670,65 @@ test('a stored split tab loads whole, without a chat an earlier tab shows', () =
     assert.equal(loadTabStrip().tabs.length, 1);
   });
 });
+
+test('leaving a split tab records every visible chat in inactive recency', () => {
+  const withOtherTab = reduce(withChats('a', 'b', 'c'), {
+    type: 'OPEN_TAB',
+    page: { kind: 'chat', appSessionId: 'c' },
+  });
+  const firstTabId = tabIdShowing(withOtherTab, 'a');
+  const secondTabId = tabIdShowing(withOtherTab, 'c');
+  const split = reduce(
+    reduce(withOtherTab, { type: 'ACTIVATE_TAB', tabId: firstTabId }),
+    splitWith('b'),
+  );
+  assert.deepEqual(chatsOnScreen(split), ['b', 'a']);
+  assert.equal(split.inactiveTranscriptOrder.includes('a'), false);
+
+  const left = reduce(split, { type: 'ACTIVATE_TAB', tabId: secondTabId });
+
+  assert.deepEqual(left.inactiveTranscriptOrder.slice(0, 2), ['b', 'a']);
+});
+
+test('an expanded browser does not count the floating side chat it covers as visible', () => {
+  const visible = reduce(withChats('source', 'side'), {
+    type: 'SET_ACTIVE_SESSION',
+    id: 'source',
+  });
+  const state: AppState = {
+    ...visible,
+    sideChats: {
+      source: {
+        placement: 'floating',
+        view: { kind: 'current' },
+      },
+    },
+    sessions: {
+      ...visible.sessions,
+      side: {
+        ...session('side'),
+        lineage: { kind: 'side', sourceAppSessionId: 'source', forkedAt: 500 },
+      },
+    },
+    expandedUtilityPaneAppSessionId: 'source',
+    utilityPanels: {
+      source: {
+        open: true,
+        activeTabId: 'browser-tab',
+        tabs: [{ id: 'browser-tab', tool: 'browser', label: 'Browser' }],
+      },
+    },
+  };
+
+  assert.equal(isChatInView(state, 'side'), false);
+  assert.equal(isChatInView({ ...state, expandedUtilityPaneAppSessionId: null }, 'side'), true);
+});
+
+test('closing a visible tile records its chat in inactive recency', () => {
+  const split = reduce(withChats('a', 'b'), splitWith('b'));
+  assert.deepEqual(chatsOnScreen(split), ['b', 'a']);
+
+  const closed = reduce(split, { type: 'CLOSE_TILE', tileId: tileIdShowing(split, 'a') });
+
+  assert.equal(closed.inactiveTranscriptOrder[0], 'a');
+});

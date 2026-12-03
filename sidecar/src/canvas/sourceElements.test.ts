@@ -81,6 +81,31 @@ test('text, style and image edits return complete changed files without touching
   }
 });
 
+test('a path edit writes its d where the source spells it as one string, and refuses any other path', () => {
+  const main = `const icon = { path: 'M1 1' };\r
+export default function Mark(){return <svg viewBox="0 0 24 24"><path d={'M0 0L24 24'} fill="none" /><path d={icon.path} /><path {...{ d: 'M2 2' }} /><path d={\`M3 3\`} /><circle r="2" /></svg>}`;
+  const files = { 'main.tsx': main };
+  const mapped = instrumentSource(files, 'r1');
+  const [literal, computed, spread, template] = mapped.elements.filter(
+    (site) => site.tagName === 'path',
+  );
+  const circle = mapped.elements.find((site) => site.tagName === 'circle');
+  assert.ok(literal && computed && spread && template && circle);
+  const edit = (site: SourceElement, d: string) =>
+    applyElementEdit(files, mapped.elements, {
+      element: reference(site),
+      change: { kind: 'path', d },
+    });
+
+  for (const site of [computed, spread, template, circle])
+    assert.throws(() => edit(site, 'M0 0'), { code: 'ambiguous_element' }, site.tagName);
+  assert.equal(files['main.tsx'], main, 'refusals write nothing');
+
+  assert.deepEqual(edit(literal, 'M0 0 L12 12 Z'), {
+    'main.tsx': main.replace("d={'M0 0L24 24'}", 'd={"M0 0 L12 12 Z"}'),
+  });
+});
+
 const token = (name: string) => ({ kind: 'token', token: name }) as const;
 const raw = (value: string) => ({ kind: 'raw', value }) as const;
 

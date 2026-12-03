@@ -129,8 +129,11 @@ test('copied rules and components read the kit tokens, even where --border and -
 });
 
 test('components are read by the parser, not their comments, strings or types, in every export form', async (t) => {
+  const base = Object.fromEntries(
+    Object.entries(LIBRARY).filter(([path]) => !path.startsWith('components/')),
+  );
   const files = {
-    ...LIBRARY,
+    ...base,
     'components/ui/badge.tsx': `// Example: import { Foo } from 'outside-package'
 import type { Theme } from "next-themes"
 const label = "import x from 'elsewhere'"
@@ -165,9 +168,7 @@ const label = "import x from 'elsewhere'"
   t.after(() => previews.close());
   assert.deepEqual(await previews.check(system), []);
 
-  const unnamed = Object.fromEntries(
-    Object.entries(LIBRARY).filter(([path]) => !path.startsWith('components/')),
-  );
+  const unnamed = { ...base };
   unnamed['components/ui/hidden.tsx'] = 'const Hidden = () => <div />\n';
   const refused = await importProjectDesignSystem(await project(t, unnamed), SHADCN, KIT);
   assert.equal(refused.status, 'refused');

@@ -9,18 +9,23 @@ import type { DesignSystem } from './designSystems.js';
 import { SAMPLE_KIT } from '../testing/sampleKit.js';
 import { libraryExport } from './projectLibraryExport.js';
 
+let stockKit: DesignSystem | undefined;
+
 async function libraryKit(
   t: TestContext,
   changed: Record<string, string> = {},
 ): Promise<{ root: string; kit: DesignSystem }> {
   const root = await project(t, { ...LIBRARY, ...changed });
+  if (Object.keys(changed).length === 0 && stockKit) return { root, kit: stockKit };
   const imported = await importProjectDesignSystem(
     root,
     [{ path: 'components.json', kind: 'shadcn' }],
     { id: 'acme', name: 'Acme' },
   );
   assert.equal(imported.status, 'imported');
-  return { root, kit: { ...imported.system, version: 1 } };
+  const kit = { ...imported.system, version: 1 };
+  if (Object.keys(changed).length === 0) stockKit = kit;
+  return { root, kit };
 }
 
 const MAIN = `import { Button, Card as Panel } from '@droidex/design-system';
@@ -129,19 +134,24 @@ test('the export copies the kit and says why when the library is not as the kit 
       `import * as Kit from '@droidex/design-system';\nexport default () => <Kit.Button />;\n`,
     ],
   ]);
-  assert.match(
-    await reason(whole),
-    /src\/main\.tsx imports from @droidex\/design-system other than values by name\./,
-  );
   // An empty import still runs the kit, so it has nothing to name instead.
   const empty = new Map([...SOURCE, ['main.tsx', `import {} from '@droidex/design-system';\n`]]);
-  assert.match(await reason(empty), /other than values by name\./);
   const reexported = new Map([
     ...SOURCE,
     ['main.tsx', `export { Button } from '@droidex/design-system';\n`],
   ]);
+  const [wholeReason, emptyReason, reexportedReason] = await Promise.all([
+    reason(whole),
+    reason(empty),
+    reason(reexported),
+  ]);
   assert.match(
-    await reason(reexported),
+    wholeReason,
+    /src\/main\.tsx imports from @droidex\/design-system other than values by name\./,
+  );
+  assert.match(emptyReason, /other than values by name\./);
+  assert.match(
+    reexportedReason,
     /src\/main\.tsx uses @droidex\/design-system other than in an import\./,
   );
 

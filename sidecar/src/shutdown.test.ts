@@ -47,15 +47,12 @@ test('sidecar shutdown attempts every stage and reports the first failure', asyn
     }),
     (error) => error === firstError,
   );
-  assert.deepEqual(calls, [
-    'admission',
-    'sessions',
-    'canvas',
-    'automations',
-    'usage',
-    'metrics',
-    'bridge',
-  ]);
+  assert.deepEqual(
+    [...calls].sort(),
+    ['admission', 'automations', 'bridge', 'canvas', 'metrics', 'sessions', 'usage'],
+    'every stage is attempted even when earlier stages fail',
+  );
+  assert.equal(calls.at(-1), 'bridge', 'the bridge drain stays last');
 });
 
 test('shutdown closes Canvas admission and aborts builds before session cleanup settles', async (t) => {

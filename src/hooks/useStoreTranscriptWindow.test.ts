@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { INACTIVE_TRANSCRIPT_CACHE_MAX_COST } from '../lib/inactiveTranscriptCache';
 import { transcriptRehydrationLimit } from '../lib/transcriptStoreMemory';
 import { estimateTranscriptCost } from '../lib/transcriptWindow';
 import type { ChildSessionSummary, TranscriptEvent } from '@droidex/protocol';
@@ -361,7 +362,7 @@ test('viewport release preserves a scrolled-up or live transcript exactly', () =
   assert.equal(releaseViewport(live).transcripts.active, transcript);
 });
 
-test('switching releases a settled pinned outgoing session but keeps instant tail content', () => {
+test('switching keeps a settled pinned outgoing session warm in the inactive cache', () => {
   const outgoing = events('outgoing', 1_400);
   const state = {
     ...stateWithTranscript('outgoing', outgoing),
@@ -375,8 +376,179 @@ test('switching releases a settled pinned outgoing session but keeps instant tai
   const next = reducer(state, { type: 'SET_ACTIVE_SESSION', id: 'incoming' });
 
   assert.equal(next.activeAppSessionId, 'incoming');
-  assert.ok(next.transcripts.outgoing.length < outgoing.length);
-  assert.equal(next.transcripts.outgoing.at(-1)?.id, outgoing.at(-1)?.id);
+  assert.equal(next.transcripts.outgoing, outgoing);
+  assert.equal(next.historyLoaded.outgoing, true);
+  assert.deepEqual(next.inactiveTranscriptOrder, ['outgoing']);
+});
+
+test('the inactive cache evicts the least recently visited session over its count budget', () => {
+  const ids = Array.from({ length: 10 }, (_, index) => `session-${index}`);
+  const transcripts = Object.fromEntries(ids.map((id) => [id, events(id, 10)]));
+  let state: AppState = {
+    ...initialState,
+    sessions: Object.fromEntries(ids.map((id) => [id, session(id)])),
+    sessionOrder: ids,
+    activeAppSessionId: ids[0],
+    transcripts,
+    transcriptRetainedCost: Object.fromEntries(
+      ids.map((id) => [id, estimateTranscriptCost(transcripts[id])]),
+    ),
+    transcriptViewportPinned: Object.fromEntries(ids.map((id) => [id, true])),
+    historyLoaded: Object.fromEntries(ids.map((id) => [id, true])),
+  };
+  for (const appSessionId of ids.slice(1)) {
+    state = reducer(state, { type: 'SET_ACTIVE_SESSION', id: appSessionId });
+  }
+
+  assert.equal(state.activeAppSessionId, 'session-9');
+  assert.equal(state.transcripts['session-0'].length, 1);
+  assert.equal(state.transcripts['session-0'].at(-1)?.id, transcripts['session-0'].at(-1)?.id);
+  assert.equal(state.historyLoaded['session-0'], false);
+  assert.equal(transcriptRehydrationLimit(state.sessionRestore['session-0']), 400);
+  assert.equal(state.transcripts['session-1'], transcripts['session-1']);
+  assert.equal(state.transcripts['session-8'], transcripts['session-8']);
+});
+
+test('the inactive cache evicts the least recently visited session over its byte budget', () => {
+  const ids = ['byte-a', 'byte-b', 'byte-c', 'byte-d'];
+  const transcripts = Object.fromEntries(ids.map((id) => [id, events(id, 2)]));
+  const heavyCost = Math.floor(INACTIVE_TRANSCRIPT_CACHE_MAX_COST / 3) + 1;
+  let state: AppState = {
+    ...initialState,
+    sessions: Object.fromEntries(ids.map((id) => [id, session(id)])),
+    sessionOrder: ids,
+    activeAppSessionId: ids[0],
+    transcripts,
+    transcriptRetainedCost: Object.fromEntries(ids.map((id) => [id, heavyCost])),
+    transcriptViewportPinned: Object.fromEntries(ids.map((id) => [id, true])),
+    historyLoaded: Object.fromEntries(ids.map((id) => [id, true])),
+  };
+  for (const appSessionId of ids.slice(1)) {
+    state = reducer(state, { type: 'SET_ACTIVE_SESSION', id: appSessionId });
+  }
+
+  assert.equal(state.transcripts['byte-a'].length, 1);
+  assert.equal(state.historyLoaded['byte-a'], false);
+  assert.equal(state.transcripts['byte-b'], transcripts['byte-b']);
+  assert.equal(state.transcripts['byte-c'], transcripts['byte-c']);
+});
+
+test('an inactive history response joins the cache within its count budget', () => {
+  const ids = Array.from({ length: 8 }, (_, index) => `session-${index}`);
+  const newest = 'session-new';
+  const transcripts = Object.fromEntries(ids.map((id) => [id, events(id, 10)]));
+  const state: AppState = {
+    ...initialState,
+    sessions: Object.fromEntries(['active', newest, ...ids].map((id) => [id, session(id)])),
+    sessionOrder: ['active', newest, ...ids],
+    activeAppSessionId: 'active',
+    transcripts,
+    transcriptRetainedCost: Object.fromEntries(
+      ids.map((id) => [id, estimateTranscriptCost(transcripts[id])]),
+    ),
+    transcriptViewportPinned: Object.fromEntries(ids.map((id) => [id, true])),
+    historyLoaded: Object.fromEntries(ids.map((id) => [id, true])),
+    inactiveTranscriptOrder: [newest, ...ids.slice().reverse()],
+  };
+
+  const next = reducer(state, {
+    type: 'SESSION_HISTORY',
+    appSessionId: newest,
+    progress: [],
+    transcripts: events(newest, 10),
+    mode: 'replace',
+  });
+
+  assert.equal(next.transcripts[newest].length, 10);
+  assert.equal(next.transcripts['session-0'].length, 1);
+  assert.equal(next.historyLoaded['session-0'], false);
+  assert.equal(next.transcripts['session-7'], transcripts['session-7']);
+});
+
+test('an open side chat stays warm when inactive sessions fill the cache', () => {
+  const ids = Array.from({ length: 8 }, (_, index) => `session-${index}`);
+  const transcripts = Object.fromEntries(ids.map((id) => [id, events(id, 10)]));
+  const sideLineage = { kind: 'side' as const, sourceAppSessionId: 'source', forkedAt: 500 };
+  const state: AppState = {
+    ...initialState,
+    sessions: {
+      source: session('source'),
+      'side-1': { ...session('side-1', false), lineage: sideLineage },
+      ...Object.fromEntries(ids.map((id) => [id, session(id)])),
+    },
+    sessionOrder: ['source', 'side-1', ...ids],
+    activeAppSessionId: 'source',
+    transcripts,
+    transcriptRetainedCost: Object.fromEntries(
+      ids.map((id) => [id, estimateTranscriptCost(transcripts[id])]),
+    ),
+    transcriptViewportPinned: Object.fromEntries(ids.map((id) => [id, true])),
+    historyLoaded: Object.fromEntries(ids.map((id) => [id, true])),
+    inactiveTranscriptOrder: ids,
+    sideChats: { source: { view: { kind: 'current' }, placement: 'docked' } },
+    utilityPanels: {
+      source: {
+        open: true,
+        activeTabId: 'side',
+        tabs: [{ id: 'side', tool: 'side', label: 'Side chat' }],
+      },
+    },
+  };
+  const rows = events('side-1', 10);
+  const next = reducer(state, {
+    type: 'SESSION_HISTORY',
+    appSessionId: 'side-1',
+    progress: [],
+    transcripts: rows,
+    mode: 'replace',
+  });
+
+  assert.equal(next.historyLoaded['side-1'], true);
+  assert.deepEqual(next.transcripts['side-1'], rows);
+});
+
+test('cache eviction releases settled child rows through their own history owner', () => {
+  const ids = Array.from({ length: 4 }, (_, index) => `session-${index}`);
+  const transcripts = Object.fromEntries(
+    ids.map((id) => {
+      const childId = `${id}-child`;
+      return [
+        id,
+        [
+          ...events(id, 2),
+          ...events(id, 20).map((event, index) => ({
+            ...event,
+            id: `${childId}-${index}`,
+            role: 'worker' as const,
+            sourceSessionId: childId,
+          })),
+        ],
+      ];
+    }),
+  );
+  const heavyCost = Math.floor(INACTIVE_TRANSCRIPT_CACHE_MAX_COST / 3) + 1;
+  let state: AppState = {
+    ...initialState,
+    sessions: Object.fromEntries(ids.map((id) => [id, session(id)])),
+    sessionOrder: ids,
+    activeAppSessionId: ids[0],
+    transcripts,
+    transcriptRetainedCost: Object.fromEntries(ids.map((id) => [id, heavyCost])),
+    transcriptViewportPinned: Object.fromEntries(ids.map((id) => [id, true])),
+    historyLoaded: Object.fromEntries(ids.map((id) => [id, true])),
+    childSessions: Object.fromEntries(
+      ids.map((id) => [id, { [`${id}-child`]: childSession(id, `${id}-child`) }]),
+    ),
+  };
+  for (const appSessionId of ids.slice(1)) {
+    state = reducer(state, { type: 'SET_ACTIVE_SESSION', id: appSessionId });
+  }
+
+  const evicted = state.transcripts[ids[0]];
+  assert.equal(evicted.filter((event) => event.role === 'primary').length, 1);
+  assert.equal(evicted.filter((event) => event.role === 'worker').length, 1);
+  assert.equal(state.childHistory[ids[0]][`${ids[0]}-child`].isLoaded, false);
+  assert.equal(state.historyLoaded[ids[0]], false);
 });
 
 test('a chat left for another tile stays on screen with its whole transcript', () => {
@@ -576,6 +748,7 @@ test('authoritative session removal releases orphaned per-session state', () => 
     childSessions: { gone: {} },
     historyCursor: { gone: 'cursor' },
     utilityPanels: { gone: initialState.utilityPanels.gone },
+    inactiveTranscriptOrder: ['gone'],
     sessions: { gone: { ...session('gone'), modelId: 'model', reasoningEffort: 'high' } },
   });
 
@@ -588,6 +761,7 @@ test('authoritative session removal releases orphaned per-session state', () => 
   assert.equal(next.childSessions.gone, undefined);
   assert.equal(next.historyCursor.gone, undefined);
   assert.equal(next.sessions.gone, undefined);
+  assert.deepEqual(next.inactiveTranscriptOrder, []);
 });
 
 test('memory pressure releases inactive transcripts and never drops a live turn', () => {

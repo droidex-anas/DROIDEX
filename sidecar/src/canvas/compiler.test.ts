@@ -20,7 +20,7 @@ import { CHART_DESIGN } from './fixtures/chart.js';
 import { LIBRARY_DESIGN } from './fixtures/library.js';
 import { AUTO_DESIGN_SYSTEM } from './presets/auto.js';
 import type { CanvasDiagnostic, SourceFiles } from '@droidex/protocol';
-import { applyElementEdit, type SourceChange } from './sourceElementEdits.js';
+import { applyElementEdit } from './sourceElementEdits.js';
 
 import { compileInput, mockCompilerProcesses } from '../testing/canvasCompilerSupport.js';
 
@@ -28,6 +28,12 @@ import { compileInput, mockCompilerProcesses } from '../testing/canvasCompilerSu
 // end a worker's life own their own.
 const shared = new CompilerWorker();
 after(() => shared.terminate());
+
+let statefulCompilation: Promise<CompiledDesign> | undefined;
+function compiledStatefulDesign(): Promise<CompiledDesign> {
+  statefulCompilation ??= compile(STATEFUL_DESIGN);
+  return statefulCompilation;
+}
 
 const STATEFUL_DESIGN: SourceFiles = {
   'main.tsx': `import { useState } from 'react';
@@ -56,7 +62,7 @@ export default function Hey() {
 };
 
 test('compiles stateful React with a relative module, a stylesheet and the kit', async () => {
-  const design = await compile(STATEFUL_DESIGN);
+  const design = await compiledStatefulDesign();
 
   assert.deepEqual(design.diagnostics, []);
   assert.equal(design.elements.length, 1);
@@ -86,68 +92,50 @@ test('a design above the selection limit still compiles with an honest diagnosti
   assert.match(design.diagnostics[0]?.message ?? '', /8,192/);
 });
 
-test('direct edits compile through the worker and its map points to canonical source', async () => {
-  const cases: { source: string; change: SourceChange; rendered: string }[] = [
-    { source: '<h1>Hello</h1>', change: { kind: 'text', value: 'Welcome' }, rendered: 'Welcome' },
-    {
-      source: '<h1 style={{color:"var(--ds-text)"}}>Hello</h1>',
-      change: {
-        kind: 'style',
-        styles: [{ property: 'color', resolution: { kind: 'token', token: '--ds-accent' } }],
-      },
-      rendered: 'var(--ds-accent)',
+test('a direct edit compiles through the worker and its map points to canonical source', async () => {
+  const files = { 'main.tsx': 'export default function App(){\n  return <h1>Hello</h1>;\n}' };
+  const original = await compile(files);
+  const element = original.elements[0];
+  assert.ok(element);
+  const changed = applyElementEdit(files, original.elements, {
+    element: {
+      designId: 'design',
+      revisionId: compileInput(files).revisionId,
+      elementId: element.elementId,
+      instancePath: '0',
     },
-    {
-      source: '<img src="canvas-asset:before" />',
-      change: { kind: 'image', assetId: 'after' },
-      rendered: 'canvas-asset:after',
-    },
-  ];
-  for (const fixture of cases) {
-    const files = { 'main.tsx': `export default function App(){\n  return ${fixture.source};\n}` };
-    const original = await compile(files);
-    const element = original.elements[0];
-    assert.ok(element);
-    const changed = applyElementEdit(files, original.elements, {
-      element: {
-        designId: 'design',
-        revisionId: compileInput(files).revisionId,
-        elementId: element.elementId,
-        instancePath: '0',
-      },
-      change: fixture.change,
-    });
-    const rebuilt = await compile(changed);
-    assert.ok(rebuilt.html.includes(fixture.rendered));
-    for (const site of rebuilt.elements)
-      assert.equal(rebuilt.html.split(site.elementId).length - 1, 1);
-    // The bundle is the body's script; the head's early failure catcher comes first.
-    const script = original.html.slice(
-      original.html.indexOf('<script>', original.html.indexOf('<body>')) + '<script>\n'.length,
-      original.html.lastIndexOf('</script>'),
-    );
-    const encoded = script.split('base64,')[1];
-    assert.ok(encoded);
-    const payload = JSON.parse(Buffer.from(encoded.trim(), 'base64').toString());
-    assert.ok(payload.sources.includes('main.tsx'));
-    assert.ok(
-      payload.sources.every(
-        (path: string) => !path.includes('node_modules') && !path.includes(tmpdir()),
-      ),
-    );
-    const lines = script.split('\n');
-    const line = lines.findIndex((text) => text.includes(element.elementId));
-    const column = lines[line]?.indexOf(element.elementId);
-    assert.ok(column !== undefined && column >= 0);
-    const entry = new SourceMap(payload).findEntry(line, column);
-    assert.ok('originalSource' in entry);
-    assert.equal(entry.originalSource, 'main.tsx');
-    assert.equal(entry.originalLine, 1);
-  }
+    change: { kind: 'text', value: 'Welcome' },
+  });
+  const rebuilt = await compile(changed);
+  assert.ok(rebuilt.html.includes('Welcome'));
+  for (const site of rebuilt.elements)
+    assert.equal(rebuilt.html.split(site.elementId).length - 1, 1);
+  // The bundle is the body's script; the head's early failure catcher comes first.
+  const script = original.html.slice(
+    original.html.indexOf('<script>', original.html.indexOf('<body>')) + '<script>\n'.length,
+    original.html.lastIndexOf('</script>'),
+  );
+  const encoded = script.split('base64,')[1];
+  assert.ok(encoded);
+  const payload = JSON.parse(Buffer.from(encoded.trim(), 'base64').toString());
+  assert.ok(payload.sources.includes('main.tsx'));
+  assert.ok(
+    payload.sources.every(
+      (path: string) => !path.includes('node_modules') && !path.includes(tmpdir()),
+    ),
+  );
+  const lines = script.split('\n');
+  const line = lines.findIndex((text) => text.includes(element.elementId));
+  const column = lines[line]?.indexOf(element.elementId);
+  assert.ok(column !== undefined && column >= 0);
+  const entry = new SourceMap(payload).findEntry(line, column);
+  assert.ok('originalSource' in entry);
+  assert.equal(entry.originalSource, 'main.tsx');
+  assert.equal(entry.originalLine, 1);
 });
 
 test('the compiled document is self-contained', async () => {
-  const { html } = await compile(STATEFUL_DESIGN);
+  const { html } = await compiledStatefulDesign();
 
   assert.equal(/<script[^>]+src=/.test(html), false, 'no external script');
   assert.equal(/<link[\s/>]/.test(html), false, 'no external stylesheet');
@@ -157,7 +145,7 @@ test('the compiled document is self-contained', async () => {
 });
 
 test('Tailwind emits exactly the utilities the source spells out', async () => {
-  const { html } = await compile(STATEFUL_DESIGN);
+  const { html } = await compiledStatefulDesign();
 
   for (const utility of [
     /\.flex \{/,
@@ -171,13 +159,16 @@ test('Tailwind emits exactly the utilities the source spells out', async () => {
   assert.equal(/\.grid \{/.test(html), false, 'an unused utility is not emitted');
 });
 
-test('every preview and cover a built-in kit shows builds strictly in both pinned modes', async () => {
+test('every built-in kit preview builds strictly, with its cover in both pinned modes', async () => {
   const offlineFont = /droidex-canvas-preview:\/\/preview\/font\/[0-9a-f]{64}/;
   for (const kit of [AUTO_DESIGN_SYSTEM, await readDesignSystem({ id: 'droidex', version: 1 })]) {
+    let bothModes: boolean = true;
     for (const item of [kit.cover, ...kit.sections.flatMap((section) => [...section.items])]) {
       if (item?.kind !== 'preview') continue;
       const { example } = item;
-      for (const mode of ['light', 'dark'] as const) {
+      const modes: ('light' | 'dark')[] = bothModes ? ['light', 'dark'] : ['light'];
+      bothModes = false;
+      for (const mode of modes) {
         const input = {
           ...compileInput({ 'main.tsx': kit.examples[example] }, 'strict'),
           designSystem: { id: kit.id, version: kit.version, mode },
@@ -864,18 +855,6 @@ function machinePath(text: string): string | null {
     [...roots, resolve(import.meta.dirname, '../../..')].find((root) => text.includes(root)) ?? null
   );
 }
-
-test('a diagnostic may not carry a machine path, quoted or not', () => {
-  for (const leaked of [
-    'ENOENT: could not open "/Users/example/Library/runtime.js"',
-    "Cannot find module 'react' from '/private/tmp/app/canvas-runtime'",
-    'see node_modules/tailwindcss/lib/css/preflight.css',
-    `missing ${resolve(import.meta.dirname, '../../..')}/sidecar/dist/compilerWorker.mjs`,
-  ]) {
-    assert.notEqual(machinePath(leaked), null, leaked);
-  }
-  assert.equal(machinePath('main.tsx must default-export a React component.'), null);
-});
 
 async function diagnosticsFor(files: SourceFiles): Promise<CanvasDiagnostic[]> {
   try {

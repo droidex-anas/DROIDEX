@@ -338,12 +338,51 @@ test('a move that would change what the source means is refused with the reason'
       'invalid_edit',
       prop,
     ],
+    ['export default (p) => <main><s {...p} /><i>A</i></main>;', 'i', 's', 'invalid_edit', prop],
   ];
   for (const [main, subject, parent, code, message] of cases) {
     const files = { 'main.tsx': main };
     assert.throws(
       () => moveLayer(files, moveOf(files, subject, parent, null)),
       { code, message },
+      main,
+    );
+  }
+
+  const furtherDown = [
+    `export default function App({ flag = true }) {
+  if (flag) return <section />;
+  const label = 'Scoped';
+  return <main><span>{label}</span></main>;
+}`,
+    `export default function App({ flag = true }) {
+  let label = 'Early';
+  if (flag) return <section />;
+  label = 'Late';
+  return <main><span>{label}</span></main>;
+}`,
+    `export default function App({ flag = true }) {
+  const config = { color: 'red', sizes: [1] };
+  if (flag) return <section />;
+  config.color = 'blue';
+  config.sizes[0]++;
+  return <main><span>{config.color}</span></main>;
+}`,
+    `export default function App({ flag = true }) {
+  if (flag) return <section />;
+  enum Size { Large = 'Large' }
+  return <main><span>{Size.Large}</span></main>;
+}`,
+  ];
+  for (const main of furtherDown) {
+    const files = { 'main.tsx': main };
+    assert.throws(
+      () => moveLayer(files, moveOf(files, 'span', 'section', null)),
+      {
+        code: 'ambiguous_element',
+        message:
+          'This layer uses a value the code sets further down, so it can’t go there. Ask the agent to move it.',
+      },
       main,
     );
   }
@@ -686,6 +725,14 @@ test('a bare & in a class, as an arbitrary variant writes it, is read as the cla
   };
   refused('[&:hover]:flex', /^Its classes or style set how it displays/);
   refused('a&amp;b', /^Its classes or props are worked out in code/);
+
+  const encoded = { 'main.tsx': page('<ul className="flex&#32;hidden">L</ul>') };
+  const row = instrumentSource(encoded, 'r1').outline.nodes.find((node) => node.name === 'ul');
+  assert.equal(row?.visibility, 'computed');
+  assert.throws(() => editLayer(encoded, row?.nodeId ?? '', { kind: 'hide', hidden: true }), {
+    code: 'ambiguous_element',
+    message: 'Its classes or props are worked out in code. Ask the agent to hide or show it.',
+  });
 });
 
 test('hiding is refused where something else may decide whether the layer shows, or it is not free to change', () => {
@@ -773,7 +820,7 @@ test('a frame keeps a top layer that shows: one of a fragment’s top layers hid
     });
   };
   refused('export default () => <><p>Hi</p></>;', 'p');
-  refused('export default () => <><p>Hi</p><footer className="hidden" /></>;', 'p');
+  refused('export default () => <><p>Hi</p><footer className="hidden" /><footer hidden /></>', 'p');
   assert.equal(
     hidden('export default () => <><p>Hi</p><footer className="hidden" /></>;', 'footer', false),
     'export default () => <><p>Hi</p><footer /></>;',

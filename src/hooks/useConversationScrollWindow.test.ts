@@ -4,7 +4,6 @@ import {
   firstRowNotAboveViewport,
   restoreViewportAnchor,
   rowIntersectsViewport,
-  scrollTopForPreservedAnchor,
   shouldCancelViewportRestore,
   shouldCaptureViewportAnchorAfterScroll,
 } from './conversationViewportAnchor';
@@ -15,6 +14,7 @@ import {
   touchDisclosureAnchor,
   didCommitRequestedHistoryPrepend,
   isAwayFromLatest,
+  isProgrammaticViewportRestoreScroll,
   nextPinnedState,
   deferredViewportRestoreAction,
   shouldBindConversationContentResize,
@@ -102,24 +102,11 @@ test('active user movement cancels multi-frame viewport restoration', () => {
   assert.equal(shouldCancelViewportRestore(null, 1_920), false);
 });
 
-test('row anchoring compensates for prepends and later interactive height changes', () => {
-  const captured = { scrollTop: 1_200, rowOffsetTop: -40 };
-
-  // An older page inserts 640 px above the row currently under the viewport.
-  assert.equal(scrollTopForPreservedAnchor(captured, 600), 1_840);
-
-  // A widget above the same row then grows by another 180 px after it mounts.
-  assert.equal(scrollTopForPreservedAnchor({ scrollTop: 1_840, rowOffsetTop: 600 }, 780), 2_020);
-
-  // Height changes below the anchor do not move the reading position.
-  assert.equal(scrollTopForPreservedAnchor({ scrollTop: 2_020, rowOffsetTop: 780 }, 780), 2_020);
-});
-
 test('older history loads only near the top with a cursor and no page in flight', () => {
   const nearTop = { scrollTop: 0, hasOlderCursor: true, isLoadingOlder: false };
   assert.equal(shouldLoadOlderHistoryAtTop(nearTop), true);
-  assert.equal(shouldLoadOlderHistoryAtTop({ ...nearTop, scrollTop: 599 }), true);
-  assert.equal(shouldLoadOlderHistoryAtTop({ ...nearTop, scrollTop: 600 }), false);
+  assert.equal(shouldLoadOlderHistoryAtTop({ ...nearTop, scrollTop: 479 }), true);
+  assert.equal(shouldLoadOlderHistoryAtTop({ ...nearTop, scrollTop: 480 }), false);
   assert.equal(shouldLoadOlderHistoryAtTop({ ...nearTop, hasOlderCursor: false }), false);
   assert.equal(shouldLoadOlderHistoryAtTop({ ...nearTop, isLoadingOlder: true }), false);
 });
@@ -271,6 +258,99 @@ test('virtual layout restore preserves an unpinned row when it is not mounted', 
   assert.equal(restored.anchor.rowId, 'message:anchor');
 });
 
+test('virtual layout restore keeps the captured row stable as measurements refine', () => {
+  const element = { scrollTop: 1_000, scrollHeight: 5_000 } as HTMLDivElement;
+  let contentOffset = 1_640;
+  const layout = {
+    rowContentOffset: (rowId: string) => (rowId === 'message:anchor' ? contentOffset : undefined),
+  };
+  const captured = {
+    rowId: 'message:anchor',
+    rowOffsetTop: 180,
+    scrollTop: 1_000,
+    scrollHeight: 4_200,
+  };
+
+  const prepended = restoreViewportAnchor(element, captured, true, layout);
+  assert.equal(element.scrollTop, 1_460);
+  assert.equal(prepended.anchor.rowOffsetTop, 180);
+
+  // Variable-height rows above the anchor measure taller than their estimates.
+  contentOffset = 2_120;
+  const remeasured = restoreViewportAnchor(element, prepended.anchor, true, layout);
+  assert.equal(element.scrollTop, 1_940);
+  assert.equal(remeasured.anchor.rowOffsetTop, 180);
+
+  const settled = restoreViewportAnchor(element, remeasured.anchor, true, layout);
+  assert.equal(element.scrollTop, 1_940);
+  assert.equal(settled.anchor.rowOffsetTop, 180);
+});
+
+test('restore synchronizes a collapsed top band before reading row offsets', () => {
+  // Browser scroll anchoring has already followed the collapsing 128px band,
+  // so the live scroll position no longer equals the captured logical position.
+  const element = { scrollTop: 72, scrollHeight: 5_000 } as HTMLDivElement;
+  let scrollMargin = 128;
+  let syncCalls = 0;
+  const restored = restoreViewportAnchor(
+    element,
+    {
+      rowId: 'message:anchor',
+      rowOffsetTop: -72,
+      scrollTop: 200,
+      scrollHeight: 4_000,
+    },
+    true,
+    {
+      syncScrollMargin: () => {
+        syncCalls += 1;
+        scrollMargin = 0;
+      },
+      rowContentOffset: (rowId) => (rowId === 'message:anchor' ? 4_480 + scrollMargin : undefined),
+    },
+  );
+
+  assert.equal(syncCalls, 1);
+  assert.equal(restored.didFindRow, true);
+  assert.equal(element.scrollTop, 4_552);
+});
+
+test('restoration scrolls stay programmatic until genuine input takes ownership', () => {
+  const base = {
+    scrollTop: 1_500,
+    ownsPrependAnchor: false,
+    restoreWriteScrollTop: null,
+    isRestoringViewport: false,
+    expectedRestoredScrollTop: null,
+  };
+
+  assert.equal(isProgrammaticViewportRestoreScroll(base), false);
+  assert.equal(
+    isProgrammaticViewportRestoreScroll({ ...base, restoreWriteScrollTop: 1_500.4 }),
+    true,
+  );
+  assert.equal(
+    isProgrammaticViewportRestoreScroll({ ...base, ownsPrependAnchor: true, scrollTop: 1_920 }),
+    true,
+  );
+  assert.equal(
+    isProgrammaticViewportRestoreScroll({
+      ...base,
+      isRestoringViewport: true,
+      expectedRestoredScrollTop: 1_500.5,
+    }),
+    true,
+  );
+  assert.equal(
+    isProgrammaticViewportRestoreScroll({
+      ...base,
+      isRestoringViewport: true,
+      expectedRestoredScrollTop: 1_420,
+    }),
+    false,
+  );
+});
+
 test('content resize binding follows the live first child even with an empty transcript', () => {
   const container = {} as HTMLDivElement;
   const welcome = {} as Element;
@@ -297,20 +377,11 @@ test('content resize binding follows the live first child even with an empty tra
 });
 
 test('content resize compensation stays off during an unpinned user scroll', () => {
-  const compensate = (
-    isPinned: boolean,
-    isSettlingHistoryPrepend: boolean,
-    isUserScrolling: boolean,
-  ) =>
-    shouldCompensateConversationContentResize({
-      isPinned,
-      isSettlingHistoryPrepend,
-      isUserScrolling,
-    });
-  assert.equal(compensate(false, false, true), false);
-  assert.equal(compensate(true, false, true), true);
-  assert.equal(compensate(false, true, true), true);
-  assert.equal(compensate(false, false, false), true);
+  const compensate = (isPinned: boolean, isUserScrolling: boolean) =>
+    shouldCompensateConversationContentResize({ isPinned, isUserScrolling });
+  assert.equal(compensate(false, true), false);
+  assert.equal(compensate(true, true), true);
+  assert.equal(compensate(false, false), true);
 });
 
 test('deferred content-resize restore skips when a newer owner took the generation', () => {

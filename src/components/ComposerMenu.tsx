@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentType,
   type MouseEvent,
   type ReactNode,
@@ -14,6 +15,7 @@ import { CatalogRowIcon } from './composer/CatalogRowIcon';
 import { frameSizeLabel } from '../features/canvas/canvasGeometry';
 import { catalogLabel, rowScope, type MenuEntry, type MenuItem } from './composer/menuItems';
 import { inlineCardMotion } from './inlineCardMotion';
+import { Tooltip } from './ui/Tooltip';
 import type { SkillInfo } from '@droidex/protocol';
 
 /** One of DROIDEX's own commands, run on the client instead of sent to the agent. */
@@ -96,8 +98,12 @@ function Row({
   );
 }
 
-function Name({ children }: { children: ReactNode }) {
-  return <span className="shrink-0 text-body-strong text-primary">{children}</span>;
+function Name({ children }: { children: string }) {
+  return (
+    <Tooltip label={children} className="min-w-0">
+      <span className="block min-w-0 truncate text-body-strong text-primary">{children}</span>
+    </Tooltip>
+  );
 }
 
 function Detail({ children }: { children: ReactNode }) {
@@ -150,15 +156,22 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
   return (
     <>
       <CatalogRowIcon item={row} />
-      <Name>{catalogLabel(row)}</Name>
-      {row.argumentHint && (
-        <span className="shrink-0 text-caption text-muted">{row.argumentHint}</span>
-      )}
-      <Detail>{row.description}</Detail>
-      {/* Where a command or skill comes from is worth saying; an app or a
-          plugin is already named by the section it sits in, and its
-          marketplace would only crowd the row. */}
-      {(row.kind === 'command' || row.kind === 'skill') && <Scope>{rowScope(row)}</Scope>}
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <Name>{catalogLabel(row)}</Name>
+        {row.argumentHint && (
+          <Tooltip label={row.argumentHint} className="min-w-0">
+            <span className="block min-w-0 truncate text-caption text-secondary">
+              {row.argumentHint}
+            </span>
+          </Tooltip>
+        )}
+        <Detail>{row.description}</Detail>
+        {/* A skill's source is worth saying. A command's system scope only repeats
+            the harness section; a plugin scope still names where it came from. */}
+        {(row.kind === 'skill' || (row.kind === 'command' && rowScope(row) !== 'system')) && (
+          <Scope>{rowScope(row)}</Scope>
+        )}
+      </span>
     </>
   );
 }
@@ -185,6 +198,15 @@ interface ComposerMenuProps {
 // query, the highlight, or the rows already painted. Rows paint at once — a
 // per-row fade left rows blank and the panel looking empty whenever a query
 // narrowed the list.
+// The menu opens above the composer, which the bottom-docked chat layout has
+// room for. A vertically centered composer (the welcome screen) can leave less
+// viewport above than the menu is tall, so the panel measures the real space
+// on both sides of its anchor: it flips below when that side has more room,
+// and its height is always clamped so no row clips past the window edges.
+const MENU_MAX_HEIGHT_PX = 320;
+const VIEWPORT_SAFE_MARGIN_PX = 8;
+const ANCHOR_GAP_PX = 8;
+
 export default function ComposerMenu({
   open,
   entries,
@@ -195,12 +217,76 @@ export default function ComposerMenu({
 }: ComposerMenuProps) {
   const reduceMotion = useReducedMotion();
   const motionProps = inlineCardMotion(reduceMotion);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = useState<{ side: 'above' | 'below'; maxHeightPx: number }>({
+    side: 'above',
+    maxHeightPx: MENU_MAX_HEIGHT_PX,
+  });
+
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const measure = () => {
+      const anchor = panelRef.current?.parentElement;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      // Rects and innerHeight are visual px, but the menu's maxHeight applies
+      // in the zoomed root's layout px; they differ by the --ui-zoom factor.
+      const zoom =
+        Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom'),
+        ) || 1;
+      // The visible top edge is not the raw viewport: the chat shell clips
+      // content below the window chrome and any setup banner, so a menu that
+      // opens upward past that edge hides its heading behind the banner.
+      let visibleTopPx = 0;
+      // Split tiles clip at their own bottom edge too: space below the anchor
+      // is measured against the same clipping ancestor, not the window, or a
+      // downward menu renders into the tile's clipped-away overflow.
+      let visibleBottomPx = window.innerHeight / zoom;
+      for (let node = anchor.parentElement; node; node = node.parentElement) {
+        const overflowY = getComputedStyle(node).overflowY;
+        if (overflowY === 'hidden' || overflowY === 'auto' || overflowY === 'scroll') {
+          const clip = node.getBoundingClientRect();
+          visibleTopPx = clip.top / zoom;
+          visibleBottomPx = Math.min(clip.bottom, window.innerHeight) / zoom;
+          break;
+        }
+      }
+      const abovePx = rect.top / zoom - visibleTopPx - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
+      const belowPx =
+        visibleBottomPx - rect.bottom / zoom - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
+      const side = abovePx >= MENU_MAX_HEIGHT_PX || abovePx >= belowPx ? 'above' : 'below';
+      const room = side === 'above' ? abovePx : belowPx;
+      const maxHeightPx = Math.max(0, Math.min(MENU_MAX_HEIGHT_PX, room));
+      setPlacement((current) =>
+        current.side === side && current.maxHeightPx === maxHeightPx
+          ? current
+          : { side, maxHeightPx },
+      );
+    };
+    measure();
+    // Typing a multiline draft grows the anchor while the menu stays open;
+    // the placement and height cap must follow it, not just window resizes.
+    const anchor = panelRef.current?.parentElement;
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    if (anchor) observer?.observe(anchor);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [open, entries.length]);
+
   return (
     <AnimatePresence>
       {open && (
         <motion.div
           {...motionProps}
-          className="absolute bottom-full left-0 right-0 z-popover mb-2 max-h-80 overflow-y-auto overscroll-contain rounded-lg bg-raised p-1.5 shadow-lg"
+          ref={panelRef}
+          style={{ maxHeight: placement.maxHeightPx }}
+          className={`absolute left-0 right-0 z-popover overflow-y-auto overscroll-contain rounded-lg bg-raised p-1.5 shadow-lg ${
+            placement.side === 'above' ? 'bottom-full mb-2' : 'top-full mt-2'
+          }`}
         >
           {entries.map((entry, i) => {
             if (entry.kind === 'section') {

@@ -1,5 +1,5 @@
-import { getBridgeInfo, openBridgeSocket } from './desktop';
-import type { BridgeSocket } from './desktopContract';
+import { getBridgeInfo, onSidecarStatus, openBridgeSocket } from './desktop';
+import type { BridgeSocket, SidecarSupervisorSnapshot } from './desktopContract';
 import { noteBridgeEventReceived } from './rendererPerf';
 import { setTransportHealth } from './runtimeHealth';
 import type * as bridgeWireValidation from './bridgeWireValidation';
@@ -22,6 +22,7 @@ type RuntimeReplacedListener = (
   resentRequestIds: ReadonlySet<string>,
 ) => void;
 type ReconnectScheduler = (callback: () => void, delayMs: number) => void;
+type SidecarStatusSubscriber = (handler: (status: SidecarSupervisorSnapshot) => void) => () => void;
 
 const UNSUPPORTED_PROTOCOL_CLOSE_CODE = 1002;
 type WireValidation = typeof bridgeWireValidation;
@@ -64,6 +65,9 @@ export class Bridge {
   private lastSeq = 0;
   private wireValidation: WireValidation | null = null;
   private firstCommand: () => ClientCommand | null = () => null;
+  private connectInFlight: Promise<void> | null = null;
+  private reconnectVersion = 0;
+  private sidecarStatusSubscribed = false;
 
   constructor(
     private readonly loadBridgeInfo = getBridgeInfo,
@@ -71,15 +75,40 @@ export class Bridge {
       setTimeout(callback, delayMs);
     },
     private readonly loadWireValidation = () => import('./bridgeWireValidation'),
+    private readonly subscribeSidecarStatus: SidecarStatusSubscriber = onSidecarStatus,
   ) {}
 
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
+    if (!this.sidecarStatusSubscribed) {
+      this.sidecarStatusSubscribed = true;
+      this.subscribeSidecarStatus((status) => {
+        this.wakeForReadySidecar(status);
+      });
+    }
     await this.connect();
   }
 
-  private async connect(): Promise<void> {
+  private connect(): Promise<void> {
+    if (this.ws !== null) return Promise.resolve();
+    this.connectInFlight ??= this.connectOnce().finally(() => {
+      this.connectInFlight = null;
+    });
+    return this.connectInFlight;
+  }
+
+  private wakeForReadySidecar(status: SidecarSupervisorSnapshot): void {
+    if (!this.started || this.ws !== null || !status.processAlive || status.port === undefined) {
+      return;
+    }
+    // A ready push is newer than any pending backoff timer; the timer itself is
+    // left to expire as a no-op because the injected scheduler returns no handle.
+    this.reconnectVersion += 1;
+    void this.connect();
+  }
+
+  private async connectOnce(): Promise<void> {
     let port: number;
     let token: string;
     try {
@@ -94,6 +123,7 @@ export class Bridge {
         ({ port, token } = await this.loadBridgeInfo());
       }
     } catch {
+      setTransportHealth('disconnected');
       this.scheduleReconnect();
       return;
     }
@@ -106,6 +136,7 @@ export class Bridge {
     try {
       ws = openBridgeSocket(this.connectionUrl());
     } catch {
+      setTransportHealth('disconnected');
       this.scheduleReconnect();
       return;
     }
@@ -280,7 +311,10 @@ export class Bridge {
   }
 
   private scheduleReconnect(): void {
-    this.schedule(() => void this.connect(), this.backoff);
+    const version = ++this.reconnectVersion;
+    this.schedule(() => {
+      if (version === this.reconnectVersion) void this.connect();
+    }, this.backoff);
     this.backoff = Math.min(this.backoff * 2, 5_000);
   }
 
