@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { ServerEvent, SessionSummary } from '@droidex/protocol';
 import { sessionSummary } from '../../src/test/sessionSummary';
 
@@ -122,6 +122,31 @@ async function workspaceOrder(page: Page) {
   return positions.sort((a, b) => a.y - b.y).map((position) => position.name);
 }
 
+async function settledBox(
+  locator: Locator,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  let previous = '';
+  let settled: { x: number; y: number; width: number; height: number } | null = null;
+  await expect
+    .poll(async () => {
+      const box = await locator.boundingBox();
+      if (!box) {
+        previous = '';
+        return false;
+      }
+      const current = JSON.stringify(box);
+      if (current !== previous) {
+        previous = current;
+        return false;
+      }
+      settled = box;
+      return true;
+    })
+    .toBe(true);
+  if (!settled) throw new Error('Element did not reach a stable layout.');
+  return settled;
+}
+
 test('keyboard reorder persists across reload', async ({ page }) => {
   await open(page);
 
@@ -174,13 +199,8 @@ test('pointer drag reorders workspaces', async ({ page }) => {
   const grip = page.getByRole('button', { name: 'Move repo workspace' });
   const targetRow = page.getByText('Beta session', { exact: true });
   await page.getByText('Alpha session', { exact: true }).hover();
-  await expect(grip).toBeVisible();
-  await expect(targetRow).toBeVisible();
-  const gripBox = await grip.boundingBox();
-  const target = await targetRow.boundingBox();
-  expect(gripBox).not.toBeNull();
-  expect(target).not.toBeNull();
-  if (!gripBox || !target) return;
+  const gripBox = await settledBox(grip);
+  const target = await settledBox(targetRow);
   await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
   await page.mouse.down();
   await page.mouse.move(target.x + 12, target.y + target.height + 16, { steps: 16 });
