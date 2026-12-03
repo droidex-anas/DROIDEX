@@ -1,8 +1,5 @@
 import type { TranscriptEvent } from '@droidex/protocol';
-import {
-  isPrimaryStreamingTextEvent,
-  type TranscriptMutationChange,
-} from './transcriptMutation';
+import { isPrimaryStreamingTextEvent, type TranscriptMutationChange } from './transcriptMutation';
 import {
   asChunkedSequence,
   insertChunkedSequence,
@@ -198,7 +195,6 @@ export function ingestTranscriptEvents(
           },
   };
 }
-
 
 /**
  * Proven appends/prepends retain chunk identity; resets rebuild the index.

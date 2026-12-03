@@ -64,9 +64,11 @@ const EMPTY_STREAMING_DOCUMENT: StreamingDocument = {
 };
 
 // Link and footnote definitions are document-scoped: one in a later block can
-// change the parse of a block that was already frozen.
-export function hasMarkdownReferenceDefinitions(source: string): boolean {
-  return /^ {0,3}\[[^\n]*\]:/m.test(source);
+// change the parse of a block that was already frozen. Every definition closes
+// its label with `]:`; matching that anywhere is deliberately broad rather than
+// a markdown parser, and false positives only choose the canonical parse.
+export function mayHaveMarkdownReferenceDefinitions(source: string): boolean {
+  return source.includes(']:');
 }
 
 export function completedSourceOf(document: StreamingDocument): string {

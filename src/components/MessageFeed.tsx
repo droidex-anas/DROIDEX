@@ -399,7 +399,7 @@ export function MessageFeed({
                   live={pending && index === lastIdx && !subagentPoll}
                   textStreaming={
                     (pending && index === lastIdx && !subagentPoll) ||
-                      (item.type === 'message' && item.event === streamingTextEvent)
+                    (item.type === 'message' && item.event === streamingTextEvent)
                   }
                   sessionLive={pending && index >= liveTurnFrom}
                   compacting={compacting && index === lastIdx}

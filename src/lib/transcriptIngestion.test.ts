@@ -116,7 +116,6 @@ test('ingestion preserves literal text-delta dedupe and retained identity semant
   assert.equal(result.estimatedCost, estimateTranscriptCost(result.events));
 });
 
-
 test('primary text provenance is not masked by an earlier worker mutation', () => {
   const retained = [
     transcriptEvent('worker-start', {

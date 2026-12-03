@@ -80,11 +80,7 @@ export function SideChatDetail({
   const olderCursor =
     transcript.length > 0 && transcript[0].ts >= forkedAt ? state.olderCursor : undefined;
   const live = sessionIsLive(session);
-  const streamingTextEvent = primaryStreamingTextEvent(
-    transcript,
-    state.transcriptMutation,
-    live,
-  );
+  const streamingTextEvent = primaryStreamingTextEvent(transcript, state.transcriptMutation, live);
 
   const { scrollRef, followLatest, pinToLatest } = useFollowLatest();
 

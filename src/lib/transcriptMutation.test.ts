@@ -89,7 +89,6 @@ test('aggregation combines a contiguous append chain from the batch boundary', (
   assert.equal(aggregateTranscriptMutations(13, []), undefined);
 });
 
-
 test('aggregation preserves primary text provenance across worker-only records', () => {
   const primary = {
     ...mutation('append', 11, 5, 2),

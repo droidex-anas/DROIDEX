@@ -12,7 +12,7 @@ import {
 } from './Markdown';
 import { CodeCard } from './MarkdownCode';
 import {
-  hasMarkdownReferenceDefinitions,
+  mayHaveMarkdownReferenceDefinitions,
   ingestStreamingMarkdown,
   pendingFenceBody,
   type StreamingBlock,
@@ -152,9 +152,13 @@ function StreamingMarkdownImpl({
     buildingAppBlocks,
     cutOffAppBlocks,
   };
-  // Settlement must be exactly the document parse: frozen blocks cannot see
-  // link or footnote definitions that arrive in a later block.
-  if (!live || hasMarkdownReferenceDefinitions(source)) {
+  const streamedOnThisMount = useRef(live);
+  if (live) streamedOnThisMount.current = true;
+  // Definitions are document-scoped, so text containing one needs the canonical
+  // parse. Otherwise the incremental blocks are already the same parse; keeping
+  // them after settlement preserves mounted apps, diagrams, and images. Rows
+  // first mounted settled still use the canonical output cache.
+  if (mayHaveMarkdownReferenceDefinitions(source) || (!live && !streamedOnThisMount.current)) {
     return (
       <Markdown specMode={specMode} {...flags}>
         {source}
