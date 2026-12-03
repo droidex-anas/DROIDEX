@@ -11,7 +11,7 @@ export async function startOpenCodeMcp(
   configs: McpServerConfig[],
   servers: SdkMcpServer[],
   capabilities: AgentCapabilities['mcpCapabilities'] | undefined,
-  ownedServerNames: readonly string[] = [],
+  ownedServerNames: readonly string[],
 ): Promise<StartedOpenCodeMcp> {
   const ownedNames = new Set(ownedServerNames);
   const entries = configs.map((config) => ({ config, owned: ownedNames.has(config.name) }));

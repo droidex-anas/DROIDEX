@@ -26,10 +26,7 @@ export interface OpenCodeModelCatalog {
 }
 
 export function selectValues(option: SessionConfigOption | undefined): string[] {
-  if (option?.type !== 'select') return [];
-  return option.options
-    .flatMap((entry) => ('group' in entry ? entry.options : [entry]))
-    .map((entry) => entry.value);
+  return selectOptions(option).map((entry) => entry.value);
 }
 
 // OpenCode 2.x uses provider-managed values such as `default` and `thinking`
@@ -69,8 +66,8 @@ export function configModelCatalog(
   };
 }
 
-function selectOptions(option: SessionConfigOption): { value: string; name: string }[] {
-  if (option.type !== 'select') return [];
+function selectOptions(option: SessionConfigOption | undefined): { value: string; name: string }[] {
+  if (option?.type !== 'select') return [];
   return option.options.flatMap((entry) => ('group' in entry ? entry.options : [entry]));
 }
 

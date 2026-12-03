@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { bridge } from '../lib/bridge';
 import { connect, detectEnv, installCli, updateCli } from '../lib/commands';
 import { setApiKey as persistApiKey } from '../lib/desktop';
@@ -91,129 +91,154 @@ function scheduleOnIdle(callback: () => void): () => void {
   };
 }
 
-export function useOnboarding(): OnboardingController {
-  const [ready, setReady] = useState(false);
-  const [onboarding, setOnboardingState] = useState<OnboardingState | null>(null);
-  const [env, setEnv] = useState<EnvironmentReport | null>(null);
-  const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
-  const [installLog, setInstallLog] = useState<string[]>([]);
-  const [installing, setInstalling] = useState<'install' | 'update' | null>(null);
-  const [lastResult, setLastResult] = useState<{ phase: 'install' | 'update'; ok: boolean } | null>(
-    null,
-  );
-  const reDetectedForKey = useRef(false);
-  const deferEnvDetect = useRef(false);
-  const onboardingReady = useRef(false);
-  const cancelScheduledEnvDetect = useRef<(() => void) | null>(null);
-  // Coalesces env detects: a later schedule cancels a pending deferred one,
-  // so boot runs at most one probe pass even when connect's runtime.updated
-  // lands while a deferred detect is still waiting for idle.
-  const scheduleDetect = useCallback((defer: boolean) => {
-    cancelScheduledEnvDetect.current?.();
-    cancelScheduledEnvDetect.current = scheduleEnvDetect(defer);
-  }, []);
+interface OnboardingControllerState {
+  ready: boolean;
+  onboarding: OnboardingState | null;
+  env: EnvironmentReport | null;
+  runtime: RuntimeStatus | null;
+  installLog: string[];
+  installing: 'install' | 'update' | null;
+  lastResult: { phase: 'install' | 'update'; ok: boolean } | null;
+}
 
-  useEffect(() => {
-    return subscribeOnboardingState(setOnboardingState);
-  }, []);
+const initialOnboardingControllerState: OnboardingControllerState = {
+  ready: false,
+  onboarding: null,
+  env: null,
+  runtime: null,
+  installLog: [],
+  installing: null,
+  lastResult: null,
+};
 
-  useEffect(() => {
-    let cancelled = false;
-    const initialRevision = onboardingStateRevision();
-    void getOnboarding()
-      .then((state) => {
-        if (cancelled) return;
-        const currentState = resolveOnboardingRead(initialRevision, state);
-        setOnboardingState(currentState);
-        setReady(true);
-        onboardingReady.current = true;
-        deferEnvDetect.current = currentState.completed;
-        scheduleDetect(currentState.completed);
-      })
-      .catch(() => {
-        // A failed onboarding read must not skip env detection entirely;
-        // ready stays false (the app stays gated) exactly as before.
-        if (!cancelled) scheduleDetect(false);
-      });
-    return () => {
-      cancelled = true;
-      cancelScheduledEnvDetect.current?.();
-      cancelScheduledEnvDetect.current = null;
-    };
-  }, [scheduleDetect]);
+let controllerState = initialOnboardingControllerState;
+const controllerListeners = new Set<() => void>();
+let controllerInitialized = false;
+let reDetectedForKey = false;
+let deferEnvDetect = false;
+let onboardingReady = false;
+let cancelScheduledEnvDetect: (() => void) | null = null;
 
-  useEffect(() => {
-    const unsub = bridge.subscribe((ev) => {
-      switch (ev.type) {
-        case 'runtime.updated':
-          setRuntime(ev.status);
-          // App restores a saved API key via connect() after the initial
-          // detect; connect only emits runtime.updated, so re-detect once to
-          // refresh auth state instead of leaving the user shown as signed out.
-          // Gated on onboarding readiness so a runtime.updated that lands
-          // before getOnboarding resolves cannot fire an immediate probe that
-          // the mount effect then duplicates with a deferred one.
-          if (ev.status.apiKeyConfigured && !reDetectedForKey.current && onboardingReady.current) {
-            reDetectedForKey.current = true;
-            scheduleDetect(deferEnvDetect.current);
-          }
-          break;
-        case 'env.report':
-          setEnv(ev.report);
-          break;
-        case 'cli.install.progress':
-          setInstalling(ev.phase);
-          setInstallLog((log) => [...log.slice(-400), ev.line]);
-          break;
-        case 'cli.install.done':
-          setInstalling(null);
-          setLastResult({ phase: ev.phase, ok: ev.ok });
-          break;
-      }
+function publishControllerState(patch: Partial<OnboardingControllerState>): void {
+  controllerState = { ...controllerState, ...patch };
+  for (const listener of controllerListeners) listener();
+}
+
+function subscribeController(listener: () => void): () => void {
+  controllerListeners.add(listener);
+  return () => controllerListeners.delete(listener);
+}
+
+function controllerSnapshot(): OnboardingControllerState {
+  return controllerState;
+}
+
+// Coalesces env detects: a later schedule cancels a pending deferred one,
+// so boot runs at most one probe pass even when connect's runtime.updated
+// lands while a deferred detect is still waiting for idle.
+function scheduleControllerDetect(defer: boolean): void {
+  cancelScheduledEnvDetect?.();
+  cancelScheduledEnvDetect = scheduleEnvDetect(defer);
+}
+
+function initializeController(): void {
+  if (controllerInitialized) return;
+  controllerInitialized = true;
+
+  subscribeOnboardingState((onboarding) => {
+    publishControllerState({ onboarding });
+  });
+
+  // A detect sent on a dying socket is never answered or replayed. Keep the
+  // same deferral choice, but let the replacement sidecar run the probe again.
+  bridge.onReconnected(() => {
+    // This probe itself refreshes auth state for the replacement runtime.
+    reDetectedForKey = true;
+    scheduleControllerDetect(deferEnvDetect);
+  });
+
+  const initialRevision = onboardingStateRevision();
+  void getOnboarding()
+    .then((state) => {
+      const currentState = resolveOnboardingRead(initialRevision, state);
+      publishControllerState({ onboarding: currentState, ready: true });
+      onboardingReady = true;
+      deferEnvDetect = currentState.completed;
+      scheduleControllerDetect(currentState.completed);
+    })
+    .catch(() => {
+      // A failed onboarding read must not skip env detection entirely;
+      // ready stays false (the app stays gated) exactly as before.
+      scheduleControllerDetect(false);
     });
-    return () => {
-      unsub();
-    };
-  }, [scheduleDetect]);
 
-  const refreshEnv = useCallback(() => {
-    detectEnv();
+  bridge.subscribe((ev) => {
+    switch (ev.type) {
+      case 'runtime.updated':
+        publishControllerState({ runtime: ev.status });
+        // The sidecar owns the saved key before startup; connect only emits
+        // runtime.updated, so re-detect once to refresh auth state instead of
+        // leaving the user shown as signed out.
+        // Gated on onboarding readiness so a runtime.updated that lands
+        // before getOnboarding resolves cannot fire an immediate probe that
+        // the mount effect then duplicates with a deferred one.
+        if (ev.status.apiKeyConfigured && !reDetectedForKey && onboardingReady) {
+          reDetectedForKey = true;
+          scheduleControllerDetect(deferEnvDetect);
+        }
+        break;
+      case 'env.report':
+        publishControllerState({ env: ev.report });
+        break;
+      case 'cli.install.progress':
+        publishControllerState({
+          installing: ev.phase,
+          installLog: [...controllerState.installLog.slice(-400), ev.line],
+        });
+        break;
+      case 'cli.install.done':
+        publishControllerState({
+          installing: null,
+          lastResult: { phase: ev.phase, ok: ev.ok },
+        });
+        break;
+    }
+  });
+}
+
+function refreshEnv(): void {
+  detectEnv();
+}
+
+function install(channel: InstallChannel): void {
+  publishControllerState({ installLog: [], lastResult: null, installing: 'install' });
+  // Remember the channel so later CLI updates use the matching updater path.
+  void setOnboarding({ installChannel: channel }).then(publishOnboardingState);
+  installCli(channel);
+}
+
+function update(channel?: InstallChannel): void {
+  publishControllerState({ installLog: [], lastResult: null, installing: 'update' });
+  updateCli(channel);
+}
+
+async function saveApiKey(key: string): Promise<void> {
+  await persistApiKey(key.trim());
+  connect(key.trim());
+  detectEnv();
+}
+
+async function patch(p: Partial<OnboardingState>): Promise<void> {
+  publishOnboardingState(await setOnboarding(p));
+}
+
+export function useOnboarding(): OnboardingController {
+  useEffect(() => {
+    initializeController();
   }, []);
-
-  const install = useCallback((channel: InstallChannel) => {
-    setInstallLog([]);
-    setLastResult(null);
-    setInstalling('install');
-    // Remember the channel so later CLI updates use the matching updater path.
-    void setOnboarding({ installChannel: channel }).then(publishOnboardingState);
-    installCli(channel);
-  }, []);
-
-  const update = useCallback((channel?: InstallChannel) => {
-    setInstallLog([]);
-    setLastResult(null);
-    setInstalling('update');
-    updateCli(channel);
-  }, []);
-
-  const saveApiKey = useCallback(async (key: string) => {
-    await persistApiKey(key.trim());
-    connect(key.trim());
-    detectEnv();
-  }, []);
-
-  const patch = useCallback(async (p: Partial<OnboardingState>) => {
-    publishOnboardingState(await setOnboarding(p));
-  }, []);
-
+  const state = useSyncExternalStore(subscribeController, controllerSnapshot, controllerSnapshot);
   return {
-    ready,
-    onboarding,
-    env,
-    runtime,
-    installLog,
-    installing,
-    lastResult,
+    ...state,
     refreshEnv,
     install,
     update,

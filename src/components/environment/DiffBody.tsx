@@ -53,20 +53,15 @@ const MAX_RENDERED_LINES = 3000;
 // Large diffs are mounted in fixed-size chunks: `content-visibility: auto`
 // lets the browser skip layout/paint for offscreen chunks, and only a few
 // chunks mount per frame so a big file never lands in one synchronous React
-// commit (thousands of rows at 5-9 DOM nodes each would drop frames for
-// hundreds of ms). The intrinsic-size estimate only seeds the scrollbar; once
-// a chunk has rendered, `auto` remembers its real height (wrap included).
+// commit. The intrinsic-size estimate only seeds the scrollbar; once a chunk
+// has rendered, `auto` remembers its real height (wrap included).
 const INITIAL_CHUNKS = 3;
 const CHUNKS_PER_FRAME = 2;
 // The `code` type style: 12px font at a 1.5 line-height by default.
 const EST_ROW_PX = 18;
 
 function Gutter({ value }: { value: number | null }) {
-  return (
-    <span className="review-diff-gutter shrink-0 select-none px-1.5 text-right text-muted/60">
-      {value ?? ''}
-    </span>
-  );
+  return <span className="review-diff-gutter select-none">{value ?? ''}</span>;
 }
 
 function rowClass(type: DiffLine['type']): string {
@@ -106,7 +101,7 @@ function AnnotateButton({
         event.stopPropagation();
         onAnnotate(target);
       }}
-      className="review-diff-annotate"
+      className="review-diff-annotate absolute top-1/2 z-10 flex size-5 cursor-pointer items-center justify-center rounded-sm border-0 bg-text p-0 text-bg opacity-0 shadow-sm pointer-events-none"
     >
       <Plus className="size-icon-sm" aria-hidden="true" />
     </button>
@@ -124,103 +119,116 @@ function sameAnnotateReview(
   return left.onAnnotate === right.onAnnotate;
 }
 
-// Memoized: hunk line arrays are stable across parent re-renders (memoized
-// parse), so thousands of line rows can skip reconciliation during polling.
-const UnifiedLine = memo(
-  function UnifiedLine({
-    line,
-    wrap,
-    lineReview,
-  }: {
-    line: DiffLine;
-    wrap: boolean;
-    lineReview?: DiffLineReview;
-  }) {
-    const textClass = wrap ? 'review-diff-code-wrap' : 'review-diff-code';
-    if (line.type === 'meta') {
-      return (
-        <div className="flex text-muted/60">
-          <span className="review-diff-meta-gutter shrink-0" />
-          <span className={`${textClass} px-2 italic`}>{line.text}</span>
-        </div>
-      );
-    }
-    const target = lineReview ? unifiedAnnotateTarget(line) : null;
+function renderUnifiedLine({
+  line,
+  wrap,
+  lineReview,
+}: {
+  line: DiffLine;
+  wrap: boolean;
+  lineReview?: DiffLineReview;
+}) {
+  const textClass = wrap ? 'review-diff-code-wrap' : 'review-diff-code';
+  if (line.type === 'meta') {
     return (
-      <div className={`review-diff-row flex ${rowClass(line.type)}`}>
-        {target && lineReview ? (
-          <AnnotateButton target={target} onAnnotate={lineReview.onAnnotate} />
-        ) : null}
-        <Gutter value={line.oldLine} />
-        <Gutter value={line.newLine} />
-        <span className="w-4 shrink-0 select-none text-center" style={SIGN_STYLE[line.type]}>
-          {SIGN[line.type]}
-        </span>
-        <span className={`${textClass} min-w-0 flex-1 px-1 text-secondary`}>
-          {line.text || ' '}
-        </span>
+      <div className="flex text-muted/60">
+        <span className="review-diff-meta-gutter w-20 shrink-0" />
+        <span className={`${textClass} px-2 italic`}>{line.text}</span>
       </div>
     );
-  },
-  (prev, next) =>
-    prev.line === next.line &&
-    prev.wrap === next.wrap &&
-    sameAnnotateReview(prev.lineReview, next.lineReview),
-);
-
-const SplitCell = memo(
-  function SplitCell({
-    line,
-    side,
-    wrap,
-    lineReview,
-  }: {
-    line: DiffLine | null;
-    side: 'left' | 'right';
-    wrap: boolean;
-    lineReview?: DiffLineReview;
-  }) {
-    if (!line) return <div className="review-split-cell flex min-w-0 bg-bg/30" />;
-    const textClass = wrap ? 'review-diff-code-wrap' : 'review-diff-code';
-    const isMeta = line.type === 'meta';
-    const lineNumber = side === 'left' ? line.oldLine : line.newLine;
-    const target: DiffLineTarget | null =
-      lineReview && !isMeta && lineNumber != null
-        ? {
-            side: side === 'left' ? 'old' : 'new',
-            line: lineNumber,
-            text: line.text,
-          }
-        : null;
-    return (
-      <div
-        className={`review-split-cell flex min-w-0 ${side === 'left' ? 'review-split-left' : ''} ${rowClass(line.type)}`}
+  }
+  const plain = lineReview === undefined;
+  const target = lineReview ? unifiedAnnotateTarget(line) : null;
+  return (
+    <div
+      className={`review-diff-row flex relative ${rowClass(line.type)}`}
+      data-old-line={plain ? (line.oldLine ?? '') : undefined}
+      data-new-line={plain ? (line.newLine ?? '') : undefined}
+    >
+      {target && lineReview ? (
+        <AnnotateButton target={target} onAnnotate={lineReview.onAnnotate} />
+      ) : null}
+      {lineReview ? (
+        <>
+          <Gutter value={line.oldLine} />
+          <Gutter value={line.newLine} />
+          <span className="w-4 shrink-0 select-none text-center" style={SIGN_STYLE[line.type]}>
+            {SIGN[line.type]}
+          </span>
+        </>
+      ) : null}
+      <span
+        className={`${textClass} ${plain ? 'relative pl-5 pr-1' : 'px-1'} min-w-0 flex-1 text-secondary`}
+        data-sign={plain ? SIGN[line.type] : undefined}
       >
-        {target && lineReview ? (
-          <AnnotateButton target={target} onAnnotate={lineReview.onAnnotate} />
-        ) : null}
-        {/* The left pane is the old file, the right pane the new one; a context
-            row carries both numbers, so pick by side rather than by line type. */}
-        <Gutter value={lineNumber} />
-        <span className="w-4 shrink-0 select-none text-center" style={SIGN_STYLE[line.type]}>
-          {SIGN[line.type]}
-        </span>
-        <span
-          className={`${textClass} min-w-0 flex-1 px-1 ${
-            isMeta ? 'italic text-muted/60' : 'text-secondary'
-          }`}
-        >
-          {line.text || ' '}
-        </span>
-      </div>
-    );
-  },
-  (prev, next) =>
-    prev.line === next.line &&
-    prev.side === next.side &&
-    prev.wrap === next.wrap &&
-    sameAnnotateReview(prev.lineReview, next.lineReview),
-);
+        {line.text || ' '}
+      </span>
+    </div>
+  );
+}
+
+function splitAnnotateTarget(
+  line: DiffLine,
+  side: 'left' | 'right',
+  lineReview: DiffLineReview | undefined,
+): DiffLineTarget | null {
+  const lineNumber = side === 'left' ? line.oldLine : line.newLine;
+  if (!lineReview || line.type === 'meta' || lineNumber == null) return null;
+  return {
+    side: side === 'left' ? 'old' : 'new',
+    line: lineNumber,
+    text: line.text,
+  };
+}
+
+function renderSplitCell({
+  line,
+  side,
+  wrap,
+  lineReview,
+}: {
+  line: DiffLine | null;
+  side: 'left' | 'right';
+  wrap: boolean;
+  lineReview?: DiffLineReview;
+}) {
+  if (!line) return <div className="review-split-cell flex min-w-0 bg-bg/30 relative" />;
+  const textClass = wrap ? 'review-diff-code-wrap' : 'review-diff-code';
+  const isMeta = line.type === 'meta';
+  const lineNumber = side === 'left' ? line.oldLine : line.newLine;
+  const plain = lineReview === undefined;
+  const target = splitAnnotateTarget(line, side, lineReview);
+  return (
+    <div
+      className={`review-split-cell flex min-w-0 relative ${
+        side === 'left' ? 'review-split-left ' : ''
+      }${rowClass(line.type)}`}
+      data-line-number={plain ? (lineNumber ?? '') : undefined}
+    >
+      {target && lineReview ? (
+        <AnnotateButton target={target} onAnnotate={lineReview.onAnnotate} />
+      ) : null}
+      {lineReview ? (
+        <>
+          {/* The left pane is the old file, the right pane the new one; a context
+              row carries both numbers, so pick by side rather than by line type. */}
+          <Gutter value={lineNumber} />
+          <span className="w-4 shrink-0 select-none text-center" style={SIGN_STYLE[line.type]}>
+            {SIGN[line.type]}
+          </span>
+        </>
+      ) : null}
+      <span
+        className={`${textClass} ${plain ? 'relative pl-5 pr-1' : 'px-1'} min-w-0 flex-1 ${
+          isMeta ? 'italic text-muted/60' : 'text-secondary'
+        }`}
+        data-sign={plain ? SIGN[line.type] : undefined}
+      >
+        {line.text || ' '}
+      </span>
+    </div>
+  );
+}
 
 function RowView({
   row,
@@ -236,11 +244,10 @@ function RowView({
   if (row.kind === 'header') {
     return <div className="review-diff-hunk px-2 py-0.5 text-code-sm">{row.text}</div>;
   }
-  if (row.kind === 'line')
-    return <UnifiedLine line={row.line} wrap={wrap} lineReview={lineReview} />;
+  if (row.kind === 'line') return renderUnifiedLine({ line: row.line, wrap, lineReview });
   if (row.kind === 'review') {
     return (
-      <div className="review-diff-review-row">
+      <div className="review-diff-review-row font-sans">
         {lineReview?.renderBelow(row.side, row.line) ?? null}
       </div>
     );
@@ -254,7 +261,7 @@ function RowView({
         onClick={() => {
           onExpandFold(row.id);
         }}
-        className="review-diff-fold"
+        className="review-diff-fold flex w-full cursor-pointer font-sans items-center border-0 text-left text-muted"
       >
         {row.count} unmodified lines
       </button>
@@ -262,9 +269,9 @@ function RowView({
   }
   return (
     <div className="review-split-row">
-      <SplitCell line={row.left} side="left" wrap={wrap} lineReview={lineReview} />
+      {renderSplitCell({ line: row.left, side: 'left', wrap, lineReview })}
       <div className="review-split-divider bg-divider" />
-      <SplitCell line={row.right} side="right" wrap={wrap} lineReview={lineReview} />
+      {renderSplitCell({ line: row.right, side: 'right', wrap, lineReview })}
     </div>
   );
 }
@@ -389,10 +396,18 @@ export function DiffBody({
 
   // Every diff line becomes several DOM nodes, so a huge diff (generated file,
   // lockfile) would freeze the renderer; cap what we mount and say so.
-  const { hunks, hiddenLines } = useMemo(() => {
+  const { hunks, hiddenLines, maxLineNumber } = useMemo(() => {
     let total = 0;
-    for (const hunk of parsed.hunks) total += hunk.lines.length;
-    if (total <= MAX_RENDERED_LINES) return { hunks: parsed.hunks, hiddenLines: 0 };
+    let maxLineNumber = 0;
+    for (const hunk of parsed.hunks) {
+      total += hunk.lines.length;
+      for (const line of hunk.lines) {
+        maxLineNumber = Math.max(maxLineNumber, line.oldLine ?? 0, line.newLine ?? 0);
+      }
+    }
+    if (total <= MAX_RENDERED_LINES) {
+      return { hunks: parsed.hunks, hiddenLines: 0, maxLineNumber };
+    }
     let budget = MAX_RENDERED_LINES;
     const capped: typeof parsed.hunks = [];
     for (const hunk of parsed.hunks) {
@@ -407,7 +422,7 @@ export function DiffBody({
       );
       budget -= hunk.lines.length;
     }
-    return { hunks: capped, hiddenLines: total - MAX_RENDERED_LINES };
+    return { hunks: capped, hiddenLines: total - MAX_RENDERED_LINES, maxLineNumber };
   }, [parsed]);
 
   // Pairing rows for split view is O(lines); memoize per hunk so polling-driven
@@ -463,12 +478,21 @@ export function DiffBody({
     return <div className="p-4 text-body text-muted">No textual changes</div>;
   }
 
+  // Four digits fit the compact gutter. Larger files size every gutter from
+  // the same digit count, so long numbers fit without ragged per-row widths.
+  const gutterDigits = String(maxLineNumber).length;
+  const gutterStyle =
+    gutterDigits > 4
+      ? ({ '--review-diff-gutter-content': `${String(gutterDigits)}ch` } as CSSProperties)
+      : undefined;
+
   return (
     // Wrapped rows already fit the viewport; only the scrolling mode needs the
     // widest-line width that keeps row backgrounds full-width.
     <div
       ref={rootRef}
       className={`font-mono text-code ${wrap ? '' : 'review-diff-content'}`}
+      style={gutterStyle}
       onFocus={(event) => {
         if (event.target.hasAttribute('data-diff-annotate')) {
           moveAnnotateTabStop(event.currentTarget, event.target);

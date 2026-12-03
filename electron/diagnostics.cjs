@@ -507,18 +507,13 @@ async function deliverFeedbackEvent(event, options) {
 }
 
 module.exports = {
-  AUTOMATIC_DIAGNOSTICS_DEFAULT,
   createDiagnostics,
   createEventId,
   createReportId,
-  createPseudonymousUserId,
-  deliverFeedbackEvent,
   filterBreadcrumb,
   loadOrCreateIdentity,
   loadAutomaticDiagnosticsPreference,
   normalizeAttachmentData,
   normalizeFeedbackReport,
   scrubEvent,
-  scrubManualFeedbackEvent,
-  saveAutomaticDiagnosticsPreference,
 };

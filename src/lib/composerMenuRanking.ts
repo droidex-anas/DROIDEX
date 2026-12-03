@@ -26,17 +26,23 @@ const NO_MATCH = Infinity;
 
 const WORD_BREAK = /[\s\-_./:]/;
 
+/** Rank of a lowercased name against an already trimmed, lowercased query. */
+export function menuNameMatchRank(query: string, name: string): number {
+  if (query === '') return NAME_SUBSTRING;
+  if (name === query) return EXACT_NAME;
+  if (name.startsWith(query)) return NAME_PREFIX;
+  const at = name.indexOf(query);
+  if (at > 0 && WORD_BREAK.test(name.charAt(at - 1))) return NAME_WORD;
+  if (at > 0) return NAME_SUBSTRING;
+  return NO_MATCH;
+}
+
 /** Rank of one candidate against the query; NO_MATCH when it does not match. */
 export function menuMatchRank(query: string, candidate: MenuCandidate): number {
   const q = query.trim().toLowerCase();
-  if (q === '') return NAME_SUBSTRING;
-  const name = candidate.name.toLowerCase();
-  if (name === q) return EXACT_NAME;
-  if (name.startsWith(q)) return NAME_PREFIX;
-  const at = name.indexOf(q);
-  if (at > 0 && WORD_BREAK.test(name.charAt(at - 1))) return NAME_WORD;
-  if (at > 0) return NAME_SUBSTRING;
-  if ((candidate.description ?? '').toLowerCase().includes(q)) return DESCRIPTION;
+  const rank = menuNameMatchRank(q, candidate.name.toLowerCase());
+  if (Number.isFinite(rank)) return rank;
+  if (q !== '' && (candidate.description ?? '').toLowerCase().includes(q)) return DESCRIPTION;
   return NO_MATCH;
 }
 

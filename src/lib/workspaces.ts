@@ -75,9 +75,16 @@ export function buildWorkspaceScopes(
 export async function discoverWorkspaceScopes(
   workspaceCwds: readonly string[],
   loadWorktrees: (cwd: string) => Promise<GitWorktree[]>,
+  canonicalizeCwd: (cwd: string) => Promise<string> = (cwd) => Promise.resolve(cwd),
 ): Promise<WorkspaceDiscovery> {
   const discoveries = await Promise.all(
-    workspaceCwds.map(async (cwd) => ({ cwd, worktrees: await loadWorktrees(cwd) })),
+    workspaceCwds.map(async (openedCwd) => {
+      const [worktrees, cwd] = await Promise.all([
+        loadWorktrees(openedCwd),
+        canonicalizeCwd(openedCwd),
+      ]);
+      return { cwd, worktrees };
+    }),
   );
   return {
     scopes: buildWorkspaceScopes(discoveries),

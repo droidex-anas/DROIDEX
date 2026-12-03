@@ -73,28 +73,32 @@ export function ingestStreamingMarkdown(
   previous: { source: string; document: StreamingDocument } | null,
   source: string,
 ): StreamingIngestResult {
-  if (previous) {
-    const prefix = completedSourceOf(previous.document);
-    if (prefix.length > 0 && source.startsWith(prefix)) {
-      const pending = source.slice(prefix.length);
-      const absorbed = absorbLeadingBlanks(
-        previous.document.completedBlocks,
-        pending,
-        prefix.length,
-      );
-      const split = freezeCompletedPrefix(absorbed.pending, absorbed.nextOffset);
-      return {
-        document: {
-          completedBlocks: [...absorbed.blocks, ...split.completedBlocks],
-          pendingSource: split.pendingSource,
-          pendingKind: split.pendingKind,
-          ...(split.pendingFenceInfo !== undefined
-            ? { pendingFenceInfo: split.pendingFenceInfo }
-            : {}),
-        },
-        stats: { scannedChars: pending.length, usedIncremental: true },
-      };
-    }
+  if (previous?.source === source) {
+    return {
+      document: previous.document,
+      stats: { scannedChars: 0, usedIncremental: true },
+    };
+  }
+  if (previous && source.startsWith(previous.source)) {
+    const prefixLength = previous.source.length - previous.document.pendingSource.length;
+    const pending = source.slice(prefixLength);
+    const absorbed = absorbLeadingBlanks(previous.document.completedBlocks, pending, prefixLength);
+    const split = freezeCompletedPrefix(absorbed.pending, absorbed.nextOffset);
+    const completedBlocks =
+      split.completedBlocks.length === 0
+        ? absorbed.blocks
+        : [...absorbed.blocks, ...split.completedBlocks];
+    return {
+      document: {
+        completedBlocks,
+        pendingSource: split.pendingSource,
+        pendingKind: split.pendingKind,
+        ...(split.pendingFenceInfo !== undefined
+          ? { pendingFenceInfo: split.pendingFenceInfo }
+          : {}),
+      },
+      stats: { scannedChars: pending.length, usedIncremental: true },
+    };
   }
   const document = freezeCompletedPrefix(source, 0);
   return {
@@ -107,8 +111,8 @@ function absorbLeadingBlanks(
   blocks: readonly StreamingBlock[],
   pending: string,
   offset: number,
-): { blocks: StreamingBlock[]; pending: string; nextOffset: number } {
-  if (blocks.length === 0) return { blocks: [...blocks], pending, nextOffset: offset };
+): { blocks: readonly StreamingBlock[]; pending: string; nextOffset: number } {
+  if (blocks.length === 0) return { blocks, pending, nextOffset: offset };
   const lines = iterateLines(pending);
   let index = 0;
   let consumed = 0;
@@ -118,9 +122,9 @@ function absorbLeadingBlanks(
     consumed = line.end;
     index += 1;
   }
-  if (consumed === 0) return { blocks: [...blocks], pending, nextOffset: offset };
+  if (consumed === 0) return { blocks, pending, nextOffset: offset };
   const last = blocks.at(-1);
-  if (!last) return { blocks: [...blocks], pending, nextOffset: offset };
+  if (!last) return { blocks, pending, nextOffset: offset };
   const nextBlocks = blocks.slice(0, -1);
   nextBlocks.push({ ...last, source: last.source + pending.slice(0, consumed) });
   return {

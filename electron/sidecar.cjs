@@ -15,6 +15,10 @@ const DEFAULT_MAX_RESTARTS = 5;
 const DEFAULT_RESTART_WINDOW_MS = 60_000;
 const DEFAULT_RESTART_BACKOFF_MS = 250;
 const DEFAULT_MAX_RESTART_BACKOFF_MS = 5_000;
+const FACTORY_API_KEY_REQUEST = 'factoryApiKey.request';
+const FACTORY_API_KEY_RESPONSE = 'factoryApiKey.response';
+const FACTORY_API_KEY_READ_WARNING =
+  'Saved Factory API key could not be read; continuing without it.';
 
 function createSidecarSupervisor(options) {
   const canvasAssetSecret = crypto.randomBytes(32).toString('hex');
@@ -272,6 +276,10 @@ function createSidecarSupervisor(options) {
       // Answers go back to the run that asked, never to a later one, and work
       // it asked for stops changing pages once it has exited or been stopped.
       nextChild.on?.('message', (message) => {
+        if (isFactoryApiKeyRequest(message)) {
+          answerFactoryApiKey(nextChild, run);
+          return;
+        }
         options.onMessage?.(
           message,
           (reply) => {
@@ -287,6 +295,29 @@ function createSidecarSupervisor(options) {
     });
     pendingStart = wrappedStart;
     return pendingStart;
+  }
+
+  function answerFactoryApiKey(targetChild, targetRun) {
+    void Promise.resolve()
+      .then(() => options.readFactoryApiKey?.() ?? null)
+      .then(
+        (apiKey) => {
+          sendFactoryApiKey(targetChild, targetRun, { apiKey });
+        },
+        () => {
+          errorOutput.write(`${FACTORY_API_KEY_READ_WARNING}\n`);
+          sendFactoryApiKey(targetChild, targetRun, { apiKey: null });
+        },
+      );
+  }
+
+  function sendFactoryApiKey(targetChild, targetRun, response) {
+    if (activeRun !== targetRun || !targetChild.connected) return;
+    try {
+      targetChild.send({ type: FACTORY_API_KEY_RESPONSE, ...response }, () => undefined);
+    } catch {
+      // The run is already closing; its replacement asks for the key itself.
+    }
   }
 
   function concludeRun(run, failure) {
@@ -463,6 +494,12 @@ async function defaultRequestHealth({ port, token, timeoutMs }) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function isFactoryApiKeyRequest(message) {
+  return (
+    message !== null && typeof message === 'object' && message.type === FACTORY_API_KEY_REQUEST
+  );
 }
 
 module.exports = { createSidecarSupervisor, defaultRequestHealth };

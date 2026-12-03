@@ -85,12 +85,16 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     if (liveSession.summary.role !== 'primary' && liveSession.summary.role !== 'user') {
       throw new Error('SessionRegistry accepts top-level sessions only.');
     }
+    // The registry owns one filesystem spelling for every session path, so
+    // workspace scoping and the renderer can compare cwd strings directly.
+    const canonicalSummary = canonicalSessionCwd(liveSession.summary);
     const previous = this.sessions.get(liveSession.summary.appSessionId);
-    await this.persistStrict(liveSession.summary);
+    await this.persistStrict(canonicalSummary);
     assertCurrent?.();
     if (this.sessions.get(liveSession.summary.appSessionId) !== previous) {
       throw new Error('Session changed while registration was awaiting history durability.');
     }
+    liveSession.summary.cwd = canonicalSummary.cwd;
     if (previous) this.removeAliases(previous.summary);
 
     this.sessions.set(liveSession.summary.appSessionId, liveSession);
@@ -403,12 +407,14 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     const { patches, hiddenProviderSessionIds } =
       this.dependencies.history.summaryPatchesAndHidden();
     this.unownedProjectThreads.clear();
+    const canonicalCwds = new Map<string, string>();
     const ordinarySummaries = new Map<string, SessionSummary>();
     this.mergeHistoricalSummaries(
       ordinarySummaries,
       this.dependencies.loadOrdinarySessions(),
       patches,
       hiddenProviderSessionIds,
+      canonicalCwds,
     );
     const summaries = new Map(ordinarySummaries);
     this.mergeHistoricalSummaries(
@@ -416,6 +422,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       this.dependencies.loadMissionControlSessions(),
       patches,
       hiddenProviderSessionIds,
+      canonicalCwds,
     );
 
     this.historicalPatches = patches;
@@ -432,9 +439,13 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     sessions: HistoricalSession[],
     patches: Map<string, Partial<SessionSummary>>,
     hiddenProviderSessionIds: Set<string>,
+    canonicalCwds: Map<string, string>,
   ): void {
     for (const historical of sessions) {
-      const summary = applyCachedSummary(historical.summary, patches);
+      const summary = canonicalSessionCwd(
+        applyCachedSummary(historical.summary, patches),
+        canonicalCwds,
+      );
       const providerSessionId = summary.providerSessionId ?? summary.appSessionId;
       if (hiddenProviderSessionIds.has(providerSessionId)) continue;
       // Another profile's project thread: Droid's shared session store shows
@@ -456,13 +467,17 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     // updatedAt drives sidebar ordering and the renderer's unread marker, so it
     // must only move for user-visible activity. Passive telemetry patches
     // (token usage, context stats, compaction counters) keep the timestamp.
-    return copySummary({
+    const updated = copySummary({
       ...summary,
       ...withoutIdentityFields(patch),
       updatedAt: touchActivity
         ? Math.max(summary.updatedAt + 1, this.dependencies.now())
         : summary.updatedAt,
     });
+    if (typeof patch.cwd === 'string' && isAbsolute(updated.cwd)) {
+      updated.cwd = canonicalPath(updated.cwd);
+    }
+    return updated;
   }
 
   private project(summary: SessionSummary): SessionSummary {
@@ -526,6 +541,19 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       this.historicalPatches.set(providerSessionId, cached);
     }
   }
+}
+
+function canonicalSessionCwd(
+  summary: SessionSummary,
+  canonicalCwds?: Map<string, string>,
+): SessionSummary {
+  if (!isAbsolute(summary.cwd)) return summary;
+  let cwd = canonicalCwds?.get(summary.cwd);
+  if (cwd === undefined) {
+    cwd = canonicalPath(summary.cwd);
+    canonicalCwds?.set(summary.cwd, cwd);
+  }
+  return cwd === summary.cwd ? summary : { ...summary, cwd };
 }
 
 function providerIds(summary: SessionSummary): string[] {

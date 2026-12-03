@@ -39,13 +39,17 @@ export function toolResultParts(content: unknown): ToolResultParts {
     else text.push(UNSHOWN);
   }
   if (images.length === 0) return { text: text.join('\n') };
-  const lines = text.join('\n').split('\n');
+  const lines = text.flatMap((part) => part.split('\n'));
   return { text: lines.filter((line) => !SAVED_IMAGE_LINE.test(line)).join('\n'), images };
 }
 
 function textOf(block: unknown): string {
   const text = (block as { text?: unknown } | null)?.text;
-  return typeof text === 'string' ? text : JSON.stringify(block);
+  if (typeof text === 'string') return text;
+  // JSON.stringify returns undefined for undefined at runtime even though its
+  // declared result is string.
+  const serialized = JSON.stringify(block) as string | undefined;
+  return serialized ?? '';
 }
 
 interface ImageBlock {

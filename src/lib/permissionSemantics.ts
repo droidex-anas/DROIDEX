@@ -1,5 +1,6 @@
 import type { Autonomy } from '@droidex/protocol';
 import { loadDefaultAutonomy, normalizeAutonomy } from './autonomy';
+import { getLocalStorage } from './localStorage';
 
 const REVISION_KEY = 'droid-permission-semantics-revision';
 
@@ -7,12 +8,7 @@ const REVISION_KEY = 'droid-permission-semantics-revision';
 // equivalent permissions across providers. Session overrides are unaffected.
 export function loadDefaultPermissionMode(): Autonomy {
   try {
-    let storage: Storage | undefined;
-    if (typeof window !== 'undefined') storage = window.localStorage;
-    else {
-      const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-      if (descriptor && 'value' in descriptor) storage = descriptor.value as Storage;
-    }
+    const storage = getLocalStorage();
     if (!storage) return 'off';
     const revision = storage.getItem(REVISION_KEY);
     if (revision !== '1') {

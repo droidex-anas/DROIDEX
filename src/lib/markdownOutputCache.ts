@@ -22,16 +22,39 @@ export interface MarkdownOutputVariant {
 interface CacheEntry {
   weightBytes: number;
   element: ReactElement;
+  order: number;
 }
 
-// Map iteration order is insertion order, so the first key is always the
-// least recently used once hits refresh their entry to the end.
-const entries = new Map<string, CacheEntry>();
+// Variant first, then the source itself: joining both into one string copied
+// every markdown body for every lookup, and retained a second copy of it.
+const entriesByVariant = new Map<string, Map<string, CacheEntry>>();
 let totalBytes = 0;
+let entryCount = 0;
+let nextOrder = 0;
 
-function cacheKey(source: string, variant: MarkdownOutputVariant): string {
-  const bits = `${variant.specMode ? 's' : 'c'}${variant.breaks ? 'b' : '-'}${variant.allowImages ? 'i' : '-'}`;
-  return `${bits}\n${source}`;
+function variantKey(variant: MarkdownOutputVariant): string {
+  return `${variant.specMode ? 's' : 'c'}${variant.breaks ? 'b' : '-'}${variant.allowImages ? 'i' : '-'}`;
+}
+
+function evictOldest(): void {
+  let oldestVariant = '';
+  let oldestSource = '';
+  let oldestOrder = Number.POSITIVE_INFINITY;
+  for (const [variant, entries] of entriesByVariant) {
+    for (const [source, entry] of entries) {
+      if (entry.order >= oldestOrder) continue;
+      oldestVariant = variant;
+      oldestSource = source;
+      oldestOrder = entry.order;
+    }
+  }
+  const entries = entriesByVariant.get(oldestVariant);
+  const entry = entries?.get(oldestSource);
+  if (!entries || !entry) return;
+  totalBytes -= entry.weightBytes;
+  entryCount -= 1;
+  entries.delete(oldestSource);
+  if (entries.size === 0) entriesByVariant.delete(oldestVariant);
 }
 
 /**
@@ -46,11 +69,11 @@ export function cachedMarkdownOutputTree(
   variant: MarkdownOutputVariant,
   render: () => ReactElement,
 ): ReactElement {
-  const key = cacheKey(source, variant);
-  const hit = entries.get(key);
+  const key = variantKey(variant);
+  const entries = entriesByVariant.get(key);
+  const hit = entries?.get(source);
   if (hit) {
-    entries.delete(key);
-    entries.set(key, hit);
+    hit.order = ++nextOrder;
     return hit.element;
   }
   const element = render();
@@ -58,21 +81,27 @@ export function cachedMarkdownOutputTree(
   // A tree too large for the budget would flush every useful small entry and
   // then violate the budget alone. Large previews still render; they just miss.
   if (weightBytes > MARKDOWN_OUTPUT_CACHE_BYTE_BUDGET) return element;
-  entries.set(key, { weightBytes, element });
+  let variantEntries = entries;
+  if (!variantEntries) {
+    variantEntries = new Map();
+    entriesByVariant.set(key, variantEntries);
+  }
+  variantEntries.set(source, { weightBytes, element, order: ++nextOrder });
   totalBytes += weightBytes;
+  entryCount += 1;
   while (
     totalBytes > MARKDOWN_OUTPUT_CACHE_BYTE_BUDGET ||
-    entries.size > MARKDOWN_OUTPUT_CACHE_ENTRY_LIMIT
+    entryCount > MARKDOWN_OUTPUT_CACHE_ENTRY_LIMIT
   ) {
-    const oldestKey = entries.keys().next().value;
-    if (oldestKey === undefined) break;
-    totalBytes -= entries.get(oldestKey)?.weightBytes ?? 0;
-    entries.delete(oldestKey);
+    evictOldest();
+    if (entryCount === 0) break;
   }
   return element;
 }
 
 export function resetMarkdownOutputCacheForTest(): void {
-  entries.clear();
+  entriesByVariant.clear();
   totalBytes = 0;
+  entryCount = 0;
+  nextOrder = 0;
 }

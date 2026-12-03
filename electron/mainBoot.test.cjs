@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
+const { once } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { SENTINEL } = require('./mainBootEval.cjs');
 const { SENTINEL: IPC_SENTINEL } = require('./mainIpcEval.cjs');
@@ -11,6 +14,15 @@ function runEval(script, args = [], env = process.env) {
     timeout: 15_000,
     env,
   });
+}
+
+function withRejectionDeadline(promise, timeoutMs, message) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    timer.unref?.();
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
 }
 
 test('main.cjs evaluates under a stubbed electron without throwing', () => {
@@ -72,4 +84,32 @@ test('remote pairing during activation waits for the Canvas preview session', ()
   const result = runEval('mainIpcEval.cjs', ['remote-pairing-startup']);
   assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
   assert.match(result.stdout, new RegExp(`^${IPC_SENTINEL}$`, 'm'));
+});
+
+test('main tolerates closed stdout and stderr pipes while logging', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'droidex-main-stdio-epipe-'));
+  let child = null;
+  t.after(() => {
+    if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  child = spawn(
+    process.execPath,
+    [require.resolve('./mainStdioEval.cjs'), path.join(root, 'userdata')],
+    { stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+
+  const closing = Promise.all([once(child.stdout, 'close'), once(child.stderr, 'close')]);
+  child.stdout.destroy();
+  child.stderr.destroy();
+  await withRejectionDeadline(closing, 5_000, 'Timed out closing the stdio pipes.');
+  child.stdin.end('write\n');
+
+  const [code, signal] = await withRejectionDeadline(
+    once(child, 'exit'),
+    5_000,
+    'Timed out waiting for the stdio probe to exit.',
+  );
+  assert.equal(code, 0);
+  assert.equal(signal, null);
 });

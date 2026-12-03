@@ -100,7 +100,7 @@ export interface FactoryRuntime {
 }
 
 export class DroidRuntime implements FactoryRuntime {
-  private explicitApiKey = '';
+  private explicitApiKey: string;
   private readonly processes = new WeakMap<
     object,
     { pid: number; transport: ConnectableDroidTransport; client: DroidClient }
@@ -110,6 +110,10 @@ export class DroidRuntime implements FactoryRuntime {
   // Aborted when the running turn's process dies: the SDK would otherwise wait
   // for notices that can no longer come.
   private readonly turnExits = new WeakMap<object, AbortController>();
+
+  constructor(initialApiKey?: string) {
+    this.explicitApiKey = initialApiKey ?? '';
+  }
 
   steer(session: FactorySession, text: string, steerId: string): Promise<SteerOutcome> {
     const client = this.processes.get(session)?.client;
@@ -172,7 +176,7 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   connect(apiKey?: string): void {
-    if (apiKey) this.explicitApiKey = apiKey;
+    if (apiKey !== undefined) this.explicitApiKey = apiKey;
   }
 
   status(): RuntimeStatus {

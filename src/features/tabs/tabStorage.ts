@@ -25,16 +25,11 @@ import {
   type TileGrid,
   type TilePage,
 } from './tileGrid';
+import { getLocalStorage } from '../../lib/localStorage';
 
 type NewChatDraft = NonNullable<AppState['draftChat']>;
 
 const TAB_STRIP_STORAGE_KEY = 'droid-tab-strip';
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;

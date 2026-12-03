@@ -32,8 +32,8 @@ function requireAgentWorkAvailable(): void {
 
 export const newClientRef = () => `c-${Date.now().toString(36)}-${String(refCounter++)}`;
 
-export const connect = (apiKey: string) => {
-  bridge.send({ type: 'connect', apiKey });
+export const connect = (apiKey?: string) => {
+  bridge.send(apiKey === undefined ? { type: 'connect' } : { type: 'connect', apiKey });
 };
 
 export const createSession = (input: CommandInput<'session.create'>) => {

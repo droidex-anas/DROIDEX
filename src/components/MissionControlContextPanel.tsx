@@ -27,7 +27,7 @@ import { ModelIcon, providerOf } from './ModelIcon';
 const accentMix = (pct: number) => `color-mix(in srgb, var(--accent) ${String(pct)}%, transparent)`;
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <span className="text-[12px] font-medium text-muted">{children}</span>;
+  return <span className="text-mission-label font-medium text-muted">{children}</span>;
 }
 
 function formatTime(timestamp: string): string {
@@ -56,7 +56,7 @@ function EnvRow({
       className="w-full flex items-center gap-3 px-2 py-2 rounded-md text-secondary hover:text-primary hover:bg-elevated/60 transition-colors"
     >
       <span className="text-muted shrink-0">{icon}</span>
-      <span className="text-[13px] leading-none">{label}</span>
+      <span className="text-mission-body leading-none">{label}</span>
       {chevron && <ChevronDown className="w-3.5 h-3.5 ml-1 text-muted/60" />}
     </button>
   );
@@ -163,7 +163,9 @@ export default function ContextColumn({
             className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-muted hover:text-primary hover:bg-elevated/60 transition-colors"
           >
             <Boxes className="w-4 h-4" />
-            {skills.length > 0 && <span className="text-[11px] tabular-nums">{skills.length}</span>}
+            {skills.length > 0 && (
+              <span className="text-mission-meta tabular-nums">{skills.length}</span>
+            )}
           </button>
           <button
             title="Web"
@@ -175,7 +177,10 @@ export default function ContextColumn({
         {big && skills.length > 0 && (
           <div className="flex flex-wrap gap-1 px-1 mt-2">
             {skills.map((s) => (
-              <span key={s} className="px-1.5 py-0.5 rounded-xs text-[11px] text-muted bg-elevated">
+              <span
+                key={s}
+                className="px-1.5 py-0.5 rounded-xs text-mission-meta text-muted bg-elevated"
+              >
                 {s}
               </span>
             ))}
@@ -309,15 +314,15 @@ function AgentRow({
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           <span
-            className={`text-[13px] leading-none truncate ${selected ? 'text-primary' : 'text-secondary'}`}
+            className={`text-mission-body leading-none truncate ${selected ? 'text-primary' : 'text-secondary'}`}
           >
             {title}
           </span>
           {working && (
-            <span className="shimmer-text text-[11px] leading-none font-medium">working</span>
+            <span className="shimmer-text text-mission-meta leading-none font-medium">working</span>
           )}
         </span>
-        <span className="mt-1 block text-[11px] text-muted truncate">{meta}</span>
+        <span className="mt-1 block text-mission-meta text-muted truncate">{meta}</span>
       </span>
     </button>
   );
@@ -343,7 +348,7 @@ function ProgressSection({
       <div className="flex items-center justify-between px-2 mb-1.5">
         <SectionLabel>Progress</SectionLabel>
         {progress.length > 0 && (
-          <span className="tabular-nums text-[11px] text-muted">{progress.length}</span>
+          <span className="tabular-nums text-mission-meta text-muted">{progress.length}</span>
         )}
       </div>
       <div className="space-y-0.5">
@@ -360,23 +365,23 @@ function ProgressSection({
               entry.workerChildSessionId ? 'hover:bg-elevated/35' : 'cursor-default'
             }`}
           >
-            <span className="tabular-nums text-[11px] text-muted/70 shrink-0">
+            <span className="tabular-nums text-mission-meta text-muted/70 shrink-0">
               {formatTime(entry.timestamp)}
             </span>
-            <span className="min-w-0 truncate text-[12px] text-secondary">
+            <span className="min-w-0 truncate text-mission-label text-secondary">
               {entry.title ?? entry.message ?? entry.type.replace(/_/g, ' ')}
             </span>
           </button>
         ))}
         {shown.length === 0 && (
-          <div className="px-2 py-4 text-[12px] text-muted">No progress log yet.</div>
+          <div className="px-2 py-4 text-mission-label text-muted">No progress log yet.</div>
         )}
         {!big && hidden > 0 && (
           <button
             onClick={() => {
               setShowAll(true);
             }}
-            className="w-full text-left px-2 py-1 text-[12px] text-muted hover:text-primary transition-colors"
+            className="w-full text-left px-2 py-1 text-mission-label text-muted hover:text-primary transition-colors"
           >
             Show {hidden} more
           </button>
@@ -386,7 +391,7 @@ function ProgressSection({
             onClick={() => {
               setShowAll(false);
             }}
-            className="w-full text-left px-2 py-1 text-[12px] text-muted hover:text-primary transition-colors"
+            className="w-full text-left px-2 py-1 text-mission-label text-muted hover:text-primary transition-colors"
           >
             Show less
           </button>

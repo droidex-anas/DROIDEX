@@ -21,6 +21,40 @@ async function canonicalDirectory(rootDir) {
   return root;
 }
 
+// Resolve symlinks in the deepest existing prefix without requiring the leaf
+// to exist. Workspace discovery needs identity, not admission, so permission
+// or symlink-loop failures conservatively keep the lexical spelling.
+async function canonicalPath(input) {
+  assertString(input, 'path');
+  if (!input.trim()) throw new Error('path is required');
+  const lexical = path.resolve(input);
+  const missing = [];
+  const seen = new Set();
+  let current = lexical;
+  for (let depth = 0; depth < 80; depth += 1) {
+    try {
+      const real = await fsp.realpath(current);
+      return missing.length > 0 ? path.join(real, ...missing) : real;
+    } catch {
+      // A dangling symlink cannot realpath but can still be read.
+    }
+    if (seen.has(current)) return lexical;
+    seen.add(current);
+    try {
+      const target = await fsp.readlink(current);
+      current = path.resolve(path.dirname(current), target);
+      continue;
+    } catch {
+      // Missing or unreadable component: canonicalize its nearest parent.
+    }
+    const parent = path.dirname(current);
+    if (parent === current) return lexical;
+    missing.unshift(path.basename(current));
+    current = parent;
+  }
+  return lexical;
+}
+
 function createRootAccessRegistry(options = {}) {
   const rootsByToken = new Map();
   const tokensByRoot = new Map();
@@ -181,5 +215,6 @@ module.exports = {
   validateRelative,
   resolveWithin,
   canonicalDirectory,
+  canonicalPath,
   createRootAccessRegistry,
 };

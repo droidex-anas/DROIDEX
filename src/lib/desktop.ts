@@ -116,6 +116,18 @@ export async function pickDirectory(): Promise<string | null> {
   return api.pickDirectory();
 }
 
+// Host filesystems own path identity; without the host, keeping the original
+// spelling preserves the pre-discovery workspace rather than dropping it.
+export async function canonicalPath(path: string): Promise<string> {
+  const api = desktopApi();
+  if (!api || !path) return path;
+  try {
+    return await api.canonicalPath(path);
+  } catch {
+    return path;
+  }
+}
+
 export async function pickFiles(): Promise<string[]> {
   const api = desktopApi();
   if (!api) return [];
@@ -240,12 +252,6 @@ export async function ackNotificationActivate(appSessionId: string): Promise<voi
   } catch {
     /* ignore */
   }
-}
-
-export async function getApiKey(): Promise<string | null> {
-  const api = desktopApi();
-  if (!api) return null;
-  return api.getApiKey();
 }
 
 export async function setApiKey(key: string): Promise<void> {

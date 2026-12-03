@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { HistoryIndex as HistoryIndexType } from './history.js';
+import { persistTestSummaries } from './testing/historyPersistenceFixture.js';
+import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
 const originalHome = process.env.HOME;
 const home = mkdtempSync(join(tmpdir(), 'droid-history-index-home-'));
@@ -169,6 +171,42 @@ test('resolveSessionChain sees new files only after a worker reconciliation delt
     reconcileHistoryIndex(index, [{ providerSessionId: later, path: laterPath }]);
     assert.deepEqual(resolveSessionChain(later, later), [later]);
     assert.deepEqual(resolveSessionChain(first, first), [first]);
+  } finally {
+    index.close();
+  }
+});
+
+test('resolveSessionChain reads each committed chain rewrite through the live index connection', () => {
+  invalidateSessionIndex();
+  const index = new HistoryIndex();
+  try {
+    const segments = [nextId('chain-s0'), nextId('chain-s1'), nextId('chain-s2')];
+    const appId = nextId('chain-app');
+    const publish = (id: string) => {
+      reconcileHistoryIndex(index, [{ providerSessionId: id, path: writeSession(id) }]);
+    };
+    for (const id of segments) publish(id);
+    persistTestSummaries([
+      sessionSummary({
+        appSessionId: appId,
+        providerSessionId: segments[2],
+        compactedFromProviderSessionIds: [segments[0], segments[1]],
+      }),
+    ]);
+    // The live index shares its connection with chain resolution; persisting
+    // through another connection must still be visible to the next read.
+    assert.deepEqual(resolveSessionChain(appId, segments[2]), segments);
+
+    const extended = nextId('chain-s3');
+    publish(extended);
+    persistTestSummaries([
+      sessionSummary({
+        appSessionId: appId,
+        providerSessionId: extended,
+        compactedFromProviderSessionIds: [...segments],
+      }),
+    ]);
+    assert.deepEqual(resolveSessionChain(appId, extended), [...segments, extended]);
   } finally {
     index.close();
   }

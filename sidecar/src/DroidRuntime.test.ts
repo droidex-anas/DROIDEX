@@ -179,8 +179,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   process.env.DROIDEX_ALT_HOME = altHome;
   process.env.FACTORY_API_KEY = 'test-inherited-key';
   const mainHome = process.env.HOME;
-  const runtime = new DroidRuntime();
-  runtime.connect('test-main-key');
+  const runtime = new DroidRuntime('test-main-key');
   const sessions: Awaited<ReturnType<DroidRuntime['createSession']>>[] = [];
   try {
     const [main, alt] = await Promise.all([
@@ -216,6 +215,50 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an empty connect clears the initial key before later main sessions spawn', async (t) => {
+  if (process.platform === 'win32') return t.skip('the fake daemon is a shebang script');
+  const dir = mkdtempSync(join(tmpdir(), 'droid-runtime-clear-key-'));
+  const daemon = join(dir, 'droid');
+  writeFileSync(
+    daemon,
+    `#!${process.execPath}
+
+const fs = require('node:fs');
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const request = JSON.parse(line);
+  if (request.method === 'droid.initialize_session') fs.appendFileSync('launches.jsonl',
+    JSON.stringify({ hasMainKey: process.env.FACTORY_API_KEY === 'test-main-key' }) + '\\n');
+  process.stdout.write(JSON.stringify({ jsonrpc: request.jsonrpc,
+    factoryApiVersion: request.factoryApiVersion, type: 'response', id: request.id,
+    result: request.method === 'droid.initialize_session' ? {
+      sessionId: 'clear-' + process.pid,
+      session: { messages: [] }, settings: { modelId: 'test-model', reasoningEffort: 'medium' },
+    } : {} }) + '\\n');
+});
+`,
+  );
+  chmodSync(daemon, 0o755);
+  const previousPath = process.env.DROID_PATH;
+  process.env.DROID_PATH = daemon;
+  const runtime = new DroidRuntime('test-main-key');
+  const sessions: Awaited<ReturnType<DroidRuntime['createSession']>>[] = [];
+  try {
+    sessions.push(await runtime.createSession({ cwd: dir, interactionMode: 'auto' }));
+    runtime.connect('');
+    sessions.push(await runtime.createSession({ cwd: dir, interactionMode: 'auto' }));
+    const launches = readFileSync(join(dir, 'launches.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(launches, [{ hasMainKey: true }, { hasMainKey: false }]);
+  } finally {
+    await Promise.all(sessions.map((session) => session.close()));
+    if (previousPath === undefined) delete process.env.DROID_PATH;
+    else process.env.DROID_PATH = previousPath;
     rmSync(dir, { recursive: true, force: true });
   }
 });

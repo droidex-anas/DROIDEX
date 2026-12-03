@@ -39,15 +39,6 @@ import { AgentWaveCard } from './agents/AgentWaveCard';
 import { BrowserCard } from './browser/BrowserCard';
 import { GeneratedImageCard } from './media/GeneratedImageCard';
 
-// Row chrome and renderers live in the transcript modules; re-export the ones
-// callers and tests historically imported from here.
-export { ChatSkeleton, TranscriptSkeleton, WorkingIndicator } from './transcript/primitives';
-export { correlateResults } from './transcript/rows';
-export { WebFetchBody, fetchSizeBadge } from './transcript/webCards';
-export { UserBubble } from './transcript/UserBubble';
-export { childSessionLineIsRunning } from './transcript/ChildSessionLine';
-export { sameFeedEvents } from './chatFeed';
-
 const AutomationProposalCard = lazy(async () => {
   const module = await import('../features/automations/AutomationProposalCard');
   return { default: module.AutomationProposalCard };

@@ -1,5 +1,6 @@
 import type { ProjectView } from '@droidex/protocol';
 import type { AppState } from '../hooks/useStore';
+import { getLocalStorage } from './localStorage';
 
 /* What the app's chrome needs to know about projects, without loading the
    Projects feature or walking a transcript: which sessions are threads (the
@@ -29,12 +30,6 @@ export function projectThreadIds(
 }
 
 const KNOWN_THREADS_STORAGE_KEY = 'droid-project-thread-ids-v1';
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
-}
 
 /* The chat list is restored from a local snapshot before the runtime connects,
    and that snapshot holds threads too. Remembering which ones the last project

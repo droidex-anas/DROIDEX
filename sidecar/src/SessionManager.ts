@@ -231,6 +231,8 @@ export interface SessionManagerDependencies {
 
 export interface SessionManagerOptions {
   beforeFirstTurn?: SessionLifecycleDependencies['beforeFirstTurn'];
+  /** Explicit Factory key handed down by the desktop parent before adoption can resume sessions. */
+  initialFactoryApiKey?: string;
   // The Canvas lease owner turns mint into. The sidecar entry passes the one the
   // Canvas workspace checks; a harness that opens no workspace gets its own, so
   // turns still mint and revoke exactly as they do in production.
@@ -618,7 +620,7 @@ export class SessionManager {
       startWatcher = options.dependencies.startSessionFileWatcher ?? (() => null);
       startFactoryWatcher = options.dependencies.startFactorySettingsWatcher ?? (() => null);
     } else {
-      this.runtime = new DroidRuntime();
+      this.runtime = new DroidRuntime(options.initialFactoryApiKey);
       this.history = new HistoryPersistence({
         onStatusChanged: (status) => {
           this.emit(serverEventForHistoryStatus(status));

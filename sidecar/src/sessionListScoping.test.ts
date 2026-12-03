@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -117,6 +125,38 @@ test('showing earlier sessions lists the whole folder, clears its count, and ope
     [
       ['text', 'user', 'hello'],
       ['text', undefined, 'hello'],
+    ],
+  );
+});
+
+test('a workspace realpath lists sessions recorded through its symlink, even after deletion', async () => {
+  const checkout = join(home, 'symlinked-checkout');
+  const alias = join(home, 'symlinked-alias');
+  mkdirSync(checkout, { recursive: true });
+  symlinkSync(checkout, alias, 'junction');
+  writePreexistingSession('cli-symlinked-root', alias, 30);
+
+  const deletedCheckout = join(home, 'deleted-checkout');
+  const deletedAlias = join(home, 'deleted-alias');
+  mkdirSync(deletedCheckout, { recursive: true });
+  symlinkSync(deletedCheckout, deletedAlias, 'junction');
+  const canonicalDeletedCheckout = realpathSync(deletedCheckout);
+  writePreexistingSession('cli-symlinked-deleted', deletedAlias, 31);
+  rmSync(deletedCheckout, { recursive: true, force: true });
+
+  const list = await listSessions({
+    type: 'sessions.list',
+    workspaceCwds: [realpathSync(checkout), canonicalDeletedCheckout],
+  });
+
+  assert.deepEqual(
+    list.sessions
+      .filter((session) => session.appSessionId.startsWith('cli-symlinked-'))
+      .map((session) => [session.appSessionId, session.cwd])
+      .sort(),
+    [
+      ['cli-symlinked-deleted', canonicalDeletedCheckout],
+      ['cli-symlinked-root', realpathSync(checkout)],
     ],
   );
 });

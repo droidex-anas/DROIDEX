@@ -1,9 +1,10 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
-import { Copy, RotateCcw, Trash, type IconComponent } from '@droidex/icons';
+import { Copy, RotateCcw, Trash } from '@droidex/icons';
 import '@xterm/xterm/css/xterm.css';
 import { acquireTerminalInstance, type TerminalInstance } from '../../lib/terminalInstances';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
+import { WorkspaceHeaderButton } from '../WorkspaceHeaderButton';
 import { TerminalCloseConfirm } from './TerminalCloseConfirm';
 import { useStoreSelector } from '../../hooks/useStore';
 import type { ThemeConfig } from '../../hooks/persistedThemePreferences';
@@ -81,7 +82,7 @@ export function TerminalWorkspace({
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg">
       <TerminalHeader shellName={state.shellName} cwd={cwd} stopped={stopped}>
-        <HeaderAction
+        <WorkspaceHeaderButton
           label="Copy selection"
           icon={Copy}
           onClick={() => {
@@ -95,14 +96,14 @@ export function TerminalWorkspace({
         />
         {!stopped && (
           <>
-            <HeaderAction
+            <WorkspaceHeaderButton
               label="Clear"
               icon={Trash}
               onClick={() => {
                 instance.clear();
               }}
             />
-            <HeaderAction
+            <WorkspaceHeaderButton
               label="Reset"
               icon={RotateCcw}
               onClick={() => {
@@ -197,22 +198,6 @@ function TerminalStatusRow({
         Restart
       </Button>
     </div>
-  );
-}
-
-function HeaderAction({
-  label,
-  icon,
-  onClick,
-}: {
-  label: string;
-  icon: IconComponent;
-  onClick: () => void;
-}) {
-  return (
-    <Tooltip label={label} placement="bottom">
-      <Button variant="ghost" size="sm" icon={icon} aria-label={label} onClick={onClick} />
-    </Tooltip>
   );
 }
 

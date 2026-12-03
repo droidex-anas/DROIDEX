@@ -129,6 +129,24 @@ export default {
           { lineHeight: '1.5', letterSpacing: '0px', fontWeight: '400' },
         ],
         'code-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        // Temporary Mission Control density exception, documented in
+        // docs/design-system/rules.md. The aliases are size-only so browser-normal
+        // line height stays pixel-identical where the legacy markup did not set
+        // one; explicit line-height cases use the semantic type styles above.
+        'mission-meta': '11px',
+        'mission-label': '12px',
+        'mission-body': '13px',
+        'mission-title': '14px',
+        'mission-detail': '16px',
+      },
+      letterSpacing: {
+        // Mission panel headers and the collapsed rail's vertical label.
+        panel: '0.09em',
+        rail: '0.15em',
+      },
+      spacing: {
+        // Optically centres spec-list bullets on their first line.
+        bullet: '7px',
       },
       height: { ...sizes, 'dialog-expanded': '82vh' },
       // The fixed shell columns (rules.md "Sizes"): `w-sidebar`, the floating
@@ -140,6 +158,8 @@ export default {
         'context-panel': '312px',
         'chat-card': '360px',
         'pr-inbox': '360px',
+        'mission-rail': '248px',
+        'mission-context': '272px',
       },
       // Dialog and palette widths (rules.md "Sizes"), for ui/Dialog and
       // PaletteShell, and the share of the transcript a prompt bubble may take.
@@ -224,5 +244,9 @@ export default {
   // Nothing uses `container`; the scanner only finds the word in prose and in JS
   // identifiers such as `!containerRef`, and each hit emitted six media-query copies.
   corePlugins: { container: false },
-  plugins: [],
+  plugins: [
+    ({ addUtilities }) => {
+      addUtilities({ '.vertical-rl': { writingMode: 'vertical-rl' } });
+    },
+  ],
 };

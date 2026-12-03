@@ -8,7 +8,6 @@ import {
   RefreshCw,
   Spinner,
   X,
-  type IconComponent,
 } from '@droidex/icons';
 import { authorizeFilesRoot, listDirectory, openFileDefault, revealFile } from '../../lib/desktop';
 import type { FilesEntry, FilesListing } from '../../lib/desktopContract';
@@ -17,6 +16,7 @@ import { toast } from '../../lib/toast';
 import { FileTypeIcon } from '../FileTypeIcon';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
+import { WorkspaceHeaderButton } from '../WorkspaceHeaderButton';
 import { FilePreviewPane } from './FilePreviewPane';
 import { navigateTree } from './treeNavigation';
 
@@ -262,7 +262,7 @@ export function FilesWorkspace({
           <span className="min-w-0 flex-1 truncate text-label text-secondary" title={root}>
             {rootName}
           </span>
-          <HeaderButton label="Refresh files" icon={RefreshCw} onClick={refresh} />
+          <WorkspaceHeaderButton label="Refresh files" icon={RefreshCw} onClick={refresh} />
         </header>
         <div
           ref={treeRef}
@@ -350,12 +350,12 @@ export function FilesWorkspace({
           <div className="flex-1" />
           {relative && (
             <>
-              <HeaderButton
+              <WorkspaceHeaderButton
                 label="Open externally"
                 icon={ExternalLink}
                 onClick={handleOpenExternal}
               />
-              <HeaderButton
+              <WorkspaceHeaderButton
                 label="Reveal in Finder / Explorer"
                 icon={FolderSearch}
                 onClick={handleReveal}
@@ -408,22 +408,6 @@ export function FilesWorkspace({
         />
       </section>
     </div>
-  );
-}
-
-function HeaderButton({
-  label,
-  icon,
-  onClick,
-}: {
-  label: string;
-  icon: IconComponent;
-  onClick: () => void;
-}) {
-  return (
-    <Tooltip label={label} placement="bottom">
-      <Button variant="ghost" size="sm" icon={icon} aria-label={label} onClick={onClick} />
-    </Tooltip>
   );
 }
 

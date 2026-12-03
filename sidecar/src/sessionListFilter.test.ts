@@ -61,6 +61,19 @@ test('sessions DROIDEX ran are listed regardless of age, outside the pre-existin
   assert.deepEqual(recent.earlierSessionsByCwd, { '/repo/app': 4 });
 });
 
+test('relative workspace and session paths still match through one canonical key', () => {
+  const page = filterSessionListSummaries(
+    [summary('relative-match', 'relative-checkout', 10)],
+    { workspaceCwds: ['relative-checkout'] },
+    nothingIsAppOwned,
+  );
+
+  assert.deepEqual(
+    page.sessions.map((row) => row.appSessionId),
+    ['relative-match'],
+  );
+});
+
 test('revealing a workspace lists all its sessions and clears its count, leaving the others bounded', () => {
   const summaries = [
     ...Array.from({ length: 8 }, (_, i) => summary(`app-${String(i)}`, '/repo/app', i)),

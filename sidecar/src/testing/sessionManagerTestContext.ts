@@ -126,6 +126,9 @@ export function createSessionManagerTestContext(
     onEvent?: (event: Protocol.ServerEvent) => void;
     onSessionAvailable?: (appSessionId: string) => void;
     canvasTurns?: NonNullable<ConstructorParameters<typeof SessionManager>[1]>['canvasTurns'];
+    canvasWorkspace?: NonNullable<
+      ConstructorParameters<typeof SessionManager>[1]
+    >['canvasWorkspace'];
     beforeFirstTurn?: NonNullable<
       ConstructorParameters<typeof SessionManager>[1]
     >['beforeFirstTurn'];
@@ -216,6 +219,7 @@ export function createSessionManagerTestContext(
       initialModels: options.initialModels ?? INITIAL_MODELS,
       providerProbes: NO_PROVIDER_PROBES,
       ...(options.canvasTurns ? { canvasTurns: options.canvasTurns } : {}),
+      ...(options.canvasWorkspace ? { canvasWorkspace: options.canvasWorkspace } : {}),
       ...(options.beforeFirstTurn ? { beforeFirstTurn: options.beforeFirstTurn } : {}),
       ...(options.onSessionAvailable ? { onSessionAvailable: options.onSessionAvailable } : {}),
       ...(options.leadsProject ? { leadsProject: options.leadsProject } : {}),

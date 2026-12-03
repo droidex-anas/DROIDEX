@@ -436,4 +436,4 @@ function createNativeBrowserManager(options) {
   };
 }
 
-module.exports = { createNativeBrowserManager, BROWSER_PARTITION };
+module.exports = { createNativeBrowserManager };

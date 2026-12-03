@@ -1,5 +1,9 @@
 import type { CanvasFrame, CatalogListing, ProviderKind, SkillInfo } from '@droidex/protocol';
-import { menuMatchRank, rankMenuCandidates } from '../../lib/composerMenuRanking';
+import {
+  menuMatchRank,
+  menuNameMatchRank,
+  rankMenuCandidates,
+} from '../../lib/composerMenuRanking';
 import { VISUALIZE_COMMAND } from '../../lib/composePrompt';
 import { catalogRowKey } from './composerCatalog';
 
@@ -393,11 +397,34 @@ function componentRows(query: string, components: readonly CatalogListing[]): Me
     .map((entry) => ({ type: 'component', entry }));
 }
 
+function compareFileScores(
+  a: { rank: number; length: number; index: number },
+  b: { rank: number; length: number; index: number },
+): number {
+  return a.rank - b.rank || a.length - b.length || a.index - b.index;
+}
+
 function fileRows(query: string, files: string[]): MenuItem[] {
-  const q = query.toLowerCase();
-  return files
-    .filter((f) => f.toLowerCase().includes(q))
-    .sort((a, b) => fileRank(query, a) - fileRank(query, b) || a.length - b.length)
-    .slice(0, FILE_LIMIT)
-    .map((path) => ({ type: 'file', path }));
+  const filterQuery = query.toLowerCase();
+  const rankQuery = query.trim().toLowerCase();
+  const top: { path: string; rank: number; length: number; index: number }[] = [];
+  for (let index = 0; index < files.length; index += 1) {
+    const path = files[index];
+    const lower = path.toLowerCase();
+    if (!lower.includes(filterQuery)) continue;
+    const slash = lower.lastIndexOf('/');
+    const nameRank = menuNameMatchRank(rankQuery, slash >= 0 ? lower.slice(slash + 1) : lower);
+    const scored = {
+      path,
+      rank: Number.isFinite(nameRank) ? nameRank : PATH_ONLY_RANK,
+      length: path.length,
+      index,
+    };
+    if (top.length === FILE_LIMIT && compareFileScores(scored, top[FILE_LIMIT - 1]) >= 0) continue;
+    let at = top.length;
+    while (at > 0 && compareFileScores(scored, top[at - 1]) < 0) at -= 1;
+    top.splice(at, 0, scored);
+    if (top.length > FILE_LIMIT) top.pop();
+  }
+  return top.map(({ path }) => ({ type: 'file', path }));
 }

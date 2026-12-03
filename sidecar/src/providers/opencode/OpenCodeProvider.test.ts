@@ -25,6 +25,7 @@ const pending=new Map();
 let nextRequest=1;
 let nextSession=1;
 const sessions=new Map();
+const heldPrompts=new Map();
 const send=(value)=>process.stdout.write(JSON.stringify(value)+'\\n');
 const respond=(id,result)=>send({jsonrpc:'2.0',id,result});
 const fail=(id,code,message,data)=>send({jsonrpc:'2.0',id,error:{code,message,...(data?{data}:{})}});
@@ -76,6 +77,7 @@ async function prompt(id,params){
  update(sessionId,{sessionUpdate:'available_commands_update',availableCommands:[{name:'review',description:'Review code'}]});
  const text=params.prompt.flatMap((block)=>block.type==='text'?[block.text]:[]).join('\\n');
  const kind=permissionKind(text);
+ if(text.includes('hold-turn')){update(sessionId,{sessionUpdate:'agent_thought_chunk',messageId:'held-thought',content:{type:'text',text:'working'}});heldPrompts.set(sessionId,id);return;}
  if(kind)await request('session/request_permission',{sessionId,toolCall:{toolCallId:'perm-tool',title:kind==='execute'?'Run tests':'Change files',kind,status:'pending',rawInput:{command:'npm test'}},options:[{optionId:'once',kind:'allow_once',name:'Allow once'},{optionId:'always',kind:'allow_always',name:'Always allow'},{optionId:'reject',kind:'reject_once',name:'Reject'}]});
  if(text.includes('ask-me'))await request('elicitation/create',{mode:'form',sessionId,message:'Choose a value',requestedSchema:{type:'object',properties:{choice:{type:'string',title:'Pick one',enum:['one','two']}},required:['choice']}});
  update(sessionId,{sessionUpdate:'agent_thought_chunk',messageId:'thought-1',content:{type:'text',text:'thinking'}});
@@ -124,7 +126,8 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
   }
   else if(message.method==='session/resume'||message.method==='session/load'){sessions.set(message.params.sessionId,newState());respond(id,{configOptions:configFor(sessions.get(message.params.sessionId))});}
   else if(message.method==='session/fork')respond(id,{sessionId:'fork-1'});
-  else if(message.method==='session/close')respond(id,{});
+  else if(message.method==='session/cancel'){const held=heldPrompts.get(message.params.sessionId);if(held!==undefined){heldPrompts.delete(message.params.sessionId);respond(held,{stopReason:'cancelled'});}}
+  else if(message.method==='session/close'){const held=heldPrompts.get(message.params.sessionId);if(held!==undefined){heldPrompts.delete(message.params.sessionId);respond(held,{stopReason:'cancelled'});}respond(id,{});}
   else if(message.method==='session/set_config_option')setConfig(id,message.params);
   else if(message.method==='session/prompt')void prompt(id,message.params);
   else fail(id,-32601,'"Method not found": '+message.method,{method:message.method});
@@ -287,7 +290,7 @@ test('creates an ACP session and maps config, commands, transcript, tools, usage
   });
   assert.ok(catalogs.at(-1)?.some((item) => (item as { name?: string }).name === 'review'));
   assert.deepEqual(background, []);
-  assert.equal(await session.steer('continue', undefined, 'steer-1'), false);
+  assert.equal(await session.steer(), false);
 
   await session.setModel({ modelId: 'openai/gpt-6.1-sol' });
   assert.deepEqual(background, [{ sessionTitle: 'OpenCode refined title' }]);
@@ -675,6 +678,32 @@ test('resumes, forks, and closes whole provider sessions without delete or authe
   assert.ok(methods.includes('session/close'));
   assert.equal(methods.includes('session/delete'), false);
   assert.equal(methods.includes('authenticate'), false);
+});
+
+test('abandoned streams interrupt, while close lets session close cancel an active turn', async (t) => {
+  const cwd = await fixture(t);
+  const provider = new OpenCodeProvider();
+  const abandoned = await provider.create(openInput(cwd));
+  t.after(() => abandoned.close().catch(() => undefined));
+  assert.equal(abandoned.isHarnessProcess?.('/opt/opencode serve --stdio --port 0'), 'self');
+  assert.equal(abandoned.isHarnessProcess?.('/bin/zsh -c sleep 60'), false);
+  const abandonedStream = abandoned.stream('hold-turn');
+  assert.equal((await abandonedStream.next()).done, false);
+  await abandonedStream.return(undefined);
+  assert.equal(
+    (await requests(cwd)).filter((request) => request.method === 'session/cancel').length,
+    1,
+  );
+  await abandoned.close();
+
+  const closing = await provider.create(openInput(cwd));
+  const stream = closing.stream('hold-turn');
+  assert.equal((await stream.next()).done, false);
+  await closing.close();
+  for (;;) if ((await stream.next()).done) break;
+  const methods = (await requests(cwd)).map((request) => request.method);
+  assert.ok(methods.lastIndexOf('session/prompt') < methods.lastIndexOf('session/close'));
+  assert.equal(methods.filter((method) => method === 'session/cancel').length, 1);
 });
 
 test('a launch failure falls back to the next executable candidate', async (t) => {

@@ -309,6 +309,7 @@ export interface DroidexApi {
     assetId: string,
   ) => Promise<{ mime: OwnedAsset['mediaType']; data: Uint8Array } | null>;
   listDirectories: (path: string) => Promise<DirectoryListing>;
+  canonicalPath: (path: string) => Promise<string>;
   saveImage: (dataUrl: string) => Promise<string>;
   saveAttachment: (name: string, dataUrl: string) => Promise<string>;
   discardImage: (path: string) => Promise<void>;
@@ -318,7 +319,6 @@ export interface DroidexApi {
   onNotificationActivate: (handler: (payload: { appSessionId: string }) => void) => () => void;
   readPendingNotificationSession: () => Promise<{ appSessionId: string } | null>;
   ackNotificationActivate: (appSessionId: string) => Promise<{ ok: boolean }>;
-  getApiKey: () => Promise<string | null>;
   setApiKey: (key: string) => Promise<void>;
   listFiles: (dir: string) => Promise<string[]>;
   getPerformanceMetrics: () => Promise<DesktopPerformanceMetrics>;

@@ -19,8 +19,13 @@ import { MessageFeed } from './MessageFeed';
 import { AppBlockRepairSessionContext } from './appBlockRepairContext';
 import { LiveProcessesContext } from './transcript/liveProcessesContext';
 import type { AgentProcess, ChildSessionSummary } from '@droidex/protocol';
-import { WorkingIndicator, UserBubble, ChatSkeleton, TranscriptSkeleton } from './chat';
-import { EarlierHistorySkeleton } from './transcript/primitives';
+import {
+  ChatSkeleton,
+  EarlierHistorySkeleton,
+  TranscriptSkeleton,
+  WorkingIndicator,
+} from './transcript/primitives';
+import { UserBubble } from './transcript/UserBubble';
 import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
 import { interruptChild, loadChildHistory, loadSessionHistory } from '../lib/commands';

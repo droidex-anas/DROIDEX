@@ -89,4 +89,4 @@ function installContextMenu(options) {
   });
 }
 
-module.exports = { createContextMenuTemplate, installContextMenu };
+module.exports = { installContextMenu };

@@ -1,4 +1,5 @@
 import type { SessionSummary } from '@droidex/protocol';
+import { canonicalPath } from './filesystemPaths.js';
 
 // Opening a folder a Droid CLI has been used in should feel familiar without
 // dragging in years of unrelated conversations: show the handful of most recent
@@ -33,21 +34,28 @@ export function filterSessionListSummaries(
     return { sessions: summaries, earlierSessionsByCwd: {} };
   }
 
-  const workspaceCwds = [...new Set((options.workspaceCwds ?? []).filter(Boolean))];
-  if (workspaceCwds.length === 0 && !options.includePlainChats) {
+  const requestedByCanonicalCwd = new Map<string, string>();
+  for (const cwd of (options.workspaceCwds ?? []).filter(Boolean)) {
+    const canonicalCwd = canonicalPath(cwd);
+    if (!requestedByCanonicalCwd.has(canonicalCwd)) requestedByCanonicalCwd.set(canonicalCwd, cwd);
+  }
+  if (requestedByCanonicalCwd.size === 0 && !options.includePlainChats) {
     return { sessions: [], earlierSessionsByCwd: {} };
   }
 
-  const { byCwd, plainChats } = groupByWorkspace(summaries, new Set(workspaceCwds));
+  const { byCwd, plainChats } = groupByWorkspace(
+    summaries,
+    new Set(requestedByCanonicalCwd.keys()),
+  );
   // Folder-less chats only exist because DROIDEX created them, so the
   // pre-existing bound has nothing to say about them.
   const listed = options.includePlainChats ? plainChats : [];
-  const revealed = new Set(options.revealEarlierCwds ?? []);
+  const revealed = new Set((options.revealEarlierCwds ?? []).filter(Boolean).map(canonicalPath));
   const earlierSessionsByCwd: Record<string, number> = {};
 
-  for (const cwd of workspaceCwds) {
-    const group = (byCwd.get(cwd) ?? []).sort(byNewestFirst);
-    if (revealed.has(cwd)) {
+  for (const [canonicalCwd, cwd] of requestedByCanonicalCwd) {
+    const group = (byCwd.get(canonicalCwd) ?? []).sort(byNewestFirst);
+    if (revealed.has(canonicalCwd)) {
       listed.push(...group);
       continue;
     }
@@ -65,15 +73,21 @@ function groupByWorkspace(
 ): { byCwd: Map<string, SessionSummary[]>; plainChats: SessionSummary[] } {
   const byCwd = new Map<string, SessionSummary[]>();
   const plainChats: SessionSummary[] = [];
+  const canonicalByCwd = new Map<string, string>();
   for (const summary of summaries) {
     if (!summary.cwd) {
       plainChats.push(summary);
       continue;
     }
-    if (!requested.has(summary.cwd)) continue;
-    const group = byCwd.get(summary.cwd) ?? [];
+    let canonicalCwd = summary.cwd;
+    if (!requested.has(canonicalCwd)) {
+      canonicalCwd = canonicalByCwd.get(summary.cwd) ?? canonicalPath(summary.cwd);
+      canonicalByCwd.set(summary.cwd, canonicalCwd);
+    }
+    if (!requested.has(canonicalCwd)) continue;
+    const group = byCwd.get(canonicalCwd) ?? [];
     group.push(summary);
-    byCwd.set(summary.cwd, group);
+    byCwd.set(canonicalCwd, group);
   }
   return { byCwd, plainChats };
 }

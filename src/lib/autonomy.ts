@@ -1,4 +1,5 @@
 import type { Autonomy, ProviderKind } from '@droidex/protocol';
+import { getLocalStorage } from './localStorage';
 
 // The four autonomy levels are the app's four permission modes, in one
 // vocabulary every harness speaks. The persisted app default lives in
@@ -45,12 +46,6 @@ export function autonomyConsequence(
 }
 
 const DEFAULT_AUTONOMY_STORAGE_KEY = 'droid-default-autonomy';
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
-}
 
 export function normalizeAutonomy(value: unknown): Autonomy | undefined {
   if (value === 'off' || value === 'low' || value === 'medium' || value === 'high') return value;

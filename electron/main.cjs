@@ -1,3 +1,11 @@
+// A terminal or launcher can close its end of these pipes while the app keeps
+// running. Logging is best-effort there; other stdio errors still surface.
+for (const output of [process.stdout, process.stderr]) {
+  output.on('error', (error) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
+}
+
 const {
   app,
   BrowserWindow,
@@ -38,6 +46,7 @@ const {
 } = require('./canvasImageImport.cjs');
 const { createCanvasImageSave } = require('./canvasImageSave.cjs');
 const { createSidecarSupervisor } = require('./sidecar.cjs');
+const { getApiKey } = require('./apiKeyStore.cjs');
 const { installAppQuit } = require('./appQuit.cjs');
 const { installApplicationMenu } = require('./applicationMenu.cjs');
 const { createAppUpdater } = require('./appUpdater.cjs');
@@ -137,6 +146,7 @@ const sidecarSupervisor = createSidecarSupervisor({
   cwd: sidecarCwd,
   userData: () => app.getPath('userData'),
   historyDir: () => (userDataOverride ? path.join(userDataOverride, 'history') : undefined),
+  readFactoryApiKey: getApiKey,
   onUnexpectedExit: (error) => diagnostics.captureException(error, { process: 'sidecar' }),
   onMessage: (message, reply, runEnded) => {
     if (!projectImageRequests(message, reply, runEnded))

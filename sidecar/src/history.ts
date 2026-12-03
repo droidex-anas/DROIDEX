@@ -151,14 +151,21 @@ export function sessionOrganizationId(providerSessionId: string): string | undef
   }
 }
 
+// The module-level chain readers share the live index's connection instead of
+// opening the same database per transcript load. Reads stay autocommit, so
+// each query observes the latest committed writes exactly as a fresh open.
+const sharedHistoryConnections = new Set<{ path: string; db: DatabaseSync }>();
+
 export class HistoryIndex {
   private db: DatabaseSync;
+  private readonly sharedConnection: { path: string; db: DatabaseSync };
   private readonly sessionFiles = new SessionFileMirror();
 
   constructor() {
     const dir = droidexHistoryDir();
     mkdirSync(dir, { recursive: true });
-    const db = new DatabaseSync(join(dir, SESSION_INDEX_FILENAME));
+    const path = join(dir, SESSION_INDEX_FILENAME);
+    const db = new DatabaseSync(path);
     try {
       HistoryIndex.initializeOrValidateHistorySchema(db);
       db.exec('PRAGMA journal_mode = WAL');
@@ -168,6 +175,8 @@ export class HistoryIndex {
       db.close();
       throw error;
     }
+    this.sharedConnection = { path, db };
+    sharedHistoryConnections.add(this.sharedConnection);
   }
 
   get sessionFileCacheSize(): number {
@@ -248,12 +257,7 @@ export class HistoryIndex {
   }
 
   childSessions(parentAppSessionId: string): PersistedChildSession[] {
-    const rows = this.db
-      .prepare(
-        'SELECT * FROM child_sessions WHERE parent_app_session_id = ? ORDER BY updated_at ASC, child_session_id ASC',
-      )
-      .all(parentAppSessionId) as Record<string, unknown>[];
-    return rows.map(persistedChildSessionFromRow);
+    return readChildSessionRows(this.db, parentAppSessionId);
   }
 
   childSession(
@@ -269,6 +273,7 @@ export class HistoryIndex {
   }
 
   close(): void {
+    sharedHistoryConnections.delete(this.sharedConnection);
     this.db.close();
   }
 }
@@ -297,22 +302,59 @@ export function createHistorySessionFileCache(
   );
 }
 
-function readStoredSummaryPatches(): Map<string, Partial<SessionSummary>> {
+// Reads through the live index connection when one holds this database open —
+// its schema was validated and migrated at open and cannot change under the
+// single-writer lease — and otherwise opens, asserts, and closes a throwaway
+// connection as every chain read did before sharing.
+function readCanonicalHistory<T>(empty: T, read: (db: DatabaseSync) => T): T {
   const path = join(droidexHistoryDir(), SESSION_INDEX_FILENAME);
-  if (!existsSync(path)) return new Map();
+  for (const connection of sharedHistoryConnections) {
+    if (connection.path === path) return read(connection.db);
+  }
+  if (!existsSync(path)) return empty;
   const db = new DatabaseSync(path);
   try {
     assertCanonicalHistorySchema(db);
-    const rows = db.prepare(SUMMARY_ROWS_SQL).all(DROID_PROFILE_SCOPE_PREFIX) as Record<
-      string,
-      unknown
-    >[];
-    const patches = summaryPatchesFromRows(rows);
-    applyStoredCompactionGenerations(db, patches);
-    return patches;
+    return read(db);
   } finally {
     db.close();
   }
+}
+
+// Only the rows one lookup key can name: both identity columns key every row
+// and rowid order reproduces the full scan's last-wins overwrite, so the
+// decode is row for row what the full-table read resolved to.
+function storedChainPatchRows(db: DatabaseSync, key: string): Map<string, Partial<SessionSummary>> {
+  const rows = db
+    .prepare(
+      `${SUMMARY_ROWS_SQL}
+       WHERE app_sessions.app_session_id = ? OR app_sessions.provider_session_id = ?
+       ORDER BY app_sessions.rowid`,
+    )
+    .all(DROID_PROFILE_SCOPE_PREFIX, key, key) as Record<string, unknown>[];
+  return summaryPatchesFromRows(rows);
+}
+
+function storedChainPatch(
+  db: DatabaseSync,
+  appSessionId: string,
+  providerSessionId: string,
+): Partial<SessionSummary> | undefined {
+  const byAppSessionId = storedChainPatchRows(db, appSessionId).get(appSessionId);
+  if (byAppSessionId || providerSessionId === appSessionId) return byAppSessionId;
+  return storedChainPatchRows(db, providerSessionId).get(providerSessionId);
+}
+
+function readChildSessionRows(
+  db: DatabaseSync,
+  parentAppSessionId: string,
+): PersistedChildSession[] {
+  const rows = db
+    .prepare(
+      'SELECT * FROM child_sessions WHERE parent_app_session_id = ? ORDER BY updated_at ASC, child_session_id ASC',
+    )
+    .all(parentAppSessionId) as Record<string, unknown>[];
+  return rows.map(persistedChildSessionFromRow);
 }
 
 function applyStoredCompactionGenerations(
@@ -338,23 +380,6 @@ function applyStoredCompactionGenerations(
     const patch = appSessionId ? patches.get(appSessionId) : undefined;
     if (!patch) continue;
     patch.autoCompactions = Math.max(patch.autoCompactions ?? 0, liveCount, historyCount);
-  }
-}
-
-function readStoredChildSessions(parentAppSessionId: string): PersistedChildSession[] {
-  const path = join(droidexHistoryDir(), SESSION_INDEX_FILENAME);
-  if (!existsSync(path)) return [];
-  const db = new DatabaseSync(path);
-  try {
-    assertCanonicalHistorySchema(db);
-    const rows = db
-      .prepare(
-        'SELECT * FROM child_sessions WHERE parent_app_session_id = ? ORDER BY updated_at ASC, child_session_id ASC',
-      )
-      .all(parentAppSessionId) as Record<string, unknown>[];
-    return rows.map(persistedChildSessionFromRow);
-  } finally {
-    db.close();
   }
 }
 
@@ -474,15 +499,17 @@ export async function hydrateHistoricalSession(
   }
 
   const { storedProgress } = loadMissionControlSession(dir);
-  const progress = projectMissionProgress(storedProgress, readStoredChildSessions(appSessionId));
+  const children = readCanonicalHistory([], (db) => readChildSessionRows(db, appSessionId));
+  const progress = projectMissionProgress(storedProgress, children);
   return { progress, transcripts: window.events, olderCursor: window.olderCursor };
 }
 
 // Resolve the compaction chain (oldest -> newest backing session ids) from the
 // persisted app-session row, filtered to session files that still exist.
 export function resolveSessionChain(appSessionId: string, providerSessionId: string): string[] {
-  const patches = readStoredSummaryPatches();
-  const patch = patches.get(appSessionId) ?? patches.get(providerSessionId);
+  const patch = readCanonicalHistory(undefined, (db) =>
+    storedChainPatch(db, appSessionId, providerSessionId),
+  );
   const currentSession = patch?.providerSessionId ?? providerSessionId;
   const sessionFiles = sessionPathIndex();
   const compactedFrom = patch?.compactedFromProviderSessionIds ?? [];

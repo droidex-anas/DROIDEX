@@ -207,8 +207,9 @@ export interface ProviderSession {
   // Additional session-owned work roots. Subscribing immediately reports the live snapshot.
   onProcessRootsChanged?(listener: (roots: readonly ProviderProcess[]) => void): () => void;
   // Whether a process under it, by its command line, is one the provider runs
-  // for itself rather than for the agent, and so not the session's work.
-  isHarnessProcess?(command: string): boolean;
+  // for itself rather than for the agent, and so not the session's work. True
+  // hides its implementation subtree too; 'self' hides only the process.
+  isHarnessProcess?(command: string): boolean | 'self';
   // For a runtime that can end outside a turn. Never rejects; a failure carries
   // its diagnostic, and intentional closure resolves without one.
   readonly closed?: Promise<Error | undefined>;

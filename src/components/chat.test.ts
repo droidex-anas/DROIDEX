@@ -2,19 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import {
-  childSessionLineIsRunning,
-  feedItemPropsEqual,
-  fetchSizeBadge,
-  sameFeedEvents,
-  UserBubble,
-  WebFetchBody,
-  FeedItemView,
-  type FeedItemViewProps,
-} from './chat';
+import { feedItemPropsEqual, FeedItemView, type FeedItemViewProps } from './chat';
+import { childSessionLineIsRunning } from './transcript/ChildSessionLine';
+import { fetchSizeBadge, WebFetchBody } from './transcript/webCards';
+import { UserBubble } from './transcript/UserBubble';
 import { MessageFeed } from './MessageFeed';
 import { DiffCard } from './DiffView';
-import { buildFeed, type FeedItem } from './chatFeed';
+import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
 import { groupTurns } from './chatFeedTurns';
 import { EarlierHistoryControl } from './ChatView';
 import {

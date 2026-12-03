@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SessionNotification, ToolCallUpdate, Usage } from '@agentclientprotocol/sdk/unstable';
 import type { NormalizedEvent } from '../../normalize.js';
-import type { SessionRole, TranscriptEvent } from '@droidex/protocol';
+import type { TranscriptEvent } from '@droidex/protocol';
 
 export function openCodeToolName(tool: ToolCallUpdate): string {
   return tool.name ?? tool.title ?? 'Tool';
@@ -19,7 +19,6 @@ export class OpenCodeEvents {
   constructor(
     private readonly appSessionId: string,
     private readonly sessionId: string,
-    private readonly role: SessionRole = 'primary',
   ) {}
 
   startTurn(): void {
@@ -166,7 +165,7 @@ export class OpenCodeEvents {
         id: randomUUID(),
         appSessionId: this.appSessionId,
         sourceSessionId: this.sessionId,
-        role: this.role,
+        role: 'primary',
         ts: Date.now(),
         ...(this.forkPointId ? { forkPointId: this.forkPointId } : {}),
         ...event,

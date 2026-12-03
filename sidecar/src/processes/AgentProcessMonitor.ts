@@ -65,7 +65,7 @@ export class AgentProcessMonitor {
   // appSessionId -> recognises the processes its provider runs for itself
   // (stdio MCP servers, harness helpers), which belong to no one the user can
   // act on.
-  private readonly ignoredCommands = new Map<string, (command: string) => boolean>();
+  private readonly ignoredCommands = new Map<string, (command: string) => boolean | 'self'>();
   private readonly current = new Map<string, AgentProcess[]>();
   private readonly published = new Map<string, AgentProcess[]>();
   private readonly descendants = new Map<string, ProcessRecord[]>();
@@ -87,7 +87,7 @@ export class AgentProcessMonitor {
   // The provider spawns stdio MCP servers and its own helpers as its children,
   // so the walk finds them; they are the agent's plumbing, not the session's
   // work, and a row for one would also block idle retirement forever.
-  setIgnoredCommands(appSessionId: string, isIgnored: (command: string) => boolean): void {
+  setIgnoredCommands(appSessionId: string, isIgnored: (command: string) => boolean | 'self'): void {
     this.ignoredCommands.set(appSessionId, isIgnored);
   }
 
@@ -439,8 +439,8 @@ export class AgentProcessMonitor {
     return { computed, sawNew };
   }
 
-  // An ignored process takes its whole subtree with it: an MCP server's own
-  // children are its implementation detail, not the session's work.
+  // An ignored process takes its whole subtree with it, except a 'self' match:
+  // an MCP server's children are implementation detail, not the session's work.
   private withoutIgnored(
     appSessionId: string,
     rows: ProcessRecord[],
@@ -448,9 +448,16 @@ export class AgentProcessMonitor {
   ): ProcessRecord[] {
     const isIgnored = this.ignoredCommands.get(appSessionId);
     if (!isIgnored) return rows;
-    const hidden = new Set(rows.filter((row) => isIgnored(row.command)).map((row) => row.pid));
+    const hidden = new Set<number>();
+    const hiddenTrees = new Set<number>();
+    for (const row of rows) {
+      const ignored = isIgnored(row.command);
+      if (!ignored) continue;
+      hidden.add(row.pid);
+      if (ignored !== 'self') hiddenTrees.add(row.pid);
+    }
     if (hidden.size === 0) return rows;
-    for (const row of descendantsOf(table, hidden)) hidden.add(row.pid);
+    for (const row of descendantsOf(table, hiddenTrees)) hidden.add(row.pid);
     return rows.filter((row) => !hidden.has(row.pid));
   }
 
@@ -499,7 +506,8 @@ export class AgentProcessMonitor {
       if (this.disposed || !rootsUnchanged()) return;
       const table = this.stableStartTimes(rawTable);
       now = this.d.now();
-      const { sawNew } = this.computeDescendants(table);
+      const firstComputation = this.computeDescendants(table);
+      const { sawNew } = firstComputation;
       if (sawNew) this.lastActivityAt = now;
       const nextTick = this.ticks + 1;
       // Fetch ports before committing anything, so a rejection here leaves
@@ -511,8 +519,8 @@ export class AgentProcessMonitor {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can occur during port discovery.
       if (this.disposed || !rootsUnchanged()) return;
 
-      this.pruneDeadRoots(table, observedRoots);
-      const { computed } = this.computeDescendants(table);
+      const prunedRoots = this.pruneDeadRoots(table, observedRoots);
+      const { computed } = prunedRoots ? this.computeDescendants(table) : firstComputation;
       this.ticks = nextTick;
       this.ports = nextPorts;
       this.descendants.clear();
@@ -579,7 +587,7 @@ export class AgentProcessMonitor {
   private pruneDeadRoots(
     table: readonly ProcessRecord[],
     observedRoots: ReadonlyMap<number, TrackedRoot>,
-  ): void {
+  ): boolean {
     const byPid = new Map(table.map((row) => [row.pid, row] as const));
     const orphaned = new Set<string>();
     for (const [pid, root] of observedRoots) {
@@ -595,5 +603,6 @@ export class AgentProcessMonitor {
     // Same cleanup `untrack` does: a session whose last root just died must
     // stop reporting the processes that root used to own.
     for (const appSessionId of orphaned) this.dropIfRootless(appSessionId);
+    return orphaned.size > 0;
   }
 }

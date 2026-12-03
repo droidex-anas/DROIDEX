@@ -146,7 +146,7 @@ export class SessionEventFlow {
 
     const primaryScope = role === 'primary' && !childSessionId && !owned;
     const sideEffects = normalizedSideEffects(normalized, primaryScope);
-    if (hasSideEffects(sideEffects)) {
+    if (sideEffects) {
       try {
         const sourceSessionId =
           childSessionId ??
@@ -299,24 +299,25 @@ function isPostTerminalGeneration(transcript: TranscriptEvent | undefined): bool
   );
 }
 
-function hasSideEffects(sideEffects: NormalizedSideEffects): boolean {
-  return Boolean(
-    sideEffects.features ??
-    sideEffects.progress ??
-    sideEffects.missionState ??
-    sideEffects.missionChild ??
-    sideEffects.childSession ??
-    sideEffects.harnessModelSwitch ??
-    sideEffects.sessionTitle,
-  );
-}
-
 // A model switch and a title belong to the chat itself, never to an agent
-// working in it.
+// working in it. Most rows carry no side effects at all, so the probe runs
+// before the object exists rather than allocating an empty one per event.
 function normalizedSideEffects(
   normalized: NormalizedEvent,
   primaryScope: boolean,
-): NormalizedSideEffects {
+): NormalizedSideEffects | undefined {
+  const harnessModelSwitch = primaryScope ? normalized.harnessModelSwitch : undefined;
+  const sessionTitle = primaryScope ? normalized.sessionTitle : undefined;
+  if (
+    !normalized.features &&
+    !normalized.progress &&
+    !normalized.missionState &&
+    !normalized.missionChild &&
+    !normalized.childSession &&
+    !harnessModelSwitch &&
+    !sessionTitle
+  )
+    return undefined;
   let childSession = normalized.childSession;
   // Admission and the UI must share the exact accepted spawn event identity.
   const spawnId =
@@ -330,9 +331,7 @@ function normalizedSideEffects(
     ...(normalized.missionState ? { missionState: normalized.missionState } : {}),
     ...(normalized.missionChild ? { missionChild: normalized.missionChild } : {}),
     ...(childSession ? { childSession } : {}),
-    ...(normalized.harnessModelSwitch && primaryScope
-      ? { harnessModelSwitch: normalized.harnessModelSwitch }
-      : {}),
-    ...(normalized.sessionTitle && primaryScope ? { sessionTitle: normalized.sessionTitle } : {}),
+    ...(harnessModelSwitch ? { harnessModelSwitch } : {}),
+    ...(sessionTitle ? { sessionTitle } : {}),
   };
 }

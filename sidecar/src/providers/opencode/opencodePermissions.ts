@@ -57,12 +57,12 @@ export async function openCodePermission(
   const cancelled: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } };
   const isCancelled = () => signal.aborted || !interactions.isActive();
   if (isCancelled()) return cancelled;
+  const kind = permissionKind(request.toolCall.kind);
   if (
     isTaskPermission(request.toolCall) ||
-    (control.interactionMode === 'spec' && isMutatingKind(request.toolCall.kind))
+    (control.interactionMode === 'spec' && isMutatingPermission(kind))
   )
     return rejectedPermission(request.options);
-  const kind = permissionKind(request.toolCall.kind);
   const toolSignature = signature(request.toolCall);
   const mcpTool = directMcpTool(request.toolCall, control.ownedServerAliases);
   const outcome = autonomyAllows(kind, control.autonomy)
@@ -102,10 +102,6 @@ function isTaskPermission(toolCall: RequestPermissionRequest['toolCall']): boole
   );
 }
 
-function isMutatingKind(kind: RequestPermissionRequest['toolCall']['kind']): boolean {
-  return kind === 'edit' || kind === 'delete' || kind === 'move' || kind === 'execute';
-}
-
 function rejectedPermission(
   options: RequestPermissionRequest['options'],
 ): RequestPermissionResponse {
@@ -120,6 +116,10 @@ function permissionKind(kind: RequestPermissionRequest['toolCall']['kind']): Per
   if (kind === 'execute') return 'exec';
   if (kind === 'switch_mode') return 'spec';
   return 'other';
+}
+
+function isMutatingPermission(kind: PermissionKind): boolean {
+  return kind === 'edit' || kind === 'exec';
 }
 
 function autonomyAllows(kind: PermissionKind, autonomy: Autonomy): boolean {
@@ -148,18 +148,16 @@ export async function openCodeElicitation(
     request as { requestedSchema?: { properties?: Record<string, ElicitationPropertySchema> } }
   ).requestedSchema;
   const entries = Object.entries(requested?.properties ?? {});
-  const questions = entries.flatMap(([key, schema], index): SessionQuestion['questions'] => {
+  const questions = entries.map(([key, schema], index): SessionQuestion['questions'][number] => {
     const options = schemaOptions(schema);
     const question = typeof schema.title === 'string' ? schema.title : key;
-    return [
-      {
-        index,
-        question,
-        ...(request.message ? { header: request.message } : {}),
-        ...(schema.type === 'array' ? { multiSelect: true } : {}),
-        options,
-      },
-    ];
+    return {
+      index,
+      question,
+      ...(request.message ? { header: request.message } : {}),
+      ...(schema.type === 'array' ? { multiSelect: true } : {}),
+      options,
+    };
   });
   if (questions.length === 0) return { action: 'cancel' };
   const result = await interactions.requestQuestion(questions);
@@ -183,39 +181,35 @@ export async function openCodeElicitation(
 function schemaOptions(
   schema: ElicitationPropertySchema,
 ): { label: string; description?: string }[] {
-  const record = schema as unknown as Record<string, unknown>;
-  const titled = (Array.isArray(record.oneOf) ? record.oneOf : undefined) as
-    | { const?: unknown; title?: string; description?: string }[]
-    | undefined;
-  if (titled) return titledOptions(titled);
-  const strings = Array.isArray(record.enum) ? record.enum : [];
-  if (strings.length > 0) return stringOptions(strings);
+  const direct = variantOptions(schema, 'oneOf');
+  if (direct) return direct;
   if (schema.type !== 'array' || typeof schema.items !== 'object' || schema.items === null)
     return [];
-  const items = schema.items as unknown as Record<string, unknown>;
-  const itemTitled = (Array.isArray(items.anyOf) ? items.anyOf : undefined) as
-    | { const?: unknown; title?: string; description?: string }[]
-    | undefined;
-  if (itemTitled) return titledOptions(itemTitled);
-  return stringOptions(Array.isArray(items.enum) ? items.enum : []);
+  return variantOptions(schema.items as Record<string, unknown>, 'anyOf') ?? [];
+}
+
+// A titled union (oneOf/anyOf) wins over plain enum strings; absent both, the
+// caller falls through to the next schema shape.
+function variantOptions(
+  record: Record<string, unknown>,
+  unionKey: 'oneOf' | 'anyOf',
+): { label: string; description?: string }[] | undefined {
+  const union = record[unionKey];
+  if (Array.isArray(union))
+    return titledOptions(union as { const?: unknown; title?: string; description?: string }[]);
+  const values = Array.isArray(record.enum) ? record.enum : [];
+  return values.length > 0 ? stringOptions(values) : undefined;
 }
 
 function titledOptions(
   options: { const?: unknown; title?: string; description?: string }[],
 ): { label: string; description?: string }[] {
-  return options.flatMap((option) =>
-    typeof option.const === 'string'
-      ? [
-          {
-            label: option.const,
-            ...((option.description ??
-            (option.title && option.title !== option.const ? option.title : undefined))
-              ? { description: option.description ?? option.title }
-              : {}),
-          },
-        ]
-      : [],
-  );
+  return options.flatMap((option) => {
+    if (typeof option.const !== 'string') return [];
+    const fallback = option.title && option.title !== option.const ? option.title : undefined;
+    const description = option.description ?? fallback;
+    return [{ label: option.const, ...(description ? { description } : {}) }];
+  });
 }
 
 function stringOptions(values: unknown[]): { label: string }[] {

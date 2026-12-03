@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { correlateResults, splitAutomationProposals, UserBubble } from './chat';
+import { splitAutomationProposals } from './chat';
+import { correlateResults } from './transcript/rows';
+import { UserBubble } from './transcript/UserBubble';
 import {
   buildFeed,
   collectTurnFiles,

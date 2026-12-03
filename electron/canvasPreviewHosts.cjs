@@ -459,4 +459,4 @@ const realClock = {
   },
 };
 
-module.exports = { createCanvasPreviewHosts, validPng, MAX_CAPTURE_BYTES };
+module.exports = { createCanvasPreviewHosts };

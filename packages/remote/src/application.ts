@@ -6,6 +6,7 @@ import { decodeBase64, encodeBase64, isRecord } from './crypto';
 export const REMOTE_DESKTOP_METHODS = [
   'sidecarStatus',
   'listDirectories',
+  'canonicalPath',
   'saveImage',
   'saveAttachment',
   'discardImage',
@@ -55,7 +56,6 @@ export const REMOTE_DESKTOP_METHODS = [
   'setAutomaticDiagnostics',
   'getUsageAnalytics',
   'setUsageAnalytics',
-  'getApiKey',
   'setApiKey',
   'terminalCreate',
   'terminalResize',

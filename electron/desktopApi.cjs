@@ -6,6 +6,7 @@ function createDesktopApi({ invoke, on }) {
     sidecarStatus: () => invoke('sidecar-status'),
     onSidecarStatus: (handler) => on('sidecar-status', handler),
     pickDirectory: () => invoke('pick-directory'),
+    canonicalPath: (path) => invoke('canonical-path', { path }),
     pickFiles: () => invoke('pick-files'),
     listDirectories: (path) => invoke('list-directories', { path }),
     saveImage: (dataUrl) => invoke('save-image', { dataUrl }),
@@ -23,7 +24,6 @@ function createDesktopApi({ invoke, on }) {
     readPendingNotificationSession: () => invoke('notification-read-pending'),
     ackNotificationActivate: (appSessionId) =>
       invoke('notification-activate-ack', { appSessionId }),
-    getApiKey: () => invoke('get-api-key'),
     setApiKey: (key) => invoke('set-api-key', { key }),
     listFiles: (dir) => invoke('list-files', { dir }),
     getPerformanceMetrics: () => invoke('get-performance-metrics'),

@@ -29,7 +29,7 @@ import {
   updateCli,
 } from './lib/commands';
 import { isEmbedded } from './lib/embed';
-import { getApiKey, isRemoteClient, terminalHasChildren } from './lib/desktop';
+import { isRemoteClient, terminalHasChildren } from './lib/desktop';
 import { hasNativeBrowser } from './lib/nativeBrowser';
 import { BrowserHost } from './components/browser/BrowserHost';
 import { answerSidebarRequest } from './lib/sidebarRequests';
@@ -598,27 +598,26 @@ export default function App() {
     // every pane action would fail until the agent opened a page again. Each
     // new connection hands them over before any queued pane command.
     bridge.sendFirstOnOpen(() => restoreBrowsersCommand(store.getState().browsers));
-    void (async () => {
-      // Bridge info and the saved API key are independent IPCs; fetch them
-      // together so the connect command reaches the sidecar one round-trip
-      // sooner. Queued commands flush in order once the socket opens.
-      const [, key] = await Promise.all([bridge.start(), getApiKey()]);
-      connect(key ?? '');
+    // These reads initialize the shell, and a replacement sidecar has none of
+    // their answers. Sessions use the same onReconnected owner pattern.
+    const refreshStartupData = () => {
+      listProjects();
       listFactoryDefaults();
       // The session panel and composer badge name the model from this catalog;
       // without it a custom model shows as its raw id until the selector opens.
       listModels();
+    };
+    const stopReconnectRefresh = bridge.onReconnected(() => {
+      connect();
+      refreshStartupData();
+    });
+    void (async () => {
+      await bridge.start();
+      connect();
+      refreshStartupData();
     })();
+    return stopReconnectRefresh;
   }, [embedded, store]);
-
-  // The chat list hides a project's threads, so it waits to have been answered
-  // about them before it draws. Asking on every connection rather than once at
-  // startup keeps that true after a reconnect, and keeps the list from
-  // depending on one call at one moment to ever be made.
-  const connection = useStoreSelector((current) => current.connection);
-  useEffect(() => {
-    if (connection === 'connected') listProjects();
-  }, [connection]);
 
   // App update discovery must never wait on CLI/env probing: that work can be
   // slow or unavailable, while the verified appcast is independent.

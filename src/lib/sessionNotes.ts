@@ -6,6 +6,7 @@
 // restarts. Everything loaded from storage is sanitized and bounded: a corrupt
 // or bloated payload degrades to an empty map instead of breaking the panel.
 
+import { getLocalStorage } from './localStorage';
 export interface SessionNote {
   id: string;
   text: string;
@@ -21,12 +22,6 @@ const SESSION_NOTES_STORAGE_KEY = 'droid-session-notes';
 export const MAX_NOTE_SESSIONS = 100;
 export const MAX_NOTES_PER_SESSION = 100;
 export const MAX_NOTE_TEXT_LENGTH = 4000;
-
-function getLocalStorage(): Storage | undefined {
-  if (typeof window !== 'undefined') return window.localStorage;
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  return descriptor && 'value' in descriptor ? (descriptor.value as Storage) : undefined;
-}
 
 function sanitizeNote(value: unknown): SessionNote | null {
   if (typeof value !== 'object' || value === null) return null;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { watch } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -494,7 +495,7 @@ test('a live first turn stays visible before the provider writes its response', 
 });
 
 test('closing a live session reconciles its final file before republishing', async () => {
-  const workspace = '/tmp/finalized-workspace';
+  const workspace = path.join(realpathSync(tmpdir()), 'finalized-workspace');
   let finalizedSessionFile: string | undefined;
   const h = withCapturedWatcher(() => finalizedSessionFile);
   try {

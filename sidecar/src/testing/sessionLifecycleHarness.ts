@@ -79,7 +79,7 @@ export function createHarness(
   let now = 10_000;
   let mcpId = 0;
   let mcpConfigs: McpServerConfig[] = [];
-  const ignoredCommands = new Map<string, (command: string) => boolean>();
+  const ignoredCommands = new Map<string, (command: string) => boolean | 'self'>();
   const historical = (): HistoricalSession[] =>
     ordinarySummaries.map((item) => ({ summary: { ...item }, progress: [] }));
   const recordEvent = (event: ServerEvent): void => {
