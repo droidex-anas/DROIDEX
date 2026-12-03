@@ -1,6 +1,11 @@
+import type { TranscriptEvent } from '@droidex/protocol';
+
 interface TranscriptMutationBase {
   previousLength: number;
   firstChangedIndex: number;
+  // Latest primary assistant text row changed by this mutation, independent of
+  // earlier worker rows that may have changed in the same batch.
+  primaryTextChangedIndex?: number;
 }
 
 export type TranscriptMutationChange =
@@ -111,7 +116,19 @@ export function aggregateTranscriptMutations(
     kind: requiresReset ? 'reset' : 'append',
     previousLength: first.previousLength,
     firstChangedIndex: requiresReset ? 0 : firstChangedIndex,
+    ...primaryTextProvenance(records, requiresReset),
   };
+}
+
+function primaryTextProvenance(
+  records: readonly TranscriptMutation[],
+  requiresReset: boolean,
+): { primaryTextChangedIndex?: number } {
+  if (requiresReset) return {};
+  const record = records.findLast((candidate) => candidate.primaryTextChangedIndex !== undefined);
+  return record?.primaryTextChangedIndex === undefined
+    ? {}
+    : { primaryTextChangedIndex: record.primaryTextChangedIndex };
 }
 
 function mutationBreaksBatchLineage(
@@ -124,6 +141,28 @@ function mutationBreaksBatchLineage(
     (record.kind === 'prepend' && !preservedPrepend) ||
     record.baseRevision !== expectedBaseRevision
   );
+}
+
+export function isPrimaryStreamingTextEvent(event: TranscriptEvent): boolean {
+  return (
+    event.role === 'primary' &&
+    event.kind === 'text' &&
+    event.author === undefined &&
+    event.spoken !== true &&
+    typeof event.text === 'string'
+  );
+}
+
+export function primaryStreamingTextEvent(
+  events: readonly TranscriptEvent[],
+  mutation: TranscriptMutation | undefined,
+  live: boolean,
+): TranscriptEvent | undefined {
+  if (!live || mutation?.kind !== 'append' || mutation.primaryTextChangedIndex === undefined) {
+    return undefined;
+  }
+  const event = events.at(mutation.primaryTextChangedIndex);
+  return event !== undefined && isPrimaryStreamingTextEvent(event) ? event : undefined;
 }
 
 export function observeTranscriptMutationChanges(
@@ -177,6 +216,11 @@ function validateChange(change: TranscriptMutationChange): void {
   validateIndex('firstChangedIndex', change.firstChangedIndex);
   if (change.firstChangedIndex > change.previousLength) {
     throw new RangeError('Transcript mutation firstChangedIndex cannot exceed its previousLength.');
+  }
+  if (change.primaryTextChangedIndex !== undefined) {
+    // Unlike firstChangedIndex this can point past previousLength: earlier
+    // events in the same append batch may extend the transcript before it.
+    validateIndex('primaryTextChangedIndex', change.primaryTextChangedIndex);
   }
   if (change.kind === 'prepend') {
     validateIndex('insertedCount', change.insertedCount);

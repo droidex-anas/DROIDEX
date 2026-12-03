@@ -13,6 +13,7 @@ import { openReviewAt, type OpenReviewFileHandler } from '../lib/reviewFocus';
 import type { FileChange } from '../lib/diff';
 import type { SessionRestore } from '../hooks/storeChildSession';
 import { useSessionLive } from '../hooks/useSessionLive';
+import { primaryStreamingTextEvent } from '../lib/transcriptMutation';
 import { sessionAttention } from '../lib/sessionAttention';
 import { AnimatePresence, motion } from 'framer-motion';
 import { MessageFeed } from './MessageFeed';
@@ -458,12 +459,11 @@ export default function ChatView({
     },
   });
   const transcript = projection.visibleTranscript;
-  const mutatedEvent =
-    live && state.transcriptMutation?.kind === 'append'
-      ? allTranscript.at(state.transcriptMutation.firstChangedIndex)
-      : undefined;
-  const streamingTextEvent =
-    mutatedEvent?.kind === 'text' && mutatedEvent.author === undefined ? mutatedEvent : undefined;
+  const streamingTextEvent = primaryStreamingTextEvent(
+    allTranscript,
+    state.transcriptMutation,
+    live,
+  );
   const approvalFolds = useMemo(
     () => foldApprovalRuns(projection.feedItems, projection.rebuiltFromFeedItemIndex),
     [projection.feedItems, projection.rebuiltFromFeedItemIndex],

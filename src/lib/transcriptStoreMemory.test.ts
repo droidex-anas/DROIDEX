@@ -58,6 +58,7 @@ test('batched transcript appends preserve exact sequential behavior', () => {
       kind: 'append',
       previousLength: 2,
       firstChangedIndex: 1,
+      primaryTextChangedIndex: 2,
     },
     'session-b': {
       revision: 1,

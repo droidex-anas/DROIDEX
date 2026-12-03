@@ -10,6 +10,7 @@ import { interruptSession, loadSessionHistory } from '../../lib/commands';
 import { sessionIsLive } from '../../lib/sessions';
 import { MAX_RUNNING_SIDE_CHATS } from '../../lib/sideChats';
 import { classifyEvent } from '../../lib/transcript';
+import { primaryStreamingTextEvent } from '../../lib/transcriptMutation';
 import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import AskUserInline from '../AskUserInline';
 import { MessageFeed } from '../MessageFeed';
@@ -55,6 +56,7 @@ export function SideChatDetail({
       transcript: Object.hasOwn(current.transcripts, appSessionId)
         ? current.transcripts[appSessionId]
         : EMPTY_TRANSCRIPT,
+      transcriptMutation: current.transcriptMutations[appSessionId],
       restore: current.sessionRestore[appSessionId],
       olderCursor: current.historyCursor[appSessionId],
       loadingOlder: current.historyLoadingOlder[appSessionId] ?? false,
@@ -78,6 +80,11 @@ export function SideChatDetail({
   const olderCursor =
     transcript.length > 0 && transcript[0].ts >= forkedAt ? state.olderCursor : undefined;
   const live = sessionIsLive(session);
+  const streamingTextEvent = primaryStreamingTextEvent(
+    transcript,
+    state.transcriptMutation,
+    live,
+  );
 
   const { scrollRef, followLatest, pinToLatest } = useFollowLatest();
 
@@ -146,6 +153,7 @@ export function SideChatDetail({
             <MessageFeed
               events={events}
               pending={live}
+              streamingTextEvent={streamingTextEvent}
               cwd={session.cwd}
               scrollElementRef={scrollRef}
               onListResize={followLatest}

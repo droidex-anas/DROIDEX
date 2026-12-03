@@ -12,6 +12,7 @@ import {
 } from './Markdown';
 import { CodeCard } from './MarkdownCode';
 import {
+  hasMarkdownReferenceDefinitions,
   ingestStreamingMarkdown,
   pendingFenceBody,
   type StreamingBlock,
@@ -151,12 +152,9 @@ function StreamingMarkdownImpl({
     buildingAppBlocks,
     cutOffAppBlocks,
   };
-  const streamedOnThisMount = useRef(live);
-  if (live) streamedOnThisMount.current = true;
-  // Historical rows share one cached output tree per unique text. A row that
-  // streamed on this mount keeps its frozen block instances so
-  // mermaid/images/apps do not remount on settle.
-  if (!live && !streamedOnThisMount.current) {
+  // Settlement must be exactly the document parse: frozen blocks cannot see
+  // link or footnote definitions that arrive in a later block.
+  if (!live || hasMarkdownReferenceDefinitions(source)) {
     return (
       <Markdown specMode={specMode} {...flags}>
         {source}

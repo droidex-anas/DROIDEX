@@ -89,6 +89,21 @@ test('aggregation combines a contiguous append chain from the batch boundary', (
   assert.equal(aggregateTranscriptMutations(13, []), undefined);
 });
 
+
+test('aggregation preserves primary text provenance across worker-only records', () => {
+  const primary = {
+    ...mutation('append', 11, 5, 2),
+    primaryTextChangedIndex: 4,
+  };
+  const workerOnly = mutation('append', 12, 5, 1);
+
+  const aggregate = aggregateTranscriptMutations(10, [primary, workerOnly]);
+
+  assert.equal(aggregate?.kind, 'append');
+  assert.equal(aggregate?.firstChangedIndex, 1);
+  assert.equal(aggregate?.primaryTextChangedIndex, 4);
+});
+
 test('aggregation conservatively resets for an explicit reset or revision gap', () => {
   const explicitReset: TranscriptMutation[] = [
     mutation('append', 5, 8, 8),
@@ -117,6 +132,14 @@ test('aggregation conservatively resets for an explicit reset or revision gap', 
 });
 
 test('mutation helpers reject invalid transcript indices', () => {
+  assert.doesNotThrow(() =>
+    nextTranscriptMutation(undefined, {
+      kind: 'append',
+      previousLength: 0,
+      firstChangedIndex: 0,
+      primaryTextChangedIndex: 1,
+    }),
+  );
   assert.throws(
     () =>
       nextTranscriptMutation(undefined, {

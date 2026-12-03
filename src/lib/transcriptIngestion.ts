@@ -1,5 +1,8 @@
 import type { TranscriptEvent } from '@droidex/protocol';
-import type { TranscriptMutationChange } from './transcriptMutation';
+import {
+  isPrimaryStreamingTextEvent,
+  type TranscriptMutationChange,
+} from './transcriptMutation';
 import {
   asChunkedSequence,
   insertChunkedSequence,
@@ -76,9 +79,13 @@ export function ingestTranscriptEvents(
   const appendEventId = batchEventIdIndex(eventIds);
   let estimatedCost = previousCost;
   let firstChangedIndex: number | undefined;
+  let primaryTextChangedIndex: number | undefined;
 
   const recordChange = (index: number): void => {
     firstChangedIndex = Math.min(firstChangedIndex ?? index, index);
+  };
+  const recordPrimaryTextChange = (event: TranscriptEvent, index: number): void => {
+    if (isPrimaryStreamingTextEvent(event)) primaryTextChangedIndex = index;
   };
 
   for (const event of incoming) {
@@ -119,6 +126,7 @@ export function ingestTranscriptEvents(
       events = replaceChunkedSequenceAt(events, textTarget.index, merged);
       indexes = replaceIndexedEvent(indexes, textTarget.previous, merged, writableIndexes);
       recordChange(textTarget.index);
+      recordPrimaryTextChange(merged, textTarget.index);
       estimatedCost = estimateReplacedTranscriptEventCost(
         estimatedCost,
         textTarget.previous,
@@ -166,6 +174,7 @@ export function ingestTranscriptEvents(
     const changedIndex = events.length;
     events = replaceChunkedSequenceSuffix(events, changedIndex, [event]);
     recordChange(changedIndex);
+    recordPrimaryTextChange(event, changedIndex);
     eventIds = appendEventId(event.id);
     indexes = appendIndexes(indexes, event, changedIndex, writableIndexes);
     estimatedCost = estimateAppendedTranscriptCost(estimatedCost, event);
@@ -185,9 +194,11 @@ export function ingestTranscriptEvents(
             kind: 'append',
             previousLength: previous.length,
             firstChangedIndex,
+            ...(primaryTextChangedIndex !== undefined ? { primaryTextChangedIndex } : {}),
           },
   };
 }
+
 
 /**
  * Proven appends/prepends retain chunk identity; resets rebuild the index.

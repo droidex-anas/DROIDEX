@@ -34,6 +34,7 @@ import ContextColumn from './MissionControlContextPanel';
 import FeatureFocus from './MissionControlFeatureDetail';
 import PromptInput from './PromptInput';
 import { createIncrementalTranscriptFilter } from '../lib/incrementalTranscriptFilter';
+import { primaryStreamingTextEvent } from '../lib/transcriptMutation';
 import { createChatFeedProjector } from './chatFeedProjector';
 import type { FeedItem } from './chatFeed';
 import { Dialog, DialogTitle } from './ui/Dialog';
@@ -58,6 +59,7 @@ function ChatArea({
   onOpenDiff,
   onOpenChildSession,
   childSessionActivity,
+  streamingTextEvent,
   big,
 }: {
   events: TranscriptEvent[];
@@ -73,6 +75,7 @@ function ChatArea({
     toolUseId?: string;
     label?: string;
   }) => ChildSessionActivity | undefined;
+  streamingTextEvent?: TranscriptEvent;
   big?: boolean;
 }) {
   const toolActivity = useStoreSelector((state) => state.toolActivity);
@@ -99,6 +102,7 @@ function ChatArea({
           events={renderEvents}
           {...(!capped ? { items } : {})}
           pending={pending}
+          streamingTextEvent={streamingTextEvent}
           cwd={cwd}
           onOpenDiff={onOpenDiff}
           onOpenChildSession={onOpenChildSession}
@@ -435,6 +439,9 @@ export default function MissionControl() {
     },
   });
   const events = projection.visibleTranscript;
+  const streamingTextEvent = onOrchestrator
+    ? primaryStreamingTextEvent(allTx, transcriptMutation, visiblePending)
+    : undefined;
 
   const selectFeature = (f: BridgeFeature) => {
     setSelectedFeatureId(f.id);
@@ -546,6 +553,7 @@ export default function MissionControl() {
               onOpenDiff={setOpenDiff}
               onOpenChildSession={onOrchestrator ? openChildSession : undefined}
               childSessionActivity={onOrchestrator ? childSessionActivity : undefined}
+              streamingTextEvent={streamingTextEvent}
             />
           )}
           <PromptInput appSessionId={mission.appSessionId} />
