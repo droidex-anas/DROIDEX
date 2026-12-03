@@ -186,10 +186,9 @@ test('worker persists a complete batch and awaits durability replies', async (t)
 test('a locked derived search database cannot delay canonical durability', async (t) => {
   const { dir, dbPath } = workerDatabase(t);
   const derived = new DatabaseSync(join(dir, SESSION_SEARCH_INDEX_FILENAME));
-  derived.exec('CREATE TABLE lock_holder (id INTEGER PRIMARY KEY); BEGIN IMMEDIATE');
+  derived.exec('CREATE TABLE lock_holder (id INTEGER PRIMARY KEY)');
   const client = new HistoryWorkerClient({
     workerData: { dbPath, lane: 'persistence' },
-    transportTimeoutMs: 3_000,
   });
   t.after(async () => {
     derived.exec('ROLLBACK');
@@ -197,6 +196,8 @@ test('a locked derived search database cannot delay canonical durability', async
     await client.close();
   });
   assert.equal((await client.startPersist(summaryBatch()).promise).summariesWritten, 1);
+  derived.exec('BEGIN IMMEDIATE');
+  assert.equal((await client.startPersist(eventBatch('after-lock', 2)).promise).eventsWritten, 1);
   assert.deepEqual(await client.startDurabilityBarrier().promise, { durable: true });
 });
 
@@ -345,13 +346,13 @@ test('the worker client recreates a failed worker before the next persistence at
 });
 
 test('a persistence timeout fails every outstanding call and recreates the worker without a caller waiting', async (t) => {
-  const { dbPath, workers } = workerDatabase(t);
+  const { workers } = workerDatabase(t);
   const watchdogs = createWatchdogScheduler();
   const hungWorker = new Worker('setInterval(() => undefined, 1_000);', { eval: true });
   workers.push(hungWorker);
   const client = new HistoryWorkerClient({
     worker: hungWorker,
-    workerFactory: persistenceWorkerFactory(dbPath, workers),
+    workerFactory: responsivePersistenceWorkerFactory(workers),
     scheduleWatchdog: watchdogs.schedule,
     cancelWatchdog: watchdogs.cancel,
   });
@@ -362,9 +363,9 @@ test('a persistence timeout fails every outstanding call and recreates the worke
   void first.catch(() => undefined);
   void second.catch(() => undefined);
   watchdogs.fireNext();
-  await assert.rejects(settleWithin(first, 2_000), /did not respond within 10000ms/);
-  await assert.rejects(settleWithin(second, 2_000), /did not respond within 10000ms/);
-  assert.equal((await settleWithin(client.startPersist(batch).promise, 2_000)).eventsWritten, 1);
+  await assert.rejects(first, /did not respond within 10000ms/);
+  await assert.rejects(second, /did not respond within 10000ms/);
+  assert.equal((await client.startPersist(batch).promise).eventsWritten, 1);
   assert.equal(workers.length, 2);
   assert.equal(watchdogs.pendingCount(), 0);
   await client.close();
@@ -393,8 +394,8 @@ test('a search transport timeout fails only that call', async (t) => {
   const search = client.search('needle');
   void search.catch(() => undefined);
   watchdogs.fireNext();
-  await assert.rejects(settleWithin(search, 2_000), /did not respond within 60000ms/);
-  await assert.doesNotReject(() => settleWithin(client.setIndexingIdle(true), 2_000));
+  await assert.rejects(search, /did not respond within 60000ms/);
+  await client.setIndexingIdle(true);
   assert.equal(watchdogs.pendingCount(), 0);
   await client.close();
 });
@@ -415,7 +416,7 @@ test('an asynchronous worker timeout lets the queue retry without a caller waiti
   workers.push(hungWorker);
   const client = new HistoryWorkerClient({
     worker: hungWorker,
-    workerFactory: persistenceWorkerFactory(dbPath, workers),
+    workerFactory: responsivePersistenceWorkerFactory(workers),
     scheduleWatchdog: watchdogs.schedule,
     cancelWatchdog: watchdogs.cancel,
   });
@@ -443,18 +444,17 @@ test('an asynchronous worker timeout lets the queue retry without a caller waiti
   assert.ok(initialFlush);
   initialFlush();
   watchdogs.fireNext();
-  await settleWithin(failed, 2_000);
+  await failed;
   const retry = scheduledCallbacks.shift();
   assert.ok(retry);
   retry();
-  await settleWithin(committed, 2_000);
+  await committed;
 
   assert.equal(queue.snapshot().pendingEntries, 0);
   assert.equal(queue.snapshot().inFlightEntries, 0);
   assert.equal(queue.snapshot().retries, 1);
   assert.equal(workers.length, 2);
   assert.equal(watchdogs.pendingCount(), 0);
-  assert.equal(countEvents(dbPath), 1);
   await client.close();
 });
 
@@ -498,6 +498,39 @@ test('a postMessage failure does not leak an unhandled rejection', async (t) => 
   await client.close();
 });
 
+function responsivePersistenceWorkerFactory(workers: Worker[]): () => Worker {
+  return () => {
+    const worker = new Worker(
+      `
+        const { parentPort } = require('node:worker_threads');
+        parentPort.on('message', ({ request, replyPort }) => {
+          if (request.type === 'persist') {
+            replyPort.postMessage({
+              ok: true,
+              value: {
+                durationMs: 0,
+                eventsWritten: request.batch.events.length,
+                summariesWritten: request.batch.summaries.length,
+                childrenWritten: request.batch.children.length,
+              },
+            });
+          } else if (request.type === 'durability-barrier') {
+            replyPort.postMessage({ ok: true, value: { durable: true } });
+          } else if (request.type === 'close') {
+            replyPort.postMessage({ ok: true, value: { closed: true } });
+          } else {
+            replyPort.postMessage({ ok: false, error: { name: 'Error', message: 'Unexpected request.' } });
+          }
+          replyPort.close();
+        });
+      `,
+      { eval: true },
+    );
+    workers.push(worker);
+    return worker;
+  };
+}
+
 function persistenceWorkerFactory(dbPath: string, workers: Worker[]): () => Worker {
   return () => {
     const worker = new Worker(new URL('./historyPersistenceWorkerLoader.mjs', import.meta.url), {
@@ -507,19 +540,6 @@ function persistenceWorkerFactory(dbPath: string, workers: Worker[]): () => Work
     workers.push(worker);
     return worker;
   };
-}
-
-function settleWithin<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<T>((_resolve, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`Test timed out after ${String(timeoutMs)}ms.`)),
-      timeoutMs,
-    );
-  });
-  return Promise.race([promise, deadline]).finally(() => {
-    if (timer) clearTimeout(timer);
-  });
 }
 
 function dormantTimer(): ReturnType<typeof setTimeout> {

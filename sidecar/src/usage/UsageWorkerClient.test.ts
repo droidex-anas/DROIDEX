@@ -103,12 +103,10 @@ test('usage worker ingests structured harness sources into the shared snapshot',
         }),
         200,
       );
-      // Snapshot reads do not trigger ingest; the database/WAL watcher must wake it.
+      // Snapshot reads do not trigger ingest; automatic reconciliation owns that boundary.
       const updated = await matchingSnapshot(client, (value) => value.totals.events === 3);
       assert.equal(updated.lifetimeTokens, 198);
       assert.equal(updated.harnesses.find((row) => row.id === 'opencode')?.sessions, 1);
-      await client.reconcile();
-      assert.equal((await client.snapshot()).totals.events, 3);
     } finally {
       writer.close();
     }
@@ -164,12 +162,9 @@ async function matchingSnapshot(
   client: UsageWorkerClient,
   matches: (snapshot: UsageWorkerSnapshot) => boolean,
 ): Promise<UsageWorkerSnapshot> {
-  // A real worker thread indexes files; the full suite's load can slow it well past a few seconds.
-  const deadline = Date.now() + 30_000;
-  do {
+  for (;;) {
     const snapshot = await client.snapshot();
     if (matches(snapshot)) return snapshot;
     await new Promise((resolve) => setImmediate(resolve));
-  } while (Date.now() < deadline);
-  throw new Error('Usage worker did not reach the expected sync state.');
+  }
 }

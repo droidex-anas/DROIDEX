@@ -240,6 +240,7 @@ export async function runReplay(options: ReplayRunOptions): Promise<ReplayReport
       Array.from({ length: spec.sessions }, (_, index) => driveSessionTurns(index)),
     );
     await waitForDrain();
+    await history.flush();
   }
 
   async function driveSessionTurns(index: number): Promise<void> {
