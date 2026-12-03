@@ -3,7 +3,7 @@
 This file is for the models that run inside Claude Code on this repository:
 the session model that orchestrates the work, and every subagent it spawns. It
 says which model does which job and exactly how to call the non-Claude models
-(GPT-6.1 Sol above all) for reviews and bug hunts. Engineering standards live
+(GPT-6.2 Sol above all) for reviews and bug hunts. Engineering standards live
 in `AGENTS.md`; read that first.
 
 ## The model team
@@ -18,12 +18,12 @@ doing real review work instead of Claude usage doing everything.
 | --- | --- | --- | --- |
 | Claude Opus 5.5 | the session itself, `Agent` with `model: "opus"` | frontend, renderer, design-sensitive UI, most implementation, orchestration | as set on the session |
 | Claude Fable 5.1 | `Agent` with `model: "fable"` (consult only) | unsticking a hard problem, design judgement, subtle concurrency, "is this the right shape" | default |
-| GPT-6.1 Sol | Codex `task --model gpt-6.1-sol` | **every review and bug hunt**, adversarial review, root-cause hunts, planning risky changes; also parallel implementation of backend, sidecar, test and tooling slices | `xhigh` for reviews and bug hunts; `high` for implementation |
+| GPT-6.2 Sol | Codex `task --model gpt-6.2-sol` | **every review and bug hunt**, adversarial review, root-cause hunts, planning risky changes; also parallel implementation of backend, sidecar, test and tooling slices | `xhigh` for reviews and bug hunts; `high` for implementation |
 | GPT-6 Astra | Codex `task --model gpt-6-astra` | a second opinion only | `xhigh` |
 
-GPT-6.1 Sol replaces GPT-6 Sol everywhere. It reviews close to Astra's level and
-costs far less than either, so it is the default reviewer. Do not use GPT-6 Sol.
-Use Astra only when the user asks for it, or when a 6.1 Sol finding and your own
+GPT-6.2 Sol replaces earlier Sol models for this work. It reviews close to Astra's
+level and costs far less than either, so it is the default reviewer. Do not use
+earlier Sol models. Use Astra only when the user asks for it, or when a 6.2 Sol finding and your own
 reading of the code disagree and a third view is worth paying for. Never select
 any `*-fast` variant.
 
@@ -32,19 +32,19 @@ any `*-fast` variant.
 - **Opus writes by default.** Frontend, renderer, Studio, design-sensitive
   work, and anything touching the user's visual design stays on Claude. Spawn
   Opus subagents with `Agent` (`model: "opus"`) for independent slices.
-- **6.1 Sol writes when there is more parallel work than Claude usage should
+- **6.2 Sol writes when there is more parallel work than Claude usage should
   carry.** Give it independent, well-specified slices through a Codex `task`
   with `--write --effort high`: sidecar fixes, provider seams, test coverage, refactors,
   tooling, docs. Opus keeps the frontend. Sol runs on the Codex plan, so it does
   not spend the Claude 5-hour window. Choose it deliberately, not by default,
   and keep one owner per file at a time.
-- **6.1 Sol also takes over a fix that is not landing.** After two failed
+- **6.2 Sol also takes over a fix that is not landing.** After two failed
   attempts on Claude, hand the exact failing case to a Codex `task --write` with
   a brief that states what was tried and what the expected behaviour is.
 
 ### Who reviews the code
 
-Every PR gets a GPT-6.1 Sol review at `xhigh` before the bot reviews (Cubic,
+Every PR gets a GPT-6.2 Sol review at `xhigh` before the bot reviews (Cubic,
 CodeRabbit) are worked and before merge. Bug hunts, root-cause passes and "why
 does this fail" questions go to the same model at the same effort.
 
@@ -60,7 +60,7 @@ CODEX="$(ls -d ~/.claude/plugins/cache/openai-codex/codex/*/ | sort -V | tail -1
   `--write`):
 
   ```bash
-  node "$CODEX" task --background --model gpt-6.1-sol --effort xhigh "Review the diff of this branch against origin/<base>. Do not edit files. Report correctness bugs, races, contract drift between sidecar and renderer, and anything that violates AGENTS.md, ranked by severity with file:line."
+  node "$CODEX" task --background --model gpt-6.2-sol --effort xhigh "Review the diff of this branch against origin/<base>. Do not edit files. Report correctness bugs, races, contract drift between sidecar and renderer, and anything that violates AGENTS.md, ranked by severity with file:line."
   ```
 
   Name the base branch the PR targets. For a stack, review each PR against the
@@ -72,7 +72,7 @@ CODEX="$(ls -d ~/.claude/plugins/cache/openai-codex/codex/*/ | sort -V | tail -1
   and an implementer disagree). Use a `task` at `xhigh` with a brief that asks
   the model to try to break the change, and a focus line such as "focus: session
   close and replacement races". The built-in `adversarial-review` and `review`
-  commands accept `--model gpt-6.1-sol` but not `--effort`, so they run below
+  commands accept `--model gpt-6.2-sol` but not `--effort`, so they run below
   `xhigh`. Use them only for a quick look at a one- or two-file diff.
 - **Read the result** with `node "$CODEX" status <job-id>` and
   `node "$CODEX" result <job-id>`. A background job does not notify Claude
@@ -92,7 +92,7 @@ CODEX="$(ls -d ~/.claude/plugins/cache/openai-codex/codex/*/ | sort -V | tail -1
 The companion keeps one long-running broker (and its own `codex app-server`)
 per workspace, under `~/.claude/plugins/data/codex-openai-codex/state/<slug>-<hash>/broker.json`.
 A broker started before a Codex CLI update keeps speaking the old version, so a
-newer model such as `gpt-6.1-sol` fails with "not supported when using Codex
+newer model such as `gpt-6.2-sol` fails with "not supported when using Codex
 with a ChatGPT account" even though `codex app-server` lists it. Ask that
 workspace's broker to shut down through its own socket; the next `task` starts
 a fresh one:
@@ -112,13 +112,13 @@ Fable is the advisor on the sidelines. Call it when:
 - two honest attempts at a bug or a failing test have not landed;
 - a design has two plausible shapes and picking wrong would be costly to undo;
 - a race, a compaction or a lifecycle edge does not have a clear owner;
-- a review finding from 6.1 Sol conflicts with the orchestrator's read.
+- a review finding from 6.2 Sol conflicts with the orchestrator's read.
 
 Spawn `Agent` with `model: "fable"`, a short brief (the symptom, what was tried,
 the two or three candidate answers), and ask for a verdict and the reasoning,
 not for a rewrite. Fable and Opus share the Claude window, so keep at most one
 Fable consult running and never use Fable for routine implementation. If Fable
-is out of quota, 6.1 Sol at `xhigh` is the fallback advisor.
+is out of quota, 6.2 Sol at `xhigh` is the fallback advisor.
 
 ### How to brief a specialist
 

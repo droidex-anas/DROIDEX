@@ -12,7 +12,7 @@
 
 **References:** `/Users/anas/Documents/droid-control/.worktrees/droidex-canvas/reports/design-system-reference/` f001–f011 and `bug-screenshot.png`. Low-fidelity layouts: `reports/design-system-spec/` (git-ignored).
 
-**Execution:** An integration branch `canvas/ds-documents` cut from `origin/main` when work starts. Every slice below is one branch and one pull request into it, reviewed by GPT-6.1 Sol at `xhigh` (CLAUDE.md) before merge. The integration branch goes to `main` only after slice 3a. Up to three Opus threads run at once; the lanes are drawn so that concurrent slices own disjoint files, and the few shared dispatch points are named. Checkboxes are ticked only when the work is done and verified.
+**Execution:** An integration branch `canvas/ds-documents` cut from `origin/main` when work starts. Every slice below is one branch and one pull request into it, reviewed by GPT-6.2 Sol at `xhigh` (CLAUDE.md) before merge. The integration branch goes to `main` only after slice 3a. Up to three Opus threads run at once; the lanes are drawn so that concurrent slices own disjoint files, and the few shared dispatch points are named. Checkboxes are ticked only when the work is done and verified.
 
 ## Global constraints
 
@@ -36,7 +36,7 @@ The owner settled the spec's open questions on 2026-10-31 (spec, Decisions):
 
 ## Slices, lanes and integration order
 
-Sizes are changed lines including tests: **S** under 300, **M** 300–800, **L** 800–1500. Writers default to Opus, as the lead asked; the sidecar-only slices (1a, 2c) are the ones to hand to GPT-6.1 Sol (`task --write --effort high`) if Claude usage runs short.
+Sizes are changed lines including tests: **S** under 300, **M** 300–800, **L** 800–1500. Writers default to Opus, as the lead asked; the sidecar-only slices (1a, 2c) are the ones to hand to GPT-6.2 Sol (`task --write --effort high`) if Claude usage runs short.
 
 | Slice | Lane | Size | Starts after | Owns (new files in **bold**) |
 | --- | --- | --- | --- | --- |
