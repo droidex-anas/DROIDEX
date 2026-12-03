@@ -260,6 +260,18 @@ test('discoverWorkspaceScopes loads Git ownership and reports an empty Git resul
     complete: false,
     scopes: [{ cwd: '/repo/app', executionCwds: ['/repo/app'] }],
   });
+
+  assert.deepEqual(
+    await discoverWorkspaceScopes(
+      ['/var/plain-folder'],
+      async () => [],
+      async () => '/private/var/plain-folder',
+    ),
+    {
+      complete: false,
+      scopes: [{ cwd: '/private/var/plain-folder', executionCwds: ['/private/var/plain-folder'] }],
+    },
+  );
 });
 
 test('revealing folders accumulates their execution cwds and repeats change nothing', () => {

@@ -15,6 +15,8 @@ const worktree = (path: string, isMain = true): GitWorktree => ({
   isCurrent: false,
 });
 
+const identityCanonicalize = async (cwd: string) => cwd;
+
 const RETRY_MS = 1_000;
 // Far enough past RETRY_MS that any would-be retry has fired several times over.
 const WELL_PAST_RETRY_MS = 10 * RETRY_MS;
@@ -36,6 +38,7 @@ test('an incomplete discovery keeps retrying without depending on snapshot churn
     key: JSON.stringify(['/repo/app', '/plain/folder']),
     startDelayMs: null,
     retryDelayMs: RETRY_MS,
+    canonicalizeCwd: identityCanonicalize,
     loadWorktrees: (cwd) => {
       loads += 1;
       // The plain folder never reports worktrees, so discovery stays
@@ -81,6 +84,7 @@ test('a rejected discovery pass re-arms the retry loop instead of ending it', as
     key: JSON.stringify(['/repo/app']),
     startDelayMs: null,
     retryDelayMs: RETRY_MS,
+    canonicalizeCwd: identityCanonicalize,
     loadWorktrees: () => {
       loads += 1;
       return loads < 3
@@ -112,6 +116,7 @@ test('a complete discovery publishes once and stops', async (t) => {
     key: JSON.stringify(['/repo/app']),
     startDelayMs: null,
     retryDelayMs: RETRY_MS,
+    canonicalizeCwd: identityCanonicalize,
     loadWorktrees: () => Promise.resolve([worktree('/repo/app')]),
     publish: (snapshot) => published.push(snapshot),
     onCanonicalCwds: () => assert.fail('canonical cwds did not change'),
@@ -139,6 +144,7 @@ test('a canonical key change hands off instead of retrying under the stale key',
     key: JSON.stringify(['/repo/app/.worktrees/feature', '/plain/folder']),
     startDelayMs: null,
     retryDelayMs: RETRY_MS,
+    canonicalizeCwd: identityCanonicalize,
     // Incomplete AND non-canonical: the linked worktree resolves to the main
     // repository while the plain folder reports nothing, so the loop must hand
     // off via onCanonicalCwds rather than keep polling under the stale key.
@@ -174,6 +180,8 @@ test('cancel stops the loop and drops an in-flight pass that later resolves or r
       key: JSON.stringify(['/repo/app']),
       startDelayMs: null,
       retryDelayMs: RETRY_MS,
+      canonicalizeCwd: identityCanonicalize,
+      canonicalizeCwd: identityCanonicalize,
       loadWorktrees: () => {
         loads += 1;
         return new Promise((resolve, reject) => {

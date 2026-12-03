@@ -2,7 +2,7 @@ const { app, dialog, session, shell } = require('electron');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const files = require('./files.cjs');
-const { canonicalDirectory } = require('./filesPathSecurity.cjs');
+const { canonicalDirectory, canonicalPath } = require('./filesPathSecurity.cjs');
 const attachments = require('./attachments.cjs');
 const imageSave = require('./imageSave.cjs');
 const localImages = require('./localImages.cjs');
@@ -17,6 +17,9 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
     const selected = result.canceled ? null : (result.filePaths[0] ?? null);
     if (selected) await filesRootAccess.authorize(selected);
     return selected;
+  });
+  desktopIpc.handle('canonical-path', ({ path: target }) => {
+    return canonicalPath(expandHome(target));
   });
   // A Remote browser has no folder dialog for the laptop; it browses with this.
   desktopIpc.handle('list-directories', async ({ path: dir }) => {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { canonicalPath } from '../lib/desktop';
 import { getGitWorktrees } from '../lib/git';
 import { stable } from '../lib/stable';
 import {
@@ -22,6 +23,7 @@ export interface WorkspaceDiscoveryLoopOptions {
   startDelayMs: number | null;
   retryDelayMs: number;
   loadWorktrees: (cwd: string) => Promise<GitWorktree[]>;
+  canonicalizeCwd: (cwd: string) => Promise<string>;
   publish: (snapshot: WorkspaceDiscoverySnapshot) => void;
   onCanonicalCwds: (cwds: string[]) => void;
 }
@@ -47,7 +49,11 @@ export function startWorkspaceDiscovery(options: WorkspaceDiscoveryLoopOptions):
 
   const discover = () => {
     retryTimer = undefined;
-    void discoverWorkspaceScopes(options.workspaceCwds, options.loadWorktrees).then(
+    void discoverWorkspaceScopes(
+      options.workspaceCwds,
+      options.loadWorktrees,
+      options.canonicalizeCwd,
+    ).then(
       (result) => {
         if (cancelled) return;
         const canonicalCwds = result.scopes.map((scope) => scope.cwd);
@@ -106,6 +112,7 @@ export function useWorkspaceScopes(
       startDelayMs: ready ? EMPTY_DISCOVERY_RETRY_MS : null,
       retryDelayMs: EMPTY_DISCOVERY_RETRY_MS,
       loadWorktrees: getGitWorktrees,
+      canonicalizeCwd: canonicalPath,
       // `stable` keeps the previous snapshot's identity when a retry returns
       // the same data, so downstream memo/effect deps (sidebar grouping, the
       // sessions.list refresh in App) do not churn every retry.
