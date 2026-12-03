@@ -96,6 +96,7 @@ function createDiagnostics(options) {
       return { enabled: true };
     }
 
+    const disableGeneration = consentGeneration;
     const initializedClient = isInitialized ? sentryClient() : null;
     isInitialized = false;
     if (initializedClient && typeof initializedClient.close === 'function') {
@@ -105,11 +106,15 @@ function createDiagnostics(options) {
         options.logError?.('Sentry shutdown failed', error);
       }
     }
-    identityPromise = null;
-    try {
-      await fileSystem.unlink(identityFilePath());
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw error;
+    // A re-enable inside the close window owns the identity now; the stale
+    // disable must not clobber its cache or delete its file.
+    if (disableGeneration === consentGeneration) {
+      identityPromise = null;
+      try {
+        await fileSystem.unlink(identityFilePath());
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error;
+      }
     }
     return { enabled: false };
   }

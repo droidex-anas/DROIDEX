@@ -167,6 +167,53 @@ test('automatic diagnostics default on and disabling closes Sentry and resets lo
   );
 });
 
+test('a re-enable inside the disable close window keeps the fresh identity', async () => {
+  const removed = [];
+  let initializationCount = 0;
+  let enteredClose;
+  const closeEntered = new Promise((resolve) => {
+    enteredClose = resolve;
+  });
+  let releaseClose;
+  const closeGate = new Promise((resolve) => {
+    releaseClose = resolve;
+  });
+  const diagnostics = createDiagnostics(
+    diagnosticsOptions(
+      {
+        init: () => {
+          initializationCount += 1;
+        },
+        close: async () => {
+          enteredClose();
+          await closeGate;
+        },
+      },
+      {
+        fs: {
+          ...identityFs,
+          unlink: async (filePath) => removed.push(filePath),
+        },
+      },
+    ),
+  );
+
+  assert.equal(await diagnostics.initialize(), true);
+  const disabling = diagnostics.setAutomaticDiagnosticsEnabled(false);
+  await closeEntered;
+  // The re-enable does not wait on the close: it initializes and loads the
+  // fresh identity while the stale disable is still inside the close window.
+  assert.deepEqual(await diagnostics.setAutomaticDiagnosticsEnabled(true), { enabled: true });
+  assert.equal(initializationCount, 2);
+  releaseClose();
+  assert.deepEqual(await disabling, { enabled: false });
+  assert.deepEqual(
+    removed,
+    [],
+    'the stale disable must not delete the identity the re-enable just created',
+  );
+});
+
 test('manual feedback uses a report-scoped identity while automatic diagnostics are disabled', async () => {
   const writes = [];
   const diagnostics = createDiagnostics(
