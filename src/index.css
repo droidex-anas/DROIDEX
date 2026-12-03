@@ -1334,18 +1334,18 @@
     border-left-color: var(--diff-del-fg);
   }
 
-  .review-diff-gutter {
-    background: var(--diff-gutter);
-  }
-
   /* Plain diffs generate their unselectable line numbers and signs instead of
      mounting three extra spans per row; reviewable diffs keep real elements
-     because the annotate control overlays the gutter. Generated content is not
-     selectable in Chromium, so no extra selection rule is needed there. */
+     because the annotate control overlays the gutter. Both forms share one
+     width rule: compact for ordinary files, uniformly wider when the diff's
+     largest line number needs more digits. */
+  .review-diff-gutter,
   .review-diff-row[data-old-line]::before,
   .review-diff-row[data-old-line]::after,
   .review-split-cell[data-line-number]::before {
-    flex: 0 0 40px;
+    flex-grow: 0;
+    flex-shrink: 0;
+    flex-basis: max(40px, calc(var(--review-diff-gutter-content, 0ch) + 12px));
     min-width: 0;
     padding: 0 6px;
     background: var(--diff-gutter);
@@ -1509,8 +1509,9 @@
     }
 
     /* Narrow panes wrap instead of scrolling, so the rows are viewport-width
-       again and an intrinsic width would only defeat the wrapping. */
-    .review-diff-content {
+       again and an intrinsic width would only defeat the wrapping. Only code
+       that can wrap gives up its width; inline hunks stay scrollable. */
+    .review-diff-content:has(.review-diff-code) {
       width: auto;
     }
 
@@ -1523,7 +1524,7 @@
     .review-diff-row[data-old-line]::before,
     .review-diff-row[data-old-line]::after,
     .review-split-cell[data-line-number]::before {
-      flex-basis: 2rem;
+      flex-basis: max(2rem, calc(var(--review-diff-gutter-content, 0ch) + 8px));
       padding: 0 4px;
     }
 

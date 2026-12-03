@@ -61,11 +61,7 @@ const CHUNKS_PER_FRAME = 2;
 const EST_ROW_PX = 18;
 
 function Gutter({ value }: { value: number | null }) {
-  return (
-    <span className="review-diff-gutter w-10 shrink-0 select-none px-1.5 text-right text-muted/60">
-      {value ?? ''}
-    </span>
-  );
+  return <span className="review-diff-gutter select-none">{value ?? ''}</span>;
 }
 
 function rowClass(type: DiffLine['type']): string {
@@ -400,10 +396,18 @@ export function DiffBody({
 
   // Every diff line becomes several DOM nodes, so a huge diff (generated file,
   // lockfile) would freeze the renderer; cap what we mount and say so.
-  const { hunks, hiddenLines } = useMemo(() => {
+  const { hunks, hiddenLines, maxLineNumber } = useMemo(() => {
     let total = 0;
-    for (const hunk of parsed.hunks) total += hunk.lines.length;
-    if (total <= MAX_RENDERED_LINES) return { hunks: parsed.hunks, hiddenLines: 0 };
+    let maxLineNumber = 0;
+    for (const hunk of parsed.hunks) {
+      total += hunk.lines.length;
+      for (const line of hunk.lines) {
+        maxLineNumber = Math.max(maxLineNumber, line.oldLine ?? 0, line.newLine ?? 0);
+      }
+    }
+    if (total <= MAX_RENDERED_LINES) {
+      return { hunks: parsed.hunks, hiddenLines: 0, maxLineNumber };
+    }
     let budget = MAX_RENDERED_LINES;
     const capped: typeof parsed.hunks = [];
     for (const hunk of parsed.hunks) {
@@ -418,7 +422,7 @@ export function DiffBody({
       );
       budget -= hunk.lines.length;
     }
-    return { hunks: capped, hiddenLines: total - MAX_RENDERED_LINES };
+    return { hunks: capped, hiddenLines: total - MAX_RENDERED_LINES, maxLineNumber };
   }, [parsed]);
 
   // Pairing rows for split view is O(lines); memoize per hunk so polling-driven
@@ -474,12 +478,21 @@ export function DiffBody({
     return <div className="p-4 text-body text-muted">No textual changes</div>;
   }
 
+  // Four digits fit the compact gutter. Larger files size every gutter from
+  // the same digit count, so long numbers fit without ragged per-row widths.
+  const gutterDigits = String(maxLineNumber).length;
+  const gutterStyle =
+    gutterDigits > 4
+      ? ({ '--review-diff-gutter-content': `${String(gutterDigits)}ch` } as CSSProperties)
+      : undefined;
+
   return (
     // Wrapped rows already fit the viewport; only the scrolling mode needs the
     // widest-line width that keeps row backgrounds full-width.
     <div
       ref={rootRef}
       className={`font-mono text-code ${wrap ? '' : 'review-diff-content'}`}
+      style={gutterStyle}
       onFocus={(event) => {
         if (event.target.hasAttribute('data-diff-annotate')) {
           moveAnnotateTabStop(event.currentTarget, event.target);
