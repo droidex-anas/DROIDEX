@@ -106,6 +106,7 @@ async function openSidebar(page: Page, loseInitialResponse: boolean) {
 test('a lost initial list is restored after a live-only generation reset', async ({ page }) => {
   const sidebar = await openSidebar(page, true);
   await expect.poll(sidebar.connections).toBe(2);
+  await expect.poll(() => sidebar.lists.length).toBe(2);
   await expect(sidebar.history).toBeVisible();
   expect(sidebar.lists).toHaveLength(2);
   expect(sidebar.lists[1]).toEqual(sidebar.lists[0]);

@@ -6,8 +6,10 @@ import {
   detectPureTranscriptPrepend,
   nextTranscriptMutation,
   observeTranscriptMutationChanges,
+  primaryStreamingTextEvent,
   type TranscriptMutation,
 } from './transcriptMutation';
+import { textEvent } from '../test/textEvent';
 
 const reference = (id: string) => ({ id });
 
@@ -89,6 +91,51 @@ test('aggregation combines a contiguous append chain from the batch boundary', (
   assert.equal(aggregateTranscriptMutations(13, []), undefined);
 });
 
+test('aggregation preserves primary text provenance across worker-only records', () => {
+  const primary = {
+    ...mutation('append', 11, 5, 2),
+    primaryTextChangedIndex: 4,
+  };
+  const workerOnly = mutation('append', 12, 5, 1);
+
+  const aggregate = aggregateTranscriptMutations(10, [primary, workerOnly]);
+
+  assert.equal(aggregate?.kind, 'append');
+  assert.equal(aggregate?.firstChangedIndex, 1);
+  assert.equal(aggregate?.primaryTextChangedIndex, 4);
+});
+
+test('primary streaming text requires append provenance for a primary row', () => {
+  const events = [
+    textEvent('worker-row', {
+      role: 'worker',
+      sourceSessionId: 'child-a',
+      author: undefined,
+    }),
+    textEvent('primary-row', { author: undefined }),
+  ];
+  const workerOnly = mutation('append', 2, 2, 0);
+  const reset = mutation('reset', 3, 2, 0);
+  const prepend: TranscriptMutation = {
+    revision: 4,
+    baseRevision: 3,
+    kind: 'prepend',
+    previousLength: 2,
+    firstChangedIndex: 0,
+    insertedCount: 1,
+  };
+
+  assert.equal(primaryStreamingTextEvent(events, workerOnly, true), undefined);
+  assert.equal(primaryStreamingTextEvent(events, reset, true), undefined);
+  assert.equal(primaryStreamingTextEvent(events, prepend, true), undefined);
+
+  const primaryAppend = {
+    ...workerOnly,
+    primaryTextChangedIndex: 1,
+  };
+  assert.equal(primaryStreamingTextEvent(events, primaryAppend, true), events[1]);
+});
+
 test('aggregation conservatively resets for an explicit reset or revision gap', () => {
   const explicitReset: TranscriptMutation[] = [
     mutation('append', 5, 8, 8),
@@ -117,6 +164,14 @@ test('aggregation conservatively resets for an explicit reset or revision gap', 
 });
 
 test('mutation helpers reject invalid transcript indices', () => {
+  assert.doesNotThrow(() =>
+    nextTranscriptMutation(undefined, {
+      kind: 'append',
+      previousLength: 0,
+      firstChangedIndex: 0,
+      primaryTextChangedIndex: 1,
+    }),
+  );
   assert.throws(
     () =>
       nextTranscriptMutation(undefined, {

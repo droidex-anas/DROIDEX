@@ -63,6 +63,14 @@ const EMPTY_STREAMING_DOCUMENT: StreamingDocument = {
   pendingKind: 'empty',
 };
 
+// Link and footnote definitions are document-scoped: one in a later block can
+// change the parse of a block that was already frozen. Every definition closes
+// its label with `]:`; matching that anywhere is deliberately broad rather than
+// a markdown parser, and false positives only choose the canonical parse.
+export function mayHaveMarkdownReferenceDefinitions(source: string): boolean {
+  return source.includes(']:');
+}
+
 export function completedSourceOf(document: StreamingDocument): string {
   let source = '';
   for (const block of document.completedBlocks) source += block.source;

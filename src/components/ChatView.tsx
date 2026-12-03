@@ -13,6 +13,7 @@ import { openReviewAt, type OpenReviewFileHandler } from '../lib/reviewFocus';
 import type { FileChange } from '../lib/diff';
 import type { SessionRestore } from '../hooks/storeChildSession';
 import { useSessionLive } from '../hooks/useSessionLive';
+import { primaryStreamingTextEvent } from '../lib/transcriptMutation';
 import { sessionAttention } from '../lib/sessionAttention';
 import { AnimatePresence, motion } from 'framer-motion';
 import { MessageFeed } from './MessageFeed';
@@ -458,6 +459,11 @@ export default function ChatView({
     },
   });
   const transcript = projection.visibleTranscript;
+  const streamingTextEvent = primaryStreamingTextEvent(
+    allTranscript,
+    state.transcriptMutation,
+    live,
+  );
   const approvalFolds = useMemo(
     () => foldApprovalRuns(projection.feedItems, projection.rebuiltFromFeedItemIndex),
     [projection.feedItems, projection.rebuiltFromFeedItemIndex],
@@ -642,6 +648,7 @@ export default function ChatView({
             updateKind={feedUpdateKind}
             rebuiltFromItemIndex={rebuiltFromFeedItemIndex}
             pending={live}
+            streamingTextEvent={streamingTextEvent}
             {...(cwd !== undefined ? { cwd } : {})}
             onOpenDiff={openDiff}
             onOpenReviewFile={openReviewFile}

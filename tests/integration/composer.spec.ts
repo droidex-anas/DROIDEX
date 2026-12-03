@@ -55,6 +55,7 @@ test('the plus button offers plugins and Visualize joins the prompt as a selecti
   // One Backspace at the start of an empty draft takes the whole selection off.
   await page.getByTitle('Add files or a plugin').click();
   await menu.getByText('Visualize', { exact: true }).click();
+  await expect(removeChip).toBeVisible();
   await composer.fill('');
   await composer.click();
   await composer.press('Backspace');

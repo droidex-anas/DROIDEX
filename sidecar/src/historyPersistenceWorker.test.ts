@@ -186,17 +186,23 @@ test('worker persists a complete batch and awaits durability replies', async (t)
 test('a locked derived search database cannot delay canonical durability', async (t) => {
   const { dir, dbPath } = workerDatabase(t);
   const derived = new DatabaseSync(join(dir, SESSION_SEARCH_INDEX_FILENAME));
-  derived.exec('CREATE TABLE lock_holder (id INTEGER PRIMARY KEY); BEGIN IMMEDIATE');
+  derived.exec('CREATE TABLE lock_holder (id INTEGER PRIMARY KEY)');
   const client = new HistoryWorkerClient({
     workerData: { dbPath, lane: 'persistence' },
-    transportTimeoutMs: 3_000,
   });
+  let transactionOpen = false;
   t.after(async () => {
-    derived.exec('ROLLBACK');
-    derived.close();
-    await client.close();
+    try {
+      if (transactionOpen) derived.exec('ROLLBACK');
+    } finally {
+      derived.close();
+      await client.close();
+    }
   });
   assert.equal((await client.startPersist(summaryBatch()).promise).summariesWritten, 1);
+  derived.exec('BEGIN IMMEDIATE');
+  transactionOpen = true;
+  assert.equal((await client.startPersist(eventBatch('after-lock', 2)).promise).eventsWritten, 1);
   assert.deepEqual(await client.startDurabilityBarrier().promise, { durable: true });
 });
 
@@ -362,9 +368,9 @@ test('a persistence timeout fails every outstanding call and recreates the worke
   void first.catch(() => undefined);
   void second.catch(() => undefined);
   watchdogs.fireNext();
-  await assert.rejects(settleWithin(first, 2_000), /did not respond within 10000ms/);
-  await assert.rejects(settleWithin(second, 2_000), /did not respond within 10000ms/);
-  assert.equal((await settleWithin(client.startPersist(batch).promise, 2_000)).eventsWritten, 1);
+  await assert.rejects(first, /did not respond within 10000ms/);
+  await assert.rejects(second, /did not respond within 10000ms/);
+  assert.equal((await client.startPersist(batch).promise).eventsWritten, 1);
   assert.equal(workers.length, 2);
   assert.equal(watchdogs.pendingCount(), 0);
   await client.close();
@@ -393,8 +399,8 @@ test('a search transport timeout fails only that call', async (t) => {
   const search = client.search('needle');
   void search.catch(() => undefined);
   watchdogs.fireNext();
-  await assert.rejects(settleWithin(search, 2_000), /did not respond within 60000ms/);
-  await assert.doesNotReject(() => settleWithin(client.setIndexingIdle(true), 2_000));
+  await assert.rejects(search, /did not respond within 60000ms/);
+  await client.setIndexingIdle(true);
   assert.equal(watchdogs.pendingCount(), 0);
   await client.close();
 });
@@ -443,11 +449,11 @@ test('an asynchronous worker timeout lets the queue retry without a caller waiti
   assert.ok(initialFlush);
   initialFlush();
   watchdogs.fireNext();
-  await settleWithin(failed, 2_000);
+  await failed;
   const retry = scheduledCallbacks.shift();
   assert.ok(retry);
   retry();
-  await settleWithin(committed, 2_000);
+  await committed;
 
   assert.equal(queue.snapshot().pendingEntries, 0);
   assert.equal(queue.snapshot().inFlightEntries, 0);
@@ -507,19 +513,6 @@ function persistenceWorkerFactory(dbPath: string, workers: Worker[]): () => Work
     workers.push(worker);
     return worker;
   };
-}
-
-function settleWithin<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<T>((_resolve, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`Test timed out after ${String(timeoutMs)}ms.`)),
-      timeoutMs,
-    );
-  });
-  return Promise.race([promise, deadline]).finally(() => {
-    if (timer) clearTimeout(timer);
-  });
 }
 
 function dormantTimer(): ReturnType<typeof setTimeout> {

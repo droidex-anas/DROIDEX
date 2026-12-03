@@ -157,3 +157,46 @@ test('pending fence rendering honors building, cut-off, and generated-content fl
   );
   assert.match(settled(source + '\n```'), />Starting interactive app</);
 });
+
+test('reference definitions nested in containers match the canonical parse while streaming', () => {
+  for (const source of [
+    'See [the docs][docs].\n\n> [docs]: https://example.com/docs',
+    'See [the docs][docs].\n\n- [docs]: https://example.com/docs',
+    'Check the note.[^1]\n\n> [^1]: The footnote text.',
+    'Check the note.[^1]\n\n- [^1]: The footnote text.',
+  ]) {
+    assert.equal(
+      markupWithoutInterTagSpace(streaming(source)),
+      markupWithoutInterTagSpace(canonical(source)),
+    );
+  }
+});
+
+test('reference links and footnotes defined in later blocks match the canonical parse while streaming', () => {
+  const source = [
+    'See [the docs][docs] and check the note.[^1]',
+    '',
+    '[docs]: https://example.com/docs',
+    '[^1]: The footnote text.',
+  ].join('\n');
+  for (const chunkSize of [1, 17, source.length]) {
+    for (let end = chunkSize; end < source.length; end += chunkSize) {
+      const shown = source.slice(0, end);
+      assert.equal(
+        markupWithoutInterTagSpace(streaming(shown)),
+        markupWithoutInterTagSpace(canonical(shown)),
+        `chunked prefix ending at ${String(end)}`,
+      );
+    }
+    assert.equal(
+      markupWithoutInterTagSpace(streaming(source)),
+      markupWithoutInterTagSpace(canonical(source)),
+      `complete source in chunks of ${String(chunkSize)}`,
+    );
+    assert.equal(
+      markupWithoutInterTagSpace(settled(source)),
+      markupWithoutInterTagSpace(canonical(source)),
+      `settled source in chunks of ${String(chunkSize)}`,
+    );
+  }
+});

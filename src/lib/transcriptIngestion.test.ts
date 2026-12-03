@@ -104,6 +104,7 @@ test('ingestion preserves literal text-delta dedupe and retained identity semant
     kind: 'append',
     previousLength: 1,
     firstChangedIndex: 0,
+    primaryTextChangedIndex: 0,
   });
   assert.deepEqual(result.events, [
     {
@@ -113,6 +114,43 @@ test('ingestion preserves literal text-delta dedupe and retained identity semant
     },
   ]);
   assert.equal(result.estimatedCost, estimateTranscriptCost(result.events));
+});
+
+test('primary text provenance is not masked by an earlier worker mutation', () => {
+  const retained = [
+    transcriptEvent('worker-start', {
+      author: undefined,
+      role: 'worker',
+      sourceSessionId: 'child-a',
+      text: 'worker ',
+      textUpdate: { messageId: 'worker-message', kind: 'delta' },
+    }),
+    transcriptEvent('primary-start', {
+      author: undefined,
+      text: 'primary ',
+      textUpdate: { messageId: 'primary-message', kind: 'delta' },
+    }),
+  ];
+  const result = ingestTranscriptEvents(retained, estimateTranscriptCost(retained), [
+    transcriptEvent('worker-delta', {
+      author: undefined,
+      role: 'worker',
+      sourceSessionId: 'child-a',
+      text: 'w',
+      textUpdate: { messageId: 'worker-message', kind: 'delta' },
+      ts: 2,
+    }),
+    transcriptEvent('primary-delta', {
+      author: undefined,
+      text: 'p',
+      textUpdate: { messageId: 'primary-message', kind: 'delta' },
+      ts: 3,
+    }),
+  ]);
+
+  assert.equal(result.change?.firstChangedIndex, 0);
+  assert.equal(result.change?.primaryTextChangedIndex, 1);
+  assert.equal(result.events[1]?.text, 'primary p');
 });
 
 test('ingestion reports the first changed index and leaves duplicate-only runs untouched', () => {

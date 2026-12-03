@@ -205,8 +205,8 @@ async function bootMain(options = {}) {
     );
     const remoteAccess = require('./remoteAccess.cjs');
     const createRemoteAccess = remoteAccess.createRemoteAccess;
-    remoteAccess.createRemoteAccess = (settings) =>
-      createRemoteAccess({
+    remoteAccess.createRemoteAccess = (settings) => {
+      const access = createRemoteAccess({
         ...settings,
         hostModule,
         changed(state) {
@@ -214,6 +214,14 @@ async function bootMain(options = {}) {
           options.remotePairing.delivered = true;
         },
       });
+      const resume = access.resume;
+      access.resume = () => {
+        const promise = resume.call(access);
+        options.remotePairing.resumePromise = promise;
+        return promise;
+      };
+      return access;
+    };
   }
   // Owned here rather than in `observeMain`: a startup check holds its `setProxy`.
   const guest = options.guestSession ?? createGuestSessionStub();
@@ -266,7 +274,9 @@ async function checkRemotePairingStartupOrder() {
   assert.equal(booted.windows.length, 0);
 
   booted.electron.app.emit('activate');
-  await settle(() => remotePairing.delivered, 'pairing from the resumed remote host');
+  assert.ok(remotePairing.resumePromise, 'activate did not resume the remote host');
+  await remotePairing.resumePromise;
+  assert.equal(remotePairing.delivered, true);
   assert.equal(
     booted.windows.length,
     0,

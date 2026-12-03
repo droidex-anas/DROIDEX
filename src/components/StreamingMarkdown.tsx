@@ -12,6 +12,7 @@ import {
 } from './Markdown';
 import { CodeCard } from './MarkdownCode';
 import {
+  mayHaveMarkdownReferenceDefinitions,
   ingestStreamingMarkdown,
   pendingFenceBody,
   type StreamingBlock,
@@ -153,10 +154,11 @@ function StreamingMarkdownImpl({
   };
   const streamedOnThisMount = useRef(live);
   if (live) streamedOnThisMount.current = true;
-  // Historical rows share one cached output tree per unique text. A row that
-  // streamed on this mount keeps its frozen block instances so
-  // mermaid/images/apps do not remount on settle.
-  if (!live && !streamedOnThisMount.current) {
+  // Definitions are document-scoped, so text containing one needs the canonical
+  // parse. Otherwise the incremental blocks are already the same parse; keeping
+  // them after settlement preserves mounted apps, diagrams, and images. Rows
+  // first mounted settled still use the canonical output cache.
+  if (mayHaveMarkdownReferenceDefinitions(source) || (!live && !streamedOnThisMount.current)) {
     return (
       <Markdown specMode={specMode} {...flags}>
         {source}
