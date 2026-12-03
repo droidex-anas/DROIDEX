@@ -250,7 +250,15 @@ test('a refresh that settles after the workspace moves cannot replace its files'
     window.filesDisk['/repo'][''] = { 'stale.md': 'file' };
     window.filesHeld.push('/repo:');
   });
+  const repoListings = await page.evaluate(
+    () => window.filesListCalls.filter((call) => call === '/repo:').length,
+  );
   await refresh(page);
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.filesListCalls.filter((call) => call === '/repo:').length),
+    )
+    .toBe(repoListings + 1);
   emit({
     type: 'session.updated',
     session: sessionSummary('repo-chat', { cwd: '/other', updatedAt: 9 }),

@@ -1,16 +1,36 @@
+import net from 'node:net';
 import { defineConfig, devices } from '@playwright/test';
+
+async function freePort(): Promise<number> {
+  return await new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close((error) => {
+        if (error) reject(error);
+        else if (address && typeof address === 'object') resolve(address.port);
+        else reject(new Error('Could not allocate an integration test port.'));
+      });
+    });
+  });
+}
+
+const port = process.env.DROIDEX_INTEGRATION_PORT ?? String(await freePort());
+process.env.DROIDEX_INTEGRATION_PORT = port;
+const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: './tests/integration',
   reporter: [['html', { open: 'never' }], ['list']],
   use: {
-    baseURL: 'http://127.0.0.1:1420',
+    baseURL,
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1',
-    url: 'http://127.0.0.1:1420',
-    reuseExistingServer: !process.env.CI,
+    command: `npm run preview -- --host 127.0.0.1 --port ${port} --strictPort`,
+    url: baseURL,
+    reuseExistingServer: false,
     timeout: 120_000,
   },
   projects: [

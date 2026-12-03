@@ -9,6 +9,7 @@ declare global {
     filesDisk: Disk;
     filesFailing: string[];
     filesHeld: string[];
+    filesListCalls: string[];
     releaseFiles: () => Promise<void>;
     installFiles: () => void;
   }
@@ -23,6 +24,7 @@ export async function openFiles(page: Page, disk: Disk) {
     window.filesDisk = initialDisk;
     window.filesFailing = [];
     window.filesHeld = [];
+    window.filesListCalls = [];
     const parked: (() => void)[] = [];
     const listings: Promise<unknown>[] = [];
     window.releaseFiles = async () => {
@@ -63,6 +65,7 @@ export async function openFiles(page: Page, disk: Disk) {
         return root;
       },
       filesList: (root: string, relative: string) => {
+        window.filesListCalls.push(`${root}:${relative}`);
         const listing = list(root, relative);
         listings.push(listing);
         return listing;
