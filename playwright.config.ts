@@ -17,6 +17,9 @@ async function freePort(): Promise<number> {
 }
 
 const port = process.env.DROIDEX_INTEGRATION_PORT ?? String(await freePort());
+if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65_535) {
+  throw new Error('DROIDEX_INTEGRATION_PORT must be an integer TCP port from 1 through 65535.');
+}
 process.env.DROIDEX_INTEGRATION_PORT = port;
 const baseURL = `http://127.0.0.1:${port}`;
 

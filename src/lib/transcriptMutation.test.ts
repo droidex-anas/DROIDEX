@@ -6,8 +6,10 @@ import {
   detectPureTranscriptPrepend,
   nextTranscriptMutation,
   observeTranscriptMutationChanges,
+  primaryStreamingTextEvent,
   type TranscriptMutation,
 } from './transcriptMutation';
+import { textEvent } from '../test/textEvent';
 
 const reference = (id: string) => ({ id });
 
@@ -101,6 +103,37 @@ test('aggregation preserves primary text provenance across worker-only records',
   assert.equal(aggregate?.kind, 'append');
   assert.equal(aggregate?.firstChangedIndex, 1);
   assert.equal(aggregate?.primaryTextChangedIndex, 4);
+});
+
+test('primary streaming text requires append provenance for a primary row', () => {
+  const events = [
+    textEvent('worker-row', {
+      role: 'worker',
+      sourceSessionId: 'child-a',
+      author: undefined,
+    }),
+    textEvent('primary-row', { author: undefined }),
+  ];
+  const workerOnly = mutation('append', 2, 2, 0);
+  const reset = mutation('reset', 3, 2, 0);
+  const prepend: TranscriptMutation = {
+    revision: 4,
+    baseRevision: 3,
+    kind: 'prepend',
+    previousLength: 2,
+    firstChangedIndex: 0,
+    insertedCount: 1,
+  };
+
+  assert.equal(primaryStreamingTextEvent(events, workerOnly, true), undefined);
+  assert.equal(primaryStreamingTextEvent(events, reset, true), undefined);
+  assert.equal(primaryStreamingTextEvent(events, prepend, true), undefined);
+
+  const primaryAppend = {
+    ...workerOnly,
+    primaryTextChangedIndex: 1,
+  };
+  assert.equal(primaryStreamingTextEvent(events, primaryAppend, true), events[1]);
 });
 
 test('aggregation conservatively resets for an explicit reset or revision gap', () => {

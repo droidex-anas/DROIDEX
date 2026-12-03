@@ -3,13 +3,16 @@ import type { TranscriptEvent } from '@droidex/protocol';
 interface TranscriptMutationBase {
   previousLength: number;
   firstChangedIndex: number;
-  // Latest primary assistant text row changed by this mutation, independent of
-  // earlier worker rows that may have changed in the same batch.
-  primaryTextChangedIndex?: number;
 }
 
 export type TranscriptMutationChange =
-  | (TranscriptMutationBase & { kind: 'append' | 'reset' })
+  | (TranscriptMutationBase & {
+      kind: 'append';
+      // Latest primary assistant text row changed by this mutation, independent of
+      // earlier worker rows that may have changed in the same batch.
+      primaryTextChangedIndex?: number;
+    })
+  | (TranscriptMutationBase & { kind: 'reset' })
   | (TranscriptMutationBase & { kind: 'prepend'; insertedCount: number });
 
 export type TranscriptMutation = TranscriptMutationChange & {
@@ -125,10 +128,13 @@ function primaryTextProvenance(
   requiresReset: boolean,
 ): { primaryTextChangedIndex?: number } {
   if (requiresReset) return {};
-  const record = records.findLast((candidate) => candidate.primaryTextChangedIndex !== undefined);
-  return record?.primaryTextChangedIndex === undefined
-    ? {}
-    : { primaryTextChangedIndex: record.primaryTextChangedIndex };
+  let primaryTextChangedIndex: number | undefined;
+  for (const record of records) {
+    if (record.kind === 'append' && record.primaryTextChangedIndex !== undefined) {
+      primaryTextChangedIndex = record.primaryTextChangedIndex;
+    }
+  }
+  return primaryTextChangedIndex === undefined ? {} : { primaryTextChangedIndex };
 }
 
 function mutationBreaksBatchLineage(
@@ -217,7 +223,7 @@ function validateChange(change: TranscriptMutationChange): void {
   if (change.firstChangedIndex > change.previousLength) {
     throw new RangeError('Transcript mutation firstChangedIndex cannot exceed its previousLength.');
   }
-  if (change.primaryTextChangedIndex !== undefined) {
+  if (change.kind === 'append' && change.primaryTextChangedIndex !== undefined) {
     // Unlike firstChangedIndex this can point past previousLength: earlier
     // events in the same append batch may extend the transcript before it.
     validateIndex('primaryTextChangedIndex', change.primaryTextChangedIndex);

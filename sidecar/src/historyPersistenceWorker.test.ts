@@ -190,13 +190,18 @@ test('a locked derived search database cannot delay canonical durability', async
   const client = new HistoryWorkerClient({
     workerData: { dbPath, lane: 'persistence' },
   });
+  let transactionOpen = false;
   t.after(async () => {
-    derived.exec('ROLLBACK');
-    derived.close();
-    await client.close();
+    try {
+      if (transactionOpen) derived.exec('ROLLBACK');
+    } finally {
+      derived.close();
+      await client.close();
+    }
   });
   assert.equal((await client.startPersist(summaryBatch()).promise).summariesWritten, 1);
   derived.exec('BEGIN IMMEDIATE');
+  transactionOpen = true;
   assert.equal((await client.startPersist(eventBatch('after-lock', 2)).promise).eventsWritten, 1);
   assert.deepEqual(await client.startDurabilityBarrier().promise, { durable: true });
 });
