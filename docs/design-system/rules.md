@@ -57,6 +57,8 @@ Leave surfaces that already work without lines alone.
 | Code, terminal | `code` | 12 / 18 mono | 400 | `text` or `text-secondary` |
 | Diff gutters, line numbers | `code-sm` | 11 / 16 mono | 400 | `text-muted` |
 
+Temporary exception: the five size-only `mission-*` aliases preserve legacy Mission Control chrome pixel-for-pixel where its markup relied on browser-normal line height. They are not additional type styles and must not be used outside that existing chrome. They are folded into the thirteen styles during the Mission Control redesign, when the aliases and this exception are removed.
+
 **Never use:**
 
 - sizes 9, 10 (except badges), 11.5, 12.5, 15, 17, 19 or 20px;

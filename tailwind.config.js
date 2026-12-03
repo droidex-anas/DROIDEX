@@ -129,10 +129,10 @@ export default {
           { lineHeight: '1.5', letterSpacing: '0px', fontWeight: '400' },
         ],
         'code-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
-        // Mission chrome's compact roles predate the semantic type styles. They
-        // are size-only so browser-normal line height stays pixel-identical where
-        // the legacy markup did not set one; explicit line-height cases use the
-        // semantic type styles above instead.
+        // Temporary Mission Control density exception, documented in
+        // docs/design-system/rules.md. The aliases are size-only so browser-normal
+        // line height stays pixel-identical where the legacy markup did not set
+        // one; explicit line-height cases use the semantic type styles above.
         'mission-meta': '11px',
         'mission-label': '12px',
         'mission-body': '13px',
