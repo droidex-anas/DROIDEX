@@ -172,9 +172,12 @@ test('pointer drag reorders workspaces', async ({ page }) => {
   await expect.poll(() => workspaceOrder(page)).toEqual(['repo', 'other']);
 
   const grip = page.getByRole('button', { name: 'Move repo workspace' });
+  const targetRow = page.getByText('Beta session', { exact: true });
   await page.getByText('Alpha session', { exact: true }).hover();
+  await expect(grip).toBeVisible();
+  await expect(targetRow).toBeVisible();
   const gripBox = await grip.boundingBox();
-  const target = await page.getByText('Beta session', { exact: true }).boundingBox();
+  const target = await targetRow.boundingBox();
   expect(gripBox).not.toBeNull();
   expect(target).not.toBeNull();
   if (!gripBox || !target) return;

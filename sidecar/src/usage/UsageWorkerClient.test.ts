@@ -73,6 +73,7 @@ test('usage worker ingests structured harness sources into the shared snapshot',
     }),
   );
   const client = new UsageWorkerClient({
+    workerUrl: new URL('../testing/usageWorkerWatcherOnlyLoader.mjs', import.meta.url),
     workerData: {
       databasePath: join(directory, 'usage.sqlite'),
       roots: [],
@@ -162,9 +163,19 @@ async function matchingSnapshot(
   client: UsageWorkerClient,
   matches: (snapshot: UsageWorkerSnapshot) => boolean,
 ): Promise<UsageWorkerSnapshot> {
-  for (;;) {
-    const snapshot = await client.snapshot();
-    if (matches(snapshot)) return snapshot;
-    await new Promise((resolve) => setImmediate(resolve));
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+  }, 60_000);
+  timer.unref();
+  try {
+    for (;;) {
+      if (expired) throw new Error('Usage worker did not reach the expected sync state.');
+      const snapshot = await client.snapshot();
+      if (matches(snapshot)) return snapshot;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  } finally {
+    clearTimeout(timer);
   }
 }
