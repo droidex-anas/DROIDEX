@@ -23,6 +23,7 @@ import { OpenCodeEvents } from './opencodeEvents.js';
 import { startOpenCodeMcp } from './opencodeMcp.js';
 import { OpenCodeCatalog } from './opencodeCatalog.js';
 import { openCodeElicitation, openCodePermission } from './opencodePermissions.js';
+import { isOpenCodeHarnessProcess } from './opencodeHarnessProcesses.js';
 import { consumeOpenCodeForkSeed, readOpenCodeForkSeed } from './opencodeForkSeed.js';
 import { selectValues } from './opencodeModels.js';
 import { openCodePromptContent, type OpenCodePromptContext } from './opencodePrompt.js';
@@ -114,6 +115,10 @@ export class OpenCodeSession implements ProviderSession {
 
   get process() {
     return this.client.process;
+  }
+
+  isHarnessProcess(command: string): 'self' | false {
+    return isOpenCodeHarnessProcess(command);
   }
 
   get isClosed(): boolean {

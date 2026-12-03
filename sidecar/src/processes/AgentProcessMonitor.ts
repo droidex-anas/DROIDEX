@@ -65,7 +65,7 @@ export class AgentProcessMonitor {
   // appSessionId -> recognises the processes its provider runs for itself
   // (stdio MCP servers, harness helpers), which belong to no one the user can
   // act on.
-  private readonly ignoredCommands = new Map<string, (command: string) => boolean>();
+  private readonly ignoredCommands = new Map<string, (command: string) => boolean | 'self'>();
   private readonly current = new Map<string, AgentProcess[]>();
   private readonly published = new Map<string, AgentProcess[]>();
   private readonly descendants = new Map<string, ProcessRecord[]>();
@@ -87,7 +87,7 @@ export class AgentProcessMonitor {
   // The provider spawns stdio MCP servers and its own helpers as its children,
   // so the walk finds them; they are the agent's plumbing, not the session's
   // work, and a row for one would also block idle retirement forever.
-  setIgnoredCommands(appSessionId: string, isIgnored: (command: string) => boolean): void {
+  setIgnoredCommands(appSessionId: string, isIgnored: (command: string) => boolean | 'self'): void {
     this.ignoredCommands.set(appSessionId, isIgnored);
   }
 
@@ -439,8 +439,8 @@ export class AgentProcessMonitor {
     return { computed, sawNew };
   }
 
-  // An ignored process takes its whole subtree with it: an MCP server's own
-  // children are its implementation detail, not the session's work.
+  // An ignored process takes its whole subtree with it, except a 'self' match:
+  // an MCP server's children are implementation detail, not the session's work.
   private withoutIgnored(
     appSessionId: string,
     rows: ProcessRecord[],
@@ -448,9 +448,16 @@ export class AgentProcessMonitor {
   ): ProcessRecord[] {
     const isIgnored = this.ignoredCommands.get(appSessionId);
     if (!isIgnored) return rows;
-    const hidden = new Set(rows.filter((row) => isIgnored(row.command)).map((row) => row.pid));
+    const hidden = new Set<number>();
+    const hiddenTrees = new Set<number>();
+    for (const row of rows) {
+      const ignored = isIgnored(row.command);
+      if (!ignored) continue;
+      hidden.add(row.pid);
+      if (ignored !== 'self') hiddenTrees.add(row.pid);
+    }
     if (hidden.size === 0) return rows;
-    for (const row of descendantsOf(table, hidden)) hidden.add(row.pid);
+    for (const row of descendantsOf(table, hiddenTrees)) hidden.add(row.pid);
     return rows.filter((row) => !hidden.has(row.pid));
   }
 
