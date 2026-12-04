@@ -178,7 +178,6 @@ async function bootMain(options = {}) {
   fs.writeFileSync(sidecarEntry, 'process.stdin.resume();\n');
   // Even a handler that slips past its guard must not reach the real home directory.
   process.env.HOME = root;
-  process.env.PR_TEST_PLAIN_DIR = root;
   process.env.DROIDEX_USER_DATA_DIR = userData;
   process.env.SIDECAR_ENTRY = sidecarEntry;
   delete process.env.SENTRY_DSN;

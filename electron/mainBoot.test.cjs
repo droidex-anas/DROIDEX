@@ -73,13 +73,17 @@ test('the main window guards navigation and requests and tears down with its ren
     fs.writeFileSync(
       path.join(fakeRoot, 'git'),
       `#!/bin/sh
-if [ "$2" = "$PR_TEST_PLAIN_DIR" ] && [ "$3" = "rev-parse" ]; then
-  if [ "$LC_ALL" = "C" ]; then
-    echo "fatal: not a git repository (or any of the parent directories): .git" >&2
-  else
-    echo "fatal: pas un dépôt git" >&2
-  fi
-  exit 128
+if [ "$3" = "rev-parse" ]; then
+  case "\${2##*/}" in
+    droidex-ipc-eval-*)
+      if [ "$LC_ALL" = "C" ]; then
+        echo "fatal: not a git repository (or any of the parent directories): .git" >&2
+      else
+        echo "fatal: pas un dépôt git" >&2
+      fi
+      exit 128
+      ;;
+  esac
 fi
 real_git=$(PATH="$PR_TEST_REAL_PATH" command -v git) || exit 127
 exec "$real_git" "$@"
