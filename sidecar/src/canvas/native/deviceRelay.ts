@@ -8,7 +8,11 @@
 // renderer may open as many viewer sockets as it mounts device frames.
 
 import { createServer, type Server } from 'node:http';
-import { WebSocketServer, type WebSocket } from 'ws';
+import type { WebSocket, WebSocketServer } from 'ws';
+
+// ws is imported lazily in start(): the frontend test harness loads this module
+// through the canvas bridge with only the root install present, and a static
+// import would crash that chain even though no relay ever starts there.
 
 interface HostConnection {
   socket: WebSocket;
@@ -30,6 +34,7 @@ export class DeviceRelay {
       res.statusCode = 404;
       res.end();
     });
+    const { WebSocketServer } = await import('ws');
     const wss = new WebSocketServer({ server });
     wss.on('connection', (socket, req) => {
       this.handleConnection(socket, req.url ?? '');
