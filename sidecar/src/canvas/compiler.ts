@@ -453,5 +453,9 @@ function compilerEntryPath(): string {
   const name = import.meta.url.endsWith('.ts')
     ? './compilerWorkerLoader.mjs'
     : './compilerWorker.mjs';
-  return fileURLToPath(new URL(name, import.meta.url));
+  const url = new URL(name, import.meta.url);
+  // esbuild's splitting puts this module in dist/chunks/, a level below the
+  // worker entry the compiler-worker build writes beside the bundle.
+  if (url.pathname.includes('/chunks/')) return fileURLToPath(new URL(`../${name}`, url));
+  return fileURLToPath(url);
 }

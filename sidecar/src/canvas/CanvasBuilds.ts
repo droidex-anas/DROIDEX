@@ -365,6 +365,7 @@ export class CanvasBuilds {
       files,
       designSystem: job.designSystem,
       designSystemAdherence: job.designSystemAdherence,
+      ...(job.runtime === 'swiftui' ? { runtime: 'swiftui' as const } : {}),
     };
     const compiler = this.processes.of(slot);
     job.cancelDeadline = this.deadline(() => {

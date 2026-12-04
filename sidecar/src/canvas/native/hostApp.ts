@@ -16,7 +16,7 @@ export function canvasHostDir(): string | null {
   // src/canvas/native under tsx, dist/chunks once built: the checkout's host
   // project builds into sidecar/canvas-host/build either way.
   const sidecarRoot = here.includes('/dist/')
-    ? join(here.slice(0, here.indexOf('/dist/')), '..')
+    ? here.slice(0, here.indexOf('/dist/'))
     : join(here, '..', '..', '..', '..');
   const devBuild = join(
     sidecarRoot,

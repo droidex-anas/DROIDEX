@@ -54,6 +54,12 @@ export const arrangeSchema = arrangeFramesInputSchema.extend(mutationScopeShape)
 export const annotateSchema = z
   .object({ ...annotateCanvasInputSchema.innerType().shape, ...mutationScopeShape })
   .strict();
+export const exportSchema = z
+  .object({
+    ...scopeShape,
+    designId: canvasIdentifierSchema,
+  })
+  .strict();
 export const inspectSchema = z
   .object({
     ...scopeShape,

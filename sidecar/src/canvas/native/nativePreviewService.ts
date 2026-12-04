@@ -24,6 +24,17 @@ const pending = new Map<string, Promise<void>>();
 
 export class NativePreviewService {
   readonly relay = new DeviceRelay();
+  /** The revision each device's host should be showing, replayed when a host reconnects. */
+  private readonly desired = new Map<string, { dylibPath: string; revisionId: string }>();
+
+  constructor() {
+    // A relaunched host opens a fresh socket having missed every load sent to
+    // the old one; replay its design as soon as it connects.
+    this.relay.onHostConnect = (udid) => {
+      const design = this.desired.get(udid);
+      if (design) this.relay.loadDesign(udid, design.dylibPath, design.revisionId);
+    };
+  }
 
   /** The relay's viewer port, starting the server on first ask. */
   streamPort(): Promise<number> {
@@ -59,7 +70,10 @@ export class NativePreviewService {
     if (!this.relay.hasHost(udid)) return { streaming: false };
     if (frame.revisionId) {
       const dylib = nativeDylibPath(frame.designId, frame.revisionId);
-      if (existsSync(dylib)) this.relay.loadDesign(udid, dylib, frame.revisionId);
+      if (existsSync(dylib)) {
+        this.desired.set(udid, { dylibPath: dylib, revisionId: frame.revisionId });
+        this.relay.loadDesign(udid, dylib, frame.revisionId);
+      }
     }
     return { streaming: true };
   }

@@ -85,8 +85,16 @@ export async function stageRevision(
   const merged = mergeSource(await currentSource(files, canvasId, design), input);
   const violation = mergedRevisionViolation(merged);
   if (violation) throw canvasError('invalid_input', violation);
-  const entry = designEntryDiagnostic([...merged.keys()]);
-  if (entry) throw canvasError('invalid_source', entry.message);
+  if (design.runtime === 'swiftui') {
+    if (![...merged.keys()].some((path) => path.endsWith('.swift')))
+      throw canvasError(
+        'invalid_source',
+        "A SwiftUI design needs at least one .swift file declaring 'public struct DesignRoot: View'.",
+      );
+  } else {
+    const entry = designEntryDiagnostic([...merged.keys()]);
+    if (entry) throw canvasError('invalid_source', entry.message);
+  }
   if (validateSource) await validateSource(merged);
   const revision: NewRevision = {
     version: REVISION_METADATA_VERSION,
@@ -154,7 +162,7 @@ export function placeFrames(
       ...(frame.seed && revisionId ? { seededRevisionId: revisionId } : {}),
       ...(frame.variantOf ? { variantOf: frame.variantOf } : {}),
       ...(frame.runtime === 'swiftui' ? { runtime: 'swiftui' as const } : {}),
-      ...(frame.device?.udid && frame.device?.name
+      ...(frame.device?.udid && frame.device.name
         ? { device: { udid: frame.device.udid, name: frame.device.name } }
         : {}),
     });

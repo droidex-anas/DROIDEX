@@ -1,6 +1,9 @@
 import { CanvasMcpServer } from './canvasMcpTransport.js';
 import { tool } from '@factory/droid-sdk/node';
 import { z } from 'zod';
+import { join } from 'node:path';
+import { exportXcodeProject } from './native/xcodeExport.js';
+import { droidexUserDataDir } from '../droidexPaths.js';
 import { applyDesignSystem } from './applyDesignSystem.js';
 import {
   agentElement,
@@ -19,6 +22,7 @@ import {
   imageSchema,
   imageShape,
   inspectSchema,
+  exportSchema,
   pageSchema,
   readSchema,
   scopeArgumentSchema,
@@ -472,6 +476,31 @@ export function createCanvasMcpServer(
             };
           },
         ),
+    ),
+    tool(
+      'canvas_export',
+      'Export a SwiftUI frame’s current revision as a real Xcode project: the design’s .swift sources plus a generated app entry, in a folder that opens and builds in Xcode (uses xcodegen when installed). Only for frames created with runtime swiftui. Omit scopeId to use the active turn.',
+      exportSchema.shape,
+      (raw) =>
+        dispatch(raw, 'read', async (scope) => {
+          const input = exportSchema.parse(raw);
+          const { canvasId, frame } = await scopedFrame(scope, input.designId);
+          if (frame.runtime !== 'swiftui')
+            throw canvasError('invalid_input', 'Only SwiftUI frames export to an Xcode project.');
+          if (!frame.revisionId)
+            throw canvasError('invalid_input', 'That design has no revision to export yet.');
+          const owner = await workspace();
+          const files = await owner.readFiles(canvasId, {
+            designId: frame.designId,
+            revisionId: frame.revisionId,
+          });
+          const outRoot = join(droidexUserDataDir(), 'canvas-exports');
+          const exported = await exportXcodeProject(frame.name, files, outRoot);
+          return {
+            directory: exported.directory,
+            projectGenerated: exported.projectGenerated,
+          };
+        }),
     ),
   ];
   return new CanvasMcpServer(
