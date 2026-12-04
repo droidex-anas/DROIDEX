@@ -32,3 +32,9 @@ fi
 xcodebuild -project CanvasHostProto.xcodeproj -scheme CanvasHost \
   -destination "platform=iOS Simulator,id=$DEVICE" \
   -derivedDataPath build/dd build 2>&1 | tail -3
+
+# The window-capture helper is pure swiftc, a few seconds.
+swiftc -O "$ROOT/sidecar/canvas-capture/main.swift" \
+  -o "$ROOT/sidecar/canvas-capture/build/canvas-capture" \
+  -framework ScreenCaptureKit -framework CoreImage -framework AppKit 2>&1 | grep -v '^$' || true
+mkdir -p "$ROOT/sidecar/canvas-capture/build"

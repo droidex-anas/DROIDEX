@@ -43,6 +43,14 @@ export function NativeDevicePreview({ canvasId, frame }: { canvasId: string; fra
     let socket: WebSocket | null = null;
     let closed = false;
     let streaming = false;
+    let screenRect: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      pointsWide: number;
+      pointsHigh: number;
+    } | null = null;
 
     const connect = async () => {
       const port = await nativeStreamPort();
@@ -54,11 +62,21 @@ export function NativeDevicePreview({ canvasId, frame }: { canvasId: string; fra
         const view = new DataView(event.data);
         const width = view.getUint16(0);
         const height = view.getUint16(2);
+        // The screen rect inside the image and the logical screen in points
+        // convert a viewer click into the touch coordinates the host expects.
+        screenRect = {
+          x: view.getUint16(4),
+          y: view.getUint16(6),
+          width: view.getUint16(8),
+          height: view.getUint16(10),
+          pointsWide: view.getUint16(12),
+          pointsHigh: view.getUint16(14),
+        };
         const canvas = canvasRef.current;
         if (!canvas) return;
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
-        const jpeg = event.data.slice(4);
+        const jpeg = event.data.slice(16);
         void createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' })).then((bitmap) => {
           const context = canvas.getContext('2d');
           context?.drawImage(bitmap, 0, 0);
@@ -81,29 +99,37 @@ export function NativeDevicePreview({ canvasId, frame }: { canvasId: string; fra
 
     const canvas = canvasRef.current;
     let touching = false;
-    const point = (event: PointerEvent) => {
+    // Video arrives as the device body with the screen inside it; a press is
+    // a touch only when it lands on the screen, and its coordinates are the
+    // position within that screen in points.
+    const point = (event: PointerEvent): { x: number; y: number } | null => {
       const rect = canvas?.getBoundingClientRect();
-      if (!rect || !canvas) return { x: 0, y: 0 };
-      return {
-        x: ((event.clientX - rect.left) / rect.width) * canvas.width,
-        y: ((event.clientY - rect.top) / rect.height) * canvas.height,
-      };
+      if (!rect || !canvas || !screenRect) return null;
+      const imageX = ((event.clientX - rect.left) / rect.width) * canvas.width;
+      const imageY = ((event.clientY - rect.top) / rect.height) * canvas.height;
+      const withinX = (imageX - screenRect.x) / screenRect.width;
+      const withinY = (imageY - screenRect.y) / screenRect.height;
+      if (withinX < 0 || withinX > 1 || withinY < 0 || withinY > 1) return null;
+      return { x: withinX * screenRect.pointsWide, y: withinY * screenRect.pointsHigh };
     };
     const onDown = (event: PointerEvent) => {
+      const p = point(event);
+      if (!p) return;
       touching = true;
       canvas?.setPointerCapture(event.pointerId);
-      const p = point(event);
       send({ type: 'down', id: 1, x: p.x, y: p.y });
     };
     const onMove = (event: PointerEvent) => {
       if (!touching) return;
       const p = point(event);
+      if (!p) return;
       send({ type: 'move', id: 1, x: p.x, y: p.y });
     };
     const onUp = (event: PointerEvent) => {
       if (!touching) return;
       touching = false;
       const p = point(event);
+      if (!p) return;
       send({ type: 'up', id: 1, x: p.x, y: p.y });
     };
     const onKey = (event: KeyboardEvent) => {
@@ -135,87 +161,21 @@ export function NativeDevicePreview({ canvasId, frame }: { canvasId: string; fra
   // accuracy — the titanium body's thickness and corner radius, the side
   // buttons, and the Dynamic Island match the device the stream comes from,
   // so the frame reads as that iPhone rather than a prop.
-  const buttons: { side: 'left' | 'right'; top: string; height: string }[] = [
-    { side: 'left', top: '17%', height: '5.5%' }, // action button
-    { side: 'left', top: '25%', height: '8%' }, // volume up
-    { side: 'left', top: '34.5%', height: '8%' }, // volume down
-    { side: 'right', top: '26%', height: '11%' }, // side button
-  ];
+  // No drawn bezel: the video is the real simulator window — the device's
+  // titanium body, buttons, and Dynamic Island exactly as Simulator.app
+  // renders them — with only the macOS titlebar cropped away.
   return (
-    <div
+    <canvas
+      ref={canvasRef}
       className="canvas-native-device"
-      style={{ position: 'relative', width: '100%', height: '100%' }}
-    >
-      {buttons.map((button) => (
-        <div
-          key={`${button.side}-${button.top}`}
-          style={{
-            position: 'absolute',
-            [button.side]: 0,
-            top: button.top,
-            width: '0.7%',
-            minWidth: 2,
-            height: button.height,
-            borderRadius: button.side === 'left' ? '2px 0 0 2px' : '0 2px 2px 0',
-            background: 'linear-gradient(90deg,#1a1a1e,#3c3c42)',
-          }}
-        />
-      ))}
-      <div
-        style={{
-          position: 'absolute',
-          left: '0.7%',
-          right: '0.7%',
-          top: 0,
-          bottom: 0,
-          boxSizing: 'border-box',
-          padding: '1.9%',
-          background: 'linear-gradient(145deg,#4a4a50 0%,#1d1d21 25%,#34343a 60%,#55555c 100%)',
-          borderRadius: '13.5% / 6.4%',
-          boxShadow:
-            'inset 0 0 2px 1px rgba(255,255,255,0.14), inset 0 0 0 2.5px rgba(0,0,0,0.55), 0 4px 24px rgba(0,0,0,0.5)',
-        }}
-      >
-        <div
-          style={{
-            position: 'relative',
-            width: '100%',
-            height: '100%',
-            borderRadius: '11.5% / 5.4%',
-            overflow: 'hidden',
-            background: '#000',
-          }}
-        >
-          <canvas
-            ref={canvasRef}
-            className="canvas-native-screen"
-            style={{
-              width: '100%',
-              height: '100%',
-              display: 'block',
-              touchAction: 'none',
-              background: '#000',
-              opacity: ready ? 1 : 0.4,
-            }}
-          />
-          {/* The Dynamic Island sits over the status area exactly where the
-              hardware cuts into this screen; the stream's own status bar keeps
-              drawing the time and icons either side of it. */}
-          <div
-            style={{
-              position: 'absolute',
-              top: '1.3%',
-              left: '50%',
-              transform: 'translateX(-50%)',
-              width: '31%',
-              height: '4.2%',
-              borderRadius: '100vw',
-              background: '#000',
-              pointerEvents: 'none',
-            }}
-          />
-        </div>
-      </div>
-    </div>
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'block',
+        touchAction: 'none',
+        objectFit: 'contain',
+        opacity: ready ? 1 : 0.4,
+      }}
+    />
   );
 }

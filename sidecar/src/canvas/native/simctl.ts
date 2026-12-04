@@ -3,6 +3,7 @@
 // one call, because the user can boot or erase devices outside DROIDEX.
 
 import { execFile } from 'node:child_process';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -68,6 +69,35 @@ export async function pickDevice(preferredName?: string): Promise<SimDevice | nu
   const iphone = devices.find((device) => device.name.startsWith('iPhone'));
   if (iphone) return iphone;
   return devices.length > 0 ? devices[0] : null;
+}
+
+/** The logical screen size in points for a device type name, or null when unknown. */
+export async function screenPoints(
+  deviceName: string,
+): Promise<{ width: number; height: number } | null> {
+  try {
+    const stdout = await simctl(['list', 'devicetypes', '-j']);
+    const parsed = JSON.parse(stdout) as {
+      devicetypes: { name: string; bundlePath: string }[];
+    };
+    const type = parsed.devicetypes.find((entry) => entry.name === deviceName);
+    if (!type) return null;
+    const { stdout: plistJson } = await execFileAsync('plutil', [
+      '-convert',
+      'json',
+      '-o',
+      '-',
+      join(type.bundlePath, 'Contents', 'Resources', 'capabilities.plist'),
+    ]);
+    const capabilities = JSON.parse(plistJson) as {
+      capabilities?: { displays?: { width: number; height: number; scale: number }[] };
+    };
+    const main = capabilities.capabilities?.displays?.[0];
+    if (!main || main.scale === 0) return null;
+    return { width: main.width / main.scale, height: main.height / main.scale };
+  } catch {
+    return null;
+  }
 }
 
 export async function bootDevice(udid: string): Promise<void> {

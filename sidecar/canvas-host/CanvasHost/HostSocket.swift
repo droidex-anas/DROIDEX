@@ -63,13 +63,16 @@ final class HostSocket: NSObject {
         }
     }
 
+    // Header layout matches canvas-capture: image size, the screen rect
+    // inside the image (the whole image here), and the logical screen in
+    // points, so viewers map input identically for both video sources.
     func sendFrame(_ data: Data, size: CGSize) {
         guard isReady else { return }
         var payload = Data()
-        var width = UInt16(size.width).bigEndian
-        var height = UInt16(size.height).bigEndian
-        payload.append(Data(bytes: &width, count: 2))
-        payload.append(Data(bytes: &height, count: 2))
+        for value in [size.width, size.height, 0, 0, size.width, size.height, size.width, size.height] {
+            var field = UInt16(max(0, min(65535, value))).bigEndian
+            payload.append(Data(bytes: &field, count: 2))
+        }
         payload.append(data)
         task?.send(.data(payload)) { _ in }
     }

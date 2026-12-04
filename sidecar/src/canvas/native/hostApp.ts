@@ -46,6 +46,16 @@ export function canvasKitFrameworksDir(): string | null {
   return existsSync(join(dir, 'CanvasKit.framework')) ? dir : null;
 }
 
+/** The compiled canvas-capture helper binary, or null when unbuilt. */
+export function canvasCaptureBinaryPath(): string | null {
+  const here = fileURLToPath(import.meta.url);
+  const sidecarRoot = here.includes('/dist/')
+    ? here.slice(0, here.indexOf('/dist/'))
+    : join(here, '..', '..', '..', '..');
+  const binary = join(sidecarRoot, 'canvas-capture', 'build', 'canvas-capture');
+  return existsSync(binary) ? binary : null;
+}
+
 /** True on machines that can run iOS designs at all: macOS with Xcode's simctl. */
 export function nativeDesignsSupported(): boolean {
   return process.platform === 'darwin';

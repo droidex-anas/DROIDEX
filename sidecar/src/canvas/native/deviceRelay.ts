@@ -23,6 +23,7 @@ export class DeviceRelay {
   private server: Server | null = null;
   private wss: WebSocketServer | null = null;
   private readonly hosts = new Map<string, HostConnection>();
+  private readonly captures = new Map<string, HostConnection>();
   private readonly viewers = new Map<string, Set<WebSocket>>();
   private readonly lastFrames = new Map<string, Buffer>();
   private port: number | null = null;
@@ -78,7 +79,10 @@ export class DeviceRelay {
   private handleConnection(socket: WebSocket, url: string): void {
     const hostMatch = /^\/host\/([A-Fa-f0-9-]+)$/.exec(url);
     const viewMatch = /^\/view\/([A-Fa-f0-9-]+)$/.exec(url);
-    if (hostMatch) {
+    const captureMatch = /^\/capture\/([A-Fa-f0-9-]+)$/.exec(url);
+    if (captureMatch) {
+      this.attachCapture(socket, captureMatch[1]);
+    } else if (hostMatch) {
       this.attachHost(socket, hostMatch[1]);
     } else if (viewMatch) {
       this.attachViewer(socket, viewMatch[1]);
@@ -96,6 +100,7 @@ export class DeviceRelay {
     this.onHostConnect?.(udid);
     socket.on('message', (data: Buffer, isBinary: boolean) => {
       if (isBinary) {
+        if (this.captures.has(udid)) return;
         this.lastFrames.set(udid, Buffer.from(data));
         const subscribers = this.viewers.get(udid);
         if (!subscribers) return;
@@ -104,6 +109,27 @@ export class DeviceRelay {
     });
     socket.on('close', () => {
       if (this.hosts.get(udid)?.socket === socket) this.hosts.delete(udid);
+    });
+    socket.on('error', () => {
+      socket.close();
+    });
+  }
+
+  // The capture helper streams the real simulator window, bezel and all.
+  // While one is connected it is the video source and the host app's own
+  // screen-only frames are dropped; input always goes to the host app.
+  private attachCapture(socket: WebSocket, udid: string): void {
+    this.captures.get(udid)?.socket.close();
+    this.captures.set(udid, { socket, udid });
+    socket.on('message', (data: Buffer, isBinary: boolean) => {
+      if (!isBinary) return;
+      this.lastFrames.set(udid, Buffer.from(data));
+      const subscribers = this.viewers.get(udid);
+      if (!subscribers) return;
+      for (const viewer of subscribers) viewer.send(data, { binary: true });
+    });
+    socket.on('close', () => {
+      if (this.captures.get(udid)?.socket === socket) this.captures.delete(udid);
     });
     socket.on('error', () => {
       socket.close();
@@ -135,6 +161,8 @@ export class DeviceRelay {
 
   async close(): Promise<void> {
     for (const host of this.hosts.values()) host.socket.close();
+    for (const capture of this.captures.values()) capture.socket.close();
+    this.captures.clear();
     for (const subscribers of this.viewers.values()) {
       for (const viewer of subscribers) viewer.close();
     }

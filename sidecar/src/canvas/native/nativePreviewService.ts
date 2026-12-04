@@ -4,6 +4,7 @@
 // the renderer asks when a device frame shows, the agent's writes ask again
 // through the same path, and a device that is already up costs a no-op.
 
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { DeviceRelay } from './deviceRelay.js';
 import {
@@ -13,10 +14,12 @@ import {
   launchApp,
   pickDevice,
   listDevices,
+  screenPoints,
   type SimDevice,
 } from './simctl.js';
 import {
   canvasHostAppPath,
+  canvasCaptureBinaryPath,
   ensureCanvasHostBuilt,
   CANVAS_HOST_BUNDLE_ID,
   nativeDesignsSupported,
@@ -29,6 +32,8 @@ const pending = new Map<string, Promise<void>>();
 
 export class NativePreviewService {
   readonly relay = new DeviceRelay();
+  /** One capture-helper process per device, streaming the real simulator window. */
+  private readonly captures = new Map<string, ChildProcess>();
   /** The revision each device's host should be showing, replayed when a host reconnects. */
   private readonly desired = new Map<string, { dylibPath: string; revisionId: string }>();
 
@@ -100,6 +105,33 @@ export class NativePreviewService {
     while (!this.relay.hasHost(udid) && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
+    this.startCapture(udid, port);
+  }
+
+  /**
+   * Streams the real simulator window — bezel, buttons, island and all —
+   * alongside the host app's own screen-only stream. The window only exists
+   * while Simulator.app is open, so it is opened first; when the helper can
+   * not run (screen recording permission missing, no window yet) the host's
+   * own stream still carries the design and input keeps working.
+   */
+  private startCapture(udid: string, port: number): void {
+    if (this.captures.has(udid)) return;
+    const binary = canvasCaptureBinaryPath();
+    if (!binary) return;
+    execFile('open', ['-a', 'Simulator'], () => {});
+    void (async () => {
+      const device = (await listDevices()).find((entry) => entry.udid === udid);
+      if (!device) return;
+      const points = await screenPoints(device.name);
+      const args = ['--udid', udid, '--device-name', device.name, '--port', String(port)];
+      if (points) args.push('--points', `${String(points.width)}x${String(points.height)}`);
+      const child = spawn(binary, args, { stdio: 'ignore' });
+      this.captures.set(udid, child);
+      child.on('exit', () => {
+        if (this.captures.get(udid) === child) this.captures.delete(udid);
+      });
+    })();
   }
 
   /** Resolves the device a new frame binds to: the asked one, else a sensible default. */
@@ -117,6 +149,8 @@ export class NativePreviewService {
   }
 
   async close(): Promise<void> {
+    for (const child of this.captures.values()) child.kill();
+    this.captures.clear();
     await this.relay.close();
   }
 }
