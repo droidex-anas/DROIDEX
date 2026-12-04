@@ -465,6 +465,7 @@ export function WorktreesSettings() {
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -3 }}
                         transition={{ duration: 0.1 }}
+                        className={repositoryIsExpanded ? undefined : 'tabular-nums'}
                       >
                         {repositoryIsExpanded
                           ? 'Show less'

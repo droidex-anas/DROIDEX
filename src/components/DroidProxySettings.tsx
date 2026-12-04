@@ -238,7 +238,13 @@ export function DroidProxySettings() {
       </div>
 
       <GroupLabel>
-        Subscriptions{connectedCount > 0 ? ` · ${String(connectedCount)} connected` : ''}
+        Subscriptions
+        {connectedCount > 0 && (
+          <span className="tabular-nums">
+            {' · '}
+            {connectedCount} connected
+          </span>
+        )}
       </GroupLabel>
       <div className="rounded-xl bg-surface shadow-lg mb-8">
         {PROVIDER_ORDER.map((provider) => {

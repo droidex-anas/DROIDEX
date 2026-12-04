@@ -406,8 +406,11 @@ export function GeneralSettingsSection() {
             width="w-52"
             options={[
               { value: 'original', label: 'Original · exact bytes' },
-              { value: 'high', label: 'High · 2048px PNG' },
-              { value: 'compact', label: 'Compact · 1568px JPEG' },
+              { value: 'high', label: <span className="tabular-nums">High · 2048px PNG</span> },
+              {
+                value: 'compact',
+                label: <span className="tabular-nums">Compact · 1568px JPEG</span>,
+              },
             ]}
             onChange={(quality) => {
               dispatch({
@@ -515,12 +518,13 @@ export function GeneralSettingsSection() {
       <GroupLabel>Per-model token limits</GroupLabel>
       <p className="mb-3 text-body text-muted">
         Override the compaction limit for specific models. Models without an override use{' '}
-        {defaultLimitLabel}.
+        <span className="tabular-nums">{defaultLimitLabel}</span>.
       </p>
       <div className="rounded-xl bg-surface shadow-lg p-3">
         {overrideEntries.length === 0 && (
           <div className="px-1 py-1.5 text-body text-muted">
-            No overrides — every model uses {defaultLimitLabel}.
+            No overrides — every model uses{' '}
+            <span className="tabular-nums">{defaultLimitLabel}</span>.
           </div>
         )}
 
