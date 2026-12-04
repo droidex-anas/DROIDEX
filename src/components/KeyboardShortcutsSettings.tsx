@@ -56,7 +56,7 @@ export function KeyboardShortcutsSettings() {
   }, [capturing, dispatch]);
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div>
       <SectionTitle
         title="Keyboard"
         sub={`Press a new chord after choosing Change. Escape cancels, Delete restores the default. Every shortcut needs ${PRIMARY_MODIFIER_LABEL}.`}

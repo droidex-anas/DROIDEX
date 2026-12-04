@@ -225,7 +225,7 @@ export function McpServersSection(props: McpServersSectionProps) {
   }
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div>
       <div className="flex items-start justify-between gap-4">
         <SectionTitle
           title="MCP servers"

@@ -181,7 +181,7 @@ export function ProfileSettings({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="mx-auto max-w-3xl space-y-3 pb-10">
+      <div className="space-y-3 pb-10">
         <Rise index={0}>
           <section aria-label="Your profile" className="overflow-hidden rounded-xl bg-surface">
             <ProfileBanner

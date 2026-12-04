@@ -57,7 +57,7 @@ export function ArchivedChatsSettings() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto">
+    <div>
       <SectionTitle
         title="Archived chats"
         sub="Hidden from your sidebar. Restore a chat to bring it back, or delete it for good."

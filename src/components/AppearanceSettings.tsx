@@ -125,7 +125,7 @@ export function AppearanceSection() {
   ];
 
   return (
-    <div className="max-w-2xl mx-auto">
+    <div>
       <SectionTitle
         title="Appearance"
         sub="Choose how DROIDEX looks. Use a built-in theme or make your own."

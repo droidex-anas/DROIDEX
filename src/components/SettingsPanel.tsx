@@ -74,7 +74,7 @@ function ConfigurationSection() {
   const defaultAutonomy = useStoreSelector((state) => state.defaultAutonomy);
   const sideChatPlacement = useStoreSelector((state) => state.sideChatDefaultPlacement);
   return (
-    <div className="max-w-2xl mx-auto">
+    <div>
       <SectionTitle title="Configuration" />
       <GroupLabel>Default models</GroupLabel>
       <HarnessModelSettings />
@@ -122,7 +122,7 @@ function ConfigurationSection() {
 
 function LaptopOnlySection({ title }: { title: string }) {
   return (
-    <div className="max-w-2xl mx-auto">
+    <div>
       <SectionTitle title={title} />
       <p className="text-body text-secondary">
         Open DROIDEX on your laptop to change {title} settings.
@@ -142,7 +142,7 @@ function SettingsSearchResults({
   onOpen: (hit: SettingsSearchHit) => void;
 }) {
   return (
-    <div className="mx-auto mb-8 max-w-2xl">
+    <div className="mb-8">
       <div className="mb-2 px-3 text-caption text-muted">
         {hits.length === 1 ? '1 match' : `${String(hits.length)} matches`}
       </div>
@@ -277,7 +277,7 @@ export default function SettingsPanel() {
   return (
     <>
       {/* Left nav */}
-      <aside className="w-60 shrink-0 flex flex-col bg-surface/40">
+      <aside className="settings-sidebar flex flex-col bg-surface/40">
         {/* Traffic-light clearance */}
         <div data-electron-drag-region className="h-9 shrink-0" />
         <button
@@ -348,8 +348,8 @@ export default function SettingsPanel() {
       </aside>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-        <div className="px-10 py-8">
+      <div className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+        <div className="settings-content py-8">
           {q && hits.length > 0 && (
             <SettingsSearchResults hits={hits} activeTab={active} onOpen={openHit} />
           )}

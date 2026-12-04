@@ -73,6 +73,17 @@
   color: inherit !important;
 }
 
+/* Settings uses the window width instead of leaving large fixed margins: the
+   nav grows modestly, while the content stays within a readable measure. */
+.settings-sidebar {
+  width: clamp(220px, 16vw, 300px);
+  flex-shrink: 0;
+}
+.settings-content {
+  width: min(100% - 48px, clamp(640px, 55vw, 960px));
+  margin-inline: auto;
+}
+
 @layer base {
   /* The Default dark theme exactly as applyTheme writes it (deriveThemeTokens),
      so the frame before the bundle runs paints the same tokens. */

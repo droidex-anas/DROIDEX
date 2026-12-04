@@ -109,7 +109,7 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
   );
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div>
       <SectionTitle
         title="Notifications"
         sub="Desktop banners when a model turn finishes. Click a banner to jump back to that chat."

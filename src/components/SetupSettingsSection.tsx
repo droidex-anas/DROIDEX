@@ -48,7 +48,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
           : "Couldn't check for updates";
 
   return (
-    <div className="max-w-2xl mx-auto">
+    <div>
       <SectionTitle
         title="Setup & updates"
         sub="Manage the Droid, Claude Code, and Codex CLIs, your sign-in, and app updates."

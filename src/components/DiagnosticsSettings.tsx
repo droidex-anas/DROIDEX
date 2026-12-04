@@ -70,7 +70,7 @@ export function DiagnosticsSettings() {
   );
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div>
       <SectionTitle
         title="Privacy & diagnostics"
         sub="Control the automatic operational data DROIDEX sends to its private Sentry project."
