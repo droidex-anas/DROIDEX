@@ -364,6 +364,10 @@ async function checkMainWindow({
   assert.equal(bareResult.reason, 'repository_lookup_failed');
   assert.match(bareResult.message, /work tree/);
 
+  const missing = await call('github-list-prs', { dir: path.join(root, 'missing') });
+  assert.equal(missing.reason, 'repository_lookup_failed');
+  assert.equal(missing.message, 'Project folder does not exist.');
+
   if (process.platform !== 'win32') {
     const inaccessible = await call('github-list-prs', {
       dir: path.join(root, 'x'.repeat(300)),

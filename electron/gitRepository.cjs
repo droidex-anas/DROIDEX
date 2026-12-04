@@ -26,8 +26,11 @@ async function probeDirectory(dir) {
   try {
     return { directory: (await fsp.stat(dir)).isDirectory(), lookupError: null };
   } catch (error) {
-    if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') {
-      return { directory: false, lookupError: null };
+    if (error?.code === 'ENOENT') {
+      return { directory: false, lookupError: 'Project folder does not exist.' };
+    }
+    if (error?.code === 'ENOTDIR') {
+      return { directory: false, lookupError: 'Project path is not a directory.' };
     }
     const code = typeof error?.code === 'string' ? ` (${error.code})` : '';
     return { directory: false, lookupError: `Could not access the project folder${code}.` };
@@ -78,11 +81,11 @@ function repoRootLookupFailure(error) {
   };
 }
 
-async function probeRepoRoot(dir, { cache = true } = {}) {
+async function probeRepoRoot(dir, { refresh = false } = {}) {
   const key = expandHome(dir);
   if (!key) return { root: null, notRepository: true, lookupError: null };
   const cached = repoRootCache.get(key);
-  if (cache && cached && Date.now() - cached.at < REPO_ROOT_TTL_MS) return cached.probe;
+  if (!refresh && cached && Date.now() - cached.at < REPO_ROOT_TTL_MS) return cached.probe;
   // Cache the in-flight promise, not just the answer: the poll cycle's IPC
   // calls start concurrently and would otherwise each pay their own rev-parse
   // before the first one lands. The probe answers rather than throws.
@@ -111,7 +114,7 @@ async function probeRepoRoot(dir, { cache = true } = {}) {
       return repoRootLookupFailure(error);
     }
   })();
-  if (cache) setRepoCache(repoRootCache, key, { probe, at: Date.now() });
+  setRepoCache(repoRootCache, key, { probe, at: Date.now() });
   return probe;
 }
 
