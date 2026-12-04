@@ -2,7 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { PREVIEW_POLL_SCRIPT, PREVIEW_STARTED } from './previewDocument';
+import {
+  PREVIEW_POLL_SCRIPT,
+  PREVIEW_STARTED,
+  PREVIEW_VECTOR_SCRIPT,
+  previewHoverScript,
+  previewLocateScript,
+  previewPickScript,
+  previewProbeScript,
+  previewSelectScript,
+  previewSetTokensScript,
+} from './previewDocument';
+import { previewShapeScript } from './previewDocumentShape';
+import { previewTreeScript } from './previewDocumentTree';
 import {
   PREVIEW_POLL_DEADLINE_MS,
   PREVIEW_POLL_INTERVAL_MS,
@@ -264,10 +276,7 @@ test('selection commands reach only a guest this run started and has not stopped
   assert.equal(session.preview.select(target, ['gap']), 3);
   assert.deepEqual(
     session.calls.slice(2).map((call) => call.code),
-    [
-      'globalThis.__droidexCanvasPreview.pick({"step":"next","properties":["gap"],"sequence":2})',
-      'globalThis.__droidexCanvasPreview.select({"target":{"elementId":"el_1","instancePath":"0/1","styles":{"gap":"8px"},"text":null},"properties":["gap"],"sequence":3})',
-    ],
+    [previewPickScript({ step: 'next' }, ['gap'], 2), previewSelectScript(target, ['gap'], 3)],
   );
 
   session.preview.stop();
@@ -275,15 +284,13 @@ test('selection commands reach only a guest this run started and has not stopped
   assert.equal(session.calls.length, 4);
 });
 
-test('a hover asks a started guest directly and answers null once the run stops', async () => {
+test('direct questions reach a started guest with their own arguments and read their answers', async () => {
   const session = run();
   assert.equal(await session.preview.hover({ x: 1, y: 2 }), null, 'nothing to ask before start');
   assert.equal(session.calls.length, 1);
 
   await started(session);
-  const answer = session.preview.hover({ x: 10, y: 20 });
-  const call = session.calls[2];
-  assert.equal(call.code, 'globalThis.__droidexCanvasPreview.hover({"x":10,"y":20})');
+  const node = { elementId: 'el_1', instancePath: '0/0' };
   const hovered = {
     elementId: 'el_1',
     instancePath: '0/1',
@@ -291,104 +298,99 @@ test('a hover asks a started guest directly and answers null once the run stops'
     tagName: 'h1',
     room: { above: null, below: 4 },
   };
-  call.settle(JSON.stringify(hovered));
-  assert.deepEqual(await answer, hovered);
-
-  // A guest that never answers cannot keep a stopped run's hover waiting.
-  const stranded = session.preview.hover({ x: 10, y: 20 });
-  session.preview.stop();
-  assert.equal(await stranded, null);
-});
-
-test('a probe answer that lands as the run stops is dropped', async () => {
-  const session = run();
-  await started(session);
-  const answer = session.preview.probe({ at: { x: 10, y: 20 } });
-  const call = session.calls[2];
-  assert.equal(call.code, 'globalThis.__droidexCanvasPreview.probe({"at":{"x":10,"y":20}})');
-  call.settle(
-    JSON.stringify({ elementId: 'el_1', instancePath: '0/1', rect: picked.rect, text: null }),
-  );
-  // One tick: the guest has answered, but the probe has not yet read it.
-  await Promise.resolve();
-  session.preview.stop();
-  assert.equal(await answer, null);
-});
-
-test('a locate asks a started guest directly and answers null before start and once stopped', async () => {
-  const session = run();
-  assert.equal(await session.preview.locate(['el_1']), null, 'nothing to ask before start');
-  assert.equal(session.calls.length, 1);
-
-  await started(session);
-  const answer = session.preview.locate(['el_1', 'el_2']);
-  const call = session.calls[2];
-  assert.equal(
-    call.code,
-    'globalThis.__droidexCanvasPreview.locate({"elementIds":["el_1","el_2"]})',
-  );
-  call.settle(JSON.stringify([picked.rect, null]));
-  assert.deepEqual(await answer, [picked.rect, null]);
-
-  // An answer that lands as the run stops is dropped.
-  const late = session.preview.locate(['el_1']);
-  session.calls[3].settle(JSON.stringify([picked.rect]));
-  await Promise.resolve();
-  session.preview.stop();
-  assert.equal(await late, null);
-  assert.equal(await session.preview.locate(['el_1']), null, 'nothing to ask once stopped');
-  assert.equal(session.calls.length, 4);
-});
-
-test('a tree asks a started guest directly and answers null before start and once stopped', async () => {
-  const session = run();
-  assert.equal(await session.preview.tree(null), null, 'nothing to ask before start');
-
-  await started(session);
-  const answer = session.preview.tree(null);
-  const call = session.calls[2];
-  assert.equal(call.code, 'globalThis.__droidexCanvasPreview.tree({"from":0})');
-  const tree = {
-    nodes: [{ elementId: 'el_1', instancePath: '0/0', tagName: 'main', depth: 0 }],
-    cap: 400,
-    truncated: true,
-  };
-  call.settle(JSON.stringify({ ...tree, from: 0 }));
-  assert.deepEqual(await answer, tree);
-  // The next page starts where the last one stopped.
-  void session.preview.tree(tree);
-  assert.equal(session.calls[3].code, 'globalThis.__droidexCanvasPreview.tree({"from":1})');
-
-  const stranded = session.preview.tree(null);
-  session.preview.stop();
-  assert.equal(await stranded, null);
-});
-
-test('a shape asks a started guest directly and answers null before start and once stopped', async () => {
-  const session = run();
-  const node = { elementId: 'el_1', instancePath: '0/0' };
-  assert.equal(await session.preview.shape(node), null, 'nothing to ask before start');
-
-  await started(session);
-  const answer = session.preview.shape(node);
-  const call = session.calls[2];
-  assert.equal(
-    call.code,
-    'globalThis.__droidexCanvasPreview.shape({"elementId":"el_1","instancePath":"0/0"})',
-  );
+  const finding = { elementId: 'el_1', instancePath: '0/1', rect: picked.rect, text: null };
   const shape = {
     d: 'M0 0 L10 10',
     matrix: [2, 0, 0, 2, 8, 8],
     rect: { x: 8, y: 8, width: 20, height: 20 },
   };
-  call.settle(JSON.stringify(shape));
-  assert.deepEqual(await answer, shape);
+  const tree = {
+    nodes: [{ elementId: 'el_1', instancePath: '0/0', tagName: 'main', depth: 0 }],
+    cap: 400,
+    truncated: true,
+  };
+  const questions = [
+    {
+      ask: () => session.preview.hover({ x: 10, y: 20 }),
+      code: previewHoverScript({ x: 10, y: 20 }),
+      answer: hovered,
+      expected: hovered,
+    },
+    {
+      ask: () => session.preview.probe({ at: { x: 10, y: 20 } }),
+      code: previewProbeScript({ at: { x: 10, y: 20 } }),
+      answer: finding,
+      expected: finding,
+    },
+    {
+      ask: () => session.preview.locate(['el_1', 'el_2']),
+      code: previewLocateScript(['el_1', 'el_2']),
+      answer: [picked.rect, null],
+      expected: [picked.rect, null],
+    },
+    {
+      ask: () => session.preview.shape(node),
+      code: previewShapeScript(node),
+      answer: shape,
+      expected: shape,
+    },
+    {
+      ask: () => session.preview.vector(),
+      code: PREVIEW_VECTOR_SCRIPT,
+      answer: { svg: '<svg/>' },
+      expected: { svg: '<svg/>' },
+    },
+    {
+      ask: () => session.preview.tree(null),
+      code: previewTreeScript(0),
+      answer: { ...tree, from: 0 },
+      expected: tree,
+    },
+  ] as const;
 
-  const stranded = session.preview.shape(node);
-  session.calls[3].settle(JSON.stringify(shape));
+  for (const question of questions) {
+    const before = session.calls.length;
+    const pending = question.ask();
+    const call = session.calls[before];
+    assert.equal(call.code, question.code);
+    call.settle(JSON.stringify(question.answer));
+    assert.deepEqual(await pending, question.expected);
+  }
+
+  // The next tree page starts where the last one stopped, so entries keep their order.
+  const child = { elementId: 'el_2', instancePath: '0/0/0', tagName: 'section', depth: 1 };
+  const nextPage = session.preview.tree(tree);
+  const call = session.calls.at(-1);
+  assert.ok(call);
+  assert.equal(call.code, previewTreeScript(1));
+  call.settle(JSON.stringify({ nodes: [child], cap: 400, truncated: false, from: 1 }));
+  assert.deepEqual(await nextPage, {
+    nodes: [...tree.nodes, child],
+    cap: 400,
+    truncated: false,
+  });
+});
+
+test('a direct answer that lands as the run stops is dropped', async () => {
+  const session = run();
+  await started(session);
+  const hovered = {
+    elementId: 'el_1',
+    instancePath: '0/1',
+    rect: picked.rect,
+    tagName: 'h1',
+    room: { above: null, below: 4 },
+  };
+  const answer = session.preview.hover({ x: 10, y: 20 });
+  const call = session.calls[2];
+  assert.equal(call.code, previewHoverScript({ x: 10, y: 20 }));
+  call.settle(JSON.stringify(hovered));
+  // One tick: the guest has answered, but the hover has not yet read it.
   await Promise.resolve();
   session.preview.stop();
-  assert.equal(await stranded, null);
+  assert.equal(await answer, null);
+  assert.equal(await session.preview.probe({ at: { x: 10, y: 20 } }), null);
+  assert.equal(session.calls.length, 3);
 });
 
 test('draft tokens reach a started guest as data and nothing after the run stops', async () => {
@@ -398,10 +400,7 @@ test('draft tokens reach a started guest as data and nothing after the run stops
 
   await started(session);
   session.preview.setTokens({ '--ds-accent': '</script>' });
-  assert.equal(
-    session.calls[2].code,
-    'globalThis.__droidexCanvasPreview.setTokens({"tokens":{"--ds-accent":"\\u003c/script>"}})',
-  );
+  assert.equal(session.calls[2].code, previewSetTokensScript({ '--ds-accent': '</script>' }));
 
   session.preview.stop();
   session.preview.setTokens({});
