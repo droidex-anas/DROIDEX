@@ -266,6 +266,12 @@ export async function setAppIcon(mode: AppIconMode): Promise<void> {
   await api.setAppIcon(mode);
 }
 
+export async function setUiScale(scale: number): Promise<void> {
+  const api = desktopApi();
+  if (!api) return;
+  await api.setUiScale(scale);
+}
+
 export async function createTerminal(options: {
   appSessionId: string;
   cwd: string;

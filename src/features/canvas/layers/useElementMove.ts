@@ -62,7 +62,7 @@ export function useElementMove({
     };
   }, [dragging]);
 
-  // The pointer in the list's own pixels, which the app's UI zoom does not scale.
+  // The pointer in the list's own pixels.
   const listPoint = (event: PointerEvent<HTMLElement>): Point =>
     list.current
       ? boardPoint(list.current, { x: event.clientX, y: event.clientY })

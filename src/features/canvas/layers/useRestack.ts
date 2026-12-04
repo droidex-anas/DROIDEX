@@ -46,7 +46,7 @@ export function useRestack(
   const restack = (designId: string, at: number) => {
     onReorder?.(moveRow(frameIds, frameIds.indexOf(designId), at).reverse());
   };
-  // The pointer's height in the list's own pixels, which the app's UI zoom does not scale.
+  // The pointer's height in the list's own pixels.
   const listY = (event: PointerEvent<HTMLElement>) =>
     list.current ? boardPoint(list.current, { x: event.clientX, y: event.clientY }).y : 0;
   return {

@@ -88,6 +88,9 @@ function createMainWindowController({
       vibrancy: process.platform === 'darwin' ? 'under-window' : undefined,
       visualEffectState: 'followWindow',
       titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+      // Linux otherwise paints the application menu as a light native strip
+      // above the dark renderer. Keep the menu active, but hidden until Alt.
+      autoHideMenuBar: process.platform === 'linux',
       // Centres the 14px buttons on the renderer's 36px top row.
       trafficLightPosition: { x: 14, y: 11 },
       show: false,

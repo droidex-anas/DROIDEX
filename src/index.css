@@ -154,7 +154,6 @@
     --on-presence: #111111;
     --ui-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
     --ui-font-size: 14px;
-    --ui-zoom: 1;
     --code-font-size: 12px;
     /* Theme-independent tokens. Brand colours belong to the mark, the app icon
        and marketing surfaces, never to app chrome or state. */
@@ -178,10 +177,6 @@
     font-size: var(--ui-font-size);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-  }
-
-  #root {
-    zoom: var(--ui-zoom);
   }
 
   /* When the frosted sidebar is enabled, make the window/body transparent so
@@ -1150,14 +1145,12 @@
   }
 
   /* A floating layer's content box (ui/Popover, ui/Tooltip). It portals to
-     <body>, outside #root's zoom, so it applies the UI zoom itself, and its
-     max height converts the room usePopoverPosition measured in screen
-     pixels into its own zoomed units. A layer can reach over the title bar,
-     so it punches a no-drag hole there to keep its controls pressable. Its
-     fields take the fill tuned for the raised layer (deriveThemeTokens). */
+     <body>, so its max height is the room usePopoverPosition measured in
+     window units. A layer can reach over the title bar, so it punches a
+     no-drag hole there to keep its controls pressable. Its fields take the
+     fill tuned for the raised layer (deriveThemeTokens). */
   .floating-layer {
-    zoom: var(--ui-zoom);
-    max-height: calc(var(--available-height, 100vh) / var(--ui-zoom));
+    max-height: var(--available-height, 100vh);
     -webkit-app-region: no-drag;
     --field: var(--field-raised);
   }
