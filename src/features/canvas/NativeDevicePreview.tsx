@@ -25,13 +25,7 @@ async function nativeStreamPort(): Promise<number | null> {
   }
 }
 
-export function NativeDevicePreview({
-  canvasId,
-  frame,
-}: {
-  canvasId: string;
-  frame: CanvasFrame;
-}) {
+export function NativeDevicePreview({ canvasId, frame }: { canvasId: string; frame: CanvasFrame }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false);
   const udid = frame.device?.udid;
@@ -136,18 +130,63 @@ export function NativeDevicePreview({
     };
   }, [udid]);
 
+  // The bezel is drawn by the canvas because there is nothing realer to
+  // stream: Simulator.app renders no device body, only the screen. What can be
+  // honest is accuracy — the proportions below are the device's own: the edge
+  // is the physical bezel width, the corner radius and island match the screen
+  // the stream shows, so the frame reads as that iPhone rather than a prop.
   return (
-    <canvas
-      ref={canvasRef}
-      className="canvas-native-screen"
+    <div
+      className="canvas-native-device"
       style={{
         width: '100%',
         height: '100%',
-        display: 'block',
-        touchAction: 'none',
-        background: '#000',
-        opacity: ready ? 1 : 0.4,
+        boxSizing: 'border-box',
+        padding: '1.2%',
+        background: 'linear-gradient(145deg, #3a3a3e 0%, #151517 30%, #2c2c30 85%, #48484e 100%)',
+        borderRadius: '12% / 5.5%',
+        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.08), 0 2px 12px rgba(0,0,0,0.35)',
       }}
-    />
+    >
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: '100%',
+          borderRadius: '10.5% / 4.8%',
+          overflow: 'hidden',
+          background: '#000',
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          className="canvas-native-screen"
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'block',
+            touchAction: 'none',
+            background: '#000',
+            opacity: ready ? 1 : 0.4,
+          }}
+        />
+        {/* The Dynamic Island sits over the status area exactly where the
+            hardware cuts into this screen; the stream's own status bar keeps
+            drawing the time and icons either side of it. */}
+        <div
+          style={{
+            position: 'absolute',
+            top: '1.3%',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: '31%',
+            height: '4.2%',
+            borderRadius: '100vw',
+            background: '#000',
+            pointerEvents: 'none',
+          }}
+        />
+      </div>
+    </div>
   );
 }
