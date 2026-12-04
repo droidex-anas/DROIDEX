@@ -5,13 +5,13 @@ targets:
   CanvasKit:
     type: framework
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: '17.0'
     sources:
       - path: CanvasKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.droidex.canvas.CanvasKit
-        INSTALL_NAME: "@rpath/CanvasKit.framework/CanvasKit"
+        INSTALL_NAME: '@rpath/CanvasKit.framework/CanvasKit'
         DEFINES_MODULE: YES
         SKIP_INSTALL: NO
         GENERATE_INFOPLIST_FILE: YES
@@ -19,7 +19,7 @@ targets:
   CanvasHost:
     type: application
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: '17.0'
     sources:
       - path: CanvasHost
     dependencies:
@@ -32,5 +32,5 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: CanvasHost/BridgingHeader.h
         CLANG_ENABLE_MODULES: YES
         CODE_SIGNING_ALLOWED: NO
-        LD_RUNPATH_SEARCH_PATHS: "@executable_path/Frameworks"
-        OTHER_LDFLAGS: "-framework IOKit"
+        LD_RUNPATH_SEARCH_PATHS: '@executable_path/Frameworks'
+        OTHER_LDFLAGS: '-framework IOKit'

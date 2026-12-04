@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 export const CANVAS_HOST_BUNDLE_ID = 'ai.droidex.canvas.host';
 
 /** The directory holding CanvasHost.app and CanvasKit.framework, or null when unbuilt. */
-export function canvasHostDir(): string | null {
+function canvasHostDir(): string | null {
   if (process.env.DROIDEX_CANVAS_HOST_DIR) return process.env.DROIDEX_CANVAS_HOST_DIR;
   const here = fileURLToPath(import.meta.url);
   // src/canvas/native under tsx, dist/chunks once built: the checkout's host

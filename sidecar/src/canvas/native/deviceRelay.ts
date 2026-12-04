@@ -10,12 +10,6 @@
 import { createServer, type Server } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 
-export interface DeviceFrame {
-  width: number;
-  height: number;
-  jpeg: Buffer;
-}
-
 interface HostConnection {
   socket: WebSocket;
   udid: string;

@@ -110,11 +110,3 @@ export async function launchApp(
     },
   );
 }
-
-export async function terminateApp(udid: string, bundleId: string): Promise<void> {
-  try {
-    await simctl(['terminate', udid, bundleId]);
-  } catch {
-    // Not running: termination is idempotent for us.
-  }
-}

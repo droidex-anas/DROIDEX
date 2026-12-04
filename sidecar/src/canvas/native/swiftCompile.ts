@@ -52,7 +52,7 @@ public func canvasDylibInstall() {
 }
 
 /** swiftc's stderr lines into canvas diagnostics, capped by the caller. */
-export function swiftDiagnostics(stderr: string, sourceDir: string): CanvasDiagnostic[] {
+function swiftDiagnostics(stderr: string, sourceDir: string): CanvasDiagnostic[] {
   const diagnostics: CanvasDiagnostic[] = [];
   for (const line of stderr.split('\n')) {
     const match = /^(.+?):(\d+):(\d+):\s+(error|warning):\s+(.+)$/.exec(line);
