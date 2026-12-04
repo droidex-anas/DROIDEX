@@ -9,7 +9,7 @@ import type {
   ChildSpawnObservation,
 } from './ChildSessionState.js';
 import type { NormalizedSideEffects } from './SessionEventFlow.js';
-import type { ServerEvent, SessionSummary } from '@droidex/protocol';
+import type { BridgeFeature, ServerEvent, SessionSummary } from '@droidex/protocol';
 import { FakeFactorySession, type RecordedCall } from './testing/fakeFactoryRuntime.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
@@ -271,13 +271,28 @@ test('owns Mission defaults, features, phase, and teardown-only correlation stat
     reasoningEffort: ReasoningEffort.Medium,
   });
 
+  const feature: BridgeFeature = {
+    id: 'feature-1',
+    description: 'Workers keep their own model',
+    status: 'completed',
+    skillName: 'mission-control',
+    preconditions: ['A Mission exists'],
+    expectedBehavior: ['A worker uses its configured model'],
+    verificationSteps: ['Start a worker'],
+  };
   h.apply({
-    features: [],
+    features: [feature],
     missionState: 'completed',
     missionChild: { event: 'started', providerSessionId: 'provider-stale' },
   });
   assert.equal(h.summary.phase, 'completed');
-  assert.equal(h.events[0]?.type, 'mission.features');
+  assert.deepEqual(h.summary.features, [feature]);
+  assert.deepEqual(h.events[0], {
+    type: 'mission.features',
+    appSessionId: 'parent-app',
+    missionId: 'mission-1',
+    features: [feature],
+  });
 
   h.policy.forget('parent-app');
   h.apply({ progress: [workerStarted('provider-stale', 'spawn-fresh')] });
