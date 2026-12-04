@@ -3,6 +3,7 @@
 // sidecar/canvas-host/build; a packaged app ships them under
 // resources/sidecar/canvas-host and points DROIDEX_CANVAS_HOST_DIR at them.
 
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,4 +49,41 @@ export function canvasKitFrameworksDir(): string | null {
 /** True on machines that can run iOS designs at all: macOS with Xcode's simctl. */
 export function nativeDesignsSupported(): boolean {
   return process.platform === 'darwin';
+}
+
+/**
+ * The host app, building it first when a checkout has not. Building is one
+ * xcodebuild of our own project — no design code involved — so it needs no
+ * approval; the alternative is every user's first iOS frame failing with a
+ * manual step. Single-flight: concurrent presenters join the same build.
+ */
+let building: Promise<string | null> | null = null;
+
+export function ensureCanvasHostBuilt(): Promise<string | null> {
+  const existing = canvasHostAppPath();
+  if (existing) return Promise.resolve(existing);
+  building ??= buildCanvasHost().finally(() => {
+    building = null;
+  });
+  return building;
+}
+
+async function buildCanvasHost(): Promise<string | null> {
+  if (process.env.DROIDEX_CANVAS_HOST_DIR) return null; // packaged or overridden: never builds
+  const here = fileURLToPath(import.meta.url);
+  const sidecarRoot = here.includes('/dist/')
+    ? here.slice(0, here.indexOf('/dist/'))
+    : join(here, '..', '..', '..', '..');
+  const script = join(sidecarRoot, '..', 'tools', 'build-canvas-host.sh');
+  if (!existsSync(script)) return null;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      execFile('bash', [script], { timeout: 10 * 60 * 1000 }, (error) =>
+        error ? reject(error) : resolve(),
+      );
+    });
+  } catch {
+    return null;
+  }
+  return canvasHostAppPath();
 }

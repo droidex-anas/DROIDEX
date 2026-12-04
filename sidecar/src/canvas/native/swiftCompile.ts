@@ -11,7 +11,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { CanvasDiagnostic, SourceFiles } from '@droidex/protocol';
-import { canvasKitFrameworksDir } from './hostApp.js';
+import { canvasKitFrameworksDir, ensureCanvasHostBuilt } from './hostApp.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -80,13 +80,14 @@ export async function compileSwiftDesign(
   revisionId: string,
   outDir: string,
 ): Promise<SwiftCompileResult> {
+  if (!canvasKitFrameworksDir()) await ensureCanvasHostBuilt();
   const frameworksDir = canvasKitFrameworksDir();
   if (!frameworksDir) {
     throw new SwiftCompileFailed([
       {
         code: 'host_unbuilt',
         message:
-          'The CanvasHost simulator app is not built. Run tools/build-canvas-host.sh once on this machine.',
+          'The CanvasHost simulator app could not be built (needs Xcode and xcodegen). The build log is in the sidecar output; tools/build-canvas-host.sh runs it manually.',
       },
     ]);
   }

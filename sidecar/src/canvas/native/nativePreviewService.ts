@@ -15,7 +15,12 @@ import {
   listDevices,
   type SimDevice,
 } from './simctl.js';
-import { canvasHostAppPath, CANVAS_HOST_BUNDLE_ID, nativeDesignsSupported } from './hostApp.js';
+import {
+  canvasHostAppPath,
+  ensureCanvasHostBuilt,
+  CANVAS_HOST_BUNDLE_ID,
+  nativeDesignsSupported,
+} from './hostApp.js';
 import { nativeDylibPath } from './nativePaths.js';
 import type { CanvasFrame } from '@droidex/protocol';
 
@@ -80,7 +85,7 @@ export class NativePreviewService {
 
   /** Boots the device and connects its host, unless both already happened. */
   private async bringUp(udid: string): Promise<void> {
-    const app = canvasHostAppPath();
+    const app = canvasHostAppPath() ?? (await ensureCanvasHostBuilt());
     if (!app) return;
     const port = await this.relay.start();
     if ((await deviceState(udid)) !== 'Booted') await bootDevice(udid);
