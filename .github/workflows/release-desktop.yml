@@ -263,7 +263,7 @@ jobs:
       - name: Install Electron runtime libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libcups2t64 libdrm2 libgbm1 libnss3
+          sudo apt-get install -y libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libcups2t64 libdrm2 libfuse2t64 libgbm1 libnss3
 
       - name: Install locked dependencies
         run: |

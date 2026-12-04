@@ -9,6 +9,7 @@ import { parse as parseYaml } from 'yaml';
 test('free releases use a stable identity and require explicit ad-hoc publication', () => {
   const env = {
     ...process.env,
+    DROIDEX_TARGET_PLATFORM: 'darwin',
     DROIDEX_RELEASE_BUILD: '',
     DROIDEX_UNSIGNED_RELEASE_BUILD: '1',
     SENTRY_DSN_FILE: '',

@@ -121,6 +121,23 @@ test('resolves gh from PATH first, then from Homebrew under a Finder-style PATH'
   assert.deepEqual(fromHomebrew.versionProbes, [['/opt/homebrew/bin/gh', ['--version']]]);
 });
 
+test('Windows gh resolution includes the winget install location outside the stale process PATH', async () => {
+  const installed = 'C:\\Program Files\\GitHub CLI\\gh.exe';
+  const executable = await resolveGhExecutable({
+    platform: 'win32',
+    env: { PATH: '', PATHEXT: '.EXE', ProgramFiles: 'C:\\Program Files' },
+    access: async (candidate) => {
+      if (candidate !== installed) throw new Error('missing');
+    },
+    runFile: async (file) => {
+      if (file === 'where.exe') return ghResult({ code: 1 });
+      return ghResult({ stdout: 'gh version 2.78.0' });
+    },
+  });
+
+  assert.equal(executable, installed);
+});
+
 test('uses the fixed login-shell lookup last and returns null when it is invalid', async () => {
   const shellCalls = [];
   const executable = await resolveGhExecutable({

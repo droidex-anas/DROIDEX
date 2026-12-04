@@ -42,7 +42,7 @@ const appleEnvironmentKeys = [
 function loadConfig(environment) {
   const previous = new Map(appleEnvironmentKeys.map((key) => [key, process.env[key]]));
   for (const key of appleEnvironmentKeys) delete process.env[key];
-  Object.assign(process.env, environment);
+  Object.assign(process.env, { DROIDEX_TARGET_PLATFORM: 'darwin' }, environment);
   delete require.cache[configPath];
   try {
     return require(configPath);

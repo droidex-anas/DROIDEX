@@ -2,6 +2,7 @@
 // CLI so it reuses the user's existing authentication and works on every OS.
 // Every method degrades gracefully when `gh` is missing or unauthenticated.
 const { resolveExecutable, runFile } = require('./executable.cjs');
+const path = require('node:path');
 const { expandHome } = require('./gitRepository.cjs');
 const githubSetup = require('./githubSetup.cjs');
 
@@ -11,7 +12,17 @@ const COMMON_GH_PATHS = ['/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/opt/loca
 let cachedGhExecutablePromise;
 
 function resolveGhExecutable(options = {}) {
-  return resolveExecutable({ binaryName: 'gh', commonPaths: COMMON_GH_PATHS }, options);
+  const commonPaths = [...COMMON_GH_PATHS];
+  const env = options.env || process.env;
+  if ((options.platform || process.platform) === 'win32') {
+    // The winget installer updates the machine PATH, but this process keeps its
+    // pre-install environment, so the post-install check must know the standard
+    // install location directly.
+    commonPaths.push(
+      path.win32.join(env.ProgramFiles || 'C:\\Program Files', 'GitHub CLI', 'gh.exe'),
+    );
+  }
+  return resolveExecutable({ binaryName: 'gh', commonPaths }, options);
 }
 
 async function cachedGhExecutable() {

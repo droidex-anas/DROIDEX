@@ -30,7 +30,7 @@ export function defaultCommandRunner(
     execFile(
       file,
       args,
-      { maxBuffer: 8 * 1024 * 1024, timeout: 1000, killSignal: 'SIGKILL', signal },
+      { maxBuffer: 8 * 1024 * 1024, timeout: 5000, killSignal: 'SIGKILL', signal },
       (error, stdout) => {
         if (error) reject(asError(error));
         else resolve(stdout);
