@@ -8,6 +8,11 @@
 // only this map proves that a composer/Remote window alive right now uses one.
 const liveRefs = new Map();
 
+// A state object is the GC-able token for one owner generation. It exists only
+// while a save from that generation is in flight, so teardown cannot leave a
+// permanent registry of every renderer or Remote connection behind.
+const ownerStates = new Map();
+
 function liveStore(storeDir) {
   let found = liveRefs.get(storeDir);
   if (!found) {
@@ -25,7 +30,37 @@ function liveCount(storeDir, name) {
   return total;
 }
 
+function ownerStateForSave(storeDir, owner) {
+  let owners = ownerStates.get(storeDir);
+  if (!owners) {
+    owners = new Map();
+    ownerStates.set(storeDir, owners);
+  }
+  let state = owners.get(owner);
+  if (!state) {
+    state = { pendingSaves: 0, retired: false };
+    owners.set(owner, state);
+  }
+  return state;
+}
+
+async function trackLiveSave(storeDir, owner, operation) {
+  const state = ownerStateForSave(storeDir, owner);
+  state.pendingSaves += 1;
+  try {
+    return await operation(state);
+  } finally {
+    state.pendingSaves -= 1;
+    if (state.pendingSaves === 0) {
+      const owners = ownerStates.get(storeDir);
+      owners?.delete(owner);
+      if (owners?.size === 0) ownerStates.delete(storeDir);
+    }
+  }
+}
+
 function addLiveRef(storeDir, name, owner) {
+  if (ownerStates.get(storeDir)?.get(owner)?.retired) return;
   const objects = liveStore(storeDir);
   let owners = objects.get(name);
   if (!owners) {
@@ -48,6 +83,8 @@ function removeLiveRef(storeDir, name, owner, count = 1) {
 }
 
 function releaseLiveOwner(storeDir, owner) {
+  const state = ownerStates.get(storeDir)?.get(owner);
+  if (state) state.retired = true;
   const objects = liveRefs.get(storeDir);
   const released = new Map();
   if (!objects) return released;
@@ -68,4 +105,5 @@ module.exports = {
   liveCount,
   releaseLiveOwner,
   removeLiveRef,
+  trackLiveSave,
 };

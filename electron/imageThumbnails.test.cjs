@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createCanvas } = require('@napi-rs/canvas');
-const { thumbnailForImage } = require('./imageThumbnails.cjs');
+const { readImageForRequest, thumbnailForImage } = require('./imageThumbnails.cjs');
 
 function pngBuffer(width, height) {
   const canvas = createCanvas(width, height);
@@ -104,4 +104,18 @@ test('oversized pixel dimensions fall back before any raster decode', async (t) 
     await thumbnailForImage({ filePath, mime: 'image/png', data, width: 128, cacheDir }),
     null,
   );
+});
+
+test('an unusable thumbnail cache falls back to the readable original', async (t) => {
+  const { cacheDir, data, filePath } = fixture(t);
+  fs.writeFileSync(cacheDir, 'not a directory');
+  const url = `droidex-img:?p=${encodeURIComponent(filePath)}&w=128`;
+  const result = await readImageForRequest(url, {
+    cacheDir,
+    immutableHashForPath: () => null,
+    maxBytes: 8 * 1024 * 1024,
+  });
+  assert.equal(result.mime, 'image/png');
+  assert.equal(result.thumbnail, false);
+  assert.deepEqual(result.data, data);
 });

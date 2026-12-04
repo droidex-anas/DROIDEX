@@ -34,9 +34,12 @@ function assertImageDimensions(bytes, mime) {
   return dimensions;
 }
 
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 function pngDimensions(bytes) {
   if (
     bytes.length < 33 ||
+    !bytes.subarray(0, 8).equals(PNG_SIGNATURE) ||
     bytes.readUInt32BE(8) !== 13 ||
     bytes.toString('ascii', 12, 16) !== 'IHDR'
   )
@@ -45,6 +48,7 @@ function pngDimensions(bytes) {
 }
 
 function jpegDimensions(bytes) {
+  if (bytes.length < 2 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   let offset = 2;
   while (offset + 4 <= bytes.length) {
     if (bytes[offset++] !== 0xff) return null;
@@ -104,6 +108,11 @@ function gifDimensions(bytes) {
 
 function bmpDimensions(bytes) {
   if (bytes.length < 26 || bytes.toString('ascii', 0, 2) !== 'BM') return null;
+  const headerSize = bytes.readUInt32LE(14);
+  if (headerSize === 12) {
+    return { width: bytes.readUInt16LE(18), height: bytes.readUInt16LE(20) };
+  }
+  if (headerSize < 40) return null;
   const width = bytes.readInt32LE(18);
   const height = Math.abs(bytes.readInt32LE(22));
   return { width, height };

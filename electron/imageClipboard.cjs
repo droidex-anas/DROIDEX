@@ -31,6 +31,7 @@ async function decodeWithCanvas(data, nativeImage) {
 }
 
 async function clipboardImageFromBytes(data, nativeImage, mime) {
+  if (mime === 'image/avif') throw new Error('This image format cannot be copied');
   assertImageDimensions(data, mime);
   const direct = validNativeImage(nativeImage.createFromBuffer(data));
   if (direct) return direct;

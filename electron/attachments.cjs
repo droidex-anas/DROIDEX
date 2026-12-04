@@ -9,8 +9,13 @@ const {
   liveCount,
   releaseLiveOwner,
   removeLiveRef,
+  trackLiveSave,
 } = require('./attachmentLiveRefs.cjs');
-const { enforceDraftBudget } = require('./attachmentDraftBudget.cjs');
+const {
+  enforceDraftBudget,
+  forgetBootRetainedDraft,
+  rememberBootRetainedDrafts,
+} = require('./attachmentDraftBudget.cjs');
 const {
   EXTENSION_BY_FILE_MIME,
   EXTENSION_BY_IMAGE_MIME,
@@ -250,28 +255,31 @@ async function writeObjectOnce(objectsDir, name, buffer) {
   }
 }
 
-async function saveObject(storeDir, { mime, ext, buffer, name }, owner = 'unknown') {
+function saveObject(storeDir, { mime, ext, buffer, name }, owner = 'unknown') {
   const hash = hashBuffer(buffer);
   const objectName = `${hash}.${ext}`;
   const now = Date.now();
-  const objects = await ensureStoreDirs(storeDir);
-  return withStoreLock(storeDir, async () => {
-    const manifest = await readManifest(storeDir);
-    await writeObjectOnce(objects, objectName, buffer);
-    const existing = manifest.objects[objectName];
-    manifest.objects[objectName] = {
-      state: existing?.state ?? 'draft',
-      refs: (existing?.refs ?? 0) + 1,
-      pins: existing?.pins ?? (existing?.state === 'sent' ? 1 : 0),
-      mime,
-      ...(name ? { name } : {}),
-      createdAt: existing?.createdAt ?? now,
-      lastReferencedAt: now,
-    };
-    addLiveRef(storeDir, objectName, owner);
-    await enforceDraftBudget(storeDir, objects, manifest);
-    await writeManifest(storeDir, manifest);
-    return path.join(objects, objectName);
+  return trackLiveSave(storeDir, owner, async (ownerState) => {
+    const objects = await ensureStoreDirs(storeDir);
+    return withStoreLock(storeDir, async () => {
+      if (ownerState.retired) throw new Error('Attachment owner is no longer active');
+      const manifest = await readManifest(storeDir);
+      await writeObjectOnce(objects, objectName, buffer);
+      const existing = manifest.objects[objectName];
+      manifest.objects[objectName] = {
+        state: existing?.state ?? 'draft',
+        refs: (existing?.refs ?? 0) + 1,
+        pins: existing?.pins ?? (existing?.state === 'sent' ? 1 : 0),
+        mime,
+        ...(name ? { name } : {}),
+        createdAt: existing?.createdAt ?? now,
+        lastReferencedAt: now,
+      };
+      await enforceDraftBudget(storeDir, objects, manifest, objectName);
+      await writeManifest(storeDir, manifest);
+      addLiveRef(storeDir, objectName, owner);
+      return path.join(objects, objectName);
+    });
   });
 }
 
@@ -339,9 +347,9 @@ async function commitAttachments(storeDir, targets, owner = 'unknown') {
         createdAt: existing?.createdAt ?? now,
         lastReferencedAt: now,
       };
-      removeLiveRef(storeDir, name, owner, count);
     }
     await writeManifest(storeDir, manifest);
+    for (const [name, count] of counts) removeLiveRef(storeDir, name, owner, count);
   });
 }
 
@@ -352,6 +360,7 @@ async function releaseAttachments(storeDir, targets) {
   await withStoreLock(storeDir, async () => {
     const manifest = await readManifest(storeDir);
     let changed = false;
+    const deletedNames = [];
     for (const [name, count] of counts) {
       const entry = manifest.objects[name];
       if (!entry || entry.state !== 'sent') continue;
@@ -364,8 +373,10 @@ async function releaseAttachments(storeDir, targets) {
       }
       delete manifest.objects[name];
       await removeObjectFile(path.join(objects, name));
+      deletedNames.push(name);
     }
     if (changed) await writeManifest(storeDir, manifest);
+    for (const name of deletedNames) forgetBootRetainedDraft(storeDir, name);
   });
 }
 
@@ -377,32 +388,37 @@ async function discard(storeDir, target, owner = 'unknown') {
   }
   const objects = await ensureStoreDirs(storeDir);
   await withStoreLock(storeDir, async () => {
-    removeLiveRef(storeDir, name, owner);
     const manifest = await readManifest(storeDir);
     const entry = manifest.objects[name];
     if (!entry) {
       await removeObjectFile(path.join(objects, name));
+      removeLiveRef(storeDir, name, owner);
+      forgetBootRetainedDraft(storeDir, name);
       return;
     }
     entry.refs = Math.max(0, entry.refs - 1);
     entry.lastReferencedAt = Date.now();
     if (entry.state === 'sent' || entry.refs > 0) {
       await writeManifest(storeDir, manifest);
+      removeLiveRef(storeDir, name, owner);
       return;
     }
     delete manifest.objects[name];
     await writeManifest(storeDir, manifest);
     await removeObjectFile(path.join(objects, name));
+    removeLiveRef(storeDir, name, owner);
+    forgetBootRetainedDraft(storeDir, name);
   });
 }
 
 async function releaseAttachmentOwner(storeDir, owner) {
-  const released = releaseLiveOwner(storeDir, owner);
-  if (released.size === 0) return;
   const objects = await ensureStoreDirs(storeDir);
   await withStoreLock(storeDir, async () => {
+    const released = releaseLiveOwner(storeDir, owner);
+    if (released.size === 0) return;
     const manifest = await readManifest(storeDir);
     let changed = false;
+    const deletedNames = [];
     for (const [name, count] of released) {
       const entry = manifest.objects[name];
       if (!entry) continue;
@@ -411,9 +427,11 @@ async function releaseAttachmentOwner(storeDir, owner) {
       if (entry.state === 'draft' && entry.refs === 0) {
         delete manifest.objects[name];
         await removeObjectFile(path.join(objects, name));
+        deletedNames.push(name);
       }
     }
     if (changed) await writeManifest(storeDir, manifest);
+    for (const name of deletedNames) forgetBootRetainedDraft(storeDir, name);
     clearReleasedLiveRefs(storeDir, released, owner);
   });
 }
@@ -432,6 +450,9 @@ async function reconcileDraftAttachments(
       const name = objectNameForPath(storeDir, target);
       if (name) retained.add(name);
     }
+    const persistedRetained = new Set();
+    for (const name of retained) if (manifest.objects[name]) persistedRetained.add(name);
+    rememberBootRetainedDrafts(storeDir, persistedRetained);
     let entries = [];
     try {
       entries = await fsp.readdir(objects, { withFileTypes: true });
@@ -440,6 +461,7 @@ async function reconcileDraftAttachments(
       throw error;
     }
     let deleted = 0;
+    const deletedNames = [];
     for (const dirent of entries) {
       if (!dirent.isFile() || !validObjectName(dirent.name)) continue;
       const entry = manifest.objects[dirent.name];
@@ -452,9 +474,11 @@ async function reconcileDraftAttachments(
       if (now - referencedAt <= graceMs) continue;
       await fsp.rm(target, { force: true });
       delete manifest.objects[dirent.name];
+      deletedNames.push(dirent.name);
       deleted += 1;
     }
     await writeManifest(storeDir, manifest);
+    for (const name of deletedNames) forgetBootRetainedDraft(storeDir, name);
     return { deleted };
   });
 }

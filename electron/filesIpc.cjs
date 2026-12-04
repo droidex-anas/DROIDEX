@@ -13,18 +13,32 @@ const { listFiles, readFile } = require('./workspaceFiles.cjs');
 const { isRemoteSender } = require('./remoteDesktop.cjs');
 const { getMainWindow } = require('./mainWindow.cjs');
 
-const attachmentOwners = new WeakSet();
+const attachmentOwners = new WeakMap();
+let nextAttachmentOwnerGeneration = 0;
+
+function attachmentOwnerState(sender) {
+  if (!sender || typeof sender !== 'object') return null;
+  let state = attachmentOwners.get(sender);
+  if (!state) {
+    nextAttachmentOwnerGeneration += 1;
+    const identity = typeof sender.id !== 'undefined' ? String(sender.id) : 'anonymous';
+    state = { key: `sender:${identity}:${String(nextAttachmentOwnerGeneration)}`, watching: false };
+    attachmentOwners.set(sender, state);
+  }
+  return state;
+}
 
 function attachmentOwnerKey(sender) {
-  return sender && typeof sender.id !== 'undefined' ? `sender:${String(sender.id)}` : 'unknown';
+  return attachmentOwnerState(sender)?.key ?? 'unknown';
 }
 
 function watchAttachmentOwner(sender, attachmentsDir) {
-  if (!sender || typeof sender.once !== 'function' || attachmentOwners.has(sender)) return;
-  attachmentOwners.add(sender);
+  const state = attachmentOwnerState(sender);
+  if (!state || typeof sender.once !== 'function' || state.watching) return;
+  state.watching = true;
   sender.once('destroyed', () => {
     attachments
-      .releaseAttachmentOwner(attachmentsDir, attachmentOwnerKey(sender))
+      .releaseAttachmentOwner(attachmentsDir, state.key)
       .catch((error) => console.error('Failed to release attachment owner:', error));
   });
 }
@@ -95,8 +109,12 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
   desktopIpc.handle('release-attachments', ({ paths }) => {
     return attachments.releaseAttachments(attachmentsDir, paths);
   });
-  desktopIpc.handle('reconcile-draft-attachments', ({ retainedPaths }) => {
-    return attachments.reconcileDraftAttachments(attachmentsDir, retainedPaths);
+  desktopIpc.handle('reconcile-draft-attachments', ({ retainedPaths }, sender) => {
+    // A paired browser knows only its own localStorage drafts. It may collect
+    // crash orphans, but never manifest-known drafts owned by the laptop window.
+    return attachments.reconcileDraftAttachments(attachmentsDir, retainedPaths, {
+      sweepKnownDrafts: !isRemoteSender(sender),
+    });
   });
   desktopIpc.handle('copy-image', ({ url }) => {
     return imageClipboard.copyImageToClipboard(url, {

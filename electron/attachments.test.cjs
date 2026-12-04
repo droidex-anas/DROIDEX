@@ -4,7 +4,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const fsp = require('node:fs/promises');
 const attachments = require('./attachments.cjs');
+const { liveCount } = require('./attachmentLiveRefs.cjs');
 
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attachments-test-'));
@@ -34,6 +36,12 @@ function writeObject(store, text, ext = 'png') {
   fs.mkdirSync(objects, { recursive: true });
   const target = path.join(objects, `${sha(text)}.${ext}`);
   fs.writeFileSync(target, text);
+  return target;
+}
+
+function writeSizedObject(store, text, size, ext = 'png') {
+  const target = writeObject(store, text, ext);
+  fs.truncateSync(target, size);
   return target;
 }
 
@@ -78,6 +86,17 @@ test('saveFile keeps safe metadata and rejects empty, malformed, and oversized p
     name: 'Q4 plan.pdf',
     mime: 'application/pdf',
   });
+
+  const plainText = await attachments.saveFile(
+    store,
+    {
+      name: 'page.html',
+      dataUrl: `data:text/plain;base64,${Buffer.from('plain text').toString('base64')}`,
+    },
+    'owner',
+  );
+  assert.match(path.basename(plainText), /\.txt$/, 'the stored extension follows the MIME type');
+
   await assert.rejects(
     () => attachments.save(store, 'data:image/svg+xml;base64,PHN2Zy8+', 'owner'),
     /Unsupported image type/,
@@ -117,6 +136,14 @@ test('sanitizeAttachmentName strips traversal and caps unicode display metadata'
   assert.equal(attachments.sanitizeAttachmentName('../../secrets.txt'), 'secrets.txt');
   assert.equal(attachments.sanitizeAttachmentName('..'), null);
   assert.equal(attachments.sanitizeAttachmentName('résumé final.pdf'), 'résumé final.pdf');
+  assert.equal(
+    attachments.sanitizeAttachmentName('re\u0301sume\u0301 final.pdf'),
+    're\u0301sume\u0301 final.pdf',
+  );
+  assert.equal(
+    attachments.sanitizeAttachmentName('\u0939\u093f\u0928\u094d\u0926\u0940.pdf'),
+    '\u0939\u093f\u0928\u094d\u0926\u0940.pdf',
+  );
   const long = attachments.sanitizeAttachmentName(`${''.repeat(120)}.txt`);
   assert.ok(long !== null);
   assert.ok(Buffer.byteLength(long, 'utf8') <= 200);
@@ -153,6 +180,33 @@ test('reconciliation never sweeps live draft references across composers', async
   assert.ok(fs.existsSync(draft), 'another mounted composer cannot sweep this live draft');
   await attachments.releaseAttachmentOwner(store, 'tile-a');
   assert.ok(!fs.existsSync(draft), 'owner teardown releases the uncommitted draft');
+});
+
+test('a save in flight when its owner is released cannot leave a zombie live ref', async (t) => {
+  const store = tempDir(t);
+  const originalMkdir = fsp.mkdir;
+  let openSave;
+  const saveGate = new Promise((resolve) => {
+    openSave = resolve;
+  });
+  let gateSave = true;
+  fsp.mkdir = async (...args) => {
+    if (gateSave) {
+      gateSave = false;
+      await saveGate;
+    }
+    return originalMkdir(...args);
+  };
+  try {
+    const savePromise = attachments.save(store, pngDataUrl('late-owner-save'), 'owner');
+    await attachments.releaseAttachmentOwner(store, 'owner');
+    openSave();
+    await assert.rejects(savePromise, /no longer active/);
+  } finally {
+    openSave();
+    fsp.mkdir = originalMkdir;
+  }
+  assert.equal(liveCount(store, `${sha('late-owner-save')}.png`), 0);
 });
 
 test('reconciliation retains restored draft paths and collects only stale unretained entries', async (t) => {
@@ -211,6 +265,46 @@ test('reconciliation removes crash orphans but not files inside the grace window
   await attachments.reconcileDraftAttachments(store, []);
   assert.ok(!fs.existsSync(orphan));
   assert.ok(fs.existsSync(freshOrphan));
+});
+
+test('draft budget evicts oldest first and protects live and boot-retained drafts', async (t) => {
+  const store = tempDir(t);
+  const mib = 1024 * 1024;
+  const live = await attachments.save(store, pngDataUrl('live-draft'), 'live-owner');
+  fs.truncateSync(live, 150 * mib);
+  const bootRetained = writeSizedObject(store, 'boot-retained-draft', 150 * mib);
+  const oldest = writeSizedObject(store, 'oldest-evicted-draft', 100 * mib);
+  const middle = writeSizedObject(store, 'middle-evicted-draft', 100 * mib);
+  const newest = writeSizedObject(store, 'newest-surviving-draft', 200 * mib);
+  const now = Date.now();
+  writeManifest(store, {
+    version: 1,
+    objects: {
+      [path.basename(live)]: entry({ lastReferencedAt: now - 5000 }),
+      [path.basename(bootRetained)]: entry({ lastReferencedAt: now - 4000 }),
+      [path.basename(oldest)]: entry({ lastReferencedAt: now - 3000 }),
+      [path.basename(middle)]: entry({ lastReferencedAt: now - 2000 }),
+      [path.basename(newest)]: entry({ lastReferencedAt: now - 1000 }),
+    },
+  });
+
+  await attachments.reconcileDraftAttachments(store, [bootRetained], {
+    now,
+    sweepKnownDrafts: false,
+  });
+  await attachments.save(store, pngDataUrl('budget-trigger'), 'trigger-owner');
+
+  assert.ok(fs.existsSync(live), 'a mounted composer reference survives budget eviction');
+  assert.ok(fs.existsSync(bootRetained), 'a restored boot draft survives budget eviction');
+  assert.ok(!fs.existsSync(oldest), 'the oldest unprotected draft is evicted first');
+  assert.ok(!fs.existsSync(middle), 'eviction continues by age until the budget fits');
+  assert.ok(fs.existsSync(newest), 'the newest unprotected draft survives once the budget fits');
+  const objects = manifest(store).objects;
+  assert.equal(objects[path.basename(oldest)], undefined);
+  assert.equal(objects[path.basename(middle)], undefined);
+  assert.ok(objects[path.basename(live)]);
+  assert.ok(objects[path.basename(bootRetained)]);
+  assert.ok(objects[path.basename(newest)]);
 });
 
 test('concurrent saves serialize into one valid manifest and a failed operation does not jam the store', async (t) => {

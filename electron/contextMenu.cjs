@@ -4,6 +4,8 @@
 // are the ones every desktop app has, built from what the click actually landed
 // on so the menu never offers an action that cannot run.
 
+const imageSave = require('./imageSave.cjs');
+
 function spellingItems(params, options) {
   if (!params.misspelledWord) return [];
   const suggestions = params.dictionarySuggestions.slice(0, 5).map((word) => ({
@@ -25,6 +27,11 @@ function spellingItems(params, options) {
 
 function imageItems(params, options) {
   if (params.mediaType !== 'image' || !params.srcURL) return [];
+  try {
+    imageSave.saveableImageProtocol(params.srcURL);
+  } catch {
+    return [];
+  }
   return [
     {
       label: 'Copy Image',

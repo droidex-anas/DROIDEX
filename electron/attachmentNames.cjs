@@ -7,7 +7,7 @@ function sanitizeAttachmentName(name) {
   if (typeof name !== 'string') return null;
   const base = name.split(/[\\/]/).pop() ?? '';
   const cleaned = base
-    .replace(/[^\p{L}\p{N} .()_@-]+/gu, '-')
+    .replace(/[^\p{L}\p{N}\p{M} .()_@-]+/gu, '-')
     .replace(/^\.+/, '')
     .trim();
   if (cleaned.length === 0 || cleaned === '.' || cleaned === '..') return null;
@@ -45,11 +45,13 @@ function capAttachmentName(cleaned) {
 }
 
 function fileExtension(name, mime) {
+  const mapped = EXTENSION_BY_FILE_MIME.get(mime);
+  if (mapped) return mapped;
   if (name) {
     const ext = path.extname(name).slice(1).toLowerCase();
     if (/^[a-z0-9]{1,16}$/.test(ext)) return ext;
   }
-  return EXTENSION_BY_FILE_MIME.get(mime) ?? 'bin';
+  return 'bin';
 }
 
 module.exports = { fileExtension, sanitizeAttachmentName };

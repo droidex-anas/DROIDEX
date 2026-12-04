@@ -58,6 +58,14 @@ test('clipboardImageFromBytes rejects oversized pixel dimensions before decoding
   );
 });
 
+test('clipboardImageFromBytes reports AVIF as an unsupported copy format', async () => {
+  const nativeImage = fakeNativeImage({ acceptBytes: () => true });
+  await assert.rejects(
+    () => clipboardImageFromBytes(Buffer.from('avif bytes'), nativeImage, 'image/avif'),
+    /cannot be copied/,
+  );
+});
+
 test('copyImageToClipboard strips derivative width so native copy reads original pixels', async () => {
   const png = pngBuffer();
   const nativeImage = fakeNativeImage({ acceptBytes: () => true });

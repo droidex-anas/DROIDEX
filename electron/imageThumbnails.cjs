@@ -27,8 +27,8 @@ async function ensureCacheDir(cacheDir) {
 
 async function writeCacheAtomic(target, data) {
   const temporary = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  await fsp.writeFile(temporary, data, { flag: 'wx', mode: 0o600 });
   try {
+    await fsp.writeFile(temporary, data, { flag: 'wx', mode: 0o600 });
     await fsp.rename(temporary, target);
   } catch (error) {
     await fsp.rm(temporary, { force: true }).catch(() => undefined);
@@ -100,25 +100,25 @@ async function enforceCacheBudget(cacheDir) {
  */
 async function thumbnailForImage({ filePath, mime, data, width, cacheDir, immutableHash = null }) {
   if ((width !== 128 && width !== 512) || mime === 'image/svg+xml') return null;
-  await ensureCacheDir(cacheDir);
-  const stats = await fsp.stat(filePath);
-  if (!stats.isFile()) return null;
-  const key = immutableHash ?? cacheKeyForBuffer(data);
-  const target = path.join(cacheDir, `${key}-w${String(width)}.png`);
   try {
-    const cached = await fsp.readFile(target);
-    if (cached.length > 0) return { mime: 'image/png', data: cached };
-  } catch (error) {
-    if (!error || error.code !== 'ENOENT') throw error;
-  }
-  let task = inFlight.get(target);
-  if (!task) {
-    task = generateThumbnail({ target, data, mime, width, cacheDir }).finally(() => {
-      if (inFlight.get(target) === task) inFlight.delete(target);
-    });
-    inFlight.set(target, task);
-  }
-  try {
+    await ensureCacheDir(cacheDir);
+    const stats = await fsp.stat(filePath);
+    if (!stats.isFile()) return null;
+    const key = immutableHash ?? cacheKeyForBuffer(data);
+    const target = path.join(cacheDir, `${key}-w${String(width)}.png`);
+    try {
+      const cached = await fsp.readFile(target);
+      if (cached.length > 0) return { mime: 'image/png', data: cached };
+    } catch (error) {
+      if (!error || error.code !== 'ENOENT') throw error;
+    }
+    let task = inFlight.get(target);
+    if (!task) {
+      task = generateThumbnail({ target, data, mime, width, cacheDir }).finally(() => {
+        if (inFlight.get(target) === task) inFlight.delete(target);
+      });
+      inFlight.set(target, task);
+    }
     const generated = await task;
     return generated === null ? null : { mime: 'image/png', data: generated };
   } catch {
@@ -137,10 +137,11 @@ async function readImageForRequest(
 ) {
   const filePath = localImages.localImageRequestPath(requestUrl);
   const width = localImages.localImageRequestWidth(requestUrl);
-  const original = await localImages.readLocalImage(filePath, { maxBytes: sourceMaxBytes });
+  const original = await localImages.readLocalImage(filePath, {
+    maxBytes: width === null ? maxBytes : sourceMaxBytes,
+  });
   const immutableHash = immutableHashForPath(filePath);
   if (width !== null) {
-    await ensureCacheDir(cacheDir);
     const thumbnail = await thumbnailForImage({
       filePath,
       mime: original.mime,
