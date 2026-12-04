@@ -21,7 +21,7 @@ export function parsePullRequestLink(href: string): PullRequestLink | null {
 
 // The remote forms git produces for GitHub: scp-like ssh, https, and ssh URLs,
 // each with an optional trailing `.git`.
-export function gitHubRemoteRepoKey(remoteUrl: string | null | undefined): string | null {
+function gitHubRemoteRepoKey(remoteUrl: string | null | undefined): string | null {
   if (!remoteUrl) return null;
   const remote = remoteUrl.trim();
   const scpLike = /^[^@/]+@github\.com:([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(remote);
