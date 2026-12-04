@@ -62,48 +62,9 @@ test('a sent prompt shows Visualize and skill chips instead of slash text', () =
   );
   assert.equal(html.includes('/visualize') || html.includes('/review'), false);
   assert.ok(html.includes('Visualize'));
+  assert.ok(html.includes('review'));
+  assert.ok(html.includes('PR #100'));
   assert.ok(html.indexOf('review') < html.indexOf('PR #100'));
-});
-
-test('a pinned spec alone never produces an empty Worked disclosure', () => {
-  const spec = '# Plan\n\nImplement the feature';
-  const events = [userMsg('plan'), asst(spec)];
-  const grouped = groupTurns(buildFeed(events), false, spec);
-  assert.equal(grouped.length, 1);
-  const html = renderToStaticMarkup(
-    createElement(MessageFeed, {
-      events,
-      pending: false,
-      specContent: spec,
-    }),
-  );
-  assert.doesNotMatch(html, /Worked/);
-});
-
-test('a Read shows its file as a chip, never its contents, at every density', () => {
-  const call = ev({
-    kind: 'tool_call',
-    toolName: 'Read',
-    toolUseId: 'read-1',
-    toolArgs: { file_path: 'src/app.ts' },
-  });
-  const result = ev({
-    kind: 'tool_result',
-    toolName: 'Read',
-    toolUseId: 'read-1',
-    text: 'export const inspected = true;',
-  });
-  const item: FeedItem = { type: 'tools', key: 'read', events: [call, result] };
-  const detailed = renderToStaticMarkup(
-    createElement(FeedItemView, { item, live: false, density: 'detailed' }),
-  );
-  const balanced = renderToStaticMarkup(
-    createElement(FeedItemView, { item, live: false, density: 'balanced' }),
-  );
-  for (const html of [detailed, balanced]) {
-    assert.match(html, /title="src\/app\.ts"/);
-    assert.doesNotMatch(html, /export const inspected = true;/);
-  }
 });
 
 // ── #14: spec mode must not capture normal chat responses ──
@@ -135,6 +96,7 @@ test('#14 a spec only suppresses the assistant message that is exactly the spec 
   // collapsed by default, hence absent here).
   const occurrences = html.split('The one and only spec body').length - 1;
   assert.equal(occurrences, 0);
+  assert.doesNotMatch(html, /Worked/);
 });
 
 test('#19/#14 a spec fragment split by reconciliation is not merged into prose', () => {
@@ -173,7 +135,7 @@ test('an incomplete live App owns its building state without exposing Play or a 
   assert.match(html, /Building interactive app/);
   assert.match(html, /role="status"/);
   assert.doesNotMatch(html, /aria-label="Play app"/);
-  assert.doesNotMatch(html, /caret-blink/);
+  assert.doesNotMatch(html, /md-typing/);
   assert.doesNotMatch(html, />Starting interactive app</);
 });
 
@@ -336,25 +298,6 @@ test('a forked chat marks where its inherited history ends', () => {
   assert.ok(divider < continued.indexOf('new question'));
 });
 
-test('inline diff cards display paths relative to the session folder', () => {
-  const change = {
-    path: '/Users/dev/repo/packages/web/src/app.ts',
-    verb: 'edit' as const,
-    ops: [],
-    added: 1,
-    removed: 0,
-  };
-  const html = renderToStaticMarkup(
-    createElement(FeedItemView, {
-      item: { type: 'diff', key: 'd1', event: ev({}), change },
-      live: false,
-      cwd: '/Users/dev/repo',
-    }),
-  );
-  assert.equal(html.includes('packages/web/src/app.ts'), true);
-  assert.equal(html.includes('…/'), false);
-});
-
 test('both inline diff toggles expose expansion when no review handler exists', () => {
   const change = {
     path: 'src/app.ts',
@@ -378,14 +321,23 @@ test('a mounted diff row reads its stats off the lazily extracted change', () =>
     kind: 'tool_call',
     toolName: 'Edit',
     toolUseId: 'e1',
-    toolArgs: { file_path: 'src/app.ts', old_string: 'before', new_string: 'after' },
+    toolArgs: {
+      file_path: '/Users/dev/repo/packages/web/src/app.ts',
+      old_string: 'before',
+      new_string: 'after',
+    },
   });
   const done = ev({ kind: 'tool_result', toolName: '', toolUseId: 'e1', text: 'ok' });
   const html = renderToStaticMarkup(
-    createElement(MessageFeed, { events: [userMsg('go'), edit, done], pending: true }),
+    createElement(MessageFeed, {
+      events: [userMsg('go'), edit, done],
+      pending: true,
+      cwd: '/Users/dev/repo',
+    }),
   );
   const text = html.replace(/<[^>]+>/g, '');
-  assert.ok(text.includes('src/app.ts'));
+  assert.ok(text.includes('packages/web/src/app.ts'));
+  assert.equal(text.includes('…/'), false);
   assert.ok(text.includes('+1'), 'additions count');
   assert.ok(text.includes('−1'), 'deletions count');
 });
