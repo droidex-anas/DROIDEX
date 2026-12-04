@@ -119,7 +119,7 @@ export class NativePreviewService {
     if (this.captures.has(udid)) return;
     const binary = canvasCaptureBinaryPath();
     if (!binary) return;
-    execFile('open', ['-a', 'Simulator'], () => {});
+    execFile('open', ['-a', 'Simulator'], () => undefined);
     void (async () => {
       const device = (await listDevices()).find((entry) => entry.udid === udid);
       if (!device) return;

@@ -88,9 +88,10 @@ async function buildCanvasHost(): Promise<string | null> {
   if (!existsSync(script)) return null;
   try {
     await new Promise<void>((resolve, reject) => {
-      execFile('bash', [script], { timeout: 10 * 60 * 1000 }, (error) =>
-        error ? reject(error) : resolve(),
-      );
+      execFile('bash', [script], { timeout: 10 * 60 * 1000 }, (error) => {
+        if (error) reject(error);
+        else resolve();
+      });
     });
   } catch {
     return null;
