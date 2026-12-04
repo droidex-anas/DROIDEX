@@ -152,7 +152,7 @@ export function DitherArt({
       cancelled = true;
     };
     // `source` is identified by its key; the object itself is rebuilt each render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- source identity is its key, not the rebuilt object
   }, [sourceKey, provider, canvasColor, grid]);
 
   const dot = `${String(cellPx - gapPx)}px`;

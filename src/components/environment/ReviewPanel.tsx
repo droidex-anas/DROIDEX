@@ -476,7 +476,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
         return;
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the focus plan is keyed by the listed review snapshot fields
   }, [
     cwd,
     reviewState.reviewFocusChange,

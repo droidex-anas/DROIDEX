@@ -125,7 +125,7 @@ export function CanvasSourcePanel({
     };
     // `diagnostics` is read, not watched: a rebuild of the same revision must
     // not re-read the tree the user is typing in.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- diagnostics is read only for the keyed revision
   }, [canvasId, dispatch, frame.designId, frame.revisionId, readSource, source.readAttempt]);
 
   const paths = sourcePaths(source);
