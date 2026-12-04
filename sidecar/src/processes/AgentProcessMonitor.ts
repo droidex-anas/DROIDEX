@@ -18,6 +18,7 @@ export interface AgentProcessMonitorDependencies {
   // shutdown cannot exit the loop before the SIGKILL sweep runs.
   scheduleKillPoll: (callback: () => void, ms: number) => { cancel(): void };
   now: () => number;
+  discoveryTimeoutMs?: number;
 }
 
 export const TICK_MS = 2000;

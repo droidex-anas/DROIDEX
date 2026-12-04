@@ -36,7 +36,9 @@ async function resolveExecutable({ binaryName, commonPaths }, options = {}) {
       ...String(env.PATHEXT || '.COM;.EXE;.BAT;.CMD')
         .split(';')
         .filter(Boolean)
-        .map((extension) => `${binaryName}${extension.toLowerCase()}`),
+        .map((extension) => extension.toLowerCase())
+        .filter((extension) => extension !== '.bat' && extension !== '.cmd')
+        .map((extension) => `${binaryName}${extension}`),
     );
   }
   const pathCandidates = String(env.PATH || '')

@@ -348,6 +348,7 @@ app.whenReady().then(async () => {
   installApplicationMenu({
     Menu,
     app,
+    dialog,
     appName: APP_NAME,
     appUpdater,
     reload: reloadFromMenu,

@@ -102,6 +102,15 @@ test('Sparkle checks report no update for a matching or older appcast', async ()
   }
 });
 
+test('electron-updater check failures propagate instead of reading as up to date', async () => {
+  const { updater, autoUpdater } = harness();
+  autoUpdater.checkForUpdates = async () => {
+    throw new Error('network unavailable');
+  };
+
+  await assert.rejects(() => updater.check(), /network unavailable/);
+});
+
 test('packaged Windows and Linux builds use electron-updater', async () => {
   for (const platform of ['win32', 'linux']) {
     const { updater, calls } = harness({ platform });

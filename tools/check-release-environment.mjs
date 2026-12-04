@@ -134,12 +134,16 @@ check('macos-release environment only admits version tags', () => {
   return 'v* tags only; administrator bypass disabled';
 });
 
-check('local keychain has a Developer ID Application identity', () => {
-  const identities = command('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning']);
-  if (!identities.includes('Developer ID Application:')) {
-    throw new Error('Apple Development identities cannot sign a website release');
-  }
-  return 'Developer ID Application identity found';
+check('release signing certificate pin is configured', () => {
+  const pin = command('gh', [
+    'variable',
+    'get',
+    'DROIDEX_SIGNING_CERT_SHA256',
+    '--repo',
+    sourceRepository,
+  ]);
+  if (!/^[0-9a-f]{64}$/.test(pin)) throw new Error('pin must be 64 lowercase hex digits');
+  return 'DROIDEX_SIGNING_CERT_SHA256 is pinned';
 });
 
 check('release workflow passes actionlint', () => {
@@ -162,8 +166,10 @@ check('release commit exactly matches the remote release branch', () => {
   return head;
 });
 
-check('local release artifacts pass the full verifier', () => {
+check('local release artifacts pass the full verifiers', () => {
   command(process.execPath, ['tools/verify-macos-release.mjs', 'release']);
+  command(process.execPath, ['tools/verify-desktop-release.mjs', 'release', 'win32', '--static']);
+  command(process.execPath, ['tools/verify-desktop-release.mjs', 'release', 'linux', '--static']);
   command('/usr/bin/shasum', ['--algorithm', '256', '--check', 'SHA256SUMS'], {
     cwd: 'release',
   });

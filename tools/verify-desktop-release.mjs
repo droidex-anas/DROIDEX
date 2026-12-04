@@ -18,6 +18,7 @@ import { verifyCanvasRuntime } from './verifyCanvasRuntime.mjs';
 
 const releaseDirectory = resolve(process.argv[2] || 'release');
 const platform = process.argv[3] || process.platform;
+const staticOnly = process.argv.includes('--static');
 const packageJson = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
 const packagedRuntimeStartupTimeoutMs = 120_000;
 
@@ -38,7 +39,7 @@ const targets = {
     metadata: 'latest-linux.yml',
     installer: 'droidex-linux-x64.AppImage',
     extraAssets: [],
-    canvasPackagePrefix: '@napi-rs/canvas-linux-x64-',
+    canvasPackage: '@napi-rs/canvas-linux-x64-gnu',
   },
 };
 const target = targets[platform];
@@ -94,6 +95,7 @@ function verifyUpdateMetadata() {
     `${target.metadata} primary SHA-512 does not match its file entry`,
   );
   for (const entry of metadata.files) {
+    assert(/^[^\\/]+$/.test(entry.url) && entry.url !== '.' && entry.url !== '..', `${entry.url} is not a release asset name`);
     const assetPath = join(releaseDirectory, entry.url);
     assert(statSync(assetPath).isFile(), `${entry.url} is missing`);
     assert(entry.size === statSync(assetPath).size, `${entry.url} size is stale`);
@@ -149,9 +151,7 @@ function verifyPackagedApp() {
   assert(statSync(join(unpackedModules, 'node-pty')).isDirectory(), 'node-pty is not unpacked');
   const canvasScope = join(unpackedModules, '@napi-rs');
   const canvasPackages = readdirSync(canvasScope);
-  const expectedCanvas = target.canvasPackagePrefix
-    ? canvasPackages.some((name) => `@napi-rs/${name}`.startsWith(target.canvasPackagePrefix))
-    : canvasPackages.includes(target.canvasPackage.replace('@napi-rs/', ''));
+  const expectedCanvas = canvasPackages.includes(target.canvasPackage.replace('@napi-rs/', ''));
   assert(expectedCanvas, 'platform-native canvas package is not unpacked');
   return { executablePath, resourcesPath, asarPath, sidecarPath };
 }
@@ -298,7 +298,16 @@ async function smokePackagedRuntime(paths) {
     assert(nativeDependencyResult === '0', 'packaged node-pty failed to spawn');
   } finally {
     bridge?.close();
-    if (!child.killed && child.exitCode === null) child.kill('SIGKILL');
+    if (!child.killed && child.exitCode === null) {
+      child.kill('SIGKILL');
+      await new Promise((resolveExit) => {
+        const timeout = setTimeout(resolveExit, 5000);
+        child.once('exit', () => {
+          clearTimeout(timeout);
+          resolveExit();
+        });
+      });
+    }
     rmSync(temporaryHome, { recursive: true, force: true });
   }
 }
@@ -310,5 +319,7 @@ for (const asset of expectedAssets) {
 assertNoPrivateBuildFiles(expectedAssets, 'release assets');
 verifyUpdateMetadata();
 const packaged = verifyPackagedApp();
-await smokePackagedRuntime(packaged);
-console.log(`Verified DROIDEX ${packageJson.version} ${target.label} release.`);
+if (!staticOnly) await smokePackagedRuntime(packaged);
+console.log(
+  `Verified DROIDEX ${packageJson.version} ${target.label} release${staticOnly ? ' assets statically' : ''}.`,
+);

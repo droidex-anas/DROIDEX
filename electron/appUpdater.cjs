@@ -66,7 +66,9 @@ function createAppUpdater(options) {
       );
     } catch (error) {
       options.logError?.('update check failed', error);
-      return updateInfo(current, '', false, platform, arch, installMode);
+      if (installMode === 'sparkle')
+        return updateInfo(current, '', false, platform, arch, installMode);
+      throw error;
     }
   }
 

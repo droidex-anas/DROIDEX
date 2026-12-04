@@ -38,12 +38,15 @@ Record these values with each release candidate:
 | `DROIDEX_RELEASE_TOKEN` | Fine-grained token with Contents write and Administration read access only to the public releases repository |
 
 The current `macos-release` GitHub environment requires `SENTRY_DSN`,
-`SPARKLE_PRIVATE_KEY`, and `DROIDEX_RELEASE_TOKEN`. Add the Apple credentials
-only when the workflow is deliberately converted to the future Developer ID
-path. The environment's deployment policy admits `v*` tags only and disables
-administrator bypass. The workflow also requires the tagged commit to be exactly versioned and already
-contained in the configured release integration branch. Keep real secrets out
-of release notes and CI logs. The release token is exposed only to public
+`SPARKLE_PRIVATE_KEY`, `DROIDEX_RELEASE_TOKEN`, `DATADOG_APPLICATION_ID`,
+`DATADOG_CLIENT_TOKEN`, and the self-signed certificate secrets. `DATADOG_SITE`
+is a protected environment variable, and `DROIDEX_SIGNING_CERT_SHA256` is a
+repository variable. Add the Apple credentials only when the workflow is
+deliberately converted to the future Developer ID path. The environment's
+deployment policy admits `v*` tags only and disables administrator bypass. The
+workflow also requires the tagged commit to be exactly versioned and exactly
+the configured release integration branch tip. Keep real secrets out of release
+notes and CI logs. The release token is exposed only to public
 release-repository checks during preflight, the final publish step, and
 marker-gated failed-draft cleanup. Source-repository checks continue to use the
 workflow's scoped token.
@@ -61,11 +64,13 @@ releases, exact release-branch ancestry, platform updater metadata, checksums,
 packaged native modules, Canvas runtime, sidecar startup, and canonical SQLite
 schema.
 
-Run `npm run release:preflight` before a future Developer ID release. It verifies the
+Before a manual recovery release, run `npm run release:preflight` on the
+release owner's Mac after collecting every verified native artifact. It verifies
 repository identity and visibility, immutable release policy, environment tag
-protection, secret names (never values), local Developer ID identity, workflow
-syntax, exact `origin/main` commit, and fully verified local artifacts. Any
-failure blocks tagging.
+protection, secret names (never values), the signing certificate pin, workflow
+syntax, exact release-branch commit, and the macOS, Windows, Linux, and checksum
+verifiers. Any failure blocks publication. The automated tag workflow performs
+the equivalent controls in CI and is the canonical path.
 
 ## Canonical release path
 
@@ -80,6 +85,7 @@ and verify each native artifact. Publish only these immutable public assets:
 - `droidex-arm64.dmg` and `droidex-x64.dmg`
 - `droidex-arm64.zip` and `droidex-x64.zip`
 - `appcast-arm64.xml` and `appcast-x64.xml`
+- generated Sparkle `.delta` updates when prior releases provide delta bases
 - `droidex-windows-x64.exe` and `droidex-windows-x64.exe.blockmap`
 - `latest.yml`
 - `droidex-linux-x64.AppImage`

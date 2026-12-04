@@ -30,8 +30,7 @@ Code, Codex, or Devin using the CLIs and accounts you already have. Each session
 the agent it started with, so switching projects never switches tools under you.
 
 Devin runs through the Devin CLI's ACP connection (`devin acp`), using your
-existing CLI sign-in, not an API key. Setup offers the official installer available on your platform; sign in in a
-terminal with `devin auth login`.
+existing CLI sign-in, not an API key. Setup offers Devin's installer where supported; otherwise install the CLI manually, then sign in in a terminal with `devin auth login`.
 Devin chats can lead Projects and run project threads. They support streaming,
 tools, approvals, Stop, model selection, planning, resume, and native subagent
 views. Copies start idle with bounded transcript context, including copies from

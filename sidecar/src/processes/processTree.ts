@@ -145,7 +145,7 @@ export function parseWindowsProcessJson(stdout: string): ProcessRecord[] {
 const WINDOWS_PROCESS_COMMAND = [
   'Get-CimInstance Win32_Process | ForEach-Object {',
   '$c = $_.CommandLine; if ($null -eq $c) { $c = $_.Name };',
-  '$startedAt = 0; if ($null -ne $_.CreationDate) {',
+  '$startedAt = $null; if ($null -ne $_.CreationDate) {',
   '$startedAt = [DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds() };',
   '[pscustomobject]@{ pid = $_.ProcessId; ppid = $_.ParentProcessId; startedAt = $startedAt; command = $c }',
   '} | ConvertTo-Json -Compress',

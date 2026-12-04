@@ -3,7 +3,10 @@ import { tolerantCommandRunner } from './processTree.js';
 
 export async function listWorkingDirectories(pids: number[]): Promise<Map<number, string>> {
   if (pids.length === 0) return new Map();
-  if (process.platform === 'win32') return new Map();
+  // Windows exposes no supported user-mode cwd inventory. Deletion cleanup
+  // treats unavailable evidence as in use rather than risking an open checkout.
+  if (process.platform === 'win32')
+    throw new Error('Process working directories are unavailable on Windows.');
   if (process.platform === 'linux') {
     const entries = await Promise.all(
       pids.map(async (pid) => {

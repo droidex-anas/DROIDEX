@@ -26,7 +26,8 @@ update the version. The version below is an example; always choose the actual
 next version:
 
 ```bash
-git switch integration/cross-platform-release-pipeline
+RELEASE_BASE_BRANCH="${RELEASE_BASE_BRANCH:-integration/cross-platform-release-pipeline}"
+git switch "$RELEASE_BASE_BRANCH"
 git pull --ff-only
 git switch -c release/v1.0.2
 npm version 1.0.2 --no-git-tag-version
@@ -69,7 +70,8 @@ After the version PR is merged and the integration branch is green, tag that
 exact commit. The tag must be `v` followed by the version in `package.json`:
 
 ```bash
-git switch integration/cross-platform-release-pipeline
+RELEASE_BASE_BRANCH="${RELEASE_BASE_BRANCH:-integration/cross-platform-release-pipeline}"
+git switch "$RELEASE_BASE_BRANCH"
 git pull --ff-only
 test "$(node -p "require('./package.json').version")" = "1.0.2"
 git tag -a v1.0.2 -m "DROIDEX v1.0.2"
@@ -78,10 +80,13 @@ git push origin v1.0.2
 
 Pushing the tag starts `.github/workflows/release-desktop.yml`. The protected
 `macos-release` environment must contain `SENTRY_DSN`, `SPARKLE_PRIVATE_KEY`,
-and `DROIDEX_RELEASE_TOKEN`. `SENTRY_DSN` and the Datadog values must also be
-available to the Windows and Linux jobs as repository secrets or variables.
-`RELEASE_BASE_BRANCH` may be set as a repository variable when the release line
-moves; it defaults to `integration/cross-platform-release-pipeline`.
+`DROIDEX_RELEASE_TOKEN`, `DATADOG_APPLICATION_ID`, and
+`DATADOG_CLIENT_TOKEN` as secrets, plus `DATADOG_SITE` as a variable. Because
+Windows and Linux also use that protected environment, they receive the same
+values without a second trust boundary. `RELEASE_BASE_BRANCH` may be set as a
+repository variable when the release line moves; it defaults to
+`integration/cross-platform-release-pipeline`, and the tagging commands below
+use the same value when it is exported locally.
 
 The workflow reruns the release gates once, then builds in parallel on native
 macOS, Windows, and Linux runners. It creates Intel and Apple silicon macOS
@@ -251,6 +256,8 @@ asset, then create the draft from the clean source checkout:
 ```bash
 DROIDEX_VERSION=1.0.2
 RELEASE_REPOSITORY=droidex-anas/droidex-releases
+
+(cd release && sha256sum * > SHA256SUMS)
 
 gh release create "v$DROIDEX_VERSION" \
   --repo "$RELEASE_REPOSITORY" \

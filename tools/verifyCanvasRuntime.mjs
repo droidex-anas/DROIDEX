@@ -170,8 +170,14 @@ export function assertExecutableArchitecture(binaryPath, platform, arch) {
       throw new Error(`${binaryPath} is not a 64-bit Mach-O executable`);
     actual = bytes.readUInt32LE(4);
   } else if (platform === 'linux') {
-    if (bytes.length < 20 || bytes.toString('latin1', 1, 4) !== 'ELF')
-      throw new Error(`${binaryPath} is not an ELF executable`);
+    if (
+      bytes.length < 20 ||
+      bytes[0] !== 0x7f ||
+      bytes.toString('latin1', 1, 4) !== 'ELF' ||
+      bytes[4] !== 2 ||
+      bytes[5] !== 1
+    )
+      throw new Error(`${binaryPath} is not a 64-bit little-endian ELF executable`);
     actual = bytes.readUInt16LE(18);
   } else {
     if (bytes.length < 0x40 || bytes.toString('latin1', 0, 2) !== 'MZ')

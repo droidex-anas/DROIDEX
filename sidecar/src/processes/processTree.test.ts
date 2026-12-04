@@ -51,6 +51,12 @@ test('Windows process inventory uses PowerShell CIM and preserves start identity
     { pid: 500, ppid: 4, startedAt: 20_000, command: 'DROIDEX.exe' },
     { pid: 600, ppid: 500, startedAt: 25_000, command: 'droid.exe exec' },
   ]);
+  assert.deepEqual(
+    parseWindowsProcessJson(
+      JSON.stringify([{ pid: 500, ppid: 4, startedAt: null, command: 'DROIDEX.exe' }]),
+    ),
+    [],
+  );
 
   const calls: string[][] = [];
   const rows = await listProcesses(

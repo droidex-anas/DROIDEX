@@ -45,7 +45,7 @@ jobs:
           test -f "docs/releases/$GITHUB_REF_NAME.md"
           git tag --points-at HEAD --list "$GITHUB_REF_NAME" | grep -Fx "$GITHUB_REF_NAME"
           git fetch origin "$RELEASE_BASE_BRANCH"
-          git merge-base --is-ancestor HEAD FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
 
       - name: Install locked dependencies
         run: |

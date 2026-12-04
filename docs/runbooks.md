@@ -68,38 +68,34 @@ These runbooks cover local development and release triage for DROIDEX.
    `npm run sidecar:build`. Packaged builds do not accept a sidecar path
    override.
 
-## Publish a macOS release
+## Publish a desktop release
 
-1. Confirm the source version is final and the release branch checks are green.
-2. Confirm the protected `macos-release` GitHub environment contains the public
-   Sentry DSN and Sparkle private key documented in
-   `docs/deployment-observability.md`, and the signing certificate from the
+1. Confirm the source version is final and the release integration branch checks
+   are green.
+2. Confirm the protected `macos-release` GitHub environment contains the
+   secrets documented in `docs/deployment-observability.md`, including the
+   signing certificate from the
    [one-time self-signed certificate setup](releasing.md#one-time-free-signing-setup),
-   which keeps macOS permissions across updates.
-3. Build both architectures with `DROIDEX_UNSIGNED_RELEASE_BUILD=1`, download
-   the last three releases' ZIPs as delta bases, generate the two signed
-   appcasts and their Sparkle deltas, and write `SHA256SUMS`.
-4. Push the exact release branch, then run the executable unsigned
-   release preflight and resolve every failure:
-   ```bash
-   npm run release:preflight:unsigned
-   ```
-5. Create the public GitHub release as a draft. Upload only two DMGs, two ZIPs,
-   `appcast-arm64.xml`, `appcast-x64.xml`, the `*.delta` files, and
-   `SHA256SUMS`. Verify every remote asset byte-for-byte before publishing the
-   immutable release.
-6. On the public repository, confirm the published release contains exactly
-   the assets listed in `SHA256SUMS` plus `SHA256SUMS` itself, and that the
-   website download buttons target the DMGs.
-7. Download each DMG from the public release on a clean Intel/Apple silicon Mac
-   as applicable, install it, start a Droid session, submit a private `/bug`
+   and that `DROIDEX_SIGNING_CERT_SHA256` is pinned as a repository variable.
+3. Tag the exact integration-branch commit as `v<package-version>` and push the
+   tag. `.github/workflows/release-desktop.yml` validates the release controls,
+   builds and verifies macOS, Windows, and Linux artifacts on native runners,
+   generates one `SHA256SUMS`, publishes the immutable public release, and
+   verifies GitHub attestations.
+4. On the public repository, confirm the published release contains exactly the
+   assets listed in `SHA256SUMS` plus `SHA256SUMS` itself, and that the website
+   download buttons target the macOS DMGs, Windows installer, and Linux
+   AppImage.
+5. Download the published installer for each supported operating system on a
+   clean machine, install it, start a Droid session, submit a private `/bug`
    report, and record the result.
-8. For subsequent releases, complete the Sparkle N-1-to-N update smoke before
-   treating the release as operationally ready.
+6. For subsequent releases, complete the macOS Sparkle and Windows/Linux
+   electron-updater N-1-to-N update smokes before treating the release as
+   operationally ready.
 
-The free release's first-launch recovery is: open System Settings, choose Privacy &
-Security, find the blocked DROIDEX notice, choose Open Anyway, and confirm. Do
-not advise users to disable Gatekeeper globally.
+The free release's first-launch recovery on macOS is: open System Settings,
+choose Privacy & Security, find the blocked DROIDEX notice, choose Open Anyway,
+and confirm. Do not advise users to disable Gatekeeper globally.
 
 ## Canonical history cannot open or has an incompatible schema
 
