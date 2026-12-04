@@ -429,7 +429,7 @@ function FailedNote({
       <p className="canvas-sheet-title">Didn’t build</p>
       {!compact && ruleNote && <p className="canvas-sheet-detail">{ruleNote}</p>}
       {!compact && first && (
-        <p className="canvas-sheet-detail canvas-sheet-clamp">
+        <p className="canvas-sheet-detail canvas-sheet-clamp tabular-nums">
           {place && <strong>{place} · </strong>}
           {first.message}
         </p>

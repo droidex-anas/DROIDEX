@@ -227,7 +227,7 @@ function TagFramesItem({ canvasId }: { canvasId: string }) {
     <>
       <Menu.Divider />
       {attached.selected.length === 0 ? (
-        <p className="px-2 py-1.5 text-caption text-muted">
+        <p className="px-2 py-1.5 text-caption tabular-nums text-muted">
           {tagged === 1 ? '1 frame tagged in chat' : `${String(tagged)} frames tagged in chat`}
         </p>
       ) : (

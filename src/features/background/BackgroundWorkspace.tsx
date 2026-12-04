@@ -130,7 +130,7 @@ function SleepingCard({ agents, onOpenAgents }: { agents: number; onOpenAgents: 
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-body-strong text-primary">Asleep, not stopped</p>
-        <p className="text-caption text-muted">
+        <p className="text-caption tabular-nums text-muted">
           Wakes on its own when{' '}
           {agents === 1 ? 'its agent finishes' : `its ${String(agents)} agents finish`}.
         </p>
@@ -189,7 +189,7 @@ function EarlierCommands({ commands, now }: { commands: FinishedCommand[]; now: 
                   {command.command}
                 </span>
                 <span
-                  className={`block truncate text-caption ${command.outcome === 'failed' ? 'text-danger' : 'text-muted'}`}
+                  className={`block truncate text-caption tabular-nums ${command.outcome === 'failed' ? 'text-danger' : 'text-muted'}`}
                 >
                   {outcome.label} · {formatDuration(command.durationMs)}
                 </span>
@@ -209,7 +209,7 @@ function EarlierCommands({ commands, now }: { commands: FinishedCommand[]; now: 
           <Button
             variant="ghost"
             size="sm"
-            className="ml-1 mt-1 min-w-0"
+            className="ml-1 mt-1 min-w-0 tabular-nums"
             aria-expanded={showAll}
             onClick={() => {
               setShowAll((current) => !current);

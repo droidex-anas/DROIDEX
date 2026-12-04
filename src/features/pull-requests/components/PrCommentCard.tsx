@@ -48,7 +48,7 @@ function CommentByline({ comment }: { comment: PrComment }) {
       <span className="font-medium text-primary">{displayLogin(comment.author)}</span>
       <span className="text-muted"> {commentActionLabel(comment)}</span>
       {time ? (
-        <span title={prAbsoluteTime(comment.createdAt)} className="text-muted">
+        <span title={prAbsoluteTime(comment.createdAt)} className="tabular-nums text-muted">
           {' · '}
           {/* `prRelativeTime` returns either "now" or an age like "3d", and
               only an age reads as "ago". */}

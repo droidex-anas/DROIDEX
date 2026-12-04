@@ -171,7 +171,7 @@ function useContentWidth(ref: RefObject<HTMLElement | null>): number {
   return width;
 }
 
-export function DocumentNotice({ text, children }: { text: string; children: ReactNode }) {
+export function DocumentNotice({ text, children }: { text: ReactNode; children: ReactNode }) {
   return (
     <div className="mx-4 mb-2 flex shrink-0 items-center gap-2 rounded-lg bg-surface py-1.5 pl-4 pr-1.5">
       <p className="min-w-0 flex-1 truncate text-body text-secondary">{text}</p>
@@ -214,7 +214,11 @@ export function OlderVersionNotice({
 
   return (
     <DocumentNotice
-      text={`Viewing version ${String(view.version)} · latest is version ${String(view.latestVersion)}`}
+      text={
+        <span className="tabular-nums">
+          {`Viewing version ${String(view.version)} · latest is version ${String(view.latestVersion)}`}
+        </span>
+      }
     >
       <Button
         variant="ghost"

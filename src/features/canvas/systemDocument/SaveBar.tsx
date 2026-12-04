@@ -94,7 +94,7 @@ export function SaveBar({
   const conflict = state.status === 'conflict' ? state.latestVersion : null;
   return (
     <div role="region" aria-label="Unsaved changes" className={BAR_CLASS}>
-      <p role="status" className="min-w-0 flex-1 truncate text-body text-primary">
+      <p role="status" className="min-w-0 flex-1 truncate text-body tabular-nums text-primary">
         {conflict === null
           ? `${String(count)} unsaved ${count === 1 ? 'change' : 'changes'}`
           : `Version ${String(conflict)} was saved while you edited`}

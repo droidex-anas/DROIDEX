@@ -434,7 +434,7 @@ function PreviewNotice({
       <p className="canvas-sheet-title">{title}</p>
       {ruleNote && <p className="canvas-sheet-detail">{ruleNote}</p>}
       {first && (
-        <p className="canvas-sheet-detail canvas-sheet-clamp">
+        <p className="canvas-sheet-detail canvas-sheet-clamp tabular-nums">
           {place && <strong>{place} · </strong>}
           {first.message}
           {more > 0 ? ` (and ${String(more)} more)` : ''}

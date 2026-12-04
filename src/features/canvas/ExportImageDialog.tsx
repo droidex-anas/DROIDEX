@@ -120,7 +120,9 @@ export function ExportImageDialog({
           <h2 id={titleId} className="text-heading text-primary">
             Export image
           </h2>
-          <p className="mt-1 text-label font-normal leading-5 text-muted">
+          <p
+            className={`mt-1 text-label font-normal leading-5 text-muted${asSvg ? '' : ' tabular-nums'}`}
+          >
             {asSvg
               ? 'Saves the design as an SVG that keeps its shapes sharp at any size.'
               : `Saves the design as a ${String(width * scale)} × ${String(height * scale)} px PNG.`}

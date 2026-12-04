@@ -253,7 +253,7 @@ function VariantOptions({
           }}
         />
       </Field>
-      <Button type="submit" variant="primary" size="sm" className="self-end">
+      <Button type="submit" variant="primary" size="sm" className="self-end tabular-nums">
         Make {String(count)} variants
       </Button>
     </form>

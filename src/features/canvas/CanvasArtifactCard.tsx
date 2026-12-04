@@ -91,7 +91,7 @@ export default function CanvasArtifactCard({
         <span className="canvas-artifact-footer">
           <span className="canvas-artifact-text">
             <span className="canvas-artifact-title">{title}</span>
-            <span className="canvas-artifact-meta">
+            <span className="canvas-artifact-meta tabular-nums">
               <FrameMeta
                 frame={frame}
                 stage={status?.stage ?? null}
