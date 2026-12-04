@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  resolvePrInboxContext,
-  resolvePrWorkspaceCwd,
-  selectionForPrWorkspace,
-} from './prWorkspaceCwd';
+import { resolvePrInboxContext, resolvePrWorkspaceCwd } from './prWorkspaceCwd';
 
 test('the workspace is the known bind, then a folder session, then the newest workspace', () => {
   const cases: [string, Parameters<typeof resolvePrWorkspaceCwd>[0], string | null][] = [
@@ -93,13 +89,6 @@ test('the workspace is the known bind, then a folder session, then the newest wo
   for (const [name, input, expected] of cases) {
     assert.equal(resolvePrWorkspaceCwd(input), expected, name);
   }
-});
-
-test('a selected PR is retained only for the effective bound repository', () => {
-  assert.equal(selectionForPrWorkspace('/repo', '/repo', 12), 12);
-  assert.equal(selectionForPrWorkspace('C:\\Work\\Repo', 'c:/work/repo', 12), 12);
-  assert.equal(selectionForPrWorkspace('/removed', '/fallback', 12), null);
-  assert.equal(selectionForPrWorkspace(null, '/fallback', 12), null);
 });
 
 test('resolvePrInboxContext pins the active folder repo and lists every workspace', () => {
