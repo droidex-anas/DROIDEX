@@ -89,7 +89,7 @@ async function buildCanvasHost(): Promise<string | null> {
   try {
     await new Promise<void>((resolve, reject) => {
       execFile('bash', [script], { timeout: 10 * 60 * 1000 }, (error) => {
-        if (error) reject(error instanceof Error ? error : new Error(String(error)));
+        if (error) reject(new Error(`The canvas host build failed: ${error.message}`));
         else resolve();
       });
     });
