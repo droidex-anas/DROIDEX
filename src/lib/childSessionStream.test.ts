@@ -3,16 +3,9 @@ import test from 'node:test';
 import type { ChildSessionSummary } from '@droidex/protocol';
 import type { ChildSessionActivity } from './childSessions';
 import {
-  boundChildStreamPreview,
-  CHILD_STREAM_PHASE_LABEL,
-  CHILD_STREAM_PREVIEW_MAX_CHARS,
-  CHILD_STREAM_PREVIEW_MAX_LINES,
-  childStreamPhase,
   childStreamPhaseLabel,
   childStreamSnapshot,
   projectChildStreamSnapshots,
-  reuseChildStreamSnapshotMap,
-  sameChildStreamSnapshot,
 } from './childSessionStream';
 
 function child(
@@ -38,44 +31,7 @@ function activity(latest: ChildSessionActivity['latest']): ChildSessionActivity 
   return { status: 'running', startedAt: 1_000, latest };
 }
 
-test('boundChildStreamPreview keeps a fixed tail of lines and characters as an answer grows', () => {
-  const lines = Array.from({ length: 40 }, (_, index) => `line ${String(index)} ${'x'.repeat(80)}`);
-  const preview = boundChildStreamPreview(lines.join('\n'));
-  assert.equal(preview.split('\n').length <= CHILD_STREAM_PREVIEW_MAX_LINES, true);
-  assert.ok(preview.length <= CHILD_STREAM_PREVIEW_MAX_CHARS);
-  assert.ok(preview.includes('line 39'));
-  assert.equal(preview.includes('line 0'), false);
-
-  let text = 'alpha\nbeta\ngamma';
-  const first = boundChildStreamPreview(text);
-  text += `${' more'.repeat(400)}\n${'z'.repeat(500)} omega`;
-  const next = boundChildStreamPreview(text);
-  assert.equal(next.split('\n').length, CHILD_STREAM_PREVIEW_MAX_LINES);
-  assert.equal(first.split('\n').length, CHILD_STREAM_PREVIEW_MAX_LINES);
-  assert.ok(next.length <= CHILD_STREAM_PREVIEW_MAX_CHARS);
-  assert.ok(next.includes('omega'));
-});
-
-test('childStreamPhase maps each supervision state distinctly', () => {
-  assert.equal(childStreamPhase({ queued: true, status: 'pending' }), 'queued');
-  assert.equal(childStreamPhase({ status: 'pending' }), 'starting');
-  assert.equal(childStreamPhase({ status: 'running' }), 'starting');
-  assert.equal(childStreamPhase({ status: 'running', hasOutput: true }), 'streaming');
-  assert.equal(childStreamPhase({ status: 'paused' }), 'awaiting_approval');
-  assert.equal(childStreamPhase({ status: 'completed' }), 'settled');
-  assert.equal(childStreamPhase({ status: 'failed' }), 'failed');
-  assert.equal(childStreamPhase({ status: 'completed', isError: true }), 'failed');
-  assert.equal(
-    childStreamPhase({ status: 'paused', interruptReason: 'could not reconnect' }),
-    'interrupted',
-  );
-  assert.equal(
-    childStreamPhase({ status: 'completed', interruptReason: 'could not reconnect' }),
-    'interrupted',
-  );
-});
-
-test('childStreamSnapshot prefers live transcript text and stays bounded', () => {
+test('child stream previews keep a fixed tail of lines and characters as an answer grows', () => {
   const snapshot = childStreamSnapshot(
     child({ childSessionId: 'writer', status: 'running' }),
     activity({
@@ -87,8 +43,47 @@ test('childStreamSnapshot prefers live transcript text and stays bounded', () =>
   assert.equal(snapshot.fidelity, 'token');
   assert.equal(snapshot.previewKind, 'markdown');
   assert.equal(snapshot.live, true);
-  assert.ok(snapshot.preview.length <= CHILD_STREAM_PREVIEW_MAX_CHARS);
+  assert.ok(snapshot.preview.split('\n').length <= 3);
+  assert.ok(snapshot.preview.length <= 280);
   assert.ok(snapshot.preview.includes('final token burst'));
+  assert.equal(snapshot.preview.includes('paragraph\nparagraph\nparagraph\nparagraph'), false);
+
+  const overlong = childStreamSnapshot(
+    child({ childSessionId: 'overlong', status: 'running' }),
+    activity({ kind: 'text', text: Array.from({ length: 3 }, () => 'x'.repeat(200)).join('\n') }),
+  );
+  assert.equal(overlong.preview.split('\n').length, 3);
+  assert.ok(overlong.preview.length <= 280);
+});
+
+test('child stream snapshots map supervision states through their public projection', () => {
+  const cases = [
+    ['queued', child({ childSessionId: 'queued', status: 'pending', queued: true }), undefined],
+    ['starting', child({ childSessionId: 'pending', status: 'pending' }), undefined],
+    ['starting', child({ childSessionId: 'silent', status: 'running' }), undefined],
+    [
+      'streaming',
+      child({ childSessionId: 'output', status: 'running' }),
+      activity({ kind: 'text', text: 'output' }),
+    ],
+    ['awaiting_approval', child({ childSessionId: 'paused', status: 'paused' }), undefined],
+    ['settled', child({ childSessionId: 'done', status: 'completed' }), undefined],
+    ['failed', child({ childSessionId: 'failed', status: 'failed' }), undefined],
+    [
+      'failed',
+      child({ childSessionId: 'errored', status: 'completed' }),
+      activity({ kind: 'error', text: 'failed', isError: true }),
+    ],
+    ['interrupted', child({ childSessionId: 'interrupt-paused', status: 'paused' }), undefined],
+    ['interrupted', child({ childSessionId: 'interrupt-done', status: 'completed' }), undefined],
+  ] as const;
+
+  for (const [expected, session, sessionActivity] of cases) {
+    const interruptReason = expected === 'interrupted' ? 'could not reconnect' : undefined;
+    const snapshot = childStreamSnapshot(session, sessionActivity, interruptReason);
+    assert.equal(snapshot.phase, expected, session.childSessionId);
+    assert.equal(snapshot.live, expected === 'starting' || expected === 'streaming');
+  }
 });
 
 test('declared fidelity reaches the snapshot and state and tool previews stay plain', () => {
@@ -168,21 +163,25 @@ test('projectChildStreamSnapshots reuses unchanged sibling identities', () => {
   assert.equal(second.get('b'), first.get('b'));
   assert.equal(second.get('c'), first.get('c'));
   assert.equal(second.get('d'), first.get('d'));
-  assert.equal(sameChildStreamSnapshot(first.get('b'), second.get('b')!), true);
-  assert.equal(reuseChildStreamSnapshotMap(first, first), first);
+  assert.equal(
+    projectChildStreamSnapshots(
+      children,
+      activityFor({ a: 'one more', b: 'two' }),
+      undefined,
+      second,
+    ),
+    second,
+  );
 });
 
-test('phase labels stay the product words and only presentation varies by fidelity', () => {
-  assert.equal(CHILD_STREAM_PHASE_LABEL.queued, 'Queued');
-  assert.equal(CHILD_STREAM_PHASE_LABEL.interrupted, 'Interrupted');
-  assert.equal(CHILD_STREAM_PHASE_LABEL.awaiting_approval, 'Awaiting approval');
+test('phase labels only vary presentation by stream fidelity', () => {
   assert.equal(childStreamPhaseLabel('streaming', 'token'), 'Streaming');
   assert.equal(childStreamPhaseLabel('streaming', 'tool'), 'Working');
   assert.equal(childStreamPhaseLabel('streaming', 'state'), 'Working');
   assert.equal(childStreamPhaseLabel('queued', 'state'), 'Queued');
 });
 
-test('interruptReason on a paused child is interrupted, not a fabricated progress state', () => {
+test('interruptReason maps a paused child to interrupted without making it live', () => {
   const snapshot = childStreamSnapshot(
     child({ childSessionId: 'paused', status: 'paused' }),
     { status: 'paused', startedAt: 1_000 },

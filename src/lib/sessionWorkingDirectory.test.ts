@@ -184,5 +184,5 @@ test('worktree discovery refreshes only after a scoped tool completes', () => {
 test('retains a migrated worktree until its discovery snapshot loads', () => {
   assert.equal(workingDirectoryDuringDiscovery(main, linked, false, [], main), linked);
   assert.equal(workingDirectoryDuringDiscovery(main, linked, true, [], main), linked);
-  assert.equal(workingDirectoryDuringDiscovery(main, linked, true, worktrees, linked), linked);
+  assert.equal(workingDirectoryDuringDiscovery(main, linked, true, worktrees, main), main);
 });
