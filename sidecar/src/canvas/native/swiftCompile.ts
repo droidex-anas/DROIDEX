@@ -129,14 +129,22 @@ export async function compileSwiftDesign(
   await rm(dylibPath, { force: true });
 
   const args = [
-    '-target', SWIFT_TARGET,
-    '-sdk', sdk,
+    '-target',
+    SWIFT_TARGET,
+    '-sdk',
+    sdk,
     '-emit-library',
-    '-module-name', 'CanvasDesign',
-    '-F', frameworksDir,
-    '-o', dylibPath,
+    '-module-name',
+    'CanvasDesign',
+    '-F',
+    frameworksDir,
+    '-o',
+    dylibPath,
     ...paths,
-    '-Xlinker', '-install_name', '-Xlinker', '@rpath/CanvasDesign.dylib',
+    '-Xlinker',
+    '-install_name',
+    '-Xlinker',
+    '@rpath/CanvasDesign.dylib',
   ];
   let stderr = '';
   try {
@@ -151,7 +159,12 @@ export async function compileSwiftDesign(
     throw new SwiftCompileFailed(
       diagnostics.length > 0
         ? diagnostics
-        : [{ code: 'swift_error', message: stderr.slice(0, 2000) || 'swiftc failed without output.' }],
+        : [
+            {
+              code: 'swift_error',
+              message: stderr.slice(0, 2000) || 'swiftc failed without output.',
+            },
+          ],
     );
   }
 

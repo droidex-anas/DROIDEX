@@ -16,13 +16,16 @@ export interface SimDevice {
 }
 
 interface SimctlListOutput {
-  devices: Record<string, {
-    udid: string;
-    name: string;
-    state: string;
-    isAvailable?: boolean;
-    availabilityError?: string;
-  }[]>;
+  devices: Record<
+    string,
+    {
+      udid: string;
+      name: string;
+      state: string;
+      isAvailable?: boolean;
+      availabilityError?: string;
+    }[]
+  >;
 }
 
 async function simctl(args: string[]): Promise<string> {
@@ -62,7 +65,9 @@ export async function pickDevice(preferredName?: string): Promise<SimDevice | nu
   }
   const booted = devices.find((device) => device.state === 'Booted');
   if (booted) return booted;
-  return devices.find((device) => device.name.startsWith('iPhone')) ?? devices[0] ?? null;
+  const iphone = devices.find((device) => device.name.startsWith('iPhone'));
+  if (iphone) return iphone;
+  return devices.length > 0 ? devices[0] : null;
 }
 
 export async function bootDevice(udid: string): Promise<void> {
@@ -91,13 +96,19 @@ export async function launchApp(
   bundleId: string,
   environment: Record<string, string>,
 ): Promise<void> {
-  await execFileAsync('xcrun', ['simctl', 'launch', '--terminate-running-process', udid, bundleId], {
-    env: {
-      ...process.env,
-      ...Object.fromEntries(Object.entries(environment).map(([key, value]) => [`SIMCTL_CHILD_${key}`, value])),
+  await execFileAsync(
+    'xcrun',
+    ['simctl', 'launch', '--terminate-running-process', udid, bundleId],
+    {
+      env: {
+        ...process.env,
+        ...Object.fromEntries(
+          Object.entries(environment).map(([key, value]) => [`SIMCTL_CHILD_${key}`, value]),
+        ),
+      },
+      maxBuffer: 4 * 1024 * 1024,
     },
-    maxBuffer: 4 * 1024 * 1024,
-  });
+  );
 }
 
 export async function terminateApp(udid: string, bundleId: string): Promise<void> {

@@ -164,7 +164,9 @@ class CanvasDispatch {
     workspace: CanvasWorkspace,
     command: Exclude<
       CanvasCommand,
-      | { type: `canvas.${'subscribe' | 'unsubscribe' | 'readArtifact' | 'reportCapture' | 'nativeStream' | 'presentNativeFrame'}` }
+      | {
+          type: `canvas.${'subscribe' | 'unsubscribe' | 'readArtifact' | 'reportCapture' | 'nativeStream' | 'presentNativeFrame'}`;
+        }
       | DesignSystemCommand
     >,
   ): Promise<CanvasReply> {

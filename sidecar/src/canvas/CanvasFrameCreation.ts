@@ -67,10 +67,8 @@ export class CanvasFrameCreation {
       // the preview both read it from the manifest, never from a later lookup.
       for (const { frame } of staged) {
         if (frame.runtime !== 'swiftui') continue;
-        if (frame.device?.udid && frame.device?.name) continue;
-        const resolved = this.resolveDevice
-          ? await this.resolveDevice(frame.device)
-          : null;
+        if (frame.device?.udid && frame.device.name) continue;
+        const resolved = this.resolveDevice ? await this.resolveDevice(frame.device) : null;
         if (!resolved)
           throw canvasError(
             'invalid_input',

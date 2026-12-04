@@ -37,7 +37,9 @@ export class DeviceRelay {
       res.end();
     });
     const wss = new WebSocketServer({ server });
-    wss.on('connection', (socket, req) => { this.handleConnection(socket, req.url ?? ''); });
+    wss.on('connection', (socket, req) => {
+      this.handleConnection(socket, req.url ?? '');
+    });
     this.server = server;
     this.wss = wss;
     this.port = await new Promise<number>((resolve, reject) => {
@@ -104,7 +106,9 @@ export class DeviceRelay {
     socket.on('close', () => {
       if (this.hosts.get(udid)?.socket === socket) this.hosts.delete(udid);
     });
-    socket.on('error', () => { socket.close(); });
+    socket.on('error', () => {
+      socket.close();
+    });
   }
 
   private attachViewer(socket: WebSocket, udid: string): void {
@@ -125,7 +129,9 @@ export class DeviceRelay {
       subscribers.delete(socket);
       if (subscribers.size === 0) this.viewers.delete(udid);
     });
-    socket.on('error', () => { socket.close(); });
+    socket.on('error', () => {
+      socket.close();
+    });
   }
 
   async close(): Promise<void> {
@@ -137,8 +143,13 @@ export class DeviceRelay {
     this.viewers.clear();
     this.lastFrames.clear();
     await new Promise<void>((resolve) => {
-      if (!this.server) { resolve(); return; }
-      this.server.close(() => { resolve(); });
+      if (!this.server) {
+        resolve();
+        return;
+      }
+      this.server.close(() => {
+        resolve();
+      });
     });
     this.server = null;
     this.wss = null;

@@ -50,6 +50,7 @@ const ACTIONS: Record<CanvasToolName, CanvasActivity['action']> = {
   canvas_annotate: 'annotate',
   canvas_theme: 'theme',
   canvas_image: 'image',
+  canvas_export: 'inspect',
 };
 const VERBS = {
   create: ['Creating designs', 'Created designs', 'Could not create designs'],

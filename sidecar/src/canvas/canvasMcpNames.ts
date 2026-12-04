@@ -10,6 +10,7 @@ export const CANVAS_TOOL_NAMES = [
   'canvas_arrange',
   'canvas_annotate',
   'canvas_theme',
+  'canvas_export',
 ] as const;
 export type CanvasToolName = (typeof CANVAS_TOOL_NAMES)[number];
 
