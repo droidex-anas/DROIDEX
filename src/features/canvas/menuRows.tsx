@@ -2,6 +2,7 @@
 // are both built from, so the two popovers read as one menu style.
 
 import { Check } from '@droidex/icons';
+import { cn } from '../../components/ui/cn';
 
 /** Wide enough for a canvas or chat name; the width the pane's tool menu uses. */
 export const MENU_WIDTH_PX = 248;
@@ -14,11 +15,23 @@ export function MenuHeading({ children }: { children: string }) {
   );
 }
 
-export function MenuNote({ children, role }: { children: string; role?: 'status' | 'alert' }) {
+export function MenuNote({
+  children,
+  role,
+  className = '',
+}: {
+  children: string;
+  role?: 'status' | 'alert';
+  className?: string;
+}) {
   return (
     <p
       {...(role ? { role } : {})}
-      className={`px-2.5 pb-1 text-caption ${role === 'alert' ? 'text-danger' : 'text-muted'}`}
+      className={cn(
+        'px-2.5 pb-1 text-caption',
+        role === 'alert' ? 'text-danger' : 'text-muted',
+        className,
+      )}
     >
       {children}
     </p>
@@ -62,6 +75,7 @@ export function MenuRow({
   hint,
   checked = false,
   disabled = false,
+  numericLabel = false,
   onRun,
 }: {
   label: string;
@@ -69,6 +83,8 @@ export function MenuRow({
   hint?: string;
   checked?: boolean;
   disabled?: boolean;
+  /** Tabular figures when the label carries a count. */
+  numericLabel?: boolean;
   onRun: () => void;
 }) {
   return (
@@ -79,7 +95,14 @@ export function MenuRow({
       onClick={onRun}
       className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left transition-colors hover:bg-accent/10 focus-visible:bg-accent/10 focus-visible:outline-none disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent"
     >
-      <span className="min-w-0 flex-1 truncate text-label font-normal text-primary">{label}</span>
+      <span
+        className={cn(
+          'min-w-0 flex-1 truncate text-label font-normal text-primary',
+          numericLabel && 'tabular-nums',
+        )}
+      >
+        {label}
+      </span>
       {hint && <span className="shrink-0 text-caption tabular-nums text-muted">{hint}</span>}
       {checked && <Check aria-label="Current" className="h-3.5 w-3.5 shrink-0 text-accent" />}
     </button>

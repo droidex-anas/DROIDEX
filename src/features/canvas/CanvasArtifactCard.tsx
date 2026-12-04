@@ -110,6 +110,7 @@ export default function CanvasArtifactCard({
         <Button
           variant="ghost"
           size="sm"
+          className="tabular-nums"
           onClick={() => {
             open(newer.revisionId);
           }}

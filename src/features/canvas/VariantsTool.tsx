@@ -217,6 +217,7 @@ function VariantOptions({
             {
               value: 'picked',
               label: picksName(picks),
+              numeric: picks.length > 1,
               text:
                 picks.length === 1
                   ? elementName(picks[0].element)

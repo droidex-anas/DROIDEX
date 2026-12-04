@@ -235,6 +235,7 @@ export function OlderVersionNotice({
           size="sm"
           loading={restoring}
           disabled={restoring}
+          className="tabular-nums"
           onClick={() => {
             void restore();
           }}

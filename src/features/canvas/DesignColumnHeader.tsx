@@ -223,6 +223,7 @@ function TagFramesItem({ canvasId }: { canvasId: string }) {
   if (!attached) return null;
   const tagged = pins.filter((pin) => pin.canvasId === canvasId).length;
   if (attached.selected.length === 0 && tagged === 0) return null;
+  const label = tagFramesLabel(pins, canvasId, attached.selected);
   return (
     <>
       <Menu.Divider />
@@ -237,8 +238,8 @@ function TagFramesItem({ canvasId }: { canvasId: string }) {
             toggleFramePins(attached.appSessionId, canvasId, attached.selected);
           }}
         >
-          <span className="min-w-0 flex-1 truncate">
-            {tagFramesLabel(pins, canvasId, attached.selected)}
+          <span className={`min-w-0 flex-1 truncate${/\d/.test(label) ? ' tabular-nums' : ''}`}>
+            {label}
           </span>
           <Menu.Shortcut>{TAG_KEY_LABEL}</Menu.Shortcut>
         </Menu.Item>

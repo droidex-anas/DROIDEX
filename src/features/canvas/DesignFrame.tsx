@@ -434,7 +434,7 @@ function FailedNote({
           {first.message}
         </p>
       )}
-      {!compact && more > 0 && <p className="canvas-sheet-detail">and {more} more</p>}
+      {!compact && more > 0 && <p className="canvas-sheet-detail tabular-nums">and {more} more</p>}
       {!compact && onOpenSource && (
         <button
           type="button"
