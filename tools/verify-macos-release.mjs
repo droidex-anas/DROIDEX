@@ -13,6 +13,7 @@ import { join, relative, resolve } from 'node:path';
 import process from 'node:process';
 import { extractFile, listPackage } from '@electron/asar';
 import { parse as parseYaml } from 'yaml';
+import { readBridgeProtocolVersion } from './readBridgeProtocolVersion.mjs';
 import { probeCanvasCompiler, verifyCanvasRuntime } from './verifyCanvasRuntime.mjs';
 
 const releaseDirectory = resolve(process.argv[2] || 'release');
@@ -24,6 +25,7 @@ const packageJson = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
 const appName = 'DROIDEX.app';
 const sparklePublicKey = 'czgsBI/YO7amJbwhZidZSO0j7LU5A4NsU0No9fDemWU=';
 const packagedRuntimeStartupTimeoutMs = 120_000;
+const bridgeProtocolVersion = readBridgeProtocolVersion();
 
 const architectures = [
   { name: 'x64', appPath: join(releaseDirectory, 'mac', appName), executableArch: 'x86_64' },
@@ -345,7 +347,7 @@ async function smokePackagedRuntime(architecture) {
         const port = output.match(/(?:^|\n)SIDECAR_READY (\d+)(?:\n|$)/)?.[1];
         if (bridge || !port) return;
         bridge = new globalThis.WebSocket(
-          `ws://127.0.0.1:${port}/?token=${bridgeToken}&bridgeProtocol=10`,
+          `ws://127.0.0.1:${port}/?token=${bridgeToken}&bridgeProtocol=${bridgeProtocolVersion}`,
         );
         bridge.addEventListener('open', () => {
           bridge.send(JSON.stringify({ type: 'sessions.list' }));
