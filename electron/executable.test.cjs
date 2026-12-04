@@ -42,11 +42,12 @@ test('Windows executable resolution falls back to where.exe', async () => {
         if (file === 'where.exe') {
           return {
             code: 0,
-            stdout: 'C:\\Program Files\\GitHub CLI\\gh.exe\r\n',
+            stdout: 'C:\\Tools\\gh.cmd\r\nC:\\Program Files\\GitHub CLI\\gh.exe\r\n',
             stderr: '',
             spawnFailed: false,
           };
         }
+        if (file.endsWith('.cmd')) return { code: 1, stdout: '', stderr: '', spawnFailed: false };
         return { code: 0, stdout: 'gh version 2.0.0', stderr: '', spawnFailed: false };
       },
     },

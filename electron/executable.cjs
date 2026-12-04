@@ -65,12 +65,16 @@ async function resolveExecutable({ binaryName, commonPaths }, options = {}) {
   if (platform === 'win32') {
     const lookup = await execute('where.exe', [binaryName], { timeout: 5_000 });
     if (lookup.code !== 0) return null;
-    const shellCandidate = lookup.stdout
+    for (const shellCandidate of lookup.stdout
       .split(/\r?\n/)
       .map((line) => line.trim())
-      .find((line) => (platform === 'win32' ? path.win32.isAbsolute(line) : path.isAbsolute(line)));
-    if (!shellCandidate) return null;
-    return validate(shellCandidate);
+      .filter((line) =>
+        platform === 'win32' ? path.win32.isAbsolute(line) : path.isAbsolute(line),
+      )) {
+      const valid = await validate(shellCandidate);
+      if (valid) return valid;
+    }
+    return null;
   }
 
   const shell = String(env.SHELL || '').trim() || (platform === 'darwin' ? '/bin/zsh' : '');
