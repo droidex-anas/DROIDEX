@@ -1,7 +1,9 @@
 import { comparablePath } from '../../../lib/pathComparison';
+import { workspaceName } from '../../../lib/workspaces';
 import { prKind } from '../../../lib/github';
 import { hasMergeConflicts } from './prMeta';
 import type { InboxPullRequest, PrInboxTab } from './prInbox';
+import type { InboxRepoError } from './prListState';
 import { prPriorityTier, sortInboxPullRequests } from './prPriority';
 
 export type PrQuickFilter =
@@ -53,6 +55,47 @@ export const PR_SORT_OPTIONS: { id: PrSortOrder; label: string }[] = [
   { id: 'updated', label: 'Recently updated' },
   { id: 'changes', label: 'Largest diff' },
 ];
+
+export interface RepoOption {
+  cwd: string;
+  repoName: string;
+  count: number;
+}
+
+export function collectRepoOptions(
+  repositoryCwds: readonly string[],
+  prs: readonly InboxPullRequest[],
+  repoErrors: readonly InboxRepoError[],
+): RepoOption[] {
+  const map = new Map<string, RepoOption>();
+  for (const cwd of repositoryCwds) {
+    map.set(comparablePath(cwd), {
+      cwd,
+      repoName: workspaceName(cwd),
+      count: 0,
+    });
+  }
+  for (const pr of prs) {
+    const key = comparablePath(pr.cwd);
+    const existing = map.get(key);
+    if (existing) existing.count += 1;
+    else map.set(key, { cwd: pr.cwd, repoName: pr.repoName, count: 1 });
+  }
+  for (const item of repoErrors) {
+    const key = comparablePath(item.cwd);
+    if (!map.has(key)) map.set(key, { cwd: item.cwd, repoName: item.repoName, count: 0 });
+  }
+  return [...map.values()];
+}
+
+export function resolvePrRepoScope(
+  repoScope: string | null,
+  repositoryCwds: readonly string[],
+): string | null {
+  if (!repoScope) return null;
+  const requested = comparablePath(repoScope);
+  return repositoryCwds.find((cwd) => comparablePath(cwd) === requested) ?? null;
+}
 
 export function applyQuickFilter(
   prs: InboxPullRequest[],

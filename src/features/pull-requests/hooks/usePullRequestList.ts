@@ -8,9 +8,10 @@ const POLL_MS = 20000;
 export function usePullRequestList(cwds: string[], enabled: boolean) {
   const [state, dispatch] = useReducer(reducePrList, initialPrListState);
   const generationRef = useRef(state.generation);
-  // A poll and a manual refresh can be in flight together, so only the newest
-  // request may settle: the generation alone cannot tell them apart.
+  // A repository switch invalidates an older request while its process is still
+  // finishing, so the in-flight owner carries both the generation and request.
   const requestRef = useRef(0);
+  const inFlightRef = useRef<{ generation: number; request: number } | null>(null);
   const cwdsKey = JSON.stringify(cwds);
   const listedCwds = useMemo(() => cwds, [cwdsKey]);
 
@@ -18,25 +19,50 @@ export function usePullRequestList(cwds: string[], enabled: boolean) {
     (userInitiated: boolean) => {
       if (!enabled || listedCwds.length === 0) return;
       const generation = generationRef.current;
+      const inFlight = inFlightRef.current;
+      if (inFlight?.generation === generation && !userInitiated) {
+        // A poll slower than the cadence stays authoritative. Superseding it
+        // with another slow poll can starve the inbox so no response ever lands.
+        return;
+      }
       requestRef.current += 1;
       const request = requestRef.current;
+      inFlightRef.current = { generation, request };
       if (userInitiated) {
         dispatch({ type: 'load-start', generation });
       }
       void Promise.all(
         listedCwds.map(async (cwd) => ({ cwd, result: await listPullRequests(cwd) })),
-      ).then((entries) => {
-        if (generation !== generationRef.current || request !== requestRef.current) return;
-        const merged = mergePullRequestLists(entries);
-        dispatch({
-          type: 'load-success',
-          generation,
-          prs: merged.prs,
-          viewerLogin: merged.viewerLogin,
-          repoErrors: merged.repoErrors,
-          error: merged.error,
+      )
+        .then((entries) => {
+          if (generation !== generationRef.current || request !== requestRef.current) return;
+          const merged = mergePullRequestLists(entries);
+          dispatch({
+            type: 'load-success',
+            generation,
+            prs: merged.prs,
+            viewerLogin: merged.viewerLogin,
+            repoErrors: merged.repoErrors,
+            error: merged.error,
+          });
+        })
+        .catch(() => {
+          if (generation !== generationRef.current || request !== requestRef.current) return;
+          dispatch({
+            type: 'load-success',
+            generation,
+            prs: [],
+            viewerLogin: null,
+            repoErrors: [],
+            error: 'Could not load pull requests',
+          });
+        })
+        .finally(() => {
+          const current = inFlightRef.current;
+          if (current?.generation === generation && current.request === request) {
+            inFlightRef.current = null;
+          }
         });
-      });
     },
     [enabled, listedCwds],
   );

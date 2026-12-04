@@ -1,4 +1,4 @@
-const { repoStatus } = require('./gitRepository.cjs');
+const { repoStatus, repoRootOf } = require('./gitRepository.cjs');
 const gitEnvironment = require('./gitEnvironment.cjs');
 const gitBranches = require('./gitBranches.cjs');
 const gitWorktrees = require('./gitWorktrees.cjs');
@@ -11,6 +11,21 @@ const { openProject } = require('./projectLauncher.cjs');
 function prWorkspaceRequestDir(value) {
   if (typeof value !== 'string') return null;
   return value.trim() ? value : null;
+}
+
+async function withPrWorkspace(dir, failureShape, operation) {
+  const requested = prWorkspaceRequestDir(dir);
+  if (!requested) return { ok: false, reason: 'invalid', ...failureShape };
+  const root = await repoRootOf(requested);
+  if (!root) {
+    return {
+      ok: false,
+      reason: 'not_repository',
+      message: 'Not a git repository.',
+      ...failureShape,
+    };
+  }
+  return operation(root);
 }
 
 function registerSourceControlIpc({ desktopIpc }) {
@@ -93,59 +108,53 @@ function registerSourceControlIpc({ desktopIpc }) {
     githubVcs.cancelSetup();
     return { ok: true };
   });
-  desktopIpc.handle('github-detect-pr', (payload = {}) => {
+  desktopIpc.handle('github-detect-pr', async (payload = {}) => {
     const { dir, options } = payload || {};
-    const requestDir = prWorkspaceRequestDir(dir);
-    if (!requestDir) return { ok: false, pr: null };
-    return githubVcs.detectPr(requestDir, options);
+    return withPrWorkspace(dir, { pr: null }, (requestDir) =>
+      githubVcs.detectPr(requestDir, options),
+    );
   });
-  desktopIpc.handle('github-list-prs', (payload = {}) => {
+  desktopIpc.handle('github-list-prs', async (payload = {}) => {
     const { dir, options } = payload || {};
-    const requestDir = prWorkspaceRequestDir(dir);
-    if (!requestDir) return { ok: false, reason: 'invalid', viewerLogin: null, prs: [] };
-    return githubVcs.listPrs(requestDir, options);
+    return withPrWorkspace(dir, { viewerLogin: null, prs: [] }, (requestDir) =>
+      githubVcs.listPrs(requestDir, options),
+    );
   });
-  desktopIpc.handle('github-view-pr', (payload = {}) => {
+  desktopIpc.handle('github-view-pr', async (payload = {}) => {
     const { dir, options } = payload || {};
-    const requestDir = prWorkspaceRequestDir(dir);
-    if (!requestDir) return { ok: false, reason: 'invalid', pr: null };
-    return githubVcs.viewPr(requestDir, options);
+    return withPrWorkspace(dir, { pr: null }, (requestDir) =>
+      githubVcs.viewPr(requestDir, options),
+    );
   });
-  desktopIpc.handle('github-pr-diff', (payload = {}) => {
+  desktopIpc.handle('github-pr-diff', async (payload = {}) => {
     const { dir, options } = payload || {};
-    const requestDir = prWorkspaceRequestDir(dir);
-    if (!requestDir) return { ok: false, reason: 'invalid', diff: '' };
-    return githubVcs.prDiff(requestDir, options);
+    return withPrWorkspace(dir, { diff: '' }, (requestDir) =>
+      githubVcs.prDiff(requestDir, options),
+    );
   });
-  desktopIpc.handle('github-pr-checks', (payload = {}) => {
+  desktopIpc.handle('github-pr-checks', async (payload = {}) => {
     const { dir, options } = payload || {};
-    const requestDir = prWorkspaceRequestDir(dir);
-    if (!requestDir) return { ok: false, reason: 'invalid', checks: [] };
-    return githubVcs.prChecks(requestDir, options);
+    return withPrWorkspace(dir, { checks: [] }, (requestDir) =>
+      githubVcs.prChecks(requestDir, options),
+    );
   });
-  desktopIpc.handle('github-pr-comments', (payload = {}) => {
+  desktopIpc.handle('github-pr-comments', async (payload = {}) => {
     const { dir, options } = payload || {};
-    const requestDir = prWorkspaceRequestDir(dir);
-    if (!requestDir) return { ok: false, reason: 'invalid', comments: [] };
-    return githubPrConversation.prComments(requestDir, options);
+    return withPrWorkspace(dir, { comments: [] }, (requestDir) =>
+      githubPrConversation.prComments(requestDir, options),
+    );
   });
-  desktopIpc.handle('github-create-pr', (payload = {}) => {
+  desktopIpc.handle('github-create-pr', async (payload = {}) => {
     const { dir, options } = payload || {};
-    const requestDir = prWorkspaceRequestDir(dir);
-    if (!requestDir) return { ok: false, reason: 'invalid' };
-    return githubVcs.createPr(requestDir, options);
+    return withPrWorkspace(dir, {}, (requestDir) => githubVcs.createPr(requestDir, options));
   });
-  desktopIpc.handle('github-post-comment', (payload = {}) => {
+  desktopIpc.handle('github-post-comment', async (payload = {}) => {
     const { dir, options } = payload || {};
-    const requestDir = prWorkspaceRequestDir(dir);
-    if (!requestDir) return { ok: false, reason: 'invalid' };
-    return githubVcs.postComment(requestDir, options);
+    return withPrWorkspace(dir, {}, (requestDir) => githubVcs.postComment(requestDir, options));
   });
-  desktopIpc.handle('github-merge-pr', (payload = {}) => {
+  desktopIpc.handle('github-merge-pr', async (payload = {}) => {
     const { dir, options } = payload || {};
-    const requestDir = prWorkspaceRequestDir(dir);
-    if (!requestDir) return { ok: false, reason: 'invalid' };
-    return githubVcs.mergePr(requestDir, options);
+    return withPrWorkspace(dir, {}, (requestDir) => githubVcs.mergePr(requestDir, options));
   });
 }
 

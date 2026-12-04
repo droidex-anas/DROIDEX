@@ -6,47 +6,13 @@ import { CountBadge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Menu } from '../../../components/ui/Menu';
 import { comparablePath } from '../../../lib/pathComparison';
-import { workspaceName } from '../../../lib/workspaces';
 import {
   PR_QUICK_FILTERS,
   PR_SORT_OPTIONS,
+  type RepoOption,
   type PrQuickFilter,
   type PrSortOrder,
 } from '../lib/prBoard';
-import type { InboxPullRequest } from '../lib/prInbox';
-import type { InboxRepoError } from '../lib/prListState';
-
-export interface RepoOption {
-  cwd: string;
-  repoName: string;
-  count: number;
-}
-
-export function collectRepoOptions(
-  currentCwd: string | null,
-  prs: readonly InboxPullRequest[],
-  repoErrors: readonly InboxRepoError[],
-): RepoOption[] {
-  const map = new Map<string, RepoOption>();
-  if (currentCwd) {
-    map.set(comparablePath(currentCwd), {
-      cwd: currentCwd,
-      repoName: workspaceName(currentCwd),
-      count: 0,
-    });
-  }
-  for (const pr of prs) {
-    const key = comparablePath(pr.cwd);
-    const existing = map.get(key);
-    if (existing) existing.count += 1;
-    else map.set(key, { cwd: pr.cwd, repoName: pr.repoName, count: 1 });
-  }
-  for (const item of repoErrors) {
-    const key = comparablePath(item.cwd);
-    if (!map.has(key)) map.set(key, { cwd: item.cwd, repoName: item.repoName, count: 0 });
-  }
-  return [...map.values()];
-}
 
 function repoScopeLabel(repos: readonly RepoOption[], activeRepo: RepoOption | null): string {
   if (repos.length === 1) return repos[0].repoName;

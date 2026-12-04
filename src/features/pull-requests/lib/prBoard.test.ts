@@ -4,7 +4,9 @@ import test from 'node:test';
 import type { InboxPullRequest } from './prInbox';
 import {
   applyQuickFilter,
+  collectRepoOptions,
   groupByWorkflowStatus,
+  resolvePrRepoScope,
   resolveQueuePosition,
   sortBoardPullRequests,
 } from './prBoard';
@@ -132,4 +134,24 @@ test('resolveQueuePosition returns neighbors for stepping through the visible qu
   assert.equal(resolveQueuePosition(items, '/repos/app', 10)?.prev, null);
   assert.equal(resolveQueuePosition(items, '/repos/app', 30)?.next, null);
   assert.equal(resolveQueuePosition(items, '/repos/other', 20), null);
+});
+
+test('resolvePrRepoScope keeps only a repository still present in the workspace scan', () => {
+  const repositories = ['/repos/app', '/repos/lib'];
+  assert.equal(resolvePrRepoScope('/repos/lib', repositories), '/repos/lib');
+  assert.equal(resolvePrRepoScope('/repos/removed', repositories), null);
+  assert.equal(resolvePrRepoScope(null, repositories), null);
+});
+
+test('the repository selector offers loaded workspaces even when they have no pull requests', () => {
+  const repos = collectRepoOptions(
+    ['/repos/app', '/repos/empty-lib'],
+    [pr({ number: 1, title: 'App PR' })],
+    [],
+  );
+
+  assert.deepEqual(
+    repos.map((repo) => repo.repoName),
+    ['app', 'empty-lib'],
+  );
 });
