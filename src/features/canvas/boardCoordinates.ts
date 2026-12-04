@@ -1,6 +1,6 @@
 import type { Point } from './canvasGeometry';
 
-/** Client pixels include the app's CSS zoom; board geometry does not. */
+/** Client pixels become board-local pixels, even when layout and visual sizes differ. */
 export function boardPoint(root: HTMLElement, client: Point): Point {
   const box = root.getBoundingClientRect();
   return {

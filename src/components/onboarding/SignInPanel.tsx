@@ -88,7 +88,7 @@ function ApiKeyForm({
         </Button>
       </div>
       <p id={noteId} className={`text-caption ${error ? 'text-danger' : 'text-muted'}`}>
-        {error ?? 'Saved to secure storage on this Mac.'}
+        {error ?? 'Saved to secure storage on this computer.'}
       </p>
     </form>
   );

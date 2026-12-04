@@ -104,6 +104,7 @@ function createDesktopApi({ invoke, on }) {
       invoke('hardware-acceleration-preference-set', { enabled }),
     relaunchApp: () => invoke('app-relaunch'),
     setAppIcon: (mode) => invoke('app-set-icon', { mode }),
+    setUiScale: (scale) => invoke('app-set-ui-scale', { scale }),
     openExternal: (url) => invoke('open-external', { url }),
 
     terminalCreate: (options) => invoke('terminal-create', options),

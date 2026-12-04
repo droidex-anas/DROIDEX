@@ -69,7 +69,7 @@ export function RemoteBrowserSettings() {
     setConfirmingForget(false);
   };
   return (
-    <div className="mx-auto max-w-xl space-y-3 pb-10">
+    <div className="space-y-3 pb-10">
       <section className="rounded-xl bg-surface p-5">
         <h2 className="text-subheading text-primary">Remote</h2>
         <p className="mt-0.5 text-body text-muted">

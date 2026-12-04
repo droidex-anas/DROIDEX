@@ -1,4 +1,5 @@
 import { deriveThemeTokens, isDarkCanvas } from './themeTokens';
+import { setUiScale } from './desktop';
 
 // The five colors every theme is built from; deriveThemeTokens builds the
 // token layer from them. `border` no longer feeds the app's dividers, which are
@@ -390,9 +391,10 @@ export function applyTheme(theme: ThemeSettings) {
 
   root.style.setProperty('--ui-font-family', uiFontStack(theme.uiFont));
   root.style.setProperty('--ui-font-size', `${String(theme.uiFontSize)}px`);
-  // The UI is built with fixed px text sizes, so scale the whole app relative
-  // to the 14px baseline to make the size slider take visible effect.
-  root.style.setProperty('--ui-zoom', String(theme.uiFontSize / 14));
+  // Chromium page zoom scales fixed px layout as layout, unlike CSS zoom on a
+  // full-width root. That keeps widened surfaces inside the window while the
+  // whole interface scales relative to the 14px baseline.
+  void setUiScale(theme.uiFontSize / 14).catch(() => undefined);
   root.style.setProperty('--code-font-size', `${String(theme.codeFontSize)}px`);
 
   // Apply contrast as a filter only below 100% so it never creates a stacking

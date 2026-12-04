@@ -38,12 +38,15 @@ Record these values with each release candidate:
 | `DROIDEX_RELEASE_TOKEN` | Fine-grained token with Contents write and Administration read access only to the public releases repository |
 
 The current `macos-release` GitHub environment requires `SENTRY_DSN`,
-`SPARKLE_PRIVATE_KEY`, and `DROIDEX_RELEASE_TOKEN`. Add the Apple credentials
-only when the workflow is deliberately converted to the future Developer ID
-path. The environment's deployment policy admits `v*` tags only and disables
-administrator bypass. The workflow also requires the tagged commit to be
-exactly versioned and already contained in `origin/main`. Keep real secrets out
-of release notes and CI logs. The release token is exposed only to public
+`SPARKLE_PRIVATE_KEY`, `DROIDEX_RELEASE_TOKEN`, `DATADOG_APPLICATION_ID`,
+`DATADOG_CLIENT_TOKEN`, and the self-signed certificate secrets. `DATADOG_SITE`
+is a protected environment variable, and `DROIDEX_SIGNING_CERT_SHA256` is a
+repository variable. Add the Apple credentials only when the workflow is
+deliberately converted to the future Developer ID path. The environment's
+deployment policy admits `v*` tags only and disables administrator bypass. The
+workflow also requires the tagged commit to be exactly versioned and exactly
+the configured release integration branch tip. Keep real secrets out of release
+notes and CI logs. The release token is exposed only to public
 release-repository checks during preflight, the final publish step, and
 marker-gated failed-draft cleanup. Source-repository checks continue to use the
 workflow's scoped token.
@@ -55,17 +58,19 @@ write access owner-only or remove the release secrets between supervised
 releases. A `v*` deployment policy limits eligible refs; it does not stop a
 write collaborator from changing a workflow.
 
-Run `npm run release:preflight:unsigned` for the current free distribution path.
-It verifies both repository identities and visibility, immutable public releases,
-the unsigned disclosure, exact remote commit, Sparkle configuration,
-architecture-specific signed feeds, checksums, DMGs, packaged native modules,
-and canonical SQLite schema.
+The desktop release pipeline performs the current free-distribution preflight in
+GitHub Actions: both repository identities and visibility, immutable public
+releases, exact release-branch ancestry, platform updater metadata, checksums,
+packaged native modules, Canvas runtime, sidecar startup, and canonical SQLite
+schema.
 
-Run `npm run release:preflight` before a future Developer ID release. It verifies the
+Before a manual recovery release, run `npm run release:preflight` on the
+release owner's Mac after collecting every verified native artifact. It verifies
 repository identity and visibility, immutable release policy, environment tag
-protection, secret names (never values), local Developer ID identity, workflow
-syntax, exact `origin/main` commit, and fully verified local artifacts. Any
-failure blocks tagging.
+protection, secret names (never values), the signing certificate pin, workflow
+syntax, exact release-branch commit, and the macOS, Windows, Linux, and checksum
+verifiers. Any failure blocks publication. The automated tag workflow performs
+the equivalent controls in CI and is the canonical path.
 
 ## Canonical release path
 
@@ -75,15 +80,21 @@ notarized. See [the one-time signing setup](releasing.md#one-time-free-signing-s
 It does not require an Apple Developer Program subscription. Build with
 `DROIDEX_UNSIGNED_RELEASE_BUILD=1`, inject `SENTRY_DSN` from protected release
 configuration, generate both Sparkle appcasts with `npm run sparkle:appcast`,
-and run the unsigned preflight. Publish only these immutable public assets:
+and verify each native artifact. Publish only these immutable public assets:
 
 - `droidex-arm64.dmg` and `droidex-x64.dmg`
 - `droidex-arm64.zip` and `droidex-x64.zip`
 - `appcast-arm64.xml` and `appcast-x64.xml`
+- generated Sparkle `.delta` updates when prior releases provide delta bases
+- `droidex-windows-x64.exe` and `droidex-windows-x64.exe.blockmap`
+- `latest.yml`
+- `droidex-linux-x64.AppImage`
+- `latest-linux.yml`
 - `SHA256SUMS`
 
-The website should link Apple-silicon users to the arm64 DMG and Intel users to
-the x64 DMG. Because the app is not Developer ID-signed or notarized, the first
+The website should link Apple-silicon users to the arm64 DMG, Intel users to the
+x64 DMG, Windows users to the x64 NSIS installer, and Linux users to the x64
+AppImage. Because the app is not Developer ID-signed or notarized, the first
 launch requires the user to approve DROIDEX in macOS System Settings > Privacy
 & Security > Open Anyway.
 The DMG includes an **Open Privacy & Security** shortcut beside the Applications
@@ -102,17 +113,20 @@ or installs an app update without the user choosing the update action.
 Keep the private key only in the macOS Keychain and the protected
 `macos-release` GitHub environment.
 
-`.github/workflows/release-macos.yml` is the only production publisher. A tag
-whose name exactly matches the source package version and is already
-contained in `main` runs all release gates, builds the Intel and
-Apple silicon packages, signs both Sparkle appcasts, verifies the artifacts,
-and generates `SHA256SUMS`.
+`.github/workflows/release-desktop.yml` is the only production publisher. A tag
+whose name exactly matches the source package version and is already contained
+in the configured release integration branch runs all release gates, then builds
+and verifies macOS, Windows, and Linux artifacts in parallel on native runners.
+The macOS job signs both Sparkle appcasts; the central publish job generates one
+cross-platform `SHA256SUMS`.
 
 The workflow publishes these files to the public
 `droidex-anas/droidex-releases` repository in one `gh release create`
 operation. GitHub creates a draft, uploads exactly the two DMGs, two ZIPs, two
-appcasts, and `SHA256SUMS`, compares every remote digest with the local file,
-and publishes only after verification succeeds. Enable immutable releases on
+appcasts, the Windows installer and blockmap, both electron-updater manifests,
+the Linux AppImage, and `SHA256SUMS`, compares every remote digest with the local file,
+and publishes only after verification succeeds. Windows uses electron-updater
+with `latest.yml`; Linux uses `latest-linux.yml`. Enable immutable releases on
 that public repository so published tags and assets cannot be replaced. The
 repository itself contains only public download documentation. Its automatic
 source archives contain only that documentation, never the application source.
@@ -125,29 +139,33 @@ the same tag.
 
 Do not attach `builder-debug.yml`, source maps, `.env` files, certificates, or
 source archives. Electron application JavaScript shipped inside the
-DMG remains inspectable by users; keep secrets and privileged server logic out
+installers remains inspectable by users; keep secrets and privileged server logic out
 of the client.
 
 ## Runtime health checks
 
 After installing a candidate build:
 
-1. Launch the app and confirm the renderer loads.
+1. Launch the installed app and confirm the renderer loads on each target OS.
 2. Complete onboarding or confirm existing settings load.
 3. Start a Droid session and verify sidecar connection status.
 4. Confirm CLI discovery or installation works on a clean machine.
-5. Confirm the macOS menu exposes Check for Updates, Privacy & Security,
-   standard Edit actions, safe Reload actions, Window actions, and Help. Packaged
-   builds must not expose Developer Tools.
+5. Confirm the application menu exposes Check for Updates, standard Edit actions,
+   safe Reload actions, Window actions, and Help. On macOS also confirm Privacy
+   & Security. Packaged builds must not expose Developer Tools.
 6. Trigger an update check against the public releases repository.
 7. Inspect Electron and sidecar logs for bridge authentication, download, or update errors.
 8. On the oldest supported macOS release, double-click the DMG's Privacy &
-   Security shortcut and confirm it opens the correct system pane.
+   Security shortcut and confirm it opens the correct system pane. On Windows,
+   confirm an unsigned installer shows only the expected SmartScreen warning
+   (or validate its signature when WIN_CSC secrets are configured). On Linux,
+   confirm the AppImage is executable and can integrate or launch directly.
 
 Before promoting every update after the first release, install the previous
 public version on a clean test account and confirm it discovers the
 architecture-matched appcast, verifies the signed ZIP, installs, and relaunches
-into the candidate version. The first release has no N-1 candidate; it instead
+into the candidate version. Repeat the electron-updater check on Windows and
+Linux. The first release has no N-1 candidate; it instead
 requires native Sparkle-load, signed-feed, signed-archive, and packaged-runtime
 verification. A future Developer ID release additionally requires Gatekeeper,
 notarization, and stapling checks.
@@ -327,7 +345,7 @@ installation.
 ### Release configuration
 
 Set these for the signed release build. They are configured in the
-`macos-release` environment and consumed by `.github/workflows/release-macos.yml`,
+`macos-release` environment or as repository secrets and consumed by `.github/workflows/release-desktop.yml`,
 which passes them to `electron-builder.config.cjs`; that config embeds them in
 the packaged `package.json` under `datadog`, which `readBuildMetadata()` in
 `electron/appPaths.cjs` reads at startup.

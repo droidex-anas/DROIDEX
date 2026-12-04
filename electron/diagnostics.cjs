@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
+const fsSync = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { loadBooleanPreference, saveBooleanPreference } = require('./preferenceFile.cjs');
@@ -50,24 +51,48 @@ function createDiagnostics(options) {
     return initializationPromise;
   }
 
+  function startSentry(userId) {
+    sentryClient().init({
+      dsn,
+      release: `droidex@${options.app.getVersion()}`,
+      environment: options.app.isPackaged ? 'production' : 'development',
+      initialScope: { user: { id: userId } },
+      sendDefaultPii: false,
+      maxBreadcrumbs: 50,
+      tracesSampleRate: 0,
+      beforeBreadcrumb: filterBreadcrumb,
+      beforeSend: scrubEvent,
+    });
+    isInitialized = true;
+  }
+
   async function initializeSentry(generation) {
     try {
+      // Electron's Sentry SDK refuses initialization after app ready. Startup
+      // therefore reads the small local consent and identity files
+      // synchronously; later re-enablement can use the async path.
+      if (options.app.isReady?.() === false) {
+        const fileSystem = options.fsSync || fsSync;
+        if (
+          !loadAutomaticDiagnosticsPreferenceSync({
+            filePath: preferenceFilePath(),
+            fs: fileSystem,
+          }).enabled
+        )
+          return false;
+        const { userId } = loadOrCreateIdentitySync({
+          filePath: identityFilePath(),
+          randomUUID: options.randomUUID || crypto.randomUUID,
+          fs: fileSystem,
+        });
+        startSentry(userId);
+        return true;
+      }
       if (!(await automaticDiagnosticsPreference()).enabled) return false;
       if (generation !== consentGeneration) return false;
       const { userId } = await installationIdentity();
       if (generation !== consentGeneration) return false;
-      sentryClient().init({
-        dsn,
-        release: `droidex@${options.app.getVersion()}`,
-        environment: options.app.isPackaged ? 'production' : 'development',
-        initialScope: { user: { id: userId } },
-        sendDefaultPii: false,
-        maxBreadcrumbs: 50,
-        tracesSampleRate: 0,
-        beforeBreadcrumb: filterBreadcrumb,
-        beforeSend: scrubEvent,
-      });
-      isInitialized = true;
+      startSentry(userId);
     } catch (error) {
       options.logError?.('Sentry initialization skipped', error);
       return false;
@@ -208,6 +233,53 @@ function createDiagnostics(options) {
     automaticDiagnosticsPreference,
     setAutomaticDiagnosticsEnabled,
   };
+}
+
+function loadAutomaticDiagnosticsPreferenceSync(options) {
+  try {
+    const parsed = JSON.parse(options.fs.readFileSync(options.filePath, 'utf8'));
+    if (parsed?.version === 1 && typeof parsed.enabled === 'boolean') {
+      return { enabled: parsed.enabled };
+    }
+    throw new Error('Diagnostics preference is invalid. Toggle it again in Settings.');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { enabled: AUTOMATIC_DIAGNOSTICS_DEFAULT };
+    throw error;
+  }
+}
+
+function loadOrCreateIdentitySync(options) {
+  try {
+    const parsed = JSON.parse(options.fs.readFileSync(options.filePath, 'utf8'));
+    if (
+      parsed?.version === 1 &&
+      typeof parsed.userId === 'string' &&
+      /^USR-[A-F0-9]{12}$/.test(parsed.userId)
+    ) {
+      return { userId: parsed.userId };
+    }
+  } catch {
+    // Missing or invalid derived diagnostics identity is replaced below.
+  }
+  const userId = createPseudonymousUserId(options.randomUUID);
+  const temporaryPath = `${options.filePath}.${crypto.randomUUID()}.tmp`;
+  options.fs.mkdirSync(path.dirname(options.filePath), { recursive: true, mode: 0o700 });
+  try {
+    options.fs.writeFileSync(
+      temporaryPath,
+      `${JSON.stringify({ version: 1, userId }, null, 2)}\n`,
+      { mode: 0o600 },
+    );
+    options.fs.renameSync(temporaryPath, options.filePath);
+  } catch (error) {
+    try {
+      options.fs.unlinkSync(temporaryPath);
+    } catch {
+      // The temporary file may not have been created.
+    }
+    throw error;
+  }
+  return { userId };
 }
 
 async function loadAutomaticDiagnosticsPreference(options) {

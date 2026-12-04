@@ -30,7 +30,7 @@ function EditorPicker({
   onChange,
 }: {
   value: EditorId;
-  /** The editors found on this Mac; empty when the list couldn't be read. */
+  /** The editors found on this computer; empty when the list couldn't be read. */
   installed: readonly EditorId[];
   onChange: (editor: EditorId) => void;
 }) {
@@ -73,7 +73,7 @@ function EditorPicker({
               role="menuitemradio"
               aria-checked={option.id === value}
               disabled={!available}
-              title={available ? undefined : 'Not installed on this Mac'}
+              title={available ? undefined : 'Not installed on this computer'}
               onSelect={() => {
                 onChange(option.id);
               }}
@@ -178,7 +178,7 @@ export function DefaultsStep({
         {harnesses.length > 0 && (
           <SettingRow
             label={harnessUpdatesLabel}
-            description="Each one updates through the installer that put it on this Mac."
+            description="Each one updates through the installer that put it on this computer."
           >
             <Switch
               label={harnessUpdatesLabel}

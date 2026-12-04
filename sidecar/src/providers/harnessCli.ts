@@ -273,6 +273,7 @@ export class HarnessCliInstaller {
     const command = buildHarnessInstallCommand(provider, channel);
     if (this.busy.has(provider)) return;
     this.busy.add(provider);
+    const wasInstalled = resolveHarnessPath(provider) !== undefined;
     let exitCode: number;
     try {
       exitCode = await runStreaming(command, ({ stream, line }) => {
@@ -281,7 +282,15 @@ export class HarnessCliInstaller {
     } finally {
       this.busy.delete(provider);
     }
-    const ok = exitCode === 0;
+    // Some native installers end in an interactive setup/login step and return
+    // nonzero after the binary itself is installed. A previously missing CLI
+    // that now runs proves the install reached its goal; without that proof a
+    // nonzero installer still reports failure.
+    const installedPath = resolveHarnessPath(provider);
+    const installed =
+      installedPath !== undefined &&
+      (await installedVersion(provider, installedPath)) !== undefined;
+    const ok = exitCode === 0 || (!wasInstalled && installed);
     this.emit({ type: 'harness.cli.install.done', provider, ok, exitCode });
     await this.report();
     if (ok) await this.afterChange();

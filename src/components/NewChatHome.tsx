@@ -224,8 +224,8 @@ export function NewChatStarters({
     // just above the middle of the page, where the eye expects it.
     <div className="scroll-fade-y min-h-0 overflow-y-auto px-6" style={{ flex: '1.25 1 0%' }}>
       <div
-        className="droid-rise mx-auto flex w-full flex-col items-center gap-6 pb-10 pt-2"
-        style={{ maxWidth: 'calc(42rem + 44px)', animationDelay: '160ms' }}
+        className="droid-rise home-control-column mx-auto flex flex-col items-center gap-6 pb-10 pt-2"
+        style={{ animationDelay: '160ms' }}
       >
         {switchable && (
           // Reaching for the switch starts Design's load before the press.

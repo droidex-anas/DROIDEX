@@ -13,6 +13,7 @@ import { join, relative, resolve } from 'node:path';
 import process from 'node:process';
 import { extractFile, listPackage } from '@electron/asar';
 import { parse as parseYaml } from 'yaml';
+import { BRIDGE_PROTOCOL_VERSION } from '../packages/protocol/src/index.ts';
 import { probeCanvasCompiler, verifyCanvasRuntime } from './verifyCanvasRuntime.mjs';
 
 const releaseDirectory = resolve(process.argv[2] || 'release');
@@ -345,7 +346,7 @@ async function smokePackagedRuntime(architecture) {
         const port = output.match(/(?:^|\n)SIDECAR_READY (\d+)(?:\n|$)/)?.[1];
         if (bridge || !port) return;
         bridge = new globalThis.WebSocket(
-          `ws://127.0.0.1:${port}/?token=${bridgeToken}&bridgeProtocol=10`,
+          `ws://127.0.0.1:${port}/?token=${bridgeToken}&bridgeProtocol=${BRIDGE_PROTOCOL_VERSION}`,
         );
         bridge.addEventListener('open', () => {
           bridge.send(JSON.stringify({ type: 'sessions.list' }));

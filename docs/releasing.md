@@ -1,15 +1,16 @@
 # Releasing DROIDEX
 
-This is the team checklist for publishing a DROIDEX macOS release. The source
-repository is public. Installers and update files remain isolated in the public
+This is the team checklist for publishing a desktop DROIDEX release for macOS,
+Windows, and Linux. The source repository is public. Installers and update files remain isolated in the public
 [`droidex-releases`](https://github.com/droidex-anas/droidex-releases)
 repository so the app consumes only verified release assets, including generated
 Sparkle deltas, never source archives.
 
 ## Before you start
 
-- Use Node.js 22 on a Mac.
-- Work from a clean commit already pushed to `main`.
+- Use Node.js 22 on the Mac used to prepare the release. Native packaging runs
+  on GitHub-hosted macOS, Windows, and Linux runners.
+- Work from a clean commit already pushed to the release integration branch.
 - Pick a new version. Published releases are immutable, so never reuse a
   version or replace an existing asset.
 - Confirm the protected Sentry DSN is available without printing it.
@@ -20,11 +21,13 @@ Sparkle deltas, never source archives.
 
 ## 1. Prepare the version
 
-Create a small release branch from current `main`, then update the version. The
-version below is an example; always choose the actual next version:
+Create a small release branch from the current release integration branch, then
+update the version. The version below is an example; always choose the actual
+next version:
 
 ```bash
-git switch main
+RELEASE_BASE_BRANCH="${RELEASE_BASE_BRANCH:-integration/cross-platform-release-pipeline}"
+git switch "$RELEASE_BASE_BRANCH"
 git pull --ff-only
 git switch -c release/v1.0.2
 npm version 1.0.2 --no-git-tag-version
@@ -57,40 +60,53 @@ Attach the latest `reports/perf/compare.md` (from `npm run perf:report`) so the
 release has a labelled A/B vs candidate-only performance snapshot. Do not treat
 candidate-only sidecar numbers as improvements over `origin/main`.
 
-Commit the version and generated documentation, open a PR, and merge it into
-`main`. Build the release from a fresh, clean checkout of that exact `main`
-commit. Do not release an unmerged feature branch.
+Commit the version and generated documentation, open a PR, and merge it into the
+release integration branch. Build the release from a fresh, clean checkout of
+that exact integration commit. Do not release an unmerged feature branch.
 
 ## 2. Start the automated release
 
-After the version PR is merged and `main` is green, tag that exact commit. The
-tag must be `v` followed by the version in `package.json`:
+After the version PR is merged and the integration branch is green, tag that
+exact commit. The tag must be `v` followed by the version in `package.json`:
 
 ```bash
-git switch main
+RELEASE_BASE_BRANCH="${RELEASE_BASE_BRANCH:-integration/cross-platform-release-pipeline}"
+git switch "$RELEASE_BASE_BRANCH"
 git pull --ff-only
 test "$(node -p "require('./package.json').version")" = "1.0.2"
 git tag -a v1.0.2 -m "DROIDEX v1.0.2"
 git push origin v1.0.2
 ```
 
-Pushing the tag starts `.github/workflows/release-macos.yml`. The protected
+Pushing the tag starts `.github/workflows/release-desktop.yml`. The protected
 `macos-release` environment must contain `SENTRY_DSN`, `SPARKLE_PRIVATE_KEY`,
-and `DROIDEX_RELEASE_TOKEN`.
+`DROIDEX_RELEASE_TOKEN`, `DATADOG_APPLICATION_ID`, and
+`DATADOG_CLIENT_TOKEN` as secrets, plus `DATADOG_SITE` as a variable. Because
+Windows and Linux also use that protected environment, they receive the same
+values without a second trust boundary. `RELEASE_BASE_BRANCH` may be set as a
+repository variable when the release line moves; it defaults to
+`integration/cross-platform-release-pipeline`, and the tagging commands below
+use the same value when it is exported locally.
 
-The workflow reruns the release gates, builds Intel and Apple silicon packages,
-signs the Sparkle feeds, verifies the packages and checksums, creates a public
-draft, compares every uploaded SHA-256 digest, publishes the immutable release,
-and verifies GitHub's asset attestations. A normal merge to `main` runs CI but
-does not publish a release.
+The workflow reruns the release gates once, then builds in parallel on native
+macOS, Windows, and Linux runners. It creates Intel and Apple silicon macOS
+packages, a Windows x64 NSIS installer, and a Linux x64 AppImage; verifies each
+package's update metadata, native modules, Canvas runtime, SQLite schema, and
+sidecar startup; generates one cross-platform `SHA256SUMS`; creates a public
+draft; compares every uploaded SHA-256 digest; publishes the immutable release;
+and verifies GitHub's asset attestations. A normal merge runs CI but does not
+publish a release.
 
 ## 3. What the pipeline publishes
 
 The website build requires a stable self-signed certificate and its pinned
 public SHA-256 fingerprint. An ad-hoc release requires an explicit opt-in.
 Neither is notarized or requires an Apple Developer Program subscription.
-Users still approve the first launch in Privacy & Security; Sparkle EdDSA
-signing stays unchanged.
+Users still approve the first macOS launch in Privacy & Security; Sparkle EdDSA
+signing stays unchanged. Windows builds are unsigned unless optional
+`WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` repository secrets contain a Windows
+code-signing certificate; unsigned installers can show a SmartScreen warning.
+Linux AppImages are not signed by this pipeline.
 
 ### One-time free signing setup
 
@@ -151,7 +167,7 @@ build. Later updates retain the certificate-based identity; replacing the
 certificate or reverting to ad-hoc signing changes it again. Self-signing does
 not remove Gatekeeper's first-launch approval. Before the first signed release,
 update the public releases README to disclose `self-signed` and `not notarized`;
-the preflight checks those disclosures.
+the publish job checks that the repository remains limited to public documentation.
 
 The automated workflow executes the equivalent of these local commands:
 
@@ -159,6 +175,7 @@ The automated workflow executes the equivalent of these local commands:
 # CI exports CSC_KEYCHAIN and DROIDEX_SELF_SIGNED_IDENTITY after checking the pin.
 # Manual verification also requires DROIDEX_SIGNING_CERT_SHA256 from the repository variable.
 DROIDEX_UNSIGNED_RELEASE_BUILD=1 npm run dist:mac
+# Native Windows/Linux runners instead run: npm run dist:win / npm run dist:linux
 
 # The last three published ZIPs, one directory per tag, as Sparkle delta bases.
 for tag in $(gh release list --repo droidex-anas/droidex-releases \
@@ -167,16 +184,20 @@ for tag in $(gh release list --repo droidex-anas/droidex-releases \
     --pattern 'droidex-*.zip' --dir "release/previous/$tag"
 done
 SPARKLE_PREVIOUS_RELEASES_DIR=release/previous npm run sparkle:appcast -- release
-npm run release:verify:mac -- release --write-checksums
-npm run release:preflight:unsigned
+npm run release:verify:mac -- release
+# On the native desktop runners:
+npm run release:verify:desktop -- release win32
+npm run release:verify:desktop -- release linux
 ```
 
-Every command must pass. The preflight verifies both repository identities and
-visibility, app versions, architecture-specific Sparkle feeds, EdDSA signatures,
-checksums, packaged native modules, and SQLite runtime.
+Every command must pass. The platform verifiers check app versions, updater
+metadata, Sparkle feeds and EdDSA signatures on macOS, packaged native modules,
+the Canvas compiler runtime, sidecar startup, and the canonical SQLite schema.
+The publish job checks both repository identities and visibility, release
+immutability, asset completeness, and checksums.
 
-It uploads these seven files to `droidex-anas/droidex-releases`, plus one
-Sparkle delta per architecture for each of the last three releases:
+It uploads these files to `droidex-anas/droidex-releases`, plus one Sparkle
+delta per macOS architecture for each of the last three releases:
 
 ```text
 droidex-arm64.dmg
@@ -185,6 +206,11 @@ droidex-x64.dmg
 droidex-x64.zip
 appcast-arm64.xml
 appcast-x64.xml
+droidex-windows-x64.exe
+droidex-windows-x64.exe.blockmap
+latest.yml
+droidex-linux-x64.AppImage
+latest-linux.yml
 SHA256SUMS
 DROIDEX<new>-<old>-arm64.delta
 DROIDEX<new>-<old>-x64.delta
@@ -199,9 +225,10 @@ behind, or whose installed bundle was modified, falls back to the full ZIP.
 so a release can have fewer than three. The deltas need no extra secret or
 hosting: they sit in the same release as the ZIP they replace.
 
-Do not upload blockmaps, `latest-mac.yml`, app directories, source maps,
-certificates, environment files, or source archives for the current
-Sparkle release path.
+Do not upload app directories, source maps, certificates, environment files, or
+source archives. The Windows blockmap and `latest.yml`, and Linux
+`latest-linux.yml`, are required electron-updater assets; macOS continues to use
+Sparkle appcasts and must not publish `latest-mac.yml`.
 
 The permanent website download links are:
 
@@ -209,6 +236,10 @@ The permanent website download links are:
   `https://github.com/droidex-anas/droidex-releases/releases/latest/download/droidex-arm64.dmg`
 - Intel:
   `https://github.com/droidex-anas/droidex-releases/releases/latest/download/droidex-x64.dmg`
+- Windows:
+  `https://github.com/droidex-anas/droidex-releases/releases/latest/download/droidex-windows-x64.exe`
+- Linux:
+  `https://github.com/droidex-anas/droidex-releases/releases/latest/download/droidex-linux-x64.AppImage`
 - Release page:
   `https://github.com/droidex-anas/droidex-releases/releases/latest`
 
@@ -217,18 +248,22 @@ Those URLs do not change between versions.
 ## 4. Manual recovery path
 
 Use this only if the tag workflow cannot run and the release owner has approved
-a manual publication. Build and pass the unsigned preflight first, then create
-the draft from the clean source checkout:
+a manual publication. Manual recovery requires the same native-runner artifacts:
+build and verify macOS on a Mac, Windows on Windows, and Linux on Linux, collect
+the verified files in one `release` directory, write one `SHA256SUMS` over every
+asset, then create the draft from the clean source checkout:
 
 ```bash
 DROIDEX_VERSION=1.0.2
 RELEASE_REPOSITORY=droidex-anas/droidex-releases
 
+(cd release && sha256sum * > SHA256SUMS)
+
 gh release create "v$DROIDEX_VERSION" \
   --repo "$RELEASE_REPOSITORY" \
   --target main \
   --title "DROIDEX v$DROIDEX_VERSION" \
-  --notes "DROIDEX v$DROIDEX_VERSION for Apple silicon and Intel Macs." \
+  --notes "DROIDEX v$DROIDEX_VERSION for macOS, Windows, and Linux." \
   --draft
 
 # A release can have no deltas; let an unmatched release/*.delta expand to nothing.
@@ -241,6 +276,11 @@ gh release upload "v$DROIDEX_VERSION" \
   release/droidex-x64.zip \
   release/appcast-arm64.xml \
   release/appcast-x64.xml \
+  release/droidex-windows-x64.exe \
+  release/droidex-windows-x64.exe.blockmap \
+  release/latest.yml \
+  release/droidex-linux-x64.AppImage \
+  release/latest-linux.yml \
   release/*.delta \
   release/SHA256SUMS \
   --repo "$RELEASE_REPOSITORY"
@@ -262,6 +302,11 @@ for asset in \
   release/droidex-x64.zip \
   release/appcast-arm64.xml \
   release/appcast-x64.xml \
+  release/droidex-windows-x64.exe \
+  release/droidex-windows-x64.exe.blockmap \
+  release/latest.yml \
+  release/droidex-linux-x64.AppImage \
+  release/latest-linux.yml \
   release/*.delta \
   release/SHA256SUMS; do
   name="${asset##*/}"
@@ -287,6 +332,11 @@ for asset in \
   release/droidex-x64.zip \
   release/appcast-arm64.xml \
   release/appcast-x64.xml \
+  release/droidex-windows-x64.exe \
+  release/droidex-windows-x64.exe.blockmap \
+  release/latest.yml \
+  release/droidex-linux-x64.AppImage \
+  release/latest-linux.yml \
   release/*.delta \
   release/SHA256SUMS; do
   gh release verify-asset "v$DROIDEX_VERSION" "$asset" \
@@ -300,11 +350,13 @@ Release work is not complete until the public files work end to end:
 
 1. Install the previous public version on a clean test account.
 2. Use **DROIDEX → Check for Updates…**.
-3. Confirm Sparkle finds the new architecture-matched version.
+3. Confirm Sparkle finds the new architecture-matched version on macOS.
 4. Approve the download, then choose **Install and Relaunch**. When the
    previous version has a delta, the download should be far smaller than the
    ZIP.
-5. Confirm the installed app reports the new version.
+5. Confirm the installed app reports the new version. Repeat the install,
+   update-check, launch, and session-start checks on Windows and Linux; their
+   updates use electron-updater rather than Sparkle.
 6. Confirm the Sidebar update icon is absent when the installed version is
    current.
 7. Launch a session and submit a private test feedback report. Record its
@@ -316,10 +368,10 @@ publish a higher patch version.
 ## Future Developer ID releases
 
 When the project joins the Apple Developer Program, update the one canonical
-`.github/workflows/release-macos.yml` publisher to use `DROIDEX_RELEASE_BUILD=1`,
+`.github/workflows/release-desktop.yml` publisher to use `DROIDEX_RELEASE_BUILD=1`,
 Developer ID credentials, notarization, and electron-updater metadata. Before
 tagging, run `npm run release:preflight`; then create and push the annotated
-`v<package-version>` tag from merged `main`. That future path publishes
+`v<package-version>` tag from the merged release integration branch. That future path publishes
 `latest-mac.yml` and blockmaps instead of Sparkle appcasts. Do not run both
 distribution paths for one release.
 
@@ -327,7 +379,7 @@ distribution paths for one release.
 
 Repository visibility is part of the release contract. Keep the source
 repository public and the artifact-only `droidex-releases` repository public;
-the preflight fails if either changes unexpectedly. A public repository exposes
+the publish job fails if either changes unexpectedly. A public repository exposes
 its tracked files, Git history, issues, pull requests, Actions metadata, and
 source archives, so none may contain credentials, private reports, privileged
 server logic, or unpublished source maps.

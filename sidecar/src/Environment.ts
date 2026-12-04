@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
 import { accessSync, constants, existsSync } from 'node:fs';
 import { homedir, release } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { EnvironmentReport, InstallChannel, PackageManagers } from '@droidex/protocol';
 import { childEnv } from './childEnv.js';
+import { windowsCmdInvocation, windowsNpmShimTarget } from './windowsCmd.js';
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_WINDOWS_EXECUTABLE_EXTENSIONS = '.COM;.EXE;.BAT;.CMD';
@@ -39,18 +40,42 @@ export function wrapDroidInvocation(
   droidPath: string,
   args: string[],
   platform: NodeJS.Platform = process.platform,
-): { execPath: string; execArgs: string[] } {
+): { execPath: string; execArgs: string[]; windowsVerbatimArguments?: true } {
   if (platform === 'win32' && /\.(cmd|bat)$/i.test(droidPath)) {
-    const commandShell = process.env.ComSpec;
+    const nodeInvocation = windowsNodeShimInvocation(droidPath, args, platform);
+    if (nodeInvocation) return nodeInvocation;
+    const invocation = windowsCmdInvocation(droidPath, args);
     return {
-      execPath: commandShell?.trim() ? commandShell : 'cmd.exe',
-      execArgs: ['/c', droidPath, ...args],
+      execPath: invocation.command,
+      execArgs: invocation.args,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     };
   }
   return { execPath: droidPath, execArgs: args };
 }
 
-export function buildDroidInvocation(args: string[]): { execPath: string; execArgs: string[] } {
+// npm batch shims are only reliable through cmd.exe, which the Factory SDK
+// cannot request. Resolve the JavaScript target they wrap and spawn Node
+// directly instead; non-npm batch launchers still use cmd.exe for direct probes.
+export function windowsNodeShimInvocation(
+  executable: string,
+  args: string[],
+  platform: NodeJS.Platform = process.platform,
+): { execPath: string; execArgs: string[] } | undefined {
+  if (platform !== 'win32') return undefined;
+  const target = windowsNpmShimTarget(executable);
+  if (!target || !isExecutable(target)) return undefined;
+  const bundledNode = join(dirname(executable), 'node.exe');
+  const node = isExecutable(bundledNode) ? bundledNode : resolveOnPathSync('node');
+  if (!node) return undefined;
+  return { execPath: node, execArgs: [target, ...args] };
+}
+
+export function buildDroidInvocation(args: string[]): {
+  execPath: string;
+  execArgs: string[];
+  windowsVerbatimArguments?: true;
+} {
   return wrapDroidInvocation(resolveDroidPath(), args);
 }
 
@@ -180,13 +205,23 @@ async function commandPath(command: string): Promise<string | null> {
 }
 
 function probeCliVersion(cliPath: string): Promise<string | undefined> {
-  const { execPath, execArgs } = wrapDroidInvocation(cliPath, ['--version']);
-  return commandVersion(execPath, execArgs);
+  const { execPath, execArgs, windowsVerbatimArguments } = wrapDroidInvocation(cliPath, [
+    '--version',
+  ]);
+  return commandVersion(execPath, execArgs, windowsVerbatimArguments);
 }
 
-async function commandVersion(command: string, args: string[]): Promise<string | undefined> {
+async function commandVersion(
+  command: string,
+  args: string[],
+  windowsVerbatimArguments?: boolean,
+): Promise<string | undefined> {
   try {
-    const { stdout } = await execFileAsync(command, args, { timeout: 8000, env: childEnv() });
+    const { stdout } = await execFileAsync(command, args, {
+      timeout: 8000,
+      env: childEnv(),
+      windowsVerbatimArguments,
+    });
     const match = /\d+\.\d+\.\d+/.exec(stdout);
     return match ? match[0] : stdout.trim() || undefined;
   } catch {

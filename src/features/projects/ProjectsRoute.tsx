@@ -72,7 +72,7 @@ export function ProjectsRoute() {
     <div className="flex h-full min-h-0 flex-col bg-bg text-primary">
       <div data-electron-drag-region className="h-9 shrink-0" />
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-        <div className="mx-auto w-full max-w-3xl px-6 pb-16 pt-4">
+        <div className="projects-content px-6 pb-16 pt-4">
           <header className="flex items-center gap-6 pb-8">
             <div className="min-w-0 flex-1">
               <h1 className="flex items-baseline gap-2.5 text-title">

@@ -46,7 +46,7 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
     defaultChord: 'Meta+Shift+M',
   },
   { action: 'openCommandPalette', label: 'Command palette', defaultChord: 'Meta+K' },
-  { action: 'openSearch', label: 'Search chats', defaultChord: 'Meta+Shift+F' },
+  { action: 'openSearch', label: 'Search chats', defaultChord: 'Meta+Shift+S' },
   { action: 'openSettings', label: 'Open settings', defaultChord: 'Meta+,' },
   { action: 'newTab', label: 'New tab', defaultChord: 'Meta+T' },
   { action: 'newDesignTab', label: 'New design', defaultChord: 'Meta+Alt+T' },

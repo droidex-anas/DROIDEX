@@ -121,6 +121,23 @@ test('resolves gh from PATH first, then from Homebrew under a Finder-style PATH'
   assert.deepEqual(fromHomebrew.versionProbes, [['/opt/homebrew/bin/gh', ['--version']]]);
 });
 
+test('Windows gh resolution includes the winget install location outside the stale process PATH', async () => {
+  const installed = 'C:\\Program Files\\GitHub CLI\\gh.exe';
+  const executable = await resolveGhExecutable({
+    platform: 'win32',
+    env: { PATH: '', PATHEXT: '.EXE', ProgramFiles: 'C:\\Program Files' },
+    access: async (candidate) => {
+      if (candidate !== installed) throw new Error('missing');
+    },
+    runFile: async (file) => {
+      if (file === 'where.exe') return ghResult({ code: 1 });
+      return ghResult({ stdout: 'gh version 2.78.0' });
+    },
+  });
+
+  assert.equal(executable, installed);
+});
+
 test('uses the fixed login-shell lookup last and returns null when it is invalid', async () => {
   const shellCalls = [];
   const executable = await resolveGhExecutable({
@@ -170,6 +187,17 @@ test('availability reports the supported recovery path when gh is missing', asyn
   }
 });
 
+test('Windows availability offers winget installation when gh is missing', async () => {
+  const status = await available({
+    platform: 'win32',
+    runGh: async () => ghResult({ code: 1, spawnFailed: true }),
+    resolveInstaller: async () =>
+      'C\\Users\\ana\\AppData\\Local\\Microsoft\\WinGet\\Links\\winget.exe',
+  });
+
+  assert.deepEqual(status, { installed: false, authenticated: false, installMethod: 'winget' });
+});
+
 test('resolves Apple Silicon Homebrew first and Intel Homebrew when it is absent', async () => {
   const resolveWith = (installed) =>
     resolveBrewExecutable({
@@ -204,6 +232,37 @@ test('installs gh with a fixed Homebrew argument vector and verifies gh', async 
 
   assert.deepEqual(result, { ok: true });
   assert.deepEqual(calls, [['/opt/homebrew/bin/brew', ['install', 'gh']]]);
+});
+
+test('installs gh on Windows with fixed noninteractive winget arguments', async () => {
+  const calls = [];
+  const result = await install({
+    platform: 'win32',
+    resolveInstaller: async () => 'winget.exe',
+    execute: async (file, args) => {
+      calls.push([file, args]);
+      return { code: 0, timedOut: false };
+    },
+    resolveGh: async () => 'C\\Program Files\\GitHub CLI\\gh.exe',
+  });
+
+  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(calls, [
+    [
+      'winget.exe',
+      [
+        'install',
+        '--id',
+        'GitHub.cli',
+        '--exact',
+        '--source',
+        'winget',
+        '--accept-package-agreements',
+        '--accept-source-agreements',
+        '--disable-interactivity',
+      ],
+    ],
+  ]);
 });
 
 test('cancelling during Homebrew discovery never starts installation', async () => {

@@ -96,7 +96,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   e('Appearance', 'Panel background', ['surface', 'card']),
   e('Appearance', 'Borders', ['border color', 'divider']),
   e('Appearance', 'UI font', ['font family', 'typeface', 'typography']),
-  e('Appearance', 'UI font size', ['font size', 'text size', 'zoom']),
+  e('Appearance', 'UI scale', ['font size', 'text size', 'zoom', 'display scale']),
   e('Appearance', 'Code font size', ['monospace', 'code size', 'editor font']),
   e('Appearance', 'Contrast', ['high contrast']),
   e('Appearance', 'Translucent sidebar', ['blur', 'frosted', 'glass', 'transparency', 'vibrancy']),

@@ -5,11 +5,12 @@ interface ProcessTerminationDependencies {
   kill(pid: number, signal: 'SIGTERM' | 'SIGKILL'): void;
   scheduleKillPoll(callback: () => void, ms: number): { cancel(): void };
   now(): number;
+  discoveryTimeoutMs?: number;
 }
 
 const KILL_GRACE_MS = 3000;
 const KILL_POLL_MS = 150;
-const DISCOVERY_TIMEOUT_MS = 500;
+const DEFAULT_DISCOVERY_TIMEOUT_MS = 500;
 
 export async function killProcessTree(
   rows: readonly ProcessRecord[],
@@ -21,6 +22,7 @@ export async function killProcessTree(
 ): Promise<void> {
   if (rows.length === 0 && !discovery) return;
   const deadline = dependencies.now() + KILL_GRACE_MS;
+  const discoveryTimeoutMs = dependencies.discoveryTimeoutMs ?? DEFAULT_DISCOVERY_TIMEOUT_MS;
   let targets = new Map(rows.map((row) => [row.pid, row]));
   const terminated = new Map<number, ProcessRecord>();
   const graceExpired = (poll: number) =>
@@ -39,8 +41,8 @@ export async function killProcessTree(
       table = await readProcessTable(
         dependencies,
         Math.min(
-          DISCOVERY_TIMEOUT_MS,
-          Math.max(1, deadline + DISCOVERY_TIMEOUT_MS - dependencies.now()),
+          discoveryTimeoutMs,
+          Math.max(1, deadline + discoveryTimeoutMs - dependencies.now()),
         ),
       );
     } catch (error) {

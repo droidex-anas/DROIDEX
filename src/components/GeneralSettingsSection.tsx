@@ -363,7 +363,7 @@ export function GeneralSettingsSection() {
       : "Factory's model-dependent default limit";
 
   return (
-    <div className="max-w-2xl mx-auto">
+    <div>
       <SectionTitle
         title="General"
         sub="Defaults that apply across chats and Mission Control sessions."

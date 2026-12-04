@@ -83,6 +83,15 @@ function createApplicationMenuTemplate(options) {
     {
       role: 'help',
       submenu: [
+        ...(isMac
+          ? []
+          : [
+              {
+                label: 'Check for Updates…',
+                click: () => options.checkForUpdates(),
+              },
+              { type: 'separator' },
+            ]),
         {
           label: `${options.appName} Help`,
           click: () => options.openExternal(HELP_URL),
@@ -96,6 +105,34 @@ function createApplicationMenuTemplate(options) {
   ];
 }
 
+async function checkForUpdatesInteractively(options) {
+  const platform = options.platform || process.platform;
+  const result = await options.appUpdater.check({
+    interactive: true,
+    automaticChecks: true,
+    configureAutomaticChecks: false,
+  });
+  if (platform === 'darwin') return;
+  if (!result?.updateAvailable) {
+    await options.dialog.showMessageBox({
+      type: 'info',
+      message: 'DROIDEX is up to date',
+      detail: result?.current ? `Version ${result.current} is the latest release.` : undefined,
+      buttons: ['OK'],
+    });
+    return;
+  }
+  const answer = await options.dialog.showMessageBox({
+    type: 'question',
+    message: `DROIDEX ${result.latest} is available`,
+    detail: `You are running ${result.current}. Download and install the update now?`,
+    buttons: ['Download and Install', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (answer.response === 0) await options.appUpdater.downloadAndInstall();
+}
+
 function installApplicationMenu(options) {
   const template = createApplicationMenuTemplate({
     appName: options.appName,
@@ -103,13 +140,18 @@ function installApplicationMenu(options) {
     isPackaged: options.app.isPackaged,
     reload: options.reload,
     checkForUpdates: () =>
-      void options.appUpdater
-        .check({
-          interactive: true,
-          automaticChecks: true,
-          configureAutomaticChecks: false,
-        })
-        .catch((error) => options.logError(error.message)),
+      void checkForUpdatesInteractively(options).catch(async (error) => {
+        options.logError(error.message);
+        if ((options.platform || process.platform) === 'darwin') return;
+        await options.dialog
+          .showMessageBox({
+            type: 'error',
+            message: 'Update check failed',
+            detail: 'DROIDEX could not reach the update service. Try again later.',
+            buttons: ['OK'],
+          })
+          .catch(() => {});
+      }),
     openPath: (target) =>
       void options.shell
         .openPath(target)

@@ -37,8 +37,8 @@ export function InstallChoice({
     return (
       <div className="flex flex-col gap-3">
         <p className="text-body text-secondary">
-          DROIDEX installs {label} with Homebrew or npm, and this Mac has neither yet. Install one,
-          then check again.
+          DROIDEX couldn&apos;t find a supported installer for {label} on this computer. Install
+          one, then check again.
         </p>
         <div className="flex h-8 items-center gap-2">
           <Button variant="secondary" icon={RefreshCw} onClick={onRecheck}>
@@ -55,7 +55,7 @@ export function InstallChoice({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-body text-secondary">
-        {label} isn&apos;t on this Mac yet. Pick an installer and DROIDEX runs it for you.
+        {label} isn&apos;t on this computer yet. Pick an installer and DROIDEX runs it for you.
       </p>
       <Segmented
         label={`Install ${label} with`}
@@ -151,7 +151,7 @@ export function InstallLog({
       {run.outcome === 'succeeded' && (
         <div className="flex h-8 items-center gap-2">
           <span className="shimmer-text min-w-0 flex-1 truncate text-body">
-            Looking for {label} on this Mac
+            Looking for {label} on this computer
           </span>
           <Button variant="ghost" icon={RefreshCw} onClick={onRecheck}>
             Check again

@@ -95,7 +95,7 @@ export function AgentsStep({
     if (!scanning && !scanned) onScanned();
   }, [scanning, scanned, onScanned]);
 
-  const note = scanning ? 'Checking this Mac for agent CLIs' : nextUp(chosen, statuses);
+  const note = scanning ? 'Checking this computer for agent CLIs' : nextUp(chosen, statuses);
 
   return (
     <div className="flex flex-col">

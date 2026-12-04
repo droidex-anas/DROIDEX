@@ -55,6 +55,7 @@ async function runMcpCommand(args: string[], cwd?: string): Promise<void> {
   await execFileAsync(invocation.execPath, invocation.execArgs, {
     ...(cwd ? { cwd } : {}),
     env: childEnv(),
+    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     timeout: 30_000,
   });
 }

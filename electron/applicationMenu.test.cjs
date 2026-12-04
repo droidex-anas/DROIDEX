@@ -82,6 +82,20 @@ test('menu actions target the updater, security pane, help, and release page', (
   ]);
 });
 
+test('Windows and Linux expose update checks in the Help menu', () => {
+  const actions = [];
+  const template = createApplicationMenuTemplate(
+    menuOptions({ platform: 'win32', checkForUpdates: () => actions.push('update') }),
+  );
+
+  template
+    .find(({ role }) => role === 'help')
+    .submenu.find(({ label }) => label === 'Check for Updates…')
+    .click();
+
+  assert.deepEqual(actions, ['update']);
+});
+
 test('reload actions preserve safe shell reload behavior and accelerators', () => {
   const reloads = [];
   const template = createApplicationMenuTemplate(
@@ -164,4 +178,50 @@ test('installer wires native dependencies and logs failed system actions', async
     ['path', PRIVACY_SECURITY_PANE],
     ['error', `Could not open ${PRIVACY_SECURITY_PANE}: denied`],
   ]);
+});
+
+test('Windows update menu reports current state and downloads an accepted update', async () => {
+  const calls = [];
+  let installedMenu;
+  installApplicationMenu({
+    appName: 'DROIDEX',
+    platform: 'win32',
+    app: { isPackaged: true },
+    appUpdater: {
+      async check() {
+        return { current: '1.7.12', latest: '1.7.13', updateAvailable: true };
+      },
+      async downloadAndInstall() {
+        calls.push(['download']);
+      },
+    },
+    dialog: {
+      async showMessageBox(options) {
+        calls.push(['dialog', options.message]);
+        return { response: 0 };
+      },
+    },
+    reload() {},
+    shell: {
+      async openPath() {},
+      async openExternal() {},
+    },
+    logError() {},
+    Menu: {
+      buildFromTemplate(template) {
+        return template;
+      },
+      setApplicationMenu(menu) {
+        installedMenu = menu;
+      },
+    },
+  });
+
+  installedMenu
+    .find(({ role }) => role === 'help')
+    .submenu.find(({ label }) => label === 'Check for Updates…')
+    .click();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(calls, [['dialog', 'DROIDEX 1.7.13 is available'], ['download']]);
 });

@@ -52,5 +52,8 @@ export function createAgentProcessMonitor(
     // timer there lets the loop exit mid-kill and skip the SIGKILL sweep.
     scheduleKillPoll: (callback, ms) => scheduleTimer(callback, ms, true),
     now: Date.now,
+    // Windows process inventory is a PowerShell/CIM scan; POSIX `ps` returns
+    // fast enough to preserve the tight shutdown budget.
+    discoveryTimeoutMs: process.platform === 'win32' ? 2500 : 500,
   });
 }

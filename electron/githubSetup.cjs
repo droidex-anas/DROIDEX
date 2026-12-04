@@ -12,6 +12,7 @@ const AUTH_TIMEOUT = 10 * 60 * 1000;
 const MAX_AUTH_OUTPUT = 16 * 1024;
 
 let cachedBrewExecutablePromise;
+let cachedWingetExecutablePromise;
 let activeSetup = null;
 
 function resolveBrewExecutable(options = {}) {
@@ -22,6 +23,17 @@ async function cachedBrewExecutable() {
   cachedBrewExecutablePromise ||= resolveBrewExecutable();
   const executable = await cachedBrewExecutablePromise;
   if (!executable) cachedBrewExecutablePromise = undefined;
+  return executable;
+}
+
+function resolveWingetExecutable(options = {}) {
+  return resolveExecutable({ binaryName: 'winget', commonPaths: [] }, options);
+}
+
+async function cachedWingetExecutable() {
+  cachedWingetExecutablePromise ||= resolveWingetExecutable();
+  const executable = await cachedWingetExecutablePromise;
+  if (!executable) cachedWingetExecutablePromise = undefined;
   return executable;
 }
 
@@ -120,19 +132,41 @@ async function install(options = {}) {
 
   const operation = { kind: 'install', cancelled: false, child: null, terminate: null };
   activeSetup = operation;
-  const resolveBrew = options.resolveBrew || cachedBrewExecutable;
+  const platform = options.platform || process.platform;
+  const windows = platform === 'win32';
+  const installerName = windows ? 'winget' : 'Homebrew';
+  const resolveInstaller =
+    options.resolveInstaller ||
+    (windows ? cachedWingetExecutable : options.resolveBrew || cachedBrewExecutable);
   const execute = options.execute || runSetupFile;
   const resolveGh = options.resolveGh || (async () => null);
 
   try {
-    const brew = await resolveBrew();
+    const installer = await resolveInstaller();
     if (operation.cancelled) {
       return { ok: false, reason: 'cancelled', message: 'GitHub CLI installation was cancelled.' };
     }
-    if (!brew) {
-      return { ok: false, reason: 'installer_missing', message: 'Homebrew is not installed.' };
+    if (!installer) {
+      return {
+        ok: false,
+        reason: 'installer_missing',
+        message: `${installerName} is not installed.`,
+      };
     }
-    const result = await execute(brew, ['install', 'gh'], {
+    const installArgs = windows
+      ? [
+          'install',
+          '--id',
+          'GitHub.cli',
+          '--exact',
+          '--source',
+          'winget',
+          '--accept-package-agreements',
+          '--accept-source-agreements',
+          '--disable-interactivity',
+        ]
+      : ['install', 'gh'];
+    const result = await execute(installer, installArgs, {
       timeout: INSTALL_TIMEOUT,
       operation,
     });
@@ -146,7 +180,7 @@ async function install(options = {}) {
       return {
         ok: false,
         reason: 'install_failed',
-        message: 'Homebrew could not install GitHub CLI.',
+        message: `${installerName} could not install GitHub CLI.`,
       };
     }
     options.invalidateGh?.();
@@ -166,7 +200,7 @@ async function install(options = {}) {
     return {
       ok: false,
       reason: 'install_failed',
-      message: 'Homebrew could not install GitHub CLI.',
+      message: `${installerName} could not install GitHub CLI.`,
     };
   } finally {
     if (activeSetup === operation) activeSetup = null;
@@ -405,4 +439,5 @@ module.exports = {
   isGithubDeviceUrl,
   runSetupFile,
   resolveBrewExecutable,
+  resolveWingetExecutable,
 };

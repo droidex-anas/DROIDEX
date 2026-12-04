@@ -306,7 +306,6 @@ export function WorktreesSettings() {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-      className="mx-auto max-w-3xl"
     >
       <div className="flex items-start justify-between gap-4">
         <SectionTitle

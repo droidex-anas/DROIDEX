@@ -49,7 +49,7 @@ export function RemoteSettings({ claimUsername = false }: { claimUsername?: bool
       </p>
     );
   return (
-    <div className="mx-auto max-w-2xl pb-10">
+    <div className="pb-10">
       <SectionTitle
         title="Remote"
         sub="Use DROIDEX on this laptop from your phone, tablet or another computer."

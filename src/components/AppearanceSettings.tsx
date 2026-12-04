@@ -56,6 +56,7 @@ function Slider({
   max,
   onChange,
   suffix = '',
+  formatValue,
 }: {
   label: string;
   sub?: string;
@@ -64,6 +65,7 @@ function Slider({
   max: number;
   onChange: (v: number) => void;
   suffix?: string;
+  formatValue?: (value: number) => string;
 }) {
   return (
     <div className="flex items-center justify-between gap-3 py-3">
@@ -84,9 +86,8 @@ function Slider({
           className="w-32 h-1 rounded-full cursor-pointer"
           style={{ accentColor: 'var(--accent)' }}
         />
-        <span className="w-8 text-right text-caption tabular-nums text-muted">
-          {value}
-          {suffix}
+        <span className="w-10 text-right text-caption tabular-nums text-muted">
+          {formatValue ? formatValue(value) : `${String(value)}${suffix}`}
         </span>
       </div>
     </div>
@@ -125,7 +126,7 @@ export function AppearanceSection() {
   ];
 
   return (
-    <div className="max-w-2xl mx-auto">
+    <div>
       <SectionTitle
         title="Appearance"
         sub="Choose how DROIDEX looks. Use a built-in theme or make your own."
@@ -213,15 +214,15 @@ export function AppearanceSection() {
           />
         </div>
         <Slider
-          label="UI font size"
-          sub="Base size used across the DROIDEX UI"
+          label="UI scale"
+          sub="Scale of the whole DROIDEX interface"
           value={theme.uiFontSize}
           min={12}
-          max={18}
+          max={21}
           onChange={(v) => {
             updateTheme({ uiFontSize: v });
           }}
-          suffix="px"
+          formatValue={(value) => `${String(Math.round((value / 14) * 100))}%`}
         />
         <Slider
           label="Code font size"

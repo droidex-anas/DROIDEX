@@ -1958,6 +1958,12 @@ export default function PromptInput({
     </div>
   );
 
+  let columnClass = '';
+  let columnStyle: CSSProperties | undefined;
+  if (compact) columnClass = 'max-w-4xl';
+  else if (centered) columnClass = 'home-control-column';
+  else columnStyle = { maxWidth: 'calc(42rem + 44px)' };
+
   return (
     <ComposerFrame
       centered={centered}
@@ -1968,11 +1974,12 @@ export default function PromptInput({
       style={{ paddingRight: rightInset ? 312 + 24 : undefined }}
     >
       <div
-        // The composer is the transcript column (42rem) plus its own text inset
-        // on each side (16px content padding, 6px editor line padding = 22px),
-        // so the text you type starts on the same edge as the messages above it.
-        className={`relative mx-auto min-w-0 ${compact ? 'max-w-4xl' : ''}`}
-        style={compact ? undefined : { maxWidth: 'calc(42rem + 44px)' }}
+        // In a chat the composer is the transcript column (42rem) plus its own
+        // text inset on each side, so typed text starts on the messages' edge.
+        // The centered home column has no transcript to align with and may use
+        // more of a wide window.
+        className={`relative mx-auto min-w-0 ${columnClass}`}
+        style={columnStyle}
         onDragOver={fileDrop.onDragOver}
         onDrop={fileDrop.onDrop}
       >

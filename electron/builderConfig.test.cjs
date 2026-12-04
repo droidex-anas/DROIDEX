@@ -9,11 +9,7 @@ const sparkleBridgeSource = require('node:fs').readFileSync(
   'utf8',
 );
 const releaseWorkflowSource = require('node:fs').readFileSync(
-  join(__dirname, '..', '.github', 'workflows', 'release-macos.yml'),
-  'utf8',
-);
-const unsignedPreflightSource = require('node:fs').readFileSync(
-  join(__dirname, '..', 'tools', 'check-unsigned-release.mjs'),
+  join(__dirname, '..', '.github', 'workflows', 'release-desktop.yml'),
   'utf8',
 );
 const canonicalSentryDsn = 'https://public@o4511166732304384.ingest.de.sentry.io/4511850999185488';
@@ -37,6 +33,7 @@ const appleEnvironmentKeys = [
   'CSC_LINK',
   'DROIDEX_RELEASE_BUILD',
   'DROIDEX_UNSIGNED_RELEASE_BUILD',
+  'DROIDEX_TARGET_PLATFORM',
   'SENTRY_DSN',
   'SENTRY_DSN_FILE',
   'SPARKLE_FEED_URL',
@@ -45,7 +42,7 @@ const appleEnvironmentKeys = [
 function loadConfig(environment) {
   const previous = new Map(appleEnvironmentKeys.map((key) => [key, process.env[key]]));
   for (const key of appleEnvironmentKeys) delete process.env[key];
-  Object.assign(process.env, environment);
+  Object.assign(process.env, { DROIDEX_TARGET_PLATFORM: 'darwin' }, environment);
   delete require.cache[configPath];
   try {
     return require(configPath);
@@ -83,6 +80,29 @@ test('free mac builds use ad-hoc signing and never attempt notarization', () => 
       to: 'Frameworks/Sparkle.framework',
     },
   ]);
+});
+
+test('Windows and Linux packages use electron-updater without Sparkle resources', () => {
+  for (const [platform, artifactName] of [
+    ['win32', 'droidex-windows-${arch}.${ext}'],
+    ['linux', 'droidex-linux-x64.${ext}'],
+  ]) {
+    const config = loadConfig({ DROIDEX_TARGET_PLATFORM: platform });
+
+    assert.equal(config.extraMetadata.updateInstallMode, 'automatic');
+    assert.deepEqual(config.extraFiles, []);
+    assert.equal(config[platform === 'win32' ? 'win' : 'linux'].artifactName, artifactName);
+  }
+
+  const windows = loadConfig({ DROIDEX_TARGET_PLATFORM: 'win32' });
+  assert.equal(windows.win.executableName, 'DROIDEX');
+  assert.equal(windows.nsis.oneClick, false);
+  assert.equal(windows.nsis.perMachine, false);
+
+  const linux = loadConfig({ DROIDEX_TARGET_PLATFORM: 'linux' });
+  assert.equal(linux.linux.executableName, 'droidex');
+  assert.equal(linux.linux.syncDesktopName, true);
+  assert.deepEqual(linux.linux.target, [{ target: 'AppImage', arch: ['x64'] }]);
 });
 
 test('unsigned architecture builds select their matching Sparkle feed', () => {
@@ -223,7 +243,7 @@ test('Sparkle checks in the background but never downloads updates automatically
   );
 });
 
-test('release automation publishes only verified unsigned Sparkle assets', () => {
+test('release automation publishes only verified desktop assets', () => {
   assert.match(releaseWorkflowSource, /DROIDEX_UNSIGNED_RELEASE_BUILD: '1'/);
   assert.match(releaseWorkflowSource, /test -f "docs\/releases\/\$GITHUB_REF_NAME\.md"/);
   assert.match(releaseWorkflowSource, /--notes-file "docs\/releases\/\$GITHUB_REF_NAME\.md"/);
@@ -231,22 +251,15 @@ test('release automation publishes only verified unsigned Sparkle assets', () =>
     releaseWorkflowSource,
     /SPARKLE_PRIVATE_KEY: \$\{\{ secrets\.SPARKLE_PRIVATE_KEY \}\}/,
   );
-  assert.match(releaseWorkflowSource, /release:preflight:unsigned/);
   assert.match(releaseWorkflowSource, /test "sha256:\$LOCAL_DIGEST" = "\$REMOTE_DIGEST"/);
   assert.match(releaseWorkflowSource, /for attempt in \{1\.\.13\}/);
   assert.match(releaseWorkflowSource, /Release attestation was not available after 60 seconds/);
+  assert.match(releaseWorkflowSource, /droidex-windows-x64\.exe/);
+  assert.match(releaseWorkflowSource, /droidex-windows-x64\.exe\.blockmap/);
+  assert.match(releaseWorkflowSource, /droidex-linux-x64\.AppImage/);
+  assert.match(releaseWorkflowSource, /latest\.yml/);
+  assert.match(releaseWorkflowSource, /latest-linux\.yml/);
+  assert.match(releaseWorkflowSource, /release:verify:desktop -- release win32/);
+  assert.match(releaseWorkflowSource, /release:verify:desktop -- release linux/);
   assert.doesNotMatch(releaseWorkflowSource, /release\/latest-mac\.yml/);
-  assert.doesNotMatch(releaseWorkflowSource, /release\/.*\.blockmap/);
-});
-
-test('unsigned preflight accepts detached release tags only in CI', () => {
-  assert.match(unsignedPreflightSource, /DROIDEX_RELEASE_GH_TOKEN/);
-  assert.match(unsignedPreflightSource, /env: \{ \.\.\.process\.env, GH_TOKEN: token \}/);
-  assert.match(
-    releaseWorkflowSource,
-    /DROIDEX_RELEASE_GH_TOKEN: \$\{\{ secrets\.DROIDEX_RELEASE_TOKEN \}\}/,
-  );
-  assert.match(unsignedPreflightSource, /!branch && process\.env\.CI === 'true'/);
-  assert.match(unsignedPreflightSource, /merge-base', '--is-ancestor', head, 'origin\/main'/);
-  assert.match(unsignedPreflightSource, /detached HEAD is allowed only in release CI/);
 });

@@ -2,18 +2,17 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
-const sourceRepository = 'droidex-anas/droid-maxxing';
+const sourceRepository = 'droidex-anas/DROIDEX';
 const releaseRepository = 'droidex-anas/droidex-releases';
 const releaseEnvironment = 'macos-release';
+const releaseBaseBranch = process.env.RELEASE_BASE_BRANCH || 'integration/cross-platform-release-pipeline';
 const packageVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
 const requiredSecrets = [
-  'APPLE_API_ISSUER',
-  'APPLE_API_KEY_ID',
-  'APPLE_API_KEY_P8_BASE64',
-  'APPLE_TEAM_ID',
-  'CSC_KEY_PASSWORD',
-  'CSC_LINK',
+  'DATADOG_APPLICATION_ID',
+  'DATADOG_CLIENT_TOKEN',
   'DROIDEX_RELEASE_TOKEN',
+  'DROIDEX_SIGNING_CERT_P12_BASE64',
+  'DROIDEX_SIGNING_CERT_PASSWORD',
   'SENTRY_DSN',
 ];
 
@@ -135,17 +134,21 @@ check('macos-release environment only admits version tags', () => {
   return 'v* tags only; administrator bypass disabled';
 });
 
-check('local keychain has a Developer ID Application identity', () => {
-  const identities = command('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning']);
-  if (!identities.includes('Developer ID Application:')) {
-    throw new Error('Apple Development identities cannot sign a website release');
-  }
-  return 'Developer ID Application identity found';
+check('release signing certificate pin is configured', () => {
+  const pin = command('gh', [
+    'variable',
+    'get',
+    'DROIDEX_SIGNING_CERT_SHA256',
+    '--repo',
+    sourceRepository,
+  ]);
+  if (!/^[0-9a-f]{64}$/.test(pin)) throw new Error('pin must be 64 lowercase hex digits');
+  return 'DROIDEX_SIGNING_CERT_SHA256 is pinned';
 });
 
 check('release workflow passes actionlint', () => {
-  command('actionlint', ['.github/workflows/release-macos.yml']);
-  return '.github/workflows/release-macos.yml';
+  command('actionlint', ['.github/workflows/release-desktop.yml']);
+  return '.github/workflows/release-desktop.yml';
 });
 
 check('release branch is clean', () => {
@@ -154,17 +157,33 @@ check('release branch is clean', () => {
   return command('git', ['branch', '--show-current']);
 });
 
-check('release commit exactly matches origin/main', () => {
+check('release commit exactly matches the remote release branch', () => {
   const head = command('git', ['rev-parse', 'HEAD']);
-  const originMain = command('git', ['rev-parse', 'origin/main']);
-  if (head !== originMain) {
-    throw new Error(`HEAD ${head.slice(0, 12)} != origin/main ${originMain.slice(0, 12)}`);
+  const remote = command('git', ['rev-parse', `origin/${releaseBaseBranch}`]);
+  if (head !== remote) {
+    throw new Error(`HEAD ${head.slice(0, 12)} != origin/${releaseBaseBranch} ${remote.slice(0, 12)}`);
   }
   return head;
 });
 
-check('local release artifacts pass the full verifier', () => {
-  command(process.execPath, ['tools/verify-macos-release.mjs', 'release']);
+check('local release artifacts pass the full verifiers', () => {
+  command(process.execPath, ['--import', 'tsx', 'tools/verify-macos-release.mjs', 'release']);
+  command(process.execPath, [
+    '--import',
+    'tsx',
+    'tools/verify-desktop-release.mjs',
+    'release',
+    'win32',
+    '--static',
+  ]);
+  command(process.execPath, [
+    '--import',
+    'tsx',
+    'tools/verify-desktop-release.mjs',
+    'release',
+    'linux',
+    '--static',
+  ]);
   command('/usr/bin/shasum', ['--algorithm', '256', '--check', 'SHA256SUMS'], {
     cwd: 'release',
   });
