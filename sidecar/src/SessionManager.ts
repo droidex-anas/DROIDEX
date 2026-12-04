@@ -91,7 +91,7 @@ import {
   type FactorySettingsWatcher,
 } from './FactorySettingsWatch.js';
 import { BrowserSessionManager } from './browser/BrowserSessionManager.js';
-import { isUnattendedAutomationSession } from './automations/AutomationManager.js';
+import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
 import {
   normalizeMcpServerName,
   shouldAttachAutomationMcp,

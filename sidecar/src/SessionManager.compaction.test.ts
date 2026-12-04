@@ -42,7 +42,7 @@ test('manual compaction cannot replace a provisional create while resume and sen
             await binding.promise;
           },
         },
-        Promise.resolve(workspace),
+        () => Promise.resolve(workspace),
         (event) => h.events.push(event),
         admission,
       ),

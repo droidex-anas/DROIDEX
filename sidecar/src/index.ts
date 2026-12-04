@@ -1,23 +1,18 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { CanvasBuilds } from './canvas/CanvasBuilds.js';
-import { listCanvasAssets } from './canvas/canvasAssets.js';
-import { createCanvasCommandHandler } from './canvas/canvasBridge.js';
+import type { CanvasBuilds } from './canvas/CanvasBuilds.js';
+import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
+import type { createCanvasCommandHandler } from './canvas/canvasBridge.js';
 import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
-import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
-import { importKitImage } from './canvas/kitAssets.js';
-import { KitPreviews } from './canvas/kitPreviews.js';
+import type { KitPreviews } from './canvas/kitPreviews.js';
 import { prepareSessionFirstTurn } from './canvas/canvasSessionCreate.js';
-import { ProjectFiles } from './projects/projectFiles.js';
-import { ProjectService } from './projects/ProjectService.js';
-import { ProjectStore } from './projects/store.js';
 import { ProjectSessions } from './projects/sessions.js';
 import { createProjectCommandHandler } from './projects/bridge.js';
-import { registerProjectService } from './projects/service.js';
-import {
-  configureAutomationManager,
-  type AutomationManager,
-} from './automations/AutomationManager.js';
+import { registerProjectServiceLoader } from './projects/service.js';
+import { LazyProjectService } from './projects/lazyProjectService.js';
+import { configureAutomationSessionLookup } from './automations/automationSessionLookup.js';
+import type { AutomationManager } from './automations/AutomationManager.js';
 import { registerTerminalAdmission } from './terminalAdmission.js';
 import { SessionManager } from './SessionManager.js';
 import { startBridgeServer } from './bridgeServer.js';
@@ -29,6 +24,7 @@ import { canvasShutdownReply, shutdownCanvas, shutdownSidecar } from './shutdown
 import type { ClientCommand } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { UsageWorkerClient } from './usage/UsageWorkerClient.js';
+import { UsageSessionQueue } from './usage/usageSessionQueue.js';
 import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
 
 const initialFactoryApiKey = await requestFactoryApiKey();
@@ -39,7 +35,6 @@ const CANVAS_EXPORT_TOKEN = process.env.CANVAS_EXPORT_TOKEN;
 const EXIT_ON_STDIN_CLOSE = process.env.BRIDGE_EXIT_ON_STDIN_CLOSE !== '0';
 
 let automationManager: AutomationManager | null = null;
-let projects: ProjectService | undefined;
 const usage = new UsageWorkerClient({
   workerUrl: new URL(
     import.meta.url.endsWith('.ts') ? './usage/usageWorkerLoader.mjs' : './usageWorker.mjs',
@@ -50,31 +45,40 @@ const usage = new UsageWorkerClient({
     console.error('Usage ledger failed:', error);
   },
 });
-const USAGE_SESSION_BATCH_SIZE = 1_000;
-const pendingUsageSessionIds = new Set<string>();
-let usageSessionWriteTail: Promise<void> = Promise.resolve();
+const usageSessions = new UsageSessionQueue(usage, (error) => {
+  console.error('DROIDEX session ledger failed:', error);
+});
 
-function queueUsageSessions(ids: readonly string[]): Promise<void> {
-  for (const id of ids) pendingUsageSessionIds.add(id);
-  const operation = usageSessionWriteTail
-    .catch(() => undefined)
-    .then(async () => {
-      while (pendingUsageSessionIds.size > 0) {
-        const batch: string[] = [];
-        for (const id of pendingUsageSessionIds) {
-          batch.push(id);
-          if (batch.length === USAGE_SESSION_BATCH_SIZE) break;
-        }
-        await usage.recordDroidexSessions(batch);
-        for (const id of batch) pendingUsageSessionIds.delete(id);
-      }
-    });
-  usageSessionWriteTail = operation;
-  void operation.catch((error: unknown) => {
-    console.error('DROIDEX session ledger failed:', error);
-  });
-  return operation;
-}
+const lazyProjects = new LazyProjectService({
+  open: async () => {
+    const [{ ProjectFiles }, { ProjectService }, { ProjectStore }] = await Promise.all([
+      import('./projects/projectFiles.js'),
+      import('./projects/ProjectService.js'),
+      import('./projects/store.js'),
+    ]);
+    const projectFiles = new ProjectFiles(join(droidexUserDataDir(), 'project-files'));
+    return await ProjectService.open(
+      projectSessions,
+      new ProjectStore(join(droidexUserDataDir(), 'projects.json'), (projectId, plan) => {
+        projectFiles.keepLegacyPlan(projectId, plan);
+      }),
+      (event) => {
+        server.broadcast(event);
+      },
+      projectFiles,
+    );
+  },
+  onOpenError: reportProjectError,
+  onHistoryError: (error) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    reportProjectError(
+      new Error(
+        `Session history did not load, so Projects deliver nothing until DROIDEX restarts: ${reason}`,
+      ),
+    );
+  },
+  isShuttingDown: () => shuttingDown,
+});
 
 const projectImages = createDesktopImageChannel();
 const server = startBridgeServer({
@@ -85,26 +89,33 @@ const server = startBridgeServer({
     importImage: async (request) => {
       const { requestId } = request;
       const isWanted = () => requestId === undefined || projectImages.isWaiting(requestId);
-      return (await canvasReady).importCanvasImage(request, isWanted);
+      return (await loadCanvasWorkspace()).importCanvasImage(request, isWanted);
     },
-    importKitImage,
+    importKitImage: async (request) => {
+      const { importKitImage } = await import('./canvas/kitAssets.js');
+      return importKitImage(request);
+    },
   },
   canvasExportToken: CANVAS_EXPORT_TOKEN,
   admitProjectExport: (appSessionId) => manager.admitProjectExport(appSessionId),
   onCommand: async (command, pageId) => {
     if (command.type === 'session.interrupt' || command.type === 'session.close') {
       // Invalidate automatic work immediately; never delay the user's Stop for disk IO.
-      void projects?.userStopped(command.appSessionId).catch(reportProjectError);
+      void lazyProjects.current?.userStopped(command.appSessionId).catch(reportProjectError);
     }
     if (await handleProjectCommand(command)) return;
     if (await handleCanvasCommand(command, pageId)) return;
-    if (automationManager && (await automationManager.handleBridgeCommand(command))) return;
+    if (
+      command.type.startsWith('automations.') &&
+      (await (await loadAutomationManager()).handleBridgeCommand(command))
+    )
+      return;
     await manager.handle(command);
   },
   getSnapshot: () => manager.runtimeSnapshot(),
   workingSessionCount: () => manager.workingSessionCount(),
   getProfileUsage: async () => {
-    await queueUsageSessions([]);
+    await usageSessions.queue([], true);
     return await usage.snapshot();
   },
   onChildHistoryWatch: (owner, command) => {
@@ -119,7 +130,9 @@ const server = startBridgeServer({
 // one per mutation request, and each turn's lease is registered here.
 const canvasScopes = new CanvasScopes();
 let canvasWorkspace: CanvasWorkspace | undefined;
-const kitPreviews = new KitPreviews();
+const kitPreviews: Pick<KitPreviews, 'check'> = {
+  check: (...args) => loadCanvasSubsystem().then(({ previews }) => previews.check(...args)),
+};
 const canvasTurns = new CanvasTurns(
   canvasScopes,
   (appSessionId) => canvasWorkspace?.attachedCanvasId(appSessionId) ?? null,
@@ -127,9 +140,9 @@ const canvasTurns = new CanvasTurns(
 
 const manager = new SessionManager(
   (event) => {
-    if (event.type === 'session.created') void queueUsageSessions([event.session.appSessionId]);
+    if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
     projectSessions.observe(event);
-    if (projects) void projects.observe(event).catch(reportProjectError);
+    if (lazyProjects.current) void lazyProjects.current.observe(event).catch(reportProjectError);
     if (automationManager) {
       void automationManager.observeSessionEvent(event).catch((error: unknown) => {
         console.error('Automation lifecycle observer failed', error);
@@ -140,13 +153,13 @@ const manager = new SessionManager(
   {
     initialFactoryApiKey: initialFactoryApiKey ?? undefined,
     canvasTurns,
-    canvasWorkspace: () => canvasReady,
+    canvasWorkspace: () => loadCanvasWorkspace(),
     canvasCapture: (canvasId, ref, signal, image) =>
-      canvasBridge.capture(canvasId, ref, signal, image),
+      loadCanvasSubsystem().then(({ bridge }) => bridge.capture(canvasId, ref, signal, image)),
     kitPreviews,
     importProjectImage: projectImages.importImage,
     onUserPrompt: (appSessionId) => {
-      void projects?.userContinued(appSessionId).catch(reportProjectError);
+      void lazyProjects.current?.userContinued(appSessionId).catch(reportProjectError);
     },
     requestBrowser: createDesktopBrowserChannel(),
     beforeFirstTurn: (session, clientRef, canvas, admission): Promise<void> =>
@@ -154,7 +167,7 @@ const manager = new SessionManager(
         session,
         { clientRef, canvas },
         projectSessions,
-        canvasReady,
+        loadCanvasWorkspace,
         (event) => {
           server.broadcast(event);
         },
@@ -162,17 +175,17 @@ const manager = new SessionManager(
       ),
     leadsProject: ({ appSessionId, clientRef }): boolean =>
       (clientRef !== undefined && projectSessions.isLeadLaunch(clientRef)) ||
-      (appSessionId !== undefined && projects?.leads(appSessionId) === true),
+      (appSessionId !== undefined && lazyProjects.current?.leads(appSessionId) === true),
     startsProjectThread: (clientRef): boolean =>
       clientRef !== undefined && projectSessions.isThreadLaunch(clientRef),
     onSessionAvailable: (appSessionId) => {
-      projects?.sessionAvailable(appSessionId);
+      lazyProjects.current?.sessionAvailable(appSessionId);
       void automationManager?.observeSessionAvailability(appSessionId).catch((error: unknown) => {
         console.error('Automation availability observer failed', error);
       });
     },
     onScheduledCapacityChanged: () => {
-      projects?.capacityChanged();
+      lazyProjects.current?.capacityChanged();
       void automationManager?.observeSchedulingCapacity().catch((error: unknown) => {
         console.error('Automation scheduling capacity observer failed', error);
       });
@@ -209,31 +222,19 @@ void reconcileInterruptedRemovals();
 const reconciliationTimer = setInterval(() => void reconcileInterruptedRemovals(), 60_000);
 reconciliationTimer.unref();
 registerTerminalAdmission((cwd) => manager.acquireTerminalAdmission(cwd), process);
-void queueUsageSessions(manager.appSessionIds());
+void usageSessions.queue(manager.appSessionIds());
 
 // Declared after the manager it wraps, and reached only from its callbacks,
 // which run long after this module has finished loading.
 const projectSessions = new ProjectSessions(manager);
-const projectFiles = new ProjectFiles(join(droidexUserDataDir(), 'project-files'));
-const projectsReady = ProjectService.open(
-  projectSessions,
-  new ProjectStore(join(droidexUserDataDir(), 'projects.json'), (projectId, plan) => {
-    projectFiles.keepLegacyPlan(projectId, plan);
-  }),
+registerProjectServiceLoader(() => lazyProjects.load());
+const handleProjectCommand = createProjectCommandHandler(
+  () => lazyProjects.load(),
   (event) => {
     server.broadcast(event);
   },
-  projectFiles,
-).then((service) => {
-  projects = service;
-  if (shuttingDown) service.close();
-  return service;
-});
-registerProjectService(projectsReady);
-void projectsReady.catch(reportProjectError);
-const handleProjectCommand = createProjectCommandHandler(projectsReady, (event) => {
-  server.broadcast(event);
-});
+);
+if (existsSync(join(droidexUserDataDir(), 'projects.json'))) void lazyProjects.load();
 
 function reportProjectError(error: unknown): void {
   server.broadcast({
@@ -243,71 +244,140 @@ function reportProjectError(error: unknown): void {
   });
 }
 
-// Builds are projected into every frame the workspace hands out, so the
-// registry exists before the workspace that reads it.
-const canvasBuilds = new CanvasBuilds();
-// Annotated because the manager's Canvas accessor reads this promise while
-// `isChatKnown` below reads the manager, which TypeScript cannot infer through.
-const canvasReady: Promise<CanvasWorkspace> = CanvasWorkspace.open(canvasDir(), canvasBuilds, {
-  isScopeActive: (scopeId) => canvasScopes.isScopeActive(scopeId),
-  bindScopeCanvas: (scopeId, canvasId) => {
-    canvasScopes.bindScopeCanvas(scopeId, canvasId);
-  },
-  isChatKnown: (appSessionId) =>
-    manager.sessionSummary(appSessionId)?.appSessionId === appSessionId,
-}).then((workspace) => {
-  if (shuttingDown) void workspace.close();
-  // A turn's lease reads the chat's attachment from here; until Canvas storage
-  // opens, every chat reads as unattached.
-  canvasWorkspace = workspace;
-  return workspace;
-});
-void canvasReady.catch((error: unknown) => {
-  server.broadcast({
-    type: 'error',
-    code: 'canvas.storage_failed',
-    message: `Canvas storage did not open, so no board is available until DROIDEX restarts: ${error instanceof Error ? error.message : String(error)}`,
-  });
-});
+type CanvasBridge = ReturnType<typeof createCanvasCommandHandler>;
+
+interface CanvasSubsystem {
+  builds: CanvasBuilds;
+  previews: KitPreviews;
+  workspaceReady: Promise<CanvasWorkspace>;
+  bridge: CanvasBridge;
+}
+
+let canvasSubsystem: Promise<CanvasSubsystem> | null = null;
+
+function loadCanvasSubsystem(): Promise<CanvasSubsystem> {
+  if (!canvasSubsystem) {
+    const opening = (async () => {
+      const [buildsModule, previewsModule, workspaceModule, bridgeModule, assetsModule] =
+        await Promise.all([
+          import('./canvas/CanvasBuilds.js'),
+          import('./canvas/kitPreviews.js'),
+          import('./canvas/CanvasWorkspace.js'),
+          import('./canvas/canvasBridge.js'),
+          import('./canvas/canvasAssets.js'),
+        ]);
+      // Builds are projected into every frame the workspace hands out, so the
+      // registry exists before the workspace that reads it.
+      const builds = new buildsModule.CanvasBuilds();
+      const previews = new previewsModule.KitPreviews();
+      const workspaceReady = workspaceModule.CanvasWorkspace.open(canvasDir(), builds, {
+        isScopeActive: (scopeId) => canvasScopes.isScopeActive(scopeId),
+        bindScopeCanvas: (scopeId, canvasId) => {
+          canvasScopes.bindScopeCanvas(scopeId, canvasId);
+        },
+        isChatKnown: (appSessionId) =>
+          manager.sessionSummary(appSessionId)?.appSessionId === appSessionId,
+      }).then((workspace) => {
+        if (shuttingDown) void workspace.close();
+        // A turn's lease reads the chat's attachment from here; until Canvas storage
+        // opens, every chat reads as unattached.
+        canvasWorkspace = workspace;
+        return workspace;
+      });
+      void workspaceReady.catch((error: unknown) => {
+        server.broadcast({
+          type: 'error',
+          code: 'canvas.storage_failed',
+          message: `Canvas storage did not open, so no board is available until DROIDEX restarts: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      });
+      const bridge = bridgeModule.createCanvasCommandHandler(
+        workspaceReady,
+        canvasScopes,
+        builds,
+        previews,
+        {
+          secret: CANVAS_ASSET_SECRET,
+          list: (canvasId) => assetsModule.listCanvasAssets(canvasDir(), canvasId),
+        },
+        (event) => {
+          server.broadcast(event);
+        },
+        (listener) => server.onPageGone(listener),
+      );
+      return { builds, previews, workspaceReady, bridge };
+    })();
+    canvasSubsystem = opening;
+    void opening.catch((error: unknown) => {
+      if (canvasSubsystem === opening) canvasSubsystem = null;
+      console.error('Canvas subsystem failed to load:', error);
+    });
+  }
+  return canvasSubsystem;
+}
+
+function loadCanvasWorkspace(): Promise<CanvasWorkspace> {
+  return loadCanvasSubsystem().then(({ workspaceReady }) => workspaceReady);
+}
+
 const canvasAdmission = new AbortController();
-const canvasBridge = createCanvasCommandHandler(
-  canvasReady,
-  canvasScopes,
-  canvasBuilds,
-  kitPreviews,
-  {
-    secret: CANVAS_ASSET_SECRET,
-    list: (canvasId) => listCanvasAssets(canvasDir(), canvasId),
-  },
-  (event) => {
-    server.broadcast(event);
-  },
-  (listener) => server.onPageGone(listener),
-);
+
 async function handleCanvasCommand(
   command: ClientCommand,
   pageId: string | null,
 ): Promise<boolean> {
+  if (!command.type.startsWith('canvas.')) return false;
   const rejection = canvasShutdownReply(command, canvasAdmission.signal);
   if (rejection) {
     server.broadcast(rejection);
     return true;
   }
-  return canvasBridge.handle(command, pageId);
+  const { bridge } = await loadCanvasSubsystem();
+  return bridge.handle(command, pageId);
 }
 
-automationManager = configureAutomationManager({
-  dataDir: droidexUserDataDir(),
-  emit: (event) => {
-    server.broadcast(event);
-  },
-  launchSession: (command) => manager.handle(command),
-  deliverMessage: (id, prompt, isCurrent) => manager.deliverScheduledMessage(id, prompt, isCurrent),
-  closeSession: (appSessionId) => manager.handle({ type: 'session.close', appSessionId }),
-  resolveSessionContext: (appSessionId) => manager.automationSessionContext(appSessionId),
-  validateSelection: (modelId, reasoningEffort) =>
-    manager.validateAutomationSelection(modelId, reasoningEffort),
+let automationReady: Promise<AutomationManager> | null = null;
+
+function loadAutomationManager(): Promise<AutomationManager> {
+  if (!automationReady) {
+    const opening = import('./automations/AutomationManager.js').then(
+      ({ configureAutomationManager }) => {
+        const automations = configureAutomationManager({
+          dataDir: droidexUserDataDir(),
+          emit: (event) => {
+            server.broadcast(event);
+          },
+          launchSession: (command) => manager.handle(command),
+          deliverMessage: (id, prompt, isCurrent) =>
+            manager.deliverScheduledMessage(id, prompt, isCurrent),
+          closeSession: (appSessionId) => manager.handle({ type: 'session.close', appSessionId }),
+          resolveSessionContext: (appSessionId) => manager.automationSessionContext(appSessionId),
+          validateSelection: (modelId, reasoningEffort) =>
+            manager.validateAutomationSelection(modelId, reasoningEffort),
+        });
+        automationManager = automations;
+        if (shuttingDown) void automations.shutdown();
+        return automations;
+      },
+    );
+    automationReady = opening;
+    void opening.catch((error: unknown) => {
+      if (automationReady === opening) automationReady = null;
+      console.error('Automations failed to load:', error);
+    });
+  }
+  return automationReady;
+}
+
+configureAutomationSessionLookup(async (appSessionId) => {
+  const running = automationManager ?? (automationReady ? await automationReady : null);
+  if (!running) return false;
+  await running.waitUntilReady();
+  return running.isRunSession(appSessionId);
 });
+if (existsSync(join(droidexUserDataDir(), 'automations.json'))) {
+  void loadAutomationManager().catch(() => undefined);
+}
 
 let shuttingDown = false;
 
@@ -322,23 +392,7 @@ server.ready
       if (shuttingDown) return;
       manager.startSessionFileServing();
       // Projects deliver only once history can resolve the threads they wake.
-      void Promise.all([
-        // A ledger that failed to open is reported where it opens.
-        projectsReady.catch(() => undefined),
-        manager.whenSessionHistoryReady(),
-      ]).then(
-        ([service]) => {
-          service?.historyReady();
-        },
-        (error: unknown) => {
-          const reason = error instanceof Error ? error.message : String(error);
-          reportProjectError(
-            new Error(
-              `Session history did not load, so Projects deliver nothing until DROIDEX restarts: ${reason}`,
-            ),
-          );
-        },
-      );
+      lazyProjects.startHistoryReady(manager.whenSessionHistoryReady());
     });
   })
   .catch((error: unknown) => {
@@ -351,7 +405,7 @@ server.ready
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  projects?.close();
+  lazyProjects.current?.close();
   // Committed git removal settles within its six-second SIGKILL deadline, and
   // shutdown awaits it before anything else. Force-exit must outlast that or
   // the orphaned removal loses both its kill timer and its admission fence.
@@ -367,17 +421,29 @@ async function shutdown(): Promise<void> {
       shutdownSessions: () => manager.shutdown(),
       shutdownAutomations: async () => {
         try {
-          await automationManager?.shutdown();
+          const running = automationReady;
+          if (running) await (await running).shutdown();
         } finally {
-          const service = await projectsReady.catch(() => undefined);
+          const service = lazyProjects.ready
+            ? await lazyProjects.ready.catch(() => undefined)
+            : undefined;
           await service?.flush();
         }
       },
-      shutdownCanvas: () =>
-        shutdownCanvas(canvasBuilds, kitPreviews, canvasScopes, canvasReady, canvasWorkspace),
+      shutdownCanvas: async () => {
+        const subsystem = canvasSubsystem ? await canvasSubsystem : null;
+        if (!subsystem) return;
+        await shutdownCanvas(
+          subsystem.builds,
+          subsystem.previews,
+          canvasScopes,
+          subsystem.workspaceReady,
+          canvasWorkspace,
+        );
+      },
       shutdownUsage: async () => {
         try {
-          await queueUsageSessions([]);
+          await usageSessions.queue([], true);
         } finally {
           await usage.close();
         }

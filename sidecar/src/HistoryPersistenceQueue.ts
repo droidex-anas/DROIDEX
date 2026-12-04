@@ -153,8 +153,11 @@ export class HistoryPersistenceQueue {
     this.clearTimers();
     let firstError: Error | undefined;
     try {
-      await this.flush();
-      this.dirtyMarker?.markClean();
+      if (this.hasWorkToFlush() || this.dirtyMarker?.recovery?.().hadUnflushedWork === true) {
+        await this.flush();
+        this.dirtyMarker?.markClean();
+        this.dirtyMarker?.settleClean?.();
+      }
     } catch (error) {
       firstError = asError(error);
     }
@@ -262,6 +265,16 @@ export class HistoryPersistenceQueue {
     this.pending.restoreBatch(current.batch, current.minimumSequence);
     this.reportFailure(error);
     this.scheduleRetry();
+  }
+
+  private hasWorkToFlush(): boolean {
+    return (
+      this.pending.rowCount > 0 ||
+      this.inFlight !== null ||
+      this.rowsCommitted > 0 ||
+      this.durabilityBarrierPending ||
+      this.durabilityBarrierInFlight !== null
+    );
   }
 
   private assertCapacity(additionalRows: number, additionalBytes: number): void {
