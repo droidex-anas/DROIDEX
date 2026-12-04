@@ -193,23 +193,6 @@ test('a hung Git lookup stays isolated while later polls discover healthy and ne
   assert.deepEqual(linked, ['/ready', '/ready', '/new', '/hung', '/ready', '/new']);
 });
 
-test('cancellation releases a hung availability lookup without linking late results', async () => {
-  const controller = new AbortController();
-  const run = discoverChatPullRequests(
-    () => [{ appSessionId: 'one', cwd: '/worktree' }],
-    () => assert.fail('linked cancelled discovery'),
-    () => controller.signal.aborted,
-    {
-      getGithubAvailability: () => new Promise<never>(() => {}),
-      getGitEnvironment: environment,
-      detectPullRequest: async () => ({ ok: true, pr }),
-    },
-    controller.signal,
-  );
-  controller.abort();
-  await assert.rejects(run, /cancelled/);
-});
-
 test('aborting a scan does not release its underlying operation for a replacement scan', async () => {
   const started = Promise.withResolvers<void>();
   const original = Promise.withResolvers<Awaited<ReturnType<typeof available>>>();

@@ -71,12 +71,6 @@ export function mayHaveMarkdownReferenceDefinitions(source: string): boolean {
   return source.includes(']:');
 }
 
-export function completedSourceOf(document: StreamingDocument): string {
-  let source = '';
-  for (const block of document.completedBlocks) source += block.source;
-  return source;
-}
-
 export function ingestStreamingMarkdown(
   previous: { source: string; document: StreamingDocument } | null,
   source: string,
@@ -142,7 +136,7 @@ function absorbLeadingBlanks(
   };
 }
 
-export function freezeCompletedPrefix(source: string, idOffset = 0): StreamingDocument {
+function freezeCompletedPrefix(source: string, idOffset = 0): StreamingDocument {
   if (source.length === 0) return EMPTY_STREAMING_DOCUMENT;
   const lines = iterateLines(source);
   const blocks: StreamingBlock[] = [];

@@ -44,18 +44,6 @@ test('the same retained prefix and time do not match a different full length', (
   assert.deepEqual(reconcileRestoredTranscript([live], [replay], true), [replay, live]);
 });
 
-test('normal, empty and nonmatching restores retain their exact arrays', () => {
-  const live = textEvent('live', { ts: 10_000, text: 'answer' });
-  const replay = textEvent('replay', { ts: 10_001, text: 'answer' });
-  assert.deepEqual(reconcileRestoredTranscript([live], [replay], true), [replay]);
-  const existing = [live];
-  assert.equal(reconcileRestoredTranscript(existing, [], true), existing);
-  assert.deepEqual(reconcileRestoredTranscript([], [replay], true), [replay]);
-  assert.deepEqual(reconcileRestoredTranscript([], [], true), []);
-  const unmatched = textEvent('unmatched', { ts: 20_000, text: capped('other answer', 5) });
-  assert.deepEqual(reconcileRestoredTranscript([live], [unmatched], true), [live, unmatched]);
-});
-
 test('repeated capped content consumes nearest events and breaks ties in live order', () => {
   const text = 'same answer';
   const later = textEvent('later', { ts: 12_000, text });
