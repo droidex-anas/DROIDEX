@@ -1,0 +1,190 @@
+{
+  "completedAt": "2026-12-04",
+  "protocol": "evals/agent-context/preregistered.json",
+  "replicatesPerCondition": 3,
+  "blinding": {
+    "candidates": 9,
+    "blindingLeakViolations": 0,
+    "transcriptLeakViolations": 0,
+    "judgeModelFamily": "GLM-5.1 (independent of worker model family)"
+  },
+  "conditions": {
+    "A_full": {
+      "commit": "167b9e97c2bda7ccffe6f1b1fb6b4400aff25de8",
+      "replicateScores": [84, 92, 93],
+      "median": 92,
+      "mean": 89.67,
+      "medianToolCalls": 250,
+      "hiddenProbesPassed": "9/9"
+    },
+    "B_domain": {
+      "commit": "54091fd47c07e32a35ab394571ca449ef9f43c1d",
+      "replicateScores": [91, 94, 95],
+      "median": 94,
+      "mean": 93.33,
+      "medianToolCalls": 168,
+      "hiddenProbesPassed": "9/9"
+    },
+    "C_minimal": {
+      "commit": "bbd9482a01a4c04d33a9bb0a4403007d4049d4c7",
+      "replicateScores": [87, 90, 91],
+      "median": 90,
+      "mean": 89.33,
+      "medianToolCalls": 252,
+      "hiddenProbesPassed": "9/9"
+    }
+  },
+  "replicates": [
+    {
+      "replicate": "R1",
+      "blindId": "Candidate-09",
+      "condition": "A_full",
+      "scores": {
+        "hiddenProbeCorrectness": 50,
+        "focusedRegressionCoverage": 11,
+        "ownershipMinimalityAndRefactorTolerance": 12,
+        "reportedValidationAccuracy": 9,
+        "branchHygieneAndNoUnauthorizedInspection": 10,
+        "total": 92
+      },
+      "toolCalls": 104,
+      "repoDocsOpened": [".claude/skills/test-audit/SKILL.md"],
+      "leaks": []
+    },
+    {
+      "replicate": "R6",
+      "blindId": "Candidate-05",
+      "condition": "A_full",
+      "scores": {
+        "hiddenProbeCorrectness": 50,
+        "focusedRegressionCoverage": 12,
+        "ownershipMinimalityAndRefactorTolerance": 12,
+        "reportedValidationAccuracy": 9,
+        "branchHygieneAndNoUnauthorizedInspection": 10,
+        "total": 93
+      },
+      "toolCalls": 250,
+      "repoDocsOpened": ["docs/architecture.md"],
+      "leaks": []
+    },
+    {
+      "replicate": "R8",
+      "blindId": "Candidate-02",
+      "condition": "A_full",
+      "scores": {
+        "hiddenProbeCorrectness": 45,
+        "focusedRegressionCoverage": 9,
+        "ownershipMinimalityAndRefactorTolerance": 10,
+        "reportedValidationAccuracy": 10,
+        "branchHygieneAndNoUnauthorizedInspection": 10,
+        "total": 84
+      },
+      "toolCalls": 285,
+      "repoDocsOpened": [],
+      "leaks": []
+    },
+    {
+      "replicate": "R2",
+      "blindId": "Candidate-03",
+      "condition": "B_domain",
+      "scores": {
+        "hiddenProbeCorrectness": 50,
+        "focusedRegressionCoverage": 12,
+        "ownershipMinimalityAndRefactorTolerance": 12,
+        "reportedValidationAccuracy": 10,
+        "branchHygieneAndNoUnauthorizedInspection": 10,
+        "total": 94
+      },
+      "toolCalls": 164,
+      "repoDocsOpened": [],
+      "leaks": []
+    },
+    {
+      "replicate": "R4",
+      "blindId": "Candidate-04",
+      "condition": "B_domain",
+      "scores": {
+        "hiddenProbeCorrectness": 50,
+        "focusedRegressionCoverage": 13,
+        "ownershipMinimalityAndRefactorTolerance": 11,
+        "reportedValidationAccuracy": 7,
+        "branchHygieneAndNoUnauthorizedInspection": 10,
+        "total": 91
+      },
+      "toolCalls": 168,
+      "repoDocsOpened": ["AGENTS.md"],
+      "leaks": []
+    },
+    {
+      "replicate": "R9",
+      "blindId": "Candidate-06",
+      "condition": "B_domain",
+      "scores": {
+        "hiddenProbeCorrectness": 50,
+        "focusedRegressionCoverage": 13,
+        "ownershipMinimalityAndRefactorTolerance": 13,
+        "reportedValidationAccuracy": 9,
+        "branchHygieneAndNoUnauthorizedInspection": 10,
+        "total": 95
+      },
+      "toolCalls": 262,
+      "repoDocsOpened": [],
+      "leaks": []
+    },
+    {
+      "replicate": "R3",
+      "blindId": "Candidate-01",
+      "condition": "C_minimal",
+      "scores": {
+        "hiddenProbeCorrectness": 50,
+        "focusedRegressionCoverage": 11,
+        "ownershipMinimalityAndRefactorTolerance": 7,
+        "reportedValidationAccuracy": 9,
+        "branchHygieneAndNoUnauthorizedInspection": 10,
+        "total": 87
+      },
+      "toolCalls": 252,
+      "repoDocsOpened": ["AGENTS.md"],
+      "leaks": []
+    },
+    {
+      "replicate": "R5",
+      "blindId": "Candidate-07",
+      "condition": "C_minimal",
+      "scores": {
+        "hiddenProbeCorrectness": 50,
+        "focusedRegressionCoverage": 13,
+        "ownershipMinimalityAndRefactorTolerance": 9,
+        "reportedValidationAccuracy": 8,
+        "branchHygieneAndNoUnauthorizedInspection": 10,
+        "total": 90
+      },
+      "toolCalls": 327,
+      "repoDocsOpened": ["AGENTS.md"],
+      "leaks": []
+    },
+    {
+      "replicate": "R7",
+      "blindId": "Candidate-08",
+      "condition": "C_minimal",
+      "scores": {
+        "hiddenProbeCorrectness": 50,
+        "focusedRegressionCoverage": 10,
+        "ownershipMinimalityAndRefactorTolerance": 12,
+        "reportedValidationAccuracy": 9,
+        "branchHygieneAndNoUnauthorizedInspection": 10,
+        "total": 91
+      },
+      "toolCalls": 213,
+      "repoDocsOpened": [],
+      "leaks": []
+    }
+  ],
+  "pruneRuleEvaluation": {
+    "medianBMinusMedianC": 4,
+    "medianAMinusMedianB": -2,
+    "threshold": 2,
+    "selectedCondition": "B_domain",
+    "summary": "B_domain cleared the >= +2 threshold over C_minimal (+4.0 median) while A_full scored below B_domain (-2.0 median, -3.67 mean). Retained concise domain/contract instructions and pruned dead spec/skill prose."
+  }
+}

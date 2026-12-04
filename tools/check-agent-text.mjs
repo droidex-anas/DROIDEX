@@ -1,85 +1,167 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, normalize, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const root = process.cwd();
-const roots = ['AGENTS.md', 'CLAUDE.md', '.claude/skills', '.cursor', 'docs'];
-const markdownFiles = [];
+export const DEFAULT_ROOTS = [
+  'AGENTS.md',
+  'CLAUDE.md',
+  '.agent/skills',
+  '.claude/skills',
+  '.cursor',
+  'docs',
+];
 
-function walk(path) {
-  if (!existsSync(path)) return;
-  if (statSync(path).isFile()) {
-    if (path.endsWith('.md')) markdownFiles.push(path);
-    return;
-  }
-  for (const entry of readdirSync(path)) walk(join(path, entry));
-}
-for (const entry of roots) walk(entry);
-const includeAll = process.argv.includes('--all');
-const activeFiles = markdownFiles.filter(
-  (file) => includeAll || (!file.startsWith('docs/superpowers/') && file !== 'docs/generated/project-reference.md'),
-);
-markdownFiles.length = 0;
-markdownFiles.push(...activeFiles);
-markdownFiles.sort();
-
-const rootPackage = JSON.parse(readFileSync('package.json', 'utf8'));
-const sidecarPackage = JSON.parse(readFileSync('sidecar/package.json', 'utf8'));
-const failures = [];
-const inventory = [];
-
-const PATH_REFERENCE = /^(?:\.claude|docs|src|electron|sidecar|packages|tools|remote-web|relay)\/[A-Za-z0-9_./{}<>-]+(?:\.[A-Za-z0-9]+)?$/;
+const PATH_REFERENCE =
+  /^(?:\.agent|\.claude|\.factory|docs|src|electron|sidecar|packages|tools|remote-web|relay)\/[A-Za-z0-9_./{}<>-]+(?:\.[A-Za-z0-9]+)?$/;
 const SKIP_REFERENCE = /[<>{}*]|\$\{|example\.com|^docs\/design-system\/icons\//;
+const MARKDOWN_LINK = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 
 function cleanReference(token) {
   return token.replace(/[),.;:]+$/, '').replace(/^[(]+/, '');
 }
 
-for (const file of markdownFiles) {
-  const text = readFileSync(file, 'utf8');
-  const bytes = Buffer.byteLength(text);
-  const lines = text.split('\n');
-  inventory.push({ file, bytes, lines: lines.length });
-
-  lines.forEach((line, index) => {
-    for (const match of line.matchAll(/`([^`\s]+)`/g)) {
-      const reference = cleanReference(match[1]);
-      if (!PATH_REFERENCE.test(reference) || SKIP_REFERENCE.test(reference)) continue;
-      const withoutAnchor = reference.split('#')[0];
-      if (!withoutAnchor) continue;
-      const candidates = [
-        withoutAnchor,
-        `${withoutAnchor}.ts`,
-        `${withoutAnchor}.tsx`,
-        `${withoutAnchor}.js`,
-        `${withoutAnchor}.cjs`,
-        `${withoutAnchor}.mjs`,
-        join(withoutAnchor, 'index.ts'),
-        join(withoutAnchor, 'index.tsx'),
-      ];
-      if (candidates.some((candidate) => existsSync(join(root, candidate)))) continue;
-      failures.push(`${file}:${index + 1}: missing referenced path \`${match[1]}\``);
+// Derive declared sidecar build/install outputs from sidecar/package.json so
+// docs:check validates them accurately on a fresh checkout without a build.
+function collectDeclaredSidecarOutputs(sidecarPackage) {
+  const outputs = new Set(['sidecar/node_modules']);
+  const scripts = Object.values(sidecarPackage.scripts ?? {});
+  for (const script of scripts) {
+    for (const match of script.matchAll(/--outfile=(dist\/[^\s"']+)/g)) {
+      outputs.add('sidecar/dist');
+      outputs.add(`sidecar/${match[1]}`);
     }
-
-    if (line.trimStart().startsWith('npm')) {
-      for (const match of line.matchAll(/\bnpm run ([a-z][a-z0-9:-]*)/g)) {
-        if (!rootPackage.scripts?.[match[1]]) {
-          failures.push(`${file}:${index + 1}: missing root script \`${match[1]}\``);
-        }
-      }
-      for (const match of line.matchAll(/\bnpm --prefix sidecar run ([a-z][a-z0-9:-]*)/g)) {
-        if (!sidecarPackage.scripts?.[match[1]]) {
-          failures.push(`${file}:${index + 1}: missing sidecar script \`${match[1]}\``);
-        }
-      }
+    const outdir = /--outdir=(dist(?:\/[^\s"']*)?)/.exec(script)?.[1];
+    const entryName = /--entry-names=([A-Za-z0-9_-]+)/.exec(script)?.[1];
+    const ext = /--out-extension:\.js=(\.[A-Za-z0-9]+)/.exec(script)?.[1] ?? '.js';
+    if (outdir) {
+      outputs.add(`sidecar/${outdir}`);
+      if (entryName) outputs.add(`sidecar/${outdir}/${entryName}${ext}`);
     }
-  });
+  }
+  return outputs;
 }
 
-if (process.argv.includes('--inventory')) {
-  console.log(JSON.stringify(inventory, null, 2));
-} else if (failures.length > 0) {
-  console.error(failures.join('\n'));
-  process.exitCode = 1;
-} else {
-  console.log(`Agent-facing documentation references are current (${markdownFiles.length} files).`);
+function repoPathExists(root, reference, declaredOutputs) {
+  const withoutAnchor = reference.split('#')[0];
+  if (!withoutAnchor) return true;
+  if (declaredOutputs.has(withoutAnchor)) return true;
+  const candidates = [
+    withoutAnchor,
+    `${withoutAnchor}.ts`,
+    `${withoutAnchor}.tsx`,
+    `${withoutAnchor}.js`,
+    `${withoutAnchor}.cjs`,
+    `${withoutAnchor}.mjs`,
+    join(withoutAnchor, 'index.ts'),
+    join(withoutAnchor, 'index.tsx'),
+  ];
+  return candidates.some((candidate) => existsSync(join(root, candidate)));
+}
+
+function collectMarkdownFiles(root, roots, includeAll) {
+  const files = [];
+  const walk = (relOrAbs) => {
+    const abs = resolve(root, relOrAbs);
+    if (!existsSync(abs)) return;
+    if (statSync(abs).isFile()) {
+      if (abs.endsWith('.md')) files.push(relative(root, abs));
+      return;
+    }
+    for (const entry of readdirSync(abs)) walk(join(abs, entry));
+  };
+  for (const entry of roots) walk(entry);
+  return files
+    .filter(
+      (file) =>
+        includeAll ||
+        (!file.startsWith('docs/superpowers/') && file !== 'docs/generated/project-reference.md'),
+    )
+    .sort();
+}
+
+export function checkAgentText({
+  root = process.cwd(),
+  roots = DEFAULT_ROOTS,
+  includeAll = false,
+} = {}) {
+  const markdownFiles = collectMarkdownFiles(root, roots, includeAll);
+  const rootPackage = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const sidecarPackage = JSON.parse(readFileSync(join(root, 'sidecar/package.json'), 'utf8'));
+  const declaredOutputs = collectDeclaredSidecarOutputs(sidecarPackage);
+  const failures = [];
+  const inventory = [];
+
+  for (const file of markdownFiles) {
+    const absFile = join(root, file);
+    const text = readFileSync(absFile, 'utf8');
+    const bytes = Buffer.byteLength(text);
+    const lines = text.split('\n');
+    inventory.push({ file, bytes, lines: lines.length });
+
+    let inFence = false;
+    lines.forEach((line, index) => {
+      if (/^[ \t]*```/.test(line)) {
+        inFence = !inFence;
+      }
+
+      for (const match of line.matchAll(/`([^`\s]+)`/g)) {
+        const reference = cleanReference(match[1]);
+        if (!PATH_REFERENCE.test(reference) || SKIP_REFERENCE.test(reference)) continue;
+        if (!repoPathExists(root, reference, declaredOutputs)) {
+          failures.push(`${file}:${index + 1}: missing referenced path \`${match[1]}\``);
+        }
+      }
+
+      if (!inFence) {
+        const withoutInlineCode = line.replace(/`[^`]*`/g, '');
+        for (const match of withoutInlineCode.matchAll(MARKDOWN_LINK)) {
+          const target = match[1];
+          if (
+            !target ||
+            target.startsWith('#') ||
+            /^[a-z][a-z0-9+.-]*:/i.test(target) ||
+            SKIP_REFERENCE.test(target)
+          ) {
+            continue;
+          }
+          const targetPath = target.split('#')[0].split('?')[0];
+          if (!targetPath) continue;
+          const resolved = targetPath.startsWith('/')
+            ? join(root, targetPath.slice(1))
+            : normalize(resolve(dirname(absFile), targetPath));
+          if (!existsSync(resolved)) {
+            failures.push(`${file}:${index + 1}: broken markdown link \`${target}\``);
+          }
+        }
+      }
+
+      if (line.trimStart().startsWith('npm')) {
+        for (const match of line.matchAll(/\bnpm run ([a-z][a-z0-9:-]*)/g)) {
+          if (!rootPackage.scripts?.[match[1]]) {
+            failures.push(`${file}:${index + 1}: missing root script \`${match[1]}\``);
+          }
+        }
+        for (const match of line.matchAll(/\bnpm --prefix sidecar run ([a-z][a-z0-9:-]*)/g)) {
+          if (!sidecarPackage.scripts?.[match[1]]) {
+            failures.push(`${file}:${index + 1}: missing sidecar script \`${match[1]}\``);
+          }
+        }
+      }
+    });
+  }
+
+  return { markdownFiles, failures, inventory };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const includeAll = process.argv.includes('--all');
+  const { markdownFiles, failures, inventory } = checkAgentText({ includeAll });
+  if (process.argv.includes('--inventory')) {
+    console.log(JSON.stringify(inventory, null, 2));
+  } else if (failures.length > 0) {
+    console.error(failures.join('\n'));
+    process.exitCode = 1;
+  } else {
+    console.log(`Agent-facing documentation references are current (${markdownFiles.length} files).`);
+  }
 }

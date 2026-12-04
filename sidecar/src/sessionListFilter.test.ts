@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
 import test from 'node:test';
 import type { SessionSummary } from '@droidex/protocol';
 import { filterSessionListSummaries } from './sessionListFilter.js';
@@ -57,17 +60,42 @@ test('sessions DROIDEX ran are listed regardless of age, outside the pre-existin
   assert.deepEqual(recent.earlierSessionsByCwd, { '/repo/app': 4 });
 });
 
-test('relative workspace and session paths still match through one canonical key', () => {
-  const page = filterSessionListSummaries(
-    [summary('relative-match', 'relative-checkout', 10)],
-    { workspaceCwds: ['relative-checkout'] },
-    nothingIsAppOwned,
-  );
+test('relative, dot-segment, and symlinked cwd aliases share one canonical workspace budget', () => {
+  const root = mkdtempSync(join(tmpdir(), 'droidex-session-filter-'));
+  try {
+    const target = join(root, 'workspace');
+    const other = join(root, 'other');
+    const link = join(root, 'workspace-link');
+    mkdirSync(target, { recursive: true });
+    mkdirSync(other, { recursive: true });
+    symlinkSync(target, link, 'dir');
 
-  assert.deepEqual(
-    page.sessions.map((row) => row.appSessionId),
-    ['relative-match'],
-  );
+    const dotAlias = join(target, '.', '..', 'workspace');
+    const relativeAlias = relative(process.cwd(), target);
+    const summaries = [
+      summary('s-0', target, 1),
+      summary('s-1', link, 2),
+      summary('s-2', dotAlias, 3),
+      summary('s-3', relativeAlias, 4),
+      summary('s-4', link, 5),
+      summary('s-5', dotAlias, 6),
+      summary('other-ws', other, 100),
+    ];
+
+    const page = filterSessionListSummaries(
+      summaries,
+      { workspaceCwds: [link] },
+      nothingIsAppOwned,
+    );
+
+    assert.deepEqual(
+      page.sessions.map((row) => row.appSessionId),
+      ['s-5', 's-4', 's-3', 's-2', 's-1'],
+    );
+    assert.deepEqual(page.earlierSessionsByCwd, { [link]: 1 });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('revealing a workspace lists all its sessions and clears its count, leaving the others bounded', () => {

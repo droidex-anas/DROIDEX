@@ -79,6 +79,7 @@ function groupByWorkspace(
       plainChats.push(summary);
       continue;
     }
+    if (requested.size === 0) continue;
     let canonicalCwd = summary.cwd;
     if (!requested.has(canonicalCwd)) {
       canonicalCwd = canonicalByCwd.get(summary.cwd) ?? canonicalPath(summary.cwd);

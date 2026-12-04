@@ -102,6 +102,10 @@ export function isTableDelimiter(text: string): boolean {
   return cells.split('|').every((cell) => /^[ \t]*:?-{1,}[ \t]*:?[ \t]*$/.test(cell));
 }
 
+export function markdownContainerContent(line: string): string {
+  return openingFenceContainer(line).content;
+}
+
 function openingFenceContainer(line: string): { content: string; prefixes: FencePrefix[] } {
   const prefixes: FencePrefix[] = [];
   let content = line;

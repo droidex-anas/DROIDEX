@@ -2,7 +2,7 @@
 set -u
 
 if [ "$#" -ne 3 ]; then
-  echo "usage: $0 <base-branch> <result-branch> <output-directory>" >&2
+  echo "usage: $0 <base-ref> <result-ref> <output-directory>" >&2
   exit 2
 fi
 
@@ -17,10 +17,25 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+resolve_ref() {
+  if /usr/bin/git rev-parse --verify --quiet "$1^{commit}" >/dev/null 2>&1; then
+    printf '%s\n' "$1"
+  elif /usr/bin/git rev-parse --verify --quiet "origin/$1^{commit}" >/dev/null 2>&1; then
+    printf 'origin/%s\n' "$1"
+  else
+    return 1
+  fi
+}
+
 /usr/bin/git fetch origin "$BASE" "$BRANCH" >/dev/null 2>&1 || true
-/usr/bin/git worktree add --detach "$WORKTREE" "origin/$BRANCH" >"$OUT/worktree.log" 2>&1 || exit 3
+BASE_REF=$(resolve_ref "$BASE") || exit 3
+BRANCH_REF=$(resolve_ref "$BRANCH") || exit 3
+
+/usr/bin/git worktree add --detach "$WORKTREE" "$BRANCH_REF" >"$OUT/worktree.log" 2>&1 || exit 3
 ln -s "$REPO/node_modules" "$WORKTREE/node_modules"
-ln -s "$REPO/sidecar/node_modules" "$WORKTREE/sidecar/node_modules"
+if ! cp -Rc "$REPO/sidecar/node_modules" "$WORKTREE/sidecar/node_modules" >/dev/null 2>&1; then
+  ln -s "$REPO/sidecar/node_modules" "$WORKTREE/sidecar/node_modules"
+fi
 mkdir -p "$WORKTREE/evals/agent-context"
 cp -R "$REPO/evals/agent-context/probes" "$WORKTREE/evals/agent-context/probes"
 
@@ -32,7 +47,7 @@ cp -R "$REPO/evals/agent-context/probes" "$WORKTREE/evals/agent-context/probes"
 ) >"$OUT/probes.log" 2>&1
 PROBE_EXIT=$?
 
-/usr/bin/git diff --binary "origin/$BASE...origin/$BRANCH" >"$OUT/solution.diff"
-/usr/bin/git diff --stat "origin/$BASE...origin/$BRANCH" >"$OUT/diffstat.txt"
+/usr/bin/git diff --binary "$BASE_REF...$BRANCH_REF" >"$OUT/solution.diff"
+/usr/bin/git diff --stat "$BASE_REF...$BRANCH_REF" >"$OUT/diffstat.txt"
 printf '{"probeExit":%s}\n' "$PROBE_EXIT" >"$OUT/probe-result.json"
 exit "$PROBE_EXIT"

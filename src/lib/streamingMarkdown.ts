@@ -13,6 +13,7 @@ import {
   iterateLines,
   listItemIndent,
   looksLikeTableRow,
+  markdownContainerContent,
   nextNonBlank,
   openingFence,
   type OpenFence,
@@ -64,11 +65,28 @@ const EMPTY_STREAMING_DOCUMENT: StreamingDocument = {
 };
 
 // Link and footnote definitions are document-scoped: one in a later block can
-// change the parse of a block that was already frozen. Every definition closes
-// its label with `]:`; matching that anywhere is deliberately broad rather than
-// a markdown parser, and false positives only choose the canonical parse.
+// change the parse of a block that was already frozen. Reuse markdownBlockScan's
+// container-prefix stripper outside fenced code blocks so nested definitions
+// (blockquotes, lists, and indented list continuations) choose the canonical
+// parse without disabling incremental streaming on inline or fenced `]:`.
+const DEFINITION_START = /^[ \t]*\[[^\]\r\n]+\]:/;
+
 export function mayHaveMarkdownReferenceDefinitions(source: string): boolean {
-  return source.includes(']:');
+  if (!source.includes(']:')) return false;
+  let openFence: OpenFence | null = null;
+  for (const line of iterateLines(source)) {
+    if (openFence) {
+      if (closesFence(line.text, openFence)) openFence = null;
+      continue;
+    }
+    const fence = openingFence(line.text);
+    if (fence) {
+      openFence = fence;
+      continue;
+    }
+    if (DEFINITION_START.test(markdownContainerContent(line.text))) return true;
+  }
+  return false;
 }
 
 export function ingestStreamingMarkdown(

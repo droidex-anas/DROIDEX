@@ -4,7 +4,7 @@ import { join } from 'node:path';
 const root = process.cwd();
 const agents = readFileSync(join(root, 'AGENTS.md'), 'utf8');
 const failures = [];
-const MAX_AGENT_BYTES = 10_000;
+const MAX_AGENT_BYTES = 6_000;
 
 if (!agents.startsWith('# Agent Instructions\n')) {
   failures.push('AGENTS.md must start with `# Agent Instructions`.');
