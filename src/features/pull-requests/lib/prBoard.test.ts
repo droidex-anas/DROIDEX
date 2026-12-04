@@ -173,3 +173,24 @@ test('repositories outside the selected query have an unknown count', () => {
     [1, null],
   );
 });
+
+test('a failed repository query has an unknown count rather than a false zero', () => {
+  const repos = collectRepoOptions({
+    repositoryCwds: ['/repos/app'],
+    queriedCwds: ['/repos/app'],
+    prs: [],
+    repoErrors: [
+      {
+        cwd: '/repos/app',
+        repoName: 'app',
+        message: 'Could not inspect the git repository.',
+        reason: 'repository_lookup_failed',
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    repos.map((repo) => repo.count),
+    [null],
+  );
+});

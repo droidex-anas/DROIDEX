@@ -16,7 +16,9 @@ function prWorkspaceRequestDir(value) {
 async function withPrWorkspace(dir, failureShape, operation) {
   const requested = prWorkspaceRequestDir(dir);
   if (!requested) return { ok: false, reason: 'invalid', ...failureShape };
-  const probe = await probeRepoRoot(requested);
+  // PR numbers are repository-local, so writes must not reuse a seconds-old
+  // root after a workspace symlink is retargeted.
+  const probe = await probeRepoRoot(requested, { cache: false });
   if (!probe.root) {
     if (!probe.notRepository) {
       return {

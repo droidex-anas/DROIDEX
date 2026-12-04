@@ -65,8 +65,35 @@ test("privileged IPC handlers reject every sender but the main window's top fram
   assert.match(result.stdout, new RegExp(`^${IPC_SENTINEL}$`, 'm'));
 });
 
-test('the main window guards navigation and requests and tears down with its renderer', () => {
-  const result = runEval('mainIpcEval.cjs', ['window']);
+test('the main window guards navigation and requests and tears down with its renderer', (t) => {
+  let env = process.env;
+  if (process.platform !== 'win32') {
+    const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'droidex-fake-git-'));
+    t.after(() => fs.rmSync(fakeRoot, { recursive: true, force: true }));
+    fs.writeFileSync(
+      path.join(fakeRoot, 'git'),
+      `#!/bin/sh
+if [ "$2" = "$PR_TEST_PLAIN_DIR" ] && [ "$3" = "rev-parse" ]; then
+  if [ "$LC_ALL" = "C" ]; then
+    echo "fatal: not a git repository (or any of the parent directories): .git" >&2
+  else
+    echo "fatal: pas un dépôt git" >&2
+  fi
+  exit 128
+fi
+real_git=$(PATH="$PR_TEST_REAL_PATH" command -v git) || exit 127
+exec "$real_git" "$@"
+`,
+      { mode: 0o755 },
+    );
+    env = {
+      ...process.env,
+      PATH: `${fakeRoot}${path.delimiter}${process.env.PATH}`,
+      PR_TEST_REAL_PATH: process.env.PATH,
+      LC_ALL: 'fr_FR.UTF-8',
+    };
+  }
+  const result = runEval('mainIpcEval.cjs', ['window'], env);
   assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
   assert.match(result.stdout, new RegExp(`^${IPC_SENTINEL}$`, 'm'));
 });

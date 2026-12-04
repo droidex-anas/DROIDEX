@@ -136,3 +136,18 @@ test('changing the repository invalidates the old request instead of waiting beh
   assert.equal(mounted.snapshot().loaded, true);
   assert.equal(mounted.snapshot().prs.length, 1);
 });
+
+test('a refresh retained from the previous repository cannot take ownership of the new one', async (t) => {
+  const mounted = mountPullRequestList(t);
+  await mounted.render(['/repos/one']);
+  const staleRefresh = mounted.snapshot().refresh;
+
+  await mounted.render(['/repos/two']);
+  assert.equal(mounted.replies.length, 2);
+
+  await act(async () => {
+    staleRefresh();
+  });
+  assert.equal(mounted.replies.length, 2, 'the stale refresh did not start a request');
+  assert.deepEqual(mounted.requestedCwds, ['/repos/one', '/repos/two']);
+});

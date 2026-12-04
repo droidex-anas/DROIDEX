@@ -22,6 +22,22 @@ async function isDirectory(dir) {
   }
 }
 
+async function probeDirectory(dir) {
+  try {
+    return { directory: (await fsp.stat(dir)).isDirectory(), lookupError: null };
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') {
+      return { directory: false, lookupError: null };
+    }
+    const code = typeof error?.code === 'string' ? ` (${error.code})` : '';
+    return { directory: false, lookupError: `Could not access the project folder${code}.` };
+  }
+}
+
+function stripOutputTerminator(output) {
+  return String(output).replace(/(?:\r\n|\r|\n)$/, '');
+}
+
 function isWithin(base, target) {
   if (target === base) return true;
   // Avoid doubling the separator when `base` is a filesystem root (e.g. '/'):
@@ -62,26 +78,40 @@ function repoRootLookupFailure(error) {
   };
 }
 
-async function probeRepoRoot(dir) {
+async function probeRepoRoot(dir, { cache = true } = {}) {
   const key = expandHome(dir);
   if (!key) return { root: null, notRepository: true, lookupError: null };
   const cached = repoRootCache.get(key);
-  if (cached && Date.now() - cached.at < REPO_ROOT_TTL_MS) return cached.probe;
+  if (cache && cached && Date.now() - cached.at < REPO_ROOT_TTL_MS) return cached.probe;
   // Cache the in-flight promise, not just the answer: the poll cycle's IPC
   // calls start concurrently and would otherwise each pay their own rev-parse
   // before the first one lands. The probe answers rather than throws.
   const probe = (async () => {
-    if (!(await isDirectory(key))) {
+    const directory = await probeDirectory(key);
+    if (directory.lookupError) {
+      return { root: null, notRepository: false, lookupError: directory.lookupError };
+    }
+    if (!directory.directory) {
       return { root: null, notRepository: true, lookupError: null };
     }
     try {
-      const root = (await run(key, ['rev-parse', '--show-toplevel'])).trim() || null;
+      const output = await run(key, ['rev-parse', '--show-toplevel'], {
+        envOverrides: { LC_ALL: 'C' },
+      });
+      const root = stripOutputTerminator(output) || null;
+      if (!root) {
+        return {
+          root: null,
+          notRepository: false,
+          lookupError: 'Could not inspect the git repository.',
+        };
+      }
       return { root, notRepository: false, lookupError: null };
     } catch (error) {
       return repoRootLookupFailure(error);
     }
   })();
-  setRepoCache(repoRootCache, key, { probe, at: Date.now() });
+  if (cache) setRepoCache(repoRootCache, key, { probe, at: Date.now() });
   return probe;
 }
 

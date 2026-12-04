@@ -12,12 +12,14 @@ export function usePullRequestList(cwds: string[], enabled: boolean) {
   // finishing, so the in-flight owner carries both the generation and request.
   const requestRef = useRef(0);
   const inFlightRef = useRef<{ generation: number; request: number } | null>(null);
+  const bindingRef = useRef('');
   const cwdsKey = JSON.stringify(cwds);
+  const bindingKey = `${enabled ? 'enabled' : 'disabled'}:${cwdsKey}`;
   const listedCwds = useMemo(() => cwds, [cwdsKey]);
 
   const load = useCallback(
     (userInitiated: boolean) => {
-      if (!enabled || listedCwds.length === 0) return;
+      if (!enabled || listedCwds.length === 0 || bindingRef.current !== bindingKey) return;
       const generation = generationRef.current;
       const inFlight = inFlightRef.current;
       if (inFlight?.generation === generation && !userInitiated) {
@@ -64,15 +66,16 @@ export function usePullRequestList(cwds: string[], enabled: boolean) {
           }
         });
     },
-    [enabled, listedCwds],
+    [bindingKey, enabled, listedCwds],
   );
 
   // Losing the binding (no listable repositories) must invalidate any in-flight
   // request too, or re-enabling the same set renders its rows.
   useLayoutEffect(() => {
+    bindingRef.current = bindingKey;
     dispatch({ type: 'bind' });
     generationRef.current += 1;
-  }, [cwdsKey, enabled, listedCwds]);
+  }, [bindingKey]);
 
   useLayoutEffect(() => {
     if (!enabled || listedCwds.length === 0) return;

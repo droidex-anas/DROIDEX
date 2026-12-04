@@ -92,13 +92,16 @@ export function collectRepoOptions({
   }
   for (const item of repoErrors) {
     const key = comparablePath(item.cwd);
-    if (!map.has(key)) {
-      map.set(key, {
-        cwd: item.cwd,
-        repoName: item.repoName,
-        count: queried.has(key) ? 0 : null,
-      });
+    const existing = map.get(key);
+    if (existing) {
+      existing.count = null;
+      continue;
     }
+    map.set(key, {
+      cwd: item.cwd,
+      repoName: item.repoName,
+      count: null,
+    });
   }
   return [...map.values()];
 }

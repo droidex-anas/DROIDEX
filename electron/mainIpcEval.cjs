@@ -178,6 +178,7 @@ async function bootMain(options = {}) {
   fs.writeFileSync(sidecarEntry, 'process.stdin.resume();\n');
   // Even a handler that slips past its guard must not reach the real home directory.
   process.env.HOME = root;
+  process.env.PR_TEST_PLAIN_DIR = root;
   process.env.DROIDEX_USER_DATA_DIR = userData;
   process.env.SIDECAR_ENTRY = sidecarEntry;
   delete process.env.SENTRY_DSN;
@@ -364,6 +365,14 @@ async function checkMainWindow({
   assert.equal(bareResult.reason, 'repository_lookup_failed');
   assert.match(bareResult.message, /work tree/);
 
+  if (process.platform !== 'win32') {
+    const inaccessible = await call('github-list-prs', {
+      dir: path.join(root, 'x'.repeat(300)),
+    });
+    assert.equal(inaccessible.reason, 'repository_lookup_failed');
+    assert.match(inaccessible.message, /Could not access the project folder/);
+  }
+
   await call('hardware-acceleration-preference-set', { enabled: true });
   await call('diagnostics-preference-set', { enabled: false });
   assert.deepEqual(calls, [], 'invalid PR requests or preference changes reached an operation');
@@ -382,6 +391,29 @@ async function checkMainWindow({
       `${channel} did not resolve the repository root`,
     );
     assert.equal(operationArgs.at(-1)?.operation, operation);
+  }
+
+  const spacedRepository = path.join(root, 'repository-with-trailing-space ');
+  const spacedNested = path.join(spacedRepository, 'nested');
+  fs.mkdirSync(spacedNested, { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: spacedRepository });
+  await call('github-list-prs', { dir: spacedNested });
+  assert.equal(operationArgs.at(-1)?.dir, fs.realpathSync(spacedRepository));
+
+  if (process.platform !== 'win32') {
+    const cacheOne = path.join(root, 'cache-one');
+    const cacheTwo = path.join(root, 'cache-two');
+    fs.mkdirSync(cacheOne);
+    fs.mkdirSync(cacheTwo);
+    execFileSync('git', ['init', '-q'], { cwd: cacheOne });
+    execFileSync('git', ['init', '-q'], { cwd: cacheTwo });
+    const link = path.join(root, 'workspace-link');
+    fs.symlinkSync(cacheOne, link, 'dir');
+    await call('git-environment', { dir: link });
+    fs.rmSync(link);
+    fs.symlinkSync(cacheTwo, link, 'dir');
+    await call('github-merge-pr', { dir: link, options: { number: 7 } });
+    assert.equal(operationArgs.at(-1)?.dir, fs.realpathSync(cacheTwo));
   }
   calls.length = 0;
 
