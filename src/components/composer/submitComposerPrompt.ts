@@ -1,8 +1,10 @@
 import type { Action, AppState } from '../../hooks/useStore';
 import { pathsInSequence } from '../../hooks/attachmentStaging';
 import { commitOwnedAttachments } from './commitOwnedAttachments';
-import type { useImageAttachments } from '../../hooks/useImageAttachments';
-import type { useFileAttachments } from '../../hooks/useFileAttachments';
+import type {
+  ComposerDraftImage,
+  ComposerDraftPastedFile,
+} from '../../features/composer-drafts/composerDrafts';
 import { isAppUpdateInstalling } from '../../lib/appUpdate';
 import {
   childRuntimeSubmitTarget,
@@ -89,8 +91,14 @@ interface ComposerPromptSubmission {
   attachments: {
     intakeSequence: () => number;
     stagedFiles: () => { path: string; sequence: number }[];
-    images: Pick<ReturnType<typeof useImageAttachments>, 'whenReady' | 'clearReady'>;
-    documents: Pick<ReturnType<typeof useFileAttachments>, 'whenReady' | 'clearReady'>;
+    images: {
+      whenReady: (cutoff: number) => Promise<ComposerDraftImage[]>;
+      clearReady: (cutoff: number) => void;
+    };
+    documents: {
+      whenReady: (cutoff: number) => Promise<ComposerDraftPastedFile[]>;
+      clearReady: (cutoff: number) => void;
+    };
     canvasImages: Pick<ReturnType<typeof useCanvasImageReferences>, 'assetIdsFor' | 'remove'>;
     closeViewers: () => void;
   };

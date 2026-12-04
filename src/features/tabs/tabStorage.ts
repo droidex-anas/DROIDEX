@@ -160,7 +160,14 @@ export function loadTabStrip(): TabStrip {
       const page =
         sanitized && pageWithoutChats(sanitized, (chatId) => openChatIds.has(chatId), false);
       if (!page || openViews.has(page.kind)) continue;
-      tabs.push({ id: entry.id, page, tileId: crypto.randomUUID() });
+      tabs.push({
+        id: entry.id,
+        page,
+        tileId:
+          typeof entry.tileId === 'string' && entry.tileId.length > 0
+            ? entry.tileId
+            : crypto.randomUUID(),
+      });
       tabIds.add(entry.id);
       for (const chatId of pageChatIds(page)) openChatIds.add(chatId);
       if (isViewPage(page)) openViews.add(page.kind);
@@ -189,7 +196,11 @@ export function saveTabStrip(state: LivePageSource): void {
     getLocalStorage()?.setItem(
       TAB_STRIP_STORAGE_KEY,
       JSON.stringify({
-        tabs: strip.tabs.map((tab) => ({ id: tab.id, page: tabPage(strip, tab, live) })),
+        tabs: strip.tabs.map((tab) => ({
+          id: tab.id,
+          tileId: tab.tileId,
+          page: tabPage(strip, tab, live),
+        })),
         activeTabId: strip.activeTabId,
       }),
     );

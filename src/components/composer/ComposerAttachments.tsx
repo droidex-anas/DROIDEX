@@ -1,6 +1,8 @@
 import type { DesignReference } from '@droidex/protocol';
-import type { AttachedImage } from '../../hooks/useImageAttachments';
-import type { AttachedFile } from '../../hooks/useFileAttachments';
+import type {
+  ComposerDraftImage,
+  ComposerDraftPastedFile,
+} from '../../features/composer-drafts/composerDrafts';
 import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { DesignMarkChip } from './DesignMarkChip';
 import { CanvasImageChip } from './CanvasImageChip';
@@ -10,16 +12,16 @@ import type { CanvasImageReference } from './useCanvasImageReferences';
 
 interface ComposerAttachmentsProps {
   designMarks: readonly DesignReference[];
-  images: readonly AttachedImage[];
-  files: readonly AttachedFile[];
+  images: readonly ComposerDraftImage[];
+  files: readonly ComposerDraftPastedFile[];
   attachedImagePaths: readonly string[];
   attachedDocumentPaths: readonly string[];
   workspaceRoot?: string | null;
   canvasReferenceOf: (sequence: number) => CanvasImageReference | undefined;
   onInsertMark: (mark: DesignReference) => void;
   onRemoveMark: (mark: DesignReference) => void;
-  onOpenImage: (image: AttachedImage) => void;
-  onRemoveImage: (image: AttachedImage) => void;
+  onOpenImage: (image: ComposerDraftImage) => void;
+  onRemoveImage: (image: ComposerDraftImage) => void;
   onRemoveFile: (id: string) => void;
   onOpenPath: (path: string) => void;
   onRemovePath: (path: string) => void;

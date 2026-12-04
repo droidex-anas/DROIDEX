@@ -122,8 +122,15 @@ test('folder-less chats are never withheld, and an unscoped list is not bounded'
     ],
   );
   assert.deepEqual(page.earlierSessionsByCwd, { '/repo/app': 2 });
+  assert.equal(page.catalogComplete, undefined);
+  assert.equal(
+    filterSessionListSummaries(summaries, { includePlainChats: false }, nothingIsAppOwned)
+      .catalogComplete,
+    undefined,
+  );
 
   const unscoped = filterSessionListSummaries(summaries, {}, nothingIsAppOwned);
   assert.equal(unscoped.sessions.length, summaries.length);
   assert.deepEqual(unscoped.earlierSessionsByCwd, {});
+  assert.equal(unscoped.catalogComplete, true);
 });

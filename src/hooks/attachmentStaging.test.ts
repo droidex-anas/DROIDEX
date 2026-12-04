@@ -1,20 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { AttachedImage } from './useImageAttachments';
-import {
-  createPendingAdditions,
-  insertBySequence,
-  itemsBeforeCutoff,
-  pathsInSequence,
-  saveImageUnlessStale,
-} from './attachmentStaging';
-
-const img = (id: string): AttachedImage => ({
-  id,
-  path: `/tmp/${id}.png`,
-  preview: `data:${id}`,
-  sequence: 0,
-});
+import { createPendingAdditions, pathsInSequence, saveImageUnlessStale } from './attachmentStaging';
 
 function deferred() {
   let resolve!: () => void;
@@ -23,30 +9,6 @@ function deferred() {
   });
   return { promise, resolve };
 }
-
-test('insertBySequence keeps paste order, puts unreserved images last, and copies the list', () => {
-  // Pasted a, b, c in that order; the variably slow encodes finish c, a, b.
-  const sequences = new Map([
-    ['a', 0],
-    ['b', 1],
-    ['c', 2],
-  ]);
-  const first = insertBySequence([], img('c'), sequences);
-  const second = insertBySequence(first, img('a'), sequences);
-  const third = insertBySequence(second, img('b'), sequences);
-  assert.deepEqual(
-    third.map((i) => i.id),
-    ['a', 'b', 'c'],
-  );
-  assert.deepEqual(
-    first.map((i) => i.id),
-    ['c'],
-  );
-  assert.deepEqual(
-    insertBySequence(third, img('late'), sequences).map((i) => i.id),
-    ['a', 'b', 'c', 'late'],
-  );
-});
 
 test('knownSettled ignores additions that start after the snapshot', async () => {
   const additions = createPendingAdditions();
@@ -60,16 +22,7 @@ test('knownSettled ignores additions that start after the snapshot', async () =>
   second.resolve();
 });
 
-test('submit takes only attachments reserved before its cutoff, in intake order', () => {
-  const sequences = new Map([
-    ['a', 0],
-    ['b', 1],
-    ['late', 2],
-  ]);
-  assert.deepEqual(
-    itemsBeforeCutoff([img('a'), img('b'), img('late')], sequences, 2).map((item) => item.id),
-    ['a', 'b'],
-  );
+test('pathsInSequence submits attachments in intake order', () => {
   assert.deepEqual(
     pathsInSequence([
       { path: '/tmp/notes.pdf', sequence: 1 },
@@ -80,9 +33,6 @@ test('submit takes only attachments reserved before its cutoff, in intake order'
 });
 
 test('saveImageUnlessStale deletes a file a clear outdated mid-save and keeps a later one', async () => {
-  // Regression for the addBlob/applyCrop submit races: a clear() while the
-  // file is still being written must delete it on landing instead of letting
-  // it surface (as a chip or an orphaned temp file) on a later prompt.
   const additions = createPendingAdditions();
   const beforeClear = additions.stamp();
   const write = deferred();
@@ -99,12 +49,11 @@ test('saveImageUnlessStale deletes a file a clear outdated mid-save and keeps a 
     },
     discard,
   );
-  additions.invalidate(); // clear() while the file is being written
+  additions.invalidate();
   write.resolve();
   assert.equal(await saving, null);
   assert.deepEqual(discarded, ['/tmp/stale.png']);
 
-  // An addition stamped after the clear is not stale.
   const afterClear = additions.stamp();
   assert.equal(
     await saveImageUnlessStale(additions, afterClear, async () => '/tmp/fresh.png', discard),

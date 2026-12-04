@@ -20,6 +20,7 @@ export interface SessionListPage {
   // Pre-existing sessions withheld per requested cwd. A missing key means the
   // folder has nothing more to reveal.
   earlierSessionsByCwd: Record<string, number>;
+  catalogComplete?: boolean;
 }
 
 // `isAppOwned` answers "did DROIDEX run this session": true for anything with a
@@ -30,8 +31,12 @@ export function filterSessionListSummaries(
   options: SessionListFilterOptions,
   isAppOwned: (summary: SessionSummary) => boolean,
 ): SessionListPage {
-  if (!options.workspaceCwds && !options.includePlainChats) {
-    return { sessions: summaries, earlierSessionsByCwd: {} };
+  if (
+    options.workspaceCwds === undefined &&
+    options.includePlainChats === undefined &&
+    options.revealEarlierCwds === undefined
+  ) {
+    return { sessions: summaries, earlierSessionsByCwd: {}, catalogComplete: true };
   }
 
   const requestedByCanonicalCwd = new Map<string, string>();

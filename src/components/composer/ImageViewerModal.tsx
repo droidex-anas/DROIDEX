@@ -13,7 +13,7 @@ import {
   ViewerToolbarButton,
   ViewerToolbarDivider,
 } from '../media/viewerChrome';
-import type { AttachedImage } from '../../hooks/useImageAttachments';
+import type { ComposerDraftImage } from '../../features/composer-drafts/composerDrafts';
 import { imageSrc } from '../../lib/localImage';
 import { displayedToNaturalRect, isFullImageRect, type CropRect } from '../../lib/images';
 import { toast } from '../../lib/toast';
@@ -25,7 +25,7 @@ import { CropOverlay } from './CropOverlay';
  * pixels and handed to the parent as natural pixels via onCrop.
  */
 export function ImageViewerModal(props: {
-  image: AttachedImage;
+  image: ComposerDraftImage;
   onCrop: (id: string, rect: CropRect) => Promise<void>;
   onClose: () => void;
 }) {
@@ -39,7 +39,7 @@ function ImageViewerModalContent({
   onCrop,
   onClose,
 }: {
-  image: AttachedImage;
+  image: ComposerDraftImage;
   onCrop: (id: string, rect: CropRect) => Promise<void>;
   onClose: () => void;
 }) {

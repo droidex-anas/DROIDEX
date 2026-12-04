@@ -33,8 +33,9 @@ import {
 import { desktopApi, pickFiles, listFiles, isDesktop, pathForFile } from '../lib/desktop';
 import type { FeedbackReportRequest } from '../lib/desktopContract';
 import { pathsInSequence } from '../hooks/attachmentStaging';
-import { useImageAttachments, type AttachedImage } from '../hooks/useImageAttachments';
-import { useFileAttachments } from '../hooks/useFileAttachments';
+import type { ComposerDraftImage } from '../features/composer-drafts/composerDrafts';
+import { composerDraftKey } from '../features/composer-drafts/composerDrafts';
+import { useComposerDraft } from './composer/useComposerDraft';
 import { useVoiceControls } from '../features/voice/VoiceProvider';
 import { canUseVoice } from '../features/voice/voiceAvailability';
 import { useComposerFileDrop } from '../hooks/useComposerFileDrop';
@@ -278,6 +279,7 @@ function shallowEqualExceptSession(left: SessionBasket, right: SessionBasket): b
 
 export default function PromptInput({
   appSessionId,
+  draftTileId = null,
   rightInset = false,
   compact = false,
   placeholder,
@@ -286,6 +288,8 @@ export default function PromptInput({
 }: {
   // The chat this composer writes into; null drafts a new chat.
   appSessionId: string | null;
+  /** Durable tile identity for a new-chat draft; split panes pass their own. */
+  draftTileId?: string | null;
   rightInset?: boolean;
   compact?: boolean;
   /** Replaces the chat prompt's placeholder, for a surface that asks its own question. */
@@ -305,6 +309,7 @@ export default function PromptInput({
   const state = useStoreSelector(
     (current) => ({
       activeSession: appSessionId ? current.sessions[appSessionId] : null,
+      activeDraftTileId: appSessionId ? null : activeDraftTileId(current),
       agentConfig: current.agentConfig,
       harnessModel:
         current.harnessModels[
@@ -359,12 +364,26 @@ export default function PromptInput({
     shallowEqualExceptSession,
   );
   const store = useStoreApi();
-  const composerRevisionRef = useRef(0);
-  const [input, setInputState] = useState('');
-  const setInput = (value: SetStateAction<string>) => {
-    composerRevisionRef.current += 1;
-    setInputState(value);
-  };
+  const resolvedDraftTileId = draftTileId ?? state.activeDraftTileId;
+  const draftKey = composerDraftKey(appSessionId, resolvedDraftTileId);
+  if (!draftKey) throw new Error('A new-chat composer needs its draft tile');
+  const composerDraft = useComposerDraft(draftKey, state.imagePasteQuality);
+  const {
+    input,
+    setInput,
+    attachedFiles,
+    attachedFileItems,
+    attachPath,
+    removeAttachedPath,
+    replaceAttachedPaths,
+    appendAttachedPaths,
+    activeSkills,
+    setActiveSkills,
+    visualizeSelected,
+    setVisualizeSelected,
+    imageAttachments,
+    fileAttachments,
+  } = composerDraft;
   const [caret, setCaret] = useState(0);
   // Shell-style prompt history: null while composing, otherwise an index into
   // promptHistory. The draft is stashed so ArrowDown past the newest restores it.
@@ -388,17 +407,12 @@ export default function PromptInput({
   const scheduleAnchorRef = useRef<HTMLDivElement>(null);
   const [files, setFiles] = useState<string[]>([]);
   const [filesCwd, setFilesCwd] = useState<string | null>(null);
-  const [attachedFiles, setAttachedFilesState] = useState<string[]>([]);
-  const setAttachedFiles = (value: SetStateAction<string[]>) => {
-    composerRevisionRef.current += 1;
-    setAttachedFilesState(value);
-  };
-  const imageAttachments = useImageAttachments(state.imagePasteQuality);
-  const fileAttachments = useFileAttachments();
   const canvasImages = useCanvasImageReferences(appSessionId);
-  const nextIntakeSeqRef = useRef(0);
-  const attachedFileSeqRef = useRef(new Map<string, number>());
-  const takeIntakeSeq = () => nextIntakeSeqRef.current++;
+  const clearCanvasImages = canvasImages.clear;
+  const takeIntakeSeq = composerDraft.takeIntakeSeq;
+  const addImageBlob = imageAttachments.addBlob;
+  const addFileBlob = fileAttachments.addBlob;
+  const importCanvasImageFile = canvasImages.importFile;
   // One entry point for pasted and dropped files: images always get a staged
   // copy (the fidelity pipeline encodes them); other files attach by reference
   // when the OS hands us a real path, and fall back to a temp copy when the
@@ -409,31 +423,23 @@ export default function PromptInput({
       for (const file of dropped) {
         const seq = takeIntakeSeq();
         if (file.type.startsWith('image/')) {
-          imageAttachments.addBlob(file, seq);
-          canvasImages.importFile(file, seq);
+          addImageBlob(file, seq);
+          importCanvasImageFile(file, seq);
           continue;
         }
         const existing = pathForFile(file);
-        if (existing) {
-          if (!attachedFileSeqRef.current.has(existing)) {
-            attachedFileSeqRef.current.set(existing, seq);
-          }
-          setAttachedFiles((prev) => (prev.includes(existing) ? prev : [...prev, existing]));
-        } else fileAttachments.addBlob(file, seq);
+        if (existing) attachPath(existing, seq);
+        else addFileBlob(file, seq);
       }
     },
-    [imageAttachments.addBlob, fileAttachments.addBlob, canvasImages.importFile],
+    [addImageBlob, addFileBlob, importCanvasImageFile, attachPath, takeIntakeSeq],
   );
-  const removeImage = (image: AttachedImage) => {
+  const removeImage = (image: ComposerDraftImage) => {
     imageAttachments.remove(image.id);
     canvasImages.remove([image.sequence]);
   };
   // No discard: the file was written for an already-composed prompt,
   // and the attachments store sweeps it.
-  const removeAttachedPath = (path: string) => {
-    attachedFileSeqRef.current.delete(path);
-    setAttachedFiles((prev) => prev.filter((x) => x !== path));
-  };
   const fileDrop = useComposerFileDrop(addComposerFiles);
   const [viewerImageId, setViewerImageId] = useState<string | null>(null);
   // A path-only attachment has no staged copy to crop, so it opens the
@@ -441,20 +447,16 @@ export default function PromptInput({
   const [viewerPath, setViewerPath] = useState<string | null>(null);
   const [feedbackReport, setFeedbackReport] = useState<FeedbackReportRequest | null>(null);
   const {
-    activeSkills,
-    setActiveSkills,
-    visualizeSelected,
-    setVisualizeSelected,
     items: draftSelections,
     hasSelection,
     indentPx: selectionsIndent,
     setIndentPx: setSelectionsIndent,
-    clear: clearDraftSelections,
-  } = useDraftSelections(
-    useCallback(() => {
-      composerRevisionRef.current += 1;
-    }, []),
-  );
+  } = useDraftSelections({
+    activeSkills,
+    setActiveSkills,
+    visualizeSelected,
+    setVisualizeSelected,
+  });
   // Skills and plugins live on the draft's first line; attachments keep their own
   // row above it. Backspace on an empty draft unwinds both.
   const hasAttachmentChips =
@@ -485,8 +487,7 @@ export default function PromptInput({
     }
     switch (removal.chip) {
       case 'attachment':
-        attachedFileSeqRef.current.delete(removal.path);
-        setAttachedFiles((prev) => prev.filter((path) => path !== removal.path));
+        removeAttachedPath(removal.path);
         return;
       case 'skill':
         setActiveSkills((prev) => prev.filter((skill) => skill.filePath !== removal.filePath));
@@ -834,32 +835,13 @@ export default function PromptInput({
     setActiveSkills((prev) => prev.filter((row) => row.provider === composerProvider));
   }, [activeSkills, composerProvider, setActiveSkills]);
 
-  // Leave history-recall mode and drop any composer draft attachments when
-  // switching conversations, so skills/files/images staged for one chat don't
-  // linger on another chat's prompt bar. No prompt referenced the staged
-  // images, so their temp files are deleted too. clearAndDiscardImages is
-  // useCallback-stable, so this still fires only on a session switch.
-  const clearAndDiscardImages = imageAttachments.clearAndDiscard;
-  const clearAndDiscardFiles = fileAttachments.clearAndDiscard;
-  const clearCanvasImages = canvasImages.clear;
-  useEffect(() => {
+  // History recall, canvas imports, and viewers are transient to the conversation shown.
+  useLayoutEffect(() => {
     setHistoryIndex(null);
-    clearDraftSelections();
-    attachedFileSeqRef.current.clear();
-    setAttachedFiles([]);
-    // Both viewers show a dropped attachment, so they cannot outlive it.
     setViewerImageId(null);
     setViewerPath(null);
-    clearAndDiscardImages();
-    clearAndDiscardFiles();
     clearCanvasImages();
-  }, [
-    activeSession?.appSessionId,
-    clearAndDiscardImages,
-    clearAndDiscardFiles,
-    clearCanvasImages,
-    clearDraftSelections,
-  ]);
+  }, [draftKey, clearCanvasImages]);
 
   // Welcome-screen suggestion cards and saved notes seed the composer through
   // the store so those surfaces and this input stay decoupled. The pendingCaret
@@ -1006,10 +988,7 @@ export default function PromptInput({
   };
 
   const addFile = (path: string) => {
-    if (!attachedFileSeqRef.current.has(path)) {
-      attachedFileSeqRef.current.set(path, takeIntakeSeq());
-    }
-    setAttachedFiles((prev) => (prev.includes(path) ? prev : [...prev, path]));
+    attachPath(path, takeIntakeSeq());
     replaceTrigger('');
   };
 
@@ -1024,12 +1003,7 @@ export default function PromptInput({
     }
     const paths = await pickFiles();
     if (paths.length > 0) {
-      for (const path of paths) {
-        if (!attachedFileSeqRef.current.has(path)) {
-          attachedFileSeqRef.current.set(path, takeIntakeSeq());
-        }
-      }
-      setAttachedFiles((prev) => [...prev, ...paths.filter((p) => !prev.includes(p))]);
+      appendAttachedPaths(paths);
     }
   };
 
@@ -1062,11 +1036,7 @@ export default function PromptInput({
     } else addFile(item.path);
   };
 
-  const stagedFilesInIntakeOrder = () =>
-    attachedFiles.map((path, index) => ({
-      path,
-      sequence: attachedFileSeqRef.current.get(path) ?? 1_000_000 + index,
-    }));
+  const stagedFilesInIntakeOrder = () => attachedFileItems;
 
   const prepareDraftCwd = async (
     dir: string,
@@ -1132,7 +1102,7 @@ export default function PromptInput({
           visualizeSelected,
           activeSkills,
           invocableSkills,
-          revision: () => composerRevisionRef.current,
+          revision: composerDraft.revision,
           clearTextAndHistory: () => {
             setInput('');
             setHistoryIndex(null);
@@ -1140,15 +1110,10 @@ export default function PromptInput({
           resetHistory: () => {
             setHistoryIndex(null);
           },
-          reset: () => {
-            setInput('');
-            clearDraftSelections();
-            attachedFileSeqRef.current.clear();
-            setAttachedFiles([]);
-          },
+          reset: composerDraft.resetSubmittedDraft,
         },
         attachments: {
-          intakeSequence: () => nextIntakeSeqRef.current,
+          intakeSequence: composerDraft.intakeSequence,
           stagedFiles: stagedFilesInIntakeOrder,
           images: imageAttachments,
           documents: fileAttachments,
@@ -1241,8 +1206,8 @@ export default function PromptInput({
     visibleTargetKeyRef,
     beginSave: () => {
       if (submittingRef.current) throw new Error('A prompt is already being saved or sent.');
-      const revision = composerRevisionRef.current;
-      const intakeCutoff = nextIntakeSeqRef.current;
+      const revision = composerDraft.revision();
+      const intakeCutoff = composerDraft.intakeSequence();
       const attachedPaths = stagedFilesInIntakeOrder();
       submittingRef.current = true;
       return {
@@ -1266,7 +1231,7 @@ export default function PromptInput({
         },
         resetIfUntouched: () => {
           resetComposerAfterSubmit({
-            draftUntouched: composerRevisionRef.current === revision,
+            draftUntouched: composerDraft.revision() === revision,
             clearImages: () => {
               imageAttachments.clearReady(intakeCutoff);
               fileAttachments.clearReady(intakeCutoff);
@@ -1274,11 +1239,8 @@ export default function PromptInput({
               setViewerPath(null);
             },
             resetDraft: () => {
-              setInput('');
+              composerDraft.resetSubmittedDraft();
               setHistoryIndex(null);
-              clearDraftSelections();
-              attachedFileSeqRef.current.clear();
-              setAttachedFiles([]);
             },
           });
         },
@@ -1305,14 +1267,11 @@ export default function PromptInput({
     // The queued prompt carries its own files; drop anything pasted after it
     // was queued so it doesn't ride along on the edited prompt, and delete
     // those temp files — no prompt ever referenced them.
-    imageAttachments.clearAndDiscard();
-    fileAttachments.clearAndDiscard();
+    composerDraft.clearAndDiscardAttachments();
     setInput(p.text);
     // Its own attachments come back as chips: images among them render as
     // thumbnails again, so the restored draft looks like the one that was queued.
-    attachedFileSeqRef.current.clear();
-    for (const path of p.files) attachedFileSeqRef.current.set(path, takeIntakeSeq());
-    setAttachedFiles(p.files);
+    replaceAttachedPaths(p.files);
     // Rows come back by identity, so an app or plugin chip returns too and two
     // skills that share a name are not confused. A prompt queued before rows
     // carried one falls back to its skill names.
@@ -1336,13 +1295,7 @@ export default function PromptInput({
   const appendPromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
     setInput((current) => (current.trim() ? `${current}\n\n${p.text}` : p.text));
-    for (const path of p.files)
-      if (!attachedFileSeqRef.current.has(path))
-        attachedFileSeqRef.current.set(path, takeIntakeSeq());
-    setAttachedFiles((current) => [
-      ...current,
-      ...p.files.filter((path) => !current.includes(path)),
-    ]);
+    appendAttachedPaths(p.files);
     // Without saved rows, a returned prompt's skills and catalog mentions still
     // bring their chips back, a mention by its full identity.
     const rowKeys = new Set(p.rowKeys);

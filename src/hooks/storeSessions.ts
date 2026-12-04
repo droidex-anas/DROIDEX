@@ -4,7 +4,7 @@ import { chatsOnScreen, isChatInView, newDraft, withoutChats } from '../features
 import { withoutVoiceSession } from '../features/voice/voiceSessions';
 import { isChatHidden } from '../lib/chatMetadata';
 import { isRemoteClient } from '../lib/desktop';
-import { sessionIsLive } from '../lib/sessions';
+import { localSessionsAwaitingCatalog, sessionIsLive } from '../lib/sessions';
 import {
   enforceInactiveTranscriptCache,
   withInactiveTranscriptVisit,
@@ -13,6 +13,7 @@ import { pruneRemovedSessionState } from '../lib/transcriptStoreMemory';
 import { invalidateSelectedChildOpening, releaseInactiveSelectedChild } from './storeChildSession';
 import { closeLiveChat, withTilesSeen } from './storeSessionNavigation';
 import { reduceSessionCreated, reduceSessionForked } from './storeSessionArrivals';
+import { withoutChatComposerDrafts } from './storeComposerDrafts';
 import type { Action, AppState } from './useStore';
 
 type SessionsAction = Extract<
@@ -147,9 +148,18 @@ function reduceSessionList(
   reducer: (state: AppState, action: Action) => AppState,
 ): AppState {
   const incoming = new Set(action.sessions.map((m) => m.appSessionId));
-  // The catalog retains admitted owned chats with unavailable transcripts.
-  // Only an omitted catalog record can prune a confirmed row; locally
-  // added rows survive until their first catalog listing.
+  incoming.forEach((id) => localSessionsAwaitingCatalog.delete(id));
+  // A complete catalog is the draft-pruning authority, not the sidebar's scoped
+  // list owner. Locally created chats survive catalogs that raced their create.
+  if (action.catalogComplete) {
+    return {
+      ...state,
+      composerDrafts: withoutChatComposerDrafts(
+        state.composerDrafts,
+        (id) => !incoming.has(id) && !localSessionsAwaitingCatalog.has(id),
+      ),
+    };
+  }
   const confirmed = new Set(state.listConfirmedSessionIds);
   const isConfirmedGone = (id: string) => confirmed.has(id) && !incoming.has(id);
   const map: Record<string, SessionSummary> = {};

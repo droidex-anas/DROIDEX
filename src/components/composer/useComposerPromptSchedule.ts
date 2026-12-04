@@ -24,7 +24,8 @@ export function useComposerPromptSchedule({
   const scheduleGeneration = useRef(0);
 
   useEffect(() => {
-    // Switching abandons the schedule; the generation stops an in-flight save resetting the new draft.
+    // Switching abandons the schedule before it reaches the backend. A save already
+    // acknowledged there still consumes only the original keyed draft transaction.
     setScheduleTarget(null);
     return () => {
       scheduleGeneration.current += 1;
@@ -58,7 +59,7 @@ export function useComposerPromptSchedule({
           defaults: schedules.defaultAutomationDraft(null, null, null),
         }),
       );
-      if (stillTargeted()) transaction.resetIfUntouched();
+      transaction.resetIfUntouched();
       toast.success('Prompt scheduled.');
     } finally {
       transaction.settle();

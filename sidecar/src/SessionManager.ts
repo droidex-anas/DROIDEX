@@ -868,8 +868,13 @@ export class SessionManager {
         this.childHistoryWatch.fileWritten(providerSessionId);
       },
       listSummaries: (listOptions) => this.registry.listSummaries(listOptions),
-      emitList: ({ sessions, earlierSessionsByCwd }) => {
-        this.emit({ type: 'sessions.list', sessions, earlierSessionsByCwd });
+      emitList: ({ sessions, earlierSessionsByCwd, catalogComplete }) => {
+        this.emit({
+          type: 'sessions.list',
+          sessions,
+          earlierSessionsByCwd,
+          ...(catalogComplete === true ? { catalogComplete: true } : {}),
+        });
       },
     });
     this.missionControlPolicy = new MissionControlPolicy({
