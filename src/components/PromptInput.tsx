@@ -143,6 +143,10 @@ import { createProject } from '../features/projects/client';
 const ComposerEditor = lazy(() => import('./composer/ComposerEditor'));
 const loadSelectionMenu = () => import('./composer/SelectionMenu');
 const LazySelectionMenu = lazy(loadSelectionMenu);
+function preloadSelectionMenu() {
+  // Preload is speculative; the boundary owns a failure when the menu opens.
+  void loadSelectionMenu().catch(() => undefined);
+}
 const SchedulePromptPopover = lazy(() => import('../features/automations/SchedulePromptPopover'));
 const ScheduledPrompts = lazy(() => import('../features/automations/ScheduledPrompts'));
 // Usage shows only after /usage, a limit or a pace warning, so its slot is not
@@ -2105,7 +2109,7 @@ export default function PromptInput({
             style={fieldStyle}
             hidden={questionCoversField}
             onPointerDownCapture={(event) => {
-              if (event.button === 2) void loadSelectionMenu();
+              if (event.button === 2) preloadSelectionMenu();
             }}
           >
             <DraftSelections items={composerSelections} onWidthChange={setSelectionsIndent} />
@@ -2129,7 +2133,7 @@ export default function PromptInput({
                 onCaret={setCaret}
                 onKeyDown={handleKeyDown}
                 onContextMenu={(event) => {
-                  void loadSelectionMenu();
+                  preloadSelectionMenu();
                   draftEditing.openMenu(event);
                 }}
                 onPasteFiles={addComposerFiles}
