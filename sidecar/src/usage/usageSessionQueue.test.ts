@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { MAX_PENDING_USAGE_SESSION_IDS, UsageSessionQueue } from './usageSessionQueue.js';
+import { UsageSessionQueue } from './usageSessionQueue.js';
 
 class FakeUsageLedger {
   hasFailed = false;
+  failure: Error | null = null;
   readonly batches: string[][] = [];
 
   recordDroidexSessions(ids: readonly string[]): Promise<{ insertedSessions: number }> {
     this.batches.push([...ids]);
+    if (this.failure) return Promise.reject(this.failure);
     return Promise.resolve({ insertedSessions: ids.length });
   }
 }
@@ -36,18 +38,29 @@ test('a permanently failed ledger drops analytics ids instead of growing forever
   assert.deepEqual(usage.batches, [['later']]);
 });
 
-test('the analytics backlog is bounded by dropping its oldest ids', async () => {
+test('a large healthy backlog flushes instead of dropping its oldest ids', async () => {
   const usage = new FakeUsageLedger();
   const queue = new UsageSessionQueue(usage, () => undefined);
-  const ids = Array.from(
-    { length: MAX_PENDING_USAGE_SESSION_IDS + 1 },
-    (_value, index) => `session-${String(index)}`,
-  );
+  const ids = Array.from({ length: 10_001 }, (_value, index) => `session-${String(index)}`);
 
-  await queue.queue(ids, true);
+  await queue.queue(ids);
 
   const written = usage.batches.flat();
-  assert.equal(written.length, MAX_PENDING_USAGE_SESSION_IDS);
-  assert.equal(written.includes('session-0'), false);
-  assert.equal(written.at(-1), `session-${String(MAX_PENDING_USAGE_SESSION_IDS)}`);
+  assert.equal(written.length, ids.length);
+  assert.equal(written[0], 'session-0');
+  assert.equal(written.at(-1), 'session-10000');
+});
+
+test('a failed analytics write is logged without rejecting the flush caller', async () => {
+  const usage = new FakeUsageLedger();
+  const errors: unknown[] = [];
+  const queue = new UsageSessionQueue(usage, (error) => errors.push(error));
+  usage.failure = new Error('ledger write failed');
+
+  await queue.queue(['lost'], true);
+
+  assert.deepEqual(errors, [usage.failure]);
+  usage.failure = null;
+  await queue.queue(['later'], true);
+  assert.deepEqual(usage.batches.at(-1), ['later']);
 });

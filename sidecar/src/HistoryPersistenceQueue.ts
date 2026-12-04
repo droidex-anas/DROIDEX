@@ -153,7 +153,7 @@ export class HistoryPersistenceQueue {
     this.clearTimers();
     let firstError: Error | undefined;
     try {
-      if (this.hasWorkToFlush() || this.dirtyMarker?.recovery?.().hadUnflushedWork === true) {
+      if (this.needsCloseFlush() || this.dirtyMarker?.recovery?.().hadUnflushedWork === true) {
         await this.flush();
         this.dirtyMarker?.markClean();
         this.dirtyMarker?.settleClean?.();
@@ -267,7 +267,8 @@ export class HistoryPersistenceQueue {
     this.scheduleRetry();
   }
 
-  private hasWorkToFlush(): boolean {
+  // Committed rows still need a durability barrier before the marker can clear.
+  private needsCloseFlush(): boolean {
     return (
       this.pending.rowCount > 0 ||
       this.inFlight !== null ||

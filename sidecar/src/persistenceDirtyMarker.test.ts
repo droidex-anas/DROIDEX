@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -56,4 +56,48 @@ test('a dirty transition cancels a pending clean before it can remove the live m
   clean();
 
   assert.equal(new PersistenceDirtyMarker(path, 8, () => false).recovery().durable, false);
+});
+
+test('a failed marker write stays undirty so the next dirty transition retries it', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dirty-marker-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = persistenceDirtyMarkerPath(dir);
+  const temporary = `${path}.7.tmp`;
+  mkdirSync(temporary);
+  const marker = new PersistenceDirtyMarker(path, 7, () => false);
+
+  assert.throws(() => marker.markDirty());
+  rmSync(temporary, { recursive: true });
+  marker.markDirty();
+
+  assert.equal(new PersistenceDirtyMarker(path, 8, () => false).recovery().durable, false);
+});
+
+test('a delayed clean removes only the marker generation this process wrote', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dirty-marker-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = persistenceDirtyMarkerPath(dir);
+  const timers = new Map<number, () => void>();
+  let nextTimer = 0;
+  const first = new PersistenceDirtyMarker(path, 7, () => false, {
+    schedule: (callback) => {
+      nextTimer += 1;
+      timers.set(nextTimer, callback);
+      return nextTimer as unknown as ReturnType<typeof setTimeout>;
+    },
+    cancel: (timer) => {
+      timers.delete(timer as unknown as number);
+    },
+  });
+
+  first.markDirty();
+  const firstGeneration = JSON.parse(readFileSync(path, 'utf8')) as { generation: string };
+  first.markClean();
+  new PersistenceDirtyMarker(path, 7, () => false).markDirty();
+  const replacement = JSON.parse(readFileSync(path, 'utf8')) as { generation: string };
+  assert.notEqual(replacement.generation, firstGeneration.generation);
+  timers.get(1)?.();
+
+  const current = JSON.parse(readFileSync(path, 'utf8')) as { generation: string };
+  assert.equal(current.generation, replacement.generation);
 });

@@ -212,9 +212,16 @@ export function startBridgeServer(options: {
     if (pageId) voiceOwners.connected(pageId, ws);
     let inside = false;
     let earlyBytes = 0;
+    // Validation is the slow part of dispatch. Chain it per socket so a
+    // canvas-bearing command cannot slip behind the interrupt sent after it;
+    // command completion stays concurrent because a turn may run for minutes.
+    let commandTail: Promise<void> = Promise.resolve();
+    const enqueueMessage = (raw: RawData) => {
+      commandTail = commandTail.then(() => handleMessage(ws, raw, pageId));
+    };
     ws.on('message', (raw) => {
       if (inside) {
-        void handleMessage(ws, raw, pageId);
+        enqueueMessage(raw);
         return;
       }
       if (!early) return;
@@ -235,7 +242,7 @@ export function startBridgeServer(options: {
     const waiting = early;
     early = null;
     inside = true;
-    for (const raw of waiting) void handleMessage(ws, raw, pageId);
+    for (const raw of waiting) enqueueMessage(raw);
   }
 
   async function resumeClient(ws: WebSocket, url: URL): Promise<boolean> {
@@ -333,6 +340,9 @@ export function startBridgeServer(options: {
   }
 
   async function handleMessage(ws: WebSocket, raw: RawData, pageId: string | null): Promise<void> {
+    const reportFailure = (error: unknown) => {
+      sendDirectWire(ws, { type: 'error', ...commandFailure(error) });
+    };
     let parsed: unknown;
     try {
       parsed = JSON.parse(messageText(raw));
@@ -348,10 +358,10 @@ export function startBridgeServer(options: {
           throw new Error('Child history observation is unavailable.');
         options.onChildHistoryWatch(ws, command);
       } else if (command.type === 'voice.start' || command.type === 'voice.stop')
-        await runVoiceCommand(command, pageId);
-      else await options.onCommand(command, pageId);
-    } catch (err) {
-      sendDirectWire(ws, { type: 'error', ...commandFailure(err) });
+        void runVoiceCommand(command, pageId).catch(reportFailure);
+      else void options.onCommand(command, pageId).catch(reportFailure);
+    } catch (error) {
+      reportFailure(error);
     }
   }
 

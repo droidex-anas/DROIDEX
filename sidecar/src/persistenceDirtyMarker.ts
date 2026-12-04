@@ -7,6 +7,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 
 import type { PersistenceRecovery } from '@droidex/protocol';
@@ -31,6 +32,7 @@ export class PersistenceDirtyMarker {
   private previous: PersistenceRecovery;
   private cleanTimer: ReturnType<typeof setTimeout> | null = null;
   private markerOwned = false;
+  private markerGeneration: string | null = null;
   private readonly cleanDelayMs: number;
   private readonly schedule: NonNullable<CleanTimerOptions['schedule']>;
   private readonly cancel: NonNullable<CleanTimerOptions['cancel']>;
@@ -62,11 +64,14 @@ export class PersistenceDirtyMarker {
 
   markDirty(): void {
     if (this.dirty) return;
-    this.dirty = true;
     this.cancelCleanTimer();
-    if (this.markerOwned) return;
-    writeMarker(this.filePath, this.processId);
-    this.markerOwned = true;
+    if (!this.markerOwned) {
+      const generation = randomUUID();
+      writeMarker(this.filePath, this.processId, generation);
+      this.markerOwned = true;
+      this.markerGeneration = generation;
+    }
+    this.dirty = true;
   }
 
   markClean(): void {
@@ -75,19 +80,22 @@ export class PersistenceDirtyMarker {
     this.cancelCleanTimer();
     this.cleanTimer = this.schedule(() => {
       this.cleanTimer = null;
-      if (!this.dirty) {
-        removeMarker(this.filePath);
-        this.markerOwned = false;
-      }
+      if (!this.dirty) this.removeOwnedMarker();
     }, this.cleanDelayMs);
   }
 
   settleClean(): void {
     this.cancelCleanTimer();
-    if (!this.dirty) {
+    if (!this.dirty) this.removeOwnedMarker();
+  }
+
+  private removeOwnedMarker(): void {
+    if (!this.markerOwned) return;
+    const current = readMarker(this.filePath);
+    if (current?.processId === this.processId && current.generation === this.markerGeneration)
       removeMarker(this.filePath);
-      this.markerOwned = false;
-    }
+    this.markerOwned = false;
+    this.markerGeneration = null;
   }
 
   private cancelCleanTimer(): void {
@@ -122,7 +130,9 @@ function readPreviousUnflushedWork(
   };
 }
 
-function readMarker(filePath: string): { processId: number; writtenAtMs: number } | null {
+function readMarker(
+  filePath: string,
+): { processId: number; writtenAtMs: number; generation?: string } | null {
   if (!existsSync(filePath)) return null;
   try {
     const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
@@ -131,16 +141,21 @@ function readMarker(filePath: string): { processId: number; writtenAtMs: number 
     if (typeof processId !== 'number' || !Number.isSafeInteger(processId) || processId <= 0) {
       return null;
     }
-    return { processId, writtenAtMs: statSync(filePath).mtimeMs };
+    const generation = 'generation' in parsed ? parsed.generation : undefined;
+    return {
+      processId,
+      writtenAtMs: statSync(filePath).mtimeMs,
+      ...(typeof generation === 'string' ? { generation } : {}),
+    };
   } catch {
     return { processId: 0, writtenAtMs: 0 };
   }
 }
 
-function writeMarker(filePath: string, processId: number): void {
+function writeMarker(filePath: string, processId: number, generation: string): void {
   mkdirSync(dirname(filePath), { recursive: true });
   const temporary = `${filePath}.${String(processId)}.tmp`;
-  writeFileSync(temporary, JSON.stringify({ processId }));
+  writeFileSync(temporary, JSON.stringify({ processId, generation }));
   renameSync(temporary, filePath);
 }
 

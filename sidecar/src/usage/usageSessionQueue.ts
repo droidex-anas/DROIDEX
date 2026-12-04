@@ -1,16 +1,15 @@
 import type { UsageWorkerClient } from './UsageWorkerClient.js';
 
 const BATCH_SIZE = 1_000;
-export const MAX_PENDING_USAGE_SESSION_IDS = 10_000;
+const FLUSH_THRESHOLD = 10_000;
 
 type UsageSessionRecorder = Pick<UsageWorkerClient, 'recordDroidexSessions' | 'hasFailed'>;
 
-/** Best-effort analytics session ids: idle-cheap before first use, bounded if the ledger dies. */
+/** Best-effort analytics session ids: idle-cheap before first use, flushed once the backlog is large. */
 export class UsageSessionQueue {
   private readonly pending = new Set<string>();
   private tail: Promise<void> = Promise.resolve();
   private flushRequested = false;
-  private overflowReported = false;
 
   constructor(
     private readonly usage: UsageSessionRecorder,
@@ -23,7 +22,7 @@ export class UsageSessionQueue {
       return Promise.resolve();
     }
     for (const id of ids) this.add(id);
-    this.flushRequested ||= flush;
+    this.flushRequested ||= flush || this.pending.size >= FLUSH_THRESHOLD;
     if (!this.flushRequested) return Promise.resolve();
     const operation = this.tail
       .catch(() => undefined)
@@ -43,23 +42,15 @@ export class UsageSessionQueue {
         }
       });
     this.tail = operation.catch(() => undefined);
-    void operation.catch((error: unknown) => {
-      if (this.usage.hasFailed) this.pending.clear();
+    return operation.catch((error: unknown) => {
+      // Analytics are best-effort: a failed write drops that backlog rather
+      // than rejecting the profile read or letting a dead ledger grow it.
+      this.pending.clear();
       this.onError(error);
     });
-    return operation;
   }
 
   private add(id: string): void {
-    if (this.pending.has(id)) return;
-    if (this.pending.size >= MAX_PENDING_USAGE_SESSION_IDS) {
-      const oldest = this.pending.values().next().value;
-      if (oldest !== undefined) this.pending.delete(oldest);
-      if (!this.overflowReported) {
-        this.overflowReported = true;
-        console.error('DROIDEX session ledger backlog is full; dropping oldest analytics ids.');
-      }
-    }
     this.pending.add(id);
   }
 }

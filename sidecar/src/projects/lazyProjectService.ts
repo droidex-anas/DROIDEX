@@ -28,7 +28,10 @@ export class LazyProjectService {
     if (!this.readyPromise) {
       const opening = this.options.open().then((service) => {
         this.service = service;
-        if (this.options.isShuttingDown()) service.close();
+        if (this.options.isShuttingDown()) {
+          service.close();
+          return service;
+        }
         this.wireHistory(service);
         return service;
       });

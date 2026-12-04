@@ -57,3 +57,35 @@ test('a failed project open clears its cached promise so the next demand retries
   assert.equal(await loader.load(), h.projects);
   assert.equal(attempts, 2);
 });
+
+test('a service opened during shutdown closes before history delivery is wired', async (t) => {
+  const h = await harness(t, [], false);
+  const history = deferred();
+  let shuttingDown = false;
+  let historyReadyCalls = 0;
+  const historyReady = h.projects.historyReady.bind(h.projects);
+  h.projects.historyReady = () => {
+    historyReadyCalls += 1;
+    historyReady();
+  };
+  const loader = new LazyProjectService({
+    open: async () => {
+      shuttingDown = true;
+      return h.projects;
+    },
+    onOpenError: (error) => {
+      throw error;
+    },
+    onHistoryError: (error) => {
+      throw error;
+    },
+    isShuttingDown: () => shuttingDown,
+  });
+  loader.startHistoryReady(history.promise);
+
+  await loader.load();
+  history.resolve();
+  await drain();
+
+  assert.equal(historyReadyCalls, 0);
+});

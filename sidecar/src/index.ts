@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CanvasBuilds } from './canvas/CanvasBuilds.js';
+import { CanvasStorageLoader, type CanvasStorage } from './canvas/canvasStorage.js';
 import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { createCanvasCommandHandler } from './canvas/canvasBridge.js';
 import { CanvasScopes } from './canvas/canvasScopes.js';
@@ -34,6 +34,10 @@ const CANVAS_ASSET_SECRET = requiredSecret('CANVAS_ASSET_SECRET');
 const CANVAS_EXPORT_TOKEN = process.env.CANVAS_EXPORT_TOKEN;
 const EXIT_ON_STDIN_CLOSE = process.env.BRIDGE_EXIT_ON_STDIN_CLOSE !== '0';
 
+let shuttingDown = false;
+const canvasScopes = new CanvasScopes();
+// eslint-disable-next-line prefer-const -- assigned once after the canvas boot closure exists.
+let manager: SessionManager;
 let automationManager: AutomationManager | null = null;
 const usage = new UsageWorkerClient({
   workerUrl: new URL(
@@ -78,6 +82,19 @@ const lazyProjects = new LazyProjectService({
     );
   },
   isShuttingDown: () => shuttingDown,
+});
+
+const canvasStorage = new CanvasStorageLoader({
+  directory: canvasDir(),
+  scopes: canvasScopes,
+  isChatKnown: (appSessionId) =>
+    manager.sessionSummary(appSessionId)?.appSessionId === appSessionId,
+  isShuttingDown: () => shuttingDown,
+});
+// A resumed canvas-attached chat must mint its first lease with that canvas.
+// Only persisted storage pays this boot cost; a canvas-free profile stays lazy.
+await canvasStorage.openPersisted().catch((error: unknown) => {
+  console.error('Canvas storage did not open during startup:', error);
 });
 
 const projectImages = createDesktopImageChannel();
@@ -128,17 +145,15 @@ const server = startBridgeServer({
 
 // Canvas leases live beside the workspace that checks them: the pane registers
 // one per mutation request, and each turn's lease is registered here.
-const canvasScopes = new CanvasScopes();
-let canvasWorkspace: CanvasWorkspace | undefined;
 const kitPreviews: Pick<KitPreviews, 'check'> = {
   check: (...args) => loadCanvasSubsystem().then(({ previews }) => previews.check(...args)),
 };
 const canvasTurns = new CanvasTurns(
   canvasScopes,
-  (appSessionId) => canvasWorkspace?.attachedCanvasId(appSessionId) ?? null,
+  (appSessionId) => canvasStorage.workspace?.attachedCanvasId(appSessionId) ?? null,
 );
 
-const manager = new SessionManager(
+manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
     projectSessions.observe(event);
@@ -246,10 +261,8 @@ function reportProjectError(error: unknown): void {
 
 type CanvasBridge = ReturnType<typeof createCanvasCommandHandler>;
 
-interface CanvasSubsystem {
-  builds: CanvasBuilds;
+interface CanvasSubsystem extends CanvasStorage {
   previews: KitPreviews;
-  workspaceReady: Promise<CanvasWorkspace>;
   bridge: CanvasBridge;
 }
 
@@ -258,43 +271,17 @@ let canvasSubsystem: Promise<CanvasSubsystem> | null = null;
 function loadCanvasSubsystem(): Promise<CanvasSubsystem> {
   if (!canvasSubsystem) {
     const opening = (async () => {
-      const [buildsModule, previewsModule, workspaceModule, bridgeModule, assetsModule] =
-        await Promise.all([
-          import('./canvas/CanvasBuilds.js'),
-          import('./canvas/kitPreviews.js'),
-          import('./canvas/CanvasWorkspace.js'),
-          import('./canvas/canvasBridge.js'),
-          import('./canvas/canvasAssets.js'),
-        ]);
-      // Builds are projected into every frame the workspace hands out, so the
-      // registry exists before the workspace that reads it.
-      const builds = new buildsModule.CanvasBuilds();
+      const [previewsModule, bridgeModule, assetsModule, storage] = await Promise.all([
+        import('./canvas/kitPreviews.js'),
+        import('./canvas/canvasBridge.js'),
+        import('./canvas/canvasAssets.js'),
+        canvasStorage.load(),
+      ]);
       const previews = new previewsModule.KitPreviews();
-      const workspaceReady = workspaceModule.CanvasWorkspace.open(canvasDir(), builds, {
-        isScopeActive: (scopeId) => canvasScopes.isScopeActive(scopeId),
-        bindScopeCanvas: (scopeId, canvasId) => {
-          canvasScopes.bindScopeCanvas(scopeId, canvasId);
-        },
-        isChatKnown: (appSessionId) =>
-          manager.sessionSummary(appSessionId)?.appSessionId === appSessionId,
-      }).then((workspace) => {
-        if (shuttingDown) void workspace.close();
-        // A turn's lease reads the chat's attachment from here; until Canvas storage
-        // opens, every chat reads as unattached.
-        canvasWorkspace = workspace;
-        return workspace;
-      });
-      void workspaceReady.catch((error: unknown) => {
-        server.broadcast({
-          type: 'error',
-          code: 'canvas.storage_failed',
-          message: `Canvas storage did not open, so no board is available until DROIDEX restarts: ${error instanceof Error ? error.message : String(error)}`,
-        });
-      });
       const bridge = bridgeModule.createCanvasCommandHandler(
-        workspaceReady,
+        storage.workspaceReady,
         canvasScopes,
-        builds,
+        storage.builds,
         previews,
         {
           secret: CANVAS_ASSET_SECRET,
@@ -305,11 +292,16 @@ function loadCanvasSubsystem(): Promise<CanvasSubsystem> {
         },
         (listener) => server.onPageGone(listener),
       );
-      return { builds, previews, workspaceReady, bridge };
+      return { ...storage, previews, bridge };
     })();
     canvasSubsystem = opening;
     void opening.catch((error: unknown) => {
       if (canvasSubsystem === opening) canvasSubsystem = null;
+      server.broadcast({
+        type: 'error',
+        code: 'canvas.storage_failed',
+        message: `Canvas storage did not open, so no board is available until DROIDEX restarts: ${error instanceof Error ? error.message : String(error)}`,
+      });
       console.error('Canvas subsystem failed to load:', error);
     });
   }
@@ -379,8 +371,6 @@ if (existsSync(join(droidexUserDataDir(), 'automations.json'))) {
   void loadAutomationManager().catch(() => undefined);
 }
 
-let shuttingDown = false;
-
 server.ready
   .then(() => {
     hotPathMetrics.enable();
@@ -431,14 +421,17 @@ async function shutdown(): Promise<void> {
         }
       },
       shutdownCanvas: async () => {
-        const subsystem = canvasSubsystem ? await canvasSubsystem : null;
-        if (!subsystem) return;
+        const subsystem = canvasSubsystem ? await canvasSubsystem.catch(() => null) : null;
+        if (!subsystem) {
+          await canvasStorage.closeOpen();
+          return;
+        }
         await shutdownCanvas(
           subsystem.builds,
           subsystem.previews,
           canvasScopes,
           subsystem.workspaceReady,
-          canvasWorkspace,
+          canvasStorage.workspace,
         );
       },
       shutdownUsage: async () => {
