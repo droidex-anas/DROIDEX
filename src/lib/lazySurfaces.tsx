@@ -13,7 +13,6 @@ export const LAZY_SURFACE_LOADERS = {
   commandPalette: () => import('../components/CommandPalette'),
   sidebarSearch: () => import('../components/SidebarSearch'),
   specWiki: () => import('../components/SpecWikiModal'),
-  selectionMenu: () => import('../components/composer/SelectionMenu'),
   onboarding: () => import('../components/onboarding/OnboardingWizard'),
   missionControl: () => import('../components/MissionControl'),
   pullRequests: async () => {
@@ -124,7 +123,6 @@ export const LazyPullRequestPane = lazy(LAZY_SURFACE_LOADERS.pullRequestPane);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
 export const LazyProjectsRoute = lazy(LAZY_SURFACE_LOADERS.projects);
 export const LazyReviewPanel = lazy(LAZY_SURFACE_LOADERS.review);
-export const LazySelectionMenu = lazy(LAZY_SURFACE_LOADERS.selectionMenu);
 
 // Declared once at module scope: Chromium caches a rejected dynamic-import URL
 // for the document's lifetime, so a recreated lazy component would replay the

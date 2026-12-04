@@ -117,8 +117,6 @@ import {
 import AutonomySelector from './AutonomySelector';
 import { Popover } from './ui/Popover';
 import { LazyBoundary } from './ui/LazyBoundary';
-import { preloadLazySurface } from '../lib/chunkPreloader';
-import { LazySelectionMenu } from '../lib/lazySurfaces';
 import { AUTONOMY_LABELS, missionStartAllowed } from '../lib/autonomy';
 import {
   buildVisibleChildSettingsTarget,
@@ -143,6 +141,8 @@ import { createProject } from '../features/projects/client';
 // The live-markdown editor is a heavy chunk of the bundle, so it loads on
 // first composer paint rather than blocking the app's initial JavaScript.
 const ComposerEditor = lazy(() => import('./composer/ComposerEditor'));
+const loadSelectionMenu = () => import('./composer/SelectionMenu');
+const LazySelectionMenu = lazy(loadSelectionMenu);
 const SchedulePromptPopover = lazy(() => import('../features/automations/SchedulePromptPopover'));
 const ScheduledPrompts = lazy(() => import('../features/automations/ScheduledPrompts'));
 // Usage shows only after /usage, a limit or a pace warning, so its slot is not
@@ -2105,7 +2105,7 @@ export default function PromptInput({
             style={fieldStyle}
             hidden={questionCoversField}
             onPointerDownCapture={(event) => {
-              if (event.button === 2) preloadLazySurface('selectionMenu');
+              if (event.button === 2) void loadSelectionMenu();
             }}
           >
             <DraftSelections items={composerSelections} onWidthChange={setSelectionsIndent} />
@@ -2129,7 +2129,7 @@ export default function PromptInput({
                 onCaret={setCaret}
                 onKeyDown={handleKeyDown}
                 onContextMenu={(event) => {
-                  preloadLazySurface('selectionMenu');
+                  void loadSelectionMenu();
                   draftEditing.openMenu(event);
                 }}
                 onPasteFiles={addComposerFiles}
