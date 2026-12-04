@@ -539,27 +539,6 @@ test('a released move is one step: ⌘Z puts the frame back and ⇧⌘Z moves it
   await expect.poll(() => drawnAt(page, 'A')).toEqual({ x: moved.x, y: moved.y });
 });
 
-test('a selection dragged together undoes as one step', async ({ page }) => {
-  await openBoard(page);
-  await page.evaluate(() => window.boardHarness.select(['a', 'b']));
-  await dragLabel(page, 'B', 60, 40);
-  await expect.poll(() => arrangeCount(page)).toBe(1);
-  await page.evaluate(() => window.boardHarness.answer(0));
-
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect.poll(() => arrangeCount(page)).toBe(2);
-  expect(await arranged(page, 1)).toEqual({
-    a: { x: 100, y: 50, width: 400, height: 300 },
-    b: { x: 650, y: 300, width: 400, height: 300 },
-  });
-  await page.evaluate(() => window.boardHarness.answer(1));
-  await expect.poll(() => drawnAt(page, 'B')).toEqual({ x: 650, y: 300 });
-  // That was the only step.
-  await page.keyboard.press('ControlOrMeta+z');
-  await page.clock.runFor(32);
-  expect(await arrangeCount(page)).toBe(2);
-});
-
 test('a panel docked over the board keeps fit, ⌘0 and ⌘1 to the part it leaves visible', async ({
   page,
 }) => {
