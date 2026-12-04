@@ -119,7 +119,12 @@ export class NativePreviewService {
     if (this.captures.has(udid)) return;
     const binary = canvasCaptureBinaryPath();
     if (!binary) return;
-    execFile('open', ['-a', 'Simulator'], () => undefined);
+    // Xcode 26 and earlier render devices in Simulator.app; Xcode 27 moved
+    // them into Device Hub, which a device URL opens on the right window.
+    execFile('open', ['-a', 'Simulator'], (error) => {
+      if (!error) return;
+      execFile('open', ['-a', 'DeviceHub', `devices:///manage/select?id=${udid}`], () => undefined);
+    });
     void (async () => {
       const device = (await listDevices()).find((entry) => entry.udid === udid);
       if (!device) return;

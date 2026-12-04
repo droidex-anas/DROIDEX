@@ -154,12 +154,13 @@ func log(_ message: String) {
 
 let socket = CaptureSocket(url: URL(string: "ws://127.0.0.1:\(args.port)/capture/\(args.udid)")!)
 var stream: SCStream?
+var grabbers: [Grabber] = []
 
 func startCapture() async {
   do {
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
     let windows = content.windows.filter {
-      ($0.owningApplication?.applicationName ?? "") == "Simulator"
+      ["Simulator", "Device Hub", "DeviceHub"].contains($0.owningApplication?.applicationName ?? "")
         && ($0.title ?? "").contains(args.deviceName)
         && $0.frame.width > 200
     }
@@ -175,7 +176,10 @@ func startCapture() async {
     config.height = Int(window.frame.height)
     config.minimumFrameInterval = CMTime(value: 1, timescale: 10)
     config.showsCursor = false
+    // The grabber must outlive startCapture: as a local it was released when
+    // the function returned, and the stream quietly stopped delivering frames.
     let grabber = Grabber(socket: socket, pointsWide: args.pointsWide, pointsHigh: args.pointsHigh)
+    grabbers.append(grabber)
     let capture = SCStream(filter: filter, configuration: config, delegate: nil)
     try capture.addStreamOutput(grabber, type: .screen, sampleHandlerQueue: DispatchQueue(label: "capture"))
     try await capture.startCapture()
