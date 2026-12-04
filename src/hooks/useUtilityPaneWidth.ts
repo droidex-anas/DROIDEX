@@ -19,6 +19,10 @@ export function useUtilityPaneWidth(
     wide: initialUtilityPaneWidth('wide'),
     narrow: initialUtilityPaneWidth('narrow'),
   }));
+  const [customized, setCustomized] = useState(() => ({
+    wide: storedUtilityPaneWidth('wide') !== null,
+    narrow: storedUtilityPaneWidth('narrow') !== null,
+  }));
   const [contentRowWidth, setContentRowWidth] = useState(0);
 
   useEffect(() => {
@@ -28,8 +32,10 @@ export function useUtilityPaneWidth(
       const available = Math.round(node.getBoundingClientRect().width);
       setContentRowWidth(available);
       setWidths((current) => {
-        const wide = clampUtilityPane('wide', current.wide, available);
-        const narrow = clampUtilityPane('narrow', current.narrow, available);
+        const wide = customized.wide ? current.wide : defaultUtilityPaneWidth('wide', available);
+        const narrow = customized.narrow
+          ? current.narrow
+          : defaultUtilityPaneWidth('narrow', available);
         return wide === current.wide && narrow === current.narrow ? current : { wide, narrow };
       });
     };
@@ -39,10 +45,11 @@ export function useUtilityPaneWidth(
     return () => {
       observer.disconnect();
     };
-  }, [contentRowRef]);
+  }, [contentRowRef, customized.wide, customized.narrow]);
 
   const setWidth = useCallback(
     (nextWidth: number) => {
+      setCustomized((current) => (current[size] ? current : { ...current, [size]: true }));
       setWidths((current) => ({ ...current, [size]: nextWidth }));
     },
     [size],
@@ -50,7 +57,7 @@ export function useUtilityPaneWidth(
 
   const persistWidth = useCallback(
     (nextWidth: number) => {
-      const next = clampUtilityPane(size, nextWidth, contentRowWidth || undefined);
+      const next = clampUtilityPane(size, nextWidth);
       setWidth(next);
       try {
         localStorage.setItem(SIZES[size].storageKey, String(next));
@@ -58,11 +65,13 @@ export function useUtilityPaneWidth(
         /* ignore */
       }
     },
-    [size, contentRowWidth, setWidth],
+    [size, setWidth],
   );
 
   return {
-    width: widths[size],
+    // `widths` is the desired width. Clamp only the rendered width, so
+    // shrinking the window does not erase it when the window grows again.
+    width: clampUtilityPane(size, widths[size], contentRowWidth || undefined),
     minWidth: SIZES[size].min,
     maxWidth: utilityPaneMaxWidth(size, contentRowWidth || undefined),
     contentRowWidth,
@@ -72,18 +81,31 @@ export function useUtilityPaneWidth(
 }
 
 function initialUtilityPaneWidth(size: UtilityPaneSize): number {
-  const { initial, storageKey } = SIZES[size];
-  if (typeof window === 'undefined') return initial;
+  const stored = storedUtilityPaneWidth(size);
+  if (stored !== null) return clampUtilityPane(size, stored);
+  return defaultUtilityPaneWidth(size);
+}
+
+function storedUtilityPaneWidth(size: UtilityPaneSize): number | null {
+  if (typeof window === 'undefined') return null;
   try {
     const stored = Number(
-      localStorage.getItem(storageKey) ??
+      localStorage.getItem(SIZES[size].storageKey) ??
         (size === 'wide' ? localStorage.getItem('droid-browser-pane-width') : null),
     );
-    if (Number.isFinite(stored) && stored > 0) return clampUtilityPane(size, stored);
+    return Number.isFinite(stored) && stored > 0 ? stored : null;
   } catch {
-    /* ignore */
+    return null;
   }
-  return clampUtilityPane(size, Math.min(initial, Math.round(window.innerWidth * 0.42)));
+}
+
+function defaultUtilityPaneWidth(size: UtilityPaneSize, availableWidth?: number): number {
+  if (typeof window === 'undefined') return SIZES[size].initial;
+  const available = availableWidth ?? window.innerWidth;
+  // A working pane shares the row proportionally. The narrow plan reader keeps
+  // its smaller initial width; both still clamp to the room actually available.
+  const proportional = size === 'wide' ? Math.round(available * 0.42) : SIZES[size].initial;
+  return clampUtilityPane(size, proportional);
 }
 
 function utilityPaneMaxWidth(size: UtilityPaneSize, availableWidth?: number): number {

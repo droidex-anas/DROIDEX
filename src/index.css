@@ -84,6 +84,21 @@
   margin-inline: auto;
 }
 
+/* Management pages use more of a wide window without becoming full-bleed. */
+.projects-content {
+  width: min(100% - 48px, clamp(640px, 62vw, 1120px));
+  margin-inline: auto;
+}
+.automations-content {
+  width: min(100% - 48px, clamp(640px, 68vw, 1280px));
+  margin-inline: auto;
+}
+
+/* The new-chat control column can grow modestly once the window is wide. */
+.home-control-column {
+  width: min(100%, clamp(716px, 42vw, 960px));
+}
+
 @layer base {
   /* The Default dark theme exactly as applyTheme writes it (deriveThemeTokens),
      so the frame before the bundle runs paints the same tokens. */

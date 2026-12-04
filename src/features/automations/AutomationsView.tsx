@@ -245,7 +245,7 @@ export function AutomationsView({
             controls that sit in this strip when the sidebar is collapsed. */}
         <div data-electron-drag-region className="h-9 shrink-0" />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-5xl px-8 pb-16 pt-3">
+          <div className="automations-content px-8 pb-16 pt-3">
             <div className="flex items-start justify-between gap-6">
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5">
