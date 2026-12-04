@@ -9,6 +9,12 @@ import {
   workingDirectoryDuringDiscovery,
 } from './sessionWorkingDirectory';
 import { textEvent } from '../test/textEvent';
+import {
+  asChunkedSequence,
+  insertChunkedSequence,
+  replaceChunkedSequenceAt,
+  replaceChunkedSequenceSuffix,
+} from './chunkedSequence';
 
 const main = '/Users/test/droid-control';
 const linked = '/Users/test/droid-control-review';
@@ -185,4 +191,37 @@ test('retains a migrated worktree until its discovery snapshot loads', () => {
   assert.equal(workingDirectoryDuringDiscovery(main, linked, false, [], main), linked);
   assert.equal(workingDirectoryDuringDiscovery(main, linked, true, [], main), linked);
   assert.equal(workingDirectoryDuringDiscovery(main, linked, true, worktrees, linked), linked);
+});
+
+test('cached inference stays exact across append, correction, prepend, reset, and worktree changes', () => {
+  const filler = Array.from({ length: 140 }, (_, index) =>
+    tool(String(index + 10), 'read_file', { path: 'README.md' }),
+  );
+  const relativeEdit = writeFile('200', 'src/app.ts');
+  const base = asChunkedSequence([
+    tool('1', 'exec_command', { cwd: main, cmd: 'git status' }),
+    ...filler,
+  ]);
+  assert.equal(sessionWorkingDirectory(main, base, worktrees), main);
+
+  const appended = replaceChunkedSequenceSuffix(base, base.length, [relativeEdit]);
+  assert.equal(sessionWorkingDirectory(main, appended, worktrees), main);
+
+  const corrected = replaceChunkedSequenceAt(
+    appended,
+    0,
+    tool('1', 'exec_command', { cwd: linked, cmd: 'git status' }),
+  );
+  assert.equal(sessionWorkingDirectory(main, corrected, worktrees), linked);
+
+  const reset = asChunkedSequence([relativeEdit]);
+  assert.equal(sessionWorkingDirectory(main, reset, worktrees), main);
+
+  const prepended = insertChunkedSequence(reset, 0, [
+    tool('2', 'exec_command', { cwd: linked, cmd: 'git status' }),
+  ]);
+  assert.equal(sessionWorkingDirectory(main, prepended, worktrees), linked);
+
+  assert.equal(sessionWorkingDirectory(main, prepended, [worktrees[0]]), main);
+  assert.equal(sessionWorkingDirectory(main, prepended, worktrees), linked);
 });

@@ -140,3 +140,19 @@ test('working-directory evidence follows tool corrections, prepends and resets f
     assert.deepEqual(select(state), []);
   }
 });
+
+test('concurrent working-directory selectors share one filtered transcript projection', () => {
+  const toolEvent: TranscriptEvent = {
+    id: 'tool-1',
+    appSessionId: 's1',
+    sourceSessionId: 's1',
+    role: 'primary',
+    ts: 1_000,
+    kind: 'tool_call',
+    toolName: 'Create',
+  };
+  const state = { transcripts: { s1: [toolEvent] }, transcriptMutations: {} };
+  const first = createWorkingDirectoryTranscriptSelector('s1');
+  const second = createWorkingDirectoryTranscriptSelector('s1');
+  assert.equal(first(state), second(state));
+});

@@ -13,7 +13,7 @@ import {
   findConversationRowIndex,
   isConversationAtLatest,
   shouldAdjustConversationRowOnSizeChange,
-  syncMeasureConversationList,
+  measureConversationRow,
   shouldAnimateFeedRow,
 } from './conversationListState';
 import { feedRowId } from '../hooks/conversationViewportAnchor';
@@ -64,57 +64,35 @@ test('size-change compensation is off while the user is scrolling', () => {
   assert.equal(shouldAdjustConversationRowOnSizeChange(growingInView, 24, idleMeasured), false);
 });
 
-test('streamed commits read only changed or newly mounted row heights', () => {
-  const items = history(3);
-  const reads: number[] = [];
-  const rows = items.map((_, index) => ({
-    dataset: { index: String(index) },
+test('row measurement is owned by resize observer entries, never commit-time layout reads', () => {
+  let layoutReads = 0;
+  const element = {
+    getAttribute: () => '12',
     get offsetHeight() {
-      reads.push(index);
-      return 40;
+      layoutReads += 1;
+      return 41;
     },
-    nextElementSibling: null as unknown,
-  }));
-  rows.forEach((row, index) => {
-    row.nextElementSibling = rows[index + 1] ?? null;
-  });
-  const list = { firstElementChild: rows[0] } as unknown as HTMLElement;
-  const changedRows = { items, measured: new WeakMap<Element, FeedItem>() };
-  const resize = () => {};
-  syncMeasureConversationList(list, resize, changedRows);
-  assert.deepEqual(reads.splice(0), [0, 1, 2]);
-  changedRows.items = [...items.slice(0, 2), messageItem('row-2')];
-  syncMeasureConversationList(list, resize, changedRows);
-  assert.deepEqual(reads.splice(0), [2]);
-  syncMeasureConversationList(list, resize, changedRows);
-  assert.deepEqual(reads, []);
+  } as unknown as Element;
+  const instance = {
+    indexFromElement: () => 12,
+    options: {
+      getItemKey: () => 'row-12',
+      estimateSize: () => 96,
+    },
+    itemSizeCache: new Map<string | number | bigint, number>(),
+  } as unknown as Virtualizer<HTMLElement, Element>;
 
-  // Scrolling a cached item back into view still measures its new DOM node.
-  const remounted = {
-    firstElementChild: {
-      dataset: { index: '0' },
-      get offsetHeight() {
-        reads.push(0);
-        return 40;
-      },
-      nextElementSibling: null,
-    },
-  } as unknown as HTMLElement;
-  syncMeasureConversationList(remounted, resize, changedRows);
-  assert.deepEqual(reads, [0]);
-});
+  assert.equal(measureConversationRow(element, undefined, instance), 96);
+  instance.itemSizeCache.set('row-12', 42);
+  assert.equal(measureConversationRow(element, undefined, instance), 42);
+  assert.equal(layoutReads, 0);
 
-test('row measure reads the index attribute and rounds layout height', () => {
-  const measured: Array<[number, number]> = [];
-  const list = {
-    firstElementChild: {
-      dataset: { index: '12' },
-      offsetHeight: 19.4,
-      nextElementSibling: { dataset: {}, offsetHeight: 40, nextElementSibling: null },
-    },
-  } as unknown as HTMLElement;
-  syncMeasureConversationList(list, (index, size) => measured.push([index, size]));
-  assert.deepEqual(measured, [[12, 19]]);
+  const entry = {
+    borderBoxSize: [{ blockSize: 57.4 }],
+    contentRect: { height: 57.4 },
+  } as unknown as ResizeObserverEntry;
+  assert.equal(measureConversationRow(element, entry, instance), 57);
+  assert.equal(layoutReads, 0);
 });
 
 test('scroll-to-row lookup remains accurate for prompt, tool, and turn identities', () => {

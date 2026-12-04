@@ -22,6 +22,7 @@ import {
   CONVERSATION_LIST_PIN_THRESHOLD_PX,
   estimatedListEndOffset,
   findConversationRowIndex,
+  measureConversationRow,
   nearestOverflowParent,
   shouldAdjustConversationRowOnSizeChange,
 } from './conversationListState';
@@ -179,6 +180,7 @@ export function ConversationList({
     overscan: CONVERSATION_LIST_OVERSCAN,
     gap: CONVERSATION_LIST_GAP_PX,
     getItemKey: getVirtualItemKey,
+    measureElement: measureConversationRow,
     scrollMargin,
     initialRect: CONVERSATION_LIST_INITIAL_RECT,
     initialOffset: initialScrollOffset ?? estimatedListEndOffset(items.length),
@@ -206,12 +208,7 @@ export function ConversationList({
   virtualizerInstanceRef.current = virtualizer;
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = shouldAdjustConversationRowOnSizeChange;
 
-  const syncScrollMargin = useConversationListLayout(
-    listElRef,
-    virtualizer,
-    items,
-    setScrollMargin,
-  );
+  const syncScrollMargin = useConversationListLayout(listElRef, virtualizer, setScrollMargin);
 
   const setListNode = useCallback(
     (node: HTMLDivElement | null) => {
