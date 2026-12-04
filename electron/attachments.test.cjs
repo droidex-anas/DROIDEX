@@ -1,257 +1,265 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fsp = require('node:fs/promises');
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
+const attachments = require('./attachments.cjs');
 
-const {
-  save,
-  saveFile,
-  discard,
-  sanitizeAttachmentName,
-  writeExclusive,
-  evictToBudget,
-  withSaveLock,
-  MAX_ATTACHMENT_BYTES,
-  MAX_DATA_URL_BASE64_CHARS,
-  EVICTION_GRACE_MS,
-} = require('./attachments.cjs');
-
-// 1x1 transparent PNG.
-const PNG_DATA_URL =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-
-async function tempDir() {
-  return fsp.mkdtemp(path.join(os.tmpdir(), 'attachments-test-'));
+function tempDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attachments-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return path.join(dir, 'store');
 }
 
-test('save writes the decoded bytes and returns a path inside the directory', async () => {
-  const dir = await tempDir();
-  const target = await save(dir, PNG_DATA_URL);
-  assert.equal(path.dirname(target), path.resolve(dir));
-  assert.match(path.basename(target), /^paste-\d+-[0-9a-f]{8}\.png$/);
-  const written = await fsp.readFile(target);
-  assert.deepEqual(written, Buffer.from(PNG_DATA_URL.split(',')[1], 'base64'));
-});
+function pngDataUrl(text) {
+  return `data:image/png;base64,${Buffer.from(text).toString('base64')}`;
+}
 
-test('save rejects payloads that are not supported image data URLs', async () => {
-  const dir = await tempDir();
-  await assert.rejects(() => save(dir, 'not-a-data-url'), /data URL/);
-  await assert.rejects(() => save(dir, 'data:text/html;base64,PGI+'), /Unsupported image type/);
-  await assert.rejects(() => save(dir, 'data:image/png;base64,'), /empty/);
-  // The composer paste filter accepts any image/* blob (e.g. SVG); at Original
-  // fidelity the bytes reach us unconverted, so the refusal must say why.
-  await assert.rejects(
-    () => save(dir, 'data:image/svg+xml;base64,PHN2Zy8+'),
-    /Unsupported image type: image\/svg\+xml \(supported: image\/png, image\/jpeg, image\/webp, image\/gif\)/,
-  );
-});
+function sha(text) {
+  return crypto.createHash('sha256').update(text).digest('hex');
+}
 
-test('save enforces the size cap, checking over-long payloads before decoding them', async () => {
-  const dir = await tempDir();
-  const big = `data:image/png;base64,${Buffer.alloc(MAX_ATTACHMENT_BYTES + 1).toString('base64')}`;
-  await assert.rejects(() => save(dir, big), /size limit/);
-  // '!' is not in the base64 alphabet, so decoding would yield an empty
-  // buffer; getting the size-limit error proves the check ran pre-decode.
-  const huge = `data:image/png;base64,${'!'.repeat(MAX_DATA_URL_BASE64_CHARS + 4)}`;
-  await assert.rejects(() => save(dir, huge), /size limit/);
-});
+function manifest(store) {
+  return JSON.parse(fs.readFileSync(path.join(store, 'attachments.json'), 'utf8'));
+}
 
-test('discard removes a saved attachment, ignores missing files, and refuses outside paths', async () => {
-  const dir = await tempDir();
-  const target = await save(dir, PNG_DATA_URL);
-  await discard(dir, target);
-  await assert.rejects(() => fsp.stat(target));
-  await assert.doesNotReject(() => discard(dir, target));
-  await assert.rejects(() => discard(dir, dir), /outside the attachments/);
-  await assert.rejects(() => discard(dir, path.join(dir, '..', 'other.png')), /outside/);
-  await assert.rejects(() => discard(dir, '/tmp/whatever.png'), /outside/);
-});
+function writeManifest(store, value) {
+  fs.mkdirSync(store, { recursive: true });
+  fs.writeFileSync(path.join(store, 'attachments.json'), JSON.stringify(value));
+}
 
-test(
-  'save and discard refuse a symlinked attachments root',
-  { skip: process.platform === 'win32' },
-  async () => {
-    const parent = await tempDir();
-    const realDir = path.join(parent, 'real');
-    await fsp.mkdir(realDir);
-    const link = path.join(parent, 'link');
-    await fsp.symlink(realDir, link, 'dir');
-    await assert.rejects(() => save(link, PNG_DATA_URL), /not a real directory/);
-    await assert.rejects(() => discard(link, path.join(link, 'x.png')), /not a real directory/);
-    // Nothing was written through the link.
-    assert.deepEqual(await fsp.readdir(realDir), []);
-  },
-);
-
-test(
-  'save creates a missing attachments root with owner-only permissions',
-  { skip: process.platform === 'win32' },
-  async () => {
-    const dir = path.join(await tempDir(), 'nested', 'attachments');
-    const target = await save(dir, PNG_DATA_URL);
-    assert.equal(path.dirname(target), dir);
-    const stats = await fsp.stat(dir);
-    assert.equal(stats.mode & 0o777, 0o700);
-  },
-);
-
-test('save sweeps stale attachments but keeps fresh ones', async () => {
-  const dir = await tempDir();
-  const stale = path.join(dir, 'paste-old.png');
-  const fresh = path.join(dir, 'paste-new.png');
-  await fsp.writeFile(stale, 'stale');
-  await fsp.writeFile(fresh, 'fresh');
-  const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
-  await fsp.utimes(stale, twoDaysAgo, twoDaysAgo);
-  await save(dir, PNG_DATA_URL);
-  await assert.rejects(() => fsp.stat(stale), /ENOENT/);
-  assert.equal(await fsp.readFile(fresh, 'utf8'), 'fresh');
-});
-
-// mtimeMs controls eviction order, so stagger it explicitly rather than
-// relying on write timing resolution.
-async function writeAged(dir, name, bytes, ageMs) {
-  const target = path.join(dir, name);
-  await fsp.writeFile(target, Buffer.alloc(bytes));
-  const mtime = new Date(Date.now() - ageMs);
-  await fsp.utimes(target, mtime, mtime);
+function writeObject(store, text, ext = 'png') {
+  const objects = path.join(store, 'objects');
+  fs.mkdirSync(objects, { recursive: true });
+  const target = path.join(objects, `${sha(text)}.${ext}`);
+  fs.writeFileSync(target, text);
   return target;
 }
 
-test('evictToBudget removes oldest files until the incoming file fits', async () => {
-  const dir = await tempDir();
-  // Ages beyond the eviction grace: only files too old to back an unsent
-  // prompt are eligible for eviction.
-  const oldest = await writeAged(dir, 'a.bin', 100, 3 * EVICTION_GRACE_MS);
-  const middle = await writeAged(dir, 'b.bin', 100, 2 * EVICTION_GRACE_MS);
-  const newest = await writeAged(dir, 'c.bin', 100, 1.5 * EVICTION_GRACE_MS);
-  // 300 stored + 150 incoming vs a 300 budget: two oldest must go (300→100).
-  assert.equal(await evictToBudget(dir, 150, 300), true);
-  await assert.rejects(() => fsp.stat(oldest), /ENOENT/);
-  await assert.rejects(() => fsp.stat(middle), /ENOENT/);
-  await assert.doesNotReject(() => fsp.stat(newest));
+function entry(overrides = {}) {
+  return {
+    state: 'draft',
+    refs: 1,
+    pins: 0,
+    mime: 'image/png',
+    createdAt: Date.now(),
+    lastReferencedAt: Date.now(),
+    ...overrides,
+  };
+}
+
+test('save writes content-addressed bytes once and duplicate drafts are reference counted', async (t) => {
+  const store = tempDir(t);
+  const first = await attachments.save(store, pngDataUrl('image-bytes'), 'owner');
+  const duplicate = await attachments.save(store, pngDataUrl('image-bytes'), 'owner');
+  assert.equal(first, duplicate);
+  assert.equal(path.basename(first), `${sha('image-bytes')}.png`);
+  assert.equal(path.dirname(first), path.join(store, 'objects'));
+  assert.equal(fs.readFileSync(first, 'utf8'), 'image-bytes');
+  assert.equal(fs.statSync(first).mode & 0o777 & 0o077, 0);
+
+  await attachments.discard(store, first, 'owner');
+  assert.ok(fs.existsSync(first), 'one discarded reference leaves the duplicate draft');
+  await attachments.discard(store, first, 'owner');
+  assert.ok(!fs.existsSync(first), 'the last draft reference removes the object');
 });
 
-test('evictToBudget preserves files young enough to back an unsent prompt', async () => {
-  const dir = await tempDir();
-  // A queued prompt references its images by path until the agent consumes
-  // the @-mention, so a file inside the grace window must survive eviction
-  // even when the directory is over budget.
-  const young = await writeAged(dir, 'young.bin', 100, 1000);
-  assert.equal(await evictToBudget(dir, 250, 300), false);
-  assert.equal((await fsp.stat(young)).size, 100);
-});
-
-test('save rejects instead of evicting attachments young enough to be in use', async () => {
-  const dir = await tempDir();
-  const young = await writeAged(dir, 'young.bin', 100, 1000);
-  // 100 stored + the incoming image vs a 100 budget: only a young file could
-  // make room, so the save must fail loudly rather than break a prompt.
-  await assert.rejects(() => save(dir, PNG_DATA_URL, { budgetBytes: 100 }), /full/);
-  assert.equal((await fsp.stat(young)).size, 100);
-});
-
-test('withSaveLock serializes tasks per directory and survives failures', async () => {
-  const dir = await tempDir();
-  const order = [];
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
+test('saveFile keeps safe metadata and rejects empty, malformed, and oversized payloads', async (t) => {
+  const store = tempDir(t);
+  const data = `data:application/pdf;base64,${Buffer.from('%PDF-test').toString('base64')}`;
+  const saved = await attachments.saveFile(
+    store,
+    { name: '../Q4 plan.pdf', dataUrl: data },
+    'owner',
+  );
+  assert.match(path.basename(saved), /^[0-9a-f]{64}\.pdf$/);
+  assert.deepEqual(await attachments.attachmentMetadata(store, saved), {
+    name: 'Q4 plan.pdf',
+    mime: 'application/pdf',
   });
-  const first = withSaveLock(dir, async () => {
-    order.push('first:start');
-    await gate;
-    order.push('first:end');
-  });
-  const second = withSaveLock(dir, async () => {
-    order.push('second');
-  });
-  const third = withSaveLock(dir, async () => {
-    throw new Error('boom');
-  });
-  const fourth = withSaveLock(dir, async () => {
-    order.push('fourth');
-  });
-  // Without serialization the later tasks would have run before the gate
-  // released; yield so any such interleaving would be recorded.
-  await new Promise((resolve) => setImmediate(resolve));
-  release();
-  await first;
-  await second;
-  await assert.rejects(() => third, /boom/);
-  await fourth;
-  assert.deepEqual(order, ['first:start', 'first:end', 'second', 'fourth']);
+  await assert.rejects(
+    () => attachments.save(store, 'data:image/svg+xml;base64,PHN2Zy8+', 'owner'),
+    /Unsupported image type/,
+  );
+  await assert.rejects(
+    () => attachments.saveFile(store, { name: 'x', dataUrl: 'not a data url' }, 'owner'),
+    /base64 data URL/,
+  );
+  await assert.rejects(
+    () => attachments.saveFile(store, { name: 'x', dataUrl: 'data:text/plain;base64,' }, 'owner'),
+    /empty/,
+  );
+  await assert.rejects(
+    () =>
+      attachments.saveFile(
+        store,
+        { name: 'x', dataUrl: `data:text/plain;base64,${'A'.repeat(56 * 1024 * 1024)}` },
+        'owner',
+      ),
+    /size limit/,
+    'the encoded size is rejected before decoding',
+  );
+  const oversized = Buffer.alloc(40 * 1024 * 1024 + 1, 65);
+  await assert.rejects(
+    () =>
+      attachments.saveFile(
+        store,
+        { name: 'x', dataUrl: `data:text/plain;base64,${oversized.toString('base64')}` },
+        'owner',
+      ),
+    /size limit/,
+    'the decoded size is rejected after decoding',
+  );
 });
 
-test('writeExclusive retries with a fresh name and never clobbers an existing file', async () => {
-  const dir = await tempDir();
-  const names = ['clash.png', 'clash.png', 'fresh.png'];
-  await fsp.writeFile(path.join(dir, 'clash.png'), 'occupied');
-  const target = await writeExclusive(dir, () => names.shift(), Buffer.from('payload'));
-  assert.equal(path.basename(target), 'fresh.png');
-  assert.equal(await fsp.readFile(target, 'utf8'), 'payload');
-  assert.equal(await fsp.readFile(path.join(dir, 'clash.png'), 'utf8'), 'occupied');
+test('sanitizeAttachmentName strips traversal and caps unicode display metadata', () => {
+  assert.equal(attachments.sanitizeAttachmentName('../../secrets.txt'), 'secrets.txt');
+  assert.equal(attachments.sanitizeAttachmentName('..'), null);
+  assert.equal(attachments.sanitizeAttachmentName('résumé final.pdf'), 'résumé final.pdf');
+  const long = attachments.sanitizeAttachmentName(`${''.repeat(120)}.txt`);
+  assert.ok(long !== null);
+  assert.ok(Buffer.byteLength(long, 'utf8') <= 200);
+  assert.ok([...long].length <= 120);
 });
 
-test(
-  'writeExclusive gives up on a taken name and never follows a pre-created symlink',
-  { skip: process.platform === 'win32' },
-  async () => {
-    const dir = await tempDir();
-    await fsp.writeFile(path.join(dir, 'victim.png'), 'victim');
-    await fsp.symlink(path.join(dir, 'victim.png'), path.join(dir, 'link.png'));
-    // Every attempt collides: the plain file and the symlink both stay untouched.
-    for (const name of ['victim.png', 'link.png']) {
-      await assert.rejects(
-        () => writeExclusive(dir, () => name, Buffer.from('x')),
-        (error) => error.code === 'EEXIST',
-      );
-    }
-    assert.equal(await fsp.readFile(path.join(dir, 'victim.png'), 'utf8'), 'victim');
-  },
-);
+test('commit pins sent history and release only removes an unsent prompt pin', async (t) => {
+  const store = tempDir(t);
+  const first = await attachments.save(store, pngDataUrl('sent-image'), 'owner');
+  const shared = await attachments.save(store, pngDataUrl('shared-image'), 'owner');
+  await attachments.commitAttachments(store, [first, shared], 'owner');
+  await attachments.commitAttachments(store, [shared], 'owner');
 
-test('saveFile writes the bytes under a readable original name', async () => {
-  const dir = await tempDir();
-  const pdf = `data:application/pdf;base64,${Buffer.from('%PDF-1.7 fake').toString('base64')}`;
-  const named = await saveFile(dir, { name: 'Adventure travel.docx', dataUrl: pdf });
-  assert.equal(path.dirname(named), path.resolve(dir));
-  assert.match(path.basename(named), /^file-\d+-[0-9a-f]{8}-Adventure travel\.docx$/);
-  assert.deepEqual(await fsp.readFile(named), Buffer.from('%PDF-1.7 fake'));
-
-  const unnamed = await saveFile(dir, { name: '', dataUrl: pdf });
-  assert.match(path.basename(unnamed), /^file-\d+-[0-9a-f]{8}-pasted-file\.pdf$/);
+  await attachments.discard(store, first, 'owner');
+  assert.ok(fs.existsSync(first), 'discard does not delete committed history');
+  await attachments.releaseAttachments(store, [first]);
+  assert.ok(!fs.existsSync(first), 'releasing the only unsent pin collects the object');
+  await attachments.releaseAttachments(store, [shared]);
+  assert.ok(fs.existsSync(shared), 'another prompt pin still owns the shared object');
 });
 
-test('sanitizeAttachmentName strips traversal and unusable characters', () => {
-  // Names come from the renderer, so anything with separators must collapse to
-  // a plain basename that cannot escape the attachments root.
-  assert.equal(sanitizeAttachmentName('../../etc/passwd'), 'passwd');
-  assert.equal(sanitizeAttachmentName('..\\..\\evil.pdf'), 'evil.pdf');
-  assert.equal(sanitizeAttachmentName('Q4 plan: final?.pdf'), 'Q4 plan- final-.pdf');
-  // Leading dots are stripped so a name cannot create a hidden file or a
-  // dot-segment; what remains is still a usable basename.
-  assert.equal(sanitizeAttachmentName('.hidden'), 'hidden');
-  assert.equal(sanitizeAttachmentName(''), null);
-  assert.equal(sanitizeAttachmentName('...'), null);
-  assert.equal(sanitizeAttachmentName(42), null);
+test('reconciliation never sweeps live draft references across composers', async (t) => {
+  const store = tempDir(t);
+  const draft = await attachments.save(store, pngDataUrl('active-draft'), 'tile-a');
+  const file = path.join(store, 'attachments.json');
+  const value = manifest(store);
+  value.objects[path.basename(draft)].lastReferencedAt = Date.now() - 60 * 60 * 1000;
+  fs.writeFileSync(file, JSON.stringify(value));
+
+  const result = await attachments.reconcileDraftAttachments(store, [], {
+    now: Date.now() + 60 * 60 * 1000,
+  });
+  assert.equal(result.deleted, 0);
+  assert.ok(fs.existsSync(draft), 'another mounted composer cannot sweep this live draft');
+  await attachments.releaseAttachmentOwner(store, 'tile-a');
+  assert.ok(!fs.existsSync(draft), 'owner teardown releases the uncommitted draft');
 });
 
-test('sanitizeAttachmentName caps characters and UTF-8 bytes without losing the extension', () => {
-  for (const name of [`${'a'.repeat(200)}.pdf`, `${'a'.repeat(20_000)}.pdf`]) {
-    const cleaned = sanitizeAttachmentName(name);
-    assert.equal(cleaned.length, 120);
-    assert.ok(cleaned.endsWith('.pdf'));
-  }
+test('reconciliation retains restored draft paths and collects only stale unretained entries', async (t) => {
+  const store = tempDir(t);
+  const retained = writeObject(store, 'retained');
+  const young = writeObject(store, 'young');
+  const old = writeObject(store, 'old');
+  const now = Date.now();
+  writeManifest(store, {
+    version: 1,
+    objects: {
+      [path.basename(retained)]: entry({ lastReferencedAt: now - 60 * 60 * 1000 }),
+      [path.basename(young)]: entry({ lastReferencedAt: now }),
+      [path.basename(old)]: entry({ lastReferencedAt: now - 60 * 60 * 1000 }),
+    },
+  });
 
-  const nonAscii = sanitizeAttachmentName(`${'测'.repeat(120)}.pdf`);
-  assert.ok(nonAscii.endsWith('.pdf'));
-  assert.ok(nonAscii.length <= 120);
-  assert.ok(Buffer.byteLength(nonAscii, 'utf8') <= 200);
+  await attachments.reconcileDraftAttachments(store, [retained], { now });
+  assert.ok(fs.existsSync(retained), 'a restored draft path is retained regardless of age');
+  assert.ok(fs.existsSync(young), 'a young uncommitted object stays inside its grace window');
+  assert.ok(!fs.existsSync(old), 'an unretained stale draft is collected');
+});
 
-  // An over-long extension is bounded instead of expanding the name.
-  const longExtension = sanitizeAttachmentName(`a.${'x'.repeat(200)}`);
-  assert.ok(longExtension.length <= 120);
-  assert.ok(Buffer.byteLength(longExtension, 'utf8') <= 200);
+test('a missing manifest recovers hash-valid objects as sent instead of sweeping them', async (t) => {
+  const store = tempDir(t);
+  const sent = writeObject(store, 'committed-history');
+  const future = Date.now() + 60 * 60 * 1000;
+  const result = await attachments.reconcileDraftAttachments(store, [], { now: future });
+  assert.equal(result.deleted, 0);
+  assert.ok(fs.existsSync(sent));
+  assert.equal(manifest(store).objects[path.basename(sent)].state, 'sent');
+});
+
+test('corrupt lifecycle state fails closed and never sweeps existing objects', async (t) => {
+  const store = tempDir(t);
+  const object = writeObject(store, 'history');
+  fs.writeFileSync(path.join(store, 'attachments.json'), '{corrupt');
+  await assert.rejects(
+    () => attachments.reconcileDraftAttachments(store, [], { now: Date.now() + 60 * 60 * 1000 }),
+    /could not be read/,
+  );
+  assert.ok(fs.existsSync(object));
+});
+
+test('reconciliation removes crash orphans but not files inside the grace window', async (t) => {
+  const store = tempDir(t);
+  await attachments.save(store, pngDataUrl('manifest initializer'), 'owner');
+  const objects = path.join(store, 'objects');
+  const orphan = path.join(objects, `${sha('orphan')}.png`);
+  fs.writeFileSync(orphan, 'orphan');
+  const statTime = new Date(Date.now() - 10 * 60 * 1000);
+  fs.utimesSync(orphan, statTime, statTime);
+  const freshOrphan = path.join(objects, `${sha('fresh-orphan')}.png`);
+  fs.writeFileSync(freshOrphan, 'fresh-orphan');
+
+  await attachments.reconcileDraftAttachments(store, []);
+  assert.ok(!fs.existsSync(orphan));
+  assert.ok(fs.existsSync(freshOrphan));
+});
+
+test('concurrent saves serialize into one valid manifest and a failed operation does not jam the store', async (t) => {
+  const store = tempDir(t);
+  await assert.rejects(() => attachments.save(store, 'bad payload', 'owner'));
+  const saved = await Promise.all(
+    Array.from({ length: 12 }, (_, index) =>
+      attachments.save(store, pngDataUrl(`concurrent-${String(index)}`), 'owner'),
+    ),
+  );
+  assert.equal(new Set(saved).size, 12);
+  assert.equal(Object.keys(manifest(store).objects).length, 12);
+  for (const target of saved) assert.ok(fs.existsSync(target));
+});
+
+test('commit and discard refuse paths outside the object store and missing discard is idempotent', async (t) => {
+  const store = tempDir(t);
+  await assert.rejects(
+    () => attachments.commitAttachments(store, ['/tmp/user-file.png'], 'owner'),
+    /outside/,
+  );
+  await assert.rejects(() => attachments.discard(store, '/tmp/user-file.png', 'owner'), /outside/);
+  const missing = path.join(store, 'objects', `${sha('missing')}.png`);
+  await attachments.discard(store, missing, 'owner');
+  assert.ok(!fs.existsSync(missing));
+});
+
+test('the store refuses symlinked roots and linked object files', async (t) => {
+  const parent = tempDir(t);
+  fs.mkdirSync(parent, { recursive: true });
+  const real = path.join(parent, 'real');
+  const link = path.join(parent, 'link');
+  fs.mkdirSync(real);
+  fs.symlinkSync(real, link);
+  await assert.rejects(
+    () => attachments.save(link, pngDataUrl('x'), 'owner'),
+    /not a real directory/,
+  );
+
+  const store = path.join(parent, 'nested', 'store');
+  const saved = await attachments.save(store, pngDataUrl('x'), 'owner');
+  assert.ok(fs.existsSync(saved));
+  assert.equal(fs.statSync(store).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(store, 'objects')).mode & 0o777, 0o700);
+
+  const outside = path.join(parent, 'outside');
+  fs.writeFileSync(outside, 'outside');
+  fs.rmSync(saved);
+  fs.symlinkSync(outside, saved);
+  await assert.rejects(() => attachments.save(store, pngDataUrl('x'), 'owner'), /non-file/);
+  await assert.rejects(() => attachments.discard(store, saved, 'owner'), /linked/);
 });

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
-import { imageSrc } from '../../lib/localImage';
+import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { toolArgString } from '../../lib/tools';
+import { CopyImageButton } from './CopyImageButton';
 import { ImageLightbox } from './ImageLightbox';
 
 /**
@@ -29,10 +30,11 @@ export function GeneratedImageCard({
   const prompt = toolArgString(event.toolArgs, 'prompt') ?? '';
   const text = output?.trim() ?? '';
   const src = running ? null : imageSrc(text);
+  const displaySrc = src === null ? null : (imageThumbSrc(text, 512) ?? src);
   const label = prompt || 'Generated image';
 
-  const unreadable = src !== null && failedSrc === src;
-  if (src === null || unreadable) {
+  const unreadable = src !== null && failedSrc === displaySrc;
+  if (src === null || displaySrc === null || unreadable) {
     return (
       <div
         className="my-1.5 flex aspect-square w-chat-card max-w-full items-center justify-center overflow-hidden rounded-xl bg-elevated"
@@ -54,23 +56,30 @@ export function GeneratedImageCard({
 
   return (
     <>
-      <button
-        onClick={() => {
-          setOpen(true);
-        }}
-        title={`View ${label}`}
-        className="my-1.5 block aspect-square w-chat-card max-w-full overflow-hidden rounded-xl bg-elevated"
-      >
-        <img
-          src={src}
-          alt={label}
-          draggable={false}
-          className="h-full w-full object-contain"
-          onError={() => {
-            setFailedSrc(src);
+      <div className="group relative my-1.5 aspect-square w-chat-card max-w-full">
+        <button
+          onClick={() => {
+            setOpen(true);
           }}
-        />
-      </button>
+          title={`View ${label}`}
+          className="block h-full w-full overflow-hidden rounded-xl bg-elevated"
+        >
+          <img
+            src={displaySrc}
+            alt={label}
+            draggable={false}
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-contain"
+            onError={() => {
+              setFailedSrc(displaySrc);
+            }}
+          />
+        </button>
+        <span className="absolute right-2 top-2 opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100">
+          <CopyImageButton src={src} label={label} />
+        </span>
+      </div>
       {open && (
         <ImageLightbox
           src={src}

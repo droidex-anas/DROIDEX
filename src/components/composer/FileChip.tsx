@@ -1,6 +1,53 @@
+import { useEffect, useState } from 'react';
 import { FileText } from 'lucide-react';
-import { attachmentDisplayName, fileKindInfo, type FileKind } from '../../lib/fileKind';
+import {
+  attachmentDisplayName,
+  fileKindInfo,
+  isDurableAttachmentPath,
+  type FileKind,
+} from '../../lib/fileKind';
+import { desktopApi } from '../../lib/desktop';
 import { ChipRemoveButton } from './ChipRemoveButton';
+
+const metadataCache = new Map<string, string | null>();
+
+function useAttachmentDisplayName(path: string, explicit?: string): string {
+  const fallback = attachmentDisplayName(path);
+  const objectBacked = isDurableAttachmentPath(path);
+  const [stored, setStored] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    setStored(undefined);
+    if (!objectBacked || explicit !== undefined) return;
+    const cached = metadataCache.get(path);
+    if (cached !== undefined) {
+      setStored(cached);
+      return;
+    }
+    const api = desktopApi();
+    if (!api?.attachmentMetadata) return;
+    let active = true;
+    void api
+      .attachmentMetadata(path)
+      .then((metadata) => {
+        const resolved = metadata?.name ?? null;
+        metadataCache.set(path, resolved);
+        if (active) setStored(resolved);
+      })
+      .catch(() => {
+        if (active) setStored(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [explicit, objectBacked, path]);
+  if (explicit !== undefined && explicit.length > 0) return explicit;
+  if (stored) return stored;
+  if (objectBacked) {
+    const info = fileKindInfo(fallback);
+    return `${info.label} attachment`;
+  }
+  return fallback;
+}
 
 // One shared glyph; the tile color and subtitle carry the type. Extra Lucide
 // file icons were pulling the initial renderer over its bundle budget.
@@ -24,7 +71,7 @@ const TILE_BY_KIND: Record<FileKind, string> = {
  * colored by type family, the file name, and a type subtitle, with a remove
  * badge in the composer (onRemove) and read-only in the transcript. `name`
  * carries the pasted file's original name; path-only attachments fall back to
- * the basename, with the temp-store prefix stripped for restored chips.
+ * the basename, with durable-store names resolved through attachment metadata.
  */
 export function FileChip({
   path,
@@ -39,7 +86,7 @@ export function FileChip({
   // only remove.
   onOpen?: () => void;
 }) {
-  const displayName = name !== undefined && name.length > 0 ? name : attachmentDisplayName(path);
+  const displayName = useAttachmentDisplayName(path, name);
   const info = fileKindInfo(displayName);
   // A span with button semantics rather than a <button>, so the remove badge
   // (itself a button) can still nest inside a chip that also opens.

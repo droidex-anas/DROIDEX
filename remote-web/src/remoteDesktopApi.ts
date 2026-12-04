@@ -72,6 +72,7 @@ export function createRemoteDesktopApi(
       ),
     pickFiles: () => pickFiles(connection),
     pathForFile: () => '',
+    copyImage: (url) => copyImageInBrowser(url),
     saveImageAs: async (url, name) => {
       await download(connection, url, name);
       return { saved: true, filePath: name };
@@ -278,6 +279,177 @@ function dataUrl(file: Blob): Promise<string> {
     };
     reader.readAsDataURL(file);
   });
+}
+
+const MAX_REMOTE_COPY_BYTES = 8 * 1024 * 1024;
+
+async function copyImageInBrowser(url: string): Promise<void> {
+  if (
+    typeof navigator.clipboard.write !== 'function' ||
+    typeof ClipboardItem === 'undefined' ||
+    typeof createImageBitmap !== 'function'
+  ) {
+    throw new Error(
+      'This browser cannot copy images. Update the browser or copy it on your laptop.',
+    );
+  }
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('The image could not be read for copying.');
+  const source = await boundedResponseBlob(response, MAX_REMOTE_COPY_BYTES);
+  assertBrowserImageDimensions(await source.arrayBuffer(), source.type);
+  let png = source;
+  if (source.type !== 'image/png') {
+    const bitmap = await createImageBitmap(source);
+    try {
+      assertPixelBounds(bitmap.width, bitmap.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('This browser cannot prepare images for copying.');
+      context.drawImage(bitmap, 0, 0);
+      png = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('This image could not be converted for copying.'));
+        }, 'image/png');
+      });
+    } finally {
+      bitmap.close();
+    }
+  }
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+}
+
+async function boundedResponseBlob(response: Response, maxBytes: number): Promise<Blob> {
+  const declared = Number(response.headers.get('content-length') ?? '');
+  if (Number.isFinite(declared) && declared > maxBytes) throw remoteCopySizeError();
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const blob = await response.blob();
+    if (blob.size > maxBytes) throw remoteCopySizeError();
+    return blob;
+  }
+  const chunks: BlobPart[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) throw remoteCopySizeError();
+      const chunk = new Uint8Array(value.byteLength);
+      chunk.set(value);
+      chunks.push(chunk);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  }
+  return new Blob(chunks, { type: response.headers.get('content-type') ?? '' });
+}
+
+function remoteCopySizeError(): Error {
+  return new Error('Images over 8 MiB cannot be copied in Remote yet. Copy it on your laptop.');
+}
+
+const MAX_COPY_DIMENSION = 8192;
+const MAX_COPY_PIXELS = 40_000_000;
+
+function assertPixelBounds(width: number, height: number): void {
+  if (
+    width < 1 ||
+    height < 1 ||
+    width > MAX_COPY_DIMENSION ||
+    height > MAX_COPY_DIMENSION ||
+    width * height > MAX_COPY_PIXELS
+  )
+    throw new Error('This image is too large to copy safely in Remote.');
+}
+
+function assertBrowserImageDimensions(buffer: ArrayBuffer, mime: string): void {
+  const dimensions = browserImageDimensions(new DataView(buffer), mime, buffer.byteLength);
+  if (!dimensions) throw new Error('This image format cannot be copied safely in Remote.');
+  assertPixelBounds(dimensions.width, dimensions.height);
+}
+
+function browserImageDimensions(
+  view: DataView,
+  mime: string,
+  byteLength: number,
+): { width: number; height: number } | null {
+  if (mime === 'image/png' && byteLength >= 24)
+    return { width: view.getUint32(16), height: view.getUint32(20) };
+  if (mime === 'image/gif' && byteLength >= 10)
+    return { width: view.getUint16(6, true), height: view.getUint16(8, true) };
+  if (mime === 'image/bmp' && byteLength >= 26)
+    return { width: Math.abs(view.getInt32(18, true)), height: Math.abs(view.getInt32(22, true)) };
+  if (mime === 'image/jpeg') return jpegDimensions(view);
+  if (mime === 'image/webp') return webpDimensions(view, byteLength);
+  return null;
+}
+
+function jpegDimensions(view: DataView): { width: number; height: number } | null {
+  let offset = 2;
+  while (offset + 4 <= view.byteLength) {
+    if (view.getUint8(offset) !== 0xff) return null;
+    while (view.getUint8(offset) === 0xff) offset += 1;
+    const marker = view.getUint8(offset);
+    offset += 1;
+    if (marker === 0xda || marker === 0xd9) return null;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    const length = view.getUint16(offset);
+    if (length < 2 || offset + length > view.byteLength) return null;
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker))
+      return { width: view.getUint16(offset + 5), height: view.getUint16(offset + 3) };
+    offset += length;
+  }
+  return null;
+}
+
+function webpDimensions(
+  view: DataView,
+  byteLength: number,
+): { width: number; height: number } | null {
+  if (byteLength < 12) return null;
+  const end = view.getUint32(4, true) + 8;
+  if (end > byteLength) return null;
+  let offset = 12;
+  while (offset + 8 <= end) {
+    const chunk = String.fromCharCode(
+      view.getUint8(offset),
+      view.getUint8(offset + 1),
+      view.getUint8(offset + 2),
+      view.getUint8(offset + 3),
+    );
+    const length = view.getUint32(offset + 4, true);
+    const body = offset + 8;
+    if (body + length > end) return null;
+    if (chunk === 'VP8X' && length >= 10)
+      return {
+        width:
+          view.getUint8(body + 4) +
+          (view.getUint8(body + 5) << 8) +
+          (view.getUint8(body + 6) << 16) +
+          1,
+        height:
+          view.getUint8(body + 7) +
+          (view.getUint8(body + 8) << 8) +
+          (view.getUint8(body + 9) << 16) +
+          1,
+      };
+    if (chunk === 'VP8L' && length >= 5 && view.getUint8(body) === 0x2f) {
+      const dimensions = view.getUint32(body + 1, true);
+      return { width: (dimensions & 0x3fff) + 1, height: ((dimensions >>> 14) & 0x3fff) + 1 };
+    }
+    if (chunk === 'VP8 ' && length >= 10)
+      return {
+        width: view.getUint16(body + 6, true) & 0x3fff,
+        height: view.getUint16(body + 8, true) & 0x3fff,
+      };
+    offset = body + length + (length % 2);
+  }
+  return null;
 }
 
 // droidex-img URLs name a file on the laptop, so their bytes come over the tunnel.

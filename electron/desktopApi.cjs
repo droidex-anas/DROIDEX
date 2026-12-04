@@ -12,6 +12,13 @@ function createDesktopApi({ invoke, on }) {
     saveImage: (dataUrl) => invoke('save-image', { dataUrl }),
     saveAttachment: (name, dataUrl) => invoke('save-attachment', { name, dataUrl }),
     discardImage: (path) => invoke('discard-image', { path }),
+    discardAttachment: (path) => invoke('discard-attachment', { path }),
+    attachmentMetadata: (path) => invoke('attachment-metadata', { path }),
+    commitAttachments: (paths) => invoke('commit-attachments', { paths }),
+    releaseAttachments: (paths) => invoke('release-attachments', { paths }),
+    reconcileDraftAttachments: (retainedPaths) =>
+      invoke('reconcile-draft-attachments', { retainedPaths }),
+    copyImage: (url) => invoke('copy-image', { url }),
     saveImageAs: (url, name) => invoke('save-image-as', { url, name }),
     notify: (title, body, options) =>
       invoke('notify', {

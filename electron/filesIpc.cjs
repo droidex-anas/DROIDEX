@@ -1,15 +1,33 @@
-const { app, dialog, session, shell } = require('electron');
+const { app, clipboard, dialog, nativeImage, session, shell } = require('electron');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const files = require('./files.cjs');
 const { canonicalDirectory, canonicalPath } = require('./filesPathSecurity.cjs');
 const attachments = require('./attachments.cjs');
 const imageSave = require('./imageSave.cjs');
+const imageClipboard = require('./imageClipboard.cjs');
+const imageThumbnails = require('./imageThumbnails.cjs');
 const localImages = require('./localImages.cjs');
 const { expandHome } = require('./gitRepository.cjs');
 const { listFiles, readFile } = require('./workspaceFiles.cjs');
 const { isRemoteSender } = require('./remoteDesktop.cjs');
 const { getMainWindow } = require('./mainWindow.cjs');
+
+const attachmentOwners = new WeakSet();
+
+function attachmentOwnerKey(sender) {
+  return sender && typeof sender.id !== 'undefined' ? `sender:${String(sender.id)}` : 'unknown';
+}
+
+function watchAttachmentOwner(sender, attachmentsDir) {
+  if (!sender || typeof sender.once !== 'function' || attachmentOwners.has(sender)) return;
+  attachmentOwners.add(sender);
+  sender.once('destroyed', () => {
+    attachments
+      .releaseAttachmentOwner(attachmentsDir, attachmentOwnerKey(sender))
+      .catch((error) => console.error('Failed to release attachment owner:', error));
+  });
+}
 
 function registerFilesIpc({ desktopIpc, filesRootAccess }) {
   desktopIpc.handle('pick-directory', async () => {
@@ -38,19 +56,54 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
     const result = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'] });
     return result.canceled ? [] : result.filePaths;
   });
-  // Composer image pastes/drops land in a temp dir and travel to Droid as
-  // ordinary @-mentioned paths; discard only ever unlinks inside that dir.
-  const attachmentsDir = attachments.attachmentDirectory();
-  desktopIpc.handle('save-image', ({ dataUrl }) => {
-    return attachments.save(attachmentsDir, dataUrl);
+  // Composer pastes/drops land in the durable object store and travel to the
+  // provider as ordinary @-mentioned paths.
+  const attachmentsDir = attachments.attachmentStoreDirectory(app.getPath('userData'));
+  const ownerFor = (sender) => {
+    watchAttachmentOwner(sender, attachmentsDir);
+    return attachmentOwnerKey(sender);
+  };
+  // Boot collects only crash-time objects absent from the manifest. Known draft
+  // entries remain available to a renderer that restores them before explicit reconciliation.
+  void attachments
+    .reconcileDraftAttachments(attachmentsDir, [], { sweepKnownDrafts: false })
+    .catch((error) => console.error('Failed to reconcile boot attachment orphans:', error));
+  const thumbnailCache = path.join(attachmentsDir, 'thumbs');
+  const immutableHashForPath = (filePath) => {
+    const name = attachments.objectNameForPath(attachmentsDir, filePath);
+    return name === null ? null : name.split('.')[0];
+  };
+  desktopIpc.handle('save-image', ({ dataUrl }, sender) => {
+    return attachments.save(attachmentsDir, dataUrl, ownerFor(sender));
   });
-  // Pasted non-image files (PDF, doc, video, ...) land in the same temp store
-  // and likewise travel to Droid as @-mentioned paths.
-  desktopIpc.handle('save-attachment', ({ name, dataUrl }) => {
-    return attachments.saveFile(attachmentsDir, { name, dataUrl });
+  // Pasted non-image files (PDF, doc, video, ...) land in the same durable store.
+  desktopIpc.handle('save-attachment', ({ name, dataUrl }, sender) => {
+    return attachments.saveFile(attachmentsDir, { name, dataUrl }, ownerFor(sender));
   });
-  desktopIpc.handle('discard-image', ({ path: target }) => {
-    return attachments.discard(attachmentsDir, target);
+  desktopIpc.handle('discard-image', ({ path: target }, sender) => {
+    return attachments.discard(attachmentsDir, target, ownerFor(sender));
+  });
+  desktopIpc.handle('discard-attachment', ({ path: target }, sender) => {
+    return attachments.discard(attachmentsDir, target, ownerFor(sender));
+  });
+  desktopIpc.handle('attachment-metadata', ({ path: target }) => {
+    return attachments.attachmentMetadata(attachmentsDir, target);
+  });
+  desktopIpc.handle('commit-attachments', ({ paths }, sender) => {
+    return attachments.commitAttachments(attachmentsDir, paths, ownerFor(sender));
+  });
+  desktopIpc.handle('release-attachments', ({ paths }) => {
+    return attachments.releaseAttachments(attachmentsDir, paths);
+  });
+  desktopIpc.handle('reconcile-draft-attachments', ({ retainedPaths }) => {
+    return attachments.reconcileDraftAttachments(attachmentsDir, retainedPaths);
+  });
+  desktopIpc.handle('copy-image', ({ url }) => {
+    return imageClipboard.copyImageToClipboard(url, {
+      nativeImage,
+      clipboard,
+      sessionFetch: (target, init) => session.defaultSession.fetch(target, init),
+    });
   });
   desktopIpc.handle('save-image-as', async ({ url, name }) => {
     // Node's fetch decodes data: URLs; only the session's fetch reaches droidex-img.
@@ -74,9 +127,13 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
   });
   // A Remote browser cannot load droidex-img URLs, so it asks for the bytes.
   // The tunnel is far slower than the protocol handler, hence the lower cap.
-  desktopIpc.handle('local-image-read', ({ url }) => {
-    const filePath = localImages.localImageRequestPath(url);
-    return localImages.readLocalImage(filePath, { maxBytes: 8 * 1024 * 1024 });
+  desktopIpc.handle('local-image-read', ({ url }, sender) => {
+    return imageThumbnails.readImageForRequest(url, {
+      cacheDir: thumbnailCache,
+      immutableHashForPath,
+      maxBytes: isRemoteSender(sender) ? 8 * 1024 * 1024 : localImages.MAX_IMAGE_BYTES,
+      sourceMaxBytes: localImages.MAX_IMAGE_BYTES,
+    });
   });
   desktopIpc.handle('files-authorize-root', async ({ root }, sender) => {
     const authorized = await filesRootAccess.tokenFor(root);

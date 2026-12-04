@@ -30,7 +30,7 @@ import {
   newClientRef,
   listSkills,
 } from '../lib/commands';
-import { pickFiles, listFiles, isDesktop, pathForFile } from '../lib/desktop';
+import { desktopApi, pickFiles, listFiles, isDesktop, pathForFile } from '../lib/desktop';
 import type { FeedbackReportRequest } from '../lib/desktopContract';
 import { pathsInSequence } from '../hooks/attachmentStaging';
 import { useImageAttachments, type AttachedImage } from '../hooks/useImageAttachments';
@@ -41,6 +41,7 @@ import { useComposerFileDrop } from '../hooks/useComposerFileDrop';
 import { ComposerAttachments } from './composer/ComposerAttachments';
 import { ImageLightbox } from './media/ImageLightbox';
 import { imageSrc, partitionImagePaths } from '../lib/localImage';
+import { isDurableAttachmentPath } from '../lib/fileKind';
 import ComposerDock from './composer/ComposerDock';
 import { QueuedPrompts } from './composer/QueuedPrompts';
 import { useAppUpdate } from '../lib/appUpdate';
@@ -96,6 +97,7 @@ import { useQueuedPromptDelivery } from './composer/useQueuedPromptDelivery';
 import AddMenu from './composer/AddMenu';
 import SelectionMenu from './composer/SelectionMenu';
 import { submitComposerPrompt, type SubmitMode } from './composer/submitComposerPrompt';
+import { commitOwnedAttachments } from './composer/commitOwnedAttachments';
 import type { DraftMode } from './composer/submitDraftPrompt';
 import { useDraftEditing } from './composer/useDraftEditing';
 import type { ComposerHandle } from './composer/ComposerEditor';
@@ -1256,6 +1258,10 @@ export default function PromptInput({
             imageAttachments.whenReady(intakeCutoff),
             fileAttachments.whenReady(intakeCutoff),
           ]);
+          const ownedPaths = pathsInSequence([...documents, ...images]);
+          if (!(await commitOwnedAttachments(ownedPaths))) {
+            throw new Error('The attachments could not be kept for this scheduled prompt.');
+          }
           return pathsInSequence([...attachedPaths, ...documents, ...images]);
         },
         resetIfUntouched: () => {
@@ -1385,8 +1391,16 @@ export default function PromptInput({
   };
 
   const removeQueued = (id: string) => {
-    if (activeSession)
-      dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId: activeSession.appSessionId, id });
+    if (!activeSession) return;
+    const prompt = state.promptQueue?.find((candidate) => candidate.id === id);
+    const ownedPaths = (prompt?.files ?? []).filter(isDurableAttachmentPath);
+    if (ownedPaths.length > 0) {
+      // Queue pins exist only until their prompt is sent. Older paired laptops
+      // may not know releaseAttachments; deletion must still work there.
+      const api = desktopApi();
+      if (api) void api.releaseAttachments(ownedPaths).catch(() => undefined);
+    }
+    dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId: activeSession.appSessionId, id });
   };
 
   // Capture-phase keydown from the editor: consuming a key here (prevent +

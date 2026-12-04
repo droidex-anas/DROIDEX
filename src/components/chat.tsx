@@ -37,7 +37,11 @@ import { UserBubble } from './transcript/UserBubble';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
 import { AgentWaveCard } from './agents/AgentWaveCard';
 import { BrowserCard } from './browser/BrowserCard';
-import { GeneratedImageCard } from './media/GeneratedImageCard';
+
+const GeneratedImageCard = lazy(async () => {
+  const module = await import('./media/GeneratedImageCard');
+  return { default: module.GeneratedImageCard };
+});
 
 const AutomationProposalCard = lazy(async () => {
   const module = await import('../features/automations/AutomationProposalCard');
@@ -544,11 +548,17 @@ export const FeedItemView = memo(function FeedItemView({
       );
     case 'generated_image':
       return (
-        <GeneratedImageCard
-          event={item.event}
-          output={item.result?.text}
-          running={live && !item.result}
-        />
+        <Suspense
+          fallback={
+            <div className="my-1.5 aspect-square w-chat-card max-w-full rounded-xl bg-elevated" />
+          }
+        >
+          <GeneratedImageCard
+            event={item.event}
+            output={item.result?.text}
+            running={live && !item.result}
+          />
+        </Suspense>
       );
     case 'canvas_artifact':
       return (

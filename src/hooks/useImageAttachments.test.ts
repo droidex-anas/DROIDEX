@@ -50,6 +50,7 @@ test('a late older crop discards only its own file and preserves the newest crop
       discardImage: async (path: string) => {
         discarded.push(path);
       },
+      readLocalImage: async () => ({ data: new Uint8Array([1, 2, 3]), mime: 'image/png' }),
     },
   };
   const globals = {
@@ -120,7 +121,12 @@ test('a late older crop discards only its own file and preserves the newest crop
       await older;
     });
     assert.equal(attachments.images[0].path, '/newer.png');
-    assert.deepEqual(JSON.parse(attachments.images[0].preview), newerRect);
+    assert.deepEqual(Object.keys(attachments.images[0]).sort(), ['id', 'path', 'sequence']);
+    assert.equal(
+      'preview' in attachments.images[0],
+      false,
+      'composer state keeps no base64 preview',
+    );
     assert.deepEqual(discarded, ['/original.png', '/older.png']);
   } finally {
     await act(async () => root.unmount());

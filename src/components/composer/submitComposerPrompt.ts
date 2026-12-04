@@ -1,5 +1,6 @@
 import type { Action, AppState } from '../../hooks/useStore';
 import { pathsInSequence } from '../../hooks/attachmentStaging';
+import { commitOwnedAttachments } from './commitOwnedAttachments';
 import type { useImageAttachments } from '../../hooks/useImageAttachments';
 import type { useFileAttachments } from '../../hooks/useFileAttachments';
 import { isAppUpdateInstalling } from '../../lib/appUpdate';
@@ -190,6 +191,7 @@ export async function submitComposerPrompt({
   const sentImageSequences = readyImages.map((image) => image.sequence);
   const imageAssetIds = await canvasImages.assetIdsFor(sentImageSequences);
   if (updateInterruptedSubmit()) return;
+  const ownedAttachmentPaths = pathsInSequence([...readyFiles, ...readyImages]);
   const allFiles = pathsInSequence([...attachments.stagedFiles(), ...readyFiles, ...readyImages]);
   const hasPayload =
     text ||
@@ -245,6 +247,8 @@ export async function submitComposerPrompt({
   }
 
   if (visibleTarget.kind === 'child' && !visibleTarget.canSend) return;
+
+  if (!(await commitOwnedAttachments(ownedAttachmentPaths))) return;
 
   const promptText = promptTextWithVisualize(text, visualizeSelected);
   // A harness command is classified from the typed text before any skill

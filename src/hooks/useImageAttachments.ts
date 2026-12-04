@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
-import { discardImage, isDesktop, saveImage } from '../lib/desktop';
+import { desktopApi, discardImage, isDesktop, saveImage } from '../lib/desktop';
 import { blobToDataUrl, cropImage, processImage } from '../lib/imageFiles';
+import { localImageUrl } from '../lib/localImage';
 import type { CropRect, ImagePasteQuality } from '../lib/images';
 import { toast } from '../lib/toast';
 import { createCropMutations, saveImageUnlessStale } from './attachmentStaging';
@@ -10,10 +11,17 @@ export interface AttachedImage {
   id: string;
   /** Absolute path in the temp attachments dir; this is what the prompt @-mentions. */
   path: string;
-  /** Data URL of the saved (fidelity-processed) image, used for chips/viewer. */
-  preview: string;
   /** Composer-intake order, shared with pasted files so mixed drops stay in order. */
   sequence: number;
+}
+
+// Full bytes are loaded only while a crop is being applied; long-lived composer
+// state carries just the durable object path.
+async function readAttachmentDataUrl(path: string): Promise<string> {
+  const api = desktopApi();
+  if (!api?.readLocalImage) throw new Error('Reading attachments needs the desktop app');
+  const image = await api.readLocalImage(localImageUrl(path));
+  return blobToDataUrl(new Blob([new Uint8Array(image.data)], { type: image.mime }));
 }
 
 export function useImageAttachments(quality: ImagePasteQuality) {
@@ -55,7 +63,7 @@ export function useImageAttachments(quality: ImagePasteQuality) {
         // clear() ran during the encode (submit): the fresh file was deleted
         // rather than reviving a chip on the next prompt.
         if (path === null) return;
-        const image = { id: crypto.randomUUID(), path, preview: processed, sequence: seq };
+        const image = { id: crypto.randomUUID(), path, sequence: seq };
         insert(image, seq);
       } catch {
         toast.error('Could not attach that image');
@@ -74,7 +82,7 @@ export function useImageAttachments(quality: ImagePasteQuality) {
     // waits for crops that start while an earlier encode is still in flight.
     const stamp = additions.stamp();
     const task = (async () => {
-      const cropped = await cropImage(target.preview, rect, quality);
+      const cropped = await cropImage(await readAttachmentDataUrl(target.path), rect, quality);
       // A clear() (submit) during the crop means the old path is now
       // referenced by a prompt; the new file is discarded, state left alone.
       const path = await saveImageUnlessStale(
@@ -90,7 +98,7 @@ export function useImageAttachments(quality: ImagePasteQuality) {
         void discardImage(path);
         return;
       }
-      commit(imagesRef.current.map((i) => (i.id === id ? { ...i, path, preview: cropped } : i)));
+      commit(imagesRef.current.map((i) => (i.id === id ? { ...i, path } : i)));
       // After the commit: exactly one deletion of the superseded file.
       void discardImage(existing.path);
     })();

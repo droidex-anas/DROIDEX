@@ -1,7 +1,7 @@
 import type { DesignReference } from '@droidex/protocol';
 import type { AttachedImage } from '../../hooks/useImageAttachments';
 import type { AttachedFile } from '../../hooks/useFileAttachments';
-import { imageSrc } from '../../lib/localImage';
+import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { DesignMarkChip } from './DesignMarkChip';
 import { CanvasImageChip } from './CanvasImageChip';
 import { ImageChip } from './ImageChip';
@@ -62,6 +62,10 @@ export function ComposerAttachments({
       ))}
       {images.map((image) => {
         const reference = canvasReferenceOf(image.sequence);
+        const src =
+          imageThumbSrc(image.path, 128, workspaceRoot) ??
+          imageSrc(image.path, workspaceRoot) ??
+          '';
         const open = () => {
           onOpenImage(image);
         };
@@ -71,7 +75,7 @@ export function ComposerAttachments({
         return reference ? (
           <CanvasImageChip
             key={image.id}
-            src={image.preview}
+            src={src}
             reference={reference}
             onOpen={open}
             onRemove={remove}
@@ -79,7 +83,7 @@ export function ComposerAttachments({
         ) : (
           <ImageChip
             key={image.id}
-            src={image.preview}
+            src={src}
             label={basename(image.path)}
             onOpen={open}
             onRemove={remove}
@@ -97,7 +101,7 @@ export function ComposerAttachments({
         />
       ))}
       {attachedImagePaths.map((path) => {
-        const src = imageSrc(path, workspaceRoot);
+        const src = imageThumbSrc(path, 128, workspaceRoot) ?? imageSrc(path, workspaceRoot);
         const remove = () => {
           onRemovePath(path);
         };

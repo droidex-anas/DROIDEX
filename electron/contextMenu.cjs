@@ -23,6 +23,21 @@ function spellingItems(params, options) {
   ];
 }
 
+function imageItems(params, options) {
+  if (params.mediaType !== 'image' || !params.srcURL) return [];
+  return [
+    {
+      label: 'Copy Image',
+      click: () => {
+        Promise.resolve()
+          .then(() => options.copyImage(params.srcURL))
+          .catch((error) => options.logError(error.message));
+      },
+    },
+    { type: 'separator' },
+  ];
+}
+
 function linkItems(params, options) {
   if (!params.linkURL) return [];
   return [
@@ -63,6 +78,7 @@ function trimSeparators(template) {
 function createContextMenuTemplate(params, options) {
   return trimSeparators([
     ...spellingItems(params, options),
+    ...imageItems(params, options),
     ...linkItems(params, options),
     ...editItems(params),
   ]);
@@ -75,6 +91,15 @@ function installContextMenu(options) {
       replaceMisspelling: (word) => webContents.replaceMisspelling(word),
       addToDictionary: (word) => webContents.session.addWordToSpellCheckerDictionary(word),
       copyText: (text) => options.clipboard.writeText(text),
+      copyImage: (url) => {
+        const { nativeImage } = require('electron');
+        const imageClipboard = require('./imageClipboard.cjs');
+        return imageClipboard.copyImageToClipboard(url, {
+          nativeImage,
+          clipboard: options.clipboard,
+          sessionFetch: (target, init) => webContents.session.fetch(target, init),
+        });
+      },
       openExternal: (url) => {
         // The same http(s)-only rule the renderer's links go through.
         Promise.resolve()
