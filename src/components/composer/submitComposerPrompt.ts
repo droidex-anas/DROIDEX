@@ -256,8 +256,6 @@ export async function submitComposerPrompt({
 
   if (visibleTarget.kind === 'child' && !visibleTarget.canSend) return;
 
-  if (!(await commitOwnedAttachments(ownedAttachmentPaths))) return;
-
   const promptText = promptTextWithVisualize(text, visualizeSelected);
   // A harness command is classified from the typed text before any skill
   // expansion can strip its token: the provider's own command wins, so an
@@ -298,6 +296,7 @@ export async function submitComposerPrompt({
       target: destination.options,
       turnStarting,
       originHoldId: destination.originHoldId,
+      ownedAttachmentPaths,
       dispatch,
       getDraftState: getState,
       updateInterruptedSubmit,
@@ -316,7 +315,9 @@ export async function submitComposerPrompt({
     ...(mentions.length > 0 ? { mentions } : {}),
     ...(activeSkills.length > 0 ? { rowKeys: activeSkills.map(catalogRowKey) } : {}),
   });
-  const queuePrompt = (design?: QueuedPrompt['design']) => {
+  const pinOwnedAttachments = () => commitOwnedAttachments(ownedAttachmentPaths);
+  const queuePrompt = async (design?: QueuedPrompt['design']) => {
+    if (!(await pinOwnedAttachments())) return false;
     dispatch({
       type: 'QUEUE_PROMPT',
       appSessionId,
@@ -329,6 +330,7 @@ export async function submitComposerPrompt({
       },
     });
     references.detach();
+    return true;
   };
 
   // A design prompt goes with its marks' reference pack, built by the sidecar
@@ -348,8 +350,7 @@ export async function submitComposerPrompt({
       dispatch({ type: 'SET_DESIGN_MODE', appSessionId, open: false });
     };
     if (isLive) {
-      queuePrompt(design);
-      clearDesign();
+      if (await queuePrompt(design)) clearDesign();
       return;
     }
     turnStarting.start();
@@ -357,6 +358,7 @@ export async function submitComposerPrompt({
       waitForBaseline: () =>
         workingDirectory ? markGitTurnStart(workingDirectory, appSessionId) : Promise.resolve(),
       canCommit: () => !updateInterruptedSubmit(),
+      pin: pinOwnedAttachments,
       appendTranscript: () => {
         dispatch({
           type: 'SESSION_TRANSCRIPT',
@@ -398,8 +400,7 @@ export async function submitComposerPrompt({
   // Model is working and the user chose to queue: stage the prompt locally.
   // It is held client-side and delivered automatically when the turn finishes.
   if (isLive && mode === 'queue' && !targetChildSessionId) {
-    queuePrompt();
-    clearAfterSubmit();
+    if (await queuePrompt()) clearAfterSubmit();
     return;
   }
 
@@ -470,6 +471,7 @@ export async function submitComposerPrompt({
       currentTarget: readVisibleTarget,
       currentComposerRevision: draft.revision,
       canCommit: () => !isAppUpdateInstalling() && canRunAgents(),
+      pin: pinOwnedAttachments,
       appendTranscript,
       resetComposer: clearAfterSubmit,
       sendCommand,
@@ -487,6 +489,7 @@ export async function submitComposerPrompt({
     waitForBaseline: () =>
       workingDirectory ? markGitTurnStart(workingDirectory, appSessionId) : Promise.resolve(),
     canCommit: () => !updateInterruptedSubmit(),
+    pin: pinOwnedAttachments,
     appendTranscript,
     resetComposer: clearAfterSubmit,
     sendCommand,

@@ -121,11 +121,9 @@ function scanToolEvent(
   scan: { workingDirectory: string; latestToolCwd: string },
 ): void {
   for (const directory of stringsForKeys(event.toolArgs, DIRECT_DIRECTORY_KEYS)) {
+    scan.latestToolCwd = directory;
     const match = worktrees.find((worktree) => pathContains(worktree.comparable, directory));
-    if (match) {
-      scan.latestToolCwd = directory;
-      scan.workingDirectory = match.path;
-    }
+    if (match) scan.workingDirectory = match.path;
   }
 
   const change = extractFileChange(event.toolName, event.toolArgs);
@@ -164,6 +162,7 @@ function rememberScanResult(
     results = new Map();
     scanResults.set(transcript, results);
   }
+  if (!results.has(key)) results.clear();
   results.set(key, result);
 }
 
@@ -173,6 +172,7 @@ function rememberChunkScanState(chunk: readonly unknown[], key: string, state: S
     states = new Map();
     chunkScanStates.set(chunk, states);
   }
+  if (!states.has(key)) states.clear();
   states.set(key, state);
 }
 

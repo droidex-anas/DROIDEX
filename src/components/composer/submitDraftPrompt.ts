@@ -17,6 +17,7 @@ import { compactionSettingsSnapshot } from '../../lib/compactionSettings';
 import { pickDirectory } from '../../lib/desktop';
 import { markGitTurnStart } from '../../lib/git';
 import { composePrompt } from '../../lib/composePrompt';
+import { commitOwnedAttachments } from './commitOwnedAttachments';
 
 export interface TurnStartingFeedback {
   start: (clientRef?: string) => void;
@@ -82,6 +83,7 @@ interface DraftPrompt {
 
 interface SubmitDraftPrompt {
   prompt: DraftPrompt;
+  ownedAttachmentPaths: string[];
   target: DraftPromptTarget;
   turnStarting: TurnStartingFeedback;
   originHoldId: string | null;
@@ -116,6 +118,7 @@ export async function submitDraftPrompt({
   },
   turnStarting,
   originHoldId,
+  ownedAttachmentPaths,
   dispatch,
   getDraftState,
   updateInterruptedSubmit,
@@ -123,8 +126,12 @@ export async function submitDraftPrompt({
   composerRevision,
   readDraftRevision,
 }: SubmitDraftPrompt): Promise<void> {
-  const registerFirstTurn = (clientRef: string, canvas?: CanvasDraft): boolean => {
+  const registerFirstTurn = async (clientRef: string, canvas?: CanvasDraft): Promise<boolean> => {
     if (updateInterruptedSubmit()) {
+      turnStarting.stop();
+      return false;
+    }
+    if (!(await commitOwnedAttachments(ownedAttachmentPaths))) {
       turnStarting.stop();
       return false;
     }
@@ -185,7 +192,7 @@ export async function submitDraftPrompt({
     }
     const dir = preparation.path;
     await markGitTurnStart(dir, clientRef);
-    if (!registerFirstTurn(clientRef)) return;
+    if (!(await registerFirstTurn(clientRef))) return;
     clearAfterSubmit();
     createFirstSession(() => ({
       ...sessionOptions(clientRef, dir, title, autonomy),
@@ -217,7 +224,7 @@ export async function submitDraftPrompt({
   }
   const dir = preparation.path;
   if (dir) await markGitTurnStart(dir, clientRef);
-  if (!registerFirstTurn(clientRef, draftAtSubmit?.canvas)) {
+  if (!(await registerFirstTurn(clientRef, draftAtSubmit?.canvas))) {
     if (mode.kind === 'project') mode.releaseStart(clientRef);
     return;
   }
@@ -268,4 +275,5 @@ export async function submitDraftPrompt({
       interactionMode: mode.interactionMode,
     };
   });
+  return;
 }

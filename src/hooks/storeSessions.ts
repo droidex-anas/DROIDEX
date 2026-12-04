@@ -149,17 +149,14 @@ function reduceSessionList(
 ): AppState {
   const incoming = new Set(action.sessions.map((m) => m.appSessionId));
   incoming.forEach((id) => localSessionsAwaitingCatalog.delete(id));
-  // A complete catalog is the draft-pruning authority, not the sidebar's scoped
-  // list owner. Locally created chats survive catalogs that raced their create.
-  if (action.catalogComplete) {
-    return {
-      ...state,
-      composerDrafts: withoutChatComposerDrafts(
+  // A complete catalog is both an ordinary session-list update and the
+  // draft-pruning authority. Locally created chats survive catalogs that raced their create.
+  const composerDrafts = action.catalogComplete
+    ? withoutChatComposerDrafts(
         state.composerDrafts,
         (id) => !incoming.has(id) && !localSessionsAwaitingCatalog.has(id),
-      ),
-    };
-  }
+      )
+    : state.composerDrafts;
   const confirmed = new Set(state.listConfirmedSessionIds);
   const isConfirmedGone = (id: string) => confirmed.has(id) && !incoming.has(id);
   const map: Record<string, SessionSummary> = {};
@@ -211,6 +208,7 @@ function reduceSessionList(
   }
   const listed: AppState = {
     ...retainedState,
+    composerDrafts,
     sessions: map,
     sessionOrder: order,
     sessionLastSeen: seededLastSeen,

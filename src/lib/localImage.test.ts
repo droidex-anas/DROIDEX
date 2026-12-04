@@ -94,4 +94,6 @@ test('imageThumbSrc carries width inside the droidex-img URL before any Remote r
     'droidex-img://local/?p=%2Ftmp%2Fa.png&w=512',
   );
   assert.equal(imageThumbSrc('https://x.test/a.png', 128), 'https://x.test/a.png');
+  assert.equal(imageThumbSrc('/tmp/animated.gif', 512), null);
+  assert.equal(imageThumbSrc('droidex-img://local/?p=%2Ftmp%2Fanimated.gif', 128), null);
 });

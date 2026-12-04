@@ -150,7 +150,9 @@ export function imageThumbSrc(
   width: 128 | 512,
   workspaceRoot?: string | null,
 ): string | null {
-  return imageSrcWithWidth(reference, workspaceRoot, width);
+  return /\.gif(?:[?#&]|$)/i.test(reference)
+    ? null
+    : imageSrcWithWidth(reference, workspaceRoot, width);
 }
 
 function imageSrcWithWidth(

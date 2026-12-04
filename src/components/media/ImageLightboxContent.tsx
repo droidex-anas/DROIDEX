@@ -70,6 +70,7 @@ export function ImageLightboxContent({
   });
   const { zoomBy, reset } = zoom;
   const zoomPercent = String(Math.round(zoom.scale * fitRatio * 100));
+  const canCopy = !/^blob:/i.test(src);
   const { copied, copy } = useCopyImage(src);
 
   useEffect(() => {
@@ -111,7 +112,7 @@ export function ImageLightboxContent({
         reset();
         return;
       }
-      if (!failed && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {
+      if (!failed && canCopy && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {
         e.preventDefault();
         void copy();
         return;
@@ -122,7 +123,7 @@ export function ImageLightboxContent({
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [copy, failed, reset, zoomBy]);
+  }, [canCopy, copy, failed, reset, zoomBy]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -218,9 +219,14 @@ export function ImageLightboxContent({
             <Plus className="size-icon-md" />
           </ViewerToolbarButton>
           <ViewerToolbarDivider />
-          <ViewerToolbarButton label={copied ? 'Copied' : 'Copy image'} onClick={() => void copy()}>
-            {copied ? <Check className="size-icon-md" /> : <Copy className="size-icon-md" />}
-          </ViewerToolbarButton>
+          {canCopy && (
+            <ViewerToolbarButton
+              label={copied ? 'Copied' : 'Copy image'}
+              onClick={() => void copy()}
+            >
+              {copied ? <Check className="size-icon-md" /> : <Copy className="size-icon-md" />}
+            </ViewerToolbarButton>
+          )}
           <ViewerToolbarButton
             label="Download"
             onClick={() => {

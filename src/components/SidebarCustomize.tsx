@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useRef, useState } from 'react';
+import { lazy, useCallback, useRef, useState } from 'react';
 import { ListFilter } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { Popover } from './ui/Popover';
@@ -89,17 +89,16 @@ export function SidebarCustomize({
         className="overflow-visible"
       >
         <LazyBoundary
-          fallback={<div className="p-3 text-label text-muted">View options unavailable</div>}
+          error={<div className="p-3 text-label text-muted">View options unavailable</div>}
+          loading={<div className="h-48" />}
         >
-          <Suspense fallback={<div className="h-48" />}>
-            <LazyMenu
-              preferences={preferences}
-              unreadCount={unreadCount}
-              onChange={onChange}
-              onMarkAllRead={onMarkAllRead}
-              close={close}
-            />
-          </Suspense>
+          <LazyMenu
+            preferences={preferences}
+            unreadCount={unreadCount}
+            onChange={onChange}
+            onMarkAllRead={onMarkAllRead}
+            close={close}
+          />
         </LazyBoundary>
       </Popover>
     </div>

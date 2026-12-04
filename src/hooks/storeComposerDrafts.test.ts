@@ -126,6 +126,105 @@ test('a draft tile draft promotes to its created chat and a sent draft clears', 
   assert.equal(state.composerDrafts['chat:created']?.images.length, 0);
 });
 
+function sendCompose(clientRef: string): Action[] {
+  return [
+    { type: 'HOLD_COMPOSE_ORIGIN', holdId: clientRef },
+    {
+      type: 'SET_PENDING_COMPOSE',
+      clientRef,
+      text: 'hi',
+      skills: [],
+      files: [],
+      originHoldId: clientRef,
+    },
+    { type: 'RELEASE_COMPOSE_ORIGIN', holdId: clientRef },
+  ];
+}
+
+test('returning to a new chat after promotion mints a fresh draft tile', () => {
+  const tileId = activeDraftTileId({ ...initialState, mainView: 'session' });
+  assert.ok(tileId);
+  let state: AppState = { ...initialState, mainView: 'session' };
+  state = reducer(state, write(`draft:${tileId}`, { text: 'promoted draft' }));
+  for (const action of sendCompose('c1')) state = reducer(state, action);
+  state = reducer(state, {
+    type: 'SESSION_CREATED',
+    clientRef: 'c1',
+    session: sessionSummary('created'),
+  });
+  assert.equal(state.composerDraftAliases[`draft:${tileId}`], 'chat:created');
+
+  state = reducer(state, { type: 'START_CHAT', cwd: '/workspace', executionMode: 'worktree' });
+  const nextTileId = activeDraftTileId(state);
+  assert.ok(nextTileId);
+  assert.notEqual(nextTileId, tileId);
+  state = reducer(state, write(`draft:${nextTileId}`, { text: 'next draft' }));
+
+  assert.equal(state.composerDrafts[`draft:${nextTileId}`]?.text, 'next draft');
+  assert.equal(state.composerDrafts['chat:created']?.text, 'promoted draft');
+});
+
+test('returning a promoted split tile to a new chat mints a fresh tile id', () => {
+  let state: AppState = {
+    ...initialState,
+    mainView: 'session',
+    sessions: { a: sessionSummary('a') },
+  };
+  state = reducer(state, { type: 'SET_ACTIVE_SESSION', id: 'a' });
+  state = reducer(state, {
+    type: 'SPLIT_TILE',
+    targetTileId: null,
+    edge: 'right',
+    appSessionId: null,
+  });
+  const tileId = activeDraftTileId(state);
+  assert.ok(tileId);
+  state = reducer(state, write(`draft:${tileId}`, { text: 'promoted draft' }));
+  for (const action of sendCompose('c3')) state = reducer(state, action);
+  state = reducer(state, {
+    type: 'SESSION_CREATED',
+    clientRef: 'c3',
+    session: sessionSummary('created'),
+  });
+  assert.equal(state.composerDraftAliases[`draft:${tileId}`], 'chat:created');
+
+  state = reducer(state, { type: 'START_CHAT', cwd: '/workspace', executionMode: 'worktree' });
+  const nextTileId = activeDraftTileId(state);
+  assert.ok(nextTileId);
+  assert.notEqual(nextTileId, tileId);
+  state = reducer(state, write(`draft:${nextTileId}`, { text: 'next draft' }));
+
+  assert.equal(state.composerDrafts[`draft:${nextTileId}`]?.text, 'next draft');
+  assert.equal(state.composerDrafts['chat:created']?.text, 'promoted draft');
+});
+
+test('a chat promoted into its own tab does not alias the draft tile it leaves behind', () => {
+  let state: AppState = {
+    ...initialState,
+    mainView: 'session',
+    sessions: { a: sessionSummary('a') },
+  };
+  state = reducer(state, { type: 'SET_ACTIVE_SESSION', id: 'a' });
+  state = reducer(state, {
+    type: 'SPLIT_TILE',
+    targetTileId: null,
+    edge: 'right',
+    appSessionId: null,
+  });
+  const tileId = activeDraftTileId(state);
+  assert.ok(tileId);
+  state = reducer(state, write(`draft:${tileId}`, { text: 'mission draft' }));
+  for (const action of sendCompose('c2')) state = reducer(state, action);
+  state = reducer(state, {
+    type: 'SESSION_CREATED',
+    clientRef: 'c2',
+    session: { ...sessionSummary('mission'), sessionPurpose: 'mission-control' },
+  });
+
+  assert.equal(state.composerDraftAliases[`draft:${tileId}`], undefined);
+  assert.equal(state.composerDrafts['chat:mission'], undefined);
+});
+
 test('closing a draft tile removes only its draft, while archive keeps a chat draft', () => {
   const tileId = activeDraftTileId({ ...initialState, mainView: 'session' });
   assert.ok(tileId);
@@ -208,7 +307,7 @@ test('a locally created chat survives a complete catalog that raced its creation
   assert.equal(goneCatalog.composerDrafts['chat:racing'], undefined);
 });
 
-test('draft cleanup discards only object paths no surviving draft references', (t) => {
+test('draft cleanup discards every removed item once, including shared paths', (t) => {
   const images: string[] = [];
   const files: string[] = [];
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -254,6 +353,6 @@ test('draft cleanup discards only object paths no surviving draft references', (
     { ...initialState, composerDrafts: { 'chat:kept': kept } },
   );
 
-  assert.deepEqual(images, ['/objects/orphan.png']);
-  assert.deepEqual(files, ['/objects/orphan.txt']);
+  assert.deepEqual(images, ['/objects/shared.png', '/objects/orphan.png']);
+  assert.deepEqual(files, ['/objects/shared.txt', '/objects/orphan.txt']);
 });

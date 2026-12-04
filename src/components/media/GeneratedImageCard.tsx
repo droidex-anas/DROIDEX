@@ -27,13 +27,18 @@ export function GeneratedImageCard({
   // Keyed by src: a card that failed to load one file must not stay failed when
   // a later render points it at another.
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [failedThumbSrc, setFailedThumbSrc] = useState<string | null>(null);
   const prompt = toolArgString(event.toolArgs, 'prompt') ?? '';
   const text = output?.trim() ?? '';
   const src = running ? null : imageSrc(text);
-  const displaySrc = src === null ? null : (imageThumbSrc(text, 512) ?? src);
+  const thumbSrc = src === null ? null : imageThumbSrc(text, 512);
+  let displaySrc: string | null = null;
+  if (src !== null) {
+    displaySrc = thumbSrc === null || thumbSrc === failedThumbSrc ? src : thumbSrc;
+  }
   const label = prompt || 'Generated image';
 
-  const unreadable = src !== null && failedSrc === displaySrc;
+  const unreadable = src !== null && failedSrc === src;
   if (src === null || displaySrc === null || unreadable) {
     return (
       <div
@@ -72,7 +77,8 @@ export function GeneratedImageCard({
             decoding="async"
             className="h-full w-full object-contain"
             onError={() => {
-              setFailedSrc(displaySrc);
+              if (displaySrc === src) setFailedSrc(src);
+              else setFailedThumbSrc(displaySrc);
             }}
           />
         </button>

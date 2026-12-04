@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { toast } from '../../lib/toast';
 import { buildScheduledPromptDraft, type ScheduledPromptDraft } from './buildScheduledPromptDraft';
+import { commitOwnedAttachments } from './commitOwnedAttachments';
 
 interface ComposerScheduleSave {
   draft: ScheduledPromptDraft;
-  whenReady: () => Promise<string[]>;
+  whenReady: () => Promise<[paths: string[], ownedPaths: string[]]>;
   resetIfUntouched: () => void;
   settle: () => void;
 }
@@ -43,12 +44,15 @@ export function useComposerPromptSchedule({
       scheduleGeneration.current === generation &&
       visibleTargetKeyRef.current === scheduledTargetKey;
     try {
-      const [paths, client, schedules] = await Promise.all([
+      const [[paths, ownedPaths], client, schedules] = await Promise.all([
         transaction.whenReady(),
         import('../../features/automations/client'),
         import('../../features/automations/schedule'),
       ]);
       if (!stillTargeted()) throw new Error('The conversation changed. Nothing was scheduled.');
+      if (!(await commitOwnedAttachments(ownedPaths))) {
+        throw new Error('The attachments could not be kept for this scheduled prompt.');
+      }
       await client.createAutomation(
         buildScheduledPromptDraft({
           draft: transaction.draft,

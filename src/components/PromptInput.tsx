@@ -98,7 +98,6 @@ import { useQueuedPromptDelivery } from './composer/useQueuedPromptDelivery';
 import AddMenu from './composer/AddMenu';
 import SelectionMenu from './composer/SelectionMenu';
 import { submitComposerPrompt, type SubmitMode } from './composer/submitComposerPrompt';
-import { commitOwnedAttachments } from './composer/commitOwnedAttachments';
 import type { DraftMode } from './composer/submitDraftPrompt';
 import { useDraftEditing } from './composer/useDraftEditing';
 import type { ComposerHandle } from './composer/ComposerEditor';
@@ -1223,11 +1222,8 @@ export default function PromptInput({
             imageAttachments.whenReady(intakeCutoff),
             fileAttachments.whenReady(intakeCutoff),
           ]);
-          const ownedPaths = pathsInSequence([...documents, ...images]);
-          if (!(await commitOwnedAttachments(ownedPaths))) {
-            throw new Error('The attachments could not be kept for this scheduled prompt.');
-          }
-          return pathsInSequence([...attachedPaths, ...documents, ...images]);
+          const ownedItems = [...documents, ...images];
+          return [pathsInSequence([...attachedPaths, ...ownedItems]), pathsInSequence(ownedItems)];
         },
         resetIfUntouched: () => {
           resetComposerAfterSubmit({

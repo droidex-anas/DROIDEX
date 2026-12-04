@@ -17,7 +17,7 @@ function useAttachmentDisplayName(path: string, explicit?: string): string {
   const [stored, setStored] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     setStored(undefined);
-    if (!objectBacked || explicit !== undefined) return;
+    if (!objectBacked || explicit) return;
     const cached = metadataCache.get(path);
     if (cached !== undefined) {
       setStored(cached);
@@ -40,7 +40,7 @@ function useAttachmentDisplayName(path: string, explicit?: string): string {
       active = false;
     };
   }, [explicit, objectBacked, path]);
-  if (explicit !== undefined && explicit.length > 0) return explicit;
+  if (explicit) return explicit;
   if (stored) return stored;
   if (objectBacked) {
     const info = fileKindInfo(fallback);
@@ -87,7 +87,7 @@ export function FileChip({
   onOpen?: () => void;
 }) {
   const displayName = useAttachmentDisplayName(path, name);
-  const info = fileKindInfo(displayName);
+  const info = fileKindInfo(attachmentDisplayName(path));
   // A span with button semantics rather than a <button>, so the remove badge
   // (itself a button) can still nest inside a chip that also opens.
   return (

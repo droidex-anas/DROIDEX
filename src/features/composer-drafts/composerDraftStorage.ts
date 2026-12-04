@@ -1,10 +1,15 @@
 import { PROVIDER_KINDS, type SkillInfo } from '@droidex/protocol';
 import { getLocalStorage } from '../../lib/localStorage';
-import { composerDraftIsEmpty, type ComposerDraft, type ComposerDrafts } from './composerDrafts';
+import {
+  composerDraftIsEmpty,
+  MAX_PERSISTED_DRAFT_ITEMS,
+  MAX_PERSISTED_DRAFT_TEXT_CHARS,
+  type ComposerDraft,
+  type ComposerDrafts,
+} from './composerDrafts';
 
 const STORAGE_KEY = 'droid-composer-drafts';
 const MAX_STORED_CHARS = 256 * 1024;
-const MAX_DRAFT_TEXT_CHARS = 100 * 1024;
 const SKILL_KINDS = ['skill', 'command', 'app', 'plugin'] as const;
 const SKILL_EXECUTIONS = ['client', 'harness'] as const;
 const SKILL_LOCATIONS = ['project', 'personal', 'builtin'] as const;
@@ -28,7 +33,7 @@ function cleanPath(value: unknown): string | null {
 }
 
 function cleanArray<Item>(value: unknown, clean: (item: unknown) => Item | null): Item[] | null {
-  if (!Array.isArray(value) || value.length > 200) return null;
+  if (!Array.isArray(value) || value.length > MAX_PERSISTED_DRAFT_ITEMS) return null;
   const items = value.map(clean);
   return items.every((item) => item !== null) ? items : null;
 }
@@ -123,7 +128,7 @@ function cleanDraft(key: string, value: unknown): ComposerDraft | null {
   if (
     !isRecord(value) ||
     typeof value.text !== 'string' ||
-    value.text.length > MAX_DRAFT_TEXT_CHARS
+    value.text.length > MAX_PERSISTED_DRAFT_TEXT_CHARS
   ) {
     return null;
   }

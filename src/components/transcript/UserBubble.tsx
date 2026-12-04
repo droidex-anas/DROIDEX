@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
+import { lazy, type ComponentType, type ReactNode } from 'react';
 import { Frame, MousePointer2, PenLine } from 'lucide-react';
 import { Component, MessageThread } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
@@ -9,6 +9,7 @@ import { isTempStoreAttachment } from '../../lib/fileKind';
 import { promptDisplayParts } from '../../lib/composePrompt';
 import { userMessageAttachments } from '../../lib/promptMentions';
 import { SkillIcon } from '../icons/SkillIcon';
+import { LazyBoundary } from '../ui/LazyBoundary';
 import { VisualizeIcon } from '../icons/VisualizeIcon';
 import { Markdown } from '../Markdown';
 import { SpokenMark } from './primitives';
@@ -169,12 +170,12 @@ export function UserBubble({
           ))}
           {message.files.map((f) =>
             isImagePath(f) ? (
-              <Suspense
+              <LazyBoundary
                 key={f}
-                fallback={<span className="h-11 w-11 shrink-0 rounded-md bg-bg/60" />}
+                loading={<span className="h-11 w-11 shrink-0 rounded-md bg-bg/60" />}
               >
                 <ImageAttachmentChip path={f} />
-              </Suspense>
+              </LazyBoundary>
             ) : (
               <FileChip
                 key={f}

@@ -73,6 +73,9 @@ export function composerDraftKey(appSessionId: string | null, draftTileId: strin
   return draftTileId ? (`draft:${draftTileId}` as const) : null;
 }
 
+export const MAX_PERSISTED_DRAFT_TEXT_CHARS = 100 * 1024;
+export const MAX_PERSISTED_DRAFT_ITEMS = 200;
+
 export const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
   text: '',
   attachedFiles: [],

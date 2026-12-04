@@ -1,7 +1,8 @@
-import { Component, type ReactNode } from 'react';
+import { Component, Suspense, type ReactNode } from 'react';
 
 interface Props {
-  fallback: ReactNode;
+  error?: ReactNode;
+  loading?: ReactNode;
   children: ReactNode;
   onError?: (error: Error) => void;
 }
@@ -22,6 +23,7 @@ export class LazyBoundary extends Component<Props, { failed: boolean }> {
   }
 
   render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
+    if (this.state.failed) return this.props.error;
+    return <Suspense fallback={this.props.loading}>{this.props.children}</Suspense>;
   }
 }

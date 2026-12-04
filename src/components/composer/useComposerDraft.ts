@@ -48,7 +48,9 @@ function draftFrom(state: AppState, key: string): ComposerDraft {
 export function useComposerDraft(key: ComposerDraftKey, quality: ImagePasteQuality) {
   const store = useStoreApi();
   const dispatch = useStoreDispatch();
-  const selected = useStoreSelector((state) => state.composerDrafts[key]);
+  const selected = useStoreSelector(
+    (state) => state.composerDrafts[state.composerDraftAliases[key] ?? key],
+  );
   const draft = selected ?? EMPTY_DRAFT;
 
   const write = useCallback(

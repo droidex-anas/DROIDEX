@@ -442,6 +442,10 @@ async function commitAcrossBaseline(change: BaselineChange) {
     currentTarget: () => current.target,
     currentComposerRevision: () => current.composerRevision,
     canCommit: () => current.canCommit,
+    pin: async () => {
+      effects.push('pin');
+      return true;
+    },
     appendTranscript: () => effects.push('append'),
     resetComposer: () => effects.push('reset'),
     sendCommand: () => effects.push('send'),
@@ -465,7 +469,7 @@ test('child prompt commit drops every effect when the runtime closes, is replace
 test('child prompt commit preserves a composer revised during git baseline', async () => {
   assert.deepEqual(await commitAcrossBaseline({ composerRevision: 3 }), {
     committed: true,
-    effects: ['append', 'send'],
+    effects: ['pin', 'append', 'send'],
   });
 });
 

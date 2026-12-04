@@ -1,25 +1,37 @@
 import { getLocalStorage } from '../../lib/localStorage';
-import { composerDraftIsEmpty, type ComposerDraft, type ComposerDrafts } from './composerDrafts';
+import {
+  composerDraftIsEmpty,
+  MAX_PERSISTED_DRAFT_ITEMS,
+  MAX_PERSISTED_DRAFT_TEXT_CHARS,
+  type ComposerDraft,
+  type ComposerDrafts,
+} from './composerDrafts';
 
 const STORAGE_KEY = 'droid-composer-drafts';
 const MAX_STORED_CHARS = 256 * 1024;
 const SAVE_DELAY_MS = 250;
 
+function withinPersistedLimits(draft: ComposerDraft): boolean {
+  const items = [draft.attachedFiles, draft.images, draft.pastedFiles, draft.activeSkills];
+  return (
+    draft.text.length <= MAX_PERSISTED_DRAFT_TEXT_CHARS &&
+    items.every((item) => item.length <= MAX_PERSISTED_DRAFT_ITEMS)
+  );
+}
+
 export function serializeComposerDrafts(drafts: ComposerDrafts): string {
-  const entries = Object.entries(drafts)
-    .filter(
-      (entry): entry is [string, ComposerDraft] =>
-        entry[1] !== undefined && !composerDraftIsEmpty(entry[1]),
-    )
-    .reverse();
-  const kept: ComposerDrafts = {};
-  for (const [key, draft] of entries) {
-    kept[key] = draft;
-    if (JSON.stringify({ version: 1, drafts: kept }).length > MAX_STORED_CHARS) {
-      Reflect.deleteProperty(kept, key);
-    }
+  let serializedLength = '{"version":1,"drafts":{}}'.length;
+  const kept: string[] = [];
+  for (const [key, draft] of Object.entries(drafts).reverse()) {
+    if (!draft || composerDraftIsEmpty(draft) || !withinPersistedLimits(draft)) continue;
+    const serializedKey = JSON.stringify(key);
+    const serializedDraft = JSON.stringify(draft);
+    const addedLength = serializedKey.length + serializedDraft.length + (kept.length ? 2 : 1);
+    if (serializedLength + addedLength > MAX_STORED_CHARS) continue;
+    serializedLength += addedLength;
+    kept.push(`${serializedKey}:${serializedDraft}`);
   }
-  return JSON.stringify({ version: 1, drafts: kept });
+  return `{"version":1,"drafts":{${kept.reverse().join()}}}`;
 }
 
 export function saveComposerDraftsNow(drafts: ComposerDrafts): void {

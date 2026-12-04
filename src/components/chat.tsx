@@ -34,6 +34,7 @@ import { ResponseActions } from './transcript/ResponseActions';
 import { correlateResults, ErrorLine, ThinkingItem } from './transcript/rows';
 import { DiffGroup, ToolGroupItem, WorkedGroup } from './transcript/groups';
 import { UserBubble } from './transcript/UserBubble';
+import { LazyBoundary } from './ui/LazyBoundary';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
 import { AgentWaveCard } from './agents/AgentWaveCard';
 import { BrowserCard } from './browser/BrowserCard';
@@ -548,8 +549,8 @@ export const FeedItemView = memo(function FeedItemView({
       );
     case 'generated_image':
       return (
-        <Suspense
-          fallback={
+        <LazyBoundary
+          loading={
             <div className="my-1.5 aspect-square w-chat-card max-w-full rounded-xl bg-elevated" />
           }
         >
@@ -558,7 +559,7 @@ export const FeedItemView = memo(function FeedItemView({
             output={item.result?.text}
             running={live && !item.result}
           />
-        </Suspense>
+        </LazyBoundary>
       );
     case 'canvas_artifact':
       return (

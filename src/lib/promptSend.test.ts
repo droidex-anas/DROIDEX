@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { commitPrimaryPromptAfterBaseline } from './promptSend';
 
-test('primary send echoes and clears before the git baseline, then sends after', async () => {
+test('primary send validates and pins before echoing, clearing, and sending', async () => {
   const effects: string[] = [];
   let releaseBaseline = (): void => undefined;
   const baseline = new Promise<void>((resolve) => {
@@ -17,6 +17,11 @@ test('primary send echoes and clears before the git baseline, then sends after',
         effects.push('baseline-done');
       });
     },
+    canCommit: () => true,
+    pin: async () => {
+      effects.push('pin');
+      return true;
+    },
     appendTranscript: () => {
       effects.push('echo');
     },
@@ -29,19 +34,23 @@ test('primary send echoes and clears before the git baseline, then sends after',
   });
 
   await Promise.resolve();
-  assert.deepEqual(effects, ['echo', 'clear', 'baseline-start']);
+  assert.deepEqual(effects, ['baseline-start']);
   releaseBaseline();
   assert.equal(await committed, true);
-  assert.deepEqual(effects, ['echo', 'clear', 'baseline-start', 'baseline-done', 'send']);
+  assert.deepEqual(effects, ['baseline-start', 'baseline-done', 'pin', 'echo', 'clear', 'send']);
 });
 
-test('primary send keeps the echo when commit is aborted after the baseline', async () => {
+test('primary send never echoes when commit is aborted after the baseline', async () => {
   const effects: string[] = [];
   const committed = await commitPrimaryPromptAfterBaseline({
     waitForBaseline: async () => {
       effects.push('baseline');
     },
     canCommit: () => false,
+    pin: async () => {
+      effects.push('pin');
+      return true;
+    },
     appendTranscript: () => {
       effects.push('echo');
     },
@@ -54,13 +63,18 @@ test('primary send keeps the echo when commit is aborted after the baseline', as
   });
 
   assert.equal(committed, false);
-  assert.deepEqual(effects, ['echo', 'clear', 'baseline']);
+  assert.deepEqual(effects, ['baseline']);
 });
 
 test('primary send with no baseline work still echoes before the command', async () => {
   const effects: string[] = [];
   await commitPrimaryPromptAfterBaseline({
     waitForBaseline: async () => undefined,
+    canCommit: () => true,
+    pin: async () => {
+      effects.push('pin');
+      return true;
+    },
     appendTranscript: () => {
       effects.push('echo');
     },
@@ -71,5 +85,26 @@ test('primary send with no baseline work still echoes before the command', async
       effects.push('send');
     },
   });
-  assert.deepEqual(effects, ['echo', 'clear', 'send']);
+  assert.deepEqual(effects, ['pin', 'echo', 'clear', 'send']);
+});
+
+test('primary send keeps the composer quiet and intact when pinning fails', async () => {
+  const effects: string[] = [];
+  const committed = await commitPrimaryPromptAfterBaseline({
+    waitForBaseline: async () => undefined,
+    canCommit: () => true,
+    pin: async () => false,
+    appendTranscript: () => {
+      effects.push('echo');
+    },
+    resetComposer: () => {
+      effects.push('clear');
+    },
+    sendCommand: () => {
+      effects.push('send');
+    },
+  });
+
+  assert.equal(committed, false);
+  assert.deepEqual(effects, []);
 });

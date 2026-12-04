@@ -187,6 +187,31 @@ test('composer draft serialization is bounded and keeps the freshest drafts', ()
   assert.equal(keys.includes('chat:0'), false);
 });
 
+test('composer draft serialization stores oldest-first and never writes drafts the reader rejects', () => {
+  const serialized = serializeComposerDrafts({
+    'chat:oldest': draft('old'),
+    'chat:newest': draft('new'),
+  });
+  const parsed = JSON.parse(serialized) as { drafts: Record<string, unknown> };
+  assert.deepEqual(Object.keys(parsed.drafts), ['chat:oldest', 'chat:newest']);
+
+  const tooLong = { ...draft('x'.repeat(100 * 1024 + 1)), images: [] };
+  const tooMany = {
+    ...draft('many'),
+    images: Array.from({ length: 201 }, (_, index) => ({
+      id: String(index),
+      path: `/objects/${index}.png`,
+      sequence: index,
+    })),
+  };
+  const bounded = serializeComposerDrafts({
+    'chat:too-long': tooLong,
+    'chat:too-many': tooMany,
+    'chat:valid': draft('valid'),
+  });
+  assert.deepEqual(Object.keys((JSON.parse(bounded) as { drafts: object }).drafts), ['chat:valid']);
+});
+
 test('startup reconciliation retains the union of persisted draft and queued attachment paths', async (t) => {
   const state: AppState = {
     ...initialState,

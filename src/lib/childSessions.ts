@@ -87,7 +87,8 @@ export async function commitChildPromptAfterBaseline({
   waitForBaseline,
   currentTarget,
   currentComposerRevision,
-  canCommit = () => true,
+  canCommit,
+  pin,
   appendTranscript,
   resetComposer,
   sendCommand,
@@ -97,7 +98,9 @@ export async function commitChildPromptAfterBaseline({
   waitForBaseline: () => Promise<void>;
   currentTarget: () => VisibleSessionTarget;
   currentComposerRevision: () => number;
-  canCommit?: () => boolean;
+  canCommit: () => boolean;
+  // Pins owned prompt objects; false aborts the send.
+  pin: () => Promise<boolean>;
   appendTranscript: () => void;
   resetComposer: () => void;
   sendCommand: () => void;
@@ -111,6 +114,7 @@ export async function commitChildPromptAfterBaseline({
     current.runtimeGeneration !== capturedTarget.runtimeGeneration
   )
     return false;
+  if (!(await pin())) return false;
   appendTranscript();
   if (currentComposerRevision() === capturedComposerRevision) resetComposer();
   sendCommand();

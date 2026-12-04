@@ -7,8 +7,8 @@ import {
   focusedPage,
   initialTabStrip,
   livePage,
-  pageWithoutChats,
   tabPage,
+  tabWithoutChats,
   type LivePageSource,
   type Tab,
   type TabPage,
@@ -157,20 +157,24 @@ export function loadTabStrip(): TabStrip {
     for (const entry of stored) {
       if (!isRecord(entry) || typeof entry.id !== 'string' || tabIds.has(entry.id)) continue;
       const sanitized = sanitizePage(entry.page);
-      const page =
-        sanitized && pageWithoutChats(sanitized, (chatId) => openChatIds.has(chatId), false);
-      if (!page || openViews.has(page.kind)) continue;
-      tabs.push({
-        id: entry.id,
-        page,
-        tileId:
-          typeof entry.tileId === 'string' && entry.tileId.length > 0
-            ? entry.tileId
-            : crypto.randomUUID(),
-      });
+      if (!sanitized) continue;
+      const tab = tabWithoutChats(
+        {
+          id: entry.id,
+          page: sanitized,
+          tileId:
+            typeof entry.tileId === 'string' && entry.tileId.length > 0
+              ? entry.tileId
+              : crypto.randomUUID(),
+        },
+        (chatId) => openChatIds.has(chatId),
+        false,
+      );
+      if (!tab || openViews.has(tab.page.kind)) continue;
+      tabs.push(tab);
       tabIds.add(entry.id);
-      for (const chatId of pageChatIds(page)) openChatIds.add(chatId);
-      if (isViewPage(page)) openViews.add(page.kind);
+      for (const chatId of pageChatIds(tab.page)) openChatIds.add(chatId);
+      if (isViewPage(tab.page)) openViews.add(tab.page.kind);
     }
     if (tabs.length === 0) return initialTabStrip();
     const active = tabs.find((tab) => tab.id === parsed.activeTabId) ?? tabs[0];

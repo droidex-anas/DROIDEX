@@ -114,6 +114,16 @@ test('sessionWorkingDirectory follows registered worktree evidence from tool cal
       linked,
     ],
     [
+      'an unregistered tool cwd still anchors a relative edit',
+      main,
+      [
+        tool('1', 'exec_command', { cwd: '/tmp/scratch', cmd: 'git status' }),
+        writeFile('2', '../../Users/test/droid-control-review/src/app.ts'),
+      ],
+      worktrees,
+      linked,
+    ],
+    [
       'parent segments are canonicalized before matching a sibling worktree',
       main,
       [

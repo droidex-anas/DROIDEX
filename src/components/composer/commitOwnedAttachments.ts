@@ -1,7 +1,7 @@
 import { desktopApi } from '../../lib/desktop';
 import { toast } from '../../lib/toast';
 
-/** Pins owned pasted objects before any transcript, queue entry, or provider send. */
+/** Pins owned pasted objects at the point a transcript, queue entry, or provider send takes ownership. */
 export async function commitOwnedAttachments(paths: string[]): Promise<boolean> {
   if (paths.length === 0) return true;
   const api = desktopApi();

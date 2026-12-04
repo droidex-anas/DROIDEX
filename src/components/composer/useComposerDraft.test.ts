@@ -251,6 +251,7 @@ test('a paste in flight across draft promotion settles into the created chat', a
 
   await act(async () => {
     harness.draft().fileAttachments.addBlob(new File(['x'], 'note.txt', { type: 'text/plain' }));
+    harness.draft().setInput('promoted words');
     await saveRequested.promise;
   });
   for (const action of [
@@ -270,6 +271,7 @@ test('a paste in flight across draft promotion settles into the created chat', a
       harness.dispatch(action);
     });
   }
+  assert.equal(harness.draft().input, 'promoted words');
   rekeyComposerDraftStaging(draftKey, 'chat:created');
   await act(async () => {
     save.resolve('/objects/note.txt');

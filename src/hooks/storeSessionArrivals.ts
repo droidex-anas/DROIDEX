@@ -165,7 +165,7 @@ export function reduceSessionCreated(
   const seed = createdSessionSeed(state, action.session, pending);
 
   const pendingCompose = withoutKey(state.pendingCompose, action.clientRef);
-  const draftTileId = ownsCreate ? pending.origin?.tileId : undefined;
+  const draftTileId = ownsCreate && placed?.placed ? pending.origin?.tileId : undefined;
   const composerSeeds = createdComposerSeeds(state, draftTileId, action.session.appSessionId);
 
   const next: AppState = {
