@@ -96,7 +96,6 @@ import { ComposerSendButton } from './composer/ComposerSendButton';
 import { useActiveUsageLimit } from './composer/useActiveUsageLimit';
 import { useQueuedPromptDelivery } from './composer/useQueuedPromptDelivery';
 import AddMenu from './composer/AddMenu';
-import SelectionMenu from './composer/SelectionMenu';
 import { submitComposerPrompt, type SubmitMode } from './composer/submitComposerPrompt';
 import type { DraftMode } from './composer/submitDraftPrompt';
 import { useDraftEditing } from './composer/useDraftEditing';
@@ -117,6 +116,9 @@ import {
 } from '../features/providers/providerIdentity';
 import AutonomySelector from './AutonomySelector';
 import { Popover } from './ui/Popover';
+import { LazyBoundary } from './ui/LazyBoundary';
+import { preloadLazySurface } from '../lib/chunkPreloader';
+import { LazySelectionMenu } from '../lib/lazySurfaces';
 import { AUTONOMY_LABELS, missionStartAllowed } from '../lib/autonomy';
 import {
   buildVisibleChildSettingsTarget,
@@ -2098,7 +2100,14 @@ export default function PromptInput({
             </div>
           )}
 
-          <div className="relative min-w-0" style={fieldStyle} hidden={questionCoversField}>
+          <div
+            className="relative min-w-0"
+            style={fieldStyle}
+            hidden={questionCoversField}
+            onPointerDownCapture={(event) => {
+              if (event.button === 2) preloadLazySurface('selectionMenu');
+            }}
+          >
             <DraftSelections items={composerSelections} onWidthChange={setSelectionsIndent} />
             {/* The draft renders markdown as it is typed; the editor owns
                 typing while `input` here stays the source of truth for sends,
@@ -2119,7 +2128,10 @@ export default function PromptInput({
                 onChange={editDraft}
                 onCaret={setCaret}
                 onKeyDown={handleKeyDown}
-                onContextMenu={draftEditing.openMenu}
+                onContextMenu={(event) => {
+                  preloadLazySurface('selectionMenu');
+                  draftEditing.openMenu(event);
+                }}
                 onPasteFiles={addComposerFiles}
                 onReady={() => {
                   setEditorReady(true);
@@ -2203,14 +2215,24 @@ export default function PromptInput({
           />
         </Suspense>
       )}
-      <SelectionMenu
-        menu={draftEditing.menu}
-        onFormat={applyFormat}
-        onEdit={draftEditing.applyEdit}
-        onClose={draftEditing.closeMenu}
-        canSchedule={hasContent && !appUpdateInstalling}
-        onSchedule={primaryScheduleTarget ? promptSchedule.open : undefined}
-      />
+      {draftEditing.menu && (
+        <LazyBoundary
+          loading={null}
+          error={null}
+          onError={() => {
+            toast.error('Prompt actions could not load. Reload DROIDEX to restore them.');
+          }}
+        >
+          <LazySelectionMenu
+            menu={draftEditing.menu}
+            onFormat={applyFormat}
+            onEdit={draftEditing.applyEdit}
+            onClose={draftEditing.closeMenu}
+            canSchedule={hasContent && !appUpdateInstalling}
+            onSchedule={primaryScheduleTarget ? promptSchedule.open : undefined}
+          />
+        </LazyBoundary>
+      )}
       {promptSchedule.scheduleTarget &&
         activeSession?.appSessionId === promptSchedule.scheduleTarget.appSessionId &&
         visibleTarget.kind === 'primary' && (

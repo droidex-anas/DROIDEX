@@ -106,15 +106,18 @@ export async function commitChildPromptAfterBaseline({
   sendCommand: () => void;
 }): Promise<boolean> {
   await waitForBaseline();
-  const current = childRuntimeSubmitTarget(currentTarget());
-  if (
-    !canCommit() ||
-    current?.parentAppSessionId !== capturedTarget.parentAppSessionId ||
-    current.childSessionId !== capturedTarget.childSessionId ||
-    current.runtimeGeneration !== capturedTarget.runtimeGeneration
-  )
-    return false;
+  const capturedTargetIsCurrent = () => {
+    const current = childRuntimeSubmitTarget(currentTarget());
+    if (!current) return false;
+    return (
+      current.parentAppSessionId === capturedTarget.parentAppSessionId &&
+      current.childSessionId === capturedTarget.childSessionId &&
+      current.runtimeGeneration === capturedTarget.runtimeGeneration
+    );
+  };
+  if (!canCommit() || !capturedTargetIsCurrent()) return false;
   if (!(await pin())) return false;
+  if (!canCommit() || !capturedTargetIsCurrent()) return false;
   appendTranscript();
   if (currentComposerRevision() === capturedComposerRevision) resetComposer();
   sendCommand();

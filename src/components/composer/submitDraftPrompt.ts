@@ -135,6 +135,10 @@ export async function submitDraftPrompt({
       turnStarting.stop();
       return false;
     }
+    if (updateInterruptedSubmit()) {
+      turnStarting.stop();
+      return false;
+    }
     turnStarting.trackPending(clientRef);
     dispatch({
       type: 'SET_PENDING_COMPOSE',

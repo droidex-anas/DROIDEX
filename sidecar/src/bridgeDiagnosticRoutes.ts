@@ -1,6 +1,6 @@
-import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { sameBridgeToken } from './bridgeToken.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
 interface BridgeDiagnosticRouteOptions {
@@ -70,16 +70,9 @@ function authenticatedGetUrl(
     response.writeHead(405).end('method not allowed');
     return 'answered';
   }
-  if (!sameToken(url.searchParams.get('token'), options.token)) {
+  if (!sameBridgeToken(url.searchParams.get('token'), options.token)) {
     response.writeHead(401).end('unauthorized');
     return 'answered';
   }
   return url;
-}
-
-function sameToken(received: string | null, expected: string): boolean {
-  if (received === null) return false;
-  const left = Buffer.from(received, 'utf8');
-  const right = Buffer.from(expected, 'utf8');
-  return left.length === right.length && timingSafeEqual(left, right);
 }

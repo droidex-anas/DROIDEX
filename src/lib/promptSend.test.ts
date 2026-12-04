@@ -66,6 +66,44 @@ test('primary send never echoes when commit is aborted after the baseline', asyn
   assert.deepEqual(effects, ['baseline']);
 });
 
+test('primary send rechecks commit after pinning before echoing', async () => {
+  let canCommit = true;
+  const effects: string[] = [];
+  let startPin = (): void => undefined;
+  const pinStarted = new Promise<void>((resolve) => {
+    startPin = resolve;
+  });
+  let releasePin = (): void => undefined;
+  const pin = new Promise<boolean>((resolve) => {
+    releasePin = () => resolve(true);
+  });
+
+  const committed = commitPrimaryPromptAfterBaseline({
+    waitForBaseline: async () => undefined,
+    canCommit: () => canCommit,
+    pin: () => {
+      effects.push('pin');
+      startPin();
+      return pin;
+    },
+    appendTranscript: () => {
+      effects.push('echo');
+    },
+    resetComposer: () => {
+      effects.push('clear');
+    },
+    sendCommand: () => {
+      effects.push('send');
+    },
+  });
+  await pinStarted;
+  canCommit = false;
+  releasePin();
+
+  assert.equal(await committed, false);
+  assert.deepEqual(effects, ['pin']);
+});
+
 test('primary send with no baseline work still echoes before the command', async () => {
   const effects: string[] = [];
   await commitPrimaryPromptAfterBaseline({

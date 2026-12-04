@@ -2,11 +2,7 @@ const MAX_REMOTE_COPY_BYTES = 8 * 1024 * 1024;
 
 export async function copyImageInBrowser(url: string): Promise<void> {
   const clipboard = window.isSecureContext ? navigator.clipboard : undefined;
-  if (
-    typeof clipboard?.write !== 'function' ||
-    typeof ClipboardItem === 'undefined' ||
-    typeof createImageBitmap !== 'function'
-  ) {
+  if (typeof clipboard?.write !== 'function' || typeof ClipboardItem === 'undefined') {
     throw new Error(
       'This browser cannot copy images. Update the browser or copy it on your laptop.',
     );
@@ -14,10 +10,20 @@ export async function copyImageInBrowser(url: string): Promise<void> {
   const response = await fetch(url);
   if (!response.ok) throw new Error('The image could not be read for copying.');
   const source = await boundedResponseBlob(response, MAX_REMOTE_COPY_BYTES);
-  const dimensions = assertBrowserImageDimensions(await source.arrayBuffer(), source.type);
+  const mime = normalizedMimeType(source.type);
+  if (mime !== 'image/png' && mime !== 'image/svg+xml' && typeof createImageBitmap !== 'function') {
+    throw new Error(
+      'This browser cannot copy images. Update the browser or copy it on your laptop.',
+    );
+  }
+  const dimensions = assertBrowserImageDimensions(await source.arrayBuffer(), mime);
   let png = source;
-  if (source.type !== 'image/png') png = await rasterizeImage(source, dimensions);
+  if (mime !== 'image/png') png = await rasterizeImage(source, mime, dimensions);
   await clipboard.write([new ClipboardItem({ 'image/png': png })]);
+}
+
+function normalizedMimeType(type: string): string {
+  return type.split(';', 1)[0].trim().toLowerCase();
 }
 
 async function boundedResponseBlob(response: Response, maxBytes: number): Promise<Blob> {
@@ -45,7 +51,9 @@ async function boundedResponseBlob(response: Response, maxBytes: number): Promis
     await reader.cancel().catch(() => undefined);
     throw error;
   }
-  return new Blob(chunks, { type: response.headers.get('content-type') ?? '' });
+  return new Blob(chunks, {
+    type: normalizedMimeType(response.headers.get('content-type') ?? ''),
+  });
 }
 
 function remoteCopySizeError(): Error {
@@ -80,9 +88,10 @@ function assertBrowserImageDimensions(
 
 async function rasterizeImage(
   source: Blob,
+  mime: string,
   dimensions: { width: number; height: number },
 ): Promise<Blob> {
-  if (source.type === 'image/svg+xml') return rasterizeSvgImage(source, dimensions);
+  if (mime === 'image/svg+xml') return rasterizeSvgImage(source, dimensions);
   const bitmap = await createImageBitmap(source);
   try {
     assertPixelBounds(bitmap.width, bitmap.height);

@@ -300,7 +300,7 @@ function loadCanvasSubsystem(): Promise<CanvasSubsystem> {
       server.broadcast({
         type: 'error',
         code: 'canvas.storage_failed',
-        message: `Canvas storage did not open, so no board is available until DROIDEX restarts: ${error instanceof Error ? error.message : String(error)}`,
+        message: `Canvas storage did not open; DROIDEX will retry on the next canvas request: ${error instanceof Error ? error.message : String(error)}`,
       });
       console.error('Canvas subsystem failed to load:', error);
     });

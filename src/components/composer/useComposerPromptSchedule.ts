@@ -53,6 +53,7 @@ export function useComposerPromptSchedule({
       if (!(await commitOwnedAttachments(ownedPaths))) {
         throw new Error('The attachments could not be kept for this scheduled prompt.');
       }
+      if (!stillTargeted()) throw new Error('The conversation changed. Nothing was scheduled.');
       await client.createAutomation(
         buildScheduledPromptDraft({
           draft: transaction.draft,

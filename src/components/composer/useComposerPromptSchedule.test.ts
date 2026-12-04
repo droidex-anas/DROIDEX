@@ -12,28 +12,26 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-test('a target switch while attachments settle aborts before pinning', async (t) => {
-  const previousWindow = globalThis.window;
-  let pinCalls = 0;
+function installCommitAttachments(
+  t: test.TestContext,
+  commitAttachments: (paths: string[]) => Promise<void>,
+) {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     writable: true,
-    value: {
-      droidex: {
-        commitAttachments: async () => {
-          pinCalls += 1;
-        },
-      },
-    },
+    value: { droidex: { commitAttachments } },
   });
   t.after(() => {
-    if (previousWindow === undefined) Reflect.deleteProperty(globalThis, 'window');
-    else
-      Object.defineProperty(globalThis, 'window', {
-        configurable: true,
-        writable: true,
-        value: previousWindow,
-      });
+    if (descriptor) Object.defineProperty(globalThis, 'window', descriptor);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+}
+
+test('a target switch while attachments settle aborts before pinning', async (t) => {
+  let pinCalls = 0;
+  installCommitAttachments(t, async () => {
+    pinCalls += 1;
   });
 
   const ready = deferred<[paths: string[], ownedPaths: string[]]>();
@@ -74,27 +72,9 @@ test('a target switch while attachments settle aborts before pinning', async (t)
 });
 
 test('an unchanged target pins owned attachments before creating the automation', async (t) => {
-  const previousWindow = globalThis.window;
   let pinned: string[] = [];
-  Object.defineProperty(globalThis, 'window', {
-    configurable: true,
-    writable: true,
-    value: {
-      droidex: {
-        commitAttachments: async (paths: string[]) => {
-          pinned = paths;
-        },
-      },
-    },
-  });
-  t.after(() => {
-    if (previousWindow === undefined) Reflect.deleteProperty(globalThis, 'window');
-    else
-      Object.defineProperty(globalThis, 'window', {
-        configurable: true,
-        writable: true,
-        value: previousWindow,
-      });
+  installCommitAttachments(t, async (paths) => {
+    pinned = paths;
   });
 
   let schedule!: ReturnType<typeof useComposerPromptSchedule>;
@@ -125,4 +105,44 @@ test('an unchanged target pins owned attachments before creating the automation'
   // the observable handoff this test is ordering.
   await assert.rejects(schedule.save(1_000, 'UTC'), /DROIDEX is not connected/);
   assert.deepEqual(pinned, ['/objects/a.png']);
+});
+
+test('a target switch while attachments pin aborts before creating the automation', async (t) => {
+  const pinStarted = deferred<void>();
+  const pin = deferred<void>();
+  installCommitAttachments(t, async () => {
+    pinStarted.resolve();
+    await pin.promise;
+  });
+
+  let schedule!: ReturnType<typeof useComposerPromptSchedule>;
+  const visibleTargetKeyRef = { current: 'primary:a' };
+  function Probe() {
+    schedule = useComposerPromptSchedule({
+      target: { appSessionId: 'a' },
+      visibleTargetKey: 'primary:a',
+      visibleTargetKeyRef,
+      beginSave: () => ({
+        draft: {
+          input: 'continue this',
+          visualizeSelected: false,
+          activeSkills: [],
+          provider: 'droid',
+          isFastCommand: false,
+        },
+        whenReady: async () => [[], ['/objects/a.png']],
+        resetIfUntouched: () => undefined,
+        settle: () => undefined,
+      }),
+    });
+    return null;
+  }
+  renderToStaticMarkup(createElement(Probe));
+
+  const save = schedule.save(1_000, 'UTC');
+  await pinStarted.promise;
+  visibleTargetKeyRef.current = 'primary:b';
+  pin.resolve();
+
+  await assert.rejects(save, /The conversation changed/);
 });

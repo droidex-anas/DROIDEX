@@ -26,6 +26,7 @@ import type { CanvasImages } from './canvas/canvasImageRoute.js';
 import type { ProjectExportAdmission } from './canvas/projectExports.js';
 import { serveLazyCanvasRoutes } from './canvas/lazyCanvasHttpRoutes.js';
 import { serveBridgeDiagnostics } from './bridgeDiagnosticRoutes.js';
+import { sameBridgeToken } from './bridgeToken.js';
 import { serveProfileUsage } from './usage/profileRoute.js';
 
 const HOST = '127.0.0.1';
@@ -183,7 +184,7 @@ export function startBridgeServer(options: {
 
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url ?? '', `http://${HOST}`);
-    if (url.searchParams.get('token') !== options.token) {
+    if (!sameBridgeToken(url.searchParams.get('token'), options.token)) {
       ws.close(1008, 'unauthorized');
       return;
     }

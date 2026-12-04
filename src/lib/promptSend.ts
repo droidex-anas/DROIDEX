@@ -23,6 +23,7 @@ export async function commitPrimaryPromptAfterBaseline({
   await waitForBaseline();
   if (!canCommit()) return false;
   if (!(await pin())) return false;
+  if (!canCommit()) return false;
   appendTranscript();
   resetComposer();
   sendCommand();

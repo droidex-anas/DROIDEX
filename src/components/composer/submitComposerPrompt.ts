@@ -485,7 +485,7 @@ export async function submitComposerPrompt({
 
   const committed = await commitPrimaryPromptAfterBaseline({
     // A steer the turn cannot take runs as the next turn and needs its own
-    // baseline; its bubble already shows, so the wait no longer delays it.
+    // baseline; the pending bubble is appended only after that baseline commits.
     waitForBaseline: () =>
       workingDirectory ? markGitTurnStart(workingDirectory, appSessionId) : Promise.resolve(),
     canCommit: () => !updateInterruptedSubmit(),
