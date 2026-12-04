@@ -38,6 +38,22 @@ function completeTurn(notifications: Notifications, id: string, status = 'comple
   notifications.get('turn/completed')?.({ threadId: 'thread-1', turn: { id, status } });
 }
 
+function outstandingTurnStart() {
+  let releaseStart: (response: { turn: { id: string } }) => void = () => undefined;
+  const startReply = new Promise<{ turn: { id: string } }>((resolve) => {
+    releaseStart = resolve;
+  });
+  const { client, notifications, endProcess } = fakeClient((method, params) => {
+    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
+    if (method === 'turn/start') return startReply;
+    if (method === 'turn/steer') {
+      echoSteer(notifications, params.clientUserMessageId);
+    }
+    return undefined;
+  });
+  return { session: codexSession(client, 'app-1'), notifications, endProcess, releaseStart };
+}
+
 test('Design guidance uses Codex developer instructions on creation and resume without changing user input', async () => {
   for (const resumeId of [undefined, 'thread-1']) {
     const opened: Record<string, unknown>[] = [];
@@ -311,19 +327,7 @@ test('a delegated turn completing preserves the active typed turn steer queue', 
 });
 
 test('process closure preserves a steer echoed while the turn start reply is outstanding', async (t) => {
-  let releaseStart: (response: { turn: { id: string } }) => void = () => undefined;
-  const startReply = new Promise<{ turn: { id: string } }>((resolve) => {
-    releaseStart = resolve;
-  });
-  const { client, notifications, endProcess } = fakeClient((method, params) => {
-    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
-    if (method === 'turn/start') return startReply;
-    if (method === 'turn/steer') {
-      echoSteer(notifications, params.clientUserMessageId);
-    }
-    return undefined;
-  });
-  const session = codexSession(client, 'app-1');
+  const { session, notifications, endProcess, releaseStart } = outstandingTurnStart();
   await session.open();
   const events = session.stream('hello');
   const firstEvent = events.next();
@@ -349,19 +353,7 @@ test('process closure preserves a steer echoed while the turn start reply is out
 });
 
 test('a delegated steer waits for an earlier typed echo awaiting the turn start reply', async (t) => {
-  let releaseStart: (response: { turn: { id: string } }) => void = () => undefined;
-  const startReply = new Promise<{ turn: { id: string } }>((resolve) => {
-    releaseStart = resolve;
-  });
-  const { client, notifications } = fakeClient((method, params) => {
-    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
-    if (method === 'turn/start') return startReply;
-    if (method === 'turn/steer') {
-      echoSteer(notifications, params.clientUserMessageId);
-    }
-    return undefined;
-  });
-  const session = codexSession(client, 'app-1');
+  const { session, notifications, releaseStart } = outstandingTurnStart();
   await session.open();
   const events = session.stream('hello');
   const firstEvent = events.next();
