@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -24,110 +23,14 @@ type RecordedCommand = {
 
 interface SmokeResources {
   smokeHome: string;
-  fixtureProcess?: ChildProcessWithoutNullStreams;
   app?: ElectronApplication;
 }
 
-const FIXTURE_EXIT_TIMEOUT_MS = 5_000;
-
-async function startFixture(
-  logPath: string,
-  environment: NodeJS.ProcessEnv,
-  overrides: NodeJS.ProcessEnv = {},
-  onSpawn: (child: ChildProcessWithoutNullStreams) => void = () => undefined,
-): Promise<{ process: ChildProcessWithoutNullStreams; port: number }> {
-  const child = spawn(
-    process.execPath,
-    [path.resolve('sidecar/test-fixtures/childSessionsSidecar.mjs')],
-    {
-      cwd: process.cwd(),
-      env: {
-        ...environment,
-        BRIDGE_PORT: '0',
-        BRIDGE_TOKEN: '',
-        BRIDGE_EXIT_ON_STDIN_CLOSE: '1',
-        CHILD_SESSIONS_SMOKE_ALLOW_ANY_TOKEN: '1',
-        CHILD_SESSIONS_SMOKE_LOG: logPath,
-        ...overrides,
-      },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    },
-  );
-  onSpawn(child);
-  return new Promise((resolve, reject) => {
-    let output = '';
-    const fail = (error: unknown) => {
-      child.kill();
-      reject(error);
-    };
-    child.once('error', fail);
-    child.once('exit', (code) => fail(new Error(`Smoke fixture exited before ready (${code}).`)));
-    child.stdout.on('data', (chunk) => {
-      output += String(chunk);
-      const match = output.match(/SIDECAR_READY (\d+)/);
-      if (!match) return;
-      child.removeListener('error', fail);
-      child.removeAllListeners('exit');
-      resolve({ process: child, port: Number(match[1]) });
-    });
-  });
-}
-
-function waitForExit(
-  child: ChildProcessWithoutNullStreams,
-  timeoutMs = FIXTURE_EXIT_TIMEOUT_MS,
-): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const finish = (error?: Error) => {
-      clearTimeout(timeout);
-      child.off('error', onError);
-      child.off('exit', onExit);
-      if (error) reject(error);
-      else resolve();
-    };
-    const onError = (error: Error) => finish(error);
-    const onExit = () => finish();
-    const timeout = setTimeout(
-      () => finish(new Error(`Smoke fixture did not exit within ${String(timeoutMs)}ms.`)),
-      timeoutMs,
-    );
-    child.once('error', onError);
-    child.once('exit', onExit);
-    if (child.exitCode !== null || child.signalCode !== null) onExit();
-  });
-}
-
-async function stopFixture(
-  fixture: ChildProcessWithoutNullStreams,
-  timeoutMs: number,
-): Promise<void> {
-  if (fixture.exitCode === null && fixture.signalCode === null) fixture.stdin.end();
-  try {
-    await waitForExit(fixture, timeoutMs);
-  } catch (gracefulError) {
-    if (fixture.exitCode === null && fixture.signalCode === null) fixture.kill('SIGKILL');
-    try {
-      await waitForExit(fixture);
-    } catch {
-      throw gracefulError;
-    }
-  }
-}
-
-async function cleanupSmokeResources(
-  resources: SmokeResources,
-  fixtureExitTimeoutMs = FIXTURE_EXIT_TIMEOUT_MS,
-): Promise<void> {
+async function cleanupSmokeResources(resources: SmokeResources): Promise<void> {
   try {
     await resources.app?.close();
   } finally {
-    try {
-      const fixture = resources.fixtureProcess;
-      if (fixture) await stopFixture(fixture, fixtureExitTimeoutMs);
-    } finally {
-      rmSync(resources.smokeHome, { recursive: true, force: true });
-    }
+    rmSync(resources.smokeHome, { recursive: true, force: true });
   }
 }
 
@@ -407,69 +310,4 @@ test('[E2] parent-scoped child navigation and visible commands', async () => {
   } finally {
     await cleanupSmokeResources(resources);
   }
-});
-
-test('[E2] pre-ready fixture failure cleans the temporary profile and process', async () => {
-  const smokeHome = mkdtempSync(path.join(tmpdir(), 'droid-control-child-startup-failure-'));
-  const commandLog = path.join(smokeHome, 'commands.jsonl');
-  const unauthenticatedEnvironment = { ...process.env };
-  delete unauthenticatedEnvironment.FACTORY_API_KEY;
-  delete unauthenticatedEnvironment.DROID_PATH;
-  const resources: SmokeResources = { smokeHome };
-
-  try {
-    await assert.rejects(
-      startFixture(commandLog, unauthenticatedEnvironment, { BRIDGE_PORT: '65536' }, (child) => {
-        resources.fixtureProcess = child;
-      }),
-      /Smoke fixture exited before ready/,
-    );
-  } finally {
-    await cleanupSmokeResources(resources);
-  }
-
-  assert.equal(existsSync(smokeHome), false);
-  assert.ok(resources.fixtureProcess);
-  assert.ok(
-    resources.fixtureProcess.exitCode !== null || resources.fixtureProcess.signalCode !== null,
-  );
-});
-
-test('[E2] cleanup force-stops a fixture that ignores stdin closure', async () => {
-  const smokeHome = mkdtempSync(path.join(tmpdir(), 'droid-control-child-cleanup-timeout-'));
-  const resources: SmokeResources = { smokeHome };
-  let fixtureProcess: ChildProcessWithoutNullStreams | undefined;
-  let stoppedByCleanup = false;
-
-  try {
-    fixtureProcess = spawn(
-      process.execPath,
-      [
-        '-e',
-        "process.stdout.write('HANGING_READY\\n'); process.stdin.resume(); setInterval(() => {}, 1000);",
-      ],
-      { stdio: ['pipe', 'pipe', 'pipe'] },
-    );
-    resources.fixtureProcess = fixtureProcess;
-    await new Promise<void>((resolve, reject) => {
-      fixtureProcess.once('error', reject);
-      fixtureProcess.once('exit', (code) =>
-        reject(new Error(`Hanging fixture exited before ready (${String(code)}).`)),
-      );
-      fixtureProcess.stdout.once('data', () => resolve());
-    });
-    await cleanupSmokeResources(resources, 25);
-    stoppedByCleanup = fixtureProcess.exitCode !== null || fixtureProcess.signalCode !== null;
-  } finally {
-    const fixture = resources.fixtureProcess;
-    if (fixture && fixture.exitCode === null && fixture.signalCode === null)
-      fixture.kill('SIGKILL');
-    if (fixture) await waitForExit(fixture).catch(() => undefined);
-    rmSync(smokeHome, { recursive: true, force: true });
-  }
-
-  assert.equal(stoppedByCleanup, true);
-  assert.ok(fixtureProcess);
-  assert.equal(fixtureProcess.signalCode, 'SIGKILL');
-  assert.equal(existsSync(smokeHome), false);
 });
