@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SessionSummary } from '@droidex/protocol';
-import {
-  FAMILIAR_PREEXISTING_SESSIONS_PER_WORKSPACE,
-  filterSessionListSummaries,
-} from './sessionListFilter.js';
+import { filterSessionListSummaries } from './sessionListFilter.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
 const summary = (appSessionId: string, cwd: string, updatedAt: number): SessionSummary =>
@@ -27,7 +24,6 @@ test('a workspace open lists only the newest pre-existing sessions and reports t
     nothingIsAppOwned,
   );
 
-  assert.equal(FAMILIAR_PREEXISTING_SESSIONS_PER_WORKSPACE, 5);
   assert.deepEqual(
     page.sessions.map((row) => row.appSessionId),
     ['api-2', 'api-1', 'api-0', 'app-6', 'app-5', 'app-4', 'app-3', 'app-2'],
@@ -46,7 +42,7 @@ test('sessions DROIDEX ran are listed regardless of age, outside the pre-existin
     ownedBy(['ours-ancient']),
   );
   assert.ok(old.sessions.some((row) => row.appSessionId === 'ours-ancient'));
-  assert.equal(old.sessions.length, FAMILIAR_PREEXISTING_SESSIONS_PER_WORKSPACE + 1);
+  assert.equal(old.sessions.length, 6);
   assert.deepEqual(old.earlierSessionsByCwd, { '/repo/app': 15 });
 
   const recent = filterSessionListSummaries(
