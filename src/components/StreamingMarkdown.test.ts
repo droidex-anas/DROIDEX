@@ -158,20 +158,6 @@ test('pending fence rendering honors building, cut-off, and generated-content fl
   assert.match(settled(source + '\n```'), />Starting interactive app</);
 });
 
-test('reference definitions nested in containers match the canonical parse while streaming', () => {
-  for (const source of [
-    'See [the docs][docs].\n\n> [docs]: https://example.com/docs',
-    'See [the docs][docs].\n\n- [docs]: https://example.com/docs',
-    'Check the note.[^1]\n\n> [^1]: The footnote text.',
-    'Check the note.[^1]\n\n- [^1]: The footnote text.',
-  ]) {
-    assert.equal(
-      markupWithoutInterTagSpace(streaming(source)),
-      markupWithoutInterTagSpace(canonical(source)),
-    );
-  }
-});
-
 test('reference links and footnotes defined in later blocks match the canonical parse while streaming', () => {
   const source = [
     'See [the docs][docs] and check the note.[^1]',

@@ -68,7 +68,7 @@ const EMPTY_STREAMING_DOCUMENT: StreamingDocument = {
 // its label with `]:`; matching that anywhere is deliberately broad rather than
 // a markdown parser, and false positives only choose the canonical parse.
 export function mayHaveMarkdownReferenceDefinitions(source: string): boolean {
-  return source.includes(']:');
+  return /^ {0,3}\[[^\n]*\]:/m.test(source);
 }
 
 export function ingestStreamingMarkdown(
