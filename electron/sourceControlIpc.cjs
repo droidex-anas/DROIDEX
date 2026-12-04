@@ -1,4 +1,4 @@
-const { repoStatus, repoRootOf } = require('./gitRepository.cjs');
+const { repoStatus, probeRepoRoot } = require('./gitRepository.cjs');
 const gitEnvironment = require('./gitEnvironment.cjs');
 const gitBranches = require('./gitBranches.cjs');
 const gitWorktrees = require('./gitWorktrees.cjs');
@@ -16,8 +16,16 @@ function prWorkspaceRequestDir(value) {
 async function withPrWorkspace(dir, failureShape, operation) {
   const requested = prWorkspaceRequestDir(dir);
   if (!requested) return { ok: false, reason: 'invalid', ...failureShape };
-  const root = await repoRootOf(requested);
-  if (!root) {
+  const probe = await probeRepoRoot(requested);
+  if (!probe.root) {
+    if (!probe.notRepository) {
+      return {
+        ok: false,
+        reason: 'repository_lookup_failed',
+        message: probe.lookupError ?? 'Could not inspect the git repository.',
+        ...failureShape,
+      };
+    }
     return {
       ok: false,
       reason: 'not_repository',
@@ -25,7 +33,7 @@ async function withPrWorkspace(dir, failureShape, operation) {
       ...failureShape,
     };
   }
-  return operation(root);
+  return operation(probe.root);
 }
 
 function registerSourceControlIpc({ desktopIpc }) {

@@ -59,31 +59,46 @@ export const PR_SORT_OPTIONS: { id: PrSortOrder; label: string }[] = [
 export interface RepoOption {
   cwd: string;
   repoName: string;
-  count: number;
+  // Null means the repository was outside the current query, so no count is known.
+  count: number | null;
 }
 
-export function collectRepoOptions(
-  repositoryCwds: readonly string[],
-  prs: readonly InboxPullRequest[],
-  repoErrors: readonly InboxRepoError[],
-): RepoOption[] {
+export function collectRepoOptions({
+  repositoryCwds,
+  queriedCwds,
+  prs,
+  repoErrors,
+}: {
+  repositoryCwds: readonly string[];
+  queriedCwds: readonly string[];
+  prs: readonly InboxPullRequest[];
+  repoErrors: readonly InboxRepoError[];
+}): RepoOption[] {
+  const queried = new Set(queriedCwds.map((cwd) => comparablePath(cwd)));
   const map = new Map<string, RepoOption>();
   for (const cwd of repositoryCwds) {
-    map.set(comparablePath(cwd), {
+    const key = comparablePath(cwd);
+    map.set(key, {
       cwd,
       repoName: workspaceName(cwd),
-      count: 0,
+      count: queried.has(key) ? 0 : null,
     });
   }
   for (const pr of prs) {
     const key = comparablePath(pr.cwd);
     const existing = map.get(key);
-    if (existing) existing.count += 1;
+    if (existing) existing.count = (existing.count ?? 0) + 1;
     else map.set(key, { cwd: pr.cwd, repoName: pr.repoName, count: 1 });
   }
   for (const item of repoErrors) {
     const key = comparablePath(item.cwd);
-    if (!map.has(key)) map.set(key, { cwd: item.cwd, repoName: item.repoName, count: 0 });
+    if (!map.has(key)) {
+      map.set(key, {
+        cwd: item.cwd,
+        repoName: item.repoName,
+        count: queried.has(key) ? 0 : null,
+      });
+    }
   }
   return [...map.values()];
 }

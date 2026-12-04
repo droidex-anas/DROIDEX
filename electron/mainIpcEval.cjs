@@ -358,6 +358,12 @@ async function checkMainWindow({
     assert.equal(plainFolder.reason, 'not_repository', `${channel} in a plain folder`);
     assert.equal(plainFolder.message, 'Not a git repository.', `${channel} in a plain folder`);
   }
+  const bareRepository = path.join(root, 'bare.git');
+  execFileSync('git', ['init', '--bare', '-q', bareRepository]);
+  const bareResult = await call('github-list-prs', { dir: bareRepository });
+  assert.equal(bareResult.reason, 'repository_lookup_failed');
+  assert.match(bareResult.message, /work tree/);
+
   await call('hardware-acceleration-preference-set', { enabled: true });
   await call('diagnostics-preference-set', { enabled: false });
   assert.deepEqual(calls, [], 'invalid PR requests or preference changes reached an operation');

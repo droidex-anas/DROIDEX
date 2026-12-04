@@ -144,14 +144,32 @@ test('resolvePrRepoScope keeps only a repository still present in the workspace 
 });
 
 test('the repository selector offers loaded workspaces even when they have no pull requests', () => {
-  const repos = collectRepoOptions(
-    ['/repos/app', '/repos/empty-lib'],
-    [pr({ number: 1, title: 'App PR' })],
-    [],
-  );
+  const repos = collectRepoOptions({
+    repositoryCwds: ['/repos/app', '/repos/empty-lib'],
+    queriedCwds: ['/repos/app', '/repos/empty-lib'],
+    prs: [pr({ number: 1, title: 'App PR' })],
+    repoErrors: [],
+  });
 
   assert.deepEqual(
-    repos.map((repo) => repo.repoName),
-    ['app', 'empty-lib'],
+    repos.map((repo) => [repo.repoName, repo.count]),
+    [
+      ['app', 1],
+      ['empty-lib', 0],
+    ],
+  );
+});
+
+test('repositories outside the selected query have an unknown count', () => {
+  const repos = collectRepoOptions({
+    repositoryCwds: ['/repos/app', '/repos/lib'],
+    queriedCwds: ['/repos/app'],
+    prs: [pr({ number: 1, title: 'App PR' })],
+    repoErrors: [],
+  });
+
+  assert.deepEqual(
+    repos.map((repo) => repo.count),
+    [1, null],
   );
 });

@@ -187,8 +187,14 @@ export function PrInbox({
   }, [scrollTopRef]);
 
   const repoOptions = useMemo(
-    () => collectRepoOptions(repositoryCwds, prs, repoErrors),
-    [repositoryCwds, prs, repoErrors],
+    () =>
+      collectRepoOptions({
+        repositoryCwds,
+        queriedCwds: repoScope ? [repoScope] : repositoryCwds,
+        prs,
+        repoErrors,
+      }),
+    [repositoryCwds, repoScope, prs, repoErrors],
   );
   const scopedPrs = useMemo(
     () =>
@@ -290,7 +296,7 @@ export function PrInbox({
   });
 
   const showSkeleton = loading && prs.length === 0;
-  const multiRepo = groups.length > 1 || visibleRepoErrors.length > 0;
+  const multiRepo = repoScope == null && repositoryCwds.length > 1;
   const totalOpenCount = tabCounts.get('all') ?? 0;
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: PrInboxTab) => {

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 import { INLINE_CARD_DURATION_S, INLINE_CARD_EASE } from '../../components/inlineCardMotion';
@@ -106,6 +106,15 @@ export function PullRequestsView() {
   const setup = useGithubSetup(inbox.listingCwds.length > 0, 'pr-inbox');
   const canList = inbox.listingCwds.length > 0 && setup.isReady;
   const repoScope = resolvePrRepoScope(boardState.repoScope, inbox.listingCwds);
+  useLayoutEffect(() => {
+    if (boardState.repoScope === repoScope) return;
+    setBoardState((current) => {
+      const resolvedScope = resolvePrRepoScope(current.repoScope, inbox.listingCwds);
+      return resolvedScope === current.repoScope
+        ? current
+        : { ...current, repoScope: resolvedScope };
+    });
+  }, [boardState.repoScope, inbox.listingCwds, repoScope]);
   const listingCwds = useMemo(
     () => (repoScope ? [repoScope] : inbox.listingCwds),
     [inbox.listingCwds, repoScope],

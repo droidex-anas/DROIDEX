@@ -63,9 +63,20 @@ test('only the selected row is current, and it shows the title, additions, and b
   assert.doesNotMatch(renderInbox({ selectedNumber: null }), /aria-current/);
 });
 
-test('empty All tab shows the repo empty sentence', () => {
-  const html = renderInbox({ prs: [], selectedNumber: null });
-  assert.match(html, /No open pull requests in this repo\./);
+test('empty All tab copy follows the number of workspaces being scanned', () => {
+  assert.match(
+    renderInbox({
+      prs: [],
+      repositoryCwds: ['/repos/droid-control'],
+      currentCwd: null,
+      selectedNumber: null,
+    }),
+    /No open pull requests in this repo\./,
+  );
+  assert.match(
+    renderInbox({ prs: [], currentCwd: null, selectedNumber: null }),
+    /in these workspaces\./,
+  );
 });
 
 test('the filters are a labelled tab list and the search field names itself', () => {
@@ -136,4 +147,21 @@ test('plain folders do not spam the all-repository scan but explain an explicit 
     },
   });
   assert.match(selected, /Not a git repository\./);
+});
+
+test('a sole workspace keeps the repository menu available for explicit selection', () => {
+  const html = renderInbox({
+    prs: [],
+    repositoryCwds: ['/folders/plain-folder'],
+    currentCwd: '/folders/plain-folder',
+    repoErrors: [
+      {
+        cwd: '/folders/plain-folder',
+        repoName: 'plain-folder',
+        message: 'Not a git repository.',
+        reason: 'not_repository',
+      },
+    ],
+  });
+  assert.match(html, /aria-label="Filter by repository"/);
 });

@@ -1,7 +1,7 @@
 const path = require('node:path');
 const os = require('node:os');
 const fsp = require('node:fs/promises');
-const { run, tryRun } = require('./gitCommand.cjs');
+const { run, tryRun, sanitizeGitError } = require('./gitCommand.cjs');
 
 // Upper bound on repo-keyed caches (turn baselines, untracked scans) so a
 // long-lived session that touches many repositories can't grow them unbounded.
@@ -48,21 +48,46 @@ function setRepoCache(map, key, value) {
 const repoRootCache = new Map();
 const REPO_ROOT_TTL_MS = 5000;
 
-async function repoRootOf(dir) {
+function repoRootLookupFailure(error) {
+  const stderr = typeof error?.stderr === 'string' ? error.stderr.trim() : '';
+  const stdout = typeof error?.stdout === 'string' ? error.stdout.trim() : '';
+  const output = stderr || stdout;
+  if (/not a git repository/i.test(output)) {
+    return { root: null, notRepository: true, lookupError: null };
+  }
+  return {
+    root: null,
+    notRepository: false,
+    lookupError: output ? sanitizeGitError(output) : 'Could not inspect the git repository.',
+  };
+}
+
+async function probeRepoRoot(dir) {
   const key = expandHome(dir);
-  if (!key) return null;
+  if (!key) return { root: null, notRepository: true, lookupError: null };
   const cached = repoRootCache.get(key);
-  if (cached && Date.now() - cached.at < REPO_ROOT_TTL_MS) return cached.root;
+  if (cached && Date.now() - cached.at < REPO_ROOT_TTL_MS) return cached.probe;
   // Cache the in-flight promise, not just the answer: the poll cycle's IPC
   // calls start concurrently and would otherwise each pay their own rev-parse
-  // before the first one lands. tryRun and isDirectory answer rather than throw,
-  // so this promise never rejects.
-  const root = (async () =>
-    (await isDirectory(key))
-      ? (await tryRun(key, ['rev-parse', '--show-toplevel'])) || null
-      : null)();
-  setRepoCache(repoRootCache, key, { root, at: Date.now() });
-  return root;
+  // before the first one lands. The probe answers rather than throws.
+  const probe = (async () => {
+    if (!(await isDirectory(key))) {
+      return { root: null, notRepository: true, lookupError: null };
+    }
+    try {
+      const root = (await run(key, ['rev-parse', '--show-toplevel'])).trim() || null;
+      return { root, notRepository: false, lookupError: null };
+    } catch (error) {
+      return repoRootLookupFailure(error);
+    }
+  })();
+  setRepoCache(repoRootCache, key, { probe, at: Date.now() });
+  return probe;
+}
+
+async function repoRootOf(dir) {
+  const probe = await probeRepoRoot(dir);
+  return probe.root;
 }
 
 // Short-lived cache for read-only queries (environment, branches, worktrees,
@@ -197,6 +222,7 @@ module.exports = {
   expandHome,
   isWithin,
   repoRootOf,
+  probeRepoRoot,
   cachedRead,
   invalidateReads,
   rememberCommonDir,

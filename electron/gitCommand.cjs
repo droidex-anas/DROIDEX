@@ -15,9 +15,12 @@ function run(cwd, args, { timeout = DEFAULT_TIMEOUT, indexFile, killSignal = 'SI
       'git',
       ['-C', cwd, ...args],
       { timeout, maxBuffer: MAX_BUFFER, env, killSignal },
-      (err, stdout) => {
-        if (err) reject(err);
-        else resolve(String(stdout));
+      (err, stdout, stderr) => {
+        if (err) {
+          err.stdout = String(stdout);
+          err.stderr = String(stderr);
+          reject(err);
+        } else resolve(String(stdout));
       },
     );
   });

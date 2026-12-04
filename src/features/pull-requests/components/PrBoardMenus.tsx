@@ -38,15 +38,6 @@ export function RepoScopeMenu({
     : null;
   const label = repoScopeLabel(repos, activeRepo);
 
-  if (repos.length === 1) {
-    return (
-      <span className="inline-flex h-control-sm items-center gap-1.5 rounded-full bg-surface px-2.5 text-label text-secondary">
-        <GitHubMarkIcon size={13} className="shrink-0 text-muted" />
-        <span className="max-w-44 truncate">{label}</span>
-      </span>
-    );
-  }
-
   return (
     <>
       <button
@@ -109,7 +100,9 @@ export function RepoScopeMenu({
               >
                 {repo.repoName}
               </span>
-              {repo.count > 0 ? <CountBadge size="sm">{repo.count}</CountBadge> : null}
+              {repo.count !== null && repo.count > 0 ? (
+                <CountBadge size="sm">{repo.count}</CountBadge>
+              ) : null}
             </Menu.Item>
           );
         })}
