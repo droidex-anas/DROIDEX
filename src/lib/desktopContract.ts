@@ -424,7 +424,8 @@ export interface DroidexApi {
   setHardwareAcceleration: (enabled: boolean) => Promise<{ enabled: boolean }>;
   relaunchApp: () => Promise<void>;
   setAppIcon: (mode: AppIconMode) => Promise<AppIconMode>;
-  setUiScale: (scale: number) => Promise<void>;
+  /** Present in the Electron window; browser clients use their browser zoom instead. */
+  setUiScale?: (scale: number) => Promise<void>;
   openExternal: (url: string) => Promise<void>;
   terminalCreate: (options: {
     appSessionId: string;

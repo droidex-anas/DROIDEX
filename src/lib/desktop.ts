@@ -268,7 +268,7 @@ export async function setAppIcon(mode: AppIconMode): Promise<void> {
 
 export async function setUiScale(scale: number): Promise<void> {
   const api = desktopApi();
-  if (!api) return;
+  if (!api?.setUiScale) return;
   await api.setUiScale(scale);
 }
 
