@@ -83,8 +83,8 @@ function AgentPanel({
     );
   } else if (status.state === 'checking') {
     glyph = busy;
-    line = <span className="shimmer-text">Checking this Mac</span>;
-    body = <p className="shimmer-text text-body">Looking for {label} on this Mac</p>;
+    line = <span className="shimmer-text">Checking this computer</span>;
+    body = <p className="shimmer-text text-body">Looking for {label} on this computer</p>;
   } else if (status.state === 'missing') {
     const options = installOptions(agent, availableChannels);
     glyph = <ActivityStatusGlyph status="ready" decorative />;

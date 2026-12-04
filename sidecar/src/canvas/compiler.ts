@@ -10,6 +10,7 @@
 // service it leaves behind is reparented and reaped by init.
 
 import { fork, type ChildProcess } from 'node:child_process';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { terminateCompilerProcess } from './canvasCompilerExit.js';
 import { ownedEsbuildBinary } from './canvasRuntime.js';
@@ -444,12 +445,11 @@ function compilerEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-// The loader registers tsx and imports the TypeScript entry in development; the
-// built sidecar forks the bundled entry beside it, as `HistoryWorkerClient`
-// resolves its own worker.
+// The loader registers tsx and imports the TypeScript entry in development. A
+// built sidecar can place this module in a chunk, so the bundled worker resolves
+// beside the sidecar entry rather than beside this module.
 function compilerEntryPath(): string {
-  const name = import.meta.url.endsWith('.ts')
-    ? './compilerWorkerLoader.mjs'
-    : './compilerWorker.mjs';
-  return fileURLToPath(new URL(name, import.meta.url));
+  if (import.meta.url.endsWith('.ts'))
+    return fileURLToPath(new URL('./compilerWorkerLoader.mjs', import.meta.url));
+  return join(dirname(process.argv[1]), 'compilerWorker.mjs');
 }

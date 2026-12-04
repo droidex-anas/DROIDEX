@@ -7,6 +7,7 @@
   "version": "1.7.12",
   "type": "module",
   "main": "electron/main.cjs",
+  "desktopName": "droidex.desktop",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && npm run sidecar:build && npm run electron:check",
@@ -21,8 +22,8 @@
     "dist:win": "npm run build && npm run canvas:runtime -- x64 && electron-builder --win --x64 --publish never -c electron-builder.config.cjs",
     "dist:linux": "npm run build && npm run canvas:runtime -- x64 && electron-builder --linux --x64 --publish never -c electron-builder.config.cjs",
     "release:preflight": "node tools/check-release-environment.mjs",
-    "release:verify:mac": "node tools/verify-macos-release.mjs",
-    "release:verify:desktop": "node tools/verify-desktop-release.mjs",
+    "release:verify:mac": "node --import tsx tools/verify-macos-release.mjs",
+    "release:verify:desktop": "node --import tsx tools/verify-desktop-release.mjs",
     "electron": "npm run electron:dev",
     "electron:dev": "npm run sidecar:build && node electron/dev.cjs",
     "electron:check": "node tools/check-electron-syntax.mjs",

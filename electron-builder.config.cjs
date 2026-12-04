@@ -211,7 +211,10 @@ module.exports = {
     icon: 'electron/assets/icon.png',
     executableName: 'droidex',
     category: 'Development',
-    artifactName: `droidex-linux-\${arch}.\${ext}`,
+    // AppImage expands `${arch}` to x86_64, while the release contract and
+    // updater assets use the Node architecture name x64.
+    artifactName: 'droidex-linux-x64.${ext}',
+    syncDesktopName: true,
     target: [{ target: 'AppImage', arch: ['x64'] }],
   },
   publish: {

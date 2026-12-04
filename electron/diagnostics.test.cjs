@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdtemp } = require('node:fs/promises');
+const { mkdtemp, rm } = require('node:fs/promises');
+const { readFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const {
@@ -119,6 +120,37 @@ test('Sentry receives the stable pseudonymous profile identity before SDK integr
     message: 'x',
   });
   assert.equal(initialization.beforeBreadcrumb({ category: 'console', message: 'y' }), null);
+});
+
+test('startup initializes Sentry synchronously before Electron app ready', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'droidex-startup-diagnostics-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let initialized = false;
+  const diagnostics = createDiagnostics(
+    diagnosticsOptions(
+      {
+        init: () => {
+          initialized = true;
+        },
+      },
+      {
+        app: {
+          getPath: () => dir,
+          getVersion: () => '1.2.3',
+          isPackaged: true,
+          isReady: () => false,
+        },
+        fsSync: require('node:fs'),
+      },
+    ),
+  );
+
+  const initialization = diagnostics.initialize();
+
+  assert.equal(initialized, true);
+  assert.equal(await initialization, true);
+  const identity = JSON.parse(readFileSync(path.join(dir, 'diagnostics.json'), 'utf8'));
+  assert.equal(identity.userId, 'USR-123456781234');
 });
 
 test('automatic diagnostics default on and disabling closes Sentry and resets local identity', async () => {

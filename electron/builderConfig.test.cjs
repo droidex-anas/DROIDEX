@@ -85,7 +85,7 @@ test('free mac builds use ad-hoc signing and never attempt notarization', () => 
 test('Windows and Linux packages use electron-updater without Sparkle resources', () => {
   for (const [platform, artifactName] of [
     ['win32', 'droidex-windows-${arch}.${ext}'],
-    ['linux', 'droidex-linux-${arch}.${ext}'],
+    ['linux', 'droidex-linux-x64.${ext}'],
   ]) {
     const config = loadConfig({ DROIDEX_TARGET_PLATFORM: platform });
 
@@ -101,6 +101,7 @@ test('Windows and Linux packages use electron-updater without Sparkle resources'
 
   const linux = loadConfig({ DROIDEX_TARGET_PLATFORM: 'linux' });
   assert.equal(linux.linux.executableName, 'droidex');
+  assert.equal(linux.linux.syncDesktopName, true);
   assert.deepEqual(linux.linux.target, [{ target: 'AppImage', arch: ['x64'] }]);
 });
 
