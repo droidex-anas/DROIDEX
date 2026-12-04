@@ -30,6 +30,7 @@ import { editCanvasElement } from './canvasElementEdit.js';
 import { answerLibraryCommand, isLibraryCommand } from './canvasLibrary.js';
 import { answerRemovalCommand, isRemovalCommand } from './canvasRemoval.js';
 import type { CanvasWorkspace } from './CanvasWorkspace.js';
+import { nativePreviews } from './native/nativePreviewService.js';
 import type { CanvasScopes } from './canvasScopes.js';
 import type { KitPreviews } from './kitPreviews.js';
 
@@ -92,6 +93,28 @@ class CanvasDispatch {
       if (command.type === 'canvas.subscribe' || command.type === 'canvas.unsubscribe')
         return await this.watch(command, pageId);
       if (command.type === 'canvas.readArtifact') return await this.readArtifact(command);
+      if (command.type === 'canvas.nativeStream') {
+        const port = await nativePreviews().streamPort();
+        return {
+          type: 'canvas.result',
+          requestId: command.requestId,
+          ok: true,
+          reply: { kind: 'nativeStream', port },
+        };
+      }
+      if (command.type === 'canvas.presentNativeFrame') {
+        const workspace = await this.workspace;
+        const frame = workspace
+          .snapshot(command.canvasId)
+          .frames.find((candidate) => candidate.designId === command.designId);
+        const presented = frame ? await nativePreviews().present(frame) : { streaming: false };
+        return {
+          type: 'canvas.result',
+          requestId: command.requestId,
+          ok: true,
+          reply: { kind: 'nativePresented', streaming: presented.streaming },
+        };
+      }
       // Kits are not a canvas's, so they stay reachable when Canvas storage is not.
       if (isDesignSystemCommand(command)) {
         const reply = await answerDesignSystemCommand(command, this.previews);
@@ -141,7 +164,7 @@ class CanvasDispatch {
     workspace: CanvasWorkspace,
     command: Exclude<
       CanvasCommand,
-      | { type: `canvas.${'subscribe' | 'unsubscribe' | 'readArtifact' | 'reportCapture'}` }
+      | { type: `canvas.${'subscribe' | 'unsubscribe' | 'readArtifact' | 'reportCapture' | 'nativeStream' | 'presentNativeFrame'}` }
       | DesignSystemCommand
     >,
   ): Promise<CanvasReply> {

@@ -44,6 +44,7 @@ import type {
   SwitchRevisionInput,
 } from '@droidex/protocol';
 import { DesignPreview, type PreviewSelections } from './DesignPreview';
+import { NativeDevicePreview } from './NativeDevicePreview';
 
 import { pickElement, syncElementPins, unpinElements, useElementPins } from './elementPins';
 import { syncFramePins, toggleFramePins, useFramePins } from './framePins';
@@ -163,16 +164,19 @@ export function CanvasBoardMount({
     [appSessionId, canvasId, frames, switchRevision],
   );
   const renderPreview = useCallback(
-    (frame: CanvasFrame, revisionId: string, selections: PreviewSelections) => (
-      <DesignPreview
-        canvasId={canvasId}
-        frame={frame}
-        revisionId={revisionId}
-        readArtifact={readArtifact}
-        reportPreview={reportPreview}
-        selections={selections}
-      />
-    ),
+    (frame: CanvasFrame, revisionId: string, selections: PreviewSelections) =>
+      frame.runtime === 'swiftui' ? (
+        <NativeDevicePreview canvasId={canvasId} frame={frame} />
+      ) : (
+        <DesignPreview
+          canvasId={canvasId}
+          frame={frame}
+          revisionId={revisionId}
+          readArtifact={readArtifact}
+          reportPreview={reportPreview}
+          selections={selections}
+        />
+      ),
     [canvasId],
   );
   const readSource = useCallback(

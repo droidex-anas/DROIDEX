@@ -34,6 +34,10 @@ export class CanvasFrameCreation {
     private readonly attachments: CanvasAttachments,
     private readonly builds: CanvasBuilds,
     private readonly commits: CanvasCommits,
+    private readonly resolveDevice?: (asked?: {
+      udid?: string;
+      name?: string;
+    }) => Promise<{ udid: string; name: string } | null>,
   ) {}
 
   create(scope: CanvasScope, input: CreateFramesInput): Promise<CreateFramesResult> {
@@ -59,6 +63,21 @@ export class CanvasFrameCreation {
         requireSeedFrames(this.leases.requireCanvas(scope, canvasId), input);
       }
       const staged = await stageFrames(this.files, this.root, canvasId, input);
+      // A SwiftUI frame binds its simulator at creation: the compile lane and
+      // the preview both read it from the manifest, never from a later lookup.
+      for (const { frame } of staged) {
+        if (frame.runtime !== 'swiftui') continue;
+        if (frame.device?.udid && frame.device?.name) continue;
+        const resolved = this.resolveDevice
+          ? await this.resolveDevice(frame.device)
+          : null;
+        if (!resolved)
+          throw canvasError(
+            'invalid_input',
+            'No iOS simulator is available for that frame. Install Xcode and a simulator runtime.',
+          );
+        frame.device = { udid: resolved.udid, name: resolved.name };
+      }
 
       return this.commits.publish(async () => {
         let next: CanvasManifest;

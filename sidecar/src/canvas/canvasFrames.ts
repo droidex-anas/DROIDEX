@@ -153,6 +153,10 @@ export function placeFrames(
       ...(frame.seed ? { seed: structuredClone(frame.seed) } : {}),
       ...(frame.seed && revisionId ? { seededRevisionId: revisionId } : {}),
       ...(frame.variantOf ? { variantOf: frame.variantOf } : {}),
+      ...(frame.runtime === 'swiftui' ? { runtime: 'swiftui' as const } : {}),
+      ...(frame.device?.udid && frame.device?.name
+        ? { device: { udid: frame.device.udid, name: frame.device.name } }
+        : {}),
     });
     x += frame.width + FRAME_GAP_PX;
   }

@@ -40,6 +40,8 @@ export interface DesignCompileInput {
   designSystem: DesignSystemRef;
   /** The canvas's rule at the time the build started. */
   designSystemAdherence: DesignSystemAdherence;
+  /** 'swiftui' compiles Swift sources into a simulator dylib; absent means web. */
+  runtime?: 'swiftui';
 }
 
 /** One example under a kit, saved or not: no revision to select in, no kit to be held to. */

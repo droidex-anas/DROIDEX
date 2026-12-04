@@ -200,6 +200,10 @@ export type CanvasBuildState = CanvasBuildOutcome & { generation: number };
 export interface CanvasFrame {
   designId: string;
   name: string;
+  /** What the design compiles to and previews on; absent means a web design. */
+  runtime?: 'web' | 'swiftui';
+  /** The simulator a SwiftUI frame previews on, bound at creation. */
+  device?: { udid: string; name: string };
   rect: FrameRect;
   layoutVersion: number;
   manifestVersion: number;

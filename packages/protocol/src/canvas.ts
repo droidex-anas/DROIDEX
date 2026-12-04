@@ -56,6 +56,18 @@ import type { DocumentSection } from './design-system-document.js';
 
 export type CanvasCommand =
   | { type: 'canvas.list'; requestId: string }
+  // The device relay's viewer port, starting it on first ask. A native frame
+  // opens its stream socket against this; it is loopback-only and carries no
+  // authority of its own beyond what the page already has.
+  | { type: 'canvas.nativeStream'; requestId: string }
+  // Asks the sidecar to make one SwiftUI frame live: boot its device, install
+  // and launch the host, and load the frame's current revision. Idempotent.
+  | {
+      type: 'canvas.presentNativeFrame';
+      requestId: string;
+      canvasId: string;
+      designId: string;
+    }
   | { type: 'canvas.listAssets'; requestId: string; canvasId: string }
   | { type: 'canvas.attachment'; requestId: string; appSessionId: string }
   | { type: 'canvas.subscribe'; requestId: string; canvasId: string }
@@ -350,6 +362,8 @@ export type CanvasReply =
   | { kind: 'revisions'; revisions: RevisionSummary[] }
   | { kind: 'revisionDiff'; diff: RevisionDiff }
   | { kind: 'artifact'; artifact: PreviewArtifact | null }
+  | { kind: 'nativeStream'; port: number }
+  | { kind: 'nativePresented'; streaming: boolean }
   | { kind: 'source'; files: SourceFiles }
   | { kind: 'designSystems'; systems: DesignSystemSummary[] }
   | { kind: 'designSystem'; system: DesignSystemDocumentView }

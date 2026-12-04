@@ -60,6 +60,7 @@ interface BuildPin {
 
 interface RunningBuild extends BuildPin {
   readonly canvasId: string;
+  readonly runtime: 'web' | 'swiftui';
   readonly designSystem: DesignSystemRef;
   readonly designSystemAdherence: DesignSystemAdherence;
   readonly abort: AbortController;
@@ -306,6 +307,7 @@ export class CanvasBuilds {
       designId: job.designId,
       revisionId: job.revisionId,
       generation,
+      runtime: target.frame.runtime === 'swiftui' ? 'swiftui' : 'web',
       designSystem: target.frame.designSystem,
       designSystemAdherence: target.designSystemAdherence,
       abort: new AbortController(),

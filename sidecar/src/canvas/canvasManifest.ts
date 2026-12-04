@@ -48,6 +48,11 @@ const persistedDesignSchema = z
     // The artifact itself is a derived cache that `CanvasBuilds` rebuilds.
     lastWorkingRevisionId: canvasIdentifierSchema.nullable(),
     designSystem: designSystemRefSchema,
+    // What the design compiles to; absent means a web design (spec: one current contract,
+    // but canvases written before native designs exist carry no field).
+    runtime: z.literal('swiftui').optional(),
+    // The simulator a SwiftUI frame previews on, bound at creation.
+    device: z.object({ udid: z.string(), name: z.string() }).strict().optional(),
     // Provenance only: this design owns its source copy independently.
     seed: canvasSeedSchema.optional(),
     // The frame this one was made as a variant of, which may since have been removed.

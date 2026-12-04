@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { CanvasBuilds } from './canvas/CanvasBuilds.js';
 import { listCanvasAssets } from './canvas/canvasAssets.js';
 import { createCanvasCommandHandler } from './canvas/canvasBridge.js';
+import { nativePreviews } from './canvas/native/nativePreviewService.js';
 import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
 import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
@@ -255,6 +256,7 @@ const canvasReady: Promise<CanvasWorkspace> = CanvasWorkspace.open(canvasDir(), 
   },
   isChatKnown: (appSessionId) =>
     manager.sessionSummary(appSessionId)?.appSessionId === appSessionId,
+  resolveDevice: (asked) => nativePreviews().resolveDevice(asked),
 }).then((workspace) => {
   if (shuttingDown) void workspace.close();
   // A turn's lease reads the chat's attachment from here; until Canvas storage
