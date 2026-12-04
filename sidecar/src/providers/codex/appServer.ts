@@ -56,6 +56,7 @@ export class AppServerClient {
       cwd,
       env: invocation.env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     });
     this.child.stdout.setEncoding('utf8');
     this.child.stderr.setEncoding('utf8');

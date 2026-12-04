@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { childEnv } from './childEnv.js';
@@ -50,18 +50,16 @@ test('resolveDroidPath trusts an executable DROID_PATH and ignores a stale one',
 });
 
 test('Windows launches route a .cmd shim through cmd.exe and keep default PATHEXT; POSIX spawns directly', () => {
-  const shim = 'C\\\\npm\\\\droid.cmd';
-  withEnv('ComSpec', 'C\\\\Windows\\\\System32\\\\cmd.exe', () => {
-    assert.deepEqual(wrapDroidInvocation(shim, ['exec'], 'win32'), {
-      execPath: 'C\\\\Windows\\\\System32\\\\cmd.exe',
-      execArgs: ['/c', shim, 'exec'],
-    });
+  const shim = 'C\\npm\\droid.cmd';
+  withEnv('ComSpec', 'C\\Windows\\System32\\cmd.exe', () => {
+    const invocation = wrapDroidInvocation(shim, ['exec'], 'win32');
+    assert.equal(invocation.execPath, 'C\\Windows\\System32\\cmd.exe');
+    assert.deepEqual(invocation.execArgs.slice(0, 3), ['/d', '/s', '/c']);
+    assert.match(invocation.execArgs[3] ?? '', /droid\.cmd/);
+    assert.equal(invocation.windowsVerbatimArguments, true);
   });
   withEnv('ComSpec', '', () => {
-    assert.deepEqual(wrapDroidInvocation(shim, ['exec'], 'win32'), {
-      execPath: 'cmd.exe',
-      execArgs: ['/c', shim, 'exec'],
-    });
+    assert.equal(wrapDroidInvocation(shim, ['exec'], 'win32').execPath, 'cmd.exe');
   });
   assert.deepEqual(wrapDroidInvocation('/usr/local/bin/droid', ['exec'], 'darwin'), {
     execPath: '/usr/local/bin/droid',
@@ -69,6 +67,33 @@ test('Windows launches route a .cmd shim through cmd.exe and keep default PATHEX
   });
   assert.deepEqual(windowsExecutableExtensions(''), ['.COM', '.EXE', '.BAT', '.CMD']);
   assert.deepEqual(windowsExecutableExtensions('.EXE;.CMD'), ['.EXE', '.CMD']);
+});
+
+test('Windows npm shims resolve their JavaScript target for direct Node execution', () => {
+  const root = mkdtempSync(join(tmpdir(), 'droid-npm-shim-'));
+  try {
+    const target = join(root, 'node_modules', '@factory', 'cli', 'bin', 'droid');
+    mkdirSync(join(target, '..'), { recursive: true });
+    writeFileSync(target, 'console.log("droid")', { mode: 0o755 });
+    const shim = join(root, 'droid.cmd');
+    writeFileSync(shim, '"%_prog%"  "%dp0%\\node_modules\\@factory\\cli\\bin\\droid" %*');
+    const nodeBin = join(root, 'node-bin');
+    mkdirSync(nodeBin);
+    const node = join(nodeBin, process.platform === 'win32' ? 'node.exe' : 'node');
+    writeFileSync(node, '', { mode: 0o755 });
+    const previousPath = process.env.PATH;
+    process.env.PATH = nodeBin;
+    try {
+      assert.deepEqual(wrapDroidInvocation(shim, ['exec'], 'win32'), {
+        execPath: node,
+        execArgs: [target, 'exec'],
+      });
+    } finally {
+      process.env.PATH = previousPath;
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('hasCliLogin detects the current credential marker, not the retired auth.v2.file', () => {

@@ -3,7 +3,8 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { childEnv } from '../../childEnv.js';
-import { isExecutable, resolveOnPathSync } from '../../Environment.js';
+import { isExecutable, resolveOnPathSync, windowsNodeShimInvocation } from '../../Environment.js';
+import { windowsCmdInvocation } from '../../windowsCmd.js';
 
 // Mirrors the Droid and Claude CLI resolution order (Environment.ts): an
 // explicit override first, then the locations the installers use, then PATH.
@@ -36,8 +37,24 @@ export function resolveCodexPath(): string | undefined {
 export function wrapCodexInvocation(
   executable: string,
   args: string[],
-): { execPath: string; execArgs: string[]; env: Record<string, string> } {
+): {
+  execPath: string;
+  execArgs: string[];
+  env: Record<string, string>;
+  windowsVerbatimArguments?: true;
+} {
   const env = childEnv();
+  const nodeShim = windowsNodeShimInvocation(executable, args);
+  if (nodeShim) return { ...nodeShim, env };
+  if (/\.(?:cmd|bat)$/i.test(executable)) {
+    const invocation = windowsCmdInvocation(executable, args);
+    return {
+      execPath: invocation.command,
+      execArgs: invocation.args,
+      env,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+    };
+  }
   if (!isJavaScriptLauncher(executable)) return { execPath: executable, execArgs: args, env };
   const node = resolveOnPathSync('node');
   if (node) return { execPath: resolve(node), execArgs: [executable, ...args], env };
