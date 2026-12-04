@@ -71,7 +71,7 @@ export function ProjectsRoute() {
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg text-primary">
       <div data-electron-drag-region className="h-9 shrink-0" />
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-6 pb-16 pt-4">
           <header className="flex items-center gap-6 pb-8">
             <div className="min-w-0 flex-1">
@@ -230,14 +230,14 @@ function ProjectCard({
               )}
             </span>
             <span
-              className={`truncate text-caption ${pulse.attention > 0 ? 'text-warning' : 'text-muted'}`}
+              className={`truncate text-caption tabular-nums ${pulse.attention > 0 ? 'text-warning' : 'text-muted'}`}
             >
               {standing}
             </span>
           </span>
           <span className="mt-1 block truncate text-subheading text-primary">{project.title}</span>
           {(project.done?.outcome ?? project.brief) && (
-            <span className="mt-1 line-clamp-2 text-body text-muted">
+            <span className="mt-1 line-clamp-2 text-pretty text-body text-muted">
               {project.done?.outcome ?? project.brief}
             </span>
           )}
@@ -260,7 +260,7 @@ function ProjectCard({
           </button>
         ))}
         {rows.length > THREADS_SHOWN && (
-          <span className="shrink-0 pl-1 text-caption text-muted">
+          <span className="shrink-0 pl-1 text-caption tabular-nums text-muted">
             +{rows.length - THREADS_SHOWN} more
           </span>
         )}

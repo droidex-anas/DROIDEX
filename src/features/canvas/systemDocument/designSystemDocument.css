@@ -32,6 +32,10 @@
   text-wrap-style: pretty;
 }
 
+.kit-note-field .cm-line:is(.cm-md-h1, .cm-md-h2, .cm-md-h3) {
+  text-wrap-style: balance;
+}
+
 /* Wrap like the rendered note: CodeMirror's break-spaces keeps a line-ending
    space inside the line, which can push the next word down. */
 .kit-note-field .cm-content.cm-lineWrapping {

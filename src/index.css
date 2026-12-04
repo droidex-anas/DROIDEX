@@ -77,6 +77,7 @@
   /* The Default dark theme exactly as applyTheme writes it (deriveThemeTokens),
      so the frame before the bundle runs paints the same tokens. */
   :root {
+    color-scheme: light dark;
     --bg: #0a0a0a;
     --surface: #111111;
     --elevated: #1e1e1e;
@@ -138,6 +139,14 @@
     --brand-orange: #ff4d00;
   }
 
+  html[data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  html[data-theme='light'] {
+    color-scheme: light;
+  }
+
   html,
   body,
   #root {
@@ -167,6 +176,24 @@
   html[data-translucent='true'] #root,
   html[data-translucent='true'] #app-root {
     background-color: transparent !important;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  table,
+  time {
+    font-variant-numeric: tabular-nums;
   }
 
   code,
@@ -971,6 +998,13 @@
 }
 
 @layer components {
+  /* Chromium's 6px scrollbars take layout width, even though the track is
+     transparent. Reserve it in vertical scrollers so content does not shift
+     when overflow starts; utility-layer gutter classes can refine or opt out. */
+  :where(.overflow-y-auto, .overflow-auto):not(.no-scrollbar) {
+    scrollbar-gutter: stable;
+  }
+
   /* An inline link inside text: it reads by colour and underlines on hover,
      like Markdown links. The caller sets the colour (`text-link` for a URL,
      the entity's own colour for an in-app name). */
@@ -1010,13 +1044,8 @@
     margin-top: 0;
   }
 
-  /* Avoid a lone word on a paragraph's last line, and balance headings. */
-  :where(.md-shell) :is(p, li) {
+  :where(.md-shell) li {
     text-wrap: pretty;
-  }
-
-  :where(.md-shell) :is(h1, h2, h3, h4, h5, h6) {
-    text-wrap: balance;
   }
 
   /* Inline code in running text is a name, not a code surface, so it stays in
@@ -1300,6 +1329,7 @@
 
   .review-diff-scroll {
     overflow: auto;
+    scrollbar-gutter: stable;
   }
 
   /* Diff rows are blocks sized to the scroll container, so their add/del tone
@@ -1684,6 +1714,16 @@
 
   .transcript-range-bound {
     outline: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+}
+
+@layer utilities {
+  .scrollbar-gutter-both {
+    scrollbar-gutter: stable both-edges;
+  }
+
+  .scrollbar-gutter-auto {
+    scrollbar-gutter: auto;
   }
 }
 
