@@ -26,7 +26,11 @@ import process from 'node:process';
 /** Also read by sidecar/src/canvas/canvasRuntime.ts, which owns its contract. */
 export const CANVAS_RUNTIME_MANIFEST = 'manifest.json';
 
-const EXECUTABLE_ARCH = { arm64: 'arm64', x64: 'x86_64' };
+const EXECUTABLE_ARCH = {
+  darwin: { x64: 0x01000007, arm64: 0x0100000c },
+  linux: { x64: 62, arm64: 183 },
+  win32: { x64: 0x8664, arm64: 0xaa64 },
+};
 // victory-vendor embeds these distributions without their package manifests.
 // Keep their reviewed notice inventory when pruning its browser module graph.
 const VICTORY_VENDOR_LICENSES = [
@@ -102,9 +106,8 @@ const FILE_ENTRY = /\.m?js$/;
  * be the tree staging produced and must carry `arch`'s esbuild binary and no
  * other architecture's.
  */
-export function verifyCanvasRuntime(runtimePath, arch) {
-  const executableArch = EXECUTABLE_ARCH[arch];
-  if (!executableArch) fail(`${arch} is not a packaged architecture`);
+export function verifyCanvasRuntime(runtimePath, arch, platform = process.platform) {
+  if (!EXECUTABLE_ARCH[platform]?.[arch]) fail(`${platform}/${arch} is not a packaged runtime`);
   const root = realpathSync(runtimePath);
   // Its type before its contents: reading a FIFO named manifest.json blocks for
   // as long as nobody writes to it, and the gate would hang rather than refuse.
@@ -140,15 +143,56 @@ export function verifyCanvasRuntime(runtimePath, arch) {
   // no size for it; being there, executable and this architecture's is the
   // contract.
   const binaryPath = join(root, manifest.binary);
-  if ((statSync(binaryPath).mode & 0o111) === 0) fail(`${manifest.binary} is not executable`);
-  const described = execFileSync('/usr/bin/file', [binaryPath], { encoding: 'utf8' });
-  if (!described.includes(executableArch)) fail(`${manifest.binary} is not ${executableArch}`);
+  if (platform !== 'win32' && (statSync(binaryPath).mode & 0o111) === 0)
+    fail(`${manifest.binary} is not executable`);
+  assertExecutableArchitecture(binaryPath, platform, arch);
 
-  const foreign = arch === 'arm64' ? 'x64' : 'arm64';
-  if (existsSync(join(modulesPath, '@esbuild', `darwin-${foreign}`)))
-    fail(`the ${foreign} esbuild binary ships alongside the ${arch} one`);
+  const platformPackage = `${platform}-${arch}`;
+  if (existsSync(join(modulesPath, '@esbuild'))) {
+    for (const entry of readdirSync(join(modulesPath, '@esbuild'))) {
+      if (entry !== platformPackage)
+        fail(`the ${entry} esbuild binary ships alongside the ${platformPackage} one`);
+    }
+  }
 
   verifyBrowserGraph(root, proveLoadable(root, manifest.binary));
+}
+
+
+/** Architecture check without the host `file` tool, which Windows does not ship. */
+export function assertExecutableArchitecture(binaryPath, platform, arch) {
+  const expected = EXECUTABLE_ARCH[platform]?.[arch];
+  if (!expected) throw new Error(`${platform}/${arch} is not a packaged runtime`);
+  const bytes = readFileSync(binaryPath);
+  let actual;
+  if (platform === 'darwin') {
+    if (bytes.length < 8 || bytes.readUInt32LE(0) !== 0xfeedfacf)
+      throw new Error(`${binaryPath} is not a 64-bit Mach-O executable`);
+    actual = bytes.readUInt32LE(4);
+  } else if (platform === 'linux') {
+    if (bytes.length < 20 || bytes.toString('latin1', 1, 4) !== 'ELF')
+      throw new Error(`${binaryPath} is not an ELF executable`);
+    actual = bytes.readUInt16LE(18);
+  } else {
+    if (bytes.length < 0x40 || bytes.toString('latin1', 0, 2) !== 'MZ')
+      throw new Error(`${binaryPath} is not a Windows executable`);
+    const peOffset = bytes.readUInt32LE(0x3c);
+    if (bytes.length < peOffset + 6 || bytes.toString('latin1', peOffset, peOffset + 4) !== 'PE\0\0')
+      throw new Error(`${binaryPath} is not a Windows executable`);
+    actual = bytes.readUInt16LE(peOffset + 4);
+  }
+  if (actual !== expected)
+    throw new Error(`${binaryPath} is not the ${platform}/${arch} executable`);
+}
+
+function loadProbeEnvironment(root, binary) {
+  const env = { ESBUILD_BINARY_PATH: join(root, binary) };
+  if (process.platform === 'win32') {
+    if (process.env.SystemRoot) env.SystemRoot = process.env.SystemRoot;
+  } else {
+    env.PATH = '/usr/bin:/bin';
+  }
+  return env;
 }
 
 function isNotice(path) {
@@ -172,7 +216,7 @@ function verifyNotices(manifest) {
   const licenses = expected.filter((path) => isLicense(path) || README_LICENSES.has(path));
   for (const packagePath of packages) {
     let directory = packagePath.slice(0, -'/package.json'.length);
-    if (directory.startsWith('node_modules/@esbuild/darwin-')) {
+    if (directory.startsWith('node_modules/@esbuild/')) {
       if (!files.has('node_modules/esbuild/LICENSE.md')) fail(`${directory} has no esbuild license`);
       continue;
     }
@@ -221,7 +265,7 @@ function proveLoadable(root, binary) {
     // hold the gate open for as long as it liked. This child is disposable.
     killSignal: 'SIGKILL',
     // Nothing ambient may add a module path or a loader to this child.
-    env: { PATH: '/usr/bin:/bin', ESBUILD_BINARY_PATH: join(root, binary) },
+    env: loadProbeEnvironment(root, binary),
   });
   if (probe.status === 0) return JSON.parse(probe.stdout);
   if (probe.error?.code === 'ETIMEDOUT')
@@ -234,9 +278,16 @@ function proveLoadable(root, binary) {
 const LOAD_PROBE = `
 import { existsSync } from 'node:fs';
 import Module, { createRequire } from 'node:module';
+import { resolve as resolvePath, sep } from 'node:path';
 
 const root = process.argv[1];
-const inside = root + '/node_modules/';
+const inside = resolvePath(root, 'node_modules') + sep;
+const insideComparable = process.platform === 'win32' ? inside.toLowerCase() : inside;
+const insideRuntime = (file) => {
+  const normalized = resolvePath(file);
+  const comparable = process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+  return comparable.startsWith(insideComparable);
+};
 const refuse = (reason) => {
   process.stderr.write(reason + '\\n');
   process.exit(1);
@@ -249,7 +300,7 @@ const refuse = (reason) => {
 const resolveFilename = Module._resolveFilename;
 Module._resolveFilename = function (specifier, ...rest) {
   const resolved = resolveFilename.call(this, specifier, ...rest);
-  if (resolved.startsWith('/') && !resolved.startsWith(inside))
+  if (resolvePath(resolved) === resolved && !insideRuntime(resolved))
     refuse(specifier + ' resolves outside the runtime, to ' + resolved);
   return resolved;
 };
@@ -272,7 +323,7 @@ const resolveEntry = (specifier) => {
     const directory = packageDirectory(name);
     const file = directory === null ? null : directory + specifier.slice(name.length);
     if (file === null || !existsSync(file)) refuse(specifier + ' does not resolve');
-    if (!file.startsWith(inside)) refuse(specifier + ' resolves outside the runtime, to ' + file);
+    if (!insideRuntime(file)) refuse(specifier + ' resolves outside the runtime, to ' + file);
     return file;
   }
   try {

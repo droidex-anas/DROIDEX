@@ -108,12 +108,63 @@ export function descendantsOf(
   return out;
 }
 
+interface WindowsProcessRecordJson {
+  pid: number;
+  ppid: number;
+  startedAt: number;
+  command: string;
+}
+
+export function parseWindowsProcessJson(stdout: string): ProcessRecord[] {
+  if (!stdout.trim()) return [];
+  const parsed: unknown = JSON.parse(stdout);
+  const rows = Array.isArray(parsed) ? parsed : [parsed];
+  return rows.flatMap((row) => {
+    const record = row as Partial<WindowsProcessRecordJson>;
+    if (
+      typeof record.pid !== 'number' ||
+      typeof record.ppid !== 'number' ||
+      typeof record.startedAt !== 'number' ||
+      typeof record.command !== 'string'
+    )
+      return [];
+    return [
+      {
+        pid: record.pid,
+        ppid: record.ppid,
+        startedAt: record.startedAt,
+        command: record.command,
+      },
+    ];
+  });
+}
+
+// Windows PowerShell 5.1 is part of every supported Windows installation. The
+// command emits start time as epoch milliseconds so JSON date representation
+// differences between PowerShell versions cannot affect identity matching.
+const WINDOWS_PROCESS_COMMAND = [
+  'Get-CimInstance Win32_Process | ForEach-Object {',
+  '$c = $_.CommandLine; if ($null -eq $c) { $c = $_.Name };',
+  '$startedAt = 0; if ($null -ne $_.CreationDate) {',
+  '$startedAt = [DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds() };',
+  '[pscustomobject]@{ pid = $_.ProcessId; ppid = $_.ParentProcessId; startedAt = $startedAt; command = $c }',
+  '} | ConvertTo-Json -Compress',
+].join(' ');
+
 export async function listProcesses(
   run: CommandRunner,
   now: () => number,
   signal?: AbortSignal,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<ProcessRecord[]> {
-  if (process.platform === 'win32') return [];
+  if (platform === 'win32') {
+    const stdout = await run(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_PROCESS_COMMAND],
+      signal,
+    );
+    return parseWindowsProcessJson(stdout);
+  }
   const stdout = await run('ps', ['-axo', 'pid=,ppid=,etime=,command='], signal);
   return parsePsTable(stdout, now());
 }

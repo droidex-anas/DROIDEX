@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { descendantsOf, parseElapsedSeconds, parsePsTable } from './processTree.js';
+import {
+  descendantsOf,
+  listProcesses,
+  parseElapsedSeconds,
+  parsePsTable,
+  parseWindowsProcessJson,
+} from './processTree.js';
 
 // `etime` values are real macOS `ps` shapes: mm:ss, hh:mm:ss, and one
 // multi-day dd-hh:mm:ss.
@@ -34,4 +40,30 @@ test('parseElapsedSeconds parses mm:ss, hh:mm:ss and dd-hh:mm:ss, and nothing el
   assert.equal(parseElapsedSeconds('21:12:36'), 76_356);
   assert.equal(parseElapsedSeconds('1-02:03:04'), 93_784);
   assert.equal(parseElapsedSeconds('not-a-time'), null);
+});
+
+test('Windows process inventory uses PowerShell CIM and preserves start identity', async () => {
+  const payload = JSON.stringify([
+    { pid: 500, ppid: 4, startedAt: 20_000, command: 'DROIDEX.exe' },
+    { pid: 600, ppid: 500, startedAt: 25_000, command: 'droid.exe exec' },
+  ]);
+  assert.deepEqual(parseWindowsProcessJson(payload), [
+    { pid: 500, ppid: 4, startedAt: 20_000, command: 'DROIDEX.exe' },
+    { pid: 600, ppid: 500, startedAt: 25_000, command: 'droid.exe exec' },
+  ]);
+
+  const calls: string[][] = [];
+  const rows = await listProcesses(
+    (file, args) => {
+      calls.push([file, ...args]);
+      return Promise.resolve(payload);
+    },
+    () => 0,
+    undefined,
+    'win32',
+  );
+
+  assert.equal(calls[0]?.[0], 'powershell.exe');
+  assert.match(calls[0]?.join(' ') ?? '', /Get-CimInstance Win32_Process/);
+  assert.equal(rows[1]?.pid, 600);
 });

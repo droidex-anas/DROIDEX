@@ -11,6 +11,12 @@ const { URL } = require('node:url');
 
 const isReleaseBuild = process.env.DROIDEX_RELEASE_BUILD === '1';
 const isUnsignedReleaseBuild = process.env.DROIDEX_UNSIGNED_RELEASE_BUILD === '1';
+const targetPlatform = process.env.DROIDEX_TARGET_PLATFORM || process.platform;
+if (!['darwin', 'linux', 'win32'].includes(targetPlatform)) {
+  throw new Error(`DROIDEX does not package ${targetPlatform} as a desktop target.`);
+}
+const isMacTarget = targetPlatform === 'darwin';
+const useSparkle = isMacTarget && !isReleaseBuild;
 const sparklePublicKey = 'czgsBI/YO7amJbwhZidZSO0j7LU5A4NsU0No9fDemWU=';
 const sparkleFeedUrl =
   process.env.SPARKLE_FEED_URL ||
@@ -90,7 +96,7 @@ module.exports = {
     sentryDsn,
     datadog,
     sparkleFeedUrl,
-    updateInstallMode: isReleaseBuild ? 'automatic' : 'sparkle',
+    updateInstallMode: useSparkle ? 'sparkle' : 'automatic',
   },
   directories: {
     output: 'release',
@@ -102,12 +108,14 @@ module.exports = {
     'node_modules/@droidex/sparkle-updater/**',
     'node_modules/@napi-rs/canvas-*/**',
   ],
-  extraFiles: [
-    {
-      from: 'vendor/sparkle/distribution/Sparkle.framework',
-      to: 'Frameworks/Sparkle.framework',
-    },
-  ],
+  extraFiles: isMacTarget
+    ? [
+        {
+          from: 'vendor/sparkle/distribution/Sparkle.framework',
+          to: 'Frameworks/Sparkle.framework',
+        },
+      ]
+    : [],
   extraResources: [
     // The Electron host spawns the sidecar as resources/sidecar/dist/sidecar.mjs
     // (see sidecarEntry in electron/appPaths.cjs). The bundle is self-contained.
@@ -182,6 +190,29 @@ module.exports = {
       },
     ],
     artifactName: `droidex-\${arch}.\${ext}`,
+  },
+
+  win: {
+    icon: 'electron/assets/icon.png',
+    executableName: 'DROIDEX',
+    artifactName: `droidex-windows-\${arch}.\${ext}`,
+    target: [{ target: 'nsis', arch: ['x64'] }],
+  },
+  nsis: {
+    oneClick: false,
+    perMachine: false,
+    allowToChangeInstallationDirectory: true,
+    createDesktopShortcut: true,
+    createStartMenuShortcut: true,
+    shortcutName: 'DROIDEX',
+    artifactName: `droidex-windows-\${arch}.\${ext}`,
+  },
+  linux: {
+    icon: 'electron/assets/icon.png',
+    executableName: 'droidex',
+    category: 'Development',
+    artifactName: `droidex-linux-\${arch}.\${ext}`,
+    target: [{ target: 'AppImage', arch: ['x64'] }],
   },
   publish: {
     provider: 'github',

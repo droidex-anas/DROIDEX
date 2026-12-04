@@ -30,10 +30,19 @@ async function resolveExecutable({ binaryName, commonPaths }, options = {}) {
   const access =
     options.access || ((candidate) => fs.promises.access(candidate, fs.constants.X_OK));
   const execute = options.runFile || runFile;
+  const executableNames = [binaryName];
+  if (platform === 'win32' && !path.extname(binaryName)) {
+    executableNames.push(
+      ...String(env.PATHEXT || '.COM;.EXE;.BAT;.CMD')
+        .split(';')
+        .filter(Boolean)
+        .map((extension) => `${binaryName}${extension.toLowerCase()}`),
+    );
+  }
   const pathCandidates = String(env.PATH || '')
-    .split(path.delimiter)
+    .split(platform === 'win32' ? ';' : path.delimiter)
     .filter(Boolean)
-    .map((directory) => path.join(directory, binaryName));
+    .flatMap((directory) => executableNames.map((name) => path.join(directory, name)));
   const candidates = [...new Set([...pathCandidates, ...commonPaths])];
 
   const validate = async (candidate) => {
@@ -49,6 +58,17 @@ async function resolveExecutable({ binaryName, commonPaths }, options = {}) {
   for (const candidate of candidates) {
     const valid = await validate(candidate);
     if (valid) return valid;
+  }
+
+  if (platform === 'win32') {
+    const lookup = await execute('where.exe', [binaryName], { timeout: 5_000 });
+    if (lookup.code !== 0) return null;
+    const shellCandidate = lookup.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => (platform === 'win32' ? path.win32.isAbsolute(line) : path.isAbsolute(line)));
+    if (!shellCandidate) return null;
+    return validate(shellCandidate);
   }
 
   const shell = String(env.SHELL || '').trim() || (platform === 'darwin' ? '/bin/zsh' : '');

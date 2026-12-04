@@ -170,6 +170,17 @@ test('availability reports the supported recovery path when gh is missing', asyn
   }
 });
 
+test('Windows availability offers winget installation when gh is missing', async () => {
+  const status = await available({
+    platform: 'win32',
+    runGh: async () => ghResult({ code: 1, spawnFailed: true }),
+    resolveInstaller: async () =>
+      'C\\Users\\ana\\AppData\\Local\\Microsoft\\WinGet\\Links\\winget.exe',
+  });
+
+  assert.deepEqual(status, { installed: false, authenticated: false, installMethod: 'winget' });
+});
+
 test('resolves Apple Silicon Homebrew first and Intel Homebrew when it is absent', async () => {
   const resolveWith = (installed) =>
     resolveBrewExecutable({
@@ -204,6 +215,37 @@ test('installs gh with a fixed Homebrew argument vector and verifies gh', async 
 
   assert.deepEqual(result, { ok: true });
   assert.deepEqual(calls, [['/opt/homebrew/bin/brew', ['install', 'gh']]]);
+});
+
+test('installs gh on Windows with fixed noninteractive winget arguments', async () => {
+  const calls = [];
+  const result = await install({
+    platform: 'win32',
+    resolveInstaller: async () => 'winget.exe',
+    execute: async (file, args) => {
+      calls.push([file, args]);
+      return { code: 0, timedOut: false };
+    },
+    resolveGh: async () => 'C\\Program Files\\GitHub CLI\\gh.exe',
+  });
+
+  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(calls, [
+    [
+      'winget.exe',
+      [
+        'install',
+        '--id',
+        'GitHub.cli',
+        '--exact',
+        '--source',
+        'winget',
+        '--accept-package-agreements',
+        '--accept-source-agreements',
+        '--disable-interactivity',
+      ],
+    ],
+  ]);
 });
 
 test('cancelling during Homebrew discovery never starts installation', async () => {

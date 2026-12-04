@@ -27,15 +27,18 @@ import process from 'node:process';
 import {
   CANVAS_RUNTIME_MANIFEST,
   README_LICENSES,
+  assertExecutableArchitecture,
   verifyCanvasRuntime,
 } from './verifyCanvasRuntime.mjs';
 
 const sidecarDir = 'sidecar';
 const stagingDir = join(sidecarDir, 'canvas-runtime');
-// DROIDEX packages macOS only, so the architecture is the whole variable part
-// of esbuild's platform package name.
-const PLATFORM = 'darwin';
+// Native desktop packages are built on their target runner, so the host
+// platform is the packaged platform. x64 and arm64 are the only desktop
+// architectures the release pipeline admits.
+const PLATFORM = process.env.DROIDEX_TARGET_PLATFORM || process.platform;
 const ARCHITECTURES = ['arm64', 'x64'];
+const PLATFORMS = ['darwin', 'linux', 'win32'];
 
 /** Loaded by the worker through Node; keep their complete dependency closure. */
 const NODE_RUNTIME_ROOTS = [
@@ -286,7 +289,7 @@ async function fetchPlatformPackage(name, version) {
   const unpacked = join(cache, slug);
   rmSync(unpacked, { recursive: true, force: true });
   mkdirSync(unpacked, { recursive: true });
-  execFileSync('/usr/bin/tar', ['-xzf', tarball, '-C', unpacked, '--strip-components=1']);
+  execFileSync('tar', ['-xzf', tarball, '-C', unpacked, '--strip-components=1']);
   return unpacked;
 }
 
@@ -297,7 +300,7 @@ async function fetchPlatformPackage(name, version) {
  * so a differently shaped archive would place files inside the staged package.
  */
 function refuseUnexpectedMembers(tarball) {
-  const members = execFileSync('/usr/bin/tar', ['-tzf', tarball], { encoding: 'utf8' })
+  const members = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' })
     .split('\n')
     .filter(Boolean);
   for (const member of members) {
@@ -317,12 +320,16 @@ async function stagePlatformBinary(arch, version, archDir) {
     mkdirSync(dirname(destination), { recursive: true });
     cpSync(file, destination);
   }
-  const binaryPath = `node_modules/${name}/bin/esbuild`;
+  const binaryPath =
+    PLATFORM === 'win32' ? `node_modules/${name}/esbuild.exe` : `node_modules/${name}/bin/esbuild`;
   const binary = join(archDir, binaryPath);
-  if ((statSync(binary).mode & 0o111) === 0) fail(`${binaryPath} is not executable.`);
-  const described = execFileSync('/usr/bin/file', [binary], { encoding: 'utf8' });
-  const expected = arch === 'arm64' ? 'arm64' : 'x86_64';
-  if (!described.includes(expected)) fail(`${binaryPath} is not ${expected}.`);
+  if (PLATFORM !== 'win32' && (statSync(binary).mode & 0o111) === 0)
+    fail(`${binaryPath} is not executable.`);
+  try {
+    assertExecutableArchitecture(binary, PLATFORM, arch);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
   return binaryPath;
 }
 
@@ -363,6 +370,8 @@ for (const arch of architectures) {
   if (!ARCHITECTURES.includes(arch)) fail(`${arch} is not a packaged architecture.`);
 }
 
+if (!PLATFORMS.includes(PLATFORM)) fail(`${PLATFORM} is not a packaged desktop platform.`);
+
 const closure = runtimeClosure();
 const browserPackages = browserModuleFiles();
 const esbuildVersion = JSON.parse(
@@ -380,7 +389,7 @@ for (const arch of architectures) {
   // The gate the release runs, run here: an input missing one file of one
   // package stages and records faithfully, and only loading the packages finds
   // it. Failing now beats shipping a runtime that cannot start.
-  verifyCanvasRuntime(archDir, arch);
+  verifyCanvasRuntime(archDir, arch, PLATFORM);
   process.stdout.write(
     `${archDir}: ${String(packages)} packages, ${String(files)} files, ${String(bytes)} bytes (${(bytes / 1024 / 1024).toFixed(2)} MiB)\n`,
   );

@@ -314,7 +314,7 @@ export interface PrCommentsResult {
 }
 
 export type GithubAvailability =
-  | { installed: false; authenticated: false; installMethod: 'homebrew' | 'manual' }
+  | { installed: false; authenticated: false; installMethod: 'homebrew' | 'winget' | 'manual' }
   | { installed: true; authenticated: boolean; installMethod: null };
 
 type GithubSetupFailureReason =

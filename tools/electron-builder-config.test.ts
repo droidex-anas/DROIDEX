@@ -46,8 +46,8 @@ test('free releases use a stable identity and require explicit ad-hoc publicatio
   assert.equal(adHoc.forceCodeSigning, false);
   assert.equal(adHoc.mac.notarize, false);
 
-  const workflow = parseYaml(readFileSync('.github/workflows/release-macos.yml', 'utf8'));
-  const signingStep = workflow.jobs.release.steps.find(
+  const workflow = parseYaml(readFileSync('.github/workflows/release-desktop.yml', 'utf8'));
+  const signingStep = workflow.jobs.macos.steps.find(
     (step: { name?: string }) => step.name === 'Import stable self-signed release certificate',
   );
   assert.ok(signingStep);

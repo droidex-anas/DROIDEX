@@ -83,6 +83,15 @@ function createApplicationMenuTemplate(options) {
     {
       role: 'help',
       submenu: [
+        ...(isMac
+          ? []
+          : [
+              {
+                label: 'Check for Updates…',
+                click: () => options.checkForUpdates(),
+              },
+              { type: 'separator' },
+            ]),
         {
           label: `${options.appName} Help`,
           click: () => options.openExternal(HELP_URL),

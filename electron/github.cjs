@@ -71,13 +71,22 @@ function prSelector(value) {
 
 async function available(options = {}) {
   const runGh = options.runGh || gh;
-  const resolveBrew = options.resolveBrew || githubSetup.resolveBrewExecutable;
+  const platform = options.platform || process.platform;
+  const resolveInstaller =
+    options.resolveInstaller ||
+    (platform === 'win32'
+      ? githubSetup.resolveWingetExecutable
+      : options.resolveBrew || githubSetup.resolveBrewExecutable);
   const version = await runGh(process.cwd(), ['--version']);
   if (version.spawnFailed || version.code !== 0) {
     return {
       installed: false,
       authenticated: false,
-      installMethod: (await resolveBrew()) ? 'homebrew' : 'manual',
+      installMethod: (await resolveInstaller())
+        ? platform === 'win32'
+          ? 'winget'
+          : 'homebrew'
+        : 'manual',
     };
   }
   const auth = await runGh(process.cwd(), ['auth', 'status', '--hostname', 'github.com']);

@@ -13,6 +13,7 @@ function harness({
   packaged = true,
   installMode = 'automatic',
   appcastVersion = latest,
+  platform = 'darwin',
 } = {}) {
   const calls = [];
   let install;
@@ -27,7 +28,7 @@ function harness({
   const updater = createAppUpdater({
     autoUpdater,
     app: { getVersion: () => current, isPackaged: packaged },
-    platform: 'darwin',
+    platform,
     arch: 'arm64',
     installMode,
     sparkleFeedUrl: 'https://updates.example/appcast.xml',
@@ -99,6 +100,26 @@ test('Sparkle checks report no update for a matching or older appcast', async ()
     assert.equal(result.latest, appcastVersion);
     assert.equal(result.updateAvailable, false);
   }
+});
+
+test('packaged Windows and Linux builds use electron-updater', async () => {
+  for (const platform of ['win32', 'linux']) {
+    const { updater, calls } = harness({ platform });
+    const result = await updater.check();
+
+    assert.equal(result.updateAvailable, true);
+    assert.equal(result.platform, platform);
+    assert.deepEqual(calls, ['check']);
+  }
+});
+
+test('Sparkle remains macOS-only', async () => {
+  const { updater, calls } = harness({ platform: 'win32', installMode: 'sparkle' });
+  const result = await updater.check();
+
+  assert.equal(result.updateAvailable, false);
+  assert.deepEqual(calls, []);
+  await assert.rejects(() => updater.downloadAndInstall(), /packaged desktop app/);
 });
 
 test('install waits for sidecar shutdown before handing control to the updater', async () => {

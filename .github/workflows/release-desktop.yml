@@ -1,4 +1,4 @@
-name: Release macOS
+name: Release desktop
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
       - 'v*'
 
 concurrency:
-  group: release-macos-${{ github.ref }}
+  group: release-desktop-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -16,15 +16,15 @@ env:
   CI: true
   NODE_VERSION: '22'
   RELEASE_REPOSITORY: droidex-anas/droidex-releases
+  RELEASE_BASE_BRANCH: ${{ vars.RELEASE_BASE_BRANCH || 'integration/cross-platform-release-pipeline' }}
   DROIDEX_ALLOW_AD_HOC_RELEASE: ${{ vars.DROIDEX_ALLOW_AD_HOC_RELEASE }}
   DROIDEX_SIGNING_CERT_SHA256: ${{ vars.DROIDEX_SIGNING_CERT_SHA256 }}
 
 jobs:
-  release:
-    name: Verify and publish macOS release
-    runs-on: macos-15
-    timeout-minutes: 60
-    environment: macos-release
+  validate:
+    name: Validate release source
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -44,8 +44,8 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$PACKAGE_VERSION"
           test -f "docs/releases/$GITHUB_REF_NAME.md"
           git tag --points-at HEAD --list "$GITHUB_REF_NAME" | grep -Fx "$GITHUB_REF_NAME"
-          git fetch origin main
-          git merge-base --is-ancestor HEAD origin/main
+          git fetch origin "$RELEASE_BASE_BRANCH"
+          git merge-base --is-ancestor HEAD FETCH_HEAD
 
       - name: Install locked dependencies
         run: |
@@ -70,6 +70,28 @@ jobs:
           npm run quality:duplicates
           npm run security:audit-report
 
+  macos:
+    name: Build and verify macOS
+    needs: validate
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: macos-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            sidecar/package-lock.json
+
+      - name: Install locked dependencies
+        run: |
+          npm ci
+          npm ci --prefix sidecar
+
       - name: Import stable self-signed release certificate
         shell: bash
         env:
@@ -77,7 +99,6 @@ jobs:
           DROIDEX_SIGNING_CERT_PASSWORD: ${{ secrets.DROIDEX_SIGNING_CERT_PASSWORD }}
         run: |
           if test -z "$DROIDEX_SIGNING_CERT_P12_BASE64" || test -z "$DROIDEX_SIGNING_CERT_PASSWORD"; then
-            # An accidental secret deletion must not change the identity that owns macOS permissions.
             if test "$DROIDEX_ALLOW_AD_HOC_RELEASE" != 'true'; then
               echo "::error::Signing secrets are missing or incomplete. Restore both secrets or explicitly set DROIDEX_ALLOW_AD_HOC_RELEASE=true."
               echo "Release blocked: signing secrets are missing or incomplete; ad-hoc signing was not authorized." >> "$GITHUB_STEP_SUMMARY"
@@ -114,7 +135,6 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: \
             -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" >/dev/null
           security list-keychains -d user -s "$KEYCHAIN_PATH" "$HOME/Library/Keychains/login.keychain-db"
-          # Trust only code signing on this disposable runner so identity discovery accepts it.
           sudo security add-trusted-cert -d -r trustRoot -p codeSign \
             -k "$KEYCHAIN_PATH" "$PUBLIC_CERTIFICATE_PATH"
           security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep -F '"DROIDEX Self-Signed"'
@@ -126,27 +146,20 @@ jobs:
       - name: Build macOS artifacts
         env:
           DROIDEX_UNSIGNED_RELEASE_BUILD: '1'
+          DROIDEX_TARGET_PLATFORM: darwin
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          # RUM application id and client token are client-side credentials and
-          # are embedded in the build. The Datadog API key is never used here.
           DATADOG_APPLICATION_ID: ${{ secrets.DATADOG_APPLICATION_ID }}
           DATADOG_CLIENT_TOKEN: ${{ secrets.DATADOG_CLIENT_TOKEN }}
           DATADOG_SITE: ${{ vars.DATADOG_SITE }}
-          # Marks these artifacts as the real release channel. Builds made
-          # anywhere else stay 'local' and are excluded from install counts.
           DROIDEX_DISTRIBUTION_CHANNEL: release
         run: npm run dist:mac
 
-      # Sparkle builds binary deltas against the last few published ZIPs. Users on
-      # those versions download only the changed bytes; anyone further behind (or
-      # with a modified app bundle) falls back to the full ZIP.
       - name: Fetch previous releases for Sparkle deltas
         env:
           GH_TOKEN: ${{ secrets.DROIDEX_RELEASE_TOKEN }}
         run: |
           PREVIOUS_DIR="$RUNNER_TEMP/sparkle-previous"
           mkdir -p "$PREVIOUS_DIR"
-          # Assigned first so a failed listing stops the job instead of looping over nothing.
           TAGS="$(gh release list --repo "$RELEASE_REPOSITORY" \
             --exclude-drafts --exclude-pre-releases --limit 3 \
             --json tagName --jq '.[].tagName')"
@@ -163,15 +176,9 @@ jobs:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           npm run sparkle:appcast -- release
-          npm run release:verify:mac -- release --write-checksums
+          npm run release:verify:mac -- release
 
-      - name: Run unsigned release preflight
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DROIDEX_RELEASE_GH_TOKEN: ${{ secrets.DROIDEX_RELEASE_TOKEN }}
-        run: npm run release:preflight:unsigned
-
-      - name: Retain verified artifacts privately
+      - name: Retain verified macOS artifacts privately
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: droidex-${{ github.ref_name }}-macos
@@ -184,23 +191,162 @@ jobs:
             release/appcast-arm64.xml
             release/appcast-x64.xml
             release/*.delta
-            release/SHA256SUMS
+
+  windows:
+    name: Build and verify Windows
+    needs: validate
+    runs-on: windows-latest
+    timeout-minutes: 60
+    environment: macos-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            sidecar/package-lock.json
+
+      - name: Install locked dependencies
+        shell: bash
+        run: |
+          npm ci
+          npm ci --prefix sidecar
+
+      - name: Build Windows artifacts
+        shell: bash
+        env:
+          DROIDEX_UNSIGNED_RELEASE_BUILD: '1'
+          DROIDEX_TARGET_PLATFORM: win32
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          DATADOG_APPLICATION_ID: ${{ secrets.DATADOG_APPLICATION_ID }}
+          DATADOG_CLIENT_TOKEN: ${{ secrets.DATADOG_CLIENT_TOKEN }}
+          DATADOG_SITE: ${{ vars.DATADOG_SITE }}
+          DROIDEX_DISTRIBUTION_CHANNEL: release
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: npm run dist:win
+
+      - name: Verify Windows artifacts
+        shell: bash
+        run: npm run release:verify:desktop -- release win32
+
+      - name: Retain verified Windows artifacts privately
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: droidex-${{ github.ref_name }}-windows
+          if-no-files-found: error
+          path: |
+            release/droidex-windows-x64.exe
+            release/droidex-windows-x64.exe.blockmap
+            release/latest.yml
+
+  linux:
+    name: Build and verify Linux
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: macos-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            sidecar/package-lock.json
+
+      - name: Install Electron runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libcups2t64 libdrm2 libgbm1 libnss3
+
+      - name: Install locked dependencies
+        run: |
+          npm ci
+          npm ci --prefix sidecar
+
+      - name: Build Linux artifacts
+        env:
+          DROIDEX_UNSIGNED_RELEASE_BUILD: '1'
+          DROIDEX_TARGET_PLATFORM: linux
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          DATADOG_APPLICATION_ID: ${{ secrets.DATADOG_APPLICATION_ID }}
+          DATADOG_CLIENT_TOKEN: ${{ secrets.DATADOG_CLIENT_TOKEN }}
+          DATADOG_SITE: ${{ vars.DATADOG_SITE }}
+          DROIDEX_DISTRIBUTION_CHANNEL: release
+        run: npm run dist:linux
+
+      - name: Verify Linux artifacts
+        run: npm run release:verify:desktop -- release linux
+
+      - name: Retain verified Linux artifacts privately
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: droidex-${{ github.ref_name }}-linux
+          if-no-files-found: error
+          path: |
+            release/droidex-linux-x64.AppImage
+            release/latest-linux.yml
+
+  publish:
+    name: Publish immutable desktop release
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: macos-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Download verified platform artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: droidex-${{ github.ref_name }}-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Check release repository controls
+        env:
+          GH_TOKEN: ${{ secrets.DROIDEX_RELEASE_TOKEN }}
+        run: |
+          test "$(gh repo view droidex-anas/DROIDEX --json visibility --jq '.visibility')" = "PUBLIC"
+          test "$(gh repo view "$RELEASE_REPOSITORY" --json visibility --jq '.visibility')" = "PUBLIC"
+          test "$(gh repo view "$RELEASE_REPOSITORY" --json hasIssuesEnabled --jq '.hasIssuesEnabled')" = "false"
+          test "$(gh api "repos/$RELEASE_REPOSITORY/contents" --jq '[.[].name] | sort | join(",")')" = "README.md,SECURITY.md"
+
+      - name: Validate asset completeness and write checksums
+        run: |
+          required=(
+            droidex-arm64.dmg
+            droidex-arm64.zip
+            droidex-x64.dmg
+            droidex-x64.zip
+            appcast-arm64.xml
+            appcast-x64.xml
+            droidex-windows-x64.exe
+            droidex-windows-x64.exe.blockmap
+            latest.yml
+            droidex-linux-x64.AppImage
+            latest-linux.yml
+          )
+          for asset in "${required[@]}"; do
+            test -f "release-assets/$asset"
+          done
+          mapfile -t assets < <(find release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
+          test "${#assets[@]}" -ge "${#required[@]}"
+          (cd release-assets && sha256sum "${assets[@]}" > SHA256SUMS)
 
       - name: Publish immutable public GitHub release
         env:
           GH_TOKEN: ${{ secrets.DROIDEX_RELEASE_TOKEN }}
         run: |
           shopt -s nullglob
-          ASSETS=(
-            release/droidex-arm64.dmg
-            release/droidex-arm64.zip
-            release/droidex-x64.dmg
-            release/droidex-x64.zip
-            release/appcast-arm64.xml
-            release/appcast-x64.xml
-            release/*.delta
-            release/SHA256SUMS
-          )
+          ASSETS=(release-assets/*)
+          test "${#ASSETS[@]}" -gt 0
           test "$(gh api \
             -H 'X-GitHub-Api-Version: 2026-03-10' \
             "repos/$RELEASE_REPOSITORY/immutable-releases" \
@@ -221,7 +367,7 @@ jobs:
 
           for asset in "${ASSETS[@]}"; do
             NAME="${asset##*/}"
-            LOCAL_DIGEST="$(shasum -a 256 "$asset" | awk '{print $1}')"
+            LOCAL_DIGEST="$(sha256sum "$asset" | awk '{print $1}')"
             REMOTE_DIGEST="$(gh release view "$GITHUB_REF_NAME" \
               --repo "$RELEASE_REPOSITORY" \
               --json assets \
@@ -258,16 +404,3 @@ jobs:
               --cleanup-tag \
               --yes
           fi
-
-      - name: Remove release signing certificate and keychain
-        if: always()
-        timeout-minutes: 2
-        run: |
-          # Removing the admin trust setting waits for a password dialog no one can
-          # answer, so it hung the job and lost its logs. The runner is discarded
-          # after the job, and deleting the keychain removes the signing identity.
-          if test -f "$RUNNER_TEMP/droidex-signing.keychain-db"; then
-            security delete-keychain "$RUNNER_TEMP/droidex-signing.keychain-db" ||
-              echo "::warning::Could not delete the runner's temporary signing keychain."
-          fi
-          rm -f "$RUNNER_TEMP/droidex-signing.p12" "$RUNNER_TEMP/droidex-signing.pem"

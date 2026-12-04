@@ -82,6 +82,20 @@ test('menu actions target the updater, security pane, help, and release page', (
   ]);
 });
 
+test('Windows and Linux expose update checks in the Help menu', () => {
+  const actions = [];
+  const template = createApplicationMenuTemplate(
+    menuOptions({ platform: 'win32', checkForUpdates: () => actions.push('update') }),
+  );
+
+  template
+    .find(({ role }) => role === 'help')
+    .submenu.find(({ label }) => label === 'Check for Updates…')
+    .click();
+
+  assert.deepEqual(actions, ['update']);
+});
+
 test('reload actions preserve safe shell reload behavior and accelerators', () => {
   const reloads = [];
   const template = createApplicationMenuTemplate(

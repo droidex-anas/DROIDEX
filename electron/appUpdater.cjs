@@ -20,9 +20,15 @@ function createAppUpdater(options) {
     return updater;
   }
 
+  function canInstallUpdates() {
+    if (!options.app.isPackaged) return false;
+    if (installMode === 'sparkle') return platform === 'darwin';
+    return platform === 'darwin' || platform === 'win32' || platform === 'linux';
+  }
+
   async function check(checkOptions = {}) {
     const current = options.app.getVersion();
-    if (!options.app.isPackaged || platform !== 'darwin') {
+    if (!canInstallUpdates()) {
       return updateInfo(current, current, false, platform, arch, installMode);
     }
     try {
@@ -65,8 +71,8 @@ function createAppUpdater(options) {
   }
 
   async function downloadAndInstall() {
-    if (!options.app.isPackaged || platform !== 'darwin') {
-      throw new Error('App updates are available only in the packaged macOS app.');
+    if (!canInstallUpdates()) {
+      throw new Error('App updates are available only in a packaged desktop app.');
     }
     if (installMode === 'sparkle') {
       options.sparkleUpdater().checkForUpdates(true, true, false);

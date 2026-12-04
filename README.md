@@ -7,10 +7,10 @@ terminal, browser session, diff, and pull request attached to the work that
 produced it.
 
 [![Latest release](https://img.shields.io/github/v/release/droidex-anas/droidex-releases?label=download&color=orange)](https://github.com/droidex-anas/droidex-releases/releases/latest)
-[![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](https://github.com/droidex-anas/droidex-releases/releases/latest)
+[![macOS / Windows / Linux](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey.svg)](https://github.com/droidex-anas/droidex-releases/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-[**Download for macOS**](https://github.com/droidex-anas/droidex-releases/releases/latest)
+[**Download**](https://github.com/droidex-anas/droidex-releases/releases/latest)
 · [Website](https://droidex.vercel.app)
 · [Contributing](CONTRIBUTING.md)
 
@@ -30,8 +30,8 @@ Code, Codex, or Devin using the CLIs and accounts you already have. Each session
 the agent it started with, so switching projects never switches tools under you.
 
 Devin runs through the Devin CLI's ACP connection (`devin acp`), using your
-existing CLI sign-in, not an API key. Setup offers the official script or
-`brew install --cask devin-cli`; sign in in a terminal with `devin auth login`.
+existing CLI sign-in, not an API key. Setup offers the official installer available on your platform; sign in in a
+terminal with `devin auth login`.
 Devin chats can lead Projects and run project threads. They support streaming,
 tools, approvals, Stop, model selection, planning, resume, and native subagent
 views. Copies start idle with bounded transcript context, including copies from
@@ -93,8 +93,8 @@ without publishing conversations, files, paths, costs, or device data.
 | Agent | Setup |
 | --- | --- |
 | Factory Droid | DROIDEX can install it for you during onboarding |
-| Claude Code | Uses the Claude Code CLI already installed on your Mac, with its own sign-in or key |
-| Codex | Uses the Codex CLI already installed on your Mac, or the one inside the ChatGPT app |
+| Claude Code | Uses the Claude Code CLI already installed on your computer, with its own sign-in or key |
+| Codex | Uses the Codex CLI already installed on your computer, or the one inside the ChatGPT app on macOS |
 
 If an agent is missing, DROIDEX tells you in the agent picker instead of failing
 mid-task. Each CLI handles its own sign-in; **Settings → Setup & updates** shows
@@ -127,18 +127,21 @@ those models.
 
 ## Install
 
-1. Download the latest DMG from the
-   [releases page](https://github.com/droidex-anas/droidex-releases/releases/latest).
-   There are builds for both Apple silicon and Intel Macs.
-2. Drag DROIDEX into Applications.
+1. Download the latest installer for your operating system from the
+   [releases page](https://github.com/droidex-anas/droidex-releases/releases/latest):
+   macOS DMG (Apple silicon or Intel), Windows x64 installer, or Linux x64 AppImage.
+2. Install it with the normal flow for that platform: drag DROIDEX into
+   Applications on macOS, run the installer on Windows, or make the AppImage
+   executable and open it on Linux.
 3. Follow the first-launch steps on the releases page.
 
-DROIDEX checks for updates through Sparkle and tells you when a new version is
-ready. Nothing downloads or installs until you approve it.
+DROIDEX checks for updates and tells you when a new version is ready. macOS uses
+Sparkle; Windows and Linux use electron-updater. Nothing downloads or installs
+until you approve it.
 
 ## Privacy
 
-Your projects, terminals, and conversation history stay on your Mac. Agents
+Your projects, terminals, and conversation history stay on your computer. Agents
 talk to their own providers using your own accounts, and GitHub features use
 your GitHub CLI login.
 
@@ -161,7 +164,8 @@ Found a security problem? Please do not open a public issue. Follow
 
 ## Build from source
 
-You need macOS, Node.js 22, and npm.
+You need Node.js 22 and npm. DROIDEX develops and packages for macOS, Windows,
+and Linux; native release artifacts are built on their matching operating system.
 
 ```bash
 npm install
