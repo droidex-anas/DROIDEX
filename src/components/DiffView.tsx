@@ -59,7 +59,9 @@ export function DiffPreview({
       <div className="max-h-56 overflow-auto py-1">
         <DiffLines ops={preview} />
         {more > 0 && (
-          <div className="bg-bg/40 px-3 py-1.5 text-caption text-muted">+{more} more lines</div>
+          <div className="bg-bg/40 px-3 py-1.5 text-caption tabular-nums text-muted">
+            +{more} more lines
+          </div>
         )}
       </div>
     </ToolPanel>

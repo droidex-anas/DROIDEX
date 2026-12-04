@@ -195,8 +195,12 @@ function SideChatEmptyState({
   if (restore?.status === 'failed') {
     return (
       <div className="flex flex-col items-center gap-2 pt-6 text-center">
-        <span className="text-body text-primary">Couldn&apos;t load this side chat</span>
-        {restore.error && <span className="text-caption text-muted">{restore.error}</span>}
+        <span className="text-body text-balance text-primary">
+          Couldn&apos;t load this side chat
+        </span>
+        {restore.error && (
+          <span className="text-caption text-pretty text-muted">{restore.error}</span>
+        )}
         <Button size="sm" onClick={onRetry}>
           Retry
         </Button>

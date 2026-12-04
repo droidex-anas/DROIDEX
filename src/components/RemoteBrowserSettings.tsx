@@ -79,7 +79,10 @@ export function RemoteBrowserSettings() {
           <span className="size-2 shrink-0 rounded-full bg-success" aria-hidden />
           <p className="min-w-0 text-body">
             <span className="font-medium text-primary">Paired</span>
-            <span className="text-muted"> · {trustLabel(controls.trustedUntil())}</span>
+            <span className="tabular-nums text-muted">
+              {' '}
+              · {trustLabel(controls.trustedUntil())}
+            </span>
           </p>
         </div>
       </section>

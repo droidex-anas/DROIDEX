@@ -44,7 +44,7 @@ export function GeneratedImageCard({
         {running ? (
           <GeneratingGrid />
         ) : (
-          <span className="px-6 text-center text-body text-muted">
+          <span className="px-6 text-center text-body text-pretty text-muted">
             {failureText(text, unreadable)}
           </span>
         )}

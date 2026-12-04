@@ -58,7 +58,7 @@ export function AgentPaneList({
               {section.label ? (
                 <motion.div
                   layout={!reduceMotion}
-                  className="px-3 pb-1.5 pt-5 text-label text-muted"
+                  className="px-3 pb-1.5 pt-5 text-label tabular-nums text-muted"
                 >
                   {section.label} · {section.rows.length}
                 </motion.div>
@@ -86,7 +86,7 @@ export function AgentPaneList({
                   onClick={() => {
                     setExpandedSections((current) => new Set(current).add(section.key));
                   }}
-                  className="w-full rounded-lg px-3 py-2 text-left text-body text-muted transition-colors hover:text-secondary"
+                  className="w-full rounded-lg px-3 py-2 text-left text-body tabular-nums text-muted transition-colors hover:text-secondary"
                 >
                   Show {hidden} more
                 </button>

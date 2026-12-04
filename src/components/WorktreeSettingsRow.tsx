@@ -84,7 +84,7 @@ function WorktreeSummary({
           <span className="truncate text-body-strong text-primary">{worktreeName(worktree)}</span>
           {isMerged && <PrStateIcon kind="merged" size={14} />}
           {pullRequest && (
-            <Badge>
+            <Badge className="tabular-nums">
               #{pullRequest.number}{' '}
               {pullRequest.isDraft ? 'draft' : pullRequest.state.toLowerCase()}
             </Badge>
@@ -92,7 +92,7 @@ function WorktreeSummary({
         </span>
         <span className="mt-0.5 block truncate text-caption text-muted">{worktree.path}</span>
         {linkedSessionCount > 0 && (
-          <span className="mt-1 block text-caption text-muted">
+          <span className="mt-1 block text-caption tabular-nums text-muted">
             {String(linkedSessionCount)}{' '}
             {linkedSessionCount === 1 ? 'conversation' : 'conversations'}
           </span>

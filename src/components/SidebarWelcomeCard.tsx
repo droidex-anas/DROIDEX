@@ -42,7 +42,7 @@ export function SidebarWelcomeCard({
         </div>
 
         <div className="relative -mt-6 px-3.5 pb-3 short:mt-0 short:pt-3">
-          <span className="text-body-strong text-primary">Welcome to DROIDEX</span>
+          <span className="text-body-strong text-balance text-primary">Welcome to DROIDEX</span>
           <p className="mt-1 text-body text-muted">
             Chats, workspaces and missions live here. Start a chat and put Droid to work.
           </p>

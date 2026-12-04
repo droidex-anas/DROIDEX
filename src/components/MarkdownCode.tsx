@@ -289,6 +289,7 @@ export function CodeCard({
                 setCollapsed(false);
               }}
               aria-expanded={false}
+              labelClassName="tabular-nums"
             >
               Show all {String(lines.length)} lines
             </Button>

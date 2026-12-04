@@ -59,9 +59,9 @@ export function ThinkingItem({
         aria-expanded={open}
       >
         {active ? (
-          <span className="shimmer-text text-body-strong">{label}</span>
+          <span className="shimmer-text text-body-strong tabular-nums">{label}</span>
         ) : (
-          <span className="text-body text-muted group-hover:text-secondary transition-colors">
+          <span className="text-body tabular-nums text-muted transition-colors group-hover:text-secondary">
             {label}
           </span>
         )}

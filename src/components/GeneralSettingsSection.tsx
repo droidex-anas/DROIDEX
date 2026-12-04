@@ -76,7 +76,12 @@ function TokenLimitSelect({
         { value: '', label: 'Factory default' },
         ...limits.map((limit) => ({
           value: String(limit),
-          label: `${formatTokenLimit(limit)}${limit === RECOMMENDED_LIMIT ? ' (recommended)' : ''}`,
+          label: (
+            <span className="tabular-nums">
+              {formatTokenLimit(limit)}
+              {limit === RECOMMENDED_LIMIT ? ' (recommended)' : ''}
+            </span>
+          ),
         })),
       ]}
       onChange={(next) => {

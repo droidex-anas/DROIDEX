@@ -187,7 +187,9 @@ export default function EditorOpenMenu({
         })}
 
         {!hasCwd && (
-          <div className="px-2 py-1.5 text-caption text-muted">This session has no folder yet.</div>
+          <div className="px-2 py-1.5 text-caption text-pretty text-muted">
+            This session has no folder yet.
+          </div>
         )}
       </Menu>
     </>

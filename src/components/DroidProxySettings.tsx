@@ -133,16 +133,25 @@ export function DroidProxySettings() {
 
   const connectedCount = status.providers.filter((row) => row.accounts.length > 0).length;
   const canCancelInstall = install?.phase === 'downloading' || install?.phase === 'verifying';
-  let modelDescription: string;
+  let modelDescription: React.ReactNode;
   let modelActionLabel: string;
   if (status.factoryModelCount === 0) {
     modelDescription = 'No providers enabled. Remove previously applied proxy models from Droid.';
     modelActionLabel = 'Remove proxy models';
   } else if (status.factoryModelsInstalled) {
-    modelDescription = `${String(status.factoryModelCount)} models applied. They show in the model picker with the DroidProxy mark.`;
+    modelDescription = (
+      <span className="tabular-nums">
+        {status.factoryModelCount} models applied. They show in the model picker with the DroidProxy
+        mark.
+      </span>
+    );
     modelActionLabel = 'Re-apply';
   } else {
-    modelDescription = `${String(status.factoryModelCount)} models ready. Droid sessions cannot see them until you apply.`;
+    modelDescription = (
+      <span className="tabular-nums">
+        {status.factoryModelCount} models ready. Droid sessions cannot see them until you apply.
+      </span>
+    );
     modelActionLabel = 'Apply';
   }
 
@@ -286,7 +295,7 @@ function DroidProxyProviderRow({
         <ModelIcon provider={PROVIDER_ICONS[row.provider]} size={15} />
         <span>{label}</span>
         {row.accounts.length > 0 && (
-          <span className="text-caption text-muted">
+          <span className="text-caption tabular-nums text-muted">
             {row.accounts.length} {row.accounts.length === 1 ? 'account' : 'accounts'}
           </span>
         )}
