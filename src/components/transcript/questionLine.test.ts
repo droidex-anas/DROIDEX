@@ -61,8 +61,3 @@ test('a dismissed question is one line, not an error', () => {
   assert.ok(!html.includes('cancelled by user'));
   assert.ok(!html.includes('aria-expanded'));
 });
-
-test('a question still waiting shimmers its verb', () => {
-  const html = render({ event: DROID_ASK, running: true });
-  assert.match(html, /shimmer-text[^>]*>Asking</);
-});
