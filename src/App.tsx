@@ -615,7 +615,7 @@ export default function App() {
       listFactoryDefaults();
       // The session panel and composer badge name the model from this catalog;
       // without it a custom model shows as its raw id until the selector opens.
-      listModels();
+      listModels({ passive: true });
     };
     const stopReconnectRefresh = bridge.onReconnected(() => {
       connect();

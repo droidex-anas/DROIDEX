@@ -22,24 +22,36 @@ function railSizeFor(gutterPx: number): RailSize {
   return 'hidden';
 }
 
-// Distance from the scroller's left edge to where transcript content starts:
-// the feed's outer frame plus its own padding. The frame is centred, so its
-// inset changes only with the scroller's width; the frame element itself is
-// replaced on every conversation switch and is read fresh each time.
+// The transcript frame is a centred max-w-4xl column with px-6 padding.
+// ResizeObserver reports the scroller's content width after its right inset
+// and scrollbar are applied, so the gutter can be derived without forcing
+// layout. Rect positions are zoom-scaled while the padding is not; keep that
+// unit mix so the rail thresholds change at exactly the same widths.
+const TRANSCRIPT_FRAME_MAX_WIDTH_PX = 896;
+const TRANSCRIPT_FRAME_PADDING_LEFT_PX = 24;
+
+function uiZoomScale(): number {
+  const zoom = Number(document.documentElement.style.getPropertyValue('--ui-zoom'));
+  return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+}
+
+function transcriptGutterForWidth(widthPx: number): number {
+  const frameInset = Math.max(0, (widthPx - TRANSCRIPT_FRAME_MAX_WIDTH_PX) / 2);
+  // Chromium stores zoomed layout positions in 1/64-pixel units.
+  const inset = Math.round(frameInset * uiZoomScale() * 64) / 64;
+  return Math.round(inset + TRANSCRIPT_FRAME_PADDING_LEFT_PX);
+}
+
 function useTranscriptGutter(scrollRef: RefObject<HTMLDivElement | null>): number {
   const [gutter, setGutter] = useState(0);
   useEffect(() => {
     const root = scrollRef.current;
     if (!root || typeof ResizeObserver === 'undefined') return undefined;
-    const measure = () => {
-      const frame = root.firstElementChild;
-      if (!(frame instanceof HTMLElement)) return;
-      const inset = frame.getBoundingClientRect().left - root.getBoundingClientRect().left;
-      setGutter(Math.round(inset + parseFloat(getComputedStyle(frame).paddingLeft)));
-    };
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      setGutter(transcriptGutterForWidth(entry.contentBoxSize[0].inlineSize));
+    });
     observer.observe(root);
-    measure();
     return () => {
       observer.disconnect();
     };
@@ -150,19 +162,23 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     };
   }, [measureRefreshRef, scrollRef, viewportLayoutRef]);
 
+  const activeIndex = anchors.findIndex((a) => a.id === activeId);
+  const isRailVisible = anchors.length >= 2 && railSize !== 'hidden';
+
   // Keep the "you are here" tick inside the rail's own scroller, except while
   // the pointer is inside the rail or its preview card is open: auto-revealing
   // then would move ticks out from under the cursor and scroll the hovered
   // tick — and its card — away. Once both close, the current prompt reveals.
   useEffect(() => {
-    if (!activeId || isRailHovered || isPreviewOpen) return;
+    if (!isRailVisible || !activeId || activeIndex < 0 || isRailHovered || isPreviewOpen) return;
+    const rail = railRef.current;
+    if (!rail || rail.scrollHeight <= rail.clientHeight) return;
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    revealTick(railRef.current, activeId, prefersReducedMotion ? 'auto' : 'smooth');
-  }, [activeId, anchors, isRailHovered, isPreviewOpen]);
+    revealTick(rail, activeId, prefersReducedMotion ? 'auto' : 'smooth');
+  }, [activeId, activeIndex, isRailVisible, isRailHovered, isPreviewOpen]);
 
   const previewTick = previewTarget?.tick ?? null;
   const previewAnchorRef = useMemo(() => ({ current: previewTick }), [previewTick]);
-  const isRailVisible = anchors.length >= 2 && railSize !== 'hidden';
   useEffect(() => {
     if (!isRailVisible) closePreview();
   }, [closePreview, isRailVisible]);
@@ -179,13 +195,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   // rail is entered at the current prompt and keeps the browsed tick while
   // focus stays inside it.
   const focusedIndex = anchors.findIndex((a) => a.id === focusedId);
-  const tabStopIndex =
-    focusedIndex >= 0
-      ? focusedIndex
-      : Math.max(
-          0,
-          anchors.findIndex((a) => a.id === activeId),
-        );
+  const tabStopIndex = focusedIndex >= 0 ? focusedIndex : Math.max(0, activeIndex);
   const onRailKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const ticks = Array.from(
       railRef.current?.querySelectorAll<HTMLButtonElement>('[data-tick-id]') ?? [],
