@@ -18,10 +18,15 @@ function makeTempDir(t: test.TestContext, prefix: string): string {
   return dir;
 }
 
-function makeExecutable(dir: string, name: string, body = '#!/bin/sh\nexit 0\n'): string {
+function makeExecutable(
+  dir: string,
+  name: string,
+  body: string | Uint8Array = '#!/bin/sh\nexit 0\n',
+  mode = 0o755,
+): string {
   const filePath = join(dir, name);
   writeFileSync(filePath, body);
-  chmodSync(filePath, 0o755);
+  chmodSync(filePath, mode);
   return filePath;
 }
 
@@ -34,6 +39,8 @@ test('backgroundInvocation wraps runnable targets with macOS taskpolicy utility 
   const dir = makeTempDir(t, 'subprocess-prio-');
   const fakeTaskpolicy = makeExecutable(dir, 'taskpolicy');
   const target = makeExecutable(dir, 'agent-cli');
+  // Little-endian 64-bit Mach-O magic header (MH_MAGIC_64).
+  const machoBinary = makeExecutable(dir, 'macho-cli', Buffer.from([0xcf, 0xfa, 0xed, 0xfe]));
   const relBin = join(dir, 'relbin');
   mkdirSync(relBin);
   makeExecutable(relBin, 'rel-cli');
@@ -46,6 +53,17 @@ test('backgroundInvocation wraps runnable targets with macOS taskpolicy utility 
     {
       command: fakeTaskpolicy,
       args: ['-c', 'utility', '--', target, '--flag', 'value'],
+    },
+  );
+
+  assert.deepEqual(
+    backgroundInvocation(machoBinary, ['run'], {
+      platform: 'darwin',
+      taskpolicyPath: fakeTaskpolicy,
+    }),
+    {
+      command: fakeTaskpolicy,
+      args: ['-c', 'utility', '--', machoBinary, 'run'],
     },
   );
 
@@ -101,7 +119,7 @@ test('backgroundInvocation wraps runnable targets with macOS taskpolicy utility 
   );
 
   // Explicit env without PATH falls back to macOS default search path (/usr/bin:/bin).
-  if (process.platform !== 'win32') {
+  if (process.platform === 'darwin') {
     assert.deepEqual(
       backgroundInvocation('sh', ['-c', 'exit 0'], {
         env: {},
@@ -111,6 +129,33 @@ test('backgroundInvocation wraps runnable targets with macOS taskpolicy utility 
       {
         command: fakeTaskpolicy,
         args: ['-c', 'utility', '--', 'sh', '-c', 'exit 0'],
+      },
+    );
+  }
+
+  // Execute-only native binaries (mode 0111) still wrap even without read access.
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    const execOnly = makeExecutable(
+      dir,
+      'exec-only-cli',
+      Buffer.from([0xcf, 0xfa, 0xed, 0xfe]),
+      0o111,
+    );
+    t.after(() => {
+      try {
+        chmodSync(execOnly, 0o755);
+      } catch {
+        // Best-effort cleanup before temp dir removal.
+      }
+    });
+    assert.deepEqual(
+      backgroundInvocation(execOnly, ['run'], {
+        platform: 'darwin',
+        taskpolicyPath: fakeTaskpolicy,
+      }),
+      {
+        command: fakeTaskpolicy,
+        args: ['-c', 'utility', '--', execOnly, 'run'],
       },
     );
   }
@@ -132,6 +177,7 @@ test('backgroundInvocation leaves non-macOS, missing, or unexecutable targets un
   const dir = makeTempDir(t, 'subprocess-prio-unwrapped-');
   const fakeTaskpolicy = makeExecutable(dir, 'taskpolicy');
   const target = makeExecutable(dir, 'agent-cli');
+  const noShebang = makeExecutable(dir, 'no-shebang', 'exit 0\n');
   const badShebang = makeExecutable(dir, 'bad-shebang', '#!/nonexistent/interp/xyz\nexit 0\n');
   const relativeShebang = makeExecutable(dir, 'rel-shebang', '#!./agent-cli\nexit 0\n');
   const nonExecutable = join(dir, 'not-runnable');
@@ -185,6 +231,12 @@ test('backgroundInvocation leaves non-macOS, missing, or unexecutable targets un
     {
       label: 'non-executable file',
       command: nonExecutable,
+      args: ['run'],
+      options: { platform: 'darwin', taskpolicyPath: fakeTaskpolicy },
+    },
+    {
+      label: 'executable text file without shebang',
+      command: noShebang,
       args: ['run'],
       options: { platform: 'darwin', taskpolicyPath: fakeTaskpolicy },
     },
@@ -258,10 +310,11 @@ test('spawned child and grandchild inherit lowered OS priority and preserve exit
     process.exit(42);
   `;
 
+  const parentNice = getPriority(0);
   const launch = backgroundInvocation(process.execPath, ['-e', probeScript]);
   const child = spawn(launch.command, launch.args, { stdio: ['ignore', 'pipe', 'pipe'] });
   const applied = applyBackgroundPriority(child);
-  assert.equal(applied, true);
+  if (parentNice <= BELOW_NORMAL) assert.equal(applied, true);
 
   let stdout = '';
   let stderr = '';
@@ -292,7 +345,7 @@ test('spawned child and grandchild inherit lowered OS priority and preserve exit
   };
   assert.equal(report.pid, child.pid);
 
-  const expectedNice = Math.max(getPriority(0), BELOW_NORMAL);
+  const expectedNice = Math.max(parentNice, BELOW_NORMAL);
   assert.equal(report.nice, expectedNice);
   assert.equal(report.grandchild.nice, expectedNice);
 

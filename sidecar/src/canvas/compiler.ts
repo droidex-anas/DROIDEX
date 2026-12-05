@@ -11,7 +11,7 @@
 
 import { fork, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { applyBackgroundPriority } from '../processes/subprocessPriority.js';
+import { applyBackgroundPriority, backgroundInvocation } from '../processes/subprocessPriority.js';
 import { terminateCompilerProcess } from './canvasCompilerExit.js';
 import { ownedEsbuildBinary } from './canvasRuntime.js';
 import { canvasError, storageFailure } from './canvasError.js';
@@ -320,12 +320,16 @@ export class CompilerWorker {
    */
   private liveCompiler(): ChildProcess {
     if (this.compiler) return this.compiler;
+    const env = compilerEnv();
+    const launch = this.background
+      ? backgroundInvocation(process.execPath, [], { env })
+      : { command: process.execPath, args: [] };
     const compiler = fork(compilerEntryPath(), [], {
       // The parent may run under a loader; the compiler picks its own below.
-      execArgv: [],
-      execPath: process.execPath,
+      execArgv: [...launch.args],
+      execPath: launch.command,
       serialization: 'advanced',
-      env: compilerEnv(),
+      env,
     });
     if (this.background) applyBackgroundPriority(compiler);
     compiler.on('message', (message: unknown) => {

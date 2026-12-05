@@ -14,6 +14,10 @@ const TASKPOLICY_PATH = '/usr/sbin/taskpolicy';
 const DARWIN_DEFAULT_PATH = '/usr/bin:/bin';
 const BACKGROUND_PRIORITY = osConstants.priority.PRIORITY_BELOW_NORMAL;
 const SHEBANG_PROBE_BYTES = 256;
+// Mach-O 32/64 and Universal Fat 32/64 headers (big- and little-endian).
+const DARWIN_BINARY_MAGICS = new Set([
+  0xfeedface, 0xcefaedfe, 0xfeedfacf, 0xcffaedfe, 0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca,
+]);
 
 let defaultTaskpolicyRunnable: boolean | undefined;
 
@@ -103,7 +107,7 @@ function isRunnableCommand(
 
 function isRunnableFile(filePath: string): boolean {
   if (!isExecutableFile(filePath)) return false;
-  return hasRunnableShebang(filePath);
+  return hasSupportedExecutableHeader(filePath);
 }
 
 function isExecutableFile(filePath: string): boolean {
@@ -116,20 +120,27 @@ function isExecutableFile(filePath: string): boolean {
   }
 }
 
-function hasRunnableShebang(filePath: string): boolean {
+// Only wrap native Mach-O binaries and scripts with a valid absolute `#!`
+// interpreter. Direct Darwin exec rejects headerless scripts with ENOEXEC,
+// whereas taskpolicy's posix_spawnp falls back to `/bin/sh`.
+function hasSupportedExecutableHeader(filePath: string): boolean {
   let fd: number | undefined;
   try {
     fd = openSync(filePath, 'r');
     const buf = Buffer.allocUnsafe(SHEBANG_PROBE_BYTES);
     const bytesRead = readSync(fd, buf, 0, buf.length, 0);
-    if (bytesRead < 2 || buf[0] !== 0x23 || buf[1] !== 0x21) return true;
+    if (bytesRead >= 4 && DARWIN_BINARY_MAGICS.has(buf.readUInt32BE(0))) return true;
+    if (bytesRead < 2 || buf[0] !== 0x23 || buf[1] !== 0x21) return false;
     const header = buf.toString('utf8', 2, bytesRead);
     const lineEnd = header.search(/[\r\n]/);
     const line = (lineEnd >= 0 ? header.slice(0, lineEnd) : header).trimStart();
     const interpreter = line.split(/[ \t]/, 1)[0] ?? '';
     return interpreter.startsWith('/') && isExecutableFile(interpreter);
-  } catch {
-    return false;
+  } catch (error) {
+    // Execute-only native binaries (e.g. mode 0111) pass X_OK and exec cleanly
+    // even though open('r') fails with EACCES/EPERM.
+    const code = errorCode(error);
+    return code === 'EACCES' || code === 'EPERM';
   } finally {
     if (fd !== undefined) {
       try {
@@ -139,4 +150,10 @@ function hasRunnableShebang(filePath: string): boolean {
       }
     }
   }
+}
+
+function errorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const code: unknown = Reflect.get(error, 'code');
+  return typeof code === 'string' ? code : undefined;
 }
