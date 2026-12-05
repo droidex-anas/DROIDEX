@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -306,7 +307,9 @@ export function CanvasBoard({
   });
   type BoardCommands = ReturnType<typeof boardCommands>;
   const latestCommands = useRef(commands);
-  latestCommands.current = commands;
+  useLayoutEffect(() => {
+    latestCommands.current = commands;
+  });
   const controlCommands = useMemo(
     () => ({
       setMode: (mode: Parameters<BoardCommands['setMode']>[0]) => {

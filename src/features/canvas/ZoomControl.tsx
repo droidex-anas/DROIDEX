@@ -1,7 +1,7 @@
 // The zoom bar at the board's bottom left: out and in, the zoom as a field to
 // type a percentage into, and the menu of zoom commands with their keys.
 
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronUp, Minus, Plus } from '@droidex/icons';
 import { Input } from '../../components/ui/Field';
 import { Menu } from '../../components/ui/Menu';
@@ -134,8 +134,10 @@ function ZoomField({
   const input = useRef<HTMLInputElement>(null);
   const editing = useRef(false);
   const dirty = useRef(false);
+  // Frozen initial readout for static/first paint; live stage updates write straight to the DOM node.
+  const [initialZoom] = useState(() => formatZoom(stage.viewport.scale));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const sync = () => {
       if (editing.current || !input.current) return;
       const shown = formatZoom(stage.viewport.scale);
@@ -152,7 +154,7 @@ function ZoomField({
       aria-label="Zoom percentage"
       inputMode="numeric"
       spellCheck={false}
-      defaultValue={formatZoom(stage.viewport.scale)}
+      defaultValue={initialZoom}
       onFocus={(event) => {
         editing.current = true;
         dirty.current = false;

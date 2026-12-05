@@ -53,7 +53,6 @@ export function useHoverMeasurements(
   hover: Hover,
 ): AltMarks {
   const latest = useRef({ drawn, interaction, selected, hover });
-  latest.current = { drawn, interaction, selected, hover };
 
   const [controller] = useState(() => {
     let held = false;
@@ -165,8 +164,9 @@ export function useHoverMeasurements(
     };
   });
 
-  // If board geometry, mode, or selection changes while Alt is held, refresh marks in place.
+  // Commit the latest props before handlers read them, and refresh marks in place if Alt is held.
   useLayoutEffect(() => {
+    latest.current = { drawn, interaction, selected, hover };
     if (controller.isHeld()) controller.recompute();
   }, [controller, drawn, interaction, selected, hover]);
 

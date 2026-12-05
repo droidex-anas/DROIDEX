@@ -6,7 +6,7 @@
 // own. Every edit names the element it was drawn for, so a callback that
 // outlives the selection edits nothing.
 
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ElementEditDraft } from './elementEditDraft';
 import type { ElementRef } from '@droidex/protocol';
 
@@ -38,7 +38,9 @@ export function usePickPreview(inputs: PickPreviewInputs) {
   const current = pickPreview(hover, setHover, inputs);
   const { element } = inputs.draft;
   const latest = useRef({ current, element });
-  latest.current = { current, element };
+  useLayoutEffect(() => {
+    latest.current = { current, element };
+  });
   // Keyed on the selected element so field callbacks stay referentially stable
   // while editing one element, and become no-ops once the element or revision changes.
   const stable = useMemo(() => {

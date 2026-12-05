@@ -22,11 +22,6 @@ export interface HeldFrame {
 /** Where React has a frame drawn now, or undefined for a frame it no longer draws. */
 export type DrawnAt = (designId: string) => FrameRect | undefined;
 
-interface HeldTarget {
-  root: HTMLElement;
-  sizeText: ChildNode | null;
-}
-
 interface HeldFollower {
   element: HTMLElement;
   designId: string;
@@ -41,7 +36,7 @@ export class HeldFrames {
   private marks: SnapMarks | null = null;
   private board: HTMLElement | null = null;
   /** Cached frame roots and following overlays for the active hold. */
-  private targets: Map<string, HeldTarget> | null = null;
+  private targets: Map<string, HTMLElement> | null = null;
   private followers: HeldFollower[] | null = null;
   private followerObserver: MutationObserver | null = null;
   private readonly lastOffsets = new Map<string, string>();
@@ -133,24 +128,19 @@ export class HeldFrames {
   }
 
   /** Resolves the held frames' DOM roots once per hold. */
-  private resolveTargets(board: HTMLElement): Map<string, HeldTarget> {
+  private resolveTargets(board: HTMLElement): Map<string, HTMLElement> {
     if (this.targets) return this.targets;
-    const targets = new Map<string, HeldTarget>();
+    const targets = new Map<string, HTMLElement>();
     for (const { designId } of this.frames) {
       const root = frameRoot(board, designId);
-      if (root) {
-        targets.set(designId, {
-          root,
-          sizeText: root.querySelector('[data-frame-size-text]')?.firstChild ?? null,
-        });
-      }
+      if (root) targets.set(designId, root);
     }
     this.targets = targets;
     return targets;
   }
 
   /** Resolves following overlays, caching only while a MutationObserver can invalidate them. */
-  private resolveFollowers(board: HTMLElement, targets: Map<string, HeldTarget>): HeldFollower[] {
+  private resolveFollowers(board: HTMLElement, targets: Map<string, HTMLElement>): HeldFollower[] {
     if (this.followers && this.followerObserver !== null) return this.followers;
     const followers: HeldFollower[] = [];
     for (const element of board.querySelectorAll<HTMLElement>('[data-follows-frame]')) {
@@ -190,18 +180,9 @@ export class HeldFrames {
     for (const element of this.moved) element.style.translate = '';
     this.moved.clear();
     for (const { designId } of this.frames) {
-      const target = this.targets?.get(designId);
-      const root = target?.root ?? frameRoot(board, designId);
+      const root = this.targets?.get(designId) ?? frameRoot(board, designId);
       const rect = drawnAt(designId);
-      if (root && rect) {
-        drawRect(
-          target ?? {
-            root,
-            sizeText: root.querySelector('[data-frame-size-text]')?.firstChild ?? null,
-          },
-          rect,
-        );
-      }
+      if (root && rect) drawRect(root, rect);
     }
   }
 
@@ -226,12 +207,13 @@ function frameRoot(board: HTMLElement, designId: string): HTMLElement | null {
  * the frame a stacking context, trapping its size chip and corners under any
  * neighbour drawn after it.
  */
-function drawRect({ root, sizeText }: HeldTarget, rect: FrameRect): void {
+function drawRect(root: HTMLElement, rect: FrameRect): void {
   root.style.left = `${String(rect.x)}px`;
   root.style.top = `${String(rect.y)}px`;
   root.style.width = `${String(rect.width)}px`;
   root.style.height = `${String(rect.height)}px`;
   // The text node React rendered, so its next render still finds and updates it.
+  const sizeText = root.querySelector('[data-frame-size-text]')?.firstChild ?? null;
   const label = frameSizeLabel(rect);
   if (sizeText && sizeText.nodeValue !== label) sizeText.nodeValue = label;
 }

@@ -38,14 +38,18 @@ export function StageSnapGuides({
       altMarks = measured.read();
       draw();
     });
+    const onFontsLoaded = () => {
+      layer.forgetSizes();
+      draw();
+    };
     const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
-    fonts?.addEventListener('loadingdone', layer.forgetSizes);
+    fonts?.addEventListener('loadingdone', onFontsLoaded);
     return () => {
       stopHold();
       stopHeld();
       stopStage();
       stopAlt();
-      fonts?.removeEventListener('loadingdone', layer.forgetSizes);
+      fonts?.removeEventListener('loadingdone', onFontsLoaded);
     };
   }, [held, layer, measured, stage]);
   return <div aria-hidden className="canvas-snap" ref={layer.attach} />;
@@ -68,13 +72,14 @@ function pillSizeKey(label: string): string {
   return label.includes('.') ? `${String(label.length)}.` : String(label.length);
 }
 
-/** The guides' elements, kept while the marks keep their count so each distance is measured once. */
+/** Font and zoom tokens that affect pill text width without changing zoom scale. */
 function pillFontSignature(): string {
   if (typeof document === 'undefined') return '';
   const { style } = document.documentElement;
   return `${style.getPropertyValue('--ui-font-family')}\0${style.getPropertyValue('--ui-font-size')}\0${style.getPropertyValue('--ui-zoom')}`;
 }
 
+/** The guides' elements, kept while the marks keep their count so each distance is measured once. */
 class SnapGuideLayer {
   private node: HTMLElement | null = null;
   private lines: HTMLElement[] = [];

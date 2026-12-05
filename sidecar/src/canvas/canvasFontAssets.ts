@@ -14,6 +14,7 @@ const MAX_CACHED_FONTS = 128;
 interface VerifiedFontStat {
   size: number;
   mtimeMs: number;
+  ctimeMs: number;
   ino: number;
 }
 
@@ -80,6 +81,7 @@ async function isVerifiedOnDisk(target: string, expected: VerifiedFontStat): Pro
       !info.isSymbolicLink() &&
       info.size === expected.size &&
       info.mtimeMs === expected.mtimeMs &&
+      info.ctimeMs === expected.ctimeMs &&
       info.ino === expected.ino
     );
   } catch {
@@ -113,7 +115,7 @@ async function saveFont(
           .digest('hex') !== fontId
       )
         throw new Error('The saved Canvas font is damaged.');
-      return { size: info.size, mtimeMs: info.mtimeMs, ino: info.ino };
+      return { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, ino: info.ino };
     } finally {
       await existing.close();
     }
@@ -143,7 +145,7 @@ async function saveFont(
       }
     }
     const info = await lstat(target);
-    return { size: info.size, mtimeMs: info.mtimeMs, ino: info.ino };
+    return { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, ino: info.ino };
   } catch (error) {
     await rm(temporary, { force: true }).catch(() => undefined);
     throw error;

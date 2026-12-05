@@ -262,8 +262,8 @@ const send = process.send.bind(process);
 const running = new Map<number, AbortController>();
 
 // The runtime is checked and loaded once, on the first request that needs it:
-// parser-only requests (`readModules`, `writePicks`) never load esbuild or
-// Tailwind, while compile/check/edit requests still vouch for the full runtime
+// parser-only requests (`readModules`, `writePicks`) never load the runtime's
+// esbuild or Tailwind, while compile/check/edit requests still vouch for the full runtime
 // before loading any module from it.
 let runtimeFault: string | null | undefined;
 

@@ -138,8 +138,8 @@ export const NumberField = memo(function NumberField({
     if (max !== undefined) amount = Math.min(max, amount);
     return amount;
   };
-  const stepBy = (delta: number) => {
-    const parsed = shownNumber();
+  const stepBy = (delta: number, base?: string) => {
+    const parsed = base !== undefined ? parseNumber(base) : shownNumber();
     if (!parsed) return;
     const next = clamp(parsed.amount + delta);
     setTyped(null);
@@ -167,10 +167,11 @@ export const NumberField = memo(function NumberField({
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
       if (disabled) return;
+      const drag = scrub.current;
       flushScrub();
       scrub.current = null;
       const direction = event.key === 'ArrowUp' ? 1 : -1;
-      stepBy(direction * (event.shiftKey ? shiftStep : step));
+      stepBy(direction * (event.shiftKey ? shiftStep : step), drag?.lastValue);
     }
   };
   const startScrub = (event: PointerEvent<HTMLSpanElement>) => {
