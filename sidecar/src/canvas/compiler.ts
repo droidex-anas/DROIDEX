@@ -11,6 +11,7 @@
 
 import { fork, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { applyBackgroundPriority, backgroundInvocation } from '../processes/subprocessPriority.js';
 import { terminateCompilerProcess } from './canvasCompilerExit.js';
 import { ownedEsbuildBinary } from './canvasRuntime.js';
 import { canvasError, storageFailure } from './canvasError.js';
@@ -172,12 +173,21 @@ export const COMPILER_UNAVAILABLE = 'The Canvas compiler is unavailable; restart
 export const RUNTIME_UNAVAILABLE =
   'The design compiler is not installed correctly. Reinstall DROIDEX.';
 
+export interface CompilerWorkerOptions {
+  background?: boolean;
+}
+
 export class CompilerWorker {
   private compiler: ChildProcess | null = null;
   private readonly pending = new Map<number, PendingRequest>();
   private retiring: Promise<void> | null = null;
   private termination: Promise<void> | null = null;
   private nextRequestId = 1;
+  private readonly background: boolean;
+
+  constructor(options: CompilerWorkerOptions = {}) {
+    this.background = options.background ?? false;
+  }
 
   /**
    * Compiles one revision. Rejects with `CompileFailedError` when the source is
@@ -310,13 +320,18 @@ export class CompilerWorker {
    */
   private liveCompiler(): ChildProcess {
     if (this.compiler) return this.compiler;
+    const env = compilerEnv();
+    const launch = this.background
+      ? backgroundInvocation(process.execPath, [], { env })
+      : { command: process.execPath, args: [] };
     const compiler = fork(compilerEntryPath(), [], {
       // The parent may run under a loader; the compiler picks its own below.
-      execArgv: [],
-      execPath: process.execPath,
+      execArgv: [...launch.args],
+      execPath: launch.command,
       serialization: 'advanced',
-      env: compilerEnv(),
+      env,
     });
+    if (this.background) applyBackgroundPriority(compiler);
     compiler.on('message', (message: unknown) => {
       const response = compilerResponse(message);
       // A forked process is a boundary. A reply that is not one of its own

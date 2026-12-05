@@ -1,10 +1,12 @@
 import {
   ProcessTransport,
+  resolveExecCoreDeps,
   type DroidClientTransport,
   type JsonRpcMessage,
   type ProcessTransportOptions,
 } from '@factory/droid-sdk/node';
 import type { ChildProcess } from 'node:child_process';
+import { applyBackgroundPriority, backgroundInvocation } from './processes/subprocessPriority.js';
 
 const PERMISSION_OPTION_ALIASES: Record<string, string> = {
   proceed_always_file: 'proceed_always',
@@ -18,8 +20,39 @@ export type ConnectableDroidTransport = DroidClientTransport & {
 };
 
 export function createDroidTransport(options: ProcessTransportOptions): ConnectableDroidTransport {
+  const { droidExecPath, ...restOptions } = options;
   const env = options.env && exactEnv(options.env);
-  return wrapDroidTransport(new ProcessTransport({ ...options, env }));
+  const baseDeps = resolveExecCoreDeps(options.observability);
+  const resolved = droidExecPath
+    ? { execPath: droidExecPath, prefixArgs: [] as string[] }
+    : baseDeps.commandResolver.resolveDroidCommand(options.isDevelopment ?? false);
+  const wrapped = backgroundInvocation(resolved.execPath, resolved.prefixArgs, {
+    cwd: options.cwd,
+    env: options.env,
+  });
+  const useWrapped = wrapped.command !== resolved.execPath;
+  const transport = new ProcessTransport(
+    {
+      ...restOptions,
+      ...(env !== undefined ? { env } : {}),
+      ...(!useWrapped && droidExecPath !== undefined ? { droidExecPath } : {}),
+      onSpawned: (child) => {
+        applyBackgroundPriority(child);
+      },
+    },
+    useWrapped
+      ? {
+          ...baseDeps,
+          commandResolver: {
+            resolveDroidCommand: () => ({
+              execPath: wrapped.command,
+              prefixArgs: [...wrapped.args],
+            }),
+          },
+        }
+      : undefined,
+  );
+  return wrapDroidTransport(transport);
 }
 
 // ProcessTransport spawns with { ...process.env, ...env }, so a variable left out

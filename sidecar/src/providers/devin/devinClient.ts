@@ -11,6 +11,10 @@ import {
   type SessionNotification,
 } from '@agentclientprotocol/sdk/unstable';
 import { childEnv } from '../../childEnv.js';
+import {
+  applyBackgroundPriority,
+  backgroundInvocation,
+} from '../../processes/subprocessPriority.js';
 import { readDevinLogin } from './devinCredentials.js';
 import type { DevinTerminals } from './devinTerminals.js';
 
@@ -37,7 +41,10 @@ export class DevinClient {
     this.closed = new Promise((resolve) => {
       this.settle = resolve;
     });
-    this.child = spawn(executable, ['acp'], { cwd, env: childEnv(), stdio: 'pipe' });
+    const env = childEnv();
+    const launch = backgroundInvocation(executable, ['acp'], { cwd, env });
+    this.child = spawn(launch.command, launch.args, { cwd, env, stdio: 'pipe' });
+    applyBackgroundPriority(this.child);
     this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       this.stderr = (this.stderr + chunk).slice(-4096);
     });
