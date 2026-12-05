@@ -85,24 +85,43 @@ export const NumberField = memo(function NumberField({
   onActive,
 }: NumberFieldProps) {
   const input = useRef<HTMLInputElement>(null);
-  /** The drag in progress, held by pointer capture so it ends with the pointer or the field. */
+  /** The drag in progress, bound to the element's `onPreview` captured when it started. */
   const scrub = useRef<{
     startX: number;
     start: { amount: number; unit: string };
     lastValue: string;
     pendingValue: string | null;
     frame: number | null;
+    preview: (value: string) => void;
   } | null>(null);
-  const latestPreview = useRef(onPreview);
-  latestPreview.current = onPreview;
+  const cancelScrub = () => {
+    const drag = scrub.current;
+    if (!drag) return;
+    if (drag.frame !== null) cancelAnimationFrame(drag.frame);
+    scrub.current = null;
+  };
+  const flushScrub = (): boolean => {
+    const drag = scrub.current;
+    if (!drag) return false;
+    if (drag.frame !== null) {
+      cancelAnimationFrame(drag.frame);
+      drag.frame = null;
+    }
+    if (drag.pendingValue !== null && drag.pendingValue !== drag.lastValue) {
+      drag.lastValue = drag.pendingValue;
+      drag.pendingValue = null;
+      drag.preview(drag.lastValue);
+      return true;
+    }
+    drag.pendingValue = null;
+    return false;
+  };
+  // Abandon any queued scrub if the target element/revision changes or editing disables.
   useEffect(
     () => () => {
-      if (scrub.current?.frame !== null && scrub.current?.frame !== undefined) {
-        cancelAnimationFrame(scrub.current.frame);
-      }
-      scrub.current = null;
+      cancelScrub();
     },
-    [],
+    [onPreview, disabled],
   );
   /** The text last typed and the value it previewed; null once the field reads its value again. */
   const [typed, setTyped] = useState<{ text: string; value: string } | null>(null);
@@ -129,13 +148,18 @@ export const NumberField = memo(function NumberField({
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
       event.preventDefault();
-      // A bare number commits with the field's unit, the way it steps.
-      const trimmed = value.trim();
-      if (unit !== null && /^-?\d*\.?\d+$/.test(trimmed)) onPreview(`${trimmed}${unit}`);
+      const flushed = flushScrub();
+      scrub.current = null;
+      if (!flushed) {
+        // A bare number commits with the field's unit, the way it steps.
+        const trimmed = value.trim();
+        if (unit !== null && /^-?\d*\.?\d+$/.test(trimmed)) onPreview(`${trimmed}${unit}`);
+      }
       setTyped(null);
       onCommit();
     } else if (event.key === 'Escape') {
       event.preventDefault();
+      cancelScrub();
       setTyped(null);
       // While saving, the preview is what is being written, so it stays.
       if (previewed && !disabled) onRevert();
@@ -143,23 +167,10 @@ export const NumberField = memo(function NumberField({
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
       if (disabled) return;
+      flushScrub();
+      scrub.current = null;
       const direction = event.key === 'ArrowUp' ? 1 : -1;
       stepBy(direction * (event.shiftKey ? shiftStep : step));
-    }
-  };
-  const flushScrub = () => {
-    const drag = scrub.current;
-    if (!drag) return;
-    if (drag.frame !== null) {
-      cancelAnimationFrame(drag.frame);
-      drag.frame = null;
-    }
-    if (drag.pendingValue !== null && drag.pendingValue !== drag.lastValue) {
-      drag.lastValue = drag.pendingValue;
-      drag.pendingValue = null;
-      latestPreview.current(drag.lastValue);
-    } else {
-      drag.pendingValue = null;
     }
   };
   const startScrub = (event: PointerEvent<HTMLSpanElement>) => {
@@ -167,6 +178,7 @@ export const NumberField = memo(function NumberField({
     const start = shownNumber();
     if (!start) return;
     event.preventDefault();
+    cancelScrub();
     setTyped(null);
     input.current?.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -177,6 +189,7 @@ export const NumberField = memo(function NumberField({
       lastValue: initial,
       pendingValue: null,
       frame: null,
+      preview: onPreview,
     };
   };
   /** Scrubbing steps the value it started from, four pixels per step, coalesced to one frame. */
@@ -188,7 +201,9 @@ export const NumberField = memo(function NumberField({
     const formatted = `${amountText(next)}${drag.start.unit || (unit ?? '')}`;
     if (formatted === (drag.pendingValue ?? drag.lastValue)) return;
     drag.pendingValue = formatted;
-    drag.frame ??= requestAnimationFrame(flushScrub);
+    drag.frame ??= requestAnimationFrame(() => {
+      flushScrub();
+    });
   };
   const endScrub = () => {
     flushScrub();
@@ -250,6 +265,7 @@ export const NumberField = memo(function NumberField({
           ) : undefined
         }
         onChange={(event) => {
+          cancelScrub();
           const next = typedLength(event.target.value, tokens);
           setTyped({ text: event.target.value, value: next });
           onPreview(next);

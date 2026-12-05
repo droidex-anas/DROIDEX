@@ -10,24 +10,16 @@ interface RootMetrics {
 interface CachedRoot {
   metrics: RootMetrics | null;
   layoutVersion: number;
-  stageVersion: number;
   expiresAt: number;
-  inStage: boolean;
 }
 
-/** How long a cached measurement holds without a resize, scroll, press or stage move. */
+/** How long a cached measurement holds without a resize, scroll or press. */
 const METRICS_TTL_MS = 500;
 
 const cachedRoots = new WeakMap<HTMLElement, CachedRoot>();
 let layoutVersion = 0;
-let stageVersion = 0;
 let listenersAttached = false;
 let resizeObserver: ResizeObserver | null = null;
-
-/** Invalidates cached coordinates for elements carried inside the transformed board stage. */
-export function invalidateStageCoordinates(): void {
-  stageVersion += 1;
-}
 
 function invalidateLayout(): void {
   layoutVersion += 1;
@@ -60,22 +52,19 @@ function measureRoot(root: HTMLElement): RootMetrics {
 }
 
 function rootMetrics(root: HTMLElement): RootMetrics {
+  // Frame overlays move via React offsets, stage transforms, held drags and CSS
+  // arrival animations without changing size, so always read them fresh.
+  if (root.hasAttribute('data-canvas-input-overlay')) return measureRoot(root);
   const observer = ensureBrowserObservers();
   if (!observer) return measureRoot(root);
   const now = performance.now();
   let entry = cachedRoots.get(root);
-  if (
-    entry?.metrics &&
-    entry.layoutVersion === layoutVersion &&
-    (!entry.inStage || entry.stageVersion === stageVersion) &&
-    now < entry.expiresAt
-  ) {
+  if (entry?.metrics && entry.layoutVersion === layoutVersion && now < entry.expiresAt) {
     return entry.metrics;
   }
   const metrics = measureRoot(root);
   if (!entry) {
-    const inStage = root.hasAttribute('data-canvas-input-overlay');
-    entry = { metrics, layoutVersion, stageVersion, expiresAt: now + METRICS_TTL_MS, inStage };
+    entry = { metrics, layoutVersion, expiresAt: now + METRICS_TTL_MS };
     cachedRoots.set(root, entry);
     observer.observe(root);
     // A new press re-reads once so any layout shift before a gesture is never stale.
@@ -89,7 +78,6 @@ function rootMetrics(root: HTMLElement): RootMetrics {
   } else {
     entry.metrics = metrics;
     entry.layoutVersion = layoutVersion;
-    entry.stageVersion = stageVersion;
     entry.expiresAt = now + METRICS_TTL_MS;
   }
   return metrics;

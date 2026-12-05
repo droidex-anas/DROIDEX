@@ -93,33 +93,35 @@ export class CanvasBuildCache {
   }
 
   /** What one revision's build concluded, written by the commit that publishes it. */
-  async saveOutcome({
-    canvasId,
-    designId,
-    revisionId,
-    designSystemAdherence,
-    result,
-    revisionFiles,
-  }: {
-    canvasId: string;
-    designId: string;
-    revisionId: string;
-    designSystemAdherence: DesignSystemAdherence;
-    result: BuildResult;
-    revisionFiles?: SourceFiles;
-  }): Promise<void> {
+  async saveOutcome(
+    input:
+      | {
+          canvasId: string;
+          designId: string;
+          revisionId: string;
+          designSystemAdherence: DesignSystemAdherence;
+          result: Extract<BuildResult, { status: 'ready' }>;
+          revisionFiles: SourceFiles;
+        }
+      | {
+          canvasId: string;
+          designId: string;
+          revisionId: string;
+          designSystemAdherence: DesignSystemAdherence;
+          result: Extract<BuildResult, { status: 'failed' }>;
+        },
+  ): Promise<void> {
+    const { canvasId, designId, revisionId, designSystemAdherence } = input;
     const stored =
-      result.status === 'ready'
+      'revisionFiles' in input
         ? {
-            ...result,
+            ...input.result,
             sourceMapDigest: sourceMapDigest(
-              revisionFiles
-                ? new Map(Object.entries(revisionFiles))
-                : await this.files.readRevision(canvasId, { designId, revisionId }),
-              result.elements,
+              new Map(Object.entries(input.revisionFiles)),
+              input.result.elements,
             ),
           }
-        : result;
+        : input.result;
     const document = {
       version: BUILD_OUTCOME_VERSION,
       designId,

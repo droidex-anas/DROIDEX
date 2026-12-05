@@ -36,10 +36,11 @@ export interface PickPreviewInputs {
 export function usePickPreview(inputs: PickPreviewInputs) {
   const [hover, setHover] = useState<PickerHover | null>(null);
   const current = pickPreview(hover, setHover, inputs);
-  const latest = useRef(current);
-  latest.current = current;
+  const { element } = inputs.draft;
+  const latest = useRef({ current, element });
+  latest.current = { current, element };
   // Keyed on the selected element so field callbacks stay referentially stable
-  // while editing or scrubbing one element, and never cross to another.
+  // while editing one element, and become no-ops once the element or revision changes.
   const stable = useMemo(() => {
     const byProperty = <Args extends unknown[]>(
       select: (c: ReturnType<typeof pickPreview>) => (property: string) => (...args: Args) => void,
@@ -49,7 +50,8 @@ export function usePickPreview(inputs: PickPreviewInputs) {
         let fn = cache.get(property);
         if (!fn) {
           fn = (...args: Args) => {
-            select(latest.current)(property)(...args);
+            if (latest.current.element !== element) return;
+            select(latest.current.current)(property)(...args);
           };
           cache.set(property, fn);
         }
@@ -62,10 +64,11 @@ export function usePickPreview(inputs: PickPreviewInputs) {
       pick: byProperty((c) => c.pick),
       hover: byProperty((c) => c.hover),
       commit: () => {
-        latest.current.commit();
+        if (latest.current.element !== element) return;
+        latest.current.current.commit();
       },
     };
-  }, [inputs.draft.element]);
+  }, [element]);
   return {
     value: current.value,
     previewed: current.previewed,

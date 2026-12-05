@@ -38,11 +38,14 @@ export function StageSnapGuides({
       altMarks = measured.read();
       draw();
     });
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+    fonts?.addEventListener('loadingdone', layer.forgetSizes);
     return () => {
       stopHold();
       stopHeld();
       stopStage();
       stopAlt();
+      fonts?.removeEventListener('loadingdone', layer.forgetSizes);
     };
   }, [held, layer, measured, stage]);
   return <div aria-hidden className="canvas-snap" ref={layer.attach} />;
@@ -66,16 +69,24 @@ function pillSizeKey(label: string): string {
 }
 
 /** The guides' elements, kept while the marks keep their count so each distance is measured once. */
+function pillFontSignature(): string {
+  if (typeof document === 'undefined') return '';
+  const { style } = document.documentElement;
+  return `${style.getPropertyValue('--ui-font-family')}\0${style.getPropertyValue('--ui-font-size')}\0${style.getPropertyValue('--ui-zoom')}`;
+}
+
 class SnapGuideLayer {
   private node: HTMLElement | null = null;
   private lines: HTMLElement[] = [];
   private gaps: GapNodes[] = [];
+  private fontSignature = '';
   private readonly pillSizes = new Map<string, Size>();
 
   attach = (node: HTMLElement | null): void => {
     this.node = node;
     this.lines = [];
     this.gaps = [];
+    this.fontSignature = '';
     this.pillSizes.clear();
   };
 
@@ -87,6 +98,11 @@ class SnapGuideLayer {
   draw(marks: GuideMarks, viewport: Viewport): void {
     const { node } = this;
     if (!node) return;
+    const signature = pillFontSignature();
+    if (signature !== this.fontSignature) {
+      this.fontSignature = signature;
+      this.forgetSizes();
+    }
     if (this.lines.length !== marks.guides.length || this.gaps.length !== marks.gaps.length)
       this.recount(node, marks);
     if (marks.gaps.length === 0 && marks.guides.length === 0) return;

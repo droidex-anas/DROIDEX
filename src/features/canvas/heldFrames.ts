@@ -8,7 +8,6 @@
 // places the frames starts from it, and a style React believes it wrote is never
 // left stale.
 
-import { invalidateStageCoordinates } from './boardCoordinates';
 import { frameSizeLabel, sameRect } from './canvasGeometry';
 import type { SnapMarks } from './frameSnap';
 import type { FrameRect } from '@droidex/protocol';
@@ -44,6 +43,8 @@ export class HeldFrames {
   /** Cached frame roots and following overlays for the active hold. */
   private targets: Map<string, HeldTarget> | null = null;
   private followers: HeldFollower[] | null = null;
+  private followerObserver: MutationObserver | null = null;
+  private readonly lastOffsets = new Map<string, string>();
   /** The overlays a move gave a translate, which letting go takes off again. */
   private readonly moved = new Set<HTMLElement>();
   private readonly listeners = new Set<() => void>();
@@ -57,11 +58,14 @@ export class HeldFrames {
 
   /** Holds `frames`, drawn on `board`, where they are now. */
   hold(board: HTMLElement, frames: readonly HeldFrame[]): void {
+    this.stopObservingFollowers();
     this.board = board;
     this.frames = frames;
     this.marks = NO_MARKS;
     this.targets = null;
     this.followers = null;
+    this.lastOffsets.clear();
+    this.observeFollowers(board);
     this.heldIds = frames.map(({ designId }) => designId);
     this.notify(this.listeners);
     this.notify(this.markListeners);
@@ -86,12 +90,14 @@ export class HeldFrames {
 
   release(drawnAt: DrawnAt): void {
     if (this.board === null) return;
+    this.stopObservingFollowers();
     this.restore(this.board, drawnAt);
     this.board = null;
     this.frames = [];
     this.marks = null;
     this.targets = null;
     this.followers = null;
+    this.lastOffsets.clear();
     this.heldIds = NOTHING_HELD;
     this.notify(this.listeners);
     this.notify(this.markListeners);
@@ -103,12 +109,32 @@ export class HeldFrames {
   /** Calls `listener` whenever the marks change; the call returned stops it. */
   onMarks = (listener: () => void): (() => void) => listen(this.markListeners, listener);
 
-  /** Resolves the held frames' DOM nodes and following overlays once per hold. */
-  private resolveNodes(board: HTMLElement): {
-    targets: Map<string, HeldTarget>;
-    followers: HeldFollower[];
-  } {
-    if (this.targets && this.followers) return { targets: this.targets, followers: this.followers };
+  /** Watches the board during a hold so overlays mounting mid-drag (e.g. agent presence) follow too. */
+  private observeFollowers(board: HTMLElement): void {
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(() => {
+      this.followers = null;
+      if (this.board === board && this.lastOffsets.size > 0) {
+        this.shiftFollowers(board);
+      }
+    });
+    observer.observe(board, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-follows-frame'],
+    });
+    this.followerObserver = observer;
+  }
+
+  private stopObservingFollowers(): void {
+    this.followerObserver?.disconnect();
+    this.followerObserver = null;
+  }
+
+  /** Resolves the held frames' DOM roots once per hold. */
+  private resolveTargets(board: HTMLElement): Map<string, HeldTarget> {
+    if (this.targets) return this.targets;
     const targets = new Map<string, HeldTarget>();
     for (const { designId } of this.frames) {
       const root = frameRoot(board, designId);
@@ -119,30 +145,40 @@ export class HeldFrames {
         });
       }
     }
+    this.targets = targets;
+    return targets;
+  }
+
+  /** Resolves following overlays, caching only while a MutationObserver can invalidate them. */
+  private resolveFollowers(board: HTMLElement, targets: Map<string, HeldTarget>): HeldFollower[] {
+    if (this.followers && this.followerObserver !== null) return this.followers;
     const followers: HeldFollower[] = [];
     for (const element of board.querySelectorAll<HTMLElement>('[data-follows-frame]')) {
       const ids = element.dataset.followsFrame?.split(' ');
       const designId = ids?.find((id) => targets.has(id));
       if (designId !== undefined) followers.push({ element, designId });
     }
-    this.targets = targets;
-    this.followers = followers;
-    return { targets, followers };
+    if (this.followerObserver !== null) this.followers = followers;
+    return followers;
+  }
+
+  private shiftFollowers(board: HTMLElement): void {
+    const targets = this.resolveTargets(board);
+    for (const { element, designId } of this.resolveFollowers(board, targets)) {
+      const offset = this.lastOffsets.get(designId);
+      if (offset !== undefined) this.shift(element, offset);
+    }
   }
 
   private draw(board: HTMLElement): void {
-    const { targets, followers } = this.resolveNodes(board);
-    const offsets = new Map<string, string>();
+    const targets = this.resolveTargets(board);
+    this.lastOffsets.clear();
     for (const { designId, from, rect } of this.frames) {
-      offsets.set(designId, `${String(rect.x - from.x)}px ${String(rect.y - from.y)}px`);
+      this.lastOffsets.set(designId, `${String(rect.x - from.x)}px ${String(rect.y - from.y)}px`);
       const target = targets.get(designId);
       if (target) drawRect(target, rect);
     }
-    for (const { element, designId } of followers) {
-      const offset = offsets.get(designId);
-      if (offset !== undefined) this.shift(element, offset);
-    }
-    invalidateStageCoordinates();
+    this.shiftFollowers(board);
   }
 
   private shift(element: HTMLElement, offset: string): void {
@@ -167,7 +203,6 @@ export class HeldFrames {
         );
       }
     }
-    invalidateStageCoordinates();
   }
 
   private notify(listeners: ReadonlySet<() => void>): void {

@@ -133,10 +133,10 @@ export function useElementEditor({
   }, [draft, runs]);
 
   useEffect(() => {
-    if (!enterOnAnswer.current || picking.current !== null) return;
+    if (!enterOnAnswer.current || picking.current !== null || selection === null) return;
     enterOnAnswer.current = false;
     focusFirstField(panel.current);
-  }, [selection]);
+  }, [selection, picks]);
 
   const [selections] = useState<PreviewSelections>(() => {
     /** A pick's answer: the element it found becomes the selection, once its revision has built. */
