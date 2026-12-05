@@ -3,7 +3,6 @@ import {
   resolveExecCoreDeps,
   type DroidClientTransport,
   type JsonRpcMessage,
-  type ProcessTransportOptions,
 } from '@factory/droid-sdk/node';
 import type { ChildProcess } from 'node:child_process';
 import { applyBackgroundPriority, backgroundInvocation } from './processes/subprocessPriority.js';
@@ -19,16 +18,21 @@ export type ConnectableDroidTransport = DroidClientTransport & {
   readonly processId: number | undefined;
 };
 
-export function createDroidTransport(options: ProcessTransportOptions): ConnectableDroidTransport {
-  const { droidExecPath, ...restOptions } = options;
+type DroidTransportOptions = NonNullable<ConstructorParameters<typeof ProcessTransport>[0]>;
+
+export function createDroidTransport(options: DroidTransportOptions): ConnectableDroidTransport {
+  const { droidExecPath, onSpawned, ...restOptions } = options;
   const env = options.env && exactEnv(options.env);
+  const effectiveEnv = options.trustedEnv
+    ? { ...(options.env ?? process.env), ...options.trustedEnv }
+    : options.env;
   const baseDeps = resolveExecCoreDeps(options.observability);
   const resolved = droidExecPath
     ? { execPath: droidExecPath, prefixArgs: [] as string[] }
     : baseDeps.commandResolver.resolveDroidCommand(options.isDevelopment ?? false);
   const wrapped = backgroundInvocation(resolved.execPath, resolved.prefixArgs, {
     cwd: options.cwd,
-    env: options.env,
+    env: effectiveEnv,
   });
   const useWrapped = wrapped.command !== resolved.execPath;
   const transport = new ProcessTransport(
@@ -38,6 +42,7 @@ export function createDroidTransport(options: ProcessTransportOptions): Connecta
       ...(!useWrapped && droidExecPath !== undefined ? { droidExecPath } : {}),
       onSpawned: (child) => {
         applyBackgroundPriority(child);
+        onSpawned?.(child);
       },
     },
     useWrapped
