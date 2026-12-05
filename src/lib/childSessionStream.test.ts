@@ -172,6 +172,64 @@ test('projectChildStreamSnapshots reuses unchanged sibling identities', () => {
   assert.equal(reuseChildStreamSnapshotMap(first, first), first);
 });
 
+test('boundChildStreamPreview preserves line caps across sparse huge lines', () => {
+  const threeLineCap = Math.floor(CHILD_STREAM_PREVIEW_MAX_CHARS / CHILD_STREAM_PREVIEW_MAX_LINES);
+  const longMiddle = 'm'.repeat(1_000);
+  const longLine = 'x'.repeat(1_000);
+
+  assert.equal(boundChildStreamPreview(longLine), longLine.slice(-CHILD_STREAM_PREVIEW_MAX_CHARS));
+  assert.equal(
+    boundChildStreamPreview(`first\nsecond\n${longLine}`),
+    `first\nsecond\n${longLine.slice(-threeLineCap)}`,
+  );
+  assert.equal(
+    boundChildStreamPreview(`alpha\n${longMiddle}\nomega`),
+    `alpha\n${longMiddle.slice(-threeLineCap)}\nomega`,
+  );
+  assert.equal(
+    boundChildStreamPreview(`alpha\n${longMiddle}\n${'o'.repeat(200)}`),
+    `alpha\n${longMiddle.slice(-threeLineCap)}\n${'o'.repeat(200).slice(-threeLineCap)}`,
+  );
+});
+
+test('boundChildStreamPreview preserves trimming and empty-line semantics', () => {
+  assert.equal(boundChildStreamPreview(' \n\t'), '');
+  assert.equal(boundChildStreamPreview('alpha\n\nomega   \n\t'), 'alpha\n\nomega');
+  assert.equal(boundChildStreamPreview('alpha\nbeta   \n\t'), 'alpha\nbeta');
+});
+
+test('projectChildStreamSnapshots reuses only unchanged immutable inputs', () => {
+  const stableChild = child({ childSessionId: 'cached', status: 'running' });
+  const stableActivity = activity({ kind: 'text', text: 'stable' });
+  const first = projectChildStreamSnapshots([stableChild], () => stableActivity);
+  const second = projectChildStreamSnapshots([stableChild], () => stableActivity);
+  assert.equal(second.get('cached'), first.get('cached'));
+
+  const interruptibleChild = child({ childSessionId: 'interruptible', status: 'paused' });
+  const interruptibleActivity = activity({ kind: 'text', text: 'stable' });
+  const beforeInterrupt = projectChildStreamSnapshots(
+    [interruptibleChild],
+    () => interruptibleActivity,
+  );
+  const interrupted = projectChildStreamSnapshots(
+    [interruptibleChild],
+    () => interruptibleActivity,
+    'runtime lost',
+  );
+  assert.equal(beforeInterrupt.get('interruptible')?.phase, 'awaiting_approval');
+  assert.equal(interrupted.get('interruptible')?.phase, 'interrupted');
+
+  const updatedActivity = activity({ kind: 'text', text: 'stable with more output' });
+  const updated = projectChildStreamSnapshots([stableChild], () => updatedActivity);
+  assert.equal(updated.get('cached')?.preview.includes('more output'), true);
+  assert.notEqual(updated.get('cached'), first.get('cached'));
+
+  const replacementChild = { ...stableChild, status: 'completed' as const };
+  const settled = projectChildStreamSnapshots([replacementChild], () => stableActivity);
+  assert.equal(settled.get('cached')?.phase, 'settled');
+  assert.notEqual(settled.get('cached'), first.get('cached'));
+});
+
 test('phase labels stay the product words and only presentation varies by fidelity', () => {
   assert.equal(CHILD_STREAM_PHASE_LABEL.queued, 'Queued');
   assert.equal(CHILD_STREAM_PHASE_LABEL.interrupted, 'Interrupted');
