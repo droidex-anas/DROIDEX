@@ -26,7 +26,6 @@ import {
 const settledPinned = {
   isConversationLive: false,
   isLoadingOlder: false,
-  isAutoPagingOlderHistory: false,
   isPinned: true,
 };
 
@@ -63,7 +62,6 @@ test('disclosure anchoring captures, holds, adjusts both directions, and release
 test('a conversation releases its transcript only when settled, bottom-pinned, and not paging', () => {
   assert.equal(shouldReleaseConversationTranscript(settledPinned), true);
   for (const blocker of [
-    { isAutoPagingOlderHistory: true },
     { isLoadingOlder: true },
     { isPinned: false },
     // Live primary and child conversations stay pinned in memory.

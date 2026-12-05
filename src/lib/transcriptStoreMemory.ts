@@ -24,7 +24,7 @@ type TranscriptMemoryState = ChildSessionStore;
 
 // Protocol mirrors of sidecar history paging. Normal older-page scrolls stay
 // smaller; a one-shot recent repair must at least match the standard first page.
-const MIN_RECENT_REHYDRATION_EVENTS = 400;
+const MIN_RECENT_REHYDRATION_EVENTS = 120;
 const MAX_RECENT_REHYDRATION_EVENTS = 1_600;
 
 export function transcriptRehydrationLimit(

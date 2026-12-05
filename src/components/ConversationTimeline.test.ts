@@ -4,10 +4,11 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   activeTimelineAnchorId,
+  anchorIndexForPointerY,
+  buildTimelineSlots,
+  MAX_TIMELINE_SLOTS,
   projectTimelineAnchors,
-  rememberTimelineCapacityBlock,
-  restoreStatusForConversationTimeline,
-  shouldPrimeConversationTimeline,
+  slotIndexForAnchor,
 } from '../hooks/useConversationTimeline';
 import type { FeedItem } from './chatFeed';
 import type { TranscriptEvent } from '@droidex/protocol';
@@ -120,50 +121,6 @@ test('Escape resets card hover truth so the next preview can close after both su
   await act(async () => preview.leavePreview());
   await act(async () => t.mock.timers.tick(100));
   assert.equal(preview.previewTarget, null);
-});
-
-test('timeline capacity blocks survive conversation switches', () => {
-  let blocked = rememberTimelineCapacityBlock(new Set(), 'app-1:primary', true);
-  blocked = rememberTimelineCapacityBlock(blocked, 'app-2:primary', false);
-
-  assert.equal(blocked.has('app-1:primary'), true);
-  assert.equal(blocked.has('app-2:primary'), false);
-});
-
-test('desktop timelines prime until initial restore settles', () => {
-  const base = {
-    isViewingChildSession: false,
-    anchorCount: 5,
-    targetAnchorCount: 12,
-  };
-
-  assert.equal(shouldPrimeConversationTimeline({ ...base, restoreStatus: undefined }), true);
-  assert.equal(shouldPrimeConversationTimeline({ ...base, restoreStatus: 'loading' }), true);
-  assert.equal(shouldPrimeConversationTimeline({ ...base, restoreStatus: 'paged' }), true);
-  assert.equal(shouldPrimeConversationTimeline({ ...base, restoreStatus: 'loaded' }), false);
-  assert.equal(shouldPrimeConversationTimeline({ ...base, restoreStatus: 'failed' }), false);
-  assert.equal(
-    shouldPrimeConversationTimeline({
-      ...base,
-      restoreStatus: 'paged',
-      isTranscriptWindowAtCapacity: true,
-    }),
-    false,
-  );
-  assert.equal(
-    shouldPrimeConversationTimeline({
-      ...base,
-      isViewingChildSession: true,
-      restoreStatus: 'loading',
-    }),
-    false,
-  );
-});
-
-test('embedded timelines treat their intentionally skipped restore as loaded', () => {
-  assert.equal(restoreStatusForConversationTimeline(undefined, false), 'loaded');
-  assert.equal(restoreStatusForConversationTimeline(undefined, true), 'loading');
-  assert.equal(restoreStatusForConversationTimeline('paged', false), 'paged');
 });
 
 test('incremental assistant output reuses long timeline anchors until a prompt changes', () => {
@@ -345,4 +302,41 @@ test('incremental timeline reuse inspects only the current turn in a long chat',
 
   assert.strictEqual(streamed.anchors, initial.anchors);
   assert.ok(itemReads <= 2, `expected a tail-only scan, observed ${itemReads} item reads`);
+});
+
+test('long timelines partition every prompt across bounded slots and scrub cleanly from start to end', () => {
+  const shortSlots = buildTimelineSlots(6, MAX_TIMELINE_SLOTS);
+  assert.equal(shortSlots.length, 6);
+  assert.deepEqual(
+    shortSlots.map((slot) => [slot.startIndex, slot.endIndex]),
+    [
+      [0, 0],
+      [1, 1],
+      [2, 2],
+      [3, 3],
+      [4, 4],
+      [5, 5],
+    ],
+  );
+
+  const count = 220;
+  const slots = buildTimelineSlots(count, MAX_TIMELINE_SLOTS);
+  assert.equal(slots.length, MAX_TIMELINE_SLOTS);
+  assert.equal(slots[0].startIndex, 0);
+  assert.equal(slots[slots.length - 1].endIndex, count - 1);
+  for (let i = 1; i < slots.length; i += 1) {
+    assert.equal(slots[i].startIndex, slots[i - 1].endIndex + 1);
+  }
+  for (let anchorIndex = 0; anchorIndex < count; anchorIndex += 1) {
+    const slotIndex = slotIndexForAnchor(anchorIndex, count, slots.length);
+    assert.ok(
+      anchorIndex >= slots[slotIndex].startIndex && anchorIndex <= slots[slotIndex].endIndex,
+    );
+  }
+
+  assert.equal(anchorIndexForPointerY(90, 100, 144, count), 0);
+  assert.equal(anchorIndexForPointerY(100, 100, 144, count), 0);
+  assert.equal(anchorIndexForPointerY(172, 100, 144, count), 110);
+  assert.equal(anchorIndexForPointerY(244, 100, 144, count), count - 1);
+  assert.equal(anchorIndexForPointerY(300, 100, 144, count), count - 1);
 });

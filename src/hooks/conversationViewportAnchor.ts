@@ -14,6 +14,7 @@ export interface ViewportAnchorRestore {
 
 export interface ConversationViewportLayout {
   rowContentOffset(rowId: string): number | undefined;
+  viewportTopRow?(scrollTop: number): { rowId: string; contentOffset: number } | undefined;
   syncScrollMargin?(): void;
 }
 
@@ -113,7 +114,17 @@ function measureRowOffsetTop(element: HTMLDivElement, row: HTMLElement): number 
 export function captureViewportAnchor(
   element: HTMLDivElement,
   allowFullScan = false,
+  layout?: ConversationViewportLayout | null,
 ): ViewportAnchor | null {
+  const layoutTop = layout?.viewportTopRow?.(element.scrollTop);
+  if (layoutTop) {
+    return {
+      rowId: layoutTop.rowId,
+      rowOffsetTop: layoutTop.contentOffset - element.scrollTop,
+      scrollTop: element.scrollTop,
+      scrollHeight: element.scrollHeight,
+    };
+  }
   if (!allowFullScan) {
     const visibleRow = rowNearViewportTop(element);
     const visibleRowId = visibleRow?.dataset.feedRowId;
@@ -208,12 +219,14 @@ export function viewportAnchorAfterScroll({
   isPinned,
   isLoadingOlder,
   isRestoringViewport,
+  layout,
 }: {
   element: HTMLDivElement;
   anchor: ViewportAnchor | null;
   isPinned: boolean;
   isLoadingOlder: boolean;
   isRestoringViewport: boolean;
+  layout?: ConversationViewportLayout | null;
 }): ViewportAnchor | null {
   if (isPinned) return null;
   if (
@@ -224,7 +237,7 @@ export function viewportAnchorAfterScroll({
     })
   )
     return anchor;
-  return captureViewportAnchor(element);
+  return captureViewportAnchor(element, false, layout);
 }
 
 export function shouldCaptureViewportAnchorAfterScroll(options: {

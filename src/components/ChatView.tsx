@@ -1,4 +1,4 @@
-import { useRef, useEffect, useMemo, useCallback, Suspense, type ReactNode } from 'react';
+import { useRef, useEffect, useMemo, useCallback, useState, Suspense, type ReactNode } from 'react';
 import { Button } from './ui/Button';
 import { ChatHeader } from './ChatHeader';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
@@ -15,7 +15,6 @@ import type { SessionRestore } from '../hooks/storeChildSession';
 import { useSessionLive } from '../hooks/useSessionLive';
 import { primaryStreamingTextEvent } from '../lib/transcriptMutation';
 import { sessionAttention } from '../lib/sessionAttention';
-import { AnimatePresence, motion } from 'framer-motion';
 import { MessageFeed } from './MessageFeed';
 import { AppBlockRepairSessionContext } from './appBlockRepairContext';
 import { LiveProcessesContext } from './transcript/liveProcessesContext';
@@ -46,19 +45,14 @@ import { useScrolling } from './ui/useScrolling';
 import { ConversationTimeline } from './ConversationTimeline';
 import { NewChatHeading } from './NewChatHome';
 import { isChatWorktreePath } from '../lib/chatWorkspace';
-import { isEmbedded } from '../lib/embed';
 import {
   CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT,
   useConversationScrollWindow,
 } from '../hooks/useConversationScrollWindow';
 import { useChildStreamSnapshots } from '../hooks/useChildStreamSnapshots';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
-import {
-  restoreStatusForConversationTimeline,
-  useConversationTimeline,
-} from '../hooks/useConversationTimeline';
+import { useConversationTimeline } from '../hooks/useConversationTimeline';
 import { transcriptRehydrationLimit } from '../lib/transcriptStoreMemory';
-import { VIEWPORT_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
 import {
   equalVisibleChatState,
   newChatStart,
@@ -97,13 +91,28 @@ function TranscriptColumn({ children }: { children: ReactNode }) {
   );
 }
 
-// While a conversation restores we show an animated placeholder instead of a
-// "Restoring…" label, so switching chats feels like content loading in (the way
-// most chat apps do) rather than a blank or busy screen.
+// Delayed conversation-shaped placeholder (feel.md): mounts nothing during fast
+// <300ms local restores, fades in a shaped skeleton at 300ms, and adds a quiet
+// status note only if a restore runs past 2s.
 function RestoringState() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setVisible(true);
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, []);
+  if (!visible) return null;
   return (
     <TranscriptColumn>
-      <TranscriptSkeleton />
+      <div role="status" aria-label="Restoring conversation" className="cue-enter">
+        <TranscriptSkeleton />
+        <p className="skeleton-slow-note mt-6 h-5 text-caption text-muted">
+          Restoring conversation…
+        </p>
+      </div>
     </TranscriptColumn>
   );
 }
@@ -135,18 +144,11 @@ export function EarlierHistoryControl({
       <div aria-atomic="true" aria-live="polite" className="sr-only">
         {loading ? 'Loading earlier messages…' : ''}
       </div>
-      <AnimatePresence initial={false}>
-        {loading && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16, ease: 'easeOut' }}
-          >
-            <EarlierHistorySkeleton />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {loading && (
+        <div className="cue-enter">
+          <EarlierHistorySkeleton />
+        </div>
+      )}
     </div>
   );
 }
@@ -478,21 +480,11 @@ export default function ChatView({
       ? 'full'
       : projection.updateKind;
   const tailLen = transcript.at(-1)?.text?.length ?? 0;
-  const { timelineAnchors, isAutoPagingOlderHistory } = useConversationTimeline({
+  const { timelineAnchors } = useConversationTimeline({
     feedItems,
     projectionMode: timelineAnchorProjectionMode(feedUpdateKind),
     isViewingChildSession: viewingChildSession,
     conversationKey: visibleConversationKey,
-    historyAppSessionId,
-    olderCursor,
-    isLoadingOlder: loadingOlder,
-    isTranscriptWindowAtCapacity:
-      allTranscript.length > VIEWPORT_TRANSCRIPT_POLICY.highWaterEvents ||
-      (activeSession
-        ? (state.transcriptRetainedCost[activeSession.appSessionId] ?? 0) >
-          VIEWPORT_TRANSCRIPT_POLICY.highWaterCost
-        : false),
-    restoreStatus: restoreStatusForConversationTimeline(restore?.status, !isEmbedded()),
   });
   const {
     onScroll,
@@ -514,19 +506,9 @@ export default function ChatView({
     transcriptTailLength: tailLen,
     retainedTranscriptLength: transcript.length,
     isConversationLive: live,
-    isAutoPagingOlderHistory,
     dispatch,
     viewportLayoutRef,
   });
-
-  // Old/large chats restore only a recent window, which can hold too few final
-  // responses for the rail to be useful. Page older history in (via the same
-  // prepend-stable path as scroll prefetch) until there are enough anchors or
-  // the compaction chain is exhausted, so the timeline works on any chat.
-  useEffect(() => {
-    if (!isAutoPagingOlderHistory) return;
-    requestOlderHistory();
-  }, [isAutoPagingOlderHistory, requestOlderHistory]);
 
   const stopSelectedChild =
     visibleTarget.kind === 'child' && visibleTarget.canInterrupt
@@ -629,11 +611,8 @@ export default function ChatView({
   let conversationContent: ReactNode;
   if (activeSession && transcript.length > 0) {
     conversationContent = (
-      <motion.div
+      <div
         key={`${activeAppSessionId ?? 'none'}:${viewingChildSession ? String(selectedChildSessionId) : 'primary'}`}
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
         className="mx-auto min-w-0 px-6 py-6 max-w-4xl"
       >
         {restore?.status === 'failed' && (
@@ -683,7 +662,7 @@ export default function ChatView({
               : {})}
           />
         </LiveProcessesContext.Provider>
-      </motion.div>
+      </div>
     );
   } else if (activeSession && restore?.status === 'failed') {
     conversationContent = (
@@ -717,7 +696,7 @@ export default function ChatView({
         <div className="prompt-enter pt-2">
           <UserBubble event={startingCompose} />
         </div>
-        <div className="mt-6">
+        <div className="skeleton-delayed mt-6">
           <ChatSkeleton />
         </div>
       </TranscriptColumn>
@@ -828,6 +807,7 @@ export default function ChatView({
         >
           {activeSession && timelineAnchors.length >= 2 && (
             <ConversationTimeline
+              key={visibleConversationKey}
               scrollRef={scrollRef}
               viewportLayoutRef={viewportLayoutRef}
               anchors={timelineAnchors}

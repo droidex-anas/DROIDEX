@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startFocusedPoll } from './useDocumentVisible';
 import { getGitDiffFiles } from '../lib/git';
 import type { DiffFile, DiffScope } from '../types/vcs';
 
@@ -118,22 +119,12 @@ export function useReviewDiff(
       });
   }, [cwd, scope, enabled, appSessionId]);
 
-  // Poll only while the window is visible (no git subprocess churn when the
-  // app is in the background); refresh immediately on becoming visible again.
   useEffect(() => {
     loadList();
     if (!enabled) return;
-    const tick = () => {
-      // Skip ticks while a load is pending so a slow tick can't stack a second
-      // git subprocess whose results would be dropped anyway.
-      if (!document.hidden && !inFlight.current) loadList();
-    };
-    const interval = window.setInterval(tick, POLL_MS);
-    document.addEventListener('visibilitychange', tick);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', tick);
-    };
+    return startFocusedPoll(POLL_MS, 3, () => {
+      if (!inFlight.current) loadList();
+    });
   }, [loadList, enabled]);
 
   const signature = useMemo(

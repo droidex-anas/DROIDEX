@@ -35,13 +35,12 @@ import {
   type ScrollSnapshot,
 } from './conversationScrollWindow';
 
-// Reading near the thread's top pulls a responsive page: large enough that
-// long threads do not load constantly, small enough that one prepend never
-// rewrites the reader's whole world.
-export const CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT = 320;
-// Prepending while a flick is still in motion fights the reader's momentum and
-// feels laggy; a prepend against a settled viewport restores with zero drift.
-const SCROLL_SETTLE_MS = 200;
+// Reading near the thread's top pulls a lean page on demand so prepending
+// older history stays fast and never jolts the reader's viewport.
+export const CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT = 120;
+// Wait briefly for trackpad flicks to settle before prepending above the
+// viewport; short enough to feel immediate once the reader pauses at the top.
+const SCROLL_SETTLE_MS = 120;
 
 interface ConversationScrollWindowOptions {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -56,7 +55,6 @@ interface ConversationScrollWindowOptions {
   transcriptTailLength: number;
   retainedTranscriptLength: number;
   isConversationLive: boolean;
-  isAutoPagingOlderHistory: boolean;
   dispatch: ScrollDispatch;
   viewportLayoutRef?: RefObject<ConversationViewportLayout | null>;
 }
@@ -80,7 +78,6 @@ export function useConversationScrollWindow({
   transcriptTailLength,
   retainedTranscriptLength,
   isConversationLive,
-  isAutoPagingOlderHistory,
   dispatch,
   viewportLayoutRef,
 }: ConversationScrollWindowOptions): {
@@ -231,7 +228,8 @@ export function useConversationScrollWindow({
       isOlderRequestPending.current = true;
       const element = scrollRef.current;
       if (element && visibleConversationKey) {
-        if (!isPinned.current) viewportAnchor.current = captureViewportAnchor(element, true);
+        if (!isPinned.current)
+          viewportAnchor.current = captureViewportAnchor(element, true, viewportLayoutRef?.current);
         pendingHistoryPrepend.current = {
           conversationKey: visibleConversationKey,
           requestedCursor: olderCursor,
@@ -327,7 +325,7 @@ export function useConversationScrollWindow({
       noteUserInput();
       if (event.deltaY >= 0 || element.scrollTop <= 0 || !isPinned.current) return;
       if (nestedScrollerCanScrollUp(event.target, element)) return;
-      viewportAnchor.current = captureViewportAnchor(element, true);
+      viewportAnchor.current = captureViewportAnchor(element, true, viewportLayoutRef?.current);
       setPinned(false);
     };
     element.addEventListener('click', captureDisclosure, true);
@@ -369,19 +367,24 @@ export function useConversationScrollWindow({
   const onScroll = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
+    const scrollTop = element.scrollTop;
+    const scrollHeight = element.scrollHeight;
+    const clientHeight = element.clientHeight;
+    const distanceFromEnd = scrollHeight - scrollTop - clientHeight;
     const pinned = nextPinnedState({
       wasPinned: isPinned.current,
       previousScrollTop: lastScrollTop.current,
-      scrollTop: element.scrollTop,
-      distanceFromEnd: element.scrollHeight - element.scrollTop - element.clientHeight,
+      scrollTop,
+      distanceFromEnd,
     });
-    lastScrollTop.current = element.scrollTop;
+    lastScrollTop.current = scrollTop;
     setPinned(pinned);
-    updateAway(element);
+    const away = isAwayFromLatest({ pinned, distanceFromEnd, viewportHeight: clientHeight });
+    setAwayKey(away ? visibleConversationKey : null);
     const programmaticTop = programmaticRestoreScrollTop.current;
     programmaticRestoreScrollTop.current = null;
     const isProgrammaticRestore = isProgrammaticViewportRestoreScroll({
-      scrollTop: element.scrollTop,
+      scrollTop,
       ownsPrependAnchor: ownsPrependAnchor.current,
       restoreWriteScrollTop: programmaticTop,
       isRestoringViewport: isRestoringViewport.current,
@@ -391,12 +394,14 @@ export function useConversationScrollWindow({
       // Restoration owns this write; keep the logical row captured before the prepend.
     } else if (
       isRestoringViewport.current &&
-      shouldCancelViewportRestore(expectedRestoredScrollTop.current, element.scrollTop)
+      shouldCancelViewportRestore(expectedRestoredScrollTop.current, scrollTop)
     ) {
       viewportRestoreGeneration.current++;
       isRestoringViewport.current = false;
       expectedRestoredScrollTop.current = null;
-      viewportAnchor.current = isPinned.current ? null : captureViewportAnchor(element, true);
+      viewportAnchor.current = isPinned.current
+        ? null
+        : captureViewportAnchor(element, true, viewportLayoutRef?.current);
     } else {
       viewportAnchor.current = viewportAnchorAfterScroll({
         element,
@@ -404,10 +409,11 @@ export function useConversationScrollWindow({
         isPinned: isPinned.current,
         isLoadingOlder,
         isRestoringViewport: isRestoringViewport.current,
+        layout: viewportLayoutRef?.current,
       });
     }
     rememberScrollSnapshot(scrollSnapshots, visibleConversationKey, {
-      top: element.scrollTop,
+      top: scrollTop,
       pinned: isPinned.current,
       anchor: viewportAnchor.current,
     });
@@ -441,7 +447,7 @@ export function useConversationScrollWindow({
     scrollRef,
     scrollSnapshots,
     setPinned,
-    updateAway,
+    viewportLayoutRef,
     visibleConversationKey,
   ]);
 
@@ -618,7 +624,9 @@ export function useConversationScrollWindow({
     element.scrollTop = element.scrollHeight;
   }, [restoreRetainedAnchor, scrollRef]);
 
-  useEffect(() => {
+  // Pin the scroll element to the tail before paint so cold history restores
+  // land straight at the latest turn instead of flashing the top first.
+  useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
     if (isPinned.current) {
@@ -636,7 +644,6 @@ export function useConversationScrollWindow({
       !shouldReleaseConversationTranscript({
         isConversationLive,
         isLoadingOlder,
-        isAutoPagingOlderHistory,
         isPinned: isPinned.current,
       })
     )
@@ -654,7 +661,6 @@ export function useConversationScrollWindow({
     activeAppSessionId,
     dispatch,
     historyChildSessionId,
-    isAutoPagingOlderHistory,
     isConversationLive,
     isLoadingOlder,
     isViewingChildSession,

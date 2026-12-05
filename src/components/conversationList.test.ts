@@ -9,6 +9,7 @@ import { MessageFeed } from './MessageFeed';
 import type { FeedItem } from './chatFeed';
 import { useConversationVirtualItemKey } from './useConversationVirtualItemKey';
 import {
+  estimateConversationItemHeight,
   updateConversationRowLookup,
   findConversationRowIndex,
   isConversationAtLatest,
@@ -353,4 +354,26 @@ test('MessageFeed mounts a bounded window for a long synthetic history', () => {
   assert.ok(mounted < 80, `expected a virtual window, mounted ${String(mounted)}`);
   assert.match(html, /row 399/);
   assert.doesNotMatch(html, /row 0</);
+});
+
+test('row height estimation distinguishes compact rows from multi-line prose and code replies', () => {
+  const worked: FeedItem = { type: 'worked', key: 'w-1', items: [], durationMs: 1200 };
+  const shortPrompt = messageItem('u-short', 'user');
+  const longReply: FeedItem = {
+    type: 'message',
+    key: 'a-long',
+    event: {
+      ...messageItem('a-long').event,
+      text:
+        Array.from({ length: 18 }, (_, i) => `Paragraph line ${String(i)}`).join('\n') +
+        '\n```ts\nconst x = 1;\n```',
+    },
+  };
+  const compactEstimate = estimateConversationItemHeight(worked);
+  const promptEstimate = estimateConversationItemHeight(shortPrompt);
+  const replyEstimate = estimateConversationItemHeight(longReply);
+
+  assert.ok(compactEstimate < promptEstimate);
+  assert.ok(promptEstimate < replyEstimate);
+  assert.ok(replyEstimate >= 400 && replyEstimate <= 2_400);
 });

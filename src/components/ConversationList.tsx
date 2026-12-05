@@ -10,7 +10,7 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual';
 
 import type { FeedItem } from './chatFeed';
-import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
+import { feedRowId, type ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
 import { jumpSettlementAction } from './conversationJumpSettlement';
 import {
   updateConversationRowLookup,
@@ -20,6 +20,7 @@ import {
   CONVERSATION_LIST_INITIAL_RECT,
   CONVERSATION_LIST_OVERSCAN,
   CONVERSATION_LIST_PIN_THRESHOLD_PX,
+  estimateConversationItemHeight,
   estimatedListEndOffset,
   findConversationRowIndex,
   nearestOverflowParent,
@@ -78,7 +79,8 @@ export function ConversationList({
   const onMeasureRef = useRef(onMeasure);
   onMeasureRef.current = onMeasure;
   const totalSizeRef = useRef<number | null>(null);
-  const measurementFingerprintRef = useRef('');
+  const mountedRowsCountRef = useRef<number | null>(null);
+  const measurementsRef = useRef<unknown>(null);
   // The row a piano-rail jump is settling onto, keyed so a prepend cannot
   // re-point it at the wrong row. Cleared by genuine user input, by jumping to
   // the latest output, or when the conversation no longer holds the row.
@@ -171,29 +173,35 @@ export function ConversationList({
     getItemKey,
   );
 
+  const estimateRowSize = useCallback((index: number) => {
+    const item = itemsRef.current.at(index);
+    return item ? estimateConversationItemHeight(item) : CONVERSATION_LIST_ESTIMATE_PX;
+  }, []);
+
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement,
     rangeExtractor,
-    estimateSize: () => CONVERSATION_LIST_ESTIMATE_PX,
+    estimateSize: estimateRowSize,
     overscan: CONVERSATION_LIST_OVERSCAN,
     gap: CONVERSATION_LIST_GAP_PX,
     getItemKey: getVirtualItemKey,
     scrollMargin,
     initialRect: CONVERSATION_LIST_INITIAL_RECT,
-    initialOffset: initialScrollOffset ?? estimatedListEndOffset(items.length),
+    initialOffset: initialScrollOffset ?? estimatedListEndOffset(items),
     scrollEndThreshold: CONVERSATION_LIST_PIN_THRESHOLD_PX,
     useFlushSync: false,
     directDomUpdates: true,
     onChange: (instance) => {
-      onMountedRowsChangeRef.current?.(instance.getVirtualIndexes().length);
+      const mountedCount = instance.getVirtualIndexes().length;
+      if (mountedCount !== mountedRowsCountRef.current) {
+        mountedRowsCountRef.current = mountedCount;
+        onMountedRowsChangeRef.current?.(mountedCount);
+      }
       settleJumpRef.current();
-      const measurementFingerprint = instance
-        .getVirtualItems()
-        .map((row) => `${String(row.key)}:${String(row.size)}`)
-        .join('|');
-      if (measurementFingerprint !== measurementFingerprintRef.current) {
-        measurementFingerprintRef.current = measurementFingerprint;
+      const measurements = instance.measurementsCache;
+      if (measurements !== measurementsRef.current) {
+        measurementsRef.current = measurements;
         onMeasureRef.current?.();
       }
       const totalSize = instance.getTotalSize();
@@ -238,19 +246,35 @@ export function ConversationList({
     (rowId: string): number | undefined => {
       const index = lookupRef.current && findConversationRowIndex(lookupRef.current, rowId);
       if (index == null) return undefined;
-      // getVirtualItems rebuilds measurementsCache; start is otherwise missing for never-measured rows.
-      virtualizer.getVirtualItems();
-      return virtualizer.measurementsCache[index]?.start;
+      return virtualizer.measurementsCache.at(index)?.start;
+    },
+    [virtualizer],
+  );
+  const viewportTopRow = useCallback(
+    (scrollTop: number): { rowId: string; contentOffset: number } | undefined => {
+      const currentItems = itemsRef.current;
+      if (currentItems.length === 0) return undefined;
+      const candidate = virtualizer.getVirtualItemForOffset(scrollTop + 1);
+      if (!candidate) return undefined;
+      const measurements = virtualizer.measurementsCache;
+      const index =
+        candidate.end <= scrollTop + 1 && candidate.index + 1 < measurements.length
+          ? candidate.index + 1
+          : candidate.index;
+      const item = currentItems.at(index);
+      const measurement = measurements.at(index);
+      if (!item || !measurement) return undefined;
+      return { rowId: feedRowId(item), contentOffset: measurement.start };
     },
     [virtualizer],
   );
   useLayoutEffect(() => {
     if (!viewportLayoutRef) return;
-    viewportLayoutRef.current = { rowContentOffset, syncScrollMargin };
+    viewportLayoutRef.current = { rowContentOffset, viewportTopRow, syncScrollMargin };
     return () => {
       viewportLayoutRef.current = null;
     };
-  }, [rowContentOffset, syncScrollMargin, viewportLayoutRef]);
+  }, [rowContentOffset, syncScrollMargin, viewportLayoutRef, viewportTopRow]);
 
   useImperativeHandle(
     listRef,
@@ -290,6 +314,7 @@ export function ConversationList({
                 top: 0,
                 left: 0,
                 width: '100%',
+                contain: 'layout style',
               }}
             >
               {children(item, virtualRow.index)}

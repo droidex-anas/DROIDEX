@@ -234,16 +234,26 @@ export function ChatSkeleton() {
   );
 }
 
-// A couple of stacked reply blocks so a restoring conversation reads like
-// content is streaming in, not like an empty or broken view.
+// Two conversation turns (right-aligned prompt bubble + assistant reply) so a
+// slow restore mirrors the real feed layout with zero visual surprise.
 export function TranscriptSkeleton() {
   return (
     <div className="space-y-8" aria-hidden="true">
-      <ChatSkeleton />
-      <div className="space-y-2.5">
-        <SkeletonLine width="38%" />
-        <SkeletonLine width="88%" />
-        <SkeletonLine width="74%" />
+      <div className="space-y-4">
+        <div className="flex justify-end">
+          <div className="skeleton-block h-9 rounded-xl" style={{ width: '44%' }} />
+        </div>
+        <ChatSkeleton />
+      </div>
+      <div className="space-y-4">
+        <div className="flex justify-end">
+          <div className="skeleton-block h-9 rounded-xl" style={{ width: '32%' }} />
+        </div>
+        <div className="space-y-2.5">
+          <SkeletonLine width="88%" />
+          <SkeletonLine width="74%" />
+          <SkeletonLine width="52%" />
+        </div>
       </div>
     </div>
   );

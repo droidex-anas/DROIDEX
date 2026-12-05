@@ -297,9 +297,20 @@ export function FilesWorkspace({
           }}
         >
           {!rootListing && !errors[''] && (
-            <div className="flex items-center gap-2 px-2 py-3 text-body text-muted">
-              <Spinner className="size-icon-sm motion-safe:animate-spin-slow" />
-              Loading files…
+            <div
+              role="status"
+              aria-label="Loading files"
+              className="skeleton-delayed space-y-1 px-2 py-2"
+            >
+              {(['58%', '74%', '46%', '68%', '52%', '64%'] as const).map((width, index) => (
+                <div key={index} className="flex h-7 items-center gap-2 px-1.5">
+                  <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
+                  <div className="skeleton-block h-3" style={{ width }} aria-hidden="true" />
+                </div>
+              ))}
+              <p className="skeleton-slow-note px-1.5 pt-2 text-caption text-muted">
+                Loading files…
+              </p>
             </div>
           )}
           {errors[''] && <p className="px-2 py-3 text-body text-danger">{errors['']}</p>}

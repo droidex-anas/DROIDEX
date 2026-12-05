@@ -1,4 +1,4 @@
-import { Spinner, X } from '@droidex/icons';
+import { X } from '@droidex/icons';
 import type { FileChange } from '../../lib/diff';
 import type { FilePreviewPayload } from '../../lib/desktopContract';
 import { displayPath } from '../../lib/pathDisplay';
@@ -75,8 +75,14 @@ export function DetachedFocusPane({
             <DiffLines ops={focus.change.ops} />
           </div>
         ) : focus.content === null ? (
-          <div className="flex h-full items-center justify-center gap-2 text-body text-muted">
-            <Spinner className="size-icon-md motion-safe:animate-spin-slow" /> Loading…
+          <div role="status" aria-label="Loading file" className="skeleton-delayed space-y-2.5 p-4">
+            {(['52%', '86%', '72%', '64%', '90%', '48%', '76%'] as const).map((width, index) => (
+              <div key={index} className="flex items-center gap-3">
+                <div className="skeleton-block h-3 w-8 shrink-0" aria-hidden="true" />
+                <div className="skeleton-block h-3" style={{ width }} aria-hidden="true" />
+              </div>
+            ))}
+            <p className="skeleton-slow-note pt-2 text-caption text-muted">Loading file…</p>
           </div>
         ) : (
           <div className="h-full min-h-0 overflow-hidden">

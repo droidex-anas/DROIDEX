@@ -45,10 +45,72 @@ function estimatedListSize(count: number): number {
 }
 
 export function estimatedListEndOffset(
-  count: number,
+  source: number | readonly FeedItem[],
   viewportHeight: number = CONVERSATION_LIST_INITIAL_RECT.height,
 ): number {
-  return Math.max(0, estimatedListSize(count) - viewportHeight);
+  if (typeof source === 'number') {
+    return Math.max(0, estimatedListSize(source) - viewportHeight);
+  }
+  if (source.length === 0) return 0;
+  let total = Math.max(0, source.length - 1) * CONVERSATION_LIST_GAP_PX;
+  for (const item of source) total += estimateConversationItemHeight(item);
+  return Math.max(0, total - viewportHeight);
+}
+
+// Estimate a row's rendered height from its item shape and text length before
+// mount so virtual offsets, initial bottom scroll, prepends, and piano-rail
+// jumps stay close to real layout instead of snapping from a flat 96px guess.
+const MAX_ESTIMATE_SCAN_CHARS = 4_000;
+
+function estimateWrappedLines(text: string, charsPerLine: number): number {
+  const scanLen = Math.min(text.length, MAX_ESTIMATE_SCAN_CHARS);
+  let lines = 1;
+  let col = 0;
+  for (let i = 0; i < scanLen; i += 1) {
+    if (text.charCodeAt(i) === 10 || ++col >= charsPerLine) {
+      lines += 1;
+      col = 0;
+    }
+  }
+  return text.length > scanLen ? lines + Math.ceil((text.length - scanLen) / charsPerLine) : lines;
+}
+
+function estimateMessageHeight(author: string | undefined, text: string): number {
+  if (author === 'user') {
+    return Math.max(56, Math.min(640, 36 + estimateWrappedLines(text, 68) * 22));
+  }
+  const fences = text.includes('```') ? Math.floor((text.split('```').length - 1) / 2) : 0;
+  return Math.max(44, Math.min(2_400, 20 + estimateWrappedLines(text, 80) * 23 + fences * 32));
+}
+
+const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
+  worked: 36,
+  thinking: 36,
+  status: 36,
+  error: 36,
+  diff: 44,
+  turnChanges: 44,
+  child_session: 44,
+  generated_image: 280,
+  browser: 160,
+  canvas_artifact: 160,
+};
+
+export function estimateConversationItemHeight(item: FeedItem): number {
+  const fixed = FIXED_ITEM_HEIGHT[item.type];
+  if (fixed !== undefined) return fixed;
+  switch (item.type) {
+    case 'message':
+      return estimateMessageHeight(item.event.author, item.event.text ?? '');
+    case 'tools':
+      return Math.min(220, 12 + item.events.length * 30);
+    case 'diffs':
+      return Math.min(240, 16 + item.changes.length * 36);
+    case 'child_sessions':
+      return Math.min(220, 48 + item.events.length * 34);
+    default:
+      return 44;
+  }
 }
 
 export function isConversationAtLatest(
@@ -200,6 +262,10 @@ export function syncMeasureConversationList(
   resizeItem: (index: number, size: number) => void,
   changedRows?: { items: readonly FeedItem[]; measured: WeakMap<Element, FeedItem> },
 ): void {
+  // Read every dirty row height before writing back to the virtualizer;
+  // directDomUpdates mutates transforms inside resizeItem, so interleaving
+  // reads and writes forces a full style recalc and layout per row.
+  const measurements: [number, number][] = [];
   for (let node = list.firstElementChild; node; node = node.nextElementSibling) {
     const row = node as HTMLElement;
     const index = Number(row.dataset.index);
@@ -209,7 +275,9 @@ export function syncMeasureConversationList(
       if (!item || changedRows.measured.get(node) === item) continue;
       changedRows.measured.set(node, item);
     }
-    const size = Math.round(row.offsetHeight);
+    measurements.push([index, Math.round(row.offsetHeight)]);
+  }
+  for (const [index, size] of measurements) {
     resizeItem(index, size);
   }
 }

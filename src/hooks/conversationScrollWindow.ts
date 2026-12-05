@@ -110,7 +110,7 @@ export function restoreConversationScrollSnapshot(
   if (pinned) return { pinned, anchor: null };
   const anchor = snapshot?.anchor
     ? restoreViewportAnchor(element, snapshot.anchor, true, layout).anchor
-    : captureViewportAnchor(element, true);
+    : captureViewportAnchor(element, true, layout);
   return { pinned, anchor };
 }
 
@@ -150,15 +150,9 @@ export function pinnedViewportAction({
 export function shouldReleaseConversationTranscript(options: {
   isConversationLive: boolean;
   isLoadingOlder: boolean;
-  isAutoPagingOlderHistory: boolean;
   isPinned: boolean;
 }): boolean {
-  return (
-    !options.isConversationLive &&
-    !options.isLoadingOlder &&
-    !options.isAutoPagingOlderHistory &&
-    options.isPinned
-  );
+  return !options.isConversationLive && !options.isLoadingOlder && options.isPinned;
 }
 
 // Programmatic restoration writes are not reader input. The prepend owner covers

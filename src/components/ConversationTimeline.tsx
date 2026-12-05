@@ -1,20 +1,24 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { KeyboardEvent, RefObject } from 'react';
+import type { KeyboardEvent, PointerEvent, RefObject } from 'react';
 import { CornerDownLeft } from '@droidex/icons';
 import type { ConversationAnchor } from './chatFeedTurns';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
-import { activeTimelineAnchorId } from '../hooks/useConversationTimeline';
+import {
+  activeTimelineAnchorId,
+  anchorIndexForPointerY,
+  buildTimelineSlots,
+  MAX_TIMELINE_SLOTS,
+  slotIndexForAnchor,
+} from '../hooks/useConversationTimeline';
 import { cn } from './ui/cn';
 import { usePopoverPosition } from './ui/usePopoverPosition';
 import { useTimelinePreview } from './useTimelinePreview';
 
-// The rail lives in the space left of the transcript text. A roomy gutter gets
-// the full rail; a tight one gets shorter ticks that never reach the text, even
-// magnified; a gutter too narrow for that hides the rail.
 type RailSize = 'roomy' | 'compact' | 'hidden';
-const ROOMY_GUTTER_PX = 64;
+const ROOMY_GUTTER_PX = 52;
 const COMPACT_GUTTER_PX = 20;
+const DENSE_THRESHOLD = 16;
 
 function railSizeFor(gutterPx: number): RailSize {
   if (gutterPx >= ROOMY_GUTTER_PX) return 'roomy';
@@ -22,16 +26,37 @@ function railSizeFor(gutterPx: number): RailSize {
   return 'hidden';
 }
 
-// Distance from the scroller's left edge to where transcript content starts:
-// the feed's outer frame plus its own padding. The frame is centred, so its
-// inset changes only with the scroller's width; the frame element itself is
-// replaced on every conversation switch and is read fresh each time.
-function useTranscriptGutter(scrollRef: RefObject<HTMLDivElement | null>): number {
+function nextAnchorIndexForKey(key: string, current: number, count: number): number | null {
+  const last = count - 1;
+  switch (key) {
+    case 'ArrowDown':
+      return Math.min(last, current + 1);
+    case 'ArrowUp':
+      return Math.max(0, current - 1);
+    case 'PageDown':
+      return Math.min(last, current + 10);
+    case 'PageUp':
+      return Math.max(0, current - 10);
+    case 'Home':
+      return 0;
+    case 'End':
+      return last;
+    default:
+      return null;
+  }
+}
+
+function useTranscriptViewport(scrollRef: RefObject<HTMLDivElement | null>): {
+  gutter: number;
+  heightRef: RefObject<number>;
+} {
   const [gutter, setGutter] = useState(0);
+  const heightRef = useRef(0);
   useEffect(() => {
     const root = scrollRef.current;
     if (!root || typeof ResizeObserver === 'undefined') return undefined;
     const measure = () => {
+      heightRef.current = root.clientHeight;
       const frame = root.firstElementChild;
       if (!(frame instanceof HTMLElement)) return;
       const inset = frame.getBoundingClientRect().left - root.getBoundingClientRect().left;
@@ -44,17 +69,14 @@ function useTranscriptGutter(scrollRef: RefObject<HTMLDivElement | null>): numbe
       observer.disconnect();
     };
   }, [scrollRef]);
-  return gutter;
+  return { gutter, heightRef };
 }
 
 /**
- * A quiet navigation rail in the chat's left gutter: one short tick per user
- * prompt. The tick list is derived from transcript data (so it always matches
- * the feed), while scrolling and the "you are here" highlight resolve prompt
- * rows through the virtualizer's offsets, including rows outside the mounted
- * window. Hovering or keyboard focus previews the prompt and its reply;
- * clicking or Enter scrolls the prompt to the top. Long threads scroll the
- * rail itself rather than growing past the viewport.
+ * Compact navigation rail in the chat's left gutter. Short threads map 1:1;
+ * long threads compress into at most MAX_TIMELINE_SLOTS proportional ticks so
+ * the rail never overflows or scrolls. Hovering scrubs across every prompt and
+ * dragging jumps live without scroll-sync layout work.
  */
 export const ConversationTimeline = memo(function ConversationTimeline({
   scrollRef,
@@ -69,20 +91,42 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   onJumpToAnchor: (id: string) => void;
   measureRefreshRef: RefObject<() => void>;
 }) {
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [isRailHovered, setIsRailHovered] = useState(false);
-  // The focused tick, which holds the rail's tab stop while focus is inside it.
-  const [focusedId, setFocusedId] = useState<string | null>(null);
-  const railSize = railSizeFor(useTranscriptGutter(scrollRef));
+  const slots = useMemo(
+    () => buildTimelineSlots(anchors.length, MAX_TIMELINE_SLOTS),
+    [anchors.length],
+  );
+  const isBucketed = anchors.length > slots.length;
+  const anchorIndexById = useMemo(
+    () => new Map(anchors.map((anchor, index) => [anchor.id, index])),
+    [anchors],
+  );
+
+  // Track the active prompt by stable ID alongside its visual slot: scrolling
+  // only re-renders when the slot changes, while prepending older history
+  // shifts the highlight in the same commit with zero 1-frame flicker to slot 0.
+  const [activeAnchor, setActiveAnchor] = useState<{ id: string; slot: number } | null>(null);
+  const activeAnchorIndexRef = useRef(Math.max(0, anchors.length - 1));
+  const [focusedAnchorIndex, setFocusedAnchorIndex] = useState<number | null>(null);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+
+  const { gutter, heightRef } = useTranscriptViewport(scrollRef);
+  const railSize = railSizeFor(gutter);
   const railRef = useRef<HTMLDivElement | null>(null);
-  // The prompt a jump is scrolling to, until its virtual row reaches the viewport.
+  const railRectRef = useRef<{ top: number; height: number } | null>(null);
+  const slotRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const jumpTargetRef = useRef<string | null>(null);
+  const scrubRafRef = useRef(0);
+  const pendingScrubIdRef = useRef<string | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
+
   const anchorsRef = useRef(anchors);
-  const updateActiveRef = useRef<() => void>(() => undefined);
+  const indexByIdRef = useRef(anchorIndexById);
+  const slotCountRef = useRef(slots.length);
+  const scheduleRef = useRef<() => void>(() => undefined);
+
   const {
     closePreview,
     hidePreviewSoon,
-    isPreviewOpen,
     keepPreview,
     leavePreview,
     preview,
@@ -93,7 +137,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
 
   useEffect(() => {
     measureRefreshRef.current = () => {
-      updateActiveRef.current();
+      scheduleRef.current();
     };
     return () => {
       measureRefreshRef.current = () => undefined;
@@ -102,48 +146,73 @@ export const ConversationTimeline = memo(function ConversationTimeline({
 
   useEffect(() => {
     anchorsRef.current = anchors;
-    updateActiveRef.current();
-  }, [anchors]);
+    indexByIdRef.current = anchorIndexById;
+    slotCountRef.current = slots.length;
+    scheduleRef.current();
+  }, [anchors, anchorIndexById, slots.length]);
 
-  // One scroll binding for the life of the rail. Anchor arrays and the virtual
-  // layout arrive through refs, so a history prepend never tears down listeners
-  // or strands an in-flight jump.
+  useEffect(
+    () => () => {
+      if (scrubRafRef.current) cancelAnimationFrame(scrubRafRef.current);
+    },
+    [],
+  );
+
+  // One rAF-coalesced scroll binding for the life of the rail; scrollTop and
+  // viewportHeight are sampled in passive scroll / ResizeObserver so the rAF
+  // callback never reads DOM geometry after React mutations.
   useEffect(() => {
     const root = scrollRef.current;
     if (!root) return undefined;
     let frame = 0;
+    let scrollTop = root.scrollTop;
     const update = () => {
       frame = 0;
-      const currentAnchors = anchorsRef.current;
+      const list = anchorsRef.current;
       const layout = viewportLayoutRef.current;
-      if (!layout || currentAnchors.length === 0) return;
+      if (!layout || list.length === 0) return;
+      const viewportHeight = heightRef.current || root.clientHeight;
       const jumpTarget = jumpTargetRef.current;
       if (jumpTarget) {
-        if (!currentAnchors.some((anchor) => anchor.id === jumpTarget)) {
+        if (!indexByIdRef.current.has(jumpTarget)) {
           jumpTargetRef.current = null;
         } else {
           const targetOffset = layout.rowContentOffset(jumpTarget);
           if (targetOffset === undefined) return;
-          const targetViewportTop = targetOffset - root.scrollTop;
-          if (targetViewportTop < -1 || targetViewportTop > root.clientHeight + 1) return;
+          const top = targetOffset - scrollTop;
+          if (top < -1 || top > viewportHeight + 1) return;
           jumpTargetRef.current = null;
         }
       }
-      const nextActiveId = activeTimelineAnchorId({
-        anchors: currentAnchors,
-        scrollTop: root.scrollTop,
-        viewportHeight: root.clientHeight,
-        rowContentOffset: (anchorId) => layout.rowContentOffset(anchorId),
+      const nextId = activeTimelineAnchorId({
+        anchors: list,
+        scrollTop,
+        viewportHeight,
+        rowContentOffset: (id) => layout.rowContentOffset(id),
       });
-      if (nextActiveId) {
-        setActiveId((current) => (current === nextActiveId ? current : nextActiveId));
-      }
+      const nextIdx = nextId ? indexByIdRef.current.get(nextId) : undefined;
+      if (!nextId || nextIdx === undefined) return;
+      activeAnchorIndexRef.current = nextIdx;
+      const nextSlot = slotIndexForAnchor(nextIdx, list.length, slotCountRef.current);
+      setActiveAnchor((cur) => {
+        const curIdx = cur?.slot === nextSlot ? indexByIdRef.current.get(cur.id) : undefined;
+        if (
+          curIdx !== undefined &&
+          slotIndexForAnchor(curIdx, list.length, slotCountRef.current) === nextSlot
+        ) {
+          return cur;
+        }
+        return { id: nextId, slot: nextSlot };
+      });
     };
-    updateActiveRef.current = update;
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
     const onScroll = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(update);
+      scrollTop = root.scrollTop;
+      schedule();
     };
+    scheduleRef.current = schedule;
     const onUserScroll = () => {
       jumpTargetRef.current = null;
     };
@@ -152,24 +221,13 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     root.addEventListener('pointerdown', onUserScroll);
     update();
     return () => {
-      updateActiveRef.current = () => undefined;
+      scheduleRef.current = () => undefined;
       root.removeEventListener('scroll', onScroll);
       root.removeEventListener('wheel', onUserScroll);
       root.removeEventListener('pointerdown', onUserScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [scrollRef, viewportLayoutRef]);
-
-  // Keep the "you are here" tick inside the rail's own scroller, except while
-  // the pointer is inside the rail or its preview card is open: auto-revealing
-  // then would move ticks out from under the cursor and scroll the hovered
-  // tick — and its card — away. Once both close, the current prompt reveals.
-  const isPreviewHeld = isPreviewOpen;
-  useEffect(() => {
-    if (!activeId || isRailHovered || isPreviewHeld) return;
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    revealTick(railRef.current, activeId, prefersReducedMotion ? 'auto' : 'smooth');
-  }, [activeId, anchors, isRailHovered, isPreviewHeld]);
+  }, [heightRef, scrollRef, viewportLayoutRef]);
 
   const previewTick = previewTarget?.tick ?? null;
   const previewAnchorRef = useMemo(() => ({ current: previewTick }), [previewTick]);
@@ -178,92 +236,194 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     if (!isRailVisible) closePreview();
   }, [closePreview, isRailVisible]);
 
+  const jumpToIndex = useCallback(
+    (anchorIndex: number, coalesce = false) => {
+      const anchor = anchorsRef.current.at(anchorIndex);
+      if (!anchor) return;
+      jumpTargetRef.current = anchor.id;
+      activeAnchorIndexRef.current = anchorIndex;
+      const nextSlot = slotIndexForAnchor(
+        anchorIndex,
+        anchorsRef.current.length,
+        slotCountRef.current,
+      );
+      setActiveAnchor((cur) =>
+        cur?.id === anchor.id && cur.slot === nextSlot ? cur : { id: anchor.id, slot: nextSlot },
+      );
+      if (!coalesce) {
+        onJumpToAnchor(anchor.id);
+        return;
+      }
+      pendingScrubIdRef.current = anchor.id;
+      if (scrubRafRef.current) return;
+      scrubRafRef.current = requestAnimationFrame(() => {
+        scrubRafRef.current = 0;
+        const id = pendingScrubIdRef.current;
+        pendingScrubIdRef.current = null;
+        if (id) onJumpToAnchor(id);
+      });
+    },
+    [onJumpToAnchor],
+  );
+
   if (!isRailVisible) return null;
 
-  const jump = (id: string) => {
-    jumpTargetRef.current = id;
-    setActiveId(id);
-    onJumpToAnchor(id);
+  const measureRailRect = () => {
+    const rail = railRef.current;
+    if (!rail) return null;
+    const rect = rail.getBoundingClientRect();
+    return (railRectRef.current = { top: rect.top, height: rect.height });
   };
 
-  // Roving focus: one tick is in the tab order, the arrows walk the rest. The
-  // rail is entered at the current prompt and keeps the browsed tick while
-  // focus stays inside it.
-  const focusedIndex = anchors.findIndex((a) => a.id === focusedId);
-  const tabStopIndex =
-    focusedIndex >= 0
-      ? focusedIndex
-      : Math.max(
-          0,
-          anchors.findIndex((a) => a.id === activeId),
-        );
-  const onRailKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const ticks = Array.from(
-      railRef.current?.querySelectorAll<HTMLButtonElement>('[data-tick-id]') ?? [],
-    );
-    const current = ticks.findIndex((tick) => tick === document.activeElement);
-    if (current < 0) return;
-    let next: number;
-    if (event.key === 'ArrowDown') next = Math.min(current + 1, ticks.length - 1);
-    else if (event.key === 'ArrowUp') next = Math.max(current - 1, 0);
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = ticks.length - 1;
-    else return;
-    event.preventDefault();
-    const tick = ticks[next];
-    // Reveal at once, so the card opens beside a tick that is already in view.
-    revealTick(railRef.current, tick.dataset.tickId ?? '', 'auto');
-    tick.focus({ preventScroll: true });
+  const previewAt = (anchorIndex: number) => {
+    const anchor = anchors.at(anchorIndex);
+    const tick = slotRefs.current[slotIndexForAnchor(anchorIndex, anchors.length, slots.length)];
+    if (anchor && tick) showPreview(tick, anchor.id);
   };
+
+  const resolveY = (clientY: number) => {
+    const rect = railRectRef.current ?? measureRailRect();
+    return rect && rect.height > 0
+      ? anchorIndexForPointerY(clientY, rect.top, rect.height, anchors.length)
+      : null;
+  };
+
+  const previewSlotIndex =
+    previewIndex >= 0 ? slotIndexForAnchor(previewIndex, anchors.length, slots.length) : -1;
+  const resolvedActiveIndex =
+    activeAnchor !== null
+      ? (anchorIndexById.get(activeAnchor.id) ?? Math.max(0, anchors.length - 1))
+      : Math.max(0, anchors.length - 1);
+  const clampedActiveSlot = slotIndexForAnchor(resolvedActiveIndex, anchors.length, slots.length);
+  const tabStopSlotIndex =
+    focusedAnchorIndex !== null && focusedAnchorIndex < anchors.length
+      ? slotIndexForAnchor(focusedAnchorIndex, anchors.length, slots.length)
+      : clampedActiveSlot;
+
+  const onRailPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (activePointerIdRef.current === null && !isBucketed) return;
+    const idx = resolveY(event.clientY);
+    if (idx === null) return;
+    previewAt(idx);
+    if (activePointerIdRef.current !== null) jumpToIndex(idx, true);
+  };
+
+  const onRailPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !railRef.current) return;
+    measureRailRect();
+    const idx = isBucketed ? resolveY(event.clientY) : slotIndexFromTarget(event.target);
+    if (idx === null) return;
+    activePointerIdRef.current = event.pointerId;
+    setIsScrubbing(true);
+    railRef.current.setPointerCapture(event.pointerId);
+    previewAt(idx);
+    jumpToIndex(idx);
+  };
+
+  const endScrub = (event: PointerEvent<HTMLDivElement>) => {
+    if (activePointerIdRef.current !== event.pointerId) return;
+    activePointerIdRef.current = null;
+    setIsScrubbing(false);
+    if (railRef.current?.hasPointerCapture(event.pointerId)) {
+      railRef.current.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  // Keyboard navigation steps prompt-by-prompt (PageUp/Down by 10), giving exact
+  // access to every turn even when the visual rail is bucketed.
+  const onRailKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const base =
+      focusedAnchorIndex !== null && focusedAnchorIndex < anchors.length
+        ? focusedAnchorIndex
+        : Math.min(activeAnchorIndexRef.current, anchors.length - 1);
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      jumpToIndex(base);
+      return;
+    }
+    const next = nextAnchorIndexForKey(event.key, base, anchors.length);
+    if (next === null) return;
+
+    event.preventDefault();
+    setFocusedAnchorIndex(next);
+    const tick = slotRefs.current[slotIndexForAnchor(next, anchors.length, slots.length)];
+    if (tick && document.activeElement !== tick) tick.focus({ preventScroll: true });
+    const anchor = anchors.at(next);
+    if (tick && anchor) showPreview(tick, anchor.id);
+  };
+
+  const dense = slots.length > DENSE_THRESHOLD;
 
   return (
-    <div className="pointer-events-none absolute inset-y-24 left-1 z-10 flex items-center">
+    <div className="pointer-events-none absolute inset-y-0 left-1.5 z-10 flex items-center">
       <div
         ref={railRef}
         role="navigation"
         aria-label="Prompts in this chat"
         onKeyDown={onRailKeyDown}
-        onPointerEnter={() => {
-          setIsRailHovered(true);
-        }}
+        onPointerEnter={measureRailRect}
+        onPointerMove={onRailPointerMove}
+        onPointerDown={onRailPointerDown}
+        onPointerUp={endScrub}
+        onPointerCancel={endScrub}
         onPointerLeave={() => {
-          setIsRailHovered(false);
+          railRectRef.current = null;
+          if (activePointerIdRef.current === null) hidePreviewSoon();
         }}
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(null);
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            setFocusedAnchorIndex(null);
+            hidePreviewSoon();
+          }
         }}
-        className="no-scrollbar pointer-events-auto flex max-h-full flex-col overflow-y-auto py-1"
+        className="pointer-events-auto flex select-none flex-col py-1.5"
       >
-        {anchors.map((a, index) => {
-          const isActive = a.id === activeId;
-          const distance = previewIndex >= 0 ? Math.abs(index - previewIndex) : Infinity;
-          const presentation = tickPresentation(distance, isActive, railSize);
+        {slots.map((slot) => {
+          const isActive = slot.slotIndex === clampedActiveSlot;
+          const dist =
+            previewSlotIndex >= 0 ? Math.abs(slot.slotIndex - previewSlotIndex) : Infinity;
+          const presentation = tickPresentation(dist, isActive, railSize);
+          const repIdx = isActive
+            ? Math.min(slot.endIndex, Math.max(slot.startIndex, resolvedActiveIndex))
+            : slot.startIndex;
+          const repAnchor = anchors[repIdx];
+          const label =
+            slot.startIndex === slot.endIndex
+              ? `Prompt ${String(slot.startIndex + 1)} of ${String(anchors.length)}: ${repAnchor.label}`
+              : `Prompts ${String(slot.startIndex + 1)} to ${String(slot.endIndex + 1)} of ${String(anchors.length)}: ${repAnchor.label}`;
           return (
             <button
-              key={a.id}
-              data-tick-id={a.id}
+              key={slot.slotIndex}
+              ref={(node) => {
+                slotRefs.current[slot.slotIndex] = node;
+              }}
+              data-tick-id={repAnchor.id}
+              data-slot-index={slot.slotIndex}
               data-active={isActive || undefined}
               type="button"
-              tabIndex={index === tabStopIndex ? 0 : -1}
-              aria-label={`Prompt ${String(index + 1)} of ${String(anchors.length)}: ${a.label}`}
+              tabIndex={slot.slotIndex === tabStopSlotIndex ? 0 : -1}
+              aria-label={label}
               aria-current={isActive ? 'location' : undefined}
-              onClick={() => {
-                jump(a.id);
+              onClick={(event) => {
+                if (event.detail === 0) jumpToIndex(slotTarget(slot, repIdx, focusedAnchorIndex));
               }}
               onMouseEnter={(event) => {
-                showPreview(event.currentTarget, a.id);
-              }}
-              onMouseLeave={hidePreviewSoon}
-              onFocus={(event) => {
-                setFocusedId(a.id);
-                if (event.currentTarget.matches(':focus-visible')) {
-                  showPreview(event.currentTarget, a.id);
+                if (!isBucketed && activePointerIdRef.current === null) {
+                  showPreview(event.currentTarget, repAnchor.id);
                 }
               }}
-              onBlur={hidePreviewSoon}
+              onFocus={(event) => {
+                const target = slotTarget(slot, repIdx, focusedAnchorIndex);
+                setFocusedAnchorIndex(target);
+                if (event.currentTarget.matches(':focus-visible')) {
+                  const focusedAnchor = anchors.at(target);
+                  if (focusedAnchor) showPreview(event.currentTarget, focusedAnchor.id);
+                }
+              }}
               className={cn(
-                'flex h-2.5 shrink-0 cursor-pointer items-center rounded-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-ring',
-                railSize === 'roomy' ? 'w-8 pl-2' : 'w-5 pl-1',
+                'flex shrink-0 cursor-pointer items-center rounded-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-ring',
+                dense ? 'h-1.5' : 'h-2',
+                railSize === 'roomy' ? 'w-6 pl-1.5' : 'w-4 pl-1',
               )}
             >
               <span
@@ -278,17 +438,18 @@ export const ConversationTimeline = memo(function ConversationTimeline({
           );
         })}
       </div>
-      {preview && (
+      {preview && previewIndex >= 0 && (
         <PromptPreview
           anchorRef={previewAnchorRef}
           anchor={preview}
-          onPointerEnter={keepPreview}
-          onPointerLeave={leavePreview}
-          onMouseEnter={keepPreview}
-          onMouseLeave={leavePreview}
+          position={previewIndex + 1}
+          total={anchors.length}
+          isScrubbing={isScrubbing}
+          onKeep={keepPreview}
+          onLeave={leavePreview}
           onAnchorHidden={closePreview}
           onJump={() => {
-            jump(preview.id);
+            jumpToIndex(previewIndex);
           }}
         />
       )}
@@ -296,87 +457,63 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   );
 });
 
-// Dock-style magnification: the previewed tick grows longest and brightest and
-// its neighbours less, falling off over three ticks. Widths stay fixed and the
-// wave is a left-anchored scale transform, so hover never triggers layout.
-const TICK_PRESENTATIONS: Record<
-  Exclude<RailSize, 'hidden'>,
-  {
-    width: string;
-    magnified: { scale: number; tone: string }[];
-    active: { scale: number; tone: string };
-    rest: { scale: number; tone: string };
-  }
-> = {
-  roomy: {
-    width: 'w-6',
-    magnified: [
-      { scale: 1, tone: 'bg-primary' },
-      { scale: 0.67, tone: 'bg-secondary' },
-      { scale: 0.5, tone: 'bg-muted' },
-      { scale: 0.33, tone: 'bg-muted/70' },
-    ],
-    active: { scale: 0.42, tone: 'bg-secondary' },
-    rest: { scale: 0.17, tone: 'bg-muted/40' },
-  },
-  compact: {
-    width: 'w-3',
-    magnified: [
-      { scale: 1, tone: 'bg-primary' },
-      { scale: 0.83, tone: 'bg-secondary' },
-      { scale: 0.67, tone: 'bg-muted' },
-      { scale: 0.5, tone: 'bg-muted/70' },
-    ],
-    active: { scale: 0.67, tone: 'bg-secondary' },
-    rest: { scale: 0.33, tone: 'bg-muted/40' },
-  },
-};
+function slotTarget(
+  slot: { startIndex: number; endIndex: number },
+  fallback: number,
+  focused: number | null,
+): number {
+  return focused !== null && focused >= slot.startIndex && focused <= slot.endIndex
+    ? focused
+    : fallback;
+}
+
+function slotIndexFromTarget(target: EventTarget | null): number | null {
+  if (!(target instanceof Element)) return null;
+  const parsed = Number(target.closest<HTMLElement>('[data-slot-index]')?.dataset.slotIndex);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+const MAG_TONES = ['bg-primary', 'bg-secondary', 'bg-muted', 'bg-muted/70'] as const;
+const RAIL_SCALES = {
+  roomy: { width: 'w-4', mag: [1, 0.72, 0.5, 0.34], active: 0.56, rest: 0.25 },
+  compact: { width: 'w-2.5', mag: [1, 0.8, 0.6, 0.45], active: 0.65, rest: 0.3 },
+} as const;
 
 function tickPresentation(
   distanceFromPreview: number,
   isActive: boolean,
   size: Exclude<RailSize, 'hidden'>,
 ): { width: string; scale: number; tone: string } {
-  const presentation = TICK_PRESENTATIONS[size];
-  const magnified = presentation.magnified.at(distanceFromPreview);
-  const state = magnified ?? (isActive ? presentation.active : presentation.rest);
-  return { width: presentation.width, scale: state.scale, tone: state.tone };
-}
-
-// Scroll only the rail: scrollIntoView could also move ancestor scrollers,
-// including the feed.
-function revealTick(rail: HTMLElement | null, id: string, behavior: ScrollBehavior) {
-  const tick = rail?.querySelector<HTMLElement>(`[data-tick-id="${CSS.escape(id)}"]`);
-  if (!rail || !tick) return;
-  const railRect = rail.getBoundingClientRect();
-  const tickRect = tick.getBoundingClientRect();
-  if (tickRect.top < railRect.top) {
-    rail.scrollTo({ top: rail.scrollTop + (tickRect.top - railRect.top) - 8, behavior });
-  } else if (tickRect.bottom > railRect.bottom) {
-    rail.scrollTo({ top: rail.scrollTop + (tickRect.bottom - railRect.bottom) + 8, behavior });
+  const cfg = RAIL_SCALES[size];
+  const magScale = cfg.mag.at(distanceFromPreview);
+  if (magScale !== undefined) {
+    return { width: cfg.width, scale: magScale, tone: MAG_TONES[distanceFromPreview] };
   }
+  return {
+    width: cfg.width,
+    scale: isActive ? cfg.active : cfg.rest,
+    tone: isActive ? 'bg-secondary' : 'bg-muted/40',
+  };
 }
 
-// The hover card beside a tick. One persistent portal follows the hovered
-// tick, so scrubbing the rail updates its content and transform instead of
-// tearing down and reopening the layer. The tick's own label already names the
-// prompt for screen readers.
 function PromptPreview({
   anchorRef,
   anchor,
-  onPointerEnter,
-  onPointerLeave,
-  onMouseEnter,
-  onMouseLeave,
+  position,
+  total,
+  isScrubbing,
+  onKeep,
+  onLeave,
   onAnchorHidden,
   onJump,
 }: {
   anchorRef: RefObject<HTMLElement | null>;
   anchor: ConversationAnchor;
-  onPointerEnter: () => void;
-  onPointerLeave: () => void;
-  onMouseEnter: () => void;
-  onMouseLeave: () => void;
+  position: number;
+  total: number;
+  isScrubbing: boolean;
+  onKeep: () => void;
+  onLeave: () => void;
   onAnchorHidden: () => void;
   onJump: () => void;
 }) {
@@ -386,10 +523,9 @@ function PromptPreview({
     placement: 'right',
     offsetPx: 8,
   });
-  const positionSettledRef = useRef(false);
-  // A tick scrolled out of the rail takes its card with it.
+  const settledRef = useRef(false);
   useEffect(() => {
-    if (isPositioned) positionSettledRef.current = true;
+    if (isPositioned) settledRef.current = true;
     if (isPositioned && anchorHidden) onAnchorHidden();
   }, [isPositioned, anchorHidden, onAnchorHidden]);
   return createPortal(
@@ -398,31 +534,35 @@ function PromptPreview({
       style={{ ...floatingStyles, visibility: isPositioned ? 'visible' : 'hidden' }}
       className={cn(
         'z-tooltip',
-        positionSettledRef.current
-          ? 'transition-transform duration-fast ease-smooth-out motion-reduce:transition-none'
-          : '',
+        isScrubbing && 'pointer-events-none',
+        settledRef.current &&
+          !isScrubbing &&
+          'transition-transform duration-fast ease-smooth-out motion-reduce:transition-none',
       )}
     >
       <div
         aria-hidden
         data-side={side}
-        onPointerEnter={onPointerEnter}
-        onPointerLeave={onPointerLeave}
-        onMouseEnter={onMouseEnter}
-        onMouseLeave={onMouseLeave}
+        onPointerEnter={onKeep}
+        onPointerLeave={onLeave}
         onClick={onJump}
         className={cn(
           'floating-layer w-64 cursor-pointer rounded-lg bg-raised px-3 py-2 shadow-lg',
-          isPositioned ? 'floating-layer-enter' : '',
+          isPositioned && 'floating-layer-enter',
         )}
       >
-        <div className="truncate text-body-strong text-primary">{anchor.label}</div>
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="min-w-0 truncate text-body-strong text-primary">{anchor.label}</div>
+          <span className="shrink-0 text-caption tabular-nums text-muted">
+            {position} / {total}
+          </span>
+        </div>
         {anchor.reply && (
           <div className="mt-1 line-clamp-2 text-body text-muted">{anchor.reply}</div>
         )}
         <div className="mt-2 flex items-center gap-1.5 text-caption text-muted">
           <CornerDownLeft className="size-icon-sm shrink-0" />
-          Jump to prompt
+          {isScrubbing ? 'Scrubbing prompts' : 'Jump to prompt'}
         </div>
       </div>
     </div>,
