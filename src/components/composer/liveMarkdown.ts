@@ -3,11 +3,23 @@
 // not show, while bare URLs and link labels become clickable. The document stays
 // plain markdown text, so what is sent is exactly what is typed.
 
-import { syntaxTree } from '@codemirror/language';
-import { markdown, markdownLanguage, insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
+import { foldService, LanguageSupport, syntaxTree } from '@codemirror/language';
+import {
+  deleteMarkupBackward as deleteMarkdownMarkupBackward,
+  insertNewlineContinueMarkup as continueMarkdownMarkup,
+  markdownLanguage,
+  pasteURLAsLink,
+} from '@codemirror/lang-markdown';
 import { drawSelection, EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { history, historyKeymap, insertNewline } from '@codemirror/commands';
-import { StateEffect, StateField, type Extension } from '@codemirror/state';
+import {
+  Prec,
+  StateEffect,
+  StateField,
+  type EditorState,
+  type Extension,
+  type StateCommand,
+} from '@codemirror/state';
 import {
   buildMarkdownDecorations,
   caretOf,
@@ -88,22 +100,22 @@ interface LinkNode {
 
 // The href a click at `pos` would open: inside a bare URL, or inside the label
 // of a [label](destination) link whose destination is a real URL.
-export function linkHrefAt(view: EditorView, pos: number): string | null {
-  let node: LinkNode | null = syntaxTree(view.state).resolveInner(pos, 1);
+export function linkHrefAt(state: EditorState, pos: number): string | null {
+  let node: LinkNode | null = syntaxTree(state).resolveInner(pos, 1);
   while (node) {
     if (node.name === 'InlineCode' || node.name === 'FencedCode') return null;
-    if (node.name === 'URL') return docHref(view, node.from, node.to);
+    if (node.name === 'URL') return docHref(state, node.from, node.to);
     if (node.name === 'Link') {
       const url = node.getChild('URL');
-      if (url) return docHref(view, url.from, url.to);
+      if (url) return docHref(state, url.from, url.to);
     }
     node = node.parent;
   }
   return null;
 }
 
-function docHref(view: EditorView, from: number, to: number): string | null {
-  const text = view.state.doc.sliceString(from, to);
+function docHref(state: EditorState, from: number, to: number): string | null {
+  const text = state.doc.sliceString(from, to);
   if (/^www\./i.test(text)) return `https://${text}`;
   return /^https?:\/\//i.test(text) || /^mailto:/i.test(text) ? text : null;
 }
@@ -124,7 +136,7 @@ function linkInteraction() {
       if (!plainClick) return;
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
       if (pos === null) return;
-      const href = linkHrefAt(view, pos);
+      const href = linkHrefAt(view.state, pos);
       if (href === null) return;
       pending = { x: event.clientX, y: event.clientY, href };
     },
@@ -139,6 +151,39 @@ function linkInteraction() {
     },
   });
 }
+
+const nestedHTMLNodes = new Set(['HTMLBlock', 'HTMLTag', 'CommentBlock']);
+
+function inNestedHTML(state: EditorState, pos: number, side: -1 | 1): boolean {
+  return nestedHTMLNodes.has(syntaxTree(state).resolveInner(pos, side).name);
+}
+
+function markdownActiveAt(state: EditorState, pos: number, side: -1 | 1): boolean {
+  return !inNestedHTML(state, pos, side) && markdownLanguage.isActiveAt(state, pos, side);
+}
+
+// The default markdown language used to nest an HTML parser in these nodes,
+// which made markdown's editing commands inactive there. The narrow language
+// keeps the same boundary so markdown keys do not continue or unwind a quote
+// or list through raw HTML.
+export const insertNewlineContinueMarkup: StateCommand = (target) => {
+  const insideHTML = target.state.selection.ranges.some(
+    (range) =>
+      range.empty &&
+      !markdownActiveAt(target.state, range.from, -1) &&
+      !markdownActiveAt(target.state, range.from, 1),
+  );
+  if (insideHTML) return false;
+  return continueMarkdownMarkup(target);
+};
+
+const deleteMarkupBackward: StateCommand = (target) => {
+  const insideHTML = target.state.selection.ranges.some(
+    (range) => range.empty && inNestedHTML(target.state, range.from, -1),
+  );
+  if (insideHTML) return false;
+  return deleteMarkdownMarkupBackward(target);
+};
 
 // `insertNewlineContinueMarkup` only acts inside list and quote markup — on a
 // heading or an ordinary line it declines — so an unconditional newline has to
@@ -289,19 +334,61 @@ export function caretFollowsInsets(initialTargets: ComposerInsetTargets): Extens
   );
 }
 
+function headingLevel(typeName: string): number | null {
+  const match = /^(?:ATX|Setext)Heading(\d)$/.exec(typeName);
+  return match ? Number(match[1]) : null;
+}
+
+type EditorSyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
+
+// The heading folding service from CodeMirror's markdown support, kept without
+// that package's nested HTML language and completion support.
+const headerIndent = foldService.of((state, start, end) => {
+  let node: EditorSyntaxNode | null = syntaxTree(state).resolveInner(end, -1);
+  while (node) {
+    if (node.from < start) break;
+    const level = headingLevel(node.type.name);
+    if (level !== null) {
+      let last = node;
+      for (;;) {
+        const next = last.nextSibling;
+        const nextLevel = next ? headingLevel(next.type.name) : null;
+        if (!next || (nextLevel !== null && nextLevel <= level)) break;
+        last = next;
+      }
+      if (last.to > end) return { from: end, to: last.to };
+    }
+    node = node.parent;
+  }
+  return null;
+});
+
+// `markdownLanguage` already carries the CommonMark, GFM, subscript,
+// superscript, and emoji parsing this composer uses. Installing it directly
+// keeps markdown's editing commands and paste behavior without the default
+// markdown support's nested HTML parser, CSS/JavaScript language chain, or
+// unused HTML completions.
+const narrowMarkdown = new LanguageSupport(markdownLanguage, [
+  headerIndent,
+  pasteURLAsLink,
+  Prec.high(
+    keymap.of([
+      { key: 'Enter', run: insertNewlineContinueMarkup },
+      { key: 'Backspace', run: deleteMarkupBackward },
+    ]),
+  ),
+]);
+
 // One editor package for live markdown: GFM parsing, live decorations, link
 // clicks, undo, and the newline bindings. The theme is the caller's — the
 // composer's field by default, the note editor's own in the document. Plain
 // Enter never reaches the composer — it intercepts Enter to send — so
 // Shift+Enter and Alt+Enter are the ways to break a line there, both
 // continuing the list or quote the caret sits in. Backspace unwinds that
-// markup (bound by `markdown()` itself), which is how a folded `### ` marker
-// is removed.
+// markup, which is how a folded `### ` marker is removed.
 export function liveMarkdown(theme: Extension = liveMarkdownTheme) {
   return [
-    // `markdownLanguage` rather than the default commonmark base: it already
-    // carries the GFM extensions this composer parses.
-    markdown({ base: markdownLanguage }),
+    narrowMarkdown,
     headingAutoSpace,
     markdownDecorations,
     linkInteraction(),

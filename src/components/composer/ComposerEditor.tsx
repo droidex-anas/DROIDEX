@@ -192,7 +192,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
       linkAt: (x: number, y: number) => {
         const view = viewRef.current;
         const pos = view?.posAtCoords({ x, y });
-        return view && pos != null ? linkHrefAt(view, pos) : null;
+        return view && pos != null ? linkHrefAt(view.state, pos) : null;
       },
     }),
     [],
