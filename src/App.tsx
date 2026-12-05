@@ -541,8 +541,8 @@ export default function App() {
   }, [isMissionControlView, fullContentRoute]);
 
   useEffect(() => {
-    if (state.rightPanelOpen) preloadLazySurface('rightPanel');
-  }, [state.rightPanelOpen]);
+    if (rightPanelVisible) preloadLazySurface('rightPanel');
+  }, [rightPanelVisible]);
 
   const toggleRightPanel = useCallback(() => {
     const open = !state.rightPanelOpen;

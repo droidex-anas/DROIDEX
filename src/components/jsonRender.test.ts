@@ -9,6 +9,7 @@ import { resolveColor, statusColor } from './jsonRenderValues';
 test('closed json-render blocks interleave with prose; an unclosed one and a bare mention do not', () => {
   assert.equal(hasJsonRender('x <json-render>{}</json-render>'), true);
   assert.equal(hasJsonRender('no tags here'), false);
+  assert.equal(hasJsonRender('Use <json-render> tags in prose.'), false);
 
   const segs = splitJsonRender('before <json-render>{"a":1}</json-render> after');
   assert.deepEqual(
@@ -25,6 +26,11 @@ test('closed json-render blocks interleave with prose; an unclosed one and a bar
   // Prose that merely mentions the tag, before or after a block, is kept.
   const mention = 'Use <json-render> tags to render rich UI in the terminal.';
   assert.deepEqual(splitJsonRender(mention), [{ type: 'markdown', value: mention }]);
+  assert.deepEqual(splitJsonRender('Use <json-render> tags.\n<json-render>{"a":1}</json-render>'), [
+    { type: 'markdown', value: 'Use <json-render> tags.\n' },
+    { type: 'json-render', value: '{"a":1}' },
+  ]);
+
   assert.deepEqual(
     splitJsonRender(
       '<json-render>{"a":1}</json-render>\nEmit a <json-render> block to draw charts.',

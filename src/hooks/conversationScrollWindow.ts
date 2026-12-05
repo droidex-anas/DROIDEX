@@ -100,7 +100,7 @@ export function isAwayFromLatest(options: {
   return !options.pinned && options.distanceFromEnd >= options.viewportHeight;
 }
 
-// Bottom-follow writes invalidate layout; a subpixel tail needs no write.
+// Bottom-follow writes invalidate layout; tolerate a 1px tail gap without writing.
 export function scrollConversationToTail(element: HTMLDivElement): void {
   const endScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
   if (Math.abs(endScrollTop - element.scrollTop) > 1) element.scrollTop = endScrollTop;

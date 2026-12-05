@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronLeft, Plus, Search, Spinner } from '@droidex/icons';
 import { GitBranchIcon } from './GithubIcons';
 import { Button } from '../ui/Button';
@@ -10,7 +10,6 @@ import { searchItems } from '../../lib/searchMatch';
 import { useGitFetchOnOpen } from '../../hooks/useGitFetchOnOpen';
 import { useBusyAction } from '../../hooks/useBusyAction';
 import { toast } from '../../lib/toast';
-import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
 
 // The pointer is the highlight in these popover lists: elevated on light,
@@ -42,17 +41,6 @@ export function StartBranchMenu({
   onRefresh: () => void;
   onPopoverLabelChange: (label: string) => void;
 }) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  // The eager popover owns focus while this lazy body loads. Only steal it
-  // from the panel itself; focus anywhere else is already the user's choice.
-  useEffect(() => {
-    const panel = rootRef.current?.closest('[role="dialog"]');
-    if (!(panel instanceof HTMLElement) || document.activeElement !== panel) return;
-    const first = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
-      (element) => element.tabIndex >= 0,
-    );
-    first?.focus({ preventScroll: true });
-  }, []);
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<{ branch: string; remote: boolean } | null>(null);
   const [creatingNew, setCreatingNew] = useState(false);
@@ -209,7 +197,7 @@ export function StartBranchMenu({
   }
 
   return (
-    <div ref={rootRef}>
+    <div>
       {pending ? (
         <div className="p-2.5">
           <Button

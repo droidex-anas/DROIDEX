@@ -2,7 +2,7 @@ export type ContentSegment =
   | { type: 'markdown'; value: string }
   | { type: 'json-render'; value: string };
 
-const JSON_RENDER_RE = /<json-render>([\s\S]*?)<\/json-render>/g;
+const JSON_RENDER_RE = /<json-render>\s*(\{[\s\S]*?)<\/json-render>/g;
 
 export function splitJsonRender(text: string): ContentSegment[] {
   const segments: ContentSegment[] = [];
@@ -33,5 +33,5 @@ export function splitJsonRender(text: string): ContentSegment[] {
 }
 
 export function hasJsonRender(text: string): boolean {
-  return text.includes('<json-render>');
+  return /<json-render>\s*\{/.test(text);
 }

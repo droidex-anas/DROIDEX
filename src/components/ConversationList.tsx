@@ -47,7 +47,7 @@ interface ConversationListProps {
   listRef?: RefObject<ConversationListHandle | null>;
   initialScrollOffset?: number;
   onMountedRowsChange?: (count: number) => void;
-  /** The list's height changed; called within the measurement that changed it. */
+  /** The list's height changed, either during measurement or a commit-time size report. */
   onResize?: () => void;
   /** Mounted row measurements changed, including offset-only re-measurement. */
   onMeasure?: () => void;
