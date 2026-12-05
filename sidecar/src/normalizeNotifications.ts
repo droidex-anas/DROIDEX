@@ -38,9 +38,12 @@ export function extractCompactionNotification(
     return { kind: 'started', removedCount: 0 };
   if (note.type === 'session_compacted') {
     const summaryId = typeof note.summaryId === 'string' ? note.summaryId : undefined;
+    const parsedRemovedCount = Number(note.removedCount ?? 0);
+    const removedCount =
+      Number.isFinite(parsedRemovedCount) && parsedRemovedCount > 0 ? parsedRemovedCount : 0;
     return {
       kind: 'completed',
-      removedCount: Number(note.removedCount ?? 0) || 0,
+      removedCount,
       ...(summaryId ? { summaryId } : {}),
     };
   }

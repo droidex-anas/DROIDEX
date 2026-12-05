@@ -80,7 +80,8 @@ let startup: Promise<UsageAnalyticsOutcome> | null = null;
 let startupGeneration = -1;
 let reportedGeneration = -1;
 let hasEmittedAppOpened = false;
-let hasEmittedFirstLaunch = false;
+let emittedFirstLaunchInstallId: string | null = null;
+let ackedFirstLaunchInstallId: string | null = null;
 let cancelScheduledSdkLoad: (() => void) | null = null;
 
 export function startUsageAnalytics(deps: UsageAnalyticsDeps = {}): Promise<UsageAnalyticsOutcome> {
@@ -125,14 +126,8 @@ async function runUsageAnalyticsStart(
       rum.addAction('app_opened', { ...bootstrap.context });
       hasEmittedAppOpened = true;
     }
-    if (bootstrap.firstLaunch && !hasEmittedFirstLaunch) {
-      rum.addAction('install_first_launch', {
-        ...bootstrap.context,
-        install_origin: bootstrap.installOrigin,
-      });
-      hasEmittedFirstLaunch = true;
-      await (deps.reportFirstLaunch ?? (() => callBridge('usageAnalyticsFirstLaunchReported')))();
-    }
+    const firstLaunch = await emitAndAcknowledgeFirstLaunch(bootstrap, generation, deps, rum);
+    if (firstLaunch !== 'acknowledged') return firstLaunch;
     reportedGeneration = generation;
     return 'started';
   } catch {
@@ -140,6 +135,39 @@ async function runUsageAnalyticsStart(
     // fails to load all mean the same thing: no telemetry this launch.
     return 'failed';
   }
+}
+
+type FirstLaunchAcknowledgement = 'acknowledged' | 'disabled' | 'failed';
+
+async function emitAndAcknowledgeFirstLaunch(
+  bootstrap: ResolvedBootstrap,
+  generation: number,
+  deps: UsageAnalyticsDeps,
+  rum: RumApi,
+): Promise<FirstLaunchAcknowledgement> {
+  if (!bootstrap.firstLaunch) return 'acknowledged';
+  if (emittedFirstLaunchInstallId !== bootstrap.installationId) {
+    rum.addAction('install_first_launch', {
+      ...bootstrap.context,
+      install_origin: bootstrap.installOrigin,
+    });
+    emittedFirstLaunchInstallId = bootstrap.installationId;
+  }
+  if (ackedFirstLaunchInstallId === bootstrap.installationId) return 'acknowledged';
+
+  const acknowledgement = await (
+    deps.reportFirstLaunch ?? (() => callBridge('usageAnalyticsFirstLaunchReported'))
+  )();
+  if (!isCurrentConsent(generation)) return 'disabled';
+  if (
+    acknowledgement &&
+    typeof acknowledgement === 'object' &&
+    Reflect.get(acknowledgement, 'recorded') === false
+  ) {
+    return 'failed';
+  }
+  ackedFirstLaunchInstallId = bootstrap.installationId;
+  return 'acknowledged';
 }
 
 function isCurrentConsent(generation: number): boolean {
@@ -330,7 +358,8 @@ export function __resetUsageAnalyticsForTest(): void {
   startupGeneration = -1;
   reportedGeneration = -1;
   hasEmittedAppOpened = false;
-  hasEmittedFirstLaunch = false;
+  emittedFirstLaunchInstallId = null;
+  ackedFirstLaunchInstallId = null;
   client = null;
   reportingAllowed = true;
 }

@@ -488,3 +488,118 @@ test('opting out while the SDK is loading never starts a view', async () => {
   assert.deepEqual(rum.config(), {});
   assert.deepEqual(rum.actions, []);
 });
+
+test('a failed first-launch acknowledgement retries without duplicating the event', async () => {
+  const rum = fakeRum();
+  let acknowledgements = 0;
+  const deps = {
+    bootstrap: async () => ({ ...ENABLED, firstLaunch: true }),
+    reportFirstLaunch: async () => {
+      acknowledgements += 1;
+      if (acknowledgements === 1) throw new Error('bridge write failed');
+      return { recorded: true };
+    },
+    loadRum: async () => rum.api,
+  };
+
+  assert.equal(await startAfterIdle(deps), 'failed');
+  assert.equal(await startAfterIdle(deps), 'started');
+  assert.equal(acknowledgements, 2);
+  assert.deepEqual(
+    rum.actions.map((action) => action.name),
+    ['app_opened', 'install_first_launch'],
+  );
+});
+
+test('opting back in with a new installation reports its first launch', async () => {
+  const rum = fakeRum();
+  let installationId = ENABLED.installationId;
+  let acknowledgements = 0;
+  Reflect.set(globalThis, 'window', {
+    droidex: { setUsageAnalytics: async (enabled: boolean) => ({ enabled }) },
+  });
+  const deps = {
+    bootstrap: async () => ({ ...ENABLED, installationId, firstLaunch: true }),
+    reportFirstLaunch: async () => {
+      acknowledgements += 1;
+      return { recorded: true };
+    },
+    loadRum: async () => rum.api,
+  };
+
+  assert.equal(await startAfterIdle(deps), 'started');
+  await setUsageAnalyticsPreference(false, deps);
+  installationId = '00000000-0000-4000-8000-000000000002';
+  await setUsageAnalyticsPreference(true, deps);
+  const restarted = startUsageAnalytics(deps);
+  await flushMicrotasks();
+  schedule.runFrame();
+  schedule.runIdle();
+  assert.equal(await restarted, 'started');
+
+  assert.equal(acknowledgements, 2);
+  assert.deepEqual(
+    rum.actions.map((action) => action.name),
+    ['app_opened', 'install_first_launch', 'install_first_launch'],
+  );
+  assert.deepEqual(rum.user(), { id: installationId });
+});
+
+test('a stale first-launch startup cannot overwrite the current consent generation', async () => {
+  const rum = fakeRum();
+  let finishFirstAck = (): void => undefined;
+  const firstAck = new Promise<void>((resolve) => {
+    finishFirstAck = resolve;
+  });
+  Reflect.set(globalThis, 'window', {
+    droidex: { setUsageAnalytics: async (enabled: boolean) => ({ enabled }) },
+  });
+  const firstDeps = {
+    bootstrap: async () => ({ ...ENABLED, firstLaunch: true }),
+    reportFirstLaunch: () => firstAck,
+    loadRum: async () => rum.api,
+  };
+  const secondDeps = {
+    bootstrap: async () => ENABLED,
+    loadRum: async () => rum.api,
+  };
+
+  const first = startUsageAnalytics(firstDeps);
+  await flushMicrotasks();
+  schedule.runFrame();
+  schedule.runIdle();
+  await flushMicrotasks();
+  await setUsageAnalyticsPreference(false, firstDeps);
+  await setUsageAnalyticsPreference(true, secondDeps);
+  const second = startUsageAnalytics(secondDeps);
+  await flushMicrotasks();
+  schedule.runFrame();
+  schedule.runIdle();
+  assert.equal(await second, 'started');
+
+  finishFirstAck();
+  assert.equal(await first, 'disabled');
+  assert.equal(await startUsageAnalytics(secondDeps), 'disabled');
+  assert.equal(rum.views(), 2);
+});
+
+test('an unrecorded first-launch acknowledgement retries without duplicating the event', async () => {
+  const rum = fakeRum();
+  let acknowledgements = 0;
+  const deps = {
+    bootstrap: async () => ({ ...ENABLED, firstLaunch: true }),
+    reportFirstLaunch: async () => {
+      acknowledgements += 1;
+      return { recorded: acknowledgements !== 1 };
+    },
+    loadRum: async () => rum.api,
+  };
+
+  assert.equal(await startAfterIdle(deps), 'failed');
+  assert.equal(await startAfterIdle(deps), 'started');
+  assert.equal(acknowledgements, 2);
+  assert.deepEqual(
+    rum.actions.map((action) => action.name),
+    ['app_opened', 'install_first_launch'],
+  );
+});

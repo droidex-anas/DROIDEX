@@ -94,7 +94,10 @@ export function boundChildStreamPreview(text: string): string {
   if (end === 0) return '';
   const newlineCount = CHILD_STREAM_PREVIEW_MAX_LINES - 1;
   const newlines = lastNewlines(text, end, newlineCount);
-  const perLine = Math.max(32, Math.floor(CHILD_STREAM_PREVIEW_MAX_CHARS / (newlines.length + 1)));
+  const perLine = Math.max(
+    32,
+    Math.floor((CHILD_STREAM_PREVIEW_MAX_CHARS - newlines.length) / (newlines.length + 1)),
+  );
   if (newlines.length === 0) return sliceBoundedLine(text, 0, end, perLine);
 
   const firstLineEnd = newlines[0];

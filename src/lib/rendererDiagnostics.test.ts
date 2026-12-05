@@ -467,3 +467,35 @@ test('the scheduler falls back to a cancelable bounded timer without idle APIs',
     restore();
   }
 });
+
+test('a deferred Sentry load failure resolves without an unhandled rejection', async () => {
+  const schedule = installControlledSchedule();
+  const win = installDiagnosticsWindow({
+    getAutomaticDiagnostics: async () => ({ enabled: true }),
+  });
+  try {
+    let loads = 0;
+    __resetDiagnosticsForTest({
+      loadSentry: async () => {
+        loads += 1;
+        throw new Error('sdk chunk failed');
+      },
+    });
+    const initialization = initializeRendererDiagnostics();
+    await flushMicrotasks();
+    schedule.runFrame();
+    schedule.runIdle();
+    assert.equal(await initialization, undefined);
+
+    const retried = initializeRendererDiagnostics();
+    await flushMicrotasks();
+    assert.equal(schedule.pendingFrames(), 1);
+    schedule.runFrame();
+    schedule.runIdle();
+    assert.equal(await retried, undefined);
+    assert.equal(loads, 2);
+  } finally {
+    win.restore();
+    schedule.restore();
+  }
+});

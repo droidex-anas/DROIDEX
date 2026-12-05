@@ -58,12 +58,14 @@ test('extractCompactionNotification reads the daemon compaction start and comple
     removedCount: 42,
     summaryId: 's1',
   });
-  // A missing or malformed count falls back to zero instead of NaN.
-  assert.deepEqual(extract({ type: 'session_compacted', summaryId: 's1' }), {
-    kind: 'completed',
-    removedCount: 0,
-    summaryId: 's1',
-  });
+  // A missing, malformed, negative, or non-finite count falls back to zero instead of NaN.
+  for (const removedCount of [undefined, 'bad', Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+    assert.deepEqual(extract({ type: 'session_compacted', summaryId: 's1', removedCount }), {
+      kind: 'completed',
+      removedCount: 0,
+      summaryId: 's1',
+    });
+  }
   assert.equal(extract({ type: 'droid_working_state_changed', newState: 'thinking' }), null);
   assert.equal(extract({ type: 'message', role: 'assistant' }), null);
   assert.equal(extractCompactionNotification({}), null);

@@ -173,7 +173,10 @@ test('projectChildStreamSnapshots reuses unchanged sibling identities', () => {
 });
 
 test('boundChildStreamPreview preserves line caps across sparse huge lines', () => {
-  const threeLineCap = Math.floor(CHILD_STREAM_PREVIEW_MAX_CHARS / CHILD_STREAM_PREVIEW_MAX_LINES);
+  const threeLineCap = Math.floor(
+    (CHILD_STREAM_PREVIEW_MAX_CHARS - (CHILD_STREAM_PREVIEW_MAX_LINES - 1)) /
+      CHILD_STREAM_PREVIEW_MAX_LINES,
+  );
   const longMiddle = 'm'.repeat(1_000);
   const longLine = 'x'.repeat(1_000);
 
@@ -190,6 +193,13 @@ test('boundChildStreamPreview preserves line caps across sparse huge lines', () 
     boundChildStreamPreview(`alpha\n${longMiddle}\n${'o'.repeat(200)}`),
     `alpha\n${longMiddle.slice(-threeLineCap)}\n${'o'.repeat(200).slice(-threeLineCap)}`,
   );
+});
+
+test('boundChildStreamPreview includes newline separators in the character budget', () => {
+  const line = 'x'.repeat(CHILD_STREAM_PREVIEW_MAX_CHARS);
+  const preview = boundChildStreamPreview(`${line}\n${line}\n${line}`);
+  assert.ok(preview.length <= CHILD_STREAM_PREVIEW_MAX_CHARS);
+  assert.equal((preview.match(/\n/g) ?? []).length, CHILD_STREAM_PREVIEW_MAX_LINES - 1);
 });
 
 test('boundChildStreamPreview preserves trimming and empty-line semantics', () => {

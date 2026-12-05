@@ -126,15 +126,20 @@ async function initializeAutomaticDiagnostics(generation: number): Promise<void>
   }
   if (!(await waitForDeferredSdkLoad(generation))) return;
 
-  const loaded = await sentryLoader();
-  if (generation !== consentGeneration || !reportingAllowed) return;
-  loaded.init({
-    sendDefaultPii: false,
-    maxBreadcrumbs: MAX_BREADCRUMBS,
-    tracesSampleRate: 0,
-    beforeBreadcrumb: filterBreadcrumb,
-    beforeSend: (event) => (reportingAllowed ? event : null),
-  });
+  let loaded: SentryRenderer;
+  try {
+    loaded = await sentryLoader();
+    if (generation !== consentGeneration || !reportingAllowed) return;
+    loaded.init({
+      sendDefaultPii: false,
+      maxBreadcrumbs: MAX_BREADCRUMBS,
+      tracesSampleRate: 0,
+      beforeBreadcrumb: filterBreadcrumb,
+      beforeSend: (event) => (reportingAllowed ? event : null),
+    });
+  } catch {
+    return;
+  }
   sentry = loaded;
   sentry.setContext('app', { ...currentAppState });
   for (const breadcrumb of pendingSentryBreadcrumbs) forwardDiagnosticsBreadcrumb(breadcrumb);
