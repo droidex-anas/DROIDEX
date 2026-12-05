@@ -56,6 +56,33 @@ test('composer draft persistence round-trips metadata only, never image bytes', 
   });
 });
 
+test('a restored durable file with an unresolved empty name survives save and reload', () => {
+  const sha = 'a'.repeat(64);
+  const durablePath = `/userdata/chat-attachments/objects/${sha}.pdf`;
+  const restored = {
+    ...draft('restored queue edit'),
+    pastedFiles: [{ id: 'restored', path: durablePath, name: '', sequence: 2 }],
+  };
+  const storage = new Map<string, string>();
+  withLocalStorageMap(storage, () => {
+    saveComposerDraftsNow({ 'chat:a': restored });
+    const loaded = loadComposerDrafts();
+    assert.deepEqual(loaded['chat:a']?.pastedFiles, [
+      { id: 'restored', path: durablePath, name: '', sequence: 2 },
+    ]);
+  });
+
+  const nonDurable = {
+    ...restored,
+    pastedFiles: [{ id: 'plain', path: '/tmp/plain.pdf', name: '', sequence: 2 }],
+  };
+  const hostile = new Map<string, string>();
+  withLocalStorageMap(hostile, () => {
+    saveComposerDraftsNow({ 'chat:a': nonDurable });
+    assert.equal(loadComposerDrafts()['chat:a'], undefined);
+  });
+});
+
 test('composer draft hydration rejects corrupt schemas and base64 payload paths', () => {
   const corrupt = JSON.stringify({
     version: 1,

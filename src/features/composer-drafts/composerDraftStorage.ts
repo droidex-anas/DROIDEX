@@ -1,4 +1,5 @@
 import { PROVIDER_KINDS, type SkillInfo } from '@droidex/protocol';
+import { isDurableAttachmentPath } from '../../lib/fileKind';
 import { getLocalStorage } from '../../lib/localStorage';
 import {
   composerDraftIsEmpty,
@@ -54,9 +55,11 @@ function cleanImage(value: unknown): ComposerDraft['images'][number] | null {
 
 function cleanPastedFile(value: unknown): ComposerDraft['pastedFiles'][number] | null {
   const image = cleanImage(value);
-  return image && isRecord(value) && typeof value.name === 'string' && value.name.length > 0
-    ? { ...image, name: value.name }
-    : null;
+  if (!image || !isRecord(value) || typeof value.name !== 'string') return null;
+  // An empty name on a durable object path is the sentinel asking FileChip to
+  // resolve the object's stored original name.
+  if (value.name.length === 0 && !isDurableAttachmentPath(image.path)) return null;
+  return { ...image, name: value.name };
 }
 
 function cleanIcon(value: unknown): SkillInfo['icon'] | null {
