@@ -68,12 +68,14 @@ function rootMetrics(root: HTMLElement): RootMetrics {
     entry = { metrics, layoutVersion, expiresAt: now + METRICS_TTL_MS };
     cachedRoots.set(root, entry);
     observer.observe(root);
-    // A press or re-entry re-reads once so a layout shift before a gesture is never stale.
-    const invalidateEntry = () => {
-      if (entry) entry.metrics = null;
-    };
-    root.addEventListener('pointerdown', invalidateEntry, { capture: true, passive: true });
-    root.addEventListener('pointerenter', invalidateEntry, { passive: true });
+    // Re-entering the board re-reads once so a layout shift before a gesture is never stale.
+    root.addEventListener(
+      'pointerenter',
+      () => {
+        if (entry) entry.metrics = null;
+      },
+      { passive: true },
+    );
   } else {
     entry.metrics = metrics;
     entry.layoutVersion = layoutVersion;

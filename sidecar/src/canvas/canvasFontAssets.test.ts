@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rename, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -33,4 +33,23 @@ test('kit fonts become one host asset each instead of artifact data URLs', async
   await rm(join(profile, 'canvas-fonts'), { recursive: true, force: true });
   assert.equal(await hostKitFonts(source), hosted);
   assert.equal((await readdir(join(profile, 'canvas-fonts'))).length, 2);
+});
+
+test('hostKitFonts rejects a symlinked font store even after a warm cache hit', async (t) => {
+  const profile = await mkdtemp(join(tmpdir(), 'canvas-fonts-symlink-'));
+  const previous = process.env.DROIDEX_USER_DATA_DIR;
+  process.env.DROIDEX_USER_DATA_DIR = profile;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
+    else process.env.DROIDEX_USER_DATA_DIR = previous;
+    await rm(profile, { recursive: true, force: true });
+  });
+  const encoded = Buffer.from('wOF2symlink-check').toString('base64');
+  const source = `@font-face { font-family: SymlinkCheck; src: url(data:font/woff2;base64,${encoded}); }`;
+  await hostKitFonts(source);
+  const storeDir = join(profile, 'canvas-fonts');
+  const movedDir = join(profile, 'canvas-fonts-moved');
+  await rename(storeDir, movedDir);
+  await symlink(movedDir, storeDir);
+  await assert.rejects(() => hostKitFonts(source), /The Canvas font store is not a directory\./);
 });

@@ -133,14 +133,14 @@ test('boardPoint and boardWheelDelta reuse cached root metrics while geometry st
   assert.equal(reads(), 1);
 });
 
-test('cached root metrics invalidate on pointerdown, window resize, and ResizeObserver', () => {
+test('cached root metrics invalidate on window pointerdown, resize, ResizeObserver, and pointerenter', () => {
   const { root, reads, moveTo } = makeRoot({ left: 10, top: 20, width: 500, height: 400 });
 
   assert.deepEqual(boardPoint(root, { x: 30, y: 50 }), { x: 20, y: 30 });
   assert.equal(reads(), 1);
 
   moveTo({ left: 40, top: 20, width: 500, height: 400 });
-  root.dispatchEvent(new Event('pointerdown'));
+  fakeWindow.dispatchEvent(new Event('pointerdown'));
   assert.deepEqual(boardPoint(root, { x: 60, y: 50 }), { x: 20, y: 30 });
   assert.equal(reads(), 2);
 
@@ -154,15 +154,10 @@ test('cached root metrics invalidate on pointerdown, window resize, and ResizeOb
   assert.deepEqual(boardPoint(root, { x: 160, y: 80 }), { x: 10, y: 10 });
   assert.equal(reads(), 4);
 
-  moveTo({ left: 180, top: 70, width: 500, height: 400 });
-  fakeWindow.dispatchEvent(new Event('pointerdown'));
-  assert.deepEqual(boardPoint(root, { x: 200, y: 80 }), { x: 20, y: 10 });
-  assert.equal(reads(), 5);
-
   moveTo({ left: 220, top: 90, width: 500, height: 400 });
   root.dispatchEvent(new Event('pointerenter'));
   assert.deepEqual(boardPoint(root, { x: 250, y: 120 }), { x: 30, y: 30 });
-  assert.equal(reads(), 6);
+  assert.equal(reads(), 5);
 });
 
 test('input overlay roots bypass metric caching so moved overlays never read stale origins', () => {
