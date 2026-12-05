@@ -28,6 +28,8 @@ import {
   isAwayFromLatest,
   nestedScrollerCanScrollUp,
   nextPinnedState,
+  olderHistorySettleMs,
+  SCROLL_SETTLE_MS,
   TOP_AUTO_LOAD_PX,
   type ConversationContentResizeBinding,
   type PendingHistoryPrepend,
@@ -35,12 +37,9 @@ import {
   type ScrollSnapshot,
 } from './conversationScrollWindow';
 
-// Reading near the thread's top pulls a lean page on demand so prepending
-// older history stays fast and never jolts the reader's viewport.
-export const CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT = 120;
-// Wait briefly for trackpad flicks to settle before prepending above the
-// viewport; short enough to feel immediate once the reader pauses at the top.
-const SCROLL_SETTLE_MS = 120;
+// Reading near the thread's top pulls a full older page on demand while
+// initial open stays lean at 120 events.
+export const CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT = 320;
 
 interface ConversationScrollWindowOptions {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -105,6 +104,7 @@ export function useConversationScrollWindow({
   const programmaticRestoreScrollTop = useRef<number | null>(null);
   const userScrollIdleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settledTopLoadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPrependCommitAt = useRef(0);
   const [scrollSnapshots] = useState(() => new Map<string, ScrollSnapshot>());
   // The conversation whose reader is a screen or more above the latest output.
   const [awayKey, setAwayKey] = useState<string | null>(null);
@@ -178,6 +178,7 @@ export function useConversationScrollWindow({
     disclosureAnchor.current = null;
     ownsPrependAnchor.current = false;
     programmaticRestoreScrollTop.current = null;
+    lastPrependCommitAt.current = 0;
     const restored = restoreConversationScrollSnapshot(
       element,
       snapshot,
@@ -359,6 +360,7 @@ export function useConversationScrollWindow({
     viewportAnchor.current = null;
     ownsPrependAnchor.current = false;
     programmaticRestoreScrollTop.current = null;
+    lastPrependCommitAt.current = 0;
     setPinned(true);
     setAwayKey(null);
     element.scrollTop = element.scrollHeight;
@@ -430,12 +432,17 @@ export function useConversationScrollWindow({
         isLoadingOlder,
       })
     ) {
+      const settleMs = olderHistorySettleMs({
+        scrollTop,
+        nowMs: Date.now(),
+        lastPrependCommitAtMs: lastPrependCommitAt.current,
+      });
       settledTopLoadTimer.current = setTimeout(() => {
         settledTopLoadTimer.current = null;
         const settled = scrollRef.current;
         if (!settled || settled.scrollTop >= TOP_AUTO_LOAD_PX) return;
         requestOlderHistory(CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT);
-      }, SCROLL_SETTLE_MS);
+      }, settleMs);
     }
   }, [
     cancelSettledTopLoad,
@@ -466,6 +473,7 @@ export function useConversationScrollWindow({
       transcriptLength,
     });
     if (!committedPrepend) return;
+    lastPrependCommitAt.current = Date.now();
     pendingHistoryPrepend.current = null;
     if (isLoadingOlder || viewportAnchor.current === null || isPinned.current) return;
     viewportRestoreGeneration.current++;

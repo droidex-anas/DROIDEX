@@ -1,4 +1,13 @@
-import { useRef, useEffect, useMemo, useCallback, useState, Suspense, type ReactNode } from 'react';
+import {
+  useRef,
+  useEffect,
+  useMemo,
+  useCallback,
+  useState,
+  lazy,
+  Suspense,
+  type ReactNode,
+} from 'react';
 import { Button } from './ui/Button';
 import { ChatHeader } from './ChatHeader';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
@@ -42,7 +51,9 @@ import {
 import { useOpenAgent } from './agents/useOpenAgent';
 import { useForkChat, useForkPending, useOpenForkSource } from '../hooks/useForkChat';
 import { useScrolling } from './ui/useScrolling';
-import { ConversationTimeline } from './ConversationTimeline';
+const LazyConversationTimeline = lazy(() =>
+  import('./ConversationTimeline').then((m) => ({ default: m.ConversationTimeline })),
+);
 import { NewChatHeading } from './NewChatHome';
 import { isChatWorktreePath } from '../lib/chatWorkspace';
 import {
@@ -806,16 +817,18 @@ export default function ChatView({
           takesShortcuts={tile?.focused ?? true}
         >
           {activeSession && timelineAnchors.length >= 2 && (
-            <ConversationTimeline
-              key={visibleConversationKey}
-              scrollRef={scrollRef}
-              viewportLayoutRef={viewportLayoutRef}
-              anchors={timelineAnchors}
-              measureRefreshRef={timelineMeasureRefreshRef}
-              onJumpToAnchor={(id) => {
-                conversationListRef.current?.scrollToRow(id);
-              }}
-            />
+            <Suspense fallback={null}>
+              <LazyConversationTimeline
+                key={visibleConversationKey}
+                scrollRef={scrollRef}
+                viewportLayoutRef={viewportLayoutRef}
+                anchors={timelineAnchors}
+                measureRefreshRef={timelineMeasureRefreshRef}
+                onJumpToAnchor={(id) => {
+                  conversationListRef.current?.scrollToRow(id);
+                }}
+              />
+            </Suspense>
           )}
           <div
             ref={scrollRef}

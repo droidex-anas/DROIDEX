@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { KeyboardEvent, PointerEvent, RefObject } from 'react';
-import { CornerDownLeft } from '@droidex/icons';
+import { ChevronDown, CornerDownLeft } from '@droidex/icons';
 import type { ConversationAnchor } from './chatFeedTurns';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
 import {
@@ -26,24 +26,33 @@ function railSizeFor(gutterPx: number): RailSize {
   return 'hidden';
 }
 
-function nextAnchorIndexForKey(key: string, current: number, count: number): number | null {
-  const last = count - 1;
-  switch (key) {
-    case 'ArrowDown':
-      return Math.min(last, current + 1);
-    case 'ArrowUp':
-      return Math.max(0, current - 1);
-    case 'PageDown':
-      return Math.min(last, current + 10);
-    case 'PageUp':
-      return Math.max(0, current - 10);
-    case 'Home':
-      return 0;
-    case 'End':
-      return last;
-    default:
-      return null;
-  }
+const KEY_DELTA: Partial<Record<string, number>> = {
+  ArrowDown: 1,
+  ArrowUp: -1,
+  PageDown: 10,
+  PageUp: -10,
+  Home: -Infinity,
+  End: Infinity,
+};
+
+function useWheelStep(
+  ref: RefObject<HTMLElement | null>,
+  enabled: boolean,
+  onStep?: (delta: number) => void,
+) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !enabled || !onStep) return undefined;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.deltaY) return;
+      event.preventDefault();
+      onStep(event.deltaY > 0 ? 1 : -1);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [enabled, onStep, ref]);
 }
 
 function useTranscriptViewport(scrollRef: RefObject<HTMLDivElement | null>): {
@@ -75,8 +84,8 @@ function useTranscriptViewport(scrollRef: RefObject<HTMLDivElement | null>): {
 /**
  * Compact navigation rail in the chat's left gutter. Short threads map 1:1;
  * long threads compress into at most MAX_TIMELINE_SLOTS proportional ticks so
- * the rail never overflows or scrolls. Hovering scrubs across every prompt and
- * dragging jumps live without scroll-sync layout work.
+ * the rail never overflows or scrolls. Every loaded prompt remains reachable
+ * via pointer scrub + wheel/preview stepping and keyboard arrow navigation.
  */
 export const ConversationTimeline = memo(function ConversationTimeline({
   scrollRef,
@@ -96,33 +105,30 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     [anchors.length],
   );
   const isBucketed = anchors.length > slots.length;
-  const anchorIndexById = useMemo(
-    () => new Map(anchors.map((anchor, index) => [anchor.id, index])),
-    [anchors],
-  );
+  const indexById = useMemo(() => new Map(anchors.map((a, i) => [a.id, i])), [anchors]);
 
   // Track the active prompt by stable ID alongside its visual slot: scrolling
   // only re-renders when the slot changes, while prepending older history
   // shifts the highlight in the same commit with zero 1-frame flicker to slot 0.
   const [activeAnchor, setActiveAnchor] = useState<{ id: string; slot: number } | null>(null);
-  const activeAnchorIndexRef = useRef(Math.max(0, anchors.length - 1));
-  const [focusedAnchorIndex, setFocusedAnchorIndex] = useState<number | null>(null);
+  const activeIdxRef = useRef(Math.max(0, anchors.length - 1));
+  const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
   const [isScrubbing, setIsScrubbing] = useState(false);
 
   const { gutter, heightRef } = useTranscriptViewport(scrollRef);
   const railSize = railSizeFor(gutter);
   const railRef = useRef<HTMLDivElement | null>(null);
-  const railRectRef = useRef<{ top: number; height: number } | null>(null);
   const slotRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const jumpTargetRef = useRef<string | null>(null);
-  const scrubRafRef = useRef(0);
-  const pendingScrubIdRef = useRef<string | null>(null);
-  const activePointerIdRef = useRef<number | null>(null);
-
-  const anchorsRef = useRef(anchors);
-  const indexByIdRef = useRef(anchorIndexById);
-  const slotCountRef = useRef(slots.length);
   const scheduleRef = useRef<() => void>(() => undefined);
+  const dragRef = useRef<{
+    id: number | null;
+    y: number | null;
+    wheel: number | null;
+    rect: { top: number; height: number } | null;
+    raf: number;
+    pending: string | null;
+  }>({ id: null, y: null, wheel: null, rect: null, raf: 0, pending: null });
 
   const {
     closePreview,
@@ -135,6 +141,9 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     showPreview,
   } = useTimelinePreview(anchors);
 
+  const latestRef = useRef({ anchors, indexById, slotCount: slots.length, previewIndex });
+  latestRef.current = { anchors, indexById, slotCount: slots.length, previewIndex };
+
   useEffect(() => {
     measureRefreshRef.current = () => {
       scheduleRef.current();
@@ -145,15 +154,12 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   }, [measureRefreshRef]);
 
   useEffect(() => {
-    anchorsRef.current = anchors;
-    indexByIdRef.current = anchorIndexById;
-    slotCountRef.current = slots.length;
     scheduleRef.current();
-  }, [anchors, anchorIndexById, slots.length]);
+  }, [anchors, slots.length]);
 
   useEffect(
     () => () => {
-      if (scrubRafRef.current) cancelAnimationFrame(scrubRafRef.current);
+      if (dragRef.current.raf) cancelAnimationFrame(dragRef.current.raf);
     },
     [],
   );
@@ -168,13 +174,13 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     let scrollTop = root.scrollTop;
     const update = () => {
       frame = 0;
-      const list = anchorsRef.current;
+      const { anchors: list, indexById: byId, slotCount } = latestRef.current;
       const layout = viewportLayoutRef.current;
       if (!layout || list.length === 0) return;
       const viewportHeight = heightRef.current || root.clientHeight;
       const jumpTarget = jumpTargetRef.current;
       if (jumpTarget) {
-        if (!indexByIdRef.current.has(jumpTarget)) {
+        if (!byId.has(jumpTarget)) {
           jumpTargetRef.current = null;
         } else {
           const targetOffset = layout.rowContentOffset(jumpTarget);
@@ -190,19 +196,16 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         viewportHeight,
         rowContentOffset: (id) => layout.rowContentOffset(id),
       });
-      const nextIdx = nextId ? indexByIdRef.current.get(nextId) : undefined;
+      const nextIdx = nextId ? byId.get(nextId) : undefined;
       if (!nextId || nextIdx === undefined) return;
-      activeAnchorIndexRef.current = nextIdx;
-      const nextSlot = slotIndexForAnchor(nextIdx, list.length, slotCountRef.current);
+      activeIdxRef.current = nextIdx;
+      const nextSlot = slotIndexForAnchor(nextIdx, list.length, slotCount);
       setActiveAnchor((cur) => {
-        const curIdx = cur?.slot === nextSlot ? indexByIdRef.current.get(cur.id) : undefined;
-        if (
-          curIdx !== undefined &&
-          slotIndexForAnchor(curIdx, list.length, slotCountRef.current) === nextSlot
-        ) {
-          return cur;
-        }
-        return { id: nextId, slot: nextSlot };
+        const curIdx = cur?.slot === nextSlot ? byId.get(cur.id) : undefined;
+        return curIdx !== undefined &&
+          slotIndexForAnchor(curIdx, list.length, slotCount) === nextSlot
+          ? cur
+          : { id: nextId, slot: nextSlot };
       });
     };
     const schedule = () => {
@@ -212,10 +215,10 @@ export const ConversationTimeline = memo(function ConversationTimeline({
       scrollTop = root.scrollTop;
       schedule();
     };
-    scheduleRef.current = schedule;
     const onUserScroll = () => {
       jumpTargetRef.current = null;
     };
+    scheduleRef.current = schedule;
     root.addEventListener('scroll', onScroll, { passive: true });
     root.addEventListener('wheel', onUserScroll, { passive: true });
     root.addEventListener('pointerdown', onUserScroll);
@@ -235,18 +238,34 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   useEffect(() => {
     if (!isRailVisible) closePreview();
   }, [closePreview, isRailVisible]);
+  useEffect(() => {
+    if (previewIndex < 0) dragRef.current.wheel = null;
+  }, [previewIndex]);
+
+  const stepPreview = useCallback(
+    (delta: number) => {
+      const { anchors: list, slotCount, previewIndex: curPreview } = latestRef.current;
+      if (list.length === 0) return;
+      const base = dragRef.current.wheel ?? (curPreview >= 0 ? curPreview : activeIdxRef.current);
+      const next = Math.max(0, Math.min(list.length - 1, base + delta));
+      dragRef.current.wheel = next;
+      const tick = slotRefs.current[slotIndexForAnchor(next, list.length, slotCount)];
+      const anchor = list.at(next);
+      if (tick && anchor) showPreview(tick, anchor.id);
+    },
+    [showPreview],
+  );
+
+  useWheelStep(railRef, isRailVisible && isBucketed, stepPreview);
 
   const jumpToIndex = useCallback(
     (anchorIndex: number, coalesce = false) => {
-      const anchor = anchorsRef.current.at(anchorIndex);
+      const { anchors: list, slotCount } = latestRef.current;
+      const anchor = list.at(anchorIndex);
       if (!anchor) return;
       jumpTargetRef.current = anchor.id;
-      activeAnchorIndexRef.current = anchorIndex;
-      const nextSlot = slotIndexForAnchor(
-        anchorIndex,
-        anchorsRef.current.length,
-        slotCountRef.current,
-      );
+      activeIdxRef.current = anchorIndex;
+      const nextSlot = slotIndexForAnchor(anchorIndex, list.length, slotCount);
       setActiveAnchor((cur) =>
         cur?.id === anchor.id && cur.slot === nextSlot ? cur : { id: anchor.id, slot: nextSlot },
       );
@@ -254,12 +273,13 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         onJumpToAnchor(anchor.id);
         return;
       }
-      pendingScrubIdRef.current = anchor.id;
-      if (scrubRafRef.current) return;
-      scrubRafRef.current = requestAnimationFrame(() => {
-        scrubRafRef.current = 0;
-        const id = pendingScrubIdRef.current;
-        pendingScrubIdRef.current = null;
+      const drag = dragRef.current;
+      drag.pending = anchor.id;
+      if (drag.raf) return;
+      drag.raf = requestAnimationFrame(() => {
+        drag.raf = 0;
+        const id = drag.pending;
+        drag.pending = null;
         if (id) onJumpToAnchor(id);
       });
     },
@@ -269,20 +289,27 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   if (!isRailVisible) return null;
 
   const measureRailRect = () => {
+    const first = slotRefs.current[0];
+    const last = slotRefs.current[slots.length - 1];
+    if (first && last) {
+      const top = first.getBoundingClientRect().top;
+      const height = last.getBoundingClientRect().bottom - top;
+      if (height > 0) return (dragRef.current.rect = { top, height });
+    }
     const rail = railRef.current;
     if (!rail) return null;
     const rect = rail.getBoundingClientRect();
-    return (railRectRef.current = { top: rect.top, height: rect.height });
+    return (dragRef.current.rect = { top: rect.top, height: rect.height });
   };
 
-  const previewAt = (anchorIndex: number) => {
-    const anchor = anchors.at(anchorIndex);
-    const tick = slotRefs.current[slotIndexForAnchor(anchorIndex, anchors.length, slots.length)];
+  const previewAt = (idx: number) => {
+    const anchor = anchors.at(idx);
+    const tick = slotRefs.current[slotIndexForAnchor(idx, anchors.length, slots.length)];
     if (anchor && tick) showPreview(tick, anchor.id);
   };
 
   const resolveY = (clientY: number) => {
-    const rect = railRectRef.current ?? measureRailRect();
+    const rect = dragRef.current.rect ?? measureRailRect();
     return rect && rect.height > 0
       ? anchorIndexForPointerY(clientY, rect.top, rect.height, anchors.length)
       : null;
@@ -292,28 +319,40 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     previewIndex >= 0 ? slotIndexForAnchor(previewIndex, anchors.length, slots.length) : -1;
   const resolvedActiveIndex =
     activeAnchor !== null
-      ? (anchorIndexById.get(activeAnchor.id) ?? Math.max(0, anchors.length - 1))
+      ? (indexById.get(activeAnchor.id) ?? Math.max(0, anchors.length - 1))
       : Math.max(0, anchors.length - 1);
   const clampedActiveSlot = slotIndexForAnchor(resolvedActiveIndex, anchors.length, slots.length);
   const tabStopSlotIndex =
-    focusedAnchorIndex !== null && focusedAnchorIndex < anchors.length
-      ? slotIndexForAnchor(focusedAnchorIndex, anchors.length, slots.length)
+    focusedIndex !== null && focusedIndex < anchors.length
+      ? slotIndexForAnchor(focusedIndex, anchors.length, slots.length)
       : clampedActiveSlot;
 
   const onRailPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (activePointerIdRef.current === null && !isBucketed) return;
+    const drag = dragRef.current;
+    if (drag.id === null && !isBucketed) return;
+    if (drag.id === null && drag.y === event.clientY) return;
+    drag.y = event.clientY;
+    drag.wheel = null;
     const idx = resolveY(event.clientY);
     if (idx === null) return;
     previewAt(idx);
-    if (activePointerIdRef.current !== null) jumpToIndex(idx, true);
+    if (drag.id !== null) jumpToIndex(idx, true);
   };
 
   const onRailPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !railRef.current) return;
     measureRailRect();
-    const idx = isBucketed ? resolveY(event.clientY) : slotIndexFromTarget(event.target);
+    const drag = dragRef.current;
+    let idx: number | null;
+    if (!isBucketed) {
+      idx = slotIndexFromTarget(event.target);
+    } else if (drag.wheel !== null && drag.y === event.clientY) {
+      idx = drag.wheel;
+    } else {
+      idx = resolveY(event.clientY);
+    }
     if (idx === null) return;
-    activePointerIdRef.current = event.pointerId;
+    drag.id = event.pointerId;
     setIsScrubbing(true);
     railRef.current.setPointerCapture(event.pointerId);
     previewAt(idx);
@@ -321,31 +360,30 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   };
 
   const endScrub = (event: PointerEvent<HTMLDivElement>) => {
-    if (activePointerIdRef.current !== event.pointerId) return;
-    activePointerIdRef.current = null;
+    if (dragRef.current.id !== event.pointerId) return;
+    dragRef.current.id = null;
     setIsScrubbing(false);
     if (railRef.current?.hasPointerCapture(event.pointerId)) {
       railRef.current.releasePointerCapture(event.pointerId);
     }
   };
 
-  // Keyboard navigation steps prompt-by-prompt (PageUp/Down by 10), giving exact
-  // access to every turn even when the visual rail is bucketed.
   const onRailKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const base =
-      focusedAnchorIndex !== null && focusedAnchorIndex < anchors.length
-        ? focusedAnchorIndex
-        : Math.min(activeAnchorIndexRef.current, anchors.length - 1);
+      focusedIndex !== null && focusedIndex < anchors.length
+        ? focusedIndex
+        : Math.min(activeIdxRef.current, anchors.length - 1);
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       jumpToIndex(base);
       return;
     }
-    const next = nextAnchorIndexForKey(event.key, base, anchors.length);
-    if (next === null) return;
-
+    const delta = KEY_DELTA[event.key];
+    if (delta === undefined) return;
+    const next = Math.max(0, Math.min(anchors.length - 1, base + delta));
     event.preventDefault();
-    setFocusedAnchorIndex(next);
+    dragRef.current.wheel = null;
+    setFocusedIndex(next);
     const tick = slotRefs.current[slotIndexForAnchor(next, anchors.length, slots.length)];
     if (tick && document.activeElement !== tick) tick.focus({ preventScroll: true });
     const anchor = anchors.at(next);
@@ -361,18 +399,24 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         role="navigation"
         aria-label="Prompts in this chat"
         onKeyDown={onRailKeyDown}
-        onPointerEnter={measureRailRect}
+        onPointerEnter={() => {
+          dragRef.current.y = null;
+          dragRef.current.wheel = null;
+          measureRailRect();
+        }}
         onPointerMove={onRailPointerMove}
         onPointerDown={onRailPointerDown}
         onPointerUp={endScrub}
         onPointerCancel={endScrub}
         onPointerLeave={() => {
-          railRectRef.current = null;
-          if (activePointerIdRef.current === null) hidePreviewSoon();
+          dragRef.current.rect = null;
+          dragRef.current.y = null;
+          dragRef.current.wheel = null;
+          if (dragRef.current.id === null) hidePreviewSoon();
         }}
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) {
-            setFocusedAnchorIndex(null);
+            setFocusedIndex(null);
             hidePreviewSoon();
           }
         }}
@@ -405,16 +449,16 @@ export const ConversationTimeline = memo(function ConversationTimeline({
               aria-label={label}
               aria-current={isActive ? 'location' : undefined}
               onClick={(event) => {
-                if (event.detail === 0) jumpToIndex(slotTarget(slot, repIdx, focusedAnchorIndex));
+                if (event.detail === 0) jumpToIndex(slotTarget(slot, repIdx, focusedIndex));
               }}
               onMouseEnter={(event) => {
-                if (!isBucketed && activePointerIdRef.current === null) {
+                if (!isBucketed && dragRef.current.id === null) {
                   showPreview(event.currentTarget, repAnchor.id);
                 }
               }}
               onFocus={(event) => {
-                const target = slotTarget(slot, repIdx, focusedAnchorIndex);
-                setFocusedAnchorIndex(target);
+                const target = slotTarget(slot, repIdx, focusedIndex);
+                setFocusedIndex(target);
                 if (event.currentTarget.matches(':focus-visible')) {
                   const focusedAnchor = anchors.at(target);
                   if (focusedAnchor) showPreview(event.currentTarget, focusedAnchor.id);
@@ -448,6 +492,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
           onKeep={keepPreview}
           onLeave={leavePreview}
           onAnchorHidden={closePreview}
+          onStep={isBucketed ? stepPreview : undefined}
           onJump={() => {
             jumpToIndex(previewIndex);
           }}
@@ -505,6 +550,7 @@ function PromptPreview({
   onKeep,
   onLeave,
   onAnchorHidden,
+  onStep,
   onJump,
 }: {
   anchorRef: RefObject<HTMLElement | null>;
@@ -515,6 +561,7 @@ function PromptPreview({
   onKeep: () => void;
   onLeave: () => void;
   onAnchorHidden: () => void;
+  onStep?: (delta: number) => void;
   onJump: () => void;
 }) {
   const { setFloating, floatingStyles, side, isPositioned, anchorHidden } = usePopoverPosition({
@@ -523,11 +570,13 @@ function PromptPreview({
     placement: 'right',
     offsetPx: 8,
   });
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const settledRef = useRef(false);
   useEffect(() => {
     if (isPositioned) settledRef.current = true;
     if (isPositioned && anchorHidden) onAnchorHidden();
   }, [isPositioned, anchorHidden, onAnchorHidden]);
+  useWheelStep(cardRef, Boolean(onStep), onStep);
   return createPortal(
     <div
       ref={setFloating}
@@ -541,7 +590,7 @@ function PromptPreview({
       )}
     >
       <div
-        aria-hidden
+        ref={cardRef}
         data-side={side}
         onPointerEnter={onKeep}
         onPointerLeave={onLeave}
@@ -551,11 +600,41 @@ function PromptPreview({
           isPositioned && 'floating-layer-enter',
         )}
       >
-        <div className="flex items-baseline justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 truncate text-body-strong text-primary">{anchor.label}</div>
-          <span className="shrink-0 text-caption tabular-nums text-muted">
-            {position} / {total}
-          </span>
+          <div className="flex shrink-0 items-center gap-0.5 text-caption tabular-nums text-muted">
+            {onStep && (
+              <button
+                type="button"
+                aria-label="Previous prompt"
+                disabled={position <= 1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStep(-1);
+                }}
+                className="rounded p-0.5 text-muted hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring disabled:opacity-30"
+              >
+                <ChevronDown className="size-icon-sm rotate-180" />
+              </button>
+            )}
+            <span>
+              {position} / {total}
+            </span>
+            {onStep && (
+              <button
+                type="button"
+                aria-label="Next prompt"
+                disabled={position >= total}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStep(1);
+                }}
+                className="rounded p-0.5 text-muted hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring disabled:opacity-30"
+              >
+                <ChevronDown className="size-icon-sm" />
+              </button>
+            )}
+          </div>
         </div>
         {anchor.reply && (
           <div className="mt-1 line-clamp-2 text-body text-muted">{anchor.reply}</div>
