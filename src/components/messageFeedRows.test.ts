@@ -30,8 +30,9 @@ function rowProps(overrides: Partial<Parameters<typeof areFeedRowPropsEqual>[0]>
   };
 }
 
-test('a row re-renders only when its own final-response flag changes', () => {
-  const previous = rowProps({ isFinalResponse: true });
+test('a row re-renders when its entrance callback or final-response state changes', () => {
+  const previous = rowProps({ isFinalResponse: true, onEnter: () => undefined });
   assert.equal(areFeedRowPropsEqual(previous, { ...previous }), true);
+  assert.equal(areFeedRowPropsEqual(previous, { ...previous, onEnter: () => undefined }), false);
   assert.equal(areFeedRowPropsEqual(previous, { ...previous, isFinalResponse: false }), false);
 });

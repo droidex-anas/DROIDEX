@@ -8,6 +8,8 @@ import globals from 'globals';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import noSleepInTests from './tools/eslint/no-sleep-in-tests.mjs';
+import noSelfNullish from './tools/eslint/no-self-nullish.mjs';
+import requireEslintDisableReason from './tools/eslint/require-eslint-disable-reason.mjs';
 import designTokensRule, {
   EXEMPT_FILES as designTokenExemptFiles,
 } from './tools/eslint/design-tokens.mjs';
@@ -76,6 +78,10 @@ export default tseslint.config(
     ],
     ignores: TEST_FILES,
     extends: [...tseslint.configs.strictTypeChecked, ...tseslint.configs.stylisticTypeChecked],
+    plugins: {
+      'local-policy': { rules: { 'no-self-nullish': noSelfNullish } },
+      'comment-policy': { rules: { 'require-reason': requireEslintDisableReason } },
+    },
     languageOptions: {
       parserOptions: {
         projectService: true,
@@ -107,6 +113,9 @@ export default tseslint.config(
       'max-depth': ['warn', 4],
       'max-params': ['warn', 5],
       'no-nested-ternary': 'warn',
+      'local-policy/no-self-nullish': 'error',
+      'comment-policy/require-reason': 'error',
+      'no-useless-catch': 'error',
       '@typescript-eslint/consistent-type-imports': ['warn', { prefer: 'type-imports' }],
     },
   },
@@ -205,11 +214,16 @@ export default tseslint.config(
   {
     // Test budget; see "Verification and tests" in AGENTS.md.
     files: TEST_FILES,
-    plugins: { 'test-policy': { rules: { 'no-sleep': noSleepInTests } } },
+    plugins: {
+      'test-policy': { rules: { 'no-sleep': noSleepInTests } },
+      'comment-policy': { rules: { 'require-reason': requireEslintDisableReason } },
+    },
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: {
       'max-lines': ['error', { max: 800, skipBlankLines: true, skipComments: true }],
       'test-policy/no-sleep': 'error',
+      'comment-policy/require-reason': 'error',
+      'no-useless-catch': 'error',
       'no-restricted-imports': [
         'error',
         {

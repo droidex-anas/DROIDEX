@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyEvent, scopeTranscriptToAgent } from './transcript';
+import { classifyEvent } from './transcript';
 import type { TranscriptEvent } from '@droidex/protocol';
 
 function ev(extra: Partial<TranscriptEvent>): TranscriptEvent {
@@ -51,20 +51,4 @@ test('classifyEvent separates chat, plan, child, edit, tool, and error content',
   for (const [event, expected] of cases) {
     assert.equal(classifyEvent(ev(event)), expected, JSON.stringify(event));
   }
-});
-
-test('scopeTranscriptToAgent keeps primary events by default and isolates a child by id', () => {
-  const events = [
-    ev({ id: 'p1', role: 'primary', sourceSessionId: 'primary' }),
-    ev({ id: 'c1', role: 'worker', sourceSessionId: 'child-1' }),
-    ev({ id: 'c2', role: 'worker', sourceSessionId: 'child-2' }),
-  ];
-  assert.deepEqual(
-    scopeTranscriptToAgent(events, null).map((e) => e.id),
-    ['p1'],
-  );
-  assert.deepEqual(
-    scopeTranscriptToAgent(events, 'child-1').map((e) => e.id),
-    ['c1'],
-  );
 });

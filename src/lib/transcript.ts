@@ -42,13 +42,3 @@ export function classifyEvent(ev: TranscriptEvent): ContentType {
       return 'status';
   }
 }
-
-// Narrow a session transcript to the agent whose progress the UI is showing:
-// a selected child session, or the primary agent by default.
-export function scopeTranscriptToAgent(
-  events: readonly TranscriptEvent[],
-  childSessionId: string | null,
-): TranscriptEvent[] {
-  if (childSessionId) return events.filter((e) => e.sourceSessionId === childSessionId);
-  return events.filter((e) => e.role === 'primary');
-}

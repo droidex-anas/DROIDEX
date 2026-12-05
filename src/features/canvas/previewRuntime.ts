@@ -256,40 +256,41 @@ class GuestRun implements PreviewRun {
   }
 
   async hover(at: { x: number; y: number } | PreviewNode): Promise<PreviewHover | null> {
-    if (!this.canAsk()) return null;
-    const answer = await this.ask(previewHoverScript(at));
-    // An answer can land just before the run stops; a stopped run answers null.
-    return this.canAsk() ? readPreviewHover(answer) : null;
+    return this.askWhileLive(previewHoverScript(at), readPreviewHover);
   }
 
   async probe(probe: PreviewProbe): Promise<PreviewFinding | null> {
-    if (!this.canAsk()) return null;
-    const answer = await this.ask(previewProbeScript(probe));
-    return this.canAsk() ? readPreviewFinding(answer) : null;
+    return this.askWhileLive(previewProbeScript(probe), readPreviewFinding);
   }
 
   async locate(elementIds: readonly string[]): Promise<(FrameRect | null)[] | null> {
-    if (!this.canAsk()) return null;
-    const answer = await this.ask(previewLocateScript(elementIds));
-    return this.canAsk() ? readPreviewLocations(answer, elementIds.length) : null;
+    return this.askWhileLive(previewLocateScript(elementIds), (answer) =>
+      readPreviewLocations(answer, elementIds.length),
+    );
   }
 
   async vector(): Promise<PreviewVector | null> {
-    if (!this.canAsk()) return null;
-    const answer = await this.ask(PREVIEW_VECTOR_SCRIPT);
-    return this.canAsk() ? readPreviewVector(answer) : null;
+    return this.askWhileLive(PREVIEW_VECTOR_SCRIPT, readPreviewVector);
   }
 
   async shape(node: PreviewNode): Promise<PreviewShape | null> {
-    if (!this.canAsk()) return null;
-    const answer = await this.ask(previewShapeScript(node));
-    return this.canAsk() ? readPreviewShape(answer) : null;
+    return this.askWhileLive(previewShapeScript(node), readPreviewShape);
   }
 
   async tree(before: PreviewTree | null): Promise<PreviewTree | null> {
+    return this.askWhileLive(previewTreeScript(before?.nodes.length ?? 0), (answer) =>
+      readPreviewTree(answer, before),
+    );
+  }
+
+  /** A direct answer is read only while the run that asked for it can still use it. */
+  private async askWhileLive<T>(
+    script: string,
+    read: (answer: unknown) => T | null,
+  ): Promise<T | null> {
     if (!this.canAsk()) return null;
-    const answer = await this.ask(previewTreeScript(before?.nodes.length ?? 0));
-    return this.canAsk() ? readPreviewTree(answer, before) : null;
+    const answer = await this.ask(script);
+    return this.canAsk() ? read(answer) : null;
   }
 
   /** A command's answer arrives through the poll, so its own result is not read. */

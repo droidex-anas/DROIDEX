@@ -129,7 +129,7 @@ test('same child IDs under different parents cannot cross-settle', () => {
   assert.equal(afterWrongParent, state);
 });
 
-test('live runtime summaries advance generation and stale generations cannot roll it back', () => {
+test('runtime summaries advance generation and stale updates cannot roll back access or summary', () => {
   let state = ready(select(initialState, 'parent-a', 'child-a', 'request-a'), 'request-a', 3);
   state = runtime(state, true, 4);
   assert.deepEqual(accessOf(state), {
@@ -138,8 +138,24 @@ test('live runtime summaries advance generation and stale generations cannot rol
     runtimeGeneration: 4,
   });
 
-  const stale = runtime(state, true, 2);
-  assert.deepEqual(stale.childAccess, state.childAccess);
+  const stale = runtime(state, false, 3, {
+    ...childSummary('parent-a', 'child-a'),
+    status: 'completed',
+    modelId: 'stale-model',
+  });
+  assert.equal(stale, state);
+  assert.equal(stale.childSessions['parent-a']?.['child-a']?.modelId, 'model-default');
+  assert.deepEqual(accessOf(stale), {
+    state: 'ready',
+    requestId: 'request-a',
+    runtimeGeneration: 4,
+  });
+
+  const sameRuntimeUpdate = runtime(state, true, 4, {
+    ...childSummary('parent-a', 'child-a'),
+    modelId: 'accepted-model',
+  });
+  assert.equal(sameRuntimeUpdate.childSessions['parent-a']?.['child-a']?.modelId, 'accepted-model');
 });
 
 test('a late ready acknowledgement cannot resurrect a runtime closed while opening or ready', () => {
@@ -288,24 +304,6 @@ test('resuming a historical parent clears its terminal child access state', () =
   assert.equal(state.selectedChild, null);
   assert.equal(state.childAccess['parent-a'], undefined);
   assert.equal(state.childRuntime['parent-a'], undefined);
-});
-
-test('a stale runtime generation cannot roll back the child summary or close a newer runtime', () => {
-  const state = ready(select(initialState, 'parent-a', 'child-a', 'request-a'), 'request-a', 4);
-  const stale = runtime(state, false, 3, {
-    ...childSummary('parent-a', 'child-a'),
-    status: 'completed',
-    modelId: 'stale-model',
-  });
-
-  assert.equal(stale, state);
-  assert.equal(stale.childSessions['parent-a']?.['child-a']?.modelId, 'model-default');
-
-  const sameRuntimeUpdate = runtime(state, true, 4, {
-    ...childSummary('parent-a', 'child-a'),
-    modelId: 'accepted-model',
-  });
-  assert.equal(sameRuntimeUpdate.childSessions['parent-a']?.['child-a']?.modelId, 'accepted-model');
 });
 
 test('failed child access retries only after explicit reselection', () => {

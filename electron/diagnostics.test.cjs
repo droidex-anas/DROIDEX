@@ -349,7 +349,7 @@ test('manual feedback rejects non-2xx responses and unacknowledged events', asyn
   }
 });
 
-test('manual feedback retains retry state on network failure and timeout', async () => {
+test('manual feedback retains retry state on network failure and timeout', async (t) => {
   const offline = createDiagnostics(
     diagnosticsOptions({}, { fetch: async () => Promise.reject(new Error('offline')) }),
   );
@@ -358,6 +358,7 @@ test('manual feedback retains retry state on network failure and timeout', async
     /delivery failed/,
   );
 
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const timedOut = createDiagnostics(
     diagnosticsOptions(
       {},
@@ -370,36 +371,33 @@ test('manual feedback retains retry state on network failure and timeout', async
       },
     ),
   );
-  await assert.rejects(
-    () => timedOut.reportFeedback({ category: 'other', description: 'Useful details' }),
-    /delivery timed out/,
-  );
+  const report = timedOut.reportFeedback({ category: 'other', description: 'Useful details' });
+  await new Promise(setImmediate);
+  t.mock.timers.tick(5);
+  await assert.rejects(report, /delivery timed out/);
 });
 
-test(
-  'manual feedback timeout remains active while Sentry acknowledgment stalls',
-  { timeout: 1_000 },
-  async () => {
-    const diagnostics = createDiagnostics(
-      diagnosticsOptions(
-        {},
-        {
-          deliveryTimeoutMs: 5,
-          fetch: async () => ({
-            ok: true,
-            status: 200,
-            json: async () => new Promise(() => undefined),
-          }),
-        },
-      ),
-    );
+test('manual feedback timeout remains active while Sentry acknowledgment stalls', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const diagnostics = createDiagnostics(
+    diagnosticsOptions(
+      {},
+      {
+        deliveryTimeoutMs: 5,
+        fetch: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => new Promise(() => undefined),
+        }),
+      },
+    ),
+  );
 
-    await assert.rejects(
-      () => diagnostics.reportFeedback({ category: 'other', description: 'Useful details' }),
-      /delivery timed out/,
-    );
-  },
-);
+  const report = diagnostics.reportFeedback({ category: 'other', description: 'Useful details' });
+  await new Promise(setImmediate);
+  t.mock.timers.tick(5);
+  await assert.rejects(report, /delivery timed out/);
+});
 
 test('crash payloads remove requests and user fields except id, keep filtered breadcrumbs', () => {
   assert.deepEqual(

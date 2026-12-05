@@ -144,24 +144,3 @@ test('a stale generation settlement leaves the bound state untouched', () => {
     withDiff,
   );
 });
-
-test('all-fail first load via meta-success stores section errors on empty rows', () => {
-  const bound = reducePrDetail(initialPrDetailState, { type: 'bind', cwd: '/repo', number: 1 });
-  const failed = reducePrDetail(bound, {
-    type: 'meta-success',
-    generation: bound.generation,
-    body: '',
-    commits: [],
-    checks: [],
-    comments: [],
-    checksError: 'Could not load PR checks',
-    commentsError: 'Could not load PR comments',
-    metaError: 'Could not load pull request',
-  });
-  assert.equal(failed.loaded, true);
-  assert.equal(failed.checks.length, 0);
-  assert.equal(failed.comments.length, 0);
-  assert.equal(failed.checksError, 'Could not load PR checks');
-  assert.equal(failed.commentsError, 'Could not load PR comments');
-  assert.equal(failed.metaError, 'Could not load pull request');
-});

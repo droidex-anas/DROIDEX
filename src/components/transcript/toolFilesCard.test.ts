@@ -56,7 +56,7 @@ const SIX_FILE_OUTPUT = [
   'src/f.ts:6:  density,',
 ].join('\n');
 
-test('a search chips the files it found, folding the rest behind a count chip', () => {
+test('search chips fold overflow and open their files in Review', () => {
   const html = renderGroup([GREP_CALL, resultEvent('g', SIX_FILE_OUTPUT)]);
   for (const name of ['a.ts', 'b.ts', 'c.tsx', 'd.md']) assert.match(html, new RegExp(`>${name}<`));
   // The overflow unfolds on click, so the folded chips are not in the markup.
@@ -66,11 +66,9 @@ test('a search chips the files it found, folding the rest behind a count chip', 
     /aria-expanded="false"[^>]*rounded-full[^>]*>\+(?:<!-- -->)?2(?:<!-- -->)? more</,
   );
   assert.doesNotMatch(html, /Show less/);
-});
+  assert.match(html, /<button[^>]+title="Open src\/a\.ts in Review"/);
 
-test('a chip opens its file in Review when the transcript provides a handler', () => {
   const events = [GREP_CALL, resultEvent('g', 'src/a.ts:1:x')];
-  assert.match(renderGroup(events), /<button[^>]+title="Open src\/a\.ts in Review"/);
   assert.doesNotMatch(renderGroup(events, false, false), /Open src\/a\.ts in Review/);
 });
 
@@ -85,24 +83,19 @@ test('a failed search shows no chips, and a live one shimmers its verb', () => {
   assert.doesNotMatch(live, /rounded-full bg-elevated/);
 });
 
-test('a successful read has no raw args or output, and chips its file once', () => {
+test('a read chips its file once without leaking contents, live until it lands', () => {
   const html = renderGroup([READ_CALL, resultEvent('r', 'export function App() {}')]);
   assert.doesNotMatch(html, /file_path/);
   assert.doesNotMatch(html, /export function App/);
   assert.doesNotMatch(html, /aria-expanded/);
-  // Exactly one link to the file: the chip, not the row's old path target.
   assert.equal(html.match(/Open src\/app\.tsx in Review/g)?.length, 1);
   assert.match(html, />app\.tsx</);
-});
+  assert.doesNotMatch(html, /chip-enter|shimmer-text/);
 
-test('a read in flight chips the file at once and shimmers it until it lands', () => {
   const live = renderGroup([READ_CALL], true);
   assert.match(live, /shimmer-text[^>]*>Reading</);
   assert.match(live, /chip-enter/);
   assert.match(live, /shimmer-text[^>]*>app\.tsx</);
-  // History renders still: no entrance, no shimmer.
-  const settled = renderGroup([READ_CALL, resultEvent('r', '// app')]);
-  assert.doesNotMatch(settled, /chip-enter|shimmer-text/);
 });
 
 test('a listing keeps its directory on the row and chips the entries', () => {

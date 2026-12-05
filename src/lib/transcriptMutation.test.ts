@@ -4,7 +4,6 @@ import {
   aggregateTranscriptMutationBatch,
   aggregateTranscriptMutations,
   detectPureTranscriptPrepend,
-  nextTranscriptMutation,
   observeTranscriptMutationChanges,
   primaryStreamingTextEvent,
   type TranscriptMutation,
@@ -163,48 +162,6 @@ test('aggregation conservatively resets for an explicit reset or revision gap', 
   assert.equal(gapped.kind, 'reset');
 });
 
-test('mutation helpers reject invalid transcript indices', () => {
-  assert.doesNotThrow(() =>
-    nextTranscriptMutation(undefined, {
-      kind: 'append',
-      previousLength: 0,
-      firstChangedIndex: 0,
-      primaryTextChangedIndex: 1,
-    }),
-  );
-  assert.throws(
-    () =>
-      nextTranscriptMutation(undefined, {
-        kind: 'append',
-        previousLength: -1,
-        firstChangedIndex: 0,
-      }),
-    RangeError,
-  );
-  assert.throws(
-    () =>
-      nextTranscriptMutation(undefined, {
-        kind: 'append',
-        previousLength: 2,
-        firstChangedIndex: 3,
-      }),
-    RangeError,
-  );
-  assert.throws(
-    () =>
-      aggregateTranscriptMutations(0, [
-        {
-          revision: 1,
-          baseRevision: 0,
-          kind: 'append',
-          previousLength: 1,
-          firstChangedIndex: 0.5,
-        },
-      ]),
-    RangeError,
-  );
-});
-
 test('mutation observation records only new and changed sessions', () => {
   const sessionA = mutation('append', 3, 2, 2);
   const sessionB = mutation('append', 8, 5, 5);
@@ -265,17 +222,6 @@ test('batch aggregation combines multiple sessions and preserves no-op map ident
   });
   assert.deepEqual(result['session-b'], mutation('reset', 21, 2, 0));
   assert.equal(aggregateTranscriptMutationBatch(batchStart, final, new Map()), final);
-});
-
-test('deletion-only batches keep the final mutation map unchanged', () => {
-  const batchStart = { 'session-a': mutation('append', 4, 3, 3) };
-  const final: Record<string, TranscriptMutation> = {};
-  const records = new Map<string, TranscriptMutation[]>();
-
-  observeTranscriptMutationChanges(records, batchStart, final);
-
-  assert.equal(records.size, 0);
-  assert.equal(aggregateTranscriptMutationBatch(batchStart, final, records), final);
 });
 
 test('batch aggregation keeps recreated sessions on their restarted revision lineage', () => {

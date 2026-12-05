@@ -6,7 +6,7 @@ import { canonicalPath } from './filesystemPaths.js';
 // pre-existing sessions, and from then on the sessions DROIDEX itself ran. Five
 // matches the sidebar's page size, so a freshly opened workspace fills exactly
 // one page and the rest stays one click away.
-export const FAMILIAR_PREEXISTING_SESSIONS_PER_WORKSPACE = 5;
+const FAMILIAR_PREEXISTING_SESSIONS_PER_WORKSPACE = 5;
 
 export interface SessionListFilterOptions {
   workspaceCwds?: string[];
@@ -79,6 +79,7 @@ function groupByWorkspace(
       plainChats.push(summary);
       continue;
     }
+    if (requested.size === 0) continue;
     let canonicalCwd = summary.cwd;
     if (!requested.has(canonicalCwd)) {
       canonicalCwd = canonicalByCwd.get(summary.cwd) ?? canonicalPath(summary.cwd);

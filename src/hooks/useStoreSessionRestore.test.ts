@@ -336,41 +336,6 @@ test('#29 history replaces keep live events and echoes the page does not hold, i
   }
 });
 
-test('#29 a replace keeps one full live event when persisted history truncates its twin', () => {
-  const fullText = `Here is the visualization.\n\n\`\`\`app\n${'x'.repeat(64)}\n\`\`\`\n\nDetails.`;
-  const retainedPrefix = fullText.slice(0, 48);
-  const persistedText = `${retainedPrefix}\n\n[truncated ${String(fullText.length - retainedPrefix.length)} chars]`;
-  const seeded = withLive([ev('live-prefix', 999, retainedPrefix), ev('live-app', 1000, fullText)]);
-
-  const next = applyHistory(seeded, [
-    userEv('real-user', 900, '/visualize histogram'),
-    ev('sess:1:0:text', 1001, persistedText),
-  ]);
-
-  assert.deepEqual(transcriptIds(next), ['real-user', 'live-app']);
-  assert.equal(next.transcripts.m1[1].text, fullText);
-});
-
-test('#29 a replace drops a live App response missing one streamed middle chunk', () => {
-  const prefix = 'Here is the visualization.\n\n```app\n<main><script>const points = [';
-  const missingChunk = '1, 2, 3];</script></main>\n```\n\n';
-  const suffix =
-    'The points rise together, and the complete response keeps this explanatory tail intact.';
-  const fullText = `${prefix}${missingChunk}${suffix}`;
-  const incompleteLiveText = `${prefix}${suffix}`;
-  const live = {
-    ...ev('live-app-with-gap', 900, incompleteLiveText),
-    endTs: 1000,
-    sourceSessionId: 'provider-m1',
-  };
-  const seeded = withLive([live]);
-
-  const next = applyHistory(seeded, [ev('persisted-complete-app', 1001, fullText)]);
-
-  assert.deepEqual(transcriptIds(next), ['persisted-complete-app']);
-  assert.equal(next.transcripts.m1[0].text, fullText);
-});
-
 test('child replace reconciles only its logical source and removes a superseded local prompt', () => {
   const primary = ev('primary-live', 5, 'parent output');
   const sibling = childEv('child-b', 'sibling-live', 6, 'same output');

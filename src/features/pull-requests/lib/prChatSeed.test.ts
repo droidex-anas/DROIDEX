@@ -24,13 +24,10 @@ const pr: PullRequest = {
   reviews: [],
 };
 
-test('the chat seed types the pull request and its link, then leaves a blank line', () => {
+test('the chat seed types the pull request, its link, and a blank line', () => {
   assert.equal(
     prChatSeed(pr),
     'Pull request #42: Add the PR workspace\nhttps://github.com/o/r/pull/42\n\n',
   );
-});
-
-test('a pull request without a title or url still seeds its number', () => {
   assert.equal(prChatSeed({ ...pr, title: '  ', url: '' }), 'Pull request #42\n\n');
 });

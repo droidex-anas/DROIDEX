@@ -104,6 +104,23 @@ test('Claude normalizes cache subsets without retaining content and deduplicates
     position,
   );
   assert.equal(firstFallback.events[0]?.dedupeKey, secondFallback.events[0]?.dedupeKey);
+
+  const withoutCache = parseClaudeUsageRecord(
+    {
+      type: 'assistant',
+      timestamp: '2026-10-14T10:00:00Z',
+      message: {
+        id: 'no-cache',
+        model: 'claude-opus-5-5',
+        usage: { input_tokens: 100, output_tokens: 10 },
+      },
+    },
+    createClaudeUsageParserState(),
+    position,
+  );
+  assert.equal(withoutCache.events[0]?.inputTokens, 100);
+  assert.equal(withoutCache.events[0]?.cacheWriteTokens, 0);
+  assert.equal(withoutCache.events[0]?.cacheReadTokens, 0);
 });
 
 test('Codex preserves model state, uses per-call usage, and derives cumulative resets safely', () => {
@@ -169,6 +186,16 @@ test('Codex preserves model state, uses per-call usage, and derives cumulative r
   );
   assert.deepEqual(reset.events, []);
   assert.deepEqual(restoreUsageParserState('codex', JSON.stringify(reset.state)), reset.state);
+
+  const afterReset = parseCodexUsageRecord(
+    tokenCountRow('2026-10-14T10:04:00Z', {
+      total_token_usage: codexCounts(30, 8, 5, 3),
+    }),
+    reset.state,
+    position,
+  );
+  assert.equal(afterReset.events[0]?.inputTokens, 20);
+  assert.equal(afterReset.events[0]?.outputTokens, 4);
 });
 
 test('Codex reads provider usage records and suppresses their legacy notification', () => {
@@ -332,25 +359,6 @@ test('Codex fork copies establish a baseline without billing the parent history 
   assert.equal(own.events[0]?.outputTokens, 10);
 });
 
-test('Claude omitted cache fields mean no cache activity, not unknown total input', () => {
-  const parsed = parseClaudeUsageRecord(
-    {
-      type: 'assistant',
-      timestamp: '2026-10-14T10:00:00Z',
-      message: {
-        id: 'no-cache',
-        model: 'claude-opus-5-5',
-        usage: { input_tokens: 100, output_tokens: 10 },
-      },
-    },
-    createClaudeUsageParserState(),
-    position,
-  );
-  assert.equal(parsed.events[0]?.inputTokens, 100);
-  assert.equal(parsed.events[0]?.cacheWriteTokens, 0);
-  assert.equal(parsed.events[0]?.cacheReadTokens, 0);
-});
-
 test('Codex response and notification share one bill even when process and session totals differ', () => {
   const response = parseCodexUsageRecord(
     {
@@ -404,33 +412,6 @@ test('Codex carries requested service tiers and treats omitted cache writes as z
   ).events[0];
   assert.equal(event?.serviceTier, 'priority');
   assert.equal(event?.cacheWriteTokens, 0);
-});
-
-test('Codex cumulative context resets establish a new baseline without inventing a request', () => {
-  const first = parseCodexUsageRecord(
-    tokenCountRow('2026-10-14T11:00:00Z', {
-      total_token_usage: codexCounts(1000, 100, 800, 20),
-    }),
-    createCodexUsageParserState(),
-    position,
-  );
-  const reset = parseCodexUsageRecord(
-    tokenCountRow('2026-10-14T11:00:01Z', {
-      total_token_usage: codexCounts(100, 10, 80, 2),
-    }),
-    first.state,
-    position,
-  );
-  assert.deepEqual(reset.events, []);
-  const next = parseCodexUsageRecord(
-    tokenCountRow('2026-10-14T11:00:05Z', {
-      total_token_usage: codexCounts(120, 12, 90, 3),
-    }),
-    reset.state,
-    position,
-  );
-  assert.equal(next.events[0]?.inputTokens, 20);
-  assert.equal(next.events[0]?.outputTokens, 2);
 });
 
 test('Codex fork history retaining original parent timestamps is not new usage', () => {

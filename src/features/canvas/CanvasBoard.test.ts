@@ -1,9 +1,6 @@
-// What the board renders. There is no DOM test runner for `src/`, so the
-// gestures themselves are covered by canvasGeometry.test.ts, which owns
-// `reduceFrameDrag`, and by the Playwright board smoke, which owns live pointer
-// capture, arrange acknowledgements and gesture timers. This suite reads the
-// frame geometry a cancelled drag falls back to, the Select overlay Interact
-// removes, and the board's own controls, off the real render.
+// What only the board facade can wire: truthful frame state, preview cleanup,
+// chat tagging scope, and kit diagnostics. Geometry, keyboard roving, pointer
+// ownership and annotations are owned by the real-browser board smoke.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -17,7 +14,7 @@ import type { FrameActions } from './FrameToolbar';
 import { PreviewRuns } from './previewRuns';
 import { useElementEditor } from './useElementEditor';
 import { SELECT_MODE, type BoardInteraction } from './canvasState';
-import type { Annotation, CanvasFrame, CanvasSnapshot, FrameRect } from '@droidex/protocol';
+import type { CanvasFrame, CanvasSnapshot, FrameRect } from '@droidex/protocol';
 
 const ACKNOWLEDGED: FrameRect = { x: 100, y: 50, width: 400, height: 300 };
 
@@ -57,10 +54,6 @@ function withBuild(base: CanvasFrame, build: CanvasFrame['build']): CanvasFrame 
 
 function snapshotOf(...frames: CanvasFrame[]): CanvasSnapshot {
   return { canvasId: 'cv_01', sequence: 7, frames, annotationsVersion: 0, annotations: [] };
-}
-
-function annotated(snapshot: CanvasSnapshot, annotations: Annotation[]): CanvasSnapshot {
-  return { ...snapshot, annotationsVersion: annotations.length, annotations };
 }
 
 /** The board as its mount runs it, with the element editor the mount keeps beside it. */
@@ -107,59 +100,6 @@ function render(...args: Parameters<typeof board>): string {
   return renderToStaticMarkup(board(...args));
 }
 
-test('with no drag of its own the board draws each frame at its acknowledged rect', () => {
-  // This is what a cancel restores to: the board holds no rect, so the
-  // snapshot's is the only one it can draw.
-  const markup = render(snapshotOf(frame('dsg_hey', ACKNOWLEDGED)));
-
-  assert.match(markup, /left:100px/);
-  assert.match(markup, /top:50px/);
-  assert.match(markup, /width:400px/);
-  assert.match(markup, /height:300px/);
-  // Spec §4: Select's transparent input overlay is installed by default.
-  assert.match(markup, /data-canvas-input-overlay/);
-});
-
-test('the frames share one tab stop: the selection, else the first frame a reader meets', () => {
-  const lower = { ...ACKNOWLEDGED, y: 600 };
-  const frames = snapshotOf(frame('a', lower), frame('b', ACKNOWLEDGED));
-  const stops = (markup: string) =>
-    (markup.match(/data-frame-header[^>]*/g) ?? []).map((header) => ({
-      stop: header.includes('tabindex="0"'),
-      pressed: header.includes('aria-pressed="true"'),
-    }));
-
-  // b sits above a, so with nothing selected it is read first and holds the stop.
-  assert.deepEqual(stops(render(frames)), [
-    { stop: false, pressed: false },
-    { stop: true, pressed: false },
-  ]);
-  assert.deepEqual(
-    stops(render(frames, { mode: 'select', selectedFrameIds: ['a'], interactedFrameId: null })),
-    [
-      { stop: true, pressed: true },
-      { stop: false, pressed: false },
-    ],
-  );
-  // One polite region speaks for the whole board.
-  assert.equal(render(frames).match(/role="status"/g)?.length, 1);
-});
-
-test('Select installs the transparent input overlay and Interact removes it', () => {
-  // Spec §4: the overlay is what gives the board pointer ownership over a
-  // guest, so Interact cannot leave it in place.
-  const selecting = render(snapshotOf(frame('dsg_hey', ACKNOWLEDGED)));
-  const interacting = render(snapshotOf(frame('dsg_hey', ACKNOWLEDGED)), {
-    mode: 'interact',
-    selectedFrameIds: ['dsg_hey'],
-    interactedFrameId: 'dsg_hey',
-  });
-
-  assert.match(selecting, /data-canvas-input-overlay/);
-  assert.equal(interacting.includes('data-canvas-input-overlay'), false);
-  assert.match(interacting, /data-board-mode="interact"/);
-});
-
 test('the board opens at 100% with Fit live only when there is something to fit', () => {
   const empty = render(snapshotOf());
   const filled = render(snapshotOf(frame('dsg_hey', ACKNOWLEDGED)));
@@ -167,26 +107,7 @@ test('the board opens at 100% with Fit live only when there is something to fit'
   assert.match(empty, /100%/);
   assert.match(empty, /aria-label="Fit"[^>]*disabled=""/);
   assert.match(filled, /aria-label="Fit"/);
-  assert.equal(filled.includes('disabled=""'), false);
-});
-
-test('align and distribute appear only when a selection gives them work', () => {
-  const alone = render(snapshotOf(frame('a', ACKNOWLEDGED), frame('b', ACKNOWLEDGED)), {
-    mode: 'select',
-    selectedFrameIds: ['a'],
-    interactedFrameId: null,
-  });
-  const pair = render(snapshotOf(frame('a', ACKNOWLEDGED), frame('b', ACKNOWLEDGED)), {
-    mode: 'select',
-    selectedFrameIds: ['a', 'b'],
-    interactedFrameId: null,
-  });
-
-  assert.equal(alone.includes('Align left edges'), false);
-  assert.match(pair, /Align left edges/);
-  // Two frames have no space between them to spread, so distribute is offered
-  // but not usable yet.
-  assert.match(pair, /aria-label="Space evenly across" disabled=""/);
+  assert.equal(/aria-label="Fit"[^>]*disabled/.test(filled), false);
 });
 
 test('a frame with no live preview says only what is true of it', () => {
@@ -285,39 +206,6 @@ test('a selected frame offers Tag in chat only on its chat’s own canvas, and s
   assert.match(tagged, /aria-pressed="true" aria-label="Untag Design a from the chat"/);
   // The label keeps saying so once the frame is no longer selected.
   assert.match(tagged, /data-tagged="true" class="canvas-frame-tag"/);
-});
-
-test('saved marks draw in their theme colour, and an agent’s carry its glyph', () => {
-  const stamp = { createdAt: 1, updatedAt: 1 };
-  const markup = render(
-    annotated(snapshotOf(frame('a', ACKNOWLEDGED)), [
-      {
-        id: 'n1',
-        color: 'yellow',
-        kind: 'note',
-        rect: ACKNOWLEDGED,
-        text: 'Tighten this',
-        author: { kind: 'user' },
-        ...stamp,
-      },
-      {
-        id: 'r1',
-        color: 'red',
-        kind: 'rect',
-        rect: ACKNOWLEDGED,
-        author: { kind: 'agent', chatId: 'chat_1' },
-        ...stamp,
-      },
-    ]),
-  );
-
-  assert.match(markup, /background:var\(--annotation-yellow-fill\)[^>]*>Tighten this/);
-  assert.match(markup, /stroke="var\(--annotation-red\)"/);
-  assert.equal(markup.match(/<title>Drawn by the agent<\/title>/g)?.length, 1);
-  // The rail names its drawing tools; colours wait for a tool or a mark.
-  for (const tool of ['Draw', 'Shapes', 'Text', 'Note'])
-    assert.match(markup, new RegExp(`aria-label="${tool}"`));
-  assert.equal(markup.includes('aria-label="Colour"'), false);
 });
 
 test('a built frame that strays from its kit says so on its label; a strict failure names the rule', () => {
