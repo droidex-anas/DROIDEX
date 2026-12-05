@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { JsonRender, splitJsonRender, hasJsonRender } from './JsonRender';
+import { JsonRender } from './JsonRender';
+import { splitJsonRender, hasJsonRender } from './jsonRenderSegments';
 import { resolveColor, statusColor } from './jsonRenderValues';
 
 test('closed json-render blocks interleave with prose; an unclosed one and a bare mention do not', () => {

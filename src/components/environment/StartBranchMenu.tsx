@@ -1,9 +1,8 @@
-import { useMemo, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronLeft, Plus, Search, Spinner } from '@droidex/icons';
 import { GitBranchIcon } from './GithubIcons';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
-import { Popover } from '../ui/Popover';
 import { Menu } from '../ui/Menu';
 import { checkoutGitBranch, createGitBranch, stripRemotePrefix } from '../../lib/git';
 import type { ChatExecutionMode } from '../../lib/chatWorkspace';
@@ -11,6 +10,7 @@ import { searchItems } from '../../lib/searchMatch';
 import { useGitFetchOnOpen } from '../../hooks/useGitFetchOnOpen';
 import { useBusyAction } from '../../hooks/useBusyAction';
 import { toast } from '../../lib/toast';
+import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
 
 // The pointer is the highlight in these popover lists: elevated on light,
@@ -18,9 +18,7 @@ import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs
 const ITEM_HOVER = 'hover:bg-elevated dark:hover:bg-active';
 
 export function StartBranchMenu({
-  open,
   onClose,
-  anchorRef,
   cwd,
   env,
   branches,
@@ -30,10 +28,9 @@ export function StartBranchMenu({
   executionMode,
   onStartIn,
   onRefresh,
+  onPopoverLabelChange,
 }: {
-  open: boolean;
   onClose: () => void;
-  anchorRef: RefObject<HTMLButtonElement | null>;
   cwd: string;
   env: GitEnvironment | null;
   branches: GitBranchList | null;
@@ -43,13 +40,25 @@ export function StartBranchMenu({
   executionMode: ChatExecutionMode;
   onStartIn: (path: string, branch?: string, executionMode?: ChatExecutionMode) => void;
   onRefresh: () => void;
+  onPopoverLabelChange: (label: string) => void;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The eager popover owns focus while this lazy body loads. Only steal it
+  // from the panel itself; focus anywhere else is already the user's choice.
+  useEffect(() => {
+    const panel = rootRef.current?.closest('[role="dialog"]');
+    if (!(panel instanceof HTMLElement) || document.activeElement !== panel) return;
+    const first = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
+      (element) => element.tabIndex >= 0,
+    );
+    first?.focus({ preventScroll: true });
+  }, []);
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<{ branch: string; remote: boolean } | null>(null);
   const [creatingNew, setCreatingNew] = useState(false);
   const [newName, setNewName] = useState('');
   const { busy, run } = useBusyAction();
-  const fetching = useGitFetchOnOpen(open, cwd, onRefresh, env?.repoRoot ?? undefined);
+  const fetching = useGitFetchOnOpen(true, cwd, onRefresh, env?.repoRoot ?? undefined);
 
   const repoRoot = worktrees.find((worktree) => worktree.isMain)?.path ?? env?.repoRoot ?? cwd;
   const current = env?.branch ?? null;
@@ -190,6 +199,9 @@ export function StartBranchMenu({
   let popoverLabel = 'Choose local branch';
   if (createsWorktree) popoverLabel = 'Choose worktree base';
   if (pending) popoverLabel = `Checkout ${pending.branch}`;
+  useEffect(() => {
+    onPopoverLabelChange(popoverLabel);
+  }, [onPopoverLabelChange, popoverLabel]);
   let selectedDescription = 'No uncommitted changes';
   if (createsWorktree) selectedDescription = 'Selected base';
   else if (uncommittedFiles > 0) {
@@ -197,14 +209,7 @@ export function StartBranchMenu({
   }
 
   return (
-    <Popover
-      open={open}
-      onClose={close}
-      anchorRef={anchorRef}
-      label={popoverLabel}
-      placement="bottom-start"
-      width={320}
-    >
+    <div ref={rootRef}>
       {pending ? (
         <div className="p-2.5">
           <Button
@@ -359,6 +364,6 @@ export function StartBranchMenu({
           )}
         </>
       )}
-    </Popover>
+    </div>
   );
 }

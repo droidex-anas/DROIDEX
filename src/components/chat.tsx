@@ -5,7 +5,7 @@ import { isThreadSpawnCall, spawnedThread } from '../features/projects/threadToo
 import { threadBrief, threadReports } from '../features/projects/threadNotices';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
-import { copyTextForMessage } from '../features/transcript-reach/transcriptCopy';
+import { copyTextForMessage } from '../features/transcript-reach/transcriptMessageCopy';
 import { useStreamingActivity } from '../hooks/streamingText';
 import {
   childSessionTargetFromEvent,
