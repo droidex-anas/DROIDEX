@@ -153,6 +153,16 @@ test('cached root metrics invalidate on pointerdown, window resize, and ResizeOb
   FakeResizeObserver.trigger(root);
   assert.deepEqual(boardPoint(root, { x: 160, y: 80 }), { x: 10, y: 10 });
   assert.equal(reads(), 4);
+
+  moveTo({ left: 180, top: 70, width: 500, height: 400 });
+  fakeWindow.dispatchEvent(new Event('pointerdown'));
+  assert.deepEqual(boardPoint(root, { x: 200, y: 80 }), { x: 20, y: 10 });
+  assert.equal(reads(), 5);
+
+  moveTo({ left: 220, top: 90, width: 500, height: 400 });
+  root.dispatchEvent(new Event('pointerenter'));
+  assert.deepEqual(boardPoint(root, { x: 250, y: 120 }), { x: 30, y: 30 });
+  assert.equal(reads(), 6);
 });
 
 test('input overlay roots bypass metric caching so moved overlays never read stale origins', () => {

@@ -28,6 +28,7 @@ export async function hostKitFonts(css: string): Promise<string> {
   const matches = [...css.matchAll(FONT_URL)];
   if (matches.length === 0) return css;
   const directory = join(droidexUserDataDir(), 'canvas-fonts');
+  let directoryValid = await isValidFontDirectory(directory);
   const replacements = new Map<string, string>();
   for (const [reference, , encoded] of matches) {
     let fontId = fontIdByEncoded.get(encoded);
@@ -41,11 +42,16 @@ export async function hostKitFonts(css: string): Promise<string> {
     }
     const cacheKey = `${directory}\0${fontId}`;
     const expected = verifiedFonts.get(cacheKey);
-    if (!expected || !(await isVerifiedOnDisk(join(directory, fontId), expected))) {
+    if (
+      !directoryValid ||
+      !expected ||
+      !(await isVerifiedOnDisk(join(directory, fontId), expected))
+    ) {
       verifiedFonts.delete(cacheKey);
       bytes ??= woff2Bytes(encoded);
       if (!bytes) throw new Error('Kit font is not a valid WOFF2 file of at most 1 MiB.');
       const stat = await saveFont(directory, fontId, bytes);
+      directoryValid = true;
       if (verifiedFonts.size >= MAX_CACHED_FONTS) verifiedFonts.clear();
       verifiedFonts.set(cacheKey, stat);
     }
@@ -71,6 +77,19 @@ function woff2Bytes(encoded: string): Buffer | null {
 function isBase64(encoded: string): boolean {
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) return false;
   return encoded.endsWith('=') ? encoded.length % 4 === 0 : encoded.length % 4 !== 1;
+}
+
+async function isValidFontDirectory(directory: string): Promise<boolean> {
+  try {
+    const info = await lstat(directory);
+    if (!info.isDirectory() || info.isSymbolicLink()) {
+      throw new Error('The Canvas font store is not a directory.');
+    }
+    return true;
+  } catch (error) {
+    if (isCode(error, 'ENOENT')) return false;
+    throw error;
+  }
 }
 
 async function isVerifiedOnDisk(target: string, expected: VerifiedFontStat): Promise<boolean> {

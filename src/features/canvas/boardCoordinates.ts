@@ -31,6 +31,7 @@ function ensureBrowserObservers(): ResizeObserver | null {
     listenersAttached = true;
     window.addEventListener('resize', invalidateLayout, { passive: true });
     window.addEventListener('scroll', invalidateLayout, { capture: true, passive: true });
+    window.addEventListener('pointerdown', invalidateLayout, { capture: true, passive: true });
   }
   resizeObserver ??= new ResizeObserver((entries) => {
     for (const entry of entries) {
@@ -67,14 +68,12 @@ function rootMetrics(root: HTMLElement): RootMetrics {
     entry = { metrics, layoutVersion, expiresAt: now + METRICS_TTL_MS };
     cachedRoots.set(root, entry);
     observer.observe(root);
-    // A new press re-reads once so any layout shift before a gesture is never stale.
-    root.addEventListener(
-      'pointerdown',
-      () => {
-        if (entry) entry.metrics = null;
-      },
-      { capture: true, passive: true },
-    );
+    // A press or re-entry re-reads once so a layout shift before a gesture is never stale.
+    const invalidateEntry = () => {
+      if (entry) entry.metrics = null;
+    };
+    root.addEventListener('pointerdown', invalidateEntry, { capture: true, passive: true });
+    root.addEventListener('pointerenter', invalidateEntry, { passive: true });
   } else {
     entry.metrics = metrics;
     entry.layoutVersion = layoutVersion;
