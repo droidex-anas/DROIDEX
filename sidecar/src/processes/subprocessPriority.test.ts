@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, getPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { tolerantCommandRunner } from './processTree.js';
 import { applyBackgroundPriority, backgroundInvocation } from './subprocessPriority.js';
 
 const BELOW_NORMAL = osConstants.priority.PRIORITY_BELOW_NORMAL;
@@ -24,8 +25,8 @@ function makeExecutable(dir: string, name: string, body = '#!/bin/sh\nexit 0\n')
   return filePath;
 }
 
-function readMachPriority(pid: number): number {
-  const out = execFileSync('ps', ['-o', 'pri=', '-p', String(pid)], { encoding: 'utf8' });
+async function readMachPriority(pid: number): Promise<number> {
+  const out = await tolerantCommandRunner('ps', ['-o', 'pri=', '-p', String(pid)]);
   return Number(out.trim());
 }
 
@@ -33,6 +34,9 @@ test('backgroundInvocation wraps runnable targets with macOS taskpolicy utility 
   const dir = makeTempDir(t, 'subprocess-prio-');
   const fakeTaskpolicy = makeExecutable(dir, 'taskpolicy');
   const target = makeExecutable(dir, 'agent-cli');
+  const relBin = join(dir, 'relbin');
+  mkdirSync(relBin);
+  makeExecutable(relBin, 'rel-cli');
 
   assert.deepEqual(
     backgroundInvocation(target, ['--flag', 'value'], {
@@ -69,6 +73,48 @@ test('backgroundInvocation wraps runnable targets with macOS taskpolicy utility 
     },
   );
 
+  // Relative and empty PATH entries resolve against cwd, matching POSIX execvp.
+  assert.deepEqual(
+    backgroundInvocation('rel-cli', ['run'], {
+      cwd: dir,
+      env: { PATH: 'relbin' },
+      platform: 'darwin',
+      taskpolicyPath: fakeTaskpolicy,
+    }),
+    {
+      command: fakeTaskpolicy,
+      args: ['-c', 'utility', '--', 'rel-cli', 'run'],
+    },
+  );
+
+  assert.deepEqual(
+    backgroundInvocation('agent-cli', ['run'], {
+      cwd: dir,
+      env: { PATH: ':/usr/bin' },
+      platform: 'darwin',
+      taskpolicyPath: fakeTaskpolicy,
+    }),
+    {
+      command: fakeTaskpolicy,
+      args: ['-c', 'utility', '--', 'agent-cli', 'run'],
+    },
+  );
+
+  // Explicit env without PATH falls back to macOS default search path (/usr/bin:/bin).
+  if (process.platform !== 'win32') {
+    assert.deepEqual(
+      backgroundInvocation('sh', ['-c', 'exit 0'], {
+        env: {},
+        platform: 'darwin',
+        taskpolicyPath: fakeTaskpolicy,
+      }),
+      {
+        command: fakeTaskpolicy,
+        args: ['-c', 'utility', '--', 'sh', '-c', 'exit 0'],
+      },
+    );
+  }
+
   // Never double-wrap taskpolicy itself.
   assert.deepEqual(
     backgroundInvocation(fakeTaskpolicy, ['-c', 'utility', '--', target], {
@@ -86,6 +132,8 @@ test('backgroundInvocation leaves non-macOS, missing, or unexecutable targets un
   const dir = makeTempDir(t, 'subprocess-prio-unwrapped-');
   const fakeTaskpolicy = makeExecutable(dir, 'taskpolicy');
   const target = makeExecutable(dir, 'agent-cli');
+  const badShebang = makeExecutable(dir, 'bad-shebang', '#!/nonexistent/interp/xyz\nexit 0\n');
+  const relativeShebang = makeExecutable(dir, 'rel-shebang', '#!./agent-cli\nexit 0\n');
   const nonExecutable = join(dir, 'not-runnable');
   writeFileSync(nonExecutable, 'plain text');
   chmodSync(nonExecutable, 0o644);
@@ -129,8 +177,26 @@ test('backgroundInvocation leaves non-macOS, missing, or unexecutable targets un
       options: { platform: 'darwin', env: { PATH: subDir }, taskpolicyPath: fakeTaskpolicy },
     },
     {
+      label: 'explicitly empty PATH disables search',
+      command: 'sh',
+      args: ['run'],
+      options: { platform: 'darwin', env: { PATH: '' }, taskpolicyPath: fakeTaskpolicy },
+    },
+    {
       label: 'non-executable file',
       command: nonExecutable,
+      args: ['run'],
+      options: { platform: 'darwin', taskpolicyPath: fakeTaskpolicy },
+    },
+    {
+      label: 'script with missing shebang interpreter',
+      command: badShebang,
+      args: ['run'],
+      options: { platform: 'darwin', taskpolicyPath: fakeTaskpolicy },
+    },
+    {
+      label: 'script with relative shebang interpreter',
+      command: relativeShebang,
       args: ['run'],
       options: { platform: 'darwin', taskpolicyPath: fakeTaskpolicy },
     },
@@ -231,7 +297,7 @@ test('spawned child and grandchild inherit lowered OS priority and preserve exit
   assert.equal(report.grandchild.nice, expectedNice);
 
   if (process.platform === 'darwin') {
-    const parentPri = readMachPriority(process.pid);
+    const parentPri = await readMachPriority(process.pid);
     const expectedMaxPri = Math.min(parentPri, 20);
     assert.ok(
       report.pri !== null && report.pri <= expectedMaxPri,

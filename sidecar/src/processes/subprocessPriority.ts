@@ -1,10 +1,19 @@
 import type { ChildProcess } from 'node:child_process';
-import { accessSync, constants as fsConstants, statSync } from 'node:fs';
+import {
+  accessSync,
+  closeSync,
+  constants as fsConstants,
+  openSync,
+  readSync,
+  statSync,
+} from 'node:fs';
 import { constants as osConstants, setPriority } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { delimiter, resolve } from 'node:path';
 
 const TASKPOLICY_PATH = '/usr/sbin/taskpolicy';
+const DARWIN_DEFAULT_PATH = '/usr/bin:/bin';
 const BACKGROUND_PRIORITY = osConstants.priority.PRIORITY_BELOW_NORMAL;
+const SHEBANG_PROBE_BYTES = 256;
 
 let defaultTaskpolicyRunnable: boolean | undefined;
 
@@ -38,7 +47,7 @@ export function backgroundInvocation(
   const taskpolicy = options.taskpolicyPath ?? TASKPOLICY_PATH;
   if (command === taskpolicy || !hasRunnableTaskpolicy(taskpolicy)) return { command, args };
   // Leave missing or unexecutable targets unwrapped so spawn() surfaces the
-  // native ENOENT/EACCES error instead of taskpolicy exiting with code 66.
+  // native ENOENT/EACCES/ENOEXEC error instead of taskpolicy exiting with code 66.
   if (!isRunnableCommand(command, options.cwd, options.env)) return { command, args };
 
   return {
@@ -77,24 +86,57 @@ function isRunnableCommand(
   env: NodeJS.ProcessEnv | undefined,
 ): boolean {
   if (!command.trim()) return false;
+  const baseDir = cwd ?? process.cwd();
   if (command.includes('/')) {
-    return isRunnableFile(cwd ? resolve(cwd, command) : command);
+    return isRunnableFile(resolve(baseDir, command));
   }
-  const pathEnv = env ? env.PATH : process.env.PATH;
+  const rawPath = env ? env.PATH : process.env.PATH;
+  // Mirror POSIX/macOS posix_spawn: an omitted PATH falls back to _PATH_DEFPATH,
+  // while an explicitly empty PATH disables search.
+  const pathEnv = rawPath ?? DARWIN_DEFAULT_PATH;
   if (!pathEnv) return false;
   for (const dir of pathEnv.split(delimiter)) {
-    if (!dir) continue;
-    if (isRunnableFile(join(dir, command))) return true;
+    if (isRunnableFile(resolve(baseDir, dir || '.', command))) return true;
   }
   return false;
 }
 
 function isRunnableFile(filePath: string): boolean {
+  if (!isExecutableFile(filePath)) return false;
+  return hasRunnableShebang(filePath);
+}
+
+function isExecutableFile(filePath: string): boolean {
   try {
     if (!statSync(filePath).isFile()) return false;
     accessSync(filePath, fsConstants.X_OK);
     return true;
   } catch {
     return false;
+  }
+}
+
+function hasRunnableShebang(filePath: string): boolean {
+  let fd: number | undefined;
+  try {
+    fd = openSync(filePath, 'r');
+    const buf = Buffer.allocUnsafe(SHEBANG_PROBE_BYTES);
+    const bytesRead = readSync(fd, buf, 0, buf.length, 0);
+    if (bytesRead < 2 || buf[0] !== 0x23 || buf[1] !== 0x21) return true;
+    const header = buf.toString('utf8', 2, bytesRead);
+    const lineEnd = header.search(/[\r\n]/);
+    const line = (lineEnd >= 0 ? header.slice(0, lineEnd) : header).trimStart();
+    const interpreter = line.split(/[ \t]/, 1)[0] ?? '';
+    return interpreter.startsWith('/') && isExecutableFile(interpreter);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        // Ignore close failures on a probe handle.
+      }
+    }
   }
 }

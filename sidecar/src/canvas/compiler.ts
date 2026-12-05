@@ -173,12 +173,21 @@ export const COMPILER_UNAVAILABLE = 'The Canvas compiler is unavailable; restart
 export const RUNTIME_UNAVAILABLE =
   'The design compiler is not installed correctly. Reinstall DROIDEX.';
 
+export interface CompilerWorkerOptions {
+  background?: boolean;
+}
+
 export class CompilerWorker {
   private compiler: ChildProcess | null = null;
   private readonly pending = new Map<number, PendingRequest>();
   private retiring: Promise<void> | null = null;
   private termination: Promise<void> | null = null;
   private nextRequestId = 1;
+  private readonly background: boolean;
+
+  constructor(options: CompilerWorkerOptions = {}) {
+    this.background = options.background ?? false;
+  }
 
   /**
    * Compiles one revision. Rejects with `CompileFailedError` when the source is
@@ -318,7 +327,7 @@ export class CompilerWorker {
       serialization: 'advanced',
       env: compilerEnv(),
     });
-    applyBackgroundPriority(compiler);
+    if (this.background) applyBackgroundPriority(compiler);
     compiler.on('message', (message: unknown) => {
       const response = compilerResponse(message);
       // A forked process is a boundary. A reply that is not one of its own
