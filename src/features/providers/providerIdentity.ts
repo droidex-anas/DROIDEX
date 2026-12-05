@@ -160,11 +160,12 @@ export function providerModelSelection(
 ): string | undefined {
   if (modelId === undefined) return undefined;
   const status = statuses.find((entry) => entry.provider === provider);
-  // Droid's catalog arrives after boot, so an empty one is not yet a verdict on
-  // a pinned model. The other providers publish their models with their
-  // readiness, so once they have answered an empty catalog means the id is not
-  // theirs.
-  if (catalog.length === 0) return provider === 'droid' || !status ? modelId : undefined;
+  // Droid's catalog arrives after boot, so while Droid can run an empty one is
+  // not yet a verdict on a pinned model. The other providers publish their
+  // models with their readiness, so once they have answered an empty catalog
+  // means the id is not theirs.
+  if (catalog.length === 0)
+    return !status || (provider === 'droid' && status.readiness === 'ready') ? modelId : undefined;
   return catalog.some((model) => model.id === modelId) ? modelId : undefined;
 }
 

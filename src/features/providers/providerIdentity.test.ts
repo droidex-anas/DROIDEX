@@ -82,3 +82,15 @@ test('an unprobed provider keeps a saved model pin until its catalog is judged',
     undefined,
   );
 });
+
+test('a settled missing Droid drops a saved pin that unprobed or ready Droid keeps', () => {
+  const pin = 'factory/custom-model';
+  assert.equal(providerModelSelection('droid', pin, [], []), pin);
+
+  const status: ProviderStatus = { provider: 'droid', readiness: 'ready', models: [] };
+  assert.equal(providerModelSelection('droid', pin, [], [status]), pin);
+  assert.equal(
+    providerModelSelection('droid', pin, [], [{ ...status, readiness: 'missing' }]),
+    undefined,
+  );
+});

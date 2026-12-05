@@ -81,8 +81,8 @@ export class ProviderProbes {
     return this.latest.get(provider);
   }
 
-  // Startup discovery must not race the first chat. When it fires it runs the
-  // same truthful full probes as explicit refresh.
+  // Startup discovery must not race the first chat. When it fires it runs
+  // truthful full probes only for providers that have no answer yet, unlike explicit refresh.
   scheduleStartup(delayMs: number): void {
     if (this.closed || this.probes.size === 0) return;
     this.startupWork.schedule(delayMs, true);
