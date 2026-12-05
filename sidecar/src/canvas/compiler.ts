@@ -10,8 +10,9 @@
 // service it leaves behind is reparented and reaped by init.
 
 import { fork, type ChildProcess } from 'node:child_process';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { terminateCompilerProcess } from './canvasCompilerExit.js';
+
 import { ownedEsbuildBinary } from './canvasRuntime.js';
 import { canvasError, storageFailure } from './canvasError.js';
 import type { ModuleDeclarations } from './compilerModules.js';
@@ -444,12 +445,40 @@ function compilerEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+const SHUTDOWN_GRACE_MS = 2_000;
+
+/** IPC loss and kill delivery do not release ownership of a living compiler. */
+function terminateCompilerProcess(compiler: ChildProcess, requestId: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const grace = setTimeout(() => compiler.kill('SIGKILL'), SHUTDOWN_GRACE_MS);
+    grace.unref();
+    const onExit = (): void => {
+      clearTimeout(grace);
+      compiler.off('exit', onExit);
+      compiler.off('close', onClose);
+      resolve();
+    };
+    const onClose = (): void => {
+      // A failed fork has no PID and emits close without ever emitting exit.
+      if (compiler.pid === undefined) onExit();
+    };
+    compiler.once('exit', onExit);
+    compiler.once('close', onClose);
+    if (compiler.connected)
+      compiler.send({ type: 'shutdown', requestId } satisfies CompilerRequest, () => {
+        // A broken IPC channel still reaches the grace-kill and physical-exit boundary.
+      });
+  });
+}
+
 // The loader registers tsx and imports the TypeScript entry in development; the
-// built sidecar forks the bundled entry beside it, as `HistoryWorkerClient`
-// resolves its own worker.
+// built sidecar forks the bundled worker at `dist/compilerWorker.mjs` even when
+// esbuild code-splitting places this module inside `dist/chunks/`.
 function compilerEntryPath(): string {
-  const name = import.meta.url.endsWith('.ts')
-    ? './compilerWorkerLoader.mjs'
-    : './compilerWorker.mjs';
-  return fileURLToPath(new URL(name, import.meta.url));
+  if (import.meta.url.endsWith('.ts')) {
+    return fileURLToPath(new URL('./compilerWorkerLoader.mjs', import.meta.url));
+  }
+  const moduleDir = dirname(fileURLToPath(import.meta.url));
+  const distDir = basename(moduleDir) === 'chunks' ? dirname(moduleDir) : moduleDir;
+  return join(distDir, 'compilerWorker.mjs');
 }
