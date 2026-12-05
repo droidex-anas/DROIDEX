@@ -315,6 +315,60 @@ test('a theme set before xterm loads is applied when it is constructed', async (
   await releaseTerminalInstance('tab-theme');
 });
 
+test('font size set before and after xterm loads applies and refits open terminals', async () => {
+  fakeDom();
+  const loaded = createDeferred<void>();
+  let fits = 0;
+  const resized: Array<{ id: string; cols: number; rows: number }> = [];
+  const d = deps({
+    loadXterm: async () => {
+      await loaded.promise;
+      return {
+        Terminal: function (options: Record<string, unknown>) {
+          d.terminal.options = { ...options };
+          return d.terminal;
+        } as never,
+        FitAddon: function () {
+          return {
+            fit() {
+              fits += 1;
+              // Simulate a narrower grid when the font grows.
+              d.terminal.cols = Number(d.terminal.options.fontSize) >= 15 ? 60 : 80;
+            },
+          };
+        } as never,
+      };
+    },
+    resize: async (id, cols, rows) => {
+      resized.push({ id, cols, rows });
+    },
+  });
+  const instance = acquireTerminalInstance('tab-font', { appSessionId: 's1', cwd: '/w' }, d.base);
+  instance.setFontSize(14);
+  loaded.resolve();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(d.terminal.options.fontSize, 14);
+
+  const host = {
+    appendChild: (el: { isConnected: boolean }) => {
+      el.isConnected = true;
+    },
+  };
+  instance.attach(host as unknown as HTMLElement);
+  const fitsAfterAttach = fits;
+
+  instance.setFontSize(15);
+  assert.equal(d.terminal.options.fontSize, 15);
+  assert.ok(fits > fitsAfterAttach);
+  assert.equal(resized.at(-1)?.cols, 60);
+
+  // Calling with the same font size is a no-op.
+  const fitsBeforeNoop = fits;
+  instance.setFontSize(15);
+  assert.equal(fits, fitsBeforeNoop);
+  await releaseTerminalInstance('tab-font');
+});
+
 test('failed initialization and restart report errors and remain retryable', async () => {
   fakeDom();
   let loads = 0;

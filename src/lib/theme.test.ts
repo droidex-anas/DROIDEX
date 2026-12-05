@@ -17,6 +17,7 @@ import {
   normalizeCodeFontSize,
   normalizeUiFontSize,
   parseCustomThemes,
+  terminalFontSize,
   parseThemePresetImport,
   removeCustomTheme,
   resolveVariant,
@@ -579,5 +580,11 @@ describe('UI font scaling helpers', () => {
     );
     // Changing UI font size alone never changes code-sm.
     assert.equal(t12['--font-size-code-sm'], t18['--font-size-code-sm']);
+    // Persisted fractional code sizes still produce integer code-sm < code.
+    assert.equal(deriveUiScaleTokens(14, 10.4)['--font-size-code-sm'], '9px');
+    // Terminal font size scales cleanly from 12px at the 14px UI baseline.
+    assert.equal(terminalFontSize(12), 10);
+    assert.equal(terminalFontSize(14), 12);
+    assert.equal(terminalFontSize(18), 15);
   });
 });

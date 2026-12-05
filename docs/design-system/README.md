@@ -62,7 +62,7 @@ Muted and status text are tuned in code against `active`, the surface they read 
 
 ## Type
 
-The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundled JetBrains Mono (`mono`), and the wordmark uses bundled Silkscreen (`pixel`, falling back to JetBrains Mono). Users can switch the UI face (Inter, SF Pro, Geist, Helvetica, Georgia, Mono) and the size in Appearance; the base is 14px, and typography, line heights, icons, and control heights scale from it in crisp integer steps.
+The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundled JetBrains Mono (`mono`), and the wordmark uses bundled Silkscreen (`pixel`, falling back to JetBrains Mono). Users can switch the UI face (Inter, SF Pro, Geist, Helvetica, Georgia, Mono) and UI size in Appearance; the UI base is 14px, and UI typography, line heights, icons, and control heights scale from it in crisp integer steps. Code uses a separate code-size setting, with `code-sm` tracking it.
 
 - Messages and markdown paragraphs: `prose` (14/22).
 - Rows, menu items and most labels: `body` (13/18). Button labels, row titles and selected items: `body-strong`.

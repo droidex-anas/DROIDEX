@@ -505,6 +505,7 @@ export default function PromptInput({
   const [sendHintOpen, setSendHintOpen] = useState(false);
   const [turnStarting, setTurnStarting] = useState(false);
   const editorRef = useRef<ComposerHandle>(null);
+  const editorCardRef = useRef<HTMLDivElement>(null);
   // Flips once the lazy editor mounts, so a caret queued for it is applied.
   const [editorReady, setEditorReady] = useState(false);
   const submittingRef = useRef(false);
@@ -1978,6 +1979,7 @@ export default function PromptInput({
       >
         <ComposerMenu
           open={menuOpen}
+          anchorRef={editorCardRef}
           entries={menu.entries}
           activeKey={activeKey}
           stagedKeys={stagedRowKeys}
@@ -2071,6 +2073,7 @@ export default function PromptInput({
             the draft stays mounted behind it. While it is asked the slot reads
             as a docked surface rather than a typeable field. */}
         <div
+          ref={editorCardRef}
           className={`relative z-10 rounded-xl ${
             questionCoversField
               ? 'bg-surface shadow-sm'

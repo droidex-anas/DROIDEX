@@ -382,6 +382,16 @@ export const UI_FONT_SIZE_MAX_PX = 18;
 export const CODE_FONT_SIZE_BASE_PX = 12;
 export const CODE_FONT_SIZE_MIN_PX = 10;
 export const CODE_FONT_SIZE_MAX_PX = 16;
+export const TERMINAL_FONT_SIZE_BASE_PX = 12;
+
+export function terminalFontSize(uiFontSize: number): number {
+  return Math.max(
+    10,
+    Math.round(
+      TERMINAL_FONT_SIZE_BASE_PX * (normalizeUiFontSize(uiFontSize) / UI_FONT_SIZE_BASE_PX),
+    ),
+  );
+}
 
 function normalizeFontSize(value: unknown, base: number, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
@@ -476,7 +486,10 @@ export function deriveUiScaleTokens(
 
   // code-sm tracks codeFontSize (11/16 at 12px) so gutter/hunk mono text stays
   // proportional to code blocks rather than flipping order under UI scaling.
-  const codeSmSize = Math.max(9, Math.min(normalizedCode - 1, Math.round(11 * codeScale)));
+  const codeSmSize = Math.max(
+    9,
+    Math.min(Math.floor(normalizedCode) - 1, Math.round(11 * codeScale)),
+  );
   const codeSmLine = roundEven(16 * codeScale, minLineHeight(codeSmSize));
   tokens['--font-size-code-sm'] = `${String(codeSmSize)}px`;
   tokens['--line-height-code-sm'] = `${String(codeSmLine)}px`;

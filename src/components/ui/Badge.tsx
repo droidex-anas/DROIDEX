@@ -80,7 +80,9 @@ export function CountBadge({
     <span
       ref={ref}
       {...rest}
-      style={size === 'sm' ? { minWidth: 'var(--line-height-caption)', ...style } : style}
+      style={
+        size === 'sm' ? { minWidth: 'max(1rem, var(--line-height-caption))', ...style } : style
+      }
       className={cn(
         'inline-flex shrink-0 select-none items-center justify-center rounded-full text-caption font-medium tabular-nums',
         COUNT_SIZE[size],
