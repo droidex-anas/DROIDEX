@@ -125,6 +125,12 @@ const invokeContract = [
     { name: 'notes.pdf', dataUrl: 'data:application/pdf;base64,Zg==' },
   ],
   [
+    'restoreAttachments',
+    [['/tmp/chat-attachments/objects/' + 'a'.repeat(64) + '.png']],
+    'restore-attachments',
+    { paths: ['/tmp/chat-attachments/objects/' + 'a'.repeat(64) + '.png'] },
+  ],
+  [
     'canvasImageSave',
     ['capture-1', 'design', new Uint8Array([1, 2, 3])],
     'canvas-image-save',

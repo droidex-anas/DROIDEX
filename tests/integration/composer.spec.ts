@@ -272,6 +272,76 @@ async function startComposerTurn(page: Page, provider: 'droid' | 'claude' = 'dro
   return { composer, submissions, commands, finishFirstTurn };
 }
 
+test('composer drafts stay with their chats across switching and reload', async ({ page }) => {
+  const sessions = [
+    sessionSummary('draft-chat-a', { title: 'Draft chat A', cwd: '/repo' }),
+    sessionSummary('draft-chat-b', { title: 'Draft chat B', cwd: '/repo' }),
+  ];
+  await page.addInitScript(() => {
+    window.localStorage.setItem('droid-workspaces', JSON.stringify(['/repo']));
+  });
+  await page.routeWebSocket(
+    (url) => url.searchParams.has('bridgeProtocol'),
+    (socket) => {
+      let sequence = 0;
+      const emit = (event: ServerEvent) => {
+        sequence += 1;
+        socket.send(
+          JSON.stringify({
+            type: 'events.batch',
+            generation: 'composer-draft-test',
+            firstSeq: sequence,
+            lastSeq: sequence,
+            events: [{ seq: sequence, event }],
+          }),
+        );
+      };
+      socket.onMessage((message) => {
+        if (typeof message !== 'string') return;
+        const command = JSON.parse(message) as ClientCommand;
+        if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
+        if (command.type === 'sessions.list') {
+          emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
+        }
+        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
+      });
+    },
+  );
+  await page.goto(appUrl);
+
+  const rowA = page.locator('[data-testid="session-row"][data-app-session-id="draft-chat-a"]');
+  const rowB = page.locator('[data-testid="session-row"][data-app-session-id="draft-chat-b"]');
+  const composer = composerOf(page);
+  const visualizeChip = page.getByRole('button', { name: 'Remove Visualize' });
+  await expect(rowA).toBeVisible();
+  await expect(rowB).toBeVisible();
+
+  await rowA.click();
+  await composer.fill('alpha draft');
+  await page.getByTitle('Add files or a plugin').click();
+  await page.getByRole('menu').getByText('Visualize', { exact: true }).click();
+  await expect(visualizeChip).toBeVisible();
+
+  await rowB.click();
+  await expect(composer).not.toContainText('alpha draft');
+  await expect(visualizeChip).toHaveCount(0);
+  await composer.fill('beta draft');
+
+  await rowA.click();
+  await expect(composer).toHaveText('alpha draft');
+  await expect(visualizeChip).toBeVisible();
+
+  await page.reload();
+  await expect(rowA).toBeVisible();
+  await rowA.click();
+  await expect(composer).toHaveText('alpha draft');
+  await expect(visualizeChip).toBeVisible();
+
+  await rowB.click();
+  await expect(composer).toHaveText('beta draft');
+  await expect(visualizeChip).toHaveCount(0);
+});
+
 test('/spec, /fast and /side stay app-owned and target the current chat', async ({ page }) => {
   const { composer, commands, finishFirstTurn } = await startComposerTurn(page, 'claude');
   finishFirstTurn();

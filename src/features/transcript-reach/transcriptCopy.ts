@@ -2,12 +2,9 @@ import type { FeedItem } from '../../components/chatFeed';
 import { browserPageOf } from '../../lib/browserTools';
 import type { FileChange } from '../../lib/diff';
 import { childSessionInfo } from '../../lib/childSessionEvents';
-import { parseTruncatedTail, stripAnsi, toolMeta } from '../../lib/tools';
+import { stripAnsi, toolMeta } from '../../lib/tools';
 import type { TranscriptEvent } from '@droidex/protocol';
-
-export function copyTextForMessage(text: string): string {
-  return parseTruncatedTail(text).body;
-}
+import { copyTextForMessage } from './transcriptMessageCopy';
 
 function copyTextForCommand(command: string, output?: string): string {
   const out = output ? stripAnsi(output).trimEnd() : '';

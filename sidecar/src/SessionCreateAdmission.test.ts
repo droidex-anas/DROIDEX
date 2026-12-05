@@ -29,7 +29,7 @@ test('voice and delegated turns wait for the captured Canvas create before leasi
             await binding.promise;
           },
         },
-        Promise.resolve(workspace),
+        () => Promise.resolve(workspace),
         (event) => h.events.push(event),
         admission,
       ),

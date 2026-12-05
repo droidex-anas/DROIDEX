@@ -4,10 +4,15 @@
 // only as external edits — seeds, history recall, formatting actions — and the
 // editor is the only writer while the user types.
 
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, placeholder as cmPlaceholder } from '@codemirror/view';
-import { liveMarkdown, linkHrefAt } from './liveMarkdown';
+import {
+  caretFollowsInsets,
+  composerInsetTargetsChanged,
+  linkHrefAt,
+  liveMarkdown,
+} from './liveMarkdown';
 import { diffEdit } from './composerEditorSync';
 import { noteComposerInteractive } from '../../lib/rendererPerf';
 
@@ -25,7 +30,10 @@ export interface ComposerHandle {
 interface ComposerEditorProps {
   value: string;
   placeholder: string;
-  // Width of the skill/plugin chips sharing the draft's first line.
+  // Owned horizontal padding: the field's lead and trail, plus the width of
+  // the skill/plugin chips sharing the draft's first line.
+  leadPx: number;
+  trailPx: number;
   indentPx: number;
   ariaLabel: string;
   onChange: (text: string) => void;
@@ -44,6 +52,8 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   {
     value,
     placeholder,
+    leadPx,
+    trailPx,
     indentPx,
     ariaLabel,
     onChange,
@@ -58,6 +68,8 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const placeholderCompartment = useRef(new Compartment());
+  const insetTargetsRef = useRef({ leadPx, trailPx, indentPx });
+  insetTargetsRef.current = { leadPx, trailPx, indentPx };
   // External syncs dispatch with this flag up so the update listener reports
   // them as value changes, not as user typing (which would reset history
   // recall mode in the composer).
@@ -74,6 +86,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
         doc: value,
         extensions: [
           liveMarkdown(),
+          caretFollowsInsets(insetTargetsRef.current),
           EditorView.lineWrapping,
           placeholderCompartment.current.of(cmPlaceholder(placeholder)),
           EditorView.contentAttributes.of({
@@ -144,10 +157,14 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   }, [value]);
 
   // Chips over the first line indent the whole draft block; the theme adds
-  // this to the content padding it owns.
-  useEffect(() => {
+  // this to the content padding it owns. The editor receives the same numbers
+  // so it can redraw the caret through the padding ease without measuring style.
+  useLayoutEffect(() => {
     hostRef.current?.style.setProperty('--composer-indent', `${String(indentPx)}px`);
-  }, [indentPx]);
+    viewRef.current?.dispatch({
+      effects: composerInsetTargetsChanged.of({ leadPx, trailPx, indentPx }),
+    });
+  }, [leadPx, trailPx, indentPx]);
 
   useImperativeHandle(
     ref,
@@ -175,7 +192,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
       linkAt: (x: number, y: number) => {
         const view = viewRef.current;
         const pos = view?.posAtCoords({ x, y });
-        return view && pos != null ? linkHrefAt(view, pos) : null;
+        return view && pos != null ? linkHrefAt(view.state, pos) : null;
       },
     }),
     [],

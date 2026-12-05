@@ -15,21 +15,59 @@ export type ProviderProbeMap = ReadonlyMap<ProviderKind, ProviderProbe>;
 // writing after the harness has removed it.
 export const NO_PROVIDER_PROBES: ProviderProbeMap = new Map();
 
-// Claude Code's and Codex's readiness each cost a CLI process to learn, so they
-// are probed on demand and remembered: provider status can then be emitted on
-// any event without spawning anything. One round of probes runs at a time. The
-// live round may predate what a refresh reports (an install, a sign-in), so a
-// refresh that arrives during it queues one more round, shared by every refresh
-// that arrives meanwhile. Each answer is announced as it lands, so one harness
-// never waits on another.
+// One bounded piece of startup work. `schedule` arms the timer; `request` marks
+// that the work is actually needed, so a timer can be owned at connect without
+// promising that its expensive callback will run.
+export class DeferredStartupWork {
+  private timer?: NodeJS.Timeout;
+  private requested = false;
+
+  constructor(private readonly work: () => void) {}
+
+  schedule(delayMs: number, requested = false): void {
+    this.cancel();
+    this.requested = requested;
+    const timer = setTimeout(() => {
+      if (this.timer !== timer) return;
+      this.timer = undefined;
+      if (this.requested) this.work();
+    }, delayMs);
+    timer.unref();
+    this.timer = timer;
+  }
+
+  request(): void {
+    this.requested = true;
+  }
+
+  get pending(): boolean {
+    return this.timer !== undefined;
+  }
+
+  cancel(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.requested = false;
+  }
+}
+
+// Harness readiness costs a CLI process to learn, so startup discovery waits
+// for the first chat to settle and remembers what it learns. A reconnect only
+// looks for providers that still have no answer; explicit refresh always asks
+// every provider again. One round runs at a time, a refresh during it queues
+// one fresh round, and each answer is announced as it lands.
 export class ProviderProbes {
   private readonly latest = new Map<ProviderKind, ProviderStatus>();
+  private readonly startupWork = new DeferredStartupWork(() => {
+    void this.requestRound(true);
+  });
   private inFlight?: Promise<void>;
   private queued?: Promise<void>;
   // The live round's controller, kept past its answers: a probe's catalog can
   // still be streaming from its process, and shutdown has to reach it.
   private abort?: AbortController;
   private generation = 0;
+  private closed = false;
 
   constructor(
     private readonly probes: ProviderProbeMap,
@@ -43,9 +81,27 @@ export class ProviderProbes {
     return this.latest.get(provider);
   }
 
+  // Startup discovery must not race the first chat. When it fires it runs
+  // truthful full probes only for providers that have no answer yet, unlike explicit refresh.
+  scheduleStartup(delayMs: number): void {
+    if (this.closed || this.probes.size === 0) return;
+    this.startupWork.schedule(delayMs, true);
+  }
+
+  // An explicit refresh supersedes passive startup scheduling.
   refresh(): Promise<void> {
+    this.startupWork.cancel();
+    return this.requestRound(false);
+  }
+
+  private requestRound(startup: boolean): Promise<void> {
+    if (this.closed) return Promise.resolve();
     if (this.queued) return this.queued;
-    if (!this.inFlight) return this.startRound();
+    if (!this.inFlight) return this.startRound(startup);
+    // A full round already running is stronger than passive discovery. An
+    // explicit refresh still earns one fresh round because the live answer may
+    // predate the install or sign-in that made the user ask again.
+    if (startup) return Promise.resolve();
     const queued = this.inFlight.then(() => {
       // Shutdown drops the queued round.
       if (this.queued !== queued) return;
@@ -56,7 +112,11 @@ export class ProviderProbes {
     return queued;
   }
 
-  private startRound(): Promise<void> {
+  private startRound(startup = false): Promise<void> {
+    const probes = [...this.probes].flatMap(([provider, probe]) =>
+      startup && this.latest.has(provider) ? [] : [[provider, probe] as const],
+    );
+    if (probes.length === 0) return Promise.resolve();
     // A new round supersedes whatever the last one is still streaming.
     this.abort?.abort();
     const abort = new AbortController();
@@ -65,7 +125,7 @@ export class ProviderProbes {
     // Settled, not all: a provider whose probe rejects must not end the round
     // for its siblings or clear `inFlight` while they are still running.
     const round = Promise.allSettled(
-      [...this.probes].map(async ([provider, probe]) => {
+      probes.map(async ([provider, probe]) => {
         let status: ProviderStatus | undefined;
         let items: SkillInfo[] | undefined;
         let models: ModelInfo[] | undefined;
@@ -87,6 +147,7 @@ export class ProviderProbes {
           this.onStatus(provider);
         };
         const answered = await probe(abort.signal, publishItems, publishModels);
+        if (generation !== this.generation) return;
         status = {
           ...answered,
           ...(items ? { items } : {}),
@@ -105,8 +166,11 @@ export class ProviderProbes {
   }
 
   // Shutdown: a probe still waiting on a CLI, or still streaming its catalog,
-  // must not hold the process open.
+  // must not hold the process open or publish after cancellation.
   cancel(): void {
+    this.closed = true;
+    this.startupWork.cancel();
+    this.generation += 1;
     this.abort?.abort();
     this.abort = undefined;
     this.queued = undefined;

@@ -1,20 +1,53 @@
-import { useRef, useState } from 'react';
+import { lazy, useRef, useState } from 'react';
 import { Check, FolderGit, FolderPlus } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
+import { LazyBoundary } from '../ui/LazyBoundary';
 import { WorktreeIcon } from '../icons/WorktreeIcon';
-import { StartBranchMenu } from './StartBranchMenu';
-import { LocalGlyph, StartLocationMenu } from './StartLocationMenu';
+import { LocalGlyph } from './StartLocationGlyph';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { useGitEnvironment } from '../../hooks/useGitEnvironment';
 import { pickDirectory } from '../../lib/desktop';
 import { worktreeName } from '../../lib/git';
+import { toast } from '../../lib/toast';
 import { resolveMainCheckout, type ChatExecutionMode } from '../../lib/chatWorkspace';
 import { workspaceName } from '../../lib/workspaces';
 
 // The pointer is the highlight in these popover lists: elevated on light,
 // active on dark, where the raised layer already is the elevated rung.
 const ITEM_HOVER = 'hover:bg-elevated dark:hover:bg-active';
+
+const loadStartLocationMenu = async () => {
+  const module = await import('./StartLocationMenu');
+  return { default: module.StartLocationMenu };
+};
+const loadStartBranchMenu = async () => {
+  const module = await import('./StartBranchMenu');
+  return { default: module.StartBranchMenu };
+};
+const LazyStartLocationMenu = lazy(loadStartLocationMenu);
+const LazyStartBranchMenu = lazy(loadStartBranchMenu);
+
+// Intent warming must not surface a rejection outside React; a real render
+// invokes the loader again so the same cached chunk failure reaches LazyBoundary.
+function warmStartLocationMenu() {
+  void loadStartLocationMenu().catch(() => undefined);
+}
+
+function warmStartBranchMenu() {
+  void loadStartBranchMenu().catch(() => undefined);
+}
+
+function StartMenuLoading({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={`Loading ${label}`} className="h-40 space-y-2.5 p-3">
+      <div className="skeleton-block h-3" style={{ width: '44%' }} />
+      <div className="skeleton-block h-3" style={{ width: '82%' }} />
+      <div className="skeleton-block h-3" style={{ width: '64%' }} />
+      <div className="skeleton-block h-3" style={{ width: '74%' }} />
+    </div>
+  );
+}
 
 // Custom composer-bar glyph (16x16, currentColor) for the branch pill.
 function BranchGlyph({ className }: { className?: string }) {
@@ -71,6 +104,7 @@ export function StartInBar({
   const [repoOpen, setRepoOpen] = useState(false);
   const [locOpen, setLocOpen] = useState(false);
   const [branchOpen, setBranchOpen] = useState(false);
+  const [branchPopoverLabelOverride, setBranchPopoverLabelOverride] = useState<string | null>(null);
   const repoRef = useRef<HTMLButtonElement>(null);
   const locRef = useRef<HTMLButtonElement>(null);
   const branchRef = useRef<HTMLButtonElement>(null);
@@ -88,11 +122,18 @@ export function StartInBar({
   const currentWtPath = env?.worktreePath ?? cwd;
   const currentWt = localWorktrees.find((w) => w.path === currentWtPath && w.path !== repoRoot);
   const createsWorktree = draft.executionMode !== 'local';
+  const branchBasePopoverLabel = createsWorktree ? 'Choose worktree base' : 'Choose local branch';
+  const branchPopoverLabel = branchPopoverLabelOverride ?? branchBasePopoverLabel;
   const branchLabel = createsWorktree ? base : (draft.branch ?? env?.branch ?? 'detached');
   let workLocationLabel = 'Local';
   if (draft.executionMode === 'worktree') workLocationLabel = 'Temporary worktree';
   else if (draft.executionMode === 'persistent-worktree') workLocationLabel = 'Persistent worktree';
   else if (currentWt) workLocationLabel = worktreeName(currentWt);
+
+  const closeBranchMenu = () => {
+    setBranchPopoverLabelOverride(null);
+    setBranchOpen(false);
+  };
 
   const startIn = (
     path: string,
@@ -226,43 +267,64 @@ export function StartInBar({
             aria-label={`Work in: ${workLocationLabel}`}
             aria-expanded={locOpen}
             aria-haspopup="dialog"
+            onPointerEnter={warmStartLocationMenu}
+            onPointerDown={warmStartLocationMenu}
+            onFocus={warmStartLocationMenu}
             onClick={() => {
+              warmStartLocationMenu();
               setRepoOpen(false);
-              setBranchOpen(false);
+              closeBranchMenu();
               setLocOpen((v) => !v);
             }}
           >
             {workLocationLabel}
           </Button>
-          <StartLocationMenu
+          <Popover
             open={locOpen}
             onClose={() => {
               setLocOpen(false);
             }}
             anchorRef={locRef}
-            mainCheckout={mainCheckout}
-            worktrees={localWorktrees.filter((w) => w.path !== repoRoot)}
-            currentPath={currentWtPath}
-            executionMode={draft.executionMode}
-            onTemporaryWorktree={() => {
-              startIn(
-                repoRoot,
-                draft.branch ?? env.defaultRef ?? env.branch ?? undefined,
-                'worktree',
-              );
-            }}
-            onPersistentWorktree={() => {
-              startIn(
-                repoRoot,
-                draft.branch ?? env.defaultRef ?? env.branch ?? undefined,
-                'persistent-worktree',
-              );
-            }}
-            onStartIn={startIn}
-            onOpenSettings={() => {
-              dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Worktrees' } });
-            }}
-          />
+            label="Worktrees"
+            placement="bottom-start"
+            width={280}
+          >
+            <LazyBoundary
+              loading={<StartMenuLoading label="Worktrees" />}
+              onError={() => {
+                setLocOpen(false);
+                toast.error('The worktree menu could not be loaded. Reload the window to retry.');
+              }}
+            >
+              <LazyStartLocationMenu
+                onClose={() => {
+                  setLocOpen(false);
+                }}
+                mainCheckout={mainCheckout}
+                worktrees={localWorktrees.filter((w) => w.path !== repoRoot)}
+                currentPath={currentWtPath}
+                executionMode={draft.executionMode}
+                onTemporaryWorktree={() => {
+                  startIn(
+                    repoRoot,
+                    draft.branch ?? env.defaultRef ?? env.branch ?? undefined,
+                    'worktree',
+                  );
+                }}
+                onPersistentWorktree={() => {
+                  startIn(
+                    repoRoot,
+                    draft.branch ?? env.defaultRef ?? env.branch ?? undefined,
+                    'persistent-worktree',
+                  );
+                }}
+                onStartIn={startIn}
+                onOpenSettings={() => {
+                  dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Worktrees' } });
+                }}
+              />
+            </LazyBoundary>
+          </Popover>
 
           <Button
             ref={branchRef}
@@ -275,30 +337,49 @@ export function StartInBar({
             aria-label={`Branch: ${branchLabel}`}
             aria-expanded={branchOpen}
             aria-haspopup="dialog"
+            onPointerEnter={warmStartBranchMenu}
+            onPointerDown={warmStartBranchMenu}
+            onFocus={warmStartBranchMenu}
             onClick={() => {
+              warmStartBranchMenu();
               setRepoOpen(false);
               setLocOpen(false);
-              setBranchOpen((v) => !v);
+              if (branchOpen) closeBranchMenu();
+              else setBranchOpen(true);
             }}
           >
             {branchLabel}
           </Button>
-          <StartBranchMenu
+          <Popover
             open={branchOpen}
-            onClose={() => {
-              setBranchOpen(false);
-            }}
+            onClose={closeBranchMenu}
             anchorRef={branchRef}
-            cwd={cwd}
-            env={env}
-            branches={branches}
-            worktrees={worktrees}
-            uncommittedFiles={diffStat?.files ?? 0}
-            base={base}
-            executionMode={draft.executionMode}
-            onStartIn={startIn}
-            onRefresh={refresh}
-          />
+            label={branchPopoverLabel}
+            placement="bottom-start"
+            width={320}
+          >
+            <LazyBoundary
+              loading={<StartMenuLoading label={branchPopoverLabel} />}
+              onError={() => {
+                closeBranchMenu();
+                toast.error('The branch menu could not be loaded. Reload the window to retry.');
+              }}
+            >
+              <LazyStartBranchMenu
+                onClose={closeBranchMenu}
+                cwd={cwd}
+                env={env}
+                branches={branches}
+                worktrees={worktrees}
+                uncommittedFiles={diffStat?.files ?? 0}
+                base={base}
+                executionMode={draft.executionMode}
+                onStartIn={startIn}
+                onRefresh={refresh}
+                onPopoverLabelChange={setBranchPopoverLabelOverride}
+              />
+            </LazyBoundary>
+          </Popover>
         </>
       )}
     </div>

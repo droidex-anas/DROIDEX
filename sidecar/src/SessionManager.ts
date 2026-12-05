@@ -91,7 +91,7 @@ import {
   type FactorySettingsWatcher,
 } from './FactorySettingsWatch.js';
 import { BrowserSessionManager } from './browser/BrowserSessionManager.js';
-import { isUnattendedAutomationSession } from './automations/AutomationManager.js';
+import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
 import {
   normalizeMcpServerName,
   shouldAttachAutomationMcp,
@@ -152,6 +152,7 @@ import {
   ProviderProbes,
   type ProviderProbe,
   type ProviderProbeMap,
+  DeferredStartupWork,
 } from './providers/providerProbes.js';
 import {
   ProviderTranscriptFile,
@@ -290,6 +291,7 @@ function runtimeLimits(dependencies: SessionManagerDependencies | undefined) {
   };
 }
 
+const STARTUP_BACKGROUND_WORK_DELAY_MS = 4_000;
 const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
 
 const ignoreError = (): undefined => undefined;
@@ -307,6 +309,9 @@ export class SessionManager {
   private readonly factorySettingsWatch: FactorySettingsWatcher | null;
   private readonly shutdownController = new AbortController();
   private modelRefresh: Promise<ModelInfo[] | null> | null = null;
+  private readonly startupCatalogDeferral = new DeferredStartupWork(() => {
+    void this.refreshModelCatalog();
+  });
   private factoryRefresh: Promise<void> | null = null;
   private factoryRefreshDirty = false;
   // Context windows observed from provider stats for catalog-missing models.
@@ -868,8 +873,13 @@ export class SessionManager {
         this.childHistoryWatch.fileWritten(providerSessionId);
       },
       listSummaries: (listOptions) => this.registry.listSummaries(listOptions),
-      emitList: ({ sessions, earlierSessionsByCwd }) => {
-        this.emit({ type: 'sessions.list', sessions, earlierSessionsByCwd });
+      emitList: ({ sessions, earlierSessionsByCwd, catalogComplete }) => {
+        this.emit({
+          type: 'sessions.list',
+          sessions,
+          earlierSessionsByCwd,
+          ...(catalogComplete === true ? { catalogComplete: true } : {}),
+        });
       },
     });
     this.missionControlPolicy = new MissionControlPolicy({
@@ -1178,7 +1188,8 @@ export class SessionManager {
     this.emit({ type: 'connection', status: 'connected' });
     this.emit({ type: 'runtime.updated', status: this.runtime.status() });
     void this.emitProviderStatus();
-    void this.providerProbes.refresh();
+    this.providerProbes.scheduleStartup(STARTUP_BACKGROUND_WORK_DELAY_MS);
+    this.startupCatalogDeferral.schedule(STARTUP_BACKGROUND_WORK_DELAY_MS);
     const recovery = this.history.persistenceRecovery?.();
     if (recovery?.unavailableReason !== undefined) {
       this.emit(
@@ -1353,7 +1364,7 @@ export class SessionManager {
           });
         }
         await this.emitProviderStatus();
-        void this.refreshModelCatalog();
+        this.requestModelCatalogRefresh(cmd.passive === true);
         return;
       }
       case 'provider.refresh':
@@ -1796,7 +1807,16 @@ export class SessionManager {
     return (await this.refreshModelCatalog()) ?? [];
   }
 
+  private requestModelCatalogRefresh(passive: boolean): void {
+    if (passive && this.startupCatalogDeferral.pending) {
+      this.startupCatalogDeferral.request();
+      return;
+    }
+    void this.refreshModelCatalog();
+  }
+
   private refreshModelCatalog(freshSession = false): Promise<ModelInfo[] | null> {
+    this.startupCatalogDeferral.cancel();
     if (this.modelRefresh) return this.modelRefresh;
     if (this.shutdownPromise) return Promise.resolve(null);
     this.modelRefresh = (async () => {
@@ -2762,6 +2782,7 @@ export class SessionManager {
   }
 
   private async performShutdown(): Promise<void> {
+    this.startupCatalogDeferral.cancel();
     this.shutdownController.abort();
     this.factorySettingsWatch?.close();
     const catalogRefresh = this.modelRefresh;

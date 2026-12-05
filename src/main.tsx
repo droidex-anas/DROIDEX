@@ -45,8 +45,8 @@ createRoot(root).render(
 
 // Anonymous installation counting, loaded after the first render so neither the
 // module nor the Datadog SDK sits in the initial bundle. It no-ops outside
-// packaged builds, and the SDK is only fetched once the main process confirms
-// reporting is configured and consented to.
+// packaged builds; after consent is confirmed the SDK itself waits for paint
+// and idle before loading.
 if (window.droidex) {
   void import('./lib/usageAnalytics').then((module) => module.startUsageAnalytics());
 }

@@ -36,7 +36,6 @@ import { answerSidebarRequest } from './lib/sidebarRequests';
 import { shouldOpenSelectedChild } from './lib/childSessions';
 import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
-import RightPanel from './components/RightPanel';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import Toaster from './components/ui/Toaster';
 import { Button } from './components/ui/Button';
@@ -96,6 +95,7 @@ import {
   bindLazySurfaceIntent,
   scheduleIdleLazyWarmup,
   cancelIdleLazyWarmup,
+  preloadLazySurface,
 } from './lib/chunkPreloader';
 import { OnboardingLazyHost } from './components/onboarding/OnboardingLazyHost';
 import { SettingsLazyHost } from './components/SettingsLazyHost';
@@ -125,6 +125,7 @@ import {
   LazyPullRequestsView,
   LazyPullRequestPane,
   LazyReviewPanel,
+  RightPanelLazySurface,
   LazySideChatsWorkspace,
   LazySideChatWindow,
   SpecWikiLazySurface,
@@ -251,6 +252,10 @@ export default function App() {
   const recoverSpecWiki = useCallback(() => {
     dispatch({ type: 'SPEC_CLOSE_WIKI' });
     toast.error('The specification could not be loaded. Reload the window to retry.');
+  }, [dispatch]);
+  const recoverRightPanel = useCallback(() => {
+    dispatch({ type: 'SET_RIGHT_PANEL', open: false });
+    toast.error('The context panel could not be loaded. Reload the window to retry.');
   }, [dispatch]);
   const embedded = isEmbedded();
   useEffect(() => {
@@ -535,8 +540,13 @@ export default function App() {
     noteComposerNotApplicable();
   }, [isMissionControlView, fullContentRoute]);
 
+  useEffect(() => {
+    if (rightPanelVisible) preloadLazySurface('rightPanel');
+  }, [rightPanelVisible]);
+
   const toggleRightPanel = useCallback(() => {
     const open = !state.rightPanelOpen;
+    if (open) preloadLazySurface('rightPanel');
     dispatch({ type: 'SET_RIGHT_PANEL', open });
   }, [dispatch, state.rightPanelOpen]);
 
@@ -605,7 +615,7 @@ export default function App() {
       listFactoryDefaults();
       // The session panel and composer badge name the model from this catalog;
       // without it a custom model shows as its raw id until the selector opens.
-      listModels();
+      listModels({ passive: true });
     };
     const stopReconnectRefresh = bridge.onReconnected(() => {
       connect();
@@ -739,6 +749,15 @@ export default function App() {
                 variant="ghost"
                 size="sm"
                 icon={ContextListIcon}
+                onPointerEnter={() => {
+                  preloadLazySurface('rightPanel');
+                }}
+                onPointerDown={() => {
+                  preloadLazySurface('rightPanel');
+                }}
+                onFocus={() => {
+                  preloadLazySurface('rightPanel');
+                }}
                 onClick={toggleRightPanel}
                 aria-label="Toggle context panel"
                 aria-pressed={state.rightPanelOpen}
@@ -1199,7 +1218,7 @@ export default function App() {
                 className="pointer-events-none absolute bottom-0 right-0 z-30 w-context-panel"
                 style={{ top: state.tabStripShown ? TOP_ROW_HEIGHT_PX : 0 }}
               >
-                <RightPanel />
+                <RightPanelLazySurface onError={recoverRightPanel} />
               </motion.div>
             )}
           </AnimatePresence>

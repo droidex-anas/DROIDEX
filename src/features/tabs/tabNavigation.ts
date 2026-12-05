@@ -32,6 +32,7 @@ import {
   gridTiles,
   newChatTile,
   removeTile,
+  renameFocusedTile,
   withTilePage,
   type TilePage,
 } from './tileGrid';
@@ -117,14 +118,37 @@ export function showChat(state: TabStripSource, appSessionId: string): TabStrip 
  * A new chat in a split tab is its new-chat tile, when it has one. A design
  * never shares a tab, so its draft opens in a tab of its own.
  */
-export function showNewChat(state: TabStripSource, draft: AppState['draftChat']): TabStrip {
+export function showNewChat(
+  state: TabStripSource & Pick<AppState, 'composerDraftAliases'>,
+  draft: AppState['draftChat'],
+): TabStrip {
   const live = livePage(state);
-  if (live.kind !== 'tiles') return state.tabStrip;
+  const strip = state.tabStrip;
+  if (live.kind !== 'tiles') {
+    // A promoted tile keeps its draft alias alive for async paste work; a fresh
+    // new chat on it needs a fresh identity, never the old chat's alias.
+    const tab = activeTab(strip);
+    if (!tab || !state.composerDraftAliases[`draft:${tab.tileId}`]) return strip;
+    return {
+      ...strip,
+      tabs: strip.tabs.map((entry) =>
+        entry.id === tab.id ? { ...entry, tileId: crypto.randomUUID() } : entry,
+      ),
+    };
+  }
   const page: FocusedPage = { kind: 'new-chat', draft };
-  if (pageProduct(page, state) === 'design') return openTab(state.tabStrip, page, live);
+  if (pageProduct(page, state) === 'design') return openTab(strip, page, live);
   const tile = newChatTile(live.grid);
-  if (!tile || tile.id === live.grid.focusedTileId) return state.tabStrip;
-  return withTabPage(state.tabStrip, state.tabStrip.activeTabId, {
+  const focusedTileId = live.grid.focusedTileId;
+  if (!tile) {
+    if (!state.composerDraftAliases[`draft:${focusedTileId}`]) return strip;
+    return withTabPage(strip, strip.activeTabId, {
+      kind: 'tiles',
+      grid: renameFocusedTile(live.grid, crypto.randomUUID()),
+    });
+  }
+  if (tile.id === focusedTileId) return strip;
+  return withTabPage(strip, strip.activeTabId, {
     kind: 'tiles',
     grid: focusTile(live.grid, tile.id),
   });
@@ -202,9 +226,10 @@ export function placeCreatedChat(
   state: TabStripSource,
   origin: ComposeOrigin | null,
   appSessionId: string,
-): { tabStrip: TabStrip; focus: boolean } {
+): { tabStrip: TabStrip; focus: boolean; placed?: boolean } {
   const strip = state.tabStrip;
   const unplaced = { tabStrip: strip, focus: false };
+  const placedChat = (tabStrip: TabStrip, focus: boolean) => ({ tabStrip, focus, placed: true });
   if (!origin) return unplaced;
   const tab = strip.tabs.find((entry) => entry.id === origin.tabId);
   if (!tab) return unplaced;
@@ -214,9 +239,7 @@ export function placeCreatedChat(
   const chat: TilePage = { kind: 'chat', appSessionId };
   if (page.kind !== 'tiles') {
     if (origin.tileId !== tab.tileId || page.kind !== 'new-chat') return unplaced;
-    return isActive
-      ? { tabStrip: strip, focus: true }
-      : { tabStrip: withTabPage(strip, tab.id, chat), focus: false };
+    return isActive ? placedChat(strip, true) : placedChat(withTabPage(strip, tab.id, chat), false);
   }
   const tile = gridTiles(page.grid).find(
     (entry) => entry.id === origin.tileId && entry.page.kind === 'new-chat',
@@ -225,7 +248,7 @@ export function placeCreatedChat(
   if (fillsTab(state, appSessionId)) {
     return isActive ? { tabStrip: openTab(strip, chat, live), focus: true } : unplaced;
   }
-  if (isActive && tile.id === page.grid.focusedTileId) return { tabStrip: strip, focus: true };
+  if (isActive && tile.id === page.grid.focusedTileId) return placedChat(strip, true);
   const grid = withTilePage(page.grid, tile.id, chat);
-  return { tabStrip: withTabPage(strip, tab.id, { kind: 'tiles', grid }), focus: false };
+  return placedChat(withTabPage(strip, tab.id, { kind: 'tiles', grid }), false);
 }

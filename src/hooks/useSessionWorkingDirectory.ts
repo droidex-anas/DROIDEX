@@ -28,6 +28,28 @@ function sameTranscriptEvents(left: TranscriptEvent[], right: TranscriptEvent[])
   return left.length === right.length && left.every((event, index) => event === right[index]);
 }
 
+const canonicalFilteredTranscripts = new WeakMap<
+  readonly TranscriptEvent[],
+  Map<string, TranscriptEvent[]>
+>();
+
+function canonicalFilteredTranscript(
+  source: readonly TranscriptEvent[],
+  sourceSessionId: string | undefined,
+  filtered: TranscriptEvent[],
+): TranscriptEvent[] {
+  const key = JSON.stringify(sourceSessionId ?? null);
+  let bySource = canonicalFilteredTranscripts.get(source);
+  if (!bySource) {
+    bySource = new Map();
+    canonicalFilteredTranscripts.set(source, bySource);
+  }
+  const canonical = bySource.get(key);
+  if (canonical) return canonical;
+  bySource.set(key, filtered);
+  return filtered;
+}
+
 export function createWorkingDirectoryTranscriptSelector(
   appSessionId: string,
   sourceSessionId?: string,
@@ -49,12 +71,16 @@ export function createWorkingDirectoryTranscriptSelector(
     if (nextSource === sourceTranscript) return selectedTranscript;
     sourceTranscript = nextSource;
     const mutation = appSessionId ? state.transcriptMutations[appSessionId] : undefined;
-    const nextSelected = filterTranscript({
-      conversationKey: appSessionId,
-      source: nextSource,
-      mutation,
-      includes,
-    });
+    const nextSelected = canonicalFilteredTranscript(
+      nextSource,
+      sourceSessionId,
+      filterTranscript({
+        conversationKey: appSessionId,
+        source: nextSource,
+        mutation,
+        includes,
+      }),
+    );
     if (nextSelected === filteredTranscript) return selectedTranscript;
     filteredTranscript = nextSelected;
     if (sameTranscriptEvents(selectedTranscript, nextSelected)) return selectedTranscript;

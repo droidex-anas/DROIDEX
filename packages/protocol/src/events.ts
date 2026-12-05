@@ -259,6 +259,8 @@ export type ServerEvent =
       // Pre-existing sessions withheld per requested cwd; a missing key means
       // the folder has nothing more to reveal.
       earlierSessionsByCwd: Record<string, number>;
+      // True only for an unfiltered catalog of every session the sidecar knows.
+      catalogComplete?: boolean;
     }
   | {
       type: 'session.history';

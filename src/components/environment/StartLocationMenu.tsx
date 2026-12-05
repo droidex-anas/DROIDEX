@@ -1,43 +1,22 @@
-import { useState, type RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Search, Settings } from '@droidex/icons';
 import { Input } from '../ui/Field';
-import { Popover } from '../ui/Popover';
 import { WorktreeIcon } from '../icons/WorktreeIcon';
 import { GitBranchIcon } from './GithubIcons';
+import { LocalGlyph } from './StartLocationGlyph';
 import type { ChatExecutionMode } from '../../lib/chatWorkspace';
 import { worktreeName } from '../../lib/git';
 import { searchItems } from '../../lib/searchMatch';
 import { workspaceName } from '../../lib/workspaces';
+import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import type { GitWorktree } from '../../types/vcs';
 
 const ITEM_HOVER = 'hover:bg-elevated dark:hover:bg-active';
 
-// Custom composer-bar glyph (16x16, currentColor) for the Local/machine pill.
-export function LocalGlyph({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.4}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <rect x="2.5" y="3.5" width="11" height="8" rx="1.5" />
-      <path d="M5 13h6" />
-      <path d="M8 11.5V13" />
-    </svg>
-  );
-}
-
 // Where the composer's chat runs: an automatically named worktree, the main
 // checkout, or one of the repository's other worktrees, which search narrows.
 export function StartLocationMenu({
-  open,
   onClose,
-  anchorRef,
   mainCheckout,
   worktrees,
   currentPath,
@@ -47,9 +26,7 @@ export function StartLocationMenu({
   onStartIn,
   onOpenSettings,
 }: {
-  open: boolean;
   onClose: () => void;
-  anchorRef: RefObject<HTMLElement | null>;
   mainCheckout: { path: string; branch?: string } | null;
   worktrees: GitWorktree[];
   currentPath: string;
@@ -59,6 +36,18 @@ export function StartLocationMenu({
   onStartIn: (path: string, branch: string | undefined, executionMode: 'local') => void;
   onOpenSettings: () => void;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The popover's focus scan runs against the loading shell before this lazy
+  // body exists. If focus is still on the panel, hand it to the first action;
+  // focus anywhere else means the user already chose where it belongs.
+  useEffect(() => {
+    const panel = rootRef.current?.closest('[role="dialog"]');
+    if (!(panel instanceof HTMLElement) || document.activeElement !== panel) return;
+    const first = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
+      (element) => element.tabIndex >= 0,
+    );
+    first?.focus({ preventScroll: true });
+  }, []);
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
   const shown = searchItems(query, worktrees, (w) => [
@@ -80,14 +69,7 @@ export function StartLocationMenu({
   };
 
   return (
-    <Popover
-      open={open}
-      onClose={close}
-      anchorRef={anchorRef}
-      label="Worktrees"
-      placement="bottom-start"
-      width={280}
-    >
+    <div ref={rootRef}>
       {worktrees.length > 0 && (
         <div className="flex items-center gap-2 bg-bg/40 px-2.5 py-2">
           <Search className="size-icon-sm shrink-0 text-muted" />
@@ -208,6 +190,6 @@ export function StartLocationMenu({
           Worktree settings…
         </button>
       </div>
-    </Popover>
+    </div>
   );
 }

@@ -8,7 +8,7 @@ export async function prepareSessionFirstTurn(
   session: SessionSummary,
   command: Pick<Extract<ClientCommand, { type: 'session.create' }>, 'clientRef' | 'canvas'>,
   projects: Pick<ProjectSessions, 'beforeFirstTurn'>,
-  canvasReady: Promise<CanvasWorkspace>,
+  canvasReady: () => Promise<CanvasWorkspace>,
   emit: (event: ServerEvent) => void,
   admission: SessionCreateAdmission,
 ): Promise<void> {
@@ -18,7 +18,7 @@ export async function prepareSessionFirstTurn(
   admission.requireCurrent();
   const intent = command.canvas;
   if (!intent) return;
-  const workspace = await canvasReady;
+  const workspace = await canvasReady();
   admission.requireCurrent();
   const canvasId = intent.canvasId;
   if (canvasId === null) {

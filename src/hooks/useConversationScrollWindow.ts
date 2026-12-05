@@ -19,6 +19,7 @@ import {
   type DisclosureAnchor,
   rememberScrollSnapshot,
   restoreConversationScrollSnapshot,
+  scrollConversationToTail,
   shouldBindConversationContentResize,
   shouldCompensateConversationContentResize,
   shouldLoadOlderHistoryAtTop,
@@ -363,7 +364,7 @@ export function useConversationScrollWindow({
     programmaticRestoreScrollTop.current = null;
     setPinned(true);
     setAwayKey(null);
-    element.scrollTop = element.scrollHeight;
+    scrollConversationToTail(element);
   }, [scrollRef, setPinned]);
 
   const onScroll = useCallback(() => {
@@ -615,19 +616,15 @@ export function useConversationScrollWindow({
       return;
     }
     if (!isPinned.current || disclosureAnchor.current) return;
-    element.scrollTop = element.scrollHeight;
+    scrollConversationToTail(element);
   }, [restoreRetainedAnchor, scrollRef]);
 
   useEffect(() => {
     const element = scrollRef.current;
-    if (!element) return;
-    if (isPinned.current) {
-      element.scrollTop = element.scrollHeight;
-    } else {
-      // Output landing below a reader who is not scrolling can carry them a
-      // screen away from the tail.
-      updateAway(element);
-    }
+    if (!element || isPinned.current) return;
+    // Output landing below a reader who is not scrolling can carry them a
+    // screen away from the tail.
+    updateAway(element);
   }, [scrollRef, transcriptLength, transcriptTailLength, updateAway]);
 
   useEffect(() => {

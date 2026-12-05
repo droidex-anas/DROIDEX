@@ -3,14 +3,89 @@ import assert from 'node:assert';
 import {
   activeSessionCwds,
   hasActiveSessionWork,
+  sameSessionExceptTelemetry,
+  sameSessionsExceptTelemetry,
   sessionIsLive,
   sessionIsUnread,
 } from './sessions';
-import type { SessionSummary } from '@droidex/protocol';
+import type { BridgeFeature, SessionSummary } from '@droidex/protocol';
 
 function session(over: Partial<SessionSummary>): SessionSummary {
   return { appSessionId: 'session', cwd: '', phase: 'completed', ...over } as SessionSummary;
 }
+
+function feature(over: Partial<BridgeFeature> = {}): BridgeFeature {
+  return {
+    id: 'feature',
+    description: 'description',
+    status: 'in_progress',
+    skillName: 'implementation',
+    preconditions: ['precondition'],
+    expectedBehavior: ['expected'],
+    verificationSteps: ['verify'],
+    ...over,
+  };
+}
+
+test('sameSessionsExceptTelemetry compares wire structure while ignoring telemetry', () => {
+  const displayFeature = feature();
+  const previousSession = session({
+    title: 'same',
+    features: [displayFeature],
+    tokensIn: 100,
+    tokensOut: 50,
+    contextTokens: 1000,
+    updatedAt: 2_000,
+  });
+  const telemetryOnlyNext = session({
+    title: 'same',
+    features: [
+      {
+        ...displayFeature,
+        preconditions: [...displayFeature.preconditions],
+        expectedBehavior: [...displayFeature.expectedBehavior],
+        verificationSteps: [...displayFeature.verificationSteps],
+      },
+    ],
+    tokensIn: 200,
+    tokensOut: 75,
+    contextTokens: 1200,
+    contextRemainingTokens: 800,
+    contextAccuracy: 'exact',
+    contextUpdatedAt: '2026-12-05T00:00:00.000Z',
+    maxContextTokens: 200_000,
+    updatedAt: 2_000,
+  });
+  const previous = { one: previousSession };
+  const next = { one: telemetryOnlyNext };
+
+  assert.equal(sameSessionsExceptTelemetry(previous, next), true);
+  assert.equal(sameSessionsExceptTelemetry(previous, next), true);
+  assert.equal(sameSessionsExceptTelemetry(next, previous), true);
+
+  const displayChanged = { one: { ...telemetryOnlyNext, title: 'changed' } };
+  assert.equal(sameSessionsExceptTelemetry(previous, displayChanged), false);
+  assert.equal(sameSessionsExceptTelemetry(previous, displayChanged), false);
+});
+
+test('sameSessionsExceptTelemetry requires the same session ids', () => {
+  assert.equal(sameSessionsExceptTelemetry({ one: undefined }, { one: undefined }), true);
+  assert.equal(sameSessionsExceptTelemetry({ one: undefined }, { two: undefined }), false);
+  assert.equal(sameSessionsExceptTelemetry({ one: undefined }, {}), false);
+  assert.equal(sameSessionsExceptTelemetry({}, { one: undefined }), false);
+});
+
+test('sameSessionExceptTelemetry preserves missing versus undefined key semantics', () => {
+  const base = session({ title: 'same', features: [] });
+  assert.equal(sameSessionExceptTelemetry(base, { ...base, interruptReason: undefined }), true);
+  assert.equal(sameSessionExceptTelemetry({ ...base, interruptReason: undefined }, base), true);
+  assert.equal(sameSessionExceptTelemetry(base, { ...base, interruptReason: 'lost' }), false);
+
+  const missingNestedKey = session({ features: [feature()] });
+  const undefinedNestedKey = session({ features: [feature({ fulfills: undefined })] });
+  assert.equal(sameSessionExceptTelemetry(missingNestedKey, undefinedNestedKey), false);
+  assert.equal(sameSessionExceptTelemetry(undefinedNestedKey, missingNestedKey), false);
+});
 
 test('sessionIsLive treats terminal and awaiting phases as not live', () => {
   assert.equal(sessionIsLive({ phase: 'completed' }), false);

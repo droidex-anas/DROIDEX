@@ -24,35 +24,21 @@ export interface DraftSelectionsState {
 // re-attaches the command and the words stay the user's own, and they read as one
 // row on the draft's first line.
 //
-// Every change bumps the composer's draft revision through onDraftEdited, since a
-// selection made while a turn is in flight means the draft is no longer the one
-// that was submitted and must survive the post-submit clear.
-export function useDraftSelections(onDraftEdited: () => void): DraftSelectionsState {
-  const [activeSkills, setActiveSkillsState] = useState<SkillInfo[]>([]);
-  const [visualizeSelected, setVisualizeSelectedState] = useState(false);
+export function useDraftSelections({
+  activeSkills,
+  setActiveSkills,
+  visualizeSelected,
+  setVisualizeSelected,
+}: Pick<
+  DraftSelectionsState,
+  'activeSkills' | 'setActiveSkills' | 'visualizeSelected' | 'setVisualizeSelected'
+>): DraftSelectionsState {
   const [indentPx, setIndentPx] = useState(0);
 
-  // Stable, so an effect that clears the composer on a session switch can depend
-  // on these honestly instead of firing on every render.
-  const setActiveSkills = useCallback(
-    (value: SetStateAction<SkillInfo[]>) => {
-      onDraftEdited();
-      setActiveSkillsState(value);
-    },
-    [onDraftEdited],
-  );
-  const setVisualizeSelected = useCallback(
-    (value: boolean) => {
-      onDraftEdited();
-      setVisualizeSelectedState(value);
-    },
-    [onDraftEdited],
-  );
   const clear = useCallback(() => {
-    onDraftEdited();
-    setActiveSkillsState([]);
-    setVisualizeSelectedState(false);
-  }, [onDraftEdited]);
+    setActiveSkills([]);
+    setVisualizeSelected(false);
+  }, [setActiveSkills, setVisualizeSelected]);
 
   // Each row's mark is built once per change, so a chip's icon keeps its
   // component identity and never remounts mid-draft.

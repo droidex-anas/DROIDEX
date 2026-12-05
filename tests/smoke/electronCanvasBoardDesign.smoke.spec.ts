@@ -263,7 +263,8 @@ test('Design and Edit find the element under the pointer at any UI zoom', async 
   try {
     for (const cssZoom of [1.25, 0.8]) {
       await page.evaluate((zoom) => {
-        document.documentElement.style.zoom = String(zoom);
+        const appRoot = document.getElementById('root');
+        if (appRoot) appRoot.style.zoom = String(zoom);
       }, cssZoom);
       await page.clock.runFor(64);
       const drawn = await box(frame(page, 'A').locator('.canvas-sheet'));
@@ -287,6 +288,8 @@ test('Design and Edit find the element under the pointer at any UI zoom', async 
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.keyboard.press('e');
+    await expect(board).toHaveAttribute('data-board-mode', 'edit');
+    await page.clock.runFor(64);
     const drawn = await box(frame(page, 'A').locator('.canvas-sheet'));
     const scale = drawn.width / 400;
     await page.mouse.click(drawn.x + 20 * scale, drawn.y + 42 * scale);
@@ -294,7 +297,8 @@ test('Design and Edit find the element under the pointer at any UI zoom', async 
     await expectPressAt('pick', 20, 42);
   } finally {
     await page.evaluate(() => {
-      document.documentElement.style.zoom = '';
+      const appRoot = document.getElementById('root');
+      if (appRoot) appRoot.style.zoom = '';
     });
   }
 });
