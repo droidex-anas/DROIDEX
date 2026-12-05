@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { attachmentDisplayName, fileKindInfo } from './fileKind';
+import { attachmentDisplayName, fileKindInfo, isDurableAttachmentPath } from './fileKind';
 
 test('fileKindInfo classifies by extension before MIME, and attachment names drop folders and the temp-store prefix', () => {
   assert.equal(fileKindInfo('notes.pdf').kind, 'pdf');
@@ -19,4 +19,12 @@ test('fileKindInfo classifies by extension before MIME, and attachment names dro
     attachmentDisplayName('file-1756800000000-deadbeef-'),
     'file-1756800000000-deadbeef-',
   );
+});
+
+test('durable attachment detection requires the object-store path shape', () => {
+  const hash = `${'a'.repeat(64)}.png`;
+  assert.equal(isDurableAttachmentPath(`/home/u/chat-attachments/objects/${hash}`), true);
+  assert.equal(isDurableAttachmentPath(`C:\\u\\chat-attachments\\objects\\${hash}`), true);
+  assert.equal(isDurableAttachmentPath(`/workspace/${hash}`), false);
+  assert.equal(isDurableAttachmentPath(`/workspace/chat-attachments/other/${hash}`), false);
 });

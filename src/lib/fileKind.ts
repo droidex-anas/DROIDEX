@@ -132,9 +132,8 @@ export function fileKindInfo(name: string, mime?: string): FileKindInfo {
   return { kind, label: KIND_LABELS[kind] };
 }
 
-// Temp-store saves are named file-<ts>-<rand>-<original name> (see
-// electron/attachments.cjs); chips display only the original name part, so a
-// chip restored from a queued prompt still reads like the user's file.
+// Legacy temp saves are named file-<ts>-<rand>-<original name>; durable object
+// names stay hashes and their display names come from the attachment manifest.
 const TEMP_FILE_PREFIX = /^file-\d+-[0-9a-f]{8}-/;
 
 export function attachmentDisplayName(path: string): string {
@@ -144,7 +143,19 @@ export function attachmentDisplayName(path: string): string {
   return original.length > 0 ? original : base;
 }
 
-/** A pasted or dropped attachment, which lives in the temp store, not the workspace. */
+/** Exactly userData/chat-attachments/objects/<sha256>.<ext>, POSIX or Windows separators. */
+export function isDurableAttachmentPath(path: string): boolean {
+  const parts = path.replace(/\\/g, '/').split('/');
+  return (
+    parts.length >= 3 &&
+    parts.at(-3) === 'chat-attachments' &&
+    parts.at(-2) === 'objects' &&
+    /^[0-9a-f]{64}\.[a-z0-9]{1,16}$/.test(parts.at(-1) ?? '')
+  );
+}
+
+/** A pasted or dropped attachment object or legacy temp-store file, not a workspace path. */
 export function isTempStoreAttachment(path: string): boolean {
-  return TEMP_FILE_PREFIX.test(pathFileName(path));
+  const base = pathFileName(path);
+  return TEMP_FILE_PREFIX.test(base) || isDurableAttachmentPath(path);
 }

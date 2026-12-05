@@ -6,9 +6,11 @@
 import { useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type Ref } from 'react';
 import { Compartment, EditorState } from '@codemirror/state';
 import { insertNewline } from '@codemirror/commands';
-import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view';
-import { liveMarkdown } from '../../../components/composer/liveMarkdown';
+import {
+  insertNewlineContinueMarkup,
+  liveMarkdown,
+} from '../../../components/composer/liveMarkdown';
 import { markdownStyles } from '../../../components/composer/liveMarkdownTheme';
 import { pushEscapeLayer } from '../../../components/ui/escapeStack';
 import { noteFieldLayout } from './noteFieldLayout';

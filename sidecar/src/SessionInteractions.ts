@@ -1,4 +1,4 @@
-import { isUnattendedAutomationSession } from './automations/AutomationManager.js';
+import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
 import { shouldAutoApproveAutomationTool } from './automations/permissionPolicy.js';
 import { shouldAutoApproveCanvasTool } from './canvas/canvasMcpNames.js';
 import { shouldAutoApproveSessionsTool } from './sessionsMcpPolicy.js';

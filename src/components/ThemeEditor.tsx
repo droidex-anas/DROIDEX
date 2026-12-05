@@ -118,7 +118,7 @@ export function ThemeEditor({
         {/* Live preview: wireframe plus the theme's icon glyph */}
         <div className="relative h-44 overflow-hidden rounded-lg">
           <MiniAppFrame colors={draft[editing]} />
-          <div className="pointer-events-none absolute bottom-3 right-3 rounded-lg bg-bg/70 p-3 shadow-sm backdrop-blur-sm">
+          <div className="pointer-events-none absolute bottom-3 right-3 rounded-lg bg-bg/70 p-3 shadow-sm frosted-sm">
             <ThemeSwatches
               preset={{
                 id: 'draft',
@@ -130,7 +130,7 @@ export function ThemeEditor({
               size={36}
             />
           </div>
-          <div className="absolute right-2 top-2 flex gap-0.5 rounded-md bg-bg/80 p-0.5 shadow-sm backdrop-blur-sm">
+          <div className="absolute right-2 top-2 flex gap-0.5 rounded-md bg-bg/80 p-0.5 shadow-sm frosted-sm">
             <VariantToggle
               icon={Sun}
               label="Light"

@@ -136,14 +136,41 @@ export function workspaceFilePath(
  * without one there is no honest root to resolve them against.
  */
 export function imageSrc(reference: string, workspaceRoot?: string | null): string | null {
+  return imageSrcWithWidth(reference, workspaceRoot);
+}
+
+/** The raw droidex-img URL for an absolute local path, before Remote's service-worker rewrite. */
+export function localImageUrl(filePath: string): string {
+  return `${LOCAL_IMAGE_SCHEME}://local/?p=${encodeURIComponent(filePath)}`;
+}
+
+/** Display source for a bounded derivative of a local image. Remote URLs need no tunnel change. */
+export function imageThumbSrc(
+  reference: string,
+  width: 128 | 512 | 768,
+  workspaceRoot?: string | null,
+): string | null {
+  return /\.gif(?:[?#&]|$)/i.test(reference)
+    ? null
+    : imageSrcWithWidth(reference, workspaceRoot, width);
+}
+
+function imageSrcWithWidth(
+  reference: string,
+  workspaceRoot?: string | null,
+  width?: 128 | 512 | 768,
+): string | null {
   const trimmed = reference.trim();
   if (!trimmed) return null;
   if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
-  if (/^droidex-img:/i.test(trimmed)) return loadableLocalImage(trimmed);
+  if (/^droidex-img:/i.test(trimmed)) {
+    return loadableLocalImage(width === undefined ? trimmed : `${trimmed}&w=${String(width)}`);
+  }
   const filePath =
     localImageFilePath(trimmed) ?? workspaceFilePath(trimmed, workspaceRoot ?? undefined);
   if (filePath === null || !isImagePath(filePath)) return null;
-  return loadableLocalImage(`${LOCAL_IMAGE_SCHEME}://local/?p=${encodeURIComponent(filePath)}`);
+  const url = localImageUrl(filePath);
+  return loadableLocalImage(width === undefined ? url : `${url}&w=${String(width)}`);
 }
 
 // A Remote browser has no droidex-img scheme; its service worker answers this

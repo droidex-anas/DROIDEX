@@ -23,7 +23,6 @@ import {
 import {
   activeDraftTileId,
   composeOrigin,
-  draftTileIds,
   enteredPlaceNavigation,
   showView,
   withComposeTileClosed,
@@ -98,7 +97,12 @@ import {
   withRevealedCwds,
 } from '../lib/workspaces';
 import type { QueuedPrompt } from '../lib/promptQueue';
-import { createOrderedActionBatcher, type OrderedActionBatcher } from './orderedActionBatcher';
+import { createOrderedActionBatcher } from './orderedActionBatcher';
+import {
+  createStreamingPublicationBatcher,
+  type StreamingPublicationBatcher,
+} from './streamingPublicationBatcher';
+import { isDeferrableOffScreenTranscript } from './streamingPublication';
 import { applyHistoryServerEvent } from '../lib/historyHealth';
 import { adaptEvent, toastMessageForEvent } from './storeEvents';
 import { loadDefaultPermissionMode } from '../lib/permissionSemantics';
@@ -111,7 +115,11 @@ import {
   loadCompactionTokenLimitPerModel,
 } from '../lib/compactionSettings';
 import { sanitizeForLog } from '../lib/sensitiveLogRedaction';
-import { sameSessionsExceptTelemetry, sessionIsLive } from '../lib/sessions';
+import {
+  localSessionsAwaitingCatalog,
+  sameSessionsExceptTelemetry,
+  sessionIsLive,
+} from '../lib/sessions';
 import { noteStoreCommitted, discardPendingBridgeEvent } from '../lib/rendererPerf';
 import {
   addSessionNote,
@@ -164,6 +172,21 @@ import { reduceSideChats, type SideChatAction } from './storeSideChats';
 import { reduceQueue, type QueueAction } from './storeQueue';
 import { reduceUtilityPanels, type UtilityPanelsAction } from './storeUtilityPanels';
 import { persistStoreChanges } from './storePersistence';
+import {
+  reduceComposerDraftWrite,
+  reduceComposerDraftsHydrate,
+  withoutChatComposerDrafts,
+  useComposerDraftStoreEffects,
+  withoutLeftDrafts,
+  type ComposerDraftWriteAction,
+} from './storeComposerDrafts';
+import {
+  markComposerDraftRemoved,
+  type ComposerDraftHydrationMarks,
+  type ComposerDraftKey,
+  type ComposerDrafts,
+} from '../features/composer-drafts/composerDrafts';
+import { settleComposerDraftLifecycle } from '../features/composer-drafts/composerDraftLifecycle';
 import { SIDEBAR_DEFAULT_WIDTH_PX, clampSidebarWidth } from '../lib/sidebarWidth';
 import {
   invalidateSelectedChildOpening,
@@ -288,6 +311,11 @@ export interface AppState {
   specWikiAppSessionId: string | null;
   // Held locally until the current turn finishes, then delivered one at a time.
   promptQueue: Record<string, QueuedPrompt[]>;
+  // Committed composer drafts keyed chat:<appSessionId> or draft:<tileId>.
+  composerDrafts: ComposerDrafts;
+  // In-memory rekeys from an unsent draft tile to the chat it became. Async
+  // paste work uses these to settle into the surviving key.
+  composerDraftAliases: Partial<Record<string, ComposerDraftKey>>;
   // Scratch notes parked from the Context panel, per session. Persisted in
   // localStorage so reminders survive app restarts.
   sessionNotes: SessionNotesMap;
@@ -547,6 +575,11 @@ export type Action =
   | { type: 'TRANSCRIPT_VIEWPORT'; appSessionId: string; pinned: boolean }
   | { type: 'TRANSCRIPT_RELEASE_VIEWPORT'; appSessionId: string }
   | { type: 'MEMORY_PRESSURE' }
+  | ComposerDraftWriteAction
+  | {
+      type: 'COMPOSER_HYDRATE';
+      merge: (current: ComposerDrafts, marks: ComposerDraftHydrationMarks) => ComposerDrafts;
+    }
   | QueueAction
   | SessionInteractionsAction
   | {
@@ -560,6 +593,7 @@ export type Action =
       type: 'SESSION_LIST';
       sessions: SessionSummary[];
       earlierSessionsByCwd: Record<string, number>;
+      catalogComplete?: boolean;
     }
   | {
       type: 'SESSION_HISTORY';
@@ -727,6 +761,8 @@ export const initialState: AppState = {
   sessionSpecs: {},
   specWikiAppSessionId: null,
   promptQueue: {},
+  composerDrafts: {},
+  composerDraftAliases: {},
   sessionNotes: loadSessionNotes(),
   agentProcesses: {},
   rightPanelOpen: persistedUiState.rightPanelOpen ?? true,
@@ -848,7 +884,7 @@ function withoutCanvasRequests(
 }
 
 export function reducer(state: AppState, action: Action): AppState {
-  const next = withoutLeftDrafts(reduceAction(state, action));
+  const next = withoutLeftDrafts(reduceAction(state, action), state);
   if (
     next.utilityPanels === state.utilityPanels &&
     next.activeAppSessionId === state.activeAppSessionId
@@ -872,27 +908,6 @@ export function reducer(state: AppState, action: Action): AppState {
   return releaseInactiveChildTranscript(next, parentAppSessionId, childSessionId);
 }
 
-// A draft's seeds and its sent compose wait in its tile. Once the tile closes or
-// shows something else, that draft is gone: its seeds are dropped and its
-// compose forgets the tile, so neither reaches a later draft there.
-function withoutLeftDrafts(state: AppState): AppState {
-  const waiting = [
-    ...state.composerSeeds.map((seed) => seed.draftTileId),
-    ...Object.values(state.pendingCompose).map((compose) => compose?.origin?.tileId),
-    ...Object.values(state.heldComposeOrigins).map((origin) => origin?.tileId),
-  ];
-  if (!waiting.some(Boolean)) return state;
-  const drafts = draftTileIds(state);
-  const left = new Set(waiting.filter((tileId) => tileId && !drafts.includes(tileId)));
-  if (left.size === 0) return state;
-  let next: AppState = {
-    ...state,
-    composerSeeds: state.composerSeeds.filter((seed) => !left.has(seed.draftTileId)),
-  };
-  for (const tileId of left) if (tileId) next = { ...next, ...withComposeTileClosed(next, tileId) };
-  return next;
-}
-
 function reduceAction(state: AppState, action: Action): AppState {
   const sessionsById: Partial<AppState['sessions']> = state.sessions;
   switch (action.type) {
@@ -905,6 +920,11 @@ function reduceAction(state: AppState, action: Action): AppState {
     case 'START_CHAT':
     case 'SET_DRAFT_WORKSPACE':
       return reduceSessions(state, action, reducer);
+
+    case 'COMPOSER_EDIT':
+      return reduceComposerDraftWrite(state, action);
+    case 'COMPOSER_HYDRATE':
+      return reduceComposerDraftsHydrate(state, action.merge);
 
     case 'BATCH':
       return reduceStoreActionBatch(state, action.actions, reducer);
@@ -1068,6 +1088,8 @@ function reduceAction(state: AppState, action: Action): AppState {
     }
 
     case 'DELETE_CHAT': {
+      localSessionsAwaitingCatalog.delete(action.appSessionId);
+      markComposerDraftRemoved(`chat:${action.appSessionId}`);
       // SESSION_CLOSED does not prune panels because sidecar retires idle runtimes while
       // chats and their PTYs remain live; only explicit deletion/archival cleans up panels.
       const chatMetadata = deleteChat(state.chatMetadata, action.appSessionId, Date.now());
@@ -1076,7 +1098,12 @@ function reduceAction(state: AppState, action: Action): AppState {
         chatMetadata || utilityPanels !== state.utilityPanels
           ? { ...state, chatMetadata: chatMetadata ?? state.chatMetadata, utilityPanels }
           : state;
-      return withoutChatTabs(deleted, action.appSessionId);
+      const closed = withoutChatTabs(deleted, action.appSessionId);
+      const composerDrafts = withoutChatComposerDrafts(
+        closed.composerDrafts,
+        (id) => id === action.appSessionId,
+      );
+      return composerDrafts === closed.composerDrafts ? closed : { ...closed, composerDrafts };
     }
 
     case 'SESSION_FEATURES': {
@@ -1645,7 +1672,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, reduceDispatch] = useReducer(reducer, initialState);
   const stateRef = useRef(state);
   const listenersRef = useRef(new Set<() => void>());
-  const bridgeActionBatcherRef = useRef<OrderedActionBatcher<Action> | null>(null);
+  const bridgeActionBatcherRef = useRef<StreamingPublicationBatcher<Action> | null>(null);
   const dispatch = useCallback<React.Dispatch<Action>>((action) => {
     // A bridge event received before this local action must reduce first even
     // when it is waiting in the current frame's follower batch.
@@ -1664,8 +1691,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     dispatch,
   }));
 
+  const lifecycleStateRef = useRef(state);
   useLayoutEffect(() => {
     stateRef.current = state;
+    settleComposerDraftLifecycle(lifecycleStateRef.current, state);
+    lifecycleStateRef.current = state;
     // Closes the perf receive→commit leg for events reduced by this commit.
     noteStoreCommitted();
     for (const listener of listenersRef.current) listener();
@@ -1677,6 +1707,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     persistedStateRef.current = state;
   }, [state]);
 
+  useComposerDraftStoreEffects(stateRef, dispatch);
+
   // Keep the sidecar's compaction-limit snapshot in sync so live sessions,
   // resumes, and model changes all follow these limits. The bridge queues
   // commands until the socket opens, so the mount-time push is safe. Keyed on
@@ -1684,7 +1716,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // structurally identical (undefined -> undefined) while the user-configured
   // markers changed, and that must still reach the sidecar.
   useEffect(() => {
-    updateCompactionSettings(compactionSettingsSnapshot(state));
+    updateCompactionSettings(compactionSettingsSnapshot(stateRef.current));
   }, [state.compactionSettingsRev]);
 
   // Persist the reload snapshot only when the session list or the active
@@ -1730,20 +1762,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Concurrent streams can deliver many bridge events per frame (token
     // deltas, usage and context telemetry, child updates), and every dispatch
-    // still notifies each selective subscriber. Batch per frame with a leading
-    // edge: the first event after an idle gap dispatches immediately
-    // (interactive round-trips stay instant), followers arriving within the
-    // same 16ms window flush together as one ordered state transition.
-    const batcher = createOrderedActionBatcher<Action, number>({
+    // still notifies each selective subscriber. Visible work keeps the
+    // leading-edge 16ms lane; pure transcript deltas for sessions off screen
+    // coalesce on a slower lane, with every ordering barrier flushed first.
+    const dispatchBatch = (actions: Action[]) => {
+      reduceDispatch({ type: 'BATCH', actions });
+    };
+    const fastLane = createOrderedActionBatcher<Action, number>({
       dispatchOne: reduceDispatch,
-      dispatchBatch: (actions) => {
-        reduceDispatch({ type: 'BATCH', actions });
-      },
+      dispatchBatch,
       schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
       cancel: (timer) => {
         window.clearTimeout(timer);
       },
       delayMs: 16,
+    });
+    const chatInView = (appSessionId: string) => isChatInView(stateRef.current, appSessionId);
+    const batcher = createStreamingPublicationBatcher<Action, number>({
+      fastLane,
+      isDeferrable: (action) =>
+        action.type === 'SESSION_TRANSCRIPT' &&
+        isDeferrableOffScreenTranscript(action.event, stateRef.current.sessions, chatInView),
+      dispatchOne: reduceDispatch,
+      dispatchBatch,
+      schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
+      cancel: (timer) => {
+        window.clearTimeout(timer);
+      },
+      delayMs: 240,
     });
     bridgeActionBatcherRef.current = batcher;
     const unsub = bridge.subscribeBatch((events, fromSnapshot) => {

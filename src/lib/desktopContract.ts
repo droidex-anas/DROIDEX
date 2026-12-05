@@ -249,14 +249,12 @@ export type NotifyResult =
     };
 
 export type SaveImageResult = { saved: true; filePath: string } | { saved: false };
-
 export type RemoteNotificationState =
   | 'on'
   | 'off'
   | 'unsupported'
   | 'needs-home-screen'
   | 'not-remembered';
-
 /** A Remote browser's own pairing with the laptop. */
 export interface RemoteBrowserControls {
   handle: string;
@@ -265,7 +263,6 @@ export interface RemoteBrowserControls {
   setNotifications: (enabled: boolean) => Promise<RemoteNotificationState>;
   forget: () => Promise<void>;
 }
-
 /** The part of a WebSocket the bridge uses; a Remote browser tunnels it to the laptop. */
 export interface BridgeSocket {
   readonly readyState: number;
@@ -276,7 +273,6 @@ export interface BridgeSocket {
   send: (data: string) => void;
   close: (code?: number, reason?: string) => void;
 }
-
 export interface DroidexApi {
   /** Set by DROIDEX Remote: this window is a browser driving the laptop over the relay. */
   remoteBrowser?: RemoteBrowserControls;
@@ -313,6 +309,18 @@ export interface DroidexApi {
   saveImage: (dataUrl: string) => Promise<string>;
   saveAttachment: (name: string, dataUrl: string) => Promise<string>;
   discardImage: (path: string) => Promise<void>;
+  discardAttachment: (path: string) => Promise<void>;
+  /** Original-name metadata owned with a content-addressed pasted object. */
+  attachmentMetadata: (path: string) => Promise<{ name?: string; mime: string } | null>;
+  /** Pins owned pasted objects as chat history. Never pass user path references. */
+  commitAttachments: (paths: string[]) => Promise<void>;
+  /** Releases the pin for an unsent queued prompt; sent transcript history stays pinned. */
+  releaseAttachments: (paths: string[]) => Promise<void>;
+  /** Moves unsent queued prompt pins back to owned draft references for editing. */
+  restoreAttachments: (paths: string[]) => Promise<void>;
+  /** Deletes only unpinned objects past their grace that no restored draft retained. */
+  reconcileDraftAttachments: (retainedPaths: string[]) => Promise<{ deleted: number }>;
+  copyImage: (url: string) => Promise<void>;
   saveImageAs: (url: string, name: string) => Promise<SaveImageResult>;
   pathForFile: (file: File) => string;
   notify: (title: string, body: string, options?: NotifyOptions) => Promise<NotifyResult>;
@@ -468,13 +476,11 @@ export interface DroidexApi {
   onNativeBrowserFrame: (handler: (event: NativeBrowserFrame) => void) => () => void;
   onNativeBrowserClosed: (handler: (event: { browserSessionId: string }) => void) => () => void;
 }
-
 declare global {
   interface Window {
     droidex?: DroidexApi;
   }
 }
-
 interface DesktopPerformanceMetrics {
   timestamp: number;
   webContentsTotal: number;
@@ -486,12 +492,10 @@ interface DesktopPerformanceMetrics {
   // Cumulative since app start, not per sample: difference polls for a rate.
   cpu: { userMs: number; systemMs: number };
 }
-
 export interface DesktopPowerTierSnapshot {
   tier: 'interactive' | 'hidden' | 'low-power';
   windowVisible: boolean;
   onBattery: boolean;
 }
-
 /** What a preview guest may read: one canvas's images and kit fonts, or kit fonts only. */
 export type PreviewGuestBinding = { kind: 'canvas'; canvasId: string } | { kind: 'kit' };

@@ -14,7 +14,7 @@ export function AutomationSessionBadge({ appSessionId }: { appSessionId: string 
       title={`Automation: ${origin.automationTitle}${status ? ` · ${status}` : ''}`}
       className={`h-2.5 w-2.5 shrink-0 rounded-full ${
         status === 'running' || status === 'starting'
-          ? 'motion-safe:animate-pulse bg-secondary'
+          ? 'animate-pulse motion-reduce:animate-none bg-secondary'
           : 'bg-muted'
       }`}
     />

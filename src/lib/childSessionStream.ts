@@ -5,7 +5,6 @@ import type {
   TranscriptEvent,
 } from '@droidex/protocol';
 import { childSessionKey, childSessionLatest, type ChildSessionActivity } from './childSessions';
-import { lastLines } from './textTail';
 
 const CHILD_STREAM_PREVIEW_MAX_LINES = 3;
 const CHILD_STREAM_PREVIEW_MAX_CHARS = 280;
@@ -39,17 +38,82 @@ export interface ChildStreamSnapshot {
   live: boolean;
 }
 
+const TRIM_END_WHITESPACE = /\s/;
+const TAIL_SCAN_WINDOWS = [256, 4096, 16384];
+
+function trimmedEndIndex(text: string): number {
+  let end = text.length;
+  while (end > 0 && TRIM_END_WHITESPACE.test(text[end - 1])) end -= 1;
+  return end;
+}
+
+function lastNewlinesBetween(text: string, start: number, end: number, count: number): number[] {
+  const positions: number[] = [];
+  let at = text.indexOf('\n', start);
+  while (at !== -1 && at < end) {
+    positions.push(at);
+    if (positions.length > count) positions.shift();
+    at = text.indexOf('\n', at + 1);
+  }
+  return positions;
+}
+
+// The whole text's line count, capped at the preview maximum, decides the
+// per-line cap. Dense output is delimited in these tail windows; a huge nearly
+// newline-free tail falls back to one forward scan rather than copying the
+// whole line just to truncate it.
+function lastNewlines(text: string, end: number, count: number): number[] {
+  let scanStart = end;
+  let tail: number[] = [];
+  for (const size of TAIL_SCAN_WINDOWS) {
+    scanStart = Math.max(0, end - size);
+    tail = lastNewlinesBetween(text, scanStart, end, count);
+    if (tail.length >= count || scanStart === 0) return tail;
+  }
+  return [...lastNewlinesBetween(text, 0, scanStart, count), ...tail].slice(-count);
+}
+
+function sliceBoundedLine(text: string, start: number, end: number, perLine: number): string {
+  return text.slice(Math.max(start, end - perLine), end);
+}
+
+function sliceLineSuffixBefore(text: string, end: number, perLine: number): string {
+  const windowStart = Math.max(0, end - perLine);
+  let start = windowStart;
+  let at = text.indexOf('\n', windowStart);
+  while (at !== -1 && at < end) {
+    start = at + 1;
+    at = text.indexOf('\n', at + 1);
+  }
+  return text.slice(start, end);
+}
+
 function boundChildStreamPreview(text: string): string {
   if (!text) return '';
-  const tail = lastLines(text.trimEnd(), CHILD_STREAM_PREVIEW_MAX_LINES);
-  const separatorCost = tail.length - 1;
+  const end = trimmedEndIndex(text);
+  if (end === 0) return '';
+  const newlineCount = CHILD_STREAM_PREVIEW_MAX_LINES - 1;
+  const newlines = lastNewlines(text, end, newlineCount);
   const perLine = Math.max(
     32,
-    Math.floor((CHILD_STREAM_PREVIEW_MAX_CHARS - separatorCost) / tail.length),
+    Math.floor((CHILD_STREAM_PREVIEW_MAX_CHARS - newlines.length) / (newlines.length + 1)),
   );
-  return tail
-    .map((line) => (line.length <= perLine ? line : line.slice(line.length - perLine)))
-    .join('\n');
+  if (newlines.length === 0) return sliceBoundedLine(text, 0, end, perLine);
+
+  const firstLineEnd = newlines[0];
+  const lines = [
+    newlines.length === newlineCount
+      ? sliceLineSuffixBefore(text, firstLineEnd, perLine)
+      : sliceBoundedLine(text, 0, firstLineEnd, perLine),
+  ];
+  let lineStart = firstLineEnd + 1;
+  for (let index = 1; index < newlines.length; index += 1) {
+    const lineEnd = newlines[index];
+    lines.push(sliceBoundedLine(text, lineStart, lineEnd, perLine));
+    lineStart = lineEnd + 1;
+  }
+  lines.push(sliceBoundedLine(text, lineStart, end, perLine));
+  return lines.join('\n');
 }
 
 function childStreamPhase(input: {
@@ -85,6 +149,7 @@ function sameChildStreamSnapshot(
   next: ChildStreamSnapshot,
 ): boolean {
   if (previous === undefined) return false;
+  if (previous === next) return true;
   return (
     previous.key === next.key &&
     previous.phase === next.phase &&
@@ -243,6 +308,37 @@ function childStreamPreviewSource(input: {
   return '';
 }
 
+interface CachedChildStreamProjection {
+  interruptReason: string | undefined;
+  snapshot: ChildStreamSnapshot;
+}
+
+const NO_CHILD_STREAM_ACTIVITY = {};
+const childStreamProjectionCache = new WeakMap<
+  ChildSessionSummary,
+  WeakMap<object, CachedChildStreamProjection>
+>();
+
+// Child summaries and activity objects are immutable store values. Keying
+// both levels weakly avoids pinning either input after the store replaces it.
+function cachedChildStreamSnapshot(
+  child: ChildSessionSummary,
+  activity: ChildSessionActivity | undefined,
+  interruptReason: string | undefined,
+): ChildStreamSnapshot {
+  const activityKey = activity ?? NO_CHILD_STREAM_ACTIVITY;
+  let projections = childStreamProjectionCache.get(child);
+  const cached = projections?.get(activityKey);
+  if (cached !== undefined && cached.interruptReason === interruptReason) return cached.snapshot;
+  const snapshot = childStreamSnapshot(child, activity, interruptReason);
+  if (!projections) {
+    projections = new WeakMap();
+    childStreamProjectionCache.set(child, projections);
+  }
+  projections.set(activityKey, { interruptReason, snapshot });
+  return snapshot;
+}
+
 export function projectChildStreamSnapshots(
   children: readonly ChildSessionSummary[],
   activityFor: (child: ChildSessionSummary) => ChildSessionActivity | undefined,
@@ -251,7 +347,8 @@ export function projectChildStreamSnapshots(
 ): ReadonlyMap<string, ChildStreamSnapshot> {
   const next = new Map<string, ChildStreamSnapshot>();
   for (const child of children) {
-    const snapshot = childStreamSnapshot(child, activityFor(child), interruptReason);
+    const activity = activityFor(child);
+    const snapshot = cachedChildStreamSnapshot(child, activity, interruptReason);
     const prior = previous?.get(snapshot.key);
     next.set(snapshot.key, sameChildStreamSnapshot(prior, snapshot) && prior ? prior : snapshot);
   }

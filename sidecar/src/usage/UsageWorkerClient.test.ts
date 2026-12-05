@@ -8,6 +8,20 @@ import test from 'node:test';
 import { UsageWorkerClient } from './UsageWorkerClient.js';
 import type { UsageWorkerSnapshot } from './UsageWorkerProtocol.js';
 
+test('usage worker does not start for construction or close before first demand', async () => {
+  let created = 0;
+  const client = new UsageWorkerClient({
+    workerFactory: () => {
+      created += 1;
+      throw new Error('worker should not start');
+    },
+  });
+
+  assert.equal(created, 0);
+  await client.close();
+  assert.equal(created, 0);
+});
+
 test('usage worker owns the ledger and returns an empty snapshot', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'droidex-usage-worker-'));
   const client = new UsageWorkerClient({

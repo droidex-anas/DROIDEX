@@ -138,3 +138,17 @@ test('a later SESSION_LIST drops rows the previous list confirmed but it omits',
   assert.equal(next.sessions.kept?.updatedAt, 5);
   assert.deepEqual(next.listConfirmedSessionIds, ['kept']);
 });
+
+test('a complete catalog still applies watcher-driven session list updates', () => {
+  const next = reducer(hydratedState(), {
+    type: 'SESSION_LIST',
+    sessions: [summary('kept', 6), summary('external', 7)],
+    earlierSessionsByCwd: {},
+    catalogComplete: true,
+  });
+
+  assert.equal(next.sessions.kept?.updatedAt, 6);
+  assert.equal(next.sessions.external?.appSessionId, 'external');
+  assert.deepEqual(next.listConfirmedSessionIds, ['kept', 'external']);
+  assert.deepEqual(next.sessionOrder, ['external', 'kept']);
+});

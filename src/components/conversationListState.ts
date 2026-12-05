@@ -1,3 +1,4 @@
+import type { Virtualizer } from '@tanstack/react-virtual';
 import type { FeedItem } from './chatFeed';
 import { feedRowId } from '../hooks/conversationViewportAnchor';
 
@@ -5,10 +6,6 @@ export const CONVERSATION_LIST_OVERSCAN = 8;
 export const CONVERSATION_LIST_ESTIMATE_PX = 96;
 export const CONVERSATION_LIST_GAP_PX = 16;
 export const CONVERSATION_LIST_PIN_THRESHOLD_PX = 80;
-// A width change arrives as a stream of resize entries: the context panel
-// animates the transcript's right inset for 200ms, and a window drag emits one
-// entry per frame. Rows are re-measured once the width has stopped moving.
-export const CONVERSATION_LIST_WIDTH_SETTLE_MS = 240;
 // Pre-measure guess so the first window exists before the scroller is observed; a wrong size only changes overscan until measure.
 export const CONVERSATION_LIST_INITIAL_RECT = { width: 720, height: 900 } as const;
 
@@ -195,23 +192,19 @@ export function shouldAdjustConversationRowOnSizeChange(
   return item.start + item.size <= scrollOffsetWithAdj && instance.scrollDirection !== 'backward';
 }
 
-export function syncMeasureConversationList(
-  list: HTMLElement,
-  resizeItem: (index: number, size: number) => void,
-  changedRows?: { items: readonly FeedItem[]; measured: WeakMap<Element, FeedItem> },
-): void {
-  for (let node = list.firstElementChild; node; node = node.nextElementSibling) {
-    const row = node as HTMLElement;
-    const index = Number(row.dataset.index);
-    if (!Number.isInteger(index) || index < 0) continue;
-    if (changedRows) {
-      const item = changedRows.items.at(index);
-      if (!item || changedRows.measured.get(node) === item) continue;
-      changedRows.measured.set(node, item);
-    }
-    const size = Math.round(row.offsetHeight);
-    resizeItem(index, size);
+// Ref attachment must not force a row-by-row layout pass. The initial
+// ResizeObserver entry arrives with the real border-box measurement.
+export function measureConversationRow(
+  element: Element,
+  entry: ResizeObserverEntry | undefined,
+  instance: Virtualizer<HTMLElement, Element>,
+): number {
+  if (entry) {
+    return Math.round(entry.borderBoxSize[0].blockSize);
   }
+  const index = instance.indexFromElement(element);
+  const key = instance.options.getItemKey(index);
+  return instance.itemSizeCache.get(key) ?? instance.options.estimateSize(index);
 }
 
 export function nearestOverflowParent(start: HTMLElement): HTMLElement | null {

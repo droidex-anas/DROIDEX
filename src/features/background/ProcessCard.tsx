@@ -26,7 +26,7 @@ export function ProcessCard({
     <article data-testid="background-process" className="rounded-lg bg-surface p-3">
       <div className="flex items-center gap-2.5">
         <span aria-hidden="true" className="flex w-3.5 shrink-0 justify-center">
-          <span className="size-2 rounded-full bg-success motion-safe:animate-pulse" />
+          <span className="size-2 rounded-full bg-success animate-pulse motion-reduce:animate-none" />
         </span>
         <h4 className="min-w-0 flex-1 truncate text-body-strong text-primary" title={command}>
           {command}
