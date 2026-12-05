@@ -46,7 +46,7 @@ test('streaming after a discovered spec path never rescans settled events', () =
   assert.equal(textReads, 0);
 });
 
-test('older history supplies a path only when the retained window has none', () => {
+test('older history can supply a path through a prepend', () => {
   const project = createTranscriptSpecPathProjector();
   const recent = [event('recent', 'no path')];
   project({ conversationKey: 'session-a', source: recent, mutation: undefined, enabled: true });

@@ -33,7 +33,7 @@ export default function ContextWindowMenu({
         onClick={() => {
           setOpen((v) => !v);
         }}
-        className={`flex h-6 shrink-0 items-center gap-0.5 rounded-sm px-1.5 text-caption transition-colors ${
+        className={`flex h-6 shrink-0 items-center gap-0.5 rounded-sm px-1.5 text-caption tabular-nums transition-colors ${
           open
             ? 'bg-elevated text-primary dark:bg-active'
             : 'text-muted hover:bg-elevated hover:text-primary dark:hover:bg-active'
@@ -70,7 +70,7 @@ export default function ContextWindowMenu({
               <span className="flex size-icon-md shrink-0 items-center justify-center">
                 {on && <Check className="size-icon-sm text-accent" aria-hidden="true" />}
               </span>
-              <span className="flex-1">{option.label}</span>
+              <span className="flex-1 tabular-nums">{option.label}</span>
               {option.isProviderDefault && <span className="text-caption text-muted">Default</span>}
             </Menu.Item>
           );

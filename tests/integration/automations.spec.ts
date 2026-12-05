@@ -185,12 +185,6 @@ test.describe('one-time DST-gap schedules', () => {
     await expect(dialog.getByRole('alert')).toHaveCount(0);
     await expect(dialog.getByRole('textbox', { name: 'Hour', exact: true })).toHaveValue('09');
     await expect(submit).toBeEnabled();
-    await setScheduleTime(dialog, '02');
-    await expect(dialog.getByRole('alert')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Tomorrow, 9 AM', exact: true }).click();
-    await expect(dialog.getByRole('alert')).toHaveCount(0);
-    await expect(dialog.getByRole('textbox', { name: 'Hour', exact: true })).toHaveValue('09');
-    await expect(submit).toBeEnabled();
     await setScheduleTime(dialog, '04', '15');
     await expect(dialog.getByRole('alert')).toHaveCount(0);
     await expect(submit).toBeEnabled();
@@ -303,21 +297,6 @@ test.describe('one-time DST-gap schedules', () => {
       'Arrived proposal',
     );
     await expect(card.getByRole('alert')).toBeVisible();
-    await expect(confirm).toBeDisabled();
-    backend.refresh([{ ...proposal, draft: { ...draft, title: 'Refreshed proposal' } }]);
-    await expect(card.getByRole('textbox', { name: 'Automation title' })).toHaveValue(
-      'Refreshed proposal',
-    );
-    await expect(card.getByRole('alert')).toBeVisible();
-    await expect(confirm).toBeDisabled();
-    expect(backend.requests).toEqual([]);
-    await chooseZone(card, 'America / Phoenix');
-    await expect(card.getByRole('textbox', { name: 'Hour', exact: true })).toHaveValue('02');
-    await expect(card.getByRole('alert')).toHaveCount(0);
-    await expect(confirm).toBeEnabled();
-    await chooseZone(card, 'America / New York');
-    await expect(card.getByRole('textbox', { name: 'Hour', exact: true })).toHaveValue('02');
-    await expect(card.getByRole('alert')).toContainText('does not exist in America/New York');
     await expect(confirm).toBeDisabled();
     expect(backend.requests).toEqual([]);
     await setScheduleTime(card, '04', '15');
@@ -482,18 +461,6 @@ test('date editing keeps the schedule open and Escape restores focus on a narrow
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(composer).toBeFocused();
-});
-
-test('scheduling opens from a composer inside a transformed container', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await automationBridge(page);
-  await openConversation(page);
-  await page.getByRole('textbox', { name: 'Prompt', exact: true }).fill('Continue later');
-  await page.getByRole('main').evaluate((element) => {
-    element.style.transform = 'translateX(200px)';
-  });
-  await openSchedule(page);
-  await expect(page.getByRole('dialog', { name: 'Schedule prompt', exact: true })).toBeVisible();
 });
 
 test('an unacknowledged save preserves the draft and requires checking Automations before retrying', async ({

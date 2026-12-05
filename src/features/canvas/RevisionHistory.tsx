@@ -105,7 +105,7 @@ function VersionItem({
       }}
     >
       <span className="min-w-0 flex-1 truncate tabular-nums">{`v${String(revision.version)}`}</span>
-      <span className="shrink-0 text-caption text-muted">
+      <span className="shrink-0 text-caption tabular-nums text-muted">
         {saved ? formatRelativeTime(saved.createdAt) : 'Can’t be read'}
       </span>
       <Check

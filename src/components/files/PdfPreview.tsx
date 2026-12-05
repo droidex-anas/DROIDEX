@@ -111,7 +111,7 @@ export function PdfPreview({ bytes }: { bytes: Uint8Array }) {
   }, [page, numPages, document]);
 
   return (
-    <div className="flex h-full flex-col overflow-auto bg-surface/20 p-4">
+    <div className="flex h-full flex-col overflow-auto scrollbar-gutter-both bg-surface/20 p-4">
       {error && <PreviewProblem title="Couldn't render this PDF" detail={error} />}
       <canvas
         hidden={!!error}

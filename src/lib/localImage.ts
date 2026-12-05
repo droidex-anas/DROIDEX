@@ -147,7 +147,7 @@ export function localImageUrl(filePath: string): string {
 /** Display source for a bounded derivative of a local image. Remote URLs need no tunnel change. */
 export function imageThumbSrc(
   reference: string,
-  width: 128 | 512,
+  width: 128 | 512 | 768,
   workspaceRoot?: string | null,
 ): string | null {
   return /\.gif(?:[?#&]|$)/i.test(reference)
@@ -158,7 +158,7 @@ export function imageThumbSrc(
 function imageSrcWithWidth(
   reference: string,
   workspaceRoot?: string | null,
-  width?: 128 | 512,
+  width?: 128 | 512 | 768,
 ): string | null {
   const trimmed = reference.trim();
   if (!trimmed) return null;

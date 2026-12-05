@@ -83,7 +83,7 @@ export function SidebarPullRequests({
             >
               <PrStateIcon kind={kind} size={14} checks={pr.checks} />
               <span className="flex min-w-0 flex-1 items-center gap-1">
-                <span className="truncate">
+                <span className="truncate tabular-nums">
                   #{pr.number} {pr.title}
                 </span>
                 <ChevronRight

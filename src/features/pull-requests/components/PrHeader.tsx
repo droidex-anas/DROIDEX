@@ -42,7 +42,10 @@ function Byline({ pr }: { pr: PullRequest }) {
         <GithubAvatar login={pr.author} size={20} />
         <span className="text-primary">{displayLogin(pr.author)}</span>
         {updated ? (
-          <span title={prAbsoluteTime(pr.updatedAt ?? pr.createdAt)} className="text-muted">
+          <span
+            title={prAbsoluteTime(pr.updatedAt ?? pr.createdAt)}
+            className="tabular-nums text-muted"
+          >
             {/* `prRelativeTime` returns either "now" or an age like "3d",
                 and only an age reads as "ago". */}
             {updated === 'now' ? 'updated now' : `updated ${updated} ago`}
@@ -97,7 +100,7 @@ export function PrHeader({
         ) : null}
         {decision ? <Badge tone={decision.tone}>{decision.label}</Badge> : null}
       </div>
-      <h1 className={`mt-3 text-balance text-primary ${compact ? 'text-heading' : 'text-title'}`}>
+      <h1 className={`mt-3 text-primary ${compact ? 'text-heading' : 'text-title'}`}>
         {pr ? pr.title : `Pull request #${String(number)}`}
       </h1>
       {pr ? <Byline pr={pr} /> : null}

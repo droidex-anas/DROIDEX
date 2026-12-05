@@ -250,7 +250,11 @@ export function AutomationsView({
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5">
                   <h1 className="text-title">Automations</h1>
-                  {statusSummary && <Badge tone="neutral">{statusSummary}</Badge>}
+                  {statusSummary && (
+                    <Badge tone="neutral" className="tabular-nums">
+                      {statusSummary}
+                    </Badge>
+                  )}
                 </div>
                 <p className="mt-1 max-w-2xl text-body-lg text-muted">
                   Schedule tasks and automations to run through DROIDEX on the model, workspace, and
@@ -262,7 +266,7 @@ export function AutomationsView({
                       snapshot.scheduler.ready ? 'bg-accent/70' : 'bg-muted/35'
                     }`}
                   />
-                  <span>
+                  <span className="tabular-nums">
                     {schedulerStatus(snapshot.scheduler.nextWakeAt, snapshot.scheduler.ready)}
                   </span>
                 </div>
@@ -358,7 +362,7 @@ export function AutomationsView({
                 )}
 
                 {visible.length === 0 && snapshot.automations.length > 0 && (
-                  <div className="py-12 text-center text-body text-muted">
+                  <div className="py-12 text-center text-pretty text-body text-muted">
                     No automations match this view.
                   </div>
                 )}
@@ -461,7 +465,9 @@ function SuggestionList({ onPick }: { onPick: (draft: AutomationSuggestion['draf
             </span>
             <span className="min-w-0 flex-1">
               <span className="text-body-strong text-primary">{suggestion.title}</span>
-              <span className="mt-1 block text-body text-muted">{suggestion.detail}</span>
+              <span className="mt-1 block text-pretty text-body text-muted">
+                {suggestion.detail}
+              </span>
             </span>
             <Plus className="mt-1 size-icon-md text-muted/65 transition-colors group-hover:text-primary" />
           </button>

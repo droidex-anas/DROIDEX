@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   documentSlotOrder,
-  MAX_LIVE_PREVIEWS,
   NO_PREVIEW_SLOTS,
   reducePreviewSlots,
   type PreviewSlotRequest,
@@ -24,7 +23,6 @@ function request(overrides: Partial<PreviewSlotRequest> = {}): PreviewSlotReques
 test('four visible frames go live and the rest do not', () => {
   const slots = reducePreviewSlots(NO_PREVIEW_SLOTS, request({ visible: EVERY_FRAME }));
 
-  assert.equal(MAX_LIVE_PREVIEWS, 4);
   assert.deepEqual(slots.live, ['a', 'b', 'c', 'd']);
   // Nothing was released: 'e' and 'f' never held a slot to lose.
   assert.deepEqual(slots.released, []);
@@ -43,7 +41,7 @@ test('the interacted frame keeps its slot even after it scrolls out of view', ()
   );
 
   assert.ok(scrolledAway.live.includes('f'), 'the frame being typed into stayed mounted');
-  assert.equal(scrolledAway.live.length, MAX_LIVE_PREVIEWS);
+  assert.equal(scrolledAway.live.length, 4);
   assert.deepEqual(scrolledAway.released, []);
 });
 

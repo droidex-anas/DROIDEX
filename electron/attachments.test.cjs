@@ -165,6 +165,88 @@ test('commit pins sent history and release only removes an unsent prompt pin', a
   assert.ok(fs.existsSync(shared), 'another prompt pin still owns the shared object');
 });
 
+test('restore moves a queued pin back to a draft ref without leaking on discard or resend', async (t) => {
+  const store = tempDir(t);
+  const discarded = await attachments.save(store, pngDataUrl('edit-discard'), 'owner');
+  const resent = await attachments.save(store, pngDataUrl('edit-resend'), 'owner');
+  await attachments.commitAttachments(store, [discarded, resent], 'owner');
+
+  await attachments.restoreAttachments(store, [discarded, resent], 'editor');
+  const restored = manifest(store).objects;
+  assert.deepEqual(
+    [path.basename(discarded), path.basename(resent)].map((name) => [
+      restored[name].state,
+      restored[name].refs,
+      restored[name].pins,
+    ]),
+    [
+      ['draft', 1, 0],
+      ['draft', 1, 0],
+    ],
+  );
+
+  await attachments.discard(store, discarded, 'editor');
+  assert.ok(!fs.existsSync(discarded), 'discarding the edit consumes its only reference');
+
+  await attachments.commitAttachments(store, [resent], 'editor');
+  const committed = manifest(store).objects[path.basename(resent)];
+  assert.deepEqual([committed.state, committed.refs, committed.pins], ['sent', 0, 1]);
+});
+
+test('restore and commit inversion preserves shared and auto-sent pins byte-for-byte', async (t) => {
+  const store = tempDir(t);
+  const shared = await attachments.save(store, pngDataUrl('shared-queued'), 'first');
+  await attachments.save(store, pngDataUrl('shared-queued'), 'second');
+  await attachments.commitAttachments(store, [shared], 'first');
+  await attachments.commitAttachments(store, [shared], 'second');
+
+  await attachments.restoreAttachments(store, [shared], 'editor');
+  await attachments.releaseAttachments(store, [shared]);
+  await attachments.commitAttachments(store, [shared], 'editor');
+  const sharedEntry = manifest(store).objects[path.basename(shared)];
+  assert.deepEqual([sharedEntry.state, sharedEntry.refs, sharedEntry.pins], ['sent', 0, 1]);
+  assert.ok(fs.existsSync(shared), "the surviving queue entry's pin still owns the bytes");
+
+  const sent = await attachments.save(store, pngDataUrl('auto-sent'), 'owner');
+  await attachments.commitAttachments(store, [sent], 'owner');
+  await attachments.restoreAttachments(store, [sent], 'editor');
+  await attachments.commitAttachments(store, [sent], 'editor');
+  const sentEntry = manifest(store).objects[path.basename(sent)];
+  assert.deepEqual([sentEntry.state, sentEntry.refs, sentEntry.pins], ['sent', 0, 1]);
+  assert.ok(fs.existsSync(sent), 'an auto-sent transcript attachment keeps its pin and bytes');
+});
+
+test('an owner released while restore is in flight cannot leave a zombie live ref', async (t) => {
+  const store = tempDir(t);
+  const restored = await attachments.save(store, pngDataUrl('restore-owner-race'), 'owner');
+  await attachments.commitAttachments(store, [restored], 'owner');
+  const originalMkdir = fsp.mkdir;
+  let openRestore;
+  const restoreGate = new Promise((resolve) => {
+    openRestore = resolve;
+  });
+  let gateRestore = true;
+  fsp.mkdir = async (...args) => {
+    if (gateRestore) {
+      gateRestore = false;
+      await restoreGate;
+    }
+    return originalMkdir(...args);
+  };
+  try {
+    const restorePromise = attachments.restoreAttachments(store, [restored], 'owner');
+    await attachments.releaseAttachmentOwner(store, 'owner');
+    openRestore();
+    await assert.rejects(restorePromise, /no longer active/);
+  } finally {
+    openRestore();
+    fsp.mkdir = originalMkdir;
+  }
+  const entry = manifest(store).objects[path.basename(restored)];
+  assert.deepEqual([entry.state, entry.refs, entry.pins], ['sent', 0, 1]);
+  assert.equal(liveCount(store, path.basename(restored)), 0);
+});
+
 test('reconciliation never sweeps live draft references across composers', async (t) => {
   const store = tempDir(t);
   const draft = await attachments.save(store, pngDataUrl('active-draft'), 'tile-a');

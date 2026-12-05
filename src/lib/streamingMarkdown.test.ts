@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  completedSourceOf,
-  freezeCompletedPrefix,
   ingestStreamingMarkdown,
   type StreamingBlock,
   type StreamingDocument,
 } from './streamingMarkdown';
+
+function parse(source: string): StreamingDocument {
+  return ingestStreamingMarkdown(null, source).document;
+}
 
 function sources(document: StreamingDocument): string[] {
   return document.completedBlocks.map((block) => block.source);
@@ -37,61 +39,45 @@ function assertFrozenPrefixStable(full: string): void {
     }
     frozen = [...document.completedBlocks];
     previous = { source, document };
-    assert.equal(completedSourceOf(document) + document.pendingSource, source);
+    assert.equal(sources(document).join('') + document.pendingSource, source);
   }
 }
 
 test('paragraphs freeze only after a terminating blank line', () => {
-  const open = freezeCompletedPrefix('Hello world\n');
+  const open = parse('Hello world\n');
   assert.deepEqual(open.completedBlocks, []);
   assert.equal(open.pendingKind, 'paragraph');
   assert.equal(open.pendingSource, 'Hello world\n');
 
-  const closed = freezeCompletedPrefix('Hello world\n\n');
+  const closed = parse('Hello world\n\n');
   assert.deepEqual(kinds(closed), ['paragraph']);
   assert.equal(closed.pendingSource, '');
   assert.equal(closed.completedBlocks[0]?.source, 'Hello world\n\n');
 
   // Math-like dollar runs do not change the paragraph boundary.
-  assert.equal(freezeCompletedPrefix('Energy $E = mc^2$ is still\n').pendingKind, 'paragraph');
-  const math = freezeCompletedPrefix('Energy $E = mc^2$ is done.\n\n');
+  assert.equal(parse('Energy $E = mc^2$ is still\n').pendingKind, 'paragraph');
+  const math = parse('Energy $E = mc^2$ is done.\n\n');
   assert.equal(math.completedBlocks[0]?.kind, 'paragraph');
 });
 
-test('a later paragraph does not rewrite an already-frozen one', () => {
-  const first = freezeCompletedPrefix('Alpha\n\nBeta');
-  assert.deepEqual(sources(first), ['Alpha\n\n']);
-  assert.equal(first.pendingSource, 'Beta');
-
-  const second = ingestStreamingMarkdown(
-    { source: 'Alpha\n\nBeta', document: first },
-    'Alpha\n\nBeta still growing\n',
-  );
-  assert.equal(second.document.completedBlocks[0]?.source, 'Alpha\n\n');
-  assert.equal(second.document.pendingSource, 'Beta still growing\n');
-  assert.equal(second.stats.usedIncremental, true);
-});
-
 test('lists stay pending until an interrupting block appears', () => {
-  const growing = freezeCompletedPrefix('- one\n- two\n');
+  const growing = parse('- one\n- two\n');
   assert.equal(growing.pendingKind, 'list');
   assert.deepEqual(growing.completedBlocks, []);
 
-  const interrupted = freezeCompletedPrefix('- one\n- two\n\n# Next\n');
+  const interrupted = parse('- one\n- two\n\n# Next\n');
   assert.deepEqual(kinds(interrupted), ['list', 'heading']);
   assert.equal(interrupted.completedBlocks[0]?.source, '- one\n- two\n\n');
   assert.equal(interrupted.pendingSource, '');
 });
 
 test('a fence inside a list keeps the whole list pending, open or closed', () => {
-  const opened = freezeCompletedPrefix(['- item', '  ```js', '  const x = 1', ''].join('\n'));
+  const opened = parse(['- item', '  ```js', '  const x = 1', ''].join('\n'));
   assert.equal(opened.pendingKind, 'list');
   assert.deepEqual(opened.completedBlocks, []);
   assert.equal(opened.pendingSource.startsWith('- item\n'), true);
 
-  const closed = freezeCompletedPrefix(
-    ['- item', '  ```js', '  const x = 1', '  ```', ''].join('\n'),
-  );
+  const closed = parse(['- item', '  ```js', '  const x = 1', '  ```', ''].join('\n'));
   assert.deepEqual(closed.completedBlocks, []);
   assert.equal(closed.pendingKind, 'list');
 });
@@ -100,7 +86,7 @@ test('nested longer outer fences do not close on a shorter inner run', () => {
   const source = ['````outer', '```inner', 'still in outer', '```', '````', '', 'After\n\n'].join(
     '\n',
   );
-  const document = freezeCompletedPrefix(source);
+  const document = parse(source);
   assert.equal(document.completedBlocks[0]?.kind, 'fence');
   assert.equal(document.completedBlocks[0]?.fenceInfo, 'outer');
   assert.equal(document.completedBlocks[0]?.source.includes('```inner'), true);
@@ -109,7 +95,7 @@ test('nested longer outer fences do not close on a shorter inner run', () => {
 
 test('an unclosed fence remains pending and preserves prior blocks', () => {
   const source = ['Done paragraph.', '', '```js', 'const growing = 1'].join('\n');
-  const document = freezeCompletedPrefix(`${source}\n`);
+  const document = parse(`${source}\n`);
   assert.deepEqual(kinds(document), ['paragraph']);
   assert.equal(document.pendingKind, 'fence');
   assert.equal(document.pendingFenceInfo, 'js');
@@ -117,23 +103,21 @@ test('an unclosed fence remains pending and preserves prior blocks', () => {
 });
 
 test('a table stays pending through an incomplete row and freezes once a heading interrupts it', () => {
-  const incomplete = freezeCompletedPrefix(['| a | b |', '| --- | --- |', '| 1 |', ''].join('\n'));
+  const incomplete = parse(['| a | b |', '| --- | --- |', '| 1 |', ''].join('\n'));
   assert.deepEqual(incomplete.completedBlocks, []);
   assert.equal(incomplete.pendingKind, 'table');
 
-  const complete = freezeCompletedPrefix(
-    ['| a | b |', '| --- | --- |', '| 1 | 2 |', '', '# Next', ''].join('\n'),
-  );
+  const complete = parse(['| a | b |', '| --- | --- |', '| 1 | 2 |', '', '# Next', ''].join('\n'));
   assert.deepEqual(kinds(complete), ['table', 'heading']);
   assert.equal(complete.pendingSource, '');
 });
 
 test('CRLF line endings freeze at the same boundaries as LF', () => {
-  const lf = freezeCompletedPrefix('Hello\n\n```js\nconst x = 1\n```\n\n');
-  const crlf = freezeCompletedPrefix('Hello\r\n\r\n```js\r\nconst x = 1\r\n```\r\n\r\n');
+  const lf = parse('Hello\n\n```js\nconst x = 1\n```\n\n');
+  const crlf = parse('Hello\r\n\r\n```js\r\nconst x = 1\r\n```\r\n\r\n');
   assert.deepEqual(kinds(lf), kinds(crlf));
   assert.equal(crlf.completedBlocks[0]?.source.includes('\r\n'), true);
-  assert.equal(completedSourceOf(crlf), 'Hello\r\n\r\n```js\r\nconst x = 1\r\n```\r\n\r\n');
+  assert.equal(sources(crlf).join(''), 'Hello\r\n\r\n```js\r\nconst x = 1\r\n```\r\n\r\n');
 });
 
 test('append-only ingest scans only the pending suffix', () => {
@@ -180,7 +164,7 @@ test('an open CR fence rescans only its unfinished line and appended suffix', ()
   );
   assert.equal(second.document.pendingKind, 'fence');
   assert.equal(second.stats.scannedChars, 'partial'.length + appended.length);
-  assert.deepEqual(second.document, freezeCompletedPrefix(`${firstSource}${appended}`));
+  assert.deepEqual(second.document, parse(`${firstSource}${appended}`));
 });
 
 test('a split opening fence recomputes its info on the incremental path', () => {
@@ -192,7 +176,7 @@ test('a split opening fence recomputes its info on the incremental path', () => 
 
   assert.equal(second.document.pendingKind, 'fence');
   assert.equal(second.document.pendingFenceInfo, 'app');
-  assert.deepEqual(second.document, freezeCompletedPrefix('```app\n<main>partial'));
+  assert.deepEqual(second.document, parse('```app\n<main>partial'));
 });
 
 test('a fence opened directly by a list item falls back after its consumed close', () => {
@@ -203,7 +187,7 @@ test('a fence opened directly by a list item falls back after its consumed close
     { source: firstSource, document: first.document },
     source,
   );
-  const full = freezeCompletedPrefix(source);
+  const full = parse(source);
 
   assert.deepEqual(incremental.document, full);
   assert.deepEqual(kinds(incremental.document), ['list']);

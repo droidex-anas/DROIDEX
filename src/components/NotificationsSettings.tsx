@@ -128,7 +128,7 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
             >
               <div className="min-w-0">
                 <div className="text-body text-primary">{label}</div>
-                <div className="mt-0.5 text-caption text-muted">{description}</div>
+                <div className="mt-0.5 text-caption text-pretty text-muted">{description}</div>
               </div>
               <Switch
                 label={label}
@@ -152,7 +152,7 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
         >
           <div className="min-w-0">
             <div className="text-body text-primary">{FINISH_NOTIFICATION_TEST_ACTION.label}</div>
-            <div className="mt-0.5 text-caption text-muted">
+            <div className="mt-0.5 text-caption text-pretty text-muted">
               {FINISH_NOTIFICATION_TEST_ACTION.description}
             </div>
           </div>

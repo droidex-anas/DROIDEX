@@ -59,7 +59,9 @@ export function ProposalLine({
         )}
       >
         {shown && (
-          <DocumentNotice text={lineText(chat, shown.count)}>
+          <DocumentNotice
+            text={<span className="tabular-nums">{lineText(chat, shown.count)}</span>}
+          >
             {isReviewing ? (
               <Button variant="ghost" size="sm" disabled={isDeciding} onClick={onCloseReview}>
                 Close review

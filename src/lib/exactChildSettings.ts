@@ -1,4 +1,4 @@
-import type { ChildSessionSummary, ModelInfo, ReasoningEffort } from '@droidex/protocol';
+import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
 import type { VisibleSessionTarget } from './childSessions';
 import { compatibleReasoningForModel } from './reasoningEffort';
 
@@ -28,36 +28,20 @@ export function childSettingsReadinessLabel(readiness: ExactChildSettingsReadine
   return 'Child unavailable';
 }
 
-export function buildSelectedChildSettingsTarget(input: {
-  parentAppSessionId: string;
-  childSessionId: string;
-  child?: Pick<ChildSessionSummary, 'role' | 'modelId' | 'reasoningEffort'>;
-  label: string;
-  readiness: ExactChildSettingsReadiness;
-}): ExactChildSettingsTarget {
-  return {
-    parentAppSessionId: input.parentAppSessionId,
-    childSessionId: input.childSessionId,
-    role: input.child?.role ?? 'worker',
-    label: input.label,
-    modelId: input.child?.modelId,
-    reasoningEffort: input.child?.reasoningEffort,
-    readiness: input.child ? input.readiness : 'failed',
-  };
-}
-
 export function buildVisibleChildSettingsTarget(
   target: VisibleSessionTarget,
   label: string,
 ): ExactChildSettingsTarget | undefined {
   if (target.kind !== 'child') return undefined;
-  return buildSelectedChildSettingsTarget({
+  return {
     parentAppSessionId: target.parentAppSessionId,
     childSessionId: target.childSessionId,
-    child: target.child,
+    role: target.child.role,
     label,
+    modelId: target.child.modelId,
+    reasoningEffort: target.child.reasoningEffort,
     readiness: target.settingsReadiness,
-  });
+  };
 }
 
 export function planChildModelUpdate(

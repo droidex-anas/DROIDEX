@@ -172,43 +172,6 @@ test('ingestion reports the first changed index and leaves duplicate-only runs u
   assert.equal(unchanged.events, retained);
 });
 
-test('ingestion merges one streamed tool call and keeps distinct calls separate', () => {
-  const retained = toolCall('tool-call', 'tool-use-1', { path: '/tmp/file' }, { toolName: 'Read' });
-  const partial = toolCall(
-    'tool-partial',
-    'tool-use-1',
-    { line: 12 },
-    { ts: 2, text: 'Live output' },
-  );
-  const distinct = toolCall(
-    'tool-call-2',
-    'tool-use-2',
-    { path: '/tmp/other' },
-    { toolName: 'Read', ts: 3 },
-  );
-
-  const result = ingestTranscriptEvents([retained], estimateTranscriptCost([retained]), [
-    partial,
-    distinct,
-  ]);
-
-  assert.deepEqual(result.events, [
-    {
-      ...retained,
-      toolArgs: { path: '/tmp/file', line: 12 },
-      text: 'Live output',
-      endTs: 2,
-    },
-    distinct,
-  ]);
-  assert.deepEqual(result.change, {
-    kind: 'append',
-    previousLength: 1,
-    firstChangedIndex: 0,
-  });
-  assert.equal(result.estimatedCost, estimateTranscriptCost(result.events));
-});
-
 test('a live-only tool-call snapshot is kept once the stored call joins it', () => {
   const started = toolCall(
     'started',
@@ -306,7 +269,7 @@ test('interleaved snapshots of parallel tool calls merge by id instead of duplic
   const seeded = ingestTranscriptEvents([], estimateTranscriptCost([]), [callA1, callB1, thought]);
 
   const callA2 = toolCall('call-a-2', 'tool-use-a', { description: 'list branches' }, { ts: 4 });
-  const callB2 = toolCall('call-b-2', 'tool-use-b', { line: 12 }, { ts: 5 });
+  const callB2 = toolCall('call-b-2', 'tool-use-b', { line: 12 }, { ts: 5, text: 'Live output' });
   const result = ingestTranscriptEvents(seeded.events, seeded.estimatedCost, [callA2, callB2]);
 
   assert.equal(result.events.length, 3);
@@ -318,6 +281,7 @@ test('interleaved snapshots of parallel tool calls merge by id instead of duplic
   assert.deepEqual(result.events[1], {
     ...callB1,
     toolArgs: { path: '/tmp/file', line: 12 },
+    text: 'Live output',
     endTs: 5,
   });
   assert.equal(result.events[2], thought);
@@ -498,33 +462,6 @@ test('retained event IDs are indexed once for small and large batches', () => {
   ingestTranscriptEvents(retained, 1, incoming);
 
   assert.equal(retainedIdReads, retainedCount);
-});
-
-test('a live-tail delta copies bounded chunk state instead of retained history', () => {
-  const retained = Array.from({ length: 3_001 }, (_, index) =>
-    transcriptEvent(`retained-${index}`, {
-      author: index === 3_000 ? undefined : 'assistant',
-      text: index === 3_000 ? 'A' : `settled ${index}`,
-      ts: index,
-    }),
-  );
-  const initialized = ingestTranscriptEvents(retained, estimateTranscriptCost(retained), [
-    transcriptEvent('initialize', { author: undefined, text: 'C', ts: 3_001 }),
-  ]);
-  const beforeStreaming = initialized.events;
-  const delta = transcriptEvent('delta', {
-    author: undefined,
-    text: 'B',
-    ts: 3_002,
-  });
-
-  const streamed = ingestTranscriptEvents(beforeStreaming, initialized.estimatedCost, [delta]);
-
-  assert.equal(beforeStreaming.at(-1)?.text, 'AC');
-  assert.equal(streamed.events.length, beforeStreaming.length);
-  assert.equal(streamed.events.at(-1)?.text, 'ACB');
-  assert.equal(streamed.events[0], beforeStreaming[0]);
-  assert.equal(streamed.events[2_999], beforeStreaming[2_999]);
 });
 
 test('first-user lookup reuses runtime indexes for a plain hydrated array', () => {

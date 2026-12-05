@@ -19,6 +19,8 @@ import {
   type AppState,
 } from '../../hooks/useStore';
 import { discardAttachment, discardImage } from '../../lib/desktop';
+import { isDurableAttachmentPath } from '../../lib/fileKind';
+import { isImagePath } from '../../lib/localImage';
 import type { CropRect, ImagePasteQuality } from '../../lib/images';
 import { toast } from '../../lib/toast';
 
@@ -127,11 +129,26 @@ export function useComposerDraft(key: ComposerDraftKey, quality: ImagePasteQuali
   };
   const replaceAttachedPaths = (paths: readonly string[]) => {
     const entry = stagingEntry(key);
-    const attachedFiles = paths.map((path) => ({
-      path,
-      sequence: reserveComposerDraftSequence(entry),
+    const attachedFiles: ComposerDraft['attachedFiles'] = [];
+    const images: ComposerDraft['images'] = [];
+    const pastedFiles: ComposerDraft['pastedFiles'] = [];
+    for (const path of paths) {
+      const sequence = reserveComposerDraftSequence(entry);
+      if (!isDurableAttachmentPath(path)) {
+        attachedFiles.push({ path, sequence });
+        continue;
+      }
+      const restored = { id: crypto.randomUUID(), path, sequence };
+      if (isImagePath(path)) images.push(restored);
+      // An empty name asks FileChip to resolve the object's stored original name.
+      else pastedFiles.push({ ...restored, name: '' });
+    }
+    writeKey(() => ({
+      attachedFiles,
+      images,
+      pastedFiles,
+      nextSequence: entry.nextSequence,
     }));
-    writeKey(() => ({ attachedFiles, nextSequence: entry.nextSequence }));
   };
   const appendAttachedPaths = (paths: readonly string[]) => {
     const held = readKey(key);

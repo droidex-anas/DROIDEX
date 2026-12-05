@@ -214,7 +214,7 @@ export function DiffGroup({
         className="group flex w-full min-w-0 items-center gap-1.5 text-left"
       >
         <span
-          className={`min-w-0 truncate text-body-strong ${
+          className={`min-w-0 truncate text-body-strong tabular-nums ${
             writing ? 'shimmer-text' : 'text-muted group-hover:text-secondary'
           }`}
         >
@@ -254,6 +254,7 @@ export function DiffGroup({
               onClick={() => {
                 setDisclosure((current) => revealNextDiffCards(current, changes.length));
               }}
+              labelClassName="tabular-nums"
             >
               Show next {revealCount} {revealCount === 1 ? 'edit' : 'edits'} ({hiddenCount}{' '}
               remaining)

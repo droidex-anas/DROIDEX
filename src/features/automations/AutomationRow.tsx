@@ -63,7 +63,7 @@ export function AutomationRow({
   const statusContent = (
     <span
       aria-live="polite"
-      className={`inline-flex items-center gap-1.5 ${statusClass(run, needsSetup)}`}
+      className={`inline-flex items-center gap-1.5 tabular-nums ${statusClass(run, needsSetup)}`}
     >
       <RunStatusIcon run={run} needsSetup={needsSetup} />
       <span>{status}</span>
@@ -87,7 +87,9 @@ export function AutomationRow({
           {automation.title}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted">
-          <span>{formatSchedule(automation.schedule, automation.timezone)}</span>
+          <span className="tabular-nums">
+            {formatSchedule(automation.schedule, automation.timezone)}
+          </span>
           <span aria-hidden>·</span>
           {isDelivery ? (
             <span className="truncate">Continue {targetTitle ?? 'original conversation'}</span>
@@ -115,7 +117,7 @@ export function AutomationRow({
           ) : (
             statusContent
           )}
-          <span className="truncate text-muted/75">
+          <span className="truncate tabular-nums text-muted/75">
             {rowHint(automation, run, active, needsSetup)}
           </span>
         </div>

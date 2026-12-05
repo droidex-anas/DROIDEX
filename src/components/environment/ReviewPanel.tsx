@@ -476,7 +476,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
         return;
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the focus plan is keyed by the listed review snapshot fields
   }, [
     cwd,
     reviewState.reviewFocusChange,
@@ -699,7 +699,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
               exit={{ opacity: 0, x: -12 }}
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             >
-              <div className="flex items-center justify-between px-3 py-1.5 text-caption text-muted">
+              <div className="flex items-center justify-between px-3 py-1.5 text-caption tabular-nums text-muted">
                 <span>
                   {review.files.length} file{review.files.length === 1 ? '' : 's'}
                 </span>
@@ -729,7 +729,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                         onClick={() => {
                           setRenderLimit((cur) => cur + FILE_RENDER_CAP);
                         }}
-                        className="w-full rounded-md px-3 py-2 text-left text-body text-accent transition-colors hover:bg-elevated"
+                        className="w-full rounded-md px-3 py-2 text-left text-body tabular-nums text-accent transition-colors hover:bg-elevated"
                       >
                         Show {Math.min(FILE_RENDER_CAP, review.files.length - renderLimit)} more
                         files…
@@ -785,7 +785,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                   onClick={() => {
                     setRenderLimit((cur) => cur + FILE_RENDER_CAP);
                   }}
-                  className="w-full px-3 py-2.5 text-left text-body text-accent transition-colors hover:bg-elevated"
+                  className="w-full px-3 py-2.5 text-left text-body tabular-nums text-accent transition-colors hover:bg-elevated"
                 >
                   Show {Math.min(FILE_RENDER_CAP, review.files.length - renderLimit)} more files…
                 </button>

@@ -86,7 +86,7 @@ export function XlsxPreview({ bytes }: { bytes: Uint8Array }) {
         </div>
       )}
       <PreviewTable rows={sheet.data} />
-      <div className="shrink-0 bg-surface px-3 py-1 text-caption text-muted">
+      <div className="shrink-0 bg-surface px-3 py-1 text-caption text-pretty tabular-nums text-muted">
         Limited to {TABLE_ROW_LIMIT} rows × {TABLE_COL_LIMIT} columns per sheet.
       </div>
     </div>

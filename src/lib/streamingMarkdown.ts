@@ -1,6 +1,7 @@
 import {
   closesFence,
   continuesList,
+  fenceContainerContinues,
   interruptsList,
   interruptsParagraph,
   isAtxHeading,
@@ -13,6 +14,7 @@ import {
   iterateLines,
   listItemIndent,
   looksLikeTableRow,
+  markdownContainerContent,
   nextNonBlank,
   openingFence,
   type OpenFence,
@@ -64,17 +66,31 @@ const EMPTY_STREAMING_DOCUMENT: StreamingDocument = {
 };
 
 // Link and footnote definitions are document-scoped: one in a later block can
-// change the parse of a block that was already frozen. Every definition closes
-// its label with `]:`; matching that anywhere is deliberately broad rather than
-// a markdown parser, and false positives only choose the canonical parse.
-export function mayHaveMarkdownReferenceDefinitions(source: string): boolean {
-  return source.includes(']:');
-}
+// change the parse of a block that was already frozen. Reuse markdownBlockScan's
+// container-prefix stripper outside fenced code blocks so nested definitions
+// (blockquotes, lists, and indented list continuations) choose the canonical
+// parse without disabling incremental streaming on inline or fenced `]:`.
+const DEFINITION_START = /^[ \t]*\[(?:\\.|[^\]\\\r\n])+\]:/;
 
-export function completedSourceOf(document: StreamingDocument): string {
-  let source = '';
-  for (const block of document.completedBlocks) source += block.source;
-  return source;
+export function mayHaveMarkdownReferenceDefinitions(source: string): boolean {
+  if (!source.includes(']:')) return false;
+  let openFence: OpenFence | null = null;
+  for (const line of iterateLines(source)) {
+    if (openFence) {
+      if (fenceContainerContinues(line.text, openFence)) {
+        if (closesFence(line.text, openFence)) openFence = null;
+        continue;
+      }
+      openFence = null;
+    }
+    const fence = openingFence(line.text);
+    if (fence) {
+      openFence = fence;
+      continue;
+    }
+    if (DEFINITION_START.test(markdownContainerContent(line.text))) return true;
+  }
+  return false;
 }
 
 export function ingestStreamingMarkdown(
@@ -181,7 +197,7 @@ function incrementalOpenFence(
   return { scannedChars: scan.length, fenceInfo: open.info };
 }
 
-export function freezeCompletedPrefix(source: string, idOffset = 0): StreamingDocument {
+function freezeCompletedPrefix(source: string, idOffset = 0): StreamingDocument {
   if (source.length === 0) return EMPTY_STREAMING_DOCUMENT;
   const lines = iterateLines(source);
   const blocks: StreamingBlock[] = [];

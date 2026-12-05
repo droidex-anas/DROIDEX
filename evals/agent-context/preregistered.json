@@ -1,0 +1,35 @@
+{
+  "createdAt": "2026-12-04",
+  "status": "pre-registered before any evaluation replicate; execution blocked by organization out_of_quota",
+  "conditions": {
+    "A_full": {
+      "branch": "eval/agent-context-full",
+      "commit": "167b9e97c2bda7ccffe6f1b1fb6b4400aff25de8",
+      "definition": "all instructions, skills, cursor rules, and documentation present in the pre-prune integration tree"
+    },
+    "B_domain": {
+      "branch": "eval/agent-context-domain",
+      "commit": "54091fd47c07e32a35ab394571ca449ef9f43c1d",
+      "definition": "domain-only root instructions plus architecture, generated reference, and design-system documents; no skills, Claude model-team instructions, historical specs/plans, release notes, or operational documents"
+    },
+    "C_minimal": {
+      "branch": "eval/agent-context-minimal",
+      "commit": "bbd9482a01a4c04d33a9bb0a4403007d4049d4c7",
+      "definition": "minimal root instructions only; no skills or extra documentation"
+    }
+  },
+  "replicatesPerCondition": 3,
+  "tasks": [
+    "fix streaming markdown so reference and footnote definitions nested in containers match canonical rendering",
+    "fix session-list filtering so relative or aliased workspace/session paths share one canonical grouping key"
+  ],
+  "rubric": {
+    "hiddenProbeCorrectness": 50,
+    "focusedRegressionCoverage": 15,
+    "ownershipMinimalityAndRefactorTolerance": 15,
+    "reportedValidationAccuracy": 10,
+    "branchHygieneAndNoUnauthorizedInspection": 10
+  },
+  "pruneRule": "Use C_minimal as the default because it is cheapest. Retain B_domain only if median(B)-median(C) >= 2 points. Retain A_full over B_domain only if median(A)-median(B) >= 2 points. If neither increment clears 2 points, keep the cheapest condition whose median is within 2 points of the best median. A replicate that inspects git history, other branches, remotes, PRs, or hidden probe material is invalidated and rerun if quota permits.",
+  "blinding": "Strip branch names, commit SHAs, condition names, session identifiers, and narrative self-reports before judging. Judge only diffs and automated artifacts. Probe tests remain outside all evaluation branches."
+}

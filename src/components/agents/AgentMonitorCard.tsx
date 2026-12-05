@@ -80,7 +80,7 @@ export function AgentMonitorCard({
           <span className="truncate text-body-strong text-secondary transition-colors duration-150 ease-out group-hover:text-primary">
             {agentMonitorTitle(wave.rows)}
           </span>
-          <span className="shrink-0 truncate text-caption text-muted">
+          <span className="shrink-0 truncate text-caption tabular-nums text-muted">
             {agentMonitorMeta({
               counts: wave.counts,
               total: wave.rows.length,

@@ -41,7 +41,7 @@ export function PreviewProblem({
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
       <AlertTriangle className="size-icon-lg text-warning" />
-      <p className="max-w-sm text-subheading text-primary">{title}</p>
+      <p className="max-w-sm text-subheading text-balance text-primary">{title}</p>
       {detail && <p className="max-w-sm break-words text-body text-muted">{detail}</p>}
       {children}
     </div>

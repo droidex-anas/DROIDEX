@@ -255,7 +255,9 @@ export function QuestionCard({
         )}
       </div>
 
-      <div className={cn('pt-1.5 text-body-strong text-primary break-words', textInset)}>
+      <div
+        className={cn('pt-1.5 text-body-strong text-pretty text-primary break-words', textInset)}
+      >
         {q.question}
       </div>
       {multiSelect && (
@@ -286,14 +288,14 @@ export function QuestionCard({
               <span className="min-w-0 flex-1 pt-px">
                 <span
                   className={cn(
-                    'block text-body break-words',
+                    'block text-body text-pretty break-words',
                     selected ? 'text-primary' : 'text-secondary',
                   )}
                 >
                   {opt.label}
                 </span>
                 {opt.description && (
-                  <span className="mt-0.5 block text-body break-words text-muted">
+                  <span className="mt-0.5 block text-body text-pretty break-words text-muted">
                     {opt.description}
                   </span>
                 )}

@@ -71,7 +71,7 @@ export default function KitChip({
         )}
         <span className="truncate">{name}</span>
         {status !== 'proposed' && (
-          <span className="shrink-0 font-normal text-muted">· v{version}</span>
+          <span className="shrink-0 font-normal tabular-nums text-muted">· v{version}</span>
         )}
       </button>
       {kit === null && <span className="shrink-0 text-muted">· no longer saved</span>}

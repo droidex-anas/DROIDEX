@@ -34,6 +34,7 @@ test('a search finds names starting with it first, then words, then names, then 
   // "Icon" is a word of SVGIcon, so it goes before a name only holding it.
   assert.deepEqual(names('icon'), ['SVGIcon', 'Lexicon']);
   assert.deepEqual(names('sortable'), ['Data table']);
+  assert.deepEqual(names('alert-dialog'), ['Alert dialog']);
   assert.deepEqual(names('menu'), []);
   // A file matches by its name, not the folder or extension every entry shares.
   assert.deepEqual(names('ui'), []);

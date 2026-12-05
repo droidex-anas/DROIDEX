@@ -22,7 +22,7 @@ test('knownSettled ignores additions that start after the snapshot', async () =>
   second.resolve();
 });
 
-test('pathsInSequence submits attachments in intake order', () => {
+test('pathsInSequence submits mixed attachments in intake order', () => {
   assert.deepEqual(
     pathsInSequence([
       { path: '/tmp/notes.pdf', sequence: 1 },

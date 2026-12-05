@@ -142,7 +142,7 @@ export function NativeBrowserSurface({
         }}
       />
       {!native && (
-        <div className="absolute inset-0 flex items-center justify-center px-6 text-body text-muted">
+        <div className="absolute inset-0 flex items-center justify-center px-6 text-body text-pretty text-muted">
           The Browser runs in the DROIDEX desktop app.
         </div>
       )}

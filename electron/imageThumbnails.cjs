@@ -99,7 +99,7 @@ async function enforceCacheBudget(cacheDir) {
  * unsupported/corrupt raster).
  */
 async function thumbnailForImage({ filePath, mime, data, width, cacheDir, immutableHash = null }) {
-  if ((width !== 128 && width !== 512) || mime === 'image/svg+xml') return null;
+  if (![128, 512, 768].includes(width) || mime === 'image/svg+xml') return null;
   try {
     await ensureCacheDir(cacheDir);
     const stats = await fsp.stat(filePath);

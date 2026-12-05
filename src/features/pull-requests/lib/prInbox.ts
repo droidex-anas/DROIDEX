@@ -119,6 +119,29 @@ export function attachInboxRepoErrors(
   return [...groups, ...extras];
 }
 
+export function inboxRepoPresentation<T extends { cwd: string; reason?: string }>(input: {
+  currentCwd: string | null;
+  repoScope: string | null;
+  repoErrors: readonly T[];
+}): { currentCwd: string | null; visibleRepoErrors: T[] } {
+  const visibleRepoErrors = input.repoErrors.filter(
+    (item) =>
+      item.reason !== 'not_repository' ||
+      (input.repoScope != null && comparablePath(item.cwd) === comparablePath(input.repoScope)),
+  );
+  const currentPath = input.currentCwd == null ? null : comparablePath(input.currentCwd);
+  const currentIsPlainFolder =
+    input.repoScope == null &&
+    currentPath != null &&
+    input.repoErrors.some(
+      (item) => item.reason === 'not_repository' && comparablePath(item.cwd) === currentPath,
+    );
+  return {
+    currentCwd: currentIsPlainFolder ? null : input.currentCwd,
+    visibleRepoErrors,
+  };
+}
+
 export function ensureCurrentInboxGroup(
   groups: InboxRepoGroup[],
   currentCwd: string | null,
