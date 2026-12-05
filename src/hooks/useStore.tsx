@@ -97,7 +97,12 @@ import {
   withRevealedCwds,
 } from '../lib/workspaces';
 import type { QueuedPrompt } from '../lib/promptQueue';
-import { createOrderedActionBatcher, type OrderedActionBatcher } from './orderedActionBatcher';
+import { createOrderedActionBatcher } from './orderedActionBatcher';
+import {
+  createStreamingPublicationBatcher,
+  type StreamingPublicationBatcher,
+} from './streamingPublicationBatcher';
+import { isStreamingTranscriptDelta } from './streamingPublication';
 import { applyHistoryServerEvent } from '../lib/historyHealth';
 import { adaptEvent, toastMessageForEvent } from './storeEvents';
 import { loadDefaultPermissionMode } from '../lib/permissionSemantics';
@@ -1667,7 +1672,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, reduceDispatch] = useReducer(reducer, initialState);
   const stateRef = useRef(state);
   const listenersRef = useRef(new Set<() => void>());
-  const bridgeActionBatcherRef = useRef<OrderedActionBatcher<Action> | null>(null);
+  const bridgeActionBatcherRef = useRef<StreamingPublicationBatcher<Action> | null>(null);
   const dispatch = useCallback<React.Dispatch<Action>>((action) => {
     // A bridge event received before this local action must reduce first even
     // when it is waiting in the current frame's follower batch.
@@ -1757,20 +1762,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Concurrent streams can deliver many bridge events per frame (token
     // deltas, usage and context telemetry, child updates), and every dispatch
-    // still notifies each selective subscriber. Batch per frame with a leading
-    // edge: the first event after an idle gap dispatches immediately
-    // (interactive round-trips stay instant), followers arriving within the
-    // same 16ms window flush together as one ordered state transition.
-    const batcher = createOrderedActionBatcher<Action, number>({
+    // still notifies each selective subscriber. Visible work keeps the
+    // leading-edge 16ms lane; pure transcript deltas for sessions off screen
+    // coalesce on a slower lane, with every ordering barrier flushed first.
+    const dispatchBatch = (actions: Action[]) => {
+      reduceDispatch({ type: 'BATCH', actions });
+    };
+    const fastLane = createOrderedActionBatcher<Action, number>({
       dispatchOne: reduceDispatch,
-      dispatchBatch: (actions) => {
-        reduceDispatch({ type: 'BATCH', actions });
-      },
+      dispatchBatch,
       schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
       cancel: (timer) => {
         window.clearTimeout(timer);
       },
       delayMs: 16,
+    });
+    const batcher = createStreamingPublicationBatcher<Action, number>({
+      fastLane,
+      isDeferrable: (action) =>
+        action.type === 'SESSION_TRANSCRIPT' &&
+        isStreamingTranscriptDelta(action.event) &&
+        !isChatInView(stateRef.current, action.event.appSessionId),
+      dispatchOne: reduceDispatch,
+      dispatchBatch,
+      schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
+      cancel: (timer) => {
+        window.clearTimeout(timer);
+      },
+      delayMs: 240,
     });
     bridgeActionBatcherRef.current = batcher;
     const unsub = bridge.subscribeBatch((events, fromSnapshot) => {

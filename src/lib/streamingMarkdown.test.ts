@@ -147,6 +147,53 @@ test('append-only ingest scans only the pending suffix', () => {
   assert.equal(second.document.completedBlocks.length, 1);
 });
 
+test('an open fence rescans only its unfinished line and appended suffix', () => {
+  const opening = '```js\n';
+  const firstSource = `${opening}${'const x = 1;\n'.repeat(30)}partial`;
+  const first = ingestStreamingMarkdown(null, firstSource);
+  assert.equal(first.document.pendingKind, 'fence');
+
+  const appended = 'const y = 2;\n';
+  const second = ingestStreamingMarkdown(
+    { source: firstSource, document: first.document },
+    `${firstSource}${appended}`,
+  );
+  assert.equal(second.document.pendingKind, 'fence');
+  assert.equal(
+    second.document.pendingSource,
+    `${opening}${'const x = 1;\n'.repeat(30)}partial${appended}`,
+  );
+  assert.equal(second.stats.scannedChars, 'partial'.length + appended.length);
+  assert.equal(second.stats.usedIncremental, true);
+});
+
+test('a split opening fence recomputes its info on the incremental path', () => {
+  const first = ingestStreamingMarkdown(null, '```');
+  const second = ingestStreamingMarkdown(
+    { source: '```', document: first.document },
+    '```app\n<main>partial',
+  );
+
+  assert.equal(second.document.pendingKind, 'fence');
+  assert.equal(second.document.pendingFenceInfo, 'app');
+  assert.deepEqual(second.document, freezeCompletedPrefix('```app\n<main>partial'));
+});
+
+test('a fence opened directly by a list item falls back after its consumed close', () => {
+  const firstSource = '- ```js\nbody\n  ```\n';
+  const first = ingestStreamingMarkdown(null, firstSource);
+  const source = `${firstSource}\nAfter\n`;
+  const incremental = ingestStreamingMarkdown(
+    { source: firstSource, document: first.document },
+    source,
+  );
+  const full = freezeCompletedPrefix(source);
+
+  assert.deepEqual(incremental.document, full);
+  assert.deepEqual(kinds(incremental.document), ['list']);
+  assert.equal(incremental.document.pendingSource, 'After\n');
+});
+
 test('streaming tokens never remove or rewrite frozen blocks', () => {
   const full = [
     'First paragraph.',

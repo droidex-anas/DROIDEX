@@ -418,18 +418,20 @@ export function MarkdownTree({
   fenceOptions,
   allowImages = true,
   breaks = false,
+  cacheOutput = false,
 }: {
   children: string;
   specMode: boolean;
   fenceOptions: FenceRenderOptions;
   allowImages?: boolean;
   breaks?: boolean;
+  cacheOutput?: boolean;
 }) {
-  return (
-    <FenceOptionsContext.Provider value={fenceOptions}>
-      {renderMarkdownOutput(children, { specMode, breaks, allowImages })}
-    </FenceOptionsContext.Provider>
-  );
+  const variant = { specMode, breaks, allowImages };
+  const output = cacheOutput
+    ? cachedMarkdownOutputTree(children, variant, () => renderMarkdownOutput(children, variant))
+    : renderMarkdownOutput(children, variant);
+  return <FenceOptionsContext.Provider value={fenceOptions}>{output}</FenceOptionsContext.Provider>;
 }
 
 // One renderer for everything markdown in the app. `authored` is the only
