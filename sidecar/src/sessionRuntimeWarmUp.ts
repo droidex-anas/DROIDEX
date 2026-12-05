@@ -10,7 +10,7 @@ import { errMsg } from './errors.js';
 // How long a selection has to hold before it is worth a process. Arrowing down
 // the sidebar passes over chats the user is not opening, and each runtime is
 // hundreds of megabytes.
-const SELECTION_SETTLED_MS = 250;
+const SELECTION_SETTLED_MS = 1_000;
 
 export interface SessionRuntimeWarmUpDependencies {
   // Resolves once the sidecar knows which stored sessions exist, so a selection

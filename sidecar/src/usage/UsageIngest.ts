@@ -18,6 +18,7 @@ const MAX_PENDING_FILES = 4_096;
 const MAX_FILES_PER_RECONCILE = 16;
 const RESERVED_QUEUE_FILES = 6;
 const QUEUE_SHARE_WITHOUT_SCAN = MAX_FILES_PER_RECONCILE / 2;
+const RECONCILE_INTERVAL_MS = 5 * 60_000;
 export type { UsageSourceRoot } from './UsageDiscovery.js';
 export interface UsageReconcileResult {
   scannedEntries: number;
@@ -79,7 +80,7 @@ export class UsageIngest {
     if (isOpen()) {
       this.intervalTimer ??= setInterval(() => {
         this.scheduleReconcile(0, true);
-      }, 60_000);
+      }, RECONCILE_INTERVAL_MS);
       this.intervalTimer.unref();
     }
     return result;

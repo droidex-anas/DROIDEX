@@ -408,7 +408,7 @@ export function startBridgeServer(options: {
         ok: true,
         generation: queue.generation,
         lastSeq: queue.lastSeq,
-        eventLoopDelayMs: hotPathMetrics.snapshot().eventLoop?.meanMs ?? 0,
+        eventLoopDelayMs: hotPathMetrics.eventLoopMeanMs(),
         workingSessions: options.workingSessionCount?.() ?? 0,
       }),
     );

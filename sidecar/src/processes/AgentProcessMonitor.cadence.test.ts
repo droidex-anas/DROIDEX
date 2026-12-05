@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  AgentProcessMonitor,
+  IDLE_TICK_MS,
+  QUIET_TICK_MS,
+  TICK_MS,
+} from './AgentProcessMonitor.js';
+import type { ProcessRecord } from './processTree.js';
+
+const providerRow: ProcessRecord = {
+  pid: 600,
+  ppid: 1,
+  startedAt: 0,
+  command: '/usr/local/bin/droid exec',
+};
+
+const activeRows: ProcessRecord[] = [
+  providerRow,
+  { pid: 700, ppid: 600, startedAt: 0, command: '/bin/zsh -c npm run dev' },
+  { pid: 800, ppid: 700, startedAt: 0, command: 'node /w/node_modules/.bin/vite' },
+];
+
+test('a quiet provider skips port scans, backs off to QUIET_TICK_MS, and wakes immediately on activity', async () => {
+  let rows: ProcessRecord[] = [providerRow];
+  let now = 100_000;
+  let portScans = 0;
+  const delays: number[] = [];
+  let held: Array<() => void> = [];
+
+  const monitor = new AgentProcessMonitor({
+    listProcesses: async () => rows,
+    listWorkingDirectories: async () => new Map(),
+    listListeningPorts: async () => {
+      portScans += 1;
+      return new Map([[800, [5173]]]);
+    },
+    kill: () => undefined,
+    emit: () => undefined,
+    scheduleKillPoll: (cb) => {
+      setImmediate(cb);
+      return { cancel() {} };
+    },
+    schedule: (cb, ms) => {
+      delays.push(ms);
+      held.push(cb);
+      return {
+        cancel() {
+          held = held.filter((item) => item !== cb);
+        },
+      };
+    },
+    now: () => now,
+  });
+
+  const fire = async () => {
+    const pending = held;
+    held = [];
+    for (const cb of pending) cb();
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+  };
+
+  try {
+    monitor.track('app-1', 600, () => true);
+    assert.equal(delays.at(-1), TICK_MS);
+
+    // First scan records the root start time with no descendants: skips lsof.
+    await fire();
+    assert.equal(portScans, 0);
+    assert.equal(delays.at(-1), TICK_MS);
+
+    // Past the activity window with zero descendants: drops to QUIET_TICK_MS and skips lsof.
+    now += 70_000;
+    await fire();
+    assert.equal(portScans, 0);
+    assert.equal(delays.at(-1), QUIET_TICK_MS);
+
+    // Turn activity immediately re-arms at TICK_MS without waiting a full quiet interval.
+    monitor.noteActivity();
+    assert.equal(delays.at(-1), TICK_MS);
+    assert.equal(held.length, 1);
+
+    // Discovering a work descendant runs lsof on that tick and keeps TICK_MS for a fresh window.
+    rows = activeRows;
+    now += 70_000;
+    await fire();
+    assert.equal(portScans, 1);
+    assert.equal(delays.at(-1), TICK_MS);
+    assert.deepEqual(monitor.processesFor('app-1')[0]?.ports, [5173]);
+
+    // A stable tree with live descendants drops to IDLE_TICK_MS instead of QUIET_TICK_MS.
+    now += 70_000;
+    await fire();
+    assert.equal(delays.at(-1), IDLE_TICK_MS);
+  } finally {
+    monitor.dispose();
+  }
+});

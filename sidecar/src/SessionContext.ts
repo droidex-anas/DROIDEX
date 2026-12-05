@@ -235,6 +235,10 @@ export class SessionContext {
   // working in, and every chat on screen including it. Owned here because poll
   // cadence already keys off it; other policies read it rather than tracking
   // their own copy.
+  backgroundTier(): BackgroundWorkTier {
+    return this.backgroundWorkTier;
+  }
+
   focusedSession(): string | null {
     return this.focusedAppSessionId;
   }

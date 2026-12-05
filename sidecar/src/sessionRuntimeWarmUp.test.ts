@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type * as Protocol from '@droidex/protocol';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
+import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
+import {
+  chatCommand,
+  createSessionManagerTestContext,
+  providerCloses,
+} from './testing/sessionManagerTestContext.js';
 
 test('a warm-up queued behind another is skipped once its chat is no longer selected', async () => {
   // Chat A is still resuming when the user settles on B, so B waits behind A.
@@ -94,4 +101,63 @@ test('selection abandoned while readiness is pending never begins resuming', asy
   reconcile();
   await Promise.all([first, second]);
   assert.deepEqual(resumed, ['B']);
+});
+
+test('hiding the window pauses warm-up, retires idle visible runtimes, and unhiding re-warms focus', async () => {
+  const h = createSessionManagerTestContext({ sessionRuntimeIdleMs: 0 });
+  try {
+    await h.create(chatCommand('focused', { goal: 'first' }));
+    await h.waitForIdle();
+    await h.create(chatCommand('beside', { goal: 'second' }));
+    await h.waitForIdle();
+    const created = h.events.filter(
+      (event): event is Extract<Protocol.ServerEvent, { type: 'session.created' }> =>
+        event.type === 'session.created',
+    );
+    const [focused, beside] = created.map((event) => event.session.appSessionId);
+    assert.ok(focused && beside);
+    writeProviderConversation(h.home, focused, 'focused');
+    writeProviderConversation(h.home, beside, 'beside');
+
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'interactive',
+      focusedAppSessionId: focused,
+      visibleAppSessionIds: [focused, beside],
+    });
+    await h.retireIdleSessionRuntimes();
+    assert.deepEqual(providerCloses(h), []);
+
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'hidden',
+      focusedAppSessionId: focused,
+      visibleAppSessionIds: [focused, beside],
+    });
+    await h.retireIdleSessionRuntimes();
+    assert.deepEqual(providerCloses(h).sort(), [beside, focused].sort());
+
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'hidden',
+      focusedAppSessionId: beside,
+      visibleAppSessionIds: [focused, beside],
+    });
+    await h.warmSelectedSessionRuntime();
+    assert.equal(h.runtime.loadCalls.length, 0);
+
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'interactive',
+      focusedAppSessionId: beside,
+      visibleAppSessionIds: [focused, beside],
+    });
+    await h.warmSelectedSessionRuntime();
+    assert.deepEqual(
+      h.runtime.loadCalls.map((call) => call.sessionId),
+      [beside],
+    );
+  } finally {
+    await h.dispose();
+  }
 });

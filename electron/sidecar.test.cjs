@@ -320,7 +320,7 @@ test('heartbeat arms one timeout at the interval and does not stack', async () =
 
   const pending = scheduled.filter((item) => !item.cancelled);
   assert.equal(pending.length, 1);
-  assert.equal(pending[0]?.delayMs, 2_000);
+  assert.equal(pending[0]?.delayMs, 10_000);
   const first = pending[0];
   if (!first) throw new Error('missing heartbeat timer');
   first.cancelled = true;
@@ -328,7 +328,50 @@ test('heartbeat arms one timeout at the interval and does not stack', async () =
 
   const after = scheduled.filter((item) => !item.cancelled);
   assert.equal(after.length, 1);
-  assert.equal(after[0]?.delayMs, 2_000);
+  assert.equal(after[0]?.delayMs, 10_000);
+  const stopping = supervisor.stop();
+  child.emit('exit', 0, null);
+  await stopping;
+});
+
+test('heartbeat backs off while hidden or low-power and stays fast while degraded', async () => {
+  const child = fakeChild();
+  let blocked = false;
+  const { supervisor, scheduled, flushScheduled } = harness([child], {
+    requestHealth: async () => {
+      if (!blocked) return { ok: true };
+      throw new Error('This operation was aborted');
+    },
+  });
+  child.stdout.write('SIDECAR_READY 43001\n');
+  await supervisor.start();
+
+  const activeDelays = () =>
+    scheduled.filter((item) => !item.cancelled).map((item) => item.delayMs);
+  assert.deepEqual(activeDelays(), [10_000]);
+
+  supervisor.setPowerTier('hidden');
+  assert.deepEqual(activeDelays(), [30_000]);
+
+  // Degraded overrides hidden backoff so recovery is detected promptly.
+  blocked = true;
+  flushScheduled();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(supervisor.snapshot().lifecycle, 'degraded');
+  assert.deepEqual(activeDelays(), [2_000]);
+
+  // Recovering while still hidden returns to the 30s hidden cadence.
+  blocked = false;
+  flushScheduled();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(supervisor.snapshot().lifecycle, 'healthy');
+  assert.deepEqual(activeDelays(), [30_000]);
+
+  supervisor.setPowerTier('interactive');
+  assert.deepEqual(activeDelays(), [10_000]);
+
   const stopping = supervisor.stop();
   child.emit('exit', 0, null);
   await stopping;

@@ -9,7 +9,9 @@ const DEFAULT_READY_TIMEOUT_MS = 15_000;
 // earlier would orphan the removal with neither its kill timer nor its
 // admission fence.
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 9_000;
-const DEFAULT_HEARTBEAT_INTERVAL_MS = 2_000;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 10_000;
+const DEFAULT_HIDDEN_HEARTBEAT_INTERVAL_MS = 30_000;
+const DEFAULT_DEGRADED_HEARTBEAT_INTERVAL_MS = 2_000;
 const DEFAULT_HEARTBEAT_TIMEOUT_MS = 1_500;
 const DEFAULT_MAX_RESTARTS = 5;
 const DEFAULT_RESTART_WINDOW_MS = 60_000;
@@ -27,7 +29,7 @@ function createSidecarSupervisor(options) {
   const errorOutput = options.stderr || process.stderr;
   const readyTimeoutMs = options.readyTimeoutMs || DEFAULT_READY_TIMEOUT_MS;
   const shutdownTimeoutMs = options.shutdownTimeoutMs || DEFAULT_SHUTDOWN_TIMEOUT_MS;
-  const heartbeatIntervalMs = options.heartbeatIntervalMs || DEFAULT_HEARTBEAT_INTERVAL_MS;
+  const fixedHeartbeatIntervalMs = options.heartbeatIntervalMs || null;
   const heartbeatTimeoutMs = options.heartbeatTimeoutMs || DEFAULT_HEARTBEAT_TIMEOUT_MS;
   const maxRestarts = options.maxRestarts || DEFAULT_MAX_RESTARTS;
   const restartWindowMs = options.restartWindowMs || DEFAULT_RESTART_WINDOW_MS;
@@ -56,6 +58,9 @@ function createSidecarSupervisor(options) {
   let lastReason = null;
   let restartAt = [];
   let readyWaiters = [];
+  let currentPowerTier = 'interactive';
+  let heartbeatActive = false;
+  let heartbeatDelayMs = 0;
   let cancelHeartbeat = null;
   let cancelRestart = null;
   let stopping = null;
@@ -73,10 +78,26 @@ function createSidecarSupervisor(options) {
     };
   }
 
+  function nextHeartbeatIntervalMs() {
+    if (fixedHeartbeatIntervalMs) return fixedHeartbeatIntervalMs;
+    if (lifecycle !== 'healthy') return DEFAULT_DEGRADED_HEARTBEAT_INTERVAL_MS;
+    return currentPowerTier === 'interactive'
+      ? DEFAULT_HEARTBEAT_INTERVAL_MS
+      : DEFAULT_HIDDEN_HEARTBEAT_INTERVAL_MS;
+  }
+
+  function setPowerTier(tier) {
+    const next = tier === 'hidden' || tier === 'low-power' ? tier : 'interactive';
+    if (currentPowerTier === next) return;
+    currentPowerTier = next;
+    if (heartbeatActive && nextHeartbeatIntervalMs() !== heartbeatDelayMs) armHeartbeat();
+  }
+
   function setLifecycle(next, reason) {
     if (lifecycle === next && reason === lastReason) return;
     lifecycle = next;
     lastReason = reason ?? null;
+    if (heartbeatActive && nextHeartbeatIntervalMs() !== heartbeatDelayMs) armHeartbeat();
     const current = snapshot();
     for (const listener of listeners) listener(current);
   }
@@ -368,49 +389,61 @@ function createSidecarSupervisor(options) {
     return exponential + random() * restartBackoffMs;
   }
 
+  function pollHeartbeat() {
+    const info = bridgeInfo;
+    const run = activeRun;
+    if (!info || !run || lifecycle === 'stopped' || lifecycle === 'recovery-required') return;
+    void requestHealth({
+      port: info.port,
+      token: info.token,
+      timeoutMs: heartbeatTimeoutMs,
+    }).then(
+      () => {
+        if (activeRun !== run) return;
+        lastHeartbeatAt = now();
+        bridgeResponsive = true;
+        if (lifecycle === 'degraded' || lifecycle === 'starting') setLifecycle('healthy');
+      },
+      () => {
+        // A missed or slow /health while the child is still alive is
+        // degraded, never death. Only the process `exit` handler restarts.
+        // The JSON body is unused: busy vs gone is HTTP success vs timeout.
+        if (activeRun !== run || !processAlive) return;
+        bridgeResponsive = false;
+        if (lifecycle === 'healthy' || lifecycle === 'starting') {
+          setLifecycle(
+            'degraded',
+            'Bridge heartbeat timed out while the sidecar process is still running.',
+          );
+        }
+      },
+    );
+  }
+
+  function armHeartbeat() {
+    if (!heartbeatActive) return;
+    cancelHeartbeat?.();
+    const delayMs = nextHeartbeatIntervalMs();
+    heartbeatDelayMs = delayMs;
+    cancelHeartbeat = schedule(() => {
+      cancelHeartbeat = null;
+      heartbeatDelayMs = 0;
+      if (!heartbeatActive) return;
+      pollHeartbeat();
+      armHeartbeat();
+    }, delayMs);
+  }
+
   function startHeartbeat() {
     stopHeartbeat();
-    const poll = () => {
-      const info = bridgeInfo;
-      const run = activeRun;
-      if (!info || !run || lifecycle === 'stopped' || lifecycle === 'recovery-required') return;
-      void requestHealth({
-        port: info.port,
-        token: info.token,
-        timeoutMs: heartbeatTimeoutMs,
-      }).then(
-        () => {
-          if (activeRun !== run) return;
-          lastHeartbeatAt = now();
-          bridgeResponsive = true;
-          if (lifecycle === 'degraded' || lifecycle === 'starting') setLifecycle('healthy');
-        },
-        () => {
-          // A missed or slow /health while the child is still alive is
-          // degraded, never death. Only the process `exit` handler restarts.
-          // The JSON body is unused: busy vs gone is HTTP success vs timeout.
-          if (activeRun !== run || !processAlive) return;
-          bridgeResponsive = false;
-          if (lifecycle === 'healthy' || lifecycle === 'starting') {
-            setLifecycle(
-              'degraded',
-              'Bridge heartbeat timed out while the sidecar process is still running.',
-            );
-          }
-        },
-      );
-    };
-    poll();
-    const arm = () => {
-      cancelHeartbeat = schedule(() => {
-        poll();
-        arm();
-      }, heartbeatIntervalMs);
-    };
-    arm();
+    heartbeatActive = true;
+    pollHeartbeat();
+    armHeartbeat();
   }
 
   function stopHeartbeat() {
+    heartbeatActive = false;
+    heartbeatDelayMs = 0;
     cancelHeartbeat?.();
     cancelHeartbeat = null;
   }
@@ -468,6 +501,7 @@ function createSidecarSupervisor(options) {
     canvasAssetSecret: () => canvasAssetSecret,
     canvasExportToken: () => canvasExportToken,
     stop,
+    setPowerTier,
     snapshot,
     subscribe,
     isStopping,

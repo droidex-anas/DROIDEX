@@ -388,9 +388,22 @@ app.whenReady().then(async () => {
   void sidecarSupervisor.start().catch((error) => console.error(error));
   await openMainWindow();
   powerTier.start();
-  const metricsTimer = setInterval(() => performanceMetrics.collect(), 30_000);
-  metricsTimer.unref?.();
+  let metricsTimer = null;
+  let metricsIntervalMs = 0;
+  const syncMetricsTimer = (tier) => {
+    const nextIntervalMs = tier === 'interactive' ? 30_000 : 300_000;
+    if (metricsIntervalMs === nextIntervalMs) return;
+    metricsIntervalMs = nextIntervalMs;
+    if (metricsTimer) clearInterval(metricsTimer);
+    metricsTimer = setInterval(() => performanceMetrics.collect(), nextIntervalMs);
+    metricsTimer.unref?.();
+  };
+  const initialTier = powerTier.current();
+  sidecarSupervisor.setPowerTier(initialTier);
+  syncMetricsTimer(initialTier);
   powerTier.onChange((tier) => {
+    sidecarSupervisor.setPowerTier(tier);
+    syncMetricsTimer(tier);
     if (isWindowUsable(getMainWindow()))
       getMainWindow().webContents.send('power-tier', { ...powerTier.snapshot(), tier });
   });

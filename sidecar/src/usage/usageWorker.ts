@@ -20,6 +20,7 @@ import {
 } from './UsageWorkerProtocol.js';
 
 const RETRY_DELAY_MS = 60_000;
+const IDLE_RECONCILE_DELAY_MS = 5 * 60_000;
 const data = validWorkerData(workerData);
 if (!parentPort || !data) throw new Error('Usage worker requires a parent port and database path.');
 const openCodeRoots = data.openCodeRoots ?? openCodeDataRoots();
@@ -205,7 +206,7 @@ async function drainOpenCode(): Promise<void> {
     } while (more && !closed);
     if (!closed) {
       sourceState.openCode = 'ready';
-      scheduleOpenCode(RETRY_DELAY_MS);
+      scheduleOpenCode(IDLE_RECONCILE_DELAY_MS);
     }
   } catch {
     sourceFailed('openCode');
@@ -248,7 +249,7 @@ async function reconcileOpenCode(): Promise<OpenCodeReconcileResult> {
       startOpenCodeDrain();
     } else {
       sourceState.openCode = 'ready';
-      scheduleOpenCode(RETRY_DELAY_MS);
+      scheduleOpenCode(IDLE_RECONCILE_DELAY_MS);
     }
     return result;
   } catch (error) {
@@ -302,7 +303,7 @@ async function drainDroid(): Promise<void> {
     } while (more && !closed);
     if (!closed) {
       sourceState.droid = 'ready';
-      scheduleDroid(RETRY_DELAY_MS);
+      scheduleDroid(IDLE_RECONCILE_DELAY_MS);
     }
   } catch {
     sourceFailed('droid');
@@ -328,7 +329,7 @@ async function reconcileDroid(): Promise<DroidSettingsReconcileResult> {
       startDroidDrain();
     } else {
       sourceState.droid = 'ready';
-      scheduleDroid(RETRY_DELAY_MS);
+      scheduleDroid(IDLE_RECONCILE_DELAY_MS);
     }
     return result;
   } catch (error) {

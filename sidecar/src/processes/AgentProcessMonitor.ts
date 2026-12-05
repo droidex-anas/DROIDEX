@@ -21,10 +21,12 @@ export interface AgentProcessMonitorDependencies {
 }
 
 export const TICK_MS = 2000;
-// A stable provider whose process tree has not changed scans at the idle
-// cadence; registration and new descendants keep the fast cadence for a window,
-// because that is when dev servers and build processes actually appear.
+// A stable provider with live descendants scans at the idle cadence; a quiet
+// provider with no work descendants backs off further until activity resumes.
+// Registration, turn starts, and new descendants keep the fast cadence for a
+// window, because that is when dev servers and build processes actually appear.
 export const IDLE_TICK_MS = 10000;
+export const QUIET_TICK_MS = 60_000;
 const ACTIVE_WINDOW_MS = 60_000;
 const PORT_SCAN_EVERY = 3;
 
@@ -75,6 +77,7 @@ export class AgentProcessMonitor {
   private ticks = 0;
   private lastActivityAt = 0;
   private timer: { cancel(): void } | null = null;
+  private timerDelayMs = 0;
   private scanning: Promise<void> | null = null;
   private lastScanFailed = false;
   private lastPublishFailed = false;
@@ -114,8 +117,17 @@ export class AgentProcessMonitor {
       isAlive,
       displayCommand: options.displayCommand,
     });
-    this.lastActivityAt = this.d.now();
+    this.noteActivity();
     this.arm();
+  }
+
+  noteActivity(): void {
+    if (this.disposed) return;
+    this.lastActivityAt = this.d.now();
+    if (this.timer && this.timerDelayMs > TICK_MS) {
+      this.disarm();
+      this.arm();
+    }
   }
 
   // Compaction retires the provider that spawned this session's processes, so
@@ -380,23 +392,36 @@ export class AgentProcessMonitor {
     );
   }
 
+  private nextScanDelayMs(): number {
+    const needsRootStartTime = [...this.roots.values()].some(
+      (root) => root.startedAt === undefined,
+    );
+    if (needsRootStartTime || this.d.now() - this.lastActivityAt <= ACTIVE_WINDOW_MS) {
+      return TICK_MS;
+    }
+    const hasTrackedWork =
+      [...this.descendants.values()].some((rows) => rows.length > 0) ||
+      [...this.roots.values()].some((root) => root.kind === 'adopted' || root.kind === 'work');
+    return hasTrackedWork ? IDLE_TICK_MS : QUIET_TICK_MS;
+  }
+
   private arm(): void {
     if (this.disposed || this.timer) return;
-    const idle = this.d.now() - this.lastActivityAt > ACTIVE_WINDOW_MS;
-    this.timer = this.d.schedule(
-      () => {
-        this.timer = null;
-        void this.scan().finally(() => {
-          if (this.hasWork()) this.arm();
-        });
-      },
-      idle ? IDLE_TICK_MS : TICK_MS,
-    );
+    const delayMs = this.nextScanDelayMs();
+    this.timerDelayMs = delayMs;
+    this.timer = this.d.schedule(() => {
+      this.timer = null;
+      this.timerDelayMs = 0;
+      void this.scan().finally(() => {
+        if (this.hasWork()) this.arm();
+      });
+    }, delayMs);
   }
 
   private disarm(): void {
     this.timer?.cancel();
     this.timer = null;
+    this.timerDelayMs = 0;
   }
 
   // Groups tracked roots by session and computes each session's descendant
@@ -512,8 +537,11 @@ export class AgentProcessMonitor {
       const nextTick = this.ticks + 1;
       // Fetch ports before committing anything, so a rejection here leaves
       // the previous snapshot (descendants/ports/current) untouched.
+      const hasDescendants = [...firstComputation.computed.values()].some(
+        (rows) => rows.length > 0,
+      );
       let nextPorts = this.ports;
-      if (observedRoots.size === 0) nextPorts = new Map();
+      if (observedRoots.size === 0 || !hasDescendants) nextPorts = new Map();
       else if (sawNew || nextTick % PORT_SCAN_EVERY === 1)
         nextPorts = (await this.d.listListeningPorts()) ?? this.ports;
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can occur during port discovery.

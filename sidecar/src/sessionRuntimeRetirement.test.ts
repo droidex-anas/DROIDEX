@@ -6,6 +6,7 @@ import type { LiveSession } from './SessionLifecycle.js';
 import {
   nextSessionRetirementAt,
   retirableSessions,
+  SESSION_RUNTIME_IDLE_RETIREMENT_MS,
   SessionRuntimeRetirement,
   type SessionRetirementFacts,
   type SessionRuntimeRetirementDependencies,
@@ -13,7 +14,7 @@ import {
 import { fakeProviderSession, FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
-const IDLE_MS = 1_800_000;
+const IDLE_MS = SESSION_RUNTIME_IDLE_RETIREMENT_MS;
 
 function facts(
   appSessionId: string,
@@ -52,9 +53,10 @@ test('a settled background session is retirable once it passes the idle budget, 
   assert.deepEqual(retirableSessions(ahead, 100, 1), []);
   assert.deepEqual(retirableSessions(ahead, 102, 1), ['a']);
 
-  // The next deadline follows the session that went idle first.
+  // A single idle off-screen session waits for its deadline; two exceed the cap of one and arm immediately.
+  assert.equal(nextSessionRetirementAt([facts('older', 1_000)], 10_000, IDLE_MS), 1_000 + IDLE_MS);
   const two = [facts('older', 1_000), facts('newer', 4_000)];
-  assert.equal(nextSessionRetirementAt(two, 10_000, IDLE_MS), 1_000 + IDLE_MS);
+  assert.equal(nextSessionRetirementAt(two, 10_000, IDLE_MS), 10_000);
   assert.equal(
     nextSessionRetirementAt([facts('busy', 1_000, { streaming: true })], 10_000, IDLE_MS),
     undefined,
@@ -191,7 +193,7 @@ test('cleanup rechecks runtime ownership after fresh process discovery yields', 
   }
 });
 
-test('only three settled off-screen runtimes stay warm, longest idle released first', async () => {
+test('only one settled off-screen runtime stays warm, longest idle released first', async () => {
   const h = ownerHarness();
   try {
     h.add('newest', 4_000);
@@ -204,11 +206,15 @@ test('only three settled off-screen runtimes stay warm, longest idle released fi
 
     assert.equal(h.owner.armedFor(), h.clock.now, 'exceeding the cap arms an immediate sweep');
     await h.owner.sweep();
-    assert.deepEqual(h.retired, ['oldest']);
+    assert.deepEqual(h.retired, ['oldest', 'second', 'third']);
 
-    h.clock.now = 2_000 + IDLE_MS - 1;
+    h.clock.now = 4_000 + IDLE_MS - 1;
     await h.owner.sweep();
-    assert.deepEqual(h.retired, ['oldest'], 'the remaining three keep their idle budget');
+    assert.deepEqual(
+      h.retired,
+      ['oldest', 'second', 'third'],
+      'the remaining runtime keeps its idle budget',
+    );
 
     h.clock.now = 4_000 + IDLE_MS;
     await h.owner.sweep();
@@ -234,15 +240,13 @@ test('a failed release counts toward the cap while waiting five minutes to retry
   try {
     h.add('oldest', 1_000);
     h.add('second', 2_000);
-    h.add('third', 3_000);
-    h.add('newest', 4_000);
     h.show();
     const retryAt = h.clock.now + 5 * 60_000;
 
     await h.owner.sweep();
     await h.owner.sweep();
     assert.deepEqual(h.retired, ['second']);
-    assert.deepEqual([...h.live.keys()], ['oldest', 'third', 'newest']);
+    assert.deepEqual([...h.live.keys()], ['oldest']);
     assert.equal(h.errors.length, 1);
     assert.equal(h.owner.armedFor(), retryAt);
 
@@ -256,8 +260,8 @@ test('a failed release counts toward the cap while waiting five minutes to retry
     h.add('resumed', retryAt);
     await h.owner.sweep();
     assert.deepEqual(h.retired, ['second', 'oldest']);
-    assert.deepEqual([...h.live.keys()], ['third', 'newest', 'resumed']);
-    assert.equal(h.owner.armedFor(), 3_000 + IDLE_MS);
+    assert.deepEqual([...h.live.keys()], ['resumed']);
+    assert.equal(h.owner.armedFor(), retryAt + IDLE_MS);
   } finally {
     h.owner.stop();
   }
@@ -499,5 +503,43 @@ test('the timer is armed only while a session is actually retirable', () => {
   } finally {
     Reflect.set(globalThis, 'setTimeout', realSetTimeout);
     Reflect.set(globalThis, 'clearTimeout', realClearTimeout);
+  }
+});
+
+test('when the window is hidden, on-screen panes keep their idle grace and retire after the budget', async () => {
+  let hidden = false;
+  const h = ownerHarness({ isWindowHidden: () => hidden });
+  try {
+    h.add('left', 0);
+    h.add('right', 0);
+    h.add('working', 0).turn.beginTypedTurn();
+    h.clock.now = IDLE_MS * 10;
+    h.show('left', 'right', 'working');
+    assert.equal(h.owner.armedFor(), undefined);
+
+    // Hiding starts the idle clock for visible panes without immediately evicting split views.
+    hidden = true;
+    h.show('left', 'right', 'working');
+    assert.equal(h.owner.armedFor(), h.clock.now + IDLE_MS);
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, []);
+
+    // Returning to interactive before the budget cancels retirement.
+    h.clock.now += IDLE_MS - 1;
+    hidden = false;
+    h.show('left', 'right', 'working');
+    assert.equal(h.owner.armedFor(), undefined);
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, []);
+
+    // Staying hidden for a full budget retires settled panes while leaving active turns untouched.
+    hidden = true;
+    h.show('left', 'right', 'working');
+    h.clock.now += IDLE_MS;
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, ['left', 'right']);
+    assert.deepEqual([...h.live.keys()], ['working']);
+  } finally {
+    h.owner.stop();
   }
 });

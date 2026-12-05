@@ -312,6 +312,10 @@ export class HotPathMetrics {
     this.replayBuffer.bytesMax = Math.max(this.replayBuffer.bytesMax, bytes);
   }
 
+  eventLoopMeanMs(): number {
+    return this.eventLoopEnabled ? nanosToMs(this.eventLoop.mean) : 0;
+  }
+
   snapshot(): HotPathMetricsSnapshot {
     const now = performance.now();
     const uptimeMs = this.startedAt === 0 ? 0 : Date.now() - this.startedAt;
