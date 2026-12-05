@@ -200,6 +200,28 @@ function openInput(cwd: string, custom?: ProviderInteractions, mcpServers: McpSe
   };
 }
 
+async function approvalCountingSession(
+  t: test.TestContext,
+  autonomy: 'low' | 'medium' | 'high' | 'off',
+) {
+  const cwd = await fixture(t);
+  let asked = 0;
+  const session = await new OpenCodeProvider().create({
+    ...openInput(
+      cwd,
+      interactions({
+        requestApproval: () => {
+          asked += 1;
+          return Promise.resolve('proceed_once');
+        },
+      }),
+    ),
+    autonomy,
+  });
+  t.after(() => session.close());
+  return { cwd, session, asked: () => asked };
+}
+
 async function requests(cwd: string): Promise<
   {
     method?: string;
@@ -345,46 +367,18 @@ test('enforces autonomy on provider permission requests', async (t) => {
   ] as const;
   for (const [autonomy, prompt, automatic] of cases) {
     await t.test(`${autonomy} ${prompt}`, async (t) => {
-      const cwd = await fixture(t);
-      let asked = 0;
-      const session = await new OpenCodeProvider().create({
-        ...openInput(
-          cwd,
-          interactions({
-            requestApproval: () => {
-              asked += 1;
-              return Promise.resolve('proceed_once');
-            },
-          }),
-        ),
-        autonomy,
-      });
-      t.after(() => session.close());
+      const { session, asked } = await approvalCountingSession(t, autonomy);
       await collect(session.stream(prompt));
-      assert.equal(asked, automatic ? 0 : 1);
+      assert.equal(asked(), automatic ? 0 : 1);
     });
   }
 });
 
 test('passes spec mode to the permission boundary', async (t) => {
-  const cwd = await fixture(t);
-  let asked = 0;
-  const session = await new OpenCodeProvider().create({
-    ...openInput(
-      cwd,
-      interactions({
-        requestApproval: () => {
-          asked += 1;
-          return Promise.resolve('proceed_once');
-        },
-      }),
-    ),
-    autonomy: 'off',
-  });
-  t.after(() => session.close());
+  const { session, asked } = await approvalCountingSession(t, 'off');
   await session.setInteractionMode('spec');
   await collect(session.stream('approve-exec'));
-  assert.equal(asked, 0);
+  assert.equal(asked(), 0);
 });
 
 test('scalar policy survives remeda-style project key ordering', () => {
@@ -444,26 +438,12 @@ test('forces a visible build policy and fails closed without build mode', async 
 });
 
 test('revoking autonomy stops later automatic permission approvals', async (t) => {
-  const cwd = await fixture(t);
-  let asked = 0;
-  const session = await new OpenCodeProvider().create({
-    ...openInput(
-      cwd,
-      interactions({
-        requestApproval: () => {
-          asked += 1;
-          return Promise.resolve('proceed_once');
-        },
-      }),
-    ),
-    autonomy: 'high',
-  });
-  t.after(() => session.close());
+  const { session, asked } = await approvalCountingSession(t, 'high');
   await collect(session.stream('approve-exec'));
-  assert.equal(asked, 0);
+  assert.equal(asked(), 0);
   await session.setAutonomy('off');
   await collect(session.stream('approve-exec'));
-  assert.equal(asked, 1);
+  assert.equal(asked(), 1);
 });
 
 test('switch-mode permission requests cannot earn always-allow grants', async (t) => {

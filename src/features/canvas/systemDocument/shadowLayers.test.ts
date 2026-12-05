@@ -25,6 +25,7 @@ test('a shadow parses into layers and writes back as it was', () => {
 test('only a shadow whose every colour has a rewritable alpha parses', () => {
   for (const value of ['none', '0 1px 2px black', '0 1px var(--ds-shade)', '4px', '0 1px 2px'])
     assert.equal(parseShadow(value), null, value);
+  assert.equal(parseShadow('0 1px 2px rgb(0 0 0 / 0.4), 0 2px 4px black'), null);
 });
 
 test('an edited layer keeps its colour notation and drops a trailing zero spread', () => {

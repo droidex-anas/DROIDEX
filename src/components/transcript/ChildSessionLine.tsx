@@ -70,7 +70,7 @@ export function ChildSessionLine({
         >
           {name}
         </button>
-        {tail && <span className={muted}>{tail}</span>}
+        {tail && <span className={`${muted} tabular-nums`}>{tail}</span>}
         {/* The verb is the accessible toggle; the chevron repeats it for the pointer. */}
         <button
           type="button"
@@ -84,16 +84,20 @@ export function ChildSessionLine({
       </div>
       <Expand open={open}>
         <div className="mt-2 pl-5">
-          {description && <div className="text-body text-muted break-words">{description}</div>}
+          {description && (
+            <div className="text-body text-pretty text-muted break-words">{description}</div>
+          )}
           {latest && (
-            <div className="mt-1.5 text-body break-words">
+            <div className="mt-1.5 text-body text-pretty break-words">
               <span className={running ? 'shimmer-text font-medium' : 'text-secondary font-medium'}>
                 {latest.head}
               </span>
               {latest.body && <span className="ml-1.5 text-muted">{latest.body}</span>}
             </div>
           )}
-          {!latest && <div className="mt-1.5 text-body text-muted">No activity captured yet.</div>}
+          {!latest && (
+            <div className="mt-1.5 text-body text-pretty text-muted">No activity captured yet.</div>
+          )}
           <button
             type="button"
             onClick={navigate}

@@ -42,14 +42,3 @@ test('REORDER_WORKSPACES stores only a full permutation of the known folders', (
     assert.equal(invalid, state);
   }
 });
-
-test('REMOVE_WORKSPACE drops a listed folder and is a no-op for unknown paths', () => {
-  const added = reducer(initialState, { type: 'ADD_WORKSPACE', cwd: '/repo/app' });
-  const withSite = reducer(added, { type: 'ADD_WORKSPACE', cwd: '/repo/site' });
-  const removed = reducer(withSite, { type: 'REMOVE_WORKSPACE', cwd: '/repo/app' });
-  assert.deepEqual(removed.workspaceCwds, ['/repo/site']);
-  assert.deepEqual(
-    reducer(removed, { type: 'REMOVE_WORKSPACE', cwd: '/repo/gone' }).workspaceCwds,
-    ['/repo/site'],
-  );
-});

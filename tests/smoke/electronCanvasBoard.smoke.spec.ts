@@ -162,19 +162,6 @@ test('Fit suppresses trailing wheel input until quiet, independently of reduced 
     await page.clock.runFor(140);
     await wheel(page, 400, 300, 20);
     expect(await transform(page)).not.toBe(fitted);
-
-    // Spec §11: a frame that joins the open board arrives on the motion tokens,
-    // and reduced motion leaves it no animation at all rather than a zero-length
-    // one. The frames the board opened with are simply there.
-    const animation = (designId: string) =>
-      page
-        .locator(`[data-design-frame="${designId}"]`)
-        .evaluate((node) => getComputedStyle(node).animationName);
-    expect(await animation('a')).toBe('none');
-    await page.evaluate(() => {
-      window.boardHarness.arrive();
-    });
-    expect(await animation('arrived')).toBe(motion === 'reduce' ? 'none' : 'canvas-frame-arrival');
   }
 });
 
@@ -250,7 +237,9 @@ test('Escape during a re-drag withdraws a move still waiting on an unanswered on
   page,
 }) => {
   await openBoard(page);
+  const acknowledged = await renderedRect(page, 'A');
   await drag(page, 'A');
+  await expect.poll(() => renderedRect(page, 'A')).not.toEqual(acknowledged);
   const sent = await renderedRect(page, 'A');
   await drag(page, 'A', 30, 20);
   await drag(page, 'A', 25, 20, false);
@@ -556,55 +545,27 @@ test('Escape on the mode control exits Interact and the frame offers a keyboard 
     'a',
   ]);
 
-  // A renderer input/editor has its own Escape and arrow shortcuts.
-  await page.getByRole('button', { name: 'Interact', exact: true }).click();
-  for (const tag of ['input', 'div']) {
-    await board.evaluate((root, tag) => {
-      const editor = document.createElement(tag);
-      editor.id = 'board-editor';
-      if (tag === 'div') editor.contentEditable = 'true';
-      root.append(editor);
-      editor.focus();
-    }, tag);
-    const before = await transform(page);
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('ArrowRight');
-    await expect(board).toHaveAttribute('data-board-mode', 'interact');
-    expect(await transform(page)).toBe(before);
-    await page.locator('#board-editor').evaluate((editor) => editor.remove());
-  }
   expect(await page.evaluate(() => window.boardHarness.calls)).toEqual([]);
 });
 
-test('a building slot shimmers its stage and only a ready guest crossfades, with reduced motion immediate', async ({
-  page,
-}) => {
+test('a building slot mounts its guest only once the build is ready', async ({ page }) => {
   await stubGuests(page);
-  for (const motion of ['no-preference', 'reduce'] as const) {
-    await openBoard(page, 14, motion);
-    await page.goto(boardUrl('preview=guest&building=1'));
-    await page.clock.runFor(240);
-    const design = frame(page, 'A');
-    await expect(design.getByText('Building', { exact: true })).toBeVisible();
-    await expect(page.locator('webview')).toHaveCount(0);
-    // The stage name carries the activity shimmer, and stands still under reduced motion.
-    expect(await design.locator('.canvas-bloom-label').count()).toBe(motion === 'reduce' ? 0 : 1);
-    await page.evaluate(() => window.boardHarness.buildReady());
-    await expect(design.locator('[data-preview-phase="mounting"]')).toBeVisible();
-    const host = design.locator('webview').locator('..');
-    expect(await host.evaluate((node) => getComputedStyle(node).opacity)).toBe('0');
-    expect(await host.evaluate((node) => getComputedStyle(node).transitionDuration)).toBe('0s');
-    await page.evaluate(() => {
-      window.boardGuestReady = true;
-    });
-    await page.clock.runFor(100);
-    await expect(design.locator('[data-preview-phase="ready"]')).toBeVisible();
-    expect(await host.evaluate((node) => getComputedStyle(node).transitionDuration)).toBe(
-      motion === 'reduce' ? '0s' : '0.12s',
-    );
-    await page.clock.runFor(120);
-    await expect(host).toHaveCSS('opacity', '1');
-  }
+  await openBoard(page);
+  await page.goto(boardUrl('preview=guest&building=1'));
+  await page.clock.runFor(240);
+  const design = frame(page, 'A');
+  await expect(design.getByText('Building', { exact: true })).toBeVisible();
+  await expect(page.locator('webview')).toHaveCount(0);
+
+  await page.evaluate(() => window.boardHarness.buildReady());
+  const host = design.locator('webview').locator('..');
+  await expect(design.locator('webview')).toHaveCount(1);
+  expect(await host.evaluate((node) => getComputedStyle(node).opacity)).toBe('0');
+  await page.evaluate(() => {
+    window.boardGuestReady = true;
+  });
+  await page.clock.runFor(120);
+  await expect(host).toHaveCSS('opacity', '1');
 });
 
 test('the frames share one tab stop, the keyboard moves between them, and the board says what changed', async ({

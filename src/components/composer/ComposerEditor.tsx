@@ -119,7 +119,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
       view.destroy();
       viewRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel is read at mount
   }, []);
 
   useEffect(() => {

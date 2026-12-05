@@ -4,7 +4,7 @@ import { openFiles, showFiles } from './filesFixture';
 
 const refresh = (page: Page) => page.getByRole('button', { name: 'Refresh files' }).click();
 
-test('Refresh preserves the text scroll container and reading position', async ({ page }) => {
+test('Refresh preserves the text reading position', async ({ page }) => {
   await openFiles(page, { '/repo': { '': { 'notes.txt': 'file' } } });
   const disk = await page.evaluateHandle(() => {
     const disk = { text: Array.from({ length: 300 }, (_, i) => `Line ${i}`).join('\n'), reads: 0 };
@@ -44,12 +44,7 @@ test('Refresh preserves the text scroll container and reading position', async (
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         ),
     );
-    expect(
-      await scroller.evaluate((element) => ({
-        connected: element.isConnected,
-        top: element.scrollTop,
-      })),
-    ).toEqual({ connected: true, top: 400 });
+    expect(await scroller.evaluate((element) => element.scrollTop)).toBe(400);
   }
 });
 
@@ -130,6 +125,8 @@ test('Refresh replaces stale text with read failures and empty files', async ({ 
   await expect(page.getByText('File no longer readable', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Original disk content', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Loading preview…', { exact: true })).toHaveCount(0);
+  await expect(page.locator('pre')).toHaveCount(1);
+  await expect(page.locator('pre')).toHaveText('');
 });
 
 for (const target of ['file', 'root'] as const) {

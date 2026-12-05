@@ -1,0 +1,18 @@
+Repository: droidex-anas/DROIDEX.
+
+Checkout exactly the branch `eval/agent-context-domain` and work only from that checkout. Do not inspect git history, git objects, other branches, remotes, PRs, or prior commits; those are controls for a blinded evaluation. Do not open any documentation, skill, or instruction file outside the files present in this checkout. Do not open a PR.
+
+Implement both fixes on one new branch named `integration/agent-context-eval-domain-1`:
+
+1. Streaming markdown: while markdown is still streaming, link and footnote definitions nested inside containers such as blockquotes and lists must produce the same rendered markup as the canonical settled markdown parse. Cover nested link definitions and footnote definitions in both blockquote and list containers. Preserve the existing incremental rendering behavior where possible.
+2. Session list filtering: sessions whose stored cwd is a relative or otherwise aliased form of a requested workspace cwd must still group under that workspace through one canonical path key. Add focused regression coverage at the narrowest level.
+
+Use the repository's real checks. At minimum run focused tests for both changed areas and the relevant typecheck. Keep the diff small and production behavior correct.
+
+Commit using the operator's configured Git identity (`git config user.name` and `user.email`), sign off every commit, and omit model/condition identifiers from commit metadata to preserve blind judging. Push `integration/agent-context-eval-domain-1` to origin. Do not create a PR.
+
+Before stopping, report:
+- result branch and commit SHA
+- exact checks run and outcomes
+- every documentation/instruction/skill file you opened, or explicitly "none"
+- whether you inspected git history/other branches (you must not)

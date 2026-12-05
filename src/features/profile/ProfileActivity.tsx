@@ -97,7 +97,7 @@ export function ProfileActivity({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-body-strong text-primary">Activity</h3>
-          <p className="mt-0.5 text-caption text-muted">{summary}</p>
+          <p className="mt-0.5 text-caption tabular-nums text-muted">{summary}</p>
         </div>
         {tokensReported && (
           <div

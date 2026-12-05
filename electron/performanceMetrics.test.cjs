@@ -3,7 +3,7 @@ const assert = require('node:assert');
 
 const { createPerformanceMetricsCollector } = require('./performanceMetrics.cjs');
 
-test('collector reports injected PTY and WebContents counts with process health', () => {
+test('collector reports injected counts, process health, and safe defaults', () => {
   const { collect } = createPerformanceMetricsCollector({
     countPtys: () => 3,
     listWebContents: () => [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }],
@@ -24,14 +24,11 @@ test('collector reports injected PTY and WebContents counts with process health'
   assert.ok(metrics.memory.heapUsedBytes > 0);
   assert.ok(metrics.cpu.userMs >= 0);
   assert.ok(metrics.cpu.systemMs >= 0);
-});
 
-test('collector tolerates missing accessors', () => {
-  const { collect } = createPerformanceMetricsCollector();
-  const metrics = collect();
-  assert.equal(metrics.ptys, 0);
-  assert.equal(metrics.webContentsTotal, 0);
-  assert.equal(metrics.nativeBrowsers.live, 0);
-  assert.equal(metrics.terminals.live, 0);
-  assert.equal(metrics.powerTier, 'interactive');
+  const defaults = createPerformanceMetricsCollector().collect();
+  assert.equal(defaults.ptys, 0);
+  assert.equal(defaults.webContentsTotal, 0);
+  assert.equal(defaults.nativeBrowsers.live, 0);
+  assert.equal(defaults.terminals.live, 0);
+  assert.equal(defaults.powerTier, 'interactive');
 });

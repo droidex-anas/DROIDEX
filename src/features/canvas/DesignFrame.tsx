@@ -429,12 +429,12 @@ function FailedNote({
       <p className="canvas-sheet-title">Didn’t build</p>
       {!compact && ruleNote && <p className="canvas-sheet-detail">{ruleNote}</p>}
       {!compact && first && (
-        <p className="canvas-sheet-detail canvas-sheet-clamp">
+        <p className="canvas-sheet-detail canvas-sheet-clamp tabular-nums">
           {place && <strong>{place} · </strong>}
           {first.message}
         </p>
       )}
-      {!compact && more > 0 && <p className="canvas-sheet-detail">and {more} more</p>}
+      {!compact && more > 0 && <p className="canvas-sheet-detail tabular-nums">and {more} more</p>}
       {!compact && onOpenSource && (
         <button
           type="button"

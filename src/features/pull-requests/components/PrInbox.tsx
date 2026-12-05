@@ -9,6 +9,7 @@ import { comparablePath } from '../../../lib/pathComparison';
 import { workspaceName } from '../../../lib/workspaces';
 import {
   applyQuickFilter,
+  collectRepoOptions,
   groupByWorkflowStatus,
   INITIAL_PR_BOARD_STATE,
   prRowKey,
@@ -22,6 +23,7 @@ import {
   filterPullRequests,
   groupInboxPullRequests,
   inboxGroupIsExpanded,
+  inboxRepoPresentation,
   orderInboxGroups,
   prInboxEmptyCopy,
   searchPullRequests,
@@ -30,7 +32,7 @@ import {
 } from '../lib/prInbox';
 import { arrowKeyTab } from '../lib/prTabs';
 import type { InboxRepoError } from '../lib/prListState';
-import { collectRepoOptions, PrFilterMenu, RepoScopeMenu } from './PrBoardMenus';
+import { PrFilterMenu, RepoScopeMenu } from './PrBoardMenus';
 import { PrInboxGroups } from './PrInboxGroups';
 
 const TABS: { id: PrInboxTab; label: string }[] = [
@@ -130,6 +132,7 @@ function toggleSetMember(current: Set<string>, key: string): Set<string> {
 export function PrInbox({
   prs,
   viewerLogin,
+  repositoryCwds,
   currentCwd,
   selectedCwd,
   selectedNumber,
@@ -146,6 +149,7 @@ export function PrInbox({
 }: {
   prs: InboxPullRequest[];
   viewerLogin: string | null;
+  repositoryCwds: readonly string[];
   currentCwd: string | null;
   selectedCwd: string | null;
   selectedNumber: number | null;
@@ -183,8 +187,14 @@ export function PrInbox({
   }, [scrollTopRef]);
 
   const repoOptions = useMemo(
-    () => collectRepoOptions(currentCwd, prs, repoErrors),
-    [currentCwd, prs, repoErrors],
+    () =>
+      collectRepoOptions({
+        repositoryCwds,
+        queriedCwds: repoScope ? [repoScope] : repositoryCwds,
+        prs,
+        repoErrors,
+      }),
+    [repositoryCwds, repoScope, prs, repoErrors],
   );
   const scopedPrs = useMemo(
     () =>
@@ -223,17 +233,29 @@ export function PrInbox({
         : repoErrors,
     [repoErrors, repoScope],
   );
+  // A folder workspace is a supported kind, so scanning every workspace must
+  // not present its lack of a git repository as a broken pull-request repo.
+  // Selecting it explicitly still explains why nothing can load there.
+  const { currentCwd: groupCurrentCwd, visibleRepoErrors } = useMemo(
+    () =>
+      inboxRepoPresentation({
+        currentCwd: activeCurrentCwd,
+        repoScope,
+        repoErrors: scopedRepoErrors,
+      }),
+    [activeCurrentCwd, repoScope, scopedRepoErrors],
+  );
   const groups = useMemo(
     () =>
       orderInboxGroups(
         ensureCurrentInboxGroup(
-          attachInboxRepoErrors(groupInboxPullRequests(visible), scopedRepoErrors),
-          activeCurrentCwd,
-          activeCurrentCwd ? workspaceName(activeCurrentCwd) : '',
+          attachInboxRepoErrors(groupInboxPullRequests(visible), visibleRepoErrors),
+          groupCurrentCwd,
+          groupCurrentCwd ? workspaceName(groupCurrentCwd) : '',
         ),
-        activeCurrentCwd,
+        groupCurrentCwd,
       ),
-    [activeCurrentCwd, scopedRepoErrors, visible],
+    [groupCurrentCwd, visibleRepoErrors, visible],
   );
 
   const flatVisible = useMemo(() => {
@@ -241,7 +263,7 @@ export function PrInbox({
     for (const group of groups) {
       const expanded = inboxGroupIsExpanded({
         cwd: group.cwd,
-        currentCwd: activeCurrentCwd,
+        currentCwd: groupCurrentCwd,
         expandedOther,
         searching: query.trim().length > 0,
         selectedCwd,
@@ -254,7 +276,7 @@ export function PrInbox({
     }
     return items;
   }, [
-    activeCurrentCwd,
+    groupCurrentCwd,
     collapsedStatuses,
     expandedOther,
     groups,
@@ -274,7 +296,7 @@ export function PrInbox({
   });
 
   const showSkeleton = loading && prs.length === 0;
-  const multiRepo = groups.length > 1 || scopedRepoErrors.length > 0;
+  const multiRepo = repoScope == null && repositoryCwds.length > 1;
   const totalOpenCount = tabCounts.get('all') ?? 0;
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: PrInboxTab) => {
@@ -447,7 +469,7 @@ export function PrInbox({
                   : prInboxEmptyCopy(tab, query)
               }
               groups={groups}
-              currentCwd={activeCurrentCwd}
+              currentCwd={groupCurrentCwd}
               viewerLogin={viewerLogin}
               isBacklog={tab === 'backlog'}
               searching={query.trim().length > 0}
@@ -463,7 +485,7 @@ export function PrInbox({
               selectedNumber={selectedNumber}
               focusedKey={focusedKey}
               backlogIds={backlogIds}
-              repoErrors={scopedRepoErrors}
+              repoErrors={visibleRepoErrors}
               onSelect={onSelect}
               onToggleBacklog={onToggleBacklog}
             />

@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { AUTONOMY_LABELS } from '../../lib/autonomy';
 import { toast } from '../../lib/toast';
@@ -195,7 +195,11 @@ export function AutomationProposalCard({
           <dl>
             <ViewRow
               label="Schedule"
-              value={formatSchedule(workingDraft.schedule, workingDraft.timezone)}
+              value={
+                <span className="tabular-nums">
+                  {formatSchedule(workingDraft.schedule, workingDraft.timezone)}
+                </span>
+              }
             />
             <ViewRow label="Time zone" value={workingDraft.timezone} />
             <ViewRow
@@ -388,7 +392,7 @@ function StateIndicator({ state }: { state: ProposalCardState }) {
   );
 }
 
-function ViewRow({ label, value }: { label: string; value: string }) {
+function ViewRow({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 px-4 py-2.5">
       <dt className="shrink-0 text-caption text-muted">{label}</dt>

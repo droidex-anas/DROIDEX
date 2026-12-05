@@ -36,7 +36,7 @@ function usePreference(
       active = false;
     };
     // The loader and saver are module functions, stable across renders.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- module loader and saver functions are stable
   }, []);
 
   const update = (next: boolean) => {

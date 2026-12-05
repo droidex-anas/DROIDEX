@@ -160,7 +160,7 @@ function RemovalConsequences({ preview }: { preview: CanvasRemovalPreview }) {
         />
       )}
       {building > 0 && (
-        <p>
+        <p className="tabular-nums">
           {building === 1
             ? 'One frame is still building; its build stops.'
             : `${String(building)} frames are still building; their builds stop.`}
@@ -178,7 +178,7 @@ interface NamedChat {
 function ChatList({ heading, chats }: { heading: string; chats: NamedChat[] }) {
   return (
     <div>
-      <p>{heading}</p>
+      <p className="tabular-nums">{heading}</p>
       <ul className="mt-1 flex flex-col gap-0.5">
         {chats.map(({ appSessionId, name }) => (
           <li

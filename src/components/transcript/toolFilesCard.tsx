@@ -93,7 +93,7 @@ function FoldChip({
         e.stopPropagation();
         onToggle();
       }}
-      className={`${CHIP_LOOK} text-muted hover:bg-elevated hover:text-secondary`}
+      className={`${CHIP_LOOK} tabular-nums text-muted hover:bg-elevated hover:text-secondary`}
     >
       {children}
     </button>

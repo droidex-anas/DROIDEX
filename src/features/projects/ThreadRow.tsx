@@ -102,7 +102,7 @@ function ThreadText({
       </span>
       {!threadAtRest(row) && (
         <span
-          className={`mt-0.5 block truncate text-caption ${
+          className={`mt-0.5 block truncate text-caption tabular-nums ${
             row.live ? 'shimmer-text font-medium' : 'text-muted'
           }`}
         >

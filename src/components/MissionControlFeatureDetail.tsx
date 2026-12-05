@@ -131,7 +131,7 @@ export default function FeatureFocus({
 
         <div className="space-y-4 rounded-lg bg-elevated/25 p-4 mb-6">
           {noSpec ? (
-            <div className="text-mission-body text-muted">
+            <div className="text-mission-body text-pretty text-muted">
               No spec details provided for this feature.
             </div>
           ) : (
@@ -155,7 +155,7 @@ export default function FeatureFocus({
               onClick={() => {
                 setShowAll((v) => !v);
               }}
-              className="text-mission-meta text-muted hover:text-primary transition-colors"
+              className="text-mission-meta tabular-nums text-muted transition-colors hover:text-primary"
             >
               {showAll ? 'Show key actions' : `Reveal all (${String(toolCalls.length)})`}
             </button>
@@ -166,7 +166,7 @@ export default function FeatureFocus({
             <ActionRow key={e.id} event={e} cwd={cwd} onOpenDiff={onOpenDiff} />
           ))}
           {shown.length === 0 && (
-            <div className="py-8 text-center text-mission-body text-muted">
+            <div className="py-8 text-center text-mission-body text-pretty text-muted">
               No worker activity recorded yet.
             </div>
           )}

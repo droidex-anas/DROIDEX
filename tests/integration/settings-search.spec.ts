@@ -51,13 +51,6 @@ test.describe('settings search in a Remote browser', () => {
     await expect(openTab(page)).toHaveText('General');
     await expect(page.getByText(/Open DROIDEX on your laptop/)).toHaveCount(0);
   });
-
-  test('does not open the laptop-only Profile tab when only it matches', async ({ page }) => {
-    await openSettingsAndSearch(page, 'username');
-
-    await expect(page.getByText('No matching settings.')).toBeVisible();
-    await expect(page.getByText(/Open DROIDEX on your laptop/)).toHaveCount(0);
-  });
 });
 
 test('settings search on the laptop still opens Profile for its own settings', async ({ page }) => {

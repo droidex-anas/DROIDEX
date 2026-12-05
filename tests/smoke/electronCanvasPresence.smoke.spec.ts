@@ -16,7 +16,14 @@ const presences = (page: Parameters<typeof frame>[0]) => page.locator('.canvas-p
 
 function runningAnimations(page: Parameters<typeof frame>[0]) {
   return presences(page).evaluateAll(
-    (layers) => layers.flatMap((layer) => layer.getAnimations({ subtree: true })).length,
+    (layers) =>
+      layers.flatMap((layer) =>
+        layer
+          .getAnimations({ subtree: true })
+          .filter(
+            (animation) => animation.playState === 'running' || animation.playState === 'pending',
+          ),
+      ).length,
   );
 }
 
@@ -115,6 +122,10 @@ test("a landed write's cursor visits what it changed, then leaves", async ({ pag
   // Kairo leaves; Lyra stays to visit the title before she goes.
   await expect(presences(page)).toHaveCount(1);
   await expect(presences(page).getByText('Lyra', { exact: true })).toBeVisible();
+  const cursor = lyrasCursor(page);
+  await expect
+    .poll(() => cursor.evaluate((track) => track.getAnimations()[0]?.playState))
+    .toBe('finished');
   await expect.poll(() => cursorDestinations(page)).toEqual([expect.stringMatching(TITLE)]);
   await page.clock.runFor(1100);
   await expect(presences(page)).toHaveCount(0);
@@ -146,6 +157,7 @@ test("a user's edit during an agent's call that then stops is no tour of hers", 
   page,
 }) => {
   await openWithGuests(page, 'no-preference');
+  await expect(presences(page).getByText('Lyra', { exact: true })).toBeVisible();
   await page.evaluate(() => window.boardHarness.editByUser('b'));
   await page.clock.runFor(300);
   await page.evaluate(() => window.boardHarness.leave());

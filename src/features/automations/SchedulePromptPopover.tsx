@@ -93,6 +93,7 @@ export default function SchedulePromptPopover({
                 key={preset.label}
                 variant="secondary"
                 size="sm"
+                className="tabular-nums"
                 onClick={() => {
                   setInvalidInput(null);
                   setSchedule({ kind: 'once', runAt: preset.runAt() });

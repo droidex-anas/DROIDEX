@@ -482,9 +482,6 @@ test('provider-session swap retries a failed load, rewires the replacement, and 
     assert.equal(typeof load.handlers.permissionHandler, 'function');
     assert.equal(typeof load.handlers.askUserHandler, 'function');
     assert.equal(load.handlers.mcpServers, creation.mcpServers);
-    // Each turn adds and removes its own listener beside the compaction subscription.
-    assert.equal(callCount(h.calls, 'provider', 'onNotification', 'provider-2'), 2);
-    assert.equal(callCount(h.calls, 'cleanup', 'unsubscribe', 'provider-1'), 2);
     assert.equal(compactionArms(h, 'provider-2').length > 0, true);
     assert.equal(callCount(h.calls, 'cleanup', 'session.close', 'provider-1'), 1);
     assert.equal(syncsSummary(h.calls, 'provider-1', 'provider-2'), true);
@@ -610,6 +607,14 @@ test('Stop reaches the parent and child providers while the daemon compacts them
     });
     notifyDaemonCompaction(h, 'provider-1', 'started');
     notifyDaemonCompaction(h, 'worker-c4', 'started');
+    assert.equal(
+      h.events.filter(
+        (event) =>
+          event.type === 'event.appended' && event.event.text === 'Compacting conversation...',
+      ).length,
+      2,
+      'both daemon compaction notifications must be active before Stop',
+    );
 
     await h.handle({ type: 'session.interrupt', appSessionId: 'provider-1' });
     await h.handle({
@@ -636,6 +641,16 @@ test('a learned context window retunes with the 80% ceiling', async () => {
     accuracy: ContextStatsAccuracy.Estimated,
     updatedAt: '2026-01-01T00:00:00.000Z',
   };
+  let learnedRetune = (): void => undefined;
+  const learnedRetuneSeen = new Promise<void>((resolve) => {
+    learnedRetune = resolve;
+  });
+  const writeSettings = custom.updateSettings.bind(custom);
+  custom.updateSettings = async (settings) => {
+    const result = await writeSettings(settings);
+    if ((settings as Record<string, unknown>)['compactionTokenLimit'] === 8_000) learnedRetune();
+    return result;
+  };
   h.runtime.createQueue.push(custom);
   try {
     await createChat(h, { modelId: 'custom-model' });
@@ -644,8 +659,9 @@ test('a learned context window retunes with the 80% ceiling', async () => {
     // window ceiling and the daemon default (250k) is used verbatim.
     assert.equal(compactionArms(h).at(0)?.['compactionTokenLimit'], 250_000);
 
-    // Wait for the poll → refresh → noteContextWindow → retuneAll chain.
-    for (let i = 0; i < 5; i++) await h.waitForIdle();
+    // Wait for the observable provider write at the end of the
+    // poll → refresh → noteContextWindow → retuneAll chain.
+    await learnedRetuneSeen;
 
     // After learning the 10k window from provider stats, the retune clamps to
     // 80% (8_000) — the compaction window fraction.

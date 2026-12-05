@@ -329,7 +329,7 @@ const TabList = memo(function TabList() {
                     )}
                   </span>
                   {item.tileCount > 1 && (
-                    <span className="ml-auto flex shrink-0 items-center gap-0.5 text-caption text-muted">
+                    <span className="ml-auto flex shrink-0 items-center gap-0.5 text-caption tabular-nums text-muted">
                       <Columns className="size-3" />
                       <span aria-hidden="true">{item.tileCount}</span>
                       <span className="sr-only">, {item.tileCount} panes side by side</span>

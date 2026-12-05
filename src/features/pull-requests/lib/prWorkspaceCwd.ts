@@ -25,7 +25,7 @@ export function resolvePrWorkspaceNumber(
   return currentNumber;
 }
 
-export function selectionForPrWorkspace(
+function selectionForPrWorkspace(
   boundCwd: string | null,
   effectiveCwd: string | null,
   number: number | null,

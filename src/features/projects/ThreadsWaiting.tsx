@@ -50,7 +50,7 @@ export function ThreadsWaiting({ appSessionId }: { appSessionId: string }) {
           aria-hidden="true"
           className="h-2.5 w-2.5 motion-safe:animate-spin-slow text-muted"
         />
-        <span className="shimmer-text shimmer-slow">
+        <span className="shimmer-text shimmer-slow tabular-nums">
           Waiting for {plural(names.length, 'agent', 'agents')}
         </span>
       </span>

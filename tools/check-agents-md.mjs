@@ -3,55 +3,32 @@ import { join } from 'node:path';
 
 const root = process.cwd();
 const agents = readFileSync(join(root, 'AGENTS.md'), 'utf8');
-const rootPackage = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-const sidecarPackage = JSON.parse(readFileSync(join(root, 'sidecar/package.json'), 'utf8'));
+const failures = [];
+const MAX_AGENT_BYTES = 6_000;
 
-const requiredSections = [
-  '# Agent Instructions',
-  '## Fast start',
-  '## Required validation',
-  '## Project map',
-  '## Environment variables',
-];
-
-const requiredCommands = [
-  'npm install',
-  'npm ci --prefix sidecar',
-  'npm run dev',
-  'npm run build',
-  'npm run test',
-  'npm --prefix sidecar run test',
-  'npm run typecheck',
-  'npm run sidecar:typecheck',
-  'npm run electron:check',
-  'npm run docs:check',
-];
-
-function fail(message) {
-  console.error(message);
-  process.exitCode = 1;
+if (!agents.startsWith('# Agent Instructions\n')) {
+  failures.push('AGENTS.md must start with `# Agent Instructions`.');
 }
-
-for (const section of requiredSections) {
-  if (!agents.includes(section)) fail(`AGENTS.md is missing required section: ${section}`);
+if (Buffer.byteLength(agents) > MAX_AGENT_BYTES) {
+  failures.push(
+    `AGENTS.md is ${Buffer.byteLength(agents)} bytes; the root instruction budget is ${MAX_AGENT_BYTES}.`,
+  );
 }
-
-for (const command of requiredCommands) {
-  if (!agents.includes(command)) fail(`AGENTS.md is missing required command: ${command}`);
-}
-
-const rootCommandPattern = /npm run ([a-zA-Z0-9:_-]+)/g;
-for (const [, script] of agents.matchAll(rootCommandPattern)) {
-  if (script.startsWith('sidecar:')) {
-    if (!rootPackage.scripts[script]) fail(`AGENTS.md documents missing root script: ${script}`);
-    continue;
+for (const generatedSection of ['## Project map', '## Environment variables']) {
+  if (agents.includes(generatedSection)) {
+    failures.push(`AGENTS.md duplicates generated reference section ${generatedSection}.`);
   }
-  if (!rootPackage.scripts[script]) fail(`AGENTS.md documents missing root script: ${script}`);
+}
+if (!agents.includes('sidecar/regression/')) {
+  failures.push('AGENTS.md must state the held-out regression boundary.');
+}
+if (!agents.includes('docs/generated/project-reference.md')) {
+  failures.push('AGENTS.md must point to the generated command/environment inventory.');
 }
 
-const sidecarCommandPattern = /npm --prefix sidecar run ([a-zA-Z0-9:_-]+)/g;
-for (const [, script] of agents.matchAll(sidecarCommandPattern)) {
-  if (!sidecarPackage.scripts[script]) fail(`AGENTS.md documents missing sidecar script: ${script}`);
+if (failures.length > 0) {
+  console.error(failures.join('\n'));
+  process.exitCode = 1;
+} else {
+  console.log(`AGENTS.md is within budget and delegates generated reference material.`);
 }
-
-if (!process.exitCode) console.log('AGENTS.md command references are current.');

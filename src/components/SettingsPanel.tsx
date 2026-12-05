@@ -143,7 +143,7 @@ function SettingsSearchResults({
 }) {
   return (
     <div className="mx-auto mb-8 max-w-2xl">
-      <div className="mb-2 px-3 text-caption text-muted">
+      <div className="mb-2 px-3 text-caption tabular-nums text-muted">
         {hits.length === 1 ? '1 match' : `${String(hits.length)} matches`}
       </div>
       <div className="flex flex-col">
@@ -348,7 +348,7 @@ export default function SettingsPanel() {
       </aside>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+      <div className="flex-1 overflow-y-auto">
         <div className="px-10 py-8">
           {q && hits.length > 0 && (
             <SettingsSearchResults hits={hits} activeTab={active} onOpen={openHit} />
