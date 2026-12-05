@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { shouldStopTurnStarting } from './PromptInput';
+import { selectedChildIndex, shouldStopTurnStarting } from './PromptInput';
+import type { ChildSessionInfo } from '../hooks/storeChildSession';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { hasAppContextForTranscript } from '../lib/composePrompt';
 import {
@@ -25,6 +26,44 @@ function transcriptEvent(id: string, fields: Partial<TranscriptEvent> = {}): Tra
     ...fields,
   };
 }
+
+function childSession(
+  id: string,
+  startedAt: number,
+  status: ChildSessionInfo['status'] = 'running',
+): ChildSessionInfo {
+  return {
+    parentAppSessionId: 'parent',
+    childSessionId: id,
+    role: 'worker',
+    status,
+    modelId: 'model',
+    transcriptAvailable: true,
+    startedAt,
+  };
+}
+
+test('selected child ordinal is stable when unrelated sibling state updates', () => {
+  const children = {
+    first: childSession('first', 20),
+    second: childSession('second', 10),
+    third: childSession('third', 30),
+  };
+  const selection = { parentAppSessionId: 'parent', childSessionId: 'first' };
+  assert.equal(selectedChildIndex('parent', selection, children), 1);
+
+  const siblingUpdated = {
+    ...children,
+    third: childSession('third', 30, 'completed'),
+  };
+  assert.equal(selectedChildIndex('parent', selection, siblingUpdated), 1);
+  assert.equal(selectedChildIndex('parent', null, siblingUpdated), -1);
+  assert.equal(selectedChildIndex('other-parent', selection, siblingUpdated), -1);
+  assert.equal(
+    selectedChildIndex('parent', { ...selection, childSessionId: 'missing' }, siblingUpdated),
+    -1,
+  );
+});
 
 test('composer recall keeps only primary prompts, collapses duplicates, and follows replaced history', () => {
   const select = createComposerTranscriptSelector('parent', null);

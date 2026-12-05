@@ -5,9 +5,9 @@
 
 import { syntaxTree } from '@codemirror/language';
 import { markdown, markdownLanguage, insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
-import { drawSelection, EditorView, keymap, ViewPlugin } from '@codemirror/view';
+import { drawSelection, EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { history, historyKeymap, insertNewline } from '@codemirror/commands';
-import { StateField, type Extension } from '@codemirror/state';
+import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import {
   buildMarkdownDecorations,
   caretOf,
@@ -151,31 +151,142 @@ function breakLine(view: EditorView): boolean {
 // padding change, but not its sides. The composer moves the draft between its
 // + and send through that side padding (the first send closes the field up),
 // so without a redraw the caret stays where the draft used to start.
-const caretFollowsInsets = ViewPlugin.fromClass(
-  class {
-    private insets: string;
-    private readonly observer: ResizeObserver;
+export interface ComposerInsetTargets {
+  leadPx: number;
+  trailPx: number;
+  indentPx: number;
+}
 
-    constructor(view: EditorView) {
-      this.insets = sideInsets(view.contentDOM);
-      this.observer = new ResizeObserver(() => {
-        const insets = sideInsets(view.contentDOM);
-        if (insets === this.insets) return;
-        this.insets = insets;
-        view.dispatch({ selection: view.state.selection });
-      });
-      this.observer.observe(view.contentDOM);
-    }
+export const composerInsetTargetsChanged = StateEffect.define<ComposerInsetTargets>();
 
-    destroy() {
-      this.observer.disconnect();
-    }
-  },
-);
+// The field's 240ms padding ease, plus enough slack for the frame that lands
+// after it. The exact inputs arrive from React, so no frame ever has to read
+// computed style while layout is dirty.
+const INSET_INVALIDATION_MS = 320;
 
-function sideInsets(element: HTMLElement): string {
-  const style = getComputedStyle(element);
-  return `${style.paddingLeft} ${style.paddingRight}`;
+function sameInsetTargets(left: ComposerInsetTargets, right: ComposerInsetTargets): boolean {
+  return (
+    left.leadPx === right.leadPx &&
+    left.trailPx === right.trailPx &&
+    left.indentPx === right.indentPx
+  );
+}
+
+interface ComposerInsetClock {
+  now(): number;
+  requestFrame(callback: () => void): number;
+  cancelFrame(handle: number): void;
+  setTimeout(callback: () => void, delayMs: number): number;
+  clearTimeout(handle: number): void;
+}
+
+export class ComposerInsetRedraws {
+  private active = false;
+  private frame: number | null = null;
+  private timer: number | null = null;
+  private until = 0;
+
+  constructor(
+    private readonly clock: ComposerInsetClock,
+    private readonly redraw: () => void,
+  ) {}
+
+  start(): void {
+    this.active = true;
+    this.until = this.clock.now() + INSET_INVALIDATION_MS;
+    if (this.timer !== null) this.clock.clearTimeout(this.timer);
+    this.timer = this.clock.setTimeout(() => {
+      this.finish();
+    }, INSET_INVALIDATION_MS);
+    this.scheduleFrame();
+  }
+
+  private finish(): void {
+    if (!this.active) return;
+    this.active = false;
+    this.until = 0;
+    this.cancelScheduled();
+    this.redraw();
+  }
+
+  destroy(): void {
+    this.active = false;
+    this.until = 0;
+    this.cancelScheduled();
+  }
+
+  private scheduleFrame(): void {
+    if (!this.active || this.frame !== null) return;
+    this.frame = this.clock.requestFrame(() => {
+      this.frame = null;
+      if (!this.active || this.clock.now() >= this.until) return;
+      this.redraw();
+      this.scheduleFrame();
+    });
+  }
+
+  private cancelScheduled(): void {
+    if (this.frame !== null) this.clock.cancelFrame(this.frame);
+    if (this.timer !== null) this.clock.clearTimeout(this.timer);
+    this.frame = null;
+    this.timer = null;
+  }
+}
+
+function insetTransition(event: TransitionEvent): boolean {
+  return event.propertyName === 'padding-left' || event.propertyName === 'padding-right';
+}
+
+export function caretFollowsInsets(initialTargets: ComposerInsetTargets): Extension {
+  return ViewPlugin.fromClass(
+    class {
+      private targets = initialTargets;
+      private readonly redraws: ComposerInsetRedraws;
+      private readonly contentDOM: HTMLElement;
+      private readonly onTransitionRun: (event: TransitionEvent) => void;
+
+      constructor(view: EditorView) {
+        this.contentDOM = view.contentDOM;
+        this.redraws = new ComposerInsetRedraws(
+          {
+            now: () => window.performance.now(),
+            requestFrame: (callback) => window.requestAnimationFrame(callback),
+            cancelFrame: (handle) => {
+              window.cancelAnimationFrame(handle);
+            },
+            setTimeout: (callback, delayMs) => window.setTimeout(callback, delayMs),
+            clearTimeout: (handle) => {
+              window.clearTimeout(handle);
+            },
+          },
+          () => {
+            view.dispatch({ selection: view.state.selection });
+          },
+        );
+        this.onTransitionRun = (event) => {
+          if (insetTransition(event)) this.redraws.start();
+        };
+        view.contentDOM.addEventListener('transitionrun', this.onTransitionRun);
+      }
+
+      update(update: ViewUpdate) {
+        let next: ComposerInsetTargets | null = null;
+        for (const transaction of update.transactions) {
+          for (const effect of transaction.effects) {
+            if (effect.is(composerInsetTargetsChanged)) next = effect.value;
+          }
+        }
+        if (!next || sameInsetTargets(this.targets, next)) return;
+        this.targets = next;
+        this.redraws.start();
+      }
+
+      destroy() {
+        this.redraws.destroy();
+        this.contentDOM.removeEventListener('transitionrun', this.onTransitionRun);
+      }
+    },
+  );
 }
 
 // One editor package for live markdown: GFM parsing, live decorations, link
@@ -198,7 +309,6 @@ export function liveMarkdown(theme: Extension = liveMarkdownTheme) {
     // The browser's own caret is a hairline with no width control, so the
     // editor draws its own and the theme gives it the composer's weight.
     drawSelection(),
-    caretFollowsInsets,
     history(),
     keymap.of([
       ...historyKeymap,
