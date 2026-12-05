@@ -846,17 +846,8 @@
 
   /* The Working line fades in rather than popping, and lives in a fixed line
      box so the row rhythm below the feed never jitters. */
-  @keyframes cue-enter {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
   .cue-enter {
-    animation: cue-enter 0.16s ease-out both;
+    animation: fadeIn 0.16s ease-out both;
   }
 
   /* Streaming caret: drawn at the end of the last line of the last block while
@@ -903,15 +894,6 @@
   /* Skeleton placeholder: a neutral block with a lighter highlight sweeping
      across, built only from the grayscale token scale so it matches every theme
      (subtle gray on dark, subtle dark on light). */
-  @keyframes skeleton-sweep {
-    0% {
-      background-position: 200% 0;
-    }
-    100% {
-      background-position: -200% 0;
-    }
-  }
-
   .skeleton-block {
     background: linear-gradient(
       90deg,
@@ -920,7 +902,7 @@
       color-mix(in srgb, var(--text) 6%, var(--surface)) 75%
     );
     background-size: 200% 100%;
-    animation: skeleton-sweep 1.6s ease-in-out infinite;
+    animation: shimmer 1.6s ease-in-out infinite;
     border-radius: 6px;
   }
 
@@ -971,6 +953,27 @@
 }
 
 @layer components {
+  /* Frosted translucent surfaces share one filter; the size class sets only
+     the blur radius Tailwind's backdrop utilities used. */
+  .frosted,
+  .frosted-sm,
+  .frosted-md {
+    -webkit-backdrop-filter: blur(var(--frosted-blur));
+    backdrop-filter: blur(var(--frosted-blur));
+  }
+
+  .frosted {
+    --frosted-blur: 8px;
+  }
+
+  .frosted-sm {
+    --frosted-blur: 4px;
+  }
+
+  .frosted-md {
+    --frosted-blur: 12px;
+  }
+
   /* An inline link inside text: it reads by colour and underlines on hover,
      like Markdown links. The caller sets the colour (`text-link` for a URL,
      the entity's own colour for an in-app name). */

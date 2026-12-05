@@ -71,7 +71,7 @@ export function CodeField({
             >
               {digit}
               {active && !digit && (
-                <span className="h-6 w-0.5 rounded-full bg-text motion-safe:animate-pulse" />
+                <span className="h-6 w-0.5 rounded-full bg-text animate-pulse motion-reduce:animate-none" />
               )}
             </span>
           );

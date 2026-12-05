@@ -378,7 +378,7 @@ function StateIndicator({ state }: { state: ProposalCardState }) {
       : state.kind === 'review'
         ? 'bg-warning'
         : state.kind === 'preparing'
-          ? 'bg-muted motion-safe:animate-pulse'
+          ? 'bg-muted animate-pulse motion-reduce:animate-none'
           : 'bg-secondary';
   return (
     <span className="inline-flex items-center gap-1.5 text-label text-muted">

@@ -165,7 +165,7 @@ function CanvasCard({ summary, onOpen }: { summary: CanvasSummary; onOpen: () =>
             src={cover}
             alt=""
             draggable={false}
-            className="absolute inset-0 size-full object-cover object-top motion-safe:animate-fade-in"
+            className="absolute inset-0 size-full object-cover object-top animate-fade-in motion-reduce:animate-none"
           />
         ) : (
           // A blank frame, sketched like the starting points, until the canvas

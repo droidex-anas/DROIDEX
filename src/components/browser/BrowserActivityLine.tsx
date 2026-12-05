@@ -177,7 +177,7 @@ export function BrowserActivityLine({ appSessionId }: { appSessionId: string }) 
           atBottomRef.current = true;
           setOpen((value) => !value);
         }}
-        className={`${OVER_PAGE_CHIP} group max-w-full gap-2 pl-3 pr-2.5 backdrop-blur`}
+        className={`${OVER_PAGE_CHIP} group max-w-full gap-2 pl-3 pr-2.5 frosted`}
       >
         <ActivityStatusGlyph status={status} decorative />
         <span className="min-w-0 truncate">

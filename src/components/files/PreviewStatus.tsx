@@ -8,7 +8,7 @@ const LOADING_REVEAL_DELAY = { animationDelay: '200ms', animationFillMode: 'both
 export function PreviewLoading({ label }: { label: string }) {
   return (
     <div
-      className="flex h-full items-center justify-center gap-2 text-body text-muted motion-safe:animate-fade-in"
+      className="flex h-full items-center justify-center gap-2 text-body text-muted animate-fade-in motion-reduce:animate-none"
       style={LOADING_REVEAL_DELAY}
     >
       <Spinner className="size-icon-md motion-safe:animate-spin-slow" />
@@ -20,7 +20,7 @@ export function PreviewLoading({ label }: { label: string }) {
 export function PreviewBusyChip({ label }: { label: string }) {
   return (
     <div
-      className="absolute right-3 top-3 flex items-center gap-1.5 rounded-sm bg-raised px-2 py-1 text-caption text-muted shadow-sm motion-safe:animate-fade-in"
+      className="absolute right-3 top-3 flex items-center gap-1.5 rounded-sm bg-raised px-2 py-1 text-caption text-muted shadow-sm animate-fade-in motion-reduce:animate-none"
       style={LOADING_REVEAL_DELAY}
     >
       <Spinner className="size-3 motion-safe:animate-spin-slow" />

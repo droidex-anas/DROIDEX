@@ -250,7 +250,7 @@ function CanvasStatusLine({ label }: { label: string }) {
   return (
     <p
       role="status"
-      className="flex items-center gap-2 text-label font-normal text-muted motion-safe:animate-fade-in-late"
+      className="flex items-center gap-2 text-label font-normal text-muted animate-fade-in-late motion-reduce:animate-none"
     >
       <Spinner size={14} className="shrink-0 motion-safe:animate-spin-slow" />
       {label}
