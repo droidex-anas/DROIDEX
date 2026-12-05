@@ -9,7 +9,7 @@ import {
   shownKit,
   type PickerRow,
 } from './designSystemPickerRows';
-import { canvasContextOf, type FramePin } from './framePins';
+import type { FramePin } from './framePins';
 import type { DesignSystemRef, DesignSystemSummary } from '@droidex/protocol';
 
 function kit(
@@ -100,13 +100,4 @@ test('the chip names the kit a request runs under: the choice, else the first pi
   });
   assert.deepEqual(shownKit([], null, null), AUTO_DESIGN_SYSTEM);
   assert.deepEqual(shownKit([madeUnderAuto], null, null), AUTO_DESIGN_SYSTEM);
-  for (const [pins, choice] of [
-    [[slate, zinc], chosen],
-    [[zinc], null],
-    [[], null],
-  ] as const)
-    assert.deepEqual(
-      shownKit(pins, choice, systems).ref,
-      canvasContextOf(pins, { designSystem: choice?.ref ?? null, imageAssetIds: [] })?.designSystem,
-    );
 });

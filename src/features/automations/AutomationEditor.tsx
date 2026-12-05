@@ -105,7 +105,7 @@ export function AutomationEditor({
                   ? 'New automation'
                   : 'Edit automation'}
             </div>
-            <div className="mt-0.5 text-caption text-muted">
+            <div className="mt-0.5 text-pretty text-caption text-muted">
               {isDelivery
                 ? 'Continue a conversation at the right time'
                 : 'Schedule a task that runs as a DROIDEX chat'}
@@ -307,7 +307,7 @@ export function AutomationEditor({
             </EditorRow>
           </div>
 
-          <div className="mt-4 rounded-lg bg-surface/25 px-3 py-2.5 text-caption text-muted">
+          <div className="mt-4 rounded-lg bg-surface/25 px-3 py-2.5 text-pretty text-caption text-muted">
             {isDelivery
               ? 'Sends once, after any active turn finishes. Delivered means the conversation accepted the prompt, not that the agent finished its work. Attachments are saved copies.'
               : 'Every run opens as a background chat. Open it here to follow its progress.'}{' '}

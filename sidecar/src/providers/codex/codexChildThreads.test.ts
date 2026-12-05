@@ -4,6 +4,37 @@ import test from 'node:test';
 import type { NormalizedEvent } from '../../normalize.js';
 import { codexSession, fakeClient } from './codexTestSupport.js';
 
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+async function openParent(
+  model = 'parent-model',
+  answer: (method: string) => unknown = () => undefined,
+) {
+  const { client, notifications } = fakeClient((method) => {
+    if (method === 'thread/start') return { thread: { id: 'parent-thread' }, model };
+    return answer(method);
+  });
+  const session = codexSession(client, 'app-parent');
+  await session.open();
+  return { session, notifications };
+}
+
+function backgroundEvents(session: ReturnType<typeof codexSession>): NormalizedEvent[] {
+  const events: NormalizedEvent[] = [];
+  session.onBackgroundEvent((event) => events.push(event));
+  return events;
+}
+
+function restoredChild(role: 'worker' | 'validator') {
+  return {
+    providerSessionId: 'native-child',
+    role,
+    status: 'paused' as const,
+    modelId: 'model',
+    transcriptAvailable: false,
+  };
+}
+
 test('root agent activity keeps parent output in its own transcript without hiding descendants', async (t) => {
   const { client, notifications } = fakeClient((method) => {
     if (method !== 'thread/start') return undefined;
@@ -77,16 +108,9 @@ test('root agent activity keeps parent output in its own transcript without hidi
 
 // Without a model the child is never admitted, and its transcript rows are dropped.
 test('a code-mode child Codex announces without a model runs on the parent model', async (t) => {
-  const { client, notifications } = fakeClient((method) =>
-    method === 'thread/start'
-      ? { thread: { id: 'parent-thread' }, model: 'parent-model' }
-      : undefined,
-  );
-  const session = codexSession(client, 'app-parent');
+  const { session, notifications } = await openParent();
   t.after(() => session.close());
-  await session.open();
-  const events: NormalizedEvent[] = [];
-  session.onBackgroundEvent((event) => events.push(event));
+  const events = backgroundEvents(session);
   notifications.get('thread/started')?.({
     thread: { id: 'code-child', parentThreadId: 'parent-thread' },
   });
@@ -106,16 +130,9 @@ test('a code-mode child Codex announces without a model runs on the parent model
 });
 
 test("a spawn's settings reach the child's own code-mode children after its thread started", async (t) => {
-  const { client, notifications } = fakeClient((method) =>
-    method === 'thread/start'
-      ? { thread: { id: 'parent-thread' }, model: 'parent-model' }
-      : undefined,
-  );
-  const session = codexSession(client, 'app-parent');
+  const { session, notifications } = await openParent();
   t.after(() => session.close());
-  await session.open();
-  const events: NormalizedEvent[] = [];
-  session.onBackgroundEvent((event) => events.push(event));
+  const events = backgroundEvents(session);
   notifications.get('thread/started')?.({
     thread: { id: 'spawned', parentThreadId: 'parent-thread' },
   });
@@ -152,14 +169,8 @@ test("a spawn's settings reach the child's own code-mode children after its thre
 });
 
 test("a restored child's settings outlast later activity that names no settings", async (t) => {
-  const { client, notifications } = fakeClient((method) =>
-    method === 'thread/start'
-      ? { thread: { id: 'parent-thread' }, model: 'parent-model' }
-      : undefined,
-  );
-  const session = codexSession(client, 'app-parent');
+  const { session, notifications } = await openParent();
   t.after(() => session.close());
-  await session.open();
   session.restoreChildren([
     {
       providerSessionId: 'restored',
@@ -170,8 +181,7 @@ test("a restored child's settings outlast later activity that names no settings"
       transcriptAvailable: true,
     },
   ]);
-  const events: NormalizedEvent[] = [];
-  session.onBackgroundEvent((event) => events.push(event));
+  const events = backgroundEvents(session);
   for (const [threadId, agentThreadId] of [
     ['parent-thread', 'restored'],
     ['restored', 'grandchild'],
@@ -200,16 +210,13 @@ test('native child streams remain separate from the parent turn and stop at sett
   const started = new Promise<void>((resolve) => {
     startTurn = resolve;
   });
-  const { client, notifications } = fakeClient((method) => {
-    if (method === 'thread/start') return { thread: { id: 'parent-thread' }, model: 'model' };
+  const { session, notifications } = await openParent('model', (method) => {
     if (method === 'turn/start') {
       startTurn();
       return { turn: { id: 'parent-turn' } };
     }
     return undefined;
   });
-  const session = codexSession(client, 'app-parent');
-  await session.open();
   for (const payload of [null, undefined])
     assert.doesNotThrow(() => notifications.get('item/completed')?.(payload));
   notifications.get('thread/started')?.({
@@ -220,8 +227,7 @@ test('native child streams remain separate from the parent turn and stop at sett
     itemId: 'early',
     delta: 'before observer attachment',
   });
-  const background: NormalizedEvent[] = [];
-  session.onBackgroundEvent((event) => background.push(event));
+  const background = backgroundEvents(session);
   const stream = session.stream('start agents');
   const next = stream.next();
   await started;
@@ -321,23 +327,10 @@ test('native child history recovers genuine rows once and discards a read that o
     const read = new Promise<unknown>((resolve) => {
       finishRead = resolve;
     });
-    const { client, notifications } = fakeClient((method) => {
-      if (method === 'thread/start') return { thread: { id: 'parent-thread' }, model: 'model' };
-      if (method === 'thread/turns/list') return read;
-      return undefined;
-    });
-    const session = codexSession(client, 'app-parent');
-    await session.open();
-    const events: NormalizedEvent[] = [];
-    session.restoreChildren([
-      {
-        providerSessionId: 'native-child',
-        role: 'validator',
-        status: 'paused',
-        modelId: 'model',
-        transcriptAvailable: false,
-      },
-    ]);
+    const { session, notifications } = await openParent('model', (method) =>
+      method === 'thread/turns/list' ? read : undefined,
+    );
+    session.restoreChildren([restoredChild('validator')]);
     notifications.get('item/agentMessage/delta')?.({
       threadId: 'native-child',
       itemId: 'reply',
@@ -347,7 +340,7 @@ test('native child history recovers genuine rows once and discards a read that o
       threadId: 'native-child',
       item: { type: 'agentMessage', id: 'reply', text: 'child reply' },
     });
-    session.onBackgroundEvent((event) => events.push(event));
+    const events = backgroundEvents(session);
     if (closeBeforeRead) await session.close();
     finishRead({
       data: [
@@ -362,7 +355,7 @@ test('native child history recovers genuine rows once and discards a read that o
       ],
       nextCursor: null,
     });
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await tick();
     assert.deepEqual(
       events
         .filter((event) => event.transcript)
@@ -416,24 +409,11 @@ test('restoring an active child shows its snapshot and appends the validated com
   const read = new Promise<unknown>((resolve) => {
     finishRead = resolve;
   });
-  const { client, notifications } = fakeClient((method) => {
-    if (method === 'thread/start') return { thread: { id: 'parent-thread' }, model: 'model' };
-    if (method === 'thread/turns/list') return read;
-    return undefined;
-  });
-  const session = codexSession(client, 'app-parent');
-  await session.open();
-  const events: NormalizedEvent[] = [];
-  session.onBackgroundEvent((event) => events.push(event));
-  session.restoreChildren([
-    {
-      providerSessionId: 'native-child',
-      role: 'worker',
-      status: 'paused',
-      modelId: 'model',
-      transcriptAvailable: false,
-    },
-  ]);
+  const { session, notifications } = await openParent('model', (method) =>
+    method === 'thread/turns/list' ? read : undefined,
+  );
+  const events = backgroundEvents(session);
+  session.restoreChildren([restoredChild('worker')]);
   const notify = (method: string, params: Record<string, unknown>) =>
     notifications.get(method)?.({ threadId: 'native-child', ...params });
   notify('item/agentMessage/delta', { itemId: 'active', delta: 'already shown' });
@@ -460,7 +440,7 @@ test('restoring an active child shows its snapshot and appends the validated com
     ],
     nextCursor: null,
   });
-  await new Promise<void>((resolve) => setImmediate(resolve));
+  await tick();
   assert.deepEqual(
     events
       .filter((event) => event.transcript)
@@ -491,25 +471,13 @@ test('restoring an active child shows its snapshot and appends the validated com
 });
 
 test('a failed native history read reports the error on its exact child', async () => {
-  const { client } = fakeClient((method) => {
-    if (method === 'thread/start') return { thread: { id: 'parent-thread' }, model: 'model' };
+  const { session } = await openParent('model', (method) => {
     if (method === 'thread/turns/list') throw new Error('native history unavailable');
     return undefined;
   });
-  const session = codexSession(client, 'app-parent');
-  await session.open();
-  const events: NormalizedEvent[] = [];
-  session.onBackgroundEvent((event) => events.push(event));
-  session.restoreChildren([
-    {
-      providerSessionId: 'native-child',
-      role: 'worker',
-      status: 'paused',
-      modelId: 'model',
-      transcriptAvailable: false,
-    },
-  ]);
-  await new Promise<void>((resolve) => setImmediate(resolve));
+  const events = backgroundEvents(session);
+  session.restoreChildren([restoredChild('worker')]);
+  await tick();
   assert.equal(events.length, 1);
   assert.deepEqual(events[0]?.childOwner, { kind: 'provider-session', id: 'native-child' });
   assert.equal(events[0]?.transcript?.kind, 'error');

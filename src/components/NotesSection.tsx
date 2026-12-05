@@ -331,7 +331,7 @@ export function NotesPanel({
                               }`}
                             />
                             <span
-                              className={`line-clamp-2 min-w-0 flex-1 break-words pr-4 text-body transition-colors ${
+                              className={`line-clamp-2 min-w-0 flex-1 break-words pr-4 text-body text-pretty transition-colors ${
                                 note.usedAt !== null
                                   ? 'text-muted'
                                   : 'text-secondary group-hover:text-primary'
@@ -363,7 +363,7 @@ export function NotesPanel({
                   </AnimatePresence>
 
                   {notes.length === 0 && (
-                    <div className="px-3 py-1.5 text-body text-muted">
+                    <div className="px-3 py-1.5 text-body text-pretty text-muted">
                       No notes yet — write one above, Enter to save. Start it with @bug, @next,
                       @idea or @constraint to tag it.
                     </div>

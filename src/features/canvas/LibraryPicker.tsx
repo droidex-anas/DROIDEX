@@ -119,7 +119,7 @@ export function LibraryPicker({
                     <span className="truncate text-label font-normal text-primary">
                       {adding === item.itemId ? `Adding ${item.name}…` : item.name}
                     </span>
-                    <span className="truncate text-caption text-muted">
+                    <span className="truncate text-caption tabular-nums text-muted">
                       {[sizeLabel(item), origin(item)].filter(Boolean).join(' · ')}
                     </span>
                   </span>

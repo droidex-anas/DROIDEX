@@ -14,8 +14,7 @@ test('nextRevealedText caps a large burst and never splits or invents a surrogat
     emojiStart,
     3,
   );
-  assert.equal(step.startsWith(emojiStart), true);
-  assert.equal(step.includes('🚀') || step.includes('🚀'), true);
+  assert.equal(step, `${emojiStart}🚀 w`);
   assert.equal(step.includes('�'), false);
 
   // A lone high surrogate is never paired with the BMP unit after it.

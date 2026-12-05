@@ -105,7 +105,7 @@ export function GithubAuthPromptContent({
 }) {
   return (
     <div className="p-3.5">
-      <div className="text-body-strong text-primary">Enter this code on GitHub</div>
+      <div className="text-body-strong text-balance text-primary">Enter this code on GitHub</div>
       <p className="mt-1 text-caption text-muted">
         Paste this code into GitHub’s device activation page. The browser is already open.
       </p>

@@ -104,7 +104,7 @@ test('a hidden frame says so, dimmed, with its eye pressed; a chat that cannot e
     rows(editable).map(({ label }) => label),
     ['Checkout, Ready, hidden', 'Pricing, Ready'],
   );
-  assert.match(editable, /<span class="text-muted">Checkout<\/span>/);
+  assert.match(editable, /class="[^"]*text-muted[^"]*"[^>]*>Checkout</);
   const eyes = [...editable.matchAll(/<button[^>]*aria-label="Hide"[^>]*>/g)].map(([tag]) =>
     tag.includes('aria-pressed="true"'),
   );

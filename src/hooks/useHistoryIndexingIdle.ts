@@ -6,7 +6,7 @@ import { isRemoteClient, systemIdleTime } from '../lib/desktop';
 const INDEXING_IDLE_SECONDS = 60;
 const IDLE_SAMPLE_INTERVAL_MS = 30_000;
 
-export function shouldRunHistoryBackfill(systemIdleSeconds: number | null): boolean {
+function shouldRunHistoryBackfill(systemIdleSeconds: number | null): boolean {
   return systemIdleSeconds !== null && systemIdleSeconds >= INDEXING_IDLE_SECONDS;
 }
 

@@ -14,6 +14,7 @@ export const REMOTE_DESKTOP_METHODS = [
   'attachmentMetadata',
   'commitAttachments',
   'releaseAttachments',
+  'restoreAttachments',
   'reconcileDraftAttachments',
   'listFiles',
   'getPerformanceMetrics',

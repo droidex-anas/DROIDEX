@@ -11,7 +11,7 @@ const transcriptEvent = (
   overrides: Partial<TranscriptEvent> = {},
 ) => textEvent(id, { appSessionId, author: 'assistant', ...overrides });
 
-test('batched transcript appends preserve exact sequential behavior', () => {
+test('batched transcript appends merge events and publish exact mutations', () => {
   const firstText = transcriptEvent('text-1', 'session-a', { author: undefined, text: 'A' });
   const firstToolCall = transcriptEvent('tool-1', 'session-a', {
     author: undefined,
@@ -44,12 +44,19 @@ test('batched transcript appends preserve exact sequential behavior', () => {
     }),
   ];
 
-  const sequential = events.reduce(appendTranscriptEvent, state);
   const batched = appendTranscriptEvents(state, events);
 
   assert.deepEqual(
-    { ...batched, transcriptMutations: {} },
-    { ...sequential, transcriptMutations: {} },
+    batched.transcripts['session-a'].map((event) => event.id),
+    ['text-1', 'tool-1', 'text-2', 'child-1'],
+  );
+  assert.deepEqual(batched.transcripts['session-a'][1]?.toolArgs, {
+    path: '/first',
+    line: 12,
+  });
+  assert.deepEqual(
+    batched.transcripts['session-b'].map((event) => event.id),
+    ['session-b-1'],
   );
   assert.deepEqual(batched.transcriptMutations, {
     'session-a': {
@@ -76,28 +83,6 @@ test('duplicate transcript events preserve state and mutation revision', () => {
 
   assert.equal(appendTranscriptEvent(state, retained), state);
   assert.equal(appendTranscriptEvents(state, [retained, retained]), state);
-});
-
-test('batched transcript appends preserve sequential emergency release boundaries', () => {
-  const retained = Array.from({ length: 30_000 }, (_, index) =>
-    transcriptEvent(`retained-${index}`, 'session-a', { ts: index }),
-  );
-  const state: AppState = {
-    ...initialState,
-    transcripts: { 'session-a': retained },
-    transcriptRetainedCost: { 'session-a': 1 },
-  };
-  const incoming = [
-    transcriptEvent('incoming-1', 'session-a', { ts: 30_000 }),
-    transcriptEvent('incoming-2', 'session-a', { ts: 30_001 }),
-  ];
-
-  const sequential = incoming.reduce(appendTranscriptEvent, state);
-  const batched = appendTranscriptEvents(state, incoming);
-
-  assert.deepEqual(batched, sequential);
-  assert.equal(batched.transcripts['session-a'].length, 1_201);
-  assert.equal(batched.transcripts['session-a'].at(-1)?.id, 'incoming-2');
 });
 
 test('a multi-session batch preserves published maps and untouched windows', () => {

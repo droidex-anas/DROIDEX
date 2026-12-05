@@ -72,7 +72,7 @@ function BinaryWorkspacePreview({
   }
   let content: ReactNode = null;
   if (failed || containmentFailed) {
-    content = <div className="p-4 text-body text-muted">Binary file not shown</div>;
+    content = <div className="p-4 text-body text-pretty text-muted">Binary file not shown</div>;
   } else if (!current) {
     content = visible ? (
       <div className="flex items-center gap-2 px-4 py-3 text-caption text-muted">
@@ -82,7 +82,7 @@ function BinaryWorkspacePreview({
   } else {
     content = (
       <>
-        <div className="shrink-0 px-3 py-1 text-caption text-muted">
+        <div className="shrink-0 px-3 py-1 text-caption text-pretty text-muted">
           Current file on disk, not necessarily the diffed revision
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

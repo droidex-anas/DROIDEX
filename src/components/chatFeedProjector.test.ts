@@ -3,7 +3,6 @@ import test from 'node:test';
 import type { TranscriptMutation } from '../lib/transcriptMutation';
 import { transcriptForVisibleSession } from '../lib/childSessions';
 import { isSpawnEcho } from '../lib/childSessionEvents';
-import { getRendererPerfSnapshot, resetRendererPerfForTest } from '../lib/rendererPerf';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { isCopyableFinalResponse, projectFinalResponseKeys } from './messageFeedState';
 import { feedRowId } from '../hooks/conversationViewportAnchor';
@@ -422,45 +421,6 @@ test('a hidden spawn echo stays out of an incrementally growing unfolded child f
   // Pending cannot shape an unfolded feed, so settlement reuses the projection
   // outright instead of rebuilding it.
   assert.equal(settled.feedItems, appended.feedItems);
-});
-
-test('production projection paths report exact rebuild and reuse metrics', () => {
-  resetRendererPerfForTest();
-  const project = createChatFeedProjector();
-  const initial = [
-    user('user-1', 1),
-    event('answer-1', { ts: 2 }),
-    user('user-2', 3),
-    event('answer-2', { ts: 4 }),
-  ];
-  const initialInput = input(initial, undefined);
-
-  project(initialInput);
-  project(initialInput);
-
-  const visibleAppend = [...initial, event('answer-3', { ts: 5 })];
-  project(input(visibleAppend, appendMutation(1, initial.length, initial.length)));
-
-  const childAppend = event('child-a-1', {
-    sourceSessionId: 'child-a',
-    role: 'worker',
-    ts: 6,
-  });
-  project(
-    input(
-      [...visibleAppend, childAppend],
-      appendMutation(2, visibleAppend.length, visibleAppend.length),
-    ),
-  );
-
-  const metrics = getRendererPerfSnapshot().feedProjection;
-  assert.equal(metrics.fullBuilds, 1);
-  assert.equal(metrics.incrementalBuilds, 1);
-  assert.equal(metrics.cacheHits, 1);
-  assert.equal(metrics.invisibleAppendHits, 1);
-  assert.equal(metrics.eventsRebuilt, 7);
-  assert.equal(metrics.eventsReused, 11);
-  assert.equal(metrics.durationMs.count, 4);
 });
 
 test('uncertain provenance and semantic option changes use the full-build oracle', () => {

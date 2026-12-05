@@ -102,6 +102,10 @@ export function isTableDelimiter(text: string): boolean {
   return cells.split('|').every((cell) => /^[ \t]*:?-{1,}[ \t]*:?[ \t]*$/.test(cell));
 }
 
+export function markdownContainerContent(line: string): string {
+  return openingFenceContainer(line).content;
+}
+
 function openingFenceContainer(line: string): { content: string; prefixes: FencePrefix[] } {
   const prefixes: FencePrefix[] = [];
   let content = line;
@@ -143,6 +147,14 @@ export function openingFence(line: string): OpenFence | null {
   const marker = opening[1].startsWith('`') ? '`' : '~';
   const infoWord = opening[2].trim().split(/\s+/, 1)[0] ?? '';
   return { marker, length: opening[1].length, info: infoWord, prefixes: container.prefixes };
+}
+
+export function fenceContainerContinues(line: string, open: OpenFence): boolean {
+  if (open.prefixes.length === 0) return true;
+  if (isBlank(line)) {
+    return open.prefixes.every((prefix) => prefix.kind !== 'quote');
+  }
+  return closingFenceContent(line, open.prefixes) !== null;
 }
 
 export function closesFence(line: string, open: OpenFence): boolean {

@@ -47,7 +47,7 @@ function RemovalStatus({
       <div className="flex items-start gap-2.5">
         <AlertTriangle className="mt-0.5 size-icon-sm shrink-0 text-danger" />
         <div>
-          <p className="text-body-strong text-danger">
+          <p className="text-body-strong tabular-nums text-danger">
             {String(changedFileCount)} changed {changedFileCount === 1 ? 'file will' : 'files will'}{' '}
             be permanently discarded.
           </p>
@@ -102,7 +102,7 @@ export function WorktreeRemovalDialog({
 
       <ul className="mt-4 space-y-2 text-body text-muted">
         {linkedSessionCount > 0 && (
-          <li>
+          <li className="tabular-nums">
             {String(linkedSessionCount)} idle{' '}
             {linkedSessionCount === 1 ? 'conversation' : 'conversations'} will move to the main
             checkout.

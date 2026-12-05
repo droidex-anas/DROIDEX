@@ -95,6 +95,7 @@ import { Zap } from '@droidex/icons';
 import { ComposerSendButton } from './composer/ComposerSendButton';
 import { useActiveUsageLimit } from './composer/useActiveUsageLimit';
 import { useQueuedPromptDelivery } from './composer/useQueuedPromptDelivery';
+import { restoreQueuedPromptAttachments } from './composer/restoreQueuedPromptAttachments';
 import AddMenu from './composer/AddMenu';
 import { submitComposerPrompt, type SubmitMode } from './composer/submitComposerPrompt';
 import type { DraftMode } from './composer/submitDraftPrompt';
@@ -1285,6 +1286,7 @@ export default function PromptInput({
   });
 
   const queue: QueuedPrompt[] = state.promptQueue ?? [];
+  const queueEditInFlight = useRef(new Set<string>());
 
   useQueuedPromptDelivery({
     appSessionId: activeSession?.appSessionId ?? null,
@@ -1363,8 +1365,38 @@ export default function PromptInput({
 
   const editQueuedInComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
-    restorePromptToComposer(p);
-    dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId: activeSession.appSessionId, id: p.id });
+    const appSessionId = activeSession.appSessionId;
+    const ownedPaths = p.files.filter(isDurableAttachmentPath);
+    if (ownedPaths.length === 0) {
+      restorePromptToComposer(p);
+      dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId, id: p.id });
+      return;
+    }
+    if (queueEditInFlight.current.has(p.id)) return;
+    const api = desktopApi();
+    if (!api) {
+      toast.error('That queued prompt could not be edited. It is still in the queue.');
+      return;
+    }
+    queueEditInFlight.current.add(p.id);
+    void (async () => {
+      try {
+        const restored = await restoreQueuedPromptAttachments({
+          appSessionId,
+          prompt: p,
+          api,
+          readState: store.getState,
+        });
+        if (restored !== 'ready') return;
+        restorePromptToComposer(p);
+        dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId, id: p.id });
+      } catch (error: unknown) {
+        console.warn('[PromptInput] Could not restore queued prompt attachments:', error);
+        toast.error('That queued prompt could not be edited. It is still in the queue.');
+      } finally {
+        queueEditInFlight.current.delete(p.id);
+      }
+    })();
   };
 
   // The seed effect above runs before this declaration in source order, so it
@@ -1379,14 +1411,17 @@ export default function PromptInput({
   };
 
   const removeQueued = (id: string) => {
-    if (!activeSession) return;
+    if (!activeSession || queueEditInFlight.current.has(id)) return;
     const prompt = state.promptQueue?.find((candidate) => candidate.id === id);
     const ownedPaths = (prompt?.files ?? []).filter(isDurableAttachmentPath);
     if (ownedPaths.length > 0) {
       // Queue pins exist only until their prompt is sent. Older paired laptops
       // may not know releaseAttachments; deletion must still work there.
       const api = desktopApi();
-      if (api) void api.releaseAttachments(ownedPaths).catch(() => undefined);
+      if (api)
+        void api.releaseAttachments(ownedPaths).catch((error: unknown) => {
+          console.warn('[PromptInput] Could not release queued prompt attachments:', error);
+        });
     }
     dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId: activeSession.appSessionId, id });
   };

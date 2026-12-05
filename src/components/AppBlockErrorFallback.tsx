@@ -9,7 +9,9 @@ export function AppBlockErrorFallback({ message, source }: { message: string; so
           <CircleAlert aria-hidden="true" className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-body-strong leading-7 text-primary">This visualization didn’t load</p>
+          <p className="text-body-strong text-balance leading-7 text-primary">
+            This visualization didn’t load
+          </p>
           <p className="text-body text-secondary">
             It stopped with an error before anything could be drawn.
           </p>

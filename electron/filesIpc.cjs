@@ -109,6 +109,9 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
   desktopIpc.handle('release-attachments', ({ paths }) => {
     return attachments.releaseAttachments(attachmentsDir, paths);
   });
+  desktopIpc.handle('restore-attachments', ({ paths }, sender) => {
+    return attachments.restoreAttachments(attachmentsDir, paths, ownerFor(sender));
+  });
   desktopIpc.handle('reconcile-draft-attachments', ({ retainedPaths }, sender) => {
     // A paired browser knows only its own localStorage drafts. It may collect
     // crash orphans, but never manifest-known drafts owned by the laptop window.

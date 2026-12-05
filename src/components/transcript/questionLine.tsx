@@ -93,7 +93,7 @@ export function QuestionLine({
         <span className={running ? 'shimmer-text shrink-0 font-medium' : 'shrink-0 text-secondary'}>
           {verb}
         </span>
-        <span className="min-w-0 truncate text-muted">{count}</span>
+        <span className="min-w-0 truncate tabular-nums text-muted">{count}</span>
         {interrupted && <InterruptedTag />}
       </div>
     );
@@ -124,7 +124,7 @@ function QuestionOutcome({
         aria-expanded={open}
       >
         <span className="shrink-0 text-secondary">{error ? 'Asked' : 'Answered'}</span>
-        <span className="min-w-0 truncate text-muted">{count}</span>
+        <span className="min-w-0 truncate tabular-nums text-muted">{count}</span>
         <Caret open={open} />
         {error && <ErrorTag />}
       </button>

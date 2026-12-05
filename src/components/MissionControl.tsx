@@ -92,7 +92,7 @@ function ChatArea({
     >
       <div className={`mx-auto min-w-0 ${big ? 'max-w-3xl' : 'max-w-2xl'}`}>
         {hidden > 0 && (
-          <div className="mb-4 text-center text-caption text-muted">
+          <div className="mb-4 text-center text-caption text-pretty tabular-nums text-muted">
             Showing latest {renderEvents.length.toLocaleString()} of{' '}
             {events.length.toLocaleString()} events.
           </div>
@@ -210,7 +210,9 @@ function FeaturesColumn({
         </div>
       ))}
       {features.length === 0 && (
-        <div className="px-3 py-8 text-mission-label text-muted">Planning features…</div>
+        <div className="px-3 py-8 text-mission-label text-pretty text-muted">
+          Planning features…
+        </div>
       )}
     </div>
   );

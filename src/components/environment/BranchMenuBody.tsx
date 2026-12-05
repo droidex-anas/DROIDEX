@@ -175,7 +175,7 @@ export default function BranchMenuBody({
           );
         })}
         {localOverflow > 0 && (
-          <div className="px-2.5 py-1.5 text-caption text-muted">
+          <div className="px-2.5 py-1.5 text-caption tabular-nums text-muted">
             + {localOverflow} more, refine the search to see them
           </div>
         )}
@@ -198,7 +198,7 @@ export default function BranchMenuBody({
           );
         })}
         {remoteOverflow > 0 && (
-          <div className="px-2.5 py-1.5 text-caption text-muted">
+          <div className="px-2.5 py-1.5 text-caption tabular-nums text-muted">
             + {remoteOverflow} more, refine the search to see them
           </div>
         )}

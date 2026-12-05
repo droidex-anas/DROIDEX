@@ -77,7 +77,7 @@ function StatusBannerRow({
       style={{ paddingLeft: WINDOW_CONTROLS_INSET_PX }}
     >
       {createElement(icon, { className: `w-3.5 h-3.5 ${accent}` })}
-      <span className="text-primary">{message}</span>
+      <span className="text-pretty text-primary">{message}</span>
     </div>
   );
 }

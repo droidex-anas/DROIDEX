@@ -1,5 +1,5 @@
 import { loadCustomThemes, loadTheme } from '../../src/hooks/persistedThemePreferences';
-import { applyTheme, BUILT_IN_THEMES, resolveScheme } from '../../src/lib/theme';
+import { applyTheme, BUILT_IN_THEMES } from '../../src/lib/theme';
 import { LAST_HANDLE_KEY } from './deviceStore';
 
 export const lightScheme = window.matchMedia('(prefers-color-scheme: light)');
@@ -16,7 +16,6 @@ export function applySystemTheme(): void {
     translucentSidebar: false,
     contrast: 100,
   });
-  document.documentElement.style.colorScheme = lightScheme.matches ? 'light' : 'dark';
 }
 
 /**
@@ -28,5 +27,4 @@ export function applyLaptopTheme(handle: string): void {
   if (localStorage.getItem(LAST_HANDLE_KEY) !== handle) return;
   const theme = loadTheme(loadCustomThemes());
   applyTheme(theme);
-  document.documentElement.style.colorScheme = resolveScheme(theme.mode);
 }

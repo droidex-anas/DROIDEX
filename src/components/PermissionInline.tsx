@@ -109,7 +109,11 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
             <div className="text-body-strong">
               {detail ? <Subject kind={req.kind} detail={detail} /> : reason}
             </div>
-            {detail && <div className="mt-0.5 text-body break-words text-muted">{explanation}</div>}
+            {detail && (
+              <div className="mt-0.5 text-body text-pretty break-words text-muted">
+                {explanation}
+              </div>
+            )}
           </div>
         </div>
 

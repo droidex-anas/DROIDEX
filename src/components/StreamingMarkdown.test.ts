@@ -5,7 +5,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { Markdown } from './Markdown';
 import { StreamingMarkdown } from './StreamingMarkdown';
-import { ingestStreamingMarkdown } from '../lib/streamingMarkdown';
+import {
+  ingestStreamingMarkdown,
+  mayHaveMarkdownReferenceDefinitions,
+} from '../lib/streamingMarkdown';
 
 function canonical(source: string, extra: Record<string, unknown> = {}): string {
   return renderToStaticMarkup(createElement(Markdown, extra, source));
@@ -164,12 +167,22 @@ test('reference definitions nested in containers match the canonical parse while
     'See [the docs][docs].\n\n- [docs]: https://example.com/docs',
     'Check the note.[^1]\n\n> [^1]: The footnote text.',
     'Check the note.[^1]\n\n- [^1]: The footnote text.',
+    'See [the docs][docs].\n\n10. item\n    [docs]: https://example.com/docs',
+    'See [the docs][docs].\n\n> ```\n> quoted code\n\n[docs]: https://example.com/docs',
+    'See [escaped][Foo*bar\\]].\n\n[Foo*bar\\]]: https://example.com/escaped',
   ]) {
     assert.equal(
       markupWithoutInterTagSpace(streaming(source)),
       markupWithoutInterTagSpace(canonical(source)),
     );
   }
+
+  assert.equal(
+    mayHaveMarkdownReferenceDefinitions(
+      'Inline prose arr[i]: ok\n\n```ts\ntype Map = { [key: string]: number };\n```\n',
+    ),
+    false,
+  );
 });
 
 test('reference links and footnotes defined in later blocks match the canonical parse while streaming', () => {

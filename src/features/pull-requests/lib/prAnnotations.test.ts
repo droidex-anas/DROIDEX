@@ -25,35 +25,26 @@ function note(overrides: Partial<Parameters<typeof addAnnotation>[1]> = {}) {
 }
 
 describe('prAnnotations', () => {
-  it('adds an annotation with a stable id and trimmed body', () => {
-    const draft = addAnnotation(emptyPrReviewDraft, note({ body: '  why?  ' }));
-    assert.equal(draft.annotations.length, 1);
-    assert.equal(draft.annotations[0].body, 'why?');
-    assert.ok(draft.annotations[0].id.length > 0);
-  });
+  it('edits a repeated line annotation in place without changing its identity', () => {
+    let draft = addAnnotation(emptyPrReviewDraft, note({ body: '  first  ' }));
+    const id = draft.annotations[0].id;
+    assert.equal(draft.annotations[0].body, 'first');
+    assert.ok(id.length > 0);
 
-  it('rejects empty and overlong bodies without changing the draft', () => {
-    assert.equal(addAnnotation(emptyPrReviewDraft, note({ body: '  ' })), emptyPrReviewDraft);
-    assert.equal(
-      addAnnotation(emptyPrReviewDraft, note({ body: 'x'.repeat(4001) })),
-      emptyPrReviewDraft,
-    );
-  });
-
-  it('edits rather than duplicates when the same line is annotated twice', () => {
-    let draft = addAnnotation(emptyPrReviewDraft, note({ body: 'first' }));
     draft = addAnnotation(draft, note({ body: 'second' }));
     assert.equal(draft.annotations.length, 1);
+    assert.equal(draft.annotations[0].id, id);
     assert.equal(draft.annotations[0].body, 'second');
-  });
 
-  it('keeps notes on the same line number apart when sides differ', () => {
-    let draft = addAnnotation(emptyPrReviewDraft, note());
     draft = addAnnotation(draft, note({ side: 'old', body: 'old side note' }));
     assert.equal(draft.annotations.length, 2);
   });
 
-  it('caps the draft at the annotation limit', () => {
+  it('rejects unusable bodies and caps the draft without changing it', () => {
+    for (const body of ['  ', 'x'.repeat(4001)]) {
+      assert.deepEqual(addAnnotation(emptyPrReviewDraft, note({ body })), emptyPrReviewDraft);
+    }
+
     let draft = emptyPrReviewDraft;
     for (let line = 1; line <= ANNOTATION_LIMIT; line += 1) {
       draft = addAnnotation(draft, note({ line }));
@@ -62,7 +53,7 @@ describe('prAnnotations', () => {
     assert.equal(full.annotations.length, ANNOTATION_LIMIT);
   });
 
-  it('updates and removes by id', () => {
+  it('updates and removes annotations by id and toggles viewed files', () => {
     let draft = addAnnotation(emptyPrReviewDraft, note());
     const id = draft.annotations[0].id;
     draft = updateAnnotationBody(draft, id, 'revised');
@@ -70,10 +61,8 @@ describe('prAnnotations', () => {
     draft = removeAnnotation(draft, id);
     assert.equal(draft.annotations.length, 0);
     assert.equal(removeAnnotation(draft, id), draft);
-  });
 
-  it('toggles viewed files on and off', () => {
-    let draft = toggleViewedFile(emptyPrReviewDraft, 'src/foo.ts');
+    draft = toggleViewedFile(draft, 'src/foo.ts');
     assert.deepEqual(draft.viewedFiles, ['src/foo.ts']);
     draft = toggleViewedFile(draft, 'src/foo.ts');
     assert.deepEqual(draft.viewedFiles, []);

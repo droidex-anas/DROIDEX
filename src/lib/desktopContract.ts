@@ -316,6 +316,8 @@ export interface DroidexApi {
   commitAttachments: (paths: string[]) => Promise<void>;
   /** Releases the pin for an unsent queued prompt; sent transcript history stays pinned. */
   releaseAttachments: (paths: string[]) => Promise<void>;
+  /** Moves unsent queued prompt pins back to owned draft references for editing. */
+  restoreAttachments: (paths: string[]) => Promise<void>;
   /** Deletes only unpinned objects past their grace that no restored draft retained. */
   reconcileDraftAttachments: (retainedPaths: string[]) => Promise<{ deleted: number }>;
   copyImage: (url: string) => Promise<void>;

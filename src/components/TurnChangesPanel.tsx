@@ -54,7 +54,7 @@ export default function TurnChangesPanel({
         />
         <span className="text-body-strong text-secondary">Changes</span>
         <span className="ml-auto flex shrink-0 items-center gap-2.5">
-          <span className="text-caption text-muted">
+          <span className="text-caption tabular-nums text-muted">
             {files.length} {files.length === 1 ? 'file' : 'files'}
           </span>
           <ChangeCount added={added} removed={removed} />

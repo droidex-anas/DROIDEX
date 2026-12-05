@@ -276,7 +276,7 @@ export function ColorField({
     <div className="flex items-center justify-between gap-2">
       <div className="min-w-0">
         <div className="text-label text-primary">{label}</div>
-        {description && <div className="text-caption text-muted">{description}</div>}
+        {description && <div className="text-caption text-pretty text-muted">{description}</div>}
       </div>
       <div className="flex items-center gap-1.5">
         <button

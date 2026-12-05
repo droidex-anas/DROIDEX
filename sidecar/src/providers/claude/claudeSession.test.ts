@@ -6,9 +6,31 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { NormalizedEvent } from '../../normalize.js';
 
-import { ClaudeSession } from './claudeSession.js';
+import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
 import { CLAUDE_SIGN_IN_MESSAGE } from './claudeEvents.js';
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
+
+const unusedInteractions: ClaudeSessionInput['interactions'] = {
+  requestApproval: () => Promise.reject(new Error('unused')),
+  requestQuestion: () => Promise.reject(new Error('unused')),
+  isActive: () => true,
+  cancelPending: () => undefined,
+};
+
+function claudeSession(
+  input: Partial<ClaudeSessionInput> & Pick<ClaudeSessionInput, 'executable' | 'cwd'>,
+): ClaudeSession {
+  const { interactions = unusedInteractions, ...overrides } = input;
+  return new ClaudeSession({
+    appSessionId: randomUUID(),
+    autonomy: 'low',
+    interactionMode: 'auto',
+    models: [],
+    mcpServers: {},
+    ...overrides,
+    interactions,
+  });
+}
 
 // Exercise the actual SDK transport with a deterministic, unauthenticated CLI.
 const fakeCli = String.raw`#!/usr/bin/env node
@@ -138,22 +160,11 @@ for (const fastMode of [undefined, true]) {
     const executable = join(directory, 'fake-cli.mjs');
     writeFileSync(executable, fakeCli);
     chmodSync(executable, 0o755);
-    const session = new ClaudeSession({
-      appSessionId: randomUUID(),
+    const session = claudeSession({
       executable,
       cwd: directory,
-      autonomy: 'low',
-      interactionMode: 'auto',
       reasoningEffort: 'ultra',
       fastMode,
-      models: [],
-      mcpServers: {},
-      interactions: {
-        requestApproval: () => Promise.reject(new Error('unused')),
-        requestQuestion: () => Promise.reject(new Error('unused')),
-        isActive: () => true,
-        cancelPending: () => undefined,
-      },
     });
     try {
       await session.start();
@@ -193,22 +204,11 @@ test('Design guidance uses Claude native system append on creation and resume', 
     const executable = join(directory, 'fake-cli.mjs');
     writeFileSync(executable, fakeCli);
     chmodSync(executable, 0o755);
-    const session = new ClaudeSession({
-      appSessionId: randomUUID(),
+    const session = claudeSession({
       executable,
       cwd: directory,
-      autonomy: 'low',
-      interactionMode: 'auto',
       sessionPurpose: 'design',
       ...(resume ? { resumeId: randomUUID() } : {}),
-      models: [],
-      mcpServers: {},
-      interactions: {
-        requestApproval: () => Promise.reject(new Error('unused')),
-        requestQuestion: () => Promise.reject(new Error('unused')),
-        isActive: () => true,
-        cancelPending: () => undefined,
-      },
     });
     try {
       await session.start();
@@ -235,22 +235,11 @@ test('native child text continues after the parent settles without a delegated p
   const executable = join(directory, 'fake-cli.mjs');
   writeFileSync(executable, fakeCli);
   chmodSync(executable, 0o755);
-  const session = new ClaudeSession({
-    appSessionId: randomUUID(),
+  const session = claudeSession({
     executable,
     cwd: directory,
     modelId: 'claude-sonnet-4-6',
     resumeId: 'parent',
-    autonomy: 'low',
-    interactionMode: 'auto',
-    models: [],
-    mcpServers: {},
-    interactions: {
-      requestApproval: () => Promise.reject(new Error('unused')),
-      requestQuestion: () => Promise.reject(new Error('unused')),
-      isActive: () => true,
-      cancelPending: () => undefined,
-    },
   });
   const background: NormalizedEvent[] = [];
   const delegated: boolean[] = [];
@@ -316,21 +305,7 @@ function createSteerSession(t: TestContext, name: string): ClaudeSession {
   const executable = join(directory, 'fake-cli.mjs');
   writeFileSync(executable, steerCli);
   chmodSync(executable, 0o755);
-  const session = new ClaudeSession({
-    appSessionId: randomUUID(),
-    executable,
-    cwd: directory,
-    autonomy: 'low',
-    interactionMode: 'auto',
-    models: [],
-    mcpServers: {},
-    interactions: {
-      requestApproval: () => Promise.reject(new Error('unused')),
-      requestQuestion: () => Promise.reject(new Error('unused')),
-      isActive: () => true,
-      cancelPending: () => undefined,
-    },
-  });
+  const session = claudeSession({ executable, cwd: directory });
   t.after(async () => {
     await session.close();
     rmSync(directory, { recursive: true, force: true });
@@ -476,21 +451,7 @@ function loggedOutSession(directory: string): ClaudeSession {
   const executable = join(directory, 'fake-cli.mjs');
   writeFileSync(executable, loggedOutCli);
   chmodSync(executable, 0o755);
-  return new ClaudeSession({
-    appSessionId: randomUUID(),
-    executable,
-    cwd: directory,
-    autonomy: 'low',
-    interactionMode: 'auto',
-    models: [],
-    mcpServers: {},
-    interactions: {
-      requestApproval: () => Promise.reject(new Error('unused')),
-      requestQuestion: () => Promise.reject(new Error('unused')),
-      isActive: () => true,
-      cancelPending: () => undefined,
-    },
-  });
+  return claudeSession({ executable, cwd: directory });
 }
 
 const signInFailure = (error: unknown): boolean =>

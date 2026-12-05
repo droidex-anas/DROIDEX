@@ -244,14 +244,14 @@ export class RuntimeDroidSession implements FactorySession {
 
 // The SDK response union cannot infer the success payload through its error
 // branch, so callers name the payload type explicitly.
-// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- SDK response unions infer through the explicit payload type
 export function successResult<Result>(response: object): Result {
   if (!hasResult<Result>(response))
     throw new Error('Droid returned an error response without a result.');
   return response.result;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the guard payload type is supplied by the caller
 function hasResult<Result>(response: object): response is { result: Result } {
   return 'result' in response && response.result !== undefined;
 }

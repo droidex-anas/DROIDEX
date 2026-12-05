@@ -135,7 +135,7 @@ export function ToolActivitySettings() {
     <div className="rounded-xl bg-surface shadow-lg mb-8">
       <div className="px-4 py-3.5">
         <div className="text-body text-primary">Tool activity</div>
-        <div className="mt-0.5 text-caption text-muted">
+        <div className="mt-0.5 text-caption text-pretty text-muted">
           How much working detail the transcript shows. {current.hint}
         </div>
         <input

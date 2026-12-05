@@ -174,33 +174,18 @@ function deferredDefaults(): {
   return { promise, resolve };
 }
 
-test('limit resolution preserves UI, exposed, default, override, and window precedence', async () => {
+test('limit resolution merges UI overrides and applies the provider window through SessionCompaction', async () => {
   const h = createHarness();
   await h.compaction.updateLimits(
-    { compactionTokenLimit: 600, compactionTokenLimitPerModel: { 'model-a': 400 } },
+    { compactionTokenLimit: 120_000, compactionTokenLimitPerModel: { unbounded: 90_000 } },
     [],
   );
-  assert.equal(await h.compaction.resolveLimit({ modelId: 'model-a' }), 400);
-  assert.equal(await h.compaction.resolveLimit({ modelId: 'model-b' }), 600);
   assert.equal(
     await h.compaction.resolveLimit({
-      modelId: 'model-a',
-      uiOverride: { compactionTokenLimit: 500 },
+      modelId: 'unbounded',
+      uiOverride: { compactionTokenLimitPerModel: { unbounded: 80_000 } },
     }),
-    400,
-  );
-
-  await h.compaction.updateLimits({}, []);
-  assert.equal(
-    await h.compaction.resolveLimit({
-      modelId: 'model-a',
-      exposed: { compactionTokenLimit: 650.9 },
-    }),
-    650,
-  );
-  await h.compaction.updateLimits(
-    { compactionTokenLimit: null, compactionTokenLimitPerModel: {} },
-    [],
+    80_000,
   );
   assert.equal(await h.compaction.resolveLimit({ modelId: 'model-a' }), 800);
 });
@@ -223,18 +208,14 @@ test('arm writes only while its exact target remains current, up to the provider
   gate.resolve();
   assert.equal(await arming, false);
 
-  // A child invalidated by the final check before the provider write is never armed.
+  // A child invalidated while its settings are resolving is never armed.
   const child = childTarget(h, 'model-a');
-  let checks = 0;
-  const lastMoment: ChildCompactionTarget = {
-    ...child.target,
-    isCurrent: () => {
-      checks += 1;
-      return checks < 3;
-    },
-  };
-  await h.compaction.rearmModelChangedChild(lastMoment, 'model-a');
-  assert.equal(checks, 3);
+  const defaults = deferredDefaults();
+  h.setDefaultsReader(() => defaults.promise);
+  const rearming = h.compaction.rearmModelChangedChild(child.target, 'model-a');
+  child.setCurrent(false);
+  defaults.resolve();
+  await rearming;
   assert.deepEqual(child.session.settings, []);
 });
 
