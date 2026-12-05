@@ -274,10 +274,9 @@ export const SessionRow = memo(function SessionRow({
   const prIcon = pr && <PrStateIcon kind={pr.kind} size={14} checks={pr.checks} />;
   const spinner = (
     <Spinner
-      size={14}
       // The stroke takes its colour from the text token, so the purple eases in
       // and out as the main agent sleeps and wakes.
-      className={`shrink-0 transition-colors duration-300 ${ultra ? 'text-ultra ' : ''}motion-safe:animate-spin-slow`}
+      className={`size-icon-sm shrink-0 transition-colors duration-300 ${ultra ? 'text-ultra ' : ''}motion-safe:animate-spin-slow`}
       aria-label={
         agentsAlone
           ? 'agents working'
@@ -419,7 +418,8 @@ export const SessionRow = memo(function SessionRow({
             The ultra shimmer sits on the slot, not the spinner: it and the spin
             are both `animation` shorthands and would overwrite each other. */}
         <span
-          className={`flex w-4 shrink-0 items-center justify-center ${inbox ? 'h-5' : ''} ${
+          style={inbox ? { height: 'var(--line-height-body)' } : undefined}
+          className={`flex w-icon-md shrink-0 items-center justify-center ${
             ultra ? 'effort-dot-ultra ' : ''
           }${active ? 'text-primary' : 'text-secondary group-hover:text-primary'}`}
         >
@@ -428,7 +428,10 @@ export const SessionRow = memo(function SessionRow({
         {unread && <span className="sr-only">Unread:</span>}
         {inbox ? (
           <span className="min-w-0 flex-1">
-            <span className="flex h-5 min-w-0 items-center gap-2">
+            <span
+              style={{ height: 'var(--line-height-body)' }}
+              className="flex min-w-0 items-center gap-2"
+            >
               {titleLine}
               {accountMark}
               <Suspense fallback={null}>
@@ -473,7 +476,8 @@ export const SessionRow = memo(function SessionRow({
             e.stopPropagation();
             onToggleSettled(session);
           }}
-          className={`${HOVER_ACTION} inbox-mark-control left-1.5 ${inbox ? 'top-2 translate-y-0' : ''} ${
+          style={inbox ? { top: 'calc(10px + var(--line-height-body) / 2)' } : undefined}
+          className={`${HOVER_ACTION} inbox-mark-control left-1.5 ${
             settled ? 'hover:text-primary' : 'hover:text-success'
           }`}
         >
@@ -492,7 +496,8 @@ export const SessionRow = memo(function SessionRow({
           e.stopPropagation();
           onMenu(session.appSessionId, { anchorRef: actionsButtonRef });
         }}
-        className={`${HOVER_ACTION} right-1.5 ${inbox ? 'top-2 translate-y-0' : ''}`}
+        style={inbox ? { top: 'calc(10px + var(--line-height-body) / 2)' } : undefined}
+        className={`${HOVER_ACTION} right-1.5`}
       >
         <Ellipsis className="size-icon-md" />
       </button>

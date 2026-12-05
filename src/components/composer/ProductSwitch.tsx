@@ -129,7 +129,7 @@ export function ProductSwitch({
             onClick={() => {
               if (!selected) onSwitch(mode);
             }}
-            className={`relative flex h-6 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 text-label transition-colors duration-150 ${
+            className={`relative flex min-h-6 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-1 text-label transition-colors duration-150 ${
               selected ? 'text-primary' : 'text-muted hover:text-secondary'
             }`}
           >

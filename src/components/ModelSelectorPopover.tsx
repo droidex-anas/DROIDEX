@@ -17,8 +17,6 @@ const WIDTH_PX = 380;
 // Matches HarnessRail's w-11 column: with the rail the panel widens so the
 // catalog keeps its room.
 const RAIL_WIDTH_PX = 44;
-// Inside the window's 8px floating-layer margin on both sides.
-const MAX_WIDTH = 'calc(100vw - 16px)';
 
 const AGENTS: { kind: AgentKind; label: string; hint: string }[] = [
   { kind: 'primary', label: 'Primary', hint: 'Runs the session' },
@@ -110,7 +108,7 @@ export default function ModelSelectorPopover({
   ]);
 
   return (
-    <div style={{ width, maxWidth: MAX_WIDTH }} className="flex min-h-0 flex-1 flex-col">
+    <div style={{ width }} className="flex min-h-0 max-w-full flex-1 flex-col">
       <div className="flex min-h-0 flex-1">
         {showHarness && (
           <HarnessRail current={provider} statuses={providerStatuses} onSelect={selectHarness} />

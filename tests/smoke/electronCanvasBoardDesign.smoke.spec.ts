@@ -260,35 +260,41 @@ test('Design and Edit find the element under the pointer at any UI zoom', async 
     expect(at.y).toBeCloseTo(y, 1);
   };
 
-  for (const uiZoom of [1.25, 0.8]) {
-    await page.evaluate((zoom) => {
-      document.documentElement.style.setProperty('--ui-zoom', String(zoom));
-    }, uiZoom);
-    await page.clock.runFor(64);
+  try {
+    for (const cssZoom of [1.25, 0.8]) {
+      await page.evaluate((zoom) => {
+        document.documentElement.style.zoom = String(zoom);
+      }, cssZoom);
+      await page.clock.runFor(64);
+      const drawn = await box(frame(page, 'A').locator('.canvas-sheet'));
+      const scale = drawn.width / 400;
+      const point = (x: number, y: number) => ({ x: drawn.x + x * scale, y: drawn.y + y * scale });
+      // Just either side of the split, so a point off by CSS zoom lands on the other one.
+      for (const [y, tag] of [
+        [34, 'h1'],
+        [42, 'section'],
+      ] as const) {
+        await page.mouse.move(point(20, y).x, point(20, y).y);
+        await page.clock.runFor(64);
+        await expect(hover).toHaveAttribute('data-element-hover', tag);
+      }
+      await page.mouse.click(point(20, 34).x, point(20, 34).y);
+      await page.clock.runFor(64);
+      await expectPressAt('probe', 20, 34);
+    }
+
+    // Edit picks by the same point (still under the final 0.8 CSS zoom).
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('e');
     const drawn = await box(frame(page, 'A').locator('.canvas-sheet'));
     const scale = drawn.width / 400;
-    const point = (x: number, y: number) => ({ x: drawn.x + x * scale, y: drawn.y + y * scale });
-    // Just either side of the split, so a point off by the UI zoom lands on the other one.
-    for (const [y, tag] of [
-      [34, 'h1'],
-      [42, 'section'],
-    ] as const) {
-      await page.mouse.move(point(20, y).x, point(20, y).y);
-      await page.clock.runFor(64);
-      await expect(hover).toHaveAttribute('data-element-hover', tag);
-    }
-    await page.mouse.click(point(20, 34).x, point(20, 34).y);
-    await page.clock.runFor(64);
-    await expectPressAt('probe', 20, 34);
+    await page.mouse.click(drawn.x + 20 * scale, drawn.y + 42 * scale);
+    await page.clock.runFor(100);
+    await expectPressAt('pick', 20, 42);
+  } finally {
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '';
+    });
   }
-
-  // Edit picks by the same point.
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('e');
-  const drawn = await box(frame(page, 'A').locator('.canvas-sheet'));
-  const scale = drawn.width / 400;
-  await page.mouse.click(drawn.x + 20 * scale, drawn.y + 42 * scale);
-  await page.clock.runFor(100);
-  await expectPressAt('pick', 20, 42);
 });

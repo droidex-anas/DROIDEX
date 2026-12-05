@@ -6,6 +6,7 @@ import type { TerminalDataChannel, TerminalSessionInfo } from './desktopContract
 import { closeTerminalForTab, ensureTerminalForTab } from './terminal';
 import { createTerminalOutputPump } from './terminalOutputPump';
 import { isTerminalTabShortcut } from './keyboardShortcuts';
+import { TERMINAL_FONT_SIZE_BASE_PX } from './theme';
 
 type TerminalStatus = 'starting' | 'running' | 'exited' | 'error';
 
@@ -48,13 +49,14 @@ export interface TerminalInstance {
   clear(): void;
   reset(): void;
   setTheme(theme: Record<string, string>): void;
+  setFontSize(size: number): void;
 }
 
 const XTERM_OPTIONS = {
   cursorBlink: true,
   cursorStyle: 'bar' as const,
   fontFamily: '"SFMono-Regular", "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", monospace',
-  fontSize: 12,
+  fontSize: TERMINAL_FONT_SIZE_BASE_PX,
   lineHeight: 1.25,
   scrollback: 5_000,
   smoothScrollDuration: 90,
@@ -116,9 +118,10 @@ function createInstance(
   let lastSize = { cols: 0, rows: 0 };
   let frame = 0;
   let restarting: Promise<void> | null = null;
-  // Held until xterm is loaded: setTheme() can be called from the mount effect
-  // long before the dynamic import resolves, and XTERM_OPTIONS carries no theme.
+  // Held until xterm is loaded: setTheme()/setFontSize() can be called from
+  // the mount effect before the dynamic import resolves.
   let theme: Record<string, string> | null = null;
+  let fontSize = XTERM_OPTIONS.fontSize;
 
   const setState = (patch: Partial<TerminalInstanceState>) => {
     state = { ...state, ...patch };
@@ -229,7 +232,11 @@ function createInstance(
       const { Terminal: xtermCtor, FitAddon: fitAddonCtor } = await deps.loadXterm();
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can occur during the module import.
       if (disposed) return;
-      terminal = new xtermCtor(theme ? { ...XTERM_OPTIONS, theme } : XTERM_OPTIONS);
+      terminal = new xtermCtor({
+        ...XTERM_OPTIONS,
+        fontSize,
+        ...(theme ? { theme } : {}),
+      });
       fitAddon = new fitAddonCtor();
       terminal.loadAddon(fitAddon);
       terminal.attachCustomKeyEventHandler((event) => {
@@ -293,6 +300,14 @@ function createInstance(
     setTheme(next) {
       theme = next;
       if (terminal) terminal.options.theme = next;
+    },
+    setFontSize(next) {
+      if (fontSize === next) return;
+      fontSize = next;
+      if (terminal) {
+        terminal.options.fontSize = next;
+        scheduleFit();
+      }
     },
     async dispose() {
       disposed = true;

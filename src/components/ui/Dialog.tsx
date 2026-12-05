@@ -111,8 +111,6 @@ export function Dialog({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1, transition: ENTER }}
       exit={{ opacity: 0, transition: EXIT }}
-      // Portaled outside #root, so it applies the UI zoom itself.
-      style={{ zoom: 'var(--ui-zoom)' }}
       className="fixed inset-0 z-dialog flex items-center justify-center bg-bg/60 p-8"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && dismissible) onClose();
@@ -143,8 +141,8 @@ export function Dialog({
   );
   // A static render (renderToStaticMarkup) has no <body> to portal into.
   if (typeof document === 'undefined') return layer;
-  // The popover root sits after the scrim, not inside it: floating layers
-  // apply the UI zoom themselves and position in unzoomed window pixels.
+  // The popover root sits after the scrim so floating layers layer above the
+  // dialog without inheriting its overflow clipping or entrance transform.
   return createPortal(
     <>
       {layer}

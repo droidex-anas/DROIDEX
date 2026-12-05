@@ -8,8 +8,6 @@ import useModelPicker from './useModelPicker';
 import { Input } from './ui/Field';
 
 const WIDTH_PX = 320;
-// Inside the window's 8px floating-layer margin on both sides.
-const MAX_WIDTH = 'calc(100vw - 16px)';
 
 /**
  * The composer's model picker for one chat: the harness while the chat is new,
@@ -53,8 +51,8 @@ export default function ChatModelPopover({ appSessionId }: { appSessionId: strin
 
   return (
     <div
-      style={{ width: WIDTH_PX, maxWidth: MAX_WIDTH }}
-      className="flex min-h-0 flex-1 flex-col gap-1.5 p-1.5"
+      style={{ width: WIDTH_PX }}
+      className="flex min-h-0 max-w-full flex-1 flex-col gap-1.5 p-1.5"
     >
       {showHarness && (
         <HarnessSegments provider={provider} statuses={providerStatuses} onSelect={selectHarness} />
