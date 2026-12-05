@@ -72,48 +72,45 @@ test('code-split sidecar chunks resolve compilerWorker.mjs and bundled kit captu
 
     const chunksDir = join(distDir, 'chunks');
     const chunkFiles = readdirSync(chunksDir).filter((file) => file.endsWith('.mjs'));
-    const compilerChunk = chunkFiles.find((file) =>
-      readFileSync(join(chunksDir, file), 'utf8').includes('compilerWorker.mjs'),
-    );
-    assert.ok(compilerChunk, 'Expected compiler.ts to be emitted into a dist/chunks/ module.');
+    const loadedChunks = new Map<string, Record<string, unknown>>();
+    const findChunkExport = async <Fn extends (...args: never[]) => unknown>(
+      marker: string,
+      exportName: string,
+    ): Promise<Fn | undefined> => {
+      for (const file of chunkFiles) {
+        if (!readFileSync(join(chunksDir, file), 'utf8').includes(marker)) continue;
+        let mod = loadedChunks.get(file);
+        if (!mod) {
+          mod = (await import(pathToFileURL(join(chunksDir, file)).href)) as Record<
+            string,
+            unknown
+          >;
+          loadedChunks.set(file, mod);
+        }
+        const match = Object.values(mod).find(
+          (value): value is Fn => typeof value === 'function' && value.name === exportName,
+        );
+        if (match) return match;
+      }
+      return undefined;
+    };
 
-    const loaded = (await import(pathToFileURL(join(chunksDir, compilerChunk)).href)) as Record<
-      string,
-      unknown
-    >;
-    const readModules = Object.values(loaded).find(
+    const readModules = await findChunkExport<
       (
-        value,
-      ): value is (
         sources: string[],
-      ) => Promise<Array<{ exports: Array<{ name: string; isDefault: boolean }> }>> =>
-        typeof value === 'function' && value.name === 'readModules',
-    );
-    assert.ok(readModules, 'Expected split chunk to export readModules.');
+      ) => Promise<Array<{ exports: Array<{ name: string; isDefault: boolean }> }>>
+    >('compilerWorker.mjs', 'readModules');
+    assert.ok(readModules, 'Expected a dist/chunks/ module to export readModules.');
     const modules = await readModules(['export const answer = 42;']);
     assert.deepEqual(modules[0]?.exports, [{ name: 'answer', isDefault: false }]);
 
-    const captureChunk = chunkFiles.find((file) =>
-      readFileSync(join(chunksDir, file), 'utf8').includes('bundledKitCapture'),
-    );
-    assert.ok(captureChunk, 'Expected droidexKit.ts to be emitted into a dist/chunks/ module.');
-    const captureLoaded =
-      captureChunk === compilerChunk
-        ? loaded
-        : ((await import(pathToFileURL(join(chunksDir, captureChunk)).href)) as Record<
-            string,
-            unknown
-          >);
-    const bundledKitCapture = Object.values(captureLoaded).find(
+    const bundledKitCapture = await findChunkExport<
       (
-        value,
-      ): value is (
         ref: { id: string; version: number; mode: 'dark' | 'light' },
         item: string,
-      ) => Promise<Buffer | null> =>
-        typeof value === 'function' && value.name === 'bundledKitCapture',
-    );
-    assert.ok(bundledKitCapture, 'Expected split chunk to export bundledKitCapture.');
+      ) => Promise<Buffer | null>
+    >('bundledKitCapture', 'bundledKitCapture');
+    assert.ok(bundledKitCapture, 'Expected a dist/chunks/ module to export bundledKitCapture.');
     const cover = await bundledKitCapture({ id: 'droidex', version: 1, mode: 'dark' }, 'cover');
     assert.ok(
       cover && cover.length > 0,
