@@ -187,7 +187,8 @@
     text-wrap: balance;
   }
 
-  p {
+  /* Word previews keep the document renderer's line breaks. */
+  p:not(:where(.docx-preview *)) {
     text-wrap: pretty;
   }
 
