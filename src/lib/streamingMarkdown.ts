@@ -107,6 +107,18 @@ export function ingestStreamingMarkdown(
     const prefixLength = previous.source.length - previous.document.pendingSource.length;
     const pending = source.slice(prefixLength);
     const absorbed = absorbLeadingBlanks(previous.document.completedBlocks, pending, prefixLength);
+    const openFence = incrementalOpenFence(previous.document, absorbed.pending);
+    if (openFence) {
+      return {
+        document: {
+          completedBlocks: absorbed.blocks,
+          pendingSource: absorbed.pending,
+          pendingKind: 'fence',
+          ...(openFence.fenceInfo.length > 0 ? { pendingFenceInfo: openFence.fenceInfo } : {}),
+        },
+        stats: { scannedChars: openFence.scannedChars, usedIncremental: true },
+      };
+    }
     const split = freezeCompletedPrefix(absorbed.pending, absorbed.nextOffset);
     const completedBlocks =
       split.completedBlocks.length === 0
@@ -156,6 +168,33 @@ function absorbLeadingBlanks(
     pending: pending.slice(consumed),
     nextOffset: offset + consumed,
   };
+}
+
+// While a fence stays open, earlier body lines cannot change whether it closes.
+// Only the partially written final line plus the new suffix can complete the
+// closing run, so append-only streaming does not rescan the whole fence body.
+function incrementalOpenFence(
+  previous: StreamingDocument,
+  pending: string,
+): { scannedChars: number; fenceInfo: string } | null {
+  if (previous.pendingKind !== 'fence' || previous.pendingSource.length === 0) return null;
+  const firstLineEnd = pending.search(/\r\n|\n|\r/);
+  if (firstLineEnd === -1) return null;
+  const open = openingFence(pending.slice(0, firstLineEnd));
+  if (!open || open.prefixes.some((prefix) => prefix.kind === 'list')) return null;
+  const previousLength = previous.pendingSource.length;
+  let priorLineStart = previousLength;
+  while (priorLineStart > 0) {
+    const character = previous.pendingSource[priorLineStart - 1];
+    if (character === '\n' || character === '\r') break;
+    priorLineStart -= 1;
+  }
+  const scanStart = Math.min(priorLineStart, previousLength);
+  const scan = pending.slice(scanStart);
+  for (const line of iterateLines(scan)) {
+    if (isClosedLine(line) && closesFence(line.text, open)) return null;
+  }
+  return { scannedChars: scan.length, fenceInfo: open.info };
 }
 
 function freezeCompletedPrefix(source: string, idOffset = 0): StreamingDocument {

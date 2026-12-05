@@ -135,6 +135,7 @@ import {
 import { StartInBar } from './environment/StartInBar';
 import type { Autonomy, SkillInfo, ProviderMention } from '@droidex/protocol';
 import { useSessionWorkingDirectory } from '../hooks/useSessionWorkingDirectory';
+import type { ChildSessionInfo } from '../hooks/storeChildSession';
 import { useRuntimeHealth } from '../hooks/useRuntimeHealth';
 import { toast } from '../lib/toast';
 import { createProject } from '../features/projects/client';
@@ -195,21 +196,27 @@ type FieldStyle = CSSProperties &
     string
   >;
 // One line between the + and the send, growing with the draft.
+const ROW_FIELD_INSETS = { leadPx: 44, trailPx: 50 };
 const ROW_FIELD: FieldStyle = {
   '--composer-min-height': '52px',
   '--composer-foot': '0px',
-  '--composer-lead': '44px',
-  '--composer-trail': '50px',
+  '--composer-lead': `${String(ROW_FIELD_INSETS.leadPx)}px`,
+  '--composer-trail': `${String(ROW_FIELD_INSETS.trailPx)}px`,
 };
 // A new chat's home: room for a few lines, with the + and the send under them.
+const HOME_FIELD_INSETS = { leadPx: 16, trailPx: 16 };
 const HOME_FIELD: FieldStyle = {
   '--composer-min-height': '112px',
   '--composer-foot': '40px',
-  '--composer-lead': '16px',
-  '--composer-trail': '16px',
+  '--composer-lead': `${String(HOME_FIELD_INSETS.leadPx)}px`,
+  '--composer-trail': `${String(HOME_FIELD_INSETS.trailPx)}px`,
 };
 // Voice's mute and hang-up take more of the row than the send does.
-const VOICE_ROW_FIELD: FieldStyle = { ...ROW_FIELD, '--composer-trail': '84px' };
+const VOICE_ROW_FIELD_INSETS = { ...ROW_FIELD_INSETS, trailPx: 84 };
+const VOICE_ROW_FIELD: FieldStyle = {
+  ...ROW_FIELD,
+  '--composer-trail': `${String(VOICE_ROW_FIELD_INSETS.trailPx)}px`,
+};
 // The editor's own padding until its chunk loads, so the placeholder sits where the draft will.
 const FIELD_FALLBACK_STYLE: CSSProperties = {
   minHeight: 'var(--composer-min-height)',
@@ -283,6 +290,32 @@ function shallowEqualExceptSession(left: SessionBasket, right: SessionBasket): b
   );
 }
 
+const childIndexCache = new WeakMap<Record<string, ChildSessionInfo>, Map<string, number>>();
+
+function childIndexLookup(childSessions: Record<string, ChildSessionInfo>): Map<string, number> {
+  const cached = childIndexCache.get(childSessions);
+  if (cached) return cached;
+  const lookup = new Map(
+    orderedChildSessions(Object.values(childSessions)).map((childSession, index) => [
+      childSession.childSessionId,
+      index,
+    ]),
+  );
+  childIndexCache.set(childSessions, lookup);
+  return lookup;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components -- focused selector unit tests exercise this pure ordering contract
+export function selectedChildIndex(
+  appSessionId: string | null,
+  selectedChild: AppState['selectedChild'],
+  childSessions: Record<string, ChildSessionInfo> | undefined,
+): number {
+  if (!appSessionId || selectedChild?.parentAppSessionId !== appSessionId) return -1;
+  if (!childSessions?.[selectedChild.childSessionId]) return -1;
+  return childIndexLookup(childSessions).get(selectedChild.childSessionId) ?? -1;
+}
+
 export default function PromptInput({
   appSessionId,
   draftTileId = null,
@@ -322,7 +355,11 @@ export default function PromptInput({
           (appSessionId ? current.sessions[appSessionId] : null)?.provider ??
             effectiveProvider(current.draftProvider, current.providerStatuses)
         ],
-      childSessions: appSessionId ? current.childSessions[appSessionId] : undefined,
+      targetChildIndex: selectedChildIndex(
+        appSessionId,
+        current.selectedChild,
+        appSessionId ? current.childSessions[appSessionId] : undefined,
+      ),
       compactionModel: current.compactionModel,
       compactionTokenLimit: current.compactionTokenLimit,
       compactionTokenLimitPerModel: current.compactionTokenLimitPerModel,
@@ -584,15 +621,11 @@ export default function PromptInput({
     targetChildSessionId ?? undefined,
   );
   const workingDirectory = targetChild ? childWorkingDirectory : primaryWorkingDirectory;
-  const targetChildIndex =
-    visibleTarget.kind === 'child' && activeSession
-      ? orderedChildSessions(Object.values(state.childSessions ?? {})).findIndex(
-          (childSession) => childSession.childSessionId === visibleTarget.childSessionId,
-        )
-      : -1;
   const childSettingsTarget = buildVisibleChildSettingsTarget(
     visibleTarget,
-    targetChild ? childSessionLabel(targetChild, Math.max(0, targetChildIndex)) : 'Child session',
+    targetChild
+      ? childSessionLabel(targetChild, Math.max(0, state.targetChildIndex))
+      : 'Child session',
   );
   const childActionsEnabled = visibleTarget.kind !== 'child' || visibleTarget.canSend;
   const primaryActionsEnabled = visibleSessionCanCompact(visibleTarget);
@@ -1779,8 +1812,14 @@ export default function PromptInput({
   // with its effort beside it, so neither has the chat's reasoning chip.
   const editsRoles = missionPreview || childSettingsTarget !== undefined;
   let fieldStyle = ROW_FIELD;
-  if (centered) fieldStyle = HOME_FIELD;
-  else if (voiceHere) fieldStyle = VOICE_ROW_FIELD;
+  let fieldInsets = ROW_FIELD_INSETS;
+  if (centered) {
+    fieldStyle = HOME_FIELD;
+    fieldInsets = HOME_FIELD_INSETS;
+  } else if (voiceHere) {
+    fieldStyle = VOICE_ROW_FIELD;
+    fieldInsets = VOICE_ROW_FIELD_INSETS;
+  }
 
   // Autonomy: read-only for a targeted child, live control for an open session,
   // draft override before a session exists.
@@ -2163,6 +2202,8 @@ export default function PromptInput({
                 value={input}
                 ariaLabel="Prompt"
                 placeholder={composerSelections.length > 0 ? '' : promptPlaceholder}
+                leadPx={fieldInsets.leadPx}
+                trailPx={fieldInsets.trailPx}
                 indentPx={selectionsIndent}
                 onChange={editDraft}
                 onCaret={setCaret}
