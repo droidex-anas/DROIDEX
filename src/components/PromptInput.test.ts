@@ -65,6 +65,41 @@ test('selected child ordinal is stable when unrelated sibling state updates', ()
   );
 });
 
+test('selected child ordinal reuses ordering until the immutable child map changes', () => {
+  let orderingReads = 0;
+  const timedChild = (id: string, startedAt: number): ChildSessionInfo => ({
+    ...childSession(id, startedAt),
+    get startedAt() {
+      orderingReads += 1;
+      return startedAt;
+    },
+  });
+  const children = {
+    first: timedChild('first', 20),
+    second: timedChild('second', 10),
+    third: timedChild('third', 30),
+  };
+  const selection = { parentAppSessionId: 'parent', childSessionId: 'first' };
+
+  assert.equal(selectedChildIndex('parent', null, children), -1);
+  assert.equal(selectedChildIndex('other-parent', selection, children), -1);
+  assert.equal(
+    selectedChildIndex('parent', { ...selection, childSessionId: 'missing' }, children),
+    -1,
+  );
+  assert.equal(orderingReads, 0);
+
+  assert.equal(selectedChildIndex('parent', selection, children), 1);
+  const initialOrderingReads = orderingReads;
+  assert.ok(initialOrderingReads > 0);
+  assert.equal(selectedChildIndex('parent', selection, children), 1);
+  assert.equal(orderingReads, initialOrderingReads);
+
+  const changedChildren = { ...children, third: timedChild('third', 30) };
+  assert.equal(selectedChildIndex('parent', selection, changedChildren), 1);
+  assert.ok(orderingReads > initialOrderingReads);
+});
+
 test('composer recall keeps only primary prompts, collapses duplicates, and follows replaced history', () => {
   const select = createComposerTranscriptSelector('parent', null);
   let state = reducer(initialState, {

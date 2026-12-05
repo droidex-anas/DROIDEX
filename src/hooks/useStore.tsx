@@ -102,7 +102,7 @@ import {
   createStreamingPublicationBatcher,
   type StreamingPublicationBatcher,
 } from './streamingPublicationBatcher';
-import { isStreamingTranscriptDelta } from './streamingPublication';
+import { isDeferrableOffScreenTranscript } from './streamingPublication';
 import { applyHistoryServerEvent } from '../lib/historyHealth';
 import { adaptEvent, toastMessageForEvent } from './storeEvents';
 import { loadDefaultPermissionMode } from '../lib/permissionSemantics';
@@ -1777,12 +1777,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       delayMs: 16,
     });
+    const chatInView = (appSessionId: string) => isChatInView(stateRef.current, appSessionId);
     const batcher = createStreamingPublicationBatcher<Action, number>({
       fastLane,
       isDeferrable: (action) =>
         action.type === 'SESSION_TRANSCRIPT' &&
-        isStreamingTranscriptDelta(action.event) &&
-        !isChatInView(stateRef.current, action.event.appSessionId),
+        isDeferrableOffScreenTranscript(action.event, stateRef.current.sessions, chatInView),
       dispatchOne: reduceDispatch,
       dispatchBatch,
       schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),

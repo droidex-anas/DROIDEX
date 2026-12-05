@@ -167,10 +167,12 @@ function incrementalOpenFence(
   const open = openingFence(pending.slice(0, firstLineEnd));
   if (!open || open.prefixes.some((prefix) => prefix.kind === 'list')) return null;
   const previousLength = previous.pendingSource.length;
-  const priorLineStart = Math.max(
-    previous.pendingSource.lastIndexOf('\n') + 1,
-    previous.pendingSource.lastIndexOf('\r') + 1,
-  );
+  let priorLineStart = previousLength;
+  while (priorLineStart > 0) {
+    const character = previous.pendingSource[priorLineStart - 1];
+    if (character === '\n' || character === '\r') break;
+    priorLineStart -= 1;
+  }
   const scanStart = Math.min(priorLineStart, previousLength);
   const scan = pending.slice(scanStart);
   for (const line of iterateLines(scan)) {

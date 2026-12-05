@@ -289,6 +289,21 @@ function shallowEqualExceptSession(left: SessionBasket, right: SessionBasket): b
   );
 }
 
+const childIndexCache = new WeakMap<Record<string, ChildSessionInfo>, Map<string, number>>();
+
+function childIndexLookup(childSessions: Record<string, ChildSessionInfo>): Map<string, number> {
+  const cached = childIndexCache.get(childSessions);
+  if (cached) return cached;
+  const lookup = new Map(
+    orderedChildSessions(Object.values(childSessions)).map((childSession, index) => [
+      childSession.childSessionId,
+      index,
+    ]),
+  );
+  childIndexCache.set(childSessions, lookup);
+  return lookup;
+}
+
 // eslint-disable-next-line react-refresh/only-export-components -- focused selector unit tests exercise this pure ordering contract
 export function selectedChildIndex(
   appSessionId: string | null,
@@ -297,9 +312,7 @@ export function selectedChildIndex(
 ): number {
   if (!appSessionId || selectedChild?.parentAppSessionId !== appSessionId) return -1;
   if (!childSessions?.[selectedChild.childSessionId]) return -1;
-  return orderedChildSessions(Object.values(childSessions)).findIndex(
-    (childSession) => childSession.childSessionId === selectedChild.childSessionId,
-  );
+  return childIndexLookup(childSessions).get(selectedChild.childSessionId) ?? -1;
 }
 
 export default function PromptInput({

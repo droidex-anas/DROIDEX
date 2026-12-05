@@ -167,6 +167,22 @@ test('an open fence rescans only its unfinished line and appended suffix', () =>
   assert.equal(second.stats.usedIncremental, true);
 });
 
+test('an open CR fence rescans only its unfinished line and appended suffix', () => {
+  const opening = '```js\r';
+  const firstSource = `${opening}${'const x = 1;\r'.repeat(30)}partial`;
+  const first = ingestStreamingMarkdown(null, firstSource);
+  assert.equal(first.document.pendingKind, 'fence');
+
+  const appended = 'const y = 2;\r';
+  const second = ingestStreamingMarkdown(
+    { source: firstSource, document: first.document },
+    `${firstSource}${appended}`,
+  );
+  assert.equal(second.document.pendingKind, 'fence');
+  assert.equal(second.stats.scannedChars, 'partial'.length + appended.length);
+  assert.deepEqual(second.document, freezeCompletedPrefix(`${firstSource}${appended}`));
+});
+
 test('a split opening fence recomputes its info on the incremental path', () => {
   const first = ingestStreamingMarkdown(null, '```');
   const second = ingestStreamingMarkdown(
