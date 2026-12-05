@@ -29,7 +29,6 @@ import {
   nestedScrollerCanScrollUp,
   nextPinnedState,
   olderHistorySettleMs,
-  SCROLL_SETTLE_MS,
   TOP_AUTO_LOAD_PX,
   type ConversationContentResizeBinding,
   type PendingHistoryPrepend,
@@ -40,6 +39,8 @@ import {
 // Reading near the thread's top pulls a full older page on demand while
 // initial open stays lean at 120 events.
 export const CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT = 320;
+// Keep content-resize compensation paused through slow trackpad momentum.
+const USER_SCROLL_IDLE_MS = 200;
 
 interface ConversationScrollWindowOptions {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -133,7 +134,7 @@ export function useConversationScrollWindow({
     userScrollIdleTimer.current = setTimeout(() => {
       userScrollIdleTimer.current = null;
       isUserScrolling.current = false;
-    }, SCROLL_SETTLE_MS);
+    }, USER_SCROLL_IDLE_MS);
   }, []);
 
   // Restore the logical row captured when the page was requested. The scroll
@@ -306,7 +307,7 @@ export function useConversationScrollWindow({
       if (!anchor) return;
       disclosureAnchor.current = anchor;
       if (!isPinned.current) return;
-      viewportAnchor.current = captureViewportAnchor(element, true);
+      viewportAnchor.current = captureViewportAnchor(element, true, viewportLayoutRef?.current);
       setPinned(false);
     };
     const releaseDisclosure = () => {
@@ -601,7 +602,7 @@ export function useConversationScrollWindow({
               );
               viewportAnchor.current = retried.didFindRow
                 ? retried.anchor
-                : captureViewportAnchor(element, true);
+                : captureViewportAnchor(element, true, viewportLayoutRef?.current);
               expectedRestoredScrollTop.current = element.scrollTop;
             }
             isRestoringViewport.current = false;

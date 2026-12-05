@@ -22,8 +22,8 @@ import {
 
 type TranscriptMemoryState = ChildSessionStore;
 
-// Protocol mirrors of sidecar history paging. Normal older-page scrolls stay
-// smaller; a one-shot recent repair must at least match the standard first page.
+// Protocol mirrors of sidecar history paging. A one-shot recent repair must at
+// least match the 120-event initial window while staying bounded on huge chats.
 const MIN_RECENT_REHYDRATION_EVENTS = 120;
 const MAX_RECENT_REHYDRATION_EVENTS = 1_600;
 

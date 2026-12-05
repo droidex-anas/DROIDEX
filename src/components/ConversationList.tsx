@@ -246,6 +246,9 @@ export function ConversationList({
     (rowId: string): number | undefined => {
       const index = lookupRef.current && findConversationRowIndex(lookupRef.current, rowId);
       if (index == null) return undefined;
+      // getTotalSize runs virtual-core's memoized getMeasurements(), staying O(1)
+      // while clean and refreshing measurementsCache after resizes or margin syncs.
+      virtualizer.getTotalSize();
       return virtualizer.measurementsCache.at(index)?.start;
     },
     [virtualizer],

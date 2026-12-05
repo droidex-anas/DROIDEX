@@ -28,9 +28,22 @@ export function startFocusedPoll(
   watchVisibility = true,
 ): () => void {
   let skipped = 0;
-  const wake = () => {
+  let lastPollAt = Date.now();
+  const pollNow = () => {
     skipped = 0;
-    if (!document.hidden) onPoll();
+    lastPollAt = Date.now();
+    onPoll();
+  };
+  const onVisible = () => {
+    if (!document.hidden) pollNow();
+  };
+  const onFocus = () => {
+    if (document.hidden) return;
+    if (Date.now() - lastPollAt < intervalMs) {
+      skipped = 0;
+      return;
+    }
+    pollNow();
   };
   const tick = () => {
     if (document.hidden) return;
@@ -38,16 +51,15 @@ export function startFocusedPoll(
       skipped += 1;
       if (skipped < unfocusedStride) return;
     }
-    skipped = 0;
-    onPoll();
+    pollNow();
   };
   const id = window.setInterval(tick, intervalMs);
-  if (watchVisibility) document.addEventListener('visibilitychange', wake);
+  if (watchVisibility) document.addEventListener('visibilitychange', onVisible);
   const canListenFocus = typeof window.addEventListener === 'function';
-  if (canListenFocus) window.addEventListener('focus', wake);
+  if (canListenFocus) window.addEventListener('focus', onFocus);
   return () => {
     window.clearInterval(id);
-    if (watchVisibility) document.removeEventListener('visibilitychange', wake);
-    if (canListenFocus) window.removeEventListener('focus', wake);
+    if (watchVisibility) document.removeEventListener('visibilitychange', onVisible);
+    if (canListenFocus) window.removeEventListener('focus', onFocus);
   };
 }
