@@ -24,7 +24,7 @@ export function BackgroundLine({ appSessionId }: { appSessionId: string }) {
       }}
       className="ml-1 min-w-0 text-muted"
     >
-      <span className="motion-safe:animate-breathe">{label}</span>
+      <span className="tabular-nums motion-safe:animate-breathe">{label}</span>
     </Button>
   );
 }

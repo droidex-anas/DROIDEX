@@ -82,7 +82,7 @@ export function ArchivedChatsSettings() {
               >
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-body text-primary">{title}</div>
-                  <div className="mt-0.5 truncate text-caption text-muted">
+                  <div className="mt-0.5 truncate text-caption tabular-nums text-muted">
                     Archived {formatRelativeTime(archivedAt, now)}
                     {session.cwd ? ` · ${workspaceName(session.cwd)}` : ''}
                   </div>

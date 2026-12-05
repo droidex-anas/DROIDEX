@@ -112,7 +112,7 @@ export function FilePreviewPane({
   if (!relative) {
     return (
       <PreviewFrame>
-        <div className="flex h-full items-center justify-center px-6 text-center text-body text-muted">
+        <div className="flex h-full items-center justify-center px-6 text-center text-body text-pretty text-muted">
           Select a file to preview.
         </div>
       </PreviewFrame>
@@ -243,7 +243,7 @@ function FallbackNotice({
     <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
       <AlertTriangle className={`size-icon-lg ${oversize ? 'text-warning' : 'text-muted'}`} />
       <div className="space-y-1">
-        <p className="text-subheading text-primary">
+        <p className="text-subheading text-balance text-primary">
           {oversize ? 'File too large to preview inline' : 'No inline preview available'}
         </p>
         {reason && <p className="max-w-sm text-body text-muted">{reason}</p>}
@@ -287,7 +287,7 @@ function TextPreview({ text, fileName }: { text: string; fileName: string }) {
   return (
     <div className="h-full overflow-auto">
       {truncated && (
-        <div className="sticky top-0 z-10 bg-surface/80 px-3 py-1.5 text-caption text-warning backdrop-blur">
+        <div className="sticky top-0 z-10 bg-surface/80 px-3 py-1.5 text-caption text-pretty tabular-nums text-warning backdrop-blur">
           Showing first {formatBytes(visibleText.length)} of {formatBytes(text.length)} (truncated
           for performance).
         </div>
@@ -359,7 +359,7 @@ function CsvPreview({
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {truncated && (
-        <div className="shrink-0 bg-surface px-3 py-1.5 text-caption text-warning">
+        <div className="shrink-0 bg-surface px-3 py-1.5 text-caption text-pretty tabular-nums text-warning">
           Showing first {formatBytes(text.length)} of {formatBytes(originalLength)} (truncated for
           performance).
         </div>
@@ -367,7 +367,7 @@ function CsvPreview({
       <PreviewTable rows={rows} />
       {(rows.length >= TABLE_ROW_LIMIT ||
         (rows[rows.length - 1]?.length ?? 0) >= TABLE_COL_LIMIT) && (
-        <div className="shrink-0 bg-surface px-3 py-1 text-caption text-muted">
+        <div className="shrink-0 bg-surface px-3 py-1 text-caption text-pretty tabular-nums text-muted">
           Limited to {TABLE_ROW_LIMIT} rows × {TABLE_COL_LIMIT} columns.
         </div>
       )}

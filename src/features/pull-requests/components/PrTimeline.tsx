@@ -39,7 +39,7 @@ function EventRow({ pr }: { pr: PullRequest }) {
         <span className="font-medium text-primary">{displayLogin(event.author)}</span> opened this
         pull request
         {time ? (
-          <span title={prAbsoluteTime(event.createdAt)} className="text-muted">
+          <span title={prAbsoluteTime(event.createdAt)} className="tabular-nums text-muted">
             {' · '}
             {time} ago
           </span>
@@ -61,7 +61,7 @@ function CommitRow({ commit }: { commit: PrCommit }) {
       {time ? (
         <span
           title={prAbsoluteTime(commit.committedDate)}
-          className="shrink-0 text-caption text-muted"
+          className="shrink-0 text-caption tabular-nums text-muted"
         >
           {time} ago
         </span>
@@ -88,12 +88,14 @@ function CommitsEntry({ commits }: { commits: PrCommit[] }) {
             }}
             className="group flex h-control-sm w-full items-center gap-1.5 rounded-md px-2 text-left transition-colors duration-quick hover:bg-elevated"
           >
-            <span className="text-body text-secondary">
+            <span className="text-body tabular-nums text-secondary">
               {commits.length} {commits.length === 1 ? 'commit' : 'commits'}
             </span>
             <FoldChevron open={open} />
             {time ? (
-              <span className="ml-auto shrink-0 text-caption text-muted">{time} ago</span>
+              <span className="ml-auto shrink-0 text-caption tabular-nums text-muted">
+                {time} ago
+              </span>
             ) : null}
           </button>
         </div>

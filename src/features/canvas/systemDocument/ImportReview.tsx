@@ -55,7 +55,7 @@ export function ImportReview({ library }: { library: LibraryProvenance }) {
             </section>
           ))}
           {review.more > 0 && (
-            <p className="text-caption text-muted">And {String(review.more)} more</p>
+            <p className="text-caption tabular-nums text-muted">And {String(review.more)} more</p>
           )}
         </div>
       )}

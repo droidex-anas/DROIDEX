@@ -167,7 +167,7 @@ export function SpecModal({
                   {content ? (
                     <SpecRenderer content={content} />
                   ) : (
-                    <div className="flex items-center justify-center h-full text-body text-muted">
+                    <div className="flex items-center justify-center h-full text-body text-pretty text-muted">
                       No spec content available.
                     </div>
                   )}

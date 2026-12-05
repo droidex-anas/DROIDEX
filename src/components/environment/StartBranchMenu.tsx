@@ -221,7 +221,7 @@ export function StartBranchMenu({
           <div className="mb-1 text-body text-primary">
             Checkout <span className="font-medium">{pending.branch}</span> locally?
           </div>
-          <div className="mb-2 text-caption text-muted">
+          <div className="mb-2 text-caption tabular-nums text-muted">
             {uncommittedFiles > 0
               ? `Your current checkout has ${String(uncommittedFiles)} uncommitted file${uncommittedFiles === 1 ? '' : 's'}.`
               : 'This changes the branch in your current checkout.'}

@@ -126,7 +126,9 @@ export function ProfileBreakdown({
       <div className="mb-2 flex items-center gap-3 px-3">
         <h3 className="flex-1 text-body-strong text-primary">
           {title}
-          <span className="ml-2 font-normal text-muted">{rows.length.toLocaleString()}</span>
+          <span className="ml-2 font-normal tabular-nums text-muted">
+            {rows.length.toLocaleString()}
+          </span>
         </h3>
         {rows.length > 0 && (
           <div className="flex text-caption text-muted" aria-hidden="true">
@@ -162,7 +164,7 @@ export function ProfileBreakdown({
             <Button
               variant="ghost"
               size="sm"
-              className="shrink-0"
+              className="shrink-0 tabular-nums"
               onClick={() => {
                 setExpanded((value) => !value);
               }}

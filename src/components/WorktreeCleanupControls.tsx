@@ -112,7 +112,7 @@ export function WorktreeCleanupControls({
         >
           <DialogTitle>Clean up finished worktrees?</DialogTitle>
           <div id="worktree-cleanup-description" className="mt-4 rounded-lg bg-elevated p-4">
-            <p className="text-body-strong text-secondary">
+            <p className="text-body-strong tabular-nums text-secondary">
               {plural(candidates.length, 'temporary worktree')} will be deleted.
             </p>
             <p className="mt-1 text-body text-secondary">
@@ -144,6 +144,7 @@ export function WorktreeCleanupControls({
               loading={removing}
               disabled={removing}
               onClick={() => void removeCandidates()}
+              labelClassName="tabular-nums"
             >
               Delete {plural(candidates.length, 'worktree')}
             </Button>

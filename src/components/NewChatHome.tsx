@@ -163,7 +163,7 @@ export function NewChatHeading({ start, folder }: { start: NewChatStart; folder?
       </div>
       <div className="droid-rise mt-6 w-full" style={{ animationDelay: '90ms' }}>
         <Swap start={start} align="items-end">
-          <h1 className="max-w-lg text-balance text-center text-title text-primary">
+          <h1 className="max-w-lg text-center text-title text-primary">
             {start.kind === 'chat' && greeting(folder)}
             {start.kind === 'project' && 'Start a project'}
             {start.kind === 'design' &&
@@ -179,7 +179,7 @@ export function NewChatHeading({ start, folder }: { start: NewChatStart; folder?
               ))}
           </h1>
           {start.kind === 'project' && (
-            <p className="mt-3 max-w-md text-pretty text-center text-body text-muted">
+            <p className="mt-3 max-w-md text-center text-body text-muted">
               Say what you want done. Its chat plans the work, asks you what it needs to know, and
               runs the parts that can go in parallel as threads.
             </p>
@@ -222,7 +222,10 @@ export function NewChatStarters({
   return (
     // Grows a little more than the view above it, which lifts the composer
     // just above the middle of the page, where the eye expects it.
-    <div className="scroll-fade-y min-h-0 overflow-y-auto px-6" style={{ flex: '1.25 1 0%' }}>
+    <div
+      className="scrollbar-gutter-both scroll-fade-y min-h-0 overflow-y-auto px-6"
+      style={{ flex: '1.25 1 0%' }}
+    >
       <div
         className="droid-rise mx-auto flex w-full flex-col items-center gap-6 pb-10 pt-2"
         style={{ maxWidth: 'calc(42rem + 44px)', animationDelay: '160ms' }}

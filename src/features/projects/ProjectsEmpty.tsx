@@ -54,7 +54,7 @@ export function ProjectsEmpty({
     <div className="flex flex-col items-center pt-6 text-center">
       <ProjectCrew />
       <h2 className="mt-8 text-title text-primary">One chat, one goal</h2>
-      <p className="mx-auto mt-2 max-w-md text-pretty text-body-lg text-muted">
+      <p className="mx-auto mt-2 max-w-md text-body-lg text-muted">
         A project is a chat that leads the work. Give it a goal once, and it writes the plan, hands
         out the parts and keeps you posted until it is done.
       </p>
@@ -77,7 +77,7 @@ export function ProjectsEmpty({
               <step.icon className="size-icon-md" />
             </span>
             <span className="mt-3 text-body-strong text-primary">{step.title}</span>
-            <span className="mt-1 max-w-56 text-body text-muted">{step.body}</span>
+            <span className="mt-1 max-w-56 text-pretty text-body text-muted">{step.body}</span>
           </li>
         ))}
       </ul>

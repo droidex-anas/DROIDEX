@@ -368,7 +368,7 @@ function DiscardBar({
       role="alert"
       className="flex shrink-0 items-center gap-2 rounded-lg bg-elevated py-1 pl-3 pr-1 text-caption text-secondary"
     >
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 tabular-nums">
         {frames === 1
           ? 'This frame has unsaved source. Close and discard it?'
           : `${String(frames)} frames have unsaved source. Close and discard it?`}

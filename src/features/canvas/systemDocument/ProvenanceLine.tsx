@@ -23,7 +23,7 @@ export function ProvenanceLine({
     provenance !== null && 'project' in provenance ? provenance.project.library : null;
   return (
     <>
-      <p className="text-caption text-muted">{parts.join(' · ')}</p>
+      <p className="text-caption tabular-nums text-muted">{parts.join(' · ')}</p>
       {library && <ImportReview library={library} />}
     </>
   );

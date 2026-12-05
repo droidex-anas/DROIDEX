@@ -3,7 +3,7 @@ export const TABLE_COL_LIMIT = 50;
 
 export function PreviewTable({ rows }: { rows: string[][] }) {
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
+    <div className="scrollbar-gutter-auto min-h-0 flex-1 overflow-auto">
       <table
         // eslint-disable-next-line design-policy/design-tokens -- dense-row divide-y: table rows draw their divider only in the collapsed border model
         className="w-full border-collapse text-caption"

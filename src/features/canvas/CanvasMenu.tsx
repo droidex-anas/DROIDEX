@@ -225,6 +225,7 @@ function CanvasActions({
         label={selectedCount > 1 ? `Delete ${String(selectedCount)} frames` : 'Delete frame'}
         hint="⌫"
         disabled={selectedCount === 0}
+        numericLabel={selectedCount > 1}
         onRun={() => {
           if (board && selectedCount > 0) onDeleteFrames(board);
         }}
@@ -252,10 +253,12 @@ function TagFramesRow({
 }) {
   const pins = useFramePins(attached?.appSessionId ?? null);
   const selected = attached?.selected ?? [];
+  const label = tagFramesLabel(pins, canvasId, selected);
   return (
     <MenuRow
-      label={tagFramesLabel(pins, canvasId, selected)}
+      label={label}
       hint={TAG_KEY_LABEL}
+      numericLabel={/\d/.test(label)}
       disabled={selected.length === 0}
       onRun={() => {
         if (attached && selected.length > 0) onTagFrames(attached);

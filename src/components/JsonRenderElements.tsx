@@ -36,7 +36,10 @@ export function BoxEl({
 
 export function TextEl({ text, color, bold }: { text: string; color?: string; bold: boolean }) {
   return (
-    <span className="text-body break-words" style={{ color, fontWeight: bold ? 600 : undefined }}>
+    <span
+      className="block text-body text-pretty break-words"
+      style={{ color, fontWeight: bold ? 600 : undefined }}
+    >
       {text}
     </span>
   );
@@ -49,7 +52,7 @@ const HEADING_CLASSES = new Map([
 
 export function HeadingEl({ level, text }: { level: string; text: string }) {
   const cls = HEADING_CLASSES.get(level) ?? 'text-subheading';
-  return <div className={`${cls} text-primary break-words`}>{text}</div>;
+  return <div className={`${cls} text-balance text-primary break-words`}>{text}</div>;
 }
 
 export function DividerEl({ title }: { title: string }) {
@@ -167,9 +170,9 @@ export function TableEl({
 }
 
 export function ListEl({ items, ordered }: { items: string[]; ordered: boolean }) {
-  const cls = 'marker:text-muted pl-5 space-y-1 text-body text-primary';
+  const cls = 'marker:text-muted pl-5 space-y-1 text-body text-pretty text-primary';
   return ordered ? (
-    <ol className={`list-decimal ${cls}`}>
+    <ol className={`list-decimal tabular-nums ${cls}`}>
       {items.map((it, i) => (
         <li key={i}>{it}</li>
       ))}
@@ -194,7 +197,7 @@ export function CardEl({
 }) {
   return (
     <div className="rounded-lg bg-surface overflow-hidden w-full">
-      {title && <div className="px-3 pt-3 text-label text-primary">{title}</div>}
+      {title && <div className="px-3 pt-3 text-label text-balance text-primary">{title}</div>}
       <div style={{ padding: padding * CELL }}>{children}</div>
     </div>
   );
@@ -216,7 +219,7 @@ export function KeyValueEl({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline gap-2 text-body">
       <span className="shrink-0 text-muted">{label}</span>
-      <span className="min-w-0 text-primary font-medium break-words">{value}</span>
+      <span className="min-w-0 text-primary font-medium tabular-nums break-words">{value}</span>
     </div>
   );
 }
@@ -230,7 +233,7 @@ export function BadgeEl({
 }) {
   return (
     <span
-      className="inline-flex h-5 items-center px-2 rounded-full text-caption font-medium"
+      className="inline-flex h-5 items-center px-2 rounded-full text-caption font-medium tabular-nums"
       style={{
         color,
         background: `color-mix(in srgb, ${color} 12%, transparent)`,
@@ -296,14 +299,14 @@ export function CalloutEl({
   return (
     <div className="w-full rounded-lg bg-elevated px-4 py-3">
       {title && (
-        <div className="flex items-center gap-2 text-body-strong text-primary break-words">
+        <div className="flex items-center gap-2 text-body-strong text-balance text-primary break-words">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: color }} />
           {title}
         </div>
       )}
       {content && (
         <div
-          className={`flex gap-2 text-body text-secondary break-words ${title ? 'mt-1.5 pl-3.5' : ''}`}
+          className={`flex gap-2 text-body text-pretty text-secondary break-words ${title ? 'mt-1.5 pl-3.5' : ''}`}
         >
           {!title && (
             <span
@@ -335,8 +338,10 @@ export function TimelineEl({
               {!last && <span className="w-px flex-1 bg-muted/30 my-1" />}
             </div>
             <div className={`flex flex-col gap-0.5 ${last ? '' : 'pb-3'}`}>
-              <span className="text-body-strong text-primary">{title}</span>
-              {description && <span className="text-caption text-secondary">{description}</span>}
+              <span className="text-body-strong text-balance text-primary">{title}</span>
+              {description && (
+                <span className="text-caption text-pretty text-secondary">{description}</span>
+              )}
             </div>
           </div>
         );

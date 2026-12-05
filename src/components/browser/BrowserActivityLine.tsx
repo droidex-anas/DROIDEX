@@ -184,7 +184,7 @@ export function BrowserActivityLine({ appSessionId }: { appSessionId: string }) 
           {live ? (
             <WorkingIndicator {...cue} />
           ) : (
-            <span className="text-body text-muted transition-colors group-hover:text-secondary">
+            <span className="text-body tabular-nums text-muted transition-colors group-hover:text-secondary">
               {worked >= 1000 ? `Worked for ${formatDuration(worked)}` : 'Worked'}
             </span>
           )}

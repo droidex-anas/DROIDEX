@@ -16,7 +16,7 @@ import { DESIGN_STARTERS, StarterSketch } from './designStarters';
 export function CanvasInvitation({ children }: { children?: ReactNode }) {
   const dispatch = useStoreDispatch();
   return (
-    <div className="flex h-full min-h-0 overflow-y-auto px-6">
+    <div className="scrollbar-gutter-both flex h-full min-h-0 overflow-y-auto px-6">
       <div className="m-auto flex w-full max-w-md flex-col items-center gap-6 py-10">
         <div className="flex flex-col items-center gap-1 text-center">
           <h2 className="text-body-strong text-primary">Ask your agent to design something</h2>
@@ -180,7 +180,7 @@ function SavedCanvasList({
                   className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-accent/15 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring"
                 >
                   <span className="truncate text-body text-primary">{summary.name}</span>
-                  <span className="shrink-0 text-caption text-muted">
+                  <span className="shrink-0 text-caption tabular-nums text-muted">
                     {designCountLabel(summary.designCount)}
                   </span>
                 </button>

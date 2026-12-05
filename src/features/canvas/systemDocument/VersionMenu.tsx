@@ -94,7 +94,9 @@ function VersionRow({
     >
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-baseline gap-2">
-          <span className={cn('min-w-0 flex-1 truncate', isShown && 'text-body-strong')}>
+          <span
+            className={cn('min-w-0 flex-1 truncate tabular-nums', isShown && 'text-body-strong')}
+          >
             Version {entry.version}
             {isLatest && <span className="sr-only">, latest</span>}
           </span>
