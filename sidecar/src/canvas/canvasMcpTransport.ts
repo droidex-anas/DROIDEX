@@ -14,10 +14,16 @@ import { canvasError, EXPIRED_TURN } from './canvasError.js';
 // arguments with Ajv's removeAdditional, which deletes a key while it tries a
 // union branch that lacks it. Each handler's strict Zod schema refuses extra keys.
 type HttpEndpoint = Awaited<ReturnType<SdkMcpServer['start']>>;
+interface ListedTool {
+  name: string;
+  description: string | undefined;
+  inputSchema: ReturnType<typeof zodToJsonSchema>;
+}
 
 export class CanvasMcpServer extends SdkMcpServer {
   private listener: ReturnType<typeof createServer> | null = null;
   private endpoint: HttpEndpoint | null = null;
+  private listedTools: ListedTool[] | null = null;
 
   constructor(
     options: ConstructorParameters<typeof SdkMcpServer>[0],
@@ -75,7 +81,7 @@ export class CanvasMcpServer extends SdkMcpServer {
       { capabilities: { tools: {} }, instructions: this.instructions },
     );
     server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-      tools: this.tools.map((entry) => ({
+      tools: (this.listedTools ??= this.tools.map((entry) => ({
         name: entry.name,
         description: entry.description,
         inputSchema: zodToJsonSchema(z.object(entry.inputSchema ?? {}).strict(), {
@@ -83,7 +89,7 @@ export class CanvasMcpServer extends SdkMcpServer {
           $refStrategy: 'none',
           rejectedAdditionalProperties: undefined,
         }),
-      })),
+      }))),
     }));
     server.server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       const entry = this.tools.find((candidate) => candidate.name === params.name);

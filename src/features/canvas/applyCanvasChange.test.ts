@@ -138,6 +138,7 @@ test('an annotate change redraws in place, drops removals, stacks new marks and 
     annotations: { version: 3, upserted: [mark('d', 'ink'), mark('b', 'red')], removedIds: ['a'] },
   });
   assert.equal(next.annotationsVersion, 3);
+  assert.equal(next.frames, drawn.frames);
   assert.deepEqual(
     next.annotations.map((entry) => `${entry.id}:${entry.color}`),
     ['b:red', 'c:ink', 'd:ink'],

@@ -1,7 +1,7 @@
 // The zoom bar at the board's bottom left: out and in, the zoom as a field to
 // type a percentage into, and the menu of zoom commands with their keys.
 
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronUp, Minus, Plus } from '@droidex/icons';
 import { Input } from '../../components/ui/Field';
 import { Menu } from '../../components/ui/Menu';
@@ -20,6 +20,10 @@ const ZOOM_ACTIONS: { command: ZoomCommand; label: string; hint: string }[] = [
   { command: 'actual', label: 'Zoom to 100%', hint: '⇧0' },
 ];
 
+function formatZoom(scale: number): string {
+  return `${String(Math.round(scale * 100))}%`;
+}
+
 export function ZoomControl({
   stage,
   hasFrames,
@@ -35,12 +39,14 @@ export function ZoomControl({
   onZoomTo: (scale: number) => void;
   focusBoard: () => void;
 }) {
-  const scale = useStage(stage, (live) => live.scale);
+  // Only the zoom limits re-render the bar; the live percentage writes straight to its input.
+  const canZoomIn = useStage(stage, (live) => live.scale < MAX_SCALE);
+  const canZoomOut = useStage(stage, (live) => live.scale > MIN_SCALE);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const enabled: Record<ZoomCommand, boolean> = {
-    in: scale < MAX_SCALE,
-    out: scale > MIN_SCALE,
+    in: canZoomIn,
+    out: canZoomOut,
     fit: hasFrames,
     selection: hasSelection,
     actual: true,
@@ -58,7 +64,7 @@ export function ZoomControl({
         <Minus className="h-4 w-4" aria-hidden />
       </Tool>
       <div className="canvas-tool canvas-zoom-value">
-        <ZoomField scale={scale} onZoomTo={onZoomTo} focusBoard={focusBoard} />
+        <ZoomField stage={stage} onZoomTo={onZoomTo} focusBoard={focusBoard} />
         <button
           ref={trigger}
           type="button"
@@ -112,41 +118,64 @@ export function ZoomControl({
 
 /**
  * The zoom as a percentage, typed over: Enter goes there and Escape leaves it
- * as it was, and either hands the keyboard back to the board.
+ * as it was, and either hands the keyboard back to the board. While unfocused,
+ * stage updates write straight to the input so pinch and wheel zoom commit
+ * nothing in React.
  */
 function ZoomField({
-  scale,
+  stage,
   onZoomTo,
   focusBoard,
 }: {
-  scale: number;
+  stage: BoardStage;
   onZoomTo: (scale: number) => void;
   focusBoard: () => void;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const shown = `${String(Math.round(scale * 100))}%`;
+  const input = useRef<HTMLInputElement>(null);
+  const editing = useRef(false);
+  const dirty = useRef(false);
+  // Frozen initial readout for static/first paint; live stage updates write straight to the DOM node.
+  const [initialZoom] = useState(() => formatZoom(stage.viewport.scale));
+
+  useLayoutEffect(() => {
+    const sync = () => {
+      if (editing.current || !input.current) return;
+      const shown = formatZoom(stage.viewport.scale);
+      if (input.current.value !== shown) input.current.value = shown;
+    };
+    sync();
+    return stage.subscribe(sync);
+  }, [stage]);
+
   return (
     <Input
+      ref={input}
       variant="embedded"
       aria-label="Zoom percentage"
       inputMode="numeric"
       spellCheck={false}
-      value={draft ?? shown}
+      defaultValue={initialZoom}
       onFocus={(event) => {
+        editing.current = true;
+        dirty.current = false;
         event.currentTarget.select();
       }}
-      onChange={(event) => {
-        setDraft(event.target.value);
+      onChange={() => {
+        dirty.current = true;
       }}
-      onBlur={() => {
-        setDraft(null);
+      onBlur={(event) => {
+        editing.current = false;
+        dirty.current = false;
+        event.currentTarget.value = formatZoom(stage.viewport.scale);
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' && event.key !== 'Escape') return;
         event.preventDefault();
-        const percent = draft === null ? NaN : Number.parseFloat(draft);
+        const percent = dirty.current ? Number.parseFloat(event.currentTarget.value) : NaN;
+        editing.current = false;
+        dirty.current = false;
         if (event.key === 'Enter' && percent > 0) onZoomTo(percent / 100);
-        setDraft(null);
+        event.currentTarget.value = formatZoom(stage.viewport.scale);
         focusBoard();
       }}
     />

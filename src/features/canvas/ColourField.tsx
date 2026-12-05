@@ -4,7 +4,7 @@
 // what it reads as, and previews; a token or swatch pick commits at once; a
 // custom drag previews and commits as the popover closes.
 
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown } from '@droidex/icons';
 import { ColorPicker } from '../../components/ColorPicker';
 import { Input } from '../../components/ui/Field';
@@ -26,7 +26,7 @@ function hexOf(value: string): string {
   return `#${channel(rgb[1])}${channel(rgb[2])}${channel(rgb[3])}`;
 }
 
-export function ColourField({
+export const ColourField = memo(function ColourField({
   label,
   value,
   previewed,
@@ -163,4 +163,4 @@ export function ColourField({
       </Popover>
     </div>
   );
-}
+});

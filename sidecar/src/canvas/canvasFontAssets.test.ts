@@ -29,4 +29,8 @@ test('kit fonts become one host asset each instead of artifact data URLs', async
   const quoted = await hostKitFonts(inter.css.replace(/url\((data:[^)]*)\)/, 'url("$1")'));
   assert.equal(quoted.includes('data:font/woff2;base64,'), false);
   assert.equal((await readdir(join(profile, 'canvas-fonts'))).length, 2);
+  // Deleting a derived font file while the worker stays alive must restore it on the next compile.
+  await rm(join(profile, 'canvas-fonts'), { recursive: true, force: true });
+  assert.equal(await hostKitFonts(source), hosted);
+  assert.equal((await readdir(join(profile, 'canvas-fonts'))).length, 2);
 });

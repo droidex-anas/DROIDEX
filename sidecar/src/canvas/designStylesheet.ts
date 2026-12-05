@@ -166,8 +166,12 @@ function refuseExternalResources(
   return refusals;
 }
 
+// Without a backslash escape, only values spelling `url` or `image-set` can invoke a resource function.
+const POSSIBLE_RESOURCE_VALUE = /[\\]|url|image-set/i;
+
 /** The first resource in a declaration value that the preview cannot serve. */
 function externalReference(value: string): string | null {
+  if (!POSSIBLE_RESOURCE_VALUE.test(value)) return null;
   const direct = resourceOutsideDesign(value);
   if (direct !== null) return direct;
   // A CSS escape can hide a function name from the tokenizer: `\75 rl(` is
@@ -303,7 +307,9 @@ function cssFiles(files: SourceFiles): [string, string][] {
 
 function countLines(text: string): number {
   let lines = 1;
-  for (const character of text) if (character === '\n') lines += 1;
+  for (let index = text.indexOf('\n'); index !== -1; index = text.indexOf('\n', index + 1)) {
+    lines += 1;
+  }
   return lines;
 }
 

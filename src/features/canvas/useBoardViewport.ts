@@ -9,7 +9,7 @@
 // takes it once the move settles. Nothing here knows about frames beyond the
 // rects it is asked to fit.
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { boardPoint, boardWheelDelta } from './boardCoordinates';
 import { BoardStage } from './boardStage';
@@ -313,11 +313,13 @@ export function useBoardViewport(
     [],
   );
 
+  const size = useMemo(() => visiblePart(box, rightInset), [box, rightInset]);
+
   return {
     viewport,
     stage,
     settle,
-    size: visiblePart(box, rightInset),
+    size,
     panByScreen,
     fitTo,
     zoomTo,

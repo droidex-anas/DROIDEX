@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -58,7 +59,6 @@ import { useFrameFocus } from './useFrameFocus';
 import { useFrameRemoval } from './useFrameRemoval';
 import { useHoverMeasurements } from './useHoverMeasurements';
 import { useInteractionDispatch } from './useInteractionDispatch';
-import { useOverlayCapture } from './useOverlayCapture';
 
 export interface CanvasBoardHandle {
   /** Centers the acknowledged frame and gives keyboard focus to the board. */
@@ -223,12 +223,13 @@ export function CanvasBoard({
   });
 
   const { scale } = view.viewport;
+  const { rectFor } = gestures;
   // Where every frame is drawn, which is what the queries below measure and
   // what a finished placement starts from.
-  const drawn: PlacedFrame[] = frames.map((frame) => ({
-    designId: frame.designId,
-    rect: gestures.rectFor(frame),
-  }));
+  const drawn: PlacedFrame[] = useMemo(
+    () => frames.map((frame) => ({ designId: frame.designId, rect: rectFor(frame) })),
+    [frames, rectFor],
+  );
   latest.current = drawn;
 
   const { focusedId, order, tabStopId, focusFrame, showFrame, focusLabel, onFocusLabel } =
@@ -273,9 +274,12 @@ export function CanvasBoard({
     [focusFrame, showFrame, focusLabel, stage, viewSize],
   );
 
-  const selected = pickedOnBoard(drawn, editor.selection);
+  const selected = useMemo(() => pickedOnBoard(drawn, editor.selection), [drawn, editor.selection]);
   const measured = useHoverMeasurements(board, drawn, interaction, selected, editor.hover);
-  const visible = visibleDesignIds(drawn, view.viewport, view.size);
+  const visible = useMemo(
+    () => visibleDesignIds(drawn, view.viewport, view.size),
+    [drawn, view.viewport, view.size],
+  );
   const previews = useBoardPreviews(frames, visible, interaction, renderPreview, editor.selections);
   const announcement = useBoardAnnouncer({
     frames: snapshot.frames,
@@ -301,7 +305,45 @@ export function CanvasBoard({
     stepZoom: view.stepZoom,
     place: gestures.place,
   });
-  const focusBoard = () => board.current?.focus({ preventScroll: true });
+  type BoardCommands = ReturnType<typeof boardCommands>;
+  const latestCommands = useRef(commands);
+  useLayoutEffect(() => {
+    latestCommands.current = commands;
+  });
+  const controlCommands = useMemo(
+    () => ({
+      setMode: (mode: Parameters<BoardCommands['setMode']>[0]) => {
+        latestCommands.current.setMode(mode);
+      },
+      zoom: (command: Parameters<BoardCommands['zoom']>[0]) => {
+        latestCommands.current.zoom(command);
+      },
+      align: (edge: Parameters<BoardCommands['align']>[0]) => {
+        latestCommands.current.align(edge);
+      },
+      distribute: (axis: Parameters<BoardCommands['distribute']>[0]) => {
+        latestCommands.current.distribute(axis);
+      },
+    }),
+    [],
+  );
+  const { rail } = annotation;
+  const annotationTools = useMemo(
+    () => (
+      <AnnotationTools
+        tool={rail.tool}
+        color={rail.color}
+        showColors={rail.showColors}
+        onTool={rail.onTool}
+        onColor={rail.onColor}
+      />
+    ),
+    [rail.tool, rail.color, rail.showColors, rail.onTool, rail.onColor],
+  );
+  const boardError = gestures.layoutError || annotation.error || editor.error || picker.error;
+  const focusBoard = useCallback(() => {
+    board.current?.focus({ preventScroll: true });
+  }, []);
 
   return (
     // Edit's element panel is a full-height column beside the board, not a
@@ -435,14 +477,14 @@ export function CanvasBoard({
           selectedCount={interaction.selectedFrameIds.length}
           hasFrames={frames.length > 0}
           canDesign={canDesign}
-          errors={[gestures.layoutError, annotation.error, editor.error, picker.error]}
-          onMode={commands.setMode}
-          onZoom={commands.zoom}
+          error={boardError}
+          onMode={controlCommands.setMode}
+          onZoom={controlCommands.zoom}
           onZoomTo={view.zoomTo}
           focusBoard={focusBoard}
-          onAlign={commands.align}
-          onDistribute={commands.distribute}
-          annotationTools={<AnnotationTools {...annotation.rail} />}
+          onAlign={controlCommands.align}
+          onDistribute={controlCommands.distribute}
+          annotationTools={annotationTools}
           side={side}
         />
 
@@ -459,4 +501,23 @@ export function CanvasBoard({
       />
     </div>
   );
+}
+
+/**
+ * Spec §4: the overlay's hit-test flip waits for an arriving wheel gesture to
+ * go quiet and then for the frame that paints it, so it is committed before
+ * any later input is read against it.
+ */
+function useOverlayCapture(capturePointer: boolean, scrolling: boolean): boolean {
+  const [overlayCapture, setOverlayCapture] = useState(capturePointer);
+  useEffect(() => {
+    if (overlayCapture === capturePointer || scrolling) return undefined;
+    const frame = requestAnimationFrame(() => {
+      setOverlayCapture(capturePointer);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [capturePointer, overlayCapture, scrolling]);
+  return overlayCapture;
 }

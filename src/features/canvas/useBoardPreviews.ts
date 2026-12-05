@@ -58,8 +58,13 @@ export function useBoardPreviews(
     [frames, shown, slots.live, renderPreview, selections],
   );
 
-  /** One frame's live preview, or null when it holds no slot. */
-  const preview = (frame: CanvasFrame): ReactNode | null => previews.get(frame.designId) ?? null;
-
-  return { shown, released: slots.released, preview };
+  return useMemo(
+    () => ({
+      shown,
+      released: slots.released,
+      /** One frame's live preview, or null when it holds no slot. */
+      preview: (frame: CanvasFrame): ReactNode | null => previews.get(frame.designId) ?? null,
+    }),
+    [shown, slots.released, previews],
+  );
 }

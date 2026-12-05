@@ -7,7 +7,7 @@
 // token or swatch applies at once; Enter commits every style preview as one
 // edit, or the text as its own, and Escape takes one back.
 
-import type { ReactNode, Ref } from 'react';
+import { memo, useCallback, useMemo, type ReactNode, type Ref } from 'react';
 import { ChevronRight } from '@droidex/icons';
 import type { HistoryStep } from './boardHistory';
 import { historyStep, isBoardEditor } from './boardKeys';
@@ -75,7 +75,31 @@ export interface ElementPanelProps {
   onLeave: () => void;
 }
 
-export function ElementPanel({
+const EMPTY_OPTIONS: ValueOption[] = [];
+
+function buildTokenOptionMaps(
+  tokens: ElementPanelProps['tokens'],
+  mode: ElementPanelProps['mode'],
+): { plain: Map<string, ValueOption[]>; colour: Map<string, ValueOption[]> } | null {
+  if (tokens === null) return null;
+  const plain = new Map<string, ValueOption[]>();
+  const colour = new Map<string, ValueOption[]>();
+  for (const [property, list] of Object.entries(tokens)) {
+    const plainOptions: ValueOption[] = [];
+    const colourOptions: ValueOption[] = [];
+    for (const token of list) {
+      const hint = 'value' in token ? token.value : token[mode];
+      const base: ValueOption = { value: token.name, label: bareTokenName(token.name), hint };
+      plainOptions.push(base);
+      colourOptions.push({ ...base, swatch: hint });
+    }
+    plain.set(property, plainOptions);
+    colour.set(property, colourOptions);
+  }
+  return { plain, colour };
+}
+
+export const ElementPanel = memo(function ElementPanel({
   ref,
   selection,
   frameName,
@@ -105,22 +129,24 @@ export function ElementPanel({
     onRevert,
     onCommit,
   });
+  const tokenOptionMaps = useMemo(() => buildTokenOptionMaps(tokens, mode), [tokens, mode]);
   /**
    * The property's kit tokens as picker options, with the mode's value as the
    * hint; undefined until they load.
    */
-  const tokenOptions = (property: string, colour = false): ValueOption[] | undefined =>
-    tokens === null
-      ? undefined
-      : (tokens[property] ?? []).map((token) => {
-          const hint = 'value' in token ? token.value : token[mode];
-          return {
-            value: token.name,
-            label: bareTokenName(token.name),
-            hint,
-            ...(colour ? { swatch: hint } : {}),
-          };
-        });
+  const tokenOptions = useCallback(
+    (property: string, colour = false): ValueOption[] | undefined => {
+      if (tokenOptionMaps === null) return undefined;
+      return (
+        (colour ? tokenOptionMaps.colour : tokenOptionMaps.plain).get(property) ?? EMPTY_OPTIONS
+      );
+    },
+    [tokenOptionMaps],
+  );
+  const weightOptions = useMemo(
+    () => [...(tokenOptions('fontWeight') ?? []), ...WEIGHTS],
+    [tokenOptions],
+  );
   /** Why a token-only picker is off once the kit's tokens have loaded without any. */
   const noTokens = (options: ValueOption[], kind: string) =>
     tokens !== null && options.length === 0 && `This kit defines no ${kind}.`;
@@ -176,7 +202,7 @@ export function ElementPanel({
       value={value(property)}
       previewed={previewed(property)}
       disabled={readOnly}
-      tokens={tokenOptions(property, true) ?? []}
+      tokens={tokenOptions(property, true) ?? EMPTY_OPTIONS}
       onPreview={preview(property)}
       onRevert={revert(property)}
       onCommit={commit}
@@ -186,11 +212,62 @@ export function ElementPanel({
     />
   );
 
+  const widthValue = value('width');
+  const heightValue = value('height');
+  const maxWidthValue = value('maxWidth');
+  const maxHeightValue = value('maxHeight');
+  const widthMode = useMemo(
+    () => (
+      <SizeMode
+        label="Width"
+        extent={shown.rect.width}
+        value={widthValue}
+        disabled={readOnly}
+        onPick={pick('width')}
+      />
+    ),
+    [shown.rect.width, widthValue, readOnly, pick],
+  );
+  const heightMode = useMemo(
+    () => (
+      <SizeMode
+        label="Height"
+        extent={shown.rect.height}
+        value={heightValue}
+        disabled={readOnly}
+        onPick={pick('height')}
+      />
+    ),
+    [shown.rect.height, heightValue, readOnly, pick],
+  );
+  const maxWidthMode = useMemo(
+    () => (
+      <NoneMode
+        label="Maximum width"
+        value={maxWidthValue}
+        disabled={readOnly}
+        onPick={pick('maxWidth')}
+      />
+    ),
+    [maxWidthValue, readOnly, pick],
+  );
+  const maxHeightMode = useMemo(
+    () => (
+      <NoneMode
+        label="Maximum height"
+        value={maxHeightValue}
+        disabled={readOnly}
+        onPick={pick('maxHeight')}
+      />
+    ),
+    [maxHeightValue, readOnly, pick],
+  );
+
   const display = value('display');
   const layout = layoutOf(display);
   const column = value('flexDirection').startsWith('column');
   const parent = layoutOf(shown.parentDisplay);
-  const fontTokens = tokenOptions('fontFamily') ?? [];
+  const fontTokens = tokenOptions('fontFamily') ?? EMPTY_OPTIONS;
   const fontFamily = value('fontFamily');
   const fontToken = fontTokens.find((option) => sameFontStack(option.hint ?? '', fontFamily));
   const vector = vectorPaint(draft.site.tagName);
@@ -308,54 +385,12 @@ export function ElementPanel({
         </Section>
         <Section title="Size">
           <Pair>
-            {number('width', 'Width', 'W', {
-              min: 0,
-              trailing: (
-                <SizeMode
-                  label="Width"
-                  extent={shown.rect.width}
-                  value={value('width')}
-                  disabled={readOnly}
-                  onPick={pick('width')}
-                />
-              ),
-            })}
-            {number('height', 'Height', 'H', {
-              min: 0,
-              trailing: (
-                <SizeMode
-                  label="Height"
-                  extent={shown.rect.height}
-                  value={value('height')}
-                  disabled={readOnly}
-                  onPick={pick('height')}
-                />
-              ),
-            })}
+            {number('width', 'Width', 'W', { min: 0, trailing: widthMode })}
+            {number('height', 'Height', 'H', { min: 0, trailing: heightMode })}
             {number('minWidth', 'Minimum width', 'Min W', { min: 0 })}
-            {number('maxWidth', 'Maximum width', 'Max W', {
-              min: 0,
-              trailing: (
-                <NoneMode
-                  label="Maximum width"
-                  value={value('maxWidth')}
-                  disabled={readOnly}
-                  onPick={pick('maxWidth')}
-                />
-              ),
-            })}
+            {number('maxWidth', 'Maximum width', 'Max W', { min: 0, trailing: maxWidthMode })}
             {number('minHeight', 'Minimum height', 'Min H', { min: 0 })}
-            {number('maxHeight', 'Maximum height', 'Max H', {
-              min: 0,
-              trailing: (
-                <NoneMode
-                  label="Maximum height"
-                  value={value('maxHeight')}
-                  disabled={readOnly}
-                  onPick={pick('maxHeight')}
-                />
-              ),
-            })}
+            {number('maxHeight', 'Maximum height', 'Max H', { min: 0, trailing: maxHeightMode })}
           </Pair>
         </Section>
         <Section title="Spacing">
@@ -389,7 +424,7 @@ export function ElementPanel({
           <Labelled label="Weight">
             <ValuePickerField
               label="Font weight"
-              options={[...(tokenOptions('fontWeight') ?? []), ...WEIGHTS]}
+              options={weightOptions}
               value={value('fontWeight')}
               disabled={readOnly}
               onPick={pick('fontWeight')}
@@ -451,10 +486,10 @@ export function ElementPanel({
           </Pair>
         </ElementEffects>
       </Fields>
-      <ElementPanelStatus draft={draft} editable={editable} refusal={refusal} />
+      <ElementPanelStatus saving={draft.pending !== null} editable={editable} refusal={refusal} />
     </div>
   );
-}
+});
 
 /** The column at the board's right, full height, scrolling its own fields. */
 const SIDEBAR = 'canvas-element-panel flex h-full w-sidebar shrink-0 flex-col bg-surface';
