@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chmodSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { constants as osConstants, getPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { RequestPermissionRequestSchema, type DroidClientTransport } from '@factory/droid-sdk/node';
@@ -129,4 +129,54 @@ test('Droid receives exactly the given environment, not the sidecar’s', async 
   const message = await received;
   await transport.close();
   assert.deepEqual(message.params, { private: null, kept: 'yes' });
+});
+
+test('Droid child runs at lowered OS priority and missing executables still report spawn errors', async (t) => {
+  const report = [
+    'const { execFileSync } = require("node:child_process");',
+    'const { getPriority } = require("node:os");',
+    'const pri = process.platform === "darwin" ? Number(execFileSync("ps", ["-o", "pri=", "-p", String(process.pid)], { encoding: "utf8" }).trim()) : null;',
+    'console.log(JSON.stringify({ jsonrpc: "2.0", factoryApiVersion: "1.0.0", type: "notification", method: "priority", params: { nice: getPriority(0), pri } }));',
+  ].join(' ');
+  const executable = join(tmpdir(), `droid-transport-prio-${process.pid}.sh`);
+  writeFileSync(executable, `#!/bin/sh\nexec "${process.execPath}" -e '${report}' "$@"\n`);
+  chmodSync(executable, 0o755);
+  t.after(() => {
+    try {
+      unlinkSync(executable);
+    } catch {
+      // Best-effort cleanup of the temporary executable.
+    }
+  });
+
+  const transport = createDroidTransport({ droidExecPath: executable });
+  const received = new Promise<Record<string, unknown>>((resolve) => {
+    transport.onMessage(resolve);
+  });
+  transport.onError(() => {});
+  await transport.connect();
+  const message = await received;
+  await transport.close();
+
+  const params = message.params as { nice: number; pri: number | null };
+  const expectedNice = Math.max(getPriority(0), osConstants.priority.PRIORITY_BELOW_NORMAL);
+  assert.equal(params.nice, expectedNice);
+  if (process.platform === 'darwin') {
+    assert.ok(
+      params.pri !== null && params.pri <= 20,
+      `expected Utility QoS pri <= 20, got ${String(params.pri)}`,
+    );
+  }
+
+  // A missing binary must not be hidden behind taskpolicy; surface ENOENT directly.
+  const missingTransport = createDroidTransport({
+    droidExecPath: join(tmpdir(), `definitely-missing-droid-${process.pid}`),
+  });
+  const missingError = new Promise<Error>((resolve) => {
+    missingTransport.onError(resolve);
+  });
+  await missingTransport.connect();
+  const error = await missingError;
+  await missingTransport.close().catch(() => undefined);
+  assert.match(error.message, /executable not found|ENOENT/i);
 });

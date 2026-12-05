@@ -11,6 +11,7 @@
 
 import { fork, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { applyBackgroundPriority } from '../processes/subprocessPriority.js';
 import { terminateCompilerProcess } from './canvasCompilerExit.js';
 import { ownedEsbuildBinary } from './canvasRuntime.js';
 import { canvasError, storageFailure } from './canvasError.js';
@@ -317,6 +318,7 @@ export class CompilerWorker {
       serialization: 'advanced',
       env: compilerEnv(),
     });
+    applyBackgroundPriority(compiler);
     compiler.on('message', (message: unknown) => {
       const response = compilerResponse(message);
       // A forked process is a boundary. A reply that is not one of its own
