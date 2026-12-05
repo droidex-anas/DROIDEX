@@ -38,6 +38,7 @@ function renderInbox(overrides: Partial<Parameters<typeof PrInbox>[0]> = {}): st
         pr({ number: 3, title: 'Site PR', cwd: '/repos/clinic' }),
       ],
       viewerLogin: 'ana',
+      repositoryCwds: ['/repos/droid-control', '/repos/clinic'],
       currentCwd: '/repos/droid-control',
       selectedCwd: '/repos/droid-control',
       selectedNumber: null,
@@ -62,9 +63,20 @@ test('only the selected row is current, and it shows the title, additions, and b
   assert.doesNotMatch(renderInbox({ selectedNumber: null }), /aria-current/);
 });
 
-test('empty All tab shows the repo empty sentence', () => {
-  const html = renderInbox({ prs: [], selectedNumber: null });
-  assert.match(html, /No open pull requests in this repo\./);
+test('empty All tab copy follows the number of workspaces being scanned', () => {
+  assert.match(
+    renderInbox({
+      prs: [],
+      repositoryCwds: ['/repos/droid-control'],
+      currentCwd: null,
+      selectedNumber: null,
+    }),
+    /No open pull requests in this repo\./,
+  );
+  assert.match(
+    renderInbox({ prs: [], currentCwd: null, selectedNumber: null }),
+    /in these workspaces\./,
+  );
 });
 
 test('the filters are a labelled tab list and the search field names itself', () => {
@@ -78,29 +90,72 @@ test('the filters are a labelled tab list and the search field names itself', ()
 });
 
 test('the current workspace lists its pull requests openly; others stay collapsed until selected', () => {
-  const html = renderInbox();
+  const html = renderInbox({
+    repoErrors: [
+      {
+        cwd: '/repos/missing',
+        repoName: 'missing',
+        message: 'GitHub could not find missing.',
+      },
+    ],
+  });
   assert.match(html, /App PR/);
   assert.doesNotMatch(html, /Show droid-control pull requests/);
   assert.match(html, /Move to backlog/);
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /Show clinic pull requests/);
   assert.doesNotMatch(html, /Site PR/);
+  assert.match(html, /Show missing pull requests/);
 
   // Selecting a pull request in another workspace opens that group.
   assert.match(renderInbox({ selectedCwd: '/repos/clinic', selectedNumber: 3 }), /Site PR/);
 });
 
-test('an empty other workspace does not show a zero count', () => {
+test('plain folders do not spam the all-repository scan but explain an explicit selection', () => {
+  const folderError = {
+    cwd: '/repos/plain-folder',
+    repoName: 'plain-folder',
+    message: 'Not a git repository.',
+    reason: 'not_repository',
+  };
   const html = renderInbox({
     prs: [pr({ number: 12, title: 'App PR', cwd: '/repos/droid-control' })],
+    repositoryCwds: ['/repos/droid-control', '/repos/plain-folder'],
+    currentCwd: '/repos/plain-folder',
+    repoErrors: [folderError],
+  });
+  assert.doesNotMatch(html, /Not a git repository\./);
+  assert.doesNotMatch(html, /plain-folder/);
+
+  const selected = renderInbox({
+    prs: [],
+    repositoryCwds: ['/repos/droid-control', '/repos/plain-folder'],
+    currentCwd: '/repos/plain-folder',
+    repoErrors: [folderError],
+    boardState: {
+      tab: 'all',
+      query: '',
+      quickFilter: 'all',
+      sort: 'priority',
+      repoScope: '/repos/plain-folder',
+    },
+  });
+  assert.match(selected, /Not a git repository\./);
+});
+
+test('a sole workspace keeps the repository menu available for explicit selection', () => {
+  const html = renderInbox({
+    prs: [],
+    repositoryCwds: ['/folders/plain-folder'],
+    currentCwd: '/folders/plain-folder',
     repoErrors: [
       {
-        cwd: '/repos/clinic',
-        repoName: 'clinic',
-        message: 'GitHub could not find clinic.',
+        cwd: '/folders/plain-folder',
+        repoName: 'plain-folder',
+        message: 'Not a git repository.',
+        reason: 'not_repository',
       },
     ],
   });
-  assert.match(html, /Show clinic pull requests/);
-  assert.doesNotMatch(html, />0</);
+  assert.match(html, /aria-label="Filter by repository"/);
 });

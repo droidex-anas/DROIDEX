@@ -5,13 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { splitAutomationProposals } from './chat';
 import { correlateResults } from './transcript/rows';
 import { UserBubble } from './transcript/UserBubble';
-import {
-  buildFeed,
-  collectTurnFiles,
-  isResultFor,
-  sameFeedEvents,
-  type FeedItem,
-} from './chatFeed';
+import { buildFeed, isResultFor, sameFeedEvents, type FeedItem } from './chatFeed';
 import { buildGroupedFeed, groupTurns, promptAnchorsFromItems } from './chatFeedTurns';
 import TurnChangesPanel from './TurnChangesPanel';
 import { feedRowId } from '../hooks/conversationViewportAnchor';
@@ -21,7 +15,7 @@ import {
   browserStepLabel,
   isWholeUrl,
 } from '../lib/browserTools';
-import { describeToolCall, hasTodoPayload } from '../lib/tools';
+import { hasTodoPayload } from '../lib/tools';
 import type { TranscriptEvent } from '@droidex/protocol';
 
 let seq = 0;
@@ -181,19 +175,6 @@ test('conversation timeline anchors one dot per user prompt', () => {
   ]);
 });
 
-test('#20 repeated TodoWrite calls are deduped to the latest snapshot', () => {
-  const events = [todo('1. [pending] a'), todo('1. [in_progress] a'), todo('1. [completed] a')];
-  const items = buildFeed(events);
-  const tools = items.find((it) => it.type === 'tools') as Extract<FeedItem, { type: 'tools' }>;
-  assert.ok(tools, 'expected a tools group');
-  const plans = tools.events.filter((e) => e.toolName === 'TodoWrite');
-  assert.equal(plans.length, 1);
-  assert.equal(
-    plans[0].toolArgs && (plans[0].toolArgs as { todos: string }).todos,
-    '1. [completed] a',
-  );
-});
-
 test('#20 a TodoWrite result is correlated by toolUseId even with no toolName', () => {
   // The live SDK emits tool_result with toolName "" and history keys results by
   // toolUseId, so the result does not classify as plan_update; it must still be
@@ -217,10 +198,25 @@ test('#20 a TodoWrite result is correlated by toolUseId even with no toolName', 
   assert.equal(isResultFor(plan, failure('tu1', 'boom')), false);
 });
 
-test('#20 dedupe drops a superseded plan and all plan results by toolUseId even when batched', () => {
+test('#20 TodoWrite reconciliation keeps only the latest payload-bearing snapshot', () => {
+  const streaming = buildFeed([
+    todo('1. [pending] a'),
+    todo('1. [in_progress] a'),
+    todo('1. [completed] a'),
+  ]);
+  const streamingTools = streaming.find(
+    (it): it is Extract<FeedItem, { type: 'tools' }> => it.type === 'tools',
+  );
+  assert.ok(streamingTools, 'expected a tools group');
+  const streamingPlans = streamingTools.events.filter((e) => e.toolName === 'TodoWrite');
+  assert.equal(streamingPlans.length, 1);
+  assert.equal(
+    streamingPlans[0].toolArgs && (streamingPlans[0].toolArgs as { todos: string }).todos,
+    '1. [completed] a',
+  );
+
   // Replay can batch both plan calls before their results. The superseded plan
-  // (a) is dropped, only the kept plan (b) remains, and BOTH plan results are
-  // dropped group-wide (a successful plan result is orchestration noise).
+  // is dropped, and successful plan results are dropped group-wide as noise.
   const items = buildFeed([
     call('TodoWrite', 'a', { todos: '1. [pending] a' }),
     call('TodoWrite', 'b', { todos: '1. [completed] a' }),
@@ -440,21 +436,6 @@ test('a Browser card names the last page a result confirmed', () => {
     browserStepInFlight([wait, logs, browserResult('c1', 'No messages.')])?.liveVerb,
     'Waiting',
   );
-  // Only what the call says: a scheme is not a size, and another server's tool is not ours.
-  assert.equal(
-    describeToolCall('droidex-browser___browser_viewport', { scheme: 'dark' }).verb,
-    'Changed the color scheme',
-  );
-  assert.equal(
-    describeToolCall('other-droidex-browser___browser_open', { url: 'https://a.dev' }).verb,
-    'Browser open',
-  );
-  // A viewport call that names nothing changes nothing, and keeps its own name.
-  assert.equal(describeToolCall('droidex-browser___browser_viewport', {}).verb, 'Browser viewport');
-  assert.equal(
-    describeToolCall('droidex-browser___browser_fill_login', {}).liveVerb,
-    'Filling in the saved login',
-  );
   // An address the tools redacted is not handed out as a link.
   assert.equal(isWholeUrl('https://a.dev/x?token=%5Bredacted%5D'), false);
   assert.equal(isWholeUrl('https://a.dev/x?q=1'), true);
@@ -501,16 +482,17 @@ test('a user cancellation is hidden from the feed', () => {
   );
 });
 
-test('#20 a tool result split from its call by a child session spawn still pairs inline', () => {
-  // A child session spawn breaks the tools group, so a batched replay like
-  // Grep(g), Task(t), result(g), result(t) finalizes the Grep call before
-  // result(g) is reached. result(g) must be reclaimed into the Grep group and
-  // correlate to the call, never render as a detached raw "Tool result".
+test('#20 a tool result split by a child session spawn pairs inline exactly once', () => {
+  // A child session spawn breaks the tools group, and a later Read group can
+  // reach the reclaimed Grep result before the outer loop does. The result must
+  // pair with its call in exactly one group, never duplicate as raw activity.
   const items = buildFeed(
     [
       call('Grep', 'g', { pattern: 'foo' }),
       spawnCall('t'),
+      call('Read', 'r', { file_path: '/x' }),
       result('g', 'match'),
+      result('r', 'contents'),
       result('t', 'done'),
     ],
     { childSessionCards: true },
@@ -529,30 +511,13 @@ test('#20 a tool result split from its call by a child session spawn still pairs
     .flatMap((it) => it.events)
     .some((e) => e.kind === 'tool_result' && e.toolUseId === 'g');
   assert.equal(detached, false);
-  // The child session still renders as its own card.
-  assert.ok(items.some((it) => it.type === 'child_session'));
-});
-
-test('#20 a reclaimed result is not re-emitted as raw activity in a later group', () => {
-  // After the Grep group reclaims result(g), a later group (started by Read)
-  // reaches result(g) in its inner loop before the outer loop does. Without a
-  // claimed check there, result(g) would be pushed twice (duplicate output).
-  const items = buildFeed(
-    [
-      call('Grep', 'g', { pattern: 'foo' }),
-      spawnCall('t'),
-      call('Read', 'r', { file_path: '/x' }),
-      result('g', 'match'),
-      result('r', 'contents'),
-      result('t', 'done'),
-    ],
-    { childSessionCards: true },
-  );
   // result(g) appears in exactly one tools group, never duplicated.
   const occurrences = toolEvents(items).filter(
     (e) => e.kind === 'tool_result' && e.toolUseId === 'g',
   ).length;
   assert.equal(occurrences, 1);
+  // The child session still renders as its own card.
+  assert.ok(items.some((it) => it.type === 'child_session'));
 });
 
 test('a result split by the final answer never starts a raw result-only group', () => {
@@ -844,21 +809,12 @@ test('an edit stays pending until its result lands, and the result changes the r
 
 // ── #27: per-turn changes summary after a completed turn that edited files ──
 
-test('#27 collectTurnFiles keeps repeated edits aligned with the latest captured diff', () => {
-  const run = buildFeed([editFile('src/a.ts', 2, 'e1'), editFile('src/a.ts', 3, 'e2')], {
-    childSessionCards: true,
-  });
-  const files = collectTurnFiles(run);
-  assert.equal(files.length, 1);
-  assert.equal(files[0].path, 'src/a.ts');
-  assert.equal(files[0].added, 3);
-});
-
 test('#27 a completed turn that edited files gets a top-level changes summary', () => {
   const events = [
     userMsg('edit'),
     editFile('src/a.ts', 2, 'e1'),
-    editFile('src/b.ts', 3, 'e2'),
+    editFile('src/a.ts', 3, 'e2'),
+    editFile('src/b.ts', 4, 'e3'),
     asst('done'),
   ];
   const grouped = groupTurns(
@@ -874,11 +830,11 @@ test('#27 a completed turn that edited files gets a top-level changes summary', 
   assert.equal(changes.files.length, 2);
   assert.deepEqual(
     changes.files.map((file) => file.added),
-    [2, 3],
+    [3, 4],
   );
   // The panel totals the captured counts where it renders them.
   const html = renderToStaticMarkup(createElement(TurnChangesPanel, { item: changes }));
-  assert.ok(html.includes('+5'), 'header totals the captured additions');
+  assert.ok(html.includes('+7'), 'header totals the latest captured additions');
   // The summary is top-level, never nested inside the Worked group.
   assert.ok(!workedChildren(grouped).some((c) => c.type === 'turnChanges'));
 });

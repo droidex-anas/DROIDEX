@@ -16,19 +16,26 @@ import type { ClientCommand, ServerEvent } from '@droidex/protocol';
 // double; a send uses the ordered lane.
 function fakeBridge(): {
   sent: ClientCommand[];
+  lanes: Array<'ordered' | 'connected-only'>;
+  setConnected: (connected: boolean) => void;
   emit: (event: ServerEvent) => void;
   restore: () => void;
 } {
   const listeners = new Set<(event: ServerEvent) => void>();
   const sent: ClientCommand[] = [];
+  const lanes: Array<'ordered' | 'connected-only'> = [];
+  let connected = true;
   const originalSend = bridge.send.bind(bridge);
   const originalSendIfConnected = bridge.sendIfConnected.bind(bridge);
   const originalSubscribe = bridge.subscribe.bind(bridge);
   bridge.send = (command: ClientCommand): void => {
     sent.push(command);
+    lanes.push('ordered');
   };
   bridge.sendIfConnected = (command: ClientCommand): boolean => {
+    if (!connected) return false;
     sent.push(command);
+    lanes.push('connected-only');
     return true;
   };
   bridge.subscribe = (listener: (event: ServerEvent) => void): (() => void) => {
@@ -39,6 +46,10 @@ function fakeBridge(): {
   };
   return {
     sent,
+    lanes,
+    setConnected: (next) => {
+      connected = next;
+    },
     emit: (event) => {
       for (const listener of [...listeners]) listener(event);
     },
@@ -61,6 +72,10 @@ test('history indexing idle samples are ephemeral and use the connected-only lan
   try {
     assert.equal(setHistoryIndexingIdle(true), true);
     assert.deepEqual(fake.sent, [{ type: 'history.indexingIdle', isIdle: true }]);
+    assert.deepEqual(fake.lanes, ['connected-only']);
+    fake.setConnected(false);
+    assert.equal(setHistoryIndexingIdle(false), false);
+    assert.equal(fake.sent.length, 1);
   } finally {
     fake.restore();
   }
@@ -78,6 +93,10 @@ test('background work tier samples are ephemeral and use the connected-only lane
         visibleAppSessionIds: ['app-1', 'app-2'],
       },
     ]);
+    assert.deepEqual(fake.lanes, ['connected-only']);
+    fake.setConnected(false);
+    assert.equal(setBackgroundWork('hidden', 'app-1', ['app-1']), false);
+    assert.equal(fake.sent.length, 1);
   } finally {
     fake.restore();
   }

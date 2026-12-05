@@ -93,38 +93,36 @@ test('empty failure messages use visible fallbacks', () => {
   assert.equal(prActionError('merge refused', 'Could not merge pull request'), 'merge refused');
 });
 
-test('all-fail refresh keeps last good rows and surfaces section errors', () => {
-  const resolved = resolveMeta(
+test('all-fail reloads keep last good rows; only user-initiated loads surface errors', () => {
+  const refreshed = resolveMeta(
     2,
     { view: failedView, checks: failedChecks, comments: failedComments },
     loadedState,
     true,
   );
-  assert.equal(resolved.event.body, 'Hi');
-  assert.equal(resolved.event.checks, loadedState.checks);
-  assert.equal(resolved.event.comments, loadedState.comments);
-  assert.equal(resolved.event.metaError, 'view down');
-  assert.equal(resolved.event.checksError, 'checks down');
-  assert.equal(resolved.event.commentsError, 'comments down');
+  assert.equal(refreshed.event.body, 'Hi');
+  assert.equal(refreshed.event.checks, loadedState.checks);
+  assert.equal(refreshed.event.comments, loadedState.comments);
+  assert.equal(refreshed.event.metaError, 'view down');
+  assert.equal(refreshed.event.checksError, 'checks down');
+  assert.equal(refreshed.event.commentsError, 'comments down');
+
+  const polled = resolveMeta(
+    3,
+    { view: failedView, checks: failedChecks, comments: failedComments },
+    loadedState,
+    false,
+  );
+  assert.equal(polled.event.body, 'Hi');
+  assert.equal(polled.event.checks, loadedState.checks);
+  assert.equal(polled.event.comments, loadedState.comments);
+  assert.equal(polled.event.metaError, null);
+  assert.equal(polled.event.checksError, null);
+  assert.equal(polled.event.commentsError, null);
 });
 
 test('settled meta from /repo#1 is not kept as the base for /repo#2', () => {
   const liveFromOne = { ...loadedState, cwd: '/repo', number: 1 };
   assert.equal(prevForSettledMeta(liveFromOne, '/repo', 2), initialPrDetailState);
   assert.equal(prevForSettledMeta(liveFromOne, '/repo', 1), liveFromOne);
-});
-
-test('poll all-fail after success keeps last good rows and previous errors', () => {
-  const resolved = resolveMeta(
-    3,
-    { view: failedView, checks: failedChecks, comments: failedComments },
-    loadedState,
-    false,
-  );
-  assert.equal(resolved.event.body, 'Hi');
-  assert.equal(resolved.event.checks, loadedState.checks);
-  assert.equal(resolved.event.comments, loadedState.comments);
-  assert.equal(resolved.event.metaError, null);
-  assert.equal(resolved.event.checksError, null);
-  assert.equal(resolved.event.commentsError, null);
 });

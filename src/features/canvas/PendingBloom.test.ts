@@ -12,10 +12,13 @@ function render(stage: CanvasActivityStage, visible: boolean, reducedMotion: boo
   );
 }
 
-test('a busy visible frame shimmers its stage on the spec loop', () => {
-  const markup = render('building', true, false);
+test('a busy visible frame shimmers its stage on the motion loop it was given', () => {
+  const motion = { ...motionFor(false), busyLoopMs: 1234 };
+  const markup = renderToStaticMarkup(
+    createElement(PendingBloom, { stage: 'building', visible: true, motion }),
+  );
   assert.match(markup, /canvas-bloom-label/);
-  assert.match(markup, /animation-duration:1600ms/);
+  assert.match(markup, /animation-duration:1234ms/);
   assert.match(markup, /animation-play-state:running/);
   assert.match(markup, /Building/);
 });
@@ -33,8 +36,23 @@ test('reduced motion leaves a static stage label', () => {
   assert.match(markup, /Building/);
 });
 
-test('a settled stage does not shimmer', () => {
-  const markup = render('ready', true, false);
-  assert.doesNotMatch(markup, /canvas-bloom-label/);
-  assert.match(markup, /Ready/);
+test('active stages shimmer and settled stages do not', () => {
+  for (const [stage, label] of [
+    ['writing', 'Writing'],
+    ['building', 'Building'],
+  ] as const) {
+    const markup = render(stage, true, false);
+    assert.match(markup, /canvas-bloom-label/, stage);
+    assert.match(markup, new RegExp(label));
+  }
+  for (const [stage, label] of [
+    ['queued', 'Queued'],
+    ['ready', 'Ready'],
+    ['failed', 'Failed'],
+    ['cancelled', 'Cancelled'],
+  ] as const) {
+    const markup = render(stage, true, false);
+    assert.doesNotMatch(markup, /canvas-bloom-label/, stage);
+    assert.match(markup, new RegExp(label));
+  }
 });

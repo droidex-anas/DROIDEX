@@ -143,6 +143,7 @@ export function GitActionsBar({
         <Row
           icon={<PrStateIcon kind={prKind(pr)} size={16} checks={pr.checks} />}
           label={`#${String(pr.number)} ${pr.title}`}
+          labelClassName="tabular-nums"
           title={`${pr.title} — view checks and comments`}
           onClick={onOpenPr}
           trailing={

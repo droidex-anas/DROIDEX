@@ -19,6 +19,41 @@ const FAILED = {
   failureReason: null,
 };
 
+type Notifications = ReturnType<typeof fakeClient>['notifications'];
+
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+function echoSteer(notifications: Notifications, clientUserMessageId: unknown) {
+  notifications.get('item/started')?.({
+    threadId: 'thread-1',
+    item: { type: 'userMessage', clientId: clientUserMessageId },
+  });
+}
+
+function agentDelta(notifications: Notifications, itemId: string, delta: string) {
+  notifications.get('item/agentMessage/delta')?.({ threadId: 'thread-1', itemId, delta });
+}
+
+function completeTurn(notifications: Notifications, id: string, status = 'completed') {
+  notifications.get('turn/completed')?.({ threadId: 'thread-1', turn: { id, status } });
+}
+
+function outstandingTurnStart() {
+  let releaseStart: (response: { turn: { id: string } }) => void = () => undefined;
+  const startReply = new Promise<{ turn: { id: string } }>((resolve) => {
+    releaseStart = resolve;
+  });
+  const { client, notifications, endProcess } = fakeClient((method, params) => {
+    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
+    if (method === 'turn/start') return startReply;
+    if (method === 'turn/steer') {
+      echoSteer(notifications, params.clientUserMessageId);
+    }
+    return undefined;
+  });
+  return { session: codexSession(client, 'app-1'), notifications, endProcess, releaseStart };
+}
+
 test('Design guidance uses Codex developer instructions on creation and resume without changing user input', async () => {
   for (const resumeId of [undefined, 'thread-1']) {
     const opened: Record<string, unknown>[] = [];
@@ -61,10 +96,7 @@ test('Design guidance uses Codex developer instructions on creation and resume w
       const next = stream.next();
       await started;
       assert.deepEqual(turnInput, [{ type: 'text', text: 'Create a settings frame' }]);
-      notifications.get('turn/completed')?.({
-        threadId: 'thread-1',
-        turn: { id: 'turn-1', status: 'completed' },
-      });
+      completeTurn(notifications, 'turn-1');
       const result = await next;
       assert.equal(result.done, false);
       assert.deepEqual(result.value, { done: true });
@@ -206,16 +238,13 @@ test('Codex steers wait for delivery and the RPC reply, and a new turn starts a 
 
   const first = session.steer('first', undefined, 'first');
   const second = session.steer('second', undefined, 'second');
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(steers.length, 1, 'the second request must wait for the first steer');
   assert.equal(steers[0].expectedTurnId, 'turn-1');
 
-  notifications.get('item/started')?.({
-    threadId: 'thread-1',
-    item: { type: 'userMessage', clientId: steers[0].clientUserMessageId },
-  });
+  echoSteer(notifications, steers[0].clientUserMessageId);
   assert.equal(await first, true);
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(steers.length, 1, 'an early delivery must still wait for the RPC reply');
 
   notifications.get('error')?.({
@@ -224,34 +253,25 @@ test('Codex steers wait for delivery and the RPC reply, and a new turn starts a 
     willRetry: false,
   });
   void session.steer('after failure', undefined, 'after failure');
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(steers.length, 1, 'a reset must invalidate its target');
 
-  notifications.get('turn/completed')?.({
-    threadId: 'thread-1',
-    turn: { id: 'turn-1', status: 'completed' },
-  });
+  completeTurn(notifications, 'turn-1');
   assert.equal(await second, false, 'a queued steer must not follow a replacement turn');
   notifications.get('turn/started')?.({ threadId: 'thread-1', turn: { id: 'turn-2' } });
   const third = session.steer('third', undefined, 'third');
   const fourth = session.steer('fourth', undefined, 'fourth');
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   // The first steer's reply never came; it named turn-1 and cannot hold turn-2 back.
   assert.equal(steers.length, 2, 'a new turn must not wait for a reply from the last one');
   assert.equal(steers[1].expectedTurnId, 'turn-2');
   assert.deepEqual(steers[1].input, [{ type: 'text', text: 'third' }]);
-  notifications.get('item/started')?.({
-    threadId: 'thread-1',
-    item: { type: 'userMessage', clientId: steers[1].clientUserMessageId },
-  });
+  echoSteer(notifications, steers[1].clientUserMessageId);
   assert.equal(await third, true);
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(steers.length, 3);
   assert.equal(steers[2].expectedTurnId, 'turn-2');
-  notifications.get('item/started')?.({
-    threadId: 'thread-1',
-    item: { type: 'userMessage', clientId: steers[2].clientUserMessageId },
-  });
+  echoSteer(notifications, steers[2].clientUserMessageId);
   assert.equal(await fourth, true);
 });
 
@@ -274,71 +294,40 @@ test('a delegated turn completing preserves the active typed turn steer queue', 
   const events = session.stream('hello');
   t.after(() => events.return(undefined));
   const firstEvent = events.next();
-  notifications.get('item/agentMessage/delta')?.({
-    threadId: 'thread-1',
-    itemId: 'answer',
-    delta: 'Working',
-  });
+  agentDelta(notifications, 'answer', 'Working');
   await firstEvent;
 
   const first = session.steer('first', undefined, 'first');
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(steers.length, 1);
   assert.equal(steers[0].expectedTurnId, 'typed-turn');
   notifications.get('turn/started')?.({
     threadId: 'thread-1',
     turn: { id: 'delegated-turn' },
   });
-  notifications.get('turn/completed')?.({
-    threadId: 'thread-1',
-    turn: { id: 'delegated-turn', status: 'completed' },
-  });
+  completeTurn(notifications, 'delegated-turn');
   const second = session.steer('second', undefined, 'second');
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(steers.length, 1, 'delegated completion must not release the typed queue');
 
-  notifications.get('item/started')?.({
-    threadId: 'thread-1',
-    item: { type: 'userMessage', clientId: steers[0].clientUserMessageId },
-  });
+  echoSteer(notifications, steers[0].clientUserMessageId);
   // The typed stream must consume the echo before delivery is acknowledged.
   const nextEvent = events.next();
   assert.equal(await first, true, 'delegated completion must not drop a typed steer');
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(steers.length, 1, 'the second steer must still wait for the first RPC reply');
   releaseFirstRequest();
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(steers.length, 2);
   assert.equal(steers[1].expectedTurnId, 'typed-turn');
-  notifications.get('item/started')?.({
-    threadId: 'thread-1',
-    item: { type: 'userMessage', clientId: steers[1].clientUserMessageId },
-  });
+  echoSteer(notifications, steers[1].clientUserMessageId);
   assert.equal(await second, true);
-  notifications.get('turn/completed')?.({
-    threadId: 'thread-1',
-    turn: { id: 'typed-turn', status: 'completed' },
-  });
+  completeTurn(notifications, 'typed-turn');
   await nextEvent;
 });
 
 test('process closure preserves a steer echoed while the turn start reply is outstanding', async (t) => {
-  let releaseStart: (response: { turn: { id: string } }) => void = () => undefined;
-  const startReply = new Promise<{ turn: { id: string } }>((resolve) => {
-    releaseStart = resolve;
-  });
-  const { client, notifications, endProcess } = fakeClient((method, params) => {
-    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
-    if (method === 'turn/start') return startReply;
-    if (method === 'turn/steer') {
-      notifications.get('item/started')?.({
-        threadId: 'thread-1',
-        item: { type: 'userMessage', clientId: params.clientUserMessageId },
-      });
-    }
-    return undefined;
-  });
-  const session = codexSession(client, 'app-1');
+  const { session, notifications, endProcess, releaseStart } = outstandingTurnStart();
   await session.open();
   const events = session.stream('hello');
   const firstEvent = events.next();
@@ -353,7 +342,7 @@ test('process closure preserves a steer echoed while the turn start reply is out
     turn: { id: 'typed-turn' },
   });
   const delivered = session.steer('follow up', undefined, 'follow up');
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(await Promise.race([delivered, Promise.resolve('pending')]), 'pending');
 
   const failure = new Error('Codex process exited');
@@ -364,22 +353,7 @@ test('process closure preserves a steer echoed while the turn start reply is out
 });
 
 test('a delegated steer waits for an earlier typed echo awaiting the turn start reply', async (t) => {
-  let releaseStart: (response: { turn: { id: string } }) => void = () => undefined;
-  const startReply = new Promise<{ turn: { id: string } }>((resolve) => {
-    releaseStart = resolve;
-  });
-  const { client, notifications } = fakeClient((method, params) => {
-    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
-    if (method === 'turn/start') return startReply;
-    if (method === 'turn/steer') {
-      notifications.get('item/started')?.({
-        threadId: 'thread-1',
-        item: { type: 'userMessage', clientId: params.clientUserMessageId },
-      });
-    }
-    return undefined;
-  });
-  const session = codexSession(client, 'app-1');
+  const { session, notifications, releaseStart } = outstandingTurnStart();
   await session.open();
   const events = session.stream('hello');
   const firstEvent = events.next();
@@ -397,11 +371,8 @@ test('a delegated steer waits for an earlier typed echo awaiting the turn start 
   const first = session.steer('first', undefined, 'first').then((delivered) => {
     acknowledgements.push({ text: 'first', delivered });
   });
-  await new Promise((resolve) => setImmediate(resolve));
-  notifications.get('turn/completed')?.({
-    threadId: 'thread-1',
-    turn: { id: 'typed-turn', status: 'completed' },
-  });
+  await tick();
+  completeTurn(notifications, 'typed-turn');
   notifications.get('turn/started')?.({
     threadId: 'thread-1',
     turn: { id: 'delegated-turn' },
@@ -409,7 +380,7 @@ test('a delegated steer waits for an earlier typed echo awaiting the turn start 
   const second = session.steer('second', undefined, 'second').then((delivered) => {
     acknowledgements.push({ text: 'second', delivered });
   });
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.deepEqual(acknowledgements, [], 'the delegated echo must wait for the typed echo');
 
   releaseStart({ turn: { id: 'typed-turn' } });
@@ -421,73 +392,34 @@ test('a delegated steer waits for an earlier typed echo awaiting the turn start 
   ]);
 });
 
-test('close discards a queued Codex steer echo after its turn completes', async (t) => {
-  const { client, notifications } = fakeClient((method, params) => {
-    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
-    if (method === 'turn/start') {
-      notifications.get('item/agentMessage/delta')?.({
-        threadId: 'thread-1',
-        itemId: 'message-1',
-        delta: 'before the steer',
-      });
-      return { turn: { id: 'turn-1' } };
+test('close leaves a consumed Codex steer echo unconfirmed', async () => {
+  for (const completeFirst of [false, true]) {
+    const { client, notifications } = fakeClient((method, params) => {
+      if (method === 'thread/start') return { thread: { id: 'thread-1' } };
+      if (method === 'turn/start') {
+        agentDelta(notifications, 'message-1', 'before the steer');
+        return { turn: { id: 'turn-1' } };
+      }
+      if (method === 'turn/steer') {
+        echoSteer(notifications, params.clientUserMessageId);
+      }
+      return undefined;
+    });
+    const session = codexSession(client, 'app-1');
+    await session.open();
+    const events = session.stream('hello');
+    assert.equal((await events.next()).value?.transcript?.text, 'before the steer');
+    const delivered = session.steer('follow up', undefined, 'follow up');
+    await tick();
+    if (completeFirst) {
+      completeTurn(notifications, 'turn-1');
+      assert.equal(await Promise.race([delivered, Promise.resolve('pending')]), 'pending');
     }
-    if (method === 'turn/steer') {
-      notifications.get('item/started')?.({
-        threadId: 'thread-1',
-        item: { type: 'userMessage', clientId: params.clientUserMessageId },
-      });
-    }
-    return undefined;
-  });
-  const session = codexSession(client, 'app-1');
-  t.after(() => session.close());
-  await session.open();
-  const events = session.stream('hello');
-  t.after(() => events.return(undefined));
-  assert.equal((await events.next()).value?.transcript?.text, 'before the steer');
-  const delivered = session.steer('follow up', undefined, 'follow up');
-  await new Promise((resolve) => setImmediate(resolve));
-  notifications.get('turn/completed')?.({
-    threadId: 'thread-1',
-    turn: { id: 'turn-1', status: 'completed' },
-  });
-  assert.equal(await Promise.race([delivered, Promise.resolve('pending')]), 'pending');
 
-  await session.close();
-  assert.equal(await Promise.race([delivered, Promise.resolve('pending')]), 'unconfirmed');
-});
-
-test('close before consuming a Codex steer echo leaves delivery unconfirmed', async (t) => {
-  const { client, notifications } = fakeClient((method, params) => {
-    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
-    if (method === 'turn/start') {
-      notifications.get('item/agentMessage/delta')?.({
-        threadId: 'thread-1',
-        itemId: 'message-1',
-        delta: 'before the steer',
-      });
-      return { turn: { id: 'turn-1' } };
-    }
-    if (method === 'turn/steer') {
-      notifications.get('item/started')?.({
-        threadId: 'thread-1',
-        item: { type: 'userMessage', clientId: params.clientUserMessageId },
-      });
-    }
-    return undefined;
-  });
-  const session = codexSession(client, 'app-1');
-  t.after(() => session.close());
-  await session.open();
-  const events = session.stream('hello');
-  t.after(() => events.return(undefined));
-  await events.next();
-  const delivered = session.steer('follow up', undefined, 'follow up');
-  await new Promise((resolve) => setImmediate(resolve));
-
-  await session.close();
-  assert.equal(await delivered, 'unconfirmed');
+    await session.close();
+    assert.equal(await delivered, 'unconfirmed', `completeFirst ${completeFirst}`);
+    await events.return(undefined);
+  }
 });
 
 test('a delegated turn starting preserves the typed turn accepted Stop', async (t) => {
@@ -497,10 +429,7 @@ test('a delegated turn starting preserves the typed turn accepted Stop', async (
     if (method === 'turn/start') return { turn: { id: 'typed-turn' } };
     if (method === 'turn/steer') {
       steers.push(params);
-      notifications.get('item/started')?.({
-        threadId: 'thread-1',
-        item: { type: 'userMessage', clientId: params.clientUserMessageId },
-      });
+      echoSteer(notifications, params.clientUserMessageId);
     }
     return undefined;
   });
@@ -510,11 +439,7 @@ test('a delegated turn starting preserves the typed turn accepted Stop', async (
   const events = session.stream('hello');
   t.after(() => events.return(undefined));
   const firstEvent = events.next();
-  notifications.get('item/agentMessage/delta')?.({
-    threadId: 'thread-1',
-    itemId: 'answer',
-    delta: 'Working',
-  });
+  agentDelta(notifications, 'answer', 'Working');
   await firstEvent;
 
   await session.interrupt();
@@ -540,16 +465,12 @@ test('a delegated turn fatal error preserves the typed stream and steer queue', 
   const events = session.stream('hello');
   t.after(() => events.return(undefined));
   const firstEvent = events.next();
-  notifications.get('item/agentMessage/delta')?.({
-    threadId: 'thread-1',
-    itemId: 'answer',
-    delta: 'Working',
-  });
+  agentDelta(notifications, 'answer', 'Working');
   await firstEvent;
 
   const first = session.steer('first', undefined, 'first');
   const second = session.steer('second', undefined, 'second');
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(steers.length, 1);
   notifications.get('turn/started')?.({
     threadId: 'thread-1',
@@ -562,26 +483,17 @@ test('a delegated turn fatal error preserves the typed stream and steer queue', 
     willRetry: false,
   });
   assert.equal((await events.next()).value?.transcript?.text, 'Spoken request failed');
-  notifications.get('item/started')?.({
-    threadId: 'thread-1',
-    item: { type: 'userMessage', clientId: steers[0].clientUserMessageId },
-  });
+  echoSteer(notifications, steers[0].clientUserMessageId);
   // The typed stream must consume the echo before delivery is acknowledged.
   const nextEvent = events.next();
   assert.equal(await first, true, 'the delegated error must not drop the typed steer');
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(steers.length, 2);
   assert.equal(steers[1].expectedTurnId, 'typed-turn');
-  notifications.get('item/started')?.({
-    threadId: 'thread-1',
-    item: { type: 'userMessage', clientId: steers[1].clientUserMessageId },
-  });
+  echoSteer(notifications, steers[1].clientUserMessageId);
   assert.equal(await second, true);
 
-  notifications.get('turn/completed')?.({
-    threadId: 'thread-1',
-    turn: { id: 'typed-turn', status: 'completed' },
-  });
+  completeTurn(notifications, 'typed-turn');
   const next = await nextEvent;
   const remaining = next.done ? [] : [next.value];
   for await (const event of events) remaining.push(event);
@@ -601,10 +513,7 @@ test('a refused Stop reopens steering only when no Stop was accepted for that tu
     if (method === 'thread/start') return { thread: { id: 'thread-1' } };
     if (method === 'turn/start') return turnStart;
     if (method === 'turn/steer') {
-      notifications.get('item/started')?.({
-        threadId: 'thread-1',
-        item: { type: 'userMessage', clientId: params.clientUserMessageId },
-      });
+      echoSteer(notifications, params.clientUserMessageId);
     }
     if (method === 'turn/interrupt') {
       interrupts += 1;
@@ -635,10 +544,7 @@ test('a refused Stop reopens steering only when no Stop was accepted for that tu
     false,
     'the accepted Stop still owns the turn',
   );
-  notifications.get('turn/completed')?.({
-    threadId: 'thread-1',
-    turn: { id: 'turn-1', status: 'interrupted' },
-  });
+  completeTurn(notifications, 'turn-1', 'interrupted');
   await next;
   await events.return(undefined);
 });

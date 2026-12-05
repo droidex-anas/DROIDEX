@@ -15,19 +15,13 @@ const comment = (author: string): PrComment => ({
   reactions: [],
 });
 
-test('cubic is recognised as both a user and a bot account', () => {
+test('cubic activity is recognised only from the documented account', () => {
   for (const login of ['cubic-dev-ai', 'cubic-dev-ai[bot]', 'Cubic-Dev-AI[bot]']) {
-    assert.equal(hasCubicActivity([comment(login)]), true, login);
+    assert.equal(hasCubicActivity([comment('ana'), comment(login)]), true, login);
   }
-  // Only the documented account counts: a lookalike login is not Cubic.
   for (const login of ['cubicle', 'ana', 'cubic-dev-ai-impostor', 'cubic-developer']) {
     assert.equal(hasCubicActivity([comment(login)]), false, login);
   }
-});
-
-test('cubic activity is detected from any comment on the pull request', () => {
-  assert.equal(hasCubicActivity([comment('ana'), comment('cubic-dev-ai[bot]')]), true);
-  assert.equal(hasCubicActivity([comment('ana')]), false);
   assert.equal(hasCubicActivity([]), false);
 });
 
@@ -45,67 +39,36 @@ test('the cubic memory is keyed by repository, not by checkout', () => {
   assert.equal(repoKeyFromPrUrl(undefined), null);
 });
 
-test('an unknown repository is invited to Cubic and can still review locally', () => {
-  assert.deepEqual(
-    prReviewOptions({ cubicInstalled: false, kind: 'open' }).map((option) => option.action),
-    ['enable-cubic', 'droid'],
-  );
+test('review options follow installation and whether the pull request still accepts review', () => {
+  const cases: [Parameters<typeof prReviewOptions>[0], string[]][] = [
+    [{ cubicInstalled: false, kind: 'open' }, ['enable-cubic', 'droid']],
+    [{ cubicInstalled: false, kind: 'merged' }, ['droid']],
+    [{ cubicInstalled: false, kind: 'closed' }, ['droid']],
+    [{ cubicInstalled: true, kind: 'draft' }, ['run-cubic', 'droid']],
+    [{ cubicInstalled: true, kind: 'merged' }, ['droid']],
+    [{ cubicInstalled: true, kind: 'closed' }, ['droid']],
+  ];
+  for (const [input, actions] of cases) {
+    assert.deepEqual(
+      prReviewOptions(input).map((option) => option.action),
+      actions,
+      JSON.stringify(input),
+    );
+  }
 });
 
-test('a settled pull request never invites Cubic, installed or not', () => {
-  assert.deepEqual(
-    prReviewOptions({ cubicInstalled: false, kind: 'merged' }).map((option) => option.action),
-    ['droid'],
-  );
-  assert.deepEqual(
-    prReviewOptions({ cubicInstalled: false, kind: 'closed' }).map((option) => option.action),
-    ['droid'],
-  );
-});
-
-test('a connected repository can trigger Cubic while the pull request is open', () => {
-  assert.deepEqual(
-    prReviewOptions({ cubicInstalled: true, kind: 'draft' }).map((option) => option.action),
-    ['run-cubic', 'droid'],
-  );
-  assert.deepEqual(
-    prReviewOptions({ cubicInstalled: true, kind: 'merged' }).map((option) => option.action),
-    ['droid'],
-  );
-  assert.deepEqual(
-    prReviewOptions({ cubicInstalled: true, kind: 'closed' }).map((option) => option.action),
-    ['droid'],
-  );
-});
-
-test('a local review opens with the review skill and the pull request', () => {
+test('a local review seed trims empty values and carries the pull request identity', () => {
   const pr = {
     number: 128,
-    title: 'Ship the review menu',
-    url: 'https://github.com/o/r/pull/128',
+    title: '  Ship the review menu  ',
+    url: '  https://github.com/o/r/pull/128  ',
   } as PullRequest;
   assert.equal(
     droidReviewSeed(pr),
     '/review Pull request #128: Ship the review menu\nhttps://github.com/o/r/pull/128',
   );
   assert.equal(
-    droidReviewSeed({ ...pr, url: '' } as PullRequest),
-    '/review Pull request #128: Ship the review menu',
-  );
-});
-
-test('the review seed trims the title and url and omits empty values', () => {
-  const pr = {
-    number: 9,
-    title: '  Polish the seed  ',
-    url: '  https://github.com/o/r/pull/9  ',
-  } as PullRequest;
-  assert.equal(
-    droidReviewSeed(pr),
-    '/review Pull request #9: Polish the seed\nhttps://github.com/o/r/pull/9',
-  );
-  assert.equal(
     droidReviewSeed({ ...pr, title: '', url: '   ' } as PullRequest),
-    '/review Pull request #9',
+    '/review Pull request #128',
   );
 });

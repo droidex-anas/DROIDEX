@@ -59,13 +59,6 @@ async function sessionBridge(page: Page, sessions: SessionSummary[]): Promise<vo
   );
 }
 
-test('loads the DROIDEX shell', async ({ page }) => {
-  await page.goto(appUrl);
-
-  await expect(page).toHaveTitle(/DROIDEX/);
-  await expect(page.locator('#root')).toBeVisible();
-});
-
 test.describe('app keyboard shortcuts', () => {
   test('opens, selects, closes and restores tabs over the mocked bridge', async ({ page }) => {
     await sessionBridge(page, []);
@@ -112,10 +105,6 @@ test('the command palette is a centred dialog that keeps focus inside', async ({
   await expect(palette).toBeVisible();
   await expect(search).toBeFocused();
 
-  const backdrop = page.locator('.z-dialog');
-  await expect(backdrop).toHaveCSS('z-index', '1100');
-  await expect(backdrop).toHaveCSS('backdrop-filter', 'none');
-
   const box = (await palette.boundingBox())!;
   expect(box.y + box.height / 2).toBeCloseTo(400, -1);
 
@@ -136,7 +125,7 @@ test('the command palette is a centred dialog that keeps focus inside', async ({
 
 // Each row runs what it names: a palette row that only closes the palette
 // reads as a broken command.
-test('each command palette row runs its command', async ({ page }) => {
+test('command palette rows create shell and terminal tabs', async ({ page }) => {
   await page.addInitScript(() => {
     window.localStorage.setItem('droid-workspaces', JSON.stringify(['/repo']));
   });

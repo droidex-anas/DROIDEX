@@ -120,7 +120,11 @@ function RemoteManagement({
           <DeviceRow
             key={device.id}
             device={device}
-            description={`${lastSeenLabel(device.lastSeenAt)} · ${expiryLabel(device.expiresAt)}`}
+            description={
+              <span className="tabular-nums">
+                {lastSeenLabel(device.lastSeenAt)} · {expiryLabel(device.expiresAt)}
+              </span>
+            }
             action="Revoke"
             busy={busy}
             remove={() => {
@@ -210,7 +214,7 @@ function DeviceRow({
   remove,
 }: {
   device: RemoteDevice;
-  description: string;
+  description: React.ReactNode;
   action: 'Revoke' | 'Disconnect';
   busy: boolean;
   remove: () => void;

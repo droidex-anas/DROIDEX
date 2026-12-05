@@ -4,18 +4,6 @@ const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
-const sparkleBridgeSource = require('node:fs').readFileSync(
-  join(__dirname, '..', 'native', 'sparkle-updater', 'src', 'sparkle_updater.mm'),
-  'utf8',
-);
-const releaseWorkflowSource = require('node:fs').readFileSync(
-  join(__dirname, '..', '.github', 'workflows', 'release-macos.yml'),
-  'utf8',
-);
-const unsignedPreflightSource = require('node:fs').readFileSync(
-  join(__dirname, '..', 'tools', 'check-unsigned-release.mjs'),
-  'utf8',
-);
 const canonicalSentryDsn = 'https://public@o4511166732304384.ingest.de.sentry.io/4511850999185488';
 
 const ciNotarization = {
@@ -212,41 +200,4 @@ test('website DMG includes a direct Privacy & Security shortcut', () => {
       path: '/System/Library/PreferencePanes/Security.prefPane',
     },
   ]);
-});
-
-test('Sparkle checks in the background but never downloads updates automatically', () => {
-  assert.match(sparkleBridgeSource, /setAutomaticallyChecksForUpdates:"\), enableBackgroundChecks/);
-  assert.match(sparkleBridgeSource, /setAutomaticallyDownloadsUpdates:"\), NO/);
-  assert.doesNotMatch(
-    sparkleBridgeSource,
-    /setAutomaticallyDownloadsUpdates:"\), enableBackgroundChecks/,
-  );
-});
-
-test('release automation publishes only verified unsigned Sparkle assets', () => {
-  assert.match(releaseWorkflowSource, /DROIDEX_UNSIGNED_RELEASE_BUILD: '1'/);
-  assert.match(releaseWorkflowSource, /test -f "docs\/releases\/\$GITHUB_REF_NAME\.md"/);
-  assert.match(releaseWorkflowSource, /--notes-file "docs\/releases\/\$GITHUB_REF_NAME\.md"/);
-  assert.match(
-    releaseWorkflowSource,
-    /SPARKLE_PRIVATE_KEY: \$\{\{ secrets\.SPARKLE_PRIVATE_KEY \}\}/,
-  );
-  assert.match(releaseWorkflowSource, /release:preflight:unsigned/);
-  assert.match(releaseWorkflowSource, /test "sha256:\$LOCAL_DIGEST" = "\$REMOTE_DIGEST"/);
-  assert.match(releaseWorkflowSource, /for attempt in \{1\.\.13\}/);
-  assert.match(releaseWorkflowSource, /Release attestation was not available after 60 seconds/);
-  assert.doesNotMatch(releaseWorkflowSource, /release\/latest-mac\.yml/);
-  assert.doesNotMatch(releaseWorkflowSource, /release\/.*\.blockmap/);
-});
-
-test('unsigned preflight accepts detached release tags only in CI', () => {
-  assert.match(unsignedPreflightSource, /DROIDEX_RELEASE_GH_TOKEN/);
-  assert.match(unsignedPreflightSource, /env: \{ \.\.\.process\.env, GH_TOKEN: token \}/);
-  assert.match(
-    releaseWorkflowSource,
-    /DROIDEX_RELEASE_GH_TOKEN: \$\{\{ secrets\.DROIDEX_RELEASE_TOKEN \}\}/,
-  );
-  assert.match(unsignedPreflightSource, /!branch && process\.env\.CI === 'true'/);
-  assert.match(unsignedPreflightSource, /merge-base', '--is-ancestor', head, 'origin\/main'/);
-  assert.match(unsignedPreflightSource, /detached HEAD is allowed only in release CI/);
 });

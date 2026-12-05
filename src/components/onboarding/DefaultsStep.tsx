@@ -134,7 +134,7 @@ export function DefaultsStep({
         <div className="flex flex-col gap-2.5 px-4 py-3.5">
           <div>
             <div className="text-body text-primary">New chats start on</div>
-            <div className="mt-0.5 text-caption text-muted">
+            <div className="mt-0.5 text-caption text-pretty text-muted">
               Pick another agent for any new chat from the composer.
             </div>
           </div>

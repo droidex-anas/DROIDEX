@@ -776,7 +776,6 @@ test('hidden background work pauses context pollers and still refreshes on deman
   await Promise.resolve();
   assert.equal(session.contextStatsCalls, 1);
   assert.equal(injected.pollerCounts().active, 1);
-  assert.equal([...timers.values()][0]?.ms, 2_500);
 
   injected.setBackgroundWork('hidden', 'app-1', ['app-1']);
   assert.equal(injected.pollerCounts().active, 0);

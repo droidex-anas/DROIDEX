@@ -69,7 +69,7 @@ function Slider({
     <div className="flex items-center justify-between gap-3 py-3">
       <div>
         <div className="text-body text-primary">{label}</div>
-        {sub && <div className="text-caption text-muted">{sub}</div>}
+        {sub && <div className="text-caption text-pretty text-muted">{sub}</div>}
       </div>
       <div className="flex items-center gap-2">
         <input
@@ -157,7 +157,7 @@ export function AppearanceSection() {
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="text-body text-primary">App icon</div>
-            <div className="text-caption text-muted">
+            <div className="text-caption text-pretty text-muted">
               Match the system, or pick the light or dark DROIDEX icon
             </div>
           </div>
@@ -198,7 +198,7 @@ export function AppearanceSection() {
         <div className="flex items-center justify-between py-3">
           <div>
             <div className="text-body text-primary">UI font</div>
-            <div className="text-caption text-muted">
+            <div className="text-caption text-pretty text-muted">
               Typeface for the whole app (defaults to your OS font)
             </div>
           </div>
@@ -247,7 +247,9 @@ export function AppearanceSection() {
         <div className="flex items-center justify-between gap-3 py-3">
           <div>
             <div className="text-body text-primary">Translucent sidebar</div>
-            <div className="text-caption text-muted">Blur and lighten the sidebar surface</div>
+            <div className="text-caption text-pretty text-muted">
+              Blur and lighten the sidebar surface
+            </div>
           </div>
           <Switch
             label="Translucent sidebar"

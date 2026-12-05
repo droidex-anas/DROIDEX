@@ -200,8 +200,8 @@ export function McpServersSection(props: McpServersSectionProps) {
     serverList = (
       <div className="rounded-xl bg-surface px-5 py-8 text-center">
         <Server className="mx-auto mb-2 size-icon-lg text-muted" />
-        <div className="text-body-strong text-primary">No MCP servers configured</div>
-        <div className="mt-1 text-caption text-muted">
+        <div className="text-body-strong text-balance text-primary">No MCP servers configured</div>
+        <div className="mt-1 text-caption text-pretty text-muted">
           Add a user server here or define a project server in .factory/mcp.json.
         </div>
       </div>
@@ -241,7 +241,7 @@ export function McpServersSection(props: McpServersSectionProps) {
         />
       </div>
 
-      <div className="mb-5 flex items-center gap-2 text-caption text-muted">
+      <div className="mb-5 flex items-center gap-2 text-caption tabular-nums text-muted">
         <span>{props.summary.connected} connected</span>
         <span>·</span>
         <span>{props.summary.disabled ?? 0} disabled</span>
@@ -256,7 +256,7 @@ export function McpServersSection(props: McpServersSectionProps) {
       {props.error && (
         <div className="mb-4 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2.5 text-body text-primary">
           <CircleAlert className="mt-0.5 size-icon-md shrink-0 text-warning" />
-          <span>{props.error}</span>
+          <span className="text-pretty">{props.error}</span>
         </div>
       )}
 
@@ -334,7 +334,7 @@ function McpServerCard({
                 <span className="text-caption text-muted">{server.serverType}</span>
               )}
             </span>
-            <span className="mt-0.5 block text-caption capitalize text-muted">
+            <span className="mt-0.5 block text-caption capitalize tabular-nums text-muted">
               {server.status}
               {server.toolCount !== undefined
                 ? ` · ${String(server.toolCount)} ${server.toolCount === 1 ? 'tool' : 'tools'}`
@@ -375,7 +375,9 @@ function McpServerCard({
       </div>
       {expanded && (
         <div className="ml-6 mt-3 pl-4">
-          {server.error && <div className="mb-3 text-caption text-warning">{server.error}</div>}
+          {server.error && (
+            <div className="mb-3 text-caption text-pretty text-warning">{server.error}</div>
+          )}
           {tools.length === 0 ? (
             <div className="py-1 text-caption text-muted">No tools reported.</div>
           ) : (
@@ -389,7 +391,7 @@ function McpServerCard({
                       {!tool.isEnabled && <Badge>Off</Badge>}
                     </div>
                     {tool.description && (
-                      <div className="mt-0.5 line-clamp-2 text-caption text-muted">
+                      <div className="mt-0.5 line-clamp-2 text-caption text-pretty text-muted">
                         {tool.description}
                       </div>
                     )}

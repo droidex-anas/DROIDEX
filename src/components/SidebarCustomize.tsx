@@ -89,7 +89,11 @@ export function SidebarCustomize({
         className="overflow-visible"
       >
         <LazyBoundary
-          error={<div className="p-3 text-label text-muted">View options unavailable</div>}
+          error={
+            <div className="p-3 text-label text-muted">
+              View options unavailable. Reload the window to try again.
+            </div>
+          }
           loading={<div className="h-48" />}
         >
           <LazyMenu

@@ -162,7 +162,7 @@ export function NoteBodyEditor({
       view.destroy();
     };
     // The editor owns its text while mounted; a changed note body remounts the card's editor.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor owns text while mounted and remounts for a new body
   }, [body]);
 
   // A renamed note keeps the text being edited; only the field's name follows.
@@ -176,7 +176,7 @@ export function NoteBodyEditor({
     <div className={className}>
       <div ref={hostRef} className="kit-note-field" />
       {problem !== null && (
-        <p role="alert" className="pt-1 text-caption text-danger">
+        <p role="alert" className="pt-1 text-caption tabular-nums text-danger">
           {problem}
         </p>
       )}

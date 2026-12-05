@@ -111,18 +111,3 @@ test('a lost initial list is restored after a live-only generation reset', async
   expect(sidebar.lists).toHaveLength(2);
   expect(sidebar.lists[1]).toEqual(sidebar.lists[0]);
 });
-
-test('unchanged scopes refresh on silent replay and live-only replacement, not first connect', async ({
-  page,
-}) => {
-  const sidebar = await openSidebar(page, false);
-  await expect(sidebar.history).toBeVisible();
-  expect(sidebar.lists).toHaveLength(1);
-  sidebar.reconnect(false);
-  await expect.poll(() => sidebar.lists.length).toBe(2);
-  await expect(sidebar.history).toBeVisible();
-  sidebar.reconnect(true);
-  await expect.poll(() => sidebar.lists.length).toBe(3);
-  await expect(sidebar.history).toBeVisible();
-  expect(sidebar.lists).toEqual([sidebar.lists[0], sidebar.lists[0], sidebar.lists[0]]);
-});

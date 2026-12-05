@@ -320,7 +320,7 @@ export function FilesWorkspace({
             />
           ))}
           {rootListing?.capped && (
-            <p className="px-2 py-2 text-caption text-warning">
+            <p className="px-2 py-2 text-caption tabular-nums text-warning">
               Showing {rootListing.entries.length} of {rootListing.totalSeen} entries.
             </p>
           )}

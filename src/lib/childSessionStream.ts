@@ -6,8 +6,8 @@ import type {
 } from '@droidex/protocol';
 import { childSessionKey, childSessionLatest, type ChildSessionActivity } from './childSessions';
 
-export const CHILD_STREAM_PREVIEW_MAX_LINES = 3;
-export const CHILD_STREAM_PREVIEW_MAX_CHARS = 280;
+const CHILD_STREAM_PREVIEW_MAX_LINES = 3;
+const CHILD_STREAM_PREVIEW_MAX_CHARS = 280;
 
 export type ChildStreamPhase =
   | 'queued'
@@ -18,7 +18,7 @@ export type ChildStreamPhase =
   | 'failed'
   | 'interrupted';
 
-export const CHILD_STREAM_PHASE_LABEL: Record<ChildStreamPhase, string> = {
+const CHILD_STREAM_PHASE_LABEL: Record<ChildStreamPhase, string> = {
   queued: 'Queued',
   starting: 'Starting',
   streaming: 'Streaming',
@@ -88,7 +88,7 @@ function sliceLineSuffixBefore(text: string, end: number, perLine: number): stri
   return text.slice(start, end);
 }
 
-export function boundChildStreamPreview(text: string): string {
+function boundChildStreamPreview(text: string): string {
   if (!text) return '';
   const end = trimmedEndIndex(text);
   if (end === 0) return '';
@@ -116,7 +116,7 @@ export function boundChildStreamPreview(text: string): string {
   return lines.join('\n');
 }
 
-export function childStreamPhase(input: {
+function childStreamPhase(input: {
   queued?: boolean;
   status?: ChildStatus;
   latestKind?: TranscriptEvent['kind'];
@@ -144,7 +144,7 @@ export function childStreamPhaseLabel(phase: ChildStreamPhase, fidelity: StreamF
   return CHILD_STREAM_PHASE_LABEL[phase];
 }
 
-export function sameChildStreamSnapshot(
+function sameChildStreamSnapshot(
   previous: ChildStreamSnapshot | undefined,
   next: ChildStreamSnapshot,
 ): boolean {
@@ -161,7 +161,7 @@ export function sameChildStreamSnapshot(
   );
 }
 
-export function reuseChildStreamSnapshotMap(
+function reuseChildStreamSnapshotMap(
   previous: ReadonlyMap<string, ChildStreamSnapshot> | undefined,
   next: ReadonlyMap<string, ChildStreamSnapshot>,
 ): ReadonlyMap<string, ChildStreamSnapshot> {

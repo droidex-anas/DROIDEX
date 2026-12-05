@@ -117,7 +117,7 @@ function VoiceSurfaceDialog({ voice, appSessionId }: { voice: Voice; appSessionI
       {/* The agent can stop and ask while the conversation holds the screen.
           It asks with the app's own cards, in the same place the composer
           would have shown them, rather than behind this surface. */}
-      <div className="mx-auto max-h-80 w-full max-w-2xl shrink-0 overflow-y-auto px-6">
+      <div className="scrollbar-gutter-both mx-auto max-h-80 w-full max-w-2xl shrink-0 overflow-y-auto px-6">
         <InlineInteractions appSessionId={appSessionId} permissions questions />
       </div>
 
@@ -222,7 +222,10 @@ function SpokenFeed({ appSessionId }: { appSessionId: string }) {
   useLayoutEffect(followLatest, [oldestLineId, followLatest]);
 
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-4">
+    <div
+      ref={scrollRef}
+      className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-4"
+    >
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
         {lines.map((line) => (
           <SpokenLine key={line.id} line={line} />

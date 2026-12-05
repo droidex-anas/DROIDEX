@@ -116,7 +116,7 @@ export function SelectMenu<Value extends string>({
       }
     }
     // `visible` and `options` are deliberately excluded; see comment above.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- visibility and options are intentionally read only when opening
   }, [open]);
 
   useEffect(() => {

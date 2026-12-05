@@ -139,7 +139,9 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
       <>
         <Frame className={ICON} />
         <Name>{item.frame.name}</Name>
-        <Detail>{frameSizeLabel(item.frame.rect)}</Detail>
+        <Detail>
+          <span className="tabular-nums">{frameSizeLabel(item.frame.rect)}</span>
+        </Detail>
       </>
     );
   }

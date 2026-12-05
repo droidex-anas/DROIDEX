@@ -159,7 +159,7 @@ export function ImageLightboxContent({
           >
             <ImageOff className="size-icon-lg" />
             <span className="max-w-full truncate text-label text-secondary">{label}</span>
-            <span className="text-body-lg">Image is no longer available</span>
+            <span className="text-body-lg text-balance">Image is no longer available</span>
           </div>
         ) : (
           <div

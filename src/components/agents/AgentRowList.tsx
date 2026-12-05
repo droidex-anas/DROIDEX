@@ -12,7 +12,7 @@ import { agentPhaseSections, type AgentRow as AgentRowModel } from './agentMonit
    fold, so paging older history into a long-running session never dumps dozens
    of rows (and their entrance stagger) at once. */
 
-export const AGENT_VISIBLE_ROW_LIMIT = 8;
+const AGENT_VISIBLE_ROW_LIMIT = 8;
 
 export function foldedAgentRows<T>(rows: readonly T[], showAll: boolean): T[] {
   return showAll ? [...rows] : rows.slice(0, AGENT_VISIBLE_ROW_LIMIT);
@@ -113,7 +113,7 @@ export function AgentRowList({
         <button
           type="button"
           onClick={onShowAll}
-          className="w-full px-4 pb-3 pt-1 text-left text-label text-muted transition-colors hover:text-secondary"
+          className="w-full px-4 pb-3 pt-1 text-left text-label tabular-nums text-muted transition-colors hover:text-secondary"
         >
           Show {foldedCount} more {foldedCount === 1 ? 'agent' : 'agents'}
         </button>

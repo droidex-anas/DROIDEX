@@ -103,8 +103,8 @@ export function GateScreen({
       className="flex flex-col gap-6"
     >
       <div className="flex flex-col gap-2">
-        <h1 className="text-balance text-title text-primary">{title}</h1>
-        <p className="text-pretty text-body-lg text-secondary">{line}</p>
+        <h1 className="text-title text-primary">{title}</h1>
+        <p className="text-body-lg text-secondary">{line}</p>
       </div>
       {children}
     </motion.section>
