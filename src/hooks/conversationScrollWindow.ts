@@ -100,13 +100,20 @@ export function isAwayFromLatest(options: {
   return !options.pinned && options.distanceFromEnd >= options.viewportHeight;
 }
 
+// Bottom-follow writes invalidate layout; a subpixel tail needs no write.
+export function scrollConversationToTail(element: HTMLDivElement): void {
+  const endScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+  if (Math.abs(endScrollTop - element.scrollTop) > 1) element.scrollTop = endScrollTop;
+}
+
 export function restoreConversationScrollSnapshot(
   element: HTMLDivElement,
   snapshot: ScrollSnapshot | undefined,
   layout?: ConversationViewportLayout | null,
 ): { pinned: boolean; anchor: ViewportAnchor | null } {
   const pinned = snapshot?.pinned ?? true;
-  element.scrollTop = pinned || !snapshot ? element.scrollHeight : snapshot.top;
+  if (pinned || !snapshot) scrollConversationToTail(element);
+  else element.scrollTop = snapshot.top;
   if (pinned) return { pinned, anchor: null };
   const anchor = snapshot?.anchor
     ? restoreViewportAnchor(element, snapshot.anchor, true, layout).anchor
@@ -217,7 +224,7 @@ export function applyConversationContentResize(
   | { mode: 'follow-tail' | 'ignore'; anchor: ViewportAnchor | null; didFindRow: false }
   | { mode: 'preserve-anchor'; anchor: ViewportAnchor; didFindRow: boolean } {
   if (isPinned) {
-    element.scrollTop = element.scrollHeight;
+    scrollConversationToTail(element);
     return { mode: 'follow-tail', anchor, didFindRow: false };
   }
   if (anchor === null) return { mode: 'ignore', anchor, didFindRow: false };

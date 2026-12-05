@@ -78,7 +78,6 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   // The prompt a jump is scrolling to, until its virtual row reaches the viewport.
   const jumpTargetRef = useRef<string | null>(null);
   const anchorsRef = useRef(anchors);
-  const updateActiveRef = useRef<() => void>(() => undefined);
   const {
     closePreview,
     hidePreviewSoon,
@@ -92,18 +91,9 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   } = useTimelinePreview(anchors);
 
   useEffect(() => {
-    measureRefreshRef.current = () => {
-      updateActiveRef.current();
-    };
-    return () => {
-      measureRefreshRef.current = () => undefined;
-    };
-  }, [measureRefreshRef]);
-
-  useEffect(() => {
     anchorsRef.current = anchors;
-    updateActiveRef.current();
-  }, [anchors]);
+    measureRefreshRef.current();
+  }, [anchors, measureRefreshRef]);
 
   // One scroll binding for the life of the rail. Anchor arrays and the virtual
   // layout arrive through refs, so a history prepend never tears down listeners
@@ -139,37 +129,36 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         setActiveId((current) => (current === nextActiveId ? current : nextActiveId));
       }
     };
-    updateActiveRef.current = update;
-    const onScroll = () => {
+    const schedule = () => {
       if (frame) return;
       frame = requestAnimationFrame(update);
     };
+    measureRefreshRef.current = schedule;
     const onUserScroll = () => {
       jumpTargetRef.current = null;
     };
-    root.addEventListener('scroll', onScroll, { passive: true });
+    root.addEventListener('scroll', schedule, { passive: true });
     root.addEventListener('wheel', onUserScroll, { passive: true });
     root.addEventListener('pointerdown', onUserScroll);
     update();
     return () => {
-      updateActiveRef.current = () => undefined;
-      root.removeEventListener('scroll', onScroll);
+      measureRefreshRef.current = () => undefined;
+      root.removeEventListener('scroll', schedule);
       root.removeEventListener('wheel', onUserScroll);
       root.removeEventListener('pointerdown', onUserScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [scrollRef, viewportLayoutRef]);
+  }, [measureRefreshRef, scrollRef, viewportLayoutRef]);
 
   // Keep the "you are here" tick inside the rail's own scroller, except while
   // the pointer is inside the rail or its preview card is open: auto-revealing
   // then would move ticks out from under the cursor and scroll the hovered
   // tick — and its card — away. Once both close, the current prompt reveals.
-  const isPreviewHeld = isPreviewOpen;
   useEffect(() => {
-    if (!activeId || isRailHovered || isPreviewHeld) return;
+    if (!activeId || isRailHovered || isPreviewOpen) return;
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     revealTick(railRef.current, activeId, prefersReducedMotion ? 'auto' : 'smooth');
-  }, [activeId, anchors, isRailHovered, isPreviewHeld]);
+  }, [activeId, anchors, isRailHovered, isPreviewOpen]);
 
   const previewTick = previewTarget?.tick ?? null;
   const previewAnchorRef = useMemo(() => ({ current: previewTick }), [previewTick]);
