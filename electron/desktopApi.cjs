@@ -16,6 +16,7 @@ function createDesktopApi({ invoke, on }) {
     attachmentMetadata: (path) => invoke('attachment-metadata', { path }),
     commitAttachments: (paths) => invoke('commit-attachments', { paths }),
     releaseAttachments: (paths) => invoke('release-attachments', { paths }),
+    restoreAttachments: (paths) => invoke('restore-attachments', { paths }),
     reconcileDraftAttachments: (retainedPaths) =>
       invoke('reconcile-draft-attachments', { retainedPaths }),
     copyImage: (url) => invoke('copy-image', { url }),

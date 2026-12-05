@@ -353,6 +353,41 @@ async function commitAttachments(storeDir, targets, owner = 'unknown') {
   });
 }
 
+async function restoreAttachments(storeDir, targets, owner = 'unknown') {
+  const counts = pathCounts(storeDir, targets);
+  if (counts.size === 0) return;
+  return trackLiveSave(storeDir, owner, async (ownerState) => {
+    const objects = await ensureStoreDirs(storeDir);
+    await withStoreLock(storeDir, async () => {
+      if (ownerState.retired) throw new Error('Attachment owner is no longer active');
+      for (const name of counts.keys()) {
+        const stats = await fsp.stat(path.join(objects, name));
+        if (!stats.isFile()) throw new Error('Attachment object is not a regular file');
+      }
+      const manifest = await readManifest(storeDir);
+      for (const [name, count] of counts) {
+        const entry = manifest.objects[name];
+        const pins = entry?.pins ?? (entry?.state === 'sent' ? 1 : 0);
+        if (!entry || pins < count) {
+          throw new Error('Attachment object is not pinned to a queued prompt');
+        }
+      }
+      const now = Date.now();
+      for (const [name, count] of counts) {
+        const entry = manifest.objects[name];
+        entry.pins = (entry.pins ?? (entry.state === 'sent' ? 1 : 0)) - count;
+        entry.refs += count;
+        entry.state = entry.pins > 0 ? 'sent' : 'draft';
+        entry.lastReferencedAt = now;
+      }
+      await writeManifest(storeDir, manifest);
+      for (const [name, count] of counts) {
+        for (let index = 0; index < count; index += 1) addLiveRef(storeDir, name, owner);
+      }
+    });
+  });
+}
+
 async function releaseAttachments(storeDir, targets) {
   const counts = pathCounts(storeDir, targets);
   if (counts.size === 0) return;
@@ -491,6 +526,7 @@ module.exports = {
   objectNameForPath,
   reconcileDraftAttachments,
   releaseAttachments,
+  restoreAttachments,
   releaseAttachmentOwner,
   save,
   saveFile,

@@ -31,7 +31,7 @@ export function GeneratedImageCard({
   const prompt = toolArgString(event.toolArgs, 'prompt') ?? '';
   const text = output?.trim() ?? '';
   const src = running ? null : imageSrc(text);
-  const thumbSrc = src === null ? null : imageThumbSrc(text, 512);
+  const thumbSrc = src === null ? null : imageThumbSrc(text, 768);
   let displaySrc: string | null = null;
   if (src !== null) {
     displaySrc = thumbSrc === null || thumbSrc === failedThumbSrc ? src : thumbSrc;

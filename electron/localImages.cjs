@@ -54,7 +54,7 @@ function imageExtensionForMime(mime) {
 function localImageRequestWidth(requestUrl) {
   const url = new URL(requestUrl);
   const width = Number(url.searchParams.get('w'));
-  return width === 128 || width === 512 ? width : null;
+  return width === 128 || width === 512 || width === 768 ? width : null;
 }
 
 /**

@@ -47,6 +47,9 @@ function installDom(
       discardAttachment: async (path: string) => {
         discarded.push(path);
       },
+      discardImage: async (path: string) => {
+        discarded.push(path);
+      },
     },
   };
   const globals = {
@@ -89,7 +92,7 @@ function mountDraftHarness(
     textContent: '',
   };
   // React's DOM type expects a real element; this harness supplies the minimal node protocol.
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the harness implements only the DOM node protocol React uses
   const root = createRoot(container as unknown as HTMLElement);
   let draft!: ReturnType<typeof useComposerDraft>;
   let state = baseState;
@@ -155,6 +158,41 @@ test('a paste that settles after a chat switch lands in its originating chat onl
   assert.equal(harness.state().composerDrafts['chat:a']?.pastedFiles[0]?.path, '/objects/note.txt');
   assert.equal(harness.state().composerDrafts['chat:b'], undefined);
   assert.deepEqual(discarded, []);
+});
+
+test('durable paths restored for a queued edit become owned and discardable attachments', async (t) => {
+  const discarded: string[] = [];
+  const document = installDom(t, async () => '/objects/unused.txt', discarded);
+  const harness = mountDraftHarness(t, 'chat:a', chatState(), document);
+  await harness.render('chat:a');
+  const image = `/home/u/chat-attachments/objects/${'a'.repeat(64)}.png`;
+  const file = `/home/u/chat-attachments/objects/${'b'.repeat(64)}.pdf`;
+
+  await act(async () => {
+    harness.draft().replaceAttachedPaths(['/workspace/notes.txt', file, image]);
+  });
+
+  const draft = harness.state().composerDrafts['chat:a'];
+  assert.deepEqual(
+    draft?.attachedFiles.map((item) => item.path),
+    ['/workspace/notes.txt'],
+  );
+  assert.deepEqual(
+    draft?.pastedFiles.map((item) => [item.path, item.name]),
+    [[file, '']],
+  );
+  assert.deepEqual(
+    draft?.images.map((item) => item.path),
+    [image],
+  );
+
+  await act(async () => {
+    harness.draft().imageAttachments.remove(draft?.images[0]?.id ?? '');
+  });
+  await act(async () => {
+    harness.draft().fileAttachments.remove(draft?.pastedFiles[0]?.id ?? '');
+  });
+  assert.deepEqual(discarded, [image, file]);
 });
 
 test('a paste settling during submit is synchronously visible without becoming a user edit', async (t) => {
