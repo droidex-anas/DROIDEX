@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 import { INLINE_CARD_DURATION_S, INLINE_CARD_EASE } from '../../components/inlineCardMotion';
@@ -13,6 +13,7 @@ import { prBacklogId } from './lib/prBacklog';
 import {
   applyQuickFilter,
   INITIAL_PR_BOARD_STATE,
+  resolvePrRepoScope,
   resolveQueuePosition,
   sortBoardPullRequests,
   type PrBoardState,
@@ -104,28 +105,46 @@ export function PullRequestsView() {
   );
   const setup = useGithubSetup(inbox.listingCwds.length > 0, 'pr-inbox');
   const canList = inbox.listingCwds.length > 0 && setup.isReady;
-  const list = usePullRequestList(inbox.listingCwds, canList);
+  const repoScope = resolvePrRepoScope(boardState.repoScope, inbox.listingCwds);
+  useLayoutEffect(() => {
+    if (boardState.repoScope === repoScope) return;
+    setBoardState((current) => {
+      const resolvedScope = resolvePrRepoScope(current.repoScope, inbox.listingCwds);
+      return resolvedScope === current.repoScope
+        ? current
+        : { ...current, repoScope: resolvedScope };
+    });
+  }, [boardState.repoScope, inbox.listingCwds, repoScope]);
+  const listingCwds = useMemo(
+    () => (repoScope ? [repoScope] : inbox.listingCwds),
+    [inbox.listingCwds, repoScope],
+  );
+  const list = usePullRequestList(listingCwds, canList);
+  const effectiveBoardState = useMemo(
+    () => (repoScope === boardState.repoScope ? boardState : { ...boardState, repoScope }),
+    [boardState, repoScope],
+  );
   const backlogIds = useMemo(() => new Set(state.prBacklogIds), [state.prBacklogIds]);
 
   const orderedQueue = useMemo(() => {
-    const scoped = boardState.repoScope
+    const scoped = effectiveBoardState.repoScope
       ? list.prs.filter(
-          (pr) => comparablePath(pr.cwd) === comparablePath(boardState.repoScope ?? ''),
+          (pr) => comparablePath(pr.cwd) === comparablePath(effectiveBoardState.repoScope ?? ''),
         )
       : list.prs;
     return searchPullRequests(
       sortBoardPullRequests(
         applyQuickFilter(
-          filterPullRequests(scoped, boardState.tab, list.viewerLogin, backlogIds),
-          boardState.quickFilter,
+          filterPullRequests(scoped, effectiveBoardState.tab, list.viewerLogin, backlogIds),
+          effectiveBoardState.quickFilter,
           list.viewerLogin,
         ),
-        boardState.sort,
+        effectiveBoardState.sort,
         list.viewerLogin,
       ),
-      boardState.query,
+      effectiveBoardState.query,
     );
-  }, [backlogIds, boardState, list.prs, list.viewerLogin]);
+  }, [backlogIds, effectiveBoardState, list.prs, list.viewerLogin]);
 
   if (!canList) {
     return (
@@ -224,6 +243,7 @@ export function PullRequestsView() {
             <PrInbox
               prs={list.prs}
               viewerLogin={list.viewerLogin}
+              repositoryCwds={inbox.listingCwds}
               currentCwd={inbox.currentCwd}
               selectedCwd={inbox.boundCwd}
               selectedNumber={inbox.selectedNumber}
@@ -231,7 +251,7 @@ export function PullRequestsView() {
               error={list.error}
               repoErrors={list.repoErrors}
               backlogIds={backlogIds}
-              boardState={boardState}
+              boardState={effectiveBoardState}
               onBoardStateChange={setBoardState}
               scrollTopRef={scrollTopRef}
               onSelect={openPullRequest}

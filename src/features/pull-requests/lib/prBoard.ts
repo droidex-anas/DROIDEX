@@ -1,7 +1,9 @@
 import { comparablePath } from '../../../lib/pathComparison';
+import { workspaceName } from '../../../lib/workspaces';
 import { prKind } from '../../../lib/github';
 import { hasMergeConflicts } from './prMeta';
 import type { InboxPullRequest, PrInboxTab } from './prInbox';
+import type { InboxRepoError } from './prListState';
 import { prPriorityTier, sortInboxPullRequests } from './prPriority';
 
 export type PrQuickFilter =
@@ -53,6 +55,65 @@ export const PR_SORT_OPTIONS: { id: PrSortOrder; label: string }[] = [
   { id: 'updated', label: 'Recently updated' },
   { id: 'changes', label: 'Largest diff' },
 ];
+
+export interface RepoOption {
+  cwd: string;
+  repoName: string;
+  // Null means the repository was outside the current query, so no count is known.
+  count: number | null;
+}
+
+export function collectRepoOptions({
+  repositoryCwds,
+  queriedCwds,
+  prs,
+  repoErrors,
+}: {
+  repositoryCwds: readonly string[];
+  queriedCwds: readonly string[];
+  prs: readonly InboxPullRequest[];
+  repoErrors: readonly InboxRepoError[];
+}): RepoOption[] {
+  const queried = new Set(queriedCwds.map((cwd) => comparablePath(cwd)));
+  const map = new Map<string, RepoOption>();
+  for (const cwd of repositoryCwds) {
+    const key = comparablePath(cwd);
+    map.set(key, {
+      cwd,
+      repoName: workspaceName(cwd),
+      count: queried.has(key) ? 0 : null,
+    });
+  }
+  for (const pr of prs) {
+    const key = comparablePath(pr.cwd);
+    const existing = map.get(key);
+    if (existing) existing.count = (existing.count ?? 0) + 1;
+    else map.set(key, { cwd: pr.cwd, repoName: pr.repoName, count: 1 });
+  }
+  for (const item of repoErrors) {
+    const key = comparablePath(item.cwd);
+    const existing = map.get(key);
+    if (existing) {
+      existing.count = null;
+      continue;
+    }
+    map.set(key, {
+      cwd: item.cwd,
+      repoName: item.repoName,
+      count: null,
+    });
+  }
+  return [...map.values()];
+}
+
+export function resolvePrRepoScope(
+  repoScope: string | null,
+  repositoryCwds: readonly string[],
+): string | null {
+  if (!repoScope) return null;
+  const requested = comparablePath(repoScope);
+  return repositoryCwds.find((cwd) => comparablePath(cwd) === requested) ?? null;
+}
 
 export function applyQuickFilter(
   prs: InboxPullRequest[],

@@ -252,6 +252,8 @@ export interface PullRequestDiffResult {
 // that no PR exists; callers should keep any PR they already know about.
 export interface DetectPrResult {
   ok: boolean;
+  reason?: string;
+  message?: string;
   pr: PullRequest | null;
 }
 
