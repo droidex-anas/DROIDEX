@@ -208,6 +208,7 @@ const TilePane = memo(function TilePane({
       <ComposerHeight target={composerHost} className={underBrowser ? 'pointer-events-auto' : ''}>
         <PromptInput
           appSessionId={appSessionId}
+          draftTileId={tileId}
           rightInset={rightInset && !underBrowser}
           compact={underBrowser}
           centered={home !== null}

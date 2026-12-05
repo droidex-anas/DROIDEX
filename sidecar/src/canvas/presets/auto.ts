@@ -1,3 +1,4 @@
+import { AUTO_DESIGN_SYSTEM_ID, AUTO_DESIGN_SYSTEM_VERSION } from '../autoDesignSystemRef.js';
 import { buildDocument } from '../buildDocument.js';
 import type { DesignSystem } from '../designSystems.js';
 import { KIT_CATALOG_FILE } from '../kitCatalog.js';
@@ -66,8 +67,8 @@ const AUTO_NOTE =
 
 /** The resting kit: no style of its own, so the agent derives one per request. */
 export const AUTO_DESIGN_SYSTEM: DesignSystem = {
-  id: 'auto',
-  version: 1,
+  id: AUTO_DESIGN_SYSTEM_ID,
+  version: AUTO_DESIGN_SYSTEM_VERSION,
   name: 'Auto',
   cover: null,
   sections: buildDocument({

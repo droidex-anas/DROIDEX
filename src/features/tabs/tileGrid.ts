@@ -79,6 +79,13 @@ export function withTilePage(grid: TileGrid, tileId: string, page: TilePage): Ti
   return mapTiles(grid, (tile) => (tile.id === tileId ? { ...tile, page } : tile));
 }
 
+export function renameFocusedTile(grid: TileGrid, nextId: string): TileGrid {
+  return {
+    ...mapTiles(grid, (tile) => (tile.id === grid.focusedTileId ? { ...tile, id: nextId } : tile)),
+    focusedTileId: nextId,
+  };
+}
+
 export function focusTile(grid: TileGrid, tileId: string): TileGrid {
   if (tileId === grid.focusedTileId || columnIndexOf(grid, tileId) === -1) return grid;
   return { ...grid, focusedTileId: tileId };

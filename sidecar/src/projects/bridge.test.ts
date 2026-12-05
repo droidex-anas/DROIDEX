@@ -15,8 +15,9 @@ import type { Project } from './types.js';
 test('failed project commands emit bounded errors and only valid request identities', async () => {
   for (const message of ['', 'x'.repeat(8_193)]) {
     const events: ServerEvent[] = [];
-    const handle = createProjectCommandHandler(Promise.reject(new Error(message)), (event) =>
-      events.push(event),
+    const handle = createProjectCommandHandler(
+      () => Promise.reject(new Error(message)),
+      (event) => events.push(event),
     );
     assert.equal(
       await handle({
@@ -38,7 +39,10 @@ test('failed project commands emit bounded errors and only valid request identit
   }
 
   const events: ServerEvent[] = [];
-  const handle = createProjectCommandHandler(new Promise(() => {}), (event) => events.push(event));
+  const handle = createProjectCommandHandler(
+    () => new Promise(() => {}),
+    (event) => events.push(event),
+  );
   for (const requestId of [undefined, '', 'x'.repeat(201)]) {
     assert.equal(await handle({ type: 'project.pause', requestId }), true);
     assert.deepEqual(events.pop(), {
@@ -84,8 +88,9 @@ test('Resume succeeds after Stop fills the inbox and leaves unread threads disco
   for (let index = 0; index < LEDGER_LIMITS.inbox; index += 1)
     assert.equal(await h.projects.send('main', 'worker', `Task ${index}`), 'queued');
   const replies: ServerEvent[] = [];
-  const handle = createProjectCommandHandler(Promise.resolve(h.projects), (event) =>
-    replies.push(event),
+  const handle = createProjectCommandHandler(
+    () => Promise.resolve(h.projects),
+    (event) => replies.push(event),
   );
   await handle({ type: 'project.pause', requestId: 'resume', projectId: saved.id, paused: false });
   assert.deepEqual(replies, [
@@ -121,8 +126,9 @@ test('Resume bounds its recovery reminder for 70 unread threads with maximal tit
   const h = await harness(t, [saved], false);
   h.sessions.set('main', summary('main'));
   const replies: ServerEvent[] = [];
-  const handle = createProjectCommandHandler(Promise.resolve(h.projects), (event) =>
-    replies.push(event),
+  const handle = createProjectCommandHandler(
+    () => Promise.resolve(h.projects),
+    (event) => replies.push(event),
   );
   await handle({ type: 'project.pause', requestId: 'resume', projectId: saved.id, paused: false });
   assert.deepEqual(replies, [
@@ -170,8 +176,9 @@ test('Resume after a held restart continues interrupted threads once, honoring q
   );
 
   const replies: ServerEvent[] = [];
-  const handle = createProjectCommandHandler(Promise.resolve(restored.projects), (event) =>
-    replies.push(event),
+  const handle = createProjectCommandHandler(
+    () => Promise.resolve(restored.projects),
+    (event) => replies.push(event),
   );
   await handle({ type: 'project.pause', requestId: 'resume', projectId: id, paused: false });
   await drain();

@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { remoteUsageSnapshot } from '../../../packages/remote/src/usage.js';
+import { sameBridgeToken } from '../bridgeToken.js';
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
 
@@ -15,7 +16,7 @@ export function serveProfileUsage(
     response.writeHead(405).end('method not allowed');
     return true;
   }
-  if (request.headers.authorization !== `Bearer ${token}`) {
+  if (!sameBridgeToken(request.headers.authorization, `Bearer ${token}`)) {
     response.writeHead(401).end('unauthorized');
     return true;
   }

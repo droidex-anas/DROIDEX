@@ -658,12 +658,20 @@ test('a stored split tab loads whole, without a chat an earlier tab shows', () =
     const [key, saved] = [...data.entries()][0];
     const stored = JSON.parse(saved) as {
       tabs: {
-        page: { grid: { columns: { tiles: { page: object }[] }[]; focusedTileId: string } };
+        page: {
+          grid: {
+            columns: { tiles: { id: string; page: object }[] }[];
+            focusedTileId: string;
+          };
+        };
       }[];
     };
+    const survivingTileId = stored.tabs[1].page.grid.columns[1].tiles[0].id;
     stored.tabs[1].page.grid.columns[0].tiles[0].page = { kind: 'chat', appSessionId: 'a' };
     data.set(key, JSON.stringify(stored));
-    assert.deepEqual(loadTabStrip().tabs[1].page, { kind: 'chat', appSessionId: 'c' });
+    const collapsed = loadTabStrip().tabs[1];
+    assert.deepEqual(collapsed.page, { kind: 'chat', appSessionId: 'c' });
+    assert.equal(collapsed.tileId, survivingTileId);
 
     stored.tabs[1].page.grid.focusedTileId = 'missing';
     data.set(key, JSON.stringify(stored));

@@ -87,7 +87,8 @@ export async function commitChildPromptAfterBaseline({
   waitForBaseline,
   currentTarget,
   currentComposerRevision,
-  canCommit = () => true,
+  canCommit,
+  pin,
   appendTranscript,
   resetComposer,
   sendCommand,
@@ -97,20 +98,26 @@ export async function commitChildPromptAfterBaseline({
   waitForBaseline: () => Promise<void>;
   currentTarget: () => VisibleSessionTarget;
   currentComposerRevision: () => number;
-  canCommit?: () => boolean;
+  canCommit: () => boolean;
+  // Pins owned prompt objects; false aborts the send.
+  pin: () => Promise<boolean>;
   appendTranscript: () => void;
   resetComposer: () => void;
   sendCommand: () => void;
 }): Promise<boolean> {
   await waitForBaseline();
-  const current = childRuntimeSubmitTarget(currentTarget());
-  if (
-    !canCommit() ||
-    current?.parentAppSessionId !== capturedTarget.parentAppSessionId ||
-    current.childSessionId !== capturedTarget.childSessionId ||
-    current.runtimeGeneration !== capturedTarget.runtimeGeneration
-  )
-    return false;
+  const capturedTargetIsCurrent = () => {
+    const current = childRuntimeSubmitTarget(currentTarget());
+    if (!current) return false;
+    return (
+      current.parentAppSessionId === capturedTarget.parentAppSessionId &&
+      current.childSessionId === capturedTarget.childSessionId &&
+      current.runtimeGeneration === capturedTarget.runtimeGeneration
+    );
+  };
+  if (!canCommit() || !capturedTargetIsCurrent()) return false;
+  if (!(await pin())) return false;
+  if (!canCommit() || !capturedTargetIsCurrent()) return false;
   appendTranscript();
   if (currentComposerRevision() === capturedComposerRevision) resetComposer();
   sendCommand();

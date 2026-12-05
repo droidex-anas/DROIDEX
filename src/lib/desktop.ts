@@ -212,6 +212,16 @@ export async function discardImage(path: string): Promise<void> {
   }
 }
 
+export async function discardAttachment(path: string): Promise<void> {
+  const api = desktopApi();
+  if (!api) return;
+  try {
+    await api.discardAttachment(path);
+  } catch {
+    /* already gone */
+  }
+}
+
 export async function notify(
   title: string,
   body: string,

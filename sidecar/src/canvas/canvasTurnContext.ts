@@ -9,10 +9,9 @@ import { randomUUID } from 'node:crypto';
 
 import { canvasError, EXPIRED_TURN, UNKNOWN_SCOPE } from './canvasError.js';
 import type { CanvasScopes } from './canvasScopes.js';
-import { AUTO_DESIGN_SYSTEM_REF } from './designSystems.js';
+import { AUTO_DESIGN_SYSTEM_REF } from './autoDesignSystemRef.js';
 import type { CanvasTurnContext } from '@droidex/protocol';
 import type { CanvasScope } from './canvasScopes.js';
-import { canvasTurnContextSchema } from './schema.js';
 
 /**
  * The Canvas leases one turn holds: its own, and one per steer the model took in
@@ -172,16 +171,4 @@ function pinnedDesignIds(context: CanvasTurnContext): string[] | 'canvas' {
     ...context.elements.map((element) => element.designId),
   ]);
   return designIds.size > 0 ? [...designIds] : 'canvas';
-}
-
-/**
- * The pinned references one send carries, checked where they cross into the
- * sidecar. Spec §8: only the first refinement message travels, never the
- * payload. A failed parse always carries at least one issue.
- */
-export function assertCanvasTurnContext(value: unknown): void {
-  const parsed = canvasTurnContextSchema.safeParse(value);
-  if (parsed.success) return;
-  const [issue] = parsed.error.issues;
-  throw canvasError('invalid_input', issue.message);
 }

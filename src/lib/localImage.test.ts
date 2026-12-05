@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   imageSrc,
+  imageThumbSrc,
   isImagePath,
   localImageFilePath,
   partitionImagePaths,
@@ -81,4 +82,18 @@ test('imageSrc passes remote and inline sources through and rewrites local paths
     'droidex-img://local/?p=%2F%2Fserver%2Fshare%2Frepo%2Fassets%2Fhero.png',
   );
   assert.equal(imageSrc('../outside.png', '/repo'), null);
+});
+
+test('imageThumbSrc carries width inside the droidex-img URL before any Remote rewrite', () => {
+  assert.equal(
+    imageThumbSrc('/tmp/a b.png', 128),
+    'droidex-img://local/?p=%2Ftmp%2Fa%20b.png&w=128',
+  );
+  assert.equal(
+    imageThumbSrc('droidex-img://local/?p=%2Ftmp%2Fa.png', 512),
+    'droidex-img://local/?p=%2Ftmp%2Fa.png&w=512',
+  );
+  assert.equal(imageThumbSrc('https://x.test/a.png', 128), 'https://x.test/a.png');
+  assert.equal(imageThumbSrc('/tmp/animated.gif', 512), null);
+  assert.equal(imageThumbSrc('droidex-img://local/?p=%2Ftmp%2Fanimated.gif', 128), null);
 });

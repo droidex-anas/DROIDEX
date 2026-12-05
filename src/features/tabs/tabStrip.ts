@@ -408,7 +408,7 @@ function gridWithoutChats(
  * `page` without the chats `isGone` names, or null when nothing is left. With
  * `keepsFocused`, the focused place is the live page, which its own owner clears.
  */
-export function pageWithoutChats(
+function pageWithoutChats(
   page: TabPage,
   isGone: (appSessionId: string) => boolean,
   keepsFocused: boolean,
@@ -421,7 +421,7 @@ export function pageWithoutChats(
 }
 
 // As pageWithoutChats, for an open tab, which keeps the tile it closes down to.
-function tabWithoutChats(
+export function tabWithoutChats(
   tab: Tab,
   isGone: (appSessionId: string) => boolean,
   keepsFocused: boolean,

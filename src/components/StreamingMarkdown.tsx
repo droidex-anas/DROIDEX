@@ -56,7 +56,7 @@ const FrozenMarkdownBlock = memo(function FrozenMarkdownBlock({
     [allowGeneratedContent, block.source, cutOffAppBlocks],
   );
   return (
-    <MarkdownTree specMode={specMode} fenceOptions={fenceOptions}>
+    <MarkdownTree specMode={specMode} fenceOptions={fenceOptions} cacheOutput>
       {block.source}
     </MarkdownTree>
   );

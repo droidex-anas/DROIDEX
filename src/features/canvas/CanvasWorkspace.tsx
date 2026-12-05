@@ -271,7 +271,7 @@ export function CanvasWorkspace({
         {/* Each state fades in over the last, so the board never cuts in. */}
         <div
           key={state.status}
-          className="flex min-h-0 flex-1 flex-col motion-safe:animate-fade-in"
+          className="flex min-h-0 flex-1 flex-col animate-fade-in motion-reduce:animate-none"
         >
           <CanvasBody
             state={state}

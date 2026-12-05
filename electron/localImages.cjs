@@ -50,6 +50,13 @@ function imageExtensionForMime(mime) {
   return null;
 }
 
+/** Bounded derivative widths the app will spend decode/cache work on. */
+function localImageRequestWidth(requestUrl) {
+  const url = new URL(requestUrl);
+  const width = Number(url.searchParams.get('w'));
+  return width === 128 || width === 512 || width === 768 ? width : null;
+}
+
 /**
  * Extracts the absolute file path from a `droidex-img://` URL, or throws when
  * the URL is not one we issued. `~` is expanded so markdown written by an agent
@@ -114,5 +121,6 @@ module.exports = {
   imageExtensionForMime,
   imageMimeForPath,
   localImageRequestPath,
+  localImageRequestWidth,
   readLocalImage,
 };

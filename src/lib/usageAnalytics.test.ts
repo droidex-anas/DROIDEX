@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   __resetUsageAnalyticsForTest,
@@ -39,9 +39,11 @@ function fakeRum() {
   let user: { id: string } | null = null;
   let stopped = false;
   let views = 0;
+  let inits = 0;
   return {
     api: {
       init: (value: Record<string, unknown>) => {
+        inits += 1;
         config = value;
       },
       setUser: (value: { id: string }) => {
@@ -59,16 +61,106 @@ function fakeRum() {
     },
     stopped: () => stopped,
     views: () => views,
+    inits: () => inits,
     actions,
     config: () => config,
     user: () => user,
   };
 }
 
-test('a packaged launch identifies the installation and reports app_opened', async () => {
+function installControlledSchedule() {
+  let nextHandle = 1;
+  const frames = new Map<number, () => void>();
+  const idleCallbacks = new Map<number, (deadline: IdleDeadline) => void>();
+  const cancellations: string[] = [];
+  const originals = new Map<string, { present: boolean; value: unknown }>();
+  const replace = (name: string, value: unknown) => {
+    originals.set(name, {
+      present: Object.prototype.hasOwnProperty.call(globalThis, name),
+      value: Reflect.get(globalThis, name),
+    });
+    Reflect.set(globalThis, name, value);
+  };
+
+  replace('requestAnimationFrame', (callback: () => void) => {
+    const handle = nextHandle++;
+    frames.set(handle, callback);
+    return handle;
+  });
+  replace('cancelAnimationFrame', (handle: number) => {
+    frames.delete(handle);
+    cancellations.push(`frame:${handle}`);
+  });
+  replace('requestIdleCallback', (callback: (deadline: IdleDeadline) => void) => {
+    const handle = nextHandle++;
+    idleCallbacks.set(handle, callback);
+    return handle;
+  });
+  replace('cancelIdleCallback', (handle: number) => {
+    idleCallbacks.delete(handle);
+    cancellations.push(`idle:${handle}`);
+  });
+
+  return {
+    cancellations,
+    pendingFrames: () => frames.size,
+    pendingIdleCallbacks: () => idleCallbacks.size,
+    runFrame() {
+      const first = [...frames.entries()][0];
+      assert.ok(first, 'expected a scheduled animation frame');
+      frames.delete(first[0]);
+      first[1]();
+    },
+    runIdle() {
+      const first = [...idleCallbacks.entries()][0];
+      assert.ok(first, 'expected a scheduled idle callback');
+      idleCallbacks.delete(first[0]);
+      first[1]({ didTimeout: false, timeRemaining: () => 20 });
+    },
+    restore() {
+      for (const [name, original] of originals) {
+        if (original.present) Reflect.set(globalThis, name, original.value);
+        else Reflect.deleteProperty(globalThis, name);
+      }
+    },
+  };
+}
+
+async function flushMicrotasks() {
+  for (let index = 0; index < 4; index += 1) await Promise.resolve();
+}
+
+let schedule: ReturnType<typeof installControlledSchedule>;
+let hadWindow = false;
+let originalWindow: unknown;
+
+beforeEach(() => {
+  hadWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window');
+  originalWindow = Reflect.get(globalThis, 'window');
+  schedule = installControlledSchedule();
   __resetUsageAnalyticsForTest();
+});
+
+afterEach(() => {
+  __resetUsageAnalyticsForTest();
+  schedule.restore();
+  if (hadWindow) Reflect.set(globalThis, 'window', originalWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+});
+
+async function startAfterIdle(
+  deps: Parameters<typeof startUsageAnalytics>[0],
+): Promise<ReturnType<typeof startUsageAnalytics>> {
+  const outcome = startUsageAnalytics(deps);
+  await flushMicrotasks();
+  schedule.runFrame();
+  schedule.runIdle();
+  return outcome;
+}
+
+test('a packaged launch identifies the installation and reports app_opened', async () => {
   const rum = fakeRum();
-  const outcome = await startUsageAnalytics({
+  const outcome = await startAfterIdle({
     bootstrap: async () => ENABLED,
     loadRum: async () => rum.api,
   });
@@ -82,8 +174,30 @@ test('a packaged launch identifies the installation and reports app_opened', asy
   assert.deepEqual(rum.actions[0].context, CONTEXT);
 });
 
+test('the Datadog SDK import waits for the post-paint idle turn', async () => {
+  const rum = fakeRum();
+  let loads = 0;
+  const launch = startUsageAnalytics({
+    bootstrap: async () => ENABLED,
+    loadRum: async () => {
+      loads += 1;
+      return rum.api;
+    },
+  });
+
+  await flushMicrotasks();
+  assert.equal(loads, 0);
+  assert.equal(schedule.pendingFrames(), 1);
+  schedule.runFrame();
+  assert.equal(loads, 0);
+  assert.equal(schedule.pendingIdleCallbacks(), 1);
+  schedule.runIdle();
+
+  assert.equal(await launch, 'started');
+  assert.equal(loads, 1);
+});
+
 test('a disabled build loads no SDK and sends nothing', async () => {
-  __resetUsageAnalyticsForTest();
   let loaded = false;
   const outcome = await startUsageAnalytics({
     bootstrap: async () => ({ enabled: false }),
@@ -97,10 +211,9 @@ test('a disabled build loads no SDK and sends nothing', async () => {
 });
 
 test('install_first_launch is reported once and then acknowledged', async () => {
-  __resetUsageAnalyticsForTest();
   const rum = fakeRum();
   let acknowledged = 0;
-  await startUsageAnalytics({
+  await startAfterIdle({
     bootstrap: async () => ({ ...ENABLED, firstLaunch: true }),
     reportFirstLaunch: async () => {
       acknowledged += 1;
@@ -119,7 +232,7 @@ test('install_first_launch is reported once and then acknowledged', async () => 
   // A relaunch of the same installation no longer sets firstLaunch.
   __resetUsageAnalyticsForTest();
   const relaunch = fakeRum();
-  await startUsageAnalytics({
+  await startAfterIdle({
     bootstrap: async () => ENABLED,
     reportFirstLaunch: async () => {
       acknowledged += 1;
@@ -135,9 +248,8 @@ test('install_first_launch is reported once and then acknowledged', async () => 
 });
 
 test('no personal or user-generated data reaches an event payload', async () => {
-  __resetUsageAnalyticsForTest();
   const rum = fakeRum();
-  await startUsageAnalytics({
+  await startAfterIdle({
     bootstrap: async () => ({ ...ENABLED, firstLaunch: true }),
     reportFirstLaunch: async () => ({ recorded: true }),
     loadRum: async () => rum.api,
@@ -217,8 +329,7 @@ test('an incomplete bootstrap payload is treated as disabled', () => {
 });
 
 test('a failing SDK load never propagates', async () => {
-  __resetUsageAnalyticsForTest();
-  const outcome = await startUsageAnalytics({
+  const outcome = await startAfterIdle({
     bootstrap: async () => ENABLED,
     loadRum: async () => {
       throw new Error('network is unavailable');
@@ -227,29 +338,120 @@ test('a failing SDK load never propagates', async () => {
   assert.equal(outcome, 'failed');
 });
 
-test('opting out stops a running client for the rest of the launch', async () => {
-  __resetUsageAnalyticsForTest();
+test('opting out stops a running client immediately', async () => {
   const rum = fakeRum();
-  await startUsageAnalytics({ bootstrap: async () => ENABLED, loadRum: async () => rum.api });
+  await startAfterIdle({ bootstrap: async () => ENABLED, loadRum: async () => rum.api });
   Reflect.set(globalThis, 'window', {
     droidex: { setUsageAnalytics: async () => ({ enabled: false }) },
   });
-  try {
-    await setUsageAnalyticsPreference(false);
-  } finally {
-    Reflect.deleteProperty(globalThis, 'window');
-  }
+  await setUsageAnalyticsPreference(false);
   assert.equal(rum.stopped(), true);
   assert.equal(sanitizeRumEvent({ type: 'action', context: {} }), false);
-  __resetUsageAnalyticsForTest();
+});
+
+test('opting out before the idle turn cancels the SDK load', async () => {
+  const rum = fakeRum();
+  let loads = 0;
+  Reflect.set(globalThis, 'window', {
+    droidex: { setUsageAnalytics: async () => ({ enabled: false }) },
+  });
+  const deps = {
+    bootstrap: async () => ENABLED,
+    loadRum: async () => {
+      loads += 1;
+      return rum.api;
+    },
+  };
+  const launch = startUsageAnalytics(deps);
+  await flushMicrotasks();
+  assert.equal(schedule.pendingFrames(), 1);
+
+  await setUsageAnalyticsPreference(false, deps);
+  assert.equal(schedule.cancellations.length, 1);
+  assert.equal(schedule.pendingFrames(), 0);
+  assert.equal(await launch, 'disabled');
+  assert.equal(loads, 0);
+  assert.equal(rum.views(), 0);
+});
+
+test('opting back in after a canceled start initializes cleanly', async () => {
+  const rum = fakeRum();
+  let loads = 0;
+  Reflect.set(globalThis, 'window', {
+    droidex: {
+      setUsageAnalytics: async (enabled: boolean) => ({ enabled }),
+    },
+  });
+  const deps = {
+    bootstrap: async () => ENABLED,
+    loadRum: async () => {
+      loads += 1;
+      return rum.api;
+    },
+  };
+  const firstLaunch = startUsageAnalytics(deps);
+  await flushMicrotasks();
+  await setUsageAnalyticsPreference(false, deps);
+  assert.equal(await firstLaunch, 'disabled');
+  assert.equal(loads, 0);
+
+  await setUsageAnalyticsPreference(true, deps);
+  const restarted = startUsageAnalytics(deps);
+  await flushMicrotasks();
+  assert.equal(schedule.pendingFrames(), 1);
+  schedule.runFrame();
+  schedule.runIdle();
+
+  assert.equal(await restarted, 'started');
+  assert.equal(loads, 1);
+  assert.equal(rum.inits(), 1);
+  assert.equal(rum.views(), 1);
+  assert.deepEqual(rum.user(), { id: ENABLED.installationId });
+});
+
+test('toggling analytics off and back on does not count the same app open twice', async () => {
+  const rum = fakeRum();
+  Reflect.set(globalThis, 'window', {
+    droidex: {
+      setUsageAnalytics: async (enabled: boolean) => ({ enabled }),
+    },
+  });
+  const deps = {
+    bootstrap: async () => ({ ...ENABLED, firstLaunch: true }),
+    reportFirstLaunch: async () => ({ recorded: true }),
+    loadRum: async () => rum.api,
+  };
+  await startAfterIdle(deps);
+  assert.deepEqual(
+    rum.actions.map((action) => action.name),
+    ['app_opened', 'install_first_launch'],
+  );
+
+  await setUsageAnalyticsPreference(false, deps);
+  await setUsageAnalyticsPreference(true, deps);
+  const restarted = startUsageAnalytics(deps);
+  await flushMicrotasks();
+  assert.equal(schedule.pendingFrames(), 1);
+  schedule.runFrame();
+  schedule.runIdle();
+
+  assert.equal(await restarted, 'started');
+  assert.deepEqual(
+    rum.actions.map((action) => action.name),
+    ['app_opened', 'install_first_launch'],
+  );
+  assert.equal(rum.inits(), 1);
 });
 
 test('opting out while the SDK is loading never starts a view', async () => {
-  __resetUsageAnalyticsForTest();
   const rum = fakeRum();
   let finishLoading = (): void => undefined;
   const loading = new Promise<void>((resolve) => {
     finishLoading = resolve;
+  });
+  let markLoadingStarted = (): void => undefined;
+  const loadingStarted = new Promise<void>((resolve) => {
+    markLoadingStarted = resolve;
   });
   // The round trip that stores the preference is slower than the SDK load, so
   // the opt-out has to count from the click, not from the bridge's answer.
@@ -262,25 +464,142 @@ test('opting out while the SDK is loading never starts a view', async () => {
         }),
     },
   });
-  try {
-    const launch = startUsageAnalytics({
-      bootstrap: async () => ENABLED,
-      loadRum: async () => {
-        await loading;
-        return rum.api;
-      },
-    });
-    const optOut = setUsageAnalyticsPreference(false);
-    finishLoading();
-    assert.equal(await launch, 'disabled');
-    answerOptOut();
-    await optOut;
-  } finally {
-    Reflect.deleteProperty(globalThis, 'window');
-  }
+  const launch = startUsageAnalytics({
+    bootstrap: async () => ENABLED,
+    loadRum: async () => {
+      markLoadingStarted();
+      await loading;
+      return rum.api;
+    },
+  });
+  await flushMicrotasks();
+  schedule.runFrame();
+  schedule.runIdle();
+  await loadingStarted;
+
+  const optOut = setUsageAnalyticsPreference(false);
+  finishLoading();
+  assert.equal(await launch, 'disabled');
+  answerOptOut();
+  await optOut;
+
   // A view event cannot be discarded by beforeSend, so none may be created.
   assert.equal(rum.views(), 0);
   assert.deepEqual(rum.config(), {});
   assert.deepEqual(rum.actions, []);
-  __resetUsageAnalyticsForTest();
+});
+
+test('a failed first-launch acknowledgement retries without duplicating the event', async () => {
+  const rum = fakeRum();
+  let acknowledgements = 0;
+  const deps = {
+    bootstrap: async () => ({ ...ENABLED, firstLaunch: true }),
+    reportFirstLaunch: async () => {
+      acknowledgements += 1;
+      if (acknowledgements === 1) throw new Error('bridge write failed');
+      return { recorded: true };
+    },
+    loadRum: async () => rum.api,
+  };
+
+  assert.equal(await startAfterIdle(deps), 'failed');
+  assert.equal(await startAfterIdle(deps), 'started');
+  assert.equal(acknowledgements, 2);
+  assert.deepEqual(
+    rum.actions.map((action) => action.name),
+    ['app_opened', 'install_first_launch'],
+  );
+});
+
+test('opting back in with a new installation reports its first launch', async () => {
+  const rum = fakeRum();
+  let installationId = ENABLED.installationId;
+  let acknowledgements = 0;
+  Reflect.set(globalThis, 'window', {
+    droidex: { setUsageAnalytics: async (enabled: boolean) => ({ enabled }) },
+  });
+  const deps = {
+    bootstrap: async () => ({ ...ENABLED, installationId, firstLaunch: true }),
+    reportFirstLaunch: async () => {
+      acknowledgements += 1;
+      return { recorded: true };
+    },
+    loadRum: async () => rum.api,
+  };
+
+  assert.equal(await startAfterIdle(deps), 'started');
+  await setUsageAnalyticsPreference(false, deps);
+  installationId = '00000000-0000-4000-8000-000000000002';
+  await setUsageAnalyticsPreference(true, deps);
+  const restarted = startUsageAnalytics(deps);
+  await flushMicrotasks();
+  schedule.runFrame();
+  schedule.runIdle();
+  assert.equal(await restarted, 'started');
+
+  assert.equal(acknowledgements, 2);
+  assert.deepEqual(
+    rum.actions.map((action) => action.name),
+    ['app_opened', 'install_first_launch', 'install_first_launch'],
+  );
+  assert.deepEqual(rum.user(), { id: installationId });
+});
+
+test('a stale first-launch startup cannot overwrite the current consent generation', async () => {
+  const rum = fakeRum();
+  let finishFirstAck = (): void => undefined;
+  const firstAck = new Promise<void>((resolve) => {
+    finishFirstAck = resolve;
+  });
+  Reflect.set(globalThis, 'window', {
+    droidex: { setUsageAnalytics: async (enabled: boolean) => ({ enabled }) },
+  });
+  const firstDeps = {
+    bootstrap: async () => ({ ...ENABLED, firstLaunch: true }),
+    reportFirstLaunch: () => firstAck,
+    loadRum: async () => rum.api,
+  };
+  const secondDeps = {
+    bootstrap: async () => ENABLED,
+    loadRum: async () => rum.api,
+  };
+
+  const first = startUsageAnalytics(firstDeps);
+  await flushMicrotasks();
+  schedule.runFrame();
+  schedule.runIdle();
+  await flushMicrotasks();
+  await setUsageAnalyticsPreference(false, firstDeps);
+  await setUsageAnalyticsPreference(true, secondDeps);
+  const second = startUsageAnalytics(secondDeps);
+  await flushMicrotasks();
+  schedule.runFrame();
+  schedule.runIdle();
+  assert.equal(await second, 'started');
+
+  finishFirstAck();
+  assert.equal(await first, 'disabled');
+  assert.equal(await startUsageAnalytics(secondDeps), 'disabled');
+  assert.equal(rum.views(), 2);
+});
+
+test('an unrecorded first-launch acknowledgement retries without duplicating the event', async () => {
+  const rum = fakeRum();
+  let acknowledgements = 0;
+  const deps = {
+    bootstrap: async () => ({ ...ENABLED, firstLaunch: true }),
+    reportFirstLaunch: async () => {
+      acknowledgements += 1;
+      return { recorded: acknowledgements !== 1 };
+    },
+    loadRum: async () => rum.api,
+  };
+
+  assert.equal(await startAfterIdle(deps), 'failed');
+  assert.equal(await startAfterIdle(deps), 'started');
+  assert.equal(acknowledgements, 2);
+  assert.deepEqual(
+    rum.actions.map((action) => action.name),
+    ['app_opened', 'install_first_launch'],
+  );
 });

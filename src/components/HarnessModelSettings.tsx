@@ -83,14 +83,13 @@ function HarnessModelRow({
   const label = PROVIDER_LABELS[provider];
   const catalog = providerModelCatalog(provider, droidModels, statuses);
   const harnessDefault = providerDefaultModel(provider, catalog, statuses);
-  const modelId = providerModelSelection(provider, saved.modelId, catalog);
+  const status = statuses.find((entry) => entry.provider === provider);
+  const modelId = providerModelSelection(provider, saved.modelId, catalog, statuses);
   const model = modelId ? catalog.find((entry) => entry.id === modelId) : harnessDefault;
   const efforts = model?.supportedReasoningEfforts ?? [];
   const reasoning = efforts.length > 0 ? draftEffortFor(model, saved.reasoning) : undefined;
 
-  const unavailable = providerUnavailableReason(
-    statuses.find((entry) => entry.provider === provider),
-  );
+  const unavailable = providerUnavailableReason(status);
 
   const modelOptions = [
     {

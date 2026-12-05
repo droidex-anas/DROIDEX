@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, useRef, useState } from 'react';
 import { Popover } from '../ui/Popover';
 import { Row, RowCaret } from '../ui/Row';
 import { LazyBoundary } from '../ui/LazyBoundary';
@@ -62,23 +62,22 @@ export function WorktreeMenu({
         width={288}
       >
         <LazyBoundary
-          fallback={<div className="p-3 text-label text-muted">Worktrees unavailable</div>}
+          error={<div className="p-3 text-label text-muted">Worktrees unavailable</div>}
+          loading={<div className="h-40" />}
         >
-          <Suspense fallback={<div className="h-40" />}>
-            <LazyBody
-              cwd={cwd}
-              env={env}
-              worktrees={worktrees}
-              branches={branches}
-              onChanged={onChanged}
-              busy={busy}
-              run={run}
-              close={close}
-              closeFromAction={closeFromAction}
-              removing={removing}
-              setRemoving={setRemoving}
-            />
-          </Suspense>
+          <LazyBody
+            cwd={cwd}
+            env={env}
+            worktrees={worktrees}
+            branches={branches}
+            onChanged={onChanged}
+            busy={busy}
+            run={run}
+            close={close}
+            closeFromAction={closeFromAction}
+            removing={removing}
+            setRemoving={setRemoving}
+          />
         </LazyBoundary>
       </Popover>
     </>

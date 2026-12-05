@@ -14,7 +14,7 @@ import {
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export interface UsageWorkerClientOptions {
-  worker?: Worker;
+  workerFactory?: () => Worker;
   workerData?: UsageWorkerData;
   workerUrl?: URL;
   timeoutMs?: number;
@@ -22,7 +22,8 @@ export interface UsageWorkerClientOptions {
 }
 
 export class UsageWorkerClient {
-  private readonly worker: Worker;
+  private worker: Worker | null = null;
+  private readonly createWorker: () => Worker;
   private readonly timeoutMs: number;
   private readonly onError: (error: Error) => void;
   private readonly active = new Set<{ fail(error: Error): void }>();
@@ -37,14 +38,9 @@ export class UsageWorkerClient {
       throw new Error('Usage worker timeout must be a positive integer.');
     }
     const workerOptions: WorkerOptions = { workerData: options.workerData, execArgv: [] };
-    this.worker =
-      options.worker ?? new Worker(options.workerUrl ?? defaultWorkerUrl(), workerOptions);
-    this.worker.on('error', (error) => {
-      this.fail(error);
-    });
-    this.worker.on('exit', (code) => {
-      if (!this.closed) this.fail(new Error(`Usage worker exited with code ${String(code)}.`));
-    });
+    this.createWorker =
+      options.workerFactory ??
+      (() => new Worker(options.workerUrl ?? defaultWorkerUrl(), workerOptions));
   }
 
   async snapshot(): Promise<UsageWorkerSnapshot> {
@@ -62,12 +58,21 @@ export class UsageWorkerClient {
     });
   }
 
+  get hasFailed(): boolean {
+    return this.failure !== null;
+  }
+
   close(): Promise<void> {
     this.closing ??= this.performClose();
     return this.closing;
   }
 
   private async performClose(): Promise<void> {
+    const worker = this.worker;
+    if (!worker) {
+      this.closed = true;
+      return;
+    }
     let closeError: Error | undefined;
     if (!this.failure) {
       try {
@@ -80,8 +85,23 @@ export class UsageWorkerClient {
     const terminal = this.failure ?? new Error('Usage worker is closed.');
     for (const call of this.active) call.fail(terminal);
     this.active.clear();
-    await this.worker.terminate();
+    await worker.terminate();
     if (closeError) throw closeError;
+  }
+
+  private ensureWorker(): Worker {
+    if (this.worker) return this.worker;
+    const worker = this.createWorker();
+    worker.on('error', (error) => {
+      if (this.worker === worker) this.fail(error);
+    });
+    worker.on('exit', (code) => {
+      if (!this.closed && this.worker === worker) {
+        this.fail(new Error(`Usage worker exited with code ${String(code)}.`));
+      }
+    });
+    this.worker = worker;
+    return worker;
   }
 
   private call<T extends UsageWorkerValue>(request: UsageWorkerRequest): Promise<T> {
@@ -96,7 +116,7 @@ export class UsageWorkerClient {
     this.active.add(call);
     const envelope: UsageWorkerEnvelope = { request, replyPort: channel.port2 };
     try {
-      this.worker.postMessage(envelope, [channel.port2]);
+      this.ensureWorker().postMessage(envelope, [channel.port2]);
     } catch (error) {
       const failure = asError(error);
       call.fail(failure);
