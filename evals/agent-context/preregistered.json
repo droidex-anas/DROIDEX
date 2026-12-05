@@ -1,6 +1,6 @@
 {
   "createdAt": "2026-12-04",
-  "status": "completed; see evals/agent-context/results.json",
+  "status": "pre-registered before any evaluation replicate; execution blocked by organization out_of_quota",
   "conditions": {
     "A_full": {
       "branch": "eval/agent-context-full",

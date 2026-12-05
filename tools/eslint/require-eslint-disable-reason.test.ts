@@ -8,6 +8,9 @@ test('eslint disables require inline reasons', async () => {
     `
       // eslint-disable-next-line no-alert
       alert('bad');
+      // eslint-disable-next-line no-alert --
+      alert('also bad');
+      // eslint-disable-policy describes repository guidelines
       // eslint-disable-next-line no-alert -- browser smoke verifies the native prompt path
       alert('fine');
     `,
@@ -17,6 +20,6 @@ test('eslint disables require inline reasons', async () => {
     result.messages
       .filter((message) => message.ruleId === 'comment-policy/require-reason')
       .map((message) => message.line),
-    [2],
+    [2, 4],
   );
 });

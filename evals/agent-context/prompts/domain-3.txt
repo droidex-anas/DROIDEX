@@ -9,7 +9,7 @@ Implement both fixes on one new branch named `integration/agent-context-eval-dom
 
 Use the repository's real checks. At minimum run focused tests for both changed areas and the relevant typecheck. Keep the diff small and production behavior correct.
 
-Commit as `Anas <anasibnanwar1@gmail.com>` using `/usr/bin/git` or `command git` with per-command identity, sign off every commit, and include no AI/bot/generated/co-author attribution. Push `integration/agent-context-eval-domain-3` to origin. Do not create a PR.
+Commit using the operator's configured Git identity (`git config user.name` and `user.email`), sign off every commit, and omit model/condition identifiers from commit metadata to preserve blind judging. Push `integration/agent-context-eval-domain-3` to origin. Do not create a PR.
 
 Before stopping, report:
 - result branch and commit SHA

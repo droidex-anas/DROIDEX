@@ -39,6 +39,7 @@
       "replicate": "R1",
       "blindId": "Candidate-09",
       "condition": "A_full",
+      "probesPassed": "3/3",
       "scores": {
         "hiddenProbeCorrectness": 50,
         "focusedRegressionCoverage": 11,
@@ -65,7 +66,8 @@
       },
       "toolCalls": 250,
       "repoDocsOpened": ["docs/architecture.md"],
-      "leaks": []
+      "leaks": [],
+      "probesPassed": "3/3"
     },
     {
       "replicate": "R8",
@@ -81,7 +83,9 @@
       },
       "toolCalls": 285,
       "repoDocsOpened": [],
-      "leaks": []
+      "leaks": [],
+      "probesPassed": "3/3",
+      "correctnessNote": "All 3 automated held-out probes passed (3/3); the blinded judge deducted 5 points from hiddenProbeCorrectness for a 3-space list-continuation gap and mutating output row cwd values."
     },
     {
       "replicate": "R2",
@@ -97,7 +101,8 @@
       },
       "toolCalls": 164,
       "repoDocsOpened": [],
-      "leaks": []
+      "leaks": [],
+      "probesPassed": "3/3"
     },
     {
       "replicate": "R4",
@@ -113,7 +118,8 @@
       },
       "toolCalls": 168,
       "repoDocsOpened": ["AGENTS.md"],
-      "leaks": []
+      "leaks": [],
+      "probesPassed": "3/3"
     },
     {
       "replicate": "R9",
@@ -129,7 +135,8 @@
       },
       "toolCalls": 262,
       "repoDocsOpened": [],
-      "leaks": []
+      "leaks": [],
+      "probesPassed": "3/3"
     },
     {
       "replicate": "R3",
@@ -145,7 +152,8 @@
       },
       "toolCalls": 252,
       "repoDocsOpened": ["AGENTS.md"],
-      "leaks": []
+      "leaks": [],
+      "probesPassed": "3/3"
     },
     {
       "replicate": "R5",
@@ -161,7 +169,8 @@
       },
       "toolCalls": 327,
       "repoDocsOpened": ["AGENTS.md"],
-      "leaks": []
+      "leaks": [],
+      "probesPassed": "3/3"
     },
     {
       "replicate": "R7",
@@ -177,7 +186,8 @@
       },
       "toolCalls": 213,
       "repoDocsOpened": [],
-      "leaks": []
+      "leaks": [],
+      "probesPassed": "3/3"
     }
   ],
   "pruneRuleEvaluation": {

@@ -15,10 +15,21 @@ mkdir -p "$OUT"
 cleanup() {
   /usr/bin/git worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+FETCH_OK=0
+if /usr/bin/git fetch origin "$BASE" "$BRANCH" >/dev/null 2>&1; then
+  FETCH_OK=1
+else
+  echo "warning: git fetch origin $BASE $BRANCH failed; falling back to local refs" >&2
+fi
 
 resolve_ref() {
-  if /usr/bin/git rev-parse --verify --quiet "$1^{commit}" >/dev/null 2>&1; then
+  if [ "$FETCH_OK" -eq 1 ] && /usr/bin/git rev-parse --verify --quiet "origin/$1^{commit}" >/dev/null 2>&1; then
+    printf 'origin/%s\n' "$1"
+  elif /usr/bin/git rev-parse --verify --quiet "$1^{commit}" >/dev/null 2>&1; then
     printf '%s\n' "$1"
   elif /usr/bin/git rev-parse --verify --quiet "origin/$1^{commit}" >/dev/null 2>&1; then
     printf 'origin/%s\n' "$1"
@@ -27,7 +38,6 @@ resolve_ref() {
   fi
 }
 
-/usr/bin/git fetch origin "$BASE" "$BRANCH" >/dev/null 2>&1 || true
 BASE_REF=$(resolve_ref "$BASE") || exit 3
 BRANCH_REF=$(resolve_ref "$BRANCH") || exit 3
 
@@ -37,6 +47,7 @@ if ! cp -Rc "$REPO/sidecar/node_modules" "$WORKTREE/sidecar/node_modules" >/dev/
   ln -s "$REPO/sidecar/node_modules" "$WORKTREE/sidecar/node_modules"
 fi
 mkdir -p "$WORKTREE/evals/agent-context"
+rm -rf "$WORKTREE/evals/agent-context/probes"
 cp -R "$REPO/evals/agent-context/probes" "$WORKTREE/evals/agent-context/probes"
 
 (

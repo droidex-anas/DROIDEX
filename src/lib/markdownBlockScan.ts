@@ -149,6 +149,14 @@ export function openingFence(line: string): OpenFence | null {
   return { marker, length: opening[1].length, info: infoWord, prefixes: container.prefixes };
 }
 
+export function fenceContainerContinues(line: string, open: OpenFence): boolean {
+  if (open.prefixes.length === 0) return true;
+  if (isBlank(line)) {
+    return open.prefixes.every((prefix) => prefix.kind !== 'quote');
+  }
+  return closingFenceContent(line, open.prefixes) !== null;
+}
+
 export function closesFence(line: string, open: OpenFence): boolean {
   const content = closingFenceContent(line, open.prefixes);
   const closing = content ? /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(content) : null;

@@ -1,6 +1,7 @@
 import {
   closesFence,
   continuesList,
+  fenceContainerContinues,
   interruptsList,
   interruptsParagraph,
   isAtxHeading,
@@ -69,15 +70,18 @@ const EMPTY_STREAMING_DOCUMENT: StreamingDocument = {
 // container-prefix stripper outside fenced code blocks so nested definitions
 // (blockquotes, lists, and indented list continuations) choose the canonical
 // parse without disabling incremental streaming on inline or fenced `]:`.
-const DEFINITION_START = /^[ \t]*\[[^\]\r\n]+\]:/;
+const DEFINITION_START = /^[ \t]*\[(?:\\.|[^\]\\\r\n])+\]:/;
 
 export function mayHaveMarkdownReferenceDefinitions(source: string): boolean {
   if (!source.includes(']:')) return false;
   let openFence: OpenFence | null = null;
   for (const line of iterateLines(source)) {
     if (openFence) {
-      if (closesFence(line.text, openFence)) openFence = null;
-      continue;
+      if (fenceContainerContinues(line.text, openFence)) {
+        if (closesFence(line.text, openFence)) openFence = null;
+        continue;
+      }
+      openFence = null;
     }
     const fence = openingFence(line.text);
     if (fence) {

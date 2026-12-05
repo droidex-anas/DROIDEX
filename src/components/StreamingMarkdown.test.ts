@@ -168,6 +168,8 @@ test('reference definitions nested in containers match the canonical parse while
     'Check the note.[^1]\n\n> [^1]: The footnote text.',
     'Check the note.[^1]\n\n- [^1]: The footnote text.',
     'See [the docs][docs].\n\n10. item\n    [docs]: https://example.com/docs',
+    'See [the docs][docs].\n\n> ```\n> quoted code\n\n[docs]: https://example.com/docs',
+    'See [escaped][Foo*bar\\]].\n\n[Foo*bar\\]]: https://example.com/escaped',
   ]) {
     assert.equal(
       markupWithoutInterTagSpace(streaming(source)),

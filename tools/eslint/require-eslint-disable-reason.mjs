@@ -1,4 +1,4 @@
-const DISABLE_COMMENT = /^\s*eslint-disable(?:-next-line|-line)?\b/;
+const DISABLE_COMMENT = /^\s*eslint-disable(?:-next-line|-line)?(?=\s|$)/;
 
 export default {
   meta: {
@@ -14,7 +14,7 @@ export default {
       Program() {
         for (const comment of context.sourceCode.getAllComments()) {
           if (!DISABLE_COMMENT.test(comment.value)) continue;
-          if (!comment.value.includes('--')) {
+          if (!/--\s*\S/.test(comment.value)) {
             context.report({ loc: comment.loc, messageId: 'missingReason' });
           }
         }

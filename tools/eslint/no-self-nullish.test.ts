@@ -10,6 +10,7 @@ test('self-nullish lint rejects duplicated fallbacks only', async () => {
       const nested = (item.value ?? item.value) ?? fallback;
       const good = value ?? fallback;
       const differentObjects = item.value ?? other.value;
+      const statefulCall = readValue() ?? readValue();
     `,
     { filePath: 'src/App.tsx' },
   );

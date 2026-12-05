@@ -88,6 +88,8 @@ the command/environment inventory. `docs/architecture.md` is the detailed
 runtime reference when crossing renderer, Electron, sidecar, browser, history,
 or Canvas boundaries.
 
-Run the checks relevant to the files you changed. Broad changes normally need
-formatting, lint, both typechecks, focused tests, `npm run test:ci`, and a
-build. Never commit or print secrets.
+Preserve unrelated user changes, never run destructive Git operations on a
+dirty checkout without explicit permission, and do not infer authorization for
+pushes, PRs, merges, or releases. Run the checks relevant to the files you
+changed. Broad changes normally need formatting, lint, both typechecks, focused
+tests, `npm run test:ci`, and a build. Never commit or print secrets.
