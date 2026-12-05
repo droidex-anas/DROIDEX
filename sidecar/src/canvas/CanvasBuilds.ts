@@ -336,7 +336,7 @@ export class CanvasBuilds {
       if (!this.wanted(slot, job)) return;
       const compiled = await this.compile(slot, job, files);
       if (!this.wanted(slot, job)) return;
-      await this.publish(slot, job, await this.saveArtifact(job, compiled));
+      await this.publish(slot, job, await this.saveArtifact(job, compiled), files);
     } catch (error) {
       const failure = buildFailure(error, job.overdue);
       if (failure) await this.publish(slot, job, failure);
@@ -404,12 +404,17 @@ export class CanvasBuilds {
    * because cancellation, a rebuild and `close` happen outside this queue; a
    * result that lost its frame takes any file back and settles silently.
    */
-  private publish(slot: BuildSlot, job: RunningBuild, outcome: BuildOutcome): Promise<void> {
+  private publish(
+    slot: BuildSlot,
+    job: RunningBuild,
+    outcome: BuildOutcome,
+    revisionFiles?: SourceFiles,
+  ): Promise<void> {
     const { persists } = outcome;
     const result = { ...outcome.result, diagnostics: boundDiagnostics(outcome.result.diagnostics) };
     return this.owner.host.commitBuild(job.canvasId, job.designId, async () => {
       if (!this.wanted(slot, job)) return null;
-      if (persists) await this.saveOutcome(job, result);
+      if (persists) await this.saveOutcome(job, result, revisionFiles);
       const target = this.wanted(slot, job);
       if (!target) {
         if (persists) await this.owner.cache.discardOutcome(job.canvasId, job.revisionId);
@@ -425,15 +430,20 @@ export class CanvasBuilds {
     });
   }
 
-  private async saveOutcome(job: RunningBuild, result: BuildResult): Promise<void> {
+  private async saveOutcome(
+    job: RunningBuild,
+    result: BuildResult,
+    revisionFiles?: SourceFiles,
+  ): Promise<void> {
     try {
-      await this.owner.cache.saveOutcome(
-        job.canvasId,
-        job.designId,
-        job.revisionId,
-        job.designSystemAdherence,
+      await this.owner.cache.saveOutcome({
+        canvasId: job.canvasId,
+        designId: job.designId,
+        revisionId: job.revisionId,
+        designSystemAdherence: job.designSystemAdherence,
         result,
-      );
+        revisionFiles,
+      });
     } catch (error) {
       // The frame still reports what the build did; a restart rebuilds it.
       console.error('A Canvas build outcome was not saved:', error);
