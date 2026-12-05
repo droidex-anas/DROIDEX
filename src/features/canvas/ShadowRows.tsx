@@ -3,7 +3,7 @@
 // as one stacked shadow; a shadow drawn other than from kit tokens shows raw,
 // in a single row.
 
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Plus, Trash } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
@@ -21,7 +21,13 @@ interface ShadowRowsProps {
   onHover: (value: string | null) => void;
 }
 
-export function ShadowRows({ shadow, options, disabled, onPick, onHover }: ShadowRowsProps) {
+export const ShadowRows = memo(function ShadowRows({
+  shadow,
+  options,
+  disabled,
+  onPick,
+  onHover,
+}: ShadowRowsProps) {
   const rows = useRef<(HTMLDivElement | null)[]>([]);
   /** The row whose picker takes the focus once a removal has drawn the rows left. */
   const focusAfterRemove = useRef<number | null>(null);
@@ -113,7 +119,7 @@ export function ShadowRows({ shadow, options, disabled, onPick, onHover }: Shado
       </Labelled>
     </>
   );
-}
+});
 
 function AddShadow({
   options,

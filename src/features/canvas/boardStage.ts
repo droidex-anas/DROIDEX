@@ -5,6 +5,7 @@
 // renders nothing but the few views that follow the stage themselves.
 
 import { useSyncExternalStore } from 'react';
+import { invalidateStageCoordinates } from './boardCoordinates';
 import type { Viewport } from './canvasGeometry';
 
 export class BoardStage {
@@ -89,6 +90,7 @@ export class BoardStage {
     this.node.style.transform = `translate(${String(x)}px, ${String(y)}px) scale(${String(scale)})`;
     // The board stylesheet divides frame chrome by this, so it keeps its size.
     if (!this.chromeHeld) this.node.style.setProperty('--board-scale', String(scale));
+    invalidateStageCoordinates();
   }
 }
 

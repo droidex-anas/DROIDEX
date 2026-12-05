@@ -4,6 +4,7 @@
 // option the pointer or the arrows rest on previews until the list is left.
 
 import {
+  memo,
   useEffect,
   useEffectEvent,
   useId,
@@ -53,7 +54,7 @@ function currentOption(options: readonly ValueOption[], value: string): ValueOpt
  * The whole field: a compact face with the current option, or `face` (the
  * value itself unless given) when none is current, opening the option list.
  */
-export function ValuePickerField({
+export const ValuePickerField = memo(function ValuePickerField({
   label,
   options,
   value,
@@ -100,7 +101,7 @@ export function ValuePickerField({
       />
     </>
   );
-}
+});
 
 /** A small icon button that opens the same list, for a number field's tokens. */
 export function ValuePickerButton({

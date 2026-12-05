@@ -42,11 +42,14 @@ export function useLayoutWrites(
   }, [frames]);
 
   /** Where a frame is drawn when no hand holds it: its unanswered write, else its layout. */
-  const rectFor = (frame: CanvasFrame): FrameRect => {
-    const hold = pending.get(frame.designId);
-    if (hold && frame.layoutVersion <= hold.afterLayoutVersion) return hold.rect;
-    return frame.rect;
-  };
+  const rectFor = useCallback(
+    (frame: CanvasFrame): FrameRect => {
+      const hold = pending.get(frame.designId);
+      if (hold && frame.layoutVersion <= hold.afterLayoutVersion) return hold.rect;
+      return frame.rect;
+    },
+    [pending],
+  );
 
   /** Newer work makes an older write's refusal moot: its message goes, and a late one never shows. */
   const supersede = useCallback(() => {

@@ -6,7 +6,7 @@
 // own. Every edit names the element it was drawn for, so a callback that
 // outlives the selection edits nothing.
 
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ElementEditDraft } from './elementEditDraft';
 import type { ElementRef } from '@droidex/protocol';
 
@@ -35,7 +35,42 @@ export interface PickPreviewInputs {
 
 export function usePickPreview(inputs: PickPreviewInputs) {
   const [hover, setHover] = useState<PickerHover | null>(null);
-  return pickPreview(hover, setHover, inputs);
+  const current = pickPreview(hover, setHover, inputs);
+  const latest = useRef(current);
+  latest.current = current;
+  // Keyed on the selected element so field callbacks stay referentially stable
+  // while editing or scrubbing one element, and never cross to another.
+  const stable = useMemo(() => {
+    const byProperty = <Args extends unknown[]>(
+      select: (c: ReturnType<typeof pickPreview>) => (property: string) => (...args: Args) => void,
+    ) => {
+      const cache = new Map<string, (...args: Args) => void>();
+      return (property: string) => {
+        let fn = cache.get(property);
+        if (!fn) {
+          fn = (...args: Args) => {
+            select(latest.current)(property)(...args);
+          };
+          cache.set(property, fn);
+        }
+        return fn;
+      };
+    };
+    return {
+      preview: byProperty((c) => c.preview),
+      revert: byProperty((c) => c.revert),
+      pick: byProperty((c) => c.pick),
+      hover: byProperty((c) => c.hover),
+      commit: () => {
+        latest.current.commit();
+      },
+    };
+  }, [inputs.draft.element]);
+  return {
+    value: current.value,
+    previewed: current.previewed,
+    ...stable,
+  };
 }
 
 /** The hook's work, over the hover it holds. */

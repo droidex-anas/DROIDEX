@@ -21,13 +21,17 @@ export function applyCanvasChange(
   const changed = changedFrames(snapshot.frames, change);
   if (!changed) return null;
   const layer = change.annotations;
+  const framesChanged =
+    changed.length > 0 || change.removedDesignIds.length > 0 || change.order !== undefined;
   return {
     canvasId: snapshot.canvasId,
     sequence: change.sequence,
-    frames: stacked(
-      merged(snapshot.frames, changed, change.removedDesignIds, (frame) => frame.designId),
-      change.order,
-    ),
+    frames: framesChanged
+      ? stacked(
+          merged(snapshot.frames, changed, change.removedDesignIds, (frame) => frame.designId),
+          change.order,
+        )
+      : snapshot.frames,
     annotationsVersion: layer ? layer.version : snapshot.annotationsVersion,
     annotations: layer
       ? merged(

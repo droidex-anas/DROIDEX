@@ -8,6 +8,7 @@
 // places the frames starts from it, and a style React believes it wrote is never
 // left stale.
 
+import { invalidateStageCoordinates } from './boardCoordinates';
 import { frameSizeLabel, sameRect } from './canvasGeometry';
 import type { SnapMarks } from './frameSnap';
 import type { FrameRect } from '@droidex/protocol';
@@ -22,6 +23,16 @@ export interface HeldFrame {
 /** Where React has a frame drawn now, or undefined for a frame it no longer draws. */
 export type DrawnAt = (designId: string) => FrameRect | undefined;
 
+interface HeldTarget {
+  root: HTMLElement;
+  sizeText: ChildNode | null;
+}
+
+interface HeldFollower {
+  element: HTMLElement;
+  designId: string;
+}
+
 const NOTHING_HELD: readonly string[] = [];
 const NO_MARKS: SnapMarks = { guides: [], gaps: [] };
 
@@ -30,6 +41,9 @@ export class HeldFrames {
   private frames: readonly HeldFrame[] = [];
   private marks: SnapMarks | null = null;
   private board: HTMLElement | null = null;
+  /** Cached frame roots and following overlays for the active hold. */
+  private targets: Map<string, HeldTarget> | null = null;
+  private followers: HeldFollower[] | null = null;
   /** The overlays a move gave a translate, which letting go takes off again. */
   private readonly moved = new Set<HTMLElement>();
   private readonly listeners = new Set<() => void>();
@@ -46,6 +60,8 @@ export class HeldFrames {
     this.board = board;
     this.frames = frames;
     this.marks = NO_MARKS;
+    this.targets = null;
+    this.followers = null;
     this.heldIds = frames.map(({ designId }) => designId);
     this.notify(this.listeners);
     this.notify(this.markListeners);
@@ -74,6 +90,8 @@ export class HeldFrames {
     this.board = null;
     this.frames = [];
     this.marks = null;
+    this.targets = null;
+    this.followers = null;
     this.heldIds = NOTHING_HELD;
     this.notify(this.listeners);
     this.notify(this.markListeners);
@@ -85,21 +103,46 @@ export class HeldFrames {
   /** Calls `listener` whenever the marks change; the call returned stops it. */
   onMarks = (listener: () => void): (() => void) => listen(this.markListeners, listener);
 
+  /** Resolves the held frames' DOM nodes and following overlays once per hold. */
+  private resolveNodes(board: HTMLElement): {
+    targets: Map<string, HeldTarget>;
+    followers: HeldFollower[];
+  } {
+    if (this.targets && this.followers) return { targets: this.targets, followers: this.followers };
+    const targets = new Map<string, HeldTarget>();
+    for (const { designId } of this.frames) {
+      const root = frameRoot(board, designId);
+      if (root) {
+        targets.set(designId, {
+          root,
+          sizeText: root.querySelector('[data-frame-size-text]')?.firstChild ?? null,
+        });
+      }
+    }
+    const followers: HeldFollower[] = [];
+    for (const element of board.querySelectorAll<HTMLElement>('[data-follows-frame]')) {
+      const ids = element.dataset.followsFrame?.split(' ');
+      const designId = ids?.find((id) => targets.has(id));
+      if (designId !== undefined) followers.push({ element, designId });
+    }
+    this.targets = targets;
+    this.followers = followers;
+    return { targets, followers };
+  }
+
   private draw(board: HTMLElement): void {
+    const { targets, followers } = this.resolveNodes(board);
     const offsets = new Map<string, string>();
     for (const { designId, from, rect } of this.frames) {
-      const offset = `${String(rect.x - from.x)}px ${String(rect.y - from.y)}px`;
-      offsets.set(designId, offset);
-      const root = frameRoot(board, designId);
-      if (root) drawRect(root, rect);
+      offsets.set(designId, `${String(rect.x - from.x)}px ${String(rect.y - from.y)}px`);
+      const target = targets.get(designId);
+      if (target) drawRect(target, rect);
     }
-    for (const follower of board.querySelectorAll<HTMLElement>('[data-follows-frame]')) {
-      const offset = follower.dataset.followsFrame
-        ?.split(' ')
-        .map((designId) => offsets.get(designId))
-        .find((each) => each !== undefined);
-      if (offset !== undefined) this.shift(follower, offset);
+    for (const { element, designId } of followers) {
+      const offset = offsets.get(designId);
+      if (offset !== undefined) this.shift(element, offset);
     }
+    invalidateStageCoordinates();
   }
 
   private shift(element: HTMLElement, offset: string): void {
@@ -111,10 +154,20 @@ export class HeldFrames {
     for (const element of this.moved) element.style.translate = '';
     this.moved.clear();
     for (const { designId } of this.frames) {
-      const root = frameRoot(board, designId);
+      const target = this.targets?.get(designId);
+      const root = target?.root ?? frameRoot(board, designId);
       const rect = drawnAt(designId);
-      if (root && rect) drawRect(root, rect);
+      if (root && rect) {
+        drawRect(
+          target ?? {
+            root,
+            sizeText: root.querySelector('[data-frame-size-text]')?.firstChild ?? null,
+          },
+          rect,
+        );
+      }
     }
+    invalidateStageCoordinates();
   }
 
   private notify(listeners: ReadonlySet<() => void>): void {
@@ -138,13 +191,12 @@ function frameRoot(board: HTMLElement, designId: string): HTMLElement | null {
  * the frame a stacking context, trapping its size chip and corners under any
  * neighbour drawn after it.
  */
-function drawRect(root: HTMLElement, rect: FrameRect): void {
+function drawRect({ root, sizeText }: HeldTarget, rect: FrameRect): void {
   root.style.left = `${String(rect.x)}px`;
   root.style.top = `${String(rect.y)}px`;
   root.style.width = `${String(rect.width)}px`;
   root.style.height = `${String(rect.height)}px`;
   // The text node React rendered, so its next render still finds and updates it.
-  const text = root.querySelector('[data-frame-size-text]')?.firstChild;
   const label = frameSizeLabel(rect);
-  if (text && text.nodeValue !== label) text.nodeValue = label;
+  if (sizeText && sizeText.nodeValue !== label) sizeText.nodeValue = label;
 }

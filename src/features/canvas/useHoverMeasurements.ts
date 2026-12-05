@@ -4,7 +4,7 @@
 // frame's empty space, the design's root or the picked element itself. Every
 // rect comes from what the board already draws, so measuring asks the guest nothing.
 
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { pushEscapeLayer } from '../../components/ui/escapeStack';
 import { boardPoint } from './boardCoordinates';
 import { boundsOf, type PlacedFrame, type Point } from './canvasGeometry';
@@ -34,9 +34,9 @@ interface Measured {
 }
 
 /**
- * The distances Alt shows, read when they are drawn. In Edit they follow the
- * element under the pointer, which only the guides subscribe to, so a hover
- * with Alt held renders the guides and not the board.
+ * The distances Alt shows, read when they are drawn. Both Select's frame sweep
+ * and Edit's element sweep live outside React, so holding Alt and moving across
+ * the board renders only the guides, never the board.
  */
 export interface AltMarks {
   read: () => GuideMarks;
@@ -52,76 +52,124 @@ export function useHoverMeasurements(
   selected: PickedOnBoard | null,
   hover: Hover,
 ): AltMarks {
-  const { frameId, letGo } = useAltHoveredFrame(
-    board,
-    interaction.mode === 'edit' ? hover.move : null,
-  );
-  let marks: AltMarks = { read: () => NO_MARKS, subscribe: stayStill };
-  if (frameId !== null && interaction.mode === 'select') {
-    const shown = marksOf(framesToMeasure(drawn, interaction.selectedFrameIds, frameId));
-    marks = { read: () => shown, subscribe: stayStill };
-  }
-  const picked =
-    interaction.mode === 'edit' && selected?.selection.draft.element.designId === frameId
-      ? selected
-      : null;
-  if (picked) {
-    const { hovered } = hover;
-    marks = {
-      read: () => marksOf(elementsToMeasure(picked, hovered.read())),
-      subscribe: hovered.subscribe,
-    };
-  }
-  // Shown distances are the topmost thing Escape closes, so no layer under them
-  // swallows it. Edit's follow the hover outside React, so there they count as
-  // shown while Alt measures from a pick.
-  const measuring = picked !== null || marks.read().gaps.length > 0;
-  useEffect(() => (measuring ? pushEscapeLayer(letGo) : undefined), [measuring, letGo]);
-  return marks;
-}
+  const latest = useRef({ drawn, interaction, selected, hover });
+  latest.current = { drawn, interaction, selected, hover };
 
-/**
- * The frame under the pointer while Alt is held, else null, and letting go of
- * Alt. The pointer is followed without a render until Alt goes down, so a plain
- * hover costs nothing. Alt's release can land in another app, so losing the
- * window lets go of it too.
- */
-function useAltHoveredFrame(board: RefObject<HTMLElement | null>, hoverAt: HoverAt | null) {
-  const [frameId, setFrameId] = useState<string | null>(null);
-  const [alt] = useState(() => {
+  const [controller] = useState(() => {
     let held = false;
     let underPointer: string | null = null;
-    let askHover: HoverAt | null = null;
-    const show = () => {
-      setFrameId(held ? underPointer : null);
+    let activeFrameId: string | null = null;
+    let currentMarks: GuideMarks = NO_MARKS;
+    let releaseEscape: (() => void) | null = null;
+    let stopHover: (() => void) | null = null;
+    let hoverSource: OverlayStore<HoveredElement | null> | null = null;
+    const listeners = new Set<() => void>();
+
+    const notify = () => {
+      for (const listener of listeners) listener();
     };
+
+    const syncEscape = (measuring: boolean) => {
+      if (measuring && releaseEscape === null) releaseEscape = pushEscapeLayer(letGo);
+      else if (!measuring && releaseEscape !== null) {
+        releaseEscape();
+        releaseEscape = null;
+      }
+    };
+
+    const syncHoverSubscription = (source: OverlayStore<HoveredElement | null> | null) => {
+      if (hoverSource === source) return;
+      stopHover?.();
+      stopHover = null;
+      hoverSource = source;
+      if (source) stopHover = source.subscribe(recompute);
+    };
+
+    const recompute = () => {
+      const {
+        drawn: frames,
+        interaction: state,
+        selected: pickedElement,
+        hover: h,
+      } = latest.current;
+      const frameId = held ? underPointer : null;
+      activeFrameId = frameId;
+      let nextMarks: GuideMarks = NO_MARKS;
+      let editPicked: PickedOnBoard | null = null;
+      if (frameId !== null && state.mode === 'select') {
+        nextMarks = marksOf(framesToMeasure(frames, state.selectedFrameIds, frameId));
+      } else if (
+        frameId !== null &&
+        state.mode === 'edit' &&
+        pickedElement?.selection.draft.element.designId === frameId
+      ) {
+        editPicked = pickedElement;
+        nextMarks = marksOf(elementsToMeasure(editPicked, h.hovered.read()));
+      }
+      syncHoverSubscription(editPicked ? h.hovered : null);
+      // Shown distances are the topmost thing Escape closes, so no layer under them swallows it.
+      syncEscape(editPicked !== null || nextMarks.gaps.length > 0);
+      if (nextMarks === currentMarks) return;
+      currentMarks = nextMarks;
+      notify();
+    };
+
     // What is under a resting pointer may have moved there since it last moved.
     const lookUnder = (root: HTMLElement, pointer: Point) => {
       const hit = document.elementFromPoint(pointer.x, pointer.y);
       underPointer = hit && root.contains(hit) ? frameOf(hit) : null;
       const overlay = hit?.closest<HTMLElement>('[data-canvas-input-overlay]');
-      if (overlay && underPointer !== null) askHover?.(underPointer, boardPoint(overlay, pointer));
+      const { interaction: state, hover: h } = latest.current;
+      if (state.mode === 'edit' && overlay && underPointer !== null)
+        h.move(underPointer, boardPoint(overlay, pointer));
     };
-    return {
-      setHoverAt: (next: HoverAt | null) => {
-        askHover = next;
+
+    const letGo = () => {
+      if (!held && activeFrameId === null) return;
+      held = false;
+      recompute();
+    };
+
+    const marks: AltMarks = {
+      read: () => currentMarks,
+      subscribe: (onChange) => {
+        listeners.add(onChange);
+        return () => {
+          listeners.delete(onChange);
+        };
       },
+    };
+
+    return {
+      marks,
+      recompute,
+      isHeld: () => held,
       press: (root: HTMLElement, pointer: Point | null) => {
         if (pointer) lookUnder(root, pointer);
         held = true;
-        show();
+        recompute();
       },
-      letGo: () => {
-        held = false;
-        show();
-      },
+      letGo,
       over: (next: string | null) => {
+        if (underPointer === next) return;
         underPointer = next;
-        if (held) show();
+        if (held) recompute();
+      },
+      dispose: () => {
+        stopHover?.();
+        stopHover = null;
+        hoverSource = null;
+        releaseEscape?.();
+        releaseEscape = null;
       },
     };
   });
-  alt.setHoverAt(hoverAt);
+
+  // If board geometry, mode, or selection changes while Alt is held, refresh marks in place.
+  useLayoutEffect(() => {
+    if (controller.isHeld()) controller.recompute();
+  }, [controller, drawn, interaction, selected, hover]);
+
   useEffect(() => {
     const root = board.current;
     if (!root) return undefined;
@@ -131,38 +179,36 @@ function useAltHoveredFrame(board: RefObject<HTMLElement | null>, hoverAt: Hover
     };
     const onPointerOver = (event: PointerEvent) => {
       onPointerMove(event);
-      alt.over(frameOf(event.target));
+      controller.over(frameOf(event.target));
     };
     const onPointerLeave = () => {
       pointer = null;
-      alt.over(null);
+      controller.over(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Alt' && !event.repeat) alt.press(root, pointer);
+      if (event.key === 'Alt' && !event.repeat) controller.press(root, pointer);
     };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key === 'Alt') alt.letGo();
+      if (event.key === 'Alt') controller.letGo();
     };
     root.addEventListener('pointermove', onPointerMove);
     root.addEventListener('pointerover', onPointerOver);
     root.addEventListener('pointerleave', onPointerLeave);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', alt.letGo);
+    window.addEventListener('blur', controller.letGo);
     return () => {
       root.removeEventListener('pointermove', onPointerMove);
       root.removeEventListener('pointerover', onPointerOver);
       root.removeEventListener('pointerleave', onPointerLeave);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', alt.letGo);
+      window.removeEventListener('blur', controller.letGo);
+      controller.dispose();
     };
-  }, [board, alt]);
-  return { frameId, letGo: alt.letGo };
-}
+  }, [board, controller]);
 
-function stayStill(): () => void {
-  return () => undefined;
+  return controller.marks;
 }
 
 function frameOf(target: EventTarget | null): string | null {

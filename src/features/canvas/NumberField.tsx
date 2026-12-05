@@ -5,7 +5,15 @@
 // token it matches or with its fraction rounded, and zero or a keyword as a
 // muted placeholder, focused or not: typing starts from what it reads as.
 
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import {
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 import { Hash } from '@droidex/icons';
 import { Input } from '../../components/ui/Field';
 import { cn } from '../../components/ui/cn';
@@ -56,7 +64,7 @@ function amountText(amount: number): string {
   return String(Math.round(amount * 1000) / 1000);
 }
 
-export function NumberField({
+export const NumberField = memo(function NumberField({
   label,
   short,
   value,
@@ -78,7 +86,24 @@ export function NumberField({
 }: NumberFieldProps) {
   const input = useRef<HTMLInputElement>(null);
   /** The drag in progress, held by pointer capture so it ends with the pointer or the field. */
-  const scrub = useRef<{ startX: number; start: { amount: number; unit: string } } | null>(null);
+  const scrub = useRef<{
+    startX: number;
+    start: { amount: number; unit: string };
+    lastValue: string;
+    pendingValue: string | null;
+    frame: number | null;
+  } | null>(null);
+  const latestPreview = useRef(onPreview);
+  latestPreview.current = onPreview;
+  useEffect(
+    () => () => {
+      if (scrub.current?.frame !== null && scrub.current?.frame !== undefined) {
+        cancelAnimationFrame(scrub.current.frame);
+      }
+      scrub.current = null;
+    },
+    [],
+  );
   /** The text last typed and the value it previewed; null once the field reads its value again. */
   const [typed, setTyped] = useState<{ text: string; value: string } | null>(null);
   // Typing shows as typed only while it is still the preview: a pick, or a
@@ -122,6 +147,21 @@ export function NumberField({
       stepBy(direction * (event.shiftKey ? shiftStep : step));
     }
   };
+  const flushScrub = () => {
+    const drag = scrub.current;
+    if (!drag) return;
+    if (drag.frame !== null) {
+      cancelAnimationFrame(drag.frame);
+      drag.frame = null;
+    }
+    if (drag.pendingValue !== null && drag.pendingValue !== drag.lastValue) {
+      drag.lastValue = drag.pendingValue;
+      drag.pendingValue = null;
+      latestPreview.current(drag.lastValue);
+    } else {
+      drag.pendingValue = null;
+    }
+  };
   const startScrub = (event: PointerEvent<HTMLSpanElement>) => {
     if (disabled || event.button !== 0) return;
     const start = shownNumber();
@@ -130,24 +170,37 @@ export function NumberField({
     setTyped(null);
     input.current?.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
-    scrub.current = { startX: event.clientX, start };
+    const initial = `${amountText(start.amount)}${start.unit || (unit ?? '')}`;
+    scrub.current = {
+      startX: event.clientX,
+      start,
+      lastValue: initial,
+      pendingValue: null,
+      frame: null,
+    };
   };
-  /** Scrubbing steps the value it started from, four pixels per step. */
+  /** Scrubbing steps the value it started from, four pixels per step, coalesced to one frame. */
   const moveScrub = (event: PointerEvent<HTMLSpanElement>) => {
     const drag = scrub.current;
     if (!drag || disabled) return;
     const steps = Math.round((event.clientX - drag.startX) / 4);
     const next = clamp(drag.start.amount + steps * step);
-    onPreview(`${amountText(next)}${drag.start.unit || (unit ?? '')}`);
+    const formatted = `${amountText(next)}${drag.start.unit || (unit ?? '')}`;
+    if (formatted === (drag.pendingValue ?? drag.lastValue)) return;
+    drag.pendingValue = formatted;
+    drag.frame ??= requestAnimationFrame(flushScrub);
+  };
+  const endScrub = () => {
+    flushScrub();
+    scrub.current = null;
   };
   const shortName = (
     <span
       aria-hidden
       onPointerDown={startScrub}
       onPointerMove={moveScrub}
-      onLostPointerCapture={() => {
-        scrub.current = null;
-      }}
+      onPointerUp={endScrub}
+      onLostPointerCapture={endScrub}
       className={cn(
         'flex min-w-7 shrink-0 cursor-ew-resize touch-none select-none items-center pr-1 whitespace-nowrap text-label',
         previewed ? 'text-primary' : 'text-muted',
@@ -205,4 +258,4 @@ export function NumberField({
       />
     </div>
   );
-}
+});

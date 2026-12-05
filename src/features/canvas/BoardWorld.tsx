@@ -3,7 +3,14 @@
 // the same space. The transform is the stage's to write, so a pan or a zoom
 // moves the layer without rendering it.
 
-import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  memo,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import type { BoardStage } from './boardStage';
 import type { PlacedFrame, Point, Viewport } from './canvasGeometry';
 import { showsFrameTools, type BoardInteraction, type BoardInteractionEvent } from './canvasState';
@@ -94,6 +101,7 @@ export function BoardWorld({
   const { hovered } = editor.hover;
   const hoveredFrameId = () => hovered.read()?.designId ?? null;
   const hoveredId = useSyncExternalStore(hovered.subscribe, hoveredFrameId, hoveredFrameId);
+  const pickedDesignId = editor.selection?.draft.element.designId ?? null;
   const handlers = useFrameHandlers({
     dispatch,
     editor,
@@ -107,6 +115,100 @@ export function BoardWorld({
   });
   return (
     <div ref={stage.attach} className="absolute left-0 top-0" style={{ transformOrigin: '0 0' }}>
+      <BoardFrames
+        canvasId={canvasId}
+        frames={frames}
+        drawn={drawn}
+        viewport={viewport}
+        size={size}
+        scale={scale}
+        motion={motion}
+        openedWith={openedWith}
+        visible={visible}
+        interaction={interaction}
+        heldIds={heldIds}
+        hoveredId={hoveredId}
+        pickedDesignId={pickedDesignId}
+        presence={presence}
+        capturePointer={capturePointer}
+        previews={previews}
+        pinnedIds={pinnedIds}
+        frameActions={frameActions}
+        tabStopId={tabStopId}
+        onOpenSource={onOpenSource}
+        canTag={onTagFrames !== undefined}
+        handlers={handlers}
+      />
+      {children}
+    </div>
+  );
+}
+
+interface BoardFramesProps extends Pick<
+  BoardWorldProps,
+  | 'canvasId'
+  | 'frames'
+  | 'drawn'
+  | 'viewport'
+  | 'size'
+  | 'scale'
+  | 'motion'
+  | 'openedWith'
+  | 'visible'
+  | 'interaction'
+  | 'presence'
+  | 'capturePointer'
+  | 'previews'
+  | 'pinnedIds'
+  | 'frameActions'
+  | 'tabStopId'
+  | 'onOpenSource'
+> {
+  heldIds: readonly string[];
+  hoveredId: string | null;
+  pickedDesignId: string | null;
+  canTag: boolean;
+  handlers: FrameHandlers;
+}
+
+/**
+ * The frames list, memoized on its own so overlay updates (such as element
+ * outline changes while scrubbing styles) skip re-checking every frame.
+ */
+const BoardFrames = memo(function BoardFrames({
+  canvasId,
+  frames,
+  drawn,
+  viewport,
+  size,
+  scale,
+  motion,
+  openedWith,
+  visible,
+  interaction,
+  heldIds,
+  hoveredId,
+  pickedDesignId,
+  presence,
+  capturePointer,
+  previews,
+  pinnedIds,
+  frameActions,
+  tabStopId,
+  onOpenSource,
+  canTag,
+  handlers,
+}: BoardFramesProps) {
+  const visibleSet = useMemo(() => new Set(visible), [visible]);
+  const selectedSet = useMemo(
+    () => new Set(interaction.selectedFrameIds),
+    [interaction.selectedFrameIds],
+  );
+  const heldSet = useMemo(() => new Set(heldIds), [heldIds]);
+  const releasedSet = useMemo(() => new Set(previews.released), [previews.released]);
+  const multiSelect = interaction.selectedFrameIds.length > 1;
+  return (
+    <>
       {frames.map((frame, index) => (
         <DesignFrame
           key={frame.designId}
@@ -116,26 +218,26 @@ export function BoardWorld({
           scale={scale}
           motion={motion}
           arriving={!openedWith.has(frame.designId)}
-          visible={visible.includes(frame.designId)}
+          visible={visibleSet.has(frame.designId)}
           mode={interaction.mode}
-          selected={interaction.selectedFrameIds.includes(frame.designId)}
-          multiSelect={interaction.selectedFrameIds.length > 1}
+          selected={selectedSet.has(frame.designId)}
+          multiSelect={multiSelect}
           toolbarRoom={
             showsFrameTools(interaction, frame.designId)
               ? toolbarRoom(viewport, drawn, frame.designId, size)
               : null
           }
           interacted={interaction.interactedFrameId === frame.designId}
-          held={heldIds.includes(frame.designId)}
+          held={heldSet.has(frame.designId)}
           worker={presence.get(frame.designId)?.agent}
           capturePointer={capturePointer}
           shownRevisionId={previews.shown.get(frame.designId) ?? null}
           preview={previews.preview(frame)}
-          released={previews.released.includes(frame.designId)}
+          released={releasedSet.has(frame.designId)}
           onExitInteract={handlers.onExitInteract}
           onOpenSource={onOpenSource}
           tagged={pinnedIds?.has(frame.designId) ?? false}
-          onTagFrames={onTagFrames ? handlers.onTagFrames : undefined}
+          onTagFrames={canTag ? handlers.onTagFrames : undefined}
           actions={frameActions}
           onDelete={handlers.onDelete}
           onHold={handlers.onHold}
@@ -146,16 +248,15 @@ export function BoardWorld({
           onDesignPress={handlers.onDesignPress}
           onHoverElement={handlers.onHoverElement}
           onEditEnter={handlers.onEditEnter}
-          elementPicked={editor.selection?.draft.element.designId === frame.designId}
+          elementPicked={pickedDesignId === frame.designId}
           elementHovered={hoveredId === frame.designId}
           tabStop={frame.designId === tabStopId}
           onFocusLabel={handlers.onFocusLabel}
         />
       ))}
-      {children}
-    </div>
+    </>
   );
-}
+});
 
 type FrameHandlers = Pick<
   DesignFrameProps,
