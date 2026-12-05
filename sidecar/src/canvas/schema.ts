@@ -314,6 +314,14 @@ export const createFramesInputSchema = z
             designSystem: designSystemRefSchema,
             seed: canvasSeedSchema.optional(),
             variantOf: canvasIdentifierSchema.optional(),
+            runtime: z.literal('swiftui').optional(),
+            device: z
+              .object({
+                udid: z.string().max(100).optional(),
+                name: z.string().max(200).optional(),
+              })
+              .strict()
+              .optional(),
           })
           .strict(),
       )

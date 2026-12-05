@@ -77,6 +77,15 @@ const designSystemSourceSchema = z
 
 export const canvasCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('canvas.list'), ...request }).strict(),
+  z.object({ type: z.literal('canvas.nativeStream'), ...request }).strict(),
+  z
+    .object({
+      type: z.literal('canvas.presentNativeFrame'),
+      ...request,
+      canvasId: canvasIdentifierSchema,
+      designId: canvasIdentifierSchema,
+    })
+    .strict(),
   z
     .object({ type: z.literal('canvas.listAssets'), ...request, canvasId: canvasIdentifierSchema })
     .strict(),

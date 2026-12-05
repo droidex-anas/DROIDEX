@@ -11,6 +11,10 @@ export interface CreateFramesInput {
     designSystem: DesignSystemRef;
     seed?: CanvasSeed;
     variantOf?: string;
+    /** 'swiftui' compiles Swift sources for a simulator preview; absent means web. */
+    runtime?: 'swiftui';
+    /** The simulator a SwiftUI frame binds to; absent picks a booted or default iPhone. */
+    device?: { udid?: string; name?: string };
   }[];
 }
 

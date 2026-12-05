@@ -54,6 +54,11 @@ import type { CanvasScope } from './canvasScopes.js';
 export interface CanvasWorkspaceDeps extends CanvasLeaseRegistry {
   isChatKnown: (appSessionId: string) => boolean;
   fs?: CanvasFileSystem;
+  /** Resolves a SwiftUI frame's device binding at creation; absent leaves creation to validate. */
+  resolveDevice?: (asked?: {
+    udid?: string;
+    name?: string;
+  }) => Promise<{ udid: string; name: string } | null>;
 }
 
 export class CanvasWorkspace {
@@ -89,6 +94,7 @@ export class CanvasWorkspace {
       this.attachments,
       builds,
       this.commits,
+      deps.resolveDevice,
     );
     this.removal = new CanvasRemoval(writerLease.directory, heads, this.commits, builds);
     this.history = new CanvasRevisionHistory(this, heads, files);

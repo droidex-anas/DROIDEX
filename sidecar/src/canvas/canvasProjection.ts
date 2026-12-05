@@ -38,6 +38,8 @@ function changedFrame(design: PersistedDesign): ChangedFrame {
     variantOf: design.variantOf ?? null,
     seededRevisionId: design.seededRevisionId ?? null,
     hidden: design.hidden === true,
+    ...(design.runtime === 'swiftui' ? { runtime: 'swiftui' as const } : {}),
+    ...(design.device ? { device: { ...design.device } } : {}),
   };
 }
 

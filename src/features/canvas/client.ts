@@ -279,6 +279,26 @@ export class CanvasClient {
     return reply(event, 'artifact').artifact;
   }
 
+  /** The device relay's viewer port, starting it on the sidecar if needed. */
+  async nativeStreamPort(): Promise<number> {
+    const event = await this.request({
+      type: 'canvas.nativeStream',
+      requestId: requestId(),
+    });
+    return reply(event, 'nativeStream').port;
+  }
+
+  /** Asks the sidecar to make one SwiftUI frame live on its simulator. */
+  async presentNativeFrame(canvasId: string, designId: string): Promise<boolean> {
+    const event = await this.request({
+      type: 'canvas.presentNativeFrame',
+      requestId: requestId(),
+      canvasId,
+      designId,
+    });
+    return reply(event, 'nativePresented').streaming;
+  }
+
   /** Replaces the picture the canvas's Design home card shows with a base64 PNG. */
   async saveCover(canvasId: string, png: string): Promise<void> {
     const event = await this.request({

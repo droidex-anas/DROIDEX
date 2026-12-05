@@ -5,6 +5,7 @@
 // compiler.ts.
 
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import postcss from 'postcss';
 import { CanvasCommandError } from './canvasError.js';
 import { boundDiagnostics } from './canvasDiagnostics.js';
@@ -16,12 +17,15 @@ import {
   startCanvasRuntime,
   stopCanvasRuntime,
 } from './canvasRuntime.js';
+import { compileSwiftDesign, SwiftCompileFailed } from './native/swiftCompile.js';
+import { nativeBuildDir } from './native/nativePaths.js';
 import {
   CompileCancelledError,
   CompileFailedError,
   RUNTIME_UNAVAILABLE,
   type CompileInput,
   type CompiledDesign,
+  type DesignCompileInput,
   type CompilerRequest,
   type CompilerResponse,
   type CompilerUnavailableReason,
@@ -79,6 +83,7 @@ export async function compileDesign(
     return compileUnderKit({ [DESIGN_ENTRY]: input.example }, input.kit, input.mode, signal);
   if (input.kind === 'kitEntry')
     return compileUnderKit({ [DESIGN_ENTRY]: stagedEntry(input) }, input.kit, input.mode, signal);
+  if (input.runtime === 'swiftui') return compileSwiftLane(input, signal);
   const entryDiagnostic = designEntryDiagnostic(Object.keys(input.files));
   if (entryDiagnostic) throw new CompileFailedError([entryDiagnostic]);
   const system = await readDesignSystem(input.designSystem);
@@ -469,4 +474,34 @@ function outcomeOf(
   }
   console.error('Canvas compile failed unexpectedly:', error);
   return { status: 'unavailable', reason: 'lost-compiler', message: COMPILER_RECOVERY };
+}
+
+/**
+ * The SwiftUI lane of one design compile: the revision's Swift sources become
+ * a simulator dylib under the native build cache. The artifact document is a
+ * placeholder the renderer never loads — a device frame streams from the
+ * simulator instead of mounting a guest — but the artifact id is genuinely
+ * content-addressed from the dylib, so the cache contract still holds.
+ */
+async function compileSwiftLane(
+  input: DesignCompileInput,
+  signal: AbortSignal,
+): Promise<CompiledDesign> {
+  const outDir = join(nativeBuildDir(), input.designId, input.revisionId);
+  try {
+    const compiled = await compileSwiftDesign(input.files, input.revisionId, outDir);
+    stopIfCancelled(signal);
+    return {
+      artifactId: compiled.artifactId,
+      html: '',
+      diagnostics: boundDiagnostics(compiled.diagnostics),
+      elements: [],
+      outline: { nodes: [], truncated: false },
+    };
+  } catch (error) {
+    if (error instanceof SwiftCompileFailed) {
+      throw new CompileFailedError(boundDiagnostics(error.diagnostics));
+    }
+    throw error;
+  }
 }

@@ -88,6 +88,8 @@ const REPLY_KINDS = new Set([
   'libraryThumbnail',
   'cover',
   'removalPreview',
+  'nativeStream',
+  'nativePresented',
 ]);
 
 const ADHERENCE_RULES = new Set<unknown>(['off', 'guide', 'strict']);
@@ -203,6 +205,10 @@ function isReply(value: unknown): boolean {
       return id(value.undoId);
     case 'artifact':
       return value.artifact === null || isArtifact(value.artifact);
+    case 'nativeStream':
+      return typeof value.port === 'number' && value.port > 0 && value.port < 65536;
+    case 'nativePresented':
+      return typeof value.streaming === 'boolean';
     case 'source':
       return isSourceTree(value.files);
     case 'revisions':
