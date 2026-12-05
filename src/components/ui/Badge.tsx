@@ -34,7 +34,7 @@ export function Badge({
       ref={ref}
       {...rest}
       className={cn(
-        'inline-flex h-5 shrink-0 select-none items-center gap-1 whitespace-nowrap rounded-full px-2 text-caption font-medium',
+        'inline-flex min-h-5 shrink-0 select-none items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-medium',
         TONE[tone],
         className,
       )}
@@ -55,8 +55,8 @@ const COUNT_TONE: Record<CountBadgeTone, string> = {
 };
 
 const COUNT_SIZE: Record<CountBadgeSize, string> = {
-  sm: 'h-4 min-w-4 px-1',
-  md: 'h-5 min-w-5 px-1.5',
+  sm: 'min-h-4 min-w-4 px-1',
+  md: 'min-h-5 min-w-5 px-1.5',
 };
 
 interface CountBadgeProps extends HTMLAttributes<HTMLSpanElement> {

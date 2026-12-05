@@ -111,8 +111,6 @@ export function Dialog({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1, transition: ENTER }}
       exit={{ opacity: 0, transition: EXIT }}
-      // Portaled outside #root, so it applies the UI zoom itself.
-      style={{ zoom: 'var(--ui-zoom)' }}
       className="fixed inset-0 z-dialog flex items-center justify-center bg-bg/60 p-8"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && dismissible) onClose();

@@ -55,7 +55,7 @@ export function LibraryPicker({
       labelledBy={titleId}
       onClose={adding === null ? onClose : null}
       initialFocus={searchRef}
-      style={{ height: 'min(480px, calc(100vh - 2.5rem))' }}
+      style={{ height: 'min(480px, 100%)' }}
       className="flex w-full max-w-md flex-col"
     >
       <div className="flex flex-col gap-3 px-5 pb-3 pt-5">

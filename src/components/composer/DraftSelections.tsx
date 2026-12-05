@@ -94,8 +94,8 @@ export function DraftSelections({
       // selections become an ordinary row above the draft.
       className={
         sharesFirstLine
-          ? 'pointer-events-none absolute top-4 z-10 flex h-5 items-center gap-2 text-sm font-medium leading-5'
-          : 'flex flex-wrap items-center gap-2 pt-4 text-sm font-medium leading-5'
+          ? 'pointer-events-none absolute top-4 z-10 flex items-center gap-2 text-body-lg font-medium'
+          : 'flex flex-wrap items-center gap-2 pt-4 text-body-lg font-medium'
       }
       style={sharesFirstLine ? FLOATING_STYLE : ROW_STYLE}
     >
@@ -115,9 +115,9 @@ export function DraftSelections({
           >
             <span className="relative flex shrink-0 items-center justify-center">
               <span className="flex transition-opacity group-hover:opacity-0">
-                {item.thumbnail ?? <Icon className="h-4 w-4" />}
+                {item.thumbnail ?? <Icon className="size-icon-md" />}
               </span>
-              <X className="absolute h-4 w-4 opacity-0 transition-opacity group-hover:opacity-100" />
+              <X className="absolute size-icon-md opacity-0 transition-opacity group-hover:opacity-100" />
             </span>
             <span className="max-w-64 truncate">{item.label}</span>
           </button>

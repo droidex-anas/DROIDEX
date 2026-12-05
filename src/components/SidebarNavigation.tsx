@@ -76,7 +76,7 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
     <>
       <Row
         data-testid="pull-requests-nav"
-        icon={<GitPullRequestIcon size={16} />}
+        icon={<GitPullRequestIcon className="size-icon-md" />}
         label="Pull requests"
         active={state.mainView === 'pull-requests'}
         onClick={openPullRequests}

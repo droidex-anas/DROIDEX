@@ -45,8 +45,8 @@
 }
 
 .canvas-artifact-note {
-  font-size: 12px;
-  line-height: 18px;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-body);
   color: var(--text-muted);
 }
 
@@ -72,15 +72,15 @@
 }
 
 .canvas-artifact-title {
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 500;
-  line-height: 20px;
+  line-height: var(--line-height-body-lg);
   color: var(--text);
 }
 
 .canvas-artifact-meta {
-  font-size: 12px;
-  line-height: 18px;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-body);
   color: var(--text-muted);
 }
 
@@ -95,12 +95,12 @@
 
 .canvas-artifact-open {
   display: inline-flex;
-  height: 26px;
+  min-height: 26px;
   flex: none;
   align-items: center;
   padding: 0 10px;
   border-radius: 7px;
-  font-size: 12px;
+  font-size: var(--font-size-label);
   font-weight: 500;
   color: var(--text);
   background: color-mix(in srgb, var(--text) 7%, transparent);

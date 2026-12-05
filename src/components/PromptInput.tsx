@@ -2142,7 +2142,7 @@ export default function PromptInput({
                 seeds, and formatting actions. */}
             <Suspense
               fallback={
-                <div className="text-sm leading-5 text-muted/50" style={FIELD_FALLBACK_STYLE}>
+                <div className="text-body-lg text-muted/50" style={FIELD_FALLBACK_STYLE}>
                   {promptPlaceholder}
                 </div>
               }

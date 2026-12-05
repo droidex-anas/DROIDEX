@@ -419,7 +419,7 @@ export const SessionRow = memo(function SessionRow({
             The ultra shimmer sits on the slot, not the spinner: it and the spin
             are both `animation` shorthands and would overwrite each other. */}
         <span
-          className={`flex w-4 shrink-0 items-center justify-center ${inbox ? 'h-5' : ''} ${
+          className={`flex w-icon-md shrink-0 items-center justify-center ${inbox ? 'h-body-line' : ''} ${
             ultra ? 'effort-dot-ultra ' : ''
           }${active ? 'text-primary' : 'text-secondary group-hover:text-primary'}`}
         >
@@ -428,7 +428,7 @@ export const SessionRow = memo(function SessionRow({
         {unread && <span className="sr-only">Unread:</span>}
         {inbox ? (
           <span className="min-w-0 flex-1">
-            <span className="flex h-5 min-w-0 items-center gap-2">
+            <span className="flex h-body-line min-w-0 items-center gap-2">
               {titleLine}
               {accountMark}
               <Suspense fallback={null}>

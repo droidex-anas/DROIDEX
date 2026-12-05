@@ -15,7 +15,7 @@
   height: 26px;
   padding: 0 10px;
   border-radius: 7px;
-  font-size: 12px;
+  font-size: var(--font-size-label);
   font-weight: 500;
   color: var(--text-muted);
   transition:
@@ -73,7 +73,7 @@
   min-width: 0;
   background: transparent;
   outline: none;
-  font-size: 12px;
+  font-size: var(--font-size-label);
   color: var(--text);
 }
 
@@ -136,13 +136,13 @@
 }
 
 .canvas-navigator-name {
-  font-size: 12px;
-  line-height: 18px;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-body);
 }
 
 .canvas-navigator-meta {
-  font-size: 11px;
-  line-height: 16px;
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
@@ -162,6 +162,6 @@
 
 .canvas-navigator-note {
   padding: 8px 20px;
-  font-size: 12px;
+  font-size: var(--font-size-label);
   color: var(--text-muted);
 }

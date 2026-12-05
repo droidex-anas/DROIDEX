@@ -69,7 +69,6 @@ export default function PaletteShell({
       <motion.div
         ref={panelRef}
         onKeyDown={trapTab}
-        style={{ zoom: 'var(--ui-zoom, 1)' }}
         role="dialog"
         aria-modal="true"
         aria-label={inputAriaLabel}

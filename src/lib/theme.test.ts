@@ -5,8 +5,11 @@ import {
   BUILT_IN_THEMES,
   CUSTOM_THEME_ID,
   DEFAULT_THEME,
+  UI_FONT_SIZE_BASE_PX,
+  deriveUiScaleTokens,
   detectPresetId,
   newCustomThemeId,
+  normalizeUiFontSize,
   parseCustomThemes,
   parseThemePresetImport,
   removeCustomTheme,
@@ -479,5 +482,91 @@ describe('newCustomThemeId', () => {
     const b = newCustomThemeId();
     assert.match(a, /^custom-/);
     assert.notEqual(a, b);
+  });
+});
+
+describe('UI font scaling helpers', () => {
+  it('normalizes arbitrary font sizes while rejecting non-positive or malformed values', () => {
+    assert.equal(normalizeUiFontSize(13), 13);
+    assert.equal(normalizeUiFontSize(14), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize(18), 18);
+    assert.equal(normalizeUiFontSize(10.5), 10.5);
+    assert.equal(normalizeUiFontSize(4), 8);
+    assert.equal(normalizeUiFontSize(80), 32);
+    assert.equal(normalizeUiFontSize(0), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize(-12), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize(Number.NaN), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize(Number.POSITIVE_INFINITY), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize('13'), UI_FONT_SIZE_BASE_PX);
+  });
+
+  it('matches the 14px design-system baseline exactly in deriveUiScaleTokens', () => {
+    const tokens = deriveUiScaleTokens(14);
+    assert.equal(tokens['--font-size-hero'], '48px');
+    assert.equal(tokens['--line-height-hero'], '52px');
+    assert.equal(tokens['--font-size-wordmark'], '32px');
+    assert.equal(tokens['--line-height-wordmark'], '32px');
+    assert.equal(tokens['--font-size-prose'], '14px');
+    assert.equal(tokens['--line-height-prose'], '22px');
+    assert.equal(tokens['--font-size-body-lg'], '14px');
+    assert.equal(tokens['--line-height-body-lg'], '20px');
+    assert.equal(tokens['--font-size-body'], '13px');
+    assert.equal(tokens['--line-height-body'], '18px');
+    assert.equal(tokens['--font-size-label'], '12px');
+    assert.equal(tokens['--line-height-label'], '16px');
+    assert.equal(tokens['--font-size-caption'], '11px');
+    assert.equal(tokens['--line-height-caption'], '16px');
+    assert.equal(tokens['--font-size-overline'], '10px');
+    assert.equal(tokens['--line-height-overline'], '12px');
+    assert.equal(tokens['--size-control-sm'], '28px');
+    assert.equal(tokens['--size-control-md'], '32px');
+    assert.equal(tokens['--size-control-lg'], '36px');
+    assert.equal(tokens['--size-icon-sm'], '14px');
+    assert.equal(tokens['--size-icon-md'], '16px');
+    assert.equal(tokens['--size-icon-lg'], '20px');
+  });
+
+  it('produces crisp integer fonts, even line heights, and even icon/control sizes across all UI sizes', () => {
+    for (const size of [8, 12, 13, 14, 15, 16, 17, 18, 24, 32]) {
+      const tokens = deriveUiScaleTokens(size);
+      for (const [name, value] of Object.entries(tokens)) {
+        assert.match(value, /^\d+px$/, `${name} at ${size}px should be an integer px`);
+        const px = Number.parseInt(value, 10);
+        if (name.startsWith('--line-height-') || name.startsWith('--size-')) {
+          assert.equal(px % 2, 0, `${name} (${px}px) at ${size}px should be an even integer`);
+        }
+      }
+      // Titlebar controls must stay inside the fixed 36px macOS window chrome row.
+      const controlSm = Number.parseInt(tokens['--size-control-sm'], 10);
+      assert.ok(controlSm >= 24 && controlSm <= 32, `control-sm=${controlSm} at ${size}px`);
+      // Every non-wordmark line height leaves at least 2px of vertical leading.
+      for (const style of [
+        'hero',
+        'headline',
+        'display',
+        'title',
+        'heading',
+        'subheading',
+        'prose',
+        'body-lg',
+        'body',
+        'label',
+        'caption',
+        'overline',
+        'code-sm',
+      ]) {
+        const fs = Number.parseInt(tokens[`--font-size-${style}`], 10);
+        const lh = Number.parseInt(tokens[`--line-height-${style}`], 10);
+        assert.ok(lh >= fs + 2, `${style} line-height ${lh} < font-size ${fs} + 2 at ${size}px`);
+      }
+    }
+    // Scaling is visibly monotonic from 12px through 18px.
+    const t12 = deriveUiScaleTokens(12);
+    const t14 = deriveUiScaleTokens(14);
+    const t18 = deriveUiScaleTokens(18);
+    assert.ok(
+      Number.parseInt(t12['--font-size-body'], 10) < Number.parseInt(t14['--font-size-body'], 10) &&
+        Number.parseInt(t14['--font-size-body'], 10) < Number.parseInt(t18['--font-size-body'], 10),
+    );
   });
 });
