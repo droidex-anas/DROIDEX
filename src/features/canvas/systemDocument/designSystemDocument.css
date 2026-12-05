@@ -32,7 +32,7 @@
   text-wrap-style: pretty;
 }
 
-.kit-note-field .cm-line:is(.cm-md-h1, .cm-md-h2, .cm-md-h3) {
+.kit-note-field .cm-line:is(.cm-md-h1, .cm-md-h2, .cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6) {
   text-wrap-style: balance;
 }
 

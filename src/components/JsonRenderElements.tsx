@@ -37,7 +37,7 @@ export function BoxEl({
 export function TextEl({ text, color, bold }: { text: string; color?: string; bold: boolean }) {
   return (
     <span
-      className="text-body text-pretty break-words"
+      className="block text-body text-pretty break-words"
       style={{ color, fontWeight: bold ? 600 : undefined }}
     >
       {text}
