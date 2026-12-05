@@ -111,8 +111,10 @@ function RestoringState() {
 function RestoreFailedState({ message, onRetry }: { message?: string; onRetry: () => void }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-      <span className="text-subheading text-primary">Couldn&apos;t restore this conversation</span>
-      {message && <span className="max-w-md text-body text-muted">{message}</span>}
+      <span className="text-balance text-subheading text-primary">
+        Couldn&apos;t restore this conversation
+      </span>
+      {message && <span className="max-w-md text-pretty text-body text-muted">{message}</span>}
       <Button onClick={onRetry}>Retry</Button>
     </div>
   );
@@ -160,7 +162,7 @@ function timelineAnchorProjectionMode(
 function RestoreFailedBanner({ message, onRetry }: { message?: string; onRetry: () => void }) {
   return (
     <div className="mb-4 flex flex-wrap items-center justify-center gap-2 rounded-lg bg-surface px-3 py-2 text-center">
-      <span className="text-body text-secondary">
+      <span className="text-pretty text-body text-secondary">
         {message ? `Couldn't load earlier messages: ${message}` : "Couldn't load earlier messages"}
       </span>
       <Button size="sm" onClick={onRetry}>
@@ -838,7 +840,7 @@ export default function ChatView({
           <div
             ref={scrollRef}
             onScroll={onScroll}
-            className={`flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] ${
+            className={`scrollbar-gutter-both flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
               besidePane ? 'scrollbar-while-scrolling' : ''
             }`}
             style={{

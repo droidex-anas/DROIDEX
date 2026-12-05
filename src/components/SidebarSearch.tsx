@@ -145,7 +145,10 @@ export default function SidebarSearch() {
               metadata[entry.session.appSessionId]?.pullRequests
                 ?.filter((pr) => pullRequestMatchesQuery(pr, trimmed))
                 .map((pr) => (
-                  <span key={pr.url} className="mt-0.5 block truncate text-caption text-muted">
+                  <span
+                    key={pr.url}
+                    className="mt-0.5 block truncate text-caption tabular-nums text-muted"
+                  >
                     #{pr.number} · {pr.title} · {pr.state.toLowerCase()}
                   </span>
                 ))}

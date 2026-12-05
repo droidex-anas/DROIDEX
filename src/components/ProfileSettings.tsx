@@ -276,7 +276,7 @@ export function ProfileSettings({
                       {readyUsage && hasActivity && (
                         <>
                           <span aria-hidden>·</span>
-                          <span>
+                          <span className="tabular-nums">
                             Since{' '}
                             {new Date(readyUsage.trackingSince).toLocaleDateString(undefined, {
                               month: 'long',

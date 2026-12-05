@@ -165,7 +165,7 @@ export function SubagentsSection({
             <span className="text-caption font-medium tabular-nums text-muted">+{overflow}</span>
           )}
         </span>
-        <span className="min-w-0 flex-1 truncate text-body text-secondary">
+        <span className="min-w-0 flex-1 truncate text-body tabular-nums text-secondary">
           {workingCount > 0 && (
             <span className="shimmer-text font-medium text-primary">{workingCount} working</span>
           )}

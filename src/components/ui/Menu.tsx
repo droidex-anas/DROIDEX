@@ -211,7 +211,7 @@ function MenuShortcut({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
     <span
       {...rest}
       className={cn(
-        'ml-auto shrink-0 rounded-sm bg-bg/70 px-1.5 text-caption text-secondary',
+        'ml-auto shrink-0 rounded-sm bg-bg/70 px-1.5 text-caption tabular-nums text-secondary',
         className,
       )}
     />

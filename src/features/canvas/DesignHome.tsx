@@ -177,7 +177,9 @@ function CanvasCard({ summary, onOpen }: { summary: CanvasSummary; onOpen: () =>
       </span>
       <span className="flex min-w-0 flex-col px-1.5 pb-1">
         <span className="truncate text-body-strong text-primary">{summary.name}</span>
-        <span className="truncate text-caption text-muted">{editedLabel(summary.updatedAt)}</span>
+        <span className="truncate text-caption tabular-nums text-muted">
+          {editedLabel(summary.updatedAt)}
+        </span>
       </span>
     </button>
   );

@@ -193,9 +193,16 @@ export function SetupStep({
 
   const ready = chosen.filter((agent) => statuses[agent].state === 'ready');
   const sub =
-    ready.length === chosen.length
-      ? `${joinNames(chosen)} ${chosen.length === 1 ? 'is' : 'are'} ready to go.`
-      : `${String(ready.length)} of ${String(chosen.length)} ready. Each agent keeps its own sign-in, and anything you skip waits in Settings.`;
+    ready.length === chosen.length ? (
+      `${joinNames(chosen)} ${chosen.length === 1 ? 'is' : 'are'} ready to go.`
+    ) : (
+      <>
+        <span className="tabular-nums">
+          {ready.length} of {chosen.length} ready.
+        </span>{' '}
+        Each agent keeps its own sign-in, and anything you skip waits in Settings.
+      </>
+    );
 
   return (
     <div className="flex flex-col">

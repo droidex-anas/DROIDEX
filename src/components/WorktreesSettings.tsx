@@ -385,7 +385,7 @@ export function WorktreesSettings() {
                   </h3>
                   <p className="mt-0.5 truncate text-caption text-muted">{repository.root}</p>
                 </div>
-                <span className="shrink-0 pb-0.5 text-caption text-muted">
+                <span className="shrink-0 pb-0.5 text-caption tabular-nums text-muted">
                   {String(linkedWorktrees.length)}{' '}
                   {linkedWorktrees.length === 1 ? 'worktree' : 'worktrees'}
                 </span>
@@ -465,6 +465,7 @@ export function WorktreesSettings() {
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -3 }}
                         transition={{ duration: 0.1 }}
+                        className={repositoryIsExpanded ? undefined : 'tabular-nums'}
                       >
                         {repositoryIsExpanded
                           ? 'Show less'

@@ -58,7 +58,9 @@ export function RemoteApprovalPanel() {
       )}
       <div className="mt-4 flex items-center justify-end gap-2">
         {state.pending.length > 1 && (
-          <p className="mr-auto text-caption text-muted">{state.pending.length - 1} more waiting</p>
+          <p className="mr-auto text-caption tabular-nums text-muted">
+            {state.pending.length - 1} more waiting
+          </p>
         )}
         <Button
           variant="ghost"

@@ -94,7 +94,7 @@ export function SaveBar({
   const conflict = state.status === 'conflict' ? state.latestVersion : null;
   return (
     <div role="region" aria-label="Unsaved changes" className={BAR_CLASS}>
-      <p role="status" className="min-w-0 flex-1 truncate text-body text-primary">
+      <p role="status" className="min-w-0 flex-1 truncate text-body tabular-nums text-primary">
         {conflict === null
           ? `${String(count)} unsaved ${count === 1 ? 'change' : 'changes'}`
           : `Version ${String(conflict)} was saved while you edited`}
@@ -108,6 +108,7 @@ export function SaveBar({
           size="sm"
           loading={state.status === 'saving'}
           disabled={state.status === 'saving'}
+          className={conflict === null ? undefined : 'tabular-nums'}
           aria-keyshortcuts="Meta+S"
           onClick={onSave}
         >
@@ -144,7 +145,10 @@ export function ProposalBar({
   else if (isStale) status = `Proposal · ${latest} was saved since`;
   return (
     <div role="region" aria-label="Proposal" className={BAR_CLASS}>
-      <p role="status" className="min-w-0 flex-1 truncate text-body text-primary">
+      <p
+        role="status"
+        className={`min-w-0 flex-1 truncate text-body text-primary${isStale ? ' tabular-nums' : ''}`}
+      >
         {status}
       </p>
       <Button
@@ -161,6 +165,7 @@ export function ProposalBar({
         size="sm"
         loading={decision === 'accepting'}
         disabled={decision !== 'idle' || hasDraft}
+        className="tabular-nums"
         onClick={onAccept}
       >
         {isStale ? `Accept over ${latest}` : `Accept as v${String(latestVersion + 1)}`}

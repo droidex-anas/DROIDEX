@@ -113,7 +113,7 @@ export function AgentRowList({
         <button
           type="button"
           onClick={onShowAll}
-          className="w-full px-4 pb-3 pt-1 text-left text-label text-muted transition-colors hover:text-secondary"
+          className="w-full px-4 pb-3 pt-1 text-left text-label tabular-nums text-muted transition-colors hover:text-secondary"
         >
           Show {foldedCount} more {foldedCount === 1 ? 'agent' : 'agents'}
         </button>

@@ -52,7 +52,7 @@ export function QueuedPrompts({
 
   return (
     <div className="mb-2 flex flex-col gap-1.5">
-      <div className="flex items-center gap-1.5 px-1 text-label text-muted">
+      <div className="flex items-center gap-1.5 px-1 text-label tabular-nums text-muted">
         <ListPlus className="size-3" />
         Queued · {deliveryHint(usageLimit)}
       </div>
@@ -95,14 +95,14 @@ export function QueuedPrompts({
               workspaceRoot={workspaceRoot}
             >
               {p.design && p.design.references.length > 0 && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-sm bg-active px-1.5 py-0.5 text-caption text-muted">
+                <span className="mt-1 inline-flex items-center gap-1 rounded-sm bg-active px-1.5 py-0.5 text-caption tabular-nums text-muted">
                   <MousePointerSquareDashed className="size-3" />
                   {p.design.references.length} reference
                   {p.design.references.length === 1 ? '' : 's'}
                 </span>
               )}
               {p.framePins && p.framePins.length > 0 && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-active px-1.5 py-0.5 text-caption text-muted">
+                <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-active px-1.5 py-0.5 text-caption tabular-nums text-muted">
                   <Frame className="w-3 h-3" />
                   {p.framePins.length === 1
                     ? p.framePins[0].name
@@ -110,7 +110,7 @@ export function QueuedPrompts({
                 </span>
               )}
               {p.componentPins && p.componentPins.length > 0 && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-active px-1.5 py-0.5 text-caption text-muted">
+                <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-active px-1.5 py-0.5 text-caption tabular-nums text-muted">
                   <Component className="size-3" />
                   {p.componentPins.length === 1
                     ? p.componentPins[0].name

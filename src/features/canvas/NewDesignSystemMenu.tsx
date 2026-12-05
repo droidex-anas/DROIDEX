@@ -54,7 +54,7 @@ export function NewDesignSystemMenu({
           <Menu.Item onSelect={fromProject.onSelect}>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate">From this project: {fromProject.folderName}</span>
-              <span className="text-caption text-muted">
+              <span className="text-pretty text-caption text-muted">
                 Reads your Tailwind config, CSS tokens, design docs and shadcn/ui components
               </span>
             </span>

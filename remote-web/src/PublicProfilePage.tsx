@@ -136,7 +136,7 @@ export function PublicProfilePage({ profile }: { profile: PublicProfileSnapshot 
                 </Badge>
               </p>
               {profile.currentStreak > 0 && (
-                <p className="mt-3 flex items-center gap-1.5 text-label text-secondary">
+                <p className="mt-3 flex items-center gap-1.5 text-label tabular-nums text-secondary">
                   <Flame className="size-icon-sm" style={{ color }} aria-hidden="true" />
                   {dayCount(profile.currentStreak)} streak
                 </p>
@@ -164,7 +164,7 @@ export function PublicProfilePage({ profile }: { profile: PublicProfileSnapshot 
                   {error}
                 </p>
               )}
-              <p className="mt-4 text-caption text-muted">
+              <p className="mt-4 text-caption tabular-nums text-muted">
                 Tracking since{' '}
                 {dateFromDayKey(profile.trackingDay).toLocaleDateString(undefined, {
                   month: 'long',
@@ -199,7 +199,7 @@ export function PublicProfilePage({ profile }: { profile: PublicProfileSnapshot 
 
           <footer className="flex items-start gap-2 px-1 pb-6 text-caption text-muted md:px-2">
             <ShieldCheck className="mt-0.5 size-icon-sm shrink-0" aria-hidden="true" />
-            <p>
+            <p className="tabular-nums">
               Published {formatDay(profile.generatedDay)}. Public totals only: no prompts,
               responses, chats, files, paths, costs, device data or workspace details.
               {!profile.tokensReported &&

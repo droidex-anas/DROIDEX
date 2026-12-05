@@ -4,7 +4,9 @@ import test from 'node:test';
 import type { InboxPullRequest } from './prInbox';
 import {
   applyQuickFilter,
+  collectRepoOptions,
   groupByWorkflowStatus,
+  resolvePrRepoScope,
   resolveQueuePosition,
   sortBoardPullRequests,
 } from './prBoard';
@@ -132,4 +134,63 @@ test('resolveQueuePosition returns neighbors for stepping through the visible qu
   assert.equal(resolveQueuePosition(items, '/repos/app', 10)?.prev, null);
   assert.equal(resolveQueuePosition(items, '/repos/app', 30)?.next, null);
   assert.equal(resolveQueuePosition(items, '/repos/other', 20), null);
+});
+
+test('resolvePrRepoScope keeps only a repository still present in the workspace scan', () => {
+  const repositories = ['/repos/app', '/repos/lib'];
+  assert.equal(resolvePrRepoScope('/repos/lib', repositories), '/repos/lib');
+  assert.equal(resolvePrRepoScope('/repos/removed', repositories), null);
+  assert.equal(resolvePrRepoScope(null, repositories), null);
+});
+
+test('the repository selector offers loaded workspaces even when they have no pull requests', () => {
+  const repos = collectRepoOptions({
+    repositoryCwds: ['/repos/app', '/repos/empty-lib'],
+    queriedCwds: ['/repos/app', '/repos/empty-lib'],
+    prs: [pr({ number: 1, title: 'App PR' })],
+    repoErrors: [],
+  });
+
+  assert.deepEqual(
+    repos.map((repo) => [repo.repoName, repo.count]),
+    [
+      ['app', 1],
+      ['empty-lib', 0],
+    ],
+  );
+});
+
+test('repositories outside the selected query have an unknown count', () => {
+  const repos = collectRepoOptions({
+    repositoryCwds: ['/repos/app', '/repos/lib'],
+    queriedCwds: ['/repos/app'],
+    prs: [pr({ number: 1, title: 'App PR' })],
+    repoErrors: [],
+  });
+
+  assert.deepEqual(
+    repos.map((repo) => repo.count),
+    [1, null],
+  );
+});
+
+test('a failed repository query has an unknown count rather than a false zero', () => {
+  const repos = collectRepoOptions({
+    repositoryCwds: ['/repos/app'],
+    queriedCwds: ['/repos/app'],
+    prs: [],
+    repoErrors: [
+      {
+        cwd: '/repos/app',
+        repoName: 'app',
+        message: 'Could not inspect the git repository.',
+        reason: 'repository_lookup_failed',
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    repos.map((repo) => repo.count),
+    [null],
+  );
 });

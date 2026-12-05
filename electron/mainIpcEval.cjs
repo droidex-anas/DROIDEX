@@ -2,6 +2,7 @@
 // IPC handlers as the main window's top frame and as renderers they must reject,
 // or (argv[2] === 'window') checks the main window's guards and teardown.
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -89,6 +90,7 @@ async function senderCheck(handler, event) {
 // and of app lifecycle calls Electron only honours before ready.
 function observeMain(electron) {
   const calls = [];
+  const operationArgs = [];
   const boot = { privilegedSchemes: [], protocolHandlers: new Map() };
   let ready = false;
   const beforeReady = (name) => {
@@ -113,7 +115,10 @@ function observeMain(electron) {
   const conversation = require('./githubPrConversation.cjs');
   for (const operation of Object.values(PR_WORKSPACE_OPERATIONS)) {
     const owner = operation === 'prComments' ? conversation : github;
-    owner[operation] = async () => calls.push(operation);
+    owner[operation] = async (dir, options) => {
+      operationArgs.push({ operation, dir, options });
+      calls.push(operation);
+    };
   }
   github.authenticate = async ({ onDeviceCode }) => onDeviceCode('ABCD-1234');
   github.cancelSetup = () => calls.push('cancel GitHub setup');
@@ -128,7 +133,7 @@ function observeMain(electron) {
     };
     return manager;
   };
-  return { calls, boot };
+  return { calls, operationArgs, boot };
 }
 
 /**
@@ -315,7 +320,15 @@ async function checkSenders({ channels, mainWindow }) {
   assert.deepEqual(accepted, [], 'IPC handlers that did not reject a foreign sender');
 }
 
-async function checkMainWindow({ electron, channels, mainWindow, root, calls, boot }) {
+async function checkMainWindow({
+  electron,
+  channels,
+  mainWindow,
+  root,
+  calls,
+  operationArgs,
+  boot,
+}) {
   const contents = mainWindow.webContents;
   const call = (channel, payload) =>
     channels.get(channel)({ sender: contents, senderFrame: contents.mainFrame }, payload);
@@ -341,10 +354,71 @@ async function checkMainWindow({ electron, channels, mainWindow, root, calls, bo
     for (const dir of [undefined, 42, '  ']) {
       assert.equal((await call(channel, { dir })).ok, false, `${channel} with dir ${dir}`);
     }
+    const plainFolder = await call(channel, { dir: root });
+    assert.equal(plainFolder.reason, 'not_repository', `${channel} in a plain folder`);
+    assert.equal(plainFolder.message, 'Not a git repository.', `${channel} in a plain folder`);
   }
+  const bareRepository = path.join(root, 'bare.git');
+  execFileSync('git', ['init', '--bare', '-q', bareRepository]);
+  const bareResult = await call('github-list-prs', { dir: bareRepository });
+  assert.equal(bareResult.reason, 'repository_lookup_failed');
+  assert.match(bareResult.message, /work tree/);
+
+  const missing = await call('github-list-prs', { dir: path.join(root, 'missing') });
+  assert.equal(missing.reason, 'repository_lookup_failed');
+  assert.equal(missing.message, 'Project folder does not exist.');
+
+  if (process.platform !== 'win32') {
+    const inaccessible = await call('github-list-prs', {
+      dir: path.join(root, 'x'.repeat(300)),
+    });
+    assert.equal(inaccessible.reason, 'repository_lookup_failed');
+    assert.match(inaccessible.message, /Could not access the project folder/);
+  }
+
   await call('hardware-acceleration-preference-set', { enabled: true });
   await call('diagnostics-preference-set', { enabled: false });
   assert.deepEqual(calls, [], 'invalid PR requests or preference changes reached an operation');
+
+  const repository = path.join(root, 'repository');
+  const nested = path.join(repository, 'nested');
+  fs.mkdirSync(nested, { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: repository });
+  for (const [channel, operation] of Object.entries(PR_WORKSPACE_OPERATIONS)) {
+    const before = operationArgs.length;
+    await call(channel, { dir: nested });
+    assert.equal(operationArgs.length, before + 1, `${channel} did not reach its operation`);
+    assert.equal(
+      operationArgs.at(-1)?.dir,
+      fs.realpathSync(repository),
+      `${channel} did not resolve the repository root`,
+    );
+    assert.equal(operationArgs.at(-1)?.operation, operation);
+  }
+
+  const spacedRepository = path.join(root, 'repository-with-trailing-space ');
+  const spacedNested = path.join(spacedRepository, 'nested');
+  fs.mkdirSync(spacedNested, { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: spacedRepository });
+  await call('github-list-prs', { dir: spacedNested });
+  assert.equal(operationArgs.at(-1)?.dir, fs.realpathSync(spacedRepository));
+
+  if (process.platform !== 'win32') {
+    const cacheOne = path.join(root, 'cache-one');
+    const cacheTwo = path.join(root, 'cache-two');
+    fs.mkdirSync(cacheOne);
+    fs.mkdirSync(cacheTwo);
+    execFileSync('git', ['init', '-q'], { cwd: cacheOne });
+    execFileSync('git', ['init', '-q'], { cwd: cacheTwo });
+    const link = path.join(root, 'workspace-link');
+    fs.symlinkSync(cacheOne, link, 'dir');
+    await call('git-environment', { dir: link });
+    fs.rmSync(link);
+    fs.symlinkSync(cacheTwo, link, 'dir');
+    await call('github-merge-pr', { dir: link, options: { number: 7 } });
+    assert.equal(operationArgs.at(-1)?.dir, fs.realpathSync(cacheTwo));
+  }
+  calls.length = 0;
 
   const icons = [];
   mainWindow.setIcon = (iconPath) => icons.push(path.basename(iconPath));

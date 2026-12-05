@@ -16,7 +16,7 @@ const FIELD_EASE = '240ms var(--ease-smooth-out)';
 
 export const markdownStyles = EditorView.theme({
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: 'inherit' },
+  '.cm-scroller': { fontFamily: 'inherit', scrollbarGutter: 'stable' },
   '.cm-content': { caretColor: 'var(--accent)' },
   // CodeMirror ships a fixed #888 placeholder, which is unreadable on a light
   // canvas; the muted token is derived to stay legible in either scheme.

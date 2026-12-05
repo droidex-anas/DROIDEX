@@ -174,7 +174,7 @@ export function NoteBodyEditor({
     <div className={className}>
       <div ref={hostRef} className="kit-note-field" />
       {problem !== null && (
-        <p role="alert" className="pt-1 text-caption text-danger">
+        <p role="alert" className="pt-1 text-caption tabular-nums text-danger">
           {problem}
         </p>
       )}

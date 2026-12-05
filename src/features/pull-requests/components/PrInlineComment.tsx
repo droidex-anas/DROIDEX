@@ -27,7 +27,7 @@ export function PrInlineComment({ comment }: { comment: PrComment }) {
         <span className="min-w-0 flex-1 truncate text-body">
           <span className="font-medium text-primary">{displayLogin(comment.author)}</span>
           {time ? (
-            <span title={prAbsoluteTime(comment.createdAt)} className="text-muted">
+            <span title={prAbsoluteTime(comment.createdAt)} className="tabular-nums text-muted">
               {' · '}
               {time === 'now' ? 'now' : `${time} ago`}
             </span>

@@ -45,15 +45,17 @@ function PromptChip({
   icon: Icon,
   label,
   title,
+  className = '',
 }: {
   icon: ComponentType<{ className?: string }>;
   label: string;
   title?: string;
+  className?: string;
 }) {
   return (
     <span
       title={title ?? label}
-      className="inline-flex items-center gap-1.5 font-medium text-skill"
+      className={`inline-flex items-center gap-1.5 font-medium text-skill ${className}`}
     >
       <Icon className="h-4 w-4 shrink-0" />
       {label}
@@ -136,6 +138,7 @@ export function UserBubble({
           icon={MessageThread}
           label={replyCount === 1 ? '1 message' : `${String(replyCount)} messages`}
           title="Answers attached from the side chat"
+          className="tabular-nums"
         />
       )}
       {frames.map((name, index) => (
