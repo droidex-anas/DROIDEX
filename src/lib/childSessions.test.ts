@@ -433,6 +433,10 @@ async function commitAcrossBaseline(change: BaselineChange) {
     currentTarget: () => current.target,
     currentComposerRevision: () => current.composerRevision,
     canCommit: () => current.canCommit,
+    pin: async () => {
+      effects.push('pin');
+      return true;
+    },
     appendTranscript: () => effects.push('append'),
     resetComposer: () => effects.push('reset'),
     sendCommand: () => effects.push('send'),
@@ -456,8 +460,65 @@ test('child prompt commit drops every effect when the runtime closes, is replace
 test('child prompt commit preserves a composer revised during git baseline', async () => {
   assert.deepEqual(await commitAcrossBaseline({ composerRevision: 3 }), {
     committed: true,
-    effects: ['append', 'send'],
+    effects: ['pin', 'append', 'send'],
   });
+});
+
+/** Starts a child prompt commit, applies `change` while its attachment pin is held, then releases it. */
+async function commitAcrossPin(change: BaselineChange) {
+  const captured = childRuntimeSubmitTarget(childTarget(child(), readyAccess(7)));
+  assert.ok(captured);
+  let current: Required<BaselineChange> = {
+    target: childTarget(child(), readyAccess(7)),
+    composerRevision: 1,
+    canCommit: true,
+  };
+  let startPin = (): void => undefined;
+  const pinStarted = new Promise<void>((resolve) => {
+    startPin = resolve;
+  });
+  let releasePin = (): void => undefined;
+  const pin = new Promise<boolean>((resolve) => {
+    releasePin = () => resolve(true);
+  });
+  const effects: string[] = [];
+  const committed = commitChildPromptAfterBaseline({
+    capturedTarget: captured,
+    capturedComposerRevision: 1,
+    waitForBaseline: async () => undefined,
+    currentTarget: () => current.target,
+    currentComposerRevision: () => current.composerRevision,
+    canCommit: () => current.canCommit,
+    pin: () => {
+      effects.push('pin');
+      startPin();
+      return pin;
+    },
+    appendTranscript: () => effects.push('append'),
+    resetComposer: () => effects.push('reset'),
+    sendCommand: () => effects.push('send'),
+  });
+  await pinStarted;
+  current = { ...current, ...change };
+  releasePin();
+  return { committed: await committed, effects };
+}
+
+test('child prompt commit revalidates the child target and commit gate after pinning', async () => {
+  const otherChild = child({ childSessionId: 'child-b' });
+  const otherChildTarget = visibleSessionTarget(
+    'parent-a',
+    { parentAppSessionId: 'parent-a', childSessionId: 'child-b' },
+    { 'parent-a': { 'child-b': otherChild } },
+    { 'parent-a': { 'child-b': readyAccess(7) } },
+  );
+  const changes: Array<[string, BaselineChange]> = [
+    ['another child selected', { target: otherChildTarget }],
+    ['update started', { canCommit: false }],
+  ];
+  for (const [label, change] of changes) {
+    assert.deepEqual(await commitAcrossPin(change), { committed: false, effects: ['pin'] }, label);
+  }
 });
 
 test('primary and exact child transcripts remain isolated while switching', () => {

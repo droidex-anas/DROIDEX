@@ -30,17 +30,19 @@ import {
   newClientRef,
   listSkills,
 } from '../lib/commands';
-import { pickFiles, listFiles, isDesktop, pathForFile } from '../lib/desktop';
+import { desktopApi, pickFiles, listFiles, isDesktop, pathForFile } from '../lib/desktop';
 import type { FeedbackReportRequest } from '../lib/desktopContract';
 import { pathsInSequence } from '../hooks/attachmentStaging';
-import { useImageAttachments, type AttachedImage } from '../hooks/useImageAttachments';
-import { useFileAttachments } from '../hooks/useFileAttachments';
+import type { ComposerDraftImage } from '../features/composer-drafts/composerDrafts';
+import { composerDraftKey } from '../features/composer-drafts/composerDrafts';
+import { useComposerDraft } from './composer/useComposerDraft';
 import { useVoiceControls } from '../features/voice/VoiceProvider';
 import { canUseVoice } from '../features/voice/voiceAvailability';
 import { useComposerFileDrop } from '../hooks/useComposerFileDrop';
 import { ComposerAttachments } from './composer/ComposerAttachments';
 import { ImageLightbox } from './media/ImageLightbox';
 import { imageSrc, partitionImagePaths } from '../lib/localImage';
+import { isDurableAttachmentPath } from '../lib/fileKind';
 import ComposerDock from './composer/ComposerDock';
 import { QueuedPrompts } from './composer/QueuedPrompts';
 import { useAppUpdate } from '../lib/appUpdate';
@@ -93,8 +95,8 @@ import { Zap } from '@droidex/icons';
 import { ComposerSendButton } from './composer/ComposerSendButton';
 import { useActiveUsageLimit } from './composer/useActiveUsageLimit';
 import { useQueuedPromptDelivery } from './composer/useQueuedPromptDelivery';
+import { restoreQueuedPromptAttachments } from './composer/restoreQueuedPromptAttachments';
 import AddMenu from './composer/AddMenu';
-import SelectionMenu from './composer/SelectionMenu';
 import { submitComposerPrompt, type SubmitMode } from './composer/submitComposerPrompt';
 import type { DraftMode } from './composer/submitDraftPrompt';
 import { useDraftEditing } from './composer/useDraftEditing';
@@ -115,6 +117,7 @@ import {
 } from '../features/providers/providerIdentity';
 import AutonomySelector from './AutonomySelector';
 import { Popover } from './ui/Popover';
+import { LazyBoundary } from './ui/LazyBoundary';
 import { AUTONOMY_LABELS, missionStartAllowed } from '../lib/autonomy';
 import {
   buildVisibleChildSettingsTarget,
@@ -139,6 +142,12 @@ import { createProject } from '../features/projects/client';
 // The live-markdown editor is a heavy chunk of the bundle, so it loads on
 // first composer paint rather than blocking the app's initial JavaScript.
 const ComposerEditor = lazy(() => import('./composer/ComposerEditor'));
+const loadSelectionMenu = () => import('./composer/SelectionMenu');
+const LazySelectionMenu = lazy(loadSelectionMenu);
+function preloadSelectionMenu() {
+  // Preload is speculative; the boundary owns a failure when the menu opens.
+  void loadSelectionMenu().catch(() => undefined);
+}
 const SchedulePromptPopover = lazy(() => import('../features/automations/SchedulePromptPopover'));
 const ScheduledPrompts = lazy(() => import('../features/automations/ScheduledPrompts'));
 // Usage shows only after /usage, a limit or a pace warning, so its slot is not
@@ -276,6 +285,7 @@ function shallowEqualExceptSession(left: SessionBasket, right: SessionBasket): b
 
 export default function PromptInput({
   appSessionId,
+  draftTileId = null,
   rightInset = false,
   compact = false,
   placeholder,
@@ -284,6 +294,8 @@ export default function PromptInput({
 }: {
   // The chat this composer writes into; null drafts a new chat.
   appSessionId: string | null;
+  /** Durable tile identity for a new-chat draft; split panes pass their own. */
+  draftTileId?: string | null;
   rightInset?: boolean;
   compact?: boolean;
   /** Replaces the chat prompt's placeholder, for a surface that asks its own question. */
@@ -303,6 +315,7 @@ export default function PromptInput({
   const state = useStoreSelector(
     (current) => ({
       activeSession: appSessionId ? current.sessions[appSessionId] : null,
+      activeDraftTileId: appSessionId ? null : activeDraftTileId(current),
       agentConfig: current.agentConfig,
       harnessModel:
         current.harnessModels[
@@ -357,12 +370,26 @@ export default function PromptInput({
     shallowEqualExceptSession,
   );
   const store = useStoreApi();
-  const composerRevisionRef = useRef(0);
-  const [input, setInputState] = useState('');
-  const setInput = (value: SetStateAction<string>) => {
-    composerRevisionRef.current += 1;
-    setInputState(value);
-  };
+  const resolvedDraftTileId = draftTileId ?? state.activeDraftTileId;
+  const draftKey = composerDraftKey(appSessionId, resolvedDraftTileId);
+  if (!draftKey) throw new Error('A new-chat composer needs its draft tile');
+  const composerDraft = useComposerDraft(draftKey, state.imagePasteQuality);
+  const {
+    input,
+    setInput,
+    attachedFiles,
+    attachedFileItems,
+    attachPath,
+    removeAttachedPath,
+    replaceAttachedPaths,
+    appendAttachedPaths,
+    activeSkills,
+    setActiveSkills,
+    visualizeSelected,
+    setVisualizeSelected,
+    imageAttachments,
+    fileAttachments,
+  } = composerDraft;
   const [caret, setCaret] = useState(0);
   // Shell-style prompt history: null while composing, otherwise an index into
   // promptHistory. The draft is stashed so ArrowDown past the newest restores it.
@@ -386,17 +413,12 @@ export default function PromptInput({
   const scheduleAnchorRef = useRef<HTMLDivElement>(null);
   const [files, setFiles] = useState<string[]>([]);
   const [filesCwd, setFilesCwd] = useState<string | null>(null);
-  const [attachedFiles, setAttachedFilesState] = useState<string[]>([]);
-  const setAttachedFiles = (value: SetStateAction<string[]>) => {
-    composerRevisionRef.current += 1;
-    setAttachedFilesState(value);
-  };
-  const imageAttachments = useImageAttachments(state.imagePasteQuality);
-  const fileAttachments = useFileAttachments();
   const canvasImages = useCanvasImageReferences(appSessionId);
-  const nextIntakeSeqRef = useRef(0);
-  const attachedFileSeqRef = useRef(new Map<string, number>());
-  const takeIntakeSeq = () => nextIntakeSeqRef.current++;
+  const clearCanvasImages = canvasImages.clear;
+  const takeIntakeSeq = composerDraft.takeIntakeSeq;
+  const addImageBlob = imageAttachments.addBlob;
+  const addFileBlob = fileAttachments.addBlob;
+  const importCanvasImageFile = canvasImages.importFile;
   // One entry point for pasted and dropped files: images always get a staged
   // copy (the fidelity pipeline encodes them); other files attach by reference
   // when the OS hands us a real path, and fall back to a temp copy when the
@@ -407,31 +429,23 @@ export default function PromptInput({
       for (const file of dropped) {
         const seq = takeIntakeSeq();
         if (file.type.startsWith('image/')) {
-          imageAttachments.addBlob(file, seq);
-          canvasImages.importFile(file, seq);
+          addImageBlob(file, seq);
+          importCanvasImageFile(file, seq);
           continue;
         }
         const existing = pathForFile(file);
-        if (existing) {
-          if (!attachedFileSeqRef.current.has(existing)) {
-            attachedFileSeqRef.current.set(existing, seq);
-          }
-          setAttachedFiles((prev) => (prev.includes(existing) ? prev : [...prev, existing]));
-        } else fileAttachments.addBlob(file, seq);
+        if (existing) attachPath(existing, seq);
+        else addFileBlob(file, seq);
       }
     },
-    [imageAttachments.addBlob, fileAttachments.addBlob, canvasImages.importFile],
+    [addImageBlob, addFileBlob, importCanvasImageFile, attachPath, takeIntakeSeq],
   );
-  const removeImage = (image: AttachedImage) => {
+  const removeImage = (image: ComposerDraftImage) => {
     imageAttachments.remove(image.id);
     canvasImages.remove([image.sequence]);
   };
   // No discard: the file was written for an already-composed prompt,
   // and the attachments store sweeps it.
-  const removeAttachedPath = (path: string) => {
-    attachedFileSeqRef.current.delete(path);
-    setAttachedFiles((prev) => prev.filter((x) => x !== path));
-  };
   const fileDrop = useComposerFileDrop(addComposerFiles);
   const [viewerImageId, setViewerImageId] = useState<string | null>(null);
   // A path-only attachment has no staged copy to crop, so it opens the
@@ -439,20 +453,16 @@ export default function PromptInput({
   const [viewerPath, setViewerPath] = useState<string | null>(null);
   const [feedbackReport, setFeedbackReport] = useState<FeedbackReportRequest | null>(null);
   const {
-    activeSkills,
-    setActiveSkills,
-    visualizeSelected,
-    setVisualizeSelected,
     items: draftSelections,
     hasSelection,
     indentPx: selectionsIndent,
     setIndentPx: setSelectionsIndent,
-    clear: clearDraftSelections,
-  } = useDraftSelections(
-    useCallback(() => {
-      composerRevisionRef.current += 1;
-    }, []),
-  );
+  } = useDraftSelections({
+    activeSkills,
+    setActiveSkills,
+    visualizeSelected,
+    setVisualizeSelected,
+  });
   // Skills and plugins live on the draft's first line; attachments keep their own
   // row above it. Backspace on an empty draft unwinds both.
   const hasAttachmentChips =
@@ -483,8 +493,7 @@ export default function PromptInput({
     }
     switch (removal.chip) {
       case 'attachment':
-        attachedFileSeqRef.current.delete(removal.path);
-        setAttachedFiles((prev) => prev.filter((path) => path !== removal.path));
+        removeAttachedPath(removal.path);
         return;
       case 'skill':
         setActiveSkills((prev) => prev.filter((skill) => skill.filePath !== removal.filePath));
@@ -832,32 +841,13 @@ export default function PromptInput({
     setActiveSkills((prev) => prev.filter((row) => row.provider === composerProvider));
   }, [activeSkills, composerProvider, setActiveSkills]);
 
-  // Leave history-recall mode and drop any composer draft attachments when
-  // switching conversations, so skills/files/images staged for one chat don't
-  // linger on another chat's prompt bar. No prompt referenced the staged
-  // images, so their temp files are deleted too. clearAndDiscardImages is
-  // useCallback-stable, so this still fires only on a session switch.
-  const clearAndDiscardImages = imageAttachments.clearAndDiscard;
-  const clearAndDiscardFiles = fileAttachments.clearAndDiscard;
-  const clearCanvasImages = canvasImages.clear;
-  useEffect(() => {
+  // History recall, canvas imports, and viewers are transient to the conversation shown.
+  useLayoutEffect(() => {
     setHistoryIndex(null);
-    clearDraftSelections();
-    attachedFileSeqRef.current.clear();
-    setAttachedFiles([]);
-    // Both viewers show a dropped attachment, so they cannot outlive it.
     setViewerImageId(null);
     setViewerPath(null);
-    clearAndDiscardImages();
-    clearAndDiscardFiles();
     clearCanvasImages();
-  }, [
-    activeSession?.appSessionId,
-    clearAndDiscardImages,
-    clearAndDiscardFiles,
-    clearCanvasImages,
-    clearDraftSelections,
-  ]);
+  }, [draftKey, clearCanvasImages]);
 
   // Welcome-screen suggestion cards and saved notes seed the composer through
   // the store so those surfaces and this input stay decoupled. The pendingCaret
@@ -1004,10 +994,7 @@ export default function PromptInput({
   };
 
   const addFile = (path: string) => {
-    if (!attachedFileSeqRef.current.has(path)) {
-      attachedFileSeqRef.current.set(path, takeIntakeSeq());
-    }
-    setAttachedFiles((prev) => (prev.includes(path) ? prev : [...prev, path]));
+    attachPath(path, takeIntakeSeq());
     replaceTrigger('');
   };
 
@@ -1022,12 +1009,7 @@ export default function PromptInput({
     }
     const paths = await pickFiles();
     if (paths.length > 0) {
-      for (const path of paths) {
-        if (!attachedFileSeqRef.current.has(path)) {
-          attachedFileSeqRef.current.set(path, takeIntakeSeq());
-        }
-      }
-      setAttachedFiles((prev) => [...prev, ...paths.filter((p) => !prev.includes(p))]);
+      appendAttachedPaths(paths);
     }
   };
 
@@ -1060,11 +1042,7 @@ export default function PromptInput({
     } else addFile(item.path);
   };
 
-  const stagedFilesInIntakeOrder = () =>
-    attachedFiles.map((path, index) => ({
-      path,
-      sequence: attachedFileSeqRef.current.get(path) ?? 1_000_000 + index,
-    }));
+  const stagedFilesInIntakeOrder = () => attachedFileItems;
 
   const prepareDraftCwd = async (
     dir: string,
@@ -1130,7 +1108,7 @@ export default function PromptInput({
           visualizeSelected,
           activeSkills,
           invocableSkills,
-          revision: () => composerRevisionRef.current,
+          revision: composerDraft.revision,
           clearTextAndHistory: () => {
             setInput('');
             setHistoryIndex(null);
@@ -1138,15 +1116,10 @@ export default function PromptInput({
           resetHistory: () => {
             setHistoryIndex(null);
           },
-          reset: () => {
-            setInput('');
-            clearDraftSelections();
-            attachedFileSeqRef.current.clear();
-            setAttachedFiles([]);
-          },
+          reset: composerDraft.resetSubmittedDraft,
         },
         attachments: {
-          intakeSequence: () => nextIntakeSeqRef.current,
+          intakeSequence: composerDraft.intakeSequence,
           stagedFiles: stagedFilesInIntakeOrder,
           images: imageAttachments,
           documents: fileAttachments,
@@ -1239,8 +1212,8 @@ export default function PromptInput({
     visibleTargetKeyRef,
     beginSave: () => {
       if (submittingRef.current) throw new Error('A prompt is already being saved or sent.');
-      const revision = composerRevisionRef.current;
-      const intakeCutoff = nextIntakeSeqRef.current;
+      const revision = composerDraft.revision();
+      const intakeCutoff = composerDraft.intakeSequence();
       const attachedPaths = stagedFilesInIntakeOrder();
       submittingRef.current = true;
       return {
@@ -1256,11 +1229,12 @@ export default function PromptInput({
             imageAttachments.whenReady(intakeCutoff),
             fileAttachments.whenReady(intakeCutoff),
           ]);
-          return pathsInSequence([...attachedPaths, ...documents, ...images]);
+          const ownedItems = [...documents, ...images];
+          return [pathsInSequence([...attachedPaths, ...ownedItems]), pathsInSequence(ownedItems)];
         },
         resetIfUntouched: () => {
           resetComposerAfterSubmit({
-            draftUntouched: composerRevisionRef.current === revision,
+            draftUntouched: composerDraft.revision() === revision,
             clearImages: () => {
               imageAttachments.clearReady(intakeCutoff);
               fileAttachments.clearReady(intakeCutoff);
@@ -1268,11 +1242,8 @@ export default function PromptInput({
               setViewerPath(null);
             },
             resetDraft: () => {
-              setInput('');
+              composerDraft.resetSubmittedDraft();
               setHistoryIndex(null);
-              clearDraftSelections();
-              attachedFileSeqRef.current.clear();
-              setAttachedFiles([]);
             },
           });
         },
@@ -1282,6 +1253,7 @@ export default function PromptInput({
   });
 
   const queue: QueuedPrompt[] = state.promptQueue ?? [];
+  const queueEditInFlight = useRef(new Set<string>());
 
   useQueuedPromptDelivery({
     appSessionId: activeSession?.appSessionId ?? null,
@@ -1299,14 +1271,11 @@ export default function PromptInput({
     // The queued prompt carries its own files; drop anything pasted after it
     // was queued so it doesn't ride along on the edited prompt, and delete
     // those temp files — no prompt ever referenced them.
-    imageAttachments.clearAndDiscard();
-    fileAttachments.clearAndDiscard();
+    composerDraft.clearAndDiscardAttachments();
     setInput(p.text);
     // Its own attachments come back as chips: images among them render as
     // thumbnails again, so the restored draft looks like the one that was queued.
-    attachedFileSeqRef.current.clear();
-    for (const path of p.files) attachedFileSeqRef.current.set(path, takeIntakeSeq());
-    setAttachedFiles(p.files);
+    replaceAttachedPaths(p.files);
     // Rows come back by identity, so an app or plugin chip returns too and two
     // skills that share a name are not confused. A prompt queued before rows
     // carried one falls back to its skill names.
@@ -1330,13 +1299,7 @@ export default function PromptInput({
   const appendPromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
     setInput((current) => (current.trim() ? `${current}\n\n${p.text}` : p.text));
-    for (const path of p.files)
-      if (!attachedFileSeqRef.current.has(path))
-        attachedFileSeqRef.current.set(path, takeIntakeSeq());
-    setAttachedFiles((current) => [
-      ...current,
-      ...p.files.filter((path) => !current.includes(path)),
-    ]);
+    appendAttachedPaths(p.files);
     // Without saved rows, a returned prompt's skills and catalog mentions still
     // bring their chips back, a mention by its full identity.
     const rowKeys = new Set(p.rowKeys);
@@ -1369,8 +1332,38 @@ export default function PromptInput({
 
   const editQueuedInComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
-    restorePromptToComposer(p);
-    dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId: activeSession.appSessionId, id: p.id });
+    const appSessionId = activeSession.appSessionId;
+    const ownedPaths = p.files.filter(isDurableAttachmentPath);
+    if (ownedPaths.length === 0) {
+      restorePromptToComposer(p);
+      dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId, id: p.id });
+      return;
+    }
+    if (queueEditInFlight.current.has(p.id)) return;
+    const api = desktopApi();
+    if (!api) {
+      toast.error('That queued prompt could not be edited. It is still in the queue.');
+      return;
+    }
+    queueEditInFlight.current.add(p.id);
+    void (async () => {
+      try {
+        const restored = await restoreQueuedPromptAttachments({
+          appSessionId,
+          prompt: p,
+          api,
+          readState: store.getState,
+        });
+        if (restored !== 'ready') return;
+        restorePromptToComposer(p);
+        dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId, id: p.id });
+      } catch (error: unknown) {
+        console.warn('[PromptInput] Could not restore queued prompt attachments:', error);
+        toast.error('That queued prompt could not be edited. It is still in the queue.');
+      } finally {
+        queueEditInFlight.current.delete(p.id);
+      }
+    })();
   };
 
   // The seed effect above runs before this declaration in source order, so it
@@ -1385,8 +1378,19 @@ export default function PromptInput({
   };
 
   const removeQueued = (id: string) => {
-    if (activeSession)
-      dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId: activeSession.appSessionId, id });
+    if (!activeSession || queueEditInFlight.current.has(id)) return;
+    const prompt = state.promptQueue?.find((candidate) => candidate.id === id);
+    const ownedPaths = (prompt?.files ?? []).filter(isDurableAttachmentPath);
+    if (ownedPaths.length > 0) {
+      // Queue pins exist only until their prompt is sent. Older paired laptops
+      // may not know releaseAttachments; deletion must still work there.
+      const api = desktopApi();
+      if (api)
+        void api.releaseAttachments(ownedPaths).catch((error: unknown) => {
+          console.warn('[PromptInput] Could not release queued prompt attachments:', error);
+        });
+    }
+    dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId: activeSession.appSessionId, id });
   };
 
   // Capture-phase keydown from the editor: consuming a key here (prevent +
@@ -2135,7 +2139,14 @@ export default function PromptInput({
             </div>
           )}
 
-          <div className="relative min-w-0" style={fieldStyle} hidden={questionCoversField}>
+          <div
+            className="relative min-w-0"
+            style={fieldStyle}
+            hidden={questionCoversField}
+            onPointerDownCapture={(event) => {
+              if (event.button === 2) preloadSelectionMenu();
+            }}
+          >
             <DraftSelections items={composerSelections} onWidthChange={setSelectionsIndent} />
             {/* The draft renders markdown as it is typed; the editor owns
                 typing while `input` here stays the source of truth for sends,
@@ -2156,7 +2167,10 @@ export default function PromptInput({
                 onChange={editDraft}
                 onCaret={setCaret}
                 onKeyDown={handleKeyDown}
-                onContextMenu={draftEditing.openMenu}
+                onContextMenu={(event) => {
+                  preloadSelectionMenu();
+                  draftEditing.openMenu(event);
+                }}
                 onPasteFiles={addComposerFiles}
                 onReady={() => {
                   setEditorReady(true);
@@ -2240,14 +2254,24 @@ export default function PromptInput({
           />
         </Suspense>
       )}
-      <SelectionMenu
-        menu={draftEditing.menu}
-        onFormat={applyFormat}
-        onEdit={draftEditing.applyEdit}
-        onClose={draftEditing.closeMenu}
-        canSchedule={hasContent && !appUpdateInstalling}
-        onSchedule={primaryScheduleTarget ? promptSchedule.open : undefined}
-      />
+      {draftEditing.menu && (
+        <LazyBoundary
+          loading={null}
+          error={null}
+          onError={() => {
+            toast.error('Prompt actions could not load. Reload DROIDEX to restore them.');
+          }}
+        >
+          <LazySelectionMenu
+            menu={draftEditing.menu}
+            onFormat={applyFormat}
+            onEdit={draftEditing.applyEdit}
+            onClose={draftEditing.closeMenu}
+            canSchedule={hasContent && !appUpdateInstalling}
+            onSchedule={primaryScheduleTarget ? promptSchedule.open : undefined}
+          />
+        </LazyBoundary>
+      )}
       {promptSchedule.scheduleTarget &&
         activeSession?.appSessionId === promptSchedule.scheduleTarget.appSessionId &&
         visibleTarget.kind === 'primary' && (

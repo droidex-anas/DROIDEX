@@ -3,14 +3,12 @@
 // entry and perf harness both use this exact transport path.
 
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer } from 'node:http';
 
 import { assertValidBridgeCommand } from './bridgeCommandValidation.js';
 import { CanvasCommandError } from './canvas/canvasError.js';
 import { BridgeEventBatcher, type BridgeEventBatchMetadata } from './bridgeEventBatcher.js';
 import { BridgeReplayBuffer, type SerializedEventBatch } from './bridgeReplayBuffer.js';
-import { serveCanvasSourceExport } from './canvas/canvasExport.js';
-import { serveDesignSystemExport } from './canvas/designSystemExport.js';
 import {
   BRIDGE_PROTOCOL_VERSION,
   type BridgeResetMessage,
@@ -24,8 +22,11 @@ import {
 import { emptyRuntimeSnapshot } from './runtimeSnapshot.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { VoiceConnectionOwners } from './voiceConnectionOwners.js';
-import { serveCanvasImages, type CanvasImages } from './canvas/canvasImageRoute.js';
+import type { CanvasImages } from './canvas/canvasImageRoute.js';
 import type { ProjectExportAdmission } from './canvas/projectExports.js';
+import { serveLazyCanvasRoutes } from './canvas/lazyCanvasHttpRoutes.js';
+import { serveBridgeDiagnostics } from './bridgeDiagnosticRoutes.js';
+import { sameBridgeToken } from './bridgeToken.js';
 import { serveProfileUsage } from './usage/profileRoute.js';
 
 const HOST = '127.0.0.1';
@@ -92,12 +93,27 @@ export function startBridgeServer(options: {
   let closePromise: Promise<void> | null = null;
 
   const server = createServer((req, res) => {
-    if (serveCanvasImages(req, res, options.canvasImages)) return;
-    if (serveCanvasSourceExport(req, res, options.canvasExportToken, admitProjectExport)) return;
-    if (serveDesignSystemExport(req, res, options.canvasExportToken)) return;
+    if (
+      serveLazyCanvasRoutes(req, res, {
+        canvasImages: options.canvasImages,
+        canvasExportToken: options.canvasExportToken,
+        admitProjectExport,
+      })
+    )
+      return;
     if (serveProfileUsage(req, res, options.token, options.getProfileUsage)) return;
-    if (serveHotPathMetrics(req, res, options.token)) return;
-    if (serveHealth(req, res, options.token)) return;
+    if (
+      serveBridgeDiagnostics(req, res, {
+        token: options.token,
+        port: boundPort,
+        transport: () => {
+          const queue = batcher.snapshot();
+          return { generation: queue.generation, lastSeq: queue.lastSeq };
+        },
+        workingSessionCount: () => options.workingSessionCount?.() ?? 0,
+      })
+    )
+      return;
     res.writeHead(404).end('not found');
   });
 
@@ -168,7 +184,7 @@ export function startBridgeServer(options: {
 
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url ?? '', `http://${HOST}`);
-    if (url.searchParams.get('token') !== options.token) {
+    if (!sameBridgeToken(url.searchParams.get('token'), options.token)) {
       ws.close(1008, 'unauthorized');
       return;
     }
@@ -197,9 +213,16 @@ export function startBridgeServer(options: {
     if (pageId) voiceOwners.connected(pageId, ws);
     let inside = false;
     let earlyBytes = 0;
+    // Validation is the slow part of dispatch. Chain it per socket so a
+    // canvas-bearing command cannot slip behind the interrupt sent after it;
+    // command completion stays concurrent because a turn may run for minutes.
+    let commandTail: Promise<void> = Promise.resolve();
+    const enqueueMessage = (raw: RawData) => {
+      commandTail = commandTail.then(() => handleMessage(ws, raw, pageId));
+    };
     ws.on('message', (raw) => {
       if (inside) {
-        void handleMessage(ws, raw, pageId);
+        enqueueMessage(raw);
         return;
       }
       if (!early) return;
@@ -220,7 +243,7 @@ export function startBridgeServer(options: {
     const waiting = early;
     early = null;
     inside = true;
-    for (const raw of waiting) void handleMessage(ws, raw, pageId);
+    for (const raw of waiting) enqueueMessage(raw);
   }
 
   async function resumeClient(ws: WebSocket, url: URL): Promise<boolean> {
@@ -318,6 +341,9 @@ export function startBridgeServer(options: {
   }
 
   async function handleMessage(ws: WebSocket, raw: RawData, pageId: string | null): Promise<void> {
+    const reportFailure = (error: unknown) => {
+      sendDirectWire(ws, { type: 'error', ...commandFailure(error) });
+    };
     let parsed: unknown;
     try {
       parsed = JSON.parse(messageText(raw));
@@ -326,17 +352,17 @@ export function startBridgeServer(options: {
       return;
     }
     try {
-      assertValidBridgeCommand(parsed);
+      await assertValidBridgeCommand(parsed);
       const command = parsed as ClientCommand;
       if (command.type === 'child.watchHistory') {
         if (!options.onChildHistoryWatch)
           throw new Error('Child history observation is unavailable.');
         options.onChildHistoryWatch(ws, command);
       } else if (command.type === 'voice.start' || command.type === 'voice.stop')
-        await runVoiceCommand(command, pageId);
-      else await options.onCommand(command, pageId);
-    } catch (err) {
-      sendDirectWire(ws, { type: 'error', ...commandFailure(err) });
+        void runVoiceCommand(command, pageId).catch(reportFailure);
+      else void options.onCommand(command, pageId).catch(reportFailure);
+    } catch (error) {
+      reportFailure(error);
     }
   }
 
@@ -388,52 +414,6 @@ export function startBridgeServer(options: {
     if (Buffer.isBuffer(raw)) return raw.toString('utf8');
     if (raw instanceof ArrayBuffer) return Buffer.from(raw).toString('utf8');
     return Buffer.concat(raw).toString('utf8');
-  }
-
-  function serveHealth(req: IncomingMessage, res: ServerResponse, token: string): boolean {
-    const url = new URL(req.url ?? '/', `http://${HOST}:${String(boundPort)}`);
-    if (url.pathname !== '/health') return false;
-    if (req.method !== 'GET') {
-      res.writeHead(405).end('method not allowed');
-      return true;
-    }
-    if (url.searchParams.get('token') !== token) {
-      res.writeHead(401).end('unauthorized');
-      return true;
-    }
-    const queue = batcher.snapshot();
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(
-      JSON.stringify({
-        ok: true,
-        generation: queue.generation,
-        lastSeq: queue.lastSeq,
-        eventLoopDelayMs: hotPathMetrics.snapshot().eventLoop?.meanMs ?? 0,
-        workingSessions: options.workingSessionCount?.() ?? 0,
-      }),
-    );
-    return true;
-  }
-
-  function serveHotPathMetrics(req: IncomingMessage, res: ServerResponse, token: string): boolean {
-    const url = new URL(req.url ?? '/', `http://${HOST}:${String(boundPort)}`);
-    if (url.pathname !== '/perf/metrics') return false;
-    if (req.method !== 'GET') {
-      res.writeHead(405).end('method not allowed');
-      return true;
-    }
-    if (url.searchParams.get('token') !== token) {
-      res.writeHead(401).end('unauthorized');
-      return true;
-    }
-    // Production idle never arms the 10 ms sampler. Support can opt in for
-    // the rest of this process: GET /perf/metrics?token=…&eventLoop=1
-    if (url.searchParams.get('eventLoop') === '1') {
-      hotPathMetrics.enableEventLoop();
-    }
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify(hotPathMetrics.snapshot()));
-    return true;
   }
 
   function close(): Promise<void> {

@@ -51,7 +51,7 @@ export interface HistoryWorkerClientOptions {
 }
 
 export class HistoryWorkerClient implements HistoryPersistenceClient, HistorySearchClient {
-  private worker: Worker;
+  private worker: Worker | null = null;
   private readonly createWorker: () => Worker;
   private readonly transportTimeoutMs: number;
   private readonly scheduleWatchdog: NonNullable<HistoryWorkerClientOptions['scheduleWatchdog']>;
@@ -74,8 +74,10 @@ export class HistoryWorkerClient implements HistoryPersistenceClient, HistorySea
     this.createWorker =
       options.workerFactory ??
       (() => new Worker(options.workerUrl ?? defaultWorkerUrl(), workerOptions));
-    this.worker = options.worker ?? this.createWorker();
-    this.observeWorker(this.worker);
+    if (options.worker) {
+      this.worker = options.worker;
+      this.observeWorker(options.worker);
+    }
   }
 
   startPersist(batch: HistoryPersistenceBatch): HistoryPersistenceCall<HistoryPersistenceResult> {
@@ -117,6 +119,11 @@ export class HistoryWorkerClient implements HistoryPersistenceClient, HistorySea
   }
 
   private async performClose(): Promise<void> {
+    const worker = this.worker;
+    if (!worker) {
+      this.closed = true;
+      return;
+    }
     let closeError: Error | undefined;
     if (!this.failed) {
       try {
@@ -129,7 +136,7 @@ export class HistoryWorkerClient implements HistoryPersistenceClient, HistorySea
     const terminal = this.failed ?? new Error('History persistence worker is closed.');
     for (const call of this.activeCalls) call.failExternal(terminal);
     this.activeCalls.clear();
-    await this.worker.terminate();
+    await worker.terminate();
     if (closeError) throw closeError;
   }
 
@@ -156,7 +163,7 @@ export class HistoryWorkerClient implements HistoryPersistenceClient, HistorySea
       ...(isPersistenceRequest(request) ? { writerLease: this.writerLease() } : {}),
     };
     try {
-      this.worker.postMessage(envelope, [channel.port2]);
+      this.ensureWorker().postMessage(envelope, [channel.port2]);
     } catch (error) {
       const failure = asError(error);
       void call.promise.catch(() => undefined);
@@ -184,9 +191,16 @@ export class HistoryWorkerClient implements HistoryPersistenceClient, HistorySea
     });
   }
 
+  private ensureWorker(): Worker {
+    if (this.worker) return this.worker;
+    this.worker = this.createWorker();
+    this.observeWorker(this.worker);
+    return this.worker;
+  }
+
   private restartFailedWorker(): void {
     if (!this.failed) return;
-    void this.worker.terminate();
+    void this.worker?.terminate();
     this.writerGeneration += 1;
     this.worker = this.createWorker();
     this.failed = null;

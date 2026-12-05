@@ -1,20 +1,25 @@
-import type { ComponentType, ReactNode } from 'react';
+import { lazy, type ComponentType, type ReactNode } from 'react';
 import { Frame, MousePointer2, PenLine } from 'lucide-react';
 import { Component, MessageThread } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
-import { ImageAttachmentChip } from '../media/ImageAttachmentChip';
 import { FileChip } from '../composer/FileChip';
 import { isImagePath } from '../../lib/localImage';
 import { isTempStoreAttachment } from '../../lib/fileKind';
 import { promptDisplayParts } from '../../lib/composePrompt';
 import { userMessageAttachments } from '../../lib/promptMentions';
 import { SkillIcon } from '../icons/SkillIcon';
+import { LazyBoundary } from '../ui/LazyBoundary';
 import { VisualizeIcon } from '../icons/VisualizeIcon';
 import { Markdown } from '../Markdown';
 import { SpokenMark } from './primitives';
 import { PromptActions } from './ResponseActions';
 import { ClampedBlock } from './ClampedBlock';
+
+const ImageAttachmentChip = lazy(async () => {
+  const module = await import('../media/ImageAttachmentChip');
+  return { default: module.ImageAttachmentChip };
+});
 
 function BrowserReferenceChip({ reference }: { reference: BrowserTranscriptReference }) {
   const Icon = reference.kind === 'element' ? MousePointer2 : PenLine;
@@ -168,7 +173,12 @@ export function UserBubble({
           ))}
           {message.files.map((f) =>
             isImagePath(f) ? (
-              <ImageAttachmentChip key={f} path={f} />
+              <LazyBoundary
+                key={f}
+                loading={<span className="h-11 w-11 shrink-0 rounded-md bg-bg/60" />}
+              >
+                <ImageAttachmentChip path={f} />
+              </LazyBoundary>
             ) : (
               <FileChip
                 key={f}

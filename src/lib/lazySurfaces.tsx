@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
 import type { UtilityTool } from './utilityPanel';
 import {
   CommandPaletteSkeleton,
@@ -164,10 +164,8 @@ export function SidebarSearchLazySurface({
   // A failed chunk can only be retried by reloading the window; the boundary
   // contains the failure inside this surface instead of unmounting the app.
   return (
-    <LazyBoundary fallback={null} onError={onError}>
-      <Suspense fallback={<SidebarSearchLoading onClose={onClose} />}>
-        <LazySidebarSearch />
-      </Suspense>
+    <LazyBoundary onError={onError} loading={<SidebarSearchLoading onClose={onClose} />}>
+      <LazySidebarSearch />
     </LazyBoundary>
   );
 }
@@ -183,15 +181,12 @@ export function SpecWikiLazySurface({ open, onError }: { open: boolean; onError:
   if (!hasOpened) return null;
   return (
     <LazyBoundary
-      fallback={null}
       onError={() => {
         setHasOpened(false);
         onError();
       }}
     >
-      <Suspense fallback={null}>
-        <LazySpecWikiModal />
-      </Suspense>
+      <LazySpecWikiModal />
     </LazyBoundary>
   );
 }

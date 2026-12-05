@@ -338,7 +338,8 @@ export function isServerEvent(value: unknown): value is ServerEvent {
       return (
         Array.isArray(value.sessions) &&
         value.sessions.every(isSessionSummary) &&
-        isEarlierSessionCounts(value.earlierSessionsByCwd)
+        isEarlierSessionCounts(value.earlierSessionsByCwd) &&
+        (value.catalogComplete === undefined || typeof value.catalogComplete === 'boolean')
       );
     case 'session.history':
       return (

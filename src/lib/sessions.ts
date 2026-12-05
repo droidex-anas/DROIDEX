@@ -1,6 +1,11 @@
 import type { ChildSessionSummary, SessionSummary } from '@droidex/protocol';
 import { childSessionIsLive } from './childSessions';
 
+// Runtime-only create/fork arrivals that no session list has vouched for yet.
+// The reducer only compares or deletes ids, so repeated StrictMode reducer
+// invocation is idempotent and the set never needs to be rendered or persisted.
+export const localSessionsAwaitingCatalog = new Set<string>();
+
 // Phases where the session is waiting on the user (or finished) — never "working".
 const INACTIVE = ['paused', 'completed', 'failed', 'awaiting_plan_approval', 'awaiting_run_start'];
 // Phases that unambiguously mean a turn is in flight, used only as a fallback

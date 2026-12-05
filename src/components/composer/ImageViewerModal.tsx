@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { FOCUSABLE_SELECTOR, wrapTabFocus } from '../../lib/focusTrap';
 import { createPortal } from 'react-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Check } from '@droidex/icons';
+import { Check, Copy } from '@droidex/icons';
 import { Crop, Download } from 'lucide-react';
+import { useCopyImage } from '../media/copyImage';
 import { downloadImage } from '../media/downloadImage';
 import { IMAGE_VIEWER_TRANSITION, imageViewerContentMotion } from '../media/imageViewerMotion';
 import {
@@ -12,7 +13,8 @@ import {
   ViewerToolbarButton,
   ViewerToolbarDivider,
 } from '../media/viewerChrome';
-import type { AttachedImage } from '../../hooks/useImageAttachments';
+import type { ComposerDraftImage } from '../../features/composer-drafts/composerDrafts';
+import { imageSrc } from '../../lib/localImage';
 import { displayedToNaturalRect, isFullImageRect, type CropRect } from '../../lib/images';
 import { toast } from '../../lib/toast';
 import { CropOverlay } from './CropOverlay';
@@ -23,7 +25,7 @@ import { CropOverlay } from './CropOverlay';
  * pixels and handed to the parent as natural pixels via onCrop.
  */
 export function ImageViewerModal(props: {
-  image: AttachedImage;
+  image: ComposerDraftImage;
   onCrop: (id: string, rect: CropRect) => Promise<void>;
   onClose: () => void;
 }) {
@@ -37,7 +39,7 @@ function ImageViewerModalContent({
   onCrop,
   onClose,
 }: {
-  image: AttachedImage;
+  image: ComposerDraftImage;
   onCrop: (id: string, rect: CropRect) => Promise<void>;
   onClose: () => void;
 }) {
@@ -47,6 +49,8 @@ function ImageViewerModalContent({
   const imgRef = useRef<HTMLImageElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
+  const src = imageSrc(image.path) ?? '';
+  const { copied, copy } = useCopyImage(src);
 
   // Modal focus boundary: without it, keyboard and AT users keep reaching the
   // composer controls behind this full-screen overlay. Move focus inside on
@@ -138,7 +142,7 @@ function ImageViewerModalContent({
       >
         <img
           ref={imgRef}
-          src={image.preview}
+          src={src}
           alt="Attached image preview"
           draggable={false}
           className="block select-none rounded-md object-contain shadow-lg"
@@ -177,8 +181,14 @@ function ImageViewerModalContent({
               <span className="pr-1">Crop</span>
             </ViewerToolbarButton>
             <ViewerToolbarButton
+              label={copied ? 'Copied' : 'Copy image'}
+              onClick={() => void copy()}
+            >
+              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            </ViewerToolbarButton>
+            <ViewerToolbarButton
               label="Download"
-              onClick={() => void downloadImage(image.preview, image.path)}
+              onClick={() => void downloadImage(src, image.path)}
             >
               <Download className="h-4 w-4" />
             </ViewerToolbarButton>

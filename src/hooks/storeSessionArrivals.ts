@@ -6,7 +6,9 @@ import { appendTranscriptEvent, withUpdatedTranscript } from '../lib/transcriptS
 import { estimateTranscriptCost } from '../lib/transcriptWindow';
 import { invalidateSelectedChildOpening } from './storeChildSession';
 import { withoutKey } from '../lib/records';
+import { rekeyComposerDraft } from '../features/composer-drafts/composerDrafts';
 import type { Action, AppState, CanvasChatRequest } from './useStore';
+import { localSessionsAwaitingCatalog } from '../lib/sessions';
 
 /**
  * Tells one pane-opening request which chat its create made. Only that
@@ -130,6 +132,7 @@ export function reduceSessionCreated(
   state: AppState,
   action: Extract<Action, { type: 'SESSION_CREATED' }>,
 ): AppState {
+  localSessionsAwaitingCatalog.add(action.session.appSessionId);
   const pending = state.pendingCompose[action.clientRef];
   // `session.created` is also emitted when an existing session resumes.
   // Only a create matching this renderer's pending compose may take focus;
@@ -162,7 +165,7 @@ export function reduceSessionCreated(
   const seed = createdSessionSeed(state, action.session, pending);
 
   const pendingCompose = withoutKey(state.pendingCompose, action.clientRef);
-  const draftTileId = ownsCreate ? pending.origin?.tileId : undefined;
+  const draftTileId = ownsCreate && placed?.placed ? pending.origin?.tileId : undefined;
   const composerSeeds = createdComposerSeeds(state, draftTileId, action.session.appSessionId);
 
   const next: AppState = {
@@ -175,6 +178,19 @@ export function reduceSessionCreated(
     childRuntime,
     pendingCompose,
     composerSeeds,
+    composerDrafts: draftTileId
+      ? rekeyComposerDraft(
+          state.composerDrafts,
+          `draft:${draftTileId}`,
+          `chat:${action.session.appSessionId}`,
+        )
+      : state.composerDrafts,
+    composerDraftAliases: draftTileId
+      ? {
+          ...state.composerDraftAliases,
+          [`draft:${draftTileId}`]: `chat:${action.session.appSessionId}`,
+        }
+      : state.composerDraftAliases,
     pendingForks: withoutKey(state.pendingForks, action.clientRef),
     sideChats:
       state.pendingForks[action.clientRef]?.kind === 'side'
@@ -216,6 +232,7 @@ export function reduceSessionForked(
 ): AppState {
   const pending = state.pendingForks[action.clientRef];
   const appSessionId = action.session.appSessionId;
+  localSessionsAwaitingCatalog.add(appSessionId);
   let next: AppState = {
     ...state,
     sessions: { ...state.sessions, [appSessionId]: action.session },

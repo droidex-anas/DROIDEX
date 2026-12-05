@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 
 import type { PersistenceRecovery } from '@droidex/protocol';
@@ -10,9 +19,23 @@ export function persistenceDirtyMarkerPath(userDataDir: string): string {
   return join(userDataDir, MARKER_NAME);
 }
 
+const CLEAN_DELAY_MS = 250;
+
+interface CleanTimerOptions {
+  cleanDelayMs?: number;
+  schedule?: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
+  cancel?: (timer: ReturnType<typeof setTimeout>) => void;
+}
+
 export class PersistenceDirtyMarker {
   private dirty = false;
   private previous: PersistenceRecovery;
+  private cleanTimer: ReturnType<typeof setTimeout> | null = null;
+  private markerOwned = false;
+  private markerGeneration: string | null = null;
+  private readonly cleanDelayMs: number;
+  private readonly schedule: NonNullable<CleanTimerOptions['schedule']>;
+  private readonly cancel: NonNullable<CleanTimerOptions['cancel']>;
 
   constructor(
     private readonly filePath: string,
@@ -21,8 +44,18 @@ export class PersistenceDirtyMarker {
       processId: number,
       recordedAtMs: number,
     ) => boolean = isRecordedProcessAlive,
+    options: CleanTimerOptions = {},
   ) {
     this.previous = readPreviousUnflushedWork(filePath, processId, isAlive);
+    this.cleanDelayMs = options.cleanDelayMs ?? CLEAN_DELAY_MS;
+    this.schedule =
+      options.schedule ??
+      ((callback, delayMs) => {
+        const timer = setTimeout(callback, delayMs);
+        timer.unref();
+        return timer;
+      });
+    this.cancel = options.cancel ?? clearTimeout;
   }
 
   recovery(): PersistenceRecovery {
@@ -31,14 +64,44 @@ export class PersistenceDirtyMarker {
 
   markDirty(): void {
     if (this.dirty) return;
+    this.cancelCleanTimer();
+    if (!this.markerOwned) {
+      const generation = randomUUID();
+      writeMarker(this.filePath, this.processId, generation);
+      this.markerOwned = true;
+      this.markerGeneration = generation;
+    }
     this.dirty = true;
-    writeMarker(this.filePath, this.processId);
   }
 
   markClean(): void {
     this.dirty = false;
     this.previous = { durable: true, hadUnflushedWork: false };
-    removeMarker(this.filePath);
+    this.cancelCleanTimer();
+    this.cleanTimer = this.schedule(() => {
+      this.cleanTimer = null;
+      if (!this.dirty) this.removeOwnedMarker();
+    }, this.cleanDelayMs);
+  }
+
+  settleClean(): void {
+    this.cancelCleanTimer();
+    if (!this.dirty) this.removeOwnedMarker();
+  }
+
+  private removeOwnedMarker(): void {
+    if (!this.markerOwned) return;
+    const current = readMarker(this.filePath);
+    if (current?.processId === this.processId && current.generation === this.markerGeneration)
+      removeMarker(this.filePath);
+    this.markerOwned = false;
+    this.markerGeneration = null;
+  }
+
+  private cancelCleanTimer(): void {
+    if (!this.cleanTimer) return;
+    this.cancel(this.cleanTimer);
+    this.cleanTimer = null;
   }
 }
 
@@ -67,7 +130,9 @@ function readPreviousUnflushedWork(
   };
 }
 
-function readMarker(filePath: string): { processId: number; writtenAtMs: number } | null {
+function readMarker(
+  filePath: string,
+): { processId: number; writtenAtMs: number; generation?: string } | null {
   if (!existsSync(filePath)) return null;
   try {
     const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
@@ -76,15 +141,22 @@ function readMarker(filePath: string): { processId: number; writtenAtMs: number 
     if (typeof processId !== 'number' || !Number.isSafeInteger(processId) || processId <= 0) {
       return null;
     }
-    return { processId, writtenAtMs: statSync(filePath).mtimeMs };
+    const generation = 'generation' in parsed ? parsed.generation : undefined;
+    return {
+      processId,
+      writtenAtMs: statSync(filePath).mtimeMs,
+      ...(typeof generation === 'string' ? { generation } : {}),
+    };
   } catch {
     return { processId: 0, writtenAtMs: 0 };
   }
 }
 
-function writeMarker(filePath: string, processId: number): void {
+function writeMarker(filePath: string, processId: number, generation: string): void {
   mkdirSync(dirname(filePath), { recursive: true });
-  writeFileSync(filePath, JSON.stringify({ processId }));
+  const temporary = `${filePath}.${String(processId)}.tmp`;
+  writeFileSync(temporary, JSON.stringify({ processId, generation }));
+  renameSync(temporary, filePath);
 }
 
 function removeMarker(filePath: string): void {

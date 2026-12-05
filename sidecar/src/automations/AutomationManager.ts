@@ -76,21 +76,6 @@ export function getAutomationManager(): AutomationManager {
   return configuredManager;
 }
 
-export async function isUnattendedAutomationSession(
-  appSessionId: string | undefined,
-): Promise<boolean> {
-  const manager = configuredManager;
-  if (!appSessionId || !manager) return false;
-  try {
-    await manager.waitUntilReady();
-    return manager.isRunSession(appSessionId);
-  } catch {
-    // If automation state cannot be loaded, do not grant mutation permissions
-    // or attach automation tools to a session whose origin is unknown.
-    return true;
-  }
-}
-
 /** Composes definition, schedule, launch, delivery, and proposal owners on one durable writer. */
 export class AutomationManager {
   private readonly storeFile: AutomationStoreFile;
