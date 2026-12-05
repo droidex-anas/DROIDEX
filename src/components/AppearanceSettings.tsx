@@ -8,11 +8,15 @@ import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useSt
 import type { ThemeConfig } from '../hooks/persistedThemePreferences';
 import {
   applyTheme,
+  CODE_FONT_SIZE_MAX_PX,
+  CODE_FONT_SIZE_MIN_PX,
   DEFAULT_THEME,
   findPreset,
   resolveScheme,
   resolveVariant,
   UI_FONTS,
+  UI_FONT_SIZE_MAX_PX,
+  UI_FONT_SIZE_MIN_PX,
   type ThemeMode,
 } from '../lib/theme';
 import { NewChatLookSettings } from '../features/new-chat/NewChatLookSettings';
@@ -216,8 +220,8 @@ export function AppearanceSection() {
           label="UI font size"
           sub="Base size used across the DROIDEX UI"
           value={theme.uiFontSize}
-          min={12}
-          max={18}
+          min={UI_FONT_SIZE_MIN_PX}
+          max={UI_FONT_SIZE_MAX_PX}
           onChange={(v) => {
             updateTheme({ uiFontSize: v });
           }}
@@ -227,8 +231,8 @@ export function AppearanceSection() {
           label="Code font size"
           sub="Base size for code across chats and diffs"
           value={theme.codeFontSize}
-          min={10}
-          max={16}
+          min={CODE_FONT_SIZE_MIN_PX}
+          max={CODE_FONT_SIZE_MAX_PX}
           onChange={(v) => {
             updateTheme({ codeFontSize: v });
           }}

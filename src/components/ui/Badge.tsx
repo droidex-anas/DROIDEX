@@ -72,6 +72,7 @@ export function CountBadge({
   tone = 'subtle',
   size = 'md',
   className,
+  style,
   children,
   ...rest
 }: CountBadgeProps) {
@@ -79,6 +80,7 @@ export function CountBadge({
     <span
       ref={ref}
       {...rest}
+      style={size === 'sm' ? { minWidth: 'var(--line-height-caption)', ...style } : style}
       className={cn(
         'inline-flex shrink-0 select-none items-center justify-center rounded-full text-caption font-medium tabular-nums',
         COUNT_SIZE[size],

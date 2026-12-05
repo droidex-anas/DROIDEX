@@ -76,7 +76,7 @@ export function DraftSelections({
     };
     measure();
     const observer = new ResizeObserver(measure);
-    // The row for labels, the font size setting, and zoom; the line it sits on
+    // The row for labels and the font size setting; the line it sits on
     // because a narrower composer can stop the selections from fitting.
     observer.observe(row);
     if (row.offsetParent instanceof HTMLElement) observer.observe(row.offsetParent);
@@ -89,8 +89,8 @@ export function DraftSelections({
   return (
     <div
       ref={rowRef}
-      // Sharing the line means floating over it: the field's lead, top-4 and the
-      // 20px line box match the draft's first line. Too wide for that, and the
+      // Sharing the line means floating over it: the field's lead, top-4, and
+      // text-body-lg's line box match the draft's first line. Too wide for that, and the
       // selections become an ordinary row above the draft.
       className={
         sharesFirstLine

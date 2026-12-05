@@ -141,8 +141,8 @@ export function Dialog({
   );
   // A static render (renderToStaticMarkup) has no <body> to portal into.
   if (typeof document === 'undefined') return layer;
-  // The popover root sits after the scrim, not inside it: floating layers
-  // apply the UI zoom themselves and position in unzoomed window pixels.
+  // The popover root sits after the scrim so floating layers layer above the
+  // dialog without inheriting its overflow clipping or entrance transform.
   return createPortal(
     <>
       {layer}

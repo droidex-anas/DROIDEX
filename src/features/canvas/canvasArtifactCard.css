@@ -46,7 +46,7 @@
 
 .canvas-artifact-note {
   font-size: var(--font-size-label);
-  line-height: var(--line-height-body);
+  line-height: var(--line-height-label);
   color: var(--text-muted);
 }
 
@@ -74,13 +74,13 @@
 .canvas-artifact-title {
   font-size: var(--font-size-body);
   font-weight: 500;
-  line-height: var(--line-height-body-lg);
+  line-height: var(--line-height-body);
   color: var(--text);
 }
 
 .canvas-artifact-meta {
   font-size: var(--font-size-label);
-  line-height: var(--line-height-body);
+  line-height: var(--line-height-label);
   color: var(--text-muted);
 }
 

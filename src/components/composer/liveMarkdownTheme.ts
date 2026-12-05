@@ -1,8 +1,8 @@
 // How live markdown looks where it is written. The class names come from
 // liveMarkdownDecorations. markdownStyles is the shared half — the composer's
 // field and a note's in-place editor both use it; composerField is the
-// composer's own geometry. The sizes and weights mirror the transcript's
-// rendered markdown so a draft previews the message it will become.
+// composer's own geometry. Headings step down one rung from the transcript
+// scale (`heading`/`subheading`/`body-lg`) to fit compact draft boxes cleanly.
 
 import { EditorView } from '@codemirror/view';
 

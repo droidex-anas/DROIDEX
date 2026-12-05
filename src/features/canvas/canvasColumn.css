@@ -12,7 +12,7 @@
 }
 
 .canvas-column-tab {
-  height: 26px;
+  min-height: 26px;
   padding: 0 10px;
   border-radius: 7px;
   font-size: var(--font-size-label);
@@ -137,7 +137,7 @@
 
 .canvas-navigator-name {
   font-size: var(--font-size-label);
-  line-height: var(--line-height-body);
+  line-height: var(--line-height-label);
 }
 
 .canvas-navigator-meta {

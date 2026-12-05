@@ -1,11 +1,13 @@
 import { normalizeAppIconMode, type AppIconMode } from '../lib/appIcon';
 import {
+  CODE_FONT_SIZE_BASE_PX,
   DEFAULT_THEME,
   DEFAULT_THEME_ID,
   UI_FONT_SIZE_BASE_PX,
   detectPresetId,
   findPreset,
   isHexColor,
+  normalizeCodeFontSize,
   normalizeUiFontSize,
   parseCustomThemes,
   resolveVariant,
@@ -42,7 +44,7 @@ const defaultTheme: ThemeConfig = {
   ...DEFAULT_THEME.dark,
   uiFont: 'system',
   uiFontSize: UI_FONT_SIZE_BASE_PX,
-  codeFontSize: 12,
+  codeFontSize: CODE_FONT_SIZE_BASE_PX,
   translucentSidebar: false,
   diffStyle: 'soft',
   contrast: 100,
@@ -104,8 +106,7 @@ export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
     ...colors,
     uiFont: typeof saved.uiFont === 'string' ? saved.uiFont : defaultTheme.uiFont,
     uiFontSize: normalizeUiFontSize(saved.uiFontSize),
-    codeFontSize:
-      typeof saved.codeFontSize === 'number' ? saved.codeFontSize : defaultTheme.codeFontSize,
+    codeFontSize: normalizeCodeFontSize(saved.codeFontSize),
     translucentSidebar:
       typeof saved.translucentSidebar === 'boolean'
         ? saved.translucentSidebar

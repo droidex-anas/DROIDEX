@@ -203,7 +203,7 @@ export default {
         // Optically centres spec-list bullets on their first line.
         bullet: '7px',
       },
-      height: { ...sizes, 'body-line': 'var(--line-height-body)', 'dialog-expanded': '82vh' },
+      height: { ...sizes, 'dialog-expanded': '82vh' },
       // The fixed shell columns (rules.md "Sizes"): `w-sidebar`, the floating
       // context panel the chat insets its content for and the pull-request
       // inbox, plus the transcript's media and browser cards.

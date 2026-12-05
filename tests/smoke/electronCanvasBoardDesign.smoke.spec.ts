@@ -260,15 +260,15 @@ test('Design and Edit find the element under the pointer at any UI zoom', async 
     expect(at.y).toBeCloseTo(y, 1);
   };
 
-  for (const uiZoom of [1.25, 0.8]) {
+  for (const cssZoom of [1.25, 0.8]) {
     await page.evaluate((zoom) => {
-      document.documentElement.style.setProperty('--ui-zoom', String(zoom));
-    }, uiZoom);
+      document.documentElement.style.zoom = String(zoom);
+    }, cssZoom);
     await page.clock.runFor(64);
     const drawn = await box(frame(page, 'A').locator('.canvas-sheet'));
     const scale = drawn.width / 400;
     const point = (x: number, y: number) => ({ x: drawn.x + x * scale, y: drawn.y + y * scale });
-    // Just either side of the split, so a point off by the UI zoom lands on the other one.
+    // Just either side of the split, so a point off by CSS zoom lands on the other one.
     for (const [y, tag] of [
       [34, 'h1'],
       [42, 'section'],
@@ -281,6 +281,9 @@ test('Design and Edit find the element under the pointer at any UI zoom', async 
     await page.clock.runFor(64);
     await expectPressAt('probe', 20, 34);
   }
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '';
+  });
 
   // Edit picks by the same point.
   await page.keyboard.press('Escape');
