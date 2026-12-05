@@ -14,6 +14,8 @@
  * to keep the app from starting.
  */
 
+import { scheduleTelemetryAfterFirstPaint } from './rendererDiagnostics';
+
 const SERVICE = 'droidex';
 const ENVIRONMENT = 'production';
 
@@ -69,51 +71,93 @@ interface UsageAnalyticsDeps {
 
 type UsageAnalyticsOutcome = 'started' | 'disabled' | 'failed';
 
-let hasStarted = false;
 // The running client, if any, and whether it may still send. Opting out flips
-// this for the rest of the launch; the next launch never starts a client.
+// reporting immediately; a confirmed opt-in starts a fresh installation report.
 let client: RumApi | null = null;
 let reportingAllowed = true;
-// Read through a call: an opt-out can land while startup awaits.
-const optedOut = () => !reportingAllowed;
+let consentGeneration = 0;
+let startup: Promise<UsageAnalyticsOutcome> | null = null;
+let startupGeneration = -1;
+let reportedGeneration = -1;
+let hasEmittedAppOpened = false;
+let hasEmittedFirstLaunch = false;
+let cancelScheduledSdkLoad: (() => void) | null = null;
 
-export async function startUsageAnalytics(
-  deps: UsageAnalyticsDeps = {},
+export function startUsageAnalytics(deps: UsageAnalyticsDeps = {}): Promise<UsageAnalyticsOutcome> {
+  if (reportedGeneration === consentGeneration) return Promise.resolve('disabled');
+  if (!startup || startupGeneration !== consentGeneration) {
+    startupGeneration = consentGeneration;
+    const pending = runUsageAnalyticsStart(startupGeneration, deps).finally(() => {
+      if (startup === pending) startup = null;
+    });
+    startup = pending;
+  }
+  return startup;
+}
+
+async function runUsageAnalyticsStart(
+  generation: number,
+  deps: UsageAnalyticsDeps,
 ): Promise<UsageAnalyticsOutcome> {
-  if (hasStarted) return 'disabled';
   try {
     const bootstrap = normalizeBootstrap(
       await (deps.bootstrap ?? (() => callBridge('usageAnalyticsBootstrap')))(),
     );
     if (!bootstrap) return 'disabled';
-    hasStarted = true;
-    // An opt-out during the bootstrap round trip skips the SDK download too.
-    if (optedOut()) return 'disabled';
+    if (!isCurrentConsent(generation)) return 'disabled';
+    if (!(await waitForDeferredSdkLoad(generation))) return 'disabled';
 
-    const rum = await (deps.loadRum ?? loadRum)();
-    // Opting out while the SDK was still loading has to stop the launch here.
-    // Starting a view emits a view event, and Datadog does not let beforeSend
-    // discard those, so the only way not to send one is never to start it.
-    if (optedOut()) return 'disabled';
-    client = rum;
-    rum.init(buildRumConfig(bootstrap));
+    let rum = client;
+    if (!rum) {
+      rum = await (deps.loadRum ?? loadRum)();
+      // Opting out while the SDK was still loading has to stop the launch here.
+      // Starting a view emits a view event, and Datadog does not let beforeSend
+      // discard those, so the only way not to send one is never to start it.
+      if (!isCurrentConsent(generation)) return 'disabled';
+      rum.init(buildRumConfig(bootstrap));
+      client = rum;
+    }
+
     rum.setUser({ id: bootstrap.installationId });
     rum.startView({ name: VIEW_NAME });
 
-    rum.addAction('app_opened', { ...bootstrap.context });
-    if (bootstrap.firstLaunch) {
+    if (!hasEmittedAppOpened) {
+      rum.addAction('app_opened', { ...bootstrap.context });
+      hasEmittedAppOpened = true;
+    }
+    if (bootstrap.firstLaunch && !hasEmittedFirstLaunch) {
       rum.addAction('install_first_launch', {
         ...bootstrap.context,
         install_origin: bootstrap.installOrigin,
       });
+      hasEmittedFirstLaunch = true;
       await (deps.reportFirstLaunch ?? (() => callBridge('usageAnalyticsFirstLaunchReported')))();
     }
+    reportedGeneration = generation;
     return 'started';
   } catch {
     // A missing bridge, absent configuration, a blocked network, or an SDK that
     // fails to load all mean the same thing: no telemetry this launch.
     return 'failed';
   }
+}
+
+function isCurrentConsent(generation: number): boolean {
+  return generation === consentGeneration && reportingAllowed;
+}
+
+function waitForDeferredSdkLoad(generation: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const cancelSchedule = scheduleTelemetryAfterFirstPaint(() => {
+      cancelScheduledSdkLoad = null;
+      resolve(isCurrentConsent(generation));
+    });
+    cancelScheduledSdkLoad = () => {
+      cancelSchedule();
+      cancelScheduledSdkLoad = null;
+      resolve(false);
+    };
+  });
 }
 
 export function buildRumConfig(bootstrap: ResolvedBootstrap): Record<string, unknown> {
@@ -236,16 +280,25 @@ export async function getUsageAnalyticsPreference(): Promise<{ enabled: boolean 
   return normalizePreference((await callBridge('getUsageAnalytics')) ?? OFF);
 }
 
-export async function setUsageAnalyticsPreference(enabled: boolean): Promise<{ enabled: boolean }> {
+export async function setUsageAnalyticsPreference(
+  enabled: boolean,
+  deps: UsageAnalyticsDeps = {},
+): Promise<{ enabled: boolean }> {
   // An opt-out applies the instant the user acts, not when the round trip that
   // stores it comes back: a view or event that would otherwise start in between
   // must not go out. The stored preference confirms it below.
+  const generation = ++consentGeneration;
+  cancelScheduledSdkLoad?.();
   if (!enabled) reportingAllowed = false;
   const preference = normalizePreference((await callBridge('setUsageAnalytics', [enabled])) ?? OFF);
+  if (generation !== consentGeneration) return preference;
   if (!preference.enabled) {
     reportingAllowed = false;
     client?.stopSession();
+    return preference;
   }
+  reportingAllowed = true;
+  void startUsageAnalytics(deps);
   return preference;
 }
 
@@ -271,7 +324,13 @@ function normalizePreference(value: unknown): { enabled: boolean } {
 
 /** @internal Reset module state for deterministic tests. */
 export function __resetUsageAnalyticsForTest(): void {
-  hasStarted = false;
+  consentGeneration += 1;
+  cancelScheduledSdkLoad?.();
+  startup = null;
+  startupGeneration = -1;
+  reportedGeneration = -1;
+  hasEmittedAppOpened = false;
+  hasEmittedFirstLaunch = false;
   client = null;
   reportingAllowed = true;
 }
