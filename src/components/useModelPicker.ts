@@ -151,7 +151,7 @@ export default function useModelPicker({
   const resolvedModelId =
     childTarget || scopedAppSessionId
       ? effModelId
-      : providerModelSelection(state.provider, effModelId, source);
+      : providerModelSelection(state.provider, effModelId, source, state.providerStatuses);
   const selectedLabel = resolvedModelId
     ? (source.find((model) => model.id === resolvedModelId)?.displayName ?? resolvedModelId)
     : (defaultModel?.displayName ?? 'Default');

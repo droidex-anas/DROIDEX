@@ -157,3 +157,119 @@ test('OpenCode rows published during probing ride on the readiness answer', asyn
     items,
   });
 });
+
+test('startup probing waits for its delay, and explicit refresh supersedes the timer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let probed = 0;
+  const probes = new ProviderProbes(
+    new Map<ProviderKind, ProviderProbe>([
+      [
+        'opencode',
+        () => {
+          probed += 1;
+          return Promise.resolve({ provider: 'opencode', readiness: 'ready', models: [] });
+        },
+      ],
+    ]),
+  );
+
+  probes.scheduleStartup(1_000);
+  t.mock.timers.tick(999);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(probed, 0);
+
+  await probes.refresh();
+  assert.equal(probed, 1);
+  t.mock.timers.tick(1_000);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(probed, 1);
+});
+
+test('startup probing skips in-flight and settled providers across reconnects', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let probed = 0;
+  let answer: (status: ProviderStatus) => void = () => undefined;
+  const probes = new ProviderProbes(
+    new Map<ProviderKind, ProviderProbe>([
+      [
+        'opencode',
+        () => {
+          probed += 1;
+          return new Promise((resolve) => {
+            answer = resolve;
+          });
+        },
+      ],
+    ]),
+  );
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  probes.scheduleStartup(1_000);
+  t.mock.timers.tick(1_000);
+  await flush();
+  assert.equal(probed, 1);
+
+  probes.scheduleStartup(1_000);
+  t.mock.timers.tick(1_000);
+  await flush();
+  assert.equal(probed, 1, 'a reconnect must not queue behind its own full probe');
+
+  answer({ provider: 'opencode', readiness: 'ready', models: [] });
+  await flush();
+  probes.scheduleStartup(1_000);
+  t.mock.timers.tick(1_000);
+  await flush();
+  assert.equal(probed, 1, 'a reconnect must not reprobe a settled provider');
+});
+
+test('startup cancellation retires the deferred probe before it spawns', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let probed = 0;
+  const probes = new ProviderProbes(
+    new Map<ProviderKind, ProviderProbe>([
+      [
+        'opencode',
+        () => {
+          probed += 1;
+          return Promise.resolve({ provider: 'opencode', readiness: 'ready', models: [] });
+        },
+      ],
+    ]),
+  );
+
+  probes.scheduleStartup(1_000);
+  probes.cancel();
+  t.mock.timers.tick(1_000);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(probed, 0);
+});
+
+test('cancel invalidates abort answers and closes later refreshes', async () => {
+  let probed = 0;
+  const announced: ProviderKind[] = [];
+  const probes = new ProviderProbes(
+    new Map<ProviderKind, ProviderProbe>([
+      [
+        'codex',
+        (signal) => {
+          probed += 1;
+          return new Promise((resolve) => {
+            signal.addEventListener('abort', () => {
+              resolve({ provider: 'codex', readiness: 'error', message: 'aborted', models: [] });
+            });
+          });
+        },
+      ],
+    ]),
+    (provider) => announced.push(provider),
+  );
+
+  const round = probes.refresh();
+  probes.cancel();
+  await round;
+  assert.equal(probes.status('codex'), undefined);
+  assert.deepEqual(announced, []);
+
+  await probes.refresh();
+  assert.equal(probed, 1, 'a canceled probe owner must not start new probes');
+});

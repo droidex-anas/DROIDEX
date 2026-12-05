@@ -84,7 +84,8 @@ function useFakeDroid(h: SessionManagerTestContext): void {
   h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
 }
 
-test('shutdown during the help probe does not start a scratch catalog session', async () => {
+test('shutdown during the deferred help probe does not start a scratch catalog session', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = createSessionManagerTestContext({ initialModels: [] });
   const probeStarted = path.join(h.home, 'help-probe-started');
   const droidPath = writeBlockingDroidExecutable(h.home);
@@ -92,7 +93,10 @@ test('shutdown during the help probe does not start a scratch catalog session', 
 
   try {
     const probeVisible = waitForNewFile(probeStarted);
-    await h.handle({ type: 'catalog.models' });
+    await h.handle({ type: 'connect' });
+    await h.handle({ type: 'catalog.models', passive: true });
+    assert.equal(existsSync(probeStarted), false, 'the startup catalog read must wait');
+    t.mock.timers.tick(4_000);
     await probeVisible;
     await h.shutdown();
     assert.deepEqual(h.runtime.createCalls, []);
@@ -107,13 +111,10 @@ test('scratch failure still publishes the settled catalog rows once', async () =
     ['close', ['auto', 'custom:one']],
   ] as const) {
     const failed = deferred();
-    const h = createSessionManagerTestContext({
-      initialModels: [],
-      onEvent: (event) => {
-        if (event.type === 'error' && /catalog\.models failed/.test(event.message))
-          failed.resolve();
-      },
-    });
+    const onEvent = (event: Protocol.ServerEvent): void => {
+      if (event.type === 'error' && /catalog\.models failed/.test(event.message)) failed.resolve();
+    };
+    const h = createSessionManagerTestContext({ initialModels: [], onEvent });
     useFakeDroid(h);
     if (stage === 'create') {
       h.runtime.createSession = () => Promise.reject(new Error('create failed'));
@@ -151,6 +152,9 @@ test('overlapping cold catalog requests wait for the settled merged catalog', as
   };
 
   try {
+    await h.handle({ type: 'connect' });
+    await h.handle({ type: 'catalog.models', passive: true });
+    assert.deepEqual(h.runtime.createCalls, [], 'the boot catalog read must wait');
     await h.handle({ type: 'catalog.models' });
     await requested.promise;
     await h.handle({ type: 'catalog.models' });

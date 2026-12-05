@@ -8,6 +8,7 @@ import {
   PROVIDER_SIGN_IN_COMMANDS,
   harnessChoice,
   providerDefaultModel,
+  providerModelSelection,
   sessionResumeCommand,
   sessionResumeId,
   supportsSpecMode,
@@ -64,4 +65,20 @@ test('Devin is selectable only when its provider probe is ready', () => {
   };
   assert.equal(harnessChoice('devin', 'droid', [signedOut]).title, signedOut.message);
   assert.equal(harnessChoice('devin', 'droid', [signedOut]).disabled, true);
+});
+
+test('an unprobed provider keeps a saved model pin until its catalog is judged', () => {
+  const pin = 'openai/gpt-5.4';
+  assert.equal(providerModelSelection('opencode', pin, [], []), pin);
+
+  const readyWithoutCatalog: ProviderStatus = {
+    provider: 'opencode',
+    readiness: 'ready',
+    models: [],
+  };
+  assert.equal(providerModelSelection('opencode', pin, [], [readyWithoutCatalog]), undefined);
+  assert.equal(
+    providerModelSelection('opencode', pin, [], [{ ...readyWithoutCatalog, readiness: 'missing' }]),
+    undefined,
+  );
 });

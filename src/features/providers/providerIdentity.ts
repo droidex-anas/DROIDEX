@@ -150,18 +150,21 @@ export function providerDefaultModel(
 // stale pick, or one belonging to another provider — so it reads as "no
 // selection" and the provider's own default is used instead. The stored
 // preference is left alone; only what is sent is narrowed. An empty catalog is
-// not a judgement: nothing has been published yet, so a preference stands
-// rather than being dropped on a slow start.
+// not a judgement while its provider is unprobed: nothing has been published
+// yet, so a preference stands rather than being dropped on a slow start.
 export function providerModelSelection(
   provider: ProviderKind,
   modelId: string | undefined,
   catalog: ModelInfo[],
+  statuses: ProviderStatus[],
 ): string | undefined {
   if (modelId === undefined) return undefined;
+  const status = statuses.find((entry) => entry.provider === provider);
   // Droid's catalog arrives after boot, so an empty one is not yet a verdict on
   // a pinned model. The other providers publish their models with their
-  // readiness, so an empty catalog means the id is not theirs.
-  if (catalog.length === 0) return provider === 'droid' ? modelId : undefined;
+  // readiness, so once they have answered an empty catalog means the id is not
+  // theirs.
+  if (catalog.length === 0) return provider === 'droid' || !status ? modelId : undefined;
   return catalog.some((model) => model.id === modelId) ? modelId : undefined;
 }
 

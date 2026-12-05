@@ -975,7 +975,12 @@ export default function PromptInput({
   // Catalog validation applies to draft preferences, never to saved chat settings.
   const primaryModelId = chatScoped
     ? chatModelSettings?.modelId
-    : providerModelSelection(composerProvider, harnessModel.modelId, composerModels);
+    : providerModelSelection(
+        composerProvider,
+        harnessModel.modelId,
+        composerModels,
+        state.providerStatuses,
+      );
   const selectedModel = primaryModelId
     ? composerModels.find((m) => m.id === primaryModelId)
     : undefined;
