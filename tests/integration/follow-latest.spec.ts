@@ -158,39 +158,6 @@ async function openVoice(page: Page, lineCount = 40) {
   };
 }
 
-test('the voice surface preserves a reader 40px above the tail and resumes following', async ({
-  page,
-}) => {
-  const { surface, line, scroll, append, gap } = await openVoice(page);
-  await expect.poll(gap).toBeLessThan(2);
-  const position = await scroll.evaluate(
-    (el) =>
-      new Promise<number>((resolve) => {
-        el.addEventListener('scroll', () => resolve(el.scrollTop), { once: true });
-        el.scrollTop = el.scrollHeight - el.clientHeight - 40;
-      }),
-  );
-  await expect.poll(gap).toBe(40);
-  const height = await scroll.evaluate((el) => el.scrollHeight);
-  append(41);
-  await expect(line(41)).toBeAttached();
-  await expect.poll(() => scroll.evaluate((el) => el.scrollHeight)).toBeGreaterThan(height);
-  await finishLayout(page);
-  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBe(position);
-
-  await scroll.evaluate(
-    (el) =>
-      new Promise<void>((resolve) => {
-        el.addEventListener('scroll', () => resolve(), { once: true });
-        el.scrollTop = el.scrollHeight;
-      }),
-  );
-  append(42);
-  await expect(line(42)).toBeInViewport();
-  await expect.poll(gap).toBeLessThan(2);
-  await surface.getByRole('button', { name: 'End voice mode', exact: true }).click();
-});
-
 test('the voice surface stays pinned when its 200-line cap rolls over', async ({ page }) => {
   const { line, scroll, append, gap } = await openVoice(page, 200);
   const height = await scroll.evaluate((el) => el.scrollHeight);

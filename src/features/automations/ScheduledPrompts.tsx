@@ -83,7 +83,7 @@ export default function ScheduledPrompts({
               files={automation.files}
               workspaceRoot={workspaceRoot}
             >
-              <span aria-live="polite" className="mt-1 block text-caption text-muted">
+              <span aria-live="polite" className="mt-1 block tabular-nums text-caption text-muted">
                 {hint}
               </span>
             </PendingPromptPreview>

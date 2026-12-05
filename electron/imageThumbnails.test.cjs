@@ -49,6 +49,28 @@ test('thumbnailForImage caches a bounded PNG derivative by immutable hash', asyn
   assert.deepEqual(second.data, first.data, 'immutable objects are keyed only by content hash');
 });
 
+test('a 768 pixel derivative is available for retina card previews', async (t) => {
+  const { cacheDir, data, filePath } = fixture(t);
+  const result = await thumbnailForImage({
+    filePath,
+    mime: 'image/png',
+    data,
+    width: 768,
+    cacheDir,
+    immutableHash: 'c'.repeat(64),
+  });
+  assert.equal(result.mime, 'image/png');
+  assert.ok(fs.readdirSync(cacheDir).includes(`${'c'.repeat(64)}-w768.png`));
+
+  const served = await readImageForRequest(`droidex-img:?p=${encodeURIComponent(filePath)}&w=768`, {
+    cacheDir,
+    immutableHashForPath: () => 'c'.repeat(64),
+    maxBytes: 8 * 1024 * 1024,
+  });
+  assert.equal(served.thumbnail, true);
+  assert.deepEqual(served.data, result.data);
+});
+
 test('mutable files are keyed by their current source bytes', async (t) => {
   const { cacheDir, data, filePath } = fixture(t);
   const first = await thumbnailForImage({

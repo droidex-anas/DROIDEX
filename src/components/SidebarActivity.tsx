@@ -91,7 +91,7 @@ export function SidebarActivity({
             );
           })}
           {hiddenCount > 0 && (
-            <p className="px-3 pt-1 text-caption text-muted/70">
+            <p className="px-3 pt-1 text-caption tabular-nums text-muted/70">
               {String(hiddenCount)} older {hiddenCount === 1 ? 'chat lives' : 'chats live'} in
               Workspaces.
             </p>

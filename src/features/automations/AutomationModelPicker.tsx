@@ -143,7 +143,7 @@ export function AutomationModelPicker({
           <div className="flex items-start justify-between gap-3 px-4 pb-3 pt-3.5">
             <div>
               <div className="text-label text-secondary">Model and reasoning</div>
-              <div className="mt-0.5 text-caption text-muted">
+              <div className="mt-0.5 text-pretty text-caption text-muted">
                 Uses the same live catalog as the chat composer
               </div>
             </div>
@@ -274,7 +274,7 @@ function CategoryButton({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-md px-2.5 py-1 text-caption transition-colors ${
+      className={`rounded-md px-2.5 py-1 text-caption tabular-nums transition-colors ${
         active ? 'bg-active text-primary' : 'text-muted hover:bg-active hover:text-primary'
       }`}
     >

@@ -9,7 +9,7 @@ import {
   sanitizePersistedPrBacklog,
 } from './prBacklog';
 
-test('prBacklogId prefers a GitHub pull URL over the local folder', () => {
+test('prBacklogId prefers the GitHub repository and falls back to a comparable folder', () => {
   assert.equal(
     prBacklogId({
       cwd: '/repos/clinic',
@@ -18,9 +18,6 @@ test('prBacklogId prefers a GitHub pull URL over the local folder', () => {
     }),
     'evilfps/dr-koshley-skin-clinic#12',
   );
-});
-
-test('prBacklogId falls back to the comparable folder and number', () => {
   assert.equal(prBacklogId({ cwd: 'C:\\Repos\\App', number: 4 }), 'c:/repos/app#4');
 });
 

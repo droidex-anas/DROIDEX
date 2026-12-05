@@ -517,7 +517,7 @@ export function DiffBody({
           while the progressive mount catches up. */}
       {pendingRows > 0 && <div style={{ height: Math.round(pendingRows * EST_ROW_PX) }} />}
       {hiddenLines > 0 && (
-        <div className="px-3 py-2 text-caption text-muted">
+        <div className="px-3 py-2 text-caption tabular-nums text-muted">
           Diff truncated: {hiddenLines.toLocaleString()} more lines not shown
         </div>
       )}

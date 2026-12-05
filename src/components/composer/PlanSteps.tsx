@@ -215,7 +215,7 @@ export function PlanStepsPanel({
             initial={false}
             animate={{ height: expanded ? 'auto' : 0 }}
             transition={{ duration: 0.24, ease: EASE }}
-            className="expanded-steps min-h-0 overflow-y-auto"
+            className="expanded-steps scrollbar-gutter-auto min-h-0 overflow-y-auto"
             style={{ maxHeight: 'min(40vh, 350px)' }}
           >
             {steps.map((step, i) =>

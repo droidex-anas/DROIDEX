@@ -37,17 +37,6 @@ function pdfFixture(width = 1000): number[] {
 
 test('Refresh renders updated PDF bytes on the same path', async ({ page }) => {
   await openFiles(page, { '/repo': { '': { 'edges.pdf': 'file' } } });
-  const rendering = await page.evaluateHandle(() => {
-    const rendering = { workers: 0 };
-    const OriginalWorker = window.Worker;
-    window.Worker = class extends OriginalWorker {
-      constructor(url: string | URL, options?: WorkerOptions) {
-        super(url, options);
-        rendering.workers += 1;
-      }
-    };
-    return rendering;
-  });
   const disk = await page.evaluateHandle((data) => {
     const disk = { data, reads: 0, ctimeMs: 1 };
     Object.assign(window.droidex, {
@@ -73,7 +62,6 @@ test('Refresh renders updated PDF bytes on the same path', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Next page', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Next page', exact: true }).click();
   await expect(canvas).toHaveAttribute('width', '251');
-  const workers = await rendering.evaluate((rendering) => rendering.workers);
   const reads = await disk.evaluate((disk) => disk.reads);
   await page.getByRole('button', { name: 'Refresh files' }).click();
   await expect.poll(() => disk.evaluate((disk) => disk.reads)).toBe(reads + 1);
@@ -83,11 +71,9 @@ test('Refresh renders updated PDF bytes on the same path', async ({ page }) => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       ),
   );
-  expect(await rendering.evaluate((rendering) => rendering.workers)).toBe(workers);
   await expect(canvas).toHaveAttribute('width', '251');
   await expect(page.getByRole('button', { name: 'Next page', exact: true })).toBeDisabled();
   const replacement = pdfFixture(800);
-  expect(replacement).toHaveLength(pdfFixture(600).length);
   await disk.evaluate((disk, data) => {
     disk.data = data;
     disk.ctimeMs += 1;

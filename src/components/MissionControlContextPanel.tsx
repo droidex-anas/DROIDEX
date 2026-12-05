@@ -374,7 +374,9 @@ function ProgressSection({
           </button>
         ))}
         {shown.length === 0 && (
-          <div className="px-2 py-4 text-mission-label text-muted">No progress log yet.</div>
+          <div className="px-2 py-4 text-mission-label text-pretty text-muted">
+            No progress log yet.
+          </div>
         )}
         {!big && hidden > 0 && (
           <button

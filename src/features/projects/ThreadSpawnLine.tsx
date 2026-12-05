@@ -40,7 +40,9 @@ export function ThreadSpawnCard({
 }) {
   return (
     <div data-testid="thread-spawn-card">
-      <p className="pb-1.5 pl-1 text-label text-muted">Started {startedCount(spawns)}</p>
+      <p className="pb-1.5 pl-1 text-label tabular-nums text-muted">
+        Started {startedCount(spawns)}
+      </p>
       <div className="max-w-xl rounded-xl bg-surface/40 p-1">
         {spawns.map(({ call, result }) => (
           <ThreadSpawnLine

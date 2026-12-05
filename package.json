@@ -69,7 +69,7 @@
     "prepare": "husky",
     "kits:export": "node tools/export-kit.mjs",
     "docs:generate": "node tools/generate-docs.mjs",
-    "docs:check": "node tools/generate-docs.mjs --check && node tools/check-agents-md.mjs",
+    "docs:check": "node tools/generate-docs.mjs --check && node tools/check-agents-md.mjs && node tools/check-agent-text.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "preview": "vite preview",

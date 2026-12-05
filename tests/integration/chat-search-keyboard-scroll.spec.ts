@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { ClientCommand, ServerEvent, SessionSummary } from '@droidex/protocol';
 import { sessionSummary } from '../../src/test/sessionSummary';
 
-test.use({ video: 'on', viewport: { width: 1280, height: 800 } });
+test.use({ viewport: { width: 1280, height: 800 } });
 
 // Fifteen title matches, newest first, so the search caps them at twelve rows.
 async function mockPlanSessions(page: Page, now: number) {
@@ -93,9 +93,7 @@ async function searchPlans(page: Page) {
   return { input, results };
 }
 
-test('arrow keys keep the selected result in view, and Enter opens it', async ({
-  page,
-}, testInfo) => {
+test('arrow keys keep the selected result in view, and Enter opens it', async ({ page }) => {
   const bridge = await mockPlanSessions(page, Date.now());
   const { input, results } = await searchPlans(page);
   await expect(results.last()).not.toBeInViewport();
@@ -111,7 +109,6 @@ test('arrow keys keep the selected result in view, and Enter opens it', async ({
   bridge.replyWithSnippets();
   await expect(results.first().getByText('plan drafted')).toBeVisible();
   await expect(results.last()).toBeInViewport({ ratio: 1 });
-  await page.screenshot({ path: testInfo.outputPath('wrapped-up.png') });
 
   await input.press('ArrowDown');
   await expect(results.first()).toBeInViewport({ ratio: 1 });

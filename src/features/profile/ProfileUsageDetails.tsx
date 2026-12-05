@@ -71,7 +71,7 @@ function TokenRow({
           </span>
         )}
         {value !== null && gap.missingEvents > 0 && (
-          <p className="mt-0.5 text-caption text-muted">
+          <p className="mt-0.5 text-caption tabular-nums text-muted">
             {plural(gap.missingEvents, 'event')} unreported
           </p>
         )}
@@ -112,7 +112,7 @@ function CostRow({
           </p>
         )}
         {micros !== null && gap.missingEvents > 0 && (
-          <p className="mt-0.5 text-caption text-muted">
+          <p className="mt-0.5 text-caption tabular-nums text-muted">
             {plural(gap.missingEvents, 'event')} {missing}
           </p>
         )}
@@ -141,7 +141,7 @@ export function ProfileUsageDetails({ usage }: { usage: ProfileUsageSnapshot }) 
       <section className="rounded-xl bg-surface p-5">
         <div className="mb-2 flex items-baseline justify-between gap-3">
           <h3 className="text-body-strong text-primary">Tokens</h3>
-          <span className="text-caption text-muted">
+          <span className="text-caption tabular-nums text-muted">
             {exact.format(totals.events)} {totals.events === 1 ? 'event' : 'events'}
           </span>
         </div>
@@ -166,7 +166,7 @@ export function ProfileUsageDetails({ usage }: { usage: ProfileUsageSnapshot }) 
           ))}
         </ul>
         {note && (
-          <p className="mt-auto flex gap-1.5 pt-3 text-caption text-muted">
+          <p className="mt-auto flex gap-1.5 pt-3 text-caption tabular-nums text-muted">
             <Info className="mt-px size-icon-sm shrink-0" aria-hidden="true" />
             {note}
           </p>

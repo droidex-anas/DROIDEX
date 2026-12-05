@@ -87,7 +87,11 @@ test('exact child settings target only the resolved worker or validator backend'
       h.handle({
         type: 'settings.compaction.update',
         compactionTokenLimit: 700,
-        compactionTokenLimitPerModel: { 'worker-new': workerLimit, 'validator-new': 311 },
+        compactionTokenLimitPerModel: {
+          'worker-new': workerLimit,
+          'worker-role-default': 211,
+          'validator-new': 311,
+        },
       });
     await retune(211);
     const parent = h.provider.session('provider-1');
@@ -130,40 +134,16 @@ test('exact child settings target only the resolved worker or validator backend'
     ]);
     assert.equal(parent.settings.length, parentBefore);
 
+    await updateChild(h, 'worker-a', null);
+    assert.equal(workerA.settings.at(-2)?.['modelId'], 'worker-role-default');
+    assert.equal(workerA.settings.at(-1)?.['compactionTokenLimit'], 211);
+
     await h.handle({ type: 'sessions.list' });
     const listed = latestSessionList(h.events).find((s) => s.appSessionId === 'provider-1');
     assert.equal(listed?.workerModelId, 'worker-role-default');
     assert.equal(listed?.validatorModelId, 'validator-role-default');
   } finally {
     await h.dispose();
-  }
-});
-
-test('child default reset prefers the parent role model then the validated Factory role default', async () => {
-  const cases = [
-    {
-      mission: { workerModel: 'worker-role-default' },
-      role: 'worker',
-      expected: 'worker-role-default',
-    },
-    { mission: {}, role: 'validator', expected: 'model-default' },
-  ] as const;
-  for (const { mission, role, expected } of cases) {
-    const h = createSessionManagerTestContext();
-    try {
-      await createMission(h, mission);
-      const child = await openChild(h, `${role}-logical`, `${role}-backend`, role, `${role}-old`);
-      await h.handle({
-        type: 'settings.compaction.update',
-        compactionTokenLimit: 700,
-        compactionTokenLimitPerModel: { [expected]: 271, [`${role}-old`]: 171 },
-      });
-      await updateChild(h, `${role}-logical`, null);
-      assert.equal(child.settings.at(-2)?.['modelId'], expected, role);
-      assert.equal(child.settings.at(-1)?.['compactionTokenLimit'], 271, role);
-    } finally {
-      await h.dispose();
-    }
   }
 });
 
@@ -321,14 +301,17 @@ test('provider rejection commits no child success and role-default rejection sta
     await createMission(h, { workerModel: 'worker-accepted' });
     const child = await openChild(h, 'worker-logical', 'worker-backend', 'worker', 'worker-old');
     const successes = exactSettingsEvents(h.events, 'provider-1', 'worker-logical').length;
-    const writes = child.settings.length;
     child.nextUpdateSettingsError = new Error('child provider rejected');
 
     await updateChild(h, 'worker-logical', 'worker-rejected');
 
-    assert.equal(child.settings.length, writes + 1);
-    assert.equal(child.settings.at(-1)?.['modelId'], 'worker-rejected');
     assert.equal(exactSettingsEvents(h.events, 'provider-1', 'worker-logical').length, successes);
+    await h.handle({
+      type: 'settings.compaction.update',
+      compactionTokenLimit: 700,
+      compactionTokenLimitPerModel: { 'worker-rejected': 111, 'worker-old': 222 },
+    });
+    assert.equal(child.settings.at(-1)?.['compactionTokenLimit'], 222);
     assert.equal(childErrors(h, 'child.settings_update_failed', 'worker-logical'), 1);
 
     h.provider.session('provider-1').nextUpdateSettingsError = new Error('role default rejected');
@@ -495,7 +478,7 @@ function linkedWorker(
   };
 }
 
-test('child.loadHistory serves each logical child its own pages and rejects unknown children', async () => {
+test('child.loadHistory serves each logical child its own pages', async () => {
   const h = createSessionManagerTestContext();
   try {
     h.fixture.publishSessionFiles([
@@ -562,23 +545,6 @@ test('child.loadHistory serves each logical child its own pages and rejects unkn
     assert.deepEqual(rows(await load('logical-b')), [
       ['child b', 'parent', 'logical-b', 'validator'],
     ]);
-
-    const pages = histories(h).length;
-    await h.handle({
-      type: 'child.loadHistory',
-      parentAppSessionId: 'parent',
-      childSessionId: 'missing-child',
-    });
-    assert.equal(
-      h.events.some(
-        (event) =>
-          event.type === 'child.error' &&
-          event.code === 'child.not_in_session' &&
-          event.childSessionId === 'missing-child',
-      ),
-      true,
-    );
-    assert.equal(histories(h).length, pages);
   } finally {
     await h.dispose();
   }

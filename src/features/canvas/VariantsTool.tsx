@@ -217,6 +217,7 @@ function VariantOptions({
             {
               value: 'picked',
               label: picksName(picks),
+              numeric: picks.length > 1,
               text:
                 picks.length === 1
                   ? elementName(picks[0].element)
@@ -253,7 +254,7 @@ function VariantOptions({
           }}
         />
       </Field>
-      <Button type="submit" variant="primary" size="sm" className="self-end">
+      <Button type="submit" variant="primary" size="sm" className="self-end tabular-nums">
         Make {String(count)} variants
       </Button>
     </form>

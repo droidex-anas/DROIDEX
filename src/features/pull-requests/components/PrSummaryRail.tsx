@@ -141,7 +141,7 @@ function Checks({
               onClick={() => {
                 setShowAll((value) => !value);
               }}
-              className="flex h-8 w-full select-none items-center rounded-md px-2 text-left text-body text-muted transition-colors duration-quick hover:bg-elevated hover:text-secondary"
+              className="flex h-8 w-full select-none items-center rounded-md px-2 text-left text-body tabular-nums text-muted transition-colors duration-quick hover:bg-elevated hover:text-secondary"
             >
               {showAll ? 'Show fewer' : `Show ${String(rest.length)} more`}
             </button>
@@ -233,7 +233,13 @@ function ChecksState({
   loading: boolean;
   error: string | null;
 }) {
-  if (badge) return <Badge tone={badge.tone}>{badge.label}</Badge>;
+  if (badge) {
+    return (
+      <Badge tone={badge.tone} className="tabular-nums">
+        {badge.label}
+      </Badge>
+    );
+  }
   // A failed load must not read as "this pull request has no checks".
   if (error && !loading) return <Badge>Unavailable</Badge>;
   return null;

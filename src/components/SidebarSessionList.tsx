@@ -113,7 +113,7 @@ export function SidebarSessionList({
             <button
               onClick={showEarlier}
               title="Load older Droid sessions already in this folder"
-              className={CONTROL_CLASS}
+              className={`${CONTROL_CLASS} tabular-nums`}
             >
               Show {earlierSessionCount} earlier
             </button>

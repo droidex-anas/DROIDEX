@@ -85,7 +85,7 @@ function ThemeColorRow({
     <div className="flex items-center justify-between gap-3 py-3">
       <div>
         <div className="text-body text-primary">{label}</div>
-        <div className="text-caption text-muted">{description}</div>
+        <div className="text-caption text-pretty text-muted">{description}</div>
       </div>
       <button
         ref={pillRef}

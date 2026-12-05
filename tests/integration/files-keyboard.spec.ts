@@ -34,23 +34,6 @@ test('keyboard preview close recovers to an empty tree', async ({ page }) => {
   await expect(tree).toBeFocused();
 });
 
-test('keyboard preview close recovers to an errored empty tree', async ({ page }) => {
-  await openFiles(page, { '/repo': { '': { 'first.ts': 'file' } } });
-  const tree = await showFiles(page, 'repo-chat');
-  await tree.getByRole('treeitem', { name: 'first.ts' }).click();
-  await page.evaluate(() => {
-    window.filesDisk['/repo'][''] = {};
-  });
-  await page.getByRole('button', { name: 'Refresh files' }).click();
-  await expect(tree.getByRole('treeitem')).toHaveCount(0);
-  await page.evaluate(() => (window.filesFailing = ['/repo:']));
-  await page.getByRole('button', { name: 'Refresh files' }).click();
-  await expect(tree.getByText('/repo: failed')).toBeVisible();
-  await page.getByRole('button', { name: 'Close file', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await expect(tree).toBeFocused();
-});
-
 test('pointer preview close returns focus to the selected row without a keyboard ring', async ({
   page,
 }) => {

@@ -73,7 +73,7 @@ export function AgentDockLine({
             key="rows"
             id={bodyId}
             {...agentDisclosureMotion(reduceMotion)}
-            className="overflow-y-auto"
+            className="scrollbar-gutter-auto overflow-y-auto"
             style={{ maxHeight: 'min(40vh, 320px)' }}
           >
             <AgentRowList

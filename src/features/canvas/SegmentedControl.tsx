@@ -20,6 +20,8 @@ export interface Segment<T extends string | number> {
   icon?: IconComponent;
   /** Extra classes for the icon, such as a flip for a reversed direction. */
   iconClassName?: string;
+  /** Tabular figures for a numeric text face. */
+  numeric?: boolean;
 }
 
 export function SegmentedControl<T extends string | number>({
@@ -92,7 +94,14 @@ export function SegmentedControl<T extends string | number>({
                 {option.icon ? (
                   <option.icon aria-hidden className={cn('size-icon-sm', option.iconClassName)} />
                 ) : (
-                  <span className="truncate text-label">{option.text ?? option.label}</span>
+                  <span
+                    className={cn(
+                      'truncate text-label',
+                      (option.numeric ?? typeof option.value === 'number') && 'tabular-nums',
+                    )}
+                  >
+                    {option.text ?? option.label}
+                  </span>
                 )}
               </button>
             );
