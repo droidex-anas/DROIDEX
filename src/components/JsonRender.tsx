@@ -27,6 +27,7 @@ import {
   resolveColor,
   statusColor,
 } from './jsonRenderValues';
+import { JsonRenderRawFallback } from './JsonRenderRawFallback';
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Rich <json-render> renderer.
@@ -227,66 +228,15 @@ function renderNode(
   return renderElement(asString(el.type), props, children);
 }
 
-function ErrorFallback({ raw }: { raw: string }) {
-  return (
-    <div className="rounded-lg bg-elevated/50 overflow-hidden my-2.5">
-      <div className="px-3 pt-2.5 text-label text-muted">Render spec (unparseable)</div>
-      <pre className="overflow-x-auto px-3 pb-2.5 pt-1.5">
-        <code className="font-mono text-code text-secondary whitespace-pre">{raw}</code>
-      </pre>
-    </div>
-  );
-}
-
 export const JsonRender = memo(function JsonRender({ source }: { source: string }) {
   const parsed = useMemo(() => parseSpec(source), [source]);
 
   if (!parsed) {
-    return <ErrorFallback raw={source.trim()} />;
+    return <JsonRenderRawFallback raw={source.trim()} />;
   }
 
   const tree = renderNode(parsed.root, parsed, new Set(), 0, { count: 0 });
-  if (tree == null) return <ErrorFallback raw={source.trim()} />;
+  if (tree == null) return <JsonRenderRawFallback raw={source.trim()} />;
 
   return <div className="my-2.5 w-full max-w-full break-words">{tree}</div>;
 });
-
-/* ── splitting helper for message bodies ── */
-
-export type ContentSegment =
-  | { type: 'markdown'; value: string }
-  | { type: 'json-render'; value: string };
-
-const JSON_RENDER_RE = /<json-render>([\s\S]*?)<\/json-render>/g;
-
-export function splitJsonRender(text: string): ContentSegment[] {
-  const segments: ContentSegment[] = [];
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  JSON_RENDER_RE.lastIndex = 0;
-  while ((match = JSON_RENDER_RE.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      segments.push({ type: 'markdown', value: text.slice(lastIndex, match.index) });
-    }
-    segments.push({ type: 'json-render', value: match[1] });
-    lastIndex = match.index + match[0].length;
-  }
-
-  let tail = text.slice(lastIndex);
-  // A still-streaming render has an opening tag without a close: hide the partial
-  // JSON rather than dumping it as raw text, and keep any text before it. Only do
-  // this when the tag is genuinely starting a render block (its JSON has begun);
-  // a literal mention in prose like "use <json-render> tags" is kept as-is.
-  const openIdx = tail.indexOf('<json-render>');
-  if (openIdx !== -1) {
-    const after = tail.slice(openIdx + '<json-render>'.length).trimStart();
-    if (after.startsWith('{')) tail = tail.slice(0, openIdx);
-  }
-  if (tail) segments.push({ type: 'markdown', value: tail });
-
-  return segments;
-}
-
-export function hasJsonRender(text: string): boolean {
-  return text.includes('<json-render>');
-}

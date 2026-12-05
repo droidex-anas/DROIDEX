@@ -130,7 +130,7 @@ function ImageViewerModalContent({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={IMAGE_VIEWER_TRANSITION}
-      className="fixed inset-0 z-dialog flex items-center justify-center overflow-hidden bg-bg/75 px-8 pb-24 pt-16 backdrop-blur-md focus:outline-none"
+      className="fixed inset-0 z-dialog flex items-center justify-center overflow-hidden bg-bg/75 px-8 pb-24 pt-16 frosted-md focus:outline-none"
       onClick={cropping ? undefined : onClose}
     >
       <motion.div

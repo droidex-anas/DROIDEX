@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 
 import type { FeedItem } from './chatFeed';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
@@ -47,7 +47,7 @@ interface ConversationListProps {
   listRef?: RefObject<ConversationListHandle | null>;
   initialScrollOffset?: number;
   onMountedRowsChange?: (count: number) => void;
-  /** The list's height changed; called within the measurement that changed it. */
+  /** The list's height changed, either during measurement or a commit-time size report. */
   onResize?: () => void;
   /** Mounted row measurements changed, including offset-only re-measurement. */
   onMeasure?: () => void;
@@ -172,6 +172,13 @@ export function ConversationList({
     getItemKey,
   );
 
+  const reportTotalSize = (instance: Virtualizer<HTMLElement, Element>) => {
+    const totalSize = instance.getTotalSize();
+    if (totalSize === totalSizeRef.current) return;
+    totalSizeRef.current = totalSize;
+    onResizeRef.current?.();
+  };
+
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement,
@@ -188,20 +195,17 @@ export function ConversationList({
     useFlushSync: false,
     directDomUpdates: true,
     onChange: (instance) => {
+      const visibleRows = instance.getVirtualItems();
       onMountedRowsChangeRef.current?.(instance.getVirtualIndexes().length);
       settleJumpRef.current();
-      const measurementFingerprint = instance
-        .getVirtualItems()
+      const measurementFingerprint = visibleRows
         .map((row) => `${String(row.key)}:${String(row.size)}`)
         .join('|');
       if (measurementFingerprint !== measurementFingerprintRef.current) {
         measurementFingerprintRef.current = measurementFingerprint;
         onMeasureRef.current?.();
       }
-      const totalSize = instance.getTotalSize();
-      if (totalSize === totalSizeRef.current) return;
-      totalSizeRef.current = totalSize;
-      onResizeRef.current?.();
+      reportTotalSize(instance);
     },
   });
 
@@ -220,6 +224,12 @@ export function ConversationList({
 
   const virtualItems = virtualizer.getVirtualItems();
 
+  // Count appends do not emit virtualizer onChange by themselves; their size
+  // report must still reach tail following before paint.
+  useLayoutEffect(() => {
+    reportTotalSize(virtualizer);
+  });
+
   useLayoutEffect(() => {
     onMountedRowsChangeRef.current?.(virtualItems.length);
   }, [virtualItems.length]);
@@ -235,8 +245,7 @@ export function ConversationList({
     (rowId: string): number | undefined => {
       const index = lookupRef.current && findConversationRowIndex(lookupRef.current, rowId);
       if (index == null) return undefined;
-      // getVirtualItems rebuilds measurementsCache; start is otherwise missing for never-measured rows.
-      virtualizer.getVirtualItems();
+      virtualizer.getTotalSize();
       return virtualizer.measurementsCache[index]?.start;
     },
     [virtualizer],
