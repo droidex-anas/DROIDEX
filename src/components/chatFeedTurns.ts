@@ -282,6 +282,10 @@ function isAnswerCandidate(
   );
 }
 
+function isBlankReply(it: FeedItem): boolean {
+  return it.type === 'message' && it.event.author !== 'user' && (it.event.text ?? '').trim() === '';
+}
+
 function lastAnswerCandidate(run: FeedItem[], specContent: string | undefined): number {
   for (let i = run.length - 1; i >= 0; i--) {
     if (isAnswerCandidate(run[i], specContent)) return i;
@@ -312,7 +316,7 @@ interface TurnAnswer {
 }
 
 // The turn's final answer: the run's last answer candidate, extended backwards
-// across gaps holding only reasoning and todo/plan reconciliation — the model
+// across gaps holding only reasoning, blank replies and todo/plan reconciliation — the model
 // emitted its answer, checked off the plan, then finished the sentence, so
 // those fragments are one response (#19). The reconciliation items are
 // dropped; the reasoning folds. A running turn's latest note is not merged
@@ -329,7 +333,12 @@ function findTurnAnswer(
   let s = last;
   while (!running && s > 0) {
     let j = s - 1;
-    while (j >= 0 && (isReconciliationItem(run[j]) || run[j].type === 'thinking')) j--;
+    while (
+      j >= 0 &&
+      (isReconciliationItem(run[j]) || isBlankReply(run[j]) || run[j].type === 'thinking')
+    ) {
+      j--;
+    }
     // An empty gap merges too: a harness can re-invoke the model on an
     // injected system message the transcript never shows, so the nudge reply
     // lands immediately after the real answer. Without the merge, that
@@ -337,7 +346,7 @@ function findTurnAnswer(
     // folds into Worked.
     if (j < 0 || !isAnswerCandidate(run[j], specContent)) break;
     for (let k = j; k < s; k++) {
-      if (k === j || isReconciliationItem(run[k])) absorbed.add(k);
+      if (k === j || isReconciliationItem(run[k]) || isBlankReply(run[k])) absorbed.add(k);
     }
     fragments.unshift(j);
     s = j;

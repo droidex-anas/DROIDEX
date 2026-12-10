@@ -137,17 +137,18 @@ export function WorkedGroup({
 }
 
 // "Working 12s", or the step the turn is on: "Running npm test · 12s". The
-// word Working stays for a screen reader either way, and is all it is told.
+// word Working stays for a screen reader either way, and is all it is told:
+// the step would otherwise be read out again each time it changes.
 function WorkingLabel({ startTs, step }: { startTs: number; step?: LiveStep }) {
   const elapsed = useElapsed(startTs, true);
   const time = elapsed >= 1000 ? formatDuration(elapsed) : '';
   return (
     <span className="flex min-w-0 items-baseline gap-1">
-      <span className="shimmer-text shrink-0">
+      <span className="shimmer-text max-w-full shrink-0 truncate">
         <span aria-live="polite" className={step ? 'sr-only' : undefined}>
           Working
         </span>
-        {step && ` ${step.verb}`}
+        {step && <span aria-hidden="true"> {step.verb}</span>}
         {time && !step?.object && (
           <span aria-hidden="true" className="tabular-nums">
             {' '}
@@ -156,10 +157,10 @@ function WorkingLabel({ startTs, step }: { startTs: number; step?: LiveStep }) {
         )}
       </span>
       {step?.object && (
-        <span className="flex min-w-0 text-muted">
+        <span aria-hidden="true" className="flex min-w-0 text-muted">
           <span className="truncate">{step.object}</span>
           {time && (
-            <span aria-hidden="true" className="shrink-0 whitespace-pre tabular-nums">
+            <span className="shrink-0 whitespace-pre tabular-nums">
               {' · '}
               {time}
             </span>

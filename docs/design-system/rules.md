@@ -21,8 +21,7 @@ Lines are rare. These are the only places one belongs:
 
 - Data tables (Markdown tables, rendered JSON tables, spreadsheet previews) rule their body rows with `divide-y divide-divider` on `<tbody>`, so long rows of cells can be read across.
 - Agent-to-agent reports and instruction messages in project chats keep their hairline: it marks who is speaking.
-- A completed turn's "Worked for" fold sits on a `divider` hairline, which marks where the agent's work ends and its answer begins.
-- A running turn's fold names the step it is on, on one line: "Thinking 12s", "Running npm test · 12s", a file by its name. Once a note follows below the fold it reads "Working", and when the turn ends, "Worked for 44s".
+- A completed turn's "Worked for" fold sits on a `divider` hairline, which marks where the agent's work ends and its answer begins. A running turn's fold has none.
 - A dashed drop-target outline is an interaction cue, only while dragging.
 - A colour swatch keeps a hairline edge, because an arbitrary user colour must read on any surface.
 - Diff lines, gutter markers and the split between a diff's old and new sides encode data.
@@ -218,6 +217,7 @@ If a screen has more than three colours besides the neutrals, something is decor
 - **Errors say what to do next:** "Branch names can't contain spaces", not "Invalid input".
 - **No exclamation marks, no emoji, no "please"** in UI chrome.
 - **Status words are states:** Waiting, Working, Ready to review, Done.
+- **A running turn's fold names the step it is on,** on one line: "Thinking 12s", "Running npm test · 12s", a file by its name. Once a note follows below the fold it reads "Working", and when the turn ends, "Worked for 44s".
 - **Numbers and units:** "2m ago", "14 files", "+42 −7".
 
 ## Illustrations, frames and design systems

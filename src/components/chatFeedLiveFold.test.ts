@@ -169,6 +169,9 @@ test('a blank reply left behind the answer never takes its place', () => {
   // Steered past while the plan was still being updated.
   const steer = ev({ kind: 'text', author: 'user', text: 'done yet?', steered: true });
   assert.deepEqual(replies([...turn, steer, grep()], true), ['Pushed the fix.']);
+  // Between two halves of one answer, it joins them instead of splitting them.
+  const split = [userMsg('ship it'), grep(), asst('Pushed'), asst(' '), asst(' the fix.')];
+  assert.equal(replies(split, false).length, 1);
 });
 
 test('a running fold names the step it ends on until a note follows it', () => {
@@ -179,4 +182,11 @@ test('a running fold names the step it ends on until a note follows it', () => {
     object: '',
   });
   assert.equal(step([userMsg('go'), read(), asst('Found it.')]), undefined);
+  const call = (toolName: string, toolArgs: object) =>
+    ev({ kind: 'tool_call', toolName, toolArgs, toolCallId: toolName });
+  assert.equal(step([userMsg('go'), call('LS', { path: 'src' })]), undefined);
+  assert.equal(
+    step([userMsg('go'), call('Read', { file_path: 'C:\\app\\live.ts' })])?.object,
+    'live.ts',
+  );
 });

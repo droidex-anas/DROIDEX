@@ -1,9 +1,8 @@
-import { motion } from 'framer-motion';
 import { AlertTriangle, Check, RefreshCw } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
 import type { UsageSyncState } from '../../../packages/remote/src/usage';
 import type { ProfileUsageSnapshot } from './profileShare';
-import { TRANSITION } from '../../lib/motion';
 
 const SOURCES: { key: keyof ProfileUsageSnapshot['sync']['sources']; label: string }[] = [
   { key: 'jsonl', label: 'Claude Code and Codex' },
@@ -42,14 +41,7 @@ export function ProfileSyncState({
 }) {
   const failed = sync.status === 'error';
   return (
-    <motion.section
-      aria-label="Usage indexing"
-      role="status"
-      className="rounded-xl bg-surface p-5 shadow-sm"
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={TRANSITION.move}
-    >
+    <Card as="section" aria-label="Usage indexing" role="status" className="p-5">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h3 className="text-body-strong text-primary">
@@ -97,6 +89,6 @@ export function ProfileSyncState({
           );
         })}
       </ul>
-    </motion.section>
+    </Card>
   );
 }

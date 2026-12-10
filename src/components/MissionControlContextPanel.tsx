@@ -154,7 +154,7 @@ export default function ContextColumn({
             title={`${String(skills.length)} skills`}
             className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-muted hover:text-primary hover:bg-elevated/60 transition-colors"
           >
-            <Boxes className="w-4 h-4" />
+            <Boxes className="size-icon-md" />
             {skills.length > 0 && (
               <span className="text-mission-meta tabular-nums">{skills.length}</span>
             )}
@@ -163,7 +163,7 @@ export default function ContextColumn({
             title="Web"
             className="p-1.5 rounded-md text-muted hover:text-primary hover:bg-elevated/60 transition-colors"
           >
-            <Globe className="w-4 h-4" />
+            <Globe className="size-icon-md" />
           </button>
         </div>
         {big && skills.length > 0 && (

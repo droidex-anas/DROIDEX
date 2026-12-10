@@ -332,11 +332,13 @@ export function ProfileSettings({
         )}
 
         {usage && syncStatus !== 'ready' && (
-          <ProfileSyncState
-            sync={usage.sync}
-            refreshing={loading}
-            onRefresh={() => void refresh()}
-          />
+          <Rise index={1}>
+            <ProfileSyncState
+              sync={usage.sync}
+              refreshing={loading}
+              onRefresh={() => void refresh()}
+            />
+          </Rise>
         )}
 
         {readyUsage && !hasActivity && <EmptyProfile />}
