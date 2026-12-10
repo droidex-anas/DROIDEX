@@ -175,26 +175,23 @@ function namesWholeNameFile(name: string): boolean {
 }
 
 // A bare dotted name that reads as code or a product rather than a file: a
-// runtime global's member (`console.log`, `process.env`, `import.meta.env`)
-// or a library named for its language (`Node.js`, `Next.js`).
-const CODE_GLOBALS = new Set(['console', 'process', 'import.meta', 'window', 'document', 'math']);
+// runtime member whose last part is also a file extension (`console.log`,
+// `process.env`), or a library named for its language (`Node.js`, `Next.js`).
+const CODE_MEMBERS = new Set(['console.log', 'process.env', 'import.meta.env']);
 const JS_LIBRARIES = new Set(
   'node next nuxt vue react express nest three d3 chart ember angular'.split(' '),
 );
 
 function readsAsCode(name: string): boolean {
   const lower = name.toLowerCase();
-  const dot = lower.lastIndexOf('.');
-  if (dot <= 0) return false;
-  const stem = lower.slice(0, dot);
-  return CODE_GLOBALS.has(stem) || (lower.endsWith('.js') && JS_LIBRARIES.has(stem));
+  return CODE_MEMBERS.has(lower) || (lower.endsWith('.js') && JS_LIBRARIES.has(lower.slice(0, -3)));
 }
 
 // Top-level domains a host may end in. None is also a file extension, so
 // `install.sh` stays a file while `github.com/org/repo` and
 // `example.com/docs` read as pages on a site.
 const SITE_DOMAINS = new Set(
-  'com org net io dev app ai co edu gov me so xyz info site page cloud uk de eu'.split(' '),
+  'com org net io dev app ai co edu gov me xyz info site page cloud uk de eu'.split(' '),
 );
 
 /** Whether a path segment is a web host: `www.` something, or a name under a known domain. */
