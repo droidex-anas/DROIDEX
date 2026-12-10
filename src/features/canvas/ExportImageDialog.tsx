@@ -4,6 +4,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/ui/Button';
+import { SegmentedControl, type Segment } from '../../components/ui/SegmentedControl';
 import { toast } from '../../lib/toast';
 import { CanvasDialog } from './CanvasDialog';
 import {
@@ -13,8 +14,8 @@ import {
   onCanvasPreviewShown,
   readCanvasVector,
 } from './captureCanvasImage';
+import { Labelled } from './ElementPanelRows';
 import type { RevisionRef } from '@droidex/protocol';
-import { SegmentedControl, type Segment } from './SegmentedControl';
 
 type Scale = 1 | 2 | 3;
 type Format = 'png' | 'svg';
@@ -129,22 +130,28 @@ export function ExportImageDialog({
           </p>
         </div>
         {isVector && (
-          <SegmentedControl
-            label="Format"
-            options={FORMATS}
-            value={format}
-            disabled={pending}
-            onPick={setFormat}
-          />
+          <Labelled label="Format">
+            <SegmentedControl
+              fill
+              label="Format"
+              options={FORMATS}
+              value={format}
+              disabled={pending}
+              onChange={setFormat}
+            />
+          </Labelled>
         )}
         {!asSvg && (
-          <SegmentedControl
-            label="Scale"
-            options={SCALES}
-            value={scale}
-            disabled={pending}
-            onPick={setScale}
-          />
+          <Labelled label="Scale">
+            <SegmentedControl
+              fill
+              label="Scale"
+              options={SCALES}
+              value={scale}
+              disabled={pending}
+              onChange={setScale}
+            />
+          </Labelled>
         )}
         <div className="flex items-center justify-end gap-2">
           <Button variant="ghost" size="sm" disabled={pending} onClick={onClose}>

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { RefreshCw, Search, X } from '@droidex/icons';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 import { CountBadge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Field';
+import { Tabs } from '../../../components/ui/SegmentedControl';
 import { comparablePath } from '../../../lib/pathComparison';
 import { workspaceName } from '../../../lib/workspaces';
 import {
@@ -30,7 +31,6 @@ import {
   type InboxPullRequest,
   type PrInboxTab,
 } from '../lib/prInbox';
-import { arrowKeyTab } from '../lib/prTabs';
 import type { InboxRepoError } from '../lib/prListState';
 import { PrFilterMenu, RepoScopeMenu } from './PrBoardMenus';
 import { PrInboxGroups } from './PrInboxGroups';
@@ -43,7 +43,6 @@ const TABS: { id: PrInboxTab; label: string }[] = [
 ];
 
 const TAB_PANEL_ID = 'pull-request-filter-tabpanel';
-const TAB_SPRING = { type: 'spring', stiffness: 520, damping: 38 } as const;
 
 function tabId(tab: PrInboxTab): string {
   return `pull-request-filter-${tab}-tab`;
@@ -299,14 +298,6 @@ export function PrInbox({
   const multiRepo = repoScope == null && repositoryCwds.length > 1;
   const totalOpenCount = tabCounts.get('all') ?? 0;
 
-  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: PrInboxTab) => {
-    const next = arrowKeyTab(TABS, current, event.key);
-    if (!next) return;
-    event.preventDefault();
-    updateState({ tab: next });
-    document.getElementById(tabId(next))?.focus();
-  };
-
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-3 px-8 py-3">
@@ -334,51 +325,33 @@ export function PrInbox({
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-2.5 px-8 pb-3">
-        <div
-          role="tablist"
-          aria-label="Pull request filters"
-          className="relative isolate flex items-center gap-0.5 rounded-md bg-elevated p-0.5"
-        >
-          {TABS.map((item) => {
-            const selected = tab === item.id;
+        <Tabs
+          size="md"
+          label="Pull request filters"
+          options={TABS.map((item) => {
             const count = tabCounts.get(item.id) ?? 0;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                id={tabId(item.id)}
-                aria-controls={TAB_PANEL_ID}
-                tabIndex={selected ? 0 : -1}
-                onKeyDown={(event) => {
-                  onTabKeyDown(event, item.id);
-                }}
-                onClick={() => {
-                  updateState({ tab: item.id });
-                }}
-                className={`relative flex h-control-sm select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-sm px-2.5 text-label transition-colors duration-quick ${
-                  selected ? 'text-primary' : 'text-muted hover:text-secondary'
-                }`}
-              >
-                {item.label}
-                {count > 0 ? (
-                  <CountBadge aria-hidden="true" size="sm" tone={selected ? 'active' : 'recessed'}>
+            return {
+              value: item.id,
+              label: item.label,
+              trailing:
+                count > 0 ? (
+                  <CountBadge
+                    aria-hidden="true"
+                    size="sm"
+                    tone={tab === item.id ? 'active' : 'recessed'}
+                  >
                     {count}
                   </CountBadge>
-                ) : null}
-                {selected ? (
-                  <motion.span
-                    layoutId="pr-inbox-tab-pill"
-                    aria-hidden="true"
-                    transition={reduceMotion ? { duration: 0 } : TAB_SPRING}
-                    className="pointer-events-none absolute inset-0 -z-10 rounded-sm bg-active shadow-sm"
-                  />
-                ) : null}
-              </button>
-            );
+                ) : null,
+            };
           })}
-        </div>
+          value={tab}
+          tabId={tabId}
+          panelId={TAB_PANEL_ID}
+          onChange={(next) => {
+            updateState({ tab: next });
+          }}
+        />
 
         <PrFilterMenu
           quickFilter={quickFilter}
