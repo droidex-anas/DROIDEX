@@ -10,6 +10,7 @@ import { GroupLabel, SettingRow } from './settingsKit';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
+import { Card } from './ui/Card';
 
 export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
   const onboard = useOnboarding();
@@ -56,7 +57,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
       />
 
       <GroupLabel>Droid CLI</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <Card className="mb-8">
         <SettingRow
           label="CLI status"
           description={env?.cli.present ? env.cli.path : 'Not detected on this machine.'}
@@ -106,7 +107,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
             </Button>
           )}
         </SettingRow>
-      </div>
+      </Card>
 
       <GroupLabel>Agent CLIs</GroupLabel>
       <HarnessCliSettings
@@ -115,7 +116,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
       />
 
       <GroupLabel>DROIDEX app</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <Card className="mb-8">
         <SettingRow label="Current version" description={updateStatus}>
           <div className="flex items-center gap-2">
             <Button
@@ -150,10 +151,10 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
             onChange={(v) => void onboard.patch({ appAutoUpdate: v })}
           />
         </SettingRow>
-      </div>
+      </Card>
 
       <GroupLabel>Onboarding</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg">
+      <Card>
         <SettingRow label="Run setup again" description="Re-open the first-run setup tour.">
           <Button
             size="sm"
@@ -165,7 +166,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
             Run setup
           </Button>
         </SettingRow>
-      </div>
+      </Card>
     </div>
   );
 }

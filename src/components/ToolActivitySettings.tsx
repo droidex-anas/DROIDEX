@@ -10,6 +10,7 @@ import { GroupLabel, SettingRow } from './settingsKit';
 import { Switch } from './Switch';
 import { DiffGroup, ToolGroupItem } from './transcript/groups';
 import type { FeedChange } from './chatFeed';
+import { Card } from './ui/Card';
 
 const DENSITY_STOPS: { value: ToolActivityDensity; label: string; hint: string }[] = [
   { value: 'compact', label: 'Compact', hint: 'One line per run; expand it for the tools.' },
@@ -132,7 +133,7 @@ export function ToolActivitySettings() {
   const current = DENSITY_STOPS[stopIndex];
 
   return (
-    <div className="rounded-xl bg-surface shadow-lg mb-8">
+    <Card className="mb-8">
       <div className="px-4 py-3.5">
         <div className="text-body text-primary">Tool activity</div>
         <div className="mt-0.5 text-caption text-pretty text-muted">
@@ -197,6 +198,6 @@ export function ToolActivitySettings() {
           <DiffGroup changes={PREVIEW_DIFF} inlineDiffs={settings.inlineDiffs} />
         </div>
       </div>
-    </div>
+    </Card>
   );
 }

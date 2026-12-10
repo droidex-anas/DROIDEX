@@ -28,6 +28,7 @@ import { Dropdown } from './settingsKit';
 import { ThemeEditor, type ThemeDraft } from './ThemeEditor';
 import { ThemeSwatches } from './ThemePreview';
 import { Button } from './ui/Button';
+import { Card } from './ui/Card';
 
 const QUICK_ACCENTS = [
   '#ee6018',
@@ -325,7 +326,7 @@ export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 
   ];
 
   return (
-    <div className="mb-8 rounded-xl bg-surface shadow-lg">
+    <Card className="mb-8">
       <div className="flex items-center justify-between gap-3 px-4 py-3">
         <div className="text-body-strong text-primary">
           {resolvedScheme === 'dark' ? 'Dark' : 'Light'} theme
@@ -488,6 +489,6 @@ export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 
           onCancel={closeEditor}
         />
       )}
-    </div>
+    </Card>
   );
 }

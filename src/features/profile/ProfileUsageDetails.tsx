@@ -2,6 +2,7 @@ import { CircleInfo } from '@droidex/icons';
 import type { UsageTotalField } from '../../../packages/remote/src/usage';
 import type { ProfileUsageSnapshot } from './profileShare';
 import { fieldGap, MATERIAL_GAP_SHARE, tokenGap } from './usageGap';
+import { Card } from '../../components/ui/Card';
 
 type Totals = ProfileUsageSnapshot['totals'];
 type TokenKey = Extract<
@@ -138,7 +139,7 @@ export function ProfileUsageDetails({ usage }: { usage: ProfileUsageSnapshot }) 
   const note = tokenGapNote(usage);
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <section className="rounded-xl bg-surface p-5">
+      <Card as="section" padded>
         <div className="mb-2 flex items-baseline justify-between gap-3">
           <h3 className="text-body-strong text-primary">Tokens</h3>
           <span className="text-caption tabular-nums text-muted">
@@ -150,8 +151,8 @@ export function ProfileUsageDetails({ usage }: { usage: ProfileUsageSnapshot }) 
             <TokenRow key={row.key} label={row.label} usage={usage} field={row.key} />
           ))}
         </ul>
-      </section>
-      <section className="flex flex-col rounded-xl bg-surface p-5">
+      </Card>
+      <Card as="section" padded className="flex flex-col">
         <h3 className="mb-2 text-body-strong text-primary">Cost</h3>
         <ul>
           {COST_ROWS.map((row) => (
@@ -171,7 +172,7 @@ export function ProfileUsageDetails({ usage }: { usage: ProfileUsageSnapshot }) 
             {note}
           </p>
         )}
-      </section>
+      </Card>
     </div>
   );
 }

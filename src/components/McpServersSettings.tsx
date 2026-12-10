@@ -32,6 +32,7 @@ import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { PageHeader } from './ui/Page';
+import { Card } from './ui/Card';
 
 let requestSequence = 0;
 const nextRequestId = () => `mcp-${Date.now().toString(36)}-${String(++requestSequence)}`;
@@ -215,13 +216,13 @@ export function McpServersSection(props: McpServersSectionProps) {
     );
   } else if (props.servers.length === 0) {
     serverList = (
-      <div className="flex items-center gap-2 rounded-xl bg-surface px-4 py-5 text-body text-muted shadow-lg">
+      <Card padded className="flex items-center gap-2 text-body text-muted">
         <Spinner className="size-icon-md motion-safe:animate-spin-slow" /> Loading MCP servers…
-      </div>
+      </Card>
     );
   } else {
     serverList = (
-      <div className="overflow-hidden rounded-xl bg-surface shadow-lg">
+      <Card>
         {props.servers.map((server) => (
           <McpServerCard
             key={`${server.source}:${server.name}`}
@@ -233,7 +234,7 @@ export function McpServersSection(props: McpServersSectionProps) {
             onAuthenticate={props.onAuthenticate}
           />
         ))}
-      </div>
+      </Card>
     );
   }
 

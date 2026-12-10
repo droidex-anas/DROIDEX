@@ -18,6 +18,7 @@ import {
 } from './newChatLook';
 import { useDraftHarness } from './useDraftHarness';
 import type { ProviderKind } from '@droidex/protocol';
+import { Card } from '../../components/ui/Card';
 
 const PRESET_LABELS: Record<ArtPreset, string> = {
   glow: 'Glow',
@@ -164,7 +165,7 @@ export function NewChatLookSettings() {
   return (
     <>
       <GroupLabel>New chat</GroupLabel>
-      <div className="mb-6 rounded-xl bg-surface shadow-lg">
+      <Card className="mb-6">
         <SettingRow
           label="Logo"
           description="Shown above the greeting. The harness logo follows the harness you pick."
@@ -244,7 +245,7 @@ export function NewChatLookSettings() {
             {error}
           </p>
         )}
-      </div>
+      </Card>
     </>
   );
 }

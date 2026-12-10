@@ -17,6 +17,7 @@ import { SettingRow } from './settingsKit';
 import { Switch } from './Switch';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
+import { Card } from './ui/Card';
 
 const SOURCE_LABELS: Record<HarnessInstallSource, string> = {
   homebrew: 'Homebrew',
@@ -40,7 +41,7 @@ export function HarnessCliSettings({
   const statuses = useStoreSelector((state) => state.providerStatuses);
 
   return (
-    <div className="rounded-xl bg-surface shadow-lg mb-8">
+    <Card className="mb-8">
       {clis === null ? (
         <SettingRow label="Agent CLIs" description="Detecting installed CLIs…">
           <span />
@@ -64,7 +65,7 @@ export function HarnessCliSettings({
           onChange={onAutoUpdateChange}
         />
       </SettingRow>
-    </div>
+    </Card>
   );
 }
 

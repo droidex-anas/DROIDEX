@@ -7,6 +7,7 @@ import { workspaceName } from '../lib/workspaces';
 import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { PageHeader } from './ui/Page';
+import { Card } from './ui/Card';
 
 // Settings > Archived chats: chats hidden from the sidebar live here. Restore
 // brings a chat back to the normal list; delete removes it from the app
@@ -72,7 +73,7 @@ export function ArchivedChatsSettings() {
           description="Chats you archive from the sidebar show up here."
         />
       ) : (
-        <div className="overflow-hidden rounded-xl bg-surface shadow-lg">
+        <Card>
           {rows.map(({ session, archivedAt }, index) => {
             const title = chatDisplayTitle(session, chatMetadata[session.appSessionId]);
             const rowFocus =
@@ -163,7 +164,7 @@ export function ArchivedChatsSettings() {
               </div>
             );
           })}
-        </div>
+        </Card>
       )}
     </div>
   );

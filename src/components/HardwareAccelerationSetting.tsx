@@ -8,6 +8,7 @@ import { relaunchApp } from '../lib/onboarding';
 import { GroupLabel } from './settingsKit';
 import { Switch } from './Switch';
 import { Button } from './ui/Button';
+import { Card } from './ui/Card';
 
 export function HardwareAccelerationSetting() {
   if (!isHardwareAccelerationSettingAvailable()) return null;
@@ -54,7 +55,7 @@ function HardwareAccelerationSettingPanel() {
   return (
     <>
       <GroupLabel>Performance</GroupLabel>
-      <div className="mb-8 rounded-xl bg-surface shadow-lg">
+      <Card className="mb-8">
         <div className="flex items-start justify-between gap-5 px-4 py-3.5">
           <div className="min-w-0">
             <div className="text-body text-primary">Hardware acceleration</div>
@@ -83,7 +84,7 @@ function HardwareAccelerationSettingPanel() {
             {error}
           </p>
         )}
-      </div>
+      </Card>
     </>
   );
 }

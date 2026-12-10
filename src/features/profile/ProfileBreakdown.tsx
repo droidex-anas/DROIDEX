@@ -5,6 +5,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
 import { EASE_SMOOTH_OUT } from '../../lib/motion';
+import { Card } from '../../components/ui/Card';
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 // narrowSymbol keeps "$" in locales such as en-IN that would otherwise write "US$".
@@ -126,7 +127,7 @@ export function ProfileBreakdown({
   const hasMinimum = rows.some((row) => !row.tokensComplete || !row.costComplete);
 
   return (
-    <section className="rounded-xl bg-surface p-5">
+    <Card as="section" padded>
       <div className="mb-2 flex items-center gap-3 px-3">
         <h3 className="flex-1 text-body-strong text-primary">
           {title}
@@ -178,6 +179,6 @@ export function ProfileBreakdown({
           )}
         </div>
       )}
-    </section>
+    </Card>
   );
 }

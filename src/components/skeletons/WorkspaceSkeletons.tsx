@@ -1,3 +1,4 @@
+import { Card } from '../ui/Card';
 function SkeletonLine({ width, height = 'h-3' }: { width: string; height?: string }) {
   return <div className={`skeleton-block ${height}`} style={{ width }} aria-hidden="true" />;
 }
@@ -98,7 +99,7 @@ export function ContextPanelSkeleton() {
       aria-label="Loading context"
       className="pointer-events-none flex h-full w-full shrink-0 items-start px-3 pb-3 pt-11"
     >
-      <div className="pointer-events-auto flex max-h-full w-full flex-col overflow-hidden rounded-xl bg-surface shadow-lg">
+      <Card floating className="pointer-events-auto flex max-h-full w-full flex-col">
         <div className="mb-1 flex h-11 shrink-0 items-center justify-between pl-4 pr-3">
           <SkeletonLine width="4rem" height="h-3.5" />
         </div>
@@ -108,7 +109,7 @@ export function ContextPanelSkeleton() {
           <SkeletonLine width="52%" />
           <SkeletonLine width="74%" />
         </div>
-      </div>
+      </Card>
     </div>
   );
 }
@@ -205,16 +206,16 @@ export function MissionControlSkeleton() {
     <div role="status" aria-label="Loading mission control" className="flex h-full flex-col p-6">
       <SkeletonLine width="36%" height="h-5" />
       <div className="mt-6 grid flex-1 grid-cols-2 gap-4">
-        <div className="rounded-xl bg-surface p-4 space-y-3">
+        <Card padded className="space-y-3">
           <SkeletonLine width="54%" />
           <SkeletonLine width="88%" />
           <SkeletonLine width="72%" />
-        </div>
-        <div className="rounded-xl bg-surface p-4 space-y-3">
+        </Card>
+        <Card padded className="space-y-3">
           <SkeletonLine width="48%" />
           <SkeletonLine width="80%" />
           <SkeletonLine width="66%" />
-        </div>
+        </Card>
       </div>
     </div>
   );

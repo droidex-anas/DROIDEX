@@ -21,6 +21,7 @@ import {
   useInvalidScheduleInput,
 } from './ScheduleControls';
 import type { AutomationDraft, AutomationEditorState } from './types';
+import { Card } from '../../components/ui/Card';
 
 interface AutomationEditorProps {
   editor: AutomationEditorState;
@@ -174,7 +175,7 @@ export function AutomationEditor({
           ) : (
             <>
               <SectionLabel>Run configuration</SectionLabel>
-              <div className="overflow-visible rounded-xl bg-surface dark:bg-surface/35">
+              <Card>
                 <EditorRow label="Model">
                   <AutomationModelPicker
                     models={models}
@@ -244,12 +245,12 @@ export function AutomationEditor({
                     ]}
                   />
                 </EditorRow>
-              </div>
+              </Card>
             </>
           )}
 
           <SectionLabel>Schedule</SectionLabel>
-          <div className="overflow-visible rounded-xl bg-surface dark:bg-surface/35">
+          <Card>
             {!isDelivery && (
               <EditorRow label="Repeat">
                 <SelectMenu
@@ -304,7 +305,7 @@ export function AutomationEditor({
                 ]}
               />
             </EditorRow>
-          </div>
+          </Card>
 
           <div className="mt-4 rounded-lg bg-surface/25 px-3 py-2.5 text-pretty text-caption text-muted">
             {isDelivery

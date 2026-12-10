@@ -33,6 +33,7 @@ import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { Page, PageHeader } from './ui/Page';
 import { Row } from './ui/Row';
+import { Card } from './ui/Card';
 
 interface NavItem {
   label: SettingsTab;
@@ -82,7 +83,7 @@ function ConfigurationSection() {
       <GroupLabel>Transcript</GroupLabel>
       <ToolActivitySettings />
       <GroupLabel>Sessions</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <Card className="mb-8">
         <SettingRow
           label="Default autonomy"
           description="How much new sessions may do without asking. The composer can override it for a single session."
@@ -116,7 +117,7 @@ function ConfigurationSection() {
             }}
           />
         </SettingRow>
-      </div>
+      </Card>
     </>
   );
 }

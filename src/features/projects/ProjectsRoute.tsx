@@ -15,6 +15,7 @@ import { projectWorkedMs, workedLabel } from './threadGreeting';
 import { ThreadMark } from './ThreadRow';
 import { useProjectBoard, type ProjectBoardEntry } from './useProjectBoard';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
+import { Card } from '../../components/ui/Card';
 
 /* Projects: every project on one page, each answering what a person asks of
    it before opening it: what it is for, how long it has run, who is working
@@ -199,7 +200,7 @@ function ProjectCard({
     .filter(Boolean)
     .join(' · ');
   return (
-    <li data-testid="project-row" className="rounded-xl bg-surface/40">
+    <Card as="li" data-testid="project-row">
       <button
         type="button"
         disabled={!lead}
@@ -245,7 +246,7 @@ function ProjectCard({
             onClick={() => {
               onOpen(row.appSessionId);
             }}
-            className="flex h-control-sm min-w-0 max-w-40 items-center gap-1.5 rounded-full bg-surface pl-2 pr-3 text-label text-secondary transition-colors enabled:hover:bg-elevated enabled:hover:text-primary"
+            className="flex h-control-sm min-w-0 max-w-40 items-center gap-1.5 rounded-full bg-elevated pl-2 pr-3 text-label text-secondary transition-colors enabled:hover:bg-active enabled:hover:text-primary"
           >
             <ThreadMark row={row} />
             <span className="truncate">{row.title}</span>
@@ -265,6 +266,6 @@ function ProjectCard({
           onOpen={onOpen}
         />
       )}
-    </li>
+    </Card>
   );
 }

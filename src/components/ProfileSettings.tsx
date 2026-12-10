@@ -23,6 +23,7 @@ import { useProfileUsage } from '../features/profile/useProfileUsage';
 import { ProfileSharePanel } from './ProfileSharePanel';
 import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
+import { Card } from './ui/Card';
 
 const EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 const OFFICIAL_CLIENT_URL = 'https://droidex.vercel.app';
@@ -184,7 +185,7 @@ export function ProfileSettings({
     <MotionConfig reducedMotion="user">
       <div className="space-y-3">
         <Rise index={0}>
-          <section aria-label="Your profile" className="overflow-hidden rounded-xl bg-surface">
+          <Card as="section" aria-label="Your profile">
             <ProfileBanner
               days={readyUsage?.days ?? []}
               end={
@@ -295,7 +296,7 @@ export function ProfileSettings({
               {readyUsage && hasActivity && <HeroStats usage={readyUsage} color={color} />}
               {loading && !usage && <StatsSkeleton />}
             </div>
-          </section>
+          </Card>
         </Rise>
 
         <AnimatePresence initial={false}>

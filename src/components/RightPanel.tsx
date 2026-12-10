@@ -28,6 +28,7 @@ import {
   spawnedChildSessions,
   visibleSessionTarget,
 } from '../lib/childSessions';
+import { Card } from './ui/Card';
 
 export default function RightPanel() {
   const dispatch = useStoreDispatch();
@@ -158,7 +159,7 @@ export default function RightPanel() {
           that used to arrive late and grow it — PR detection, notes pad,
           subagent list — now share fixed slots or start collapsed, so the one
           remaining height change is the environment rows landing after mount. */}
-      <div className="pointer-events-auto flex w-full max-h-full flex-col overflow-hidden rounded-xl bg-surface shadow-lg">
+      <Card floating className="pointer-events-auto flex max-h-full w-full flex-col">
         {/* Header (no close button — the top toolbar button toggles this panel) */}
         <div className="mb-1 flex h-11 shrink-0 items-center justify-between pl-4 pr-3">
           <span className="text-body font-semibold text-primary">Context</span>
@@ -264,7 +265,7 @@ export default function RightPanel() {
             </div>
           )}
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

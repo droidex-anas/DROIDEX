@@ -16,6 +16,7 @@ import {
 import { SettingRow } from './settingsKit';
 import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
+import { Card } from './ui/Card';
 
 export function KeyboardShortcutsSettings() {
   const dispatch = useStoreDispatch();
@@ -62,7 +63,7 @@ export function KeyboardShortcutsSettings() {
         title="Keyboard"
         description={`Press a new chord after choosing Change. Escape cancels, Delete restores the default. Every shortcut needs ${PRIMARY_MODIFIER_LABEL}.`}
       />
-      <div className="overflow-hidden rounded-xl bg-surface shadow-lg">
+      <Card>
         {SHORTCUT_DEFINITIONS.map((definition) => {
           const active = capturing === definition.action;
           const conflicts = conflictingActions(bindings, definition.action);
@@ -109,7 +110,7 @@ export function KeyboardShortcutsSettings() {
             {formatChord('Meta+1')}–{formatChord('Meta+9')}
           </kbd>
         </SettingRow>
-      </div>
+      </Card>
     </div>
   );
 }
