@@ -1056,24 +1056,20 @@ export default function PromptInput({
   // A skill, plugin or app the next prompt carries, staged as a chip on the
   // draft. A harness command is words instead: it takes its arguments from what
   // follows, so it lands in the draft and the send button stays the only thing
-  // that starts a turn. A skill picked after other words is words too: it stays
-  // where it was written, so the agent reads which part of the prompt it is for.
-  // It goes in as inline code, which the draft and the sent message both draw as
-  // a name in the stronger weight.
+  // that starts a turn. A skill picked after other words is staged like any
+  // other, and its name also stays where it was written, so the agent reads
+  // which part of the prompt it is for. The name goes in as inline code, which
+  // the draft and the sent message both draw in the stronger weight.
   const runCatalogRow = (row: SkillInfo) => {
     if (row.kind === 'command') {
       replaceTrigger(`/${row.name} `);
       return;
     }
-    const afterWords = trigger !== null && input.slice(0, trigger.start).trim() !== '';
-    if (row.kind === 'skill' && afterWords) {
-      replaceTrigger(`\`/${row.name}\` `);
-      return;
-    }
     setActiveSkills((prev) =>
       prev.some((s) => s.filePath === row.filePath) ? prev : [...prev, row],
     );
-    replaceTrigger('');
+    const afterWords = trigger !== null && input.slice(0, trigger.start).trim() !== '';
+    replaceTrigger(row.kind === 'skill' && afterWords ? `\`/${row.name}\` ` : '');
   };
 
   const runMenuItem = (item: MenuItem) => {

@@ -161,7 +161,10 @@ export function promptDisplayParts(
     }
   }
 
-  return { text: body, skills: names, visualize };
+  // A skill named in the sentence shows there, where it was written, and not
+  // again as a chip above it.
+  const chips = names.filter((name) => !body.includes(`\`/${name}\``));
+  return { text: body, skills: chips, visualize };
 }
 
 export function promptDisplayText(text: string, skills?: readonly string[]): string {
