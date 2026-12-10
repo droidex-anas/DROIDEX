@@ -80,6 +80,7 @@ export function selectChatViewState(
     draftChat: shownDraft(current, tileId),
     historyCursor: current.historyCursor,
     historyLoadingOlder: current.historyLoadingOlder,
+    historyTurnOutline: current.historyTurnOutline,
     models: current.models,
     startingCompose: activeSession ? undefined : startingCompose(current, tileId),
     selectedChild: current.selectedChild,
@@ -137,6 +138,7 @@ export function equalVisibleChatState(previous: ChatViewState, next: ChatViewSta
     !Object.is(previous.childSessions[appSessionId], next.childSessions[appSessionId]) ||
     previous.historyCursor[appSessionId] !== next.historyCursor[appSessionId] ||
     previous.historyLoadingOlder[appSessionId] !== next.historyLoadingOlder[appSessionId] ||
+    !Object.is(previous.historyTurnOutline[appSessionId], next.historyTurnOutline[appSessionId]) ||
     !Object.is(previous.sessionRestore[appSessionId], next.sessionRestore[appSessionId]) ||
     previous.sessionSpecs[appSessionId] !== next.sessionSpecs[appSessionId] ||
     !Object.is(previous.specPlans[appSessionId], next.specPlans[appSessionId]) ||

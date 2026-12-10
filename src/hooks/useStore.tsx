@@ -78,6 +78,8 @@ import type {
   SessionLineage,
   SessionSummary,
   TranscriptEvent,
+  TranscriptTurnOutline,
+  TranscriptTurnRange,
   ProgressEntry,
   PermissionRequest,
   SessionQuestion,
@@ -102,6 +104,7 @@ import { createOrderedActionBatcher, type OrderedActionBatcher } from './ordered
 import { applyHistoryServerEvent } from '../lib/historyHealth';
 import { adaptEvent, toastMessageForEvent } from './storeEvents';
 import { loadDefaultPermissionMode } from '../lib/permissionSemantics';
+import type { SessionTurnHistory } from '../lib/transcriptTurnOutline';
 import type { PendingModelUpdate } from '../lib/pendingModelSettings';
 import { loadDraftProvider } from '../features/providers/providerDraft';
 import { loadToolActivity, type ToolActivitySettings } from '../lib/toolActivity';
@@ -260,6 +263,8 @@ export interface AppState {
   // Whether an older-history page is currently in flight (prevents duplicate
   // prefetches while the user keeps scrolling up).
   historyLoadingOlder: Record<string, boolean>;
+  // Full-session turn outline and hydrated slice ranges for paged primary chats.
+  historyTurnOutline: Partial<Record<string, SessionTurnHistory>>;
   // Explicit transcript-restore state per session: whether the initial replay
   // is loading, partially loaded (older pages remain), fully loaded, or failed.
   // Lets the chat show an honest restoring/partial/retry surface instead of a
@@ -568,8 +573,10 @@ export type Action =
       progress: ProgressEntry[];
       transcripts: TranscriptEvent[];
       childSessions?: ChildSessionSummary[];
-      mode?: 'replace' | 'prepend' | 'refresh';
+      mode?: 'replace' | 'prepend' | 'refresh' | 'slice';
       olderCursor?: string;
+      turnOutline?: TranscriptTurnOutline[];
+      turnRange?: TranscriptTurnRange;
       loadedCount?: number;
       hasMore?: boolean;
     }
@@ -716,6 +723,7 @@ export const initialState: AppState = {
   historyLoaded: {},
   historyCursor: {},
   historyLoadingOlder: {},
+  historyTurnOutline: {},
   sessionRestore: {},
   childHistory: {},
   childAccess: {},

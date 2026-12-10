@@ -592,3 +592,66 @@ test('droidproxy reports and outcomes accept known providers and phases only', (
     assertRejected(event);
   }
 });
+
+test('session.history wire validation accepts slice mode, turnOutline, and turnRange and rejects malformed shapes', () => {
+  const validOutline = [
+    {
+      turnIndex: 0,
+      promptEventId: 'u-0',
+      startSeq: 256,
+      endSeq: 767,
+      estimatedHeightPx: 220,
+      promptLines: 1,
+      replyLines: 3,
+      label: 'First prompt',
+      reply: 'First reply',
+    },
+  ];
+  assertAccepted({
+    type: 'session.history',
+    appSessionId: 'app-1',
+    progress: [],
+    transcripts: [],
+    mode: 'replace',
+    hasMore: true,
+    olderCursor: 'v2:0:10:0',
+    turnOutline: validOutline,
+  });
+  assertAccepted({
+    type: 'session.history',
+    appSessionId: 'app-1',
+    progress: [],
+    transcripts: [],
+    mode: 'slice',
+    hasMore: true,
+    turnRange: { start: 0, end: 4 },
+  });
+  for (const malformed of [
+    {
+      type: 'session.history',
+      appSessionId: 'app-1',
+      progress: [],
+      transcripts: [],
+      mode: 'slice',
+      turnRange: { start: -1, end: 2 },
+    },
+    {
+      type: 'session.history',
+      appSessionId: 'app-1',
+      progress: [],
+      transcripts: [],
+      mode: 'replace',
+      turnOutline: [{ ...validOutline[0], turnIndex: -1 }],
+    },
+    {
+      type: 'session.history',
+      appSessionId: 'app-1',
+      progress: [],
+      transcripts: [],
+      mode: 'replace',
+      turnOutline: [{ ...validOutline[0], startSeq: 'bad' }],
+    },
+  ]) {
+    assertRejected(malformed);
+  }
+});

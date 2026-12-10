@@ -15,6 +15,7 @@ export interface ViewportAnchorRestore {
 export interface ConversationViewportLayout {
   rowContentOffset(rowId: string): number | undefined;
   viewportTopRow?(scrollTop: number): { rowId: string; contentOffset: number } | undefined;
+  visibleItemRange?(): { startIndex: number; endIndex: number } | null;
   syncScrollMargin?(): void;
 }
 
@@ -32,6 +33,7 @@ export function feedItemTailId(item: FeedItem): string {
     return item.changes.at(-1)?.event.id ?? item.key;
   }
   if (item.type === 'turnChanges') return item.tailEventId;
+  if (item.type === 'turn_skeleton') return item.outline.promptEventId;
   return item.event.id;
 }
 
@@ -40,7 +42,8 @@ export function feedItemTailId(item: FeedItem): string {
 // anchoring has the opposite requirement during history prepend: an older page
 // can extend that group backward, while its tail event remains unchanged.
 export function feedRowId(item: FeedItem): string {
-  const rowType = item.type === 'diffs' ? 'diff' : item.type;
+  const rowType =
+    item.type === 'diffs' ? 'diff' : item.type === 'turn_skeleton' ? 'message' : item.type;
   return `${rowType}:${feedItemTailId(item)}`;
 }
 

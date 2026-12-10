@@ -51,6 +51,9 @@ interface ConversationScrollWindowOptions {
   historyChildSessionId: string | undefined;
   olderCursor: string | undefined;
   isLoadingOlder: boolean;
+  hasTurnOutline?: boolean;
+  turnHydrationVersion?: number;
+  onVisibleViewportChange?: () => void;
   transcriptLength: number;
   transcriptTailLength: number;
   retainedTranscriptLength: number;
@@ -74,6 +77,9 @@ export function useConversationScrollWindow({
   historyChildSessionId,
   olderCursor,
   isLoadingOlder,
+  hasTurnOutline = false,
+  turnHydrationVersion = 0,
+  onVisibleViewportChange,
   transcriptLength,
   transcriptTailLength,
   retainedTranscriptLength,
@@ -84,9 +90,12 @@ export function useConversationScrollWindow({
   onScroll: () => void;
   onListResize: () => void;
   jumpToLatest: () => void;
+  performJump: (anchorId: string, scrollAction: () => void) => void;
   isAwayFromLatest: boolean;
+  isPinnedRef: RefObject<boolean>;
   requestOlderHistory: (limit?: number) => void;
   restoredScrollOffset: number | undefined;
+  restoredPinned: boolean;
 } {
   const viewportAnchor = useRef<ViewportAnchor | null>(null);
   const disclosureAnchor = useRef<DisclosureAnchor | null>(null);
@@ -106,6 +115,7 @@ export function useConversationScrollWindow({
   const userScrollIdleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settledTopLoadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPrependCommitAt = useRef(0);
+  const lastHydrationVersion = useRef(turnHydrationVersion);
   const [scrollSnapshots] = useState(() => new Map<string, ScrollSnapshot>());
   // The conversation whose reader is a screen or more above the latest output.
   const [awayKey, setAwayKey] = useState<string | null>(null);
@@ -180,6 +190,7 @@ export function useConversationScrollWindow({
     ownsPrependAnchor.current = false;
     programmaticRestoreScrollTop.current = null;
     lastPrependCommitAt.current = 0;
+    lastHydrationVersion.current = turnHydrationVersion;
     const restored = restoreConversationScrollSnapshot(
       element,
       snapshot,
@@ -187,6 +198,7 @@ export function useConversationScrollWindow({
     );
     isPinned.current = restored.pinned;
     lastScrollTop.current = element.scrollTop;
+    programmaticRestoreScrollTop.current = element.scrollTop;
     viewportAnchor.current = restored.anchor;
     // A warm restore positions the anchor row by estimated heights; keep the
     // anchor owned so each refined measurement re-aligns it exactly, exactly
@@ -316,6 +328,10 @@ export function useConversationScrollWindow({
     const yieldPrependAnchor = () => {
       ownsPrependAnchor.current = false;
     };
+    const yieldPrependAnchorFromPointer = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('[data-timeline-rail]')) return;
+      ownsPrependAnchor.current = false;
+    };
     const noteUserInput = () => {
       yieldPrependAnchor();
       releaseDisclosure();
@@ -335,7 +351,7 @@ export function useConversationScrollWindow({
     element.addEventListener('touchstart', noteUserInput, { passive: true });
     element.addEventListener('keydown', noteUserInput);
     const inputWindow = element.ownerDocument.defaultView;
-    inputWindow?.addEventListener('pointerdown', yieldPrependAnchor, true);
+    inputWindow?.addEventListener('pointerdown', yieldPrependAnchorFromPointer, true);
     inputWindow?.addEventListener('wheel', yieldPrependAnchor, { capture: true, passive: true });
     inputWindow?.addEventListener('touchstart', yieldPrependAnchor, {
       capture: true,
@@ -347,7 +363,7 @@ export function useConversationScrollWindow({
       element.removeEventListener('wheel', readWheel);
       element.removeEventListener('touchstart', noteUserInput);
       element.removeEventListener('keydown', noteUserInput);
-      inputWindow?.removeEventListener('pointerdown', yieldPrependAnchor, true);
+      inputWindow?.removeEventListener('pointerdown', yieldPrependAnchorFromPointer, true);
       inputWindow?.removeEventListener('wheel', yieldPrependAnchor, true);
       inputWindow?.removeEventListener('touchstart', yieldPrependAnchor, true);
       inputWindow?.removeEventListener('keydown', yieldPrependAnchor, true);
@@ -366,6 +382,40 @@ export function useConversationScrollWindow({
     setAwayKey(null);
     element.scrollTop = element.scrollHeight;
   }, [scrollRef, setPinned]);
+
+  // Execute a direct rail jump synchronously, leave the tail immediately, and
+  // record the landed row's relative viewport offset (`targetOffset - actualTop`,
+  // normally ~0) so slice hydration locks the jumped prompt in place instead of
+  // snapping back to the bottom or top.
+  const performJump = useCallback(
+    (anchorId: string, scrollAction: () => void) => {
+      const element = scrollRef.current;
+      disclosureAnchor.current = null;
+      setPinned(false);
+      scrollAction();
+      const rowId = `message:${anchorId}`;
+      const actualTop = element?.scrollTop ?? 0;
+      const targetOffset = viewportLayoutRef?.current?.rowContentOffset(rowId) ?? actualTop;
+      ownsPrependAnchor.current = true;
+      programmaticRestoreScrollTop.current = actualTop;
+      lastScrollTop.current = actualTop;
+      viewportAnchor.current = {
+        rowId,
+        rowOffsetTop: targetOffset - actualTop,
+        scrollTop: actualTop,
+        scrollHeight: element?.scrollHeight ?? 0,
+      };
+      if (element) {
+        updateAway(element);
+        rememberScrollSnapshot(scrollSnapshots, visibleConversationKey, {
+          top: actualTop,
+          pinned: false,
+          anchor: viewportAnchor.current,
+        });
+      }
+    },
+    [scrollRef, scrollSnapshots, setPinned, updateAway, viewportLayoutRef, visibleConversationKey],
+  );
 
   const onScroll = useCallback(() => {
     const element = scrollRef.current;
@@ -425,7 +475,9 @@ export function useConversationScrollWindow({
     // page never prepends mid-flick.
     cancelSettledTopLoad();
     if (!isProgrammaticRestore) markUserScrolling();
-    if (
+    if (hasTurnOutline) {
+      if (!isProgrammaticRestore) onVisibleViewportChange?.();
+    } else if (
       historyAppSessionId &&
       shouldLoadOlderHistoryAtTop({
         scrollTop: element.scrollTop,
@@ -447,10 +499,12 @@ export function useConversationScrollWindow({
     }
   }, [
     cancelSettledTopLoad,
+    hasTurnOutline,
     markUserScrolling,
     historyAppSessionId,
     isLoadingOlder,
     olderCursor,
+    onVisibleViewportChange,
     requestOlderHistory,
     scrollRef,
     scrollSnapshots,
@@ -633,19 +687,43 @@ export function useConversationScrollWindow({
     element.scrollTop = element.scrollHeight;
   }, [restoreRetainedAnchor, scrollRef]);
 
+  // When a random-access turn slice hydrates into real rows (replacing
+  // height-estimated skeletons above or within the viewport), lock the current
+  // viewport row in the exact same commit before paint so nothing jumps.
+  useLayoutEffect(() => {
+    if (turnHydrationVersion === lastHydrationVersion.current) return;
+    lastHydrationVersion.current = turnHydrationVersion;
+    const element = scrollRef.current;
+    if (!element) return;
+    if (isPinned.current && !isUserScrolling.current) {
+      element.scrollTop = element.scrollHeight;
+      lastScrollTop.current = element.scrollTop;
+      programmaticRestoreScrollTop.current = element.scrollTop;
+      return;
+    }
+    if (viewportAnchor.current === null) return;
+    viewportRestoreGeneration.current++;
+    isRestoringViewport.current = false;
+    expectedRestoredScrollTop.current = null;
+    ownsPrependAnchor.current = true;
+    restoreRetainedAnchor();
+  }, [restoreRetainedAnchor, scrollRef, turnHydrationVersion]);
+
   // Pin the scroll element to the tail before paint so cold history restores
   // land straight at the latest turn instead of flashing the top first.
   useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
-    if (isPinned.current) {
+    if (isPinned.current && !isUserScrolling.current) {
       element.scrollTop = element.scrollHeight;
+      lastScrollTop.current = element.scrollTop;
+      programmaticRestoreScrollTop.current = element.scrollTop;
     } else {
       // Output landing below a reader who is not scrolling can carry them a
       // screen away from the tail.
       updateAway(element);
     }
-  }, [scrollRef, transcriptLength, transcriptTailLength, updateAway]);
+  }, [scrollRef, transcriptLength, transcriptTailLength, turnHydrationVersion, updateAway]);
 
   useEffect(() => {
     if (
@@ -676,15 +754,18 @@ export function useConversationScrollWindow({
     retainedTranscriptLength,
   ]);
 
+  const restoredSnapshot = visibleConversationKey
+    ? scrollSnapshots.get(visibleConversationKey)
+    : undefined;
   return {
     onScroll,
     onListResize,
     jumpToLatest,
+    performJump,
     isAwayFromLatest: awayKey !== null && awayKey === visibleConversationKey,
+    isPinnedRef: isPinned,
     requestOlderHistory,
-    restoredScrollOffset:
-      visibleConversationKey && scrollSnapshots.has(visibleConversationKey)
-        ? scrollSnapshots.get(visibleConversationKey)?.top
-        : undefined,
+    restoredScrollOffset: restoredSnapshot?.top,
+    restoredPinned: restoredSnapshot?.pinned ?? true,
   };
 }

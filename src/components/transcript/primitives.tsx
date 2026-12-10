@@ -6,7 +6,7 @@ import { openExternal } from '../../lib/onboarding';
 import { useStoreSelector } from '../../hooks/useStore';
 import { PROVIDER_LABELS, providerModelCatalog } from '../../features/providers/providerIdentity';
 import { resetLabel } from '../../lib/usageLimit';
-import type { ModelInfo, TranscriptEvent } from '@droidex/protocol';
+import type { ModelInfo, TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 import { GitFork as ForkIcon } from '@droidex/icons';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -261,6 +261,85 @@ export function TranscriptSkeleton() {
 
 // Two compact turns held at the top edge while an older page is in flight.
 // The fixed parent reserves this height, so the shimmer never becomes a jump.
+const PROMPT_BUBBLE_HEIGHT_CLASS = ['h-9', 'h-14', 'h-20', 'h-24'] as const;
+const PROMPT_BUBBLE_WIDTHS = ['42%', '56%', '36%', '62%', '48%'] as const;
+const REPLY_LINE_WIDTHS = ['92%', '86%', '94%', '79%', '88%', '90%', '84%', '76%'] as const;
+
+// FeedRow wraps each turn_skeleton with pt-2 pb-2 (16px total vertical padding).
+const TURN_SKELETON_ROW_PADDING_PX = 16;
+
+// Height-matched placeholder for an unloaded historical turn. Renders
+// immediately at the turn's estimated proportions (omitting reply lines for
+// tool-only or steer-only turns) so random-access jumps and upward scrolls
+// land on calm structure with zero blank flash and minimal layout shift on
+// hydration.
+export function TurnSkeleton({ outline }: { outline: TranscriptTurnOutline }) {
+  const promptHeightClass =
+    PROMPT_BUBBLE_HEIGHT_CLASS[Math.max(0, Math.min(3, outline.promptLines - 1))];
+  const promptWidth =
+    outline.promptLines > 1
+      ? '68%'
+      : PROMPT_BUBBLE_WIDTHS[outline.turnIndex % PROMPT_BUBBLE_WIDTHS.length];
+  const replyCount = Math.max(0, Math.min(24, outline.replyLines));
+  const paragraphs: string[][] = [];
+  if (replyCount > 0) {
+    let remaining = replyCount;
+    let lineOffset = 0;
+    while (remaining > 0) {
+      const groupSize =
+        remaining <= 5 ? remaining : 4 + ((outline.turnIndex + paragraphs.length) % 2);
+      const count = Math.min(remaining, groupSize);
+      const lines: string[] = [];
+      for (let i = 0; i < count; i += 1) {
+        const isLast = i === count - 1;
+        let width: string;
+        if (isLast) {
+          width = (lineOffset + i) % 2 === 0 ? '56%' : '66%';
+        } else {
+          width =
+            REPLY_LINE_WIDTHS[(outline.turnIndex + lineOffset + i) % REPLY_LINE_WIDTHS.length];
+        }
+        lines.push(width);
+      }
+      paragraphs.push(lines);
+      remaining -= count;
+      lineOffset += count;
+    }
+  }
+  const innerHeightPx = Math.max(42, outline.estimatedHeightPx - TURN_SKELETON_ROW_PADDING_PX);
+  return (
+    <div
+      data-turn-skeleton={outline.turnIndex}
+      aria-hidden="true"
+      style={{ height: innerHeightPx }}
+      className="flex flex-col justify-start overflow-hidden"
+    >
+      <div className="space-y-4">
+        <div className="flex justify-end">
+          <div
+            className={`skeleton-block rounded-2xl ${promptHeightClass}`}
+            style={{ width: promptWidth }}
+          />
+        </div>
+        {outline.hasWorkFold && (
+          <div className="skeleton-block h-4 rounded-md" style={{ width: '24%' }} />
+        )}
+        {paragraphs.length > 0 && (
+          <div className="space-y-4">
+            {paragraphs.map((lines, pIdx) => (
+              <div key={pIdx} className="space-y-2.5">
+                {lines.map((width, idx) => (
+                  <SkeletonLine key={idx} width={width} />
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function EarlierHistorySkeleton() {
   return (
     <div className="mx-auto max-w-2xl space-y-2 py-1" aria-hidden="true">

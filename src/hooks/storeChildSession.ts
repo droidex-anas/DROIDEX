@@ -1,4 +1,5 @@
 import type { ChildSessionSummary, ContextStatsSnapshot, TranscriptEvent } from '@droidex/protocol';
+import type { SessionTurnHistory } from '../lib/transcriptTurnOutline';
 import { releaseSessionChildTranscriptWindow } from '../lib/transcriptStoreMemory';
 import type { TranscriptMutation } from '../lib/transcriptMutation';
 import {
@@ -113,6 +114,7 @@ export interface ChildSessionStore {
   historyLoaded: Record<string, boolean>;
   historyCursor: Record<string, string | undefined>;
   historyLoadingOlder: Record<string, boolean>;
+  historyTurnOutline?: Partial<Record<string, SessionTurnHistory>>;
   sessionRestore: Partial<Record<string, SessionRestore>>;
 }
 

@@ -13,6 +13,8 @@ import {
   type ProgressEntry,
   type ReasoningEffort,
   type TranscriptEvent,
+  type TranscriptTurnOutline,
+  type TranscriptTurnRange,
   DROID_PROFILES,
 } from '@droidex/protocol';
 import {
@@ -501,6 +503,21 @@ export async function hydrateHistoricalSession(
   const { storedProgress } = loadMissionControlSession(dir);
   const children = readCanonicalHistory([], (db) => readChildSessionRows(db, appSessionId));
   const progress = projectMissionProgress(storedProgress, children);
+  if (opts.limit === undefined && window.olderCursor) {
+    const outlined = await attachSessionTurnOutline(
+      appSessionId,
+      chain,
+      window.events,
+      window.olderCursor,
+      'primary',
+    );
+    return {
+      progress,
+      transcripts: outlined.events,
+      olderCursor: outlined.olderCursor,
+      ...(outlined.turnOutline ? { turnOutline: outlined.turnOutline } : {}),
+    };
+  }
   return { progress, transcripts: window.events, olderCursor: window.olderCursor };
 }
 
@@ -545,6 +562,42 @@ export function loadSessionTranscriptWindow(
     appSessionId,
     chainProviderSessionIds,
     opts,
+  );
+}
+
+export function attachSessionTurnOutline(
+  appSessionId: string,
+  chainProviderSessionIds: string[],
+  initialEvents: TranscriptEvent[],
+  initialOlderCursor: string,
+  role: SessionRole = 'primary',
+): Promise<{
+  events: TranscriptEvent[];
+  olderCursor?: string;
+  turnOutline?: TranscriptTurnOutline[];
+}> {
+  return transcriptWindow.attachTurnOutline(
+    sessionPathIndex(),
+    appSessionId,
+    chainProviderSessionIds,
+    initialEvents,
+    initialOlderCursor,
+    role,
+  );
+}
+
+export function loadSessionTurnSlice(
+  appSessionId: string,
+  chainProviderSessionIds: string[],
+  turnRange: TranscriptTurnRange,
+  role: SessionRole = 'primary',
+): Promise<{ events: TranscriptEvent[]; turnRange: TranscriptTurnRange }> {
+  return transcriptWindow.loadTurnSlice(
+    sessionPathIndex(),
+    appSessionId,
+    chainProviderSessionIds,
+    turnRange,
+    role,
   );
 }
 

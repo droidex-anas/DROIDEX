@@ -347,9 +347,13 @@ export function isServerEvent(value: unknown): value is ServerEvent {
         (value.mode === undefined ||
           value.mode === 'replace' ||
           value.mode === 'prepend' ||
-          value.mode === 'refresh') &&
+          value.mode === 'refresh' ||
+          value.mode === 'slice') &&
         (value.mode !== 'refresh' ||
           (typeof value.childSessionId === 'string' && value.childSessionId.length > 0)) &&
+        (value.turnRange === undefined || isTurnRange(value.turnRange)) &&
+        (value.turnOutline === undefined ||
+          (Array.isArray(value.turnOutline) && value.turnOutline.every(isTurnOutline))) &&
         progressArray(value.progress) &&
         Array.isArray(value.transcripts) &&
         value.transcripts.every(isTranscriptEvent)
@@ -791,6 +795,28 @@ function isSidebarRequest(value: unknown): boolean {
 
 function hasStrings(value: Record<string, unknown>, keys: readonly string[]): boolean {
   return keys.every((key) => typeof value[key] === 'string');
+}
+
+function isTurnRange(value: unknown): boolean {
+  return (
+    isRecord(value) && nonNegativeSafeInteger(value.start) && nonNegativeSafeInteger(value.end)
+  );
+}
+
+function isTurnOutline(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    nonNegativeSafeInteger(value.turnIndex) &&
+    typeof value.promptEventId === 'string' &&
+    typeof value.label === 'string' &&
+    isOptionalString(value.reply) &&
+    typeof value.startSeq === 'number' &&
+    typeof value.endSeq === 'number' &&
+    typeof value.estimatedHeightPx === 'number' &&
+    typeof value.promptLines === 'number' &&
+    typeof value.replyLines === 'number' &&
+    (value.hasWorkFold === undefined || typeof value.hasWorkFold === 'boolean')
+  );
 }
 
 function isOptionalString(value: unknown): boolean {

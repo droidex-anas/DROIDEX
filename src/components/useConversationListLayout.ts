@@ -10,6 +10,7 @@ import type { Virtualizer } from '@tanstack/react-virtual';
 import type { FeedItem } from './chatFeed';
 import {
   CONVERSATION_LIST_WIDTH_SETTLE_MS,
+  rememberScrollMarginPx,
   scrollMarginBetween,
   syncMeasureConversationList,
 } from './conversationListState';
@@ -27,6 +28,7 @@ export function useConversationListLayout(
     const scroll = getScrollElement();
     if (!list || !scroll) return;
     const next = scrollMarginBetween(list, scroll);
+    rememberScrollMarginPx(next);
     if (Math.abs(next - virtualizer.options.scrollMargin) <= 0.5) return;
     // Restoration reads offsets synchronously before React can commit a margin
     // state update, so both the virtualizer's inputs and measurementsCache must

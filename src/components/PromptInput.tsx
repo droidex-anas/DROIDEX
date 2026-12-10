@@ -2058,8 +2058,12 @@ export default function PromptInput({
         )}
 
         {/* Design reads the plan from the status line instead. Dock lines are
-            composer attachments, so they leave while a question owns the field. */}
-        {!designComposer && !questionCoversField && <ComposerDock appSessionId={appSessionId} />}
+            composer attachments, so they leave while a question owns the field.
+            Keyed by chat so switching sessions swaps dock height on frame 1
+            instead of holding the old session's exit animation over the new chat. */}
+        {!designComposer && !questionCoversField && (
+          <ComposerDock key={appSessionId ?? 'none'} appSessionId={appSessionId} />
+        )}
 
         {voiceHere && (
           <Suspense fallback={null}>

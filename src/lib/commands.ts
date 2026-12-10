@@ -439,6 +439,13 @@ export const loadSessionHistory = (appSessionId: string, cursor?: string, limit?
   bridge.send({ type: 'session.loadHistory', appSessionId, cursor, limit });
 };
 
+export const loadSessionTurnSlice = (
+  appSessionId: string,
+  turnRange: { start: number; end: number },
+) => {
+  bridge.send({ type: 'session.loadHistory', appSessionId, turnRange });
+};
+
 export const loadChildHistory = (
   parentAppSessionId: string,
   childSessionId: string,

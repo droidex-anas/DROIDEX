@@ -11,7 +11,7 @@ import {
   slotIndexForAnchor,
 } from '../hooks/useConversationTimeline';
 import type { FeedItem } from './chatFeed';
-import type { TranscriptEvent } from '@droidex/protocol';
+import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 
 function message(
   id: string,
@@ -339,4 +339,109 @@ test('long timelines partition every prompt across bounded slots and scrub clean
   assert.equal(anchorIndexForPointerY(172, 100, 144, count), 110);
   assert.equal(anchorIndexForPointerY(244, 100, 144, count), count - 1);
   assert.equal(anchorIndexForPointerY(300, 100, 144, count), count - 1);
+});
+
+test('turnOutline anchors stay reference-stable during hydration, append live prompts, and resolve missing offsets', () => {
+  const outline: TranscriptTurnOutline[] = [
+    {
+      turnIndex: 0,
+      promptEventId: 'u-0',
+      startSeq: 100,
+      endSeq: 199,
+      estimatedHeightPx: 200,
+      promptLines: 1,
+      replyLines: 2,
+      label: 'First',
+    },
+    {
+      turnIndex: 1,
+      promptEventId: 'u-1',
+      startSeq: 200,
+      endSeq: 299,
+      estimatedHeightPx: 200,
+      promptLines: 1,
+      replyLines: 2,
+      label: 'Second',
+    },
+    {
+      turnIndex: 2,
+      promptEventId: 'u-2',
+      startSeq: 300,
+      endSeq: 399,
+      estimatedHeightPx: 200,
+      promptLines: 1,
+      replyLines: 2,
+      label: 'Third',
+    },
+  ];
+  const skeleton0: FeedItem = {
+    type: 'turn_skeleton',
+    key: 'turn-skeleton:u-0',
+    outline: outline[0],
+  };
+  const skeleton1: FeedItem = {
+    type: 'turn_skeleton',
+    key: 'turn-skeleton:u-1',
+    outline: outline[1],
+  };
+  const loadedTail = [message('u-2', 'Third', 'user'), message('a-2', 'Reply 2')];
+
+  const initial = projectTimelineAnchors(undefined, {
+    conversationKey: 'app-1:primary',
+    feedItems: [skeleton0, skeleton1, ...loadedTail],
+    projectionMode: 'full',
+    turnOutline: outline,
+  });
+  assert.deepEqual(
+    initial.anchors.map((a) => a.id),
+    ['u-0', 'u-1', 'u-2'],
+  );
+
+  // Hydrating turn 0 in place must reuse the exact anchor array reference so the rail never reloads.
+  const hydrated = projectTimelineAnchors(initial, {
+    conversationKey: 'app-1:primary',
+    feedItems: [
+      message('u-0', 'First', 'user'),
+      message('a-0', 'Reply 0'),
+      skeleton1,
+      ...loadedTail,
+    ],
+    projectionMode: 'full',
+    turnOutline: outline,
+  });
+  assert.strictEqual(hydrated.anchors, initial.anchors);
+
+  // Sending a new live prompt appends beyond the persisted outline.
+  const withLive = projectTimelineAnchors(hydrated, {
+    conversationKey: 'app-1:primary',
+    feedItems: [
+      message('u-0', 'First', 'user'),
+      message('a-0', 'Reply 0'),
+      skeleton1,
+      ...loadedTail,
+      message('local-live-3', 'Fourth live', 'user'),
+    ],
+    projectionMode: 'incremental',
+    turnOutline: outline,
+  });
+  assert.deepEqual(
+    withLive.anchors.map((a) => a.id),
+    ['u-0', 'u-1', 'u-2', 'local-live-3'],
+  );
+
+  // Missing intermediate anchor offset falls back to nearest neighbor instead of breaking active tick tracking.
+  const offsets = new Map<string, number>([
+    ['u-0', 0],
+    ['u-2', 800],
+    ['local-live-3', 1200],
+  ]);
+  assert.equal(
+    activeTimelineAnchorId({
+      anchors: withLive.anchors,
+      scrollTop: 850,
+      viewportHeight: 400,
+      rowContentOffset: (anchorId) => offsets.get(anchorId),
+    }),
+    'u-2',
+  );
 });

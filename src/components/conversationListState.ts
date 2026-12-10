@@ -44,16 +44,109 @@ function estimatedListSize(count: number): number {
   return count * CONVERSATION_LIST_ESTIMATE_PX + Math.max(0, count - 1) * CONVERSATION_LIST_GAP_PX;
 }
 
+const MAX_CACHED_CONVERSATION_SIZES = 24;
+interface ConversationSizeSnapshot {
+  width: number;
+  sizes: Map<string, number>;
+}
+const conversationSizeSnapshots = new Map<string, ConversationSizeSnapshot>();
+let lastKnownScrollMarginPx: number | null = null;
+let lastKnownScrollBottomPaddingPx: number | null = null;
+
+export function readConversationRowSizes(
+  conversationKey: string | null | undefined,
+  width: number,
+): ReadonlyMap<string, number> | undefined {
+  if (!conversationKey) return undefined;
+  const entry = conversationSizeSnapshots.get(conversationKey);
+  if (!entry) return undefined;
+  if (width > 0 && entry.width > 0 && Math.abs(entry.width - width) >= 2) return undefined;
+  conversationSizeSnapshots.delete(conversationKey);
+  conversationSizeSnapshots.set(conversationKey, entry);
+  return entry.sizes;
+}
+
+export function rememberConversationRowSizes(
+  conversationKey: string | null | undefined,
+  width: number,
+  itemSizeCache: ReadonlyMap<string | number | bigint, number>,
+): void {
+  if (!conversationKey || itemSizeCache.size === 0) return;
+  const existing = conversationSizeSnapshots.get(conversationKey);
+  const sizes =
+    existing && (width <= 0 || existing.width <= 0 || Math.abs(existing.width - width) < 2)
+      ? existing.sizes
+      : new Map<string, number>();
+  for (const [key, value] of itemSizeCache) {
+    if (typeof key === 'string' && value > 0) sizes.set(key, value);
+  }
+  conversationSizeSnapshots.delete(conversationKey);
+  conversationSizeSnapshots.set(conversationKey, {
+    width: width > 0 ? width : (existing?.width ?? 0),
+    sizes,
+  });
+  while (conversationSizeSnapshots.size > MAX_CACHED_CONVERSATION_SIZES) {
+    const oldest = conversationSizeSnapshots.keys().next().value;
+    if (typeof oldest !== 'string') break;
+    conversationSizeSnapshots.delete(oldest);
+  }
+}
+
+export function clearConversationRowSizeCache(): void {
+  conversationSizeSnapshots.clear();
+  lastKnownScrollMarginPx = null;
+  lastKnownScrollBottomPaddingPx = null;
+}
+
+export function rememberScrollMarginPx(marginPx: number): void {
+  if (Number.isFinite(marginPx) && marginPx >= 0) {
+    lastKnownScrollMarginPx = marginPx;
+  }
+}
+
+export function initialScrollMarginGuess(scroll: HTMLElement | null): number {
+  if (lastKnownScrollMarginPx !== null) return lastKnownScrollMarginPx;
+  if (!scroll || scroll.clientHeight <= 0) return 0;
+  const frame = scroll.firstElementChild;
+  if (frame instanceof HTMLElement && typeof getComputedStyle === 'function') {
+    const style = getComputedStyle(frame);
+    const paddingTop = parseFloat(style.paddingTop);
+    const paddingBottom = parseFloat(style.paddingBottom);
+    if (Number.isFinite(paddingBottom) && paddingBottom >= 0) {
+      lastKnownScrollBottomPaddingPx = Math.round(paddingBottom);
+    }
+    if (Number.isFinite(paddingTop) && paddingTop > 0) return Math.round(paddingTop);
+  }
+  return 0;
+}
+
+export function initialScrollBottomPaddingGuess(scroll: HTMLElement | null): number {
+  if (lastKnownScrollBottomPaddingPx !== null) return lastKnownScrollBottomPaddingPx;
+  if (!scroll || scroll.clientHeight <= 0) return 0;
+  const frame = scroll.firstElementChild;
+  if (frame instanceof HTMLElement && typeof getComputedStyle === 'function') {
+    const paddingBottom = parseFloat(getComputedStyle(frame).paddingBottom);
+    if (Number.isFinite(paddingBottom) && paddingBottom >= 0) {
+      lastKnownScrollBottomPaddingPx = Math.round(paddingBottom);
+      return lastKnownScrollBottomPaddingPx;
+    }
+  }
+  return 0;
+}
+
 export function estimatedListEndOffset(
   source: number | readonly FeedItem[],
   viewportHeight: number = CONVERSATION_LIST_INITIAL_RECT.height,
+  cachedSizes?: ReadonlyMap<string, number>,
 ): number {
   if (typeof source === 'number') {
     return Math.max(0, estimatedListSize(source) - viewportHeight);
   }
   if (source.length === 0) return 0;
   let total = Math.max(0, source.length - 1) * CONVERSATION_LIST_GAP_PX;
-  for (const item of source) total += estimateConversationItemHeight(item);
+  for (const item of source) {
+    total += cachedSizes?.get(item.key) ?? estimateConversationItemHeight(item);
+  }
   return Math.max(0, total - viewportHeight);
 }
 
@@ -89,7 +182,6 @@ const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
   status: 36,
   error: 36,
   diff: 44,
-  turnChanges: 44,
   child_session: 44,
   generated_image: 280,
   browser: 160,
@@ -106,8 +198,13 @@ export function estimateConversationItemHeight(item: FeedItem): number {
       return Math.min(220, 12 + item.events.length * 30);
     case 'diffs':
       return Math.min(240, 16 + item.changes.length * 36);
+    case 'turnChanges':
+      // TurnChangesPanel opens expanded by default: 38px header + 30px per file row.
+      return Math.min(1_200, 38 + item.files.length * 30);
     case 'child_sessions':
       return Math.min(220, 48 + item.events.length * 34);
+    case 'turn_skeleton':
+      return item.outline.estimatedHeightPx;
     default:
       return 44;
   }
@@ -124,12 +221,16 @@ export function isConversationAtLatest(
 
 function deleteLookupRow(lookup: ConversationRowLookup, item: FeedItem): void {
   lookup.byMountKey.delete(item.key);
+  if (item.type === 'turn_skeleton') lookup.byMountKey.delete(item.outline.promptEventId);
   lookup.byViewportId.delete(feedRowId(item));
 }
 
 function setLookupRow(lookup: ConversationRowLookup, item: FeedItem, index: number): void {
   const relativeIndex = index - lookup.indexOffset;
   lookup.byMountKey.set(item.key, relativeIndex);
+  if (item.type === 'turn_skeleton') {
+    lookup.byMountKey.set(item.outline.promptEventId, relativeIndex);
+  }
   lookup.byViewportId.set(feedRowId(item), relativeIndex);
 }
 

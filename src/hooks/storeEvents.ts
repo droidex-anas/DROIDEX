@@ -164,6 +164,8 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         childSessions: ev.childSessions,
         mode: ev.mode,
         olderCursor: ev.olderCursor,
+        turnOutline: ev.turnOutline,
+        turnRange: ev.turnRange,
         loadedCount: ev.loadedCount,
         hasMore: ev.hasMore,
       };

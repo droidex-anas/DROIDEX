@@ -13,8 +13,10 @@ process.env.HOME = home;
 const {
   HistoryIndex,
   invalidateSessionIndex,
+  attachSessionTurnOutline,
   invalidateSessionTranscripts,
   loadSessionTranscriptWindow,
+  loadSessionTurnSlice,
   resolveSessionChain,
 } = await import('./history.js');
 
@@ -282,4 +284,57 @@ test('pre-v2 cursors end paging cleanly instead of serving a wrong page', async 
   });
   assert.deepEqual(stale.events, []);
   assert.equal(stale.olderCursor, undefined);
+});
+
+test('compacted chains expose a full-session turnOutline and serve disjoint random-access turn slices', async () => {
+  const user = (text: string) => {
+    clock += 1000;
+    return JSON.stringify({
+      type: 'message',
+      id: `${text}-id`,
+      timestamp: new Date(clock).toISOString(),
+      message: { role: 'user', content: [{ type: 'text', text }] },
+    });
+  };
+  writeSession('c0', [user('turn-0'), assistant('ans-0'), user('turn-1'), assistant('ans-1')]);
+  writeSession('c1', [
+    compactionState(4),
+    user('turn-2'),
+    assistant('ans-2'),
+    user('turn-3'),
+    assistant('ans-3'),
+  ]);
+  const chain = ['c0', 'c1'];
+
+  // Initial tail window loads only the latest 2 events (turn-3), plus the full outline.
+  const initial = await loadSessionTranscriptWindow('app-slice', chain, { limit: 2 });
+  assert.ok(initial.olderCursor, 'tail page should report older history');
+  const attached = await attachSessionTurnOutline(
+    'app-slice',
+    chain,
+    initial.events,
+    initial.olderCursor,
+  );
+  const outline = attached.turnOutline;
+  assert.ok(outline, 'expected full-session turn outline across compacted segments');
+  assert.deepEqual(
+    outline.map((t) => t.label),
+    ['turn-0', 'turn-1', 'turn-2', 'turn-3'],
+  );
+
+  // Random-access slice for turns 0..1 reads only pre-compaction segment c0 without loading turn 2.
+  const slice = await loadSessionTurnSlice('app-slice', chain, { start: 0, end: 1 });
+  assert.deepEqual(slice.turnRange, { start: 0, end: 1 });
+  assert.deepEqual(
+    slice.events.map((e) =>
+      e.kind === 'compaction' ? `compaction:${String(e.removedCount)}` : e.text,
+    ),
+    ['turn-0', 'ans-0', 'turn-1', 'ans-1', 'compaction:4'],
+  );
+  for (const ev of slice.events) {
+    assert.ok(
+      ev.seq !== undefined && ev.seq >= outline[0].startSeq && ev.seq <= outline[1].endSeq,
+      'slice event seq must align with the outline bounds',
+    );
+  }
 });

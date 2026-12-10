@@ -9,7 +9,11 @@ import { MessageFeed } from './MessageFeed';
 import type { FeedItem } from './chatFeed';
 import { useConversationVirtualItemKey } from './useConversationVirtualItemKey';
 import {
+  clearConversationRowSizeCache,
   estimateConversationItemHeight,
+  estimatedListEndOffset,
+  readConversationRowSizes,
+  rememberConversationRowSizes,
   updateConversationRowLookup,
   findConversationRowIndex,
   isConversationAtLatest,
@@ -376,4 +380,34 @@ test('row height estimation distinguishes compact rows from multi-line prose and
   assert.ok(compactEstimate < promptEstimate);
   assert.ok(promptEstimate < replyEstimate);
   assert.ok(replyEstimate >= 400 && replyEstimate <= 2_400);
+});
+
+test('row size cache preserves measured heights per conversation at matching widths and feeds end-offset calculation', () => {
+  clearConversationRowSizeCache();
+  const items = history(4);
+  const measured = new Map<string, number>([
+    ['row-0', 120],
+    ['row-1', 310],
+    ['row-2', 85],
+    ['row-3', 240],
+  ]);
+  rememberConversationRowSizes('chat-a:primary', 800, measured);
+
+  const hit = readConversationRowSizes('chat-a:primary', 800);
+  assert.ok(hit);
+  assert.equal(hit.get('row-1'), 310);
+  // Width shift >= 2px invalidates cached heights so wrapped prose re-measures honestly.
+  assert.equal(readConversationRowSizes('chat-a:primary', 804), undefined);
+  assert.equal(readConversationRowSizes('chat-b:primary', 800), undefined);
+
+  // End offset uses cached measured heights (120 + 310 + 85 + 240 + 3*16 = 803) minus viewport (500) = 303.
+  assert.equal(estimatedListEndOffset(items, 500, hit), 303);
+
+  // Bounded LRU evicts the oldest entry beyond 24 conversations.
+  for (let i = 0; i < 30; i += 1) {
+    rememberConversationRowSizes(`evict-${String(i)}:primary`, 800, new Map([['row-0', 100]]));
+  }
+  assert.equal(readConversationRowSizes('chat-a:primary', 800), undefined);
+  assert.ok(readConversationRowSizes('evict-29:primary', 800));
+  clearConversationRowSizeCache();
 });

@@ -1555,7 +1555,7 @@ export class SessionManager {
         return;
       case 'session.loadHistory':
         await this.sessionFiles.whenBootReconciled();
-        await this.timeline.load(cmd.appSessionId, cmd.cursor, cmd.limit);
+        await this.timeline.load(cmd.appSessionId, cmd.cursor, cmd.limit, cmd.turnRange);
         return;
       case 'sessions.search':
         await this.historyQueries.search(cmd);

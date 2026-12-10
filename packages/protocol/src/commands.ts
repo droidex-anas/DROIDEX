@@ -22,7 +22,7 @@ import type {
   DesignReference,
   PermissionOutcome,
 } from './browser.js';
-import type { ConfigurableSessionRole, QuestionAnswer } from './transcript.js';
+import type { ConfigurableSessionRole, QuestionAnswer, TranscriptTurnRange } from './transcript.js';
 import type { SidebarResult } from './sidebar.js';
 
 // ── Frontend -> Sidecar ──────────────────────────────────────────────
@@ -189,7 +189,13 @@ export type ClientCommand =
       // Workspaces whose pre-existing session bound the user lifted.
       revealEarlierCwds?: string[];
     }
-  | { type: 'session.loadHistory'; appSessionId: string; cursor?: string; limit?: number }
+  | {
+      type: 'session.loadHistory';
+      appSessionId: string;
+      cursor?: string;
+      limit?: number;
+      turnRange?: TranscriptTurnRange;
+    }
   | { type: 'sessions.search'; requestId: string; query: string }
   | { type: 'history.indexingIdle'; isIdle: boolean }
   | {

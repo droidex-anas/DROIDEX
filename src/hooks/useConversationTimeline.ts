@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { FeedItem } from '../components/chatFeed';
 import { promptAnchorsFromItems, type ConversationAnchor } from '../components/chatFeedTurns';
-import type { TranscriptEvent } from '@droidex/protocol';
+import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 
 export const MAX_TIMELINE_SLOTS = 24;
 const NO_TIMELINE_ANCHORS: ConversationAnchor[] = [];
@@ -56,7 +56,94 @@ export function anchorIndexForPointerY(
 export interface TimelineAnchorProjection {
   conversationKey: string | null;
   latestPromptEvent: TranscriptEvent | undefined;
+  turnOutline?: readonly TranscriptTurnOutline[];
   anchors: ConversationAnchor[];
+}
+
+const outlineAnchorCache = new WeakMap<
+  readonly TranscriptTurnOutline[],
+  { anchors: ConversationAnchor[]; ids: Set<string> }
+>();
+
+function baseAnchorsForOutline(outline: readonly TranscriptTurnOutline[]): {
+  anchors: ConversationAnchor[];
+  ids: Set<string>;
+} {
+  const cached = outlineAnchorCache.get(outline);
+  if (cached) return cached;
+  const anchors: ConversationAnchor[] = [];
+  const ids = new Set<string>();
+  for (const entry of outline) {
+    ids.add(entry.promptEventId);
+    anchors.push({
+      id: entry.promptEventId,
+      label: entry.label,
+      ...(entry.reply !== undefined ? { reply: entry.reply } : {}),
+    });
+  }
+  const built = { anchors, ids };
+  outlineAnchorCache.set(outline, built);
+  return built;
+}
+
+function projectOutlinedTimelineAnchors(
+  previous: TimelineAnchorProjection | undefined,
+  conversationKey: string | null,
+  turnOutline: readonly TranscriptTurnOutline[],
+  feedItems: FeedItem[],
+): TimelineAnchorProjection {
+  const base = baseAnchorsForOutline(turnOutline);
+  const latestPromptEvent = latestPromptIn(feedItems);
+
+  // Common case during scrolling and random-access hydration: no new live prompt
+  // has been sent past the persisted outline. Reuse the exact cached anchor array
+  // so ConversationTimeline never re-renders or reshapes.
+  if (!latestPromptEvent || base.ids.has(latestPromptEvent.id)) {
+    if (
+      previous?.conversationKey === conversationKey &&
+      previous.turnOutline === turnOutline &&
+      previous.anchors === base.anchors
+    ) {
+      return previous;
+    }
+    return {
+      conversationKey,
+      latestPromptEvent,
+      turnOutline,
+      anchors: base.anchors,
+    };
+  }
+
+  if (
+    previous?.conversationKey === conversationKey &&
+    previous.turnOutline === turnOutline &&
+    previous.latestPromptEvent === latestPromptEvent
+  ) {
+    return previous;
+  }
+
+  // Append only newly sent live prompts beyond the persisted outline.
+  let tailStart = feedItems.length;
+  for (let i = feedItems.length - 1; i >= 0; i -= 1) {
+    const item = feedItems[i];
+    if (item.type === 'message' && item.event.author === 'user' && base.ids.has(item.key)) {
+      tailStart = i + 1;
+      break;
+    }
+    if (item.type === 'turn_skeleton') {
+      tailStart = i + 1;
+      break;
+    }
+  }
+  const extraAnchors = promptAnchorsFromItems(feedItems.slice(tailStart)).filter(
+    (anchor) => !base.ids.has(anchor.id),
+  );
+  return {
+    conversationKey,
+    latestPromptEvent,
+    turnOutline,
+    anchors: extraAnchors.length > 0 ? [...base.anchors, ...extraAnchors] : base.anchors,
+  };
 }
 
 function latestPromptIn(feedItems: FeedItem[]): TranscriptEvent | undefined {
@@ -85,23 +172,41 @@ export function activeTimelineAnchorId({
   const tolerance = 1;
   const bandStart = scrollTop - tolerance;
   const bandEnd = scrollTop + viewportHeight * 0.35;
+  const resolvedOffsetAt = (index: number): { index: number; offset: number } | null => {
+    const direct = anchors.at(index);
+    if (direct) {
+      const offset = rowContentOffset(direct.id);
+      if (offset !== undefined) return { index, offset };
+    }
+    for (let step = 1; step < anchors.length; step += 1) {
+      const right = index + step;
+      if (right < anchors.length) {
+        const offset = rowContentOffset(anchors[right].id);
+        if (offset !== undefined) return { index: right, offset };
+      }
+      const left = index - step;
+      if (left >= 0) {
+        const offset = rowContentOffset(anchors[left].id);
+        if (offset !== undefined) return { index: left, offset };
+      }
+    }
+    return null;
+  };
+
   let low = 0;
   let high = anchors.length;
   while (low < high) {
     const middle = low + Math.floor((high - low) / 2);
-    const anchor = anchors.at(middle);
-    if (!anchor) return null;
-    const offset = rowContentOffset(anchor.id);
-    if (offset === undefined) return null;
-    if (offset < bandStart) low = middle + 1;
-    else high = middle;
+    const resolved = resolvedOffsetAt(middle);
+    if (!resolved) return null;
+    if (resolved.offset < bandStart) low = Math.max(middle + 1, resolved.index + 1);
+    else high = Math.min(middle, resolved.index);
   }
 
   const firstInBand = anchors.at(low);
   if (firstInBand) {
     const offset = rowContentOffset(firstInBand.id);
-    if (offset === undefined) return null;
-    if (offset <= bandEnd) return firstInBand.id;
+    if (offset !== undefined && offset <= bandEnd) return firstInBand.id;
   }
   return (low > 0 ? anchors.at(low - 1) : anchors.at(0))?.id ?? null;
 }
@@ -112,12 +217,17 @@ export function projectTimelineAnchors(
     conversationKey,
     feedItems,
     projectionMode,
+    turnOutline,
   }: {
     conversationKey: string | null;
     feedItems: FeedItem[];
     projectionMode: 'full' | 'incremental' | 'prepend';
+    turnOutline?: readonly TranscriptTurnOutline[];
   },
 ): TimelineAnchorProjection {
+  if (turnOutline && turnOutline.length > 0) {
+    return projectOutlinedTimelineAnchors(previous, conversationKey, turnOutline, feedItems);
+  }
   // A prepend leaves the loaded suffix untouched. Parse only the older prefix
   // and retain every existing anchor object, so the rail does not rebuild or
   // remount the ticks the reader can already see.
@@ -172,17 +282,18 @@ export function useConversationTimeline({
   projectionMode,
   isViewingChildSession,
   conversationKey,
+  turnOutline,
 }: {
   feedItems: FeedItem[];
   projectionMode: 'full' | 'incremental' | 'prepend';
   isViewingChildSession: boolean;
   conversationKey: string | null;
+  turnOutline?: readonly TranscriptTurnOutline[];
 }): {
   timelineAnchors: ReturnType<typeof promptAnchorsFromItems>;
 } {
-  // Mirror only the prompts currently loaded in the transcript window; older
-  // history loads lazily when the reader scrolls up rather than auto-paging on
-  // open, keeping the rail calm and avoiding background prepends.
+  // When a full-session turn outline is available, anchor the rail from that
+  // outline immediately on open so it never reshapes as slices hydrate.
   const anchorProjectionRef = useRef<TimelineAnchorProjection | undefined>(undefined);
   const anchorProjection = useMemo(() => {
     if (isViewingChildSession) return undefined;
@@ -190,8 +301,9 @@ export function useConversationTimeline({
       conversationKey,
       feedItems,
       projectionMode,
+      ...(turnOutline !== undefined ? { turnOutline } : {}),
     });
-  }, [conversationKey, feedItems, isViewingChildSession, projectionMode]);
+  }, [conversationKey, feedItems, isViewingChildSession, projectionMode, turnOutline]);
   useEffect(() => {
     anchorProjectionRef.current = anchorProjection;
   }, [anchorProjection]);

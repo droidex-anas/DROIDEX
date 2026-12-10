@@ -8,6 +8,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { sessionIsLive } from './sessions';
 import { ingestTranscriptEvents, normalizeTranscriptUpdate } from './transcriptIngestion';
 import { nextTranscriptMutation, type TranscriptMutationChange } from './transcriptMutation';
+import { loadedTurnRangesFromTranscript } from './transcriptTurnOutline';
 import {
   EMERGENCY_TRANSCRIPT_POLICY,
   INACTIVE_TRANSCRIPT_POLICY,
@@ -136,14 +137,33 @@ function withReleasedTranscriptWindow<S extends TranscriptMemoryState>(
     window.estimatedCost,
     resetTranscript(previousLength),
   );
+  const existingOutline = next.historyTurnOutline?.[appSessionId];
+  const nextLoadedRanges = existingOutline
+    ? loadedTurnRangesFromTranscript(existingOutline.outline, window.events)
+    : null;
+  const keepOutlineLoaded = Boolean(
+    existingOutline && nextLoadedRanges && nextLoadedRanges.length > 0,
+  );
   return {
     ...next,
     // A cursor describes the boundary before the exact in-memory page that
-    // produced it. Releasing rows invalidates that boundary, so force an
-    // invisible recent-page refresh before older paging resumes.
-    historyLoaded: { ...next.historyLoaded, [appSessionId]: false },
+    // produced it. Releasing rows invalidates that boundary unless an outline
+    // already owns random-access turn hydration for the retained tail.
+    historyLoaded: { ...next.historyLoaded, [appSessionId]: keepOutlineLoaded },
     historyCursor: { ...next.historyCursor, [appSessionId]: undefined },
     historyLoadingOlder: { ...next.historyLoadingOlder, [appSessionId]: false },
+    ...(existingOutline && nextLoadedRanges
+      ? {
+          historyTurnOutline: {
+            ...next.historyTurnOutline,
+            [appSessionId]: {
+              outline: existingOutline.outline,
+              loadedRanges: nextLoadedRanges,
+              hydrationVersion: existingOutline.hydrationVersion + 1,
+            },
+          },
+        }
+      : {}),
     sessionRestore: {
       ...next.sessionRestore,
       [appSessionId]: {
@@ -381,6 +401,7 @@ export function pruneRemovedSessionState(
     historyLoaded: pruneSessionRecord(state.historyLoaded, retainedSessionIds),
     historyCursor: pruneSessionRecord(state.historyCursor, retainedSessionIds),
     historyLoadingOlder: pruneSessionRecord(state.historyLoadingOlder, retainedSessionIds),
+    historyTurnOutline: pruneSessionRecord(state.historyTurnOutline, retainedSessionIds),
     sessionRestore: pruneSessionRecord(state.sessionRestore, retainedSessionIds),
     childHistory: pruneSessionRecord(state.childHistory, retainedSessionIds),
     childAccess: pruneSessionRecord(state.childAccess, retainedSessionIds),

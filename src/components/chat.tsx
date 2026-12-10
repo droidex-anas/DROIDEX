@@ -29,6 +29,7 @@ import {
   CompactionDivider,
   SpokenMark,
   TranscriptNotice,
+  TurnSkeleton,
 } from './transcript/primitives';
 import { ResponseActions } from './transcript/ResponseActions';
 import { correlateResults, ErrorLine, ThinkingItem } from './transcript/rows';
@@ -371,6 +372,9 @@ export function feedItemPropsEqual(prev: FeedItemViewProps, next: FeedItemViewPr
   // Settled worked groups compare nested items so a later streaming turn does
   // not rebuild every historical fold. Only folds that actually nest a wave
   // watch dock identity; messages and tool rows stay out.
+  if (next.item.type === 'turn_skeleton') {
+    return prev.item.type === 'turn_skeleton' && prev.item.outline === next.item.outline;
+  }
   if (next.item.type === 'child_sessions') {
     return (
       prev.live === next.live &&
@@ -576,6 +580,8 @@ export const FeedItemView = memo(function FeedItemView({
       );
     case 'turnChanges':
       return <TurnChangesPanel item={item} cwd={cwd} onOpenFile={onOpenReviewFile} />;
+    case 'turn_skeleton':
+      return <TurnSkeleton outline={item.outline} />;
     case 'worked':
       // Completed turns fold identically at every density; the density reaches
       // the folded children so a compact feed keeps aggregate lines inside an

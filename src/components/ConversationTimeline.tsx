@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { KeyboardEvent, PointerEvent, RefObject } from 'react';
 import { ChevronDown, CornerDownLeft } from '@droidex/icons';
@@ -16,8 +16,8 @@ import { usePopoverPosition } from './ui/usePopoverPosition';
 import { useTimelinePreview } from './useTimelinePreview';
 
 type RailSize = 'roomy' | 'compact' | 'hidden';
-const ROOMY_GUTTER_PX = 52;
-const COMPACT_GUTTER_PX = 20;
+const ROOMY_GUTTER_PX = 40;
+const COMPACT_GUTTER_PX = 24;
 const DENSE_THRESHOLD = 16;
 
 function railSizeFor(gutterPx: number): RailSize {
@@ -55,25 +55,34 @@ function useWheelStep(
   }, [enabled, onStep, ref]);
 }
 
+function measureTranscriptGutter(root: HTMLElement | null): number {
+  if (!root) return 0;
+  const frame = root.firstElementChild;
+  if (!(frame instanceof HTMLElement)) return 0;
+  const inset = frame.getBoundingClientRect().left - root.getBoundingClientRect().left;
+  const paddingLeft = parseFloat(getComputedStyle(frame).paddingLeft);
+  if (!Number.isFinite(inset) || !Number.isFinite(paddingLeft)) return 0;
+  return Math.round(inset + paddingLeft);
+}
+
 function useTranscriptViewport(scrollRef: RefObject<HTMLDivElement | null>): {
   gutter: number;
   heightRef: RefObject<number>;
 } {
-  const [gutter, setGutter] = useState(0);
-  const heightRef = useRef(0);
-  useEffect(() => {
+  const [gutter, setGutter] = useState(() => measureTranscriptGutter(scrollRef.current));
+  const heightRef = useRef(scrollRef.current?.clientHeight ?? 0);
+  useLayoutEffect(() => {
     const root = scrollRef.current;
-    if (!root || typeof ResizeObserver === 'undefined') return undefined;
+    if (!root) return undefined;
     const measure = () => {
       heightRef.current = root.clientHeight;
-      const frame = root.firstElementChild;
-      if (!(frame instanceof HTMLElement)) return;
-      const inset = frame.getBoundingClientRect().left - root.getBoundingClientRect().left;
-      setGutter(Math.round(inset + parseFloat(getComputedStyle(frame).paddingLeft)));
+      const next = measureTranscriptGutter(root);
+      setGutter((prev) => (prev === next ? prev : next));
     };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(measure);
     observer.observe(root);
-    measure();
     return () => {
       observer.disconnect();
     };
@@ -97,7 +106,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   scrollRef: RefObject<HTMLDivElement | null>;
   viewportLayoutRef: RefObject<ConversationViewportLayout | null>;
   anchors: ConversationAnchor[];
-  onJumpToAnchor: (id: string) => void;
+  onJumpToAnchor: (id: string, options?: { scrubbing?: boolean }) => void;
   measureRefreshRef: RefObject<() => void>;
 }) {
   const slots = useMemo(
@@ -128,7 +137,18 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     rect: { top: number; height: number } | null;
     raf: number;
     pending: string | null;
-  }>({ id: null, y: null, wheel: null, rect: null, raf: 0, pending: null });
+    didMove: boolean;
+    lastScrubId: string | null;
+  }>({
+    id: null,
+    y: null,
+    wheel: null,
+    rect: null,
+    raf: 0,
+    pending: null,
+    didMove: false,
+    lastScrubId: null,
+  });
 
   const {
     closePreview,
@@ -164,19 +184,18 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     [],
   );
 
-  // One rAF-coalesced scroll binding for the life of the rail; scrollTop and
-  // viewportHeight are sampled in passive scroll / ResizeObserver so the rAF
-  // callback never reads DOM geometry after React mutations.
-  useEffect(() => {
+  // One rAF-coalesced scroll binding for the life of the rail; runs in
+  // useLayoutEffect so the initial active slot resolves before the first paint.
+  useLayoutEffect(() => {
     const root = scrollRef.current;
     if (!root) return undefined;
     let frame = 0;
-    let scrollTop = root.scrollTop;
     const update = () => {
       frame = 0;
       const { anchors: list, indexById: byId, slotCount } = latestRef.current;
       const layout = viewportLayoutRef.current;
       if (!layout || list.length === 0) return;
+      const scrollTop = root.scrollTop;
       const viewportHeight = heightRef.current || root.clientHeight;
       const jumpTarget = jumpTargetRef.current;
       if (jumpTarget) {
@@ -186,7 +205,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
           const targetOffset = layout.rowContentOffset(jumpTarget);
           if (targetOffset === undefined) return;
           const top = targetOffset - scrollTop;
-          if (top < -1 || top > viewportHeight + 1) return;
+          if (top < -24 || top > viewportHeight + 1) return;
           jumpTargetRef.current = null;
         }
       }
@@ -212,22 +231,30 @@ export const ConversationTimeline = memo(function ConversationTimeline({
       if (!frame) frame = requestAnimationFrame(update);
     };
     const onScroll = () => {
-      scrollTop = root.scrollTop;
       schedule();
     };
     const onUserScroll = () => {
       jumpTargetRef.current = null;
     };
+    const onUserKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (KEY_DELTA[event.key] !== undefined || event.key === ' ') {
+        jumpTargetRef.current = null;
+      }
+    };
     scheduleRef.current = schedule;
     root.addEventListener('scroll', onScroll, { passive: true });
     root.addEventListener('wheel', onUserScroll, { passive: true });
     root.addEventListener('pointerdown', onUserScroll);
+    root.addEventListener('touchstart', onUserScroll, { passive: true });
+    root.addEventListener('keydown', onUserKeyDown);
     update();
     return () => {
       scheduleRef.current = () => undefined;
       root.removeEventListener('scroll', onScroll);
       root.removeEventListener('wheel', onUserScroll);
       root.removeEventListener('pointerdown', onUserScroll);
+      root.removeEventListener('touchstart', onUserScroll);
+      root.removeEventListener('keydown', onUserKeyDown);
       if (frame) cancelAnimationFrame(frame);
     };
   }, [heightRef, scrollRef, viewportLayoutRef]);
@@ -259,7 +286,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   useWheelStep(railRef, isRailVisible && isBucketed, stepPreview);
 
   const jumpToIndex = useCallback(
-    (anchorIndex: number, coalesce = false) => {
+    (anchorIndex: number, coalesce = false, scrubbing = false) => {
       const { anchors: list, slotCount } = latestRef.current;
       const anchor = list.at(anchorIndex);
       if (!anchor) return;
@@ -270,17 +297,18 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         cur?.id === anchor.id && cur.slot === nextSlot ? cur : { id: anchor.id, slot: nextSlot },
       );
       if (!coalesce) {
-        onJumpToAnchor(anchor.id);
+        onJumpToAnchor(anchor.id, { scrubbing });
         return;
       }
       const drag = dragRef.current;
       drag.pending = anchor.id;
+      drag.lastScrubId = anchor.id;
       if (drag.raf) return;
       drag.raf = requestAnimationFrame(() => {
         drag.raf = 0;
         const id = drag.pending;
         drag.pending = null;
-        if (id) onJumpToAnchor(id);
+        if (id) onJumpToAnchor(id, { scrubbing: true });
       });
     },
     [onJumpToAnchor],
@@ -291,9 +319,11 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   const measureRailRect = () => {
     const first = slotRefs.current[0];
     const last = slotRefs.current[slots.length - 1];
-    if (first && last) {
-      const top = first.getBoundingClientRect().top;
-      const height = last.getBoundingClientRect().bottom - top;
+    if (first && last && first !== last) {
+      const firstRect = first.getBoundingClientRect();
+      const lastRect = last.getBoundingClientRect();
+      const top = firstRect.top + firstRect.height / 2;
+      const height = lastRect.top + lastRect.height / 2 - top;
       if (height > 0) return (dragRef.current.rect = { top, height });
     }
     const rail = railRef.current;
@@ -329,14 +359,22 @@ export const ConversationTimeline = memo(function ConversationTimeline({
 
   const onRailPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
-    if (drag.id === null && !isBucketed) return;
     if (drag.id === null && drag.y === event.clientY) return;
     drag.y = event.clientY;
     drag.wheel = null;
-    const idx = resolveY(event.clientY);
+    const idx =
+      drag.id === null && !isBucketed
+        ? (slotIndexFromTarget(event.target) ?? resolveY(event.clientY))
+        : resolveY(event.clientY);
     if (idx === null) return;
     previewAt(idx);
-    if (drag.id !== null) jumpToIndex(idx, true);
+    if (drag.id !== null) {
+      if (!drag.didMove) {
+        drag.didMove = true;
+        setIsScrubbing(true);
+      }
+      jumpToIndex(idx, true, true);
+    }
   };
 
   const onRailPointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -345,7 +383,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     const drag = dragRef.current;
     let idx: number | null;
     if (!isBucketed) {
-      idx = slotIndexFromTarget(event.target);
+      idx = slotIndexFromTarget(event.target) ?? resolveY(event.clientY);
     } else if (drag.wheel !== null && drag.y === event.clientY) {
       idx = drag.wheel;
     } else {
@@ -353,18 +391,55 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     }
     if (idx === null) return;
     drag.id = event.pointerId;
-    setIsScrubbing(true);
-    railRef.current.setPointerCapture(event.pointerId);
+    drag.didMove = false;
+    drag.lastScrubId = anchors.at(idx)?.id ?? null;
+    try {
+      railRef.current.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic or detached pointer events may not support capture.
+    }
     previewAt(idx);
-    jumpToIndex(idx);
+    // Scroll immediately on pointerdown, but defer disk slice hydration until
+    // pointer release (or scrub pause) so drags never trigger wasted loads.
+    jumpToIndex(idx, false, true);
   };
 
   const endScrub = (event: PointerEvent<HTMLDivElement>) => {
-    if (dragRef.current.id !== event.pointerId) return;
-    dragRef.current.id = null;
+    const drag = dragRef.current;
+    if (drag.id !== event.pointerId) return;
+    drag.id = null;
     setIsScrubbing(false);
     if (railRef.current?.hasPointerCapture(event.pointerId)) {
-      railRef.current.releasePointerCapture(event.pointerId);
+      try {
+        railRef.current.releasePointerCapture(event.pointerId);
+      } catch {
+        // Capture may already have been released before lostpointercapture.
+      }
+    }
+    if (drag.raf) {
+      cancelAnimationFrame(drag.raf);
+      drag.raf = 0;
+    }
+    drag.pending = null;
+    const finalId = drag.lastScrubId;
+    drag.didMove = false;
+    drag.lastScrubId = null;
+    if (finalId) {
+      onJumpToAnchor(finalId, { scrubbing: false });
+    }
+    const rect = railRef.current?.getBoundingClientRect();
+    const releasedInsideRail =
+      event.type === 'pointerup' &&
+      rect !== undefined &&
+      event.clientX >= rect.left &&
+      event.clientX <= rect.right &&
+      event.clientY >= rect.top &&
+      event.clientY <= rect.bottom;
+    if (!releasedInsideRail) {
+      drag.rect = null;
+      drag.y = null;
+      drag.wheel = null;
+      closePreview();
     }
   };
 
@@ -393,9 +468,10 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   const dense = slots.length > DENSE_THRESHOLD;
 
   return (
-    <div className="pointer-events-none absolute inset-y-0 left-1.5 z-10 flex items-center">
+    <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center">
       <div
         ref={railRef}
+        data-timeline-rail="true"
         role="navigation"
         aria-label="Prompts in this chat"
         onKeyDown={onRailKeyDown}
@@ -408,6 +484,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         onPointerDown={onRailPointerDown}
         onPointerUp={endScrub}
         onPointerCancel={endScrub}
+        onLostPointerCapture={endScrub}
         onPointerLeave={() => {
           dragRef.current.rect = null;
           dragRef.current.y = null;
@@ -420,7 +497,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
             hidePreviewSoon();
           }
         }}
-        className="pointer-events-auto flex select-none flex-col py-1.5"
+        className="pointer-events-auto flex touch-none select-none flex-col py-4"
       >
         {slots.map((slot) => {
           const isActive = slot.slotIndex === clampedActiveSlot;
@@ -451,11 +528,6 @@ export const ConversationTimeline = memo(function ConversationTimeline({
               onClick={(event) => {
                 if (event.detail === 0) jumpToIndex(slotTarget(slot, repIdx, focusedIndex));
               }}
-              onMouseEnter={(event) => {
-                if (!isBucketed && dragRef.current.id === null) {
-                  showPreview(event.currentTarget, repAnchor.id);
-                }
-              }}
               onFocus={(event) => {
                 const target = slotTarget(slot, repIdx, focusedIndex);
                 setFocusedIndex(target);
@@ -466,8 +538,8 @@ export const ConversationTimeline = memo(function ConversationTimeline({
               }}
               className={cn(
                 'flex shrink-0 cursor-pointer items-center rounded-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-ring',
-                dense ? 'h-1.5' : 'h-2',
-                railSize === 'roomy' ? 'w-6 pl-1.5' : 'w-4 pl-1',
+                dense ? 'h-2' : 'h-2.5',
+                railSize === 'roomy' ? 'w-10 pl-3' : 'w-8 pl-2',
               )}
             >
               <span
@@ -520,8 +592,8 @@ function slotIndexFromTarget(target: EventTarget | null): number | null {
 
 const MAG_TONES = ['bg-primary', 'bg-secondary', 'bg-muted', 'bg-muted/70'] as const;
 const RAIL_SCALES = {
-  roomy: { width: 'w-4', mag: [1, 0.72, 0.5, 0.34], active: 0.56, rest: 0.25 },
-  compact: { width: 'w-2.5', mag: [1, 0.8, 0.6, 0.45], active: 0.65, rest: 0.3 },
+  roomy: { width: 'w-5', mag: [1, 0.74, 0.52, 0.38], active: 0.68, rest: 0.3 },
+  compact: { width: 'w-3', mag: [1, 0.78, 0.58, 0.44], active: 0.72, rest: 0.35 },
 } as const;
 
 function tickPresentation(
@@ -532,12 +604,16 @@ function tickPresentation(
   const cfg = RAIL_SCALES[size];
   const magScale = cfg.mag.at(distanceFromPreview);
   if (magScale !== undefined) {
-    return { width: cfg.width, scale: magScale, tone: MAG_TONES[distanceFromPreview] };
+    return {
+      width: cfg.width,
+      scale: isActive ? Math.max(magScale, cfg.active) : magScale,
+      tone: isActive && distanceFromPreview > 0 ? 'bg-primary' : MAG_TONES[distanceFromPreview],
+    };
   }
   return {
     width: cfg.width,
     scale: isActive ? cfg.active : cfg.rest,
-    tone: isActive ? 'bg-secondary' : 'bg-muted/40',
+    tone: isActive ? 'bg-primary' : 'bg-muted/40',
   };
 }
 

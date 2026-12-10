@@ -2,6 +2,7 @@ import {
   useCallback,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -23,7 +24,11 @@ import {
   estimateConversationItemHeight,
   estimatedListEndOffset,
   findConversationRowIndex,
+  initialScrollBottomPaddingGuess,
+  initialScrollMarginGuess,
   nearestOverflowParent,
+  readConversationRowSizes,
+  rememberConversationRowSizes,
   shouldAdjustConversationRowOnSizeChange,
 } from './conversationListState';
 import { useConversationDragSelection } from './useConversationDragSelection';
@@ -39,6 +44,7 @@ export interface ConversationListHandle {
 
 interface ConversationListProps {
   items: readonly FeedItem[];
+  conversationKey?: string | null;
   updateKind?: 'full' | 'append' | 'prepend';
   rebuiltFromItemIndex?: number;
   children: (item: FeedItem, index: number) => ReactNode;
@@ -46,6 +52,7 @@ interface ConversationListProps {
   viewportLayoutRef?: RefObject<ConversationViewportLayout | null>;
   listRef?: RefObject<ConversationListHandle | null>;
   initialScrollOffset?: number;
+  initialPinned?: boolean;
   onMountedRowsChange?: (count: number) => void;
   /** The list's height changed; called within the measurement that changed it. */
   onResize?: () => void;
@@ -55,6 +62,7 @@ interface ConversationListProps {
 
 export function ConversationList({
   items,
+  conversationKey,
   updateKind = 'full',
   rebuiltFromItemIndex = 0,
   children,
@@ -62,6 +70,7 @@ export function ConversationList({
   viewportLayoutRef,
   listRef,
   initialScrollOffset,
+  initialPinned = true,
   onMountedRowsChange,
   onResize,
   onMeasure,
@@ -70,8 +79,19 @@ export function ConversationList({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const conversationKeyRef = useRef(conversationKey);
+  conversationKeyRef.current = conversationKey;
   const lookupRef = useRef<ConversationRowLookup | null>(null);
-  const [scrollMargin, setScrollMargin] = useState(0);
+  const [initialRect] = useState(() => {
+    const el = scrollElementRef?.current;
+    return el && el.clientWidth > 0 && el.clientHeight > 0
+      ? { width: el.clientWidth, height: el.clientHeight }
+      : CONVERSATION_LIST_INITIAL_RECT;
+  });
+  const [scrollMargin, setScrollMargin] = useState(() =>
+    initialScrollMarginGuess(scrollElementRef?.current ?? null),
+  );
+  const didPositionInitialScrollRef = useRef(false);
   const onMountedRowsChangeRef = useRef(onMountedRowsChange);
   onMountedRowsChangeRef.current = onMountedRowsChange;
   const onResizeRef = useRef(onResize);
@@ -173,10 +193,26 @@ export function ConversationList({
     getItemKey,
   );
 
+  const cachedRowSizes = useMemo(
+    () => readConversationRowSizes(conversationKey, initialRect.width),
+    [conversationKey, initialRect.width],
+  );
+  const cachedRowSizesRef = useRef(cachedRowSizes);
+  cachedRowSizesRef.current = cachedRowSizes;
+
   const estimateRowSize = useCallback((index: number) => {
     const item = itemsRef.current.at(index);
-    return item ? estimateConversationItemHeight(item) : CONVERSATION_LIST_ESTIMATE_PX;
+    if (!item) return CONVERSATION_LIST_ESTIMATE_PX;
+    return cachedRowSizesRef.current?.get(item.key) ?? estimateConversationItemHeight(item);
   }, []);
+
+  const [initialOffset] = useState(() => {
+    if (!initialPinned && initialScrollOffset !== undefined) return initialScrollOffset;
+    const end = estimatedListEndOffset(items, initialRect.height, cachedRowSizes);
+    if (end <= 0) return 0;
+    const bottomPadding = initialScrollBottomPaddingGuess(scrollElementRef?.current ?? null);
+    return end + scrollMargin + bottomPadding;
+  });
 
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -187,8 +223,8 @@ export function ConversationList({
     gap: CONVERSATION_LIST_GAP_PX,
     getItemKey: getVirtualItemKey,
     scrollMargin,
-    initialRect: CONVERSATION_LIST_INITIAL_RECT,
-    initialOffset: initialScrollOffset ?? estimatedListEndOffset(items),
+    initialRect,
+    initialOffset,
     scrollEndThreshold: CONVERSATION_LIST_PIN_THRESHOLD_PX,
     useFlushSync: false,
     directDomUpdates: true,
@@ -221,12 +257,25 @@ export function ConversationList({
     setScrollMargin,
   );
 
+  // Position the shared scroll container BEFORE TanStack Virtual's mount
+  // layout effect (_willUpdate) reads scrollElement.scrollTop. Without this,
+  // _willUpdate sees 0 or the previous chat's scrollTop, discards initialOffset,
+  // mounts top rows for a frame, and causes a visible blank flash + recalc.
   const setListNode = useCallback(
     (node: HTMLDivElement | null) => {
       listElRef.current = node;
       virtualizer.containerRef(node);
+      if (node && !didPositionInitialScrollRef.current) {
+        didPositionInitialScrollRef.current = true;
+        const scroll = getScrollElement();
+        if (scroll) {
+          scroll.scrollTop = initialPinned
+            ? Math.max(0, scroll.scrollHeight - scroll.clientHeight)
+            : Math.max(0, initialOffset);
+        }
+      }
     },
-    [virtualizer],
+    [getScrollElement, initialOffset, initialPinned, virtualizer],
   );
 
   const virtualItems = virtualizer.getVirtualItems();
@@ -237,9 +286,15 @@ export function ConversationList({
 
   useLayoutEffect(
     () => () => {
+      const scrollWidth = getScrollElement()?.clientWidth ?? 0;
+      rememberConversationRowSizes(
+        conversationKeyRef.current,
+        scrollWidth > 0 ? scrollWidth : initialRect.width,
+        virtualizer.itemSizeCache,
+      );
       onMountedRowsChangeRef.current?.(0);
     },
-    [],
+    [getScrollElement, initialRect.width, virtualizer],
   );
 
   const rowContentOffset = useCallback(
@@ -271,13 +326,19 @@ export function ConversationList({
     },
     [virtualizer],
   );
+  const visibleItemRange = useCallback(() => virtualizer.range, [virtualizer]);
   useLayoutEffect(() => {
     if (!viewportLayoutRef) return;
-    viewportLayoutRef.current = { rowContentOffset, viewportTopRow, syncScrollMargin };
+    viewportLayoutRef.current = {
+      rowContentOffset,
+      viewportTopRow,
+      visibleItemRange,
+      syncScrollMargin,
+    };
     return () => {
       viewportLayoutRef.current = null;
     };
-  }, [rowContentOffset, syncScrollMargin, viewportLayoutRef, viewportTopRow]);
+  }, [rowContentOffset, syncScrollMargin, viewportLayoutRef, viewportTopRow, visibleItemRange]);
 
   useImperativeHandle(
     listRef,
@@ -287,12 +348,16 @@ export function ConversationList({
         if (index == null) return;
         jumpTargetKeyRef.current = rowId;
         virtualizer.scrollToIndex(index, { align: 'start' });
+        // Notify TanStack Virtual's scroll listener synchronously instead of
+        // waiting for the browser's async scroll event, so the jumped-to rows
+        // mount before the very first paint instead of flashing a blank frame.
+        getScrollElement()?.dispatchEvent(new Event('scroll'));
       },
       cancelScrollToRow() {
         jumpTargetKeyRef.current = null;
       },
     }),
-    [virtualizer],
+    [getScrollElement, virtualizer],
   );
 
   return (

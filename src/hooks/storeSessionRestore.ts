@@ -4,13 +4,21 @@ import type {
   ProgressEntry,
   SessionSummary,
   TranscriptEvent,
+  TranscriptTurnOutline,
+  TranscriptTurnRange,
 } from '@droidex/protocol';
 import {
   isDisjointLatestPage,
   reconcilePrependedTranscript,
   reconcileRestoredTranscript,
+  reconcileTranscriptSlice,
   reconcileTranscriptSourcePage,
 } from '../lib/transcriptHistory';
+import {
+  isFullOutlineLoaded,
+  loadedTurnRangesFromTranscript,
+  mergeTurnRanges,
+} from '../lib/transcriptTurnOutline';
 import { detectPureTranscriptPrepend } from '../lib/transcriptMutation';
 import { withUpdatedTranscript } from '../lib/transcriptStoreMemory';
 import { estimateTranscriptCost } from '../lib/transcriptWindow';
@@ -28,6 +36,33 @@ interface SessionRestoreStore extends ChildSessionStore {
   contextStats: ChildSessionStore['contextStats'] & {
     primary: Record<string, ContextStatsSnapshot>;
   };
+}
+
+function sameTurnOutline(
+  left: readonly TranscriptTurnOutline[],
+  right: readonly TranscriptTurnOutline[],
+): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i];
+    const b = right[i];
+    if (a.promptEventId !== b.promptEventId || a.startSeq !== b.startSeq || a.endSeq !== b.endSeq) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameTurnRanges(
+  left: readonly TranscriptTurnRange[],
+  right: readonly TranscriptTurnRange[],
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i].start !== right[i].start || left[i].end !== right[i].end) return false;
+  }
+  return true;
 }
 
 function withHistorySettled<S extends SessionRestoreStore>(
@@ -166,8 +201,10 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
     progress: ProgressEntry[];
     transcripts: TranscriptEvent[];
     childSessions?: ChildSessionSummary[];
-    mode?: 'replace' | 'prepend' | 'refresh';
+    mode?: 'replace' | 'prepend' | 'refresh' | 'slice';
     olderCursor?: string;
+    turnOutline?: TranscriptTurnOutline[];
+    turnRange?: TranscriptTurnRange;
     loadedCount?: number;
     hasMore?: boolean;
   },
@@ -227,16 +264,79 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
       : releaseInactiveChildTranscript(next, action.appSessionId, action.childSessionId);
   }
 
+  if (action.mode === 'slice') {
+    const mergedTranscript = reconcileTranscriptSlice(existing, action.transcripts);
+    const transcriptChanged = mergedTranscript !== existing;
+    const prevOutline = state.historyTurnOutline?.[action.appSessionId];
+    let nextTurnHistory = prevOutline;
+    if (prevOutline && action.turnRange && action.transcripts.length > 0) {
+      const loadedRanges = mergeTurnRanges(prevOutline.loadedRanges, action.turnRange);
+      nextTurnHistory = {
+        outline: prevOutline.outline,
+        loadedRanges,
+        hydrationVersion: prevOutline.hydrationVersion + 1,
+      };
+    }
+    const stillHasMore = nextTurnHistory
+      ? !isFullOutlineLoaded(nextTurnHistory.outline.length, nextTurnHistory.loadedRanges)
+      : Boolean(state.historyCursor[action.appSessionId]);
+    const nextCursor = stillHasMore ? state.historyCursor[action.appSessionId] : undefined;
+    const historyState: S = {
+      ...withHistorySettled(
+        state,
+        action.appSessionId,
+        nextCursor,
+        mergedTranscript.length,
+        stillHasMore,
+      ),
+      ...(nextTurnHistory !== prevOutline
+        ? {
+            historyTurnOutline: {
+              ...state.historyTurnOutline,
+              [action.appSessionId]: nextTurnHistory,
+            },
+          }
+        : {}),
+    };
+    const next = transcriptChanged
+      ? withUpdatedTranscript(
+          historyState,
+          action.appSessionId,
+          mergedTranscript,
+          estimateTranscriptCost(mergedTranscript),
+        )
+      : historyState;
+    return withHistoricalCompactionGeneration(next, action.appSessionId, mergedTranscript);
+  }
+
   if (action.mode === 'prepend') {
     const mergedTranscript = reconcilePrependedTranscript(existing, action.transcripts);
     const transcriptChanged = mergedTranscript !== existing;
-    const historyState = withHistorySettled(
-      state,
-      action.appSessionId,
-      action.olderCursor,
-      mergedTranscript.length,
-      hasMore,
-    );
+    const prevOutline = state.historyTurnOutline?.[action.appSessionId];
+    const nextTurnHistory = prevOutline
+      ? {
+          outline: prevOutline.outline,
+          loadedRanges: loadedTurnRangesFromTranscript(prevOutline.outline, mergedTranscript),
+          hydrationVersion: prevOutline.hydrationVersion + 1,
+        }
+      : undefined;
+    const historyState: S = {
+      ...withHistorySettled(
+        state,
+        action.appSessionId,
+        action.olderCursor,
+        mergedTranscript.length,
+        hasMore,
+      ),
+      ...(nextTurnHistory
+        ? {
+            historyTurnOutline: {
+              ...state.historyTurnOutline,
+              [action.appSessionId]: nextTurnHistory,
+            },
+          }
+        : {}),
+    };
     const next = transcriptChanged
       ? withUpdatedTranscript(
           historyState,
@@ -263,12 +363,28 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
       [action.appSessionId]: byChild,
     };
   }
+  const prevOutline = state.historyTurnOutline?.[action.appSessionId];
+  let nextTurnHistory = undefined;
+  if (action.turnOutline && action.turnOutline.length >= 2) {
+    const reuseOutline =
+      prevOutline !== undefined && sameTurnOutline(prevOutline.outline, action.turnOutline);
+    const outline = reuseOutline ? prevOutline.outline : action.turnOutline;
+    const loadedRanges = loadedTurnRangesFromTranscript(outline, mergedTranscript);
+    nextTurnHistory =
+      reuseOutline && sameTurnRanges(prevOutline.loadedRanges, loadedRanges)
+        ? prevOutline
+        : {
+            outline,
+            loadedRanges,
+            hydrationVersion: (prevOutline?.hydrationVersion ?? 0) + 1,
+          };
+  }
   // An empty restore (e.g. a live session with no persisted history yet)
   // must not wipe progress already delivered by live events; only adopt the
   // replayed progress when it actually carries entries.
   const existingProgress = state.progress[action.appSessionId] ?? [];
   const mergedProgress = action.progress.length > 0 ? action.progress : existingProgress;
-  const historyState = {
+  const historyState: S = {
     ...withHistorySettled(
       state,
       action.appSessionId,
@@ -279,6 +395,14 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
     progress: { ...state.progress, [action.appSessionId]: mergedProgress },
     childSessions,
     historyLoaded: { ...state.historyLoaded, [action.appSessionId]: true },
+    ...(state.historyTurnOutline !== undefined || nextTurnHistory !== undefined
+      ? {
+          historyTurnOutline: {
+            ...state.historyTurnOutline,
+            [action.appSessionId]: nextTurnHistory,
+          },
+        }
+      : {}),
   };
   const next = transcriptChanged
     ? withUpdatedTranscript(

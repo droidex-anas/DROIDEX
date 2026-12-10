@@ -105,6 +105,35 @@ function supersededLiveGapIds(existing: TranscriptEvent[], page: TranscriptEvent
   return ids;
 }
 
+// Merge a random-access historical slice into the existing transcript in
+// canonical `seq` order while preserving any live tail events (seq === undefined)
+// and avoiding duplicate ids or text-message keys.
+export function reconcileTranscriptSlice(
+  existing: TranscriptEvent[],
+  sliceEvents: TranscriptEvent[],
+): TranscriptEvent[] {
+  if (sliceEvents.length === 0) return existing;
+  const existingIds = new Set(existing.map((event) => event.id));
+  const existingMessages = new Set(existing.map(textMessageKey).filter((key) => key !== undefined));
+  const incoming = sliceEvents.filter((event) => {
+    const key = textMessageKey(event);
+    return !existingIds.has(event.id) && (!key || !existingMessages.has(key));
+  });
+  if (incoming.length === 0) return existing;
+  const sequenced: TranscriptEvent[] = [];
+  const liveTail: TranscriptEvent[] = [];
+  for (const event of existing) {
+    if (event.seq !== undefined) sequenced.push(event);
+    else liveTail.push(event);
+  }
+  for (const event of incoming) {
+    if (event.seq !== undefined) sequenced.push(event);
+    else liveTail.push(event);
+  }
+  sequenced.sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0));
+  return liveTail.length > 0 ? [...sequenced, ...liveTail] : sequenced;
+}
+
 export function reconcilePrependedTranscript(
   existing: TranscriptEvent[],
   olderPage: TranscriptEvent[],

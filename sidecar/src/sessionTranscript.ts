@@ -156,20 +156,219 @@ function coalesceMessages(events: TranscriptEvent[]): TranscriptEvent[] {
   return messages.map(messageSnapshot);
 }
 
-// Byte offset of every line start in the file, bounded to `size` so bytes
-// appended after the stat are ignored (the reader cache re-keys on stat).
-// The scan is O(file size) and re-runs on every append, so its reads are
-// chunked through the threadpool: a synchronous scan of a tens-of-MB session
-// stalled the sidecar event loop for tens of milliseconds on every cold
-// history load. Each awaited chunk leaves the loop free between slices; the
-// newline indexing that stays on this thread is memchr-speed per chunk.
-async function scanLineStarts(path: string, size: number): Promise<number[]> {
-  if (size <= 0) return [];
+const MARKER_ROLE_USER = Buffer.from('"role":"user"');
+const MARKER_ROLE_USER_SP = Buffer.from('"role": "user"');
+const MARKER_TOOL_RESULT = Buffer.from('"type":"tool_result"');
+const MARKER_TOOL_RESULT_SP = Buffer.from('"type": "tool_result"');
+const MARKER_ROLE_ASSISTANT = Buffer.from('"role":"assistant"');
+const MARKER_ROLE_ASSISTANT_SP = Buffer.from('"role": "assistant"');
+const MARKER_TYPE_TEXT = Buffer.from('"type":"text"');
+const MARKER_TYPE_TEXT_SP = Buffer.from('"type": "text"');
+// Longest marker above is 21 bytes; 24 bytes of tail overlap catches any
+// marker split across a 4 MB chunk boundary without scanning whole lines twice.
+const CHUNK_MARKER_OVERLAP_BYTES = 24;
+const OUTLINE_PREVIEW_MAX_CHARS = 160;
+const OUTLINE_ESTIMATE_SCAN_CHARS = 8_000;
+
+interface LineScanResult {
+  lineStarts: number[];
+  userCandidateLines: number[];
+  assistantTextCandidateLines: number[];
+}
+
+interface SegmentTurnSpan {
+  promptEventId: string;
+  label: string;
+  reply?: string;
+  startLine: number;
+  endLine: number;
+  startSeq: number;
+  endSeq: number;
+  estimatedHeightPx: number;
+  promptLines: number;
+  replyLines: number;
+  hasWorkFold: boolean;
+}
+
+export interface SegmentTurnOutline {
+  leadingEndLine: number;
+  turns: SegmentTurnSpan[];
+}
+
+interface LineMarkerFlags {
+  user: boolean;
+  toolResult: boolean;
+  assistant: boolean;
+  text: boolean;
+}
+
+function scanSliceMarkers(slice: Buffer, flags: LineMarkerFlags): void {
+  if (!flags.user && (slice.includes(MARKER_ROLE_USER) || slice.includes(MARKER_ROLE_USER_SP))) {
+    flags.user = true;
+  }
+  if (
+    !flags.toolResult &&
+    (slice.includes(MARKER_TOOL_RESULT) || slice.includes(MARKER_TOOL_RESULT_SP))
+  ) {
+    flags.toolResult = true;
+  }
+  if (
+    !flags.assistant &&
+    (slice.includes(MARKER_ROLE_ASSISTANT) || slice.includes(MARKER_ROLE_ASSISTANT_SP))
+  ) {
+    flags.assistant = true;
+  }
+  if (!flags.text && (slice.includes(MARKER_TYPE_TEXT) || slice.includes(MARKER_TYPE_TEXT_SP))) {
+    flags.text = true;
+  }
+}
+
+function estimateOutlineWrappedLines(text: string, charsPerLine: number): number {
+  const scanLen = Math.min(text.length, OUTLINE_ESTIMATE_SCAN_CHARS);
+  let lines = 1;
+  let col = 0;
+  for (let i = 0; i < scanLen; i += 1) {
+    if (text.charCodeAt(i) === 10 || ++col >= charsPerLine) {
+      lines += 1;
+      col = 0;
+    }
+  }
+  return text.length > scanLen ? lines + Math.ceil((text.length - scanLen) / charsPerLine) : lines;
+}
+
+function isOutlineThreadReport(text: string): boolean {
+  const trimmed = text.trimStart();
+  return (
+    trimmed.startsWith('Another DROIDEX chat ') || trimmed.startsWith('From DROIDEX, not the user:')
+  );
+}
+
+// Estimate rendered markdown reply lines and vertical height from structural
+// features (paragraph breaks, headings, code fences, list items, tables) so
+// unloaded turn skeletons match real hydrated turns without full AST parsing.
+function estimateOutlineMarkdownReply(text: string): { lines: number; heightPx: number } {
+  const scanText =
+    text.length > OUTLINE_ESTIMATE_SCAN_CHARS ? text.slice(0, OUTLINE_ESTIMATE_SCAN_CHARS) : text;
+  const rawLines = scanText.split('\n');
+  let inFence = false;
+  let visualLines = 0;
+  let heightPx = 20;
+  let previousBlank = false;
+
+  for (const raw of rawLines) {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('```')) {
+      inFence = !inFence;
+      heightPx += inFence ? 28 : 12;
+      previousBlank = false;
+      continue;
+    }
+    if (inFence) {
+      const wrapped = Math.max(1, Math.ceil(raw.length / 74));
+      visualLines += wrapped;
+      heightPx += wrapped * 20;
+      previousBlank = false;
+      continue;
+    }
+    if (trimmed.length === 0) {
+      if (!previousBlank && visualLines > 0) heightPx += 12;
+      previousBlank = true;
+      continue;
+    }
+    previousBlank = false;
+    if (/^#{1,4}\s/.test(trimmed)) {
+      const wrapped = Math.max(1, Math.ceil(trimmed.length / 56));
+      visualLines += wrapped;
+      heightPx += wrapped * 26 + 12;
+    } else if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+      if (!/^\|[\s:|-]+\|$/.test(trimmed)) {
+        visualLines += 1;
+        heightPx += 30;
+      }
+    } else if (/^(?:[-*+]|\d+\.)\s/.test(trimmed)) {
+      const wrapped = Math.max(1, Math.ceil(trimmed.length / 72));
+      visualLines += wrapped;
+      heightPx += wrapped * 22 + 4;
+    } else {
+      const wrapped = Math.max(1, Math.ceil(trimmed.length / 76));
+      visualLines += wrapped;
+      heightPx += wrapped * 22;
+    }
+  }
+
+  if (text.length > OUTLINE_ESTIMATE_SCAN_CHARS) {
+    const extraLines = Math.ceil((text.length - OUTLINE_ESTIMATE_SCAN_CHARS) / 76);
+    visualLines += extraLines;
+    heightPx += extraLines * 22;
+  }
+
+  return {
+    lines: Math.max(1, Math.min(24, visualLines)),
+    heightPx: Math.max(44, Math.min(2_200, Math.round(heightPx))),
+  };
+}
+
+function formatOutlinePromptLabel(text?: string, skills?: readonly string[]): string {
+  const collapsed = (text ?? '').replace(/\s+/g, ' ').trim();
+  const base = collapsed || (skills && skills.length > 0 ? skills.join(', ') : 'Message');
+  return base.length > OUTLINE_PREVIEW_MAX_CHARS
+    ? `${base.slice(0, OUTLINE_PREVIEW_MAX_CHARS).trimEnd()}…`
+    : base;
+}
+
+function formatOutlineReplySnippet(text: string): string | undefined {
+  const snippet = text.replace(/[`*#]/g, '').replace(/\s+/g, ' ').trim();
+  if (!snippet) return undefined;
+  return snippet.length > OUTLINE_PREVIEW_MAX_CHARS
+    ? `${snippet.slice(0, OUTLINE_PREVIEW_MAX_CHARS).trimEnd()}…`
+    : snippet;
+}
+
+function firstIndexAfter(sorted: readonly number[], value: number): number {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = low + ((high - low) >> 1);
+    if (sorted[mid] <= value) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+// Byte offset of every line start in the file plus lightweight byte-pattern
+// candidate indices for user prompts and assistant text replies, bounded to
+// `size` so bytes appended after the stat are ignored (the reader cache
+// re-keys on stat). Chunked through the threadpool so large sessions never
+// stall the sidecar event loop.
+async function scanLineStarts(path: string, size: number): Promise<LineScanResult> {
+  if (size <= 0) {
+    return { lineStarts: [], userCandidateLines: [], assistantTextCandidateLines: [] };
+  }
   const starts = [0];
+  const userCandidateLines: number[] = [];
+  const assistantTextCandidateLines: number[] = [];
   const handle = await open(path, 'r');
   try {
     const buffer = Buffer.alloc(Math.min(size, LINE_SCAN_CHUNK_BYTES));
     let position = 0;
+    let currentLine = 0;
+    const flags: LineMarkerFlags = {
+      user: false,
+      toolResult: false,
+      assistant: false,
+      text: false,
+    };
+    let carry = Buffer.alloc(0);
+    const finishLine = () => {
+      if (flags.user && !flags.toolResult) userCandidateLines.push(currentLine);
+      else if (flags.assistant && flags.text) assistantTextCandidateLines.push(currentLine);
+      flags.user = false;
+      flags.toolResult = false;
+      flags.assistant = false;
+      flags.text = false;
+      carry = Buffer.alloc(0);
+      currentLine += 1;
+    };
     while (position < size) {
       const { bytesRead } = await handle.read(
         buffer,
@@ -179,18 +378,44 @@ async function scanLineStarts(path: string, size: number): Promise<number[]> {
       );
       if (bytesRead <= 0) break;
       const chunk = buffer.subarray(0, bytesRead);
+      let segStart = 0;
       let newline = chunk.indexOf(10 /* \n */);
       while (newline !== -1) {
+        const lineSlice = chunk.subarray(segStart, newline);
+        if (carry.length > 0) {
+          const bridge = Buffer.concat([
+            carry,
+            lineSlice.subarray(0, Math.min(lineSlice.length, CHUNK_MARKER_OVERLAP_BYTES)),
+          ]);
+          scanSliceMarkers(bridge, flags);
+        }
+        scanSliceMarkers(lineSlice, flags);
+        finishLine();
         const next = position + newline + 1;
         if (next < size) starts.push(next);
-        newline = chunk.indexOf(10, newline + 1);
+        segStart = newline + 1;
+        newline = chunk.indexOf(10, segStart);
+      }
+      if (segStart < bytesRead) {
+        const tailSlice = chunk.subarray(segStart, bytesRead);
+        if (carry.length > 0) {
+          const bridge = Buffer.concat([
+            carry,
+            tailSlice.subarray(0, Math.min(tailSlice.length, CHUNK_MARKER_OVERLAP_BYTES)),
+          ]);
+          scanSliceMarkers(bridge, flags);
+        }
+        scanSliceMarkers(tailSlice, flags);
+        const keep = Math.min(tailSlice.length, CHUNK_MARKER_OVERLAP_BYTES);
+        carry = Buffer.from(tailSlice.subarray(tailSlice.length - keep));
       }
       position += bytesRead;
     }
+    if (currentLine < starts.length) finishLine();
   } finally {
     await handle.close();
   }
-  return starts;
+  return { lineStarts: starts, userCandidateLines, assistantTextCandidateLines };
 }
 
 // One chain segment's transcript, parsed lazily from the tail. Opening scans
@@ -206,8 +431,11 @@ export class SessionTranscriptReader {
   readonly canvasBindingsRevision: string;
   private readonly notices: TranscriptEvent[];
   private readonly lineStarts: number[];
+  private readonly userCandidateLines: number[];
+  private readonly assistantTextCandidateLines: number[];
   private readonly parsedLines = new Map<number, ParsedLine>();
   private readonly canvasBindings: CanvasToolBinding[];
+  private cachedTurnOutline: SegmentTurnOutline | null = null;
 
   static async open(
     appSessionId: string,
@@ -217,11 +445,11 @@ export class SessionTranscriptReader {
     fullText = false,
   ): Promise<SessionTranscriptReader> {
     const stat = statSync(path);
-    const lineStarts = await scanLineStarts(path, stat.size);
+    const scanned = await scanLineStarts(path, stat.size);
     return new SessionTranscriptReader(appSessionId, providerSessionId, path, role, fullText, {
       mtimeMs: stat.mtimeMs,
       sizeBytes: stat.size,
-      lineStarts,
+      ...scanned,
     });
   }
 
@@ -231,17 +459,219 @@ export class SessionTranscriptReader {
     private readonly path: string,
     private readonly role: SessionRole,
     private readonly fullText: boolean,
-    scan: { mtimeMs: number; sizeBytes: number; lineStarts: number[] },
+    scan: {
+      mtimeMs: number;
+      sizeBytes: number;
+      lineStarts: number[];
+      userCandidateLines: number[];
+      assistantTextCandidateLines: number[];
+    },
   ) {
     this.mtimeMs = scan.mtimeMs;
     this.sizeBytes = scan.sizeBytes;
     this.lineStarts = scan.lineStarts;
+    this.userCandidateLines = scan.userCandidateLines;
+    this.assistantTextCandidateLines = scan.assistantTextCandidateLines;
     this.noticesRevision = sessionNoticesRevision(providerSessionId);
     this.canvasBindingsRevision = canvasToolBindingsRevision(appSessionId);
     this.canvasBindings = readCanvasToolBindings(appSessionId);
     this.notices = this.noticesRevision
       ? readSessionNotices(appSessionId, providerSessionId, role)
       : [];
+  }
+
+  get lineCount(): number {
+    return this.lineStarts.length;
+  }
+
+  // Build and memoize the lightweight turn outline for this segment by parsing
+  // only candidate user-prompt lines and the first assistant text line after
+  // each prompt. Returned spans carry segment-local positions shifted by seqBase.
+  turnOutline(seqBase: number): SegmentTurnOutline {
+    this.cachedTurnOutline ??= this.buildTurnOutline();
+    if (seqBase === 0) return this.cachedTurnOutline;
+    return {
+      leadingEndLine: this.cachedTurnOutline.leadingEndLine,
+      turns: this.cachedTurnOutline.turns.map((turn) => ({
+        ...turn,
+        startSeq: seqBase + turn.startSeq,
+        endSeq: seqBase + turn.endSeq,
+      })),
+    };
+  }
+
+  private buildTurnOutline(): SegmentTurnOutline {
+    const totalLines = this.lineStarts.length;
+    if (totalLines === 0 || this.userCandidateLines.length === 0) {
+      return { leadingEndLine: totalLines - 1, turns: [] };
+    }
+    const file: LazyFile = { fd: null };
+    const prompts: { line: number; event: TranscriptEvent }[] = [];
+    try {
+      for (const lineIndex of this.userCandidateLines) {
+        const { events } = this.parseLine(file, lineIndex);
+        for (const ev of events) {
+          if (ev.kind === 'text' && ev.author === 'user') {
+            prompts.push({ line: lineIndex, event: ev });
+          }
+        }
+      }
+      if (prompts.length === 0) {
+        return { leadingEndLine: totalLines - 1, turns: [] };
+      }
+      const turns: SegmentTurnSpan[] = [];
+      for (let i = 0; i < prompts.length; i += 1) {
+        const current = prompts[i];
+        const next = prompts.at(i + 1);
+        const startLine = current.line;
+        const endLine =
+          next === undefined ? totalLines - 1 : next.line === startLine ? startLine : next.line - 1;
+        const startSeq = current.event.seq ?? (startLine + 1) * LINE_EVENT_STRIDE;
+        const endSeq =
+          next?.line === startLine
+            ? Math.max(startSeq, (next.event.seq ?? startSeq + 1) - 1)
+            : (endLine + 2) * LINE_EVENT_STRIDE - 1;
+
+        let finalReplyText: string | undefined;
+        // Historical turns fold intermediate tool work behind one collapsed row,
+        // leaving the final assistant text message visible underneath. Scanning
+        // backward from the last assistant-text candidate in this turn matches
+        // both the visible reply snippet and its rendered height.
+        let replyCursor = firstIndexAfter(this.assistantTextCandidateLines, endLine) - 1;
+        let checkedReplies = 0;
+        while (
+          replyCursor >= 0 &&
+          this.assistantTextCandidateLines[replyCursor] > startLine &&
+          checkedReplies < 3
+        ) {
+          const replyLine = this.assistantTextCandidateLines[replyCursor];
+          const { events } = this.parseLine(file, replyLine);
+          for (let evIdx = events.length - 1; evIdx >= 0; evIdx -= 1) {
+            const ev = events[evIdx];
+            if (ev.kind === 'text' && ev.author !== 'user' && ev.text?.trim()) {
+              finalReplyText = ev.text;
+              break;
+            }
+          }
+          if (finalReplyText !== undefined) break;
+          replyCursor -= 1;
+          checkedReplies += 1;
+        }
+
+        const promptText = current.event.text ?? '';
+        const threadReport = isOutlineThreadReport(promptText);
+        const rawPromptLines = threadReport ? 2 : estimateOutlineWrappedLines(promptText, 64);
+        const promptLines = Math.max(1, Math.min(4, rawPromptLines));
+        const turnLineSpan = Math.max(0, endLine - startLine);
+        const hasWorkFold = turnLineSpan > 2 || (turnLineSpan >= 1 && finalReplyText === undefined);
+        const replyEstimate = finalReplyText
+          ? estimateOutlineMarkdownReply(finalReplyText)
+          : { lines: 0, heightPx: 0 };
+        const replyLines = replyEstimate.lines;
+        const promptHeight = threadReport
+          ? 108
+          : Math.max(58, Math.min(260, 36 + rawPromptLines * 22));
+        // Each folded "Worked for ..." row renders at ~35px plus the 16px list gap.
+        const workHeight = hasWorkFold ? 51 : 0;
+        const replyHeight = replyEstimate.heightPx > 0 ? 16 + replyEstimate.heightPx : 0;
+        const estimatedHeightPx = Math.max(
+          58,
+          Math.min(2_600, promptHeight + workHeight + replyHeight),
+        );
+
+        const reply = finalReplyText ? formatOutlineReplySnippet(finalReplyText) : undefined;
+        turns.push({
+          promptEventId: current.event.id,
+          label: formatOutlinePromptLabel(promptText, current.event.skills),
+          ...(reply !== undefined ? { reply } : {}),
+          startLine,
+          endLine,
+          startSeq,
+          endSeq,
+          estimatedHeightPx,
+          promptLines,
+          replyLines,
+          hasWorkFold,
+        });
+      }
+      return {
+        leadingEndLine: prompts[0].line - 1,
+        turns,
+      };
+    } finally {
+      if (file.fd !== null) closeSync(file.fd);
+    }
+  }
+
+  // Read and project ONLY lines [startLine..endLine] inclusive, expanding
+  // backward strictly for anchored multi-line native messages. Used for
+  // random-access turn slice hydration without reading unrelated history.
+  windowLineRange(startLine: number, endLine: number, seqBase: number): TranscriptEvent[] {
+    if (this.lineStarts.length === 0 && this.notices.length === 0) return [];
+    const clampedStart = Math.max(0, Math.min(this.lineStarts.length - 1, startLine));
+    const clampedEnd = Math.max(clampedStart, Math.min(this.lineStarts.length - 1, endLine));
+    const file: LazyFile = { fd: null };
+    try {
+      let effectiveStart = clampedStart;
+      const anchoredMessageIds = new Set<string>();
+      const endByte =
+        clampedEnd + 1 < this.lineStarts.length ? this.lineStarts[clampedEnd + 1] : this.sizeBytes;
+      for (let line = clampedStart; line <= clampedEnd; line += 1) {
+        const parsed = this.parseLine(file, line);
+        for (const ev of parsed.events) {
+          if (!ev.textUpdate) continue;
+          const anchor = parsed.anchors.get(`${ev.kind}:${ev.textUpdate.messageId}`);
+          if (anchor !== undefined && anchor < effectiveStart) {
+            if (endByte - this.lineStarts[anchor] <= MAX_SESSION_BYTES) {
+              effectiveStart = anchor;
+              anchoredMessageIds.add(ev.id);
+            }
+          }
+        }
+      }
+
+      const rawEvents: TranscriptEvent[] = [];
+      for (let line = effectiveStart; line <= clampedEnd; line += 1) {
+        const { events } = this.parseLine(file, line);
+        for (const candidate of events) {
+          if (line < clampedStart && !anchoredMessageIds.has(candidate.id)) continue;
+          rawEvents.push(this.projectEvent(file, line, candidate));
+        }
+      }
+
+      const coalesced = coalesceMessages(rawEvents);
+      if (this.notices.length > 0) {
+        const firstTs = clampedStart === 0 ? -Infinity : (coalesced[0]?.ts ?? -Infinity);
+        const lastTs =
+          clampedEnd >= this.lineStarts.length - 1 ? Infinity : (coalesced.at(-1)?.ts ?? Infinity);
+        for (let n = 0; n < this.notices.length; n += 1) {
+          const notice = this.notices[n];
+          if (notice.ts < firstTs || notice.ts > lastTs) continue;
+          let precedingSeq = 0;
+          for (const ev of coalesced) {
+            if (ev.ts <= notice.ts) precedingSeq = ev.seq ?? precedingSeq;
+            else break;
+          }
+          coalesced.push({
+            ...notice,
+            seq: precedingSeq + (n + 1) / (this.notices.length + 1),
+          });
+        }
+      }
+
+      coalesced.sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0));
+      return coalesced.map((e) => {
+        const seq = seqBase + (e.seq ?? 0);
+        if (!e.textUpdate) return { ...e, seq };
+        return {
+          ...e,
+          seq,
+          textUpdate: { messageId: e.textUpdate.messageId, kind: 'snapshot' },
+        };
+      });
+    } finally {
+      if (file.fd !== null) closeSync(file.fd);
+    }
   }
 
   // Serve up to `limit` events ending at `from` (or the segment tail),
