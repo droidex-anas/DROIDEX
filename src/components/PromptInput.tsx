@@ -1058,10 +1058,16 @@ export default function PromptInput({
   // follows, so it lands in the draft and the send button stays the only thing
   // that starts a turn. A skill picked after other words is words too: it stays
   // where it was written, so the agent reads which part of the prompt it is for.
+  // It goes in as inline code, which the draft and the sent message both draw as
+  // a name in the stronger weight.
   const runCatalogRow = (row: SkillInfo) => {
-    const afterWords = trigger !== null && input.slice(0, trigger.start).trim() !== '';
-    if (row.kind === 'command' || (row.kind === 'skill' && afterWords)) {
+    if (row.kind === 'command') {
       replaceTrigger(`/${row.name} `);
+      return;
+    }
+    const afterWords = trigger !== null && input.slice(0, trigger.start).trim() !== '';
+    if (row.kind === 'skill' && afterWords) {
+      replaceTrigger(`\`/${row.name}\` `);
       return;
     }
     setActiveSkills((prev) =>
