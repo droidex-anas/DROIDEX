@@ -16,6 +16,7 @@ export const meanings = {
   Ghost: 'An agent',
   Chat: 'A chat',
   ChatText: 'A written message: a prompt, a note or a comment',
+  ChatPlus: 'A quick chat with no workspace',
   SideChat: 'A side chat',
 
   // Knowledge

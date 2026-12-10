@@ -6,7 +6,7 @@ import { pickDirectory } from '../lib/desktop';
 import { dismissSidebarCard, loadSidebarCardSeen } from '../lib/sidebarCards';
 import { SIDEBAR_WELCOME_CARD_ID } from './SidebarWelcomeCard';
 import { BrandMark } from './BrandMark';
-import { Chat, Search, SquarePen } from '@droidex/icons';
+import { ChatPlus, Search, SquarePen } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { Row } from './ui/Row';
 import { Tooltip } from './ui/Tooltip';
@@ -390,7 +390,7 @@ export default function Sidebar({
             <Button
               variant="ghost"
               size="sm"
-              icon={Chat}
+              icon={ChatPlus}
               data-testid="new-workspaceless-chat"
               aria-label="New chat without a workspace"
               onClick={() => {

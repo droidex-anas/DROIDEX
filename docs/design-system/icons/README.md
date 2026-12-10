@@ -34,7 +34,7 @@ File icons are not coloured by language. A subagent's pixel creature is an avata
 
 ## Chats
 
-Every chat icon is the same bubble, the DROIDEX block with its tail drawn out of one corner: `Chat`, `ChatText` (a written message) and `SideChat`. Starting a chat is `SquarePen`, not a bubble with a plus.
+Every chat icon is the same bubble, the DROIDEX block with its tail drawn out of one corner: `Chat`, `ChatText` (a written message) and `SideChat`. Starting a chat is `SquarePen`. The one exception to the shape is `ChatPlus`, the round bubble with a plus: it is the quick chat with no workspace, beside New chat in the sidebar, and nothing else.
 
 ## Files and folders
 
@@ -58,7 +58,7 @@ Folders are `Folder` and `FolderOpen`, with filled twins. Both carry the soft to
 ## Not drawn
 
 - **No robot heads.** An agent is never a face with an antenna. The Agents and Subagents panes are named in words, with no icon, and a subagent's identity is its pixel creature.
-- **No marks inside a folder,** and no bubble with a plus.
+- **No marks inside a folder.**
 - **No paper plane.** Sending is the straight arrow the composer uses, `ArrowUp`.
 
 ## Adding an icon

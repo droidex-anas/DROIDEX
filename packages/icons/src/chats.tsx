@@ -35,6 +35,16 @@ export const ChatText = createIcon(
   </>,
 );
 
+// A quick chat that belongs to no workspace. Round, unlike the others, so it is
+// never read as "add to this chat".
+export const ChatPlus = createIcon(
+  'chat-plus',
+  <>
+    <path d="M12 3.5c-5 0-8.5 3.45-8.5 8.25 0 1.6.4 3.05 1.15 4.3l-.9 3.1c-.15.5.3.9.8.75l3.1-.85c1.3.65 2.75.95 4.35.95 5 0 8.5-3.45 8.5-8.25S17 3.5 12 3.5Z" />
+    <path d="M12 8.25v7m-3.5-3.5h7" />
+  </>,
+);
+
 // A second chat beside the first: the front bubble carries the soft tone, and
 // the back one stops where it begins.
 export const SideChat = createIcon(
