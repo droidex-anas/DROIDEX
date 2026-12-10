@@ -85,9 +85,9 @@ export interface BrowserTranscriptReference {
   id: string;
   label: string;
   kind: BrowserTranscriptReferenceKind;
-  url?: string;
-  selector?: string;
-  imageDataUrl?: string;
+  url?: string | undefined;
+  selector?: string | undefined;
+  imageDataUrl?: string | undefined;
 }
 
 export type PermissionKind =

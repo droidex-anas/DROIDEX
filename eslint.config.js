@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import noSleepInTests from './tools/eslint/no-sleep-in-tests.mjs';
 import noSelfNullish from './tools/eslint/no-self-nullish.mjs';
 import requireEslintDisableReason from './tools/eslint/require-eslint-disable-reason.mjs';
+import antiSlopPlugin from './tools/eslint/anti-slop.mjs';
 import designTokensRule, {
   EXEMPT_FILES as designTokenExemptFiles,
 } from './tools/eslint/design-tokens.mjs';
@@ -193,6 +194,29 @@ export default tseslint.config(
   {
     files: ['packages/icons/**/*.mjs'],
     languageOptions: { globals: globals.node },
+  },
+
+  {
+    files: ['packages/protocol/src/**/*.ts'],
+    ignores: TEST_FILES,
+    plugins: {
+      'anti-slop': antiSlopPlugin,
+    },
+    rules: {
+      complexity: ['error', 10],
+      'max-depth': ['error', 3],
+      'max-params': ['error', 4],
+      'no-nested-ternary': 'error',
+      'no-else-return': 'error',
+      '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
+      '@typescript-eslint/switch-exhaustiveness-check': [
+        'error',
+        { considerDefaultExhaustiveForUnions: false },
+      ],
+      'anti-slop/no-chained-type-assertions': 'error',
+      'anti-slop/no-conditional-empty-object-spread': 'error',
+      'anti-slop/no-silent-empty-catch': 'error',
+    },
   },
 
   {

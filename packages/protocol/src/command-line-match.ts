@@ -5,9 +5,9 @@ export function commandLineContains(commandLine: string, needle: string): boolea
   while (from <= commandLine.length) {
     const at = commandLine.indexOf(needle, from);
     if (at < 0) return false;
-    const before = at === 0 || /\s/.test(commandLine[at - 1]);
+    const before = at === 0 || /\s/.test(commandLine.charAt(at - 1));
     const afterIndex = at + needle.length;
-    const after = afterIndex === commandLine.length || /\s/.test(commandLine[afterIndex]);
+    const after = afterIndex === commandLine.length || /\s/.test(commandLine.charAt(afterIndex));
     if (before && after) return true;
     from = at + 1;
   }

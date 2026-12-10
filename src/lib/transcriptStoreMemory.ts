@@ -317,7 +317,9 @@ function releaseAggregateChildTranscriptWindows<S extends TranscriptMemoryState>
   };
 
   let events = transcript;
-  let childHistory: Record<string, ChildHistoryState> = state.childHistory[appSessionId] ?? {};
+  const childHistory: Record<string, ChildHistoryState> = {
+    ...(state.childHistory[appSessionId] ?? {}),
+  };
   let released = false;
   for (const childSessionId of childSessionIds) {
     const window = releaseChildTranscriptWindow(events, childSessionId, sourcePolicy);
@@ -326,16 +328,13 @@ function releaseAggregateChildTranscriptWindows<S extends TranscriptMemoryState>
     events = window.events;
     const previousHistory = childHistory[childSessionId];
     const loadedCount = events.filter((event) => event.sourceSessionId === childSessionId).length;
-    childHistory = {
-      ...childHistory,
-      [childSessionId]: {
-        status: 'paged',
-        loadedCount,
-        hasMore: true,
-        isLoaded: false,
-        isLoadingOlder: false,
-        isViewportPinned: previousHistory?.isViewportPinned ?? true,
-      },
+    childHistory[childSessionId] = {
+      status: 'paged',
+      loadedCount,
+      hasMore: true,
+      isLoaded: false,
+      isLoadingOlder: false,
+      isViewportPinned: previousHistory?.isViewportPinned ?? true,
     };
   }
   if (!released) return state;

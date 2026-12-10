@@ -103,7 +103,7 @@ async function worktrees(dir, { live = false } = {}) {
   const read = async () => {
     try {
       const out = await run(root, ['worktree', 'list', '--porcelain', '-z']);
-      return annotateTemporaryWorktrees(parseWorktrees(out, root, '\0'));
+      return await annotateTemporaryWorktrees(parseWorktrees(out, root, '\0'));
     } catch (error) {
       if (error.code !== 129) return [];
       // Git < 2.36 lacks NUL-framed worktree listings; drop this fallback once DROIDEX requires Git 2.36+.
