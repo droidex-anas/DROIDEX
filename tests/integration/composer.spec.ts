@@ -73,6 +73,36 @@ test('the slash menu keeps /visualize out of the draft text', async ({ page }) =
   await expect(composer).toHaveText('');
 });
 
+test('the slash menu stays visible and clickable in a short bottom split', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 600 });
+  await page.addInitScript(() => {
+    localStorage.setItem('droid-theme', JSON.stringify({ uiFontSize: 18 }));
+  });
+  await startComposerTurn(page);
+
+  const mod = await page.evaluate(() =>
+    navigator.userAgent.includes('Mac OS X') ? 'Meta' : 'Control',
+  );
+  await page.keyboard.press(`${mod}+Shift+D`);
+  const composers = composerOf(page);
+  await expect(composers).toHaveCount(2);
+
+  const bottomComposer = composers.last();
+  await bottomComposer.click();
+  await bottomComposer.fill('/visual');
+
+  const item = page.getByText('visualize', { exact: true });
+  await expect(item).toBeVisible();
+  const box = (await item.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(600);
+  expect(box.height).toBeGreaterThanOrEqual(20);
+
+  await item.click();
+  await expect(page.getByRole('button', { name: 'Remove Visualize' })).toBeVisible();
+  await expect(bottomComposer).toHaveText('');
+});
+
 // A selection wider than half the line would leave no room to type, so it stops
 // indenting and takes a row of its own instead of pushing the draft off-screen.
 test('a selection too wide for the first line moves above it', async ({ page }) => {

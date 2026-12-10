@@ -57,7 +57,7 @@ export function DesignPickPrompt({
   const viewport = useStage(stage, (live) => live);
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  // In layout pixels, as the placement is: the UI zoom scales a bounding rect.
+  // In layout pixels, matching the prompt's board-relative placement.
   const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
     const element = box.current;

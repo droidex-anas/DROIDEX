@@ -788,7 +788,7 @@ export default function App() {
     <LinkActionsProvider>
       <div
         id="app-root"
-        className="h-screen w-screen flex flex-col bg-bg text-primary overflow-hidden relative"
+        className="h-full w-full flex flex-col bg-bg text-primary overflow-hidden relative"
       >
         <div ref={bannerStackRef} className="shrink-0">
           {showBanner && (

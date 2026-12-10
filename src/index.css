@@ -129,8 +129,41 @@
     --on-presence: #111111;
     --ui-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
     --ui-font-size: 14px;
-    --ui-zoom: 1;
     --code-font-size: 12px;
+    --font-size-hero: 48px;
+    --line-height-hero: 52px;
+    --font-size-wordmark: 32px;
+    --line-height-wordmark: 32px;
+    --font-size-headline: 30px;
+    --line-height-headline: 36px;
+    --font-size-display: 24px;
+    --line-height-display: 30px;
+    --font-size-title: 22px;
+    --line-height-title: 28px;
+    --font-size-heading: 18px;
+    --line-height-heading: 22px;
+    --font-size-subheading: 16px;
+    --line-height-subheading: 20px;
+    --font-size-prose: 14px;
+    --line-height-prose: 22px;
+    --font-size-body-lg: 14px;
+    --line-height-body-lg: 20px;
+    --font-size-body: 13px;
+    --line-height-body: 18px;
+    --font-size-label: 12px;
+    --line-height-label: 16px;
+    --font-size-caption: 11px;
+    --line-height-caption: 16px;
+    --font-size-overline: 10px;
+    --line-height-overline: 12px;
+    --font-size-code-sm: 11px;
+    --line-height-code-sm: 16px;
+    --size-control-sm: 28px;
+    --size-control-md: 32px;
+    --size-control-lg: 36px;
+    --size-icon-sm: 14px;
+    --size-icon-md: 16px;
+    --size-icon-lg: 20px;
     /* Theme-independent tokens. Brand colours belong to the mark, the app icon
        and marketing surfaces, never to app chrome or state. */
     --shadow-focus-update: 0 0 0 1.5px color-mix(in srgb, var(--update) 60%, transparent);
@@ -161,10 +194,6 @@
     font-size: var(--ui-font-size);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-  }
-
-  #root {
-    zoom: var(--ui-zoom);
   }
 
   /* When the frosted sidebar is enabled, make the window/body transparent so
@@ -1156,15 +1185,13 @@
     transition: opacity 90ms ease-in;
   }
 
-  /* A floating layer's content box (ui/Popover, ui/Tooltip). It portals to
-     <body>, outside #root's zoom, so it applies the UI zoom itself, and its
-     max height converts the room usePopoverPosition measured in screen
-     pixels into its own zoomed units. A layer can reach over the title bar,
-     so it punches a no-drag hole there to keep its controls pressable. Its
-     fields take the fill tuned for the raised layer (deriveThemeTokens). */
+  /* A floating layer's content box (ui/Popover, ui/Tooltip). A layer can reach
+     over the title bar, so it punches a no-drag hole there to keep its controls
+     pressable. Its fields take the fill tuned for the raised layer
+     (deriveThemeTokens). */
   .floating-layer {
-    zoom: var(--ui-zoom);
-    max-height: calc(var(--available-height, 100vh) / var(--ui-zoom));
+    max-width: calc(100vw - 16px);
+    max-height: var(--available-height, 100vh);
     -webkit-app-region: no-drag;
     --field: var(--field-raised);
   }
@@ -1489,11 +1516,11 @@
   /* A folded unchanged run is one quiet row. It is prose chrome inside the
      mono diff, so it uses the UI face and the caption scale. */
   .review-diff-fold {
-    min-height: 28px;
+    min-height: var(--size-control-sm);
     padding: 3px 8px 3px 88px;
     background: color-mix(in srgb, var(--surface) 78%, transparent);
-    font-size: 11px;
-    line-height: 16px;
+    font-size: var(--font-size-caption);
+    line-height: var(--line-height-caption);
     transition:
       background-color 120ms ease,
       color 120ms ease;

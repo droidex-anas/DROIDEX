@@ -376,10 +376,140 @@ function uiFontStack(id: string): string {
   return UI_FONTS.find((f) => f.id === id)?.stack ?? SYSTEM_FONT_STACK;
 }
 
+export const UI_FONT_SIZE_BASE_PX = 14;
+export const UI_FONT_SIZE_MIN_PX = 12;
+export const UI_FONT_SIZE_MAX_PX = 18;
+export const CODE_FONT_SIZE_BASE_PX = 12;
+export const CODE_FONT_SIZE_MIN_PX = 10;
+export const CODE_FONT_SIZE_MAX_PX = 16;
+export const TERMINAL_FONT_SIZE_BASE_PX = 12;
+
+export function terminalFontSize(uiFontSize: number): number {
+  return Math.max(
+    10,
+    Math.round(
+      TERMINAL_FONT_SIZE_BASE_PX * (normalizeUiFontSize(uiFontSize) / UI_FONT_SIZE_BASE_PX),
+    ),
+  );
+}
+
+function normalizeFontSize(value: unknown, base: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return base;
+  }
+  return Math.min(max, Math.max(min, value));
+}
+
+export function normalizeUiFontSize(value: unknown): number {
+  return normalizeFontSize(value, UI_FONT_SIZE_BASE_PX, UI_FONT_SIZE_MIN_PX, UI_FONT_SIZE_MAX_PX);
+}
+
+export function normalizeCodeFontSize(value: unknown): number {
+  return normalizeFontSize(
+    value,
+    CODE_FONT_SIZE_BASE_PX,
+    CODE_FONT_SIZE_MIN_PX,
+    CODE_FONT_SIZE_MAX_PX,
+  );
+}
+
+interface TypeScaleSpec {
+  size: number;
+  line: number;
+  minSize: number;
+  tight?: boolean;
+}
+
+// Baseline 14px design-system type scale (docs/design-system/tokens.json).
+const UI_TYPE_SCALE = {
+  hero: { size: 48, line: 52, minSize: 24 },
+  wordmark: { size: 32, line: 32, minSize: 20, tight: true },
+  headline: { size: 30, line: 36, minSize: 18 },
+  display: { size: 24, line: 30, minSize: 16 },
+  title: { size: 22, line: 28, minSize: 15 },
+  heading: { size: 18, line: 22, minSize: 14 },
+  subheading: { size: 16, line: 20, minSize: 13 },
+  prose: { size: 14, line: 22, minSize: 11 },
+  'body-lg': { size: 14, line: 20, minSize: 11 },
+  body: { size: 13, line: 18, minSize: 10 },
+  label: { size: 12, line: 16, minSize: 10 },
+  caption: { size: 11, line: 16, minSize: 10 },
+  overline: { size: 10, line: 12, minSize: 9 },
+} as const satisfies Record<string, TypeScaleSpec>;
+
+// Baseline 14px control and icon sizes (docs/design-system/tokens.json).
+// control-sm caps at 32px so titlebar icon buttons always center inside the
+// fixed 36px macOS window header row.
+const UI_SIZE_SCALE = {
+  'control-sm': { base: 28, min: 24, max: 32 },
+  'control-md': { base: 32, min: 28, max: 56 },
+  'control-lg': { base: 36, min: 32, max: 64 },
+  'icon-sm': { base: 14, min: 12, max: 22 },
+  'icon-md': { base: 16, min: 14, max: 24 },
+  'icon-lg': { base: 20, min: 16, max: 32 },
+} as const;
+
+function roundEven(value: number, min: number, max?: number): number {
+  const even = Math.round(value / 2) * 2;
+  const low = Math.max(min, even);
+  return max === undefined ? low : Math.min(max, low);
+}
+
+function minLineHeight(fontSize: number, tight?: boolean): number {
+  if (tight) return fontSize % 2 === 0 ? fontSize : fontSize + 1;
+  return fontSize % 2 === 0 ? fontSize + 2 : fontSize + 3;
+}
+
+/**
+ * Derive integer-snapped typography, line-height, icon, and control-size tokens
+ * for the active UI and code font sizes. Line heights, icons, and control
+ * heights snap to even integers for crisp pixel alignment at every scale.
+ */
+export function deriveUiScaleTokens(
+  uiFontSize: number,
+  codeFontSize: number = CODE_FONT_SIZE_BASE_PX,
+): Record<string, string> {
+  const uiScale = normalizeUiFontSize(uiFontSize) / UI_FONT_SIZE_BASE_PX;
+  const normalizedCode = normalizeCodeFontSize(codeFontSize);
+  const codeScale = normalizedCode / CODE_FONT_SIZE_BASE_PX;
+  const tokens: Record<string, string> = {};
+
+  for (const [name, spec] of Object.entries(UI_TYPE_SCALE)) {
+    const fontSize = Math.max(spec.minSize, Math.round(spec.size * uiScale));
+    const lineHeight = roundEven(
+      spec.line * uiScale,
+      minLineHeight(fontSize, 'tight' in spec && spec.tight),
+    );
+    tokens[`--font-size-${name}`] = `${String(fontSize)}px`;
+    tokens[`--line-height-${name}`] = `${String(lineHeight)}px`;
+  }
+
+  // code-sm tracks codeFontSize (11/16 at 12px) so gutter/hunk mono text stays
+  // proportional to code blocks rather than flipping order under UI scaling.
+  const codeSmSize = Math.max(
+    9,
+    Math.min(Math.floor(normalizedCode) - 1, Math.round(11 * codeScale)),
+  );
+  const codeSmLine = roundEven(16 * codeScale, minLineHeight(codeSmSize));
+  tokens['--font-size-code-sm'] = `${String(codeSmSize)}px`;
+  tokens['--line-height-code-sm'] = `${String(codeSmLine)}px`;
+
+  for (const [name, spec] of Object.entries(UI_SIZE_SCALE)) {
+    tokens[`--size-${name}`] = `${String(roundEven(spec.base * uiScale, spec.min, spec.max))}px`;
+  }
+
+  return tokens;
+}
+
 /* ── apply CSS variables to document ── */
 export function applyTheme(theme: ThemeSettings) {
   const root = document.documentElement;
   for (const [name, value] of Object.entries(deriveThemeTokens(theme))) {
+    root.style.setProperty(name, value);
+  }
+  for (const [name, value] of Object.entries(
+    deriveUiScaleTokens(theme.uiFontSize, theme.codeFontSize),
+  )) {
     root.style.setProperty(name, value);
   }
   // Drives Tailwind's `dark:` variant, for the few styles that differ by
@@ -390,9 +520,6 @@ export function applyTheme(theme: ThemeSettings) {
 
   root.style.setProperty('--ui-font-family', uiFontStack(theme.uiFont));
   root.style.setProperty('--ui-font-size', `${String(theme.uiFontSize)}px`);
-  // The UI is built with fixed px text sizes, so scale the whole app relative
-  // to the 14px baseline to make the size slider take visible effect.
-  root.style.setProperty('--ui-zoom', String(theme.uiFontSize / 14));
   root.style.setProperty('--code-font-size', `${String(theme.codeFontSize)}px`);
 
   // Apply contrast as a filter only below 100% so it never creates a stacking
