@@ -388,9 +388,11 @@ app.whenReady().then(async () => {
   void sidecarSupervisor.start().catch((error) => console.error(error));
   await openMainWindow();
   powerTier.start();
+  sidecarSupervisor.setPowerTier(powerTier.current());
   const metricsTimer = setInterval(() => performanceMetrics.collect(), 30_000);
   metricsTimer.unref?.();
   powerTier.onChange((tier) => {
+    sidecarSupervisor.setPowerTier(tier);
     if (isWindowUsable(getMainWindow()))
       getMainWindow().webContents.send('power-tier', { ...powerTier.snapshot(), tier });
   });

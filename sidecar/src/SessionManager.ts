@@ -658,6 +658,11 @@ export class SessionManager {
     });
     this.agentProcesses = createAgentProcessMonitor({
       ...options.dependencies?.agentProcessHost,
+      hasActiveTurns: () =>
+        this.registry
+          .liveSessionsSnapshot()
+          .some((live) => live.turn.streaming || live.summary.streaming === true) ||
+        this.childSessions.counts().working > 0,
       onSnapshotChanged: () => {
         this.adoption.persistLiveSet();
       },
@@ -696,6 +701,7 @@ export class SessionManager {
       onSummaryUpdated: (summary) => {
         this.emit({ type: 'session.updated', session: summary });
         this.adoption.observeSummary(summary);
+        if (summary.streaming) this.agentProcesses.noteActivity();
         this.runtimeRetirement.arm();
       },
       onLiveProviderReplaced: (providerSessionId) => {
@@ -836,6 +842,7 @@ export class SessionManager {
       emit: (event) => {
         this.emit(event);
         if (event.type !== 'session.child') return;
+        if (event.child.status === 'running') this.agentProcesses.noteActivity();
         this.adoption.persistLiveSet();
         this.runtimeRetirement.arm();
       },
@@ -1051,6 +1058,7 @@ export class SessionManager {
     this.runtimeRetirement = new SessionRuntimeRetirement({
       liveSessions: () => this.registry.liveSessionsSnapshot(),
       onScreenAppSessionIds: () => this.context.onScreenSessions(),
+      isWindowHidden: () => this.context.backgroundTier() !== 'interactive',
       hasUnsettledChildren: (id) => this.childSessions.hasUnsettledChildren(id),
       hasOpenBrowser: (id) => this.browsers.hasSession(id),
       hasPendingSettings: (id) =>
@@ -1058,7 +1066,7 @@ export class SessionManager {
       hasAgentProcesses: (id) => this.agentProcesses.hasProcesses(id),
       hasOwnedProcesses: (id) => this.agentProcesses.hasOwnedProcesses(id).catch(() => true),
       hasLiveVoice: (id) => this.sessionVoice.isLive(id),
-      retire: (id) => this.lifecycle.close(id, 'preserve-pending'),
+      retire: (id) => this.lifecycle.close(id, 'preserve-pending', { abortIfOwnedProcesses: true }),
       emitError: (appSessionId, message) => {
         this.emitError({ appSessionId, message });
       },
@@ -1067,6 +1075,7 @@ export class SessionManager {
     });
     this.runtimeWarmUp = new SessionRuntimeWarmUp({
       ready: () => this.sessionFiles.whenBootReconciled(),
+      waitForPendingClose: (id) => this.lifecycle.waitForPendingClose(id),
       isResumable: (id) => this.registry.getCanonicalSummary(id) !== undefined,
       isLive: (id) => this.registry.getLive(id) !== undefined,
       resume: (id) => this.lifecycle.resume(id),
@@ -1141,6 +1150,7 @@ export class SessionManager {
         this.sessionPrompt(appSessionId, text, responseFormat),
       sendPrompt: (appSessionId, prompt, mentions, canvasContext) =>
         this.lifecycle.send(appSessionId, prompt, mentions, undefined, canvasContext),
+      waitForPendingClose: (appSessionId) => this.lifecycle.waitForPendingClose(appSessionId),
       requestBrowser:
         options.requestBrowser ??
         (() =>
@@ -1577,11 +1587,12 @@ export class SessionManager {
       case 'app.backgroundWork': {
         const previouslyFocused = this.context.focusedSession();
         const previouslyOnScreen = this.context.onScreenSessions();
+        const previouslyInteractive = this.context.backgroundTier() === 'interactive';
         this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
         this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
-        // Only a change of chat is a new selection; the tier moves on its own
-        // whenever the window is hidden or the machine goes on battery.
-        if (cmd.focusedAppSessionId !== previouslyFocused) {
+        if (cmd.tier !== 'interactive') {
+          this.runtimeWarmUp.selected(null);
+        } else if (cmd.focusedAppSessionId !== previouslyFocused || !previouslyInteractive) {
           this.runtimeWarmUp.selected(cmd.focusedAppSessionId);
         }
         return;

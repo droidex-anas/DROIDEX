@@ -3,7 +3,7 @@
 // stock steps, each previewed as a list rests on it and applied as it is
 // picked, then the fields the panel adds.
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { BLUR_STEPS } from './elementPanelChoices';
 import { Labelled, Section } from './ElementPanelRows';
 import { blurOf, isOpaque } from './panelValues';
@@ -32,20 +32,18 @@ export function ElementEffects({
   onHover,
   children,
 }: ElementEffectsProps) {
+  const filterOptions = useMemo(
+    () => [...(tokenOptions('filter') ?? []), ...BLUR_STEPS],
+    [tokenOptions],
+  );
+  const backdropOptions = useMemo(
+    () => [...(tokenOptions('backdropFilter') ?? []), ...BLUR_STEPS],
+    [tokenOptions],
+  );
   const backdrop = blurOf(value('backdropFilter'));
   // A previewed fill token is named, not a colour; its option holds the colour.
   const fill = value('backgroundColor');
   const fillColour = tokenOptions('backgroundColor')?.find((option) => option.value === fill)?.hint;
-  const blurPicker = (property: string, label: string, current: string) => (
-    <ValuePickerField
-      label={label}
-      options={[...(tokenOptions(property) ?? []), ...BLUR_STEPS]}
-      value={current}
-      disabled={disabled}
-      onPick={onPick(property)}
-      onActive={onHover(property)}
-    />
-  );
   return (
     <Section title="Effects">
       <ShadowRows
@@ -56,7 +54,14 @@ export function ElementEffects({
         onHover={onHover('boxShadow')}
       />
       <Labelled label="Blur">
-        {blurPicker('filter', 'Layer blur', blurOf(value('filter')))}
+        <ValuePickerField
+          label="Layer blur"
+          options={filterOptions}
+          value={blurOf(value('filter'))}
+          disabled={disabled}
+          onPick={onPick('filter')}
+          onActive={onHover('filter')}
+        />
       </Labelled>
       <Labelled
         label="Backdrop"
@@ -67,7 +72,14 @@ export function ElementEffects({
           'The fill is opaque, so this blur does not show.'
         }
       >
-        {blurPicker('backdropFilter', 'Background blur', backdrop)}
+        <ValuePickerField
+          label="Background blur"
+          options={backdropOptions}
+          value={backdrop}
+          disabled={disabled}
+          onPick={onPick('backdropFilter')}
+          onActive={onHover('backdropFilter')}
+        />
       </Labelled>
       {children}
     </Section>

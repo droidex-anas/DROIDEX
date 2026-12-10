@@ -23,7 +23,7 @@ export class CompilerProcesses {
   private readonly ending = new Map<CompilerHolder, Promise<void>>();
 
   constructor(
-    private readonly fork: () => DesignCompiler = () => new CompilerWorker(),
+    private readonly fork: () => DesignCompiler = () => new CompilerWorker({ background: true }),
     private readonly onExit: () => void = () => undefined,
   ) {}
 

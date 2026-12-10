@@ -14,6 +14,7 @@ import type {
   DesignSystemAdherence,
   PreviewArtifact,
   SourceElement,
+  SourceFiles,
 } from '@droidex/protocol';
 import {
   CANVAS_LIMITS,
@@ -93,22 +94,34 @@ export class CanvasBuildCache {
 
   /** What one revision's build concluded, written by the commit that publishes it. */
   async saveOutcome(
-    canvasId: string,
-    designId: string,
-    revisionId: string,
-    designSystemAdherence: DesignSystemAdherence,
-    result: BuildResult,
+    input:
+      | {
+          canvasId: string;
+          designId: string;
+          revisionId: string;
+          designSystemAdherence: DesignSystemAdherence;
+          result: Extract<BuildResult, { status: 'ready' }>;
+          revisionFiles: SourceFiles;
+        }
+      | {
+          canvasId: string;
+          designId: string;
+          revisionId: string;
+          designSystemAdherence: DesignSystemAdherence;
+          result: Extract<BuildResult, { status: 'failed' }>;
+        },
   ): Promise<void> {
+    const { canvasId, designId, revisionId, designSystemAdherence } = input;
     const stored =
-      result.status === 'ready'
+      'revisionFiles' in input
         ? {
-            ...result,
+            ...input.result,
             sourceMapDigest: sourceMapDigest(
-              await this.files.readRevision(canvasId, { designId, revisionId }),
-              result.elements,
+              new Map(Object.entries(input.revisionFiles)),
+              input.result.elements,
             ),
           }
-        : result;
+        : input.result;
     const document = {
       version: BUILD_OUTCOME_VERSION,
       designId,

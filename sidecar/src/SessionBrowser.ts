@@ -41,6 +41,8 @@ export interface SessionBrowserDependencies {
     mentions?: ProviderMention[],
     canvasContext?: CanvasTurnContext,
   ) => Promise<void>;
+  /** Waits for any in-flight runtime close before opening a browser for this chat. */
+  waitForPendingClose?: (appSessionId: string) => Promise<void> | undefined;
   /** Runs a request in the desktop app, which owns the pages. */
   requestBrowser: RequestBrowser;
 }
@@ -55,6 +57,8 @@ type BrowserCommand = Exclude<
 >;
 
 export class SessionBrowser {
+  private readonly pendingOpens = new Map<string, Set<{ cancelled: boolean }>>();
+
   constructor(private readonly d: SessionBrowserDependencies) {}
 
   createRuntime(
@@ -99,17 +103,51 @@ export class SessionBrowser {
   }
 
   private async open(cmd: Extract<ClientCommand, { type: 'browser.open' }>): Promise<void> {
-    await this.handleBrowser(cmd.appSessionId, () =>
-      this.d.browsers.open({
-        ...cmd,
-        appSessionId: this.requireBrowserAppSessionId(cmd.appSessionId),
-      }),
-    );
+    await this.handleBrowser(cmd.appSessionId, () => {
+      const appSessionId = this.requireBrowserAppSessionId(cmd.appSessionId);
+      const openBrowser = () =>
+        this.d.browsers.open({
+          ...cmd,
+          appSessionId,
+        });
+      const pendingClose = this.d.waitForPendingClose?.(appSessionId);
+      if (!pendingClose) return openBrowser();
+      return this.openAfterClose(appSessionId, pendingClose, openBrowser);
+    });
+  }
+
+  private async openAfterClose(
+    appSessionId: string,
+    pendingClose: Promise<void>,
+    openBrowser: () => Promise<unknown>,
+  ): Promise<void> {
+    const pending = { cancelled: false };
+    const active = this.pendingOpens.get(appSessionId) ?? new Set();
+    active.add(pending);
+    this.pendingOpens.set(appSessionId, active);
+    try {
+      await pendingClose;
+    } finally {
+      active.delete(pending);
+      if (active.size === 0 && this.pendingOpens.get(appSessionId) === active) {
+        this.pendingOpens.delete(appSessionId);
+      }
+    }
+    if (pending.cancelled) return;
+    await openBrowser();
+  }
+
+  private cancelPendingOpens(appSessionId: string): void {
+    const active = this.pendingOpens.get(appSessionId);
+    if (!active) return;
+    for (const pending of active) pending.cancelled = true;
+    this.pendingOpens.delete(appSessionId);
   }
 
   async close(cmd: Extract<ClientCommand, { type: 'browser.close' }>): Promise<void> {
     await this.handleBrowser(cmd.appSessionId, async () => {
       const appSessionId = this.requireBrowserAppSessionId(cmd.appSessionId);
+      this.cancelPendingOpens(appSessionId);
       await this.d.browsers.close(appSessionId);
       // A browser the chat opened again meanwhile is not the one that closed.
       if (!this.d.browsers.hasSession(appSessionId))

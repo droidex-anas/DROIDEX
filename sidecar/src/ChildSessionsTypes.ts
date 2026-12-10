@@ -31,7 +31,10 @@ export interface ChildSessionsDependencies {
   runtime: Pick<FactoryRuntime, 'loadSession' | 'processIdOf' | 'isProcessAlive'>;
   // Child runtimes are tracked under their parent session, so the parent's
   // close takes their processes with it.
-  agentProcesses: Pick<AgentProcessMonitor, 'track' | 'untrack' | 'adoptDescendantsAsRoots'>;
+  agentProcesses: Pick<
+    AgentProcessMonitor,
+    'track' | 'untrack' | 'adoptDescendantsAsRoots' | 'noteActivity'
+  >;
   registry: Pick<SessionRegistry<ChildParentLease>, 'getLive'>;
   history: Pick<HistoryIndex, 'childSessions' | 'childSession' | 'sessionLaunchSettings'> & {
     // Mirrors HistoryIndex.upsertChildSession: false means the child update is

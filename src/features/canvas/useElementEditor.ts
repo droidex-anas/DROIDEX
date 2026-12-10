@@ -3,7 +3,7 @@
 // the element under the pointer. Previews report through `selections`; the
 // board draws the outlines and the panel from what this returns.
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { elementStep, historyStep, isDeleteKey } from './boardKeys';
 import { canvasMessage, CanvasRequestError } from './client';
 import type { PreviewSelections } from './DesignPreview';
@@ -114,8 +114,8 @@ export function useElementEditor({
   // What the callbacks the previews hold read, since they outlive the render
   // that made them. `choose` writes it at once, so two reports in one poll see
   // each other.
-  const latest = useRef({ selection, frames, canvasId, onEditElement });
-  latest.current = { selection, frames, canvasId, onEditElement };
+  const latest = useRef({ selection, frames, canvasId, onEditElement, active });
+  latest.current = { selection, frames, canvasId, onEditElement, active };
   const choose = useCallback((next: ElementSelection | null) => {
     latest.current.selection = next;
     setSelection(next);
@@ -133,10 +133,10 @@ export function useElementEditor({
   }, [draft, runs]);
 
   useEffect(() => {
-    if (!enterOnAnswer.current || picking.current !== null) return;
+    if (!enterOnAnswer.current || picking.current !== null || selection === null) return;
     enterOnAnswer.current = false;
     focusFirstField(panel.current);
-  }, [selection]);
+  }, [selection, picks]);
 
   const [selections] = useState<PreviewSelections>(() => {
     /** A pick's answer: the element it found becomes the selection, once its revision has built. */
@@ -194,7 +194,9 @@ export function useElementEditor({
         }
         const selected = selectionIn(latest.current.selection, designId, revisionId);
         if (element && selected && sameElement(selected.draft.element, element)) {
-          choose({ ...selected, shown: element });
+          if (!samePreviewElement(selected.shown, element)) {
+            choose({ ...selected, shown: element });
+          }
           return;
         }
         if (answersPick) answerPick(designId, revisionId, held.run, element);
@@ -205,163 +207,216 @@ export function useElementEditor({
       },
     };
   });
-  /** Picks in one design's live preview: at a point in its pixels, or a step along. */
-  const pick = (designId: string, at: PreviewPick): boolean => {
-    const held = runs.get(designId);
-    if (!held) {
-      setError('This design’s preview isn’t running, so nothing in it can be picked.');
-      return false;
-    }
-    setError('');
-    if (latest.current.selection?.draft.element.designId !== designId) choose(null);
-    picking.current = { run: held.run, sequence: held.run.pick(at, STYLE_PROPERTIES) };
-    return true;
-  };
-
-  const clear = (): boolean => {
-    if (latest.current.selection === null) return false;
-    choose(null);
-    return true;
-  };
-
-  /** Changes what the selected element previews, from what it draws now. */
-  const update = (change: (draft: ElementEditDraft, shown: PreviewElement) => ElementEditDraft) => {
-    const current = latest.current.selection;
-    if (!current) return;
-    const draft = change(current.draft, current.shown);
-    if (draft !== current.draft) choose({ ...current, draft });
-  };
-
-  /**
-   * Whether `element` is still selected, in the revision a panel callback was
-   * drawn for; the draft keeps its element until it moves to another revision.
-   */
-  const selects = (element: ElementRef) => latest.current.selection?.draft.element === element;
-
-  /** Sends the commit `make` draws from the draft, if it has one to send; resolves whether the source wrote it. */
-  const send = (make: typeof commitStyles): Promise<boolean> => {
-    const current = latest.current.selection;
-    if (!current) return Promise.resolve(false);
-    const mutationId = crypto.randomUUID();
-    const committed = make(current.draft, mutationId);
-    if (!committed) return Promise.resolve(false);
-    setRefused(null);
-    choose({ ...current, draft: committed.draft });
-    const settle = (outcome: CommitOutcome) => {
-      const now = latest.current.selection;
-      if (now?.draft.pending?.mutationId !== mutationId) return;
-      const settled = settleCommit(now.draft, mutationId, outcome);
-      choose(settled && { ...now, draft: settled });
+  // Stable action callbacks for the board and element panel; every one reads `latest.current`.
+  const actions = useMemo(() => {
+    /** Picks in one design's live preview: at a point in its pixels, or a step along. */
+    const pick = (designId: string, at: PreviewPick): boolean => {
+      const held = runs.get(designId);
+      if (!held) {
+        setError('This design’s preview isn’t running, so nothing in it can be picked.');
+        return false;
+      }
+      setError('');
+      if (latest.current.selection?.draft.element.designId !== designId) choose(null);
+      picking.current = { run: held.run, sequence: held.run.pick(at, STYLE_PROPERTIES) };
+      return true;
     };
-    return latest.current.onEditElement(committed.input).then(
-      ({ receipt }) => {
-        settle({ status: 'edited', revisionId: receipt.revisionId });
+
+    const clear = (): boolean => {
+      if (latest.current.selection === null) return false;
+      choose(null);
+      return true;
+    };
+
+    /** Changes what the selected element previews, from what it draws now. */
+    const update = (
+      change: (draft: ElementEditDraft, shown: PreviewElement) => ElementEditDraft,
+    ) => {
+      const current = latest.current.selection;
+      if (!current) return;
+      const draft = change(current.draft, current.shown);
+      if (draft !== current.draft) choose({ ...current, draft });
+    };
+
+    /**
+     * Whether `element` is still selected, in the revision a panel callback was
+     * drawn for; the draft keeps its element until it moves to another revision.
+     */
+    const selects = (element: ElementRef) => latest.current.selection?.draft.element === element;
+
+    /** Sends the commit `make` draws from the draft, if it has one to send; resolves whether the source wrote it. */
+    const send = (make: typeof commitStyles): Promise<boolean> => {
+      const current = latest.current.selection;
+      if (!current) return Promise.resolve(false);
+      const mutationId = crypto.randomUUID();
+      const committed = make(current.draft, mutationId);
+      if (!committed) return Promise.resolve(false);
+      setRefused(null);
+      choose({ ...current, draft: committed.draft });
+      const settle = (outcome: CommitOutcome) => {
+        const now = latest.current.selection;
+        if (now?.draft.pending?.mutationId !== mutationId) return;
+        const settled = settleCommit(now.draft, mutationId, outcome);
+        choose(settled && { ...now, draft: settled });
+      };
+      return latest.current.onEditElement(committed.input).then(
+        ({ receipt }) => {
+          settle({ status: 'edited', revisionId: receipt.revisionId });
+          return true;
+        },
+        (refusal: unknown) => {
+          const now = latest.current.selection;
+          if (now?.draft.pending?.mutationId !== mutationId) return false;
+          if (isUnwritable(refusal)) {
+            setRefused({ element: now.draft.element, reason: refusal.message });
+            settle({ status: 'unwritable' });
+            return false;
+          }
+          setError(canvasMessage(refusal));
+          settle({ status: 'refused' });
+          return false;
+        },
+      );
+    };
+
+    /**
+     * Draws `d` as the data of `element`, the selected path, or its own again for
+     * null, leaving the draft alone: a drag previews each frame and commits once.
+     */
+    const previewPath = (d: string | null, element: ElementRef) => {
+      const current = latest.current.selection;
+      if (!current || !selects(element) || !holder.current) return;
+      const shown = target(current.draft);
+      holder.current.select(d === null ? shown : { ...shown, d }, STYLE_PROPERTIES);
+    };
+
+    /**
+     * Sends an edit of a layer of `layer.designId`'s outline. Once it answers, a
+     * pick in that design is dropped: the edit shifts the elements of its source,
+     * so the pick, made before or during the edit, would follow the wrong one.
+     */
+    const editLayer = async (layer: LayerRef, change: LayerChange): Promise<ElementEdited> => {
+      const input = { mutationId: crypto.randomUUID(), edit: { layer, change } };
+      const edited = await latest.current.onEditElement(input);
+      if (latest.current.selection?.draft.element.designId === layer.designId) choose(null);
+      return edited;
+    };
+
+    /**
+     * Delete in Edit: removes the selected element's layer, saying why where it
+     * cannot. A commit or a delete in flight edits the same revision, so it waits.
+     */
+    const removeSelected = ({ draft }: ElementSelection) => {
+      if (draft.pending !== null || removing.current) return;
+      const { designId, revisionId, elementId } = draft.element;
+      const frame = latest.current.frames.find((each) => each.designId === designId);
+      const picked = frame && pickedLayer(frame, revisionId, elementId);
+      if (!picked) {
+        setError('This design is still building. Pick the element again once it has.');
+        return;
+      }
+      if ('refusal' in picked) {
+        setError(picked.refusal);
+        return;
+      }
+      setError('');
+      removing.current = true;
+      editLayer({ designId, revisionId, nodeId: picked.row.nodeId }, { kind: 'remove' })
+        .catch((refusal: unknown) => {
+          setError(canvasMessage(refusal));
+        })
+        .finally(() => {
+          removing.current = false;
+        });
+    };
+
+    /**
+     * Enter in Edit, or a double-click: into the panel when `designId` holds the
+     * selected element, else its first element. While a pick in it is in
+     * flight, into the panel of the element that pick finds.
+     */
+    const enter = (designId: string) => {
+      const held = runs.get(designId);
+      if (held && picking.current?.run === held.run) enterOnAnswer.current = true;
+      else if (latest.current.selection?.draft.element.designId === designId)
+        focusFirstField(panel.current);
+      else pick(designId, { step: 'first' });
+    };
+
+    /**
+     * Edit's keys on the board, for the frame `designId` the keyboard is on:
+     * Enter as `enter`, and once an element is picked the arrows step through
+     * its design's elements and Delete removes it rather than its frame.
+     * Without one the arrows and Delete stay the board's. The history's keys,
+     * and Delete, wait while a commit is saving, as they do in the panel.
+     */
+    const runKey = (event: KeyboardEvent, designId: string | null): boolean => {
+      const current = latest.current.selection;
+      if (historyStep(event)) return current !== null && current.draft.pending !== null;
+      if (latest.current.active && current && isDeleteKey(event)) {
+        if (!event.repeat) removeSelected(current);
+        return true;
+      }
+      const step = latest.current.active ? elementStep(event) : null;
+      if (step === 'first') {
+        const on = designId ?? current?.draft.element.designId;
+        if (on === undefined) return false;
+        enter(on);
+        return true;
+      }
+      if (step === null || !current) return false;
+      pick(current.draft.element.designId, { step });
+      return true;
+    };
+
+    return {
+      pick,
+      clear,
+      editLayer,
+      enter,
+      runKey,
+      preview: (property: string, value: string, element: ElementRef): boolean => {
+        if (!selects(element)) return false;
+        setRefused(null);
+        update((draft, shown) =>
+          previewStyle(draft, property, value, shown.styles[property] ?? ''),
+        );
         return true;
       },
-      (refusal: unknown) => {
-        const now = latest.current.selection;
-        if (now?.draft.pending?.mutationId !== mutationId) return false;
-        if (isUnwritable(refusal)) {
-          setRefused({ element: now.draft.element, reason: refusal.message });
-          settle({ status: 'unwritable' });
-          return false;
-        }
-        setError(canvasMessage(refusal));
-        settle({ status: 'refused' });
-        return false;
+      revert: (property: string, element: ElementRef): boolean => {
+        if (!selects(element)) return false;
+        update((draft) => revertStyle(draft, property));
+        return true;
       },
-    );
-  };
+      commit: (element: ElementRef) => {
+        if (selects(element)) void send(commitStyles);
+      },
+      previewText: (text: string) => {
+        setRefused(null);
+        update((draft) => previewText(draft, text));
+      },
+      revertText: () => {
+        update(revertText);
+      },
+      commitText: () => {
+        void send(commitText);
+      },
+      previewPath,
+      commitPath: (d: string, element: ElementRef): Promise<boolean> => {
+        if (!selects(element)) return Promise.resolve(false);
+        return send((draft, mutationId) => commitPath(draft, mutationId, d));
+      },
+    };
+  }, [choose, runs]);
 
-  /**
-   * Draws `d` as the data of `element`, the selected path, or its own again for
-   * null, leaving the draft alone: a drag previews each frame and commits once.
-   */
-  const previewPath = (d: string | null, element: ElementRef) => {
-    const current = latest.current.selection;
-    if (!current || !selects(element) || !holder.current) return;
-    const shown = target(current.draft);
-    holder.current.select(d === null ? shown : { ...shown, d }, STYLE_PROPERTIES);
-  };
-
-  /**
-   * Sends an edit of a layer of `layer.designId`'s outline. Once it answers, a
-   * pick in that design is dropped: the edit shifts the elements of its source,
-   * so the pick, made before or during the edit, would follow the wrong one.
-   */
-  const editLayer = async (layer: LayerRef, change: LayerChange): Promise<ElementEdited> => {
-    const input = { mutationId: crypto.randomUUID(), edit: { layer, change } };
-    const edited = await latest.current.onEditElement(input);
-    if (latest.current.selection?.draft.element.designId === layer.designId) choose(null);
-    return edited;
-  };
-
-  /**
-   * Delete in Edit: removes the selected element's layer, saying why where it
-   * cannot. A commit or a delete in flight edits the same revision, so it waits.
-   */
-  const removeSelected = ({ draft }: ElementSelection) => {
-    if (draft.pending !== null || removing.current) return;
-    const { designId, revisionId, elementId } = draft.element;
-    const frame = latest.current.frames.find((each) => each.designId === designId);
-    const picked = frame && pickedLayer(frame, revisionId, elementId);
-    if (!picked) {
-      setError('This design is still building. Pick the element again once it has.');
-      return;
-    }
-    if ('refusal' in picked) {
-      setError(picked.refusal);
-      return;
-    }
-    setError('');
-    removing.current = true;
-    editLayer({ designId, revisionId, nodeId: picked.row.nodeId }, { kind: 'remove' })
-      .catch((refusal: unknown) => {
-        setError(canvasMessage(refusal));
-      })
-      .finally(() => {
-        removing.current = false;
-      });
-  };
-
-  /**
-   * Enter in Edit, or a double-click: into the panel when `designId` holds the
-   * selected element, else its first element. While a pick in it is in
-   * flight, into the panel of the element that pick finds.
-   */
-  const enter = (designId: string) => {
-    const held = runs.get(designId);
-    if (held && picking.current?.run === held.run) enterOnAnswer.current = true;
-    else if (latest.current.selection?.draft.element.designId === designId)
-      focusFirstField(panel.current);
-    else pick(designId, { step: 'first' });
-  };
-
-  /**
-   * Edit's keys on the board, for the frame `designId` the keyboard is on:
-   * Enter as `enter`, and once an element is picked the arrows step through
-   * its design's elements and Delete removes it rather than its frame.
-   * Without one the arrows and Delete stay the board's. The history's keys,
-   * and Delete, wait while a commit is saving, as they do in the panel.
-   */
-  const runKey = (event: KeyboardEvent, designId: string | null): boolean => {
-    const current = latest.current.selection;
-    if (historyStep(event)) return current !== null && current.draft.pending !== null;
-    if (active && current && isDeleteKey(event)) {
-      if (!event.repeat) removeSelected(current);
-      return true;
-    }
-    const step = active ? elementStep(event) : null;
-    if (step === 'first') {
-      const on = designId ?? current?.draft.element.designId;
-      if (on === undefined) return false;
-      enter(on);
-      return true;
-    }
-    if (step === null || !current) return false;
-    pick(current.draft.element.designId, { step });
-    return true;
-  };
+  const editorPath = useMemo(
+    () => ({
+      ...path,
+      preview: actions.previewPath,
+      commit: actions.commitPath,
+    }),
+    [path, actions],
+  );
 
   return {
     selection,
@@ -371,45 +426,20 @@ export function useElementEditor({
     panel,
     tokens,
     mode,
-    pick,
-    clear,
-    editLayer,
+    pick: actions.pick,
+    clear: actions.clear,
+    editLayer: actions.editLayer,
     refusal: refusalOf(refused, selection),
-    preview: (property: string, value: string, element: ElementRef): boolean => {
-      if (!selects(element)) return false;
-      setRefused(null);
-      update((draft, shown) => previewStyle(draft, property, value, shown.styles[property] ?? ''));
-      return true;
-    },
-    revert: (property: string, element: ElementRef): boolean => {
-      if (!selects(element)) return false;
-      update((draft) => revertStyle(draft, property));
-      return true;
-    },
-    commit: (element: ElementRef) => {
-      if (selects(element)) void send(commitStyles);
-    },
-    previewText: (text: string) => {
-      setRefused(null);
-      update((draft) => previewText(draft, text));
-    },
-    revertText: () => {
-      update(revertText);
-    },
-    commitText: () => {
-      void send(commitText);
-    },
-    enter,
-    runKey,
+    preview: actions.preview,
+    revert: actions.revert,
+    commit: actions.commit,
+    previewText: actions.previewText,
+    revertText: actions.revertText,
+    commitText: actions.commitText,
+    enter: actions.enter,
+    runKey: actions.runKey,
     hover,
-    path: {
-      ...path,
-      preview: previewPath,
-      commit: (d: string, element: ElementRef): Promise<boolean> => {
-        if (!selects(element)) return Promise.resolve(false);
-        return send((draft, mutationId) => commitPath(draft, mutationId, d));
-      },
-    },
+    path: editorPath,
   };
 }
 
@@ -464,4 +494,26 @@ function siteOf(frames: CanvasFrame[], designId: string, revisionId: string, ele
 
 function sameElement(a: PreviewTarget | ElementEditDraft['element'], b: PreviewElement): boolean {
   return a.elementId === b.elementId && a.instancePath === b.instancePath;
+}
+
+function samePreviewElement(a: PreviewElement, b: PreviewElement): boolean {
+  if (
+    a.elementId !== b.elementId ||
+    a.instancePath !== b.instancePath ||
+    a.text !== b.text ||
+    a.parentDisplay !== b.parentDisplay ||
+    a.rect.x !== b.rect.x ||
+    a.rect.y !== b.rect.y ||
+    a.rect.width !== b.rect.width ||
+    a.rect.height !== b.rect.height
+  ) {
+    return false;
+  }
+  const aKeys = Object.keys(a.styles);
+  const bKeys = Object.keys(b.styles);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (a.styles[key] !== b.styles[key]) return false;
+  }
+  return true;
 }

@@ -5,7 +5,7 @@
 // while a multiple selection gives them work (spec §4). Every control works on
 // the board behind it, and each names its keyboard shortcut.
 
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import {
   Component,
   Layers,
@@ -111,8 +111,8 @@ export interface BoardControlsProps {
   hasFrames: boolean;
   /** Design points a chat's next prompt at elements, so only the chat's own canvas offers it. */
   canDesign: boolean;
-  /** What the board's tools last could not do, named for the user; the first one shows. */
-  errors: readonly string[];
+  /** What a board tool last could not do, named for the user; empty when none. */
+  error: string;
   onMode: (mode: BoardMode) => void;
   onZoom: (command: ZoomCommand) => void;
   /** A zoom typed as a percentage, as a scale. */
@@ -127,14 +127,14 @@ export interface BoardControlsProps {
   side?: SidePanelToggle;
 }
 
-export function BoardControls({
+export const BoardControls = memo(function BoardControls({
   stage,
   motion,
   mode,
   selectedCount,
   hasFrames,
   canDesign,
-  errors,
+  error,
   onMode,
   onZoom,
   onZoomTo,
@@ -279,14 +279,14 @@ export function BoardControls({
         </div>
       )}
 
-      {errors.some(Boolean) && (
+      {error !== '' && (
         <p role="alert" className="canvas-board-alert">
-          {errors.find(Boolean)}
+          {error}
         </p>
       )}
     </div>
   );
-}
+});
 
 function GlyphTool({
   label,

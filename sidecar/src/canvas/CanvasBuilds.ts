@@ -18,7 +18,6 @@ import type { CanvasFiles } from './canvasFiles.js';
 import type { CanvasManifest } from './canvasManifest.js';
 import type { CompiledDesign, DesignCompileInput } from './compiler.js';
 import { CompilerProcesses, type DesignCompiler } from './canvasCompilerProcesses.js';
-import type { BuildResult } from './canvasBuildCache.js';
 import type {
   CanvasBuildState,
   CanvasFrame,
@@ -336,7 +335,7 @@ export class CanvasBuilds {
       if (!this.wanted(slot, job)) return;
       const compiled = await this.compile(slot, job, files);
       if (!this.wanted(slot, job)) return;
-      await this.publish(slot, job, await this.saveArtifact(job, compiled));
+      await this.publish(slot, job, await this.saveArtifact(job, compiled, files));
     } catch (error) {
       const failure = buildFailure(error, job.overdue);
       if (failure) await this.publish(slot, job, failure);
@@ -377,7 +376,11 @@ export class CanvasBuilds {
   }
 
   /** The artifact document, written before the commit that may publish it. */
-  private async saveArtifact(job: RunningBuild, compiled: CompiledDesign): Promise<BuildOutcome> {
+  private async saveArtifact(
+    job: RunningBuild,
+    compiled: CompiledDesign,
+    revisionFiles: SourceFiles,
+  ): Promise<BuildOutcome> {
     try {
       await this.owner.cache.saveArtifact(job.canvasId, compiled.artifactId, compiled.html);
       return {
@@ -389,6 +392,7 @@ export class CanvasBuilds {
           diagnostics: compiled.diagnostics,
         },
         persists: true,
+        revisionFiles,
       };
     } catch (error) {
       // Nothing can load an artifact that is not there, so the frame reports
@@ -405,11 +409,26 @@ export class CanvasBuilds {
    * result that lost its frame takes any file back and settles silently.
    */
   private publish(slot: BuildSlot, job: RunningBuild, outcome: BuildOutcome): Promise<void> {
-    const { persists } = outcome;
-    const result = { ...outcome.result, diagnostics: boundDiagnostics(outcome.result.diagnostics) };
+    const bounded: BuildOutcome =
+      'revisionFiles' in outcome
+        ? {
+            ...outcome,
+            result: {
+              ...outcome.result,
+              diagnostics: boundDiagnostics(outcome.result.diagnostics),
+            },
+          }
+        : {
+            ...outcome,
+            result: {
+              ...outcome.result,
+              diagnostics: boundDiagnostics(outcome.result.diagnostics),
+            },
+          };
+    const { persists, result } = bounded;
     return this.owner.host.commitBuild(job.canvasId, job.designId, async () => {
       if (!this.wanted(slot, job)) return null;
-      if (persists) await this.saveOutcome(job, result);
+      if (persists) await this.saveOutcome(job, bounded);
       const target = this.wanted(slot, job);
       if (!target) {
         if (persists) await this.owner.cache.discardOutcome(job.canvasId, job.revisionId);
@@ -425,15 +444,23 @@ export class CanvasBuilds {
     });
   }
 
-  private async saveOutcome(job: RunningBuild, result: BuildResult): Promise<void> {
+  private async saveOutcome(job: RunningBuild, outcome: BuildOutcome): Promise<void> {
     try {
-      await this.owner.cache.saveOutcome(
-        job.canvasId,
-        job.designId,
-        job.revisionId,
-        job.designSystemAdherence,
-        result,
-      );
+      const base = {
+        canvasId: job.canvasId,
+        designId: job.designId,
+        revisionId: job.revisionId,
+        designSystemAdherence: job.designSystemAdherence,
+      };
+      if ('revisionFiles' in outcome) {
+        await this.owner.cache.saveOutcome({
+          ...base,
+          result: outcome.result,
+          revisionFiles: outcome.revisionFiles,
+        });
+      } else {
+        await this.owner.cache.saveOutcome({ ...base, result: outcome.result });
+      }
     } catch (error) {
       // The frame still reports what the build did; a restart rebuilds it.
       console.error('A Canvas build outcome was not saved:', error);

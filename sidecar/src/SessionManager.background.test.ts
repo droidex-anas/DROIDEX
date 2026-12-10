@@ -16,6 +16,7 @@ import {
   deferred,
   errorEvents,
   historicalSummary,
+  pauseRetirementClose,
   providerCloses,
   sessionUpdates,
   type SessionManagerTestContext,
@@ -872,10 +873,9 @@ test('a prompt that lands while the runtime is being released still reaches the 
     writeProviderConversation(h.home, session, 'racing');
     await focusElsewhere(h);
 
-    const retiring = h.retireIdleSessionRuntimes();
+    const retirement = await pauseRetirementClose(h, session);
     const sending = h.handle({ type: 'session.send', appSessionId: session, text: 'mid-release' });
-    await retiring;
-    await sending;
+    await Promise.all([retirement.finish(), sending]);
     await h.provider.waitForPrompts(session, 1);
 
     assert.deepEqual(
