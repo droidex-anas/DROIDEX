@@ -687,7 +687,7 @@ export class SessionLifecycle {
     if (!this.admitWorktreeOpen(opening.cwd)) return undefined;
     const appSessionId = historical?.appSessionId ?? requestedAppSessionId;
     if (!isAdmitted(appSessionId)) return undefined;
-    const closing = this.pendingCloseFor(appSessionId);
+    const closing = this.waitForPendingClose(appSessionId);
     if (closing) {
       await closing;
       if (!isAdmitted(appSessionId)) return undefined;
@@ -1982,7 +1982,7 @@ export class SessionLifecycle {
     let liveSession = this.dependencies.registry.getLive(appSessionId);
     // A send that lands while the runtime is being released must wait for that
     // close and reopen, not vanish. Retirement makes this window reachable.
-    const closing = this.pendingCloseFor(appSessionId);
+    const closing = this.waitForPendingClose(appSessionId);
     if (closing) {
       await closing;
       if (this.dependencies.isShutdownStarted()) return undefined;

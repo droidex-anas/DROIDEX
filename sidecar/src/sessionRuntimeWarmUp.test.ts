@@ -328,7 +328,12 @@ test('pending close fence stays active after unregister until close cleanup fini
   const h = createSessionManagerTestContext({
     sessionRuntimeIdleMs: 0,
     onEvent: (event) => {
-      if (event.type !== 'session.closed' || event.appSessionId !== focused) return;
+      if (
+        openingDuringPostUnregister ||
+        event.type !== 'session.closed' ||
+        event.appSessionId !== focused
+      )
+        return;
       // session.closed fires after registry.unregister() and before close cleanup finishes.
       openingDuringPostUnregister = h.handle({
         type: 'browser.open',
@@ -366,6 +371,48 @@ test('pending close fence stays active after unregister until close cleanup fini
       h.browsers.hasSession(focused),
       true,
       'browser.open proceeded once close cleanup settled',
+    );
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('a post-unregister close failure still allows a queued resume to reopen the chat', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  let focused: string | undefined;
+  let reopening: Promise<void> | undefined;
+  const h = createSessionManagerTestContext({
+    sessionRuntimeIdleMs: 0,
+    onEvent: (event) => {
+      if (reopening || event.type !== 'session.closed' || event.appSessionId !== focused) return;
+      reopening = h.handle({ type: 'session.resume', appSessionId: focused });
+    },
+  });
+  try {
+    await h.create(chatCommand('focused', { goal: 'first' }));
+    await h.waitForIdle();
+    const created = h.events.find(
+      (event): event is Extract<Protocol.ServerEvent, { type: 'session.created' }> =>
+        event.type === 'session.created',
+    );
+    focused = created?.session.appSessionId;
+    assert.ok(focused);
+    writeProviderConversation(h.home, focused, 'focused');
+    h.provider.session(focused).nextCloseError = new Error('provider close failed');
+
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'hidden',
+      focusedAppSessionId: focused,
+      visibleAppSessionIds: [focused],
+    });
+    await h.retireIdleSessionRuntimes();
+    assert.ok(reopening, 'session.closed callback triggered session.resume');
+    await reopening;
+    assert.deepEqual(
+      h.runtime.loadCalls.map((call) => call.sessionId),
+      [focused],
+      'resume reopened the chat after the failed close finished unregistering',
     );
   } finally {
     await h.dispose();
