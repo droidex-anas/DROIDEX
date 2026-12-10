@@ -13,7 +13,7 @@ import {
 import { pathFileName } from '../../lib/pathDisplay';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { formatDuration } from '../../lib/tools';
-import type { FeedChange, FeedItem } from '../chatFeed';
+import type { FeedChange, FeedItem, LiveStep } from '../chatFeed';
 import { DiffCard } from '../DiffView';
 import { Caret, Expand, useElapsed } from './primitives';
 import { ChangeCount } from './ChangeCount';
@@ -107,10 +107,10 @@ export function WorkedGroup({
         onClick={() => {
           setOpen((o) => !o);
         }}
-        className="flex h-control-sm min-w-0 items-center gap-1 text-left text-body-lg text-quiet transition-colors duration-150 hover:text-secondary focus-visible:text-secondary"
+        className="flex h-control-sm min-w-0 max-w-full items-center gap-1 text-left text-body-lg text-quiet transition-colors duration-150 hover:text-secondary focus-visible:text-secondary"
       >
         {item.runningSince != null ? (
-          <WorkingLabel startTs={item.runningSince} />
+          <WorkingLabel startTs={item.runningSince} step={item.step} />
         ) : item.label ? (
           <span className="shrink-0">{item.label}</span>
         ) : (
@@ -136,15 +136,34 @@ export function WorkedGroup({
   );
 }
 
-function WorkingLabel({ startTs }: { startTs: number }) {
+// "Working 12s", or the step the turn is on: "Running npm test · 12s". The
+// word Working stays for a screen reader either way, and is all it is told.
+function WorkingLabel({ startTs, step }: { startTs: number; step?: LiveStep }) {
   const elapsed = useElapsed(startTs, true);
+  const time = elapsed >= 1000 ? formatDuration(elapsed) : '';
   return (
-    <span className="shimmer-text shrink-0">
-      <span aria-live="polite">Working</span>
-      {elapsed >= 1000 && (
-        <span aria-hidden="true" className="tabular-nums">
-          {' '}
-          {formatDuration(elapsed)}
+    <span className="flex min-w-0 items-baseline gap-1">
+      <span className="shimmer-text shrink-0">
+        <span aria-live="polite" className={step ? 'sr-only' : undefined}>
+          Working
+        </span>
+        {step && ` ${step.verb}`}
+        {time && !step?.object && (
+          <span aria-hidden="true" className="tabular-nums">
+            {' '}
+            {time}
+          </span>
+        )}
+      </span>
+      {step?.object && (
+        <span className="flex min-w-0 text-muted">
+          <span className="truncate">{step.object}</span>
+          {time && (
+            <span aria-hidden="true" className="shrink-0 whitespace-pre tabular-nums">
+              {' · '}
+              {time}
+            </span>
+          )}
         </span>
       )}
     </span>

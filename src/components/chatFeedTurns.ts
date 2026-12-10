@@ -12,7 +12,9 @@ import {
   startsTurn,
   type BuildFeedOptions,
   type FeedItem,
+  type LiveStep,
 } from './chatFeed';
+import { liveStep } from './chatFeedLiveStep';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
 import { threadReports } from '../features/projects/threadNotices';
 import { isThreadSpawnCall } from '../features/projects/threadToolNames';
@@ -264,7 +266,9 @@ function isSpecBody(text: string | undefined, specContent: string | undefined): 
 }
 
 // The assistant's own written text: what a turn's answer, or a running turn's
-// latest note, is made of.
+// latest note, is made of. A blank fragment says nothing, so it is never the
+// answer: a harness that sends the model back to update its plan can leave one
+// behind the real reply, which would then fold away in its place.
 function isAnswerCandidate(
   it: FeedItem,
   specContent: string | undefined,
@@ -273,6 +277,7 @@ function isAnswerCandidate(
     it.type === 'message' &&
     it.event.author !== 'user' &&
     !isSpokenLine(it) &&
+    (it.event.text ?? '').trim() !== '' &&
     !isSpecBody(it.event.text, specContent)
   );
 }
@@ -310,19 +315,19 @@ interface TurnAnswer {
 // across gaps holding only reasoning and todo/plan reconciliation — the model
 // emitted its answer, checked off the plan, then finished the sentence, so
 // those fragments are one response (#19). The reconciliation items are
-// dropped; the reasoning folds. A live turn's latest note is not merged with
-// earlier fragments because it may still be streaming.
+// dropped; the reasoning folds. A running turn's latest note is not merged
+// with earlier fragments because it may still be streaming.
 function findTurnAnswer(
   run: FeedItem[],
   specContent: string | undefined,
-  turnIsLive: boolean,
+  running: boolean,
 ): TurnAnswer | undefined {
   const last = lastAnswerCandidate(run, specContent);
   if (last < 0) return undefined;
   const fragments = [last];
   const absorbed = new Set(fragments);
   let s = last;
-  while (!turnIsLive && s > 0) {
+  while (!running && s > 0) {
     let j = s - 1;
     while (j >= 0 && (isReconciliationItem(run[j]) || run[j].type === 'thinking')) j--;
     // An empty gap merges too: a harness can re-invoke the model on an
@@ -386,7 +391,7 @@ function collapseRun(
 ): FeedItem[] {
   if (run.length === 0) return [];
   const turnIsLive = phase !== 'settled';
-  const answer = findTurnAnswer(run, specContent, turnIsLive);
+  const answer = findTurnAnswer(run, specContent, phase === 'running');
 
   // One fold per turn: every foldable item joins the same Worked group even
   // when work continues past the last assistant text, so a turn never shatters
@@ -419,14 +424,23 @@ function collapseRun(
   if (answer) survivors.splice(survivors.indexOf(answer.message) + 1, 0, ...browserCards);
   // No work to fold: survivors already hold any markers in transcript order.
   if (foldables.length === 0) return survivors;
+  // A running fold names its latest step only while that step is the turn's
+  // tail: once a note or a card follows below it, the fold is just Working.
+  const tail = foldables.at(-1);
+  const step =
+    phase === 'running' && tail?.index === run.length - 1 ? liveStep(tail.item) : undefined;
   // Markers moved into the fold; drop their provisional top-level copies.
   return [
-    workedFold([...foldables, ...markers], phase),
+    workedFold([...foldables, ...markers], phase, step),
     ...survivors.filter((it) => !isCompactionMarker(it)),
   ];
 }
 
-function workedFold(entries: { index: number; item: FeedItem }[], phase: TurnPhase): FeedItem {
+function workedFold(
+  entries: { index: number; item: FeedItem }[],
+  phase: TurnPhase,
+  step: LiveStep | undefined,
+): FeedItem {
   const items = entries.sort((a, b) => a.index - b.index).map((entry) => entry.item);
   const { start, end } = spanOf(items);
   return {
@@ -435,6 +449,7 @@ function workedFold(entries: { index: number; item: FeedItem }[], phase: TurnPha
     items,
     durationMs: Math.max(0, end - start),
     ...(phase === 'running' ? { runningSince: start } : {}),
+    ...(step ? { step } : {}),
   };
 }
 

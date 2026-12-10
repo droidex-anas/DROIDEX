@@ -158,3 +158,25 @@ test('a user model switch opens a visual turn without settling the generation in
   assert.equal(liveTurnStart(items), 3);
   assert.equal(liveExecutionTurnStart(items), 1);
 });
+
+test('a blank reply left behind the answer never takes its place', () => {
+  const replies = (events: TranscriptEvent[], pending: boolean) =>
+    compactFeed(events, pending).flatMap((it) =>
+      it.type === 'message' && it.event.author !== 'user' ? [it.event.text] : [],
+    );
+  const turn = [userMsg('ship it'), grep(), asst('Pushed the fix.'), read(), asst('')];
+  assert.deepEqual(replies(turn, false), ['Pushed the fix.']);
+  // Steered past while the plan was still being updated.
+  const steer = ev({ kind: 'text', author: 'user', text: 'done yet?', steered: true });
+  assert.deepEqual(replies([...turn, steer, grep()], true), ['Pushed the fix.']);
+});
+
+test('a running fold names the step it ends on until a note follows it', () => {
+  const step = (events: TranscriptEvent[]) => folds(compactFeed(events, true)).at(-1)?.step;
+  assert.deepEqual(step([userMsg('go'), read()]), { verb: 'Reading', object: 'live.ts' });
+  assert.deepEqual(step([userMsg('go'), read(), ev({ kind: 'thinking', text: 'hm' })]), {
+    verb: 'Thinking',
+    object: '',
+  });
+  assert.equal(step([userMsg('go'), read(), asst('Found it.')]), undefined);
+});
