@@ -12,7 +12,7 @@ The floating layer for menus, pickers and option lists. See [engineering.md](../
 - Items set apart at the foot sit on a band of `bg` at 40% that reaches the popover's edges (`Menu.Footer`).
 - A list long enough to search is a [Picker](Picker.md): a search strip above the same items.
 - Call sites pass items, labels, icons, handlers and placement, never sizing: row height, padding, radius, gap, icon and text sizes all come from the parts above.
-- Destructive items go last after space, with a `danger` label and icon. Their highlight is `danger-soft`.
+- Destructive items go last after space, with a `danger` label, and a `danger` icon only when the menu's other items carry icons, so labels keep one column. Their highlight is `danger-soft`.
 - It opens on the side with room, flips when it can't fit, and enters by fading in and rising 4px from the anchor over 120–150ms.
 - The consumer provides the anchor, the items and their actions.
 
