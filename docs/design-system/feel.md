@@ -50,7 +50,7 @@ The tokens are the scale in code: see [Motion tokens](engineering.md#motion-toke
 
 - **Exits are faster than entrances.** People wait for what's arriving, not for what's leaving.
 - **Animate from the source.** A menu grows from its trigger (`transform-origin` on the anchor side), and a sheet slides from its edge.
-- **Only animate `transform` and `opacity`.** Never width, height, top or left on anything big. Use Motion `layout` when the size has to change.
+- **Only animate `transform` and `opacity`.** Never width, height, top or left on anything big. Use Motion `layout` when the size has to change. The one exception is the sweep on a running turn's status line, which animates a background position and repaints that one line each frame.
 - **Everything is interruptible.** People reverse halfway: they hover off, press and release, open and close. Use springs for anything that can reverse, because a spring keeps the element's current velocity instead of restarting from zero, so rapid changes stay smooth:
 
   ```tsx
