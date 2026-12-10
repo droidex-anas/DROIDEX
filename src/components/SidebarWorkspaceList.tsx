@@ -79,6 +79,8 @@ interface Props {
   isFiltered: boolean;
   activeAppSessionId: string | null;
   renderRow: (session: SessionSummary) => ReactNode;
+  isWorking: (session: SessionSummary) => boolean;
+  isUnread: (session: SessionSummary) => boolean;
   onAddWorkspace: () => Promise<void>;
   onNewChat: (cwd: string) => void;
   onRemoveWorkspace: (cwd: string) => void;
@@ -95,6 +97,8 @@ export function SidebarWorkspaceList({
   isFiltered,
   activeAppSessionId,
   renderRow,
+  isWorking,
+  isUnread,
   onAddWorkspace,
   onNewChat,
   onRemoveWorkspace,
@@ -113,6 +117,15 @@ export function SidebarWorkspaceList({
       return next;
     });
   };
+
+  // What a folded section or folder still says for the chats it hides.
+  const hiddenActivity = (open: boolean, lists: SessionSummary[][]) =>
+    open
+      ? {}
+      : {
+          working: lists.some((list) => list.some(isWorking)),
+          unread: lists.some((list) => list.some(isUnread)),
+        };
 
   const reorderHelpId = useId();
   const canReorder = !isFiltered && workspaces.length > 1;
@@ -206,6 +219,7 @@ export function SidebarWorkspaceList({
                 label="Pinned"
                 open={open}
                 count={pinnedSessions.length}
+                {...hiddenActivity(open, [pinnedSessions])}
                 onToggle={() => {
                   toggleCollapse('__pinned__');
                 }}
@@ -226,6 +240,10 @@ export function SidebarWorkspaceList({
               label="Workspaces"
               open={open}
               count={workspaces.length}
+              {...hiddenActivity(
+                open,
+                workspaces.map((workspace) => workspace.sessions),
+              )}
               onToggle={() => {
                 toggleCollapse('__workspaces__');
               }}
@@ -282,6 +300,7 @@ export function SidebarWorkspaceList({
                             <SidebarWorkspaceRow
                               name={ws.name}
                               open={wsOpen}
+                              {...hiddenActivity(wsOpen, [ws.sessions])}
                               dragControls={dragControls}
                               onMove={
                                 dragControls
@@ -332,6 +351,7 @@ export function SidebarWorkspaceList({
               label="Chats"
               open={open}
               count={chatSessions.length}
+              {...hiddenActivity(open, [chatSessions])}
               onToggle={() => {
                 toggleCollapse('__chats__');
               }}

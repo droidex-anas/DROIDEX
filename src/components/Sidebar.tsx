@@ -420,7 +420,9 @@ export default function Sidebar({
       />
       <div
         ref={scrollRef}
-        className="scrollbar-while-scrolling scroll-fade-y-end min-h-0 flex-1 overflow-y-auto px-2"
+        // The bar's lane is always kept, so folding a long section away
+        // never widens the rows; with the lane, both sides sit 8px in.
+        className="scrollbar-while-scrolling scroll-fade-y-end min-h-0 flex-1 overflow-y-auto pl-2 pr-0.5 [scrollbar-gutter:stable]"
       >
         <div className="space-y-4">
           {unreadOnly && unreadCount === 0 && (
@@ -456,6 +458,10 @@ export default function Sidebar({
               isFiltered={unreadOnly || preferences.filter !== 'all'}
               activeAppSessionId={state.activeAppSessionId}
               renderRow={renderRow}
+              isWorking={(m) =>
+                sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId])
+              }
+              isUnread={isUnread}
               onAddWorkspace={pickAndChat}
               onNewChat={startChat}
               onRemoveWorkspace={(cwd) => {

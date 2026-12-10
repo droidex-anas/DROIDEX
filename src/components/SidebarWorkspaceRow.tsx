@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion, type DragControls } from 'framer-motion';
-import { Folder, FolderOpen, GripVertical, Minus, Plus } from '@droidex/icons';
+import { Folder, FolderOpen, GripVertical, Minus, Plus, Spinner } from '@droidex/icons';
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
 import { TRANSITION } from '../lib/motion';
@@ -41,6 +41,8 @@ function WorkspaceFolderIcon({ open, reorderable }: { open: boolean; reorderable
 export function SidebarWorkspaceRow({
   name,
   open,
+  working = false,
+  unread = false,
   onToggle,
   onNewChat,
   onRemove,
@@ -51,6 +53,9 @@ export function SidebarWorkspaceRow({
 }: {
   name: string;
   open: boolean;
+  // Shown only while folded, for the chats the folder hides.
+  working?: boolean;
+  unread?: boolean;
   onToggle: () => void;
   onNewChat: () => void;
   onRemove: () => void;
@@ -81,9 +86,19 @@ export function SidebarWorkspaceRow({
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-left"
         >
           <WorkspaceFolderIcon open={open} reorderable={reorderable} />
-          <span title={name} className="min-w-0 flex-1 truncate text-body text-primary">
+          <span
+            title={name}
+            className={`min-w-0 flex-1 truncate text-body text-primary${!open && unread ? ' font-semibold' : ''}`}
+          >
+            {!open && unread && <span className="sr-only">Unread: </span>}
             {name}
           </span>
+          {!open && working && (
+            <Spinner
+              className="size-icon-sm shrink-0 text-muted motion-safe:animate-spin-slow"
+              aria-label="working"
+            />
+          )}
         </button>
         {reorderable && (
           <button
