@@ -1,4 +1,5 @@
 import { PrimaryTurnState } from './PrimaryTurnState.js';
+import { OwnedProcessesFoundError } from './processes/processTermination.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -472,6 +473,27 @@ test('a failed release is reported and does not stop the rest of the sweep', asy
     },
   ]);
   assert.deepEqual(h.retired, ['fine']);
+});
+
+test('OwnedProcessesFoundError defers without emitting an error and capacity release tries the next candidate', async () => {
+  const h = ownerHarness({
+    retire: (appSessionId) => {
+      if (appSessionId === 'busy') return Promise.reject(new OwnedProcessesFoundError());
+      h.retired.push(appSessionId);
+      return Promise.resolve();
+    },
+  });
+  h.add('busy', 0);
+  h.add('next', 100);
+  h.show('elsewhere');
+  h.clock.now = IDLE_MS * 10;
+
+  assert.equal(await h.owner.releaseIfRetirable('busy'), false);
+  // Advance past the 10s cooldown so capacity release also hits 'busy' first and skips to 'next'.
+  h.clock.now += 15_000;
+  assert.equal(await h.owner.releaseOldestForCapacity('elsewhere'), true);
+  assert.deepEqual(h.retired, ['next']);
+  assert.deepEqual(h.errors, []);
 });
 
 test('the timer is armed only while a session is actually retirable', () => {

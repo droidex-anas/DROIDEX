@@ -318,11 +318,12 @@ export class AgentProcessMonitor {
       try {
         const rootsForSession = () =>
           [...this.roots].filter(([, root]) => root.appSessionId === appSessionId);
+        const snapshotRoots = new Map(rootsForSession());
         // Do not wait for the UI/port scan during shutdown. Keep provider roots
         // available for discovery until the final identity-checked kill sweep.
-        const discover = (table: ProcessRecord[]) => {
+        const discoverRoots = (table: ProcessRecord[], roots: Iterable<[number, TrackedRoot]>) => {
           const byPid = new Map(table.map((row) => [row.pid, row]));
-          const verified = rootsForSession().flatMap(([pid, root]) => {
+          const verified = [...roots].flatMap(([pid, root]) => {
             const row = byPid.get(pid);
             if (!row || !matchesRoot(root, row)) return [];
             root.startedAt ??= row.startedAt;
@@ -340,20 +341,28 @@ export class AgentProcessMonitor {
             table,
           );
         };
+        const remember = (rows: ProcessRecord[]) => {
+          this.descendants.set(appSessionId, rows);
+          this.persistSnapshot();
+        };
         await killProcessTree(
           this.descendants.get(appSessionId) ?? [],
           this.d,
-          rootsForSession().length > 0
-            ? {
-                discover,
-                remember: (rows) => {
-                  this.descendants.set(appSessionId, rows);
-                  this.persistSnapshot();
-                },
-              }
+          snapshotRoots.size > 0
+            ? { discover: (table) => discoverRoots(table, snapshotRoots), remember }
             : undefined,
           { abortIfFound: () => entry.abortIfOwned },
         );
+        const addedDuringClose = rootsForSession().some(
+          ([pid, root]) => snapshotRoots.get(pid) !== root,
+        );
+        if (addedDuringClose) {
+          if (entry.abortIfOwned) throw new OwnedProcessesFoundError();
+          await killProcessTree(this.descendants.get(appSessionId) ?? [], this.d, {
+            discover: (table) => discoverRoots(table, rootsForSession()),
+            remember,
+          });
+        }
         for (const [pid, root] of this.roots) {
           if (root.appSessionId === appSessionId) this.roots.delete(pid);
         }
