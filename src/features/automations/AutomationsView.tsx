@@ -298,8 +298,12 @@ export function AutomationsView({
                   {(['44%', '56%', '38%'] as const).map((width, index) => (
                     <div
                       key={index}
-                      className="flex h-14 items-center justify-between gap-4 rounded-xl bg-surface px-4"
+                      className="flex h-20 items-center gap-3 rounded-xl bg-surface px-4"
                     >
+                      <div
+                        className="skeleton-block size-control-lg shrink-0 rounded-lg"
+                        aria-hidden="true"
+                      />
                       <div className="min-w-0 flex-1 space-y-2">
                         <div
                           className="skeleton-block h-3.5"

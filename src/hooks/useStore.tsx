@@ -620,6 +620,7 @@ export type Action =
       appSessionId: string;
       childSessionId?: string;
       message: string;
+      turnRange?: TranscriptTurnRange;
     }
   | { type: 'SESSION_HISTORY_LOADING_OLDER'; appSessionId: string }
 

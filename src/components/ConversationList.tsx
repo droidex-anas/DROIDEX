@@ -288,6 +288,7 @@ export function ConversationList({
   });
 
   useLayoutEffect(() => {
+    mountedRowsCountRef.current = virtualItems.length;
     onMountedRowsChangeRef.current?.(virtualItems.length);
   }, [virtualItems.length]);
 
@@ -299,6 +300,7 @@ export function ConversationList({
         scrollWidth > 0 ? scrollWidth : initialRect.width,
         virtualizer.itemSizeCache,
       );
+      mountedRowsCountRef.current = 0;
       onMountedRowsChangeRef.current?.(0);
     },
     [getScrollElement, initialRect.width, virtualizer],

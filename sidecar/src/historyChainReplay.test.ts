@@ -338,3 +338,69 @@ test('compacted chains expose a full-session turnOutline and serve disjoint rand
     );
   }
 });
+
+test('attachSessionTurnOutline preserves pre-turn-0 leading spans on viewport expansion and attaches outline on fallthrough', async () => {
+  const user = (text: string) => {
+    clock += 1000;
+    return JSON.stringify({
+      type: 'message',
+      id: `${text}-id`,
+      timestamp: new Date(clock).toISOString(),
+      message: { role: 'user', content: [{ type: 'text', text }] },
+    });
+  };
+  // Leading event before turn 0, a short turn 0, and a 22-event turn 1 so a
+  // 20-event tail window starts inside turn 1 (firstCompleteIdx === 1) and
+  // viewport expansion walks all the way back to turn 0 (expandedStart === 0).
+  const turn1Replies = Array.from({ length: 22 }, (_, i) => assistant(`t1-msg-${String(i)}`));
+  writeSession('lead-expand', [
+    assistant('pre-turn-greeting'),
+    user('turn-0'),
+    assistant('ans-0'),
+    user('turn-1'),
+    ...turn1Replies,
+  ]);
+
+  const initial = await loadSessionTranscriptWindow('app-lead', ['lead-expand'], { limit: 23 });
+  assert.ok(initial.olderCursor, 'expected olderCursor before viewport expansion');
+  const attached = await attachSessionTurnOutline(
+    'app-lead',
+    ['lead-expand'],
+    initial.events,
+    initial.olderCursor,
+  );
+  assert.equal(attached.olderCursor, undefined, 'expanding to turn 0 covers the whole session');
+  assert.equal(attached.turnOutline?.length, 2);
+  assert.equal(
+    attached.events[0]?.text,
+    'pre-turn-greeting',
+    'leading events before turn 0 must not be dropped when expandedStart === 0',
+  );
+  assert.ok(attached.events.some((ev) => ev.text === 'turn-0'));
+  assert.ok(attached.events.some((ev) => ev.text === 'turn-1'));
+
+  // Fallthrough case (firstCompleteIdx === 0 with remaining leading events behind olderCursor)
+  // still attaches turnOutline alongside initialEvents and initialOlderCursor.
+  writeSession('lead-fallthrough', [
+    assistant('lead-0'),
+    assistant('lead-1'),
+    assistant('lead-2'),
+    user('ft-turn-0'),
+    assistant('ft-ans-0'),
+    user('ft-turn-1'),
+    assistant('ft-ans-1'),
+  ]);
+  const ftInitial = await loadSessionTranscriptWindow('app-ft', ['lead-fallthrough'], { limit: 5 });
+  assert.ok(ftInitial.olderCursor);
+  const ftAttached = await attachSessionTurnOutline(
+    'app-ft',
+    ['lead-fallthrough'],
+    ftInitial.events,
+    ftInitial.olderCursor,
+  );
+  assert.equal(ftAttached.olderCursor, ftInitial.olderCursor);
+  assert.deepEqual(
+    ftAttached.turnOutline?.map((t) => t.label),
+    ['ft-turn-0', 'ft-turn-1'],
+  );
+});

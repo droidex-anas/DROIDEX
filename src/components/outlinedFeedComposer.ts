@@ -5,7 +5,7 @@ import type {
 } from '@droidex/protocol';
 import type { TranscriptMutation } from '../lib/transcriptMutation';
 import { transcriptEventIsVisible } from '../lib/childSessions';
-import type { SessionTurnHistory } from '../lib/transcriptTurnOutline';
+import { isTurnLoaded, type SessionTurnHistory } from '../lib/transcriptTurnOutline';
 import type { FeedItem } from './chatFeed';
 import { buildGroupedFeed, type GroupedFeedOptions } from './chatFeedTurns';
 import { foldApprovalRuns } from '../features/projects/approvalFold';
@@ -32,30 +32,77 @@ export interface OutlinedTailSplit {
   tailRange: TranscriptTurnRange | null;
 }
 
-// Binary search for the first event whose `seq >= minSeq` (or `seq === undefined`,
-// which only appears on live/unsynced events appended after persisted history).
+function findSequencedInRange(
+  events: readonly TranscriptEvent[],
+  start: number,
+  end: number,
+  center: number,
+): { index: number; seq: number } | null {
+  const maxStep = Math.max(center - start, end - 1 - center);
+  for (let step = 0; step <= maxStep; step += 1) {
+    const right = center + step;
+    if (right < end) {
+      const seq = events[right].seq;
+      if (seq !== undefined) return { index: right, seq };
+    }
+    if (step > 0) {
+      const left = center - step;
+      if (left >= start) {
+        const seq = events[left].seq;
+        if (seq !== undefined) return { index: left, seq };
+      }
+    }
+  }
+  return null;
+}
+
+// Binary search for the first sequenced event whose `seq >= minSeq`, or the
+// start of any trailing unsequenced live events when all sequenced events are
+// earlier. Tolerates interior unsequenced events without losing monotonicity.
 function lowerBoundBySeq(events: readonly TranscriptEvent[], minSeq: number): number {
   let low = 0;
   let high = events.length;
+  let firstAtOrAfter = -1;
+  let lastBefore = -1;
   while (low < high) {
     const mid = low + ((high - low) >> 1);
-    const seq = events[mid].seq;
-    if (seq !== undefined && seq < minSeq) low = mid + 1;
-    else high = mid;
+    const found = findSequencedInRange(events, low, high, mid);
+    if (!found) break;
+    if (found.seq < minSeq) {
+      lastBefore = found.index;
+      low = found.index + 1;
+    } else {
+      firstAtOrAfter = found.index;
+      high = found.index;
+    }
   }
-  return low;
+  return firstAtOrAfter !== -1 ? firstAtOrAfter : lastBefore + 1;
 }
 
+// Exclusive end index immediately after the last sequenced event with
+// `seq <= maxSeq`, extending over any interior unsequenced events that sit
+// before a later sequenced event while never absorbing trailing live events.
 function upperBoundBySeq(events: readonly TranscriptEvent[], maxSeq: number): number {
   let low = 0;
   let high = events.length;
+  let lastAtOrBefore = -1;
   while (low < high) {
     const mid = low + ((high - low) >> 1);
-    const seq = events[mid].seq;
-    if (seq !== undefined && seq <= maxSeq) low = mid + 1;
-    else high = mid;
+    const found = findSequencedInRange(events, low, high, mid);
+    if (!found) break;
+    if (found.seq <= maxSeq) {
+      lastAtOrBefore = found.index;
+      low = found.index + 1;
+    } else {
+      high = found.index;
+    }
   }
-  return low;
+  if (lastAtOrBefore === -1) return 0;
+  let end = lastAtOrBefore + 1;
+  let scan = end;
+  while (scan < events.length && events[scan].seq === undefined) scan += 1;
+  if (scan < events.length) end = scan;
+  return end;
 }
 
 // Isolate only the final persisted turn (plus any newly appended live events)
@@ -93,12 +140,36 @@ export function createOutlinedTailSplitter(): (
     const lastOutlineIndex = turnHistory.outline.length - 1;
     const lastRange = turnHistory.loadedRanges.at(-1);
     if (!lastRange || lastRange.end < lastOutlineIndex) {
-      cachedTail = [];
-      cachedFirst = undefined;
-      cachedLast = undefined;
-      cachedLength = 0;
-      cachedTailStartIndex = allTranscript.length;
-      return { tailTranscript: [], tailMutation: undefined, tailRange: null };
+      let liveTailStart = allTranscript.length;
+      while (liveTailStart > 0 && allTranscript[liveTailStart - 1].seq === undefined) {
+        liveTailStart -= 1;
+      }
+      if (liveTailStart === allTranscript.length) {
+        cachedTail = [];
+        cachedFirst = undefined;
+        cachedLast = undefined;
+        cachedLength = 0;
+        cachedTailStartIndex = allTranscript.length;
+        return { tailTranscript: [], tailMutation: undefined, tailRange: null };
+      }
+      const liveTail = allTranscript.slice(liveTailStart);
+      cachedTail = liveTail;
+      cachedFirst = liveTail[0];
+      cachedLast = liveTail.at(-1);
+      cachedLength = liveTail.length;
+      cachedTailStartIndex = liveTailStart;
+      cachedRevision = transcriptMutation?.revision ?? cachedRevision + 1;
+      return {
+        tailTranscript: liveTail,
+        tailMutation: {
+          kind: 'reset',
+          revision: cachedRevision,
+          baseRevision: 0,
+          previousLength: 0,
+          firstChangedIndex: 0,
+        },
+        tailRange: null,
+      };
     }
 
     const tailTurnRange: TranscriptTurnRange = { start: lastOutlineIndex, end: lastOutlineIndex };
@@ -118,7 +189,7 @@ export function createOutlinedTailSplitter(): (
 
     const tailStartSeq = turnHistory.outline[lastOutlineIndex].startSeq;
     const firstEvent = allTranscript.at(0);
-    if (firstEvent && (firstEvent.seq === undefined || firstEvent.seq >= tailStartSeq)) {
+    if (firstEvent?.seq !== undefined && firstEvent.seq >= tailStartSeq) {
       cachedTail = allTranscript;
       cachedFirst = allTranscript[0];
       cachedLast = allTranscript.at(-1);
@@ -312,13 +383,14 @@ export function createOutlinedFeedComposer(): (input: OutlinedFeedInput) => Outl
     const turnEvents: TranscriptEvent[] = [];
     for (let i = startIdx; i < endIdx; i += 1) {
       const ev = visibleTranscript[i];
-      if (ev.seq !== undefined && transcriptEventIsVisible(ev, null)) {
+      if (transcriptEventIsVisible(ev, null)) {
         turnEvents.push(ev);
       }
     }
-    if (turnEvents.length === 0) return null;
-
-    const projectedItems = foldApprovalRuns(buildGroupedFeed(turnEvents, false, options), 0).items;
+    const projectedItems =
+      turnEvents.length > 0
+        ? foldApprovalRuns(buildGroupedFeed(turnEvents, false, options), 0).items
+        : [];
     turnCache.set(turnIndex, {
       firstEvent,
       lastEvent,
@@ -381,6 +453,11 @@ export function createOutlinedFeedComposer(): (input: OutlinedFeedInput) => Outl
     ) {
       prefix = cachedPrefix;
     } else {
+      for (const cachedTurnIndex of turnCache.keys()) {
+        if (cachedTurnIndex > prefixEndTurn || !isTurnLoaded(loadedRanges, cachedTurnIndex)) {
+          turnCache.delete(cachedTurnIndex);
+        }
+      }
       prefix = [];
       let cursorTurn = 0;
       for (const range of loadedRanges) {
@@ -392,7 +469,7 @@ export function createOutlinedFeedComposer(): (input: OutlinedFeedInput) => Outl
         }
         for (let t = clampedStart; t <= clampedEnd; t += 1) {
           const turnItems = projectSingleTurn(visibleTranscript, outline, t, options, optsKey);
-          if (turnItems && turnItems.length > 0) {
+          if (turnItems !== null) {
             for (const item of turnItems) prefix.push(item);
           } else {
             prefix.push(skeletonFor(outline[t]));

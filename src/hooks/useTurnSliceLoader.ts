@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { TranscriptTurnRange } from '@droidex/protocol';
 import type { FeedItem } from '../components/chatFeed';
 import type { ConversationViewportLayout } from './conversationViewportAnchor';
@@ -25,11 +25,22 @@ const SCRUB_SLICE_DEBOUNCE_MS = 90;
 const MAX_IN_FLIGHT_SLICES = 2;
 // Safety expiry so a dropped or failed IPC call never strands a turn on a skeleton.
 const IN_FLIGHT_TIMEOUT_MS = 8_000;
+// Bounded automatic retries after a slice timeout or sidecar slice error.
+const MAX_SLICE_RETRIES = 3;
+const SLICE_RETRY_BASE_DELAY_MS = 400;
 
 interface InFlightSlice {
   appSessionId: string;
   range: TranscriptTurnRange;
   startedAt: number;
+}
+
+function sliceKey(appSessionId: string, range: TranscriptTurnRange): string {
+  return `${appSessionId}:${String(range.start)}:${String(range.end)}`;
+}
+
+function rangesOverlap(a: TranscriptTurnRange, b: TranscriptTurnRange): boolean {
+  return a.start <= b.end && b.start <= a.end;
 }
 
 function skeletonTurnBounds(
@@ -79,11 +90,21 @@ export function useTurnSliceLoader({
 }): {
   syncVisibleSlices: () => void;
   requestSliceForAnchor: (anchorId: string, options?: { scrubbing?: boolean }) => void;
+  requestOlderSlice: () => boolean;
 } {
   const inFlightRef = useRef<InFlightSlice[]>([]);
+  const retryAttemptsRef = useRef(new Map<string, number>());
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const expiryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const evaluateRef = useRef<(allowImmediateVisible: boolean, allowLookahead: boolean) => void>(
+    () => undefined,
+  );
   const latestRef = useRef({ appSessionId, enabled, turnHistory, feedItems });
-  latestRef.current = { appSessionId, enabled, turnHistory, feedItems };
+
+  useLayoutEffect(() => {
+    latestRef.current = { appSessionId, enabled, turnHistory, feedItems };
+  });
 
   const clearDebounce = useCallback(() => {
     if (debounceTimerRef.current !== null) {
@@ -92,25 +113,133 @@ export function useTurnSliceLoader({
     }
   }, []);
 
+  const clearRetry = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
+
+  const clearExpiry = useCallback(() => {
+    if (expiryTimerRef.current !== null) {
+      clearTimeout(expiryTimerRef.current);
+      expiryTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleExpiryRef = useRef<() => void>(() => undefined);
+
   const pruneInFlight = useCallback(
-    (sessionId: string | undefined, history: SessionTurnHistory | undefined) => {
+    (sessionId: string | undefined, history: SessionTurnHistory | undefined): InFlightSlice[] => {
       const now = Date.now();
-      inFlightRef.current = inFlightRef.current.filter((entry) => {
-        if (!sessionId || entry.appSessionId !== sessionId) return false;
-        if (now - entry.startedAt > IN_FLIGHT_TIMEOUT_MS) return false;
-        if (history && rangeCovered(history.loadedRanges, entry.range)) return false;
-        return true;
-      });
+      const expired: InFlightSlice[] = [];
+      const kept: InFlightSlice[] = [];
+      for (const entry of inFlightRef.current) {
+        if (!sessionId || entry.appSessionId !== sessionId) continue;
+        if (history && rangeCovered(history.loadedRanges, entry.range)) {
+          retryAttemptsRef.current.delete(sliceKey(entry.appSessionId, entry.range));
+          continue;
+        }
+        if (now - entry.startedAt >= IN_FLIGHT_TIMEOUT_MS) {
+          expired.push(entry);
+          continue;
+        }
+        kept.push(entry);
+      }
+      inFlightRef.current = kept;
+      if (kept.length === 0) clearExpiry();
+      return expired;
     },
-    [],
+    [clearExpiry],
   );
 
-  // Reset pending timers and stale in-flight entries on session switch or unmount.
+  const scheduleExpiryCheck = useCallback(() => {
+    clearExpiry();
+    if (inFlightRef.current.length === 0) return;
+    const now = Date.now();
+    let earliestRemaining = IN_FLIGHT_TIMEOUT_MS;
+    for (const entry of inFlightRef.current) {
+      const remaining = IN_FLIGHT_TIMEOUT_MS - (now - entry.startedAt);
+      if (remaining < earliestRemaining) earliestRemaining = remaining;
+    }
+    expiryTimerRef.current = setTimeout(
+      () => {
+        expiryTimerRef.current = null;
+        const {
+          appSessionId: sessionId,
+          enabled: active,
+          turnHistory: history,
+        } = latestRef.current;
+        const expired = pruneInFlight(sessionId, history);
+        let canRetry = false;
+        for (const entry of expired) {
+          const key = sliceKey(entry.appSessionId, entry.range);
+          const attempts = (retryAttemptsRef.current.get(key) ?? 0) + 1;
+          retryAttemptsRef.current.set(key, attempts);
+          if (attempts <= MAX_SLICE_RETRIES) canRetry = true;
+        }
+        if (inFlightRef.current.length > 0) scheduleExpiryRef.current();
+        if (active && sessionId && history && canRetry) {
+          evaluateRef.current(true, false);
+        }
+      },
+      Math.max(1, earliestRemaining),
+    );
+  }, [clearExpiry, pruneInFlight]);
+
+  useLayoutEffect(() => {
+    scheduleExpiryRef.current = scheduleExpiryCheck;
+  }, [scheduleExpiryCheck]);
+
+  // Reset retry state when switching sessions or receiving a new outline.
+  useEffect(() => {
+    retryAttemptsRef.current.clear();
+  }, [appSessionId, turnHistory?.outline]);
+
+  // Reset pending timers and prune settled/stale in-flight entries on session
+  // switch, hydration update, or unmount.
   useEffect(() => {
     clearDebounce();
     pruneInFlight(appSessionId, turnHistory);
-    return clearDebounce;
-  }, [appSessionId, clearDebounce, pruneInFlight, turnHistory?.hydrationVersion]);
+    if (inFlightRef.current.length > 0) scheduleExpiryCheck();
+    return () => {
+      clearDebounce();
+      clearRetry();
+      clearExpiry();
+    };
+  }, [
+    appSessionId,
+    clearDebounce,
+    clearExpiry,
+    clearRetry,
+    pruneInFlight,
+    scheduleExpiryCheck,
+    turnHistory?.hydrationVersion,
+  ]);
+
+  // Settle and schedule a bounded retry immediately when the sidecar reports
+  // a slice error instead of waiting for IN_FLIGHT_TIMEOUT_MS.
+  const failedSliceSeq = turnHistory?.lastFailedSlice?.seq;
+  useEffect(() => {
+    const failed = turnHistory?.lastFailedSlice;
+    if (!enabled || !appSessionId || !failed) return;
+    inFlightRef.current = inFlightRef.current.filter(
+      (entry) =>
+        entry.appSessionId !== appSessionId || !rangesOverlap(entry.range, failed.turnRange),
+    );
+    if (inFlightRef.current.length === 0) clearExpiry();
+    const key = sliceKey(appSessionId, failed.turnRange);
+    const attempts = (retryAttemptsRef.current.get(key) ?? 0) + 1;
+    retryAttemptsRef.current.set(key, attempts);
+    if (attempts > MAX_SLICE_RETRIES) return;
+    clearRetry();
+    const delayMs = SLICE_RETRY_BASE_DELAY_MS * 2 ** (attempts - 1);
+    retryTimerRef.current = setTimeout(() => {
+      retryTimerRef.current = null;
+      evaluateRef.current(true, false);
+    }, delayMs);
+    return clearRetry;
+  }, [appSessionId, clearExpiry, clearRetry, enabled, failedSliceSeq]);
 
   const dispatchSlice = useCallback(
     (
@@ -119,6 +248,8 @@ export function useTurnSliceLoader({
       target: TranscriptTurnRange,
       padBefore: number,
       padAfter: number,
+      maxTurns: number = SLICE_MAX_TURNS,
+      allowExhaustedRetry = false,
     ): boolean => {
       pruneInFlight(sessionId, history);
       if (inFlightRef.current.length >= MAX_IN_FLIGHT_SLICES) return false;
@@ -129,18 +260,25 @@ export function useTurnSliceLoader({
         target,
         padBefore,
         padAfter,
-        maxTurns: SLICE_MAX_TURNS,
+        maxTurns,
       });
       if (!slice) return false;
+      const key = sliceKey(sessionId, slice);
+      if (allowExhaustedRetry) {
+        retryAttemptsRef.current.delete(key);
+      } else if ((retryAttemptsRef.current.get(key) ?? 0) > MAX_SLICE_RETRIES) {
+        return false;
+      }
       inFlightRef.current.push({
         appSessionId: sessionId,
         range: slice,
         startedAt: Date.now(),
       });
+      scheduleExpiryCheck();
       loadSessionTurnSlice(sessionId, slice);
       return true;
     },
-    [pruneInFlight],
+    [pruneInFlight, scheduleExpiryCheck],
   );
 
   const evaluateVisibleViewport = useCallback(
@@ -165,7 +303,7 @@ export function useTurnSliceLoader({
           clearDebounce();
           debounceTimerRef.current = setTimeout(() => {
             debounceTimerRef.current = null;
-            evaluateVisibleViewport(true, false);
+            evaluateRef.current(true, false);
           }, VISIBLE_SLICE_DEBOUNCE_MS);
         }
         return;
@@ -185,6 +323,10 @@ export function useTurnSliceLoader({
     },
     [clearDebounce, dispatchSlice, isPinnedRef, viewportLayoutRef],
   );
+
+  useLayoutEffect(() => {
+    evaluateRef.current = evaluateVisibleViewport;
+  }, [evaluateVisibleViewport]);
 
   const syncVisibleSlices = useCallback(() => {
     evaluateVisibleViewport(false, true);
@@ -213,14 +355,37 @@ export function useTurnSliceLoader({
           debounceTimerRef.current = null;
           const current = latestRef.current;
           if (!current.enabled || !current.appSessionId || !current.turnHistory) return;
-          dispatchSlice(current.appSessionId, current.turnHistory, target, 1, 3);
+          dispatchSlice(
+            current.appSessionId,
+            current.turnHistory,
+            target,
+            1,
+            3,
+            SLICE_MAX_TURNS,
+            true,
+          );
         }, SCRUB_SLICE_DEBOUNCE_MS);
         return;
       }
-      dispatchSlice(sessionId, history, target, 1, 3);
+      dispatchSlice(sessionId, history, target, 1, 3, SLICE_MAX_TURNS, true);
     },
     [clearDebounce, dispatchSlice],
   );
 
-  return { syncVisibleSlices, requestSliceForAnchor };
+  const requestOlderSlice = useCallback((): boolean => {
+    const { appSessionId: sessionId, enabled: active, turnHistory: history } = latestRef.current;
+    if (!active || !sessionId || !history || history.outline.length === 0) return false;
+    if (isFullOutlineLoaded(history.outline.length, history.loadedRanges)) return false;
+    return dispatchSlice(
+      sessionId,
+      history,
+      { start: 0, end: history.outline.length - 1 },
+      0,
+      20,
+      24,
+      true,
+    );
+  }, [dispatchSlice]);
+
+  return { syncVisibleSlices, requestSliceForAnchor, requestOlderSlice };
 }

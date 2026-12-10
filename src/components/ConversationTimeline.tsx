@@ -16,7 +16,7 @@ import { usePopoverPosition } from './ui/usePopoverPosition';
 import { useTimelinePreview } from './useTimelinePreview';
 
 type RailSize = 'roomy' | 'compact' | 'hidden';
-const ROOMY_GUTTER_PX = 40;
+const ROOMY_GUTTER_PX = 64;
 const COMPACT_GUTTER_PX = 24;
 const DENSE_THRESHOLD = 16;
 
@@ -72,10 +72,8 @@ function useTranscriptViewport(scrollRef: RefObject<HTMLDivElement | null>): {
   gutter: number;
   heightRef: RefObject<number>;
 } {
-  const [gutter, setGutter] = useState(() =>
-    scrollRef.current ? transcriptGutterForWidth(scrollRef.current.clientWidth) : 0,
-  );
-  const heightRef = useRef(scrollRef.current?.clientHeight ?? 0);
+  const [gutter, setGutter] = useState(0);
+  const heightRef = useRef(0);
   useLayoutEffect(() => {
     const root = scrollRef.current;
     if (!root) return undefined;
@@ -130,6 +128,11 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   const [activeAnchor, setActiveAnchor] = useState<{ id: string; slot: number } | null>(null);
   const activeIdxRef = useRef(Math.max(0, anchors.length - 1));
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
+  const focusedIndexRef = useRef<number | null>(null);
+  const updateFocusedIndex = useCallback((next: number | null) => {
+    focusedIndexRef.current = next;
+    setFocusedIndex(next);
+  }, []);
   const [isScrubbing, setIsScrubbing] = useState(false);
 
   const { gutter, heightRef } = useTranscriptViewport(scrollRef);
@@ -441,9 +444,10 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   };
 
   const onRailKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const currentFocused = focusedIndexRef.current;
     const base =
-      focusedIndex !== null && focusedIndex < anchors.length
-        ? focusedIndex
+      currentFocused !== null && currentFocused < anchors.length
+        ? currentFocused
         : Math.min(activeIdxRef.current, anchors.length - 1);
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -455,7 +459,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     const next = Math.max(0, Math.min(anchors.length - 1, base + delta));
     event.preventDefault();
     dragRef.current.wheel = null;
-    setFocusedIndex(next);
+    updateFocusedIndex(next);
     const tick = slotRefs.current[slotIndexForAnchor(next, anchors.length, slots.length)];
     if (tick && document.activeElement !== tick) tick.focus({ preventScroll: true });
     const anchor = anchors.at(next);
@@ -490,7 +494,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         }}
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) {
-            setFocusedIndex(null);
+            updateFocusedIndex(null);
             hidePreviewSoon();
           }
         }}
@@ -523,11 +527,12 @@ export const ConversationTimeline = memo(function ConversationTimeline({
               aria-label={label}
               aria-current={isActive ? 'location' : undefined}
               onClick={(event) => {
-                if (event.detail === 0) jumpToIndex(slotTarget(slot, repIdx, focusedIndex));
+                if (event.detail === 0)
+                  jumpToIndex(slotTarget(slot, repIdx, focusedIndexRef.current));
               }}
               onFocus={(event) => {
-                const target = slotTarget(slot, repIdx, focusedIndex);
-                setFocusedIndex(target);
+                const target = slotTarget(slot, repIdx, focusedIndexRef.current);
+                updateFocusedIndex(target);
                 if (event.currentTarget.matches(':focus-visible')) {
                   const focusedAnchor = anchors.at(target);
                   if (focusedAnchor) showPreview(event.currentTarget, focusedAnchor.id);

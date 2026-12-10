@@ -74,6 +74,21 @@ export class HistoryTranscriptWindow {
     }
   >();
 
+  // LRU-bounded chain turn-index cache keyed by session/role/chain paths and
+  // validated by exact reader instance identity, so rapid slice hydration
+  // reuses the assembled turn index without rebuilding it on every request.
+  private readonly chainTurnIndexes = new Map<
+    string,
+    {
+      readonly readers: readonly SessionTranscriptReader[];
+      readonly leadingSpans: readonly { ci: number; startLine: number; endLine: number }[];
+      readonly turns: readonly {
+        readonly outline: TranscriptTurnOutline;
+        readonly spans: readonly { ci: number; startLine: number; endLine: number }[];
+      }[];
+    }
+  >();
+
   private async readerFor(
     appSessionId: string,
     providerSessionId: string,
@@ -123,6 +138,7 @@ export class HistoryTranscriptWindow {
 
   invalidate(): void {
     this.readers.clear();
+    this.chainTurnIndexes.clear();
   }
 
   private async buildChainTurnIndex(
@@ -130,11 +146,11 @@ export class HistoryTranscriptWindow {
     chain: readonly { providerSessionId: string; path: string }[],
     role: SessionRole,
   ): Promise<{
-    readers: SessionTranscriptReader[];
-    leadingSpans: { ci: number; startLine: number; endLine: number }[];
-    turns: {
-      outline: TranscriptTurnOutline;
-      spans: { ci: number; startLine: number; endLine: number }[];
+    readonly readers: readonly SessionTranscriptReader[];
+    readonly leadingSpans: readonly { ci: number; startLine: number; endLine: number }[];
+    readonly turns: readonly {
+      readonly outline: TranscriptTurnOutline;
+      readonly spans: readonly { ci: number; startLine: number; endLine: number }[];
     }[];
   }> {
     const readers = await Promise.all(
@@ -142,6 +158,18 @@ export class HistoryTranscriptWindow {
         this.readerFor(appSessionId, providerSessionId, path, role),
       ),
     );
+    const cacheKey = `${appSessionId}\0${role}\0${chain
+      .map((entry) => `${entry.providerSessionId}:${entry.path}`)
+      .join('\0')}`;
+    const cached = this.chainTurnIndexes.get(cacheKey);
+    if (
+      cached?.readers.length === readers.length &&
+      cached.readers.every((reader, idx) => reader === readers[idx])
+    ) {
+      this.chainTurnIndexes.delete(cacheKey);
+      this.chainTurnIndexes.set(cacheKey, cached);
+      return cached;
+    }
     const leadingSpans: { ci: number; startLine: number; endLine: number }[] = [];
     const turns: {
       outline: TranscriptTurnOutline;
@@ -180,7 +208,14 @@ export class HistoryTranscriptWindow {
         });
       }
     }
-    return { readers, leadingSpans, turns };
+    const index = { readers, leadingSpans, turns };
+    this.chainTurnIndexes.delete(cacheKey);
+    this.chainTurnIndexes.set(cacheKey, index);
+    if (this.chainTurnIndexes.size > MAX_TRANSCRIPT_READERS) {
+      const oldest = this.chainTurnIndexes.keys().next().value;
+      if (oldest) this.chainTurnIndexes.delete(oldest);
+    }
+    return index;
   }
 
   private readSpans(
@@ -261,7 +296,11 @@ export class HistoryTranscriptWindow {
       return path === undefined ? [] : [{ providerSessionId, path }];
     });
     if (chain.length === 0) return { events: initialEvents, olderCursor: initialOlderCursor };
-    const { readers, turns } = await this.buildChainTurnIndex(appSessionId, chain, role);
+    const { readers, leadingSpans, turns } = await this.buildChainTurnIndex(
+      appSessionId,
+      chain,
+      role,
+    );
     if (turns.length < 2) return { events: initialEvents, olderCursor: initialOlderCursor };
 
     const pickedIds = new Set(initialEvents.map((ev) => ev.id));
@@ -307,6 +346,7 @@ export class HistoryTranscriptWindow {
         const expandedStart = expandTailToFillViewport(firstCompleteIdx, 0);
         if (expandedStart < firstCompleteIdx) {
           const extraSpans: { ci: number; startLine: number; endLine: number }[] = [];
+          if (expandedStart === 0 && leadingSpans.length > 0) extraSpans.push(...leadingSpans);
           for (let i = expandedStart; i < firstCompleteIdx; i += 1) {
             extraSpans.push(...turns[i].spans);
           }
@@ -335,6 +375,7 @@ export class HistoryTranscriptWindow {
       if (lastTurnLines <= 1_200) {
         const expandedStart = expandTailToFillViewport(lastIdx, lastTurnLines);
         const spans: { ci: number; startLine: number; endLine: number }[] = [];
+        if (expandedStart === 0 && leadingSpans.length > 0) spans.push(...leadingSpans);
         for (let i = expandedStart; i <= lastIdx; i += 1) {
           spans.push(...turns[i].spans);
         }
@@ -345,7 +386,11 @@ export class HistoryTranscriptWindow {
         };
       }
     }
-    return { events: initialEvents, olderCursor: initialOlderCursor };
+    return {
+      events: initialEvents,
+      olderCursor: initialOlderCursor,
+      turnOutline: turns.map((turn) => turn.outline),
+    };
   }
 
   // Window the primary transcript backward across the compaction chain.

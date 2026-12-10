@@ -289,6 +289,9 @@ export type ServerEvent =
       appSessionId: string;
       childSessionId?: string;
       message: string;
+      // Set when a random-access turn-slice fetch failed so the client can
+      // settle and retry that slice without marking the session failed.
+      turnRange?: TranscriptTurnRange;
     }
   | {
       type: 'sessions.searchResults';

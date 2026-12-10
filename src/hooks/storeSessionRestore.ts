@@ -18,6 +18,8 @@ import {
   isFullOutlineLoaded,
   loadedTurnRangesFromTranscript,
   mergeTurnRanges,
+  sameTurnRanges,
+  type SessionTurnHistory,
 } from '../lib/transcriptTurnOutline';
 import { detectPureTranscriptPrepend } from '../lib/transcriptMutation';
 import { withUpdatedTranscript } from '../lib/transcriptStoreMemory';
@@ -47,20 +49,20 @@ function sameTurnOutline(
   for (let i = 0; i < left.length; i += 1) {
     const a = left[i];
     const b = right[i];
-    if (a.promptEventId !== b.promptEventId || a.startSeq !== b.startSeq || a.endSeq !== b.endSeq) {
+    if (
+      a.turnIndex !== b.turnIndex ||
+      a.promptEventId !== b.promptEventId ||
+      a.label !== b.label ||
+      a.reply !== b.reply ||
+      a.startSeq !== b.startSeq ||
+      a.endSeq !== b.endSeq ||
+      a.estimatedHeightPx !== b.estimatedHeightPx ||
+      a.promptLines !== b.promptLines ||
+      a.replyLines !== b.replyLines ||
+      Boolean(a.hasWorkFold) !== Boolean(b.hasWorkFold)
+    ) {
       return false;
     }
-  }
-  return true;
-}
-
-function sameTurnRanges(
-  left: readonly TranscriptTurnRange[],
-  right: readonly TranscriptTurnRange[],
-): boolean {
-  if (left.length !== right.length) return false;
-  for (let i = 0; i < left.length; i += 1) {
-    if (left[i].start !== right[i].start || left[i].end !== right[i].end) return false;
   }
   return true;
 }
@@ -156,8 +158,38 @@ export function reduceSessionRestoreStart<S extends SessionRestoreStore>(
 
 export function reduceSessionHistoryFailed<S extends SessionRestoreStore>(
   state: S,
-  action: { appSessionId: string; childSessionId?: string; message: string },
+  action: {
+    appSessionId: string;
+    childSessionId?: string;
+    message: string;
+    turnRange?: TranscriptTurnRange;
+  },
 ): S {
+  if (action.turnRange && !action.childSessionId) {
+    const prevOutline = state.historyTurnOutline?.[action.appSessionId];
+    if (!prevOutline) {
+      return state.historyLoadingOlder[action.appSessionId]
+        ? {
+            ...state,
+            historyLoadingOlder: { ...state.historyLoadingOlder, [action.appSessionId]: false },
+          }
+        : state;
+    }
+    return {
+      ...state,
+      historyLoadingOlder: { ...state.historyLoadingOlder, [action.appSessionId]: false },
+      historyTurnOutline: {
+        ...state.historyTurnOutline,
+        [action.appSessionId]: {
+          ...prevOutline,
+          lastFailedSlice: {
+            turnRange: action.turnRange,
+            seq: (prevOutline.lastFailedSlice?.seq ?? 0) + 1,
+          },
+        },
+      },
+    };
+  }
   if (action.childSessionId) {
     const prev = lookupChild(state.childHistory, action.appSessionId, action.childSessionId);
     const failed = withChildHistory(state, action.appSessionId, action.childSessionId, {
@@ -265,21 +297,44 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
   }
 
   if (action.mode === 'slice') {
+    const prevOutline = state.historyTurnOutline?.[action.appSessionId];
+    const range = action.turnRange;
+    if (
+      !prevOutline ||
+      !range ||
+      !Number.isInteger(range.start) ||
+      !Number.isInteger(range.end) ||
+      range.start < 0 ||
+      range.end < range.start ||
+      range.end >= prevOutline.outline.length
+    ) {
+      return state;
+    }
+    const incomingUserIds = new Set<string>();
+    for (const event of action.transcripts) {
+      if (event.author === 'user') incomingUserIds.add(event.id);
+    }
+    for (let turnIndex = range.start; turnIndex <= range.end; turnIndex += 1) {
+      if (!incomingUserIds.has(prevOutline.outline[turnIndex].promptEventId)) {
+        return state;
+      }
+    }
     const mergedTranscript = reconcileTranscriptSlice(existing, action.transcripts);
     const transcriptChanged = mergedTranscript !== existing;
-    const prevOutline = state.historyTurnOutline?.[action.appSessionId];
-    let nextTurnHistory = prevOutline;
-    if (prevOutline && action.turnRange && action.transcripts.length > 0) {
-      const loadedRanges = mergeTurnRanges(prevOutline.loadedRanges, action.turnRange);
-      nextTurnHistory = {
-        outline: prevOutline.outline,
-        loadedRanges,
-        hydrationVersion: prevOutline.hydrationVersion + 1,
-      };
-    }
-    const stillHasMore = nextTurnHistory
-      ? !isFullOutlineLoaded(nextTurnHistory.outline.length, nextTurnHistory.loadedRanges)
-      : Boolean(state.historyCursor[action.appSessionId]);
+    const loadedRanges = mergeTurnRanges(prevOutline.loadedRanges, range);
+    const rangesChanged = !sameTurnRanges(prevOutline.loadedRanges, loadedRanges);
+    const nextTurnHistory: SessionTurnHistory =
+      transcriptChanged || rangesChanged || prevOutline.lastFailedSlice !== undefined
+        ? {
+            outline: prevOutline.outline,
+            loadedRanges,
+            hydrationVersion: prevOutline.hydrationVersion + 1,
+          }
+        : prevOutline;
+    const stillHasMore = !isFullOutlineLoaded(
+      nextTurnHistory.outline.length,
+      nextTurnHistory.loadedRanges,
+    );
     const nextCursor = stillHasMore ? state.historyCursor[action.appSessionId] : undefined;
     const historyState: S = {
       ...withHistorySettled(
@@ -313,13 +368,20 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
     const mergedTranscript = reconcilePrependedTranscript(existing, action.transcripts);
     const transcriptChanged = mergedTranscript !== existing;
     const prevOutline = state.historyTurnOutline?.[action.appSessionId];
-    const nextTurnHistory = prevOutline
-      ? {
+    let nextTurnHistory = prevOutline;
+    if (prevOutline) {
+      const nextLoadedRanges = loadedTurnRangesFromTranscript(
+        prevOutline.outline,
+        mergedTranscript,
+      );
+      if (transcriptChanged || !sameTurnRanges(prevOutline.loadedRanges, nextLoadedRanges)) {
+        nextTurnHistory = {
           outline: prevOutline.outline,
-          loadedRanges: loadedTurnRangesFromTranscript(prevOutline.outline, mergedTranscript),
+          loadedRanges: nextLoadedRanges,
           hydrationVersion: prevOutline.hydrationVersion + 1,
-        }
-      : undefined;
+        };
+      }
+    }
     const historyState: S = {
       ...withHistorySettled(
         state,
@@ -328,7 +390,7 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
         mergedTranscript.length,
         hasMore,
       ),
-      ...(nextTurnHistory
+      ...(nextTurnHistory !== prevOutline
         ? {
             historyTurnOutline: {
               ...state.historyTurnOutline,
@@ -364,20 +426,26 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
     };
   }
   const prevOutline = state.historyTurnOutline?.[action.appSessionId];
-  let nextTurnHistory = undefined;
+  let nextTurnHistory: SessionTurnHistory | undefined = undefined;
   if (action.turnOutline && action.turnOutline.length >= 2) {
     const reuseOutline =
       prevOutline !== undefined && sameTurnOutline(prevOutline.outline, action.turnOutline);
     const outline = reuseOutline ? prevOutline.outline : action.turnOutline;
     const loadedRanges = loadedTurnRangesFromTranscript(outline, mergedTranscript);
     nextTurnHistory =
-      reuseOutline && sameTurnRanges(prevOutline.loadedRanges, loadedRanges)
+      reuseOutline &&
+      sameTurnRanges(prevOutline.loadedRanges, loadedRanges) &&
+      prevOutline.lastFailedSlice === undefined
         ? prevOutline
         : {
             outline,
             loadedRanges,
             hydrationVersion: (prevOutline?.hydrationVersion ?? 0) + 1,
           };
+  } else if (action.transcripts.length === 0 && prevOutline !== undefined) {
+    // Live-session error fallback emits an empty replace page; preserve the
+    // existing turn outline rather than discarding hydrated turn state.
+    nextTurnHistory = prevOutline;
   }
   // An empty restore (e.g. a live session with no persisted history yet)
   // must not wipe progress already delivered by live events; only adopt the
@@ -395,7 +463,7 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
     progress: { ...state.progress, [action.appSessionId]: mergedProgress },
     childSessions,
     historyLoaded: { ...state.historyLoaded, [action.appSessionId]: true },
-    ...(state.historyTurnOutline !== undefined || nextTurnHistory !== undefined
+    ...(nextTurnHistory !== prevOutline
       ? {
           historyTurnOutline: {
             ...state.historyTurnOutline,

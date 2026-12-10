@@ -18,7 +18,7 @@ How DROIDEX should feel: calm, quick and certain. The UI stays quiet so the agen
 
 Small cues tell people what's happening. Use words, weight and icons, not coloured dots: green and red dots scattered across rows read as noise.
 
-- **Live work.** A shimmer sweeps across the status text ("Working…") or the agent avatar, and stops the moment the work does.
+- **Live work.** A soft opacity pulse breathes on the status text ("Working…") or the agent avatar, and stops the moment the work does.
 - **Needs you.** The row's trailing text says "Waiting" in `warning`. No dot, no toast, no bouncing.
 - **Done.** The trailing text says "Ready" in `text-muted`. Once you've opened it, it settles back to its timestamp.
 - **Unread.** The title is `body-strong` (500). Read titles are `body` (400). Weight alone carries it.

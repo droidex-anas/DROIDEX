@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   activeTimelineAnchorId,
   anchorIndexForPointerY,
@@ -444,4 +445,61 @@ test('turnOutline anchors stay reference-stable during hydration, append live pr
     }),
     'u-2',
   );
+});
+
+test('activeTimelineAnchorId locates an in-band anchor even after an unresolved gap', () => {
+  const anchors = Array.from({ length: 8 }, (_, index) => ({
+    id: `p-${String(index)}`,
+    label: `Prompt ${String(index)}`,
+  }));
+  // Anchors 0..4 are above bandStart, anchor 5 is unresolved, anchor 6 is inside [bandStart, bandEnd].
+  const offsets = new Map<string, number>([
+    ['p-0', 0],
+    ['p-1', 100],
+    ['p-2', 200],
+    ['p-3', 300],
+    ['p-4', 400],
+    ['p-6', 1_050],
+    ['p-7', 1_500],
+  ]);
+
+  assert.equal(
+    activeTimelineAnchorId({
+      anchors,
+      scrollTop: 1_000,
+      viewportHeight: 600,
+      rowContentOffset: (anchorId) => offsets.get(anchorId),
+    }),
+    'p-6',
+  );
+});
+
+test('ConversationTimeline does not force layout reads during render', async () => {
+  const { ConversationTimeline } = await import('./ConversationTimeline');
+  let layoutReads = 0;
+  const scrollEl = {
+    get clientWidth() {
+      layoutReads += 1;
+      return 1_200;
+    },
+    get clientHeight() {
+      layoutReads += 1;
+      return 800;
+    },
+  } as unknown as HTMLDivElement;
+
+  renderToStaticMarkup(
+    createElement(ConversationTimeline, {
+      scrollRef: { current: scrollEl },
+      viewportLayoutRef: { current: null },
+      anchors: [
+        { id: 'p-1', label: 'One' },
+        { id: 'p-2', label: 'Two' },
+      ],
+      onJumpToAnchor: () => undefined,
+      measureRefreshRef: { current: () => undefined },
+    }),
+  );
+
+  assert.equal(layoutReads, 0, 'initial render must defer viewport measurement to useLayoutEffect');
 });

@@ -266,4 +266,165 @@ test('turn range helpers coalesce adjacent slices and bound unloaded slice selec
     }),
     null,
   );
+
+  // Unsorted inFlightRanges and covered turns inside target are never spanned over.
+  assert.deepEqual(
+    nextUnloadedTurnSlice({
+      outlineLength: 16,
+      loadedRanges: [{ start: 3, end: 3 }],
+      inFlightRanges: [
+        { start: 8, end: 9 },
+        { start: 0, end: 0 },
+      ],
+      target: { start: 1, end: 5 },
+      padBefore: 2,
+      padAfter: 2,
+      maxTurns: 6,
+    }),
+    { start: 1, end: 2 },
+  );
+});
+
+test('outlined composer preserves unsequenced events, omits empty hydrated turns, and prunes evicted turns', () => {
+  const compose = createOutlinedFeedComposer();
+  const split = createOutlinedTailSplitter();
+
+  // Unsequenced events before and inside turn 0 are kept rather than dropped.
+  const preUnseq = makeEvent('pre-note', undefined, 'Leading note');
+  const u0 = makeEvent('u0', 100, 'Turn 0', 'user');
+  const midUnseq = makeEvent('mid-note', undefined, 'Inline unsequenced note');
+  const a0 = makeEvent('a0', 110, 'Reply 0');
+  const hiddenChildOnly: TranscriptEvent = {
+    id: 'child-hidden',
+    appSessionId: 'app-1',
+    sourceSessionId: 'worker-1',
+    role: 'worker',
+    ts: 210,
+    seq: 210,
+    kind: 'text',
+    text: 'Hidden worker message',
+  };
+  const u1 = makeEvent('u1', 200, 'Turn 1', 'user');
+  const a1 = makeEvent('a1', 220, 'Reply 1');
+  const u3 = makeEvent('u3', 400, 'Turn 3', 'user');
+  const tailFeedItems: FeedItem[] = [{ type: 'message', key: 'u3', event: u3 }];
+
+  const withUnseq = compose({
+    conversationKey: 'app-1:primary',
+    turnHistory: {
+      outline: OUTLINE,
+      loadedRanges: [
+        { start: 0, end: 1 },
+        { start: 3, end: 3 },
+      ],
+      hydrationVersion: 1,
+    },
+    visibleTranscript: [preUnseq, u0, midUnseq, a0, hiddenChildOnly, u3],
+    tailFeedItems,
+    tailUpdateKind: 'full',
+    tailRebuiltFromIndex: 0,
+    options: {},
+  });
+  const keys = withUnseq.items.map((item) => item.key);
+  assert.ok(keys.includes('pre-note'), 'leading unsequenced event must be rendered');
+  assert.ok(keys.includes('mid-note'), 'interior unsequenced event must be rendered');
+  assert.ok(
+    !keys.includes('turn-skeleton:u1'),
+    'hydrated turn with zero visible primary items must not revert to a skeleton',
+  );
+
+  // Tail splitter still surfaces live trailing events when the last outline turn is unloaded.
+  const liveEvent = makeEvent('live-tail', undefined, 'Live streaming');
+  const liveSplit = split([u0, a0, liveEvent], undefined, {
+    outline: OUTLINE,
+    loadedRanges: [{ start: 0, end: 0 }],
+    hydrationVersion: 2,
+  });
+  assert.deepEqual(
+    liveSplit.tailTranscript.map((ev) => ev.id),
+    ['live-tail'],
+  );
+
+  // Evicting turn 1 prunes its cached projection; switching away clears all cached turns.
+  const hydratedTurn1 = compose({
+    conversationKey: 'app-1:primary',
+    turnHistory: {
+      outline: OUTLINE,
+      loadedRanges: [
+        { start: 1, end: 1 },
+        { start: 3, end: 3 },
+      ],
+      hydrationVersion: 3,
+    },
+    visibleTranscript: [u1, a1, u3],
+    tailFeedItems,
+    tailUpdateKind: 'full',
+    tailRebuiltFromIndex: 0,
+    options: {},
+  });
+  const cachedU1Before = hydratedTurn1.items.find((item) => item.key === 'u1');
+  assert.ok(cachedU1Before);
+
+  compose({
+    conversationKey: 'app-1:primary',
+    turnHistory: {
+      outline: OUTLINE,
+      loadedRanges: [{ start: 3, end: 3 }],
+      hydrationVersion: 4,
+    },
+    visibleTranscript: [u3],
+    tailFeedItems,
+    tailUpdateKind: 'full',
+    tailRebuiltFromIndex: 0,
+    options: {},
+  });
+
+  const rehydratedTurn1 = compose({
+    conversationKey: 'app-1:primary',
+    turnHistory: {
+      outline: OUTLINE,
+      loadedRanges: [
+        { start: 1, end: 1 },
+        { start: 3, end: 3 },
+      ],
+      hydrationVersion: 5,
+    },
+    visibleTranscript: [u1, a1, u3],
+    tailFeedItems,
+    tailUpdateKind: 'full',
+    tailRebuiltFromIndex: 0,
+    options: {},
+  });
+  const rebuiltU1 = rehydratedTurn1.items.find((item) => item.key === 'u1');
+  assert.ok(rebuiltU1);
+  assert.notStrictEqual(rebuiltU1, cachedU1Before, 'evicted turn must be pruned from turnCache');
+
+  // Switching to a chat without an outline clears turnCache too.
+  compose({
+    conversationKey: 'app-2:primary',
+    turnHistory: undefined,
+    visibleTranscript: [],
+    tailFeedItems: [],
+    tailUpdateKind: 'full',
+    tailRebuiltFromIndex: 0,
+    options: {},
+  });
+  const afterSwitchBack = compose({
+    conversationKey: 'app-1:primary',
+    turnHistory: {
+      outline: OUTLINE,
+      loadedRanges: [
+        { start: 1, end: 1 },
+        { start: 3, end: 3 },
+      ],
+      hydrationVersion: 5,
+    },
+    visibleTranscript: [u1, a1, u3],
+    tailFeedItems,
+    tailUpdateKind: 'full',
+    tailRebuiltFromIndex: 0,
+    options: {},
+  });
+  const rebuiltAfterSwitch = afterSwitchBack.items.find((item) => item.key === 'u1');
+  assert.notStrictEqual(rebuiltAfterSwitch, rebuiltU1);
 });

@@ -8,6 +8,21 @@ export interface SessionTurnHistory {
   outline: TranscriptTurnOutline[];
   loadedRanges: TranscriptTurnRange[];
   hydrationVersion: number;
+  lastFailedSlice?: {
+    turnRange: TranscriptTurnRange;
+    seq: number;
+  };
+}
+
+export function sameTurnRanges(
+  left: readonly TranscriptTurnRange[],
+  right: readonly TranscriptTurnRange[],
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i].start !== right[i].start || left[i].end !== right[i].end) return false;
+  }
+  return true;
 }
 
 export function mergeTurnRanges(
@@ -106,18 +121,23 @@ export function nextUnloadedTurnSlice(options: {
   if (outlineLength <= 0) return null;
 
   const isCovered = (turnIndex: number) =>
-    isTurnLoaded(loadedRanges, turnIndex) || isTurnLoaded(inFlightRanges, turnIndex);
+    isTurnLoaded(loadedRanges, turnIndex) ||
+    inFlightRanges.some((range) => turnIndex >= range.start && turnIndex <= range.end);
 
   const clampedStart = Math.max(0, Math.min(outlineLength - 1, Math.floor(target.start)));
   const clampedEnd = Math.max(clampedStart, Math.min(outlineLength - 1, Math.floor(target.end)));
 
-  // Find the first unloaded turn inside the visible/target band.
+  // Find the first contiguous unloaded run inside the visible/target band so
+  // a slice never spans across already-loaded or in-flight turns.
   let firstNeeded = -1;
-  let lastNeeded = -1;
+  let end = -1;
   for (let i = clampedStart; i <= clampedEnd; i += 1) {
     if (!isCovered(i)) {
       if (firstNeeded === -1) firstNeeded = i;
-      lastNeeded = i;
+      end = i;
+      if (end - firstNeeded + 1 >= maxTurns) break;
+    } else if (firstNeeded !== -1) {
+      break;
     }
   }
   if (firstNeeded === -1) return null;
@@ -125,7 +145,6 @@ export function nextUnloadedTurnSlice(options: {
   // Expand cleanly within unloaded territory up to maxTurns so we neither
   // re-fetch hydrated neighbors nor read unnecessarily huge ranges.
   let start = firstNeeded;
-  let end = Math.min(lastNeeded, firstNeeded + maxTurns - 1);
 
   let beforeRemaining = padBefore;
   while (start > 0 && beforeRemaining > 0 && end - start + 1 < maxTurns && !isCovered(start - 1)) {

@@ -261,11 +261,10 @@ export class SessionTimeline {
       });
     } catch (error) {
       if (turnRange) {
-        this.emitHistory({
+        this.dependencies.emit({
+          type: 'session.history.error',
           appSessionId,
-          progress: [],
-          transcripts: [],
-          mode: 'slice',
+          message: errMsg(error),
           turnRange,
         });
         return;
@@ -702,19 +701,23 @@ export class SessionTimeline {
       fullText ? { cursor, limit, fullText: true } : historyWindowOptions(cursor, limit),
     );
     if (!cursor && !fullText && window.olderCursor && this.loaders.attachTurnOutline) {
-      const outlined = await this.loaders.attachTurnOutline(
-        appSessionId,
-        chain,
-        window.events,
-        window.olderCursor,
-        'primary',
-      );
-      return {
-        progress: [],
-        transcripts: outlined.events,
-        ...(outlined.olderCursor ? { olderCursor: outlined.olderCursor } : {}),
-        ...(outlined.turnOutline ? { turnOutline: outlined.turnOutline } : {}),
-      };
+      try {
+        const outlined = await this.loaders.attachTurnOutline(
+          appSessionId,
+          chain,
+          window.events,
+          window.olderCursor,
+          'primary',
+        );
+        return {
+          progress: [],
+          transcripts: outlined.events,
+          ...(outlined.olderCursor ? { olderCursor: outlined.olderCursor } : {}),
+          ...(outlined.turnOutline ? { turnOutline: outlined.turnOutline } : {}),
+        };
+      } catch {
+        /* fall back to the already-loaded initial window when outline attachment fails */
+      }
     }
     return {
       progress: [],

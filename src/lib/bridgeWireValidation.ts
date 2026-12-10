@@ -352,6 +352,7 @@ export function isServerEvent(value: unknown): value is ServerEvent {
           value.mode === 'slice') &&
         (value.mode !== 'refresh' ||
           (typeof value.childSessionId === 'string' && value.childSessionId.length > 0)) &&
+        (value.mode !== 'slice' || isTurnRange(value.turnRange)) &&
         (value.turnRange === undefined || isTurnRange(value.turnRange)) &&
         (value.turnOutline === undefined ||
           (Array.isArray(value.turnOutline) && value.turnOutline.every(isTurnOutline))) &&
@@ -360,7 +361,11 @@ export function isServerEvent(value: unknown): value is ServerEvent {
         value.transcripts.every(isTranscriptEvent)
       );
     case 'session.history.error':
-      return hasStrings(value, ['appSessionId', 'message']);
+      return (
+        hasStrings(value, ['appSessionId', 'message']) &&
+        isOptionalString(value.childSessionId) &&
+        (value.turnRange === undefined || isTurnRange(value.turnRange))
+      );
     case 'sessions.searchResults':
       return (
         typeof value.requestId === 'string' &&
@@ -798,9 +803,16 @@ function hasStrings(value: Record<string, unknown>, keys: readonly string[]): bo
   return keys.every((key) => typeof value[key] === 'string');
 }
 
+function isFiniteNonNegativeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
 function isTurnRange(value: unknown): boolean {
   return (
-    isRecord(value) && nonNegativeSafeInteger(value.start) && nonNegativeSafeInteger(value.end)
+    isRecord(value) &&
+    nonNegativeSafeInteger(value.start) &&
+    nonNegativeSafeInteger(value.end) &&
+    value.start <= value.end
   );
 }
 
@@ -811,11 +823,14 @@ function isTurnOutline(value: unknown): boolean {
     typeof value.promptEventId === 'string' &&
     typeof value.label === 'string' &&
     isOptionalString(value.reply) &&
-    typeof value.startSeq === 'number' &&
-    typeof value.endSeq === 'number' &&
+    isFiniteNonNegativeNumber(value.startSeq) &&
+    isFiniteNonNegativeNumber(value.endSeq) &&
+    value.startSeq <= value.endSeq &&
     typeof value.estimatedHeightPx === 'number' &&
-    typeof value.promptLines === 'number' &&
-    typeof value.replyLines === 'number' &&
+    Number.isFinite(value.estimatedHeightPx) &&
+    value.estimatedHeightPx > 0 &&
+    isFiniteNonNegativeNumber(value.promptLines) &&
+    isFiniteNonNegativeNumber(value.replyLines) &&
     (value.hasWorkFold === undefined || typeof value.hasWorkFold === 'boolean')
   );
 }

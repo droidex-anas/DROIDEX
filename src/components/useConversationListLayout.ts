@@ -20,7 +20,7 @@ export function useConversationListLayout(
     const scroll = getScrollElement();
     if (!list || !scroll) return;
     const next = scrollMarginBetween(list, scroll);
-    rememberScrollMarginPx(next);
+    rememberScrollMarginPx(scroll, next);
     if (Math.abs(next - virtualizer.options.scrollMargin) <= 0.5) return;
     // Restoration reads offsets synchronously before React can commit a margin
     // state update, so both the virtualizer's inputs and measurementsCache must

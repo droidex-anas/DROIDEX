@@ -8,7 +8,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { sessionIsLive } from './sessions';
 import { ingestTranscriptEvents, normalizeTranscriptUpdate } from './transcriptIngestion';
 import { nextTranscriptMutation, type TranscriptMutationChange } from './transcriptMutation';
-import { loadedTurnRangesFromTranscript } from './transcriptTurnOutline';
+import { loadedTurnRangesFromTranscript, sameTurnRanges } from './transcriptTurnOutline';
 import {
   EMERGENCY_TRANSCRIPT_POLICY,
   INACTIVE_TRANSCRIPT_POLICY,
@@ -152,7 +152,9 @@ function withReleasedTranscriptWindow<S extends TranscriptMemoryState>(
     historyLoaded: { ...next.historyLoaded, [appSessionId]: keepOutlineLoaded },
     historyCursor: { ...next.historyCursor, [appSessionId]: undefined },
     historyLoadingOlder: { ...next.historyLoadingOlder, [appSessionId]: false },
-    ...(existingOutline && nextLoadedRanges
+    ...(existingOutline &&
+    nextLoadedRanges &&
+    !sameTurnRanges(existingOutline.loadedRanges, nextLoadedRanges)
       ? {
           historyTurnOutline: {
             ...next.historyTurnOutline,

@@ -172,22 +172,24 @@ export function activeTimelineAnchorId({
   const tolerance = 1;
   const bandStart = scrollTop - tolerance;
   const bandEnd = scrollTop + viewportHeight * 0.35;
-  const resolvedOffsetAt = (index: number): { index: number; offset: number } | null => {
-    const direct = anchors.at(index);
-    if (direct) {
-      const offset = rowContentOffset(direct.id);
-      if (offset !== undefined) return { index, offset };
-    }
-    for (let step = 1; step < anchors.length; step += 1) {
-      const right = index + step;
-      if (right < anchors.length) {
+  const resolvedOffsetInRange = (
+    start: number,
+    end: number,
+    center: number,
+  ): { index: number; offset: number } | null => {
+    const maxStep = Math.max(center - start, end - 1 - center);
+    for (let step = 0; step <= maxStep; step += 1) {
+      const right = center + step;
+      if (right < end) {
         const offset = rowContentOffset(anchors[right].id);
         if (offset !== undefined) return { index: right, offset };
       }
-      const left = index - step;
-      if (left >= 0) {
-        const offset = rowContentOffset(anchors[left].id);
-        if (offset !== undefined) return { index: left, offset };
+      if (step > 0) {
+        const left = center - step;
+        if (left >= start) {
+          const offset = rowContentOffset(anchors[left].id);
+          if (offset !== undefined) return { index: left, offset };
+        }
       }
     }
     return null;
@@ -195,20 +197,27 @@ export function activeTimelineAnchorId({
 
   let low = 0;
   let high = anchors.length;
+  let firstAtOrAfter: { index: number; offset: number } | null = null;
+  let lastBefore: { index: number; offset: number } | null = null;
   while (low < high) {
     const middle = low + Math.floor((high - low) / 2);
-    const resolved = resolvedOffsetAt(middle);
-    if (!resolved) return null;
-    if (resolved.offset < bandStart) low = Math.max(middle + 1, resolved.index + 1);
-    else high = Math.min(middle, resolved.index);
+    const resolved = resolvedOffsetInRange(low, high, middle);
+    if (!resolved) break;
+    if (resolved.offset < bandStart) {
+      lastBefore = resolved;
+      low = resolved.index + 1;
+    } else {
+      firstAtOrAfter = resolved;
+      high = resolved.index;
+    }
   }
 
-  const firstInBand = anchors.at(low);
-  if (firstInBand) {
-    const offset = rowContentOffset(firstInBand.id);
-    if (offset !== undefined && offset <= bandEnd) return firstInBand.id;
+  if (firstAtOrAfter && firstAtOrAfter.offset <= bandEnd) {
+    return anchors[firstAtOrAfter.index].id;
   }
-  return (low > 0 ? anchors.at(low - 1) : anchors.at(0))?.id ?? null;
+  if (lastBefore) return anchors[lastBefore.index].id;
+  if (firstAtOrAfter) return anchors[firstAtOrAfter.index].id;
+  return null;
 }
 
 export function projectTimelineAnchors(

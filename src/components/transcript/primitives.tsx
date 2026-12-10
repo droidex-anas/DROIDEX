@@ -262,6 +262,7 @@ export function TranscriptSkeleton() {
 // Two compact turns held at the top edge while an older page is in flight.
 // The fixed parent reserves this height, so the shimmer never becomes a jump.
 const PROMPT_BUBBLE_HEIGHT_CLASS = ['h-9', 'h-14', 'h-20', 'h-24'] as const;
+const PROMPT_BUBBLE_HEIGHT_PX = [36, 56, 80, 96] as const;
 const PROMPT_BUBBLE_WIDTHS = ['42%', '56%', '36%', '62%', '48%'] as const;
 const REPLY_LINE_WIDTHS = ['92%', '86%', '94%', '79%', '88%', '90%', '84%', '76%'] as const;
 
@@ -274,13 +275,21 @@ const TURN_SKELETON_ROW_PADDING_PX = 16;
 // land on calm structure with zero blank flash and minimal layout shift on
 // hydration.
 export function TurnSkeleton({ outline }: { outline: TranscriptTurnOutline }) {
-  const promptHeightClass =
-    PROMPT_BUBBLE_HEIGHT_CLASS[Math.max(0, Math.min(3, outline.promptLines - 1))];
+  const promptSizeIdx = Math.max(0, Math.min(3, outline.promptLines - 1));
+  const promptHeightClass = PROMPT_BUBBLE_HEIGHT_CLASS[promptSizeIdx];
   const promptWidth =
     outline.promptLines > 1
       ? '68%'
       : PROMPT_BUBBLE_WIDTHS[outline.turnIndex % PROMPT_BUBBLE_WIDTHS.length];
-  const replyCount = Math.max(0, Math.min(24, outline.replyLines));
+  const innerHeightPx = Math.max(42, outline.estimatedHeightPx - TURN_SKELETON_ROW_PADDING_PX);
+  const workFoldPx = outline.hasWorkFold ? 32 : 0;
+  const availableReplyPx = Math.max(
+    0,
+    innerHeightPx - PROMPT_BUBBLE_HEIGHT_PX[promptSizeIdx] - workFoldPx - 16,
+  );
+  const heightBasedReplyLines = Math.ceil(availableReplyPx / 24);
+  const replyCount =
+    outline.replyLines > 0 ? Math.max(outline.replyLines, Math.min(96, heightBasedReplyLines)) : 0;
   const paragraphs: string[][] = [];
   if (replyCount > 0) {
     let remaining = replyCount;
@@ -306,7 +315,6 @@ export function TurnSkeleton({ outline }: { outline: TranscriptTurnOutline }) {
       lineOffset += count;
     }
   }
-  const innerHeightPx = Math.max(42, outline.estimatedHeightPx - TURN_SKELETON_ROW_PADDING_PX);
   return (
     <div
       data-turn-skeleton={outline.turnIndex}

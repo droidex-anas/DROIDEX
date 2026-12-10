@@ -110,3 +110,97 @@ test('random-access turn slices merge in seq order, track disjoint loaded ranges
   });
   assert.strictEqual(reloaded.historyTurnOutline.m1?.outline, outline);
 });
+
+test('stale or mismatched slices are rejected, slice errors preserve sessionRestore, and empty replace preserves outline', () => {
+  const outline: TranscriptTurnOutline[] = [
+    {
+      turnIndex: 0,
+      promptEventId: 'u0',
+      startSeq: 100,
+      endSeq: 199,
+      estimatedHeightPx: 180,
+      promptLines: 1,
+      replyLines: 2,
+      label: 'P0',
+    },
+    {
+      turnIndex: 1,
+      promptEventId: 'u1',
+      startSeq: 200,
+      endSeq: 299,
+      estimatedHeightPx: 180,
+      promptLines: 1,
+      replyLines: 2,
+      label: 'P1',
+    },
+  ];
+  const paged = reducer(initialState as unknown as AppState, {
+    type: 'SESSION_HISTORY',
+    appSessionId: 'm1',
+    progress: [],
+    transcripts: [userEv('u1', 20, 'P1', 200), ev('a1', 21, 'A1', 210)],
+    mode: 'replace',
+    hasMore: true,
+    olderCursor: 'v2:0:2:0',
+    turnOutline: outline,
+  });
+
+  // Out-of-bounds slice is rejected without mutating transcript or loadedRanges.
+  const outOfBounds = reducer(paged, {
+    type: 'SESSION_HISTORY',
+    appSessionId: 'm1',
+    progress: [],
+    transcripts: [userEv('u0', 10, 'P0', 100)],
+    mode: 'slice',
+    turnRange: { start: 0, end: 5 },
+  });
+  assert.strictEqual(outOfBounds, paged);
+
+  // Stale slice whose prompt id does not match outline[0].promptEventId is rejected.
+  const mismatched = reducer(paged, {
+    type: 'SESSION_HISTORY',
+    appSessionId: 'm1',
+    progress: [],
+    transcripts: [userEv('u-wrong', 10, 'Wrong', 100), ev('a-wrong', 11, 'A', 110)],
+    mode: 'slice',
+    turnRange: { start: 0, end: 0 },
+  });
+  assert.strictEqual(mismatched, paged);
+
+  // Slice failure records lastFailedSlice without flipping sessionRestore to failed.
+  const sliceFailed = reducer(paged, {
+    type: 'SESSION_HISTORY_FAILED',
+    appSessionId: 'm1',
+    message: 'transient io error',
+    turnRange: { start: 0, end: 0 },
+  });
+  assert.equal(sliceFailed.sessionRestore.m1?.status, 'paged');
+  assert.deepEqual(sliceFailed.historyTurnOutline.m1?.lastFailedSlice?.turnRange, {
+    start: 0,
+    end: 0,
+  });
+
+  // Empty live-session fallback replace preserves the existing turn outline.
+  const emptyReplace = reducer(paged, {
+    type: 'SESSION_HISTORY',
+    appSessionId: 'm1',
+    progress: [],
+    transcripts: [],
+    mode: 'replace',
+  });
+  assert.strictEqual(emptyReplace.historyTurnOutline.m1, paged.historyTurnOutline.m1);
+
+  // Outline reload with updated reply metadata replaces the cached outline reference.
+  const updatedOutline = [{ ...outline[0], reply: 'Updated reply snippet' }, { ...outline[1] }];
+  const metadataUpdated = reducer(paged, {
+    type: 'SESSION_HISTORY',
+    appSessionId: 'm1',
+    progress: [],
+    transcripts: [userEv('u1', 20, 'P1', 200), ev('a1', 21, 'A1', 210)],
+    mode: 'replace',
+    hasMore: true,
+    olderCursor: 'v2:0:2:0',
+    turnOutline: updatedOutline,
+  });
+  assert.strictEqual(metadataUpdated.historyTurnOutline.m1?.outline, updatedOutline);
+});

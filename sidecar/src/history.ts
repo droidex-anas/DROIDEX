@@ -503,20 +503,24 @@ export async function hydrateHistoricalSession(
   const { storedProgress } = loadMissionControlSession(dir);
   const children = readCanonicalHistory([], (db) => readChildSessionRows(db, appSessionId));
   const progress = projectMissionProgress(storedProgress, children);
-  if (opts.limit === undefined && window.olderCursor) {
-    const outlined = await attachSessionTurnOutline(
-      appSessionId,
-      chain,
-      window.events,
-      window.olderCursor,
-      'primary',
-    );
-    return {
-      progress,
-      transcripts: outlined.events,
-      olderCursor: outlined.olderCursor,
-      ...(outlined.turnOutline ? { turnOutline: outlined.turnOutline } : {}),
-    };
+  if (window.olderCursor) {
+    try {
+      const outlined = await attachSessionTurnOutline(
+        appSessionId,
+        chain,
+        window.events,
+        window.olderCursor,
+        'primary',
+      );
+      return {
+        progress,
+        transcripts: outlined.events,
+        olderCursor: outlined.olderCursor,
+        ...(outlined.turnOutline ? { turnOutline: outlined.turnOutline } : {}),
+      };
+    } catch {
+      /* fall back to the already-loaded initial window when outline attachment fails */
+    }
   }
   return { progress, transcripts: window.events, olderCursor: window.olderCursor };
 }

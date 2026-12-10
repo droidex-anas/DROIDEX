@@ -28,12 +28,7 @@ import {
 import { UserBubble } from './transcript/UserBubble';
 import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
-import {
-  interruptChild,
-  loadChildHistory,
-  loadSessionHistory,
-  loadSessionTurnSlice,
-} from '../lib/commands';
+import { interruptChild, loadChildHistory, loadSessionHistory } from '../lib/commands';
 import { chatDisplayTitle } from '../lib/chatMetadata';
 import {
   childSessionActivityForTarget,
@@ -58,7 +53,7 @@ import { useChildStreamSnapshots } from '../hooks/useChildStreamSnapshots';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
 import { useConversationTimeline } from '../hooks/useConversationTimeline';
 import { useTurnSliceLoader } from '../hooks/useTurnSliceLoader';
-import { isFullOutlineLoaded, nextUnloadedTurnSlice } from '../lib/transcriptTurnOutline';
+import { isFullOutlineLoaded } from '../lib/transcriptTurnOutline';
 import { transcriptRehydrationLimit } from '../lib/transcriptStoreMemory';
 import {
   equalVisibleChatState,
@@ -506,21 +501,17 @@ export default function ChatView({
 
   const outlinedComposerRef = useRef<ReturnType<typeof createOutlinedFeedComposer> | null>(null);
   outlinedComposerRef.current ??= createOutlinedFeedComposer();
-  const composedFeed = hasTurnOutline
-    ? outlinedComposerRef.current({
-        conversationKey: visibleConversationKey ?? 'none:primary',
-        turnHistory,
-        visibleTranscript: allTranscript,
-        tailFeedItems: approvalFolds.items,
-        tailUpdateKind,
-        tailRebuiltFromIndex: approvalFolds.rebuiltFromIndex,
-        options: feedOptions,
-      })
-    : {
-        items: approvalFolds.items,
-        updateKind: tailUpdateKind,
-        rebuiltFromIndex: approvalFolds.rebuiltFromIndex,
-      };
+  // Always invoke the composer so switching away from an outlined chat clears
+  // its turnCache instead of retaining evicted historical payloads.
+  const composedFeed = outlinedComposerRef.current({
+    conversationKey: visibleConversationKey ?? 'none:primary',
+    turnHistory: hasTurnOutline ? turnHistory : undefined,
+    visibleTranscript: allTranscript,
+    tailFeedItems: approvalFolds.items,
+    tailUpdateKind,
+    tailRebuiltFromIndex: approvalFolds.rebuiltFromIndex,
+    options: feedOptions,
+  });
   const feedItems = composedFeed.items;
   const feedUpdateKind = composedFeed.updateKind;
   const rebuiltFromFeedItemIndex = composedFeed.rebuiltFromIndex;
@@ -567,7 +558,7 @@ export default function ChatView({
     dispatch,
     viewportLayoutRef,
   });
-  const { syncVisibleSlices, requestSliceForAnchor } = useTurnSliceLoader({
+  const { syncVisibleSlices, requestSliceForAnchor, requestOlderSlice } = useTurnSliceLoader({
     appSessionId: activeAppSessionId,
     enabled: hasTurnOutline,
     turnHistory,
@@ -586,29 +577,12 @@ export default function ChatView({
     [performJump, requestSliceForAnchor],
   );
   const loadOlderForReach = useCallback(() => {
-    if (hasTurnOutline && activeAppSessionId && turnHistory && hasUnloadedOutlineTurns) {
-      const nextSlice = nextUnloadedTurnSlice({
-        outlineLength: turnHistory.outline.length,
-        loadedRanges: turnHistory.loadedRanges,
-        inFlightRanges: [],
-        target: { start: 0, end: turnHistory.outline.length - 1 },
-        padBefore: 0,
-        padAfter: 20,
-        maxTurns: 24,
-      });
-      if (nextSlice) {
-        loadSessionTurnSlice(activeAppSessionId, nextSlice);
-        return;
-      }
+    if (hasTurnOutline && hasUnloadedOutlineTurns) {
+      requestOlderSlice();
+      return;
     }
     requestOlderHistory(CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT);
-  }, [
-    activeAppSessionId,
-    hasTurnOutline,
-    hasUnloadedOutlineTurns,
-    requestOlderHistory,
-    turnHistory,
-  ]);
+  }, [hasTurnOutline, hasUnloadedOutlineTurns, requestOlderHistory, requestOlderSlice]);
 
   const stopSelectedChild =
     visibleTarget.kind === 'child' && visibleTarget.canInterrupt
@@ -792,7 +766,7 @@ export default function ChatView({
         {emptyChildActivity}
       </div>
     );
-  } else if (activeSession && (restore === undefined || restore.status === 'loading')) {
+  } else if (activeSession && restore?.status === 'loading') {
     conversationContent = <RestoringState />;
   } else if (activeSession) {
     conversationContent = null;

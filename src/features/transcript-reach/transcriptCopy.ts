@@ -47,7 +47,7 @@ export function copyTextForFeedItem(item: FeedItem): string {
     case 'canvas_artifact':
       return item.activity.message;
     case 'turn_skeleton':
-      return '';
+      return joinCopyParts([item.outline.label, item.outline.reply ?? '']);
   }
 }
 

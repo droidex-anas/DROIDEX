@@ -91,13 +91,13 @@ export function EnvironmentSection({
       {!env ? (
         // env is null until the first fetch for this cwd resolves (it is
         // cleared on every cwd switch), so a null env means "loading", not
-        // "not a repo"; reserve the three repo-row slots so settling never shifts.
+        // "not a repo"; reserve the four repo-row slots so settling never shifts.
         <div
           role="status"
           aria-label="Loading repository details"
           className="skeleton-delayed space-y-1 py-1"
         >
-          {(['w-24', 'w-32', 'w-28'] as const).map((width) => (
+          {(['w-24', 'w-32', 'w-28', 'w-20'] as const).map((width) => (
             <div key={width} className="flex h-8 items-center gap-2.5 px-3">
               <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
               <div className={`skeleton-block h-3 ${width}`} aria-hidden="true" />

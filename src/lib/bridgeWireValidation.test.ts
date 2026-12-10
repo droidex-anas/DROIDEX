@@ -661,6 +661,12 @@ test('session.history wire validation accepts slice mode, turnOutline, and turnR
     hasMore: true,
     turnRange: { start: 0, end: 4 },
   });
+  assertAccepted({
+    type: 'session.history.error',
+    appSessionId: 'app-1',
+    message: 'slice failed',
+    turnRange: { start: 1, end: 3 },
+  });
   for (const malformed of [
     {
       type: 'session.history',
@@ -668,7 +674,28 @@ test('session.history wire validation accepts slice mode, turnOutline, and turnR
       progress: [],
       transcripts: [],
       mode: 'slice',
+    },
+    {
+      type: 'session.history',
+      appSessionId: 'app-1',
+      progress: [],
+      transcripts: [],
+      mode: 'slice',
       turnRange: { start: -1, end: 2 },
+    },
+    {
+      type: 'session.history',
+      appSessionId: 'app-1',
+      progress: [],
+      transcripts: [],
+      mode: 'slice',
+      turnRange: { start: 4, end: 2 },
+    },
+    {
+      type: 'session.history.error',
+      appSessionId: 'app-1',
+      message: 'slice failed',
+      turnRange: { start: 3, end: 1 },
     },
     {
       type: 'session.history',
@@ -685,6 +712,38 @@ test('session.history wire validation accepts slice mode, turnOutline, and turnR
       transcripts: [],
       mode: 'replace',
       turnOutline: [{ ...validOutline[0], startSeq: 'bad' }],
+    },
+    {
+      type: 'session.history',
+      appSessionId: 'app-1',
+      progress: [],
+      transcripts: [],
+      mode: 'replace',
+      turnOutline: [{ ...validOutline[0], startSeq: 300, endSeq: 200 }],
+    },
+    {
+      type: 'session.history',
+      appSessionId: 'app-1',
+      progress: [],
+      transcripts: [],
+      mode: 'replace',
+      turnOutline: [{ ...validOutline[0], estimatedHeightPx: 0 }],
+    },
+    {
+      type: 'session.history',
+      appSessionId: 'app-1',
+      progress: [],
+      transcripts: [],
+      mode: 'replace',
+      turnOutline: [{ ...validOutline[0], estimatedHeightPx: Number.NaN }],
+    },
+    {
+      type: 'session.history',
+      appSessionId: 'app-1',
+      progress: [],
+      transcripts: [],
+      mode: 'replace',
+      turnOutline: [{ ...validOutline[0], promptLines: -1 }],
     },
   ]) {
     assertRejected(malformed);

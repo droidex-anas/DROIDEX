@@ -836,3 +836,45 @@ test('history listing preserves loader ordering and reports loader failures', ()
   harness.timeline.list();
   assert.deepEqual(harness.errors, [{ message: 'list failed' }]);
 });
+
+test('turn slice failure emits session.history.error with turnRange and outline failure falls back to initial window', async () => {
+  const sliceHarness = createHarness({
+    loaders: {
+      resolveChain: () => ['p-1'],
+      turnSlice: async () => {
+        throw new Error('disk read timeout');
+      },
+    },
+  });
+  await sliceHarness.timeline.load('app-1', undefined, undefined, { start: 2, end: 5 });
+  assert.deepEqual(sliceHarness.emitted, [
+    {
+      type: 'session.history.error',
+      appSessionId: 'app-1',
+      message: 'disk read timeout',
+      turnRange: { start: 2, end: 5 },
+    },
+  ]);
+
+  const outlineFallbackHarness = createHarness({
+    loaders: {
+      resolveChain: () => ['p-1'],
+      transcriptWindow: async () => ({
+        events: [delta('a-1', { text: 'hello' })],
+        olderCursor: 'v2:0:5:0',
+      }),
+      attachTurnOutline: async () => {
+        throw new Error('corrupt outline scan');
+      },
+    },
+  });
+  await outlineFallbackHarness.timeline.load('app-1');
+  const page = historyPage(outlineFallbackHarness.emitted, 0);
+  assert.equal(page.mode, 'replace');
+  assert.equal(page.olderCursor, 'v2:0:5:0');
+  assert.equal(page.turnOutline, undefined);
+  assert.deepEqual(
+    page.transcripts.map((ev) => ev.id),
+    ['a-1'],
+  );
+});

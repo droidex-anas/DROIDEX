@@ -27,7 +27,7 @@ export const VIEWPORT_TRANSCRIPT_POLICY: TranscriptWindowPolicy = {
   targetCost: 4 * MIB,
   targetEvents: 400,
   minimumEvents: 120,
-  boundaryScanEvents: 120,
+  boundaryScanEvents: 240,
 };
 
 // A bottom-pinned session can become colder once the user switches away. This
@@ -39,7 +39,7 @@ export const INACTIVE_TRANSCRIPT_POLICY: TranscriptWindowPolicy = {
   targetCost: 4 * MIB,
   targetEvents: 160,
   minimumEvents: 80,
-  boundaryScanEvents: 80,
+  boundaryScanEvents: 120,
 };
 
 // Last-resort protection only. This ceiling is deliberately far above normal

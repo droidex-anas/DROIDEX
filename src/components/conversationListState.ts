@@ -47,8 +47,8 @@ interface ConversationSizeSnapshot {
   sizes: Map<string, number>;
 }
 const conversationSizeSnapshots = new Map<string, ConversationSizeSnapshot>();
-let lastKnownScrollMarginPx: number | null = null;
-let lastKnownScrollBottomPaddingPx: number | null = null;
+let scrollMarginByElement = new WeakMap<HTMLElement, number>();
+let scrollBottomPaddingByElement = new WeakMap<HTMLElement, number>();
 
 export function readConversationRowSizes(
   conversationKey: string | null | undefined,
@@ -91,41 +91,50 @@ export function rememberConversationRowSizes(
 
 export function clearConversationRowSizeCache(): void {
   conversationSizeSnapshots.clear();
-  lastKnownScrollMarginPx = null;
-  lastKnownScrollBottomPaddingPx = null;
+  scrollMarginByElement = new WeakMap();
+  scrollBottomPaddingByElement = new WeakMap();
 }
 
-export function rememberScrollMarginPx(marginPx: number): void {
+export function rememberScrollMarginPx(scroll: HTMLElement, marginPx: number): void {
   if (Number.isFinite(marginPx) && marginPx >= 0) {
-    lastKnownScrollMarginPx = marginPx;
+    scrollMarginByElement.set(scroll, marginPx);
   }
 }
 
 export function initialScrollMarginGuess(scroll: HTMLElement | null): number {
-  if (lastKnownScrollMarginPx !== null) return lastKnownScrollMarginPx;
-  if (!scroll || scroll.clientHeight <= 0) return 0;
+  if (!scroll) return 0;
+  const cached = scrollMarginByElement.get(scroll);
+  if (cached !== undefined) return cached;
+  if (scroll.clientHeight <= 0) return 0;
   const frame = scroll.firstElementChild;
   if (frame instanceof HTMLElement && typeof getComputedStyle === 'function') {
     const style = getComputedStyle(frame);
     const paddingTop = parseFloat(style.paddingTop);
     const paddingBottom = parseFloat(style.paddingBottom);
     if (Number.isFinite(paddingBottom) && paddingBottom >= 0) {
-      lastKnownScrollBottomPaddingPx = Math.round(paddingBottom);
+      scrollBottomPaddingByElement.set(scroll, Math.round(paddingBottom));
     }
-    if (Number.isFinite(paddingTop) && paddingTop > 0) return Math.round(paddingTop);
+    if (Number.isFinite(paddingTop) && paddingTop > 0) {
+      const rounded = Math.round(paddingTop);
+      scrollMarginByElement.set(scroll, rounded);
+      return rounded;
+    }
   }
   return 0;
 }
 
 export function initialScrollBottomPaddingGuess(scroll: HTMLElement | null): number {
-  if (lastKnownScrollBottomPaddingPx !== null) return lastKnownScrollBottomPaddingPx;
-  if (!scroll || scroll.clientHeight <= 0) return 0;
+  if (!scroll) return 0;
+  const cached = scrollBottomPaddingByElement.get(scroll);
+  if (cached !== undefined) return cached;
+  if (scroll.clientHeight <= 0) return 0;
   const frame = scroll.firstElementChild;
   if (frame instanceof HTMLElement && typeof getComputedStyle === 'function') {
     const paddingBottom = parseFloat(getComputedStyle(frame).paddingBottom);
     if (Number.isFinite(paddingBottom) && paddingBottom >= 0) {
-      lastKnownScrollBottomPaddingPx = Math.round(paddingBottom);
-      return lastKnownScrollBottomPaddingPx;
+      const rounded = Math.round(paddingBottom);
+      scrollBottomPaddingByElement.set(scroll, rounded);
+      return rounded;
     }
   }
   return 0;
@@ -169,7 +178,9 @@ function estimateMessageHeight(author: string | undefined, text: string): number
   if (author === 'user') {
     return Math.max(56, Math.min(640, 36 + estimateWrappedLines(text, 68) * 22));
   }
-  const fences = text.includes('```') ? Math.floor((text.split('```').length - 1) / 2) : 0;
+  const scanText =
+    text.length > MAX_ESTIMATE_SCAN_CHARS ? text.slice(0, MAX_ESTIMATE_SCAN_CHARS) : text;
+  const fences = scanText.includes('```') ? Math.floor((scanText.split('```').length - 1) / 2) : 0;
   return Math.max(44, Math.min(2_400, 20 + estimateWrappedLines(text, 80) * 23 + fences * 32));
 }
 
