@@ -12,7 +12,7 @@ import {
   CompilerUnavailableError,
   RUNTIME_UNAVAILABLE,
 } from './compiler.js';
-import type { CanvasDiagnostic } from '@droidex/protocol';
+import type { CanvasDiagnostic, SourceFiles } from '@droidex/protocol';
 import { CANVAS_LIMITS } from './schema.js';
 
 const SOURCE_UNREADABLE = 'The saved source for this design could not be read.';
@@ -20,10 +20,17 @@ const BUILD_NOT_SAVED = 'The build could not be saved. Free some disk space and 
 const OVERDUE = `This design took longer than ${String(CANVAS_LIMITS.buildDeadlineMs / 1000)} seconds to build. Simplify it and try again.`;
 
 /** What one build concluded, and whether the cache keeps it for a restart. */
-export interface BuildOutcome {
-  result: BuildResult;
-  persists: boolean;
-}
+export type BuildOutcome =
+  | {
+      result: Extract<BuildResult, { status: 'ready' }>;
+      persists: true;
+      /** The compiled revision snapshot, required to persist the source-map digest. */
+      revisionFiles: SourceFiles;
+    }
+  | {
+      result: Extract<BuildResult, { status: 'failed' }>;
+      persists: boolean;
+    };
 
 /** A build whose artifact document could not be written. This attempt's own. */
 export function unsavedBuild(): BuildOutcome {

@@ -3,7 +3,7 @@
 // Escape takes it back. Text past the preview's cap is cut where it is typed,
 // so the guest shows exactly what Enter saves.
 
-import { useId, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import { cn } from '../../components/ui/cn';
 import { clampPreviewText } from './previewDocument';
 
@@ -17,7 +17,7 @@ export interface ElementTextFieldProps {
   onLeave: () => void;
 }
 
-export function ElementTextField({
+export const ElementTextField = memo(function ElementTextField({
   value,
   previewed,
   disabled,
@@ -68,4 +68,4 @@ export function ElementTextField({
       )}
     </div>
   );
-}
+});

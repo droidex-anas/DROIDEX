@@ -258,7 +258,11 @@ export function CanvasBoardMount({
   };
   const { selectedFrameIds } = interaction;
   const layerEdits = frameActions.actions.canEdit ? editLayer : undefined;
-  const elements = layerElements(runs, editor, interaction, onInteractionChange);
+  const [sideTab, setSideTab] = useState<SidePanelTab>('layers');
+  const elements =
+    layersOpen && sideTab === 'layers'
+      ? layerElements(runs, editor, interaction, onInteractionChange)
+      : null;
   const paletteKit = paletteKitOf(shownFrames, selectedFrameIds);
   const palette = useAddToBoard({
     appSessionId,
@@ -269,16 +273,31 @@ export function CanvasBoardMount({
     besideOf: () => selectedFrameIds.at(0) ?? boardRef.current?.frameNearView(),
     onAdded: (designId) => boardRef.current?.showFrame(designId),
   });
-  const [sideTab, setSideTab] = useState<SidePanelTab>('layers');
   /** Opens the side panel on `tab`, or closes it when it already shows that tab. */
-  const showSide = (tab: SidePanelTab) => {
-    if (layersOpen && sideTab === tab) {
-      onShowLayers(false);
-      return;
-    }
-    setSideTab(tab);
-    onShowLayers(true);
-  };
+  const showSide = useCallback(
+    (tab: SidePanelTab) => {
+      if (layersOpen && sideTab === tab) {
+        onShowLayers(false);
+        return;
+      }
+      setSideTab(tab);
+      onShowLayers(true);
+    },
+    [layersOpen, sideTab, onShowLayers],
+  );
+  const side = useMemo(
+    () => ({ shown: layersOpen ? sideTab : null, onToggle: showSide }),
+    [layersOpen, sideTab, showSide],
+  );
+  const tagFrames = useCallback(
+    (designIds: readonly string[]) => {
+      const tagging = designIds.flatMap((designId) =>
+        frames.filter((frame) => frame.designId === designId),
+      );
+      toggleFramePins(appSessionId, canvasId, tagging);
+    },
+    [appSessionId, canvasId, frames],
+  );
   /** The keyboard goes back to the board: on the frame's label where it has one, else the board itself. */
   const focusBoard = (designId: string | undefined) => {
     if (designId !== undefined && isShown(designId)) {
@@ -363,7 +382,7 @@ export function CanvasBoardMount({
             onShowLayers(false);
           }}
         >
-          {sideTab === 'layers' ? (
+          {sideTab === 'layers' && elements !== null ? (
             <LayersPanel
               frames={frames}
               selectedFrameIds={selectedFrameIds}
@@ -411,15 +430,11 @@ export function CanvasBoardMount({
       )}
       <div ref={boardArea} className="min-h-0 min-w-0 flex-1">
         {snapshot.frames.length === 0 ? (
-          toolsMissing ? (
-            <CanvasToolsMissing canvasId={canvasId} />
-          ) : (
-            <CanvasInvitation />
-          )
+          <EmptyCanvasView canvasId={canvasId} toolsMissing={toolsMissing} />
         ) : (
           <CanvasBoard
             ref={boardRef}
-            side={{ shown: layersOpen ? sideTab : null, onToggle: showSide }}
+            side={side}
             snapshot={snapshot}
             restoredViewport={restoredViewport}
             onLeave={onLeaveBoard}
@@ -438,16 +453,7 @@ export function CanvasBoardMount({
             pinnedIds={pinnedIds}
             design={design}
             frameActions={frameActions.actions}
-            onTagFrames={
-              pinnable
-                ? (designIds) => {
-                    const tagging = designIds.flatMap((designId) =>
-                      frames.filter((frame) => frame.designId === designId),
-                    );
-                    toggleFramePins(appSessionId, canvasId, tagging);
-                  }
-                : undefined
-            }
+            onTagFrames={pinnable ? tagFrames : undefined}
             renderPreview={renderPreview}
           />
         )}
@@ -455,6 +461,10 @@ export function CanvasBoardMount({
       {frameActions.dialog}
     </div>
   );
+}
+
+function EmptyCanvasView({ canvasId, toolsMissing }: { canvasId: string; toolsMissing: boolean }) {
+  return toolsMissing ? <CanvasToolsMissing canvasId={canvasId} /> : <CanvasInvitation />;
 }
 
 /** The kit the Components tab lists and adds from: the selected frame's, else the board's first frame's. */

@@ -4,17 +4,16 @@
 // change height as it changes; a longer reason is cut there and shows whole
 // in a tooltip.
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '../../components/ui/cn';
 import { Tooltip } from '../../components/ui/Tooltip';
-import type { ElementEditDraft } from './elementEditDraft';
 
-export function ElementPanelStatus({
-  draft,
+export const ElementPanelStatus = memo(function ElementPanelStatus({
+  saving,
   editable,
   refusal,
 }: {
-  draft: ElementEditDraft;
+  saving: boolean;
   editable: boolean;
   /** Why the source could not take the last commit; null when it took it or none was made. */
   refusal: string | null;
@@ -36,7 +35,7 @@ export function ElementPanelStatus({
         refusal ? 'text-danger' : 'text-secondary',
       )}
     >
-      {refusal ?? statusText(draft, editable)}
+      {refusal ?? statusText(saving, editable)}
     </p>
   );
   return (
@@ -56,10 +55,10 @@ export function ElementPanelStatus({
       </Tooltip>
     </div>
   );
-}
+});
 
-function statusText(draft: ElementEditDraft, editable: boolean): string {
+function statusText(saving: boolean, editable: boolean): string {
   if (!editable) return 'Read only.';
-  if (draft.pending !== null) return 'Saving…';
+  if (saving) return 'Saving…';
   return 'Enter saves your changes; Escape takes one back.';
 }
