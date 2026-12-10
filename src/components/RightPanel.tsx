@@ -106,7 +106,7 @@ export default function RightPanel() {
   const { modelInfo, modelLabel, reasoningEffort } = sessionModelDisplay(activeSession, state);
 
   // Folderless chats have no git environment to load — the panel skips the
-  // Environment section so nothing spins forever. Subagents, spec, and notes
+  // Environment section so nothing spins forever. Subagents and spec
   // deliberately stay: they are session-scoped and work without a folder.
   const hasFolder = cwd !== '';
 
@@ -157,7 +157,7 @@ export default function RightPanel() {
       className="pointer-events-none shrink-0 w-full pt-11 pb-3 px-3 h-full flex items-start"
     >
       {/* The card hugs its content (capped at the available height). The rows
-          that used to arrive late and grow it — PR detection, notes pad,
+          that used to arrive late and grow it — PR detection,
           subagent list — now share fixed slots or start collapsed, so the one
           remaining height change is the environment rows landing after mount. */}
       <Card floating className="pointer-events-auto flex max-h-full w-full flex-col px-1.5">

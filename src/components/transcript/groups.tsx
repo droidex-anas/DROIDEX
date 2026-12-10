@@ -143,12 +143,14 @@ function WorkingLabel({ startTs, step = 'Working' }: { startTs: number; step?: s
   const elapsed = useElapsed(startTs, true);
   const time = elapsed >= 1000 ? ` ${formatDuration(elapsed)}` : '';
   return (
-    <span className="shimmer-text min-w-0 truncate tabular-nums">
+    <span className="shimmer-text flex min-w-0 tabular-nums">
       <span aria-live="polite" className="sr-only">
         Working
       </span>
-      <span aria-hidden="true">
+      <span aria-hidden="true" className="truncate">
         {step}
+      </span>
+      <span aria-hidden="true" className="shrink-0 whitespace-pre">
         {time}
       </span>
     </span>
