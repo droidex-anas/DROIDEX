@@ -163,9 +163,12 @@ function MenuItem({
     await wait(SELECT_BLINK_MS);
     item.focus({ preventScroll: true });
     await wait(SELECT_BLINK_MS);
-    // A blink cut short by closing may already have handed the guard to the next one.
-    if (blinkingRef.current === item) blinkingRef.current = null;
-    // The menu may have been closed from elsewhere during the blink.
+    // Closing the menu from elsewhere during the blink cleared the guard (and
+    // may have handed it to the next opening's blink): the choice is dropped,
+    // even while the closed menu is still fading out.
+    if (blinkingRef.current !== item) return;
+    blinkingRef.current = null;
+    // The item may have left the list during the blink.
     if (!item.isConnected) return;
     close();
     onSelect();

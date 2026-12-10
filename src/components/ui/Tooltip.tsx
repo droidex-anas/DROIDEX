@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { createPortal } from 'react-dom';
 import type { Side } from '@floating-ui/react';
 import { cn } from './cn';
+import { useLayerPresence } from './useLayerPresence';
 import { usePopoverPosition } from './usePopoverPosition';
 
 // Hover intent (feel.md): the first tooltip waits, then moving between
@@ -38,11 +39,13 @@ export function Tooltip({
 }: TooltipProps) {
   const id = useId();
   const anchorRef = useRef<HTMLSpanElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | undefined>(undefined);
   const [wanted, setWanted] = useState(false);
   const open = wanted && !disabled;
+  const presence = useLayerPresence(open, layerRef, label);
   const { setFloating, floatingStyles, side, isPositioned } = usePopoverPosition({
-    open,
+    open: presence.state !== 'closed',
     anchorRef,
     placement,
     offsetPx: 8,
@@ -112,19 +115,21 @@ export function Tooltip({
       >
         {children}
       </span>
-      {open &&
+      {presence.state !== 'closed' &&
         createPortal(
           <div ref={setFloating} style={floatingStyles} className="pointer-events-none z-tooltip">
             <div
+              ref={layerRef}
               id={id}
               role="tooltip"
               data-side={side}
+              data-state={presence.state}
               className={cn(
                 'floating-layer max-w-60 whitespace-pre-line break-words rounded-sm bg-raised px-2 py-1 text-center text-label text-primary shadow-sm',
                 isPositioned ? 'floating-layer-enter' : 'opacity-0',
               )}
             >
-              {label}
+              {presence.content}
             </div>
           </div>,
           document.body,
