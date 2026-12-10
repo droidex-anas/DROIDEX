@@ -5,7 +5,8 @@ import type { RemoteDevice, RemoteState, TrustDays } from '../../packages/remote
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { RemoteOnboarding } from './RemoteOnboarding';
 import { RemotePairingCode } from './RemotePairing';
-import { Dropdown, GroupLabel, SettingRow } from './settingsKit';
+import { GroupLabel, SettingRow } from './settingsKit';
+import { Select } from './ui/Select';
 import { Switch } from './Switch';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -151,9 +152,10 @@ function RemoteManagement({
       <GroupLabel>Security</GroupLabel>
       <div className="mb-8 rounded-xl bg-surface shadow-lg">
         <SettingRow label="Trust new devices for" description="Existing devices keep their expiry.">
-          <Dropdown
-            ariaLabel="Device trust duration"
+          <Select
+            label="Device trust duration"
             value={String(state.trustDays)}
+            className="w-44"
             options={TRUST_OPTIONS.map((option) => ({
               value: String(option.value),
               label: option.label,

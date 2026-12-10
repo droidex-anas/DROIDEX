@@ -1,19 +1,14 @@
 import { ChevronDown, Check, X, Plus } from '@droidex/icons';
 import { memo, useCallback, useRef, useState } from 'react';
-import type { ModelInfo, VoiceNarration } from '@droidex/protocol';
-import {
-  shallowEqual,
-  useStoreDispatch,
-  useStoreSelector,
-  type ImagePasteQuality,
-} from '../hooks/useStore';
+import type { ModelInfo } from '@droidex/protocol';
+import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import type { DiffStyle } from '../hooks/persistedThemePreferences';
-import type { DiffViewMode, LiveEnterBehavior } from '../hooks/persistedUiPreferences';
 import { diffPaletteForTheme } from '../lib/diffTheme';
 import { searchModels } from '../lib/modelSearch';
 import { applyTheme, resolveScheme } from '../lib/theme';
 import { ModelIcon, providerOf } from './ModelIcon';
-import { Dropdown, GroupLabel, SettingRow, type DropdownOption } from './settingsKit';
+import { Dropdown, GroupLabel, SettingRow } from './settingsKit';
+import { Select, type SelectOption } from './ui/Select';
 import { HardwareAccelerationSetting } from './HardwareAccelerationSetting';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
@@ -41,7 +36,7 @@ const RECOMMENDED_LIMIT = 250_000;
 // The harness names its own voices, and it only answers while a chat is live,
 // so Settings offers the ones it last reported. A voice chosen before, and no
 // longer offered, stays in the list rather than reading as no choice at all.
-function voiceOptions(known: string[], chosen: string): DropdownOption[] {
+function voiceOptions(known: string[], chosen: string): SelectOption<string>[] {
   const voices = chosen && !known.includes(chosen) ? [...known, chosen] : known;
   return [
     { value: '', label: 'Harness default' },
@@ -69,20 +64,15 @@ function TokenLimitSelect({
       : [value, ...TOKEN_PRESETS];
 
   return (
-    <Dropdown
-      ariaLabel="Compaction token limit"
+    <Select
+      label="Compaction token limit"
       value={value === undefined ? '' : String(value)}
-      width={width}
+      className={width}
       options={[
         { value: '', label: 'Factory default' },
         ...limits.map((limit) => ({
           value: String(limit),
-          label: (
-            <span className="tabular-nums">
-              {formatTokenLimit(limit)}
-              {limit === RECOMMENDED_LIMIT ? ' (recommended)' : ''}
-            </span>
-          ),
+          label: `${formatTokenLimit(limit)}${limit === RECOMMENDED_LIMIT ? ' (recommended)' : ''}`,
         })),
       ]}
       onChange={(next) => {
@@ -381,19 +371,16 @@ export function GeneralSettingsSection() {
           label="Enter while working"
           description="What Enter does while the agent works. Steer hands the message to the agent at its next step; Queue sends it after the turn. Cmd/Ctrl+Enter does the other."
         >
-          <Dropdown
-            ariaLabel="Enter while working"
+          <Select
+            label="Enter while working"
             value={state.liveEnterBehavior}
-            width="w-44"
+            className="w-44"
             options={[
               { value: 'steer', label: 'Steer message' },
               { value: 'queue', label: 'Queue message' },
             ]}
             onChange={(behavior) => {
-              dispatch({
-                type: 'SET_LIVE_ENTER_BEHAVIOR',
-                behavior: behavior as LiveEnterBehavior,
-              });
+              dispatch({ type: 'SET_LIVE_ENTER_BEHAVIOR', behavior });
             }}
           />
         </SettingRow>
@@ -401,23 +388,17 @@ export function GeneralSettingsSection() {
           label="Image paste quality"
           description="How pasted or dropped images are encoded for the model. Original keeps the exact pixels; smaller tiers save context tokens."
         >
-          <Dropdown
-            ariaLabel="Image paste quality"
+          <Select
+            label="Image paste quality"
             value={state.imagePasteQuality}
-            width="w-52"
+            className="w-52"
             options={[
               { value: 'original', label: 'Original · exact bytes' },
-              { value: 'high', label: <span className="tabular-nums">High · 2048px PNG</span> },
-              {
-                value: 'compact',
-                label: <span className="tabular-nums">Compact · 1568px JPEG</span>,
-              },
+              { value: 'high', label: 'High · 2048px PNG' },
+              { value: 'compact', label: 'Compact · 1568px JPEG' },
             ]}
             onChange={(quality) => {
-              dispatch({
-                type: 'SET_IMAGE_PASTE_QUALITY',
-                quality: quality as ImagePasteQuality,
-              });
+              dispatch({ type: 'SET_IMAGE_PASTE_QUALITY', quality });
             }}
           />
         </SettingRow>
@@ -429,10 +410,10 @@ export function GeneralSettingsSection() {
           label="Voice"
           description="Which voice speaks in voice mode. The harness offers the list; leave this on its default to take whichever voice it picks."
         >
-          <Dropdown
-            ariaLabel="Voice"
+          <Select
+            label="Voice"
             value={state.defaultVoice}
-            width="w-44"
+            className="w-44"
             options={voiceOptions(state.knownVoices, state.defaultVoice)}
             onChange={(voice) => {
               dispatch({ type: 'SET_DEFAULT_VOICE', voice });
@@ -443,16 +424,16 @@ export function GeneralSettingsSection() {
           label="While it works"
           description="What you hear once a spoken request starts a turn — a short acknowledgement, or a running account of the work."
         >
-          <Dropdown
-            ariaLabel="While it works"
+          <Select
+            label="While it works"
             value={state.narrationMode}
-            width="w-52"
+            className="w-52"
             options={[
               { value: 'brief', label: 'Brief acknowledgement' },
               { value: 'commentary', label: 'Narrate the work' },
             ]}
             onChange={(mode) => {
-              dispatch({ type: 'SET_NARRATION_MODE', mode: mode as VoiceNarration });
+              dispatch({ type: 'SET_NARRATION_MODE', mode });
             }}
           />
         </SettingRow>
@@ -464,16 +445,16 @@ export function GeneralSettingsSection() {
           label="Diff view"
           description="How file diffs render in the Review tab — one column or side-by-side."
         >
-          <Dropdown
-            ariaLabel="Diff view"
+          <Select
+            label="Diff view"
             value={state.diffView}
-            width="w-44"
+            className="w-44"
             options={[
               { value: 'unified', label: 'Unified' },
               { value: 'split', label: 'Split' },
             ]}
             onChange={(mode) => {
-              dispatch({ type: 'SET_DIFF_VIEW', mode: mode as DiffViewMode });
+              dispatch({ type: 'SET_DIFF_VIEW', mode });
             }}
           />
         </SettingRow>

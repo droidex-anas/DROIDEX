@@ -24,10 +24,10 @@ import {
 } from '../lib/theme';
 import { contrastRatio } from '../lib/themeTokens';
 import { ColorPicker, ColorPopover } from './ColorPicker';
-import { Dropdown } from './settingsKit';
 import { ThemeEditor, type ThemeDraft } from './ThemeEditor';
 import { ThemeSwatches } from './ThemePreview';
 import { Button } from './ui/Button';
+import { Select } from './ui/Select';
 
 const QUICK_ACCENTS = [
   '#ee6018',
@@ -341,10 +341,10 @@ export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 
           >
             Import
           </Button>
-          <Dropdown
-            ariaLabel="Theme preset"
+          <Select
+            label="Theme preset"
             value={theme.presetId}
-            width="w-48"
+            className="w-48"
             options={themeOptions}
             onChange={(id) => {
               if (id === CUSTOM_THEME_ID) return;

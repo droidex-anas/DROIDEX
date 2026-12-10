@@ -3,7 +3,6 @@ import { RemoteBrowserSettings } from './RemoteBrowserSettings';
 import { ProfileSettings } from './ProfileSettings';
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
-import type { SideChatDefaultPlacement } from '../hooks/persistedUiPreferences';
 import { ChevronLeft, Search, X } from '@droidex/icons';
 import { useEffect, useState } from 'react';
 import AutonomySelector from './AutonomySelector';
@@ -17,7 +16,8 @@ import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
 import { McpServersSettings } from './McpServersSettings';
 import { NotificationsSettings } from './NotificationsSettings';
 import { WorktreesSettings } from './WorktreesSettings';
-import { Dropdown, GroupLabel, SettingRow } from './settingsKit';
+import { GroupLabel, SettingRow } from './settingsKit';
+import { Select } from './ui/Select';
 import { HarnessModelSettings } from './HarnessModelSettings';
 import { ArchivedChatsSettings } from './ArchivedChatsSettings';
 import {
@@ -100,19 +100,16 @@ function ConfigurationSection() {
           label="Side chats open in"
           description="Where /btw and /side open a new side chat: the side pane beside the chat, or a popup window over it. Either can be moved once it is open."
         >
-          <Dropdown
-            ariaLabel="Side chats open in"
+          <Select
+            label="Side chats open in"
             value={sideChatPlacement}
-            width="w-44"
+            className="w-44"
             options={[
               { value: 'docked', label: 'Side pane' },
               { value: 'floating', label: 'Popup window' },
             ]}
             onChange={(placement) => {
-              dispatch({
-                type: 'SET_SIDE_CHAT_DEFAULT_PLACEMENT',
-                placement: placement as SideChatDefaultPlacement,
-              });
+              dispatch({ type: 'SET_SIDE_CHAT_DEFAULT_PLACEMENT', placement });
             }}
           />
         </SettingRow>

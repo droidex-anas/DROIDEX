@@ -20,9 +20,10 @@ import {
   type ThemeMode,
 } from '../lib/theme';
 import { NewChatLookSettings } from '../features/new-chat/NewChatLookSettings';
-import { Dropdown, GroupLabel, PreviewCard } from './settingsKit';
+import { GroupLabel, PreviewCard } from './settingsKit';
 import { PageHeader } from './ui/Page';
 import { SegmentedControl } from './ui/SegmentedControl';
+import { Select } from './ui/Select';
 import { ThemePresetCard } from './ThemePresetCard';
 import { SchemePreview } from './ThemePreview';
 import { Switch } from './Switch';
@@ -171,10 +172,10 @@ export function AppearanceSection() {
               Typeface for the whole app (defaults to your OS font)
             </div>
           </div>
-          <Dropdown
-            ariaLabel="UI font"
+          <Select
+            label="UI font"
             value={theme.uiFont}
-            width="w-44"
+            className="w-44"
             options={UI_FONTS.map((f) => ({ value: f.id, label: f.label }))}
             onChange={(v) => {
               updateTheme({ uiFont: v });
