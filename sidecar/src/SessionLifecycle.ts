@@ -255,6 +255,9 @@ export interface SessionLifecycleDependencies {
 }
 export class SessionLifecycle {
   private readonly deferredCloses = new WeakMap<LiveSession, DeferredClose>();
+  // Keeps in-flight closes visible by chat id even after registry.unregister()
+  // runs, until post-unregister cleanup (forget* and emitSessionList) settles.
+  private readonly activeCloses = new Map<string, Promise<void>>();
   private readonly processSubscriptions = new WeakMap<
     ProviderSession,
     { stop(): void; release(): void }
@@ -684,8 +687,7 @@ export class SessionLifecycle {
     if (!this.admitWorktreeOpen(opening.cwd)) return undefined;
     const appSessionId = historical?.appSessionId ?? requestedAppSessionId;
     if (!isAdmitted(appSessionId)) return undefined;
-    const liveSession = d.registry.getLive(appSessionId);
-    const closing = liveSession?.providerClosePromise ?? liveSession?.closePromise;
+    const closing = this.pendingCloseFor(appSessionId);
     if (closing) {
       await closing;
       if (!isAdmitted(appSessionId)) return undefined;
@@ -1416,7 +1418,11 @@ export class SessionLifecycle {
 
   private pendingCloseFor(appSessionId: string): Promise<void> | undefined {
     const liveSession = this.dependencies.registry.getLive(appSessionId);
-    return liveSession?.providerClosePromise ?? liveSession?.closePromise;
+    return (
+      liveSession?.providerClosePromise ??
+      liveSession?.closePromise ??
+      this.activeCloses.get(appSessionId)
+    );
   }
 
   async close(requestedId: string, mode: SessionCloseMode = 'discard-pending'): Promise<void> {
@@ -1464,6 +1470,7 @@ export class SessionLifecycle {
     const deferred = { promise, resolve, reject, started: false };
     this.deferredCloses.set(liveSession, deferred);
     liveSession.closePromise = promise;
+    this.activeCloses.set(liveSession.summary.appSessionId, promise);
     return { deferred, created: true };
   }
 
@@ -1491,7 +1498,13 @@ export class SessionLifecycle {
       }
       deferred.reject(error);
     } finally {
-      if (deferred.started) this.deferredCloses.delete(liveSession);
+      if (deferred.started) {
+        this.deferredCloses.delete(liveSession);
+        const appSessionId = liveSession.summary.appSessionId;
+        if (this.activeCloses.get(appSessionId) === deferred.promise) {
+          this.activeCloses.delete(appSessionId);
+        }
+      }
     }
   }
 
@@ -1969,7 +1982,7 @@ export class SessionLifecycle {
     let liveSession = this.dependencies.registry.getLive(appSessionId);
     // A send that lands while the runtime is being released must wait for that
     // close and reopen, not vanish. Retirement makes this window reachable.
-    const closing = liveSession?.providerClosePromise ?? liveSession?.closePromise;
+    const closing = this.pendingCloseFor(appSessionId);
     if (closing) {
       await closing;
       if (this.dependencies.isShutdownStarted()) return undefined;

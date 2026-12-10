@@ -31,6 +31,7 @@ export class SessionRuntimeWarmUp {
   // Recheck after readiness: selection can change during boot reconciliation.
   private selectedId: string | null = null;
   private inFlight?: Promise<void>;
+  private releaseCloseWait?: () => void;
   private stopped = false;
 
   constructor(private readonly dependencies: SessionRuntimeWarmUpDependencies) {}
@@ -42,7 +43,9 @@ export class SessionRuntimeWarmUp {
   selected(appSessionId: string | null): void {
     clearTimeout(this.pending?.timer);
     this.pending = undefined;
+    const selectionChanged = this.selectedId !== appSessionId;
     this.selectedId = appSessionId;
+    if (selectionChanged) this.releasePendingCloseWait();
     if (this.stopped || appSessionId === null) return;
     const timer = setTimeout(() => {
       this.pending = undefined;
@@ -69,6 +72,7 @@ export class SessionRuntimeWarmUp {
     this.stopped = true;
     clearTimeout(this.pending?.timer);
     this.pending = undefined;
+    this.releasePendingCloseWait();
   }
 
   // One warm-up at a time: a second selection waits behind the first rather
@@ -90,12 +94,46 @@ export class SessionRuntimeWarmUp {
     return !this.stopped && this.selectedId === appSessionId;
   }
 
+  private releasePendingCloseWait(): void {
+    const release = this.releaseCloseWait;
+    this.releaseCloseWait = undefined;
+    release?.();
+  }
+
+  // Waiting on a slow or retrying close must not hold the shared queue once
+  // the user selects another chat; release only this waiter, never the close.
+  private waitForPendingClose(appSessionId: string): Promise<boolean> {
+    const pendingClose = this.dependencies.waitForPendingClose?.(appSessionId);
+    if (!pendingClose) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (closed: boolean): void => {
+        if (settled) return;
+        settled = true;
+        if (this.releaseCloseWait === cancel) this.releaseCloseWait = undefined;
+        resolve(closed);
+      };
+      const cancel = (): void => {
+        finish(false);
+      };
+      this.releaseCloseWait = cancel;
+      void pendingClose.then(
+        () => {
+          finish(true);
+        },
+        () => {
+          finish(true);
+        },
+      );
+    });
+  }
+
   private async resumeIfWorthwhile(appSessionId: string): Promise<void> {
     const d = this.dependencies;
     await d.ready();
     if (!this.isCurrentSelection(appSessionId)) return;
-    await d.waitForPendingClose?.(appSessionId);
-    if (!this.isCurrentSelection(appSessionId)) return;
+    const closed = await this.waitForPendingClose(appSessionId);
+    if (!closed || !this.isCurrentSelection(appSessionId)) return;
     if (d.isLive(appSessionId) || !d.isResumable(appSessionId)) return;
     await d.resume(appSessionId);
   }

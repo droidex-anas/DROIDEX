@@ -394,9 +394,9 @@ export const providerCloses = (h: SessionManagerTestContext, providerSessionId?:
 
 export async function pauseRetirementClose(
   h: SessionManagerTestContext,
-  appSessionId: string,
+  providerSessionId: string,
 ): Promise<{ finish: () => Promise<void> }> {
-  const gate = h.provider.session(appSessionId).deferNextClose();
+  const gate = h.provider.session(providerSessionId).deferNextClose();
   const retiring = h.retireIdleSessionRuntimes();
   await gate.entered;
   return {

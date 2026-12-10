@@ -248,3 +248,126 @@ test('opening a browser while retirement is still closing waits so retirement ca
     await h.dispose();
   }
 });
+
+test('switching selection away from a session with a stuck close warms the new selection immediately', async (t) => {
+  const resumed: string[] = [];
+  let waitingOnA = (): void => undefined;
+  const enteredCloseWait = new Promise<void>((resolve) => {
+    waitingOnA = resolve;
+  });
+  const neverSettlingClose = new Promise<void>(() => undefined);
+  const warmUp = new SessionRuntimeWarmUp({
+    ready: () => Promise.resolve(),
+    waitForPendingClose: (id) => {
+      if (id !== 'A') return undefined;
+      waitingOnA();
+      return neverSettlingClose;
+    },
+    isResumable: () => true,
+    isLive: () => false,
+    resume: async (id) => {
+      resumed.push(id);
+    },
+  });
+  t.after(() => warmUp.stop());
+
+  warmUp.selected('A');
+  const first = warmUp.flush();
+  await enteredCloseWait;
+
+  warmUp.selected('B');
+  const second = warmUp.flush();
+  await Promise.all([first, second]);
+  assert.deepEqual(resumed, ['B']);
+});
+
+test('closing a browser while retirement is closing cancels the deferred browser open', async () => {
+  const h = createSessionManagerTestContext({ sessionRuntimeIdleMs: 0 });
+  try {
+    await h.create(chatCommand('focused', { goal: 'first' }));
+    await h.waitForIdle();
+    const created = h.events.find(
+      (event): event is Extract<Protocol.ServerEvent, { type: 'session.created' }> =>
+        event.type === 'session.created',
+    );
+    const focused = created?.session.appSessionId;
+    assert.ok(focused);
+
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'hidden',
+      focusedAppSessionId: focused,
+      visibleAppSessionIds: [focused],
+    });
+    const retirement = await pauseRetirementClose(h, focused);
+
+    const opening = h.handle({
+      type: 'browser.open',
+      appSessionId: focused,
+      url: 'https://example.test',
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    await h.handle({ type: 'browser.close', appSessionId: focused });
+
+    await Promise.all([retirement.finish(), opening]);
+    assert.equal(h.browsers.hasSession(focused), false, 'cancelled open does not reopen browser');
+    const browserEvents = h.events
+      .filter((event) => event.type === 'browser.updated' || event.type === 'browser.closed')
+      .map((event) => event.type);
+    assert.equal(browserEvents.includes('browser.updated'), false);
+    assert.equal(browserEvents.at(-1), 'browser.closed');
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('pending close fence stays active after unregister until close cleanup finishes', async () => {
+  let focused: string | undefined;
+  let openingDuringPostUnregister: Promise<void> | undefined;
+  let browserOpenedImmediatelyAfterUnregister: boolean | undefined;
+  const h = createSessionManagerTestContext({
+    sessionRuntimeIdleMs: 0,
+    onEvent: (event) => {
+      if (event.type !== 'session.closed' || event.appSessionId !== focused) return;
+      // session.closed fires after registry.unregister() and before close cleanup finishes.
+      openingDuringPostUnregister = h.handle({
+        type: 'browser.open',
+        appSessionId: focused,
+        url: 'https://example.test',
+      });
+      browserOpenedImmediatelyAfterUnregister = h.browsers.hasSession(focused);
+    },
+  });
+  try {
+    await h.create(chatCommand('focused', { goal: 'first' }));
+    await h.waitForIdle();
+    const created = h.events.find(
+      (event): event is Extract<Protocol.ServerEvent, { type: 'session.created' }> =>
+        event.type === 'session.created',
+    );
+    focused = created?.session.appSessionId;
+    assert.ok(focused);
+
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'hidden',
+      focusedAppSessionId: focused,
+      visibleAppSessionIds: [focused],
+    });
+    await h.retireIdleSessionRuntimes();
+    assert.ok(openingDuringPostUnregister, 'session.closed callback triggered browser.open');
+    assert.equal(
+      browserOpenedImmediatelyAfterUnregister,
+      false,
+      'browser.open still waited for close cleanup after unregister',
+    );
+    await openingDuringPostUnregister;
+    assert.equal(
+      h.browsers.hasSession(focused),
+      true,
+      'browser.open proceeded once close cleanup settled',
+    );
+  } finally {
+    await h.dispose();
+  }
+});
