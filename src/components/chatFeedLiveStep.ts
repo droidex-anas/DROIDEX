@@ -40,5 +40,8 @@ export function liveStep(item: FeedItem): string | undefined {
   if (isWebSearchTool(name)) return 'Searching the web';
   if (isImageGenerationTool(name)) return 'Making an image';
   if (browserToolOf(name)) return 'Using the browser';
-  return STEP[toolMeta(name, event.toolArgs).cat];
+  const { cat, detail } = toolMeta(name, event.toolArgs);
+  // A connector's "create comment" writes no file: without one to name, it is a tool.
+  const writesFile = cat === 'create' || cat === 'edit';
+  return STEP[writesFile && !detail ? 'other' : cat];
 }

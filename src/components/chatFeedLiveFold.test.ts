@@ -179,4 +179,6 @@ test('a running fold names the step it ends on until a note follows it', () => {
   assert.equal(step([userMsg('go'), read()]), 'Reading files');
   assert.equal(step([userMsg('go'), read(), ev({ kind: 'thinking', text: 'hm' })]), 'Thinking');
   assert.equal(step([userMsg('go'), read(), asst('Found it.')]), undefined);
+  const comment = ev({ kind: 'tool_call', toolName: 'mcp__github__create_comment', toolArgs: {} });
+  assert.equal(step([userMsg('go'), comment]), 'Using a tool');
 });
