@@ -1,6 +1,7 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf } from '../lib/browserTools';
 import {
+  describeToolCall,
   isImageGenerationTool,
   isTodoTool,
   isWebSearchTool,
@@ -40,8 +41,8 @@ export function liveStep(item: FeedItem): string | undefined {
   if (isWebSearchTool(name)) return 'Searching the web';
   if (isImageGenerationTool(name)) return 'Making an image';
   if (browserToolOf(name)) return 'Using the browser';
-  const { cat, detail } = toolMeta(name, event.toolArgs);
-  // A connector's "create comment" writes no file: without one to name, it is a tool.
-  const writesFile = cat === 'create' || cat === 'edit';
-  return STEP[writesFile && !detail ? 'other' : cat];
+  const { cat } = toolMeta(name, event.toolArgs);
+  // A connector's "create comment" writes no file: without a path, it is a tool.
+  const namesFile = describeToolCall(name, event.toolArgs).objectKind === 'path';
+  return STEP[(cat === 'create' || cat === 'edit') && !namesFile ? 'other' : cat];
 }
