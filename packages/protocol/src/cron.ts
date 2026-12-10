@@ -33,9 +33,11 @@ type CronParseResult<T> = { ok: true; value: T } | { ok: false; issue: CronIssue
 type CronSources = readonly [string, string, string, string, string];
 
 function splitCronSources(expression: string): CronSources | null {
-  const sources = expression.trim().split(/\s+/).filter(Boolean);
-  if (sources.length !== 5) return null;
-  return [sources[0], sources[1], sources[2], sources[3], sources[4]];
+  const parts = expression.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const [minute, hour, dayOfMonth, month, dayOfWeek] = parts;
+  if (!minute || !hour || !dayOfMonth || !month || !dayOfWeek) return null;
+  return [minute, hour, dayOfMonth, month, dayOfWeek];
 }
 
 /** Parse schedule syntax without choosing a timezone or requiring a future occurrence. */
