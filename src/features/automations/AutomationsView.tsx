@@ -7,6 +7,7 @@ import { toast } from '../../lib/toast';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Field';
+import { Page, PageHeader } from '../../components/ui/Page';
 import type {
   ModelInfo,
   ReasoningEffort,
@@ -240,152 +241,146 @@ export function AutomationsView({
       data-testid="automations-workspace"
       className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-bg text-primary"
     >
-      <main className="flex min-w-0 flex-1 flex-col">
-        {/* Outside the scroller, so the heading never slides under the window
-            controls that sit in this strip when the sidebar is collapsed. */}
-        <div data-electron-drag-region className="h-9 shrink-0" />
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-5xl px-8 pb-16 pt-3">
-            <div className="flex items-start justify-between gap-6">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2.5">
-                  <h1 className="text-title">Automations</h1>
-                  {statusSummary && (
-                    <Badge tone="neutral" className="tabular-nums">
-                      {statusSummary}
-                    </Badge>
-                  )}
-                </div>
-                <p className="mt-1 max-w-2xl text-body-lg text-muted">
-                  Schedule tasks and automations to run through DROIDEX on the model, workspace, and
-                  timezone you choose.
-                </p>
-                <div className="mt-2 flex items-center gap-1.5 text-caption text-muted/75">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      snapshot.scheduler.ready ? 'bg-accent/70' : 'bg-muted/35'
-                    }`}
-                  />
-                  <span className="tabular-nums">
-                    {schedulerStatus(snapshot.scheduler.nextWakeAt, snapshot.scheduler.ready)}
-                  </span>
-                </div>
+      <Page measure="wide">
+        <PageHeader
+          title={
+            <>
+              Automations
+              {statusSummary && (
+                <Badge tone="neutral" className="tabular-nums">
+                  {statusSummary}
+                </Badge>
+              )}
+            </>
+          }
+          description={
+            <>
+              Schedule tasks and automations to run through DROIDEX on the model, workspace, and
+              timezone you choose.
+              <div className="mt-2 flex items-center gap-1.5 text-caption text-muted/75">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    snapshot.scheduler.ready ? 'bg-accent/70' : 'bg-muted/35'
+                  }`}
+                />
+                <span className="tabular-nums">
+                  {schedulerStatus(snapshot.scheduler.nextWakeAt, snapshot.scheduler.ready)}
+                </span>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <Button variant="secondary" icon={MessageSquareText} onClick={onChatWithDroidex}>
-                  Chat with DROIDEX
-                </Button>
-                <Button
-                  variant="primary"
-                  icon={Plus}
-                  onClick={() => {
-                    createDraft();
-                  }}
-                >
-                  Create automation
-                </Button>
-              </div>
+            </>
+          }
+          actions={
+            <>
+              <Button variant="secondary" icon={MessageSquareText} onClick={onChatWithDroidex}>
+                Chat with DROIDEX
+              </Button>
+              <Button
+                variant="primary"
+                icon={Plus}
+                onClick={() => {
+                  createDraft();
+                }}
+              >
+                Create automation
+              </Button>
+            </>
+          }
+        />
+
+        {loadingSnapshot ? (
+          <div className="flex items-center gap-2 text-body text-muted">
+            <Spinner className="size-icon-md motion-safe:animate-spin-slow" />
+            Loading automations…
+          </div>
+        ) : (
+          <>
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 size-icon-sm -translate-y-1/2 text-muted"
+              />
+              <Input
+                value={query}
+                aria-label="Search automations"
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                }}
+                placeholder="Search automations"
+                className="pl-8"
+              />
             </div>
 
-            {loadingSnapshot ? (
-              <div className="mt-8 flex items-center gap-2 text-body text-muted">
-                <Spinner className="size-icon-md motion-safe:animate-spin-slow" />
-                Loading automations…
-              </div>
-            ) : (
-              <>
-                <div className="relative mt-8">
-                  <Search
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-3 top-1/2 size-icon-sm -translate-y-1/2 text-muted"
-                  />
-                  <Input
-                    value={query}
-                    aria-label="Search automations"
-                    onChange={(event) => {
-                      setQuery(event.target.value);
-                    }}
-                    placeholder="Search automations"
-                    className="pl-8"
-                  />
-                </div>
-
-                <div
-                  className="mt-5 flex flex-wrap items-center gap-1"
-                  aria-label="Filter automations"
+            <div className="mt-5 flex flex-wrap items-center gap-1" aria-label="Filter automations">
+              {FILTERS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={filter === value}
+                  onClick={() => {
+                    setFilter(value);
+                  }}
+                  className={`rounded-md px-3 py-1.5 text-label transition-colors ${
+                    filter === value
+                      ? 'bg-elevated text-primary'
+                      : 'text-muted hover:bg-elevated/50 hover:text-primary'
+                  }`}
                 >
-                  {FILTERS.map(({ value, label }) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={filter === value}
-                      onClick={() => {
-                        setFilter(value);
-                      }}
-                      className={`rounded-md px-3 py-1.5 text-label transition-colors ${
-                        filter === value
-                          ? 'bg-elevated text-primary'
-                          : 'text-muted hover:bg-elevated/50 hover:text-primary'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                  {label}
+                </button>
+              ))}
+            </div>
 
-                {visible.length > 0 && (
-                  <AutomationList
-                    automations={visible}
-                    latestRuns={latestRuns}
-                    models={models}
-                    sessions={sessions}
-                    now={now}
-                    pendingDeleteId={pendingDeleteId}
-                    onEdit={editAutomation}
-                    onToggle={(automation, enabled) =>
-                      void setAutomationEnabled(automation.id, enabled).catch(showError)
-                    }
-                    onRun={(automation) => {
-                      void runAutomationNow(automation.id)
-                        .then((runId) => {
-                          setFollowManualRunId(runId);
-                          toast.success('Starting automation…');
-                        })
-                        .catch((error: unknown) => {
-                          setFollowManualRunId(null);
-                          showError(error);
-                        });
-                    }}
-                    onOpenSession={onOpenSession}
-                    onDelete={(automation) => void deleteRow(automation)}
-                  />
-                )}
-
-                {visible.length === 0 && snapshot.automations.length > 0 && (
-                  <div className="py-12 text-center text-pretty text-body text-muted">
-                    No automations match this view.
-                  </div>
-                )}
-
-                {snapshot.automations.length === 0 && (
-                  <p className="mt-8 text-body text-muted">
-                    To continue an existing conversation later, choose Schedule prompt beside its
-                    Send button.
-                  </p>
-                )}
-
-                {snapshot.automations.length === 0 && (
-                  <SuggestionList
-                    onPick={(draft) => {
-                      createDraft(draft);
-                    }}
-                  />
-                )}
-              </>
+            {visible.length > 0 && (
+              <AutomationList
+                automations={visible}
+                latestRuns={latestRuns}
+                models={models}
+                sessions={sessions}
+                now={now}
+                pendingDeleteId={pendingDeleteId}
+                onEdit={editAutomation}
+                onToggle={(automation, enabled) =>
+                  void setAutomationEnabled(automation.id, enabled).catch(showError)
+                }
+                onRun={(automation) => {
+                  void runAutomationNow(automation.id)
+                    .then((runId) => {
+                      setFollowManualRunId(runId);
+                      toast.success('Starting automation…');
+                    })
+                    .catch((error: unknown) => {
+                      setFollowManualRunId(null);
+                      showError(error);
+                    });
+                }}
+                onOpenSession={onOpenSession}
+                onDelete={(automation) => void deleteRow(automation)}
+              />
             )}
-          </div>
-        </div>
-      </main>
+
+            {visible.length === 0 && snapshot.automations.length > 0 && (
+              <div className="py-12 text-center text-pretty text-body text-muted">
+                No automations match this view.
+              </div>
+            )}
+
+            {snapshot.automations.length === 0 && (
+              <p className="mt-8 text-body text-muted">
+                To continue an existing conversation later, choose Schedule prompt beside its Send
+                button.
+              </p>
+            )}
+
+            {snapshot.automations.length === 0 && (
+              <SuggestionList
+                onPick={(draft) => {
+                  createDraft(draft);
+                }}
+              />
+            )}
+          </>
+        )}
+      </Page>
 
       <AnimatePresence initial={false}>
         {editor && (

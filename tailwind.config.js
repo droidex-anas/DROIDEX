@@ -217,9 +217,12 @@ export default {
         'mission-context': '272px',
       },
       // Dialog and palette widths (rules.md "Sizes"), for ui/Dialog and
-      // PaletteShell, and the share of the transcript a prompt bubble may take.
+      // PaletteShell, the share of the transcript a prompt bubble may take, and
+      // the two page measures ui/Page centres its column at (rules.md "Frame").
       maxWidth: {
         bubble: '80%',
+        'page-reading': '672px',
+        'page-wide': '960px',
         'dialog-confirm': '440px',
         'dialog-form': '560px',
         'dialog-content': '720px',
