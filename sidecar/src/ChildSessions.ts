@@ -378,14 +378,14 @@ export class ChildSessions {
       if (providerSessionId && child.retiredProviderSessionIds.has(providerSessionId)) return;
       if (child.role !== observed.role && child.turn.autoCompacting)
         this.d.compaction.cancel(this.automaticTarget(parent, child));
-      const { previousPrompt, previousStatus } = applyObservedChild(
+      const { previousPrompt, previousStatus } = applyObservedChild({
         parent,
         child,
         observed,
-        linkForApply,
+        spawnLink: linkForApply,
         providerSessionId,
-        this.d.now(),
-      );
+        now: this.d.now(),
+      });
       if (observed.done)
         this.complete(
           child,

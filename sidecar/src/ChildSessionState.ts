@@ -13,7 +13,6 @@ import type {
 import { reasoningValue } from './modelCatalog.js';
 import { normalizeAutonomy } from './values.js';
 import type { PrimaryTurnState } from './PrimaryTurnState.js';
-/* eslint-disable @typescript-eslint/no-unused-vars -- persisted-only fields are intentionally omitted. */
 export interface ChildIdentity {
   parentAppSessionId: string;
   childSessionId: string;
@@ -169,22 +168,44 @@ export function restoredChildStatus(
   return status === 'running' || status === 'pending' ? 'paused' : status;
 }
 
-export function childStateFromRecord(record: PersistedChildSession): ChildSessionState {
-  const {
-    parentAppSessionId,
-    childSessionId,
-    previousProviderSessionIds,
-    updatedAt: _updatedAt,
-    ...persisted
-  } = record;
+type SharedChildFields = Omit<
+  PersistedChildSession,
+  | 'parentAppSessionId'
+  | 'childSessionId'
+  | 'providerSessionId'
+  | 'previousProviderSessionIds'
+  | 'updatedAt'
+>;
+
+function sharedChildFields(record: PersistedChildSession): SharedChildFields {
   return {
-    identity: childIdentity(parentAppSessionId, childSessionId),
-    ...persisted,
-    status: restoredChildStatus(persisted.status),
+    role: record.role,
+    status: record.status,
+    modelId: record.modelId,
+    transcriptAvailable: record.transcriptAvailable,
+    ...(record.label !== undefined ? { label: record.label } : {}),
+    ...(record.prompt !== undefined ? { prompt: record.prompt } : {}),
+    ...(record.group !== undefined ? { group: record.group } : {}),
+    ...(record.phase !== undefined ? { phase: record.phase } : {}),
+    ...(record.reasoningEffort !== undefined ? { reasoningEffort: record.reasoningEffort } : {}),
+    ...(record.spawnLink !== undefined ? { spawnLink: record.spawnLink } : {}),
+    ...(record.startedAt !== undefined ? { startedAt: record.startedAt } : {}),
+    ...(record.settledAt !== undefined ? { settledAt: record.settledAt } : {}),
+  };
+}
+
+export function childStateFromRecord(record: PersistedChildSession): ChildSessionState {
+  return {
+    identity: childIdentity(record.parentAppSessionId, record.childSessionId),
+    ...sharedChildFields(record),
+    ...(record.providerSessionId !== undefined
+      ? { providerSessionId: record.providerSessionId }
+      : {}),
+    status: restoredChildStatus(record.status),
     runtimeGeneration: 1,
     closeGeneration: 0,
     configurationGeneration: 1,
-    retiredProviderSessionIds: new Set(previousProviderSessionIds),
+    retiredProviderSessionIds: new Set(record.previousProviderSessionIds),
     turn: {
       generation: 0,
       phase: 'idle',
@@ -233,39 +254,47 @@ export function setChildStatus(child: ChildSessionState, status: ChildStatus, no
   else child.settledAt = undefined;
 }
 
-export function applyObservedChild(
-  parent: ParentChildSessions,
+export interface ApplyObservedChildInput {
+  parent: ParentChildSessions;
+  child: ChildSessionState;
+  observed: ChildSpawnObservation;
+  spawnLink: PersistedChildSpawnLink | undefined;
+  providerSessionId: string | undefined;
+  now: number;
+}
+
+function applyObservedStatus(
   child: ChildSessionState,
   observed: ChildSpawnObservation,
-  spawnLink: PersistedChildSpawnLink | undefined,
-  providerSessionId: string | undefined,
   now: number,
-): { previousPrompt: string | undefined; previousStatus: ChildStatus } {
-  if (providerSessionId && child.providerSessionId && child.providerSessionId !== providerSessionId)
-    child.retiredProviderSessionIds.add(child.providerSessionId);
-  const previousPrompt = child.prompt;
-  const previousStatus = child.status;
-  if (child.role !== observed.role) {
-    child.role = observed.role;
-    child.configurationGeneration += 1;
-  }
-  if (providerSessionId) child.providerSessionId = providerSessionId;
-  if (observed.transcriptAvailable === false && !observed.done) child.closeWhenIdle = false;
+): void {
   // Terminal observations settle through complete(), after metadata is applied.
   // A state feed can report the same ending more than once; a child that has
   // already settled must not be walked back through 'running', which would
   // restart its clock.
   if (observed.done) {
     if (!isSettledStatus(child.status)) setChildStatus(child, 'running', now);
-  } else if (observed.status) setChildStatus(child, observed.status, now);
-  else if (observed.transcriptAvailable !== false) setChildStatus(child, 'running', now);
-  applyChildLaunchSettings(child, {
-    modelId: observed.modelId,
-    reasoningEffort: observed.reasoningEffort,
-  });
+    return;
+  }
+  if (observed.status) {
+    setChildStatus(child, observed.status, now);
+    return;
+  }
+  if (observed.transcriptAvailable !== false) setChildStatus(child, 'running', now);
+}
+
+function applyObservedMetadata(
+  parent: ParentChildSessions,
+  child: ChildSessionState,
+  observed: ChildSpawnObservation,
+  spawnLink: PersistedChildSpawnLink | undefined,
+  now: number,
+): void {
   // Polled labels keep their original casing; state feeds can add a nickname later.
-  if (observed.transcriptAvailable === false) child.label = observed.label ?? child.label;
-  else child.label ??= observed.label;
+  child.label =
+    observed.transcriptAvailable === false
+      ? (observed.label ?? child.label)
+      : (child.label ?? observed.label);
   child.group ??= observed.group;
   child.phase = observed.phase ?? child.phase;
   child.prompt = observed.prompt ?? child.prompt;
@@ -277,6 +306,32 @@ export function applyObservedChild(
   child.transcriptAvailable = child.transcriptAvailable || (observed.transcriptAvailable ?? true);
   child.streamFidelity = observed.streamFidelity ?? child.streamFidelity;
   child.startedAt ??= now;
+}
+
+export function applyObservedChild({
+  parent,
+  child,
+  observed,
+  spawnLink,
+  providerSessionId,
+  now,
+}: ApplyObservedChildInput): { previousPrompt: string | undefined; previousStatus: ChildStatus } {
+  if (providerSessionId && child.providerSessionId && child.providerSessionId !== providerSessionId)
+    child.retiredProviderSessionIds.add(child.providerSessionId);
+  const previousPrompt = child.prompt;
+  const previousStatus = child.status;
+  if (child.role !== observed.role) {
+    child.role = observed.role;
+    child.configurationGeneration += 1;
+  }
+  if (providerSessionId) child.providerSessionId = providerSessionId;
+  if (observed.transcriptAvailable === false && !observed.done) child.closeWhenIdle = false;
+  applyObservedStatus(child, observed, now);
+  applyChildLaunchSettings(child, {
+    modelId: observed.modelId,
+    reasoningEffort: observed.reasoningEffort,
+  });
+  applyObservedMetadata(parent, child, observed, spawnLink, now);
   return { previousPrompt, previousStatus };
 }
 
@@ -314,17 +369,13 @@ export function persistedChild(child: ChildSessionState): PersistedChildSession 
 
 export function childSummary(child: ChildSessionState | PersistedChildSession) {
   const record = 'identity' in child ? persistedChild(child) : child;
-  const {
-    providerSessionId: _provider,
-    previousProviderSessionIds: _previousProviders,
-    updatedAt: _updatedAt,
-    ...summary
-  } = record;
   // Activity is live-only state, so it comes from the in-memory child rather
   // than the persisted record.
   const live = 'identity' in child ? child : undefined;
   return {
-    ...summary,
+    parentAppSessionId: record.parentAppSessionId,
+    childSessionId: record.childSessionId,
+    ...sharedChildFields(record),
     // Autonomy is runtime-scoped: only a live child reports its confirmed value.
     ...(live?.runtime && live.autonomy ? { autonomy: live.autonomy } : {}),
     ...(live?.activity ? { activity: live.activity } : {}),
@@ -418,6 +469,32 @@ export function findPendingChildObservation(
   );
 }
 
+function isObservedDone(
+  observation: ChildSpawnObservation,
+  pending: ChildSpawnObservation | undefined,
+): boolean {
+  return (
+    observation.status === 'completed' ||
+    observation.status === 'failed' ||
+    observation.done === true ||
+    pending?.done === true
+  );
+}
+
+function mergedLaunchSettings(
+  pending: ChildSpawnObservation | undefined,
+  observation: ChildSpawnObservation,
+) {
+  return {
+    modelId: observation.modelId ?? pending?.modelId,
+    reasoningEffort:
+      observation.modelId !== undefined ? observation.reasoningEffort : pending?.reasoningEffort,
+    requiresExactLaunchSettings:
+      observation.requiresExactLaunchSettings === true ||
+      pending?.requiresExactLaunchSettings === true,
+  };
+}
+
 export function mergeChildObservations(
   pending: ChildSpawnObservation | undefined,
   observation: ChildSpawnObservation,
@@ -429,17 +506,8 @@ export function mergeChildObservations(
     spawnLink: pending?.spawnLink ?? observation.spawnLink,
     label: pending?.label ?? observation.label,
     prompt: observation.prompt ?? pending?.prompt,
-    modelId: observation.modelId ?? pending?.modelId,
-    reasoningEffort:
-      observation.modelId !== undefined ? observation.reasoningEffort : pending?.reasoningEffort,
-    requiresExactLaunchSettings:
-      observation.requiresExactLaunchSettings === true ||
-      pending?.requiresExactLaunchSettings === true,
-    done:
-      observation.status === 'completed' ||
-      observation.status === 'failed' ||
-      observation.done === true ||
-      pending?.done === true,
+    ...mergedLaunchSettings(pending, observation),
+    done: isObservedDone(observation, pending),
     activity: observation.activity ?? pending?.activity,
   };
 }
