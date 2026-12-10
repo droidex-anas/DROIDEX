@@ -278,6 +278,25 @@ function MenuDescription({ className, ...rest }: HTMLAttributes<HTMLSpanElement>
   return <span {...rest} className={cn('block text-caption text-muted', className)} />;
 }
 
+// An item's label with what it does beside it on the same line, aligned on
+// their baseline. The description gives way first: it truncates, and the label
+// only once the description has no room left.
+function MenuText({
+  description,
+  className,
+  children,
+  ...rest
+}: HTMLAttributes<HTMLSpanElement> & { description?: ReactNode }) {
+  return (
+    <span {...rest} className={cn('flex min-w-0 flex-1 items-baseline gap-2', className)}>
+      <span className="min-w-0 truncate">{children}</span>
+      {description && (
+        <span className="min-w-0 flex-1 truncate text-caption text-muted">{description}</span>
+      )}
+    </span>
+  );
+}
+
 // A line of the list that is not an item: loading, empty or failed.
 function MenuNote({ role, className, ...rest }: HTMLAttributes<HTMLParagraphElement>) {
   return (
@@ -318,6 +337,7 @@ export const Menu = Object.assign(MenuRoot, {
   Shortcut: MenuShortcut,
   Meta: MenuMeta,
   Description: MenuDescription,
+  Text: MenuText,
   Note: MenuNote,
   Footer: MenuFooter,
   Label: MenuLabel,
