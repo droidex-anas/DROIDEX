@@ -5,10 +5,10 @@
 // is read; the canvas's own name heads the popover. Which chats work on that canvas is the chat column
 // header's menu (`AttachedChatsMenu`), beside the transcript they write.
 
-import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ChevronDown } from '@droidex/icons';
-import { navigationIndex } from '../../components/ui/menuKeys';
-import { Popover } from '../../components/ui/Popover';
+import { cn } from '../../components/ui/cn';
+import { Menu } from '../../components/ui/Menu';
 import { toast } from '../../lib/toast';
 import { TAG_KEY_LABEL } from './boardKeys';
 import { useBoardOnScreen, type BoardOnScreen } from './boardOnScreen';
@@ -21,7 +21,6 @@ import { tagFramesLabel, toggleFramePins, useFramePins } from './framePins';
 import { useLeaveDeletedCanvas } from './leaveDeletedCanvas';
 import { LibraryPicker } from './LibraryPicker';
 import { libraryFrame } from './libraryRequests';
-import { MENU_WIDTH_PX, MenuHeading, MenuNote, MenuRadioRow, MenuRow } from './menuRows';
 import type {
   CanvasRemovalPreview,
   CanvasSummary,
@@ -65,23 +64,6 @@ export function CanvasMenu({
   const summaries = canvases.status === 'listed' ? searchCanvases(canvases.summaries, '') : [];
   const canvas = summaries.find((summary) => summary.canvasId === canvasId) ?? null;
 
-  const run = (next: MenuDialog) => {
-    close();
-    setDialog(next);
-  };
-  // One list for the arrows, from the canvas's actions through its rule to the
-  // saved canvases, wrapping only at its ends.
-  const moveBetweenRows = (event: KeyboardEvent<HTMLDivElement>) => {
-    const rows = Array.from(
-      event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]:enabled'),
-    );
-    const current = rows.findIndex((row) => row === document.activeElement);
-    const next = navigationIndex(event.key, current, rows.length);
-    if (next === null) return;
-    event.preventDefault();
-    rows[next].focus();
-  };
-
   return (
     <div className="flex min-w-0">
       <button
@@ -101,68 +83,57 @@ export function CanvasMenu({
 
       {/* The docked pane clips its overflow, so the picker is portalled and
           hangs from the trigger's right edge like the pane's own tool menu. */}
-      <Popover
+      <Menu
         open={open}
         onClose={close}
         anchorRef={triggerRef}
         placement="bottom-end"
-        width={MENU_WIDTH_PX}
         label="Canvas"
-        onKeyDown={moveBetweenRows}
       >
-        <div role="menu" aria-label="Canvas" className="min-h-0 overflow-y-auto p-1">
-          {canvasId !== null && (
-            <CanvasActions
-              appSessionId={appSessionId}
-              canvasId={canvasId}
-              name={canvas?.name ?? 'This canvas'}
-              board={board}
-              onRun={run}
-              onDeleteFrames={(shown) => {
-                close();
-                void frameRemovals.remove(shown.appSessionId, shown.canvasId, shown.selected);
-              }}
-              onTagFrames={(shown) => {
-                close();
-                toggleFramePins(shown.appSessionId, shown.canvasId, shown.selected);
-              }}
-            />
-          )}
-          {canvasId !== null && canvas && (
-            <DesignSystemRuleRows
-              appSessionId={appSessionId}
-              canvas={canvas}
-              board={board}
-              onClose={close}
-            />
-          )}
-
-          <MenuHeading>Saved canvases</MenuHeading>
-          <MenuRow
-            label="New canvas"
-            onRun={() => {
-              close();
-              startCanvasChat(null);
+        {canvasId !== null && (
+          <CanvasActions
+            appSessionId={appSessionId}
+            canvasId={canvasId}
+            name={canvas?.name ?? 'This canvas'}
+            board={board}
+            onRun={setDialog}
+            onDeleteFrames={(shown) => {
+              void frameRemovals.remove(shown.appSessionId, shown.canvasId, shown.selected);
+            }}
+            onTagFrames={(shown) => {
+              toggleFramePins(shown.appSessionId, shown.canvasId, shown.selected);
             }}
           />
-          {canvases.status === 'loading' && (
-            <MenuNote role="status">Reading saved canvases…</MenuNote>
-          )}
-          {canvases.status === 'failed' && <MenuNote role="alert">{canvases.message}</MenuNote>}
-          {summaries
-            .filter((summary) => summary.canvasId !== canvasId)
-            .map((summary) => (
-              <MenuRow
-                key={summary.canvasId}
-                label={summary.name}
-                onRun={() => {
-                  close();
-                  openCanvas(summary);
-                }}
-              />
-            ))}
-        </div>
-      </Popover>
+        )}
+        {canvasId !== null && canvas && (
+          <DesignSystemRuleRows appSessionId={appSessionId} canvas={canvas} board={board} />
+        )}
+
+        <Menu.Label>Saved canvases</Menu.Label>
+        <Menu.Item
+          onSelect={() => {
+            startCanvasChat(null);
+          }}
+        >
+          New canvas
+        </Menu.Item>
+        {canvases.status === 'loading' && (
+          <Menu.Note role="status">Reading saved canvases…</Menu.Note>
+        )}
+        {canvases.status === 'failed' && <Menu.Note role="alert">{canvases.message}</Menu.Note>}
+        {summaries
+          .filter((summary) => summary.canvasId !== canvasId)
+          .map((summary) => (
+            <Menu.Item
+              key={summary.canvasId}
+              onSelect={() => {
+                openCanvas(summary);
+              }}
+            >
+              <span className="min-w-0 flex-1 truncate">{summary.name}</span>
+            </Menu.Item>
+          ))}
+      </Menu>
       {dialog && (
         <OpenDialog
           dialog={dialog}
@@ -205,37 +176,42 @@ function CanvasActions({
   const attached = board?.attached ? board : null;
   return (
     <>
-      <MenuHeading>{name}</MenuHeading>
-      <MenuRow
-        label="Save to library…"
+      <Menu.Label className="truncate">{name}</Menu.Label>
+      <Menu.Item
         disabled={!frame || !revision}
-        onRun={() => {
+        onSelect={() => {
           if (frame && revision) onRun({ kind: 'save', canvasId, revision, frameName: frame.name });
         }}
-      />
-      <MenuRow
-        label="From library…"
+      >
+        Save to library…
+      </Menu.Item>
+      <Menu.Item
         disabled={!attached}
-        onRun={() => {
+        onSelect={() => {
           if (attached) onRun({ kind: 'insert', board: attached });
         }}
-      />
+      >
+        From library…
+      </Menu.Item>
       <TagFramesRow canvasId={canvasId} attached={attached} onTagFrames={onTagFrames} />
-      <MenuRow
-        label={selectedCount > 1 ? `Delete ${String(selectedCount)} frames` : 'Delete frame'}
-        hint="⌫"
+      <Menu.Item
         disabled={selectedCount === 0}
-        numericLabel={selectedCount > 1}
-        onRun={() => {
+        onSelect={() => {
           if (board && selectedCount > 0) onDeleteFrames(board);
         }}
-      />
-      <MenuRow
-        label="Delete canvas…"
-        onRun={() => {
+      >
+        <span className={cn('min-w-0 flex-1 truncate', selectedCount > 1 && 'tabular-nums')}>
+          {selectedCount > 1 ? `Delete ${String(selectedCount)} frames` : 'Delete frame'}
+        </span>
+        <Menu.Shortcut>⌫</Menu.Shortcut>
+      </Menu.Item>
+      <Menu.Item
+        onSelect={() => {
           onRun({ kind: 'delete', appSessionId, canvasId });
         }}
-      />
+      >
+        Delete canvas…
+      </Menu.Item>
     </>
   );
 }
@@ -255,15 +231,17 @@ function TagFramesRow({
   const selected = attached?.selected ?? [];
   const label = tagFramesLabel(pins, canvasId, selected);
   return (
-    <MenuRow
-      label={label}
-      hint={TAG_KEY_LABEL}
-      numericLabel={/\d/.test(label)}
+    <Menu.Item
       disabled={selected.length === 0}
-      onRun={() => {
+      onSelect={() => {
         if (attached && selected.length > 0) onTagFrames(attached);
       }}
-    />
+    >
+      <span className={cn('min-w-0 flex-1 truncate', /\d/.test(label) && 'tabular-nums')}>
+        {label}
+      </span>
+      <Menu.Shortcut>{TAG_KEY_LABEL}</Menu.Shortcut>
+    </Menu.Item>
   );
 }
 
@@ -275,19 +253,16 @@ function DesignSystemRuleRows({
   appSessionId,
   canvas,
   board,
-  onClose,
 }: {
   appSessionId: string;
   canvas: CanvasSummary;
   board: BoardOnScreen | null;
-  onClose: () => void;
 }) {
   const canChange = canvas.attachedAppSessionIds.includes(appSessionId);
   const usesKit = board?.frames.some(
     (frame) => frame.designSystem.id !== AUTO_DESIGN_SYSTEM.ref.id,
   );
   const choose = (rule: DesignSystemAdherence) => {
-    onClose();
     if (rule === canvas.designSystemAdherence) return;
     canvasClient
       .setDesignSystemAdherence(appSessionId, canvas.canvasId, rule)
@@ -297,20 +272,25 @@ function DesignSystemRuleRows({
   };
   return (
     <div role="group" aria-label="Design system">
-      <MenuHeading>Design system</MenuHeading>
-      {!canChange && <MenuNote>Open a chat on this canvas to change this</MenuNote>}
-      {canChange && board && !usesKit && <MenuNote>Checks apply once a design uses a kit</MenuNote>}
+      <Menu.Label>Design system</Menu.Label>
+      {!canChange && <Menu.Note>Open a chat on this canvas to change this</Menu.Note>}
+      {canChange && board && !usesKit && (
+        <Menu.Note>Checks apply once a design uses a kit</Menu.Note>
+      )}
       {DESIGN_SYSTEM_RULES.map(({ rule, label, note }) => (
-        <MenuRadioRow
+        <Menu.Item
           key={rule}
-          label={label}
-          note={note}
           checked={rule === canvas.designSystemAdherence}
           disabled={!canChange}
-          onRun={() => {
+          onSelect={() => {
             choose(rule);
           }}
-        />
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">{label}</span>
+            <Menu.Description>{note}</Menu.Description>
+          </span>
+        </Menu.Item>
       ))}
     </div>
   );

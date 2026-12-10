@@ -238,20 +238,20 @@ test('the toolbar is one tab stop the arrows walk, and Escape returns to the lab
   const menu = page.getByRole('menu', { name: 'More for Design B' });
   await expect(menu.getByRole('menuitem', { name: 'Save to library…' })).toBeFocused();
   await page.keyboard.press('Enter');
-  expect(await page.evaluate(() => window.boardHarness.dialogs)).toEqual(['save:b']);
+  await expect.poll(() => page.evaluate(() => window.boardHarness.dialogs)).toEqual(['save:b']);
   await expect(menu).toHaveCount(0);
   await expect(more).toBeFocused();
   await page.keyboard.press('Enter');
   await menu.getByRole('menuitem', { name: 'Export image…' }).click();
-  expect(await page.evaluate(() => window.boardHarness.dialogs)).toEqual(['save:b', 'export:b']);
+  await expect
+    .poll(() => page.evaluate(() => window.boardHarness.dialogs))
+    .toEqual(['save:b', 'export:b']);
   await expect(more).toBeFocused();
   await page.keyboard.press('Enter');
   await menu.getByRole('menuitem', { name: 'Export to project…' }).click();
-  expect(await page.evaluate(() => window.boardHarness.dialogs)).toEqual([
-    'save:b',
-    'export:b',
-    'project:b',
-  ]);
+  await expect
+    .poll(() => page.evaluate(() => window.boardHarness.dialogs))
+    .toEqual(['save:b', 'export:b', 'project:b']);
   await expect(more).toBeFocused();
 
   // Escape leaves the bar, not the selection; Tab comes back to the tool last used.

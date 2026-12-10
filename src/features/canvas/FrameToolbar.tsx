@@ -16,13 +16,12 @@ import {
   type ReactNode,
 } from 'react';
 import { Chat, Check, Ellipsis, Pencil, Play } from '@droidex/icons';
-import { Popover } from '../../components/ui/Popover';
+import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { TAG_KEY_LABEL } from './boardKeys';
 import type { Point } from './canvasGeometry';
 import { revealStyle, type CanvasMotion } from './canvasMotion';
 import { revisionNumber, useFrameHistory, type HistoryClient } from './frameHistory';
-import { MENU_WIDTH_PX, MenuRow } from './menuRows';
 import type { ElementPin } from './elementPins';
 import { exportableRevision } from './captureCanvasImage';
 import type { CanvasFrame } from '@droidex/protocol';
@@ -307,22 +306,15 @@ function SelectToolbar({
         headRevisionId={frame.revisionId}
         canSwitch={actions.canEdit}
       />
-      <Popover
+      <Menu
         open={open === 'more'}
         onClose={close}
         anchorRef={moreAnchor}
         placement="bottom-start"
-        width={MENU_WIDTH_PX}
         label={`More for ${frame.name}`}
       >
-        <div
-          role="menu"
-          aria-label={`More for ${frame.name}`}
-          className="min-h-0 overflow-y-auto p-1"
-        >
-          <MoreItems frame={frame} actions={actions} close={close} onDelete={onDelete} />
-        </div>
-      </Popover>
+        <MoreItems frame={frame} actions={actions} onDelete={onDelete} />
+      </Menu>
     </ToolbarShell>
   );
 }
@@ -330,51 +322,45 @@ function SelectToolbar({
 function MoreItems({
   frame,
   actions,
-  close,
   onDelete,
 }: {
   frame: CanvasFrame;
   actions: FrameActions;
-  close: () => void;
   onDelete: () => void;
 }) {
   const { exportToProject } = actions;
   return (
     <>
-      <MenuRow
-        label="Save to library…"
+      <Menu.Item
         disabled={!frame.revisionId}
-        onRun={() => {
-          close();
+        onSelect={() => {
           actions.saveToLibrary(frame);
         }}
-      />
-      <MenuRow
-        label="Export image…"
+      >
+        Save to library…
+      </Menu.Item>
+      <Menu.Item
         disabled={!exportableRevision(frame)}
-        onRun={() => {
-          close();
+        onSelect={() => {
           actions.exportImage(frame);
         }}
-      />
+      >
+        Export image…
+      </Menu.Item>
       {exportToProject && (
-        <MenuRow
-          label="Export to project…"
+        <Menu.Item
           disabled={!frame.revisionId}
-          onRun={() => {
-            close();
+          onSelect={() => {
             exportToProject(frame);
           }}
-        />
+        >
+          Export to project…
+        </Menu.Item>
       )}
-      <MenuRow
-        label="Delete frame"
-        hint="⌫"
-        onRun={() => {
-          close();
-          onDelete();
-        }}
-      />
+      <Menu.Item onSelect={onDelete}>
+        Delete frame
+        <Menu.Shortcut>⌫</Menu.Shortcut>
+      </Menu.Item>
     </>
   );
 }
