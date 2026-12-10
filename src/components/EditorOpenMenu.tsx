@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, FileDiff, FolderOpen } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
 import { listEditors, notify, openProject } from '../lib/desktop';
 import { toast } from '../lib/toast';
 import { EditorIcon } from './EditorIcon';
@@ -140,10 +140,8 @@ export default function EditorOpenMenu({
         anchorRef={buttonRef}
         label="Open with"
         placement="bottom-end"
-        width={208}
       >
         <Menu.Item
-          icon={FolderOpen}
           disabled={!hasCwd}
           onSelect={() => {
             void launch(cwd, selected, 'codebase');
@@ -152,14 +150,13 @@ export default function EditorOpenMenu({
           Open codebase
         </Menu.Item>
         <Menu.Item
-          icon={FileDiff}
           disabled={!hasCwd || !hasRepo}
           onSelect={() => {
             void launch(cwd, selected, 'diff');
           }}
         >
           Open current diff
-          {!hasRepo && hasCwd && <span className="ml-auto text-caption text-muted">No repo</span>}
+          {!hasRepo && hasCwd && <Menu.Meta>No repo</Menu.Meta>}
         </Menu.Item>
 
         <Menu.Divider />
@@ -173,16 +170,11 @@ export default function EditorOpenMenu({
               chooseDefault(option.id);
             }}
           >
-            <EditorIcon editor={option.id} size={16} />
-            <span className="flex-1 truncate">{option.label}</span>
+            <Menu.Text>{option.label}</Menu.Text>
           </Menu.Item>
         ))}
 
-        {!hasCwd && (
-          <div className="px-2 py-1.5 text-caption text-pretty text-muted">
-            This session has no folder yet.
-          </div>
-        )}
+        {!hasCwd && <Menu.Note>This session has no folder yet.</Menu.Note>}
       </Menu>
     </>
   );

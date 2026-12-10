@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Ellipsis, ExternalLink, Link } from '@droidex/icons';
+import { Ellipsis } from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { browserPageOf, browserStepLabel, isWholeUrl } from '../../lib/browserTools';
 import { describeLink } from '../../lib/linkPresentation';
@@ -113,10 +113,16 @@ function PageMenu({ url }: { url: string }) {
         anchorRef={buttonRef}
         placement="bottom-end"
         label="Page options"
-        width={220}
       >
         <Menu.Item
-          icon={Link}
+          onSelect={() => {
+            void openExternal(url);
+          }}
+        >
+          Open in default browser
+        </Menu.Item>
+        <Menu.Divider />
+        <Menu.Item
           onSelect={() => {
             void navigator.clipboard
               .writeText(url)
@@ -125,14 +131,6 @@ function PageMenu({ url }: { url: string }) {
           }}
         >
           Copy link
-        </Menu.Item>
-        <Menu.Item
-          icon={ExternalLink}
-          onSelect={() => {
-            void openExternal(url);
-          }}
-        >
-          Open in default browser
         </Menu.Item>
       </Menu>
     </>
