@@ -1,211 +1,140 @@
+import {
+  arr,
+  boundedInt,
+  isBool,
+  isNonEmptyStr,
+  isNonNegInt,
+  isNum,
+  isStr,
+  nullable,
+  obj,
+  oneOf,
+  rec,
+  tagged,
+  type AutomationSchedule,
+  type AutomationSnapshot,
+  type AutomationTarget,
+} from '@droidex/protocol';
 import { normalizeAutonomy } from '../../lib/autonomy';
 import { isReasoningEffort } from '../../lib/reasoningEffort';
 import { cronExpressionIssue, isTimeZone, validTime } from './schedule';
-import type {
-  Automation,
-  AutomationProposal,
-  AutomationRun,
-  AutomationSchedule,
-  AutomationSessionOrigin,
-  AutomationSnapshot,
-  AutomationTarget,
-} from '@droidex/protocol';
-import type { AutomationDraft } from './types';
 
-const RUN_STATUSES = new Set(['queued', 'starting', 'running', 'completed', 'failed']);
-export function isAutomationSnapshot(value: unknown): value is AutomationSnapshot {
-  return (
-    isRecord(value) &&
-    Array.isArray(value.automations) &&
-    value.automations.every(isAutomation) &&
-    Array.isArray(value.runs) &&
-    value.runs.every(isAutomationRun) &&
-    Array.isArray(value.proposals) &&
-    value.proposals.every(isAutomationProposal) &&
-    isSessionOriginMap(value.sessionOrigins) &&
-    nonNegativeSafeInteger(value.queuedRunCount) &&
-    nonNegativeSafeInteger(value.activeRunCount) &&
-    isRecord(value.scheduler) &&
-    typeof value.scheduler.ready === 'boolean' &&
-    nullableFiniteNumber(value.scheduler.nextWakeAt) &&
-    nullableNonEmptyString(value.scheduler.activeRunId)
-  );
-}
+const isRunStatus = oneOf(['queued', 'starting', 'running', 'completed', 'failed'] as const);
+const isExecutionMode = oneOf(['local', 'worktree'] as const);
+const isTrigger = oneOf(['schedule', 'manual'] as const);
+const isNullStr = nullable(isStr);
+const isNullNonEmptyStr = nullable(isNonEmptyStr);
+const isNullNum = nullable(isNum);
+const isNullEffort = nullable(isReasoningEffort);
+const isValidTimeZone = (v: unknown): boolean => isStr(v) && isTimeZone(v);
+const isValidTime = (v: unknown): boolean => isStr(v) && validTime(v);
+const isAutonomy = (v: unknown): boolean => normalizeAutonomy(v) !== undefined;
 
-function isAutomation(value: unknown): value is Automation {
-  return (
-    isRecord(value) &&
-    nonEmptyString(value.id) &&
-    isAutomationDraft(value) &&
-    nullableFiniteNumber(value.nextRunAt) &&
-    nullableFiniteNumber(value.lastRunAt) &&
-    (value.lastRunStatus === null || stringMember(value.lastRunStatus, RUN_STATUSES)) &&
-    nullableString(value.lastRunError) &&
-    nullableFiniteNumber(value.lastRunDurationMs) &&
-    nullableNonEmptyString(value.lastAppSessionId) &&
-    nullableFiniteNumber(value.completedAt) &&
-    finiteNumber(value.createdAt) &&
-    finiteNumber(value.updatedAt)
-  );
-}
-
-function isAutomationDraft(value: unknown): value is AutomationDraft {
-  if (!isRecord(value)) return false;
-  const { target, files } = value;
-  return (
-    typeof value.title === 'string' &&
-    typeof value.prompt === 'string' &&
-    isAutomationTarget(target) &&
-    isAutomationFiles(files) &&
-    nullableString(value.workspaceCwd) &&
-    (value.executionMode === 'local' || value.executionMode === 'worktree') &&
-    typeof value.enabled === 'boolean' &&
-    isAutomationSchedule(value.schedule) &&
-    typeof value.timezone === 'string' &&
-    isTimeZone(value.timezone) &&
-    nullableString(value.modelId) &&
-    nullableReasoningEffort(value.reasoningEffort) &&
-    normalizeAutonomy(value.autonomy) !== undefined
-  );
-}
-
-function isAutomationSchedule(value: unknown): value is AutomationSchedule {
-  if (!isRecord(value) || typeof value.kind !== 'string') return false;
-  switch (value.kind) {
-    case 'once':
-      return finiteNumber(value.runAt);
-    case 'hourly':
-      return nonNegativeSafeInteger(value.minute) && value.minute <= 59;
-    case 'daily':
-    case 'weekdays':
-      return typeof value.time === 'string' && validTime(value.time);
-    case 'weekly':
-      return (
-        nonNegativeSafeInteger(value.weekday) &&
-        value.weekday <= 6 &&
-        typeof value.time === 'string' &&
-        validTime(value.time)
-      );
-    case 'cron':
-      return typeof value.expression === 'string' && cronExpressionIssue(value.expression) === null;
-    default:
-      return false;
-  }
-}
-
-export function isAutomationTarget(value: unknown): value is AutomationTarget {
-  if (!isRecord(value)) return false;
-  const { kind, appSessionId } = value;
-  return kind === 'new-session' || (kind === 'existing-session' && nonEmptyString(appSessionId));
-}
+export const isAutomationTarget = tagged<'kind', AutomationTarget>('kind', {
+  'new-session': () => true,
+  'existing-session': (v) => isNonEmptyStr(v['appSessionId']),
+});
 
 export function isAutomationFiles(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(nonEmptyString);
+  return Array.isArray(value) && value.every(isNonEmptyStr);
 }
 
-function isAutomationRun(value: unknown): value is AutomationRun {
-  return (
-    isRecord(value) &&
-    nonEmptyString(value.id) &&
-    nonEmptyString(value.automationId) &&
-    isRunSnapshot(value.automation) &&
-    finiteNumber(value.scheduledAt) &&
-    finiteNumber(value.requestedAt) &&
-    (value.trigger === 'schedule' || value.trigger === 'manual') &&
-    stringMember(value.status, RUN_STATUSES) &&
-    nullableFiniteNumber(value.startedAt) &&
-    nullableFiniteNumber(value.finishedAt) &&
-    nullableString(value.clientRef) &&
-    nullableNonEmptyString(value.appSessionId) &&
-    nullableString(value.resolvedCwd) &&
-    nullableString(value.error) &&
-    nullableString(value.effectiveModelId) &&
-    nullableReasoningEffort(value.effectiveReasoningEffort) &&
-    (value.selectionVerified === null || typeof value.selectionVerified === 'boolean')
-  );
-}
+const isAutomationSchedule = tagged<'kind', AutomationSchedule>('kind', {
+  once: (v) => isNum(v['runAt']),
+  hourly: (v) => boundedInt(0, 59)(v['minute']),
+  daily: (v) => isValidTime(v['time']),
+  weekdays: (v) => isValidTime(v['time']),
+  weekly: (v) => boundedInt(0, 6)(v['weekday']) && isValidTime(v['time']),
+  cron: (v) => isStr(v['expression']) && cronExpressionIssue(v['expression']) === null,
+});
 
-function isRunSnapshot(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  const { target, files } = value;
-  return (
-    nonEmptyString(value.id) &&
-    typeof value.title === 'string' &&
-    typeof value.prompt === 'string' &&
-    isAutomationTarget(target) &&
-    isAutomationFiles(files) &&
-    nullableString(value.workspaceCwd) &&
-    (value.executionMode === 'local' || value.executionMode === 'worktree') &&
-    typeof value.timezone === 'string' &&
-    isTimeZone(value.timezone) &&
-    nullableString(value.modelId) &&
-    nullableReasoningEffort(value.reasoningEffort) &&
-    normalizeAutonomy(value.autonomy) !== undefined
-  );
-}
+const draftSharedFields = {
+  title: isStr,
+  prompt: isStr,
+  target: isAutomationTarget,
+  files: isAutomationFiles,
+  workspaceCwd: isNullStr,
+  executionMode: isExecutionMode,
+  timezone: isValidTimeZone,
+  modelId: isNullStr,
+  reasoningEffort: isNullEffort,
+  autonomy: isAutonomy,
+};
 
-function isAutomationProposal(value: unknown): value is AutomationProposal {
-  return (
-    isRecord(value) &&
-    nonEmptyString(value.id) &&
-    nonEmptyString(value.sourceAppSessionId) &&
-    isAutomationDraft(value.draft) &&
-    (value.status === 'draft' || value.status === 'confirmed') &&
-    Array.isArray(value.missingFields) &&
-    value.missingFields.every((field) => field === 'modelId' || field === 'reasoningEffort') &&
-    nullableNonEmptyString(value.automationId) &&
-    finiteNumber(value.createdAt) &&
-    finiteNumber(value.updatedAt) &&
-    nullableFiniteNumber(value.confirmedAt)
-  );
-}
+const isAutomationDraft = obj({
+  ...draftSharedFields,
+  enabled: isBool,
+  schedule: isAutomationSchedule,
+});
 
-function isSessionOriginMap(value: unknown): boolean {
-  return isRecord(value) && Object.values(value).every(isAutomationSessionOrigin);
-}
+const isAutomation = obj({
+  id: isNonEmptyStr,
+  ...draftSharedFields,
+  enabled: isBool,
+  schedule: isAutomationSchedule,
+  nextRunAt: isNullNum,
+  lastRunAt: isNullNum,
+  lastRunStatus: nullable(isRunStatus),
+  lastRunError: isNullStr,
+  lastRunDurationMs: isNullNum,
+  lastAppSessionId: isNullNonEmptyStr,
+  completedAt: isNullNum,
+  createdAt: isNum,
+  updatedAt: isNum,
+});
 
-function isAutomationSessionOrigin(value: unknown): value is AutomationSessionOrigin {
-  return (
-    isRecord(value) &&
-    nonEmptyString(value.automationId) &&
-    typeof value.automationTitle === 'string' &&
-    nonEmptyString(value.runId) &&
-    (value.trigger === 'schedule' || value.trigger === 'manual')
-  );
-}
+const isAutomationRun = obj({
+  id: isNonEmptyStr,
+  automationId: isNonEmptyStr,
+  automation: obj({ id: isNonEmptyStr, ...draftSharedFields }),
+  scheduledAt: isNum,
+  requestedAt: isNum,
+  trigger: isTrigger,
+  status: isRunStatus,
+  startedAt: isNullNum,
+  finishedAt: isNullNum,
+  clientRef: isNullStr,
+  appSessionId: isNullNonEmptyStr,
+  resolvedCwd: isNullStr,
+  error: isNullStr,
+  effectiveModelId: isNullStr,
+  effectiveReasoningEffort: isNullEffort,
+  selectionVerified: nullable(isBool),
+});
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+const isAutomationProposal = obj({
+  id: isNonEmptyStr,
+  sourceAppSessionId: isNonEmptyStr,
+  draft: isAutomationDraft,
+  status: oneOf(['draft', 'confirmed'] as const),
+  missingFields: arr(oneOf(['modelId', 'reasoningEffort'] as const)),
+  automationId: isNullNonEmptyStr,
+  createdAt: isNum,
+  updatedAt: isNum,
+  confirmedAt: isNullNum,
+});
 
-function nonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0;
-}
+const isSessionOrigin = obj({
+  automationId: isNonEmptyStr,
+  automationTitle: isStr,
+  runId: isNonEmptyStr,
+  trigger: isTrigger,
+});
 
-function nullableString(value: unknown): value is string | null {
-  return value === null || typeof value === 'string';
-}
+const isAutomationSnapshotShape = obj({
+  automations: arr(isAutomation),
+  runs: arr(isAutomationRun),
+  proposals: arr(isAutomationProposal),
+  sessionOrigins: rec(isSessionOrigin),
+  queuedRunCount: isNonNegInt,
+  activeRunCount: isNonNegInt,
+  scheduler: obj({
+    ready: isBool,
+    nextWakeAt: isNullNum,
+    activeRunId: isNullNonEmptyStr,
+  }),
+});
 
-function nullableNonEmptyString(value: unknown): value is string | null {
-  return value === null || nonEmptyString(value);
-}
-
-function finiteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-function nullableFiniteNumber(value: unknown): value is number | null {
-  return value === null || finiteNumber(value);
-}
-
-function nonNegativeSafeInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
-function stringMember(value: unknown, values: ReadonlySet<string>): value is string {
-  return typeof value === 'string' && values.has(value);
-}
-
-function nullableReasoningEffort(value: unknown): boolean {
-  return value === null || isReasoningEffort(value);
+export function isAutomationSnapshot(value: unknown): value is AutomationSnapshot {
+  return isAutomationSnapshotShape(value);
 }

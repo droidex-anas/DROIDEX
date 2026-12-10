@@ -1,131 +1,125 @@
+import {
+  arr,
+  boundedInt,
+  boundedStr,
+  isBool,
+  isNonNegInt,
+  isPosInt,
+  isRecord,
+  isStr,
+  isTrue,
+  obj,
+  oneOf,
+  opt,
+  isOptNonNegInt,
+  tagged,
+  type ThreadWait,
+  type ProjectView,
+} from '@droidex/protocol';
 import { isDroidProfile } from '../providers/wireValidation';
-import type { ProjectThread, ProjectView } from '@droidex/protocol';
 
-export function isProjectView(value: unknown): value is ProjectView {
-  if (!record(value) || !isProjectMetadata(value) || !isThreadList(value.threads)) return false;
-  if (!Array.isArray(value.todos) || value.todos.length > 40 || !value.todos.every(isTodo))
-    return false;
-  if (
-    !record(value.runtimeLoad) ||
-    !count(value.runtimeLoad.live) ||
-    !count(value.runtimeLoad.limit) ||
-    value.runtimeLoad.limit === 0
-  )
-    return false;
-  const owners = new Map(
-    value.threads.map((thread) => [thread.appSessionId, thread.ownerAppSessionId]),
-  );
-  return owners.size === value.threads.length && validOwnership(owners);
-}
+const id200 = boundedStr(200);
+const THREAD_STATES = [
+  'working',
+  'queued',
+  'waiting',
+  'approval',
+  'rate-limited',
+  'stopped',
+  'failed',
+  'idle',
+] as const;
 
-function isTodo(value: unknown): boolean {
-  return (
-    record(value) &&
-    text(value.id, 200) &&
-    text(value.text, 400) &&
-    (value.after === undefined || text(value.after, 200)) &&
-    (value.dueAt === undefined || count(value.dueAt)) &&
-    (value.due === undefined || value.due === true)
-  );
-}
+const isTodo = obj({
+  id: id200,
+  text: boundedStr(400),
+  after: opt(id200),
+  dueAt: isOptNonNegInt,
+  due: opt(isTrue),
+});
 
-function isProjectMetadata(value: Record<string, unknown>): boolean {
-  return (
-    text(value.id, 200) &&
-    text(value.title, 120) &&
-    (value.brief === undefined ||
-      (typeof value.brief === 'string' && value.brief.length <= 2_000)) &&
-    (value.cwd === undefined || text(value.cwd, 4_096)) &&
-    (value.startedAt === undefined || count(value.startedAt)) &&
-    (value.workedMs === undefined || count(value.workedMs)) &&
-    (value.workingSince === undefined || count(value.workingSince)) &&
-    (value.done === undefined ||
-      (record(value.done) && count(value.done.at) && text(value.done.outcome, 600))) &&
-    typeof value.paused === 'boolean' &&
-    (value.leadStopped === undefined || value.leadStopped === true) &&
-    // A project starts as many threads as its work needs; only its queues are bounded.
-    count(value.launching) &&
-    count(value.queued, 64) &&
-    count(value.uncertain, 64) &&
-    (value.error === undefined || text(value.error, 2_000))
-  );
-}
+const isThreadWait = tagged<'kind', ThreadWait>('kind', {
+  turn: () => true,
+  start: (v) => isPosInt(v['position']),
+  slot: (v) => isPosInt(v['position']),
+});
 
-function isThreadList(value: unknown): value is ProjectThread[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (thread: unknown) =>
-        record(thread) &&
-        text(thread.appSessionId, 200) &&
-        text(thread.title, 120) &&
-        (thread.droidProfile === undefined || isDroidProfile(thread.droidProfile)) &&
-        typeof thread.waiting === 'boolean' &&
-        (thread.unread === undefined || thread.unread === true) &&
-        typeof thread.state === 'string' &&
-        [
-          'working',
-          'queued',
-          'waiting',
-          'approval',
-          'rate-limited',
-          'stopped',
-          'failed',
-          'idle',
-        ].includes(thread.state) &&
-        (thread.resetsAt === undefined || count(thread.resetsAt)) &&
-        (thread.approval === undefined ||
-          (record(thread.approval) &&
-            text(thread.approval.requestId, 200) &&
-            text(thread.approval.summary, 600))) &&
-        (thread.state !== 'approval' || thread.approval !== undefined) &&
-        (thread.wait === undefined || isThreadWait(thread.wait)) &&
-        (thread.ownerAppSessionId === undefined || text(thread.ownerAppSessionId, 200)),
-    )
-  );
-}
+const isThread = obj(
+  {
+    appSessionId: id200,
+    title: boundedStr(120),
+    droidProfile: opt(isDroidProfile),
+    waiting: isBool,
+    unread: opt(isTrue),
+    state: oneOf(THREAD_STATES),
+    resetsAt: isOptNonNegInt,
+    approval: opt(obj({ requestId: id200, summary: boundedStr(600) })),
+    wait: opt(isThreadWait),
+    ownerAppSessionId: opt(id200),
+  },
+  (v) => v['state'] !== 'approval' || v['approval'] !== undefined,
+);
 
-function isThreadWait(value: unknown): boolean {
-  if (!record(value)) return false;
-  if (value.kind === 'turn') return true;
-  return (
-    (value.kind === 'start' || value.kind === 'slot') &&
-    count(value.position) &&
-    value.position !== 0
-  );
-}
+const isProjectShape = obj({
+  id: id200,
+  title: boundedStr(120),
+  brief: opt((v) => isStr(v) && v.length <= 2_000),
+  cwd: opt(boundedStr(4_096)),
+  startedAt: isOptNonNegInt,
+  workedMs: isOptNonNegInt,
+  workingSince: isOptNonNegInt,
+  done: opt(obj({ at: isNonNegInt, outcome: boundedStr(600) })),
+  paused: isBool,
+  leadStopped: opt(isTrue),
+  launching: isNonNegInt,
+  queued: boundedInt(0, 64),
+  uncertain: boundedInt(0, 64),
+  error: opt(boundedStr(2_000)),
+  threads: arr(isThread),
+  todos: arr(isTodo, 40),
+  runtimeLoad: obj({ live: isNonNegInt, limit: isPosInt }),
+});
 
-function validOwnership(owners: Map<string, string | undefined>): boolean {
-  if (owners.size && [...owners.values()].filter((owner) => owner === undefined).length !== 1)
-    return false;
-  for (const [id, parent] of owners) {
-    const seen = new Set([id]);
-    let owner = parent;
-    while (owner !== undefined) {
-      if (seen.has(owner) || !owners.has(owner)) return false;
-      seen.add(owner);
-      owner = owners.get(owner);
-    }
+function isValidOwnerChain(
+  id: string,
+  parent: string | undefined,
+  owners: Map<string, string | undefined>,
+): boolean {
+  const seen = new Set([id]);
+  let owner = parent;
+  while (owner !== undefined) {
+    if (seen.has(owner) || !owners.has(owner)) return false;
+    seen.add(owner);
+    owner = owners.get(owner);
   }
   return true;
 }
 
-export function isProjectResult(value: Record<string, unknown>): boolean {
-  if (!text(value.requestId, 200)) return false;
-  if (value.ok === false) return text(value.error, 8_192);
+function validOwnership(threads: unknown[]): boolean {
+  const owners = new Map<string, string | undefined>();
+  for (const raw of threads) {
+    if (!isRecord(raw) || !isStr(raw['appSessionId'])) return false;
+    const owner = raw['ownerAppSessionId'];
+    owners.set(raw['appSessionId'], isStr(owner) ? owner : undefined);
+  }
+  const roots = [...owners.values()].filter((o) => o === undefined).length;
+  if (owners.size !== threads.length || (owners.size > 0 && roots !== 1)) return false;
+  return [...owners].every(([id, parent]) => isValidOwnerChain(id, parent, owners));
+}
+
+export function isProjectView(value: unknown): value is ProjectView {
   return (
-    value.ok === true &&
-    (value.projectId === undefined || text(value.projectId, 200)) &&
-    (value.appSessionId === undefined || text(value.appSessionId, 200))
+    isProjectShape(value) &&
+    isRecord(value) &&
+    Array.isArray(value['threads']) &&
+    validOwnership(value['threads'])
   );
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-function text(value: unknown, max: number): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= max;
-}
-function count(value: unknown, max = Number.MAX_SAFE_INTEGER): boolean {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max;
+export function isProjectResult(value: Record<string, unknown>): boolean {
+  if (!id200(value['requestId'])) return false;
+  if (value['ok'] === false) return boundedStr(8_192)(value['error']);
+  return (
+    value['ok'] === true && opt(id200)(value['projectId']) && opt(id200)(value['appSessionId'])
+  );
 }

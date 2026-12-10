@@ -197,7 +197,13 @@ export default tseslint.config(
   },
 
   {
-    files: ['packages/protocol/src/**/*.ts'],
+    files: [
+      'packages/protocol/src/**/*.ts',
+      'src/lib/bridgeWireValidation.ts',
+      'src/features/providers/wireValidation.ts',
+      'src/features/automations/wireValidation.ts',
+      'src/features/projects/validation.ts',
+    ],
     ignores: TEST_FILES,
     plugins: {
       'anti-slop': antiSlopPlugin,

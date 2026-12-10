@@ -1,68 +1,33 @@
-import { DROID_PROFILES, PROVIDER_KINDS, PROVIDER_READINESS } from '@droidex/protocol';
+import {
+  DROID_PROFILES,
+  PROVIDER_KINDS,
+  PROVIDER_READINESS,
+  arr,
+  isBool,
+  isNonEmptyStr,
+  isNonNegInt,
+  isRecord,
+  isStr,
+  isStrArr,
+  obj,
+  oneOf,
+  opt,
+  isOptBool,
+  isOptNonNegInt,
+  isOptStr,
+  tagged,
+  type UsageExtra,
+} from '@droidex/protocol';
 
-// Wire validation for the provider surface, kept beside the feature the way
-// features/automations/wireValidation.ts is. Models live here too: a catalog is
-// a provider's catalog, so `provider.status` and `catalog.updated` validate an
-// entry the same way.
+const isUsageWindow = oneOf(['five_hour', 'daily', 'weekly', 'monthly'] as const);
+const isContextWindow = oneOf([200000, 1000000] as const);
+const isPercent = (v: unknown): boolean => typeof v === 'number' && v >= 0 && v <= 100;
 
-export function isProviderKind(value: unknown): boolean {
-  return isOneOf(PROVIDER_KINDS, value);
-}
-
-export function isDroidProfile(value: unknown): boolean {
-  return isOneOf(DROID_PROFILES, value);
-}
-
-export function isProviderStatus(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    isOneOf(PROVIDER_KINDS, value.provider) &&
-    isOneOf(PROVIDER_READINESS, value.readiness) &&
-    optionalStrings(value, ['version', 'accountLabel', 'message', 'defaultModelId']) &&
-    (value.defaultContextWindowTokens === undefined ||
-      value.defaultContextWindowTokens === 200000 ||
-      value.defaultContextWindowTokens === 1000000) &&
-    Array.isArray(value.models) &&
-    value.models.every(isModelInfo) &&
-    (value.items === undefined || (Array.isArray(value.items) && value.items.every(isSkillInfo)))
-  );
-}
-
-export function isSkillInfo(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    isOneOf(PROVIDER_KINDS, value.provider) &&
-    isOneOf(['skill', 'command', 'app', 'plugin'] as const, value.kind) &&
-    nonEmptyString(value.name) &&
-    typeof value.description === 'string' &&
-    (value.displayName === undefined || typeof value.displayName === 'string') &&
-    (value.scope === undefined || nonEmptyString(value.scope)) &&
-    (value.argumentHint === undefined || typeof value.argumentHint === 'string') &&
-    (value.aliases === undefined || isStringArray(value.aliases)) &&
-    (value.icon === undefined || isCatalogIcon(value.icon)) &&
-    (value.brandColor === undefined || typeof value.brandColor === 'string') &&
-    isOneOf(['client', 'harness'] as const, value.execution) &&
-    isOneOf(['project', 'personal', 'builtin'] as const, value.location) &&
-    nonEmptyString(value.filePath) &&
-    (value.enabled === undefined || typeof value.enabled === 'boolean') &&
-    (value.userInvocable === undefined || typeof value.userInvocable === 'boolean') &&
-    (value.version === undefined || typeof value.version === 'string')
-  );
-}
-
-function isCatalogIcon(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  const keys = Object.keys(value);
-  if (keys.length !== 1) return false;
-  if ('path' in value)
-    return typeof value.path === 'string' && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value.path);
-  if ('url' in value) return credentialFreeHttpsUrl(value.url);
-  if ('host' in value) return validHost(value.host);
-  return false;
-}
+export const isProviderKind = oneOf(PROVIDER_KINDS);
+export const isDroidProfile = oneOf(DROID_PROFILES);
 
 function credentialFreeHttpsUrl(value: unknown): boolean {
-  if (typeof value !== 'string') return false;
+  if (!isStr(value)) return false;
   try {
     const parsed = new URL(value);
     return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
@@ -72,7 +37,7 @@ function credentialFreeHttpsUrl(value: unknown): boolean {
 }
 
 function validHost(value: unknown): boolean {
-  if (typeof value !== 'string' || !value || /[/?#@]/.test(value)) return false;
+  if (!isNonEmptyStr(value) || /[/?#@]/.test(value)) return false;
   try {
     return new URL(`https://${value}`).hostname === value;
   } catch {
@@ -80,87 +45,76 @@ function validHost(value: unknown): boolean {
   }
 }
 
-// As strict as the sidecar that writes it: windows by the closed set of names,
-// whole-millisecond times, and percentages within 0-100.
-export function isProviderUsage(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    isOneOf(PROVIDER_KINDS, value.provider) &&
-    Array.isArray(value.meters) &&
-    value.meters.every(isUsageMeter) &&
-    (value.extra === undefined || isUsageExtra(value.extra)) &&
-    (value.unavailable === undefined ||
-      isOneOf(['no_api_key', 'no_plan_limits'] as const, value.unavailable)) &&
-    (value.stale === undefined || typeof value.stale === 'boolean')
-  );
+function isCatalogIcon(value: unknown): boolean {
+  if (!isRecord(value) || Object.keys(value).length !== 1) return false;
+  if ('path' in value)
+    return isStr(value['path']) && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value['path']);
+  if ('url' in value) return credentialFreeHttpsUrl(value['url']);
+  if ('host' in value) return validHost(value['host']);
+  return false;
 }
 
-function isUsageMeter(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    nonEmptyString(value.id) &&
-    (value.window === undefined || isOneOf(USAGE_WINDOWS, value.window)) &&
-    (value.model === undefined || nonEmptyString(value.model)) &&
-    isPercent(value.usedPercent) &&
-    (value.resetsAt === undefined || isWholeNumber(value.resetsAt)) &&
-    (value.durationMs === undefined || isWholeNumber(value.durationMs)) &&
-    isWholeNumber(value.updatedAt)
-  );
-}
+export const isModelInfo = obj({
+  id: isNonEmptyStr,
+  displayName: isNonEmptyStr,
+  isCustom: isBool,
+  supportedReasoningEfforts: opt(isStrArr),
+  supportsFastMode: isOptBool,
+  costTier: opt(isNonEmptyStr),
+  costSummary: opt(isNonEmptyStr),
+});
 
-function isUsageExtra(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (value.kind === 'limit_resets') return isWholeNumber(value.available);
-  if (value.kind === 'extra_usage')
-    return value.usedPercent === undefined || isPercent(value.usedPercent);
-  return value.kind === 'extra_balance' && isWholeNumber(value.cents);
-}
+export const isSkillInfo = obj({
+  provider: isProviderKind,
+  kind: oneOf(['skill', 'command', 'app', 'plugin'] as const),
+  name: isNonEmptyStr,
+  description: isStr,
+  displayName: isOptStr,
+  scope: opt(isNonEmptyStr),
+  argumentHint: isOptStr,
+  aliases: opt(isStrArr),
+  icon: opt(isCatalogIcon),
+  brandColor: isOptStr,
+  execution: oneOf(['client', 'harness'] as const),
+  location: oneOf(['project', 'personal', 'builtin'] as const),
+  filePath: isNonEmptyStr,
+  enabled: isOptBool,
+  userInvocable: isOptBool,
+  version: isOptStr,
+});
 
-const USAGE_WINDOWS = ['five_hour', 'daily', 'weekly', 'monthly'] as const;
+export const isProviderStatus = obj({
+  provider: isProviderKind,
+  readiness: oneOf(PROVIDER_READINESS),
+  version: isOptStr,
+  accountLabel: isOptStr,
+  message: isOptStr,
+  defaultModelId: isOptStr,
+  defaultContextWindowTokens: opt(isContextWindow),
+  models: arr(isModelInfo),
+  items: opt(arr(isSkillInfo)),
+});
 
-function isPercent(value: unknown): boolean {
-  return typeof value === 'number' && value >= 0 && value <= 100;
-}
+const isUsageMeter = obj({
+  id: isNonEmptyStr,
+  window: opt(isUsageWindow),
+  model: opt(isNonEmptyStr),
+  usedPercent: isPercent,
+  resetsAt: isOptNonNegInt,
+  durationMs: isOptNonNegInt,
+  updatedAt: isNonNegInt,
+});
 
-// Epoch and duration milliseconds, and counts.
-function isWholeNumber(value: unknown): boolean {
-  return Number.isSafeInteger(value) && (value as number) >= 0;
-}
+const isUsageExtra = tagged<'kind', UsageExtra>('kind', {
+  limit_resets: (v) => isNonNegInt(v['available']),
+  extra_usage: (v) => opt(isPercent)(v['usedPercent']),
+  extra_balance: (v) => isNonNegInt(v['cents']),
+});
 
-// The fields the sidecar's catalog merge always fills, plus the optional
-// fields consumers iterate or render as text. The remaining optional hints
-// are read defensively wherever they are used, so they are tolerated rather
-// than policed here.
-export function isModelInfo(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    nonEmptyString(value.id) &&
-    nonEmptyString(value.displayName) &&
-    typeof value.isCustom === 'boolean' &&
-    (value.supportedReasoningEfforts === undefined ||
-      isStringArray(value.supportedReasoningEfforts)) &&
-    (value.supportsFastMode === undefined || typeof value.supportsFastMode === 'boolean') &&
-    (value.costTier === undefined || nonEmptyString(value.costTier)) &&
-    (value.costSummary === undefined || nonEmptyString(value.costSummary))
-  );
-}
-
-function nonEmptyString(value: unknown): boolean {
-  return typeof value === 'string' && value.length > 0;
-}
-
-function isStringArray(value: unknown): boolean {
-  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
-}
-
-function optionalStrings(value: Record<string, unknown>, keys: readonly string[]): boolean {
-  return keys.every((key) => value[key] === undefined || typeof value[key] === 'string');
-}
-
-function isOneOf(allowed: readonly string[], value: unknown): boolean {
-  return typeof value === 'string' && allowed.includes(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+export const isProviderUsage = obj({
+  provider: isProviderKind,
+  meters: arr(isUsageMeter),
+  extra: opt(isUsageExtra),
+  unavailable: opt(oneOf(['no_api_key', 'no_plan_limits'] as const)),
+  stale: isOptBool,
+});

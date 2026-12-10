@@ -1,5 +1,14 @@
 {
   "extends": "./tsconfig.strict.json",
-  "include": ["packages/protocol/src/**/*.ts"],
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    "packages/protocol/src/**/*.ts",
+    "src/lib/bridgeWireValidation.ts",
+    "src/features/providers/wireValidation.ts",
+    "src/features/automations/wireValidation.ts",
+    "src/features/projects/validation.ts"
+  ],
   "exclude": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts"]
 }

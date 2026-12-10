@@ -1,6 +1,12 @@
 import { defineConfig } from 'oxlint';
 
-export const STRICT_CORE_FILES = ['packages/protocol/src/**/*.ts'];
+export const STRICT_CORE_FILES = [
+  'packages/protocol/src/**/*.ts',
+  'src/lib/bridgeWireValidation.ts',
+  'src/features/providers/wireValidation.ts',
+  'src/features/automations/wireValidation.ts',
+  'src/features/projects/validation.ts',
+];
 
 export default defineConfig({
   plugins: ['typescript', 'oxc', 'unicorn', 'react', 'import'],
