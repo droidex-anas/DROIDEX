@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { Plus, Spinner } from '@droidex/icons';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { Button } from '../../components/ui/Button';
+import { Page, PageHeader } from '../../components/ui/Page';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { formatRelativeTime } from '../../lib/time';
 import { resolveNewChatCwd, workspaceName } from '../../lib/workspaces';
@@ -69,61 +70,52 @@ export function ProjectsRoute() {
   const welcoming = entries.length === 0 && !loading && !error;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg text-primary">
-      <div data-electron-drag-region className="h-9 shrink-0" />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-6 pb-16 pt-4">
-          <header className="flex items-center gap-6 pb-8">
-            <div className="min-w-0 flex-1">
-              <h1 className="flex items-baseline gap-2.5 text-title">
-                Projects
-                <span className="text-body text-muted">Beta</span>
-              </h1>
-              <ProjectsBetaNote className="pt-1.5 text-body text-muted" />
-            </div>
-            {!welcoming && (
-              <Button
-                variant="primary"
-                icon={Plus}
-                className="shrink-0"
-                onClick={() => {
-                  startProject();
-                }}
-              >
-                New project
-              </Button>
-            )}
-          </header>
-          {done.length > 0 && (
-            <FilterTabs
-              filter={shown === done ? 'done' : 'active'}
-              counts={{ active: active.length, done: done.length }}
-              onChange={setFilter}
-            />
-          )}
+    <Page measure="reading">
+      <PageHeader
+        title={
+          <>
+            Projects
+            <span className="text-body text-muted">Beta</span>
+          </>
+        }
+        description={<ProjectsBetaNote />}
+        actions={
+          !welcoming && (
+            <Button
+              variant="primary"
+              icon={Plus}
+              onClick={() => {
+                startProject();
+              }}
+            >
+              New project
+            </Button>
+          )
+        }
+      />
+      {done.length > 0 && (
+        <FilterTabs
+          filter={shown === done ? 'done' : 'active'}
+          counts={{ active: active.length, done: done.length }}
+          onChange={setFilter}
+        />
+      )}
 
-          {shown.length === 0 ? (
-            <ProjectsEmpty
-              loading={loading}
-              error={error ?? ''}
-              offerStart={welcoming}
-              onStart={startProject}
-            />
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {waitingFirst(shown).map((entry) => (
-                <ProjectCard
-                  key={entry.project.id}
-                  entry={entry}
-                  now={now}
-                  onOpen={openConversation}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
-    </div>
+      {shown.length === 0 ? (
+        <ProjectsEmpty
+          loading={loading}
+          error={error ?? ''}
+          offerStart={welcoming}
+          onStart={startProject}
+        />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {waitingFirst(shown).map((entry) => (
+            <ProjectCard key={entry.project.id} entry={entry} now={now} onOpen={openConversation} />
+          ))}
+        </ul>
+      )}
+    </Page>
   );
 }
 
