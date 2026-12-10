@@ -71,6 +71,7 @@ import {
   composerTrigger,
   menuRowKey,
   type ComposerMenu as ComposerMenuModel,
+  type ComposerTrigger,
   type MenuItem,
 } from './composer/menuItems';
 import { catalogRowKey, mentionsForRows } from './composer/composerCatalog';
@@ -185,6 +186,9 @@ const VoiceComposerControls = lazy(() =>
 
 // Stable identity for a closed menu, so no trigger means no new object.
 const EMPTY_COMPOSER_MENU: ComposerMenuModel = { entries: [], rows: [] };
+
+// A span of the draft a picked row is written over.
+type DraftRange = Pick<ComposerTrigger, 'start' | 'end'>;
 
 const ACCENT = 'var(--accent)';
 
@@ -540,6 +544,7 @@ export default function PromptInput({
     }
   };
   const [sendHintOpen, setSendHintOpen] = useState(false);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [turnStarting, setTurnStarting] = useState(false);
   const editorRef = useRef<ComposerHandle>(null);
   const editorCardRef = useRef<HTMLDivElement>(null);
@@ -784,11 +789,13 @@ export default function PromptInput({
   }, [activeSkills, input, invocableSkills]);
   const skillNames = useMemo(() => invocableSkills.map((skill) => skill.name), [invocableSkills]);
 
-  // Droid publishes its skills only when asked. The CLI harnesses publish
-  // theirs with their probe status and with their session, so opening a menu on
-  // one of them stays a read of what the renderer already holds.
+  // Droid publishes its skills only when asked, so `/` and the plus menu ask.
+  // The CLI harnesses publish theirs with their probe status and with their
+  // session, so opening a menu on one of them stays a read of what the
+  // renderer already holds.
+  const listsSkills = trigger?.kind === 'slash' || addMenuOpen;
   useEffect(() => {
-    if (trigger?.kind !== 'slash' || composerProvider !== 'droid') {
+    if (!listsSkills || composerProvider !== 'droid') {
       pendingSkillsRequest.current = null;
       return;
     }
@@ -808,9 +815,9 @@ export default function PromptInput({
   }, [
     activeSession?.providerSessionId,
     composerProvider,
+    listsSkills,
     skillsProviderSessionId,
     state.skillsProviderSessionId,
-    trigger?.kind,
     trigger?.query,
     trigger?.start,
   ]);
@@ -1024,15 +1031,20 @@ export default function PromptInput({
       : {}),
   };
 
-  const replaceTrigger = (replacement: string) => {
-    if (!trigger) return;
-    const before = input.slice(0, trigger.start);
-    const rest = input.slice(trigger.end);
+  // Writes `replacement` over part of the draft, a space apart from a word
+  // before it, and puts the caret after it.
+  const replaceDraft = ({ start, end }: DraftRange, replacement: string) => {
+    const before = input.slice(0, start);
+    const lead = before === '' || /\s$/.test(before) ? '' : ' ';
+    const rest = input.slice(end);
     // A replacement that ends in a space takes the place of one already there.
     const after = replacement.endsWith(' ') && rest.startsWith(' ') ? rest.slice(1) : rest;
-    const next = before + replacement + after;
-    pendingCaret.current = before.length + replacement.length;
-    setInput(next);
+    pendingCaret.current = before.length + lead.length + replacement.length;
+    setInput(before + lead + replacement + after);
+  };
+
+  const replaceTrigger = (replacement: string) => {
+    if (trigger) replaceDraft(trigger, replacement);
   };
 
   const addFile = (path: string) => {
@@ -1055,36 +1067,38 @@ export default function PromptInput({
     }
   };
 
-  // A skill, plugin or app the next prompt carries. A harness command is words:
-  // it takes its arguments from what follows, so it lands in the draft and the
-  // send button stays the only thing that starts a turn. A skill picked after
-  // other words stays where it was written, as its name in inline code that
-  // the draft draws as its chip, so the agent reads which part of the prompt it
-  // is for; the text then holds it, and deleting the chip drops it. Anything
-  // else is staged as a chip at the start of the draft.
-  const runCatalogRow = (row: SkillInfo) => {
+  // A skill, plugin or app the next prompt carries, picked over `range` of the
+  // draft: the typed `/` or `@` token, or the caret for the plus menu. A
+  // harness command is words: it takes its arguments from what follows, so it
+  // lands in the draft and the send button stays the only thing that starts a
+  // turn. A skill picked after other words stays where it was written, as its
+  // name in inline code that the draft draws as its chip, so the agent reads
+  // which part of the prompt it is for; the text then holds it, and deleting
+  // the chip drops it. Anything else is staged as a chip at the start of the
+  // draft.
+  const runCatalogRow = (row: SkillInfo, range: DraftRange) => {
     if (row.kind === 'command') {
-      replaceTrigger(`/${row.name} `);
+      replaceDraft(range, `/${row.name} `);
       return;
     }
-    const afterWords = trigger !== null && input.slice(0, trigger.start).trim() !== '';
-    if (row.kind === 'skill' && afterWords) {
+    if (row.kind === 'skill' && input.slice(0, range.start).trim() !== '') {
       setActiveSkills((prev) => prev.filter((skill) => skill.filePath !== row.filePath));
-      replaceTrigger(`${inlineSkillToken(row.name)} `);
+      replaceDraft(range, `${inlineSkillToken(row.name)} `);
       return;
     }
     setActiveSkills((prev) =>
       prev.some((s) => s.filePath === row.filePath) ? prev : [...prev, row],
     );
-    replaceTrigger('');
+    if (range.end > range.start) replaceDraft(range, '');
   };
 
   const runMenuItem = (item: MenuItem) => {
     if (item.type === 'command') {
       replaceTrigger('');
       item.command.run();
-    } else if (item.type === 'catalog') runCatalogRow(item.item);
-    else if (item.type === 'frame') {
+    } else if (item.type === 'catalog') {
+      if (trigger) runCatalogRow(item.item, trigger);
+    } else if (item.type === 'frame') {
       frameMentions.tag(item.frame);
       replaceTrigger('');
     } else if (item.type === 'component') {
@@ -2264,15 +2278,24 @@ export default function PromptInput({
             </Suspense>
             <div className="absolute bottom-3 left-2 flex">
               <AddMenu
+                open={addMenuOpen}
+                onOpenChange={setAddMenuOpen}
                 visualizeSelected={visualizeSelected}
-                // Both rows hand focus to the draft, which is where the prompt
-                // continues once the menu has added to it.
+                specMode={isSpecMode}
                 onAttachFiles={() => {
-                  editorRef.current?.focus();
                   void handleAttachFiles();
                 }}
                 onToggleVisualize={() => {
                   setVisualizeSelected(!visualizeSelected);
+                }}
+                commands={slashCommands}
+                catalog={catalog}
+                // What it adds lands at the caret, as if typed there.
+                onPickRow={(row) => {
+                  const caret = editorRef.current?.selection().end ?? input.length;
+                  runCatalogRow(row, { start: caret, end: caret });
+                }}
+                onReturnFocus={() => {
                   editorRef.current?.focus();
                 }}
                 placement={`${pickerSide}-start`}
