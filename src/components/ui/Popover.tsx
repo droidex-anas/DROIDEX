@@ -111,7 +111,7 @@ export function Popover({
     const anchor = anchorRef.current;
     return () => {
       document.removeEventListener('focusin', track);
-      const closed = !panel.isConnected || panel.dataset.state === 'closing';
+      const closed = !panel.isConnected || panel.getAttribute('data-state') === 'closing';
       if (focusInsideRef.current && closed) anchor?.focus();
       focusInsideRef.current = false;
     };

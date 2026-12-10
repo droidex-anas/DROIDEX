@@ -184,9 +184,9 @@ function placeExitCopy(layer: HTMLElement): HTMLElement {
   const copy = layer.cloneNode(true) as HTMLElement;
   copy.inert = true;
   layer.after(copy);
-  const originals = layer.querySelectorAll('*');
-  copy.querySelectorAll('*').forEach((element, index) => {
-    const original = originals[index];
+  const copies = copy.querySelectorAll('*');
+  layer.querySelectorAll('*').forEach((original, index) => {
+    const element = copies.item(index);
     if (original.scrollTop || original.scrollLeft) {
       element.scrollTo(original.scrollLeft, original.scrollTop);
     }
