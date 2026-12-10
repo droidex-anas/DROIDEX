@@ -1,7 +1,7 @@
 import { ProcessCheckoutClaims } from './processCheckoutClaims.js';
 import type { AgentProcess } from '@droidex/protocol';
 import { descendantsOf, sameProcess, type ProcessRecord } from './processTree.js';
-import { killProcessTree } from './processTermination.js';
+import { killProcessTree, OwnedProcessesFoundError } from './processTermination.js';
 import { sameProcessList, visibleProcesses } from './processPresentation.js';
 
 export interface AgentProcessMonitorDependencies {
@@ -66,7 +66,7 @@ function dedupeByPid(rows: readonly ProcessRecord[]): ProcessRecord[] {
 export class AgentProcessMonitor {
   private readonly checkoutClaims = new ProcessCheckoutClaims();
   private readonly roots = new Map<number, TrackedRoot>();
-  private readonly closing = new Map<string, Promise<void>>();
+  private readonly closing = new Map<string, { promise: Promise<void>; abortIfOwned: boolean }>();
   // appSessionId -> recognises the processes its provider runs for itself
   // (stdio MCP servers, harness helpers), which belong to no one the user can
   // act on.
@@ -103,7 +103,9 @@ export class AgentProcessMonitor {
     isAlive: () => boolean,
     options: TrackRootOptions = {},
   ): void {
-    if (this.disposed || this.closing.has(appSessionId) || !isAlive()) return;
+    if (this.disposed || !isAlive()) return;
+    const closing = this.closing.get(appSessionId);
+    if (closing && !closing.abortIfOwned) return;
     const kind = options.kind ?? 'provider';
     const previous = this.roots.get(rootPid);
     if (
@@ -298,17 +300,29 @@ export class AgentProcessMonitor {
     return true;
   }
 
-  killSession(appSessionId: string): Promise<void> {
+  killSession(appSessionId: string, options?: { abortIfOwned?: boolean }): Promise<void> {
+    const abortIfOwned = options?.abortIfOwned === true;
     const pending = this.closing.get(appSessionId);
-    if (pending) return pending;
+    if (pending) {
+      if (!abortIfOwned) {
+        pending.abortIfOwned = false;
+        return pending.promise.catch((error: unknown) => {
+          if (error instanceof OwnedProcessesFoundError) return this.killSession(appSessionId);
+          throw error;
+        });
+      }
+      return pending.promise;
+    }
+    const entry = { promise: Promise.resolve(), abortIfOwned };
     const closing = Promise.resolve().then(async () => {
       try {
-        const roots = [...this.roots].filter(([, root]) => root.appSessionId === appSessionId);
+        const rootsForSession = () =>
+          [...this.roots].filter(([, root]) => root.appSessionId === appSessionId);
         // Do not wait for the UI/port scan during shutdown. Keep provider roots
         // available for discovery until the final identity-checked kill sweep.
         const discover = (table: ProcessRecord[]) => {
           const byPid = new Map(table.map((row) => [row.pid, row]));
-          const verified = roots.flatMap(([pid, root]) => {
+          const verified = rootsForSession().flatMap(([pid, root]) => {
             const row = byPid.get(pid);
             if (!row || !matchesRoot(root, row)) return [];
             root.startedAt ??= row.startedAt;
@@ -329,7 +343,7 @@ export class AgentProcessMonitor {
         await killProcessTree(
           this.descendants.get(appSessionId) ?? [],
           this.d,
-          roots.length > 0
+          rootsForSession().length > 0
             ? {
                 discover,
                 remember: (rows) => {
@@ -338,18 +352,23 @@ export class AgentProcessMonitor {
                 },
               }
             : undefined,
+          { abortIfFound: () => entry.abortIfOwned },
         );
         for (const [pid, root] of this.roots) {
           if (root.appSessionId === appSessionId) this.roots.delete(pid);
         }
         this.dropIfRootless(appSessionId);
         this.persistSnapshot();
+      } catch (error) {
+        if (error instanceof OwnedProcessesFoundError) this.noteActivity();
+        throw error;
       } finally {
-        this.closing.delete(appSessionId);
+        if (this.closing.get(appSessionId) === entry) this.closing.delete(appSessionId);
         if (!this.hasWork()) this.disarm();
       }
     });
-    this.closing.set(appSessionId, closing);
+    entry.promise = closing;
+    this.closing.set(appSessionId, entry);
     return closing;
   }
 

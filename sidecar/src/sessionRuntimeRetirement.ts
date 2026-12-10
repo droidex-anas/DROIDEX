@@ -2,6 +2,7 @@
 // off-screen runtime live, releasing the longest idle first. History survives.
 import type { LiveSession } from './SessionLifecycle.js';
 import type { SessionPhase } from '@droidex/protocol';
+import { OwnedProcessesFoundError } from './processes/processTermination.js';
 import { RuntimeRetirementTimer } from './runtimeRetirementTimer.js';
 
 // One recently idle off-screen runtime retains a 5-minute budget; selecting a
@@ -277,8 +278,16 @@ export class SessionRuntimeRetirement {
       !isRetirableSession(current)
     )
       return false;
-    await this.dependencies.retire(appSessionId);
-    return true;
+    try {
+      await this.dependencies.retire(appSessionId);
+      return true;
+    } catch (error) {
+      if (error instanceof OwnedProcessesFoundError) {
+        this.deferOwnedProcesses(appSessionId, live, true);
+        return false;
+      }
+      throw error;
+    }
   }
 
   // Release settled off-screen runtimes over the cap or past the idle budget.
@@ -310,6 +319,10 @@ export class SessionRuntimeRetirement {
         await d.retire(candidate.appSessionId);
         return true;
       } catch (error) {
+        if (error instanceof OwnedProcessesFoundError) {
+          this.deferOwnedProcesses(candidate.appSessionId, live, true);
+          continue;
+        }
         this.releaseRetryAt.set(candidate.appSessionId, d.now() + SESSION_RUNTIME_RELEASE_RETRY_MS);
         this.arm();
         d.emitError(
@@ -340,6 +353,10 @@ export class SessionRuntimeRetirement {
       try {
         await d.retire(appSessionId);
       } catch (error) {
+        if (error instanceof OwnedProcessesFoundError) {
+          this.deferOwnedProcesses(appSessionId, live, false);
+          continue;
+        }
         this.releaseRetryAt.set(appSessionId, d.now() + SESSION_RUNTIME_RELEASE_RETRY_MS);
         d.emitError(
           appSessionId,
@@ -362,13 +379,23 @@ export class SessionRuntimeRetirement {
     const live = this.findLive(appSessionId);
     if (!live) return undefined;
     if (await d.hasOwnedProcesses(appSessionId)) {
-      if (!this.isStopped() && this.findLive(appSessionId) === live) {
-        this.releaseRetryAt.set(appSessionId, d.now() + SESSION_RUNTIME_PROCESS_RETRY_MS);
-        if (rearmOnOwned) this.arm();
-      }
+      this.deferOwnedProcesses(appSessionId, live, rearmOnOwned);
       return undefined;
     }
     return !this.isStopped() && this.findLive(appSessionId) === live ? live : undefined;
+  }
+
+  private deferOwnedProcesses(
+    appSessionId: string,
+    live: LiveSession,
+    rearmOnOwned: boolean,
+  ): void {
+    if (this.isStopped() || this.findLive(appSessionId) !== live) return;
+    this.releaseRetryAt.set(
+      appSessionId,
+      this.dependencies.now() + SESSION_RUNTIME_PROCESS_RETRY_MS,
+    );
+    if (rearmOnOwned) this.arm();
   }
 
   private isStillCapacityCandidate(live: LiveSession): boolean {

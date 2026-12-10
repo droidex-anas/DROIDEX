@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type * as Protocol from '@droidex/protocol';
+import type { ProcessRecord } from './processes/processTree.js';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import {
@@ -10,6 +11,7 @@ import {
   pauseRetirementClose,
   providerCloses,
 } from './testing/sessionManagerTestContext.js';
+import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
 test('a warm-up queued behind another is skipped once its chat is no longer selected', async () => {
   // Chat A is still resuming when the user settles on B, so B waits behind A.
@@ -414,6 +416,70 @@ test('a post-unregister close failure still allows a queued resume to reopen the
       [focused],
       'resume reopened the chat after the failed close finished unregistering',
     );
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('idle retirement aborts before SIGTERM when the kill snapshot discovers a new child, while explicit close still kills it', async () => {
+  const root: ProcessRecord = { pid: 600, ppid: 1, startedAt: 0, command: '/usr/local/bin/droid' };
+  const child: ProcessRecord = {
+    pid: 700,
+    ppid: 600,
+    startedAt: 1,
+    command: 'node ./node_modules/.bin/vite dev',
+  };
+  let table: ProcessRecord[] = [root];
+  let retireSnapshots = 0;
+  let armedForRetirement = false;
+  const killed: Array<[number, 'SIGTERM' | 'SIGKILL']> = [];
+  const h = createSessionManagerTestContext({
+    sessionRuntimeIdleMs: 0,
+    agentProcessHost: {
+      listProcesses: () => {
+        if (armedForRetirement && ++retireSnapshots === 2) {
+          // Probe (snapshot 1) saw only the provider root; killSession (snapshot 2) sees the new child.
+          table = [root, child];
+        }
+        return Promise.resolve([...table]);
+      },
+      listWorkingDirectories: async () => new Map(),
+      listListeningPorts: async () => new Map(),
+      kill: (pid, signal) => {
+        killed.push([pid, signal]);
+        table = table.filter((row) => row.pid !== pid);
+      },
+    },
+  });
+  try {
+    h.fixture.seedHistorySummaries([
+      sessionSummary({ appSessionId: 'app-parent', providerSessionId: 'provider-parent' }),
+    ]);
+    writeProviderConversation(h.home, 'provider-parent', 'parent');
+    h.runtime.processIds.set('provider-parent', 600);
+    await h.handle({ type: 'session.resume', appSessionId: 'app-parent' });
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'hidden',
+      focusedAppSessionId: 'app-parent',
+      visibleAppSessionIds: ['app-parent'],
+    });
+
+    armedForRetirement = true;
+    await h.retireIdleSessionRuntimes();
+    assert.equal(retireSnapshots, 2, 'both the pre-close probe and killSession snapshot ran');
+    assert.deepEqual(killed, [], 'idle retirement must abort before sending any signal');
+    assert.deepEqual(providerCloses(h), [], 'runtime stays open and registered');
+    assert.equal(
+      h.events.some((event) => event.type === 'session.closed' || event.type === 'error'),
+      false,
+      'deferred retirement emits neither session.closed nor an error toast',
+    );
+
+    // Explicit close still terminates the owned child and closes the runtime.
+    await h.handle({ type: 'session.close', appSessionId: 'app-parent' });
+    assert.deepEqual(killed, [[700, 'SIGTERM']]);
+    assert.deepEqual(providerCloses(h), ['provider-parent']);
   } finally {
     await h.dispose();
   }

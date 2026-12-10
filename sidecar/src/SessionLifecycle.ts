@@ -36,6 +36,7 @@ import type { SessionEventFlow } from './SessionEventFlow.js';
 import type { LiveOperationTarget, SessionContext } from './SessionContext.js';
 import type { ChildSessions } from './ChildSessions.js';
 import type { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
+import { OwnedProcessesFoundError } from './processes/processTermination.js';
 import { commandLineContains } from '@droidex/protocol';
 import { errMsg } from './errors.js';
 import {
@@ -99,8 +100,12 @@ interface DeferredClose {
   resolve: () => void;
   reject: (error: unknown) => void;
   started: boolean;
+  abortIfOwnedProcesses: boolean;
   retryOnFailure?: boolean;
   retryTimer?: ReturnType<typeof setTimeout>;
+}
+export interface SessionCloseOptions {
+  abortIfOwnedProcesses?: boolean;
 }
 interface CloseOperation {
   deferred: DeferredClose;
@@ -1425,7 +1430,11 @@ export class SessionLifecycle {
     );
   }
 
-  async close(requestedId: string, mode: SessionCloseMode = 'discard-pending'): Promise<void> {
+  async close(
+    requestedId: string,
+    mode: SessionCloseMode = 'discard-pending',
+    options?: SessionCloseOptions,
+  ): Promise<void> {
     // A resume in flight is filed under the chat's own id.
     const appSessionId = this.chatKey(requestedId);
     this.closedAt.set(appSessionId, ++this.closeGeneration);
@@ -1446,18 +1455,25 @@ export class SessionLifecycle {
       await pendingResume;
       return;
     }
-    const operation = this.beginClose(liveSession, mode);
+    const operation = this.beginClose(liveSession, mode, options);
     if (operation.created || operation.deferred.retryTimer) await this.finishClose(liveSession);
     await operation.deferred.promise;
   }
 
-  private beginClose(liveSession: LiveSession, mode: SessionCloseMode): CloseOperation {
+  private beginClose(
+    liveSession: LiveSession,
+    mode: SessionCloseMode,
+    options?: SessionCloseOptions,
+  ): CloseOperation {
     // Before any external cleanup await, and before a resume can mint again.
     liveSession.createAdmission?.cancel();
     this.dependencies.canvasTurns.endSession(liveSession.summary.appSessionId);
     liveSession.turn.beginClose(mode);
     const existing = this.deferredCloses.get(liveSession);
-    if (existing) return { deferred: existing, created: false };
+    if (existing) {
+      if (!options?.abortIfOwnedProcesses) existing.abortIfOwnedProcesses = false;
+      return { deferred: existing, created: false };
+    }
 
     let resolve = (): void => undefined;
     let reject = (error: unknown): void => {
@@ -1467,7 +1483,13 @@ export class SessionLifecycle {
       resolve = resolvePromise;
       reject = rejectPromise;
     });
-    const deferred = { promise, resolve, reject, started: false };
+    const deferred: DeferredClose = {
+      promise,
+      resolve,
+      reject,
+      started: false,
+      abortIfOwnedProcesses: options?.abortIfOwnedProcesses === true,
+    };
     this.deferredCloses.set(liveSession, deferred);
     liveSession.closePromise = promise;
     this.activeCloses.set(liveSession.summary.appSessionId, promise);
@@ -1480,7 +1502,7 @@ export class SessionLifecycle {
     clearTimeout(deferred.retryTimer);
     deferred.started = true;
     try {
-      await this.closeSessionResources(liveSession);
+      await this.closeSessionResources(liveSession, deferred);
       deferred.resolve();
     } catch (error) {
       if (this.dependencies.registry.getLive(liveSession.summary.appSessionId) === liveSession) {
@@ -1508,7 +1530,10 @@ export class SessionLifecycle {
     }
   }
 
-  private async closeSessionResources(liveSession: LiveSession): Promise<void> {
+  private async closeSessionResources(
+    liveSession: LiveSession,
+    deferred: DeferredClose,
+  ): Promise<void> {
     const d = this.dependencies;
     const closedProviderSessionId = liveSession.session.providerSessionId;
     let firstError: unknown;
@@ -1539,7 +1564,18 @@ export class SessionLifecycle {
     // `droid`, and once it exits they are reparented to launchd and no longer
     // reachable from its pid. Child runtimes are tracked under this same
     // session id, so this takes their servers too.
-    await d.agentProcesses.killSession(liveSession.summary.appSessionId);
+    try {
+      await d.agentProcesses.killSession(
+        liveSession.summary.appSessionId,
+        deferred.abortIfOwnedProcesses ? { abortIfOwned: true } : undefined,
+      );
+    } catch (error) {
+      if (error instanceof OwnedProcessesFoundError && !deferred.abortIfOwnedProcesses) {
+        await d.agentProcesses.killSession(liveSession.summary.appSessionId);
+      } else {
+        throw error;
+      }
+    }
     await run(() => d.childSessions.closeParent(liveSession.summary.appSessionId));
     await run(() => {
       d.context.stopSession(liveSession);
