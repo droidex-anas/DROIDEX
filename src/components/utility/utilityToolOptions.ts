@@ -4,7 +4,6 @@ import {
   Changes,
   Files,
   GitPullRequest,
-  Hierarchy,
   LayoutTemplate,
   SideChat,
   SquareTerminal,
@@ -15,7 +14,8 @@ import type { UtilityTool } from '../../lib/utilityPanel';
 export interface UtilityToolOption {
   tool: UtilityTool;
   label: string;
-  icon: IconComponent;
+  // Left out where no icon says it clearly: the word alone names the tool.
+  icon?: IconComponent;
   shortcut: string;
 }
 
@@ -32,14 +32,12 @@ export const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
 const AGENTS_TOOL_OPTION: UtilityToolOption = {
   tool: 'agents',
   label: 'Subagents',
-  icon: Hierarchy,
   shortcut: '',
 };
 
 const THREADS_TOOL_OPTION: UtilityToolOption = {
   tool: 'threads',
   label: 'Agents',
-  icon: Hierarchy,
   shortcut: '',
 };
 

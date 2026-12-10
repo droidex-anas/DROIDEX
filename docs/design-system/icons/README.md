@@ -13,7 +13,7 @@ Browse the set with `npm --prefix packages/icons run dev`, or open `packages/ico
 
 ## One icon, one meaning
 
-`packages/icons/tools/meanings.mjs` records what each icon stands for, and the package test fails when an icon has no meaning or two icons share one. Use an icon only for its meaning. When nothing fits, draw a new icon and add its meaning; do not borrow a near miss.
+`packages/icons/tools/meanings.mjs` records what each icon stands for, and the package test fails when an icon has no meaning or two icons share one. Use an icon only for its meaning. When nothing fits, use the word alone: a plain label such as "Agents" or "Subagents" is cleaner than an unclear icon. Draw a new icon only when a clear drawing exists, and never borrow a near miss.
 
 ## Names
 
@@ -57,7 +57,7 @@ Folders are `Folder` and `FolderOpen`, with filled twins. Both carry the soft to
 
 ## Not drawn
 
-- **No robot heads.** An agent is never a face with an antenna. `Ghost` is the agent mark, `Hierarchy` stands for agents at work, and a subagent's identity is its pixel creature.
+- **No robot heads.** An agent is never a face with an antenna. The Agents and Subagents panes are named in words, with no icon, and a subagent's identity is its pixel creature.
 - **No marks inside a folder,** and no bubble with a plus.
 
 ## Adding an icon
