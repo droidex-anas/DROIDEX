@@ -424,6 +424,32 @@
     animation: shimmer 1.8s ease-in-out infinite;
   }
 
+  /* The turn's own status line ("Working", "Running a command") sweeps a
+     highlight through its words instead. Unlike the pulse this repaints the
+     line every frame, so it is kept to that one line per chat. */
+  @keyframes shimmer-sweep {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+
+  .shimmer-sweep {
+    background: linear-gradient(
+      90deg,
+      var(--text-muted) 0%,
+      var(--text) 50%,
+      var(--text-muted) 100%
+    );
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer-sweep 1.8s linear infinite;
+  }
+
   /* A wait that may last hours: the pulse is calm, like a background task's. */
   .shimmer-slow {
     animation-duration: 3.6s;
@@ -529,6 +555,12 @@
     .caret-blink,
     .shimmer-text,
     .agent-avatar-pixel {
+      animation: none;
+    }
+
+    .shimmer-sweep {
+      background: none;
+      color: var(--text);
       animation: none;
     }
 
