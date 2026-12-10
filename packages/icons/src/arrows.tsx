@@ -108,11 +108,3 @@ export const FoldVertical = createIcon(
     <path d="M18 12h2" />
   </>,
 );
-
-export const Send = createIcon(
-  'send',
-  <>
-    <path d="M18.8 3.8 4.9 9.1c-1.6.6-1.6 1.8-.1 2.4l4.4 1.7c.75.3 1.3.85 1.6 1.6l1.7 4.4c.6 1.5 1.8 1.5 2.4-.1l5.3-13.9c.5-1.3-.1-1.9-1.4-1.4Z" />
-    <path d="m10.3 13.7 5.95-5.95" />
-  </>,
-);

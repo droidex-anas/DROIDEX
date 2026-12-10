@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Copy, RefreshCw, Send, ShieldCheck, Trash, X, ImageDown } from '@droidex/icons';
+import { ArrowUp, Check, Copy, RefreshCw, ShieldCheck, Trash, X, ImageDown } from '@droidex/icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { downloadProfileCard, profileCardBlob } from '../features/profile/profileCard';
 import type { PublicProfileSnapshot } from '../features/profile/profileShare';
@@ -212,7 +212,7 @@ export function ProfileSharePanel({
             <div className="flex gap-2">
               <Button
                 variant="primary"
-                icon={Send}
+                icon={ArrowUp}
                 className="flex-1"
                 disabled={busy || updateBlocked !== ''}
                 title={updateBlocked || undefined}

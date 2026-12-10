@@ -59,6 +59,7 @@ Folders are `Folder` and `FolderOpen`, with filled twins. Both carry the soft to
 
 - **No robot heads.** An agent is never a face with an antenna. The Agents and Subagents panes are named in words, with no icon, and a subagent's identity is its pixel creature.
 - **No marks inside a folder,** and no bubble with a plus.
+- **No paper plane.** Sending is the straight arrow the composer uses, `ArrowUp`.
 
 ## Adding an icon
 

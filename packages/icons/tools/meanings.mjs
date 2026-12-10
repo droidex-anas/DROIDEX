@@ -119,7 +119,7 @@ export const meanings = {
   Wrench: 'Repair',
 
   // Arrows
-  ArrowUp: 'Up',
+  ArrowUp: 'Up, and send',
   ArrowDown: 'Down',
   ArrowLeft: 'Back',
   ArrowRight: 'Forward',
@@ -135,7 +135,6 @@ export const meanings = {
   RefreshCw: 'Refresh',
   RotateCcw: 'Reset',
   Undo: 'Undo',
-  Send: 'Send',
 
   // Text
   Bold: 'Bold',
