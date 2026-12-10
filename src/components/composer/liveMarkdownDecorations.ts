@@ -11,6 +11,7 @@ import { syntaxTree } from '@codemirror/language';
 import { Decoration, WidgetType } from '@codemirror/view';
 import type { DecorationSet } from '@codemirror/view';
 import type { EditorState, Range, Text } from '@codemirror/state';
+import { SkillChip, skillNamedAt } from './inlineSkills';
 import { TableWidget, parseTableRows } from './liveMarkdownTable';
 
 export interface MarkdownDecorations {
@@ -219,9 +220,20 @@ export function buildMarkdownDecorations(state: EditorState): MarkdownDecoration
           builder.fold(syntax.from, syntax.to);
           return;
         // The transcript's own rule, so a draft's code reads as the message will.
-        case 'InlineCode':
-          builder.mark(syntax.from, syntax.to, 'inline-code');
-          return;
+        // Code that names a skill is drawn as the skill's chip instead.
+        case 'InlineCode': {
+          const skill = skillNamedAt(state, syntax.from, syntax.to);
+          if (skill === null) {
+            builder.mark(syntax.from, syntax.to, 'inline-code');
+            return;
+          }
+          builder.fold(
+            syntax.from,
+            syntax.to,
+            Decoration.replace({ widget: new SkillChip(skill) }),
+          );
+          return false;
+        }
         // The `` ` `` fences of inline code fold; the ``` fences of a block stay
         // visible but muted, so block boundaries remain obvious.
         case 'CodeMark':

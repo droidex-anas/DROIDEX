@@ -1189,6 +1189,27 @@
     color: inherit;
   }
 
+  /* A skill named mid-sentence in the draft, drawn as its chip where the
+     inline code naming it sits: the Skill mark and the name in the colours of
+     the chips above the draft. The mark is the icon set's own file, masked so
+     it takes the skill-mark colour. */
+  .skill-mention {
+    font-weight: theme('fontWeight.medium');
+    color: var(--skill);
+    white-space: nowrap;
+  }
+
+  .skill-mention::before {
+    content: '';
+    display: inline-block;
+    width: var(--size-icon-md);
+    height: var(--size-icon-md);
+    margin-right: theme('spacing[1.5]');
+    vertical-align: text-bottom;
+    background-color: var(--skill-mark);
+    mask: url('../packages/icons/svg/skill.svg') center / contain no-repeat;
+  }
+
   /* A mention that opens in Review: a hairline underline in a faint mix of the
      text colour, below the descenders, that firms up on hover and keyboard
      focus. Focus adds a soft fill of the ring colour instead of a ring, which

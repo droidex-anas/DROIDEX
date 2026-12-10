@@ -201,18 +201,6 @@ export function useComposerReferences(appSessionId: string | null, toChild: bool
       unpinPicked(elementPins);
       if (appSessionId) unpinSentComponents(appSessionId, heldComponents);
     },
-    /** Backspace on an empty draft takes the last chip off; false when there was none. */
-    removeLast: (): boolean => {
-      const lastComponent = components.at(-1);
-      const lastElement = elementPins.at(-1);
-      const lastFrame = framePins.at(-1);
-      if (lastComponent) untag([lastComponent]);
-      else if (lastElement) unpinPicked([lastElement]);
-      else if (lastFrame) unpin([lastFrame]);
-      else if (sideChatReplies.length > 0) detachReplies();
-      else return false;
-      return true;
-    },
     restore: (prompt: QueuedPrompt) => {
       if (!appSessionId) return;
       for (const reply of prompt.sideChatReplies ?? [])

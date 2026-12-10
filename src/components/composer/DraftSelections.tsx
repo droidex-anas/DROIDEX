@@ -36,7 +36,7 @@ export interface DraftSelection {
 
 // The skills and plugins the next prompt carries, painted onto the first line of
 // the draft: the caret sits right after them, typing continues from there, and
-// Backspace on an empty draft takes the last one off whole.
+// Backspace at the start of the draft takes the last one off whole.
 //
 // They cannot be textarea text, since a textarea gives its whole value one
 // colour, so this row floats over the first line and reports the width that line

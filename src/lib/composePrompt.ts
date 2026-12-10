@@ -98,6 +98,35 @@ export function parseSlashSkillInvocation(
   return { skillName: skill.name, prompt: match.at(2)?.trim() ?? '' };
 }
 
+/** How a skill picked mid-sentence is written into the prompt: its slash name as inline code. */
+export function inlineSkillToken(name: string): string {
+  return `\`/${name}\``;
+}
+
+/** The skill an inline code span such as `` `/review` `` names, or null. */
+export function inlineSkillName(code: string): string | null {
+  return /^`\/([^`\s]+)`$/.exec(code)?.[1] ?? null;
+}
+
+// Fenced code is literal text, so a name written inside it names nothing.
+const FENCED_CODE = /^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\1|(?![\s\S]))/gm;
+// One backtick each side: a name in ``double`` backticks is code, as the
+// draft's markdown reads it.
+const INLINE_SKILL = /(?<!`)`\/([^`\s]+)`(?!`)/g;
+
+/** The skills a text names inline, in the order it first names them. */
+export function skillsNamedInline<T extends { name: string }>(
+  text: string,
+  skills: readonly T[],
+): T[] {
+  const named: T[] = [];
+  for (const [, name] of text.replace(FENCED_CODE, '').matchAll(INLINE_SKILL)) {
+    const skill = skills.find((candidate) => candidate.name === name);
+    if (skill && !named.includes(skill)) named.push(skill);
+  }
+  return named;
+}
+
 const RESERVED_SLASH = new Set([
   'visualize',
   'bug',
@@ -163,7 +192,7 @@ export function promptDisplayParts(
 
   // A skill named in the sentence shows there, where it was written, and not
   // again as a chip above it.
-  const chips = names.filter((name) => !body.includes(`\`/${name}\``));
+  const chips = names.filter((name) => !body.includes(inlineSkillToken(name)));
   return { text: body, skills: chips, visualize };
 }
 

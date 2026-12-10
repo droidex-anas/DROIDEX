@@ -64,6 +64,7 @@ import { ComposerFrame } from './composer/ComposerFrame';
 import { ReasoningChip } from './composer/ReasoningChip';
 import { composerTextAfterSeed, resetComposerAfterSubmit } from '../lib/composerReset';
 import { chipRemovedByBackspace } from '../lib/composerChips';
+import { inlineSkillToken, skillsNamedInline } from '../lib/composePrompt';
 import {
   chipNamedBy,
   composerMenu,
@@ -491,7 +492,6 @@ export default function PromptInput({
   const [feedbackReport, setFeedbackReport] = useState<FeedbackReportRequest | null>(null);
   const {
     items: draftSelections,
-    hasSelection,
     indentPx: selectionsIndent,
     setIndentPx: setSelectionsIndent,
   } = useDraftSelections({
@@ -501,7 +501,8 @@ export default function PromptInput({
     setVisualizeSelected,
   });
   // Skills and plugins live on the draft's first line; attachments keep their own
-  // row above it. Backspace on an empty draft unwinds both.
+  // row above it. Backspace at the start of the draft takes the first line's
+  // selections off, and on an empty draft goes on up through the attachments.
   const hasAttachmentChips =
     attachedFiles.length > 0 ||
     imageAttachments.images.length > 0 ||
@@ -509,17 +510,13 @@ export default function PromptInput({
   // Marks picked in this chat's browser, which go out with the next prompt.
   // Their chips lead the row, so Backspace takes them last.
   const designMarks = useDesignMarks(state.activeSession?.appSessionId);
-  const hasChips = hasSelection || hasAttachmentChips || designMarks.length > 0;
 
-  const removeLastChip = () => {
-    if (references.removeLast()) return;
+  const removeLastAttachment = () => {
     const { images, files: documents } = partitionImagePaths(attachedFiles);
     const removal = chipRemovedByBackspace({
-      visualizeSelected,
       pastedImageIds: imageAttachments.images.map((image) => image.id),
       pastedFileIds: fileAttachments.files.map((file) => file.id),
       imagePaths: images,
-      skillFilePaths: activeSkills.map((skill) => skill.filePath),
       documentPaths: documents,
     });
     if (removal === null) {
@@ -532,9 +529,6 @@ export default function PromptInput({
       case 'attachment':
         removeAttachedPath(removal.path);
         return;
-      case 'skill':
-        setActiveSkills((prev) => prev.filter((skill) => skill.filePath !== removal.filePath));
-        return;
       case 'pastedImage': {
         const image = imageAttachments.images.find((staged) => staged.id === removal.id);
         if (image) removeImage(image);
@@ -542,9 +536,6 @@ export default function PromptInput({
       }
       case 'pastedFile':
         fileAttachments.remove(removal.id);
-        return;
-      case 'visualize':
-        setVisualizeSelected(false);
         return;
     }
   };
@@ -782,6 +773,16 @@ export default function PromptInput({
     skillsProviderSessionId: state.skillsProviderSessionId,
     providerStatuses: state.providerStatuses,
   });
+  // The skills this prompt invokes: the ones staged as chips, then the ones
+  // named mid-sentence, which the draft's own text holds.
+  const invokedSkills = useMemo(() => {
+    const staged = new Set(activeSkills.map(catalogRowKey));
+    const inline = skillsNamedInline(input, invocableSkills).filter(
+      (skill) => !staged.has(catalogRowKey(skill)),
+    );
+    return inline.length > 0 ? [...activeSkills, ...inline] : activeSkills;
+  }, [activeSkills, input, invocableSkills]);
+  const skillNames = useMemo(() => invocableSkills.map((skill) => skill.name), [invocableSkills]);
 
   // Droid publishes its skills only when asked. The CLI harnesses publish
   // theirs with their probe status and with their session, so opening a menu on
@@ -833,12 +834,12 @@ export default function PromptInput({
   const stagedRowKeys = useMemo(
     () =>
       new Set([
-        ...activeSkills.map((item) => menuRowKey({ type: 'catalog', item })),
+        ...invokedSkills.map((item) => menuRowKey({ type: 'catalog', item })),
         ...attachedFiles.map((path) => menuRowKey({ type: 'file', path })),
         ...frameMentions.taggedRowKeys,
         ...componentMentions.taggedRowKeys,
       ]),
-    [activeSkills, attachedFiles, frameMentions.taggedRowKeys, componentMentions.taggedRowKeys],
+    [invokedSkills, attachedFiles, frameMentions.taggedRowKeys, componentMentions.taggedRowKeys],
   );
   // The highlight follows the row rather than its position, so a row landing
   // while the menu is open never moves it. No row named means the first one.
@@ -1054,23 +1055,28 @@ export default function PromptInput({
     }
   };
 
-  // A skill, plugin or app the next prompt carries, staged as a chip on the
-  // draft. A harness command is words instead: it takes its arguments from what
-  // follows, so it lands in the draft and the send button stays the only thing
-  // that starts a turn. A skill picked after other words is staged like any
-  // other, and its name also stays where it was written, so the agent reads
-  // which part of the prompt it is for. The name goes in as inline code, which
-  // the draft and the sent message both draw in the stronger weight.
+  // A skill, plugin or app the next prompt carries. A harness command is words:
+  // it takes its arguments from what follows, so it lands in the draft and the
+  // send button stays the only thing that starts a turn. A skill picked after
+  // other words stays where it was written, as its name in inline code that
+  // the draft draws as its chip, so the agent reads which part of the prompt it
+  // is for; the text then holds it, and deleting the chip drops it. Anything
+  // else is staged as a chip at the start of the draft.
   const runCatalogRow = (row: SkillInfo) => {
     if (row.kind === 'command') {
       replaceTrigger(`/${row.name} `);
       return;
     }
+    const afterWords = trigger !== null && input.slice(0, trigger.start).trim() !== '';
+    if (row.kind === 'skill' && afterWords) {
+      setActiveSkills((prev) => prev.filter((skill) => skill.filePath !== row.filePath));
+      replaceTrigger(`${inlineSkillToken(row.name)} `);
+      return;
+    }
     setActiveSkills((prev) =>
       prev.some((s) => s.filePath === row.filePath) ? prev : [...prev, row],
     );
-    const afterWords = trigger !== null && input.slice(0, trigger.start).trim() !== '';
-    replaceTrigger(row.kind === 'skill' && afterWords ? `\`/${row.name}\` ` : '');
+    replaceTrigger('');
   };
 
   const runMenuItem = (item: MenuItem) => {
@@ -1151,7 +1157,7 @@ export default function PromptInput({
         draft: {
           input,
           visualizeSelected,
-          activeSkills,
+          activeSkills: invokedSkills,
           invocableSkills,
           revision: composerDraft.revision,
           clearTextAndHistory: () => {
@@ -1265,7 +1271,7 @@ export default function PromptInput({
         draft: {
           input,
           visualizeSelected,
-          activeSkills,
+          activeSkills: invokedSkills,
           provider: composerProvider,
           isFastCommand: findFastCommand(input.trim()) !== undefined,
         },
@@ -1311,6 +1317,16 @@ export default function PromptInput({
     harnessCommands,
   });
 
+  // A skill a returned prompt names mid-sentence comes back there, in its text,
+  // rather than as a chip as well.
+  const chipsBeside = (text: string, rows: SkillInfo[]) => {
+    const inline = skillsNamedInline(
+      text,
+      rows.filter((row) => row.kind === 'skill'),
+    );
+    return rows.filter((row) => !inline.includes(row));
+  };
+
   const restorePromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
     // The queued prompt carries its own files; drop anything pasted after it
@@ -1326,9 +1342,12 @@ export default function PromptInput({
     // carried one falls back to its skill names.
     const rowKeys = new Set(p.rowKeys);
     setActiveSkills(
-      rowKeys.size > 0
-        ? catalog.filter((row) => rowKeys.has(catalogRowKey(row)))
-        : invocableSkills.filter((skill) => p.skills.includes(skill.name)),
+      chipsBeside(
+        p.text,
+        rowKeys.size > 0
+          ? catalog.filter((row) => rowKeys.has(catalogRowKey(row)))
+          : invocableSkills.filter((skill) => p.skills.includes(skill.name)),
+      ),
     );
     // A queued App request already carries /visualize in its text, so the chip
     // would add a second copy of the command.
@@ -1351,7 +1370,8 @@ export default function PromptInput({
     const mentionKey = (mention: ProviderMention) =>
       `${mention.kind}:${mention.name}:${mention.path ?? ''}`;
     const mentioned = new Set(p.mentions?.map(mentionKey));
-    const added =
+    const added = chipsBeside(
+      p.text,
       rowKeys.size > 0
         ? catalog.filter((row) => rowKeys.has(catalogRowKey(row)))
         : [
@@ -1360,7 +1380,8 @@ export default function PromptInput({
               const mention = mentionsForRows(composerProvider, [row]).at(0);
               return mention !== undefined && mentioned.has(mentionKey(mention));
             }),
-          ];
+          ],
+    );
     setActiveSkills((current) => {
       const have = new Set(current.map(catalogRowKey));
       const next = [...current];
@@ -1438,6 +1459,11 @@ export default function PromptInput({
     dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId: activeSession.appSessionId, id });
   };
 
+  const caretAtStart = () => {
+    const selection = editorRef.current?.selection();
+    return selection ? selection.start === 0 && selection.end === 0 : false;
+  };
+
   // Capture-phase keydown from the editor: consuming a key here (prevent +
   // stop propagation) keeps the editor's own keymap from also seeing it.
   const handleKeyDown = (e: KeyboardEvent) => {
@@ -1496,11 +1522,16 @@ export default function PromptInput({
         return;
       }
     }
-    if (e.key === 'Backspace' && input === '' && (hasChips || references.chips.length > 0)) {
-      e.preventDefault();
-      e.stopPropagation();
-      removeLastChip();
-      return;
+    if (e.key === 'Backspace' && caretAtStart()) {
+      const lastSelection = composerSelections.at(-1);
+      const attachments = input === '' && (hasAttachmentChips || designMarks.length > 0);
+      if (lastSelection || attachments) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (lastSelection) lastSelection.onRemove();
+        else removeLastAttachment();
+        return;
+      }
     }
     // Draft formatting shortcuts. These belong to the draft while it is
     // focused, so they are consumed here instead of bubbling to the app's
@@ -1519,9 +1550,7 @@ export default function PromptInput({
     // history, arrows step through past prompts and ArrowDown exits at the draft.
     const plain = !e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey;
     if (e.key === 'ArrowUp' && plain && promptHistory.length > 0) {
-      const selection = editorRef.current?.selection();
-      const atStart = selection ? selection.start === 0 && selection.end === 0 : false;
-      if (historyIndex !== null || atStart) {
+      if (historyIndex !== null || caretAtStart()) {
         e.preventDefault();
         e.stopPropagation();
         if (historyIndex === null) draftBeforeHistory.current = input;
@@ -2219,6 +2248,7 @@ export default function PromptInput({
                 leadPx={fieldInsets.leadPx}
                 trailPx={fieldInsets.trailPx}
                 indentPx={selectionsIndent}
+                skillNames={skillNames}
                 onChange={editDraft}
                 onCaret={setCaret}
                 onKeyDown={handleKeyDown}

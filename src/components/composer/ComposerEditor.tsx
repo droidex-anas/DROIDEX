@@ -14,6 +14,7 @@ import {
   liveMarkdown,
 } from './liveMarkdown';
 import { diffEdit } from './composerEditorSync';
+import { inlineSkills, setSkillNames } from './inlineSkills';
 import { noteComposerInteractive } from '../../lib/rendererPerf';
 
 export interface ComposerHandle {
@@ -36,6 +37,8 @@ interface ComposerEditorProps {
   trailPx: number;
   indentPx: number;
   ariaLabel: string;
+  // The skills the harness offers: inline code naming one draws as its chip.
+  skillNames: readonly string[];
   onChange: (text: string) => void;
   onCaret: (caret: number) => void;
   // Capture-phase keydown from inside the editor: the composer decides (and
@@ -56,6 +59,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     trailPx,
     indentPx,
     ariaLabel,
+    skillNames,
     onChange,
     onCaret,
     onKeyDown,
@@ -86,6 +90,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
         doc: value,
         extensions: [
           liveMarkdown(),
+          inlineSkills(skillNames),
           caretFollowsInsets(insetTargetsRef.current),
           EditorView.lineWrapping,
           placeholderCompartment.current.of(cmPlaceholder(placeholder)),
@@ -132,7 +137,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
       view.destroy();
       viewRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel is read at mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel and the first skill names are read at mount
   }, []);
 
   useEffect(() => {
@@ -142,6 +147,10 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
       effects: placeholderCompartment.current.reconfigure(cmPlaceholder(placeholder)),
     });
   }, [placeholder]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: setSkillNames.of(new Set(skillNames)) });
+  }, [skillNames]);
 
   // External text (seeds, history recall, formatting) edits the document.
   // Typing never comes through here: the editor already holds that text.
