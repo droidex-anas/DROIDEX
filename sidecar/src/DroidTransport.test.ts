@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
-import { chmodSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import type { ChildProcess } from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { constants as osConstants, getPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { RequestPermissionRequestSchema, type DroidClientTransport } from '@factory/droid-sdk/node';
@@ -129,4 +139,151 @@ test('Droid receives exactly the given environment, not the sidecar’s', async 
   const message = await received;
   await transport.close();
   assert.deepEqual(message.params, { private: null, kept: 'yes' });
+});
+
+test('Droid child runs at lowered OS priority, chains onSpawned, preserves DYLD_*, and reports spawn errors', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), `droid-transport-prio-${process.pid}-`));
+  t.after(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  // ProcessTransport passes `exec --input-format ...` to droidExecPath, so using
+  // process.execPath (a real native Mach-O binary on macOS) runs `./exec` in cwd.
+  writeFileSync(
+    join(dir, 'exec'),
+    [
+      'const { execFileSync } = require("node:child_process");',
+      'const { getPriority } = require("node:os");',
+      'const pri = process.platform === "darwin" ? Number(execFileSync("ps", ["-o", "pri=", "-p", String(process.pid)], { encoding: "utf8" }).trim()) : null;',
+      'console.log(JSON.stringify({ jsonrpc: "2.0", factoryApiVersion: "1.0.0", type: "notification", method: "priority", params: { pid: process.pid, nice: getPriority(0), pri, dyld: process.env.DYLD_LIBRARY_PATH ?? null } }));',
+    ].join('\n'),
+  );
+
+  const cleanEnv = Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] =>
+        typeof entry[1] === 'string' && !entry[0].startsWith('DYLD_'),
+    ),
+  );
+  const spawnedChildren: ChildProcess[] = [];
+  const transport = createDroidTransport({
+    cwd: dir,
+    droidExecPath: process.execPath,
+    env: cleanEnv,
+    onSpawned: (child) => {
+      spawnedChildren.push(child);
+    },
+  });
+  const received = new Promise<Record<string, unknown>>((resolve) => {
+    transport.onMessage(resolve);
+  });
+  transport.onError(() => {});
+  await transport.connect();
+  const message = await received;
+  await transport.close();
+
+  const params = message.params as {
+    pid: number;
+    nice: number;
+    pri: number | null;
+    dyld: string | null;
+  };
+  assert.equal(spawnedChildren.length, 1);
+  assert.equal(spawnedChildren[0]?.pid, params.pid);
+  const expectedNice = Math.max(getPriority(0), osConstants.priority.PRIORITY_BELOW_NORMAL);
+  if (process.platform === 'darwin') {
+    assert.ok(
+      params.pri !== null && params.pri <= 20,
+      `expected Utility QoS pri <= 20, got ${String(params.pri)}`,
+    );
+  } else {
+    assert.equal(params.nice, expectedNice);
+  }
+
+  // Throwing from caller onSpawned must still fail connect() and close the child.
+  const failingTransport = createDroidTransport({
+    cwd: dir,
+    droidExecPath: process.execPath,
+    env: cleanEnv,
+    onSpawned: () => {
+      throw new Error('unattested child');
+    },
+  });
+  failingTransport.onError(() => {});
+  await assert.rejects(failingTransport.connect(), /unattested child/);
+
+  // DYLD_* in the effective env bypasses SIP taskpolicy so the child keeps it.
+  const dyldTransport = createDroidTransport({
+    cwd: dir,
+    droidExecPath: process.execPath,
+    env: { ...cleanEnv, DYLD_LIBRARY_PATH: '/tmp/droid-dyld-test' },
+  });
+  const dyldReceived = new Promise<Record<string, unknown>>((resolve) => {
+    dyldTransport.onMessage(resolve);
+  });
+  dyldTransport.onError(() => {});
+  await dyldTransport.connect();
+  const dyldMessage = await dyldReceived;
+  await dyldTransport.close();
+  const dyldParams = dyldMessage.params as { nice: number; dyld: string | null };
+  assert.equal(dyldParams.dyld, '/tmp/droid-dyld-test');
+  assert.equal(dyldParams.nice, expectedNice);
+
+  // Tilde `~` / `~/` cwd expands consistently before preflight and SDK spawn.
+  if (process.platform !== 'win32') {
+    const fakeHome = mkdtempSync(join(tmpdir(), `droid-transport-home-${process.pid}-`));
+    const fakeSub = join(fakeHome, 'project');
+    mkdirSync(fakeSub);
+    symlinkSync(process.execPath, join(fakeSub, 'my-droid'));
+    writeFileSync(
+      join(fakeSub, 'exec'),
+      [
+        'const { execFileSync } = require("node:child_process");',
+        'const { getPriority } = require("node:os");',
+        'const pri = process.platform === "darwin" ? Number(execFileSync("ps", ["-o", "pri=", "-p", String(process.pid)], { encoding: "utf8" }).trim()) : null;',
+        'console.log(JSON.stringify({ jsonrpc: "2.0", factoryApiVersion: "1.0.0", type: "notification", method: "priority", params: { cwd: process.cwd(), nice: getPriority(0), pri } }));',
+      ].join('\n'),
+    );
+    const prevHome = process.env.HOME;
+    process.env.HOME = fakeHome;
+    t.after(() => {
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      rmSync(fakeHome, { recursive: true, force: true });
+    });
+
+    const tildeTransport = createDroidTransport({
+      cwd: '~/project',
+      droidExecPath: './my-droid',
+      env: { ...cleanEnv, HOME: fakeHome },
+    });
+    const tildeReceived = new Promise<Record<string, unknown>>((resolve) => {
+      tildeTransport.onMessage(resolve);
+    });
+    tildeTransport.onError(() => {});
+    await tildeTransport.connect();
+    const tildeMessage = await tildeReceived;
+    await tildeTransport.close();
+    const tildeParams = tildeMessage.params as { cwd: string; nice: number; pri: number | null };
+    assert.equal(realpathSync(tildeParams.cwd), realpathSync(fakeSub));
+    if (process.platform === 'darwin') {
+      assert.ok(
+        tildeParams.pri !== null && tildeParams.pri <= 20,
+        `expected Utility QoS pri <= 20 for ~/ cwd, got ${String(tildeParams.pri)}`,
+      );
+    } else {
+      assert.equal(tildeParams.nice, expectedNice);
+    }
+  }
+
+  // A missing binary must not be hidden behind taskpolicy; surface ENOENT directly.
+  const missingTransport = createDroidTransport({
+    droidExecPath: join(tmpdir(), `definitely-missing-droid-${process.pid}`),
+  });
+  const missingError = new Promise<Error>((resolve) => {
+    missingTransport.onError(resolve);
+  });
+  await missingTransport.connect();
+  const error = await missingError;
+  await missingTransport.close().catch(() => undefined);
+  assert.match(error.message, /executable not found|ENOENT/i);
 });

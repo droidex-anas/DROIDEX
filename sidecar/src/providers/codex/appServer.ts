@@ -4,6 +4,10 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 
 import { errMsg } from '../../errors.js';
+import {
+  applyBackgroundPriority,
+  backgroundInvocation,
+} from '../../processes/subprocessPriority.js';
 import { wrapCodexInvocation } from './codexExecutable.js';
 
 // A line this long is a runaway payload rather than a message: fail the client
@@ -52,11 +56,16 @@ export class AppServerClient {
   // home would report the user as signed out.
   constructor(executable: string, cwd: string) {
     const invocation = wrapCodexInvocation(executable, ['app-server']);
-    this.child = spawn(invocation.execPath, invocation.execArgs, {
+    const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, {
+      cwd,
+      env: invocation.env,
+    });
+    this.child = spawn(launch.command, launch.args, {
       cwd,
       env: invocation.env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
+    applyBackgroundPriority(this.child);
     this.child.stdout.setEncoding('utf8');
     this.child.stderr.setEncoding('utf8');
     this.child.stdout.on('data', (chunk: string) => {

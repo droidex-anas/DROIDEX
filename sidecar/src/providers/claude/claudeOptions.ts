@@ -11,6 +11,10 @@ import {
   claudePermissionMode,
 } from './claudePermissions.js';
 import { claudeCanvasHook } from './claudeCanvasHook.js';
+import {
+  applyBackgroundPriority,
+  backgroundInvocation,
+} from '../../processes/subprocessPriority.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 
 export function sessionOptions(
@@ -77,13 +81,16 @@ export function sessionOptions(
     env: childEnv(),
     // `env` below is the one set above; a 200k chat adds its own disable flag.
     spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
-      const child = spawn(command, args, {
+      const childEnvWithContext = claudeContextEnv(env, input.contextWindowTokens);
+      const launch = backgroundInvocation(command, args, { cwd, env: childEnvWithContext });
+      const child = spawn(launch.command, launch.args, {
         ...(cwd !== undefined ? { cwd } : {}),
-        env: claudeContextEnv(env, input.contextWindowTokens),
+        env: childEnvWithContext,
         signal,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
       });
+      applyBackgroundPriority(child);
       // Nothing else reads stderr on this path, and a full pipe would stall the
       // CLI mid-turn.
       child.stderr.resume();

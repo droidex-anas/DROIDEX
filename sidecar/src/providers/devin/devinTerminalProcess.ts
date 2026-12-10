@@ -2,6 +2,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import type { WaitForTerminalExitResponse } from '@agentclientprotocol/sdk';
 import { childEnv } from '../../childEnv.js';
 import { tolerantCommandRunner } from '../../processes/processTree.js';
+import {
+  applyBackgroundPriority,
+  backgroundInvocation,
+} from '../../processes/subprocessPriority.js';
 
 // Keep the group leader alive until release; only a live member may signal its group.
 // Never rename it with process.title: macOS would register each Electron helper
@@ -87,13 +91,19 @@ export class DevinTerminalProcess {
     output: (text: string) => void,
   ) {
     this.displayCommand = `devin-terminal ${command}`;
-    const child = spawn(process.execPath, ['-e', GROUP_OWNER], {
+    const ownerEnv = { ...childEnv(), ELECTRON_RUN_AS_NODE: '1' };
+    const launch = backgroundInvocation(process.execPath, ['-e', GROUP_OWNER], {
       cwd,
-      env: { ...childEnv(), ELECTRON_RUN_AS_NODE: '1' },
+      env: ownerEnv,
+    });
+    const child = spawn(launch.command, launch.args, {
+      cwd,
+      env: ownerEnv,
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       detached: process.platform !== 'win32',
       windowsHide: true,
     });
+    applyBackgroundPriority(child);
     this.child = child;
     let resolveStarted!: () => void;
     let rejectStarted!: (error: Error) => void;

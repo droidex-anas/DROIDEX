@@ -12,6 +12,10 @@ import {
   type RequestPermissionResponse,
   type SessionNotification,
 } from '@agentclientprotocol/sdk/unstable';
+import {
+  applyBackgroundPriority,
+  backgroundInvocation,
+} from '../../processes/subprocessPriority.js';
 import { wrapOpenCodeInvocation } from './opencodeExecutable.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
@@ -54,12 +58,15 @@ export class OpenCodeClient {
       this.settle = resolve;
     });
     const invocation = wrapOpenCodeInvocation(executable, ['acp']);
-    this.child = spawn(invocation.execPath, invocation.execArgs, {
+    const env = openCodeEnvironment();
+    const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, { cwd, env });
+    this.child = spawn(launch.command, launch.args, {
       cwd,
-      env: openCodeEnvironment(),
+      env,
       stdio: 'pipe',
       windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     });
+    applyBackgroundPriority(this.child);
     this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       this.stderr = (this.stderr + chunk).slice(-4096);
     });
