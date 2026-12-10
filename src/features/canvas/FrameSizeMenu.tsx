@@ -60,7 +60,7 @@ function PresetList({ rect, onResize }: { rect: FrameRect; onResize: (size: Fram
   const picker = usePicker(PRESETS.length, PRESETS.findIndex(fits));
   return (
     <Picker state={picker}>
-      <Picker.List label="Frame sizes">
+      <Picker.List label="Frame sizes" className="pt-0">
         {PRESETS.map((preset, index) => (
           <Fragment key={preset.name}>
             {preset.group !== PRESETS[index - 1]?.group && <Menu.Label>{preset.group}</Menu.Label>}
