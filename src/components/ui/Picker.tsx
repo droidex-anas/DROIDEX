@@ -67,6 +67,10 @@ function optionId(listId: string, index: number): string {
   return `${listId}-${String(index)}`;
 }
 
+function isDisabled(id: string): boolean {
+  return document.getElementById(id)?.getAttribute('aria-disabled') === 'true';
+}
+
 function PickerRoot({ state, children }: { state: PickerState; children: ReactNode }) {
   const listId = useId();
   const { active, count, move } = state;
@@ -88,10 +92,15 @@ function PickerRoot({ state, children }: { state: PickerState; children: ReactNo
     // Home and End move the caret while the search has focus.
     const inSearch = event.target instanceof HTMLInputElement;
     if (inSearch && (event.key === 'Home' || event.key === 'End')) return;
-    const next = navigationIndex(event.key, active, count);
+    let next = navigationIndex(event.key, active, count);
     if (next === null) return;
     event.preventDefault();
-    move(next);
+    // Step past options that cannot be chosen, in the direction of travel.
+    const step = event.key === 'ArrowUp' || event.key === 'End' ? 'ArrowUp' : 'ArrowDown';
+    for (let tries = 1; tries < count && isDisabled(optionId(listId, next)); tries += 1) {
+      next = navigationIndex(step, next, count) ?? next;
+    }
+    if (!isDisabled(optionId(listId, next))) move(next);
   };
 
   return (
@@ -148,7 +157,7 @@ function PickerSearch({ busy = false, onChange, onKeyDown, children, ...rest }: 
   );
 }
 
-interface PickerListProps extends HTMLAttributes<HTMLDivElement> {
+interface PickerListProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onKeyDown'> {
   ref?: Ref<HTMLDivElement>;
   /** Accessible name of the list. */
   label: string;
@@ -173,7 +182,11 @@ function PickerList({ label, className, children, ...rest }: PickerListProps) {
   );
 }
 
-interface PickerOptionProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onSelect'> {
+// The option owns its pointer handlers; a caller passes `onSelect`.
+interface PickerOptionProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  'onSelect' | 'onClick' | 'onMouseDown' | 'onMouseMove'
+> {
   /** Its place among the options the keys move through. */
   index: number;
   icon?: IconComponent;
@@ -208,7 +221,7 @@ function PickerOption({
         event.preventDefault();
       }}
       onMouseMove={() => {
-        if (!active) picker.move(index);
+        if (!active && !disabled) picker.move(index);
       }}
       onClick={() => {
         if (!disabled) onSelect();
