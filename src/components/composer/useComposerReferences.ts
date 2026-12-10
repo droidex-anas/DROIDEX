@@ -5,8 +5,7 @@
 // chosen for it. A prompt to a child carries none of these.
 
 import { createElement } from 'react';
-import { Frame } from 'lucide-react';
-import { Component, MessageThread, MousePointerSquareDashed } from '@droidex/icons';
+import { Component, SideChat, MousePointerSquareDashed, Frame } from '@droidex/icons';
 import {
   componentLabels,
   componentPinKey,
@@ -84,7 +83,7 @@ function useSentComponents(
 function repliesChip(count: number, onRemove: () => void): DraftSelection {
   return {
     key: 'side-chat-replies',
-    icon: MessageThread,
+    icon: SideChat,
     label: count === 1 ? '1 message' : `${String(count)} messages`,
     removeLabel: 'Remove side chat answers',
     onRemove,

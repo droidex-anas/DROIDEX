@@ -23,20 +23,22 @@ export const CircleAlert = createIcon(
   </>,
 );
 
+export const Circle = createIcon('circle', RING);
+
+export const CircleInfo = createIcon(
+  'circle-info',
+  <>
+    {RING}
+    <path d="M12 11.5V16" />
+    <Dot cx={12} cy={8} />
+  </>,
+);
+
 export const CircleCheck = createIcon(
   'circle-check',
   <>
     {RING}
     <path d="m8.5 12.2 2.4 2.4L15.5 10" />
-  </>,
-);
-
-export const MessageCirclePlus = createIcon(
-  'message-circle-plus',
-  <>
-    <path d="M12 3.5c-5 0-8.5 3.45-8.5 8.25 0 1.6.4 3.05 1.15 4.3l-.9 3.1c-.15.5.3.9.8.75l3.1-.85c1.3.65 2.75.95 4.35.95 5 0 8.5-3.45 8.5-8.25S17 3.5 12 3.5Z" />
-    <path d="M12 8.25v7" />
-    <path d="M8.5 11.75h7" />
   </>,
 );
 
@@ -188,15 +190,6 @@ export const Lock = createIcon(
   </>,
 );
 
-export const MessageSquareText = createIcon(
-  'message-square-text',
-  <>
-    <path d="M8.5 4h7c3.5 0 5 1.5 5 5v4c0 3.5-1.5 5-5 5H10l-4.2 2.1c-.65.3-1.05.05-.95-.65l.3-3.25C4 15.35 3.5 14.15 3.5 12V9c0-3.5 1.5-5 5-5Z" />
-    <path d="M8 9h8" />
-    <path d="M8 13h5" />
-  </>,
-);
-
 export const ImageOff = createIcon(
   'image-off',
   <>
@@ -278,4 +271,10 @@ export const AlertTriangleFilled = createIcon(
     fillRule="evenodd"
     d="M9.65 4.03 2.55 16.43a2.75 2.75 0 0 0 2.35 4.12h14.2a2.75 2.75 0 0 0 2.35-4.12l-7.1-12.4a2.75 2.75 0 0 0-4.7 0ZM12 8.75a.75.75 0 0 0-.75.75v4a.75.75 0 0 0 1.5 0v-4a.75.75 0 0 0-.75-.75Zm0 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"
   />,
+);
+
+// A streak: one flame with a soft inner lick.
+export const Flame = createIcon(
+  'flame',
+  <path d="M12 3.5c.5 2.75 2 4.25 3.75 6C17.5 11.25 18.5 13 18.5 15a6.5 6.5 0 0 1-13 0c0-1.75.75-3.25 2-4.5.25 1.5 1 2.5 2.25 3-.5-3.5.25-7 2.25-10Z" />,
 );

@@ -8,7 +8,7 @@
 import type { ReactNode } from 'react';
 import {
   Component,
-  Hierarchy,
+  Layers,
   Maximize,
   MousePointer,
   MousePointerSquareDashed,
@@ -223,7 +223,7 @@ export function BoardControls({
                 side.onToggle('layers');
               }}
             >
-              <Hierarchy className="h-4 w-4" aria-hidden />
+              <Layers className="h-4 w-4" aria-hidden />
             </Tool>
             <Tool
               label="Components"

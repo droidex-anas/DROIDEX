@@ -4,8 +4,7 @@
 // move the active row, Enter chooses it and Right Arrow opens its document.
 
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Palette } from 'lucide-react';
-import { Check, Search } from '@droidex/icons';
+import { Check, Search, Palette } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Field';
 import { Tooltip } from '../../components/ui/Tooltip';

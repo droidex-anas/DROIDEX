@@ -1,4 +1,4 @@
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert } from '@droidex/icons';
 import { AppBlockRepair } from './AppBlockRepair';
 
 export function AppBlockErrorFallback({ message, source }: { message: string; source: string }) {

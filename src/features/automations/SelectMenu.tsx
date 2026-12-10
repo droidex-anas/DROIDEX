@@ -1,5 +1,4 @@
-import { Check } from '@droidex/icons';
-import { ChevronDown, Search } from 'lucide-react';
+import { Check, ChevronDown, Search } from '@droidex/icons';
 import {
   type KeyboardEvent,
   useCallback,

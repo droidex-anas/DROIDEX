@@ -5,7 +5,7 @@
 // from anywhere in it add, and ⌘L tags.
 
 import { useEffect, useId, useMemo, useRef, type KeyboardEvent } from 'react';
-import { ArrowLeft, Check, MessageThread } from '@droidex/icons';
+import { ArrowLeft, Check, SideChat } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
 import { Tooltip } from '../../../components/ui/Tooltip';
 import { ADD_KEY_LABEL, isAddKey, isTagKey, TAG_KEY_LABEL } from '../boardKeys';
@@ -245,7 +245,7 @@ function TagToggle({ chatId, pin }: { chatId: string; pin: ComponentPin }) {
   return (
     <Tooltip label={`${TAG_TOOLTIPS[tag]}  ${TAG_KEY_LABEL}`} className="flex shrink-0">
       <Button
-        icon={tag === 'tagged' ? Check : MessageThread}
+        icon={tag === 'tagged' ? Check : SideChat}
         aria-pressed={tag === 'tagged'}
         onClick={() => {
           toggleComponentPin(chatId, pin);

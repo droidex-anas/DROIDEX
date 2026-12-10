@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp } from '@droidex/icons';
 import { MAX_TABLE_COLUMNS, asString, statusColor } from './jsonRenderValues';
 
 const CELL = 8; // px per layout "cell" for padding/gap multipliers

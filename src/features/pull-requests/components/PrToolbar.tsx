@@ -7,7 +7,7 @@ import {
   Copy,
   Ellipsis,
   ExternalLink,
-  MessageBubble,
+  Chat,
   RefreshCw,
 } from '@droidex/icons';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -177,7 +177,7 @@ function OverflowActions({
         width={240}
       >
         <Menu.Item
-          icon={MessageBubble}
+          icon={Chat}
           disabled={!pr}
           onSelect={() => {
             if (pr) onOpenChat(pr);
@@ -269,7 +269,7 @@ function InlineActions({
         <Button
           variant="ghost"
           size="sm"
-          icon={MessageBubble}
+          icon={Chat}
           disabled={!pr}
           onClick={() => {
             if (pr) onOpenChat(pr);

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ListFilter } from 'lucide-react';
+import { Check, ListFilter } from '@droidex/icons';
 import type { CategoryOption, ModelCategory } from './modelCategories';
 
 const ACCENT = 'var(--accent)';

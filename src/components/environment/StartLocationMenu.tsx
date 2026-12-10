@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Search, Settings } from '@droidex/icons';
+import { Check, Search, Settings, Worktree, GitBranch } from '@droidex/icons';
 import { Input } from '../ui/Field';
-import { WorktreeIcon } from '../icons/WorktreeIcon';
-import { GitBranchIcon } from './GithubIcons';
 import { LocalGlyph } from './StartLocationGlyph';
 import type { ChatExecutionMode } from '../../lib/chatWorkspace';
 import { worktreeName } from '../../lib/git';
@@ -102,7 +100,7 @@ export function StartLocationMenu({
               aria-pressed={temporarySelected}
               className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
             >
-              <WorktreeIcon className="size-icon-sm shrink-0 text-muted" />
+              <Worktree className="size-icon-sm shrink-0 text-muted" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-body text-primary">Temporary worktree</span>
                 <span className="block truncate text-caption text-muted">
@@ -121,7 +119,7 @@ export function StartLocationMenu({
               aria-pressed={persistentSelected}
               className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
             >
-              <GitBranchIcon size={14} className="shrink-0 text-muted" />
+              <GitBranch size={14} className="shrink-0 text-muted" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-body text-primary">Persistent worktree</span>
                 <span className="block truncate text-caption text-muted">
@@ -168,7 +166,7 @@ export function StartLocationMenu({
             aria-pressed={currentPath === w.path}
             className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
           >
-            <WorktreeIcon className="size-icon-sm shrink-0 text-muted" />
+            <Worktree className="size-icon-sm shrink-0 text-muted" />
             <span className="min-w-0 flex-1 truncate text-body text-secondary">
               {worktreeName(w)}
             </span>

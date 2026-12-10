@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { X } from 'lucide-react';
+import { X } from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { RowCaret } from './ui/Row';
 import {

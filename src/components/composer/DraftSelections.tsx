@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { X } from '@droidex/icons';
 
 const SKILL = 'var(--skill)';
 

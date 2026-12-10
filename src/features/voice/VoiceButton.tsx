@@ -1,4 +1,4 @@
-import { AudioLines } from 'lucide-react';
+import { VoiceWave } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 
 /** The composer's idle action, a solid circle twinned with the send button.
@@ -15,7 +15,7 @@ export function VoiceButton({
     <Button
       variant="primary"
       shape="round"
-      icon={AudioLines}
+      icon={VoiceWave}
       onClick={onClick}
       title="Voice mode"
       aria-label="Start voice mode"

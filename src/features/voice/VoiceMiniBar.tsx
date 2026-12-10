@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { motion, useMotionValue, useReducedMotion } from 'framer-motion';
-import { ChevronDown, ChevronUp, MessageSquareText, Mic, MicOff, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, ChatText, Mic, MicOff, X } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Popover } from '../../components/ui/Popover';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
@@ -194,7 +194,7 @@ export function VoiceMiniBar({ voice, appSessionId }: { voice: Voice; appSession
           variant="ghost"
           shape="round"
           size="sm"
-          icon={MessageSquareText}
+          icon={ChatText}
           aria-label="Open the chat this conversation belongs to"
           title="Open the chat"
           onClick={() => {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import type { ToolActivityDensity } from '../../lib/toolActivity';
 import {

@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ChevronDown, Circle } from 'lucide-react';
-import { Spinner } from '@droidex/icons';
+import { Spinner, Check, ChevronDown, Circle } from '@droidex/icons';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { useSessionLive } from '../../hooks/useSessionLive';
 import {

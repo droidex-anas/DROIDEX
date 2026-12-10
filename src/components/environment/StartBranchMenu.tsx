@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, Plus, Search, Spinner } from '@droidex/icons';
-import { GitBranchIcon } from './GithubIcons';
+import { Check, ChevronLeft, Plus, Search, Spinner, GitBranch } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Menu } from '../ui/Menu';
@@ -176,7 +175,7 @@ export function StartBranchMenu({
       aria-pressed={remote.name === selected}
       className={`flex w-full items-center gap-2.5 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
     >
-      <GitBranchIcon size={14} className="shrink-0 text-muted" />
+      <GitBranch size={14} className="shrink-0 text-muted" />
       <span className="min-w-0 flex-1 truncate text-body text-secondary">{remote.name}</span>
       {remote.name === selected && (
         <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
@@ -266,7 +265,7 @@ export function StartBranchMenu({
                 aria-pressed={b.name === selected}
                 className={`flex w-full items-center gap-2.5 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
               >
-                <GitBranchIcon size={14} className="shrink-0 text-muted" />
+                <GitBranch size={14} className="shrink-0 text-muted" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body text-primary">{b.name}</span>
                   {b.name === selected ? (

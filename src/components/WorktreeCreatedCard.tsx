@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown } from 'lucide-react';
-import { WorktreeIcon } from './icons/WorktreeIcon';
+import { ChevronDown, Worktree } from '@droidex/icons';
 
 export function WorktreeCreatedCard({ path }: { path: string }) {
   const [open, setOpen] = useState(true);
@@ -15,7 +14,7 @@ export function WorktreeCreatedCard({ path }: { path: string }) {
         aria-expanded={open}
         className="group flex items-center gap-2 text-left transition-colors hover:text-secondary"
       >
-        <WorktreeIcon className="h-4 w-4 shrink-0" />
+        <Worktree className="h-4 w-4 shrink-0" />
         <span className="text-body-strong">Worktree created</span>
         <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? '' : '-rotate-90'}`} />
       </button>

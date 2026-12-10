@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ExternalLink, Plus, Spinner, Trash, X } from '@droidex/icons';
+import { Check, ExternalLink, Plus, Spinner, Trash, X, Worktree } from '@droidex/icons';
 import { Menu } from '../ui/Menu';
 import { BranchWorktreeCreateForm } from './BranchWorktreeCreateForm';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
@@ -12,7 +12,6 @@ import { reanchorSessionsForWorktreeRemoval } from '../../lib/commands';
 import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import { removeWorktreeAndReanchor } from '../../lib/worktreeRemoval';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
-import { WorktreeIcon } from '../icons/WorktreeIcon';
 
 // The pointer is the highlight in these popover lists: elevated on light,
 // active on dark, where the raised layer already is the elevated rung.
@@ -173,7 +172,7 @@ export default function WorktreeMenuBody({
               title="Open this worktree in a new chat"
               className="flex min-w-0 flex-1 items-center gap-2 text-left"
             >
-              <WorktreeIcon className="size-icon-sm shrink-0 text-muted" />
+              <Worktree className="size-icon-sm shrink-0 text-muted" />
               <span className="min-w-0 flex-1 truncate text-body text-secondary">
                 {worktreeName(w)}
               </span>

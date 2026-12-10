@@ -1,5 +1,4 @@
-import { Clock } from '@droidex/icons';
-import { X } from 'lucide-react';
+import { Clock, X } from '@droidex/icons';
 import { useState, type RefObject } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Popover } from '../../components/ui/Popover';

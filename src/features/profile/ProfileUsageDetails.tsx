@@ -1,4 +1,4 @@
-import { Info } from 'lucide-react';
+import { CircleInfo } from '@droidex/icons';
 import type { UsageTotalField } from '../../../packages/remote/src/usage';
 import type { ProfileUsageSnapshot } from './profileShare';
 import { fieldGap, MATERIAL_GAP_SHARE, tokenGap } from './usageGap';
@@ -167,7 +167,7 @@ export function ProfileUsageDetails({ usage }: { usage: ProfileUsageSnapshot }) 
         </ul>
         {note && (
           <p className="mt-auto flex gap-1.5 pt-3 text-caption tabular-nums text-muted">
-            <Info className="mt-px size-icon-sm shrink-0" aria-hidden="true" />
+            <CircleInfo className="mt-px size-icon-sm shrink-0" aria-hidden="true" />
             {note}
           </p>
         )}

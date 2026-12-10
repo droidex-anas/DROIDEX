@@ -90,8 +90,7 @@ import {
   visibleSessionTarget,
   type VisibleSessionTarget,
 } from '../lib/childSessions';
-import { SlidersHorizontal } from 'lucide-react';
-import { Zap } from '@droidex/icons';
+import { Zap, SlidersHorizontal } from '@droidex/icons';
 import { ComposerSendButton } from './composer/ComposerSendButton';
 import { useActiveUsageLimit } from './composer/useActiveUsageLimit';
 import { useQueuedPromptDelivery } from './composer/useQueuedPromptDelivery';

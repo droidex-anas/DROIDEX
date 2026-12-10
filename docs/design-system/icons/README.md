@@ -1,8 +1,77 @@
-# Proposed icons
+# Icons
 
-Sixteen new icons for review: a soft folder family and wider, rounded cursors for computer use. They aren't in `packages/icons` yet, and they sit alongside the existing icons rather than replacing them.
+Every icon in the app comes from `packages/icons`. The set is monochrome, drawn in one hand, and each icon stands for one thing. ESLint rejects imports from other icon sets in `src/`.
 
-- **Same grammar as the set:** 24px grid, 1.5px stroke, round caps and joins, about 3.5px of optical padding, and filled variants that fill the same outline.
-- **Folders** use the file icon's soft, continuous corners instead of the old folder's tight arcs, and their tab eases into the body. The family is `folder`, `folder-filled`, `folder-open`, `folder-open-filled`, `folder-plus`, `folder-minus`, `folder-search`, `folder-git`, `folder-code`, `folder-cursor` (a workspace being driven by computer use) and `folders` (projects).
-- **Cursors** are a wider pointer with fully rounded corners and a soft notch at the tail. The tip angle is about 55° instead of the old 49°. There are three weights: `cursor` (outline), `cursor-filled` and `cursor-duo` (30% fill with an outline). There are also two actions: `cursor-click` and `cursor-select`. The old `mouse-pointer` and `computer-use` icons stay.
-- In the Context panel, use `folder` for the workspace row and `folder-cursor` wherever a workspace is under computer use.
+Browse the set with `npm --prefix packages/icons run dev`, or open `packages/icons/gallery/index.html`. Each icon is listed with its meaning.
+
+## Drawing
+
+- **Grid and line.** A 24px grid, a 1.75px line, round caps and joins, and about 3.5px of optical padding. The app shows icons at 16px (`icon-md`) and 14px (`icon-sm`), where the line lands near 1.1px and holds beside 13px text.
+- **Shape.** Soft, continuous corners and plump silhouettes: the sheet, the folder, the window, the chat bubble and the droid's head all share the same corner. One idea per icon. If a detail does not survive at 14px, leave it out.
+- **Soft tone.** One 20% fill of the icon's own colour marks the body of a thing that holds other things: a folder, a project's flag, the front bubble of a side chat. It is a tone, not a colour, and it is never used to decorate.
+- **Filled twins.** An icon gets a `Filled` twin only when it has a selected state or is an identity mark. The twin has its own geometry, with details cut out as transparent holes.
+
+## One icon, one meaning
+
+`packages/icons/tools/meanings.mjs` records what each icon stands for, and the package test fails when an icon has no meaning or two icons share one. Use an icon only for its meaning. When nothing fits, draw a new icon and add its meaning; do not borrow a near miss.
+
+## Names
+
+- **A thing in DROIDEX is named for the thing:** `Agent`, `Subagent`, `Chat`, `SideChat`, `Skill`, `Project`, `Automation`, `Worktree`, `Changes`.
+- **A general glyph is named for what it shows, family word first:** `CircleCheck`, `ChatPlus`, `FileText`, `FolderOpen`, `GitPullRequest`, `SquareTerminal`.
+- Exports are PascalCase and SVG files are kebab-case (`FileText`, `file-text.svg`). A filled twin adds `Filled`. No name ends in `Icon`.
+
+## Colour
+
+An icon takes the colour of the text beside it: `text-secondary` at rest, `text` on hover or when selected, `text-muted` for file and folder icons. Colour appears on an icon in two cases only:
+
+| Case | Colour | Where |
+| --- | --- | --- |
+| Status | `success`, `warning`, `danger`, `accent` | A check, an alert, a session's activity glyph, a pull request's state. Always beside a word. |
+| Identity mark | `skill-mark`, `visualize-mark` | The Skill and Visualize icons keep their hue wherever they sit. Adding a mark to this list is a design decision. |
+
+File icons are not coloured by language. A subagent's pixel creature is an avatar, not an icon, and keeps its own colour.
+
+## Chats
+
+Every chat icon is the same bubble, the DROIDEX block with its tail drawn out of one corner: `Chat`, `ChatPlus` (start one), `ChatText` (a written message) and `SideChat`.
+
+## Files and folders
+
+A file is drawn by the mark of its kind, not by a small mark inside a page: at 14px that cannot be read. The filename names the language; the icon says what sort of file it is.
+
+| Kind | Icon |
+| --- | --- |
+| Source code and stylesheets, in any language | `Code` |
+| JSON, package manifests and other data | `Braces` |
+| Shell script | `Terminal` |
+| Configuration, Dockerfile | `SlidersHorizontal` |
+| Secrets (`.env`) | `Lock` |
+| Picture, spreadsheet, archive | `Picture`, `Table`, `Archive` |
+| Markdown, text, PDF | `FileText` |
+| Anything else | `File` |
+
+Documents sit on the sheet: a page with one corner cut and no fold line. `FileDiff`, `FileSearch` and `Files` are drawn on it too.
+
+Folders use the soft folder family. `Folder` and `FolderOpen` carry the soft tone so that folders stand apart from files in a tree. `FolderPlus`, `FolderMinus`, `FolderSearch`, `FolderGit` and `FolderCode` are actions and stay in line.
+
+## Adding an icon
+
+1. Check the gallery for an icon that already carries the meaning.
+2. Draw the new glyph in the matching file under `packages/icons/src/`, reusing the shared shapes there (`SHEET`, `FOLDER`, `CHAT`, `RING`).
+3. Add its meaning to `tools/meanings.mjs`.
+4. Run `npm --prefix packages/icons run test`. It rebuilds the SVG files and the gallery.
+5. Look at it at 14px in both themes before using it.
+
+## Still shared between meanings
+
+These icons are still used for more than one thing in the app and get their own glyphs as their surfaces are cleaned up:
+
+- `Clock` marks a scheduled time and also a queued status.
+- `LayoutTemplate` marks the Canvas tool, a spec, and canvas states, frames and layers.
+- `ChatText` stands for a prompt, a note and a comment.
+- `Component` and `Sketch` each appear in the composer, the session list and the canvas.
+
+## Proposed, not yet adopted
+
+Five wider, rounded cursors for computer use sit in this folder for review: `cursor`, `cursor-filled`, `cursor-duo`, `cursor-click` and `cursor-select`. `MousePointer` and `ComputerUse` stay until they are approved.

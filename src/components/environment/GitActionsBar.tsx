@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
-import { Upload } from '@droidex/icons';
-import { GitCommitIcon, GitHubMarkIcon, PrStateIcon } from './GithubIcons';
+import { Upload, ChevronRight, GitCommit } from '@droidex/icons';
+import { GitHubMarkIcon, PrStateIcon } from './GithubIcons';
 import { Button } from '../ui/Button';
 import { Row } from '../ui/Row';
 import { CommitSheet } from './CommitSheet';
@@ -100,7 +99,7 @@ export function GitActionsBar({
           className="flex min-w-0 flex-1 items-center gap-2.5 rounded-l-md px-3 py-2 text-left"
         >
           <span className="flex size-icon-md shrink-0 items-center justify-center text-muted transition-colors group-hover:text-secondary">
-            <GitCommitIcon size={16} />
+            <GitCommit size={16} />
           </span>
           <span className="min-w-0 flex-1 truncate text-body text-primary">Commit or push</span>
         </button>

@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, CheckCircle2, FileDiff } from 'lucide-react';
-import { Spinner } from '@droidex/icons';
+import { Spinner, ArrowLeft, CircleCheck, FileDiff } from '@droidex/icons';
 import type { BridgeFeature, TranscriptEvent } from '@droidex/protocol';
 import { extractFileChange, type FileChange } from '../lib/diff';
 import { displayPath } from '../lib/pathDisplay';
@@ -11,7 +10,7 @@ const accentMix = (pct: number) => `color-mix(in srgb, var(--accent) ${String(pc
 
 function StatusDot({ status }: { status: string }) {
   if (status === 'completed')
-    return <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" style={{ color: ACCENT }} />;
+    return <CircleCheck className="w-4 h-4 mt-0.5 shrink-0" style={{ color: ACCENT }} />;
   if (status === 'in_progress')
     return (
       <Spinner

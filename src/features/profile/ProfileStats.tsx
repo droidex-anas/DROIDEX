@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Flame } from 'lucide-react';
+import { Flame } from '@droidex/icons';
 import type { ReactNode } from 'react';
 import { hasReportedTokens } from '../../../packages/remote/src';
 import type { ProfileUsageSnapshot } from './profileShare';

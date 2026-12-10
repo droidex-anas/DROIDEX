@@ -1,13 +1,13 @@
 import { useRef, type KeyboardEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { MessageBubble, Sketch } from '@droidex/icons';
+import { Chat, Sketch } from '@droidex/icons';
 import { useStoreSelector } from '../../hooks/useStore';
 import type { ProductMode } from '../../features/tabs/tabStrip';
 import { formatChord } from '../../lib/shortcuts';
 import { Tooltip } from '../ui/Tooltip';
 
 const PRODUCTS = [
-  { mode: 'chat', label: 'Chat', Icon: MessageBubble },
+  { mode: 'chat', label: 'Chat', Icon: Chat },
   { mode: 'design', label: 'Design', Icon: Sketch },
 ] as const;
 

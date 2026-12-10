@@ -1,6 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Search } from 'lucide-react';
-import { Clock, MessageSquareText, Plus, Spinner } from '@droidex/icons';
+import { Automation as AutomationMark, ChatText, Plus, Spinner, Search } from '@droidex/icons';
 import { useEffect, useMemo, useState } from 'react';
 import type { WorkspaceScope } from '../../lib/workspaces';
 import { toast } from '../../lib/toast';
@@ -272,7 +271,7 @@ export function AutomationsView({
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <Button variant="secondary" icon={MessageSquareText} onClick={onChatWithDroidex}>
+                <Button variant="secondary" icon={ChatText} onClick={onChatWithDroidex}>
                   Chat with DROIDEX
                 </Button>
                 <Button
@@ -461,7 +460,7 @@ function SuggestionList({ onPick }: { onPick: (draft: AutomationSuggestion['draf
             className="group flex w-full items-start gap-3 px-4 py-4 text-left transition-colors hover:bg-elevated dark:hover:bg-elevated/45"
           >
             <span className="mt-0.5 flex size-control-md items-center justify-center rounded-lg bg-bg text-muted transition-colors group-hover:text-primary dark:bg-surface">
-              <Clock className="size-icon-md" />
+              <AutomationMark className="size-icon-md" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="text-body-strong text-primary">{suggestion.title}</span>

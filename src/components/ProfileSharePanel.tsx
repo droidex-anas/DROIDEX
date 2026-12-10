@@ -1,6 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Copy, RefreshCw, Send, ShieldCheck, Trash, X } from '@droidex/icons';
-import { ImageDown } from 'lucide-react';
+import { Check, Copy, RefreshCw, Send, ShieldCheck, Trash, X, ImageDown } from '@droidex/icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { downloadProfileCard, profileCardBlob } from '../features/profile/profileCard';
 import type { PublicProfileSnapshot } from '../features/profile/profileShare';

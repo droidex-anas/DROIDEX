@@ -1,9 +1,8 @@
 import { lazy, useRef, useState } from 'react';
-import { Check, FolderGit, FolderPlus } from '@droidex/icons';
+import { Check, FolderGit, FolderPlus, Worktree } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 import { LazyBoundary } from '../ui/LazyBoundary';
-import { WorktreeIcon } from '../icons/WorktreeIcon';
 import { LocalGlyph } from './StartLocationGlyph';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { useGitEnvironment } from '../../hooks/useGitEnvironment';
@@ -256,7 +255,7 @@ export function StartInBar({
             size="sm"
             icon={
               createsWorktree ? (
-                <WorktreeIcon className="size-icon-sm" />
+                <Worktree className="size-icon-sm" />
               ) : (
                 <LocalGlyph className="size-icon-sm" />
               )

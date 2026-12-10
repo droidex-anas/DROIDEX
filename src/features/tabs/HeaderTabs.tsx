@@ -1,16 +1,24 @@
 import { memo, Suspense, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Reorder } from 'framer-motion';
-import { Clock, Columns, Plus, Sketch, Spinner, SquarePen, X } from '@droidex/icons';
+import {
+  Automation,
+  Columns,
+  GitPullRequest,
+  Plus,
+  Project,
+  Sketch,
+  Spinner,
+  SquarePen,
+  X,
+} from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { chatDisplayTitle, isDesignChat } from '../../lib/chatMetadata';
 import { isRemoteClient } from '../../lib/desktop';
 import { LazyCanvasTabName } from '../../lib/lazySurfaces';
 import { sessionIsLive } from '../../lib/sessions';
 import { PRIMARY_MODIFIER_LABEL, formatChord, hasPrimaryModifier } from '../../lib/shortcuts';
-import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
-import { GitPullRequestIcon } from '../../components/environment/GithubIcons';
 import { ModelIcon } from '../../components/ModelIcon';
 import { PROVIDER_MARKS } from '../providers/providerIdentity';
 import type { ProviderKind, SessionSummary } from '@droidex/protocol';
@@ -167,11 +175,11 @@ function TabGlyph({ item }: { item: TabItem }) {
         <SquarePen className="h-3.5 w-3.5" />
       );
     case 'projects':
-      return <ActivityStatusGlyph status="ready" decorative />;
+      return <Project className="h-3.5 w-3.5" />;
     case 'pull-requests':
-      return <GitPullRequestIcon size={13} />;
+      return <GitPullRequest className="h-3.5 w-3.5" />;
     case 'automations':
-      return <Clock className="h-3.5 w-3.5" />;
+      return <Automation className="h-3.5 w-3.5" />;
   }
 }
 

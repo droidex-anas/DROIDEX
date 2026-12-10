@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, ChangesIcon } from '@droidex/icons';
+import { Check, Changes } from '@droidex/icons';
 import { Menu } from '../ui/Menu';
 import { RowCaret } from '../ui/Row';
 import { DIFF_MODES, diffModeLabel } from '../../lib/git';
@@ -61,7 +61,7 @@ export function DiffStat({
           className="flex min-w-0 flex-1 items-center gap-2.5 rounded-l-md px-3 py-2 text-left"
         >
           <span className="flex size-icon-md shrink-0 items-center justify-center text-muted transition-colors group-hover:text-secondary">
-            <ChangesIcon className="size-icon-md" />
+            <Changes className="size-icon-md" />
           </span>
           <span className="min-w-0 flex-1 truncate text-body text-primary">
             Changes

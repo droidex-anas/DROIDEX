@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Search } from 'lucide-react';
+import { Search } from '@droidex/icons';
 import HarnessSegments from '../features/providers/HarnessSegments';
 import ChatModelList from './ChatModelList';
 import ModelCategoryFilter from './ModelCategoryFilter';
