@@ -8,6 +8,7 @@ export const STRICT_CORE_FILES = [
   'src/hooks/storeLookup.ts',
   'src/hooks/storeChildSession.ts',
   'src/hooks/storeSessionChildren.ts',
+  'src/features/pull-requests/lib/prReviewState.ts',
   'src/features/providers/wireValidation.ts',
   'src/features/automations/wireValidation.ts',
   'src/features/projects/validation.ts',
