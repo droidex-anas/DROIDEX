@@ -271,8 +271,6 @@ export default {
         'fade-in': 'fadeIn 0.2s ease-out',
         // A wait that ends quickly never shows.
         'fade-in-late': 'fadeIn 0.2s ease-out 0.4s both',
-        'slide-up': 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-        'pulse-glow': 'pulseGlow 2s ease-in-out infinite',
         'spin-slow': 'spin 1.8s linear infinite',
         breathe: 'breathe 2.4s ease-in-out infinite',
       },
@@ -284,14 +282,6 @@ export default {
         fadeIn: {
           '0%': { opacity: '0' },
           '100%': { opacity: '1' },
-        },
-        slideUp: {
-          '0%': { opacity: '0', transform: 'translateY(8px)' },
-          '100%': { opacity: '1', transform: 'translateY(0)' },
-        },
-        pulseGlow: {
-          '0%, 100%': { boxShadow: '0 0 0 0 rgba(232, 168, 56, 0.3)' },
-          '50%': { boxShadow: '0 0 0 4px rgba(232, 168, 56, 0)' },
         },
       },
     },
