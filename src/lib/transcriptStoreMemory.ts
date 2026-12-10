@@ -4,6 +4,7 @@ import type {
   ChildSessionStore,
   SessionRestore,
 } from '../hooks/storeChildSession';
+import { lookupChild, lookupRecord } from '../hooks/storeLookup';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { sessionIsLive } from './sessions';
 import { ingestTranscriptEvents, normalizeTranscriptUpdate } from './transcriptIngestion';
@@ -45,7 +46,7 @@ export function appendTranscriptEvent(state: AppState, event: TranscriptEvent): 
   const ingested = ingestTranscriptEvents(previous, previousCost, [event]);
   if (!ingested.change) return state;
   return withUpdatedTranscript(state, event.appSessionId, ingested.events, ingested.estimatedCost, {
-    ...(event.role === 'primary' ? {} : { childSessionId: event.sourceSessionId }),
+    childSessionId: event.role === 'primary' ? undefined : event.sourceSessionId,
     mutation: ingested.change,
   });
 }
@@ -210,15 +211,15 @@ export function releaseSessionChildTranscriptWindow<S extends TranscriptMemorySt
   childSessionId: string,
   policy: TranscriptWindowPolicy,
 ): S {
-  /* eslint-disable @typescript-eslint/no-unnecessary-condition -- sparse keyed renderer maps */
-  const transcript = state.transcripts[parentAppSessionId] ?? [];
+  const transcript = lookupRecord(state.transcripts, parentAppSessionId) ?? [];
   if (transcript.length === 0) return state;
   const estimatedCost =
-    state.transcriptRetainedCost[parentAppSessionId] ?? estimateTranscriptCost(transcript);
+    lookupRecord(state.transcriptRetainedCost, parentAppSessionId) ??
+    estimateTranscriptCost(transcript);
   if (!shouldReleaseTranscriptWindow(transcript, estimatedCost, policy)) return state;
   const window = releaseChildTranscriptWindow(transcript, childSessionId, policy);
   if (!window.released) return state;
-  const previousHistory = state.childHistory[parentAppSessionId]?.[childSessionId];
+  const previousHistory = lookupChild(state.childHistory, parentAppSessionId, childSessionId);
   const childEventCount = window.events.filter(
     (event) => event.sourceSessionId === childSessionId,
   ).length;
@@ -234,7 +235,7 @@ export function releaseSessionChildTranscriptWindow<S extends TranscriptMemorySt
     childHistory: {
       ...next.childHistory,
       [parentAppSessionId]: {
-        ...(next.childHistory[parentAppSessionId] ?? {}),
+        ...(lookupRecord(next.childHistory, parentAppSessionId) ?? {}),
         [childSessionId]: {
           status: 'paged',
           loadedCount: childEventCount,
@@ -246,7 +247,6 @@ export function releaseSessionChildTranscriptWindow<S extends TranscriptMemorySt
       },
     },
   };
-  /* eslint-enable @typescript-eslint/no-unnecessary-condition */
 }
 
 export function withUpdatedTranscript<S extends TranscriptMemoryState>(
@@ -259,8 +259,7 @@ export function withUpdatedTranscript<S extends TranscriptMemoryState>(
     mutation?: TranscriptMutationChange;
   } = {},
 ): S {
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- sparse keyed renderer map
-  const previousLength = state.transcripts[appSessionId]?.length ?? 0;
+  const previousLength = lookupRecord(state.transcripts, appSessionId)?.length ?? 0;
   let next = replaceTranscript(
     state,
     appSessionId,
@@ -284,15 +283,14 @@ function releaseAggregateChildTranscriptWindows<S extends TranscriptMemoryState>
   state: S,
   appSessionId: string,
 ): S {
-  /* eslint-disable @typescript-eslint/no-unnecessary-condition -- sparse keyed renderer maps */
-  const transcript = state.transcripts[appSessionId] ?? [];
+  const transcript = lookupRecord(state.transcripts, appSessionId) ?? [];
   const estimatedCost =
-    state.transcriptRetainedCost[appSessionId] ?? estimateTranscriptCost(transcript);
+    lookupRecord(state.transcriptRetainedCost, appSessionId) ?? estimateTranscriptCost(transcript);
   if (!shouldReleaseTranscriptWindow(transcript, estimatedCost, EMERGENCY_TRANSCRIPT_POLICY)) {
     return state;
   }
 
-  const childSessionIds = Object.keys(state.childSessions[appSessionId] ?? {});
+  const childSessionIds = Object.keys(lookupRecord(state.childSessions, appSessionId) ?? {});
   if (childSessionIds.length === 0) return state;
   const sourcePolicy: TranscriptWindowPolicy = {
     ...EMERGENCY_TRANSCRIPT_POLICY,
@@ -318,7 +316,7 @@ function releaseAggregateChildTranscriptWindows<S extends TranscriptMemoryState>
 
   let events = transcript;
   const childHistory: Record<string, ChildHistoryState> = {
-    ...(state.childHistory[appSessionId] ?? {}),
+    ...(lookupRecord(state.childHistory, appSessionId) ?? {}),
   };
   let released = false;
   for (const childSessionId of childSessionIds) {
@@ -326,7 +324,7 @@ function releaseAggregateChildTranscriptWindows<S extends TranscriptMemoryState>
     if (!window.released) continue;
     released = true;
     events = window.events;
-    const previousHistory = childHistory[childSessionId];
+    const previousHistory = lookupRecord(childHistory, childSessionId);
     const loadedCount = events.filter((event) => event.sourceSessionId === childSessionId).length;
     childHistory[childSessionId] = {
       status: 'paged',
@@ -352,7 +350,6 @@ function releaseAggregateChildTranscriptWindows<S extends TranscriptMemoryState>
       [appSessionId]: childHistory,
     },
   };
-  /* eslint-enable @typescript-eslint/no-unnecessary-condition */
 }
 
 export function pruneRemovedSessionState(
