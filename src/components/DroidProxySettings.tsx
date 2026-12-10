@@ -19,11 +19,12 @@ import type {
   DroidProxyStatus,
 } from '@droidex/protocol';
 import { ModelIcon, type Provider } from './ModelIcon';
-import { GroupLabel, SettingRow } from './settingsKit';
+import { SettingRow } from './settingsKit';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
 import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 const DROIDPROXY_RELEASES_URL =
   'https://github.com/anand-92/droidproxy/releases/latest/download/DroidProxy-arm64.zip';
@@ -239,15 +240,19 @@ export function DroidProxySettings() {
         </SettingRow>
       </Card>
 
-      <GroupLabel>
-        Subscriptions
-        {connectedCount > 0 && (
-          <span className="tabular-nums">
-            {' · '}
-            {connectedCount} connected
-          </span>
-        )}
-      </GroupLabel>
+      <SectionHeader
+        title={
+          <>
+            Subscriptions
+            {connectedCount > 0 && (
+              <span className="tabular-nums">
+                {' · '}
+                {connectedCount} connected
+              </span>
+            )}
+          </>
+        }
+      />
       <Card className="mb-8">
         {PROVIDER_ORDER.map((provider) => {
           const row = status.providers.find((entry) => entry.provider === provider);

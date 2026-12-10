@@ -6,11 +6,12 @@
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import type { TranscriptEvent } from '@droidex/protocol';
 import type { ToolActivityDensity, ToolActivitySettings } from '../lib/toolActivity';
-import { GroupLabel, SettingRow } from './settingsKit';
+import { SettingRow } from './settingsKit';
 import { Switch } from './Switch';
 import { DiffGroup, ToolGroupItem } from './transcript/groups';
 import type { FeedChange } from './chatFeed';
 import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 const DENSITY_STOPS: { value: ToolActivityDensity; label: string; hint: string }[] = [
   { value: 'compact', label: 'Compact', hint: 'One line per run; expand it for the tools.' },
@@ -187,7 +188,7 @@ export function ToolActivitySettings() {
         />
       </SettingRow>
       <div className="px-4 py-3.5">
-        <GroupLabel>Preview</GroupLabel>
+        <SectionHeader title="Preview" />
         {/* Remount on any change so disclosure state re-initializes from the
             new defaults and the preview always reflects the pending setting. */}
         <div

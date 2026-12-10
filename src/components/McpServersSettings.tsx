@@ -26,13 +26,13 @@ import type {
   McpToolInfo,
 } from '@droidex/protocol';
 import { AddMcpServerDialog } from './McpServerForm';
-import { GroupLabel } from './settingsKit';
 import { Switch } from './Switch';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { PageHeader } from './ui/Page';
 import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 let requestSequence = 0;
 const nextRequestId = () => `mcp-${Date.now().toString(36)}-${String(++requestSequence)}`;
@@ -388,7 +388,7 @@ function McpServerCard({
             <div className="py-1 text-caption text-muted">No tools reported.</div>
           ) : (
             <>
-              <GroupLabel>Available tools</GroupLabel>
+              <SectionHeader title="Available tools" />
               <div className="grid gap-x-6 gap-y-3 pb-1 sm:grid-cols-2">
                 {tools.map((tool) => (
                   <div key={tool.name} className="min-w-0">

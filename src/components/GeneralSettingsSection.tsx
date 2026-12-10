@@ -13,13 +13,14 @@ import { diffPaletteForTheme } from '../lib/diffTheme';
 import { searchModels } from '../lib/modelSearch';
 import { applyTheme, resolveScheme } from '../lib/theme';
 import { ModelIcon, providerOf } from './ModelIcon';
-import { Dropdown, GroupLabel, SettingRow, type DropdownOption } from './settingsKit';
+import { Dropdown, SettingRow, type DropdownOption } from './settingsKit';
 import { HardwareAccelerationSetting } from './HardwareAccelerationSetting';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { PageHeader } from './ui/Page';
 import { Popover } from './ui/Popover';
 import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 /* ── compaction token limit helpers ── */
 // Format a raw token count for display: 200000 → "200K", 1500000 → "1.5M".
@@ -376,7 +377,7 @@ export function GeneralSettingsSection() {
         description="Defaults that apply across chats and Mission Control sessions."
       />
 
-      <GroupLabel>Composer</GroupLabel>
+      <SectionHeader title="Composer" />
       <Card className="mb-8">
         <SettingRow
           label="Enter while working"
@@ -424,7 +425,7 @@ export function GeneralSettingsSection() {
         </SettingRow>
       </Card>
 
-      <GroupLabel>Voice</GroupLabel>
+      <SectionHeader title="Voice" />
       <Card className="mb-8">
         <SettingRow
           label="Voice"
@@ -459,7 +460,7 @@ export function GeneralSettingsSection() {
         </SettingRow>
       </Card>
 
-      <GroupLabel>Diff display</GroupLabel>
+      <SectionHeader title="Diff display" />
       <Card className="mb-8">
         <SettingRow
           label="Diff view"
@@ -496,7 +497,7 @@ export function GeneralSettingsSection() {
 
       <HardwareAccelerationSetting />
 
-      <GroupLabel>Compaction</GroupLabel>
+      <SectionHeader title="Compaction" />
       <Card className="mb-8">
         <SettingRow
           label="Compaction model"
@@ -516,12 +517,15 @@ export function GeneralSettingsSection() {
         </SettingRow>
       </Card>
 
-      {/* Per-model token limits */}
-      <GroupLabel>Per-model token limits</GroupLabel>
-      <p className="mb-3 text-body text-muted">
-        Override the compaction limit for specific models. Models without an override use{' '}
-        <span className="tabular-nums">{defaultLimitLabel}</span>.
-      </p>
+      <SectionHeader
+        title="Per-model token limits"
+        description={
+          <>
+            Override the compaction limit for specific models. Models without an override use{' '}
+            <span className="tabular-nums">{defaultLimitLabel}</span>.
+          </>
+        }
+      />
       <Card padded>
         {overrideEntries.length === 0 && (
           <div className="px-1 py-1.5 text-body text-muted">

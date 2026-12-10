@@ -16,6 +16,7 @@ import { REVIEWER_STATE_LABEL, mergeStateBadge, reviewerRows } from '../lib/prMe
 import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
 import { GithubAvatar } from './GithubAvatar';
 import { PrCollapse } from './PrCollapse';
+import { SectionHeader } from '../../../components/ui/SectionHeader';
 
 const VISIBLE_CHECKS = 5;
 
@@ -45,11 +46,8 @@ function RailGroup({
 }) {
   return (
     <section>
-      <div className="flex h-6 items-center justify-between gap-2">
-        <h2 className="text-label text-muted">{title}</h2>
-        {meta}
-      </div>
-      <div className="mt-2">{children}</div>
+      <SectionHeader title={title} action={meta} />
+      {children}
     </section>
   );
 }

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { getAutomaticDiagnostics, setAutomaticDiagnostics } from '../lib/rendererDiagnostics';
 import { getUsageAnalyticsPreference, setUsageAnalyticsPreference } from '../lib/usageAnalytics';
-import { GroupLabel } from './settingsKit';
 import { PageHeader } from './ui/Page';
 import { Switch } from './Switch';
 import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 interface Preference {
   enabled: boolean;
@@ -78,7 +78,7 @@ export function DiagnosticsSettings() {
         description="Control the automatic operational data DROIDEX sends to its private Sentry project."
       />
 
-      <GroupLabel>Automatic diagnostics</GroupLabel>
+      <SectionHeader title="Automatic diagnostics" />
       <Card>
         <div className="flex items-start justify-between gap-5 px-4 py-4">
           <div className="min-w-0">
@@ -112,9 +112,7 @@ export function DiagnosticsSettings() {
         </p>
       )}
 
-      <div className="mt-8">
-        <GroupLabel>Anonymous usage analytics</GroupLabel>
-      </div>
+      <SectionHeader title="Anonymous usage analytics" className="mt-8" />
       <Card>
         <div className="flex items-start justify-between gap-5 px-4 py-4">
           <div className="min-w-0">

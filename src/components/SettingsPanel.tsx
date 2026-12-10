@@ -17,7 +17,7 @@ import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
 import { McpServersSettings } from './McpServersSettings';
 import { NotificationsSettings } from './NotificationsSettings';
 import { WorktreesSettings } from './WorktreesSettings';
-import { Dropdown, GroupLabel, SettingRow } from './settingsKit';
+import { Dropdown, SettingRow } from './settingsKit';
 import { HarnessModelSettings } from './HarnessModelSettings';
 import { ArchivedChatsSettings } from './ArchivedChatsSettings';
 import {
@@ -34,6 +34,7 @@ import { Input } from './ui/Field';
 import { Page, PageHeader } from './ui/Page';
 import { Row } from './ui/Row';
 import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 interface NavItem {
   label: SettingsTab;
@@ -78,11 +79,11 @@ function ConfigurationSection() {
   return (
     <>
       <PageHeader title="Configuration" />
-      <GroupLabel>Default models</GroupLabel>
+      <SectionHeader title="Default models" />
       <HarnessModelSettings />
-      <GroupLabel>Transcript</GroupLabel>
+      <SectionHeader title="Transcript" />
       <ToolActivitySettings />
-      <GroupLabel>Sessions</GroupLabel>
+      <SectionHeader title="Sessions" />
       <Card className="mb-8">
         <SettingRow
           label="Default autonomy"

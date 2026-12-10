@@ -19,7 +19,8 @@ import {
 import NotesSection from './NotesSection';
 import { SubagentsSection } from './SubagentsPanel';
 import { useOpenAgent } from './agents/useOpenAgent';
-import { Row, SectionHeader } from './ui/Row';
+import { Row } from './ui/Row';
+import { SectionHeader } from './ui/SectionHeader';
 import { EnvironmentSection } from './environment/EnvironmentSection';
 import type { DiffStatMode } from '../types/vcs';
 import { diffModeToReviewScope } from '../lib/reviewScopes';
@@ -170,7 +171,7 @@ export default function RightPanel() {
           {/* Environment — git-backed rows only exist for folder-backed chats */}
           {activeSession && hasFolder && (
             <div>
-              <SectionHeader label="Environment" />
+              <SectionHeader inset title="Environment" />
               <EnvironmentSection
                 cwd={cwd}
                 env={git.env}
@@ -214,7 +215,7 @@ export default function RightPanel() {
               "Loading environment…" for a folder that doesn't exist. */}
           {activeSession && !hasFolder && (
             <div>
-              <SectionHeader label="Model" />
+              <SectionHeader inset title="Model" />
               {modelRow}
             </div>
           )}
@@ -238,7 +239,7 @@ export default function RightPanel() {
           {/* Spec — opens the full wiki reader for sessions that produced one */}
           {activeSession && activeSpec && (
             <div>
-              <SectionHeader label="Spec" />
+              <SectionHeader inset title="Spec" />
               <Row
                 icon={<FileText className="h-4 w-4" />}
                 label={specTitle || 'Open spec'}

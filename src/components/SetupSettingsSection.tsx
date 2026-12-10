@@ -6,11 +6,12 @@ import { refreshAppUpdate, requestAppUpdate } from '../lib/appUpdate';
 import { hasActiveSessionWork } from '../lib/sessions';
 import { Switch } from './Switch';
 import { HarnessCliSettings } from './HarnessCliSettings';
-import { GroupLabel, SettingRow } from './settingsKit';
+import { SettingRow } from './settingsKit';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
 import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
   const onboard = useOnboarding();
@@ -56,7 +57,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
         description="Manage the Droid, Claude Code, and Codex CLIs, your sign-in, and app updates."
       />
 
-      <GroupLabel>Droid CLI</GroupLabel>
+      <SectionHeader title="Droid CLI" />
       <Card className="mb-8">
         <SettingRow
           label="CLI status"
@@ -109,13 +110,13 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
         </SettingRow>
       </Card>
 
-      <GroupLabel>Agent CLIs</GroupLabel>
+      <SectionHeader title="Agent CLIs" />
       <HarnessCliSettings
         autoUpdate={onboarding?.harnessCliAutoUpdate ?? true}
         onAutoUpdateChange={(enabled) => void onboard.patch({ harnessCliAutoUpdate: enabled })}
       />
 
-      <GroupLabel>DROIDEX app</GroupLabel>
+      <SectionHeader title="DROIDEX app" />
       <Card className="mb-8">
         <SettingRow label="Current version" description={updateStatus}>
           <div className="flex items-center gap-2">
@@ -153,7 +154,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
         </SettingRow>
       </Card>
 
-      <GroupLabel>Onboarding</GroupLabel>
+      <SectionHeader title="Onboarding" />
       <Card>
         <SettingRow label="Run setup again" description="Re-open the first-run setup tour.">
           <Button

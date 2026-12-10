@@ -15,11 +15,11 @@ import {
   type FinishNotificationSettings,
 } from '../lib/finishNotifications';
 import { toast } from '../lib/toast';
-import { GroupLabel } from './settingsKit';
 import { Switch } from './Switch';
 import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
 import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 // Settings → Notifications. Desktop turn-finished banners.
 
@@ -117,7 +117,7 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
         description="Desktop banners when a model turn finishes. Click a banner to jump back to that chat."
       />
 
-      <GroupLabel>Finish alerts</GroupLabel>
+      <SectionHeader title="Finish alerts" />
       <Card className="mb-6">
         {FINISH_NOTIFICATION_TOGGLES.map(({ key, label, description, needsMaster }) => {
           const highlighted = rowMatches(label, description, highlightQuery);

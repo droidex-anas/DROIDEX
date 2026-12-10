@@ -20,12 +20,13 @@ import {
   type ThemeMode,
 } from '../lib/theme';
 import { NewChatLookSettings } from '../features/new-chat/NewChatLookSettings';
-import { Dropdown, GroupLabel, PreviewCard } from './settingsKit';
+import { Dropdown, PreviewCard } from './settingsKit';
 import { PageHeader } from './ui/Page';
 import { ThemePresetCard } from './ThemePresetCard';
 import { SchemePreview } from './ThemePreview';
 import { Switch } from './Switch';
 import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 /* ── shared controls ── */
 function ModeButton({
@@ -138,7 +139,7 @@ export function AppearanceSection() {
       />
 
       {/* Color scheme */}
-      <GroupLabel>Color scheme</GroupLabel>
+      <SectionHeader title="Color scheme" />
       <div className="grid grid-cols-3 gap-3 mb-8">
         {schemes.map(({ mode, label }) => (
           <PreviewCard
@@ -155,7 +156,7 @@ export function AppearanceSection() {
       </div>
 
       {/* Themes */}
-      <GroupLabel>Themes</GroupLabel>
+      <SectionHeader title="Themes" />
       <ThemePresetCard resolvedScheme={resolvedScheme} />
 
       {/* App icon */}
@@ -199,7 +200,7 @@ export function AppearanceSection() {
       <NewChatLookSettings />
 
       {/* Typography + behavior */}
-      <GroupLabel>Typography & behavior</GroupLabel>
+      <SectionHeader title="Typography & behavior" />
       <Card className="px-4">
         <div className="flex items-center justify-between py-3">
           <div>

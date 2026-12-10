@@ -37,6 +37,7 @@ import {
 } from './schedule';
 import type { AutomationDraft, AutomationEditorState } from './types';
 import { Card } from '../../components/ui/Card';
+import { SectionHeader } from '../../components/ui/SectionHeader';
 
 interface AutomationsViewProps {
   workspaceScopes: readonly WorkspaceScope[];
@@ -444,8 +445,8 @@ function isSnapshotLoading(snapshot: AutomationSnapshot): boolean {
 function SuggestionList({ onPick }: { onPick: (draft: AutomationSuggestion['draft']) => void }) {
   return (
     <section className="mt-8">
-      <h2 className="text-label text-muted">Suggestions</h2>
-      <Card className="mt-2">
+      <SectionHeader title="Suggestions" />
+      <Card>
         {AUTOMATION_SUGGESTIONS.map((suggestion) => (
           <button
             key={suggestion.title}

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Trash, Upload } from '@droidex/icons';
-import { Dropdown, GroupLabel, PreviewCard, SettingRow } from '../../components/settingsKit';
+import { Dropdown, PreviewCard, SettingRow } from '../../components/settingsKit';
 import { Switch } from '../../components/Switch';
 import { Button } from '../../components/ui/Button';
 import { DitherArt } from './DitherArt';
@@ -19,6 +19,7 @@ import {
 import { useDraftHarness } from './useDraftHarness';
 import type { ProviderKind } from '@droidex/protocol';
 import { Card } from '../../components/ui/Card';
+import { SectionHeader } from '../../components/ui/SectionHeader';
 
 const PRESET_LABELS: Record<ArtPreset, string> = {
   glow: 'Glow',
@@ -164,7 +165,7 @@ export function NewChatLookSettings() {
 
   return (
     <>
-      <GroupLabel>New chat</GroupLabel>
+      <SectionHeader title="New chat" />
       <Card className="mb-6">
         <SettingRow
           label="Logo"

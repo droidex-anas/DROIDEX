@@ -14,7 +14,8 @@ import {
 import { pauseAnimationsWhenOffscreen } from '../lib/offscreenAnimations';
 import { AgentAvatar } from './AgentAvatar';
 import { Popover } from './ui/Popover';
-import { RowCaret, SectionHeader } from './ui/Row';
+import { RowCaret } from './ui/Row';
+import { SectionHeader } from './ui/SectionHeader';
 
 // Avatars shown side by side on the summary line before a "+N" overflow count.
 const STACK_LIMIT = 4;
@@ -138,7 +139,7 @@ export function SubagentsSection({
 
   return (
     <div ref={pauseAnimationsWhenOffscreen}>
-      <SectionHeader label="Subagents" />
+      <SectionHeader inset title="Subagents" />
       <button
         ref={anchorRef}
         type="button"

@@ -5,10 +5,10 @@ import {
   setHardwareAcceleration,
 } from '../lib/hardwareAcceleration';
 import { relaunchApp } from '../lib/onboarding';
-import { GroupLabel } from './settingsKit';
 import { Switch } from './Switch';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 export function HardwareAccelerationSetting() {
   if (!isHardwareAccelerationSettingAvailable()) return null;
@@ -54,7 +54,7 @@ function HardwareAccelerationSettingPanel() {
 
   return (
     <>
-      <GroupLabel>Performance</GroupLabel>
+      <SectionHeader title="Performance" />
       <Card className="mb-8">
         <div className="flex items-start justify-between gap-5 px-4 py-3.5">
           <div className="min-w-0">
