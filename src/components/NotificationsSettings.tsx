@@ -15,9 +15,10 @@ import {
   type FinishNotificationSettings,
 } from '../lib/finishNotifications';
 import { toast } from '../lib/toast';
-import { GroupLabel, SectionTitle } from './settingsKit';
+import { GroupLabel } from './settingsKit';
 import { Switch } from './Switch';
 import { Button } from './ui/Button';
+import { PageHeader } from './ui/Page';
 
 // Settings → Notifications. Desktop turn-finished banners.
 
@@ -109,10 +110,10 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
   );
 
   return (
-    <div className="mx-auto max-w-2xl">
-      <SectionTitle
+    <div>
+      <PageHeader
         title="Notifications"
-        sub="Desktop banners when a model turn finishes. Click a banner to jump back to that chat."
+        description="Desktop banners when a model turn finishes. Click a banner to jump back to that chat."
       />
 
       <GroupLabel>Finish alerts</GroupLabel>

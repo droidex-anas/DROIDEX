@@ -20,7 +20,8 @@ import {
   type ThemeMode,
 } from '../lib/theme';
 import { NewChatLookSettings } from '../features/new-chat/NewChatLookSettings';
-import { Dropdown, GroupLabel, PreviewCard, SectionTitle } from './settingsKit';
+import { Dropdown, GroupLabel, PreviewCard } from './settingsKit';
+import { PageHeader } from './ui/Page';
 import { ThemePresetCard } from './ThemePresetCard';
 import { SchemePreview } from './ThemePreview';
 import { Switch } from './Switch';
@@ -129,10 +130,10 @@ export function AppearanceSection() {
   ];
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <SectionTitle
+    <div>
+      <PageHeader
         title="Appearance"
-        sub="Choose how DROIDEX looks. Use a built-in theme or make your own."
+        description="Choose how DROIDEX looks. Use a built-in theme or make your own."
       />
 
       {/* Color scheme */}

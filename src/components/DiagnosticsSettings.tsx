@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { getAutomaticDiagnostics, setAutomaticDiagnostics } from '../lib/rendererDiagnostics';
 import { getUsageAnalyticsPreference, setUsageAnalyticsPreference } from '../lib/usageAnalytics';
-import { GroupLabel, SectionTitle } from './settingsKit';
+import { GroupLabel } from './settingsKit';
+import { PageHeader } from './ui/Page';
 import { Switch } from './Switch';
 
 interface Preference {
@@ -70,10 +71,10 @@ export function DiagnosticsSettings() {
   );
 
   return (
-    <div className="mx-auto max-w-2xl">
-      <SectionTitle
+    <div>
+      <PageHeader
         title="Privacy & diagnostics"
-        sub="Control the automatic operational data DROIDEX sends to its private Sentry project."
+        description="Control the automatic operational data DROIDEX sends to its private Sentry project."
       />
 
       <GroupLabel>Automatic diagnostics</GroupLabel>

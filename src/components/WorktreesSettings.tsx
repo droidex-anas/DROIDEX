@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { RefreshCw } from '@droidex/icons';
+import { RefreshCw, WorktreeIcon } from '@droidex/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shallowEqual, useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { reanchorSessionsForWorktreeRemoval } from '../lib/commands';
@@ -27,9 +27,11 @@ import type { GitActionResult, GitBranchList, GitWorktree, PullRequest } from '.
 import { WorktreeCleanupControls } from './WorktreeCleanupControls';
 import { WorktreeRemovalDialog } from './WorktreeRemovalDialog';
 import { WorktreeSettingsRow } from './WorktreeSettingsRow';
-import { SectionTitle, SettingRow } from './settingsKit';
+import { SettingRow } from './settingsKit';
 import { Switch } from './Switch';
 import { Button } from './ui/Button';
+import { EmptyState } from './ui/EmptyState';
+import { PageHeader } from './ui/Page';
 
 const VISIBLE_WORKTREE_LIMIT = 5;
 const PULL_REQUEST_LOOKUP_CONCURRENCY = 6;
@@ -306,30 +308,29 @@ export function WorktreesSettings() {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-      className="mx-auto max-w-3xl"
     >
-      <div className="flex items-start justify-between gap-4">
-        <SectionTitle
-          title="Worktrees"
-          sub="Manage worktrees and open their linked conversations."
-        />
-        <div className="flex shrink-0 items-center gap-2">
-          <WorktreeCleanupControls
-            repositories={cleanupRepositories}
-            getSessionCwds={getCleanupSessionCwds}
-            disabled={loading || linkedCount === 0}
-            onComplete={load}
-          />
-          <Button
-            variant="ghost"
-            icon={RefreshCw}
-            loading={loading}
-            onClick={() => void load()}
-            title="Refresh worktrees"
-            aria-label="Refresh worktrees"
-          />
-        </div>
-      </div>
+      <PageHeader
+        title="Worktrees"
+        description="Manage worktrees and open their linked conversations."
+        actions={
+          <>
+            <WorktreeCleanupControls
+              repositories={cleanupRepositories}
+              getSessionCwds={getCleanupSessionCwds}
+              disabled={loading || linkedCount === 0}
+              onComplete={load}
+            />
+            <Button
+              variant="ghost"
+              icon={RefreshCw}
+              loading={loading}
+              onClick={() => void load()}
+              title="Refresh worktrees"
+              aria-label="Refresh worktrees"
+            />
+          </>
+        }
+      />
 
       <div className="mb-6 overflow-hidden rounded-xl bg-surface shadow-lg">
         <SettingRow
@@ -352,11 +353,16 @@ export function WorktreesSettings() {
           key={loading ? 'loading' : 'empty'}
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          className="rounded-xl bg-surface p-7 text-center"
         >
-          <p className="text-body text-secondary">
-            {loading ? 'Scanning workspaces…' : 'No linked worktrees yet.'}
-          </p>
+          {loading ? (
+            <p className="py-10 text-center text-body text-muted">Scanning workspaces…</p>
+          ) : (
+            <EmptyState
+              icon={WorktreeIcon}
+              title="No linked worktrees yet"
+              description="Worktrees your chats work in show up here, grouped by repository."
+            />
+          )}
         </motion.div>
       ) : (
         repositories.map((repository, repositoryIndex) => {

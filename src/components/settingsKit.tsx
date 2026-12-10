@@ -6,15 +6,6 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown } from '@droidex/icons';
 import { Popover } from './ui/Popover';
 
-export function SectionTitle({ title, sub }: { title: string; sub?: string }) {
-  return (
-    <div className="mb-6">
-      <h2 className="text-title text-primary">{title}</h2>
-      {sub && <p className="mt-1 text-body text-muted">{sub}</p>}
-    </div>
-  );
-}
-
 export function GroupLabel({ children }: { children: React.ReactNode }) {
   return <div className="mb-2 mt-1 select-none text-label text-muted">{children}</div>;
 }

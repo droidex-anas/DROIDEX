@@ -6,9 +6,10 @@ import { refreshAppUpdate, requestAppUpdate } from '../lib/appUpdate';
 import { hasActiveSessionWork } from '../lib/sessions';
 import { Switch } from './Switch';
 import { HarnessCliSettings } from './HarnessCliSettings';
-import { GroupLabel, SectionTitle, SettingRow } from './settingsKit';
+import { GroupLabel, SettingRow } from './settingsKit';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
+import { PageHeader } from './ui/Page';
 
 export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
   const onboard = useOnboarding();
@@ -48,10 +49,10 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
           : "Couldn't check for updates";
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <SectionTitle
+    <div>
+      <PageHeader
         title="Setup & updates"
-        sub="Manage the Droid, Claude Code, and Codex CLIs, your sign-in, and app updates."
+        description="Manage the Droid, Claude Code, and Codex CLIs, your sign-in, and app updates."
       />
 
       <GroupLabel>Droid CLI</GroupLabel>

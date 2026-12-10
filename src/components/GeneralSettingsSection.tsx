@@ -13,10 +13,11 @@ import { diffPaletteForTheme } from '../lib/diffTheme';
 import { searchModels } from '../lib/modelSearch';
 import { applyTheme, resolveScheme } from '../lib/theme';
 import { ModelIcon, providerOf } from './ModelIcon';
-import { Dropdown, GroupLabel, SectionTitle, SettingRow, type DropdownOption } from './settingsKit';
+import { Dropdown, GroupLabel, SettingRow, type DropdownOption } from './settingsKit';
 import { HardwareAccelerationSetting } from './HardwareAccelerationSetting';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
+import { PageHeader } from './ui/Page';
 import { Popover } from './ui/Popover';
 
 /* ── compaction token limit helpers ── */
@@ -368,10 +369,10 @@ export function GeneralSettingsSection() {
       : "Factory's model-dependent default limit";
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <SectionTitle
+    <div>
+      <PageHeader
         title="General"
-        sub="Defaults that apply across chats and Mission Control sessions."
+        description="Defaults that apply across chats and Mission Control sessions."
       />
 
       <GroupLabel>Composer</GroupLabel>

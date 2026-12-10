@@ -19,9 +19,10 @@ import type {
   DroidProxyStatus,
 } from '@droidex/protocol';
 import { ModelIcon, type Provider } from './ModelIcon';
-import { GroupLabel, SectionTitle, SettingRow } from './settingsKit';
+import { GroupLabel, SettingRow } from './settingsKit';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
+import { PageHeader } from './ui/Page';
 
 const DROIDPROXY_RELEASES_URL =
   'https://github.com/anand-92/droidproxy/releases/latest/download/DroidProxy-arm64.zip';
@@ -118,9 +119,9 @@ export function DroidProxySettings() {
   if (!status) {
     return (
       <div>
-        <SectionTitle
+        <PageHeader
           title="DroidProxy"
-          sub="Use subscription models in Droid sessions through a local proxy."
+          description="Use subscription models in Droid sessions through a local proxy."
         />
         <div className="rounded-xl bg-surface shadow-lg mb-8">
           <SettingRow label="DroidProxy" description="Detecting the app and its connections…">
@@ -157,9 +158,9 @@ export function DroidProxySettings() {
 
   return (
     <div>
-      <SectionTitle
+      <PageHeader
         title="DroidProxy"
-        sub="Use subscription models in Droid sessions through a local proxy."
+        description="Use subscription models in Droid sessions through a local proxy."
       />
 
       <div className="rounded-xl bg-surface shadow-lg mb-8">

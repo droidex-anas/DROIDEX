@@ -22,6 +22,7 @@ import { useProfilePublication } from '../features/profile/useProfilePublication
 import { useProfileUsage } from '../features/profile/useProfileUsage';
 import { ProfileSharePanel } from './ProfileSharePanel';
 import { Button } from './ui/Button';
+import { EmptyState } from './ui/EmptyState';
 
 const EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 const OFFICIAL_CLIENT_URL = 'https://droidex.vercel.app';
@@ -181,7 +182,7 @@ export function ProfileSettings({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="mx-auto max-w-3xl space-y-3 pb-10">
+      <div className="space-y-3">
         <Rise index={0}>
           <section aria-label="Your profile" className="overflow-hidden rounded-xl bg-surface">
             <ProfileBanner
@@ -337,7 +338,7 @@ export function ProfileSettings({
           />
         )}
 
-        {readyUsage && !hasActivity && <EmptyProfile color={color} />}
+        {readyUsage && !hasActivity && <EmptyProfile />}
 
         {readyUsage && hasActivity && (
           <>
@@ -393,22 +394,14 @@ export function ProfileSettings({
   );
 }
 
-function EmptyProfile({ color }: { color: string }) {
+function EmptyProfile() {
   return (
     <Rise index={1}>
-      <section className="flex flex-col items-center rounded-xl bg-surface px-6 py-10 text-center">
-        <span
-          className="flex size-10 items-center justify-center rounded-lg"
-          style={{ background: `color-mix(in srgb, ${color} 18%, var(--elevated))`, color }}
-        >
-          <Activity className="size-icon-lg" aria-hidden="true" />
-        </span>
-        <h3 className="mt-3 text-body-strong text-primary">No activity yet</h3>
-        <p className="mt-1 max-w-sm text-label font-normal text-muted">
-          Every source is indexed and nothing has been measured. Start a chat in DROIDEX, Claude
-          Code, Codex, Droid or OpenCode, then refresh.
-        </p>
-      </section>
+      <EmptyState
+        icon={Activity}
+        title="No activity yet"
+        description="Every source is indexed and nothing has been measured. Start a chat in DROIDEX, Claude Code, Codex, Droid or OpenCode, then refresh."
+      />
     </Rise>
   );
 }

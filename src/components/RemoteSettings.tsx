@@ -5,12 +5,13 @@ import type { RemoteDevice, RemoteState, TrustDays } from '../../packages/remote
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { RemoteOnboarding } from './RemoteOnboarding';
 import { RemotePairingCode } from './RemotePairing';
-import { Dropdown, GroupLabel, SectionTitle, SettingRow } from './settingsKit';
+import { Dropdown, GroupLabel, SettingRow } from './settingsKit';
 import { Switch } from './Switch';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { cn } from './ui/cn';
 import { Dialog, DialogActions, DialogTitle } from './ui/Dialog';
+import { PageHeader } from './ui/Page';
 
 const DAY_MS = 86_400_000;
 const TRUST_OPTIONS: { value: TrustDays; label: string }[] = [
@@ -49,10 +50,10 @@ export function RemoteSettings({ claimUsername = false }: { claimUsername?: bool
       </p>
     );
   return (
-    <div className="mx-auto max-w-2xl pb-10">
-      <SectionTitle
+    <div>
+      <PageHeader
         title="Remote"
-        sub="Use DROIDEX on this laptop from your phone, tablet or another computer."
+        description="Use DROIDEX on this laptop from your phone, tablet or another computer."
       />
       {state.devices.length === 0 && state.temporaryDevices.length === 0 ? (
         <RemoteOnboarding
