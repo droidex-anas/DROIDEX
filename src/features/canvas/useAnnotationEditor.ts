@@ -4,7 +4,7 @@
 // the change feed answers it (annotationWrites.ts); a refused one is dropped,
 // never retried, because the board keeps no local undo stack.
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type {
   AnnotationColor,
   AnnotationDraft,
@@ -123,8 +123,28 @@ export function useAnnotationEditor({
   const selected = marks.find((mark) => mark.draft.id === selectedId) ?? null;
   const { order: markOrder, tabStopId } = markFocusOrder(marks, selectedId);
 
-  const latest = useRef({ marks, annotationsVersion, unanswered, tool, color, onAnnotate });
-  latest.current = { marks, annotationsVersion, unanswered, tool, color, onAnnotate };
+  const latest = useRef({
+    marks,
+    annotationsVersion,
+    unanswered,
+    tool,
+    color,
+    mode,
+    selected,
+    onAnnotate,
+  });
+  useLayoutEffect(() => {
+    latest.current = {
+      marks,
+      annotationsVersion,
+      unanswered,
+      tool,
+      color,
+      mode,
+      selected,
+      onAnnotate,
+    };
+  });
 
   useEffect(() => {
     setPending((held) => {
@@ -344,18 +364,27 @@ export function useAnnotationEditor({
     board.current?.focus({ preventScroll: true });
   };
 
-  const pickTool = (next: AnnotationTool | null) => {
-    cancelGesture();
-    setTool(next);
-    if (next === null) return;
-    setSelectedId(null);
-    if (mode !== 'select') dispatch({ type: 'escape' });
-  };
+  const pickTool = useCallback(
+    (next: AnnotationTool | null) => {
+      cancelGesture();
+      setTool(next);
+      if (next === null) return;
+      setSelectedId(null);
+      if (latest.current.mode !== 'select') dispatch({ type: 'escape' });
+    },
+    [cancelGesture, dispatch],
+  );
 
-  const pickColor = (next: AnnotationColor) => {
-    setColor(next);
-    if (selected && selected.draft.color !== next) write([{ ...selected.draft, color: next }], []);
-  };
+  const pickColor = useCallback(
+    (next: AnnotationColor) => {
+      setColor(next);
+      const currentSelected = latest.current.selected;
+      if (currentSelected && currentSelected.draft.color !== next) {
+        write([{ ...currentSelected.draft, color: next }], []);
+      }
+    },
+    [write],
+  );
 
   /** Escape: the gesture first, then the armed tool, then the selected mark. */
   const escape = (): boolean => {

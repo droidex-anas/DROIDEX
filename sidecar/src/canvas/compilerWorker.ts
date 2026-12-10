@@ -115,7 +115,6 @@ export async function compileDesign(
   // The design's own files, never the kit's: the kit is the standard they are held to.
   const adherence = checkDesignSystemAdherence(input.files, system, input.designSystemAdherence);
   if (adherence.status === 'failed') throw new CompileFailedError(adherence.diagnostics);
-
   const stylesheet = await buildDesignStylesheet(input.files, system);
   stopIfCancelled(signal);
   if (!stylesheet.ok) throw new CompileFailedError(stylesheet.diagnostics);
@@ -262,13 +261,18 @@ if (!process.send) throw new Error('The design compiler must run as a forked pro
 const send = process.send.bind(process);
 const running = new Map<number, AbortController>();
 
-// The runtime is checked and loaded once, before any request: node resolution
-// cannot be bounded per module, so an incomplete runtime must not compile at
-// all rather than silently borrow a module from somewhere else, and nothing is
-// loaded until it has been vouched for. The reason goes to the sidecar log; a
-// caller only ever learns the compiler is unavailable.
-const runtimeFault = startCanvasRuntime(ownedCanvasRuntimeDir);
-if (runtimeFault !== null) console.error('Canvas runtime is incomplete:', runtimeFault);
+// The runtime is checked and loaded once, on the first request that needs it:
+// parser-only requests (`readModules`, `writePicks`) never load the runtime's
+// esbuild or Tailwind, while compile/check/edit requests still vouch for the full runtime
+// before loading any module from it.
+let runtimeFault: string | null | undefined;
+
+function ensureCanvasRuntime(): string | null {
+  if (runtimeFault !== undefined) return runtimeFault;
+  runtimeFault = startCanvasRuntime(ownedCanvasRuntimeDir);
+  if (runtimeFault !== null) console.error('Canvas runtime is incomplete:', runtimeFault);
+  return runtimeFault;
+}
 
 process.on('message', (request: CompilerRequest) => {
   if (request.type === 'cancel') {
@@ -289,7 +293,7 @@ process.on('message', (request: CompilerRequest) => {
     send(pickedEntry(request));
     return;
   }
-  if (runtimeFault !== null) {
+  if (ensureCanvasRuntime() !== null) {
     send({
       requestId: request.requestId,
       status: 'unavailable',

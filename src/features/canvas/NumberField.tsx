@@ -5,7 +5,15 @@
 // token it matches or with its fraction rounded, and zero or a keyword as a
 // muted placeholder, focused or not: typing starts from what it reads as.
 
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import {
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 import { Hash } from '@droidex/icons';
 import { Input } from '../../components/ui/Field';
 import { cn } from '../../components/ui/cn';
@@ -56,7 +64,7 @@ function amountText(amount: number): string {
   return String(Math.round(amount * 1000) / 1000);
 }
 
-export function NumberField({
+export const NumberField = memo(function NumberField({
   label,
   short,
   value,
@@ -77,8 +85,44 @@ export function NumberField({
   onActive,
 }: NumberFieldProps) {
   const input = useRef<HTMLInputElement>(null);
-  /** The drag in progress, held by pointer capture so it ends with the pointer or the field. */
-  const scrub = useRef<{ startX: number; start: { amount: number; unit: string } } | null>(null);
+  /** The drag in progress, bound to the element's `onPreview` captured when it started. */
+  const scrub = useRef<{
+    startX: number;
+    start: { amount: number; unit: string };
+    lastValue: string;
+    pendingValue: string | null;
+    frame: number | null;
+    preview: (value: string) => void;
+  } | null>(null);
+  const cancelScrub = () => {
+    const drag = scrub.current;
+    if (!drag) return;
+    if (drag.frame !== null) cancelAnimationFrame(drag.frame);
+    scrub.current = null;
+  };
+  const flushScrub = (): boolean => {
+    const drag = scrub.current;
+    if (!drag) return false;
+    if (drag.frame !== null) {
+      cancelAnimationFrame(drag.frame);
+      drag.frame = null;
+    }
+    if (drag.pendingValue !== null && drag.pendingValue !== drag.lastValue) {
+      drag.lastValue = drag.pendingValue;
+      drag.pendingValue = null;
+      drag.preview(drag.lastValue);
+      return true;
+    }
+    drag.pendingValue = null;
+    return false;
+  };
+  // Abandon any queued scrub if the target element/revision changes or editing disables.
+  useEffect(
+    () => () => {
+      cancelScrub();
+    },
+    [onPreview, disabled],
+  );
   /** The text last typed and the value it previewed; null once the field reads its value again. */
   const [typed, setTyped] = useState<{ text: string; value: string } | null>(null);
   // Typing shows as typed only while it is still the preview: a pick, or a
@@ -94,8 +138,8 @@ export function NumberField({
     if (max !== undefined) amount = Math.min(max, amount);
     return amount;
   };
-  const stepBy = (delta: number) => {
-    const parsed = shownNumber();
+  const stepBy = (delta: number, base?: string) => {
+    const parsed = base !== undefined ? parseNumber(base) : shownNumber();
     if (!parsed) return;
     const next = clamp(parsed.amount + delta);
     setTyped(null);
@@ -104,13 +148,18 @@ export function NumberField({
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
       event.preventDefault();
-      // A bare number commits with the field's unit, the way it steps.
-      const trimmed = value.trim();
-      if (unit !== null && /^-?\d*\.?\d+$/.test(trimmed)) onPreview(`${trimmed}${unit}`);
+      const flushed = flushScrub();
+      scrub.current = null;
+      if (!flushed) {
+        // A bare number commits with the field's unit, the way it steps.
+        const trimmed = value.trim();
+        if (unit !== null && /^-?\d*\.?\d+$/.test(trimmed)) onPreview(`${trimmed}${unit}`);
+      }
       setTyped(null);
       onCommit();
     } else if (event.key === 'Escape') {
       event.preventDefault();
+      cancelScrub();
       setTyped(null);
       // While saving, the preview is what is being written, so it stays.
       if (previewed && !disabled) onRevert();
@@ -118,8 +167,11 @@ export function NumberField({
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
       if (disabled) return;
+      const drag = scrub.current;
+      flushScrub();
+      scrub.current = null;
       const direction = event.key === 'ArrowUp' ? 1 : -1;
-      stepBy(direction * (event.shiftKey ? shiftStep : step));
+      stepBy(direction * (event.shiftKey ? shiftStep : step), drag?.lastValue);
     }
   };
   const startScrub = (event: PointerEvent<HTMLSpanElement>) => {
@@ -127,27 +179,44 @@ export function NumberField({
     const start = shownNumber();
     if (!start) return;
     event.preventDefault();
+    cancelScrub();
     setTyped(null);
     input.current?.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
-    scrub.current = { startX: event.clientX, start };
+    const initial = `${amountText(start.amount)}${start.unit || (unit ?? '')}`;
+    scrub.current = {
+      startX: event.clientX,
+      start,
+      lastValue: initial,
+      pendingValue: null,
+      frame: null,
+      preview: onPreview,
+    };
   };
-  /** Scrubbing steps the value it started from, four pixels per step. */
+  /** Scrubbing steps the value it started from, four pixels per step, coalesced to one frame. */
   const moveScrub = (event: PointerEvent<HTMLSpanElement>) => {
     const drag = scrub.current;
     if (!drag || disabled) return;
     const steps = Math.round((event.clientX - drag.startX) / 4);
     const next = clamp(drag.start.amount + steps * step);
-    onPreview(`${amountText(next)}${drag.start.unit || (unit ?? '')}`);
+    const formatted = `${amountText(next)}${drag.start.unit || (unit ?? '')}`;
+    if (formatted === (drag.pendingValue ?? drag.lastValue)) return;
+    drag.pendingValue = formatted;
+    drag.frame ??= requestAnimationFrame(() => {
+      flushScrub();
+    });
+  };
+  const endScrub = () => {
+    flushScrub();
+    scrub.current = null;
   };
   const shortName = (
     <span
       aria-hidden
       onPointerDown={startScrub}
       onPointerMove={moveScrub}
-      onLostPointerCapture={() => {
-        scrub.current = null;
-      }}
+      onPointerUp={endScrub}
+      onLostPointerCapture={endScrub}
       className={cn(
         'flex min-w-7 shrink-0 cursor-ew-resize touch-none select-none items-center pr-1 whitespace-nowrap text-label',
         previewed ? 'text-primary' : 'text-muted',
@@ -197,6 +266,7 @@ export function NumberField({
           ) : undefined
         }
         onChange={(event) => {
+          cancelScrub();
           const next = typedLength(event.target.value, tokens);
           setTyped({ text: event.target.value, value: next });
           onPreview(next);
@@ -205,4 +275,4 @@ export function NumberField({
       />
     </div>
   );
-}
+});

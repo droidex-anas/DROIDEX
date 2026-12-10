@@ -4,7 +4,7 @@
 // picker and the document show them before anything renders live.
 
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { storageFailure } from '../canvasError.js';
 import { isMissing } from '../designSystemStorage.js';
@@ -22,10 +22,16 @@ export const DROIDEX_KIT: unknown = {
   files: { ...kit.files, [KIT_CATALOG_FILE]: DROIDEX_CATALOG },
 };
 
-// The built sidecar runs from the root of dist, where the build copies this folder to presets/.
-const CAPTURES_DIR = fileURLToPath(
-  new URL(import.meta.url.endsWith('.ts') ? './droidex/' : './presets/droidex/', import.meta.url),
-);
+// Built bundles live either at dist/ (entries, workers) or dist/chunks/ (shared
+// code-split chunks); the build copies this folder to dist/presets/droidex/.
+const CAPTURES_DIR = (() => {
+  if (import.meta.url.endsWith('.ts')) {
+    return fileURLToPath(new URL('./droidex/', import.meta.url));
+  }
+  const moduleDir = dirname(fileURLToPath(import.meta.url));
+  const distDir = basename(moduleDir) === 'chunks' ? dirname(moduleDir) : moduleDir;
+  return join(distDir, 'presets', 'droidex');
+})();
 
 /** The capture the preset ships for `item` in that mode, or null when it ships none. */
 export async function bundledKitCapture(

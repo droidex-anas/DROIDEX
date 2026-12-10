@@ -3,7 +3,7 @@
 // to draw and the colour to draw it in. The colours are the canvas's token
 // names, painted from the theme.
 
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { PenLine } from '@droidex/icons';
 import type { AnnotationColor } from '@droidex/protocol';
 import { isShapeTool, type AnnotationTool, type ShapeTool } from './annotationGeometry';
@@ -48,7 +48,7 @@ export interface AnnotationToolsProps {
   onColor: (color: AnnotationColor) => void;
 }
 
-export function AnnotationTools({
+export const AnnotationTools = memo(function AnnotationTools({
   tool,
   color,
   showColors,
@@ -156,7 +156,7 @@ export function AnnotationTools({
       )}
     </>
   );
-}
+});
 
 function Glyph({ path }: { path: string }) {
   return (

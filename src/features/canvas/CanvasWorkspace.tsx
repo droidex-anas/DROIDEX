@@ -205,6 +205,12 @@ export function CanvasWorkspace({
   const leaveBoard = useCallback((viewport: Viewport) => {
     dispatch({ type: 'board-left', viewport });
   }, []);
+  const handleOpenSource = useCallback((designId: string) => {
+    dispatch(openSourcePanel(designId));
+  }, []);
+  const handleShowLayers = useCallback((shown: boolean) => {
+    dispatch({ type: 'show-layers', shown });
+  }, []);
   const shownDocument = useMemo(
     () =>
       designSystemId === undefined
@@ -283,12 +289,8 @@ export function CanvasWorkspace({
               dispatch({ type: 'reopened' });
               setReopenCount((count) => count + 1);
             }}
-            onOpenSource={(designId) => {
-              dispatch(openSourcePanel(designId));
-            }}
-            onShowLayers={(shown) => {
-              dispatch({ type: 'show-layers', shown });
-            }}
+            onOpenSource={handleOpenSource}
+            onShowLayers={handleShowLayers}
           />
         </div>
       </div>
