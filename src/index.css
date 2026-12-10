@@ -1081,6 +1081,21 @@
     text-wrap: pretty;
   }
 
+  /* The block being written breaks greedily. `pretty` and `balance` re-break
+     its last lines as each word lands, so words already read hop down a line
+     and back; the block settles into its final shape once writing moves on. */
+  .md-typing .md-shell > :last-child,
+  .md-typing .md-shell > :last-child :is(p, li) {
+    text-wrap-style: auto;
+  }
+
+  /* A numbered list that reaches two digits needs a gutter as wide as "10.",
+     at any UI size; in the one-digit gutter the marker hangs past the content
+     edge, and a folded prompt bubble clips it. */
+  :where(.md-shell) ol:has(> li:nth-child(10)) {
+    padding-inline-start: 3ch;
+  }
+
   /* Inline code in running text is a name, not a code surface, so it stays in
      the text's own face and size and reads by weight alone. No box and no
      padding: a selection highlights glyphs, never an inline box's padding, so
