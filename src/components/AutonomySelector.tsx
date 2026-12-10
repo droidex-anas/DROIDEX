@@ -170,7 +170,7 @@ function AutonomyRow({
         >
           {AUTONOMY_LABELS[level]}
         </span>
-        <span className="block text-caption text-muted">{AUTONOMY_DESCRIPTIONS[level]}</span>
+        <Menu.Description>{AUTONOMY_DESCRIPTIONS[level]}</Menu.Description>
         {consequence && (
           <span className="mt-1 block text-caption text-secondary">{consequence}</span>
         )}

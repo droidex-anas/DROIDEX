@@ -71,7 +71,7 @@ export default function ContextWindowMenu({
                 {on && <Check className="size-icon-sm text-accent" aria-hidden="true" />}
               </span>
               <span className="flex-1 tabular-nums">{option.label}</span>
-              {option.isProviderDefault && <span className="text-caption text-muted">Default</span>}
+              {option.isProviderDefault && <Menu.Meta>Default</Menu.Meta>}
             </Menu.Item>
           );
         })}

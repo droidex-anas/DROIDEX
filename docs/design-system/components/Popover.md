@@ -6,6 +6,11 @@ The floating layer for menus, pickers and option lists. See [engineering.md](../
 - Menu items: `body` text, `space-1.5` × `space-2` padding, `radius-md` (8px), 16px icon in `text-muted`. Highlight is `elevated` on light and `active` on dark, where the raised layer already is the elevated rung.
 - Groups and option rows are separated by space, never a line. A group may open with a label (`Menu.Label`): `label` text in `text-muted`. The popover lifts off what's beneath by tone and shadow alone.
 - A trailing shortcut is a [Kbd](Kbd.md): a `radius-sm` chip of `bg` at 70%, in `caption` and `text-secondary`.
+- Short trailing text (a count, a size, a time) is `caption` in `text-muted` with tabular figures (`Menu.Meta`). A line under a label saying what the item does or where it leads is `caption` in `text-muted` (`Menu.Description`).
+- One choice of a set carries a 14px check in `accent` at its end (`Menu.Item checked`); the other choices keep the check's column so their trailing text lines up.
+- A line that is not an item (loading, empty, failed) is `caption` with the item's padding (`Menu.Note`), in `text-muted`, or `danger` for a failure.
+- Items set apart at the foot sit on a band of `bg` at 40% that reaches the popover's edges (`Menu.Footer`).
+- Call sites pass items, labels, icons, handlers and placement, never sizing: row height, padding, radius, gap, icon and text sizes all come from the parts above.
 - Destructive items go last after space, with a `danger` label and icon. Their highlight is `danger-soft`.
 - It opens on the side with room, flips when it can't fit, and enters by fading in and rising 4px from the anchor over 120–150ms.
 - The consumer provides the anchor, the items and their actions.

@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { useMergeRefs } from '@floating-ui/react';
-import type { IconComponent } from '@droidex/icons';
+import { Check, type IconComponent } from '@droidex/icons';
 import { cn } from './cn';
 import { Kbd } from './Kbd';
 import { isTypeaheadKey, navigationIndex, typeaheadIndex } from './menuKeys';
@@ -137,6 +137,9 @@ interface MenuItemProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'o
   ref?: Ref<HTMLButtonElement>;
   icon?: IconComponent;
   danger?: boolean;
+  /** Makes the item one choice of a set: a check at its end marks the chosen
+   * one, and the other choices keep its column. */
+  checked?: boolean;
   onSelect: () => void;
 }
 
@@ -144,6 +147,7 @@ function MenuItem({
   ref,
   icon: Icon,
   danger = false,
+  checked,
   disabled = false,
   onSelect,
   onClick,
@@ -179,7 +183,8 @@ function MenuItem({
     <button
       ref={mergedRef}
       type="button"
-      role="menuitem"
+      role={checked === undefined ? 'menuitem' : 'menuitemradio'}
+      aria-checked={checked}
       tabIndex={-1}
       aria-disabled={disabled || undefined}
       data-danger={danger || undefined}
@@ -205,6 +210,12 @@ function MenuItem({
         <Icon className={cn('size-icon-md shrink-0', !danger && 'text-muted')} aria-hidden="true" />
       )}
       {children}
+      {checked !== undefined && (
+        <Check
+          className={cn('ml-auto size-icon-sm shrink-0 text-accent', !checked && 'invisible')}
+          aria-hidden="true"
+        />
+      )}
     </button>
   );
 }
@@ -212,6 +223,43 @@ function MenuItem({
 // A trailing keyboard shortcut inside an item.
 function MenuShortcut({ className, ...rest }: HTMLAttributes<HTMLElement>) {
   return <Kbd {...rest} className={cn('ml-auto', className)} />;
+}
+
+// Short trailing text inside an item: a count, a size, a time. Beside a
+// check, the item's label takes the free space (`flex-1`).
+function MenuMeta({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
+  return (
+    <span
+      {...rest}
+      className={cn('ml-auto shrink-0 text-caption tabular-nums text-muted', className)}
+    />
+  );
+}
+
+// A line under an item's label saying what it does or where it leads.
+function MenuDescription({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
+  return <span {...rest} className={cn('block text-caption text-muted', className)} />;
+}
+
+// A line of the list that is not an item: loading, empty or failed.
+function MenuNote({ role, className, ...rest }: HTMLAttributes<HTMLParagraphElement>) {
+  return (
+    <p
+      role={role}
+      {...rest}
+      className={cn(
+        'px-2 py-1.5 text-caption',
+        role === 'alert' ? 'text-danger' : 'text-muted',
+        className,
+      )}
+    />
+  );
+}
+
+// Items set apart at the foot of the menu on a band of the window's tone,
+// reaching through the list's padding to its edges.
+function MenuFooter({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...rest} className={cn('-mx-1.5 -mb-1.5 mt-1 bg-bg/40 p-1.5', className)} />;
 }
 
 function MenuLabel({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
@@ -231,6 +279,10 @@ function MenuDivider({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
 export const Menu = Object.assign(MenuRoot, {
   Item: MenuItem,
   Shortcut: MenuShortcut,
+  Meta: MenuMeta,
+  Description: MenuDescription,
+  Note: MenuNote,
+  Footer: MenuFooter,
   Label: MenuLabel,
   Divider: MenuDivider,
 });

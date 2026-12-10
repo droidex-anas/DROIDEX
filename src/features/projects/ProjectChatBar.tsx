@@ -346,7 +346,7 @@ function ProjectSwitcher({
           >
             <span className="min-w-0">
               <span className="block truncate">{entry.project.title}</span>
-              <span className="block truncate text-caption text-muted">{entry.pulse.summary}</span>
+              <Menu.Description className="truncate">{entry.pulse.summary}</Menu.Description>
             </span>
           </Menu.Item>
         ))}
@@ -399,7 +399,7 @@ function AddConversation({
             <ThreadMark row={row} />
             <span className="min-w-0">
               <span className="block truncate">{row.title}</span>
-              <span className="block truncate text-caption text-muted">{row.detail}</span>
+              <Menu.Description className="truncate">{row.detail}</Menu.Description>
             </span>
           </Menu.Item>
         ))}
