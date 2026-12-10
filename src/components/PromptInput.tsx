@@ -1025,7 +1025,9 @@ export default function PromptInput({
   const replaceTrigger = (replacement: string) => {
     if (!trigger) return;
     const before = input.slice(0, trigger.start);
-    const after = input.slice(trigger.end);
+    const rest = input.slice(trigger.end);
+    // A replacement that ends in a space takes the place of one already there.
+    const after = replacement.endsWith(' ') && rest.startsWith(' ') ? rest.slice(1) : rest;
     const next = before + replacement + after;
     pendingCaret.current = before.length + replacement.length;
     setInput(next);
@@ -1054,9 +1056,11 @@ export default function PromptInput({
   // A skill, plugin or app the next prompt carries, staged as a chip on the
   // draft. A harness command is words instead: it takes its arguments from what
   // follows, so it lands in the draft and the send button stays the only thing
-  // that starts a turn.
+  // that starts a turn. A skill picked after other words is words too: it stays
+  // where it was written, so the agent reads which part of the prompt it is for.
   const runCatalogRow = (row: SkillInfo) => {
-    if (row.kind === 'command') {
+    const afterWords = trigger !== null && input.slice(0, trigger.start).trim() !== '';
+    if (row.kind === 'command' || (row.kind === 'skill' && afterWords)) {
       replaceTrigger(`/${row.name} `);
       return;
     }
