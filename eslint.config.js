@@ -200,6 +200,8 @@ export default tseslint.config(
     files: [
       'packages/protocol/src/**/*.ts',
       'src/lib/bridgeWireValidation.ts',
+      'src/hooks/persistedUiPreferences.ts',
+      'src/components/chatFeed.ts',
       'src/features/providers/wireValidation.ts',
       'src/features/automations/wireValidation.ts',
       'src/features/projects/validation.ts',
