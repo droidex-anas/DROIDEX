@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes } from 'react';
 import {
   GitFork as ForkIcon,
   VoiceWave,
@@ -462,31 +462,47 @@ export function TranscriptNotice({ event }: { event: TranscriptEvent }) {
   );
 }
 
+/* ── Transcript markers — a word or control between two hairlines ── */
+function TranscriptDivider({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div {...rest} className={`flex items-center gap-3 py-1 ${className ?? ''}`}>
+      <div className="h-px flex-1 bg-divider/70" />
+      {children}
+      <div className="h-px flex-1 bg-divider/70" />
+    </div>
+  );
+}
+
 /* ── Compaction divider — persistent marker once compaction has completed ── */
 export function CompactionDivider({ compactType }: { compactType?: 'auto' | 'manual' }) {
   const manual = compactType === 'manual';
   const label = manual ? 'Session compacted' : 'Context automatically compacted';
   return (
-    <div className={`flex items-center gap-3 py-1 ${manual ? 'text-secondary' : 'text-muted'}`}>
-      <div className="h-px flex-1 bg-divider/70" />
+    <TranscriptDivider className={manual ? 'text-secondary' : 'text-muted'}>
       <span className="flex items-center gap-1.5 text-label whitespace-nowrap">
         <FoldVertical className="size-icon-sm" />
         {label}
       </span>
-      <div className="h-px flex-1 bg-divider/70" />
-    </div>
+    </TranscriptDivider>
   );
 }
 
 /* ── Fork divider — where a forked chat's inherited history ends ── */
 export function ForkedFromDivider({ onOpenSource }: { onOpenSource: () => void }) {
   return (
-    <div className="flex items-center gap-3 py-1 text-muted">
-      <div className="h-px flex-1 bg-divider/70" />
+    <TranscriptDivider className="text-muted">
       <Button variant="ghost" size="sm" icon={ForkIcon} onClick={onOpenSource}>
         Forked from chat
       </Button>
-      <div className="h-px flex-1 bg-divider/70" />
-    </div>
+    </TranscriptDivider>
+  );
+}
+
+/* ── New divider — where a chat opened with unread replies starts its new ones ── */
+export function NewRepliesDivider() {
+  return (
+    <TranscriptDivider role="separator" aria-label="New messages" className="text-muted">
+      <span className="text-caption">New</span>
+    </TranscriptDivider>
   );
 }

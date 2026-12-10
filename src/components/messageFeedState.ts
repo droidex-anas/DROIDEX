@@ -1,4 +1,5 @@
 import type { FeedItem } from './chatFeed';
+import { tailTimestamp } from './chatFeedTurns';
 import type { TranscriptEvent } from '@droidex/protocol';
 
 export interface FinalResponseKeyState {
@@ -132,6 +133,38 @@ export function lastInheritedItemIndex(items: readonly FeedItem[], forkedAt: num
     firstForkPrompt = index;
   }
   return firstForkPrompt - 1;
+}
+
+// Where a chat opened with unread replies starts its new ones: the first item
+// holding something newer than the reader last saw. -1 when nothing read sits
+// above it, or once the reader has written in the chat since opening it.
+export function firstUnreadItemIndex(
+  items: readonly FeedItem[],
+  mark: { lastSeenAt: number; openedAt: number },
+): number {
+  let first = -1;
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items.at(index);
+    if (!item) continue;
+    if (item.type === 'message' && item.event.author === 'user' && item.event.ts > mark.openedAt)
+      return -1;
+    const newest = newestTimestamp(item);
+    if (newest === undefined) continue;
+    if (newest <= mark.lastSeenAt) break;
+    first = index;
+  }
+  return first > 0 ? first : -1;
+}
+
+// A turn's fold is as new as its last step.
+function newestTimestamp(item: FeedItem): number | undefined {
+  if (item.type !== 'worked') return tailTimestamp(item);
+  for (let index = item.items.length - 1; index >= 0; index -= 1) {
+    const step = item.items.at(index);
+    const newest = step && newestTimestamp(step);
+    if (newest !== undefined) return newest;
+  }
+  return undefined;
 }
 
 function latestPrompt(items: readonly FeedItem[]): {

@@ -34,6 +34,7 @@ import { FeedRow } from './messageFeedRows';
 import { WorktreeCreatedCard } from './WorktreeCreatedCard';
 import {
   appendedFeedItemKeysFromProjection,
+  firstUnreadItemIndex,
   isCopyableFinalResponse,
   forkOffer,
   lastInheritedItemIndex,
@@ -54,7 +55,12 @@ import {
   trailingSubagentPoll,
 } from './chatFeedTurns';
 import { isSpecEcho } from './chat';
-import { Expand, ForkedFromDivider, WorkingIndicator } from './transcript/primitives';
+import {
+  Expand,
+  ForkedFromDivider,
+  NewRepliesDivider,
+  WorkingIndicator,
+} from './transcript/primitives';
 import { CardHeader } from './transcript/CardHeader';
 import type { AgentMonitorData } from './agents/AgentMonitorCard';
 
@@ -116,6 +122,7 @@ export function MessageFeed({
   onFork,
   forking = false,
   forkedFrom,
+  unreadMark,
   specContent,
   onOpenSpecWiki,
   createdWorktreePath,
@@ -155,6 +162,8 @@ export function MessageFeed({
   forking?: boolean;
   // Set on a forked chat: a divider marks where its inherited history ends.
   forkedFrom?: { forkedAt: number; onOpenSource: () => void };
+  // Set on a chat opened with unread replies: a divider marks where they start.
+  unreadMark?: { lastSeenAt: number; openedAt: number };
   specContent?: string;
   onOpenSpecWiki?: () => void;
   createdWorktreePath?: string;
@@ -270,6 +279,10 @@ export function MessageFeed({
     ? items.findIndex((item) => item.type === 'message' && item.event.author === 'user')
     : -1;
   const forkDividerAfter = forkedFrom ? lastInheritedItemIndex(items, forkedFrom.forkedAt) : -1;
+  const newRepliesFrom = useMemo(
+    () => (unreadMark ? firstUnreadItemIndex(items, unreadMark) : -1),
+    [items, unreadMark],
+  );
 
   const lastIdx = items.length - 1;
   // The chat's own latest reply: a changes row can follow it, and a native
@@ -381,6 +394,11 @@ export function MessageFeed({
             const fork = pending || !onFork ? undefined : forkOffer(item, finalResponseState);
             return (
               <>
+                {index === newRepliesFrom ? (
+                  <div className="mx-auto mb-4 min-w-0 max-w-2xl">
+                    <NewRepliesDivider />
+                  </div>
+                ) : null}
                 <FeedRow
                   item={item}
                   animateOnMount={shouldAnimateFeedRow(item, animateKeys, enteredKeys)}

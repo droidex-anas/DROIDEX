@@ -217,6 +217,13 @@ export interface CanvasChatRequest {
   appSessionId: string | null;
 }
 
+/** When the reader last saw a chat they opened with unread replies, and when they opened it. */
+export interface UnreadMark {
+  appSessionId: string;
+  lastSeenAt: number;
+  openedAt: number;
+}
+
 export interface AppState {
   // Connection
   connection: 'idle' | 'connecting' | 'connected' | 'error';
@@ -253,6 +260,9 @@ export interface AppState {
   // its updatedAt (latest model activity) is newer than this. Internal only:
   // surfaced as a bold row in the sidebar, never shown as a timestamp.
   sessionLastSeen: Record<string, number>;
+  // The chat opened with replies its reader had not seen. Its transcript marks
+  // where the new replies start until the reader leaves the chat or writes in it.
+  unreadMark: UnreadMark | null;
   // App-level pin/archive/delete organization per chat. Pure renderer metadata,
   // persisted in localStorage; the harness session data is never touched.
   chatMetadata: ChatMetadataMap;
@@ -725,6 +735,7 @@ export const initialState: AppState = {
   revealEarlierCwds: persistedUiState.revealEarlierCwds ?? [],
   activeAppSessionId: persistedUiState.activeAppSessionId ?? null,
   sessionLastSeen: loadSessionLastSeen(),
+  unreadMark: null,
   chatMetadata: loadChatMetadata(),
   transcripts: sessionSnapshot?.transcript
     ? { [sessionSnapshot.transcript.appSessionId]: sessionSnapshot.transcript.events }
