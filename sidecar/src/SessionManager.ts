@@ -20,6 +20,7 @@ import { type McpServerConfig } from '@factory/droid-sdk';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { isRecord } from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
   CanvasCommand,
@@ -319,6 +320,138 @@ const nextChildSessionId = () => `child-${randomUUID()}`;
 // the wire means the same as none, as it does everywhere else this is read.
 const mcpSettingsCwd = (cwd?: string): string => (cwd === undefined || cwd === '' ? tmpdir() : cwd);
 
+type UpstreamCommand =
+  | CanvasCommand
+  | LibraryCommand
+  | ProjectCommand
+  | AutomationBridgeCommand
+  | Extract<ClientCommand, { type: 'child.watchHistory' }>;
+
+const HARNESS_CLI_COMMANDS = {
+  'harness.cli.check': true,
+  'harness.cli.install': true,
+  'harness.cli.update': true,
+} as const;
+const DROID_PROXY_COMMANDS = {
+  'droidproxy.status': true,
+  'droidproxy.launch': true,
+  'droidproxy.login': true,
+  'droidproxy.login.cancel': true,
+  'droidproxy.account.setEnabled': true,
+  'droidproxy.install': true,
+  'droidproxy.install.cancel': true,
+  'droidproxy.factoryModels.apply': true,
+} as const;
+const MCP_COMMANDS = {
+  'mcp.list': true,
+  'mcp.add': true,
+  'mcp.remove': true,
+  'mcp.toggle': true,
+  'mcp.authenticate': true,
+} as const;
+const INTERACTION_COMMANDS = {
+  'approval.respond': true,
+  'question.respond': true,
+} as const;
+const VOICE_COMMANDS = {
+  'voice.start': true,
+  'voice.stop': true,
+  'voice.voices': true,
+} as const;
+const BROWSER_COMMANDS = {
+  'browser.open': true,
+  'browser.restore': true,
+  'browser.reload': true,
+  'browser.resizeViewport': true,
+  'browser.design.addReference': true,
+  'browser.design.removeReferences': true,
+  'browser.design.sendPrompt': true,
+  'browser.close': true,
+} as const;
+const SUBSYSTEM_COMMANDS = {
+  ...HARNESS_CLI_COMMANDS,
+  ...DROID_PROXY_COMMANDS,
+  ...MCP_COMMANDS,
+  ...INTERACTION_COMMANDS,
+  ...VOICE_COMMANDS,
+  ...BROWSER_COMMANDS,
+} as const;
+const SESSION_TURN_COMMANDS = {
+  'session.create': true,
+  'session.send': true,
+  'session.repairApp': true,
+  'session.sendNow': true,
+  'session.withdrawSteer': true,
+  'session.interrupt': true,
+  'session.resume': true,
+  'session.close': true,
+  'session.processes.stop': true,
+} as const;
+const SESSION_CONFIG_COMMANDS = {
+  'session.updateSettings': true,
+  'session.compact': true,
+  'session.fork': true,
+  'session.rename': true,
+  'session.exportMarkdown': true,
+  'settings.defaults': true,
+  'settings.agent.update': true,
+  'settings.compaction.update': true,
+} as const;
+const CHILD_COMMANDS = {
+  'child.open': true,
+  'child.send': true,
+  'child.interrupt': true,
+  'child.loadHistory': true,
+  'child.updateSettings': true,
+} as const;
+const WORKSPACE_HISTORY_COMMANDS = {
+  'sessions.worktreeRemoval.remove': true,
+  'sessions.worktreeRemoval.cancel': true,
+  'sessions.reanchorCwd': true,
+  'sessions.list': true,
+  'history.list': true,
+  'session.loadHistory': true,
+  'sessions.search': true,
+  'history.indexingIdle': true,
+  'app.backgroundWork': true,
+} as const;
+const RUNTIME_CATALOG_COMMANDS = {
+  connect: true,
+  'runtime.status': true,
+  'env.detect': true,
+  'cli.install': true,
+  'cli.update': true,
+  'catalog.models': true,
+  'provider.refresh': true,
+  'usage.refresh': true,
+  'catalog.skills': true,
+  'sidebar.result': true,
+} as const;
+
+type CommandsFor<K extends Readonly<Record<string, true>>> = Extract<
+  ClientCommand,
+  { type: keyof K }
+>;
+type HarnessCliCommand = CommandsFor<typeof HARNESS_CLI_COMMANDS>;
+type DroidProxyCommand = CommandsFor<typeof DROID_PROXY_COMMANDS>;
+type McpCommand = CommandsFor<typeof MCP_COMMANDS>;
+type InteractionCommand = CommandsFor<typeof INTERACTION_COMMANDS>;
+type VoiceCommand = CommandsFor<typeof VOICE_COMMANDS>;
+type BrowserCommand = CommandsFor<typeof BROWSER_COMMANDS>;
+type SubsystemCommand = CommandsFor<typeof SUBSYSTEM_COMMANDS>;
+type SessionTurnCommand = CommandsFor<typeof SESSION_TURN_COMMANDS>;
+type SessionConfigCommand = CommandsFor<typeof SESSION_CONFIG_COMMANDS>;
+type ChildSessionCommand = CommandsFor<typeof CHILD_COMMANDS>;
+type WorkspaceHistoryCommand = CommandsFor<typeof WORKSPACE_HISTORY_COMMANDS>;
+type RuntimeCatalogCommand = CommandsFor<typeof RUNTIME_CATALOG_COMMANDS>;
+
+function isCommandIn<T extends ClientCommand>(
+  cmd: ClientCommand,
+  keys: Readonly<Record<T['type'], true>>,
+): cmd is T {
+  return Object.hasOwn(keys, cmd.type);
+}
+
 export class SessionManager {
   private ready = false;
   private readonly droidModels: DroidModelCatalog;
@@ -347,78 +480,8 @@ export class SessionManager {
   private readonly removalIntentsBaseDir = droidexUserDataDir();
   private readonly worktreeCleanup = new TemporaryWorktreeCleanup({
     reserve: (cwd, cancel) => this.lifecycle.reserveWorktreeRemoval(cwd, cancel),
-    remove: async (root, cwd, commit, requireActive) => {
-      // Historical cwds are captured before deletion, so startup cleanup must
-      // not race the first session-file reconcile.
-      await this.sessionFiles.whenBootReconciled();
-      requireActive();
-      // Releasing only retirable warm runtimes preserves active work while
-      // still letting cleanup reclaim the resource the user asked to remove.
-      if (!(await this.releaseWorktreeRuntimes(cwd, requireActive)))
-        return { ok: false, reason: 'unsafe' };
-      const reanchor = this.registry.prepareCwdReanchor(cwd, root);
-      const op = randomUUID();
-      const removal = await removeTemporaryWorktree(
-        root,
-        cwd,
-        () => {
-          // Durable before admission commits: no crash after this point can
-          // lose the evidence that Git may still be deleting this checkout.
-          writeRemovalIntent(this.removalIntentsBaseDir, {
-            op,
-            target: cwd,
-            root,
-            startedAt: Date.now(),
-          });
-          commit();
-        },
-        async () => !(await this.processUsesWorktree(cwd)),
-      );
-      const targetGone = !existsSync(cwd);
-      // Git can delete the whole tree and still fail administrative cleanup;
-      // once the target is gone the deletion is confirmed whatever the exit
-      // status was, so the outcome normalizes around the evidence rather
-      // than reporting a successful deletion as a failure.
-      const settled = targetGone ? { ...removal, ok: true } : removal;
-      if (targetGone) {
-        // Another operation can delete the target before this one commits
-        // its admission, leaving the normalized success without the intent
-        // the reanchor-failure path relies on for recovery. Operation-keyed
-        // writes are idempotent, so a committed operation harmlessly rewrites
-        // identical evidence here.
-        writeRemovalIntent(this.removalIntentsBaseDir, {
-          op,
-          target: cwd,
-          root,
-          startedAt: Date.now(),
-        });
-      }
-      if (!settled.ok) {
-        // This generation reaped its own Git whatever the outcome, so this
-        // operation's intent never represents orphan risk anymore. The tree
-        // remains, so no history needs reanchoring either.
-        clearRemovalIntent(this.removalIntentsBaseDir, op);
-        return removal;
-      }
-      try {
-        await reanchor();
-        relocateClaudeTranscripts(this.registry.summariesWithin(root), cwd, root);
-      } catch {
-        // The op intent is deliberately retained: startup reconciliation
-        // finishes moving orphaned chats once the target is confirmed gone.
-        return { ...settled, reanchored: false };
-      }
-      // Retirement waits for durable reanchoring and transcript relocation so
-      // a crash cannot lose the chats' new home and the record to recover it.
-      clearRemovalIntent(this.removalIntentsBaseDir, op);
-      // A gone target resolves every intent and fence for it, whatever
-      // generation they came from; a remaining one keeps inherited fencing.
-      if (targetGone) {
-        clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
-        this.lifecycle.clearOrphanedRemovalTarget(cwd);
-      }
-      return { ...settled, reanchored: true };
-    },
+    remove: (root, cwd, commit, requireActive) =>
+      this.removeWorktree(root, cwd, commit, requireActive),
   });
   private readonly runtimeRetirement: SessionRuntimeRetirement;
   private readonly runtimeWarmUp: SessionRuntimeWarmUp;
@@ -586,24 +649,7 @@ export class SessionManager {
     options: SessionManagerOptions = {},
   ) {
     this.providerProbes = new ProviderProbes(
-      options.providerProbes ??
-        new Map<ProviderKind, ProviderProbe>([
-          [
-            this.claudeProvider.kind,
-            (signal, publish) => this.claudeProvider.probe(signal, publish),
-          ],
-          [this.codexProvider.kind, (signal, publish) => this.codexProvider.probe(signal, publish)],
-          [
-            this.devinProvider.kind,
-            (signal, publish, publishModels) =>
-              this.devinProvider.probe(signal, publish, publishModels),
-          ],
-          [
-            this.opencodeProvider.kind,
-            (signal, publish, publishModels) =>
-              this.opencodeProvider.probe(signal, publish, publishModels),
-          ],
-        ]),
+      options.providerProbes ?? this.defaultProviderProbes(),
       () => {
         void this.emitProviderStatus();
       },
@@ -613,25 +659,12 @@ export class SessionManager {
     this.launchFraming = options.launchFraming;
     this.projectForSession = options.projectForSession;
     this.library = options.library;
-    this.canvasTurns = options.canvasTurns ?? new CanvasTurns(new CanvasScopes(), () => null);
-    this.canvasWorkspace =
-      options.canvasWorkspace ??
-      (() => Promise.reject(new Error('Canvas storage is unavailable.')));
-    this.canvasCapture =
-      options.canvasCapture ??
-      (() =>
-        Promise.reject(
-          canvasError('capture_unavailable', 'No DROIDEX window can capture this design.'),
-        ));
-    this.kitPreviews = options.kitPreviews ?? {
-      check: () => Promise.reject(new Error('Design system builds are unavailable.')),
-    };
-    this.importProjectImage =
-      options.importProjectImage ??
-      (() =>
-        Promise.reject(
-          canvasError('storage_failed', 'Importing project images needs the DROIDEX desktop app.'),
-        ));
+    const canvasHost = resolveCanvasHost(options);
+    this.canvasTurns = canvasHost.canvasTurns;
+    this.canvasWorkspace = canvasHost.canvasWorkspace;
+    this.canvasCapture = canvasHost.canvasCapture;
+    this.kitPreviews = canvasHost.kitPreviews;
+    this.importProjectImage = canvasHost.importProjectImage;
     const limits = runtimeLimits(options.dependencies);
     let startWatcher: (
       options: SessionFileWatcherOptions,
@@ -1386,73 +1419,160 @@ export class SessionManager {
     }
   }
 
-  // eslint-disable-next-line complexity -- Routes command families while retaining session-owned dispatch.
+  private async removeWorktree(
+    root: string,
+    cwd: string,
+    commit: () => void,
+    requireActive: () => void,
+  ) {
+    // Historical cwds are captured before deletion, so startup cleanup must
+    // not race the first session-file reconcile.
+    await this.sessionFiles.whenBootReconciled();
+    requireActive();
+    // Releasing only retirable warm runtimes preserves active work while
+    // still letting cleanup reclaim the resource the user asked to remove.
+    if (!(await this.releaseWorktreeRuntimes(cwd, requireActive)))
+      return { ok: false, reason: 'unsafe' } as const;
+    const reanchor = this.registry.prepareCwdReanchor(cwd, root);
+    const op = randomUUID();
+    const recordIntent = () => {
+      writeRemovalIntent(this.removalIntentsBaseDir, {
+        op,
+        target: cwd,
+        root,
+        startedAt: Date.now(),
+      });
+    };
+    const removal = await removeTemporaryWorktree(
+      root,
+      cwd,
+      () => {
+        // Durable before admission commits: no crash after this point can
+        // lose the evidence that Git may still be deleting this checkout.
+        recordIntent();
+        commit();
+      },
+      async () => !(await this.processUsesWorktree(cwd)),
+    );
+    const targetGone = !existsSync(cwd);
+    // Git can delete the whole tree and still fail administrative cleanup;
+    // once the target is gone the deletion is confirmed whatever the exit
+    // status was, so the outcome normalizes around the evidence rather
+    // than reporting a successful deletion as a failure.
+    const settled = targetGone ? { ...removal, ok: true } : removal;
+    if (targetGone) {
+      // Another operation can delete the target before this one commits its
+      // admission; operation-keyed writes are idempotent so rewriting here
+      // guarantees recovery intent exists if reanchoring fails.
+      recordIntent();
+    }
+    if (!settled.ok) {
+      // This generation reaped its own Git whatever the outcome, so this
+      // operation's intent never represents orphan risk anymore.
+      clearRemovalIntent(this.removalIntentsBaseDir, op);
+      return removal;
+    }
+    try {
+      await reanchor();
+      relocateClaudeTranscripts(this.registry.summariesWithin(root), cwd, root);
+    } catch {
+      // The op intent is deliberately retained: startup reconciliation
+      // finishes moving orphaned chats once the target is confirmed gone.
+      return { ...settled, reanchored: false };
+    }
+    // Retirement waits for durable reanchoring and transcript relocation so
+    // a crash cannot lose the chats' new home and the record to recover it.
+    clearRemovalIntent(this.removalIntentsBaseDir, op);
+    // A gone target resolves every intent and fence for it, whatever
+    // generation they came from; a remaining one keeps inherited fencing.
+    if (targetGone) {
+      clearRemovalIntentsForTarget(this.removalIntentsBaseDir, cwd);
+      this.lifecycle.clearOrphanedRemovalTarget(cwd);
+    }
+    return { ...settled, reanchored: true };
+  }
+
   async handle(cmd: ClientCommand): Promise<void> {
     if (this.shutdownPromise) throw new Error('Session manager is shutting down.');
+    if (isCommandIn<SubsystemCommand>(cmd, SUBSYSTEM_COMMANDS)) {
+      await this.handleSubsystemCommand(cmd);
+      return;
+    }
+    if (isCommandIn<SessionTurnCommand>(cmd, SESSION_TURN_COMMANDS)) {
+      await this.handleSessionTurnCommand(cmd);
+      return;
+    }
+    if (isCommandIn<SessionConfigCommand>(cmd, SESSION_CONFIG_COMMANDS)) {
+      await this.handleSessionConfigCommand(cmd);
+      return;
+    }
+    if (isCommandIn<ChildSessionCommand>(cmd, CHILD_COMMANDS)) {
+      await this.handleChildCommand(cmd);
+      return;
+    }
+    if (isCommandIn<WorkspaceHistoryCommand>(cmd, WORKSPACE_HISTORY_COMMANDS)) {
+      await this.handleWorkspaceHistoryCommand(cmd);
+      return;
+    }
+    if (isCommandIn<RuntimeCatalogCommand>(cmd, RUNTIME_CATALOG_COMMANDS)) {
+      await this.handleRuntimeCatalogCommand(cmd);
+      return;
+    }
+    // These command families are dispatched upstream of the session manager.
+    cmd satisfies UpstreamCommand;
+    this.handleUnknownCommand(cmd);
+  }
+
+  private async handleSubsystemCommand(cmd: SubsystemCommand): Promise<void> {
+    if (isCommandIn<HarnessCliCommand>(cmd, HARNESS_CLI_COMMANDS)) {
+      await this.harnessClis.handle(cmd);
+      return;
+    }
+    if (isCommandIn<DroidProxyCommand>(cmd, DROID_PROXY_COMMANDS)) {
+      await this.droidProxy.handle(cmd);
+      return;
+    }
+    if (isCommandIn<McpCommand>(cmd, MCP_COMMANDS)) {
+      if (!this.ready) this.connect();
+      await this.mcpSettings.handle(cmd);
+      return;
+    }
+    if (isCommandIn<InteractionCommand>(cmd, INTERACTION_COMMANDS)) {
+      await this.interactions.handle(cmd);
+      return;
+    }
+    if (isCommandIn<VoiceCommand>(cmd, VOICE_COMMANDS)) {
+      await this.handleVoiceCommand(cmd);
+      return;
+    }
+    await this.handleBrowserCommand(cmd);
+  }
+
+  private async handleVoiceCommand(cmd: VoiceCommand): Promise<void> {
+    if (cmd.type === 'voice.stop') {
+      // Stopping clears the live flag before Codex acknowledges the request.
+      // Recheck retirement now so a missing acknowledgement cannot pin it.
+      const stoppingVoice = this.sessionVoice.handle(cmd);
+      this.runtimeRetirement.arm();
+      await stoppingVoice;
+      return;
+    }
+    await this.sessionVoice.handle(cmd);
+    if (cmd.type === 'voice.start') this.runtimeRetirement.arm();
+  }
+
+  private async handleBrowserCommand(cmd: BrowserCommand): Promise<void> {
+    if (cmd.type === 'browser.close') {
+      await this.sessionBrowser.close(cmd);
+      // Closing the last resource a session was holding can make it retirable.
+      this.runtimeRetirement.arm();
+      return;
+    }
+    await this.sessionBrowser.handle(cmd);
+  }
+
+  private async handleSessionTurnCommand(cmd: SessionTurnCommand): Promise<void> {
     switch (cmd.type) {
-      case 'connect':
-        this.connect(cmd.apiKey);
-        return;
-      case 'runtime.status':
-        this.emit({ type: 'runtime.updated', status: this.runtime.status() });
-        return;
-      case 'env.detect':
-        await this.emitEnvironment();
-        return;
-      case 'cli.install':
-        await this.runCliInstall(cmd.channel);
-        return;
-      case 'cli.update':
-        await this.runCliUpdate(cmd.channel);
-        return;
-      case 'harness.cli.check':
-      case 'harness.cli.install':
-      case 'harness.cli.update':
-        await this.harnessClis.handle(cmd);
-        return;
-      case 'droidproxy.status':
-      case 'droidproxy.launch':
-      case 'droidproxy.login':
-      case 'droidproxy.login.cancel':
-      case 'droidproxy.account.setEnabled':
-      case 'droidproxy.install':
-      case 'droidproxy.install.cancel':
-      case 'droidproxy.factoryModels.apply':
-        await this.droidProxy.handle(cmd);
-        return;
-      case 'catalog.models': {
-        if (!this.modelRefresh || this.droidModels.hasSessionCatalog()) {
-          this.emit({
-            type: 'catalog.updated',
-            catalog: 'models',
-            items: this.droidModels.known(),
-          });
-        }
-        await this.emitProviderStatus();
-        this.requestModelCatalogRefresh(cmd.passive === true);
-        return;
-      }
-      case 'provider.refresh':
-        await this.emitProviderStatus();
-        await this.providerProbes.refresh();
-        return;
-      case 'usage.refresh':
-        await this.accountUsage.refresh(cmd.provider, cmd);
-        return;
-      case 'catalog.skills':
-        await this.emitSkillCatalog(cmd.providerSessionId);
-        return;
-      case 'mcp.list':
-      case 'mcp.add':
-      case 'mcp.remove':
-      case 'mcp.toggle':
-      case 'mcp.authenticate':
-        if (!this.ready) this.connect();
-        await this.mcpSettings.handle(cmd);
-        return;
-      case 'settings.defaults':
-        this.emitFactoryDefaults();
-        return;
       case 'session.create':
         await this.lifecycle.create({
           ...cmd,
@@ -1474,41 +1594,59 @@ export class SessionManager {
       case 'session.sendNow':
         await this.lifecycle.sendNow(cmd.appSessionId, cmd.steerId);
         return;
-      case 'session.withdrawSteer': {
-        const prompt = await this.lifecycle.withdrawSteer(cmd.appSessionId, cmd.steerId);
-        this.emit({
-          type: 'session.steerWithdrawn',
-          appSessionId: cmd.appSessionId,
-          steerId: cmd.steerId,
-          requestId: cmd.requestId,
-          withdrawn: prompt !== undefined,
-          ...(prompt ? { text: prompt.text } : {}),
-          ...(prompt?.mentions ? { mentions: prompt.mentions } : {}),
-        });
-        return;
-      }
-      case 'approval.respond':
-      case 'question.respond':
-        await this.interactions.handle(cmd);
+      case 'session.withdrawSteer':
+        await this.handleWithdrawSteer(cmd);
         return;
       case 'session.interrupt':
         await this.lifecycle.interrupt(cmd.appSessionId);
         return;
-      case 'voice.start':
-        await this.sessionVoice.handle(cmd);
+      case 'session.resume':
+        await this.lifecycle.resume(cmd.appSessionId);
+        return;
+      case 'session.close':
+        this.childHistoryWatch.clearParent(cmd.appSessionId);
+        await this.lifecycle.close(cmd.appSessionId);
+        return;
+      case 'session.processes.stop':
+        await this.agentProcesses.stop(cmd.appSessionId, cmd.pid, cmd.managedId);
+        // Stopping the last process a session was holding can make it retirable.
         this.runtimeRetirement.arm();
         return;
-      case 'voice.stop': {
-        // Stopping clears the live flag before Codex acknowledges the request.
-        // Recheck retirement now so a missing acknowledgement cannot pin it.
-        const stoppingVoice = this.sessionVoice.handle(cmd);
-        this.runtimeRetirement.arm();
-        await stoppingVoice;
+    }
+  }
+
+  private async handleSessionConfigCommand(cmd: SessionConfigCommand): Promise<void> {
+    switch (cmd.type) {
+      case 'session.updateSettings':
+        await this.handleUpdateSessionSettings(cmd);
         return;
-      }
-      case 'voice.voices':
-        await this.sessionVoice.handle(cmd);
+      case 'session.compact':
+        await this.compactSession(cmd.appSessionId, cmd.customInstructions);
         return;
+      case 'session.fork':
+        await this.forks.fork(cmd);
+        return;
+      case 'session.rename':
+        await this.renameSession(cmd.appSessionId, cmd.title);
+        return;
+      case 'session.exportMarkdown':
+        await this.historyQueries.exportMarkdown(cmd);
+        return;
+      case 'settings.defaults':
+        this.emitFactoryDefaults();
+        return;
+      case 'settings.agent.update':
+        assertProviderUnchanged(cmd);
+        await this.modelSettings.updateAgent(cmd);
+        return;
+      case 'settings.compaction.update':
+        await this.compaction.updateLimits(cmd, this.compactionRetuneTargets());
+        return;
+    }
+  }
+
+  private async handleChildCommand(cmd: ChildSessionCommand): Promise<void> {
+    switch (cmd.type) {
       case 'child.open':
         await this.childSessions.open(cmd);
         return;
@@ -1528,99 +1666,19 @@ export class SessionManager {
       case 'child.updateSettings':
         await this.childSessions.updateSettings(cmd);
         return;
-      case 'session.updateSettings':
-        assertProviderUnchanged(cmd);
-        // Permission decisions cannot wait for a model change to finish the turn.
-        await Promise.all([
-          this.updatePrimaryModel(cmd),
-          cmd.autonomy !== undefined
-            ? this.setAutonomy(cmd.appSessionId, cmd.autonomy, cmd.requestId)
-            : undefined,
-        ]);
-        if (cmd.interactionMode !== undefined) {
-          await this.setInteractionMode(cmd.appSessionId, cmd.interactionMode);
-        }
+    }
+  }
+
+  private async handleWorkspaceHistoryCommand(cmd: WorkspaceHistoryCommand): Promise<void> {
+    switch (cmd.type) {
+      case 'sessions.worktreeRemoval.remove':
+        await this.handleWorktreeRemove(cmd);
         return;
-      case 'session.compact': {
-        await this.compactSession(cmd.appSessionId, cmd.customInstructions);
-        return;
-      }
-      case 'session.fork':
-        await this.forks.fork(cmd);
-        return;
-      case 'session.rename':
-        await this.renameSession(cmd.appSessionId, cmd.title);
-        return;
-      case 'session.exportMarkdown':
-        await this.historyQueries.exportMarkdown(cmd);
-        return;
-      case 'sessions.worktreeRemoval.remove': {
-        if (!isAbsolute(cmd.fromCwd) || !isAbsolute(cmd.repositoryRoot))
-          throw new Error('Worktree cleanup requires absolute checkout and repository paths.');
-        const result = await this.worktreeCleanup.remove(
-          cmd.requestId,
-          resolve(cmd.fromCwd),
-          resolve(cmd.repositoryRoot),
-          cmd.budgetMs,
-        );
-        this.emit({ type: 'sessions.worktreeRemoved', requestId: cmd.requestId, result });
-        return;
-      }
       case 'sessions.worktreeRemoval.cancel':
         this.worktreeCleanup.cancel(cmd.requestId);
         return;
       case 'sessions.reanchorCwd':
-        try {
-          const fromCwd = resolve(cmd.fromCwd);
-          let cancelled = false;
-          const reservation = this.lifecycle.reserveWorktreeRemoval(fromCwd, () => {
-            cancelled = true;
-            reservation?.release();
-          });
-          if (!reservation) throw new Error('A session is opening in this worktree. Try again.');
-          const requireActive = () => {
-            if (cancelled || this.shutdownPromise)
-              throw new Error('A session opened during cleanup. Try again.');
-          };
-          let sessions: SessionSummary[];
-          try {
-            if (!(await this.releaseWorktreeRuntimes(fromCwd, requireActive)))
-              throw new Error('A live session is still using this worktree.');
-            requireActive();
-            sessions = await this.registry.prepareCwdReanchor(
-              cmd.fromCwd,
-              cmd.toCwd,
-            )(requireActive);
-          } finally {
-            reservation.release();
-          }
-          this.emit({
-            type: 'sessions.cwdReanchored',
-            requestId: cmd.requestId,
-            ok: true,
-            count: sessions.length,
-          });
-        } catch (error) {
-          this.emit({
-            type: 'sessions.cwdReanchored',
-            requestId: cmd.requestId,
-            ok: false,
-            count: 0,
-            message: errMsg(error),
-          });
-        }
-        return;
-      case 'session.resume':
-        await this.lifecycle.resume(cmd.appSessionId);
-        return;
-      case 'session.close':
-        this.childHistoryWatch.clearParent(cmd.appSessionId);
-        await this.lifecycle.close(cmd.appSessionId);
-        return;
-      case 'session.processes.stop':
-        await this.agentProcesses.stop(cmd.appSessionId, cmd.pid, cmd.managedId);
-        // Stopping the last process a session was holding can make it retirable.
-        this.runtimeRetirement.arm();
+        await this.handleReanchorCwd(cmd);
         return;
       case 'sessions.list':
         await this.sessionFiles.list(cmd);
@@ -1639,59 +1697,164 @@ export class SessionManager {
       case 'history.indexingIdle':
         await this.history.setIndexingIdle(cmd.isIdle);
         return;
-      case 'app.backgroundWork': {
-        const previouslyFocused = this.context.focusedSession();
-        const previouslyOnScreen = this.context.onScreenSessions();
-        const previouslyInteractive = this.context.backgroundTier() === 'interactive';
-        this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
-        this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
-        if (cmd.tier !== 'interactive') {
-          this.runtimeWarmUp.selected(null);
-        } else if (cmd.focusedAppSessionId !== previouslyFocused || !previouslyInteractive) {
-          this.runtimeWarmUp.selected(cmd.focusedAppSessionId);
-        }
-        return;
-      }
-      case 'settings.agent.update':
-        assertProviderUnchanged(cmd);
-        await this.modelSettings.updateAgent(cmd);
-        return;
-      case 'settings.compaction.update':
-        await this.compaction.updateLimits(cmd, this.compactionRetuneTargets());
-        return;
-      case 'browser.open':
-      case 'browser.restore':
-      case 'browser.reload':
-      case 'browser.resizeViewport':
-      case 'browser.design.addReference':
-      case 'browser.design.removeReferences':
-      case 'browser.design.sendPrompt':
-        await this.sessionBrowser.handle(cmd);
-        return;
-      case 'browser.close':
-        await this.sessionBrowser.close(cmd);
-        // Closing the last resource a session was holding can make it retirable.
-        this.runtimeRetirement.arm();
-        return;
-      case 'sidebar.result':
-        this.sidebarRequests.answer(cmd.result);
-        return;
-      default:
-        // These command families are dispatched upstream of the session manager.
-        cmd satisfies
-          | CanvasCommand
-          | LibraryCommand
-          | ProjectCommand
-          | AutomationBridgeCommand
-          | Extract<ClientCommand, { type: 'child.watchHistory' }>;
-        this.handleUnknownCommand(cmd);
+      case 'app.backgroundWork':
+        this.handleBackgroundWork(cmd);
         return;
     }
   }
 
-  private handleUnknownCommand(cmd: ClientCommand): void {
+  private async handleRuntimeCatalogCommand(cmd: RuntimeCatalogCommand): Promise<void> {
+    switch (cmd.type) {
+      case 'connect':
+        this.connect(cmd.apiKey);
+        return;
+      case 'runtime.status':
+        this.emit({ type: 'runtime.updated', status: this.runtime.status() });
+        return;
+      case 'env.detect':
+        await this.emitEnvironment();
+        return;
+      case 'cli.install':
+        await this.runCliInstall(cmd.channel);
+        return;
+      case 'cli.update':
+        await this.runCliUpdate(cmd.channel);
+        return;
+      case 'catalog.models':
+        await this.handleCatalogModels(cmd.passive === true);
+        return;
+      case 'provider.refresh':
+        await this.emitProviderStatus();
+        await this.providerProbes.refresh();
+        return;
+      case 'usage.refresh':
+        await this.accountUsage.refresh(cmd.provider, cmd);
+        return;
+      case 'catalog.skills':
+        await this.emitSkillCatalog(cmd.providerSessionId);
+        return;
+      case 'sidebar.result':
+        this.sidebarRequests.answer(cmd.result);
+        return;
+    }
+  }
+
+  private async handleCatalogModels(passive: boolean): Promise<void> {
+    if (!this.modelRefresh || this.droidModels.hasSessionCatalog()) {
+      this.emit({
+        type: 'catalog.updated',
+        catalog: 'models',
+        items: this.droidModels.known(),
+      });
+    }
+    await this.emitProviderStatus();
+    this.requestModelCatalogRefresh(passive);
+  }
+
+  private async handleWithdrawSteer(
+    cmd: Extract<SessionTurnCommand, { type: 'session.withdrawSteer' }>,
+  ): Promise<void> {
+    const prompt = await this.lifecycle.withdrawSteer(cmd.appSessionId, cmd.steerId);
+    this.emit({
+      type: 'session.steerWithdrawn',
+      appSessionId: cmd.appSessionId,
+      steerId: cmd.steerId,
+      requestId: cmd.requestId,
+      withdrawn: prompt !== undefined,
+      ...(prompt ? { text: prompt.text } : {}),
+      ...(prompt?.mentions ? { mentions: prompt.mentions } : {}),
+    });
+  }
+
+  private async handleUpdateSessionSettings(
+    cmd: Extract<SessionConfigCommand, { type: 'session.updateSettings' }>,
+  ): Promise<void> {
+    assertProviderUnchanged(cmd);
+    // Permission decisions cannot wait for a model change to finish the turn.
+    await Promise.all([
+      this.updatePrimaryModel(cmd),
+      cmd.autonomy !== undefined
+        ? this.setAutonomy(cmd.appSessionId, cmd.autonomy, cmd.requestId)
+        : undefined,
+    ]);
+    if (cmd.interactionMode !== undefined) {
+      await this.setInteractionMode(cmd.appSessionId, cmd.interactionMode);
+    }
+  }
+
+  private async handleWorktreeRemove(
+    cmd: Extract<WorkspaceHistoryCommand, { type: 'sessions.worktreeRemoval.remove' }>,
+  ): Promise<void> {
+    if (!isAbsolute(cmd.fromCwd) || !isAbsolute(cmd.repositoryRoot))
+      throw new Error('Worktree cleanup requires absolute checkout and repository paths.');
+    const result = await this.worktreeCleanup.remove(
+      cmd.requestId,
+      resolve(cmd.fromCwd),
+      resolve(cmd.repositoryRoot),
+      cmd.budgetMs,
+    );
+    this.emit({ type: 'sessions.worktreeRemoved', requestId: cmd.requestId, result });
+  }
+
+  private async handleReanchorCwd(
+    cmd: Extract<WorkspaceHistoryCommand, { type: 'sessions.reanchorCwd' }>,
+  ): Promise<void> {
+    try {
+      const fromCwd = resolve(cmd.fromCwd);
+      let cancelled = false;
+      const reservation = this.lifecycle.reserveWorktreeRemoval(fromCwd, () => {
+        cancelled = true;
+        reservation?.release();
+      });
+      if (!reservation) throw new Error('A session is opening in this worktree. Try again.');
+      const requireActive = () => {
+        if (cancelled || this.shutdownPromise)
+          throw new Error('A session opened during cleanup. Try again.');
+      };
+      let sessions: SessionSummary[];
+      try {
+        if (!(await this.releaseWorktreeRuntimes(fromCwd, requireActive)))
+          throw new Error('A live session is still using this worktree.');
+        requireActive();
+        sessions = await this.registry.prepareCwdReanchor(cmd.fromCwd, cmd.toCwd)(requireActive);
+      } finally {
+        reservation.release();
+      }
+      this.emit({
+        type: 'sessions.cwdReanchored',
+        requestId: cmd.requestId,
+        ok: true,
+        count: sessions.length,
+      });
+    } catch (error) {
+      this.emit({
+        type: 'sessions.cwdReanchored',
+        requestId: cmd.requestId,
+        ok: false,
+        count: 0,
+        message: errMsg(error),
+      });
+    }
+  }
+
+  private handleBackgroundWork(
+    cmd: Extract<WorkspaceHistoryCommand, { type: 'app.backgroundWork' }>,
+  ): void {
+    const previouslyFocused = this.context.focusedSession();
+    const previouslyOnScreen = this.context.onScreenSessions();
+    const previouslyInteractive = this.context.backgroundTier() === 'interactive';
+    this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
+    this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
+    if (cmd.tier !== 'interactive') {
+      this.runtimeWarmUp.selected(null);
+    } else if (cmd.focusedAppSessionId !== previouslyFocused || !previouslyInteractive) {
+      this.runtimeWarmUp.selected(cmd.focusedAppSessionId);
+    }
+  }
+
+  private handleUnknownCommand(cmd: unknown): void {
     // The bridge does not reject unknown command types, so reply explicitly to newer renderers.
-    const unknown = cmd as { type?: unknown; requestId?: unknown };
+    const unknown = isRecord(cmd) ? cmd : {};
     const commandType = typeof unknown.type === 'string' ? unknown.type : 'unknown';
     // Echo the command's requestId so a waiter rejects only for its own
     // unsupported command, not a foreign one failing concurrently.
@@ -2013,16 +2176,22 @@ export class SessionManager {
     this.emit({ type: 'env.report', report });
   }
 
-  private async runCliInstall(channel: InstallChannel): Promise<void> {
-    const cmd = buildInstallCommand(channel);
+  private async runCliAction(
+    phase: 'install' | 'update',
+    cmd: ReturnType<typeof buildInstallCommand>,
+  ): Promise<void> {
     const exitCode = await runStreaming(cmd, ({ stream, line }) => {
-      this.emit({ type: 'cli.install.progress', phase: 'install', stream, line });
+      this.emit({ type: 'cli.install.progress', phase, stream, line });
     });
-    this.emit({ type: 'cli.install.done', phase: 'install', ok: exitCode === 0, exitCode });
+    this.emit({ type: 'cli.install.done', phase, ok: exitCode === 0, exitCode });
     this.emit({ type: 'runtime.updated', status: this.runtime.status() });
     // The resolved droid path may have changed, and Droid's readiness follows it.
     await this.emitProviderStatus();
     await this.emitEnvironment();
+  }
+
+  private async runCliInstall(channel: InstallChannel): Promise<void> {
+    await this.runCliAction('install', buildInstallCommand(channel));
   }
 
   private async runCliUpdate(channel?: InstallChannel): Promise<void> {
@@ -2032,15 +2201,7 @@ export class SessionManager {
     // GUI-launched apps don't populate (packaged builds), so spawning it
     // fails outright. env.cli.path is the absolute executable detection just
     // verified — use it as the update command's target.
-    const cmd = buildUpdateCommand(channel, env.cli.path, env.cli.present);
-    const exitCode = await runStreaming(cmd, ({ stream, line }) => {
-      this.emit({ type: 'cli.install.progress', phase: 'update', stream, line });
-    });
-    this.emit({ type: 'cli.install.done', phase: 'update', ok: exitCode === 0, exitCode });
-    this.emit({ type: 'runtime.updated', status: this.runtime.status() });
-    // The resolved droid path may have changed, and Droid's readiness follows it.
-    await this.emitProviderStatus();
-    await this.emitEnvironment();
+    await this.runCliAction('update', buildUpdateCommand(channel, env.cli.path, env.cli.present));
   }
 
   private async getFactoryDefaults(): Promise<FactoryDefaultSettings> {
@@ -2058,46 +2219,6 @@ export class SessionManager {
     this.emit({ type: 'settings.defaults', defaults: startupFactoryDefaults(defaults, models) });
   }
 
-  // Tests and the perf harness inject their own resources; the production
-  // fallbacks build the real servers from the factories startLocalMcpServers
-  // has already imported.
-  private browserMcpResource(
-    createServer: (
-      manager: BrowserSessionManager,
-      appSessionId: () => string,
-    ) => StartableLocalMcpResource,
-    appSessionId: () => string,
-  ): StartableLocalMcpResource {
-    if (this.createLocalMcpResource) return this.createLocalMcpResource(appSessionId);
-    if (!this.browserSessionManager)
-      throw new Error('Browser MCP tools need the desktop browser manager.');
-    return createServer(this.browserSessionManager, appSessionId);
-  }
-
-  private automationMcpResource(
-    createServer: (appSessionId: () => string) => StartableLocalMcpResource,
-    appSessionId: () => string,
-  ): StartableLocalMcpResource {
-    return (this.createAutomationMcpResource ?? createServer)(appSessionId);
-  }
-
-  private sessionsMcpResource(
-    createServer: (
-      appSessionId: () => string,
-      sidebarSessions: SidebarSessions,
-      factoryApiKey: () => string | undefined,
-      secrets: SecretToolsHost,
-    ) => StartableLocalMcpResource,
-    appSessionId: () => string,
-  ): StartableLocalMcpResource {
-    if (this.createSessionsMcpResource) return this.createSessionsMcpResource(appSessionId);
-    return createServer(
-      appSessionId,
-      this.sidebarSessions,
-      () => this.runtime.factoryApiKey(),
-      this.secretTools,
-    );
-  }
 
   private async startLocalMcpServers(
     ref: { id: string; clientRef?: string; purpose?: SessionPurpose },
@@ -2119,16 +2240,17 @@ export class SessionManager {
       import('./browser/browserMcpServer.js'),
       import('./library/libraryMcpServer.js'),
     ]);
+    const appSessionId = () => ref.id;
     const libraryServer = this.library
       ? createLibraryMcpServer(
           this.library,
-          () => ref.id,
-          (appSessionId) => {
-            const summary = this.sessionSummary(appSessionId);
-            const proj = this.projectForSession?.(appSessionId);
+          appSessionId,
+          (sessionId) => {
+            const summary = this.sessionSummary(sessionId);
+            const proj = this.projectForSession?.(sessionId);
             return summary
               ? {
-                  cwd: this.projectFolder(appSessionId) ?? undefined,
+                  cwd: this.projectFolder(sessionId) ?? undefined,
                   title: summary.title,
                   provider: summary.provider,
                   modelId: summary.modelId,
@@ -2153,37 +2275,56 @@ export class SessionManager {
       this.canvasTurns,
       this.canvasCapture,
       this.kitPreviews,
-      () => ref.id,
-      (appSessionId) => this.projectFolder(appSessionId),
+      appSessionId,
+      (id) => this.projectFolder(id),
       this.importProjectImage,
       canvasMcpInstructions(kind, ref.purpose),
     );
+    const makeSessionsServer = () =>
+      createSessionsMcpServer(
+        appSessionId,
+        this.sidebarSessions,
+        () => this.runtime.factoryApiKey(),
+        this.secretTools,
+      );
     if (kind === 'codex') {
       const inAppServers = [
-        ...(managesChats
-          ? [
-              createSessionsMcpServer(
-                () => ref.id,
-                this.sidebarSessions,
-                () => this.runtime.factoryApiKey(),
-                this.secretTools,
-              ),
-            ]
-          : []),
-        ...(attended ? [createAutomationMcpServer(() => ref.id)] : []),
+        ...(managesChats ? [makeSessionsServer()] : []),
+        ...(attended ? [createAutomationMcpServer(appSessionId)] : []),
         ...(libraryServer ? [libraryServer] : []),
         canvas,
       ];
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
       return { servers: [], configs: [], inAppServers };
     }
-    const servers = [
-      this.browserMcpResource(createBrowserMcpServer, () => ref.id),
+    const browserServer = (() => {
+      if (this.createLocalMcpResource) return this.createLocalMcpResource(appSessionId);
+      if (!this.browserSessionManager)
+        throw new Error('Browser MCP tools need the desktop browser manager.');
+      return createBrowserMcpServer(this.browserSessionManager, appSessionId);
+    })();
+    const servers: StartableLocalMcpResource[] = [
+      browserServer,
       canvas,
       ...(libraryServer ? [libraryServer] : []),
     ];
-    if (attended) servers.push(this.automationMcpResource(createAutomationMcpServer, () => ref.id));
-    if (managesChats) servers.push(this.sessionsMcpResource(createSessionsMcpServer, () => ref.id));
+    if (attended) {
+      servers.push((this.createAutomationMcpResource ?? createAutomationMcpServer)(appSessionId));
+    }
+    if (managesChats) {
+      servers.push(
+        this.createSessionsMcpResource
+          ? this.createSessionsMcpResource(appSessionId)
+          : makeSessionsServer(),
+      );
+    }
+    return this.launchStdioMcpServers(servers, cwd);
+  }
+
+  private async launchStdioMcpServers(
+    servers: StartableLocalMcpResource[],
+    cwd?: string,
+  ): Promise<StartedLocalMcpResources> {
     // A folderless session has no project scope: user-level config only, the
     // same rule the MCP settings flows follow.
     const workspace = cwd?.trim();
@@ -2201,12 +2342,10 @@ export class SessionManager {
             normalizeMcpServerName(candidate.name) === normalizeMcpServerName(config.name),
         );
         if (collision) {
-          if (!configured.includes(collision))
-            throw new Error(
-              `DROIDEX in-app MCP servers "${collision.name}" and "${config.name}" share a reserved name.`,
-            );
           throw new Error(
-            `Droid MCP server "${collision.name}" collides with "${config.name}", which is reserved by DROIDEX. Rename it in your Droid MCP configuration and start the session again.`,
+            configured.includes(collision)
+              ? `Droid MCP server "${collision.name}" collides with "${config.name}", which is reserved by DROIDEX. Rename it in your Droid MCP configuration and start the session again.`
+              : `DROIDEX in-app MCP servers "${collision.name}" and "${config.name}" share a reserved name.`,
           );
         }
         configs.push(config);
@@ -2586,6 +2725,27 @@ export class SessionManager {
     this.childSessions.settleAutomatic(settlement);
   }
 
+  private canonicalSessionId(
+    requestedAppSessionId: string,
+    liveSession: LiveSession | undefined,
+  ): string {
+    return (
+      liveSession?.summary.appSessionId ??
+      this.registry.getCanonicalSummary(requestedAppSessionId)?.appSessionId ??
+      requestedAppSessionId
+    );
+  }
+
+  private compactionBlockReason(liveSession: LiveSession | undefined): string | undefined {
+    if (liveSession?.createAdmission && !liveSession.createAdmission.canChangeProvider()) {
+      return 'This chat is still opening. Wait for it to finish before compacting.';
+    }
+    if (liveSession?.turn.streaming || liveSession?.compacting || liveSession?.autoCompacting) {
+      return 'Cannot compact while a turn is active. Try again when the model is idle.';
+    }
+    return undefined;
+  }
+
   private async compactSession(
     requestedAppSessionId: string,
     customInstructions?: string,
@@ -2596,30 +2756,11 @@ export class SessionManager {
     }
     if (!isAdmitted(requestedAppSessionId)) return;
     const previousLiveSession = this.registry.getLive(requestedAppSessionId);
-    const appSessionId =
-      previousLiveSession?.summary.appSessionId ??
-      this.registry.getCanonicalSummary(requestedAppSessionId)?.appSessionId ??
-      requestedAppSessionId;
+    const appSessionId = this.canonicalSessionId(requestedAppSessionId, previousLiveSession);
     if (!isAdmitted(appSessionId)) return;
-    if (
-      previousLiveSession?.createAdmission &&
-      !previousLiveSession.createAdmission.canChangeProvider()
-    ) {
-      this.timeline.appendProgress(
-        appSessionId,
-        'This chat is still opening. Wait for it to finish before compacting.',
-      );
-      return;
-    }
-    if (
-      previousLiveSession?.turn.streaming ||
-      previousLiveSession?.compacting ||
-      previousLiveSession?.autoCompacting
-    ) {
-      this.timeline.appendProgress(
-        appSessionId,
-        'Cannot compact while a turn is active. Try again when the model is idle.',
-      );
+    const blocked = this.compactionBlockReason(previousLiveSession);
+    if (blocked) {
+      this.timeline.appendProgress(appSessionId, blocked);
       return;
     }
     let readyToSettle = false;
@@ -2629,23 +2770,7 @@ export class SessionManager {
       );
       if (!isAdmitted(appSessionId)) return;
       if (result.kind === 'close-and-resume') {
-        const closeFailure = await this.closeForPermanentCompactionRecovery(result.appSessionId);
-        this.context.preserveUsage(result.appSessionId, result.carryover);
-        readyToSettle = true;
-        if (closeFailure) {
-          this.emitError({
-            appSessionId: result.appSessionId,
-            providerSessionId: previousLiveSession?.session.providerSessionId,
-            message: `Could not fully close the compacted session: ${errMsg(closeFailure.error)}`,
-            recoverable: true,
-          });
-        }
-        this.emitError({
-          appSessionId: result.appSessionId,
-          providerSessionId: result.providerSessionId,
-          message: `Compaction moved this conversation to a new session but reloading it failed: ${result.reloadError}. It will reload on your next message.`,
-          recoverable: true,
-        });
+        await this.recoverFailedCompactionReload(result, previousLiveSession);
       }
       readyToSettle = true;
     } finally {
@@ -2655,6 +2780,31 @@ export class SessionManager {
         this.onSessionAvailable?.(appSessionId);
       }
     }
+  }
+
+  private async recoverFailedCompactionReload(
+    result: Extract<
+      Awaited<ReturnType<SessionCompaction['compact']>>,
+      { kind: 'close-and-resume' }
+    >,
+    previousLiveSession: LiveSession | undefined,
+  ): Promise<void> {
+    const closeFailure = await this.closeForPermanentCompactionRecovery(result.appSessionId);
+    this.context.preserveUsage(result.appSessionId, result.carryover);
+    if (closeFailure) {
+      this.emitError({
+        appSessionId: result.appSessionId,
+        providerSessionId: previousLiveSession?.session.providerSessionId,
+        message: `Could not fully close the compacted session: ${errMsg(closeFailure.error)}`,
+        recoverable: true,
+      });
+    }
+    this.emitError({
+      appSessionId: result.appSessionId,
+      providerSessionId: result.providerSessionId,
+      message: `Compaction moved this conversation to a new session but reloading it failed: ${result.reloadError}. It will reload on your next message.`,
+      recoverable: true,
+    });
   }
 
   private async closeForPermanentCompactionRecovery(
@@ -2716,34 +2866,29 @@ export class SessionManager {
     autonomy: Autonomy,
     requestId: string = randomUUID(),
   ): Promise<boolean> {
-    const liveSession = this.registry.getLive(appSessionId);
-    if (!liveSession) {
+    const emitFailure = (message: string) => {
       this.emitError({
         code: 'session.autonomy_update_failed',
         requestId,
         appSessionId,
-        message: 'Autonomy can only be changed on a live session.',
+        message,
         recoverable: true,
       });
+    };
+    const liveSession = this.registry.getLive(appSessionId);
+    if (!liveSession) {
+      emitFailure('Autonomy can only be changed on a live session.');
       return false;
     }
     const nextAutonomy = normalizeAutonomy(autonomy);
     if (!nextAutonomy) {
-      this.emitError({
-        code: 'session.autonomy_update_failed',
-        requestId,
-        appSessionId,
-        message: `Unsupported autonomy level: ${autonomy}`,
-        recoverable: true,
-      });
+      emitFailure(`Unsupported autonomy level: ${autonomy}`);
       return false;
     }
     const session = liveSession.session;
     const isCurrent = () =>
-      !this.shutdownPromise &&
-      this.registry.getLive(appSessionId) === liveSession &&
+      this.isCurrentPrimarySession(liveSession) &&
       liveSession.session === session &&
-      !hasSessionCloseStarted(liveSession) &&
       !session.isClosed;
     const publishAutonomy = () => {
       if (liveSession.summary.autonomy === session.autonomy) return;
@@ -2768,13 +2913,7 @@ export class SessionManager {
       try {
         if (isCurrent()) publishAutonomy();
       } finally {
-        this.emitError({
-          code: 'session.autonomy_update_failed',
-          requestId,
-          appSessionId,
-          message: `Could not change autonomy: ${errMsg(err)}`,
-          recoverable: true,
-        });
+        emitFailure(`Could not change autonomy: ${errMsg(err)}`);
       }
       return false;
     }
@@ -2865,6 +3004,23 @@ export class SessionManager {
 
   // Every provider this build knows is routed here, so a new kind fails the
   // build rather than a session.
+  private defaultProviderProbes(): Map<ProviderKind, ProviderProbe> {
+    return new Map<ProviderKind, ProviderProbe>([
+      [this.claudeProvider.kind, (signal, publish) => this.claudeProvider.probe(signal, publish)],
+      [this.codexProvider.kind, (signal, publish) => this.codexProvider.probe(signal, publish)],
+      [
+        this.devinProvider.kind,
+        (signal, publish, publishModels) =>
+          this.devinProvider.probe(signal, publish, publishModels),
+      ],
+      [
+        this.opencodeProvider.kind,
+        (signal, publish, publishModels) =>
+          this.opencodeProvider.probe(signal, publish, publishModels),
+      ],
+    ]);
+  }
+
   private providerFor(kind: ProviderKind): Provider {
     switch (kind) {
       case 'droid':
@@ -3072,6 +3228,30 @@ export class SessionManager {
   }
 }
 
+function resolveCanvasHost(options: SessionManagerOptions) {
+  return {
+    canvasTurns: options.canvasTurns ?? new CanvasTurns(new CanvasScopes(), () => null),
+    canvasWorkspace:
+      options.canvasWorkspace ??
+      (() => Promise.reject(new Error('Canvas storage is unavailable.'))),
+    canvasCapture:
+      options.canvasCapture ??
+      (() =>
+        Promise.reject(
+          canvasError('capture_unavailable', 'No DROIDEX window can capture this design.'),
+        )),
+    kitPreviews: options.kitPreviews ?? {
+      check: () => Promise.reject(new Error('Design system builds are unavailable.')),
+    },
+    importProjectImage:
+      options.importProjectImage ??
+      (() =>
+        Promise.reject(
+          canvasError('storage_failed', 'Importing project images needs the DROIDEX desktop app.'),
+        )),
+  };
+}
+
 function requireUniqueMcpNames(names: readonly string[]): void {
   const seen = new Set<string>();
   for (const name of names) {
@@ -3094,10 +3274,8 @@ function childSessionSettingsFromInit(init: SessionInitResult): ChildSettings {
 }
 
 function arrayItems(result: unknown, key: string): unknown[] {
-  const record = result && typeof result === 'object' ? (result as Record<string, unknown>) : {};
-  const value = record[key];
-  if (Array.isArray(value)) return value;
-  return [result];
+  const value = isRecord(result) ? result[key] : undefined;
+  return Array.isArray(value) ? value : [result];
 }
 
 /**
