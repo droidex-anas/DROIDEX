@@ -114,13 +114,33 @@ async function verifyExistingFont(target: string, fontId: string): Promise<Verif
     const info = await existing.stat();
     if (!info.isFile() || info.size < 1 || info.size > MAX_FONT_BYTES)
       throw new Error('The saved Canvas font is damaged.');
+    // Read at most info.size + 1 bytes (bounded by MAX_FONT_BYTES + 1) so a
+    // concurrent writer growing the file cannot trigger an unbounded read.
+    const buffer = Buffer.allocUnsafe(info.size + 1);
+    let total = 0;
+    while (total < buffer.length) {
+      const { bytesRead } = await existing.read(buffer, total, buffer.length - total, total);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+    }
+    if (total !== info.size) throw new Error('The saved Canvas font is damaged.');
+    if (createHash('sha256').update(buffer.subarray(0, total)).digest('hex') !== fontId)
+      throw new Error('The saved Canvas font is damaged.');
+    const finalInfo = await existing.stat();
     if (
-      createHash('sha256')
-        .update(await existing.readFile())
-        .digest('hex') !== fontId
+      !finalInfo.isFile() ||
+      finalInfo.size !== total ||
+      finalInfo.mtimeMs !== info.mtimeMs ||
+      finalInfo.ctimeMs !== info.ctimeMs ||
+      finalInfo.ino !== info.ino
     )
       throw new Error('The saved Canvas font is damaged.');
-    return { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, ino: info.ino };
+    return {
+      size: finalInfo.size,
+      mtimeMs: finalInfo.mtimeMs,
+      ctimeMs: finalInfo.ctimeMs,
+      ino: finalInfo.ino,
+    };
   } finally {
     await existing.close();
   }

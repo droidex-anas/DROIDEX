@@ -121,7 +121,10 @@ class SnapGuideLayer {
       const measured = { width: nodes.pill.offsetWidth, height: nodes.pill.offsetHeight };
       nodes.size = measured;
       if (nodes.label !== null) {
-        if (this.pillSizes.size >= MAX_CACHED_PILL_SIZES) this.pillSizes.clear();
+        if (this.pillSizes.size >= MAX_CACHED_PILL_SIZES) {
+          const oldest = this.pillSizes.keys().next().value;
+          if (oldest !== undefined) this.pillSizes.delete(oldest);
+        }
         this.pillSizes.set(nodes.label, measured);
       }
     }
