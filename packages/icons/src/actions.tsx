@@ -182,7 +182,7 @@ export const Play = createIcon(
   <path d="M7 6.5v11c0 1.65 1.1 2.3 2.5 1.45l8.85-5.5c1.35-.85 1.35-2.05 0-2.9L9.5 5.05C8.1 4.2 7 4.85 7 6.5Z" />,
 );
 
-export const Square = createIcon('square', <rect x="6" y="6" width="12" height="12" rx="3.5" />);
+export const Square = createIcon('square', <rect x="3.5" y="3.5" width="17" height="17" rx="3" />);
 
 export const Link = createIcon(
   'link',

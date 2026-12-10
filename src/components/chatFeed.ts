@@ -87,12 +87,6 @@ export interface FeedChange {
   pending?: boolean;
 }
 
-// A step in its live form, "Running" and "npm test"; the object may be empty.
-export interface LiveStep {
-  verb: string;
-  object: string;
-}
-
 export type FeedItem =
   | { type: 'message'; key: string; event: TranscriptEvent }
   | { type: 'thinking'; key: string; event: TranscriptEvent; durationMs?: number }
@@ -121,7 +115,7 @@ export type FeedItem =
       durationMs: number;
       runningSince?: number;
       /** The step a running fold ends on, while nothing follows it below. */
-      step?: LiveStep;
+      step?: string;
       /** What the fold holds when it is not one turn's work. */
       label?: string;
     }
@@ -182,8 +176,7 @@ export function sameFeedEvents(a: FeedItem, b: FeedItem): boolean {
     return (
       a.durationMs === b.durationMs &&
       a.runningSince === b.runningSince &&
-      a.step?.verb === b.step?.verb &&
-      a.step?.object === b.step?.object &&
+      a.step === b.step &&
       a.label === b.label &&
       a.items.length === b.items.length &&
       a.items.every((item, i) => sameFeedEvents(item, b.items[i]))

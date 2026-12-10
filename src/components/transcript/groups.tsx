@@ -13,7 +13,7 @@ import {
 import { pathFileName } from '../../lib/pathDisplay';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { formatDuration } from '../../lib/tools';
-import type { FeedChange, FeedItem, LiveStep } from '../chatFeed';
+import type { FeedChange, FeedItem } from '../chatFeed';
 import { DiffCard } from '../DiffView';
 import { Caret, Expand, useElapsed } from './primitives';
 import { ChangeCount } from './ChangeCount';
@@ -136,37 +136,21 @@ export function WorkedGroup({
   );
 }
 
-// "Working 12s", or the step the turn is on: "Running npm test · 12s". The
-// word Working stays for a screen reader either way, and is all it is told:
-// the step would otherwise be read out again each time it changes.
-function WorkingLabel({ startTs, step }: { startTs: number; step?: LiveStep }) {
+// "Working 12s", or the step the turn is on: "Running a command 12s". A
+// screen reader is told Working and nothing more: the step would otherwise be
+// read out again each time it changes.
+function WorkingLabel({ startTs, step = 'Working' }: { startTs: number; step?: string }) {
   const elapsed = useElapsed(startTs, true);
-  const time = elapsed >= 1000 ? formatDuration(elapsed) : '';
+  const time = elapsed >= 1000 ? ` ${formatDuration(elapsed)}` : '';
   return (
-    <span className="flex min-w-0 items-baseline gap-1">
-      <span className="shimmer-text max-w-full shrink-0 truncate">
-        <span aria-live="polite" className={step ? 'sr-only' : undefined}>
-          Working
-        </span>
-        {step && <span aria-hidden="true"> {step.verb}</span>}
-        {time && !step?.object && (
-          <span aria-hidden="true" className="tabular-nums">
-            {' '}
-            {time}
-          </span>
-        )}
+    <span className="shimmer-text min-w-0 truncate tabular-nums">
+      <span aria-live="polite" className="sr-only">
+        Working
       </span>
-      {step?.object && (
-        <span aria-hidden="true" className="flex min-w-0 text-muted">
-          <span className="truncate">{step.object}</span>
-          {time && (
-            <span className="shrink-0 whitespace-pre tabular-nums">
-              {' · '}
-              {time}
-            </span>
-          )}
-        </span>
-      )}
+      <span aria-hidden="true">
+        {step}
+        {time}
+      </span>
     </span>
   );
 }

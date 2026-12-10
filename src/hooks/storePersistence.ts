@@ -6,7 +6,6 @@ import { CHAT_METADATA_STORAGE_KEY, saveChatMetadata } from '../lib/chatMetadata
 import { writeSharedStorage } from '../lib/desktop';
 import type { SharedStorageKey } from '../lib/desktopContract';
 import { isEmbedded } from '../lib/embed';
-import { saveSessionNotes } from '../lib/sessionNotes';
 import { saveToolActivity } from '../lib/toolActivity';
 import { persistTheme } from './persistedThemePreferences';
 import {
@@ -52,7 +51,6 @@ const FIELD_SAVERS = [
   saver('theme', persistTheme),
   saver('chatMetadata', sharedSave(CHAT_METADATA_STORAGE_KEY, saveChatMetadata)),
   saver('sessionLastSeen', saveSessionLastSeen),
-  saver('sessionNotes', saveSessionNotes),
   saver('composerDrafts', saveComposerDrafts),
   saver('workspaceCwds', sharedSave(WORKSPACES_STORAGE_KEY, saveWorkspaceCwds)),
   saver('reviewScope', saveReviewScope),

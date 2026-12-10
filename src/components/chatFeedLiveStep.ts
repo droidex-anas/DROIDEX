@@ -1,7 +1,27 @@
 import type { TranscriptEvent } from '@droidex/protocol';
-import { pathFileName } from '../lib/pathDisplay';
-import { describeToolCall, isListingTool, isTodoTool } from '../lib/tools';
-import type { FeedItem, LiveStep } from './chatFeed';
+import { browserToolOf } from '../lib/browserTools';
+import {
+  isImageGenerationTool,
+  isTodoTool,
+  isWebSearchTool,
+  toolMeta,
+  type ToolCat,
+} from '../lib/tools';
+import type { FeedItem } from './chatFeed';
+
+// The kind of work, never its command, pattern or path: those are one click
+// away, in the open fold.
+const STEP: Record<ToolCat, string> = {
+  read: 'Reading files',
+  create: 'Writing a file',
+  edit: 'Editing files',
+  exec: 'Running a command',
+  search: 'Searching through files',
+  web: 'Reading a web page',
+  skill: 'Loading a skill',
+  task: 'Starting a subagent',
+  other: 'Using a tool',
+};
 
 function lastCall(item: FeedItem): TranscriptEvent | undefined {
   if (item.type === 'tools') return item.events.findLast((e) => e.kind === 'tool_call');
@@ -9,16 +29,16 @@ function lastCall(item: FeedItem): TranscriptEvent | undefined {
   return item.type === 'diff' ? item.event : undefined;
 }
 
-// What a running turn is doing, read off the step its fold ends on:
-// "Thinking", "Running npm test", "Editing Sidebar.tsx". Undefined for a step
-// that says no more than "Working", which a directory listing is.
-export function liveStep(item: FeedItem): LiveStep | undefined {
-  if (item.type === 'thinking') return { verb: 'Thinking', object: '' };
+// What a running turn is doing, in plain words, read off the step its fold
+// ends on. Undefined for a step that says no more than "Working".
+export function liveStep(item: FeedItem): string | undefined {
+  if (item.type === 'thinking') return 'Thinking';
   const event = lastCall(item);
-  if (!event || isListingTool(event.toolName)) return undefined;
-  if (isTodoTool(event.toolName)) return { verb: 'Updating the plan', object: '' };
-  const call = describeToolCall(event.toolName, event.toolArgs);
-  // One line has room for the file's name, not its path.
-  const object = call.objectKind === 'path' ? pathFileName(call.object) : call.object;
-  return { verb: call.liveVerb, object };
+  const name = event?.toolName;
+  if (!name) return undefined;
+  if (isTodoTool(name)) return 'Updating the plan';
+  if (isWebSearchTool(name)) return 'Searching the web';
+  if (isImageGenerationTool(name)) return 'Making an image';
+  if (browserToolOf(name)) return 'Using the browser';
+  return STEP[toolMeta(name, event.toolArgs).cat];
 }

@@ -217,7 +217,7 @@ If a screen has more than three colours besides the neutrals, something is decor
 - **Errors say what to do next:** "Branch names can't contain spaces", not "Invalid input".
 - **No exclamation marks, no emoji, no "please"** in UI chrome.
 - **Status words are states:** Waiting, Working, Ready to review, Done.
-- **A running turn's fold names the step it is on,** on one line: "Thinking 12s", "Running npm test · 12s", a file by its name. Once a note follows below the fold it reads "Working", and when the turn ends, "Worked for 44s".
+- **A running turn's fold names the kind of step it is on,** in plain words on one line: "Thinking 12s", "Running a command 12s", "Reading files 12s". The command, pattern or path is in the open fold, never on this line. Once a note follows below the fold it reads "Working", and when the turn ends, "Worked for 44s".
 - **Numbers and units:** "2m ago", "14 files", "+42 −7".
 
 ## Illustrations, frames and design systems

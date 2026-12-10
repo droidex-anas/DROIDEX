@@ -16,7 +16,6 @@ import {
   resolveModelProvider,
   shortModelName,
 } from './ModelIcon';
-import NotesSection from './NotesSection';
 import { SubagentsSection } from './SubagentsPanel';
 import { useOpenAgent } from './agents/useOpenAgent';
 import { Row } from './ui/Row';
@@ -252,18 +251,6 @@ export default function RightPanel() {
                 trailing={
                   <ChevronRight className="h-3.5 w-3.5 text-muted/60 transition-colors group-hover:text-secondary" />
                 }
-              />
-            </div>
-          )}
-
-          {/* Notes — scratch reminders that hand their text to the composer.
-              Keyed by session so the pad's draft and chipped tag reset on a
-              session switch instead of leaking into the next session. */}
-          {activeSession && (
-            <div>
-              <NotesSection
-                key={activeSession.appSessionId}
-                appSessionId={activeSession.appSessionId}
               />
             </div>
           )}

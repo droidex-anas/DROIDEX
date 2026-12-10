@@ -125,13 +125,6 @@ import {
 } from '../lib/sessions';
 import { noteStoreCommitted, discardPendingBridgeEvent } from '../lib/rendererPerf';
 import {
-  addSessionNote,
-  loadSessionNotes,
-  markSessionNoteUsed,
-  removeSessionNote,
-  type SessionNotesMap,
-} from '../lib/sessionNotes';
-import {
   archiveChat,
   deleteChat,
   loadChatMetadata,
@@ -321,9 +314,6 @@ export interface AppState {
   // In-memory rekeys from an unsent draft tile to the chat it became. Async
   // paste work uses these to settle into the surviving key.
   composerDraftAliases: Partial<Record<string, ComposerDraftKey>>;
-  // Scratch notes parked from the Context panel, per session. Persisted in
-  // localStorage so reminders survive app restarts.
-  sessionNotes: SessionNotesMap;
   // Dev-server / background processes reported by the daemon per session.
   // Runtime-only: not persisted.
   agentProcesses: Record<string, AgentProcess[]>;
@@ -681,9 +671,6 @@ export type Action =
       prompt?: QueuedPrompt;
     }
   | { type: 'CONSUME_COMPOSER_SEED'; id: number }
-  | { type: 'SESSION_NOTE_ADD'; appSessionId: string; text: string }
-  | { type: 'SESSION_NOTE_MARK_USED'; appSessionId: string; noteId: string }
-  | { type: 'SESSION_NOTE_REMOVE'; appSessionId: string; noteId: string }
   | { type: 'ADD_WORKSPACE'; cwd: string }
   | { type: 'REMOVE_WORKSPACE'; cwd: string }
   | { type: 'SET_WORKSPACE_CWDS'; cwds: string[] }
@@ -772,7 +759,6 @@ export const initialState: AppState = {
   promptQueue: {},
   composerDrafts: {},
   composerDraftAliases: {},
-  sessionNotes: loadSessionNotes(),
   agentProcesses: {},
   rightPanelOpen: persistedUiState.rightPanelOpen ?? true,
   utilityPanels: persistedUiState.utilityPanels ?? {},
@@ -1542,30 +1528,6 @@ function reduceAction(state: AppState, action: Action): AppState {
         ? reduceChildSession(next, { type: 'SELECT_CHILD', selection: null })
         : next;
     }
-
-    case 'SESSION_NOTE_ADD': {
-      const sessionNotes = addSessionNote(state.sessionNotes, action.appSessionId, action.text);
-      // Blank notes are rejected by the helper; nothing changed.
-      if (!sessionNotes) return state;
-      return { ...state, sessionNotes };
-    }
-
-    case 'SESSION_NOTE_MARK_USED': {
-      const sessionNotes = markSessionNoteUsed(
-        state.sessionNotes,
-        action.appSessionId,
-        action.noteId,
-      );
-      // Already marked or unknown note; nothing changed.
-      if (!sessionNotes) return state;
-      return { ...state, sessionNotes };
-    }
-
-    case 'SESSION_NOTE_REMOVE':
-      return {
-        ...state,
-        sessionNotes: removeSessionNote(state.sessionNotes, action.appSessionId, action.noteId),
-      };
 
     case 'ADD_WORKSPACE':
       return {

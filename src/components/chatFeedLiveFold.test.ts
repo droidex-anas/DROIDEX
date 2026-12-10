@@ -176,17 +176,7 @@ test('a blank reply left behind the answer never takes its place', () => {
 
 test('a running fold names the step it ends on until a note follows it', () => {
   const step = (events: TranscriptEvent[]) => folds(compactFeed(events, true)).at(-1)?.step;
-  assert.deepEqual(step([userMsg('go'), read()]), { verb: 'Reading', object: 'live.ts' });
-  assert.deepEqual(step([userMsg('go'), read(), ev({ kind: 'thinking', text: 'hm' })]), {
-    verb: 'Thinking',
-    object: '',
-  });
+  assert.equal(step([userMsg('go'), read()]), 'Reading files');
+  assert.equal(step([userMsg('go'), read(), ev({ kind: 'thinking', text: 'hm' })]), 'Thinking');
   assert.equal(step([userMsg('go'), read(), asst('Found it.')]), undefined);
-  const call = (toolName: string, toolArgs: object) =>
-    ev({ kind: 'tool_call', toolName, toolArgs, toolCallId: toolName });
-  assert.equal(step([userMsg('go'), call('LS', { path: 'src' })]), undefined);
-  assert.equal(
-    step([userMsg('go'), call('Read', { file_path: 'C:\\app\\live.ts' })])?.object,
-    'live.ts',
-  );
 });

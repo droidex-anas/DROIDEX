@@ -12,7 +12,6 @@ import {
   startsTurn,
   type BuildFeedOptions,
   type FeedItem,
-  type LiveStep,
 } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
@@ -448,7 +447,7 @@ function collapseRun(
 function workedFold(
   entries: { index: number; item: FeedItem }[],
   phase: TurnPhase,
-  step: LiveStep | undefined,
+  step: string | undefined,
 ): FeedItem {
   const items = entries.sort((a, b) => a.index - b.index).map((entry) => entry.item);
   const { start, end } = spanOf(items);
