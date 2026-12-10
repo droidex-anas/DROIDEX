@@ -6,13 +6,14 @@ interface CardProps extends HTMLAttributes<HTMLElement> {
   as?: 'div' | 'section' | 'article' | 'li';
   /** Pads the content with `space-4`. Leave it off when the rows inside pad themselves. */
   padded?: boolean;
-  /** Lifts the card over the content beneath it with `shadow-lg`. */
+  /** Lifts the card over the content beneath it with `shadow-lg`, in place of the quiet `shadow-sm`. */
   floating?: boolean;
 }
 
 // A rounded surface that sets a block off the canvas (components/Card.md). The
-// tone step from `bg` is its edge; only a card that floats over other content
-// takes a shadow.
+// quiet shadow gives it an edge in the light theme, where the tone step from
+// `bg` is too small to see; only a card that floats over other content takes
+// the deep one.
 export function Card({
   as: Element = 'div',
   padded = false,
@@ -26,7 +27,7 @@ export function Card({
       className={cn(
         'overflow-hidden rounded-xl bg-surface',
         padded && 'p-4',
-        floating && 'shadow-lg',
+        floating ? 'shadow-lg' : 'shadow-sm',
         className,
       )}
     />
