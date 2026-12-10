@@ -6,10 +6,11 @@ import { Fragment, useState, type KeyboardEvent, type RefObject } from 'react';
 import { RotateCcw } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Field';
+import { Menu } from '../../components/ui/Menu';
+import { Picker, usePicker } from '../../components/ui/Picker';
 import { Popover } from '../../components/ui/Popover';
 import { MAX_FRAME_PX, MIN_FRAME_PX } from './canvasGeometry';
 import { FRAME_PRESETS, PRESET_GROUPS } from './framePresets';
-import { MenuHeading, MenuNote, MenuRow } from './menuRows';
 import type { FrameRect } from '@droidex/protocol';
 
 export interface FrameSize {
@@ -44,27 +45,39 @@ export function FrameSizeMenu({
       width={240}
     >
       <SizeFields rect={rect} onResize={resize} />
-      <div role="menu" aria-label="Frame sizes" className="min-h-0 overflow-y-auto p-1.5 pt-0">
-        {PRESET_GROUPS.map((group) => (
-          <Fragment key={group}>
-            <MenuHeading>{group}</MenuHeading>
-            {FRAME_PRESETS.filter((preset) => preset.group === group).map(
-              ({ name, width, height }) => (
-                <MenuRow
-                  key={name}
-                  label={name}
-                  meta={`${String(width)} × ${String(height)}`}
-                  checked={rect.width === width && rect.height === height}
-                  onRun={() => {
-                    resize({ width, height });
-                  }}
-                />
-              ),
-            )}
+      <PresetList rect={rect} onResize={resize} />
+    </Popover>
+  );
+}
+
+// The presets in their groups, in the order the keys walk them.
+const PRESETS = PRESET_GROUPS.flatMap((group) =>
+  FRAME_PRESETS.filter((preset) => preset.group === group),
+);
+
+function PresetList({ rect, onResize }: { rect: FrameRect; onResize: (size: FrameSize) => void }) {
+  const fits = (preset: FrameSize) => rect.width === preset.width && rect.height === preset.height;
+  const picker = usePicker(PRESETS.length, PRESETS.findIndex(fits));
+  return (
+    <Picker state={picker}>
+      <Picker.List label="Frame sizes">
+        {PRESETS.map((preset, index) => (
+          <Fragment key={preset.name}>
+            {preset.group !== PRESETS[index - 1]?.group && <Menu.Label>{preset.group}</Menu.Label>}
+            <Picker.Option
+              index={index}
+              checked={fits(preset)}
+              onSelect={() => {
+                onResize({ width: preset.width, height: preset.height });
+              }}
+            >
+              <span className="min-w-0 flex-1 truncate">{preset.name}</span>
+              <Menu.Meta>{`${String(preset.width)} × ${String(preset.height)}`}</Menu.Meta>
+            </Picker.Option>
           </Fragment>
         ))}
-      </div>
-    </Popover>
+      </Picker.List>
+    </Picker>
   );
 }
 
@@ -119,9 +132,9 @@ function SizeFields({ rect, onResize }: { rect: FrameRect; onResize: (size: Fram
         />
       </div>
       {refused && (dimension(width) === null || dimension(height) === null) && (
-        <MenuNote role="alert" className="tabular-nums">
+        <Menu.Note role="alert" className="tabular-nums">
           {`Width and height run from ${String(MIN_FRAME_PX)} to ${String(MAX_FRAME_PX)}.`}
-        </MenuNote>
+        </Menu.Note>
       )}
     </div>
   );

@@ -15,7 +15,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Chat, Check, Ellipsis, Pencil, Play } from '@droidex/icons';
+import { Chat, Check, Ellipsis, Pencil, Play, Trash } from '@droidex/icons';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { TAG_KEY_LABEL } from './boardKeys';
@@ -357,7 +357,8 @@ function MoreItems({
           Export to project…
         </Menu.Item>
       )}
-      <Menu.Item onSelect={onDelete}>
+      <Menu.Divider />
+      <Menu.Item icon={Trash} danger onSelect={onDelete}>
         Delete frame
         <Menu.Shortcut>⌫</Menu.Shortcut>
       </Menu.Item>

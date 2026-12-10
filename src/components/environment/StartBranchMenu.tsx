@@ -213,7 +213,7 @@ export function StartBranchMenu({
             Branches
           </Button>
           <div className="mb-1 text-body text-primary">
-            Checkout <span className="font-medium">{pending.branch}</span> locally?
+            Checkout <span className="text-body-strong">{pending.branch}</span> locally?
           </div>
           <div className="mb-2 text-caption tabular-nums text-muted">
             {uncommittedFiles > 0

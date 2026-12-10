@@ -6,7 +6,7 @@
 // header's menu (`AttachedChatsMenu`), beside the transcript they write.
 
 import { useCallback, useRef, useState } from 'react';
-import { ChevronDown } from '@droidex/icons';
+import { ChevronDown, Trash } from '@droidex/icons';
 import { cn } from '../../components/ui/cn';
 import { Menu } from '../../components/ui/Menu';
 import { toast } from '../../lib/toast';
@@ -194,7 +194,10 @@ function CanvasActions({
         From library…
       </Menu.Item>
       <TagFramesRow canvasId={canvasId} attached={attached} onTagFrames={onTagFrames} />
+      <Menu.Divider />
       <Menu.Item
+        icon={Trash}
+        danger
         disabled={selectedCount === 0}
         onSelect={() => {
           if (board && selectedCount > 0) onDeleteFrames(board);
@@ -206,6 +209,8 @@ function CanvasActions({
         <Menu.Shortcut>⌫</Menu.Shortcut>
       </Menu.Item>
       <Menu.Item
+        icon={Trash}
+        danger
         onSelect={() => {
           onRun({ kind: 'delete', appSessionId, canvasId });
         }}

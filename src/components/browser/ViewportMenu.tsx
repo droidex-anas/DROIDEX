@@ -83,7 +83,7 @@ export function ViewportMenu({
                 if (!selected) onSelect(choice);
               }}
             >
-              <span className={cn('flex-1', selected ? 'font-medium' : 'text-secondary')}>
+              <span className={cn('flex-1', selected ? 'text-body-strong' : 'text-secondary')}>
                 {VIEWPORT_LABELS[choice]}
               </span>
               <Menu.Meta>{size(choice)}</Menu.Meta>
