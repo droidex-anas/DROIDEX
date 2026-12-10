@@ -140,4 +140,4 @@ The built-in DROIDEX kit in Design canvases is this system as a kit: its tokens,
 - Only the **Default** preset is here. Midnight, Ember, Ocean and the branded presets in `src/lib/theme.ts` aren't, and neither is the "focused" diff style or the translucent sidebar variant.
 - The shell bundles Inter, JetBrains Mono and Silkscreen as WOFF2 files. Inter is the full variable face; Silkscreen covers latin, and JetBrains Mono covers latin. SF Pro and SF Mono are system faces.
 - The component guidelines were drawn from how the app styled its controls, redrawn without borders. The primitives that implement them live in `src/components/ui/`. Older surfaces still carry borders, raw values and per-component focus rings; the migration moves them onto the primitives one surface at a time, and the token ratchet (see [engineering.md](engineering.md#enforcement)) keeps the count falling.
-- Not brought in: `assets/brand/dmg-background.*` (installer art), motion as tokens (the timings live in feel.md), and the per-component Tailwind one-offs.
+- Not brought in: `assets/brand/dmg-background.*` (installer art) and the per-component Tailwind one-offs.

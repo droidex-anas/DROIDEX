@@ -20,11 +20,11 @@ All floating UI (menus, pickers, tooltips, the model selector, the branch menu) 
 - **Shift to stay inside.** After placing, slide it along the anchor's edge so it stays at least `space-2` (8px) inside the window.
 - **Size to the space.** Set `max-height` to the room left on its side minus 8px and scroll inside. Never let the window scroll or clip it. Keep width 200–320px for menus, and at least the trigger's width for selects.
 - **Offset from the anchor.** 4–6px between trigger and popover, 8px for tooltips.
-- **Open from the anchor.** Set `transform-origin` to the anchor side of the final placement, and fade in while rising 4px from that side (120–150ms, `ease-smooth-out`). A popover that flipped upward animates from below.
+- **Open from the anchor.** Set `transform-origin` to the anchor side of the final placement, and fade in while rising 4px from that side (`open`: 140ms, `ease-smooth-out`). A popover that flipped upward animates from below.
 - **Animate from the side it actually landed on.** A tooltip or menu that flipped at the window edge must animate from its real side, not the one you asked for. Have the positioning hook write the final placement to `data-side="top|bottom|left|right"` and key the entrance animation off that. CSS anchored container queries (`@container anchored(fallback: flip-block)`) will do this in pure CSS, but they're newer than the Chromium in Electron 39, so use `data-side` for now.
 - **Portal and layer.** Render into a body-level portal so a parent's `overflow: hidden` or transform can't clip it. Give the layers fixed z-index tokens: `z-popover`, then `z-dialog`, then `z-toast`, then `z-tooltip`.
 - **Track the anchor.** Reposition on scroll, resize and anchor size changes. Close when the anchor scrolls out of view.
-- **Close cleanly.** Escape, a click outside, choosing an item, and focus leaving all close it. Focus then returns to the trigger.
+- **Close cleanly.** Escape, a click outside, choosing an item, and focus leaving all close it. Focus returns to the trigger at once, while the layer fades out (`close`: 90ms `ease-in`, inert and showing what it showed last).
 - **Submenus** open to the right and flip left at the edge. Leave a short hover delay (about 100ms) so moving the mouse diagonally into the submenu doesn't close it.
 
 In code this is `usePopoverPosition` (`src/components/ui/usePopoverPosition.ts`), built on `@floating-ui/react` (`offset`, `flip`, `shift`, `size`, `hide`, `autoUpdate`). `Popover`, `Menu` and `Tooltip` use it; never write per-component positioning maths.
@@ -36,6 +36,16 @@ In code this is `usePopoverPosition` (`src/components/ui/usePopoverPosition.ts`)
 - Use `radius-2xl`, `shadow-lg` and `space-6` padding. Put the title in `heading`, with actions bottom-right: the primary action last, a danger action on the left.
 - Darken the backdrop (`bg` at 60%). Don't blur it.
 - **Blur on its own layer.** Wherever blur is used (the frosted sidebar, a translucent toolbar), put `backdrop-filter` on a `::before` pseudo-layer behind the content, not on the element itself. The content then repaints without re-running the blur, which keeps animations smooth.
+- **Exits need no wrapper.** A `Dialog` fades a copy of its last frame when it unmounts, so it closes the same way however the caller mounts it. Don't wrap it in `AnimatePresence`.
+
+## Motion tokens
+
+The motion scale in [feel.md](feel.md#motion) has two readers holding the same values:
+
+- **Motion code imports it** from `src/lib/motion.ts`: `TRANSITION.quick`, `.open`, `.close` and `.move`, `SPRING.press` and `.panel`, and `EASE_SMOOTH_OUT` where a duration of its own is the point (a slow backdrop, a staggered list). Never copy a curve or a spring into a component.
+- **CSS reads the variables** at the top of `src/index.css`: `--duration-quick`, `--duration-open`, `--duration-close`, `--duration-fast` (the `move` step) and `--ease-smooth-out`. Tailwind exposes them as `duration-quick`, `duration-fast` and `ease-smooth-out`.
+
+Change a value in both places at once. `src/main.tsx` wraps the app in `<MotionConfig reducedMotion="user">`, so under reduced motion every Motion animation drops its movement and keeps its fade, with no wrapper of its own.
 
 ## Spacing inside components
 
