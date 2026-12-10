@@ -41,7 +41,7 @@ export function ProfileSyncState({
 }) {
   const failed = sync.status === 'error';
   return (
-    <Card as="section" aria-label="Usage indexing" role="status" className="p-5">
+    <Card as="section" padded aria-label="Usage indexing" role="status">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h3 className="text-body-strong text-primary">
