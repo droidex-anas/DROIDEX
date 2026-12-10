@@ -125,23 +125,21 @@ export function SidebarWorkspaceRow({
         </button>
       </div>
       {children}
-      {menuPoint ? (
-        <Menu
-          open
-          onClose={closeMenu}
-          anchorRef={rowButtonRef}
-          anchorPoint={menuPoint}
-          label={`${name} workspace`}
-          width={MENU_WIDTH}
-          onContextMenu={(event) => {
-            event.preventDefault();
-          }}
-        >
-          <Menu.Item icon={FolderMinus} onSelect={onRemove}>
-            Remove workspace
-          </Menu.Item>
-        </Menu>
-      ) : null}
+      <Menu
+        open={menuPoint !== null}
+        onClose={closeMenu}
+        anchorRef={rowButtonRef}
+        {...(menuPoint ? { anchorPoint: menuPoint } : {})}
+        label={`${name} workspace`}
+        width={MENU_WIDTH}
+        onContextMenu={(event) => {
+          event.preventDefault();
+        }}
+      >
+        <Menu.Item icon={FolderMinus} onSelect={onRemove}>
+          Remove workspace
+        </Menu.Item>
+      </Menu>
     </div>
   );
 }
