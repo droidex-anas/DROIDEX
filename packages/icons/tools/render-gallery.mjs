@@ -95,7 +95,7 @@ export function renderGallery() {
     <section class="specimens" aria-label="In-context previews">
       <div class="specimen">
         <h2>Made for chips</h2>
-        <div class="chip-row">${chip('Skill', 'Design skill', 'rose')}${chip('Agent', 'Code agent', 'orange')}${chip('ConnectedNodes', 'Connected', 'sand')}${chip('Notebook', 'Weekly review', 'violet')}${chip('FileSearch', 'Follow-up', 'green')}</div>
+        <div class="chip-row">${chip('Skill', 'Design skill', 'rose')}${chip('Ghost', 'Code agent', 'orange')}${chip('ConnectedNodes', 'Connected', 'sand')}${chip('Notebook', 'Weekly review', 'violet')}${chip('FileSearch', 'Follow-up', 'green')}</div>
       </div>
       <div class="specimen status-specimen">
         <h2>Quiet, useful status</h2>

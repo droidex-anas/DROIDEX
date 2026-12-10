@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion, type DragControls } from 'framer-motion';
-import { Folder, FolderMinus, FolderOpen, GripVertical, Plus } from '@droidex/icons';
+import { Folder, FolderOpen, GripVertical, Minus, Plus } from '@droidex/icons';
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
 
@@ -137,7 +137,7 @@ export function SidebarWorkspaceRow({
             event.preventDefault();
           }}
         >
-          <Menu.Item icon={FolderMinus} onSelect={onRemove}>
+          <Menu.Item icon={Minus} onSelect={onRemove}>
             Remove workspace
           </Menu.Item>
         </Menu>

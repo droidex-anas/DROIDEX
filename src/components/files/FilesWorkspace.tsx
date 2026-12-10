@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import {
   ChevronRight,
   ExternalLink,
-  FolderSearch,
+  FolderOpen,
   PanelLeft,
   RefreshCw,
   Spinner,
@@ -357,7 +357,7 @@ export function FilesWorkspace({
               />
               <WorkspaceHeaderButton
                 label="Reveal in Finder / Explorer"
-                icon={FolderSearch}
+                icon={FolderOpen}
                 onClick={handleReveal}
               />
             </>

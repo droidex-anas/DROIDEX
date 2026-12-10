@@ -1,5 +1,5 @@
 import { lazy, useRef, useState } from 'react';
-import { Check, FolderGit, FolderPlus, Worktree } from '@droidex/icons';
+import { Check, Folder, FolderOpen, Worktree } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 import { LazyBoundary } from '../ui/LazyBoundary';
@@ -169,7 +169,7 @@ export function StartInBar({
         <Button
           variant="ghost"
           size="sm"
-          icon={<FolderPlus className="size-icon-sm" />}
+          icon={<FolderOpen className="size-icon-sm" />}
           labelClassName="max-w-36"
           shrinkable
           title="Project: Open folder…"
@@ -187,7 +187,7 @@ export function StartInBar({
         ref={repoRef}
         variant="ghost"
         size="sm"
-        icon={<FolderGit className="size-icon-sm" />}
+        icon={<Folder className="size-icon-sm" />}
         labelClassName="max-w-36"
         shrinkable
         title={`Project: ${workspaceName(repoRoot)}`}
@@ -223,7 +223,7 @@ export function StartInBar({
               aria-pressed={path === repoRoot}
               className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
             >
-              <FolderGit className="size-icon-sm shrink-0 text-muted" />
+              <Folder className="size-icon-sm shrink-0 text-muted" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-body text-primary">{workspaceName(path)}</span>
                 <span className="block truncate text-caption text-muted">{path}</span>
@@ -241,7 +241,7 @@ export function StartInBar({
             }}
             className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary transition-colors ${ITEM_HOVER}`}
           >
-            <FolderPlus className="size-icon-sm shrink-0 text-muted" />
+            <FolderOpen className="size-icon-sm shrink-0 text-muted" />
             Open folder…
           </button>
         </div>

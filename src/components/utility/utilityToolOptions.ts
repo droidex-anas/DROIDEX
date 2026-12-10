@@ -1,14 +1,13 @@
 import {
   Activity,
-  Agent,
   Browser,
   Changes,
   Files,
   GitPullRequest,
+  Hierarchy,
   LayoutTemplate,
   SideChat,
   SquareTerminal,
-  Subagent,
   type IconComponent,
 } from '@droidex/icons';
 import type { UtilityTool } from '../../lib/utilityPanel';
@@ -33,14 +32,14 @@ export const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
 const AGENTS_TOOL_OPTION: UtilityToolOption = {
   tool: 'agents',
   label: 'Subagents',
-  icon: Subagent,
+  icon: Hierarchy,
   shortcut: '',
 };
 
 const THREADS_TOOL_OPTION: UtilityToolOption = {
   tool: 'threads',
   label: 'Agents',
-  icon: Agent,
+  icon: Hierarchy,
   shortcut: '',
 };
 

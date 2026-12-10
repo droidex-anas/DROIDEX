@@ -80,11 +80,11 @@ outline icon into a filled one.
 ## Optional color, badge and chip styles
 
 ```tsx
-import { AgentFilled, Notebook, SkillFilled } from '@droidex/icons';
+import { GhostFilled, Notebook, SkillFilled } from '@droidex/icons';
 import '@droidex/icons/styles.css';
 
 <span className="droid-icon-badge" data-droid-icon-tone="orange" data-droid-icon-shadow="true">
-  <AgentFilled size={22} />
+  <GhostFilled size={22} />
 </span>;
 
 <span className="droid-icon-chip">
@@ -127,7 +127,7 @@ CSS `currentColor` inheritance. An SVG loaded through `<img>` cannot inherit
 the surrounding page's color; set a color inside the file in that case.
 The raw SVG spinner is static.
 
-Outline and filled pairs include Agent, Skill, Hierarchy, Ghost, Chat,
+Outline and filled pairs include Skill, Hierarchy, Ghost, Chat,
 ConnectedNodes, Gauge, Visualize, Mic, VoiceWave, Lightbulb, AlertTriangle,
 Book, Books, Notebook, FileSearch, Cloud, CirclePlay, Bell, and CircleCheck.
 `VoiceWaveFilled` is the round voice-mode button: a disc with the bars cut out.

@@ -3,8 +3,6 @@
 // anything else. Filled twins share their outline's meaning.
 export const meanings = {
   // Agents
-  Agent: 'An agent, whichever harness or model runs it',
-  Subagent: 'An agent started by another agent',
   Project: 'A project: one goal, a lead and its crew',
   Automation: 'An automation: work that runs on a schedule',
 
@@ -12,12 +10,11 @@ export const meanings = {
   Skill: 'A skill',
   Visualize: 'The Visualize plugin',
   Mcp: 'An MCP server',
-  Hierarchy: 'A workflow: one lead, several workers',
+  Hierarchy: 'Agents at work: one lead, several workers',
   ConnectedNodes: 'A connection between services',
   Gauge: 'Usage against a limit',
-  Ghost: 'Unassigned',
+  Ghost: 'An agent',
   Chat: 'A chat',
-  ChatPlus: 'Start a chat',
   ChatText: 'A written message: a prompt, a note or a comment',
   SideChat: 'A side chat',
 
@@ -166,11 +163,6 @@ export const meanings = {
   Files: 'The Files tool',
   Folder: 'A folder',
   FolderOpen: 'A folder that is open',
-  FolderPlus: 'Add a folder',
-  FolderMinus: 'Remove a folder',
-  FolderSearch: 'Search in a folder',
-  FolderGit: 'A folder that is a repository',
-  FolderCode: 'A workspace',
 
   // Git
   GitBranch: 'A branch',

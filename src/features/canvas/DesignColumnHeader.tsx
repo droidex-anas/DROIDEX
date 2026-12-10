@@ -9,7 +9,7 @@ import {
   ChevronDown,
   LayoutTemplate,
   Chat,
-  ChatPlus,
+  SquarePen,
   SideChat,
   Plus,
   Sketch,
@@ -364,7 +364,7 @@ function NewMenu({ canvasId }: { canvasId: string }) {
         label="New"
       >
         <Menu.Item
-          icon={ChatPlus}
+          icon={SquarePen}
           onSelect={() => {
             startCanvasChat(canvasId);
           }}

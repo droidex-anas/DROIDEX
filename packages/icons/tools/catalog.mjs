@@ -9,12 +9,12 @@ import * as knowledge from '../dist/knowledge.js';
 import * as voice from '../dist/voice.js';
 import * as modes from '../dist/modes.js';
 import * as computer from '../dist/computer.js';
-import * as agents from '../dist/agents.js';
+import * as chats from '../dist/chats.js';
 import * as text from '../dist/text.js';
 import { meanings } from './meanings.mjs';
 
 const groups = {
-  Agents: agents,
+  Chats: chats,
   Skills: skills,
   Knowledge: knowledge,
   Voice: voice,
@@ -43,7 +43,7 @@ export const catalog = Object.entries(groups).flatMap(([category, icons]) =>
 export const featured = [
   { name: 'Skill', label: 'Skills', tone: 'rose' },
   { name: 'Hierarchy', label: 'Workflows', tone: 'green' },
-  { name: 'Agent', label: 'Agents', tone: 'orange' },
+  { name: 'Ghost', label: 'Agents', tone: 'orange' },
   { name: 'Chat', label: 'Conversations', tone: 'blue' },
   { name: 'ConnectedNodes', label: 'Connections', tone: 'sand' },
   { name: 'Gauge', label: 'Performance', tone: 'violet' },

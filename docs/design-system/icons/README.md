@@ -7,7 +7,7 @@ Browse the set with `npm --prefix packages/icons run dev`, or open `packages/ico
 ## Drawing
 
 - **Grid and line.** A 24px grid, a 1.75px line, round caps and joins, and about 3.5px of optical padding. The app shows icons at 16px (`icon-md`) and 14px (`icon-sm`), where the line lands near 1.1px and holds beside 13px text.
-- **Shape.** Soft, continuous corners and plump silhouettes: the sheet, the folder, the window, the chat bubble and the droid's head all share the same corner. One idea per icon. If a detail does not survive at 14px, leave it out.
+- **Shape.** Soft, continuous corners and plump silhouettes: the sheet, the folder, the window, and the chat bubble all share the same corner. One idea per icon. If a detail does not survive at 14px, leave it out.
 - **Soft tone.** One 20% fill of the icon's own colour marks the body of a thing that holds other things: a folder, a project's flag, the front bubble of a side chat. It is a tone, not a colour, and it is never used to decorate.
 - **Filled twins.** An icon gets a `Filled` twin only when it has a selected state or is an identity mark. The twin has its own geometry, with details cut out as transparent holes.
 
@@ -17,8 +17,8 @@ Browse the set with `npm --prefix packages/icons run dev`, or open `packages/ico
 
 ## Names
 
-- **A thing in DROIDEX is named for the thing:** `Agent`, `Subagent`, `Chat`, `SideChat`, `Skill`, `Project`, `Automation`, `Worktree`, `Changes`.
-- **A general glyph is named for what it shows, family word first:** `CircleCheck`, `ChatPlus`, `FileText`, `FolderOpen`, `GitPullRequest`, `SquareTerminal`.
+- **A thing in DROIDEX is named for the thing:** `Chat`, `SideChat`, `Skill`, `Project`, `Automation`, `Worktree`, `Changes`.
+- **A general glyph is named for what it shows, family word first:** `CircleCheck`, `ChatText`, `FileText`, `FolderOpen`, `GitPullRequest`, `SquareTerminal`.
 - Exports are PascalCase and SVG files are kebab-case (`FileText`, `file-text.svg`). A filled twin adds `Filled`. No name ends in `Icon`.
 
 ## Colour
@@ -34,7 +34,7 @@ File icons are not coloured by language. A subagent's pixel creature is an avata
 
 ## Chats
 
-Every chat icon is the same bubble, the DROIDEX block with its tail drawn out of one corner: `Chat`, `ChatPlus` (start one), `ChatText` (a written message) and `SideChat`.
+Every chat icon is the same bubble, the DROIDEX block with its tail drawn out of one corner: `Chat`, `ChatText` (a written message) and `SideChat`. Starting a chat is `SquarePen`, not a bubble with a plus.
 
 ## Files and folders
 
@@ -53,7 +53,12 @@ A file is drawn by the mark of its kind, not by a small mark inside a page: at 1
 
 Documents sit on the sheet: a page with one corner cut and no fold line. `FileDiff`, `FileSearch` and `Files` are drawn on it too.
 
-Folders use the soft folder family. `Folder` and `FolderOpen` carry the soft tone so that folders stand apart from files in a tree. `FolderPlus`, `FolderMinus`, `FolderSearch`, `FolderGit` and `FolderCode` are actions and stay in line.
+Folders are `Folder` and `FolderOpen`, with filled twins. Both carry the soft tone so that folders stand apart from files in a tree. Nothing is drawn inside a folder: adding one is `Plus`, removing one is `Minus`.
+
+## Not drawn
+
+- **No robot heads.** An agent is never a face with an antenna. `Ghost` is the agent mark, `Hierarchy` stands for agents at work, and a subagent's identity is its pixel creature.
+- **No marks inside a folder,** and no bubble with a plus.
 
 ## Adding an icon
 

@@ -10,5 +10,5 @@ export * from './knowledge.js';
 export * from './voice.js';
 export * from './modes.js';
 export * from './computer.js';
-export * from './agents.js';
+export * from './chats.js';
 export * from './text.js';
