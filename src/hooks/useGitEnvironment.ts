@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer } from 'react';
+import { startFocusedPoll } from './useDocumentVisible';
 import { getGitBranches, getGitDiffStat, getGitEnvironment, getGitWorktrees } from '../lib/git';
 import { stable } from '../lib/stable';
 import type {
@@ -64,15 +65,16 @@ interface StoreEntry {
   // when a mode is released, so an in-flight diff-stat fetch for a just-removed
   // mode can't resolve and overwrite data after the mode is re-acquired.
   req: number;
-  interval: number;
-  onVisible: () => void;
+  stopPoll: () => void;
   teardownTimer: number | null;
 }
 
 const store = new Map<string, StoreEntry>();
 
 function notify(entry: StoreEntry) {
-  entry.listeners.forEach((listener) => listener());
+  entry.listeners.forEach((listener) => {
+    listener();
+  });
 }
 
 function refreshEntry(entry: StoreEntry) {
@@ -200,17 +202,12 @@ function acquire(cwd: string, mode: DiffStatMode, listener: () => void): StoreEn
       listeners: new Set(),
       modeCounts: new Map(),
       req: 0,
-      interval: 0,
-      onVisible: () => {},
+      stopPoll: () => undefined,
       teardownTimer: null,
     };
-    created.onVisible = () => {
-      // Skip ticks while a refresh is already pending so slow ticks can't
-      // stack parallel git subprocesses.
-      if (!document.hidden && !created.refreshing) refreshEntry(created);
-    };
-    created.interval = window.setInterval(created.onVisible, POLL_MS);
-    document.addEventListener('visibilitychange', created.onVisible);
+    created.stopPoll = startFocusedPoll(POLL_MS, 4, () => {
+      if (!created.refreshing) refreshEntry(created);
+    });
     store.set(cwd, created);
     entry = created;
   }
@@ -258,8 +255,7 @@ function release(cwd: string, mode: DiffStatMode, listener: () => void) {
       entry.teardownTimer = null;
       if (entry.listeners.size > 0) return;
       entry.req++;
-      window.clearInterval(entry.interval);
-      document.removeEventListener('visibilitychange', entry.onVisible);
+      entry.stopPoll();
       store.delete(cwd);
     }, TEARDOWN_GRACE_MS);
   }
@@ -272,10 +268,14 @@ export function useGitEnvironment(cwd: string, diffMode: DiffStatMode): GitEnvir
 
   useEffect(() => {
     if (!cwd) return;
-    const listener = () => bump();
+    const listener = () => {
+      bump();
+    };
     acquire(cwd, diffMode, listener);
     bump();
-    return () => release(cwd, diffMode, listener);
+    return () => {
+      release(cwd, diffMode, listener);
+    };
   }, [cwd, diffMode]);
 
   const refresh = useCallback(() => {

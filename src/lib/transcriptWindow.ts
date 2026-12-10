@@ -22,23 +22,23 @@ export interface TranscriptWindow {
 // the viewport is bottom-pinned and the turn has settled, keeping hundreds of
 // recent events (many screens) hot while older persisted history leaves React.
 export const VIEWPORT_TRANSCRIPT_POLICY: TranscriptWindowPolicy = {
-  highWaterCost: 32 * MIB,
-  highWaterEvents: 3_200,
-  targetCost: 12 * MIB,
-  targetEvents: 1_200,
-  minimumEvents: 400,
+  highWaterCost: 12 * MIB,
+  highWaterEvents: 1_200,
+  targetCost: 4 * MIB,
+  targetEvents: 400,
+  minimumEvents: 120,
   boundaryScanEvents: 240,
 };
 
 // A bottom-pinned session can become colder once the user switches away. This
-// still keeps a substantial instant-paint tail; scrolled-up sessions are not
-// released by this policy because their reading position is authoritative.
+// still keeps an instant-paint tail; scrolled-up sessions are not released by
+// this policy because their reading position is authoritative.
 export const INACTIVE_TRANSCRIPT_POLICY: TranscriptWindowPolicy = {
   highWaterCost: 8 * MIB,
-  highWaterEvents: 800,
+  highWaterEvents: 400,
   targetCost: 4 * MIB,
-  targetEvents: 320,
-  minimumEvents: 120,
+  targetEvents: 160,
+  minimumEvents: 80,
   boundaryScanEvents: 120,
 };
 

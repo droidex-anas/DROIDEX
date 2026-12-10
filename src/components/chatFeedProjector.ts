@@ -59,10 +59,10 @@ type ProjectionMode = 'full' | 'incremental' | 'cache' | 'invisible';
 
 // Keep switching instant for recent ordinary transcript windows without
 // retaining pathological histories after their store window is released.
-export const CHAT_FEED_WARM_CACHE_MAX_VISIBLE_EVENTS = 1_600;
+export const CHAT_FEED_WARM_CACHE_MAX_VISIBLE_EVENTS = 600;
 export const CHAT_FEED_WARM_CACHE_MAX_RETAINED_COST = INACTIVE_TRANSCRIPT_POLICY.highWaterCost;
 const CHAT_FEED_WARM_CACHE_MAX_CONVERSATIONS = 8;
-const CHAT_FEED_WARM_CACHE_TOTAL_VISIBLE_EVENTS = 6_400;
+const CHAT_FEED_WARM_CACHE_TOTAL_VISIBLE_EVENTS = 2_000;
 export const CHAT_FEED_WARM_CACHE_TOTAL_RETAINED_COST = INACTIVE_TRANSCRIPT_CACHE_MAX_COST;
 
 export function createChatFeedProjector(): (input: ChatFeedProjectorInput) => ChatFeedProjection {

@@ -56,6 +56,14 @@ export interface ConversationAnchor {
 export function promptAnchorsFromItems(items: FeedItem[]): ConversationAnchor[] {
   const out: ConversationAnchor[] = [];
   for (const it of items) {
+    if (it.type === 'turn_skeleton') {
+      out.push({
+        id: it.outline.promptEventId,
+        label: it.outline.label,
+        ...(it.outline.reply !== undefined ? { reply: it.outline.reply } : {}),
+      });
+      continue;
+    }
     if (it.type !== 'message') continue;
     if (it.event.author === 'user') {
       // What threads report arrives as a prompt; its tick names who spoke, not
@@ -158,6 +166,7 @@ export function tailTimestamp(item?: FeedItem): number | undefined {
     const e = item.events.at(-1);
     return e?.endTs ?? e?.ts;
   }
+  if (item.type === 'turn_skeleton') return undefined;
   return item.event.endTs ?? item.event.ts;
 }
 
@@ -183,7 +192,7 @@ function spanOf(items: FeedItem[]): { start: number; end: number } {
       it.events.forEach((e) => {
         consider(e.ts, e.endTs);
       });
-    else if (it.type !== 'worked' && it.type !== 'turnChanges')
+    else if (it.type !== 'worked' && it.type !== 'turnChanges' && it.type !== 'turn_skeleton')
       consider(it.event.ts, it.event.endTs);
   }
   if (start === Infinity) return { start: 0, end: 0 };

@@ -26,13 +26,16 @@ export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
   useEffect(() => {
     if (animate) onEnter?.(item.key);
   }, [animate, onEnter, item.key]);
-  const isPrompt = item.type === 'message' && item.event.author === 'user';
-  const isMessage = item.type === 'message';
+  const isPrompt =
+    (item.type === 'message' && item.event.author === 'user') || item.type === 'turn_skeleton';
+  const isMessage = item.type === 'message' || item.type === 'turn_skeleton';
   const isWideAppResponse =
     item.type === 'message' && item.event.author !== 'user' && hasAppBlock(item.event.text ?? '');
   let entranceClass = isPrompt ? 'prompt-enter' : 'feed-row-enter';
   // A thread's report arrives from the side, not out of the composer.
-  if (isPrompt && isThreadReport(item.event.text)) entranceClass = 'bubble-enter';
+  if (item.type === 'message' && item.event.author === 'user' && isThreadReport(item.event.text)) {
+    entranceClass = 'bubble-enter';
+  }
   const rowId = feedRowId(item);
   const reach = useTranscriptReachChrome();
   const reachClass = feedRowReachClassName({
@@ -48,7 +51,13 @@ export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
   return (
     <div
       data-feed-row-id={rowId}
-      data-anchor-id={isPrompt ? item.key : undefined}
+      data-anchor-id={
+        isPrompt
+          ? item.type === 'turn_skeleton'
+            ? item.outline.promptEventId
+            : item.key
+          : undefined
+      }
       data-transcript-find-hit={hit}
       // A prompt opens a turn, so it carries a little extra air above the
       // shared row gap and the transcript reads as turns, not as a flat list.

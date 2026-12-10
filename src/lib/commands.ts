@@ -15,6 +15,7 @@ import type {
   ProviderMention,
   ResponseFormat,
   SidebarResult,
+  TranscriptTurnRange,
 } from '@droidex/protocol';
 
 type CommandInput<T extends ClientCommand['type']> = Omit<
@@ -437,6 +438,10 @@ export const listSessions = (options?: CommandInput<'sessions.list'>) => {
 
 export const loadSessionHistory = (appSessionId: string, cursor?: string, limit?: number) => {
   bridge.send({ type: 'session.loadHistory', appSessionId, cursor, limit });
+};
+
+export const loadSessionTurnSlice = (appSessionId: string, turnRange: TranscriptTurnRange) => {
+  bridge.send({ type: 'session.loadHistory', appSessionId, turnRange });
 };
 
 export const loadChildHistory = (

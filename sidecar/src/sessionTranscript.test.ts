@@ -591,3 +591,58 @@ test('readSessionRawWindow tail window drops the partial first line', () => {
   assert.ok(window.text.startsWith('{'), 'window must begin on a whole line');
   assert.match(window.text, /"tail"/);
 });
+
+test('turnOutline indexes visible user turns and windowLineRange hydrates any single turn cleanly', async () => {
+  const toolResultLine = JSON.stringify({
+    type: 'message',
+    id: 'tool-res-1',
+    timestamp: new Date((clock += 1000)).toISOString(),
+    message: {
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 'r1-tool', name: 'Read', content: 'ok' }],
+    },
+  });
+  const path = writeSession([
+    assistant('leading-note'),
+    userMessage('First prompt'),
+    rich('r1'),
+    toolResultLine,
+    assistant('First reply'),
+    userMessage('hidden system reminder', 'llm_only'),
+    userMessage('Second prompt'),
+    assistant('Second reply'),
+    userMessage('Third prompt'),
+    assistant('Third reply'),
+  ]);
+
+  const reader = await openReader(path);
+  const full = await collectAll(path, 100);
+  const seg = reader.turnOutline(0);
+
+  assert.equal(seg.leadingEndLine, 1, 'leading non-user line precedes the first prompt');
+  assert.equal(seg.turns.length, 3, 'tool_result and llm_only user lines must not create turns');
+  assert.deepEqual(
+    seg.turns.map((t) => t.label),
+    ['First prompt', 'Second prompt', 'Third prompt'],
+  );
+  assert.equal(seg.turns[0]?.reply, 'First reply');
+  assert.equal(seg.turns[2]?.reply, 'Third reply');
+
+  for (let i = 0; i < seg.turns.length; i += 1) {
+    const turn = seg.turns[i];
+    assert.ok(turn.estimatedHeightPx >= 80);
+    assert.ok(turn.startSeq <= turn.endSeq);
+    if (i > 0) {
+      assert.ok(turn.startSeq > seg.turns[i - 1].endSeq);
+    }
+    const hydrated = reader.windowLineRange(turn.startLine, turn.endLine, 0);
+    const expected = full.filter(
+      (e) => e.seq !== undefined && e.seq >= turn.startSeq && e.seq <= turn.endSeq,
+    );
+    assert.deepEqual(
+      hydrated.map((e) => ({ id: e.id, seq: e.seq, text: e.text })),
+      expected.map((e) => ({ id: e.id, seq: e.seq, text: e.text })),
+      `random-access turn ${String(i)} must match the full transcript`,
+    );
+  }
+});

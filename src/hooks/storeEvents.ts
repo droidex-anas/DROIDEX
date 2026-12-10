@@ -165,6 +165,8 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         childSessions: ev.childSessions,
         mode: ev.mode,
         olderCursor: ev.olderCursor,
+        turnOutline: ev.turnOutline,
+        turnRange: ev.turnRange,
         loadedCount: ev.loadedCount,
         hasMore: ev.hasMore,
       };
@@ -174,6 +176,7 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         appSessionId: ev.appSessionId,
         childSessionId: ev.childSessionId,
         message: ev.message,
+        ...(ev.turnRange ? { turnRange: ev.turnRange } : {}),
       };
     case 'context.updated':
       return {

@@ -27,12 +27,28 @@ function rowIsSelected(
   );
 }
 
+const PR_SKELETON_WIDTHS = ['54%', '42%', '64%', '48%', '58%', '38%'] as const;
+
 function SkeletonRows() {
   return (
-    <div className="space-y-1.5 px-3 pt-2">
-      {Array.from({ length: 6 }, (_, index) => (
-        <div key={index} className="h-11 rounded-lg bg-surface" />
+    <div
+      role="status"
+      aria-label="Loading pull requests"
+      className="skeleton-delayed space-y-1 px-3 pt-2"
+    >
+      {PR_SKELETON_WIDTHS.map((width, index) => (
+        <div key={index} className="flex h-11 items-center gap-3 rounded-lg px-3">
+          <div className="skeleton-block size-4 shrink-0 rounded-full" aria-hidden="true" />
+          <div className="skeleton-block h-3 w-10 shrink-0" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <div className="skeleton-block h-3" style={{ width }} aria-hidden="true" />
+          </div>
+          <div className="skeleton-block h-3 w-16 shrink-0" aria-hidden="true" />
+          <div className="skeleton-block size-5 shrink-0 rounded-full" aria-hidden="true" />
+          <div className="skeleton-block h-3 w-10 shrink-0" aria-hidden="true" />
+        </div>
       ))}
+      <p className="skeleton-slow-note px-3 pt-2 text-caption text-muted">Loading pull requests…</p>
     </div>
   );
 }

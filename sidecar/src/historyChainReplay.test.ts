@@ -13,8 +13,10 @@ process.env.HOME = home;
 const {
   HistoryIndex,
   invalidateSessionIndex,
+  attachSessionTurnOutline,
   invalidateSessionTranscripts,
   loadSessionTranscriptWindow,
+  loadSessionTurnSlice,
   resolveSessionChain,
 } = await import('./history.js');
 
@@ -282,4 +284,121 @@ test('pre-v2 cursors end paging cleanly instead of serving a wrong page', async 
   });
   assert.deepEqual(stale.events, []);
   assert.equal(stale.olderCursor, undefined);
+});
+
+test('compacted chains expose a full-session turnOutline and serve disjoint random-access turn slices', async () => {
+  const user = (text: string) => {
+    clock += 1000;
+    return JSON.stringify({
+      type: 'message',
+      id: `${text}-id`,
+      timestamp: new Date(clock).toISOString(),
+      message: { role: 'user', content: [{ type: 'text', text }] },
+    });
+  };
+  writeSession('c0', [user('turn-0'), assistant('ans-0'), user('turn-1'), assistant('ans-1')]);
+  writeSession('c1', [
+    compactionState(4),
+    user('turn-2'),
+    assistant('ans-2'),
+    user('turn-3'),
+    assistant('ans-3'),
+  ]);
+  const chain = ['c0', 'c1'];
+
+  // Initial tail window loads only the latest 2 events (turn-3), plus the full outline.
+  const initial = await loadSessionTranscriptWindow('app-slice', chain, { limit: 2 });
+  assert.ok(initial.olderCursor, 'tail page should report older history');
+  const attached = await attachSessionTurnOutline(
+    'app-slice',
+    chain,
+    initial.events,
+    initial.olderCursor,
+  );
+  const outline = attached.turnOutline;
+  assert.ok(outline, 'expected full-session turn outline across compacted segments');
+  assert.deepEqual(
+    outline.map((t) => t.label),
+    ['turn-0', 'turn-1', 'turn-2', 'turn-3'],
+  );
+
+  // Random-access slice for turns 0..1 reads only pre-compaction segment c0 without loading turn 2.
+  const slice = await loadSessionTurnSlice('app-slice', chain, { start: 0, end: 1 });
+  assert.deepEqual(slice.turnRange, { start: 0, end: 1 });
+  assert.deepEqual(
+    slice.events.map((e) =>
+      e.kind === 'compaction' ? `compaction:${String(e.removedCount)}` : e.text,
+    ),
+    ['turn-0', 'ans-0', 'turn-1', 'ans-1', 'compaction:4'],
+  );
+  for (const ev of slice.events) {
+    assert.ok(
+      ev.seq !== undefined && ev.seq >= outline[0].startSeq && ev.seq <= outline[1].endSeq,
+      'slice event seq must align with the outline bounds',
+    );
+  }
+});
+
+test('attachSessionTurnOutline preserves pre-turn-0 leading spans on viewport expansion and omits outline for oversized final turns', async () => {
+  const user = (text: string) => {
+    clock += 1000;
+    return JSON.stringify({
+      type: 'message',
+      id: `${text}-id`,
+      timestamp: new Date(clock).toISOString(),
+      message: { role: 'user', content: [{ type: 'text', text }] },
+    });
+  };
+  // Leading event before turn 0, a short turn 0, and a 22-event turn 1 so a
+  // 20-event tail window starts inside turn 1 (firstCompleteIdx === 1) and
+  // viewport expansion walks all the way back to turn 0 (expandedStart === 0).
+  const turn1Replies = Array.from({ length: 22 }, (_, i) => assistant(`t1-msg-${String(i)}`));
+  writeSession('lead-expand', [
+    assistant('pre-turn-greeting'),
+    user('turn-0'),
+    assistant('ans-0'),
+    user('turn-1'),
+    ...turn1Replies,
+  ]);
+
+  const initial = await loadSessionTranscriptWindow('app-lead', ['lead-expand'], { limit: 23 });
+  assert.ok(initial.olderCursor, 'expected olderCursor before viewport expansion');
+  const attached = await attachSessionTurnOutline(
+    'app-lead',
+    ['lead-expand'],
+    initial.events,
+    initial.olderCursor,
+  );
+  assert.equal(attached.olderCursor, undefined, 'expanding to turn 0 covers the whole session');
+  assert.equal(attached.turnOutline?.length, 2);
+  assert.equal(
+    attached.events[0]?.text,
+    'pre-turn-greeting',
+    'leading events before turn 0 must not be dropped when expandedStart === 0',
+  );
+  assert.ok(attached.events.some((ev) => ev.text === 'turn-0'));
+  assert.ok(attached.events.some((ev) => ev.text === 'turn-1'));
+
+  // Oversized final turn (> 1,200 lines) keeps bounded cursor paging without
+  // publishing turnOutline so slice hydration never bursts the whole turn.
+  const hugeTurnReplies = Array.from({ length: 1_250 }, (_, i) => assistant(`huge-${String(i)}`));
+  writeSession('oversized-tail', [
+    user('early-turn'),
+    assistant('early-ans'),
+    user('huge-turn'),
+    ...hugeTurnReplies,
+  ]);
+  const hugeInitial = await loadSessionTranscriptWindow('app-huge', ['oversized-tail'], {
+    limit: 120,
+  });
+  assert.ok(hugeInitial.olderCursor);
+  const hugeAttached = await attachSessionTurnOutline(
+    'app-huge',
+    ['oversized-tail'],
+    hugeInitial.events,
+    hugeInitial.olderCursor,
+  );
+  assert.equal(hugeAttached.turnOutline, undefined);
+  assert.equal(hugeAttached.olderCursor, hugeInitial.olderCursor);
+  assert.equal(hugeAttached.events.length, hugeInitial.events.length);
 });

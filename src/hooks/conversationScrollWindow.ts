@@ -117,7 +117,7 @@ export function restoreConversationScrollSnapshot(
   if (pinned) return { pinned, anchor: null };
   const anchor = snapshot?.anchor
     ? restoreViewportAnchor(element, snapshot.anchor, true, layout).anchor
-    : captureViewportAnchor(element, true);
+    : captureViewportAnchor(element, true, layout);
   return { pinned, anchor };
 }
 
@@ -157,15 +157,9 @@ export function pinnedViewportAction({
 export function shouldReleaseConversationTranscript(options: {
   isConversationLive: boolean;
   isLoadingOlder: boolean;
-  isAutoPagingOlderHistory: boolean;
   isPinned: boolean;
 }): boolean {
-  return (
-    !options.isConversationLive &&
-    !options.isLoadingOlder &&
-    !options.isAutoPagingOlderHistory &&
-    options.isPinned
-  );
+  return !options.isConversationLive && !options.isLoadingOlder && options.isPinned;
 }
 
 // Programmatic restoration writes are not reader input. The prepend owner covers
@@ -190,6 +184,13 @@ export function isProgrammaticViewportRestoreScroll(options: {
   );
 }
 
+// Wait briefly for a first trackpad flick to settle, then shorten the settle
+// delay while the reader is actively paging backward or resting at the top.
+export const SCROLL_SETTLE_MS = 120;
+export const CONTINUOUS_SCROLL_SETTLE_MS = 30;
+const CONTINUOUS_PAGING_WINDOW_MS = 1_500;
+const AT_TOP_SCROLL_PX = 2;
+
 // Older history loads only once the reader has settled near the top: close
 // enough to want more, with no page already on the way.
 export function shouldLoadOlderHistoryAtTop(options: {
@@ -198,6 +199,19 @@ export function shouldLoadOlderHistoryAtTop(options: {
   isLoadingOlder: boolean;
 }): boolean {
   return options.hasOlderCursor && !options.isLoadingOlder && options.scrollTop < TOP_AUTO_LOAD_PX;
+}
+
+export function olderHistorySettleMs(options: {
+  scrollTop: number;
+  nowMs: number;
+  lastPrependCommitAtMs: number;
+}): number {
+  const inContinuousPaging =
+    options.lastPrependCommitAtMs > 0 &&
+    options.nowMs - options.lastPrependCommitAtMs < CONTINUOUS_PAGING_WINDOW_MS;
+  return options.scrollTop <= AT_TOP_SCROLL_PX || inContinuousPaging
+    ? CONTINUOUS_SCROLL_SETTLE_MS
+    : SCROLL_SETTLE_MS;
 }
 
 export function didCommitRequestedHistoryPrepend({

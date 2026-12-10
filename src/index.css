@@ -404,30 +404,24 @@
     background: color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
+  /* Keep infinite status indicators compositor-only: animating opacity stays on
+     the GPU compositor instead of forcing 60Hz main-thread background repaints. */
   @keyframes shimmer {
-    0% {
-      background-position: 200% 0;
-    }
+    0%,
     100% {
-      background-position: -200% 0;
+      opacity: 0.48;
+    }
+    50% {
+      opacity: 1;
     }
   }
 
   .shimmer-text {
-    background: linear-gradient(
-      90deg,
-      var(--text-muted) 0%,
-      var(--text) 50%,
-      var(--text-muted) 100%
-    );
-    background-size: 200% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: shimmer 1.8s linear infinite;
+    color: var(--text);
+    animation: shimmer 1.8s ease-in-out infinite;
   }
 
-  /* A wait that may last hours: the sweep is calm, like a background task's. */
+  /* A wait that may last hours: the pulse is calm, like a background task's. */
   .shimmer-slow {
     animation-duration: 3.6s;
   }
@@ -948,25 +942,49 @@
     }
   }
 
-  /* Skeleton placeholder: a neutral block with a lighter highlight sweeping
-     across, built only from the grayscale token scale so it matches every theme
-     (subtle gray on dark, subtle dark on light). */
+  /* Skeleton placeholder: grayscale block pulsing on compositor-only opacity
+     (reusing @keyframes shimmer) to avoid 60Hz main-thread repaints. */
   .skeleton-block {
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--text) 6%, var(--surface)) 25%,
-      color-mix(in srgb, var(--text) 13%, var(--surface)) 50%,
-      color-mix(in srgb, var(--text) 6%, var(--surface)) 75%
-    );
-    background-size: 200% 100%;
-    animation: shimmer 1.6s ease-in-out infinite;
+    background: color-mix(in srgb, var(--text) 9%, var(--surface));
     border-radius: 6px;
+    animation: shimmer 1.6s ease-in-out infinite;
+  }
+
+  /* Gate loading placeholders past 300ms and words past 2s (feel.md) using
+     visibility:hidden so fast restores never flash or rasterize shimmer frames. */
+  @keyframes skeleton-reveal {
+    from {
+      opacity: 0;
+      visibility: hidden;
+    }
+    to {
+      opacity: 1;
+      visibility: visible;
+    }
+  }
+
+  .skeleton-delayed,
+  .skeleton-slow-note {
+    animation: skeleton-reveal 160ms ease-out 300ms both;
+  }
+
+  .skeleton-delayed .skeleton-block {
+    animation-delay: 300ms;
+  }
+
+  .skeleton-slow-note {
+    animation-delay: 2s;
   }
 
   @media (prefers-reduced-motion: reduce) {
     .skeleton-block,
     .file-tree-row {
       animation: none;
+    }
+
+    .skeleton-delayed,
+    .skeleton-slow-note {
+      animation-duration: 1ms;
     }
 
     .review-pane *,
@@ -1036,6 +1054,23 @@
      when overflow starts; utility-layer gutter classes can refine or opt out. */
   :where(.overflow-y-auto, .overflow-auto):not(.no-scrollbar) {
     scrollbar-gutter: stable;
+  }
+
+  /* Frosted sidebar / utility surface: backdrop-filter lives on ::before so
+     content repaints never re-run the blur (design-system/engineering.md). */
+  .sidebar-frost {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .sidebar-frost::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--sidebar);
+    backdrop-filter: var(--sidebar-blur);
   }
 
   /* An inline link inside text: it reads by colour and underlines on hover,

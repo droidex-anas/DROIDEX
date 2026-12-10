@@ -1,17 +1,149 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { FeedItem } from '../components/chatFeed';
 import { promptAnchorsFromItems, type ConversationAnchor } from '../components/chatFeedTurns';
-import type { TranscriptEvent } from '@droidex/protocol';
-import type { SessionRestoreStatus } from './storeChildSession';
+import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 
-const TIMELINE_TARGET_ANCHORS = 12;
-const TIMELINE_CAPACITY_BLOCK_LIMIT = 100;
+export const MAX_TIMELINE_SLOTS = 24;
 const NO_TIMELINE_ANCHORS: ConversationAnchor[] = [];
+
+export interface TimelineSlot {
+  slotIndex: number;
+  startIndex: number;
+  endIndex: number;
+}
+
+// Compress arbitrarily long prompt lists into at most maxSlots proportional
+// slots so the rail stays compact and never needs its own scrollbar.
+export function buildTimelineSlots(
+  anchorCount: number,
+  maxSlots: number = MAX_TIMELINE_SLOTS,
+): TimelineSlot[] {
+  if (anchorCount <= 0 || maxSlots <= 0) return [];
+  const slotCount = Math.min(anchorCount, maxSlots);
+  const slots: TimelineSlot[] = [];
+  for (let slotIndex = 0; slotIndex < slotCount; slotIndex += 1) {
+    const startIndex = Math.floor((slotIndex * anchorCount) / slotCount);
+    const endIndex = Math.max(
+      startIndex,
+      Math.floor(((slotIndex + 1) * anchorCount) / slotCount) - 1,
+    );
+    slots.push({ slotIndex, startIndex, endIndex });
+  }
+  return slots;
+}
+
+export function slotIndexForAnchor(
+  anchorIndex: number,
+  anchorCount: number,
+  slotCount: number,
+): number {
+  if (anchorCount <= 0 || slotCount <= 0) return 0;
+  const clamped = Math.max(0, Math.min(anchorCount - 1, anchorIndex));
+  return Math.min(slotCount - 1, Math.floor(((clamped + 1) * slotCount - 1) / anchorCount));
+}
+
+export function anchorIndexForPointerY(
+  clientY: number,
+  railTop: number,
+  railHeight: number,
+  anchorCount: number,
+): number {
+  if (anchorCount <= 1 || railHeight <= 0) return 0;
+  const ratio = Math.max(0, Math.min(1, (clientY - railTop) / railHeight));
+  return Math.round(ratio * (anchorCount - 1));
+}
 
 export interface TimelineAnchorProjection {
   conversationKey: string | null;
   latestPromptEvent: TranscriptEvent | undefined;
+  turnOutline?: readonly TranscriptTurnOutline[];
   anchors: ConversationAnchor[];
+}
+
+const outlineAnchorCache = new WeakMap<
+  readonly TranscriptTurnOutline[],
+  { anchors: ConversationAnchor[]; ids: Set<string> }
+>();
+
+function baseAnchorsForOutline(outline: readonly TranscriptTurnOutline[]): {
+  anchors: ConversationAnchor[];
+  ids: Set<string>;
+} {
+  const cached = outlineAnchorCache.get(outline);
+  if (cached) return cached;
+  const anchors: ConversationAnchor[] = [];
+  const ids = new Set<string>();
+  for (const entry of outline) {
+    ids.add(entry.promptEventId);
+    anchors.push({
+      id: entry.promptEventId,
+      label: entry.label,
+      ...(entry.reply !== undefined ? { reply: entry.reply } : {}),
+    });
+  }
+  const built = { anchors, ids };
+  outlineAnchorCache.set(outline, built);
+  return built;
+}
+
+function projectOutlinedTimelineAnchors(
+  previous: TimelineAnchorProjection | undefined,
+  conversationKey: string | null,
+  turnOutline: readonly TranscriptTurnOutline[],
+  feedItems: FeedItem[],
+): TimelineAnchorProjection {
+  const base = baseAnchorsForOutline(turnOutline);
+  const latestPromptEvent = latestPromptIn(feedItems);
+
+  // Common case during scrolling and random-access hydration: no new live prompt
+  // has been sent past the persisted outline. Reuse the exact cached anchor array
+  // so ConversationTimeline never re-renders or reshapes.
+  if (!latestPromptEvent || base.ids.has(latestPromptEvent.id)) {
+    if (
+      previous?.conversationKey === conversationKey &&
+      previous.turnOutline === turnOutline &&
+      previous.anchors === base.anchors
+    ) {
+      return previous;
+    }
+    return {
+      conversationKey,
+      latestPromptEvent,
+      turnOutline,
+      anchors: base.anchors,
+    };
+  }
+
+  if (
+    previous?.conversationKey === conversationKey &&
+    previous.turnOutline === turnOutline &&
+    previous.latestPromptEvent === latestPromptEvent
+  ) {
+    return previous;
+  }
+
+  // Append only newly sent live prompts beyond the persisted outline.
+  let tailStart = feedItems.length;
+  for (let i = feedItems.length - 1; i >= 0; i -= 1) {
+    const item = feedItems[i];
+    if (item.type === 'message' && item.event.author === 'user' && base.ids.has(item.key)) {
+      tailStart = i + 1;
+      break;
+    }
+    if (item.type === 'turn_skeleton') {
+      tailStart = i + 1;
+      break;
+    }
+  }
+  const extraAnchors = promptAnchorsFromItems(feedItems.slice(tailStart)).filter(
+    (anchor) => !base.ids.has(anchor.id),
+  );
+  return {
+    conversationKey,
+    latestPromptEvent,
+    turnOutline,
+    anchors: extraAnchors.length > 0 ? [...base.anchors, ...extraAnchors] : base.anchors,
+  };
 }
 
 function latestPromptIn(feedItems: FeedItem[]): TranscriptEvent | undefined {
@@ -40,25 +172,52 @@ export function activeTimelineAnchorId({
   const tolerance = 1;
   const bandStart = scrollTop - tolerance;
   const bandEnd = scrollTop + viewportHeight * 0.35;
+  const resolvedOffsetInRange = (
+    start: number,
+    end: number,
+    center: number,
+  ): { index: number; offset: number } | null => {
+    const maxStep = Math.max(center - start, end - 1 - center);
+    for (let step = 0; step <= maxStep; step += 1) {
+      const right = center + step;
+      if (right < end) {
+        const offset = rowContentOffset(anchors[right].id);
+        if (offset !== undefined) return { index: right, offset };
+      }
+      if (step > 0) {
+        const left = center - step;
+        if (left >= start) {
+          const offset = rowContentOffset(anchors[left].id);
+          if (offset !== undefined) return { index: left, offset };
+        }
+      }
+    }
+    return null;
+  };
+
   let low = 0;
   let high = anchors.length;
+  let firstAtOrAfter: { index: number; offset: number } | null = null;
+  let lastBefore: { index: number; offset: number } | null = null;
   while (low < high) {
     const middle = low + Math.floor((high - low) / 2);
-    const anchor = anchors.at(middle);
-    if (!anchor) return null;
-    const offset = rowContentOffset(anchor.id);
-    if (offset === undefined) return null;
-    if (offset < bandStart) low = middle + 1;
-    else high = middle;
+    const resolved = resolvedOffsetInRange(low, high, middle);
+    if (!resolved) break;
+    if (resolved.offset < bandStart) {
+      lastBefore = resolved;
+      low = resolved.index + 1;
+    } else {
+      firstAtOrAfter = resolved;
+      high = resolved.index;
+    }
   }
 
-  const firstInBand = anchors.at(low);
-  if (firstInBand) {
-    const offset = rowContentOffset(firstInBand.id);
-    if (offset === undefined) return null;
-    if (offset <= bandEnd) return firstInBand.id;
+  if (firstAtOrAfter && firstAtOrAfter.offset <= bandEnd) {
+    return anchors[firstAtOrAfter.index].id;
   }
-  return (low > 0 ? anchors.at(low - 1) : anchors.at(0))?.id ?? null;
+  if (lastBefore) return anchors[lastBefore.index].id;
+  if (firstAtOrAfter) return anchors[firstAtOrAfter.index].id;
+  return null;
 }
 
 export function projectTimelineAnchors(
@@ -67,12 +226,17 @@ export function projectTimelineAnchors(
     conversationKey,
     feedItems,
     projectionMode,
+    turnOutline,
   }: {
     conversationKey: string | null;
     feedItems: FeedItem[];
     projectionMode: 'full' | 'incremental' | 'prepend';
+    turnOutline?: readonly TranscriptTurnOutline[];
   },
 ): TimelineAnchorProjection {
+  if (turnOutline && turnOutline.length > 0) {
+    return projectOutlinedTimelineAnchors(previous, conversationKey, turnOutline, feedItems);
+  }
   // A prepend leaves the loaded suffix untouched. Parse only the older prefix
   // and retain every existing anchor object, so the rail does not rebuild or
   // remount the ticks the reader can already see.
@@ -122,86 +286,23 @@ export function projectTimelineAnchors(
   };
 }
 
-export function restoreStatusForConversationTimeline(
-  restoreStatus: SessionRestoreStatus | undefined,
-  restorationEnabled: boolean,
-): SessionRestoreStatus {
-  return restoreStatus ?? (restorationEnabled ? 'loading' : 'loaded');
-}
-
-export function shouldPrimeConversationTimeline({
-  isViewingChildSession,
-  anchorCount,
-  targetAnchorCount,
-  restoreStatus,
-  isTranscriptWindowAtCapacity = false,
-}: {
-  isViewingChildSession: boolean;
-  anchorCount: number;
-  targetAnchorCount: number;
-  restoreStatus: SessionRestoreStatus | undefined;
-  isTranscriptWindowAtCapacity?: boolean;
-}): boolean {
-  return (
-    !isViewingChildSession &&
-    anchorCount < targetAnchorCount &&
-    restoreStatus !== 'loaded' &&
-    restoreStatus !== 'failed' &&
-    !isTranscriptWindowAtCapacity
-  );
-}
-
-export function rememberTimelineCapacityBlock(
-  blockedConversationKeys: ReadonlySet<string>,
-  conversationKey: string | null,
-  isTranscriptWindowAtCapacity: boolean,
-): ReadonlySet<string> {
-  if (
-    !conversationKey ||
-    !isTranscriptWindowAtCapacity ||
-    blockedConversationKeys.has(conversationKey)
-  ) {
-    return blockedConversationKeys;
-  }
-  const next = new Set(blockedConversationKeys);
-  next.add(conversationKey);
-  if (next.size > TIMELINE_CAPACITY_BLOCK_LIMIT) {
-    const [oldestConversationKey] = next;
-    if (oldestConversationKey) next.delete(oldestConversationKey);
-  }
-  return next;
-}
-
 export function useConversationTimeline({
   feedItems,
   projectionMode,
   isViewingChildSession,
   conversationKey,
-  historyAppSessionId,
-  olderCursor,
-  isLoadingOlder,
-  isTranscriptWindowAtCapacity,
-  restoreStatus,
+  turnOutline,
 }: {
   feedItems: FeedItem[];
   projectionMode: 'full' | 'incremental' | 'prepend';
   isViewingChildSession: boolean;
   conversationKey: string | null;
-  historyAppSessionId: string | undefined;
-  olderCursor: string | undefined;
-  isLoadingOlder: boolean;
-  isTranscriptWindowAtCapacity: boolean;
-  restoreStatus: SessionRestoreStatus | undefined;
+  turnOutline?: readonly TranscriptTurnOutline[];
 }): {
   timelineAnchors: ReturnType<typeof promptAnchorsFromItems>;
-  isAutoPagingOlderHistory: boolean;
 } {
-  // Every loaded prompt gets a tick so the rail mirrors the whole reachable
-  // thread; the rail itself scrolls once the tick list outgrows its gutter.
-  // The streaming turn keeps the reply preview it had at the last full
-  // projection until the next prompt rebuilds the anchors.
-  // Render only reads the projection; the committed ref update happens in the
-  // effect below, and a child view commits undefined to clear it.
+  // When a full-session turn outline is available, anchor the rail from that
+  // outline immediately on open so it never reshapes as slices hydrate.
   const anchorProjectionRef = useRef<TimelineAnchorProjection | undefined>(undefined);
   const anchorProjection = useMemo(() => {
     if (isViewingChildSession) return undefined;
@@ -209,37 +310,13 @@ export function useConversationTimeline({
       conversationKey,
       feedItems,
       projectionMode,
+      ...(turnOutline !== undefined ? { turnOutline } : {}),
     });
-  }, [conversationKey, feedItems, isViewingChildSession, projectionMode]);
+  }, [conversationKey, feedItems, isViewingChildSession, projectionMode, turnOutline]);
   useEffect(() => {
     anchorProjectionRef.current = anchorProjection;
   }, [anchorProjection]);
-  const timelineAnchors = anchorProjection?.anchors ?? NO_TIMELINE_ANCHORS;
-  const capacityBlockedConversationsRef = useRef<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    capacityBlockedConversationsRef.current = rememberTimelineCapacityBlock(
-      capacityBlockedConversationsRef.current,
-      conversationKey,
-      isTranscriptWindowAtCapacity,
-    );
-  }, [conversationKey, isTranscriptWindowAtCapacity]);
-  const isTimelineCapacityBlocked =
-    isTranscriptWindowAtCapacity ||
-    Boolean(conversationKey && capacityBlockedConversationsRef.current.has(conversationKey));
-  const isTimelinePriming = shouldPrimeConversationTimeline({
-    isViewingChildSession,
-    anchorCount: timelineAnchors.length,
-    targetAnchorCount: TIMELINE_TARGET_ANCHORS,
-    restoreStatus,
-    isTranscriptWindowAtCapacity: isTimelineCapacityBlocked,
-  });
   return {
-    timelineAnchors,
-    isAutoPagingOlderHistory:
-      isTimelinePriming &&
-      !!historyAppSessionId &&
-      !!olderCursor &&
-      !isLoadingOlder &&
-      restoreStatus !== 'failed',
+    timelineAnchors: anchorProjection?.anchors ?? NO_TIMELINE_ANCHORS,
   };
 }

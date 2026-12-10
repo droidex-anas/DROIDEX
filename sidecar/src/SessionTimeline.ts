@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 
 import {
+  attachSessionTurnOutline,
   hydrateHistoricalSession,
   loadSessionHistory,
   loadOpenTranscriptTail,
   loadSessionTranscriptWindow,
+  loadSessionTurnSlice,
   resolveSessionChain,
 } from './history.js';
 import type {
@@ -14,6 +16,8 @@ import type {
   SessionRole,
   SessionSummary,
   TranscriptEvent,
+  TranscriptTurnOutline,
+  TranscriptTurnRange,
 } from '@droidex/protocol';
 import type { CompactType } from './compaction.js';
 import { errMsg } from './errors.js';
@@ -33,6 +37,8 @@ export interface SessionTimelineLoaders {
   hydrateMission: typeof hydrateHistoricalSession;
   resolveChain: typeof resolveSessionChain;
   transcriptWindow: typeof loadSessionTranscriptWindow;
+  attachTurnOutline?: typeof attachSessionTurnOutline;
+  turnSlice?: typeof loadSessionTurnSlice;
   openTranscriptTail: typeof loadOpenTranscriptTail;
 }
 
@@ -66,8 +72,10 @@ interface SessionHistoryPage {
   progress: ProgressEntry[];
   transcripts: TranscriptEvent[];
   childSessions?: ChildSessionSummary[];
-  mode: 'replace' | 'prepend' | 'refresh';
+  mode: 'replace' | 'prepend' | 'refresh' | 'slice';
   olderCursor?: string;
+  turnOutline?: TranscriptTurnOutline[];
+  turnRange?: TranscriptTurnRange;
 }
 
 // Protocol mirror of src/lib/transcriptStoreMemory.ts. Scroll pages are smaller;
@@ -137,6 +145,8 @@ export class SessionTimeline {
       hydrateMission: hydrateHistoricalSession,
       resolveChain: resolveSessionChain,
       transcriptWindow: loadSessionTranscriptWindow,
+      attachTurnOutline: attachSessionTurnOutline,
+      turnSlice: loadSessionTurnSlice,
       openTranscriptTail: loadOpenTranscriptTail,
     };
     this.streaming = new StreamingDeltaCoalescer({
@@ -176,12 +186,17 @@ export class SessionTimeline {
     return run;
   }
 
-  load(appSessionIdOrProviderSessionId: string, cursor?: string, limit?: number): Promise<void> {
+  load(
+    appSessionIdOrProviderSessionId: string,
+    cursor?: string,
+    limit?: number,
+    turnRange?: TranscriptTurnRange,
+  ): Promise<void> {
     const key =
       this.dependencies.registry.resolveSummary(appSessionIdOrProviderSessionId)?.appSessionId ??
       appSessionIdOrProviderSessionId;
     return this.enqueueHistoryLoad(key, () =>
-      this.performLoad(appSessionIdOrProviderSessionId, cursor, limit),
+      this.performLoad(appSessionIdOrProviderSessionId, cursor, limit, turnRange),
     );
   }
 
@@ -189,12 +204,33 @@ export class SessionTimeline {
     appSessionIdOrProviderSessionId: string,
     cursor?: string,
     limit?: number,
+    turnRange?: TranscriptTurnRange,
   ): Promise<void> {
     const summary = this.dependencies.registry.resolveSummary(appSessionIdOrProviderSessionId);
     const appSessionId = summary?.appSessionId ?? appSessionIdOrProviderSessionId;
     const providerSessionId = summary?.providerSessionId ?? appSessionIdOrProviderSessionId;
     try {
-      const history =
+      if (turnRange) {
+        const slice = await this.loadStandardSlice(appSessionId, providerSessionId, turnRange);
+        const transcripts = slice.transcripts.map((event) =>
+          event.appSessionId === appSessionId ? event : { ...event, appSessionId },
+        );
+        this.record(transcripts);
+        this.emitHistory({
+          appSessionId,
+          progress: [],
+          transcripts,
+          mode: 'slice',
+          turnRange: slice.turnRange,
+        });
+        return;
+      }
+      const history: {
+        progress: ProgressEntry[];
+        transcripts: TranscriptEvent[];
+        olderCursor?: string;
+        turnOutline?: TranscriptTurnOutline[];
+      } =
         summary?.sessionPurpose === 'mission-control'
           ? await this.loaders.hydrateMission(appSessionId, historyWindowOptions(cursor, limit))
           : await this.loadStandard(appSessionId, providerSessionId, cursor, limit);
@@ -221,8 +257,18 @@ export class SessionTimeline {
         childSessions: this.dependencies.getChildSessions(appSessionId),
         mode: 'replace',
         ...(history.olderCursor ? { olderCursor: history.olderCursor } : {}),
+        ...(history.turnOutline ? { turnOutline: history.turnOutline } : {}),
       });
     } catch (error) {
+      if (turnRange) {
+        this.dependencies.emit({
+          type: 'session.history.error',
+          appSessionId,
+          message: errMsg(error),
+          turnRange,
+        });
+        return;
+      }
       if (cursor) {
         this.emitHistory({
           appSessionId,
@@ -645,6 +691,7 @@ export class SessionTimeline {
     progress: ProgressEntry[];
     transcripts: TranscriptEvent[];
     olderCursor?: string;
+    turnOutline?: TranscriptTurnOutline[];
   }> {
     const chain = this.loaders.resolveChain(appSessionId, providerSessionId);
     if (chain.length === 0) throw new Error(`Session history not found for ${providerSessionId}`);
@@ -653,10 +700,44 @@ export class SessionTimeline {
       chain,
       fullText ? { cursor, limit, fullText: true } : historyWindowOptions(cursor, limit),
     );
+    if (!cursor && !fullText && window.olderCursor && this.loaders.attachTurnOutline) {
+      try {
+        const outlined = await this.loaders.attachTurnOutline(
+          appSessionId,
+          chain,
+          window.events,
+          window.olderCursor,
+          'primary',
+        );
+        return {
+          progress: [],
+          transcripts: outlined.events,
+          ...(outlined.olderCursor ? { olderCursor: outlined.olderCursor } : {}),
+          ...(outlined.turnOutline ? { turnOutline: outlined.turnOutline } : {}),
+        };
+      } catch (error) {
+        console.error('Failed to attach session turn outline:', error);
+      }
+    }
     return {
       progress: [],
       transcripts: window.events,
       ...(window.olderCursor ? { olderCursor: window.olderCursor } : {}),
+    };
+  }
+
+  private async loadStandardSlice(
+    appSessionId: string,
+    providerSessionId: string,
+    turnRange: TranscriptTurnRange,
+  ): Promise<{ transcripts: TranscriptEvent[]; turnRange: TranscriptTurnRange }> {
+    const chain = this.loaders.resolveChain(appSessionId, providerSessionId);
+    if (chain.length === 0) throw new Error(`Session history not found for ${providerSessionId}`);
+    const sliceLoader = this.loaders.turnSlice ?? loadSessionTurnSlice;
+    const slice = await sliceLoader(appSessionId, chain, turnRange, 'primary');
+    return {
+      transcripts: slice.events,
+      turnRange: slice.turnRange,
     };
   }
 
@@ -670,6 +751,8 @@ export class SessionTimeline {
       ...(page.childSessions ? { childSessions: page.childSessions } : {}),
       mode: page.mode,
       ...(page.olderCursor ? { olderCursor: page.olderCursor } : {}),
+      ...(page.turnOutline ? { turnOutline: page.turnOutline } : {}),
+      ...(page.turnRange ? { turnRange: page.turnRange } : {}),
       loadedCount: page.transcripts.length,
       hasMore: Boolean(page.olderCursor),
     });

@@ -8,10 +8,15 @@ const SCROLLBAR_LINGER_MS = 800;
 // element: a scroll must never re-render what it is scrolling.
 export function trackScrolling(element: HTMLElement): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let active = false;
   const onScroll = () => {
-    element.setAttribute('data-scrolling', '');
+    if (!active) {
+      active = true;
+      element.setAttribute('data-scrolling', '');
+    }
     clearTimeout(timer);
     timer = setTimeout(() => {
+      active = false;
       element.removeAttribute('data-scrolling');
     }, SCROLLBAR_LINGER_MS);
   };
@@ -19,7 +24,10 @@ export function trackScrolling(element: HTMLElement): () => void {
   return () => {
     element.removeEventListener('scroll', onScroll);
     clearTimeout(timer);
-    element.removeAttribute('data-scrolling');
+    if (active) {
+      active = false;
+      element.removeAttribute('data-scrolling');
+    }
   };
 }
 

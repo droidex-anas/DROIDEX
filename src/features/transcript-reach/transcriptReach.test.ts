@@ -57,3 +57,26 @@ test('the find bar reports bounded loaded history instead of no matches', () => 
   assert.match(html, /Load older history/);
   assert.doesNotMatch(html, />No matches</);
 });
+
+test('the find bar surfaces an alert and Retry control when loading older history fails', () => {
+  const html = renderToStaticMarkup(
+    createElement(TranscriptReachBar, {
+      state: {
+        ...INITIAL_TRANSCRIPT_REACH_STATE,
+        open: true,
+        query: 'fn',
+        committedQuery: 'fn',
+      },
+      dispatch: () => undefined,
+      countLabel: 'No matches in loaded history',
+      scopeNotice: { kind: 'older-history-error', empty: true },
+      onLoadOlder: () => undefined,
+      onCopyRange: () => undefined,
+      copied: false,
+    }),
+  );
+  assert.match(html, /role="alert"/);
+  assert.match(html, /Couldn’t load older history/);
+  assert.match(html, /data-testid="transcript-find-retry-older"/);
+  assert.match(html, />Retry</);
+});

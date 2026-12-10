@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getRepoStatus } from '../lib/desktop';
 import type { RepoStatus } from '../lib/repoEnvironment';
 import { stable } from '../lib/stable';
-import { useDocumentVisible } from './useDocumentVisible';
+import { startFocusedPoll, useDocumentVisible } from './useDocumentVisible';
 
 function isCurrentRepoStatusRequest(requestId: number, latestRequestId: number): boolean {
   return requestId === latestRequestId;
@@ -44,10 +44,10 @@ export function useRepoStatus(cwd: string): RepoStatus | null | undefined {
     }
     if (!visible) return;
     refresh();
-    const interval = window.setInterval(refresh, 5000);
+    const stopPoll = startFocusedPoll(5000, 4, refresh, false);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      stopPoll();
     };
   }, [cwd, visible]);
 

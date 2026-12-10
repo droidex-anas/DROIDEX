@@ -1,18 +1,26 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle, Spinner } from '@droidex/icons';
 
-// Most previews arrive within a frame or two; a loading indicator waits before
-// it fades in, so a quick open goes straight from one file to the next.
-const LOADING_REVEAL_DELAY = { animationDelay: '200ms', animationFillMode: 'both' } as const;
+// Most previews arrive within a frame or two; a loading indicator waits 300ms
+// before it fades in (feel.md), so quick opens go straight to the real file.
+const LOADING_REVEAL_DELAY = { animationDelay: '300ms', animationFillMode: 'both' } as const;
+
+const PREVIEW_SKELETON_LINES = ['44%', '82%', '76%', '64%', '88%', '52%', '70%'] as const;
 
 export function PreviewLoading({ label }: { label: string }) {
   return (
     <div
-      className="flex h-full items-center justify-center gap-2 text-body text-muted animate-fade-in motion-reduce:animate-none"
-      style={LOADING_REVEAL_DELAY}
+      role="status"
+      aria-label={label}
+      className="skeleton-delayed flex h-full flex-col gap-3 p-6"
     >
-      <Spinner className="size-icon-md motion-safe:animate-spin-slow" />
-      {label}
+      <div className="skeleton-block h-4 w-40" aria-hidden="true" />
+      <div className="mt-2 space-y-2.5">
+        {PREVIEW_SKELETON_LINES.map((width, index) => (
+          <div key={index} className="skeleton-block h-3" style={{ width }} aria-hidden="true" />
+        ))}
+      </div>
+      <p className="skeleton-slow-note pt-2 text-caption text-muted">{label}</p>
     </div>
   );
 }
