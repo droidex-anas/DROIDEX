@@ -8,6 +8,7 @@ import { WorkspaceHeaderButton } from '../WorkspaceHeaderButton';
 import { TerminalCloseConfirm } from './TerminalCloseConfirm';
 import { useStoreSelector } from '../../hooks/useStore';
 import type { ThemeConfig } from '../../hooks/persistedThemePreferences';
+import { terminalFontSize } from '../../lib/theme';
 
 export function TerminalWorkspace({
   tabId,
@@ -65,6 +66,7 @@ export function TerminalWorkspace({
 
   useEffect(() => {
     instance.setTheme(terminalTheme(theme));
+    instance.setFontSize(terminalFontSize(theme.uiFontSize));
   }, [instance, theme]);
 
   useEffect(() => {

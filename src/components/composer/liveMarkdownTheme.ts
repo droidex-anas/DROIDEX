@@ -1,8 +1,8 @@
 // How live markdown looks where it is written. The class names come from
 // liveMarkdownDecorations. markdownStyles is the shared half — the composer's
 // field and a note's in-place editor both use it; composerField is the
-// composer's own geometry. The sizes and weights mirror the transcript's
-// rendered markdown so a draft previews the message it will become.
+// composer's own geometry. Headings step down one rung from the transcript
+// scale (`heading`/`subheading`/`body-lg`) to fit compact draft boxes cleanly.
 
 import { EditorView } from '@codemirror/view';
 
@@ -48,9 +48,21 @@ export const markdownStyles = EditorView.theme({
     cursor: 'pointer',
   },
   '.cm-md-link:hover, .cm-md-url:hover': { textDecorationColor: 'currentColor' },
-  '.cm-md-h1': { fontSize: '19px', fontWeight: '600', lineHeight: '26px' },
-  '.cm-md-h2': { fontSize: '16px', fontWeight: '600', lineHeight: '24px' },
-  '.cm-md-h3': { fontSize: '15px', fontWeight: '600', lineHeight: '22px' },
+  '.cm-md-h1': {
+    fontSize: 'var(--font-size-heading)',
+    fontWeight: '600',
+    lineHeight: 'var(--line-height-heading)',
+  },
+  '.cm-md-h2': {
+    fontSize: 'var(--font-size-subheading)',
+    fontWeight: '600',
+    lineHeight: 'var(--line-height-subheading)',
+  },
+  '.cm-md-h3': {
+    fontSize: 'var(--font-size-body-lg)',
+    fontWeight: '600',
+    lineHeight: 'var(--line-height-body-lg)',
+  },
   '.cm-md-h4, .cm-md-h5, .cm-md-h6': { fontWeight: '600' },
   '.cm-md-quote': {
     color: 'var(--text-secondary)',
@@ -60,7 +72,7 @@ export const markdownStyles = EditorView.theme({
   },
   '.cm-md-codeline': {
     fontFamily: MONO,
-    fontSize: '12px',
+    fontSize: 'var(--code-font-size)',
     background: textTint(4),
   },
   '.cm-md-fence': { color: 'var(--text-muted)' },
@@ -72,7 +84,7 @@ export const markdownStyles = EditorView.theme({
   '.cm-md-task-done': { color: 'var(--accent)', fontWeight: '600' },
   // Monospace keeps a table's pipes in a column while it is being edited; away
   // from the caret the block is drawn as the table it will become.
-  '.cm-md-table': { fontFamily: MONO, fontSize: '12px' },
+  '.cm-md-table': { fontFamily: MONO, fontSize: 'var(--code-font-size)' },
   '.cm-md-tablehead': { fontWeight: '600' },
   '.cm-md-tableframe': {
     margin: '6px 0',
@@ -86,7 +98,7 @@ export const markdownStyles = EditorView.theme({
   '.cm-md-tableframe table': {
     minWidth: '100%',
     borderCollapse: 'collapse',
-    fontSize: '13px',
+    fontSize: 'var(--font-size-body)',
   },
   '.cm-md-tableframe th, .cm-md-tableframe td': { outline: 'none' },
   '.cm-md-tableframe th:focus, .cm-md-tableframe td:focus': {
@@ -123,13 +135,13 @@ const composerField = EditorView.theme({
   // scroller so a long draft never runs under them; every part eases, so the
   // first send closes the field up.
   '&': {
-    fontSize: '14px',
+    fontSize: 'var(--font-size-body-lg)',
     minHeight: 'var(--composer-min-height)',
     maxHeight: '200px',
     paddingBottom: 'var(--composer-foot)',
     transition: `min-height ${FIELD_EASE}, padding ${FIELD_EASE}`,
   },
-  '.cm-scroller': { lineHeight: '20px', overflow: 'auto' },
+  '.cm-scroller': { lineHeight: 'var(--line-height-body-lg)', overflow: 'auto' },
   '.cm-content': {
     padding:
       '16px var(--composer-trail) 16px calc(var(--composer-lead) + var(--composer-indent, 0px))',

@@ -76,7 +76,7 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
     <>
       <Row
         data-testid="pull-requests-nav"
-        icon={<GitPullRequestIcon size={16} />}
+        icon={<GitPullRequestIcon className="size-icon-md" />}
         label="Pull requests"
         active={state.mainView === 'pull-requests'}
         onClick={openPullRequests}
@@ -135,9 +135,8 @@ function ProjectsNavBadge({ attention, live }: { attention: number; live: boolea
   if (!live) return null;
   return (
     <Spinner
-      size={14}
       aria-label="threads working"
-      className="shrink-0 text-muted motion-safe:animate-spin-slow"
+      className="size-icon-sm shrink-0 text-muted motion-safe:animate-spin-slow"
     />
   );
 }

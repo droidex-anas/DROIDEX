@@ -157,11 +157,11 @@ export function NewChatHeading({ start, folder }: { start: NewChatStart; folder?
   const [greeting] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
   return (
     // A short tile scrolls the heading instead of clipping its top.
-    <div className="flex min-h-full flex-col items-center justify-end px-8 pb-8 pt-6">
+    <div className="flex min-h-full flex-col items-center justify-end px-8 pb-8 pt-6 short:pb-4 short:pt-2">
       <div className="droid-rise">
         <NewChatMark />
       </div>
-      <div className="droid-rise mt-6 w-full" style={{ animationDelay: '90ms' }}>
+      <div className="droid-rise mt-6 w-full short:mt-3" style={{ animationDelay: '90ms' }}>
         <Swap start={start} align="items-end">
           <h1 className="max-w-lg text-center text-title text-primary">
             {start.kind === 'chat' && greeting(folder)}

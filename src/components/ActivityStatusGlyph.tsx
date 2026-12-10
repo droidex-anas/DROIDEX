@@ -107,8 +107,6 @@ export function ActivityStatusGlyph({
   return (
     <svg
       viewBox="0 0 16 16"
-      width={14}
-      height={14}
       fill="none"
       stroke="currentColor"
       strokeWidth="1.5"
@@ -117,7 +115,7 @@ export function ActivityStatusGlyph({
       role={decorative ? undefined : 'img'}
       aria-hidden={decorative || undefined}
       aria-label={decorative ? undefined : LABELS[status]}
-      className={`shrink-0 ${TONE[status]} ${className}`}
+      className={`size-icon-sm shrink-0 ${TONE[status]} ${className}`}
     >
       <ShapePath shape={SHAPE[status]} />
     </svg>
@@ -129,15 +127,13 @@ export function ActivityToggleGlyph({ settled }: { settled: boolean }) {
   return (
     <svg
       viewBox="0 0 16 16"
-      width={14}
-      height={14}
       fill="none"
       stroke="currentColor"
       strokeWidth="1.5"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className="shrink-0"
+      className="size-icon-sm shrink-0"
     >
       {settled ? (
         <path d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 3v2.2h2.2" />

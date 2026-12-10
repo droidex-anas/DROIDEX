@@ -25,21 +25,13 @@ function railSizeFor(gutterPx: number): RailSize {
 // The transcript frame is a centred max-w-4xl column with px-6 padding.
 // ResizeObserver reports the scroller's content width after its right inset
 // and scrollbar are applied, so the gutter can be derived without forcing
-// layout. Rect positions are zoom-scaled while the padding is not; keep that
-// unit mix so the rail thresholds change at exactly the same widths.
+// layout.
 const TRANSCRIPT_FRAME_MAX_WIDTH_PX = 896;
 const TRANSCRIPT_FRAME_PADDING_LEFT_PX = 24;
 
-function uiZoomScale(): number {
-  const zoom = Number(document.documentElement.style.getPropertyValue('--ui-zoom'));
-  return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-}
-
 function transcriptGutterForWidth(widthPx: number): number {
   const frameInset = Math.max(0, (widthPx - TRANSCRIPT_FRAME_MAX_WIDTH_PX) / 2);
-  // Chromium stores zoomed layout positions in 1/64-pixel units.
-  const inset = Math.round(frameInset * uiZoomScale() * 64) / 64;
-  return Math.round(inset + TRANSCRIPT_FRAME_PADDING_LEFT_PX);
+  return Math.round(frameInset + TRANSCRIPT_FRAME_PADDING_LEFT_PX);
 }
 
 function useTranscriptGutter(scrollRef: RefObject<HTMLDivElement | null>): number {

@@ -28,11 +28,14 @@ function invalidateLayout(): void {
 }
 
 function zoomSignature(): string {
-  const cssZoom =
+  const rootStyle =
     typeof document !== 'undefined' &&
     typeof document.documentElement.style.getPropertyValue === 'function'
-      ? document.documentElement.style.getPropertyValue('--ui-zoom')
-      : '';
+      ? document.documentElement.style
+      : null;
+  const cssZoom = rootStyle
+    ? `${rootStyle.getPropertyValue('--ui-zoom')}\0${rootStyle.getPropertyValue('zoom')}`
+    : '';
   const dpr = typeof window !== 'undefined' ? String(window.devicePixelRatio) : '1';
   const viewportScale =
     typeof window !== 'undefined' && window.visualViewport
@@ -127,7 +130,7 @@ function rootMetrics(root: HTMLElement): RootMetrics {
   return metrics;
 }
 
-/** Client pixels include the app's CSS zoom; board geometry does not. */
+/** Convert viewport client pixels to board-local layout pixels, accounting for any active CSS zoom. */
 export function boardPoint(root: HTMLElement, client: Point): Point {
   const { left, top, scaleX, scaleY } = rootMetrics(root);
   return {

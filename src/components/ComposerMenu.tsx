@@ -6,7 +6,9 @@ import {
   type ComponentType,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Frame } from 'lucide-react';
 import { Check, Component, FileText } from '@droidex/icons';
@@ -180,6 +182,8 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
 
 interface ComposerMenuProps {
   open: boolean;
+  /** Visible editor box the menu anchors to. */
+  anchorRef: RefObject<HTMLElement | null>;
   entries: MenuEntry[];
   /** The highlighted row, tracked by key so landing rows cannot move it. */
   activeKey: string | null;
@@ -206,11 +210,101 @@ interface ComposerMenuProps {
 // on both sides of its anchor: it flips below when that side has more room,
 // and its height is always clamped so no row clips past the window edges.
 const MENU_MAX_HEIGHT_PX = 320;
+// If a split tile leaves less room than this around the editor, measure against
+// the outer shell/viewport instead so the portaled menu stays usable.
+const MIN_TILE_ROOM_PX = 140;
 const VIEWPORT_SAFE_MARGIN_PX = 8;
 const ANCHOR_GAP_PX = 8;
 
+interface MenuPlacement {
+  side: 'above' | 'below';
+  left: number;
+  width: number;
+  top?: number;
+  bottom?: number;
+  maxHeightPx: number;
+}
+
+function findVerticalClips(anchor: HTMLElement): {
+  inner: HTMLElement | null;
+  outer: HTMLElement | null;
+} {
+  let inner: HTMLElement | null = null;
+  let outer: HTMLElement | null = null;
+  for (let node = anchor.parentElement; node && node !== document.body; node = node.parentElement) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (overflowY === 'hidden' || overflowY === 'auto' || overflowY === 'scroll') {
+      inner ??= node;
+      outer = node;
+    }
+  }
+  return { inner, outer };
+}
+
+function computePlacement(
+  rect: DOMRect,
+  innerClip: DOMRect | null,
+  outerClip: DOMRect | null,
+): MenuPlacement {
+  const viewportHeight = window.innerHeight;
+  const viewportWidth = window.innerWidth;
+  const boundsOf = (clip: DOMRect | null) => ({
+    top: clip ? Math.max(0, clip.top) : 0,
+    bottom: clip ? Math.min(viewportHeight, clip.bottom) : viewportHeight,
+  });
+
+  const measureIn = (topBound: number, bottomBound: number) => {
+    const clampedTop = Math.min(Math.max(rect.top, topBound), bottomBound);
+    const clampedBottom = Math.min(Math.max(rect.bottom, topBound), bottomBound);
+    const abovePx = clampedTop - topBound - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
+    const belowPx = bottomBound - clampedBottom - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
+    return { clampedTop, clampedBottom, abovePx, belowPx };
+  };
+
+  const innerBounds = boundsOf(innerClip);
+  let measured = measureIn(innerBounds.top, innerBounds.bottom);
+  if (Math.max(measured.abovePx, measured.belowPx) < MIN_TILE_ROOM_PX) {
+    const outerBounds = boundsOf(outerClip);
+    const expanded = measureIn(outerBounds.top, outerBounds.bottom);
+    if (
+      Math.max(expanded.abovePx, expanded.belowPx) > Math.max(measured.abovePx, measured.belowPx)
+    ) {
+      measured = expanded;
+    }
+  }
+
+  const side =
+    measured.abovePx >= MENU_MAX_HEIGHT_PX || measured.abovePx >= measured.belowPx
+      ? 'above'
+      : 'below';
+  const room = side === 'above' ? measured.abovePx : measured.belowPx;
+  const maxHeightPx = Math.max(0, Math.min(MENU_MAX_HEIGHT_PX, room));
+  const width = Math.max(0, Math.min(rect.width, viewportWidth - VIEWPORT_SAFE_MARGIN_PX * 2));
+  const left = Math.min(
+    Math.max(rect.left, VIEWPORT_SAFE_MARGIN_PX),
+    Math.max(VIEWPORT_SAFE_MARGIN_PX, viewportWidth - VIEWPORT_SAFE_MARGIN_PX - width),
+  );
+
+  return side === 'above'
+    ? {
+        side,
+        left,
+        width,
+        bottom: viewportHeight - measured.clampedTop + ANCHOR_GAP_PX,
+        maxHeightPx,
+      }
+    : {
+        side,
+        left,
+        width,
+        top: measured.clampedBottom + ANCHOR_GAP_PX,
+        maxHeightPx,
+      };
+}
+
 export default function ComposerMenu({
   open,
+  anchorRef,
   entries,
   activeKey,
   stagedKeys,
@@ -219,76 +313,59 @@ export default function ComposerMenu({
 }: ComposerMenuProps) {
   const reduceMotion = useReducedMotion();
   const motionProps = inlineCardMotion(reduceMotion);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const [placement, setPlacement] = useState<{ side: 'above' | 'below'; maxHeightPx: number }>({
-    side: 'above',
-    maxHeightPx: MENU_MAX_HEIGHT_PX,
-  });
+  const [placement, setPlacement] = useState<MenuPlacement | null>(null);
 
   useLayoutEffect(() => {
     if (!open) return undefined;
+    const anchor = anchorRef.current;
+    if (!anchor) return undefined;
+
+    const { inner, outer } = findVerticalClips(anchor);
     const measure = () => {
-      const anchor = panelRef.current?.parentElement;
-      if (!anchor) return;
-      const rect = anchor.getBoundingClientRect();
-      // Rects and innerHeight are visual px, but the menu's maxHeight applies
-      // in the zoomed root's layout px; they differ by the --ui-zoom factor.
-      const zoom =
-        Number.parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom'),
-        ) || 1;
-      // The visible top edge is not the raw viewport: the chat shell clips
-      // content below the window chrome and any setup banner, so a menu that
-      // opens upward past that edge hides its heading behind the banner.
-      let visibleTopPx = 0;
-      // Split tiles clip at their own bottom edge too: space below the anchor
-      // is measured against the same clipping ancestor, not the window, or a
-      // downward menu renders into the tile's clipped-away overflow.
-      let visibleBottomPx = window.innerHeight / zoom;
-      for (let node = anchor.parentElement; node; node = node.parentElement) {
-        const overflowY = getComputedStyle(node).overflowY;
-        if (overflowY === 'hidden' || overflowY === 'auto' || overflowY === 'scroll') {
-          const clip = node.getBoundingClientRect();
-          visibleTopPx = clip.top / zoom;
-          visibleBottomPx = Math.min(clip.bottom, window.innerHeight) / zoom;
-          break;
-        }
-      }
-      const abovePx = rect.top / zoom - visibleTopPx - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
-      const belowPx =
-        visibleBottomPx - rect.bottom / zoom - VIEWPORT_SAFE_MARGIN_PX - ANCHOR_GAP_PX;
-      const side = abovePx >= MENU_MAX_HEIGHT_PX || abovePx >= belowPx ? 'above' : 'below';
-      const room = side === 'above' ? abovePx : belowPx;
-      const maxHeightPx = Math.max(0, Math.min(MENU_MAX_HEIGHT_PX, room));
+      const next = computePlacement(
+        anchor.getBoundingClientRect(),
+        inner?.getBoundingClientRect() ?? null,
+        outer && outer !== inner ? outer.getBoundingClientRect() : null,
+      );
       setPlacement((current) =>
-        current.side === side && current.maxHeightPx === maxHeightPx
+        current?.side === next.side &&
+        current.left === next.left &&
+        current.width === next.width &&
+        current.top === next.top &&
+        current.bottom === next.bottom &&
+        current.maxHeightPx === next.maxHeightPx
           ? current
-          : { side, maxHeightPx },
+          : next,
       );
     };
     measure();
-    // Typing a multiline draft grows the anchor while the menu stays open;
-    // the placement and height cap must follow it, not just window resizes.
-    const anchor = panelRef.current?.parentElement;
+    // Typing a multiline draft or resizing a split tile moves or grows the
+    // editor while the menu stays open; follow both and any ancestor scroll.
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    if (anchor) observer?.observe(anchor);
+    observer?.observe(anchor);
+    if (inner) observer?.observe(inner);
     window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
     };
-  }, [open, entries.length]);
+  }, [open, anchorRef, entries.length]);
 
-  return (
+  const panel = (
     <AnimatePresence>
-      {open && (
+      {open && placement && (
         <motion.div
           {...motionProps}
-          ref={panelRef}
-          style={{ maxHeight: placement.maxHeightPx }}
-          className={`absolute left-0 right-0 z-popover overflow-y-auto overscroll-contain rounded-lg bg-raised p-1.5 shadow-lg ${
-            placement.side === 'above' ? 'bottom-full mb-2' : 'top-full mt-2'
-          }`}
+          style={{
+            left: placement.left,
+            width: placement.width,
+            top: placement.top,
+            bottom: placement.bottom,
+            maxHeight: placement.maxHeightPx,
+          }}
+          className="floating-layer fixed z-popover overflow-y-auto overscroll-contain rounded-lg bg-raised p-1.5 shadow-lg"
         >
           {entries.map((entry, i) => {
             if (entry.kind === 'section') {
@@ -318,4 +395,7 @@ export default function ComposerMenu({
       )}
     </AnimatePresence>
   );
+
+  if (typeof document === 'undefined') return panel;
+  return createPortal(panel, document.body);
 }
