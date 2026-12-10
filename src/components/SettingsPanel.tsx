@@ -89,14 +89,17 @@ function ConfigurationSection() {
           label="Default autonomy"
           description="How much new sessions may do without asking. The composer can override it for a single session."
         >
-          <AutonomySelector
-            scope="settings"
-            value={defaultAutonomy}
-            placement="bottom-end"
-            onSelect={(level) => {
-              dispatch({ type: 'SET_DEFAULT_AUTONOMY', autonomy: level });
-            }}
-          />
+          {/* The description wraps before the level's name truncates. */}
+          <div className="shrink-0">
+            <AutonomySelector
+              scope="settings"
+              value={defaultAutonomy}
+              placement="bottom-end"
+              onSelect={(level) => {
+                dispatch({ type: 'SET_DEFAULT_AUTONOMY', autonomy: level });
+              }}
+            />
+          </div>
         </SettingRow>
         <SettingRow
           label="Side chats open in"

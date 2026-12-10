@@ -115,6 +115,7 @@ import {
   supportsSpecMode,
 } from '../features/providers/providerIdentity';
 import AutonomySelector from './AutonomySelector';
+import { Chip } from './ui/Chip';
 import { Popover } from './ui/Popover';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { AUTONOMY_LABELS, missionStartAllowed } from '../lib/autonomy';
@@ -1836,7 +1837,7 @@ export default function PromptInput({
   // draft override before a session exists.
   const autonomyControl = targetChild ? (
     <span
-      className="flex h-control-sm shrink-0 items-center gap-1.5 rounded-full px-2.5 text-caption text-muted"
+      className="flex h-control-sm shrink-0 items-center px-2.5 text-label text-muted"
       title={
         targetChild.autonomy
           ? `Child session autonomy: ${AUTONOMY_LABELS[targetChild.autonomy]}`
@@ -1882,19 +1883,17 @@ export default function PromptInput({
   );
   const modelPicker = (
     <>
-      <button
+      <Chip
         ref={modelChipRef}
+        aria-haspopup="dialog"
+        aria-expanded={modelsOpen}
         onPointerEnter={() => {
           void (editsRoles ? loadModelSelectorPopover() : loadChatModelPopover());
         }}
         onClick={() => {
           showModels((open) => !open);
         }}
-        className={`flex h-control-sm max-w-52 items-center gap-1.5 rounded-md px-1.5 transition-colors ${
-          modelsOpen
-            ? 'bg-active text-primary'
-            : 'text-secondary hover:bg-active/60 hover:text-primary'
-        }`}
+        className="max-w-52"
         title={
           childSettingsTarget
             ? `${childSettingsTarget.label} · ${childSettingsReadinessLabel(childSettingsTarget.readiness)}`
@@ -1916,7 +1915,7 @@ export default function PromptInput({
           </>
         ) : missionPreview ? (
           <>
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+            <SlidersHorizontal className="size-icon-sm shrink-0" />
             <span>Models</span>
           </>
         ) : (
@@ -1934,9 +1933,7 @@ export default function PromptInput({
                 <DroidProxyMark size={12} />
               </span>
             )}
-            <span className="truncate font-medium text-primary">
-              {shortModelName(selectedModelLabel)}
-            </span>
+            <span className="truncate text-primary">{shortModelName(selectedModelLabel)}</span>
             {fastMode && offersFastMode(composerProvider) && (
               <Zap
                 size={11}
@@ -1947,7 +1944,7 @@ export default function PromptInput({
             )}
           </>
         )}
-      </button>
+      </Chip>
 
       {/* Outside the layer, so an opening transition waits for the picker. */}
       <Suspense fallback={null}>

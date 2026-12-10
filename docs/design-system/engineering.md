@@ -4,7 +4,7 @@ How to build DROIDEX components so they look right, stay consistent and get reus
 
 ## Build from primitives
 
-- **One component per pattern.** There is one `Button`, one `Menu`, one `Picker`, one `Popover`, one `Tooltip`, one `Row`, one `Field`, one `Badge`, all in `src/components/ui/`. A new screen composes these; it doesn't restyle a `<button>` with its own Tailwind string. If a variant is missing, add it to the primitive.
+- **One component per pattern.** There is one `Button`, one `Chip`, one `Menu`, one `Picker`, one `Popover`, one `Tooltip`, one `Row`, one `Field`, one `Badge`, all in `src/components/ui/`. A new screen composes these; it doesn't restyle a `<button>` with its own Tailwind string. If a variant is missing, add it to the primitive.
 - **Variants are props, not classes.** `<Button variant="danger" size="sm" icon={Trash}>`. Inside, map props to classes in one place (a `cva`-style table). Callers never pass colour, radius or padding classes.
 - **Tokens only.** No hex values, no `text-[12.5px]`, no `rounded-[5px]`, no `p-[7px]`. If a value isn't a token, either use the nearest token or add a token on purpose. The `design-tokens` lint rule (`tools/eslint/design-tokens.mjs`) keeps it that way; see [Enforcement](#enforcement).
 - **Composition over configuration.** Build `Menu` from `Menu.Item`, `Menu.Divider`, `Menu.Shortcut` children rather than an `items={[…]}` array with a dozen flags. Callers can then put anything in a slot without the primitive growing a prop for it.
