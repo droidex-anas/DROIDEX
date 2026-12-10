@@ -37,6 +37,7 @@ import { createReviewPreviewRequest } from '../../lib/reviewPreview';
 import type { DiffFile } from '../../types/vcs';
 import { FileTypeIcon } from '../FileTypeIcon';
 import { TRANSITION } from '../../lib/motion';
+import { PanelHeader } from '../ui/PanelHeader';
 
 function ScopeSelector() {
   const dispatch = useStoreDispatch();
@@ -507,9 +508,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
 
   return (
     <div ref={rootRef} className="review-pane flex h-full flex-col bg-bg">
-      <div className="flex h-9 shrink-0 items-center gap-1.5 bg-surface px-2">
-        <ScopeSelector />
-        <div className="flex-1" />
+      <PanelHeader className="bg-surface" leading={<ScopeSelector />}>
         <Button
           ref={commitRef}
           variant="ghost"
@@ -673,7 +672,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             <span className="flex-1 truncate">Copy patch</span>
           </Menu.Item>
         </Menu>
-      </div>
+      </PanelHeader>
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <AnimatePresence initial={false}>

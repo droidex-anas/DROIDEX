@@ -19,7 +19,8 @@ import {
 import NotesSection from './NotesSection';
 import { SubagentsSection } from './SubagentsPanel';
 import { useOpenAgent } from './agents/useOpenAgent';
-import { Row, SectionHeader } from './ui/Row';
+import { Row } from './ui/Row';
+import { SectionHeader } from './ui/SectionHeader';
 import { EnvironmentSection } from './environment/EnvironmentSection';
 import type { DiffStatMode } from '../types/vcs';
 import { diffModeToReviewScope } from '../lib/reviewScopes';
@@ -28,6 +29,8 @@ import {
   spawnedChildSessions,
   visibleSessionTarget,
 } from '../lib/childSessions';
+import { Card } from './ui/Card';
+import { PanelHeader } from './ui/PanelHeader';
 
 export default function RightPanel() {
   const dispatch = useStoreDispatch();
@@ -158,18 +161,17 @@ export default function RightPanel() {
           that used to arrive late and grow it — PR detection, notes pad,
           subagent list — now share fixed slots or start collapsed, so the one
           remaining height change is the environment rows landing after mount. */}
-      <div className="pointer-events-auto flex w-full max-h-full flex-col overflow-hidden rounded-xl bg-surface shadow-lg">
-        {/* Header (no close button — the top toolbar button toggles this panel) */}
-        <div className="mb-1 flex h-11 shrink-0 items-center justify-between pl-4 pr-3">
-          <span className="text-body font-semibold text-primary">Context</span>
+      <Card floating className="pointer-events-auto flex max-h-full w-full flex-col px-1.5">
+        {/* No close button: the top toolbar button toggles this panel. */}
+        <PanelHeader title="Context">
           {working && <span className="shimmer-text text-caption font-medium">Working</span>}
-        </div>
+        </PanelHeader>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-1.5 pb-2">
+        <div className="flex-1 min-h-0 overflow-y-auto pb-2">
           {/* Environment — git-backed rows only exist for folder-backed chats */}
           {activeSession && hasFolder && (
             <div>
-              <SectionHeader label="Environment" />
+              <SectionHeader inset title="Environment" />
               <EnvironmentSection
                 cwd={cwd}
                 env={git.env}
@@ -213,7 +215,7 @@ export default function RightPanel() {
               "Loading environment…" for a folder that doesn't exist. */}
           {activeSession && !hasFolder && (
             <div>
-              <SectionHeader label="Model" />
+              <SectionHeader inset title="Model" />
               {modelRow}
             </div>
           )}
@@ -237,7 +239,7 @@ export default function RightPanel() {
           {/* Spec — opens the full wiki reader for sessions that produced one */}
           {activeSession && activeSpec && (
             <div>
-              <SectionHeader label="Spec" />
+              <SectionHeader inset title="Spec" />
               <Row
                 icon={<FileText className="h-4 w-4" />}
                 label={specTitle || 'Open spec'}
@@ -264,7 +266,7 @@ export default function RightPanel() {
             </div>
           )}
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

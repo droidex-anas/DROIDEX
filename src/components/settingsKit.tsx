@@ -6,10 +6,6 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown } from '@droidex/icons';
 import { Popover } from './ui/Popover';
 
-export function GroupLabel({ children }: { children: React.ReactNode }) {
-  return <div className="mb-2 mt-1 select-none text-label text-muted">{children}</div>;
-}
-
 /* ── settings row: label + description on the left, control on the right ── */
 export function SettingRow({
   label,

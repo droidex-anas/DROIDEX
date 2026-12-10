@@ -6,6 +6,7 @@ import { StarterTiles } from '../../components/StarterTile';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PROJECT_STARTERS } from './projectStarters';
+import { SectionHeader } from '../../components/ui/SectionHeader';
 
 const STEPS = [
   {
@@ -80,7 +81,7 @@ export function ProjectsEmpty({
         ))}
       </ul>
       <div className="mt-10">
-        <h3 className="pb-3 text-label text-muted">Or start from one of these</h3>
+        <SectionHeader title="Or start from one of these" />
         <StarterTiles starters={PROJECT_STARTERS} onPick={onStart} onPreview={noPreview} />
       </div>
     </>

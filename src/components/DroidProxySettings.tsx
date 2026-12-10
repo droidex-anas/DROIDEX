@@ -19,10 +19,12 @@ import type {
   DroidProxyStatus,
 } from '@droidex/protocol';
 import { ModelIcon, type Provider } from './ModelIcon';
-import { GroupLabel, SettingRow } from './settingsKit';
+import { SettingRow } from './settingsKit';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
+import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 const DROIDPROXY_RELEASES_URL =
   'https://github.com/anand-92/droidproxy/releases/latest/download/DroidProxy-arm64.zip';
@@ -123,11 +125,11 @@ export function DroidProxySettings() {
           title="DroidProxy"
           description="Use subscription models in Droid sessions through a local proxy."
         />
-        <div className="rounded-xl bg-surface shadow-lg mb-8">
+        <Card className="mb-8">
           <SettingRow label="DroidProxy" description="Detecting the app and its connections…">
             <span />
           </SettingRow>
-        </div>
+        </Card>
       </div>
     );
   }
@@ -163,7 +165,7 @@ export function DroidProxySettings() {
         description="Use subscription models in Droid sessions through a local proxy."
       />
 
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <Card className="mb-8">
         <SettingRow label="DroidProxy app" description={appDescription(status, installError)}>
           {status.appInstalled ? (
             <Button
@@ -236,18 +238,22 @@ export function DroidProxySettings() {
             {modelActionLabel}
           </Button>
         </SettingRow>
-      </div>
+      </Card>
 
-      <GroupLabel>
-        Subscriptions
-        {connectedCount > 0 && (
-          <span className="tabular-nums">
-            {' · '}
-            {connectedCount} connected
-          </span>
-        )}
-      </GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <SectionHeader
+        title={
+          <>
+            Subscriptions
+            {connectedCount > 0 && (
+              <span className="tabular-nums">
+                {' · '}
+                {connectedCount} connected
+              </span>
+            )}
+          </>
+        }
+      />
+      <Card className="mb-8">
         {PROVIDER_ORDER.map((provider) => {
           const row = status.providers.find((entry) => entry.provider === provider);
           if (!row) return null;
@@ -264,7 +270,7 @@ export function DroidProxySettings() {
             />
           );
         })}
-      </div>
+      </Card>
 
       <p className="text-body text-muted">
         Connecting signs you in with the provider in your browser; DROIDEX displays account

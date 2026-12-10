@@ -6,7 +6,8 @@
 // never captured, so the preview cap and the stills are untouched.
 
 import { useContext, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Row, RowCaret, SectionHeader } from '../../../components/ui/Row';
+import { Row, RowCaret } from '../../../components/ui/Row';
+import { SectionHeader } from '../../../components/ui/SectionHeader';
 import type { CatalogListing, KitPreviewTarget } from '@droidex/protocol';
 import { TaggingChat } from '../componentTagging';
 import { useKitCatalog } from '../palette/useKitCatalog';
@@ -38,7 +39,7 @@ export function CatalogSection({
   if (entries.length === 0) return null;
   return (
     <div className="-mx-3 flex flex-col">
-      <SectionHeader id={`${listId}-label`} label="Catalog" className="pt-0" />
+      <SectionHeader inset id={`${listId}-label`} title="Catalog" />
       {previewing.proposalId !== null && (
         <p id={`${listId}-saved`} className="px-3 pb-2 text-caption text-secondary">
           Catalog and previews show the saved version. The proposal may change them.

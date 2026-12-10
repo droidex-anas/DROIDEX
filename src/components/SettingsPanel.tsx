@@ -17,7 +17,7 @@ import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
 import { McpServersSettings } from './McpServersSettings';
 import { NotificationsSettings } from './NotificationsSettings';
 import { WorktreesSettings } from './WorktreesSettings';
-import { Dropdown, GroupLabel, SettingRow } from './settingsKit';
+import { Dropdown, SettingRow } from './settingsKit';
 import { HarnessModelSettings } from './HarnessModelSettings';
 import { ArchivedChatsSettings } from './ArchivedChatsSettings';
 import {
@@ -33,6 +33,8 @@ import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { Page, PageHeader } from './ui/Page';
 import { Row } from './ui/Row';
+import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 interface NavItem {
   label: SettingsTab;
@@ -77,12 +79,12 @@ function ConfigurationSection() {
   return (
     <>
       <PageHeader title="Configuration" />
-      <GroupLabel>Default models</GroupLabel>
+      <SectionHeader title="Default models" />
       <HarnessModelSettings />
-      <GroupLabel>Transcript</GroupLabel>
+      <SectionHeader title="Transcript" />
       <ToolActivitySettings />
-      <GroupLabel>Sessions</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <SectionHeader title="Sessions" />
+      <Card className="mb-8">
         <SettingRow
           label="Default autonomy"
           description="How much new sessions may do without asking. The composer can override it for a single session."
@@ -116,7 +118,7 @@ function ConfigurationSection() {
             }}
           />
         </SettingRow>
-      </div>
+      </Card>
     </>
   );
 }

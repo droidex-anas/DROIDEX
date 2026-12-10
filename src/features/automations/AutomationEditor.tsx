@@ -21,6 +21,8 @@ import {
   useInvalidScheduleInput,
 } from './ScheduleControls';
 import type { AutomationDraft, AutomationEditorState } from './types';
+import { Card } from '../../components/ui/Card';
+import { SectionHeader } from '../../components/ui/SectionHeader';
 
 interface AutomationEditorProps {
   editor: AutomationEditorState;
@@ -173,8 +175,8 @@ export function AutomationEditor({
             </div>
           ) : (
             <>
-              <SectionLabel>Run configuration</SectionLabel>
-              <div className="overflow-visible rounded-xl bg-surface dark:bg-surface/35">
+              <SectionHeader title="Run configuration" className="mt-6" />
+              <Card>
                 <EditorRow label="Model">
                   <AutomationModelPicker
                     models={models}
@@ -244,12 +246,12 @@ export function AutomationEditor({
                     ]}
                   />
                 </EditorRow>
-              </div>
+              </Card>
             </>
           )}
 
-          <SectionLabel>Schedule</SectionLabel>
-          <div className="overflow-visible rounded-xl bg-surface dark:bg-surface/35">
+          <SectionHeader title="Schedule" className="mt-6" />
+          <Card>
             {!isDelivery && (
               <EditorRow label="Repeat">
                 <SelectMenu
@@ -304,7 +306,7 @@ export function AutomationEditor({
                 ]}
               />
             </EditorRow>
-          </div>
+          </Card>
 
           <div className="mt-4 rounded-lg bg-surface/25 px-3 py-2.5 text-pretty text-caption text-muted">
             {isDelivery
@@ -332,8 +334,4 @@ export function AutomationEditor({
       </div>
     </aside>
   );
-}
-
-function SectionLabel({ children }: { children: string }) {
-  return <h3 className="mb-2 mt-6 text-label text-muted">{children}</h3>;
 }

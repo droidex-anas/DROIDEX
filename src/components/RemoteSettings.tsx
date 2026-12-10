@@ -5,13 +5,15 @@ import type { RemoteDevice, RemoteState, TrustDays } from '../../packages/remote
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { RemoteOnboarding } from './RemoteOnboarding';
 import { RemotePairingCode } from './RemotePairing';
-import { Dropdown, GroupLabel, SettingRow } from './settingsKit';
+import { Dropdown, SettingRow } from './settingsKit';
 import { Switch } from './Switch';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { cn } from './ui/cn';
 import { Dialog, DialogActions, DialogTitle } from './ui/Dialog';
 import { PageHeader } from './ui/Page';
+import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 const DAY_MS = 86_400_000;
 const TRUST_OPTIONS: { value: TrustDays; label: string }[] = [
@@ -89,7 +91,7 @@ function RemoteManagement({
   const badge = STATUS_BADGE[state.status];
   return (
     <>
-      <div className="mb-8 rounded-xl bg-surface shadow-lg">
+      <Card className="mb-8">
         <SettingRow
           label={
             <span className="flex items-center gap-2">
@@ -108,15 +110,15 @@ function RemoteManagement({
             }}
           />
         </SettingRow>
-      </div>
+      </Card>
       {error && (
         <p role="alert" className="-mt-6 mb-8 px-4 text-body text-danger">
           {error}
         </p>
       )}
 
-      <GroupLabel>Trusted devices</GroupLabel>
-      <div className="mb-8 rounded-xl bg-surface shadow-lg">
+      <SectionHeader title="Trusted devices" />
+      <Card className="mb-8">
         {state.devices.map((device) => (
           <DeviceRow
             key={device.id}
@@ -146,10 +148,10 @@ function RemoteManagement({
           />
         ))}
         <AddDevice pairingUrl={state.enabled ? state.pairingUrl : undefined} setError={setError} />
-      </div>
+      </Card>
 
-      <GroupLabel>Security</GroupLabel>
-      <div className="mb-8 rounded-xl bg-surface shadow-lg">
+      <SectionHeader title="Security" />
+      <Card className="mb-8">
         <SettingRow label="Trust new devices for" description="Existing devices keep their expiry.">
           <Dropdown
             ariaLabel="Device trust duration"
@@ -178,7 +180,7 @@ function RemoteManagement({
           />
         </SettingRow>
         <ResetPairing busy={busy} reset={() => run(() => api.resetRemotePairing())} />
-      </div>
+      </Card>
 
       <p className="flex gap-2 px-4 text-caption text-muted">
         <ShieldCheck className="mt-0.5 size-icon-sm shrink-0" aria-hidden="true" />

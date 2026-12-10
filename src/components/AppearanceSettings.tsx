@@ -20,11 +20,13 @@ import {
   type ThemeMode,
 } from '../lib/theme';
 import { NewChatLookSettings } from '../features/new-chat/NewChatLookSettings';
-import { Dropdown, GroupLabel, PreviewCard } from './settingsKit';
+import { Dropdown, PreviewCard } from './settingsKit';
 import { PageHeader } from './ui/Page';
 import { ThemePresetCard } from './ThemePresetCard';
 import { SchemePreview } from './ThemePreview';
 import { Switch } from './Switch';
+import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 /* ── shared controls ── */
 function ModeButton({
@@ -137,7 +139,7 @@ export function AppearanceSection() {
       />
 
       {/* Color scheme */}
-      <GroupLabel>Color scheme</GroupLabel>
+      <SectionHeader title="Color scheme" />
       <div className="grid grid-cols-3 gap-3 mb-8">
         {schemes.map(({ mode, label }) => (
           <PreviewCard
@@ -154,11 +156,11 @@ export function AppearanceSection() {
       </div>
 
       {/* Themes */}
-      <GroupLabel>Themes</GroupLabel>
+      <SectionHeader title="Themes" />
       <ThemePresetCard resolvedScheme={resolvedScheme} />
 
       {/* App icon */}
-      <div className="rounded-xl bg-surface shadow-lg p-4 mb-6">
+      <Card padded className="mb-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="text-body text-primary">App icon</div>
@@ -193,13 +195,13 @@ export function AppearanceSection() {
             />
           </div>
         </div>
-      </div>
+      </Card>
 
       <NewChatLookSettings />
 
       {/* Typography + behavior */}
-      <GroupLabel>Typography & behavior</GroupLabel>
-      <div className="rounded-xl bg-surface px-4 shadow-lg">
+      <SectionHeader title="Typography & behavior" />
+      <Card className="px-4">
         <div className="flex items-center justify-between py-3">
           <div>
             <div className="text-body text-primary">UI font</div>
@@ -264,7 +266,7 @@ export function AppearanceSection() {
             }}
           />
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
 import type { ProfileUsageSnapshot } from './profileShare';
 import { tokenGap } from './usageGap';
 import { SPRING } from '../../lib/motion';
+import { Card } from '../../components/ui/Card';
 
 type Period = 'Daily' | 'Weekly' | 'Cumulative';
 const PERIODS: Period[] = ['Daily', 'Weekly', 'Cumulative'];
@@ -94,7 +95,7 @@ export function ProfileActivity({
   }
 
   return (
-    <section aria-label="Token activity" className="rounded-xl bg-surface p-5">
+    <Card as="section" padded aria-label="Token activity">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-body-strong text-primary">Activity</h3>
@@ -239,6 +240,6 @@ export function ProfileActivity({
           )}
         </div>
       </div>
-    </section>
+    </Card>
   );
 }

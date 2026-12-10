@@ -13,12 +13,14 @@ import { diffPaletteForTheme } from '../lib/diffTheme';
 import { searchModels } from '../lib/modelSearch';
 import { applyTheme, resolveScheme } from '../lib/theme';
 import { ModelIcon, providerOf } from './ModelIcon';
-import { Dropdown, GroupLabel, SettingRow, type DropdownOption } from './settingsKit';
+import { Dropdown, SettingRow, type DropdownOption } from './settingsKit';
 import { HardwareAccelerationSetting } from './HardwareAccelerationSetting';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { PageHeader } from './ui/Page';
 import { Popover } from './ui/Popover';
+import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 /* ── compaction token limit helpers ── */
 // Format a raw token count for display: 200000 → "200K", 1500000 → "1.5M".
@@ -375,8 +377,8 @@ export function GeneralSettingsSection() {
         description="Defaults that apply across chats and Mission Control sessions."
       />
 
-      <GroupLabel>Composer</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <SectionHeader title="Composer" />
+      <Card className="mb-8">
         <SettingRow
           label="Enter while working"
           description="What Enter does while the agent works. Steer hands the message to the agent at its next step; Queue sends it after the turn. Cmd/Ctrl+Enter does the other."
@@ -421,10 +423,10 @@ export function GeneralSettingsSection() {
             }}
           />
         </SettingRow>
-      </div>
+      </Card>
 
-      <GroupLabel>Voice</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <SectionHeader title="Voice" />
+      <Card className="mb-8">
         <SettingRow
           label="Voice"
           description="Which voice speaks in voice mode. The harness offers the list; leave this on its default to take whichever voice it picks."
@@ -456,10 +458,10 @@ export function GeneralSettingsSection() {
             }}
           />
         </SettingRow>
-      </div>
+      </Card>
 
-      <GroupLabel>Diff display</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <SectionHeader title="Diff display" />
+      <Card className="mb-8">
         <SettingRow
           label="Diff view"
           description="How file diffs render in the Review tab — one column or side-by-side."
@@ -491,12 +493,12 @@ export function GeneralSettingsSection() {
             }}
           />
         </SettingRow>
-      </div>
+      </Card>
 
       <HardwareAccelerationSetting />
 
-      <GroupLabel>Compaction</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <SectionHeader title="Compaction" />
+      <Card className="mb-8">
         <SettingRow
           label="Compaction model"
           description="Model that summarizes a conversation when it is compacted."
@@ -513,15 +515,18 @@ export function GeneralSettingsSection() {
         >
           <TokenLimitSelect value={state.compactionTokenLimit} onSelect={setGlobalLimit} />
         </SettingRow>
-      </div>
+      </Card>
 
-      {/* Per-model token limits */}
-      <GroupLabel>Per-model token limits</GroupLabel>
-      <p className="mb-3 text-body text-muted">
-        Override the compaction limit for specific models. Models without an override use{' '}
-        <span className="tabular-nums">{defaultLimitLabel}</span>.
-      </p>
-      <div className="rounded-xl bg-surface shadow-lg p-3">
+      <SectionHeader
+        title="Per-model token limits"
+        description={
+          <>
+            Override the compaction limit for specific models. Models without an override use{' '}
+            <span className="tabular-nums">{defaultLimitLabel}</span>.
+          </>
+        }
+      />
+      <Card padded>
         {overrideEntries.length === 0 && (
           <div className="px-1 py-1.5 text-body text-muted">
             No overrides — every model uses{' '}
@@ -581,7 +586,7 @@ export function GeneralSettingsSection() {
             />
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

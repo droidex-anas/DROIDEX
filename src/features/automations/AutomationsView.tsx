@@ -36,6 +36,8 @@ import {
   validateAutomationDraft,
 } from './schedule';
 import type { AutomationDraft, AutomationEditorState } from './types';
+import { Card } from '../../components/ui/Card';
+import { SectionHeader } from '../../components/ui/SectionHeader';
 
 interface AutomationsViewProps {
   workspaceScopes: readonly WorkspaceScope[];
@@ -443,8 +445,8 @@ function isSnapshotLoading(snapshot: AutomationSnapshot): boolean {
 function SuggestionList({ onPick }: { onPick: (draft: AutomationSuggestion['draft']) => void }) {
   return (
     <section className="mt-8">
-      <h2 className="text-label text-muted">Suggestions</h2>
-      <div className="mt-2 overflow-hidden rounded-xl bg-surface dark:bg-surface/20">
+      <SectionHeader title="Suggestions" />
+      <Card>
         {AUTOMATION_SUGGESTIONS.map((suggestion) => (
           <button
             key={suggestion.title}
@@ -454,7 +456,7 @@ function SuggestionList({ onPick }: { onPick: (draft: AutomationSuggestion['draf
             }}
             className="group flex w-full items-start gap-3 px-4 py-4 text-left transition-colors hover:bg-elevated dark:hover:bg-elevated/45"
           >
-            <span className="mt-0.5 flex size-control-md items-center justify-center rounded-lg bg-bg text-muted transition-colors group-hover:text-primary dark:bg-surface">
+            <span className="mt-0.5 flex size-control-md items-center justify-center rounded-lg bg-bg text-muted transition-colors group-hover:text-primary">
               <AutomationMark className="size-icon-md" />
             </span>
             <span className="min-w-0 flex-1">
@@ -466,7 +468,7 @@ function SuggestionList({ onPick }: { onPick: (draft: AutomationSuggestion['draf
             <Plus className="mt-1 size-icon-md text-muted/65 transition-colors group-hover:text-primary" />
           </button>
         ))}
-      </div>
+      </Card>
     </section>
   );
 }

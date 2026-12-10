@@ -32,6 +32,7 @@ import { Switch } from './Switch';
 import { Button } from './ui/Button';
 import { EmptyState } from './ui/EmptyState';
 import { PageHeader } from './ui/Page';
+import { Card } from './ui/Card';
 
 const VISIBLE_WORKTREE_LIMIT = 5;
 const PULL_REQUEST_LOOKUP_CONCURRENCY = 6;
@@ -332,7 +333,7 @@ export function WorktreesSettings() {
         }
       />
 
-      <div className="mb-6 overflow-hidden rounded-xl bg-surface shadow-lg">
+      <Card className="mb-6">
         <SettingRow
           label="Automatic cleanup"
           description="Finished temporary worktrees are removed only when no source changes or unique commits remain. Generated dependency and build output is disposable; anything uncertain stays listed here."
@@ -346,7 +347,7 @@ export function WorktreesSettings() {
             }}
           />
         </SettingRow>
-      </div>
+      </Card>
 
       {linkedCount === 0 ? (
         <motion.div
@@ -396,7 +397,7 @@ export function WorktreesSettings() {
                   {linkedWorktrees.length === 1 ? 'worktree' : 'worktrees'}
                 </span>
               </div>
-              <div className="overflow-hidden rounded-xl bg-surface shadow-lg">
+              <Card>
                 <AnimatePresence initial={false}>
                   {visibleWorktrees.map((details) => {
                     const { worktree } = details;
@@ -480,7 +481,7 @@ export function WorktreesSettings() {
                     </AnimatePresence>
                   </button>
                 )}
-              </div>
+              </Card>
             </motion.section>
           );
         })
