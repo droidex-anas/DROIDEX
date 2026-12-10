@@ -339,7 +339,7 @@ test('compacted chains expose a full-session turnOutline and serve disjoint rand
   }
 });
 
-test('attachSessionTurnOutline preserves pre-turn-0 leading spans on viewport expansion and attaches outline on fallthrough', async () => {
+test('attachSessionTurnOutline preserves pre-turn-0 leading spans on viewport expansion and omits outline for oversized final turns', async () => {
   const user = (text: string) => {
     clock += 1000;
     return JSON.stringify({
@@ -379,28 +379,26 @@ test('attachSessionTurnOutline preserves pre-turn-0 leading spans on viewport ex
   assert.ok(attached.events.some((ev) => ev.text === 'turn-0'));
   assert.ok(attached.events.some((ev) => ev.text === 'turn-1'));
 
-  // Fallthrough case (firstCompleteIdx === 0 with remaining leading events behind olderCursor)
-  // still attaches turnOutline alongside initialEvents and initialOlderCursor.
-  writeSession('lead-fallthrough', [
-    assistant('lead-0'),
-    assistant('lead-1'),
-    assistant('lead-2'),
-    user('ft-turn-0'),
-    assistant('ft-ans-0'),
-    user('ft-turn-1'),
-    assistant('ft-ans-1'),
+  // Oversized final turn (> 1,200 lines) keeps bounded cursor paging without
+  // publishing turnOutline so slice hydration never bursts the whole turn.
+  const hugeTurnReplies = Array.from({ length: 1_250 }, (_, i) => assistant(`huge-${String(i)}`));
+  writeSession('oversized-tail', [
+    user('early-turn'),
+    assistant('early-ans'),
+    user('huge-turn'),
+    ...hugeTurnReplies,
   ]);
-  const ftInitial = await loadSessionTranscriptWindow('app-ft', ['lead-fallthrough'], { limit: 5 });
-  assert.ok(ftInitial.olderCursor);
-  const ftAttached = await attachSessionTurnOutline(
-    'app-ft',
-    ['lead-fallthrough'],
-    ftInitial.events,
-    ftInitial.olderCursor,
+  const hugeInitial = await loadSessionTranscriptWindow('app-huge', ['oversized-tail'], {
+    limit: 120,
+  });
+  assert.ok(hugeInitial.olderCursor);
+  const hugeAttached = await attachSessionTurnOutline(
+    'app-huge',
+    ['oversized-tail'],
+    hugeInitial.events,
+    hugeInitial.olderCursor,
   );
-  assert.equal(ftAttached.olderCursor, ftInitial.olderCursor);
-  assert.deepEqual(
-    ftAttached.turnOutline?.map((t) => t.label),
-    ['ft-turn-0', 'ft-turn-1'],
-  );
+  assert.equal(hugeAttached.turnOutline, undefined);
+  assert.equal(hugeAttached.olderCursor, hugeInitial.olderCursor);
+  assert.equal(hugeAttached.events.length, hugeInitial.events.length);
 });

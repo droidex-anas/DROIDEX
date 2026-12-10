@@ -12,6 +12,7 @@ export interface SessionTurnHistory {
     turnRange: TranscriptTurnRange;
     seq: number;
   };
+  staleOutlineSeq?: number;
 }
 
 export function sameTurnRanges(
@@ -73,20 +74,25 @@ export function isFullOutlineLoaded(
 }
 
 // Determine which outline turns are hydrated in `events` by matching each
-// turn's canonical prompt event id.
+// turn's canonical prompt event id within its outline sequence band.
 export function loadedTurnRangesFromTranscript(
   outline: readonly TranscriptTurnOutline[],
   events: readonly TranscriptEvent[],
 ): TranscriptTurnRange[] {
   if (outline.length === 0 || events.length === 0) return [];
-  const presentIds = new Set<string>();
+  const promptSeqById = new Map<string, number>();
   for (const event of events) {
-    if (event.author === 'user') presentIds.add(event.id);
+    if (event.author === 'user' && event.seq !== undefined) {
+      promptSeqById.set(event.id, event.seq);
+    }
   }
   const ranges: TranscriptTurnRange[] = [];
   let rangeStart = -1;
   for (let i = 0; i < outline.length; i += 1) {
-    const loaded = presentIds.has(outline[i].promptEventId);
+    const turn = outline[i];
+    const promptSeq = promptSeqById.get(turn.promptEventId);
+    const loaded =
+      promptSeq !== undefined && promptSeq >= turn.startSeq && promptSeq <= turn.endSeq;
     if (loaded && rangeStart === -1) {
       rangeStart = i;
     } else if (!loaded && rangeStart !== -1) {

@@ -108,7 +108,7 @@ export function TranscriptReachBar({
       </form>
       {scopeNotice && (
         <div
-          role="status"
+          role={scopeNotice.kind === 'older-history-error' ? 'alert' : 'status'}
           data-testid="transcript-find-scope"
           className="flex flex-wrap items-center gap-2 px-1 text-caption text-muted"
         >
@@ -116,6 +116,11 @@ export function TranscriptReachBar({
           {scopeNotice.kind === 'older-history' && (
             <Button size="sm" data-testid="transcript-find-load-older" onClick={onLoadOlder}>
               Load older history
+            </Button>
+          )}
+          {scopeNotice.kind === 'older-history-error' && (
+            <Button size="sm" data-testid="transcript-find-retry-older" onClick={onLoadOlder}>
+              Retry
             </Button>
           )}
         </div>
@@ -205,6 +210,7 @@ function scopeNoticeMessage(
   notice: NonNullable<ReturnType<typeof transcriptFindScopeNotice>>,
 ): string {
   if (notice.kind === 'loading-older') return 'Loading older history…';
+  if (notice.kind === 'older-history-error') return 'Couldn’t load older history.';
   if (notice.empty) return 'Older history isn’t loaded, so this can miss earlier turns.';
   return 'Showing matches in loaded history. Older turns may also match.';
 }

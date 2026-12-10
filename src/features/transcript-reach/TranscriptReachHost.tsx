@@ -13,6 +13,7 @@ export function TranscriptReachHost({
   conversationKey,
   hasOlderHistory,
   isLoadingOlder,
+  olderHistoryError = false,
   onLoadOlder,
   onScrollToRow,
   enabled,
@@ -25,6 +26,7 @@ export function TranscriptReachHost({
   conversationKey: string | null;
   hasOlderHistory: boolean;
   isLoadingOlder: boolean;
+  olderHistoryError?: boolean;
   onLoadOlder: () => void;
   onScrollToRow: (rowId: string) => void;
   enabled: boolean;
@@ -39,6 +41,7 @@ export function TranscriptReachHost({
       conversationKey,
       hasOlderHistory,
       isLoadingOlder,
+      olderHistoryError,
       onLoadOlder,
       onScrollToRow,
       enabled,

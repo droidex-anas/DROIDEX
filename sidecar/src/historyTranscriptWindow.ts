@@ -363,11 +363,7 @@ export class HistoryTranscriptWindow {
           turnOutline: turns.map((turn) => turn.outline),
         };
       }
-      return {
-        events: initialEvents,
-        olderCursor: initialOlderCursor,
-        turnOutline: turns.map((turn) => turn.outline),
-      };
+      return { events: initialEvents, olderCursor: initialOlderCursor };
     }
     if (firstCompleteIdx === -1) {
       const lastIdx = turns.length - 1;
@@ -386,11 +382,11 @@ export class HistoryTranscriptWindow {
         };
       }
     }
-    return {
-      events: initialEvents,
-      olderCursor: initialOlderCursor,
-      turnOutline: turns.map((turn) => turn.outline),
-    };
+    // Keep cursor paging without turnOutline when the final turn exceeds the
+    // cold-open line cap (so slice hydration cannot burst an oversized turn in
+    // one fetch) or when turn 0 is already loaded and only pre-turn-0 leading
+    // events remain behind initialOlderCursor.
+    return { events: initialEvents, olderCursor: initialOlderCursor };
   }
 
   // Window the primary transcript backward across the compaction chain.

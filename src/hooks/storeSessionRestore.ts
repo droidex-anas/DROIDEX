@@ -298,9 +298,19 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
 
   if (action.mode === 'slice') {
     const prevOutline = state.historyTurnOutline?.[action.appSessionId];
+    if (!prevOutline) return state;
     const range = action.turnRange;
+    const markOutlineStale = (): S => ({
+      ...state,
+      historyTurnOutline: {
+        ...state.historyTurnOutline,
+        [action.appSessionId]: {
+          ...prevOutline,
+          staleOutlineSeq: (prevOutline.staleOutlineSeq ?? 0) + 1,
+        },
+      },
+    });
     if (
-      !prevOutline ||
       !range ||
       !Number.isInteger(range.start) ||
       !Number.isInteger(range.end) ||
@@ -308,15 +318,22 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
       range.end < range.start ||
       range.end >= prevOutline.outline.length
     ) {
-      return state;
+      return markOutlineStale();
     }
-    const incomingUserIds = new Set<string>();
+    const minStartSeq = range.start > 0 ? prevOutline.outline[range.start].startSeq : -Infinity;
+    const maxEndSeq = prevOutline.outline[range.end].endSeq;
+    const incomingPromptSeqById = new Map<string, number>();
     for (const event of action.transcripts) {
-      if (event.author === 'user') incomingUserIds.add(event.id);
+      if (event.seq === undefined || event.seq < minStartSeq || event.seq > maxEndSeq) {
+        return markOutlineStale();
+      }
+      if (event.author === 'user') incomingPromptSeqById.set(event.id, event.seq);
     }
     for (let turnIndex = range.start; turnIndex <= range.end; turnIndex += 1) {
-      if (!incomingUserIds.has(prevOutline.outline[turnIndex].promptEventId)) {
-        return state;
+      const turn = prevOutline.outline[turnIndex];
+      const promptSeq = incomingPromptSeqById.get(turn.promptEventId);
+      if (promptSeq === undefined || promptSeq < turn.startSeq || promptSeq > turn.endSeq) {
+        return markOutlineStale();
       }
     }
     const mergedTranscript = reconcileTranscriptSlice(existing, action.transcripts);
@@ -324,7 +341,10 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
     const loadedRanges = mergeTurnRanges(prevOutline.loadedRanges, range);
     const rangesChanged = !sameTurnRanges(prevOutline.loadedRanges, loadedRanges);
     const nextTurnHistory: SessionTurnHistory =
-      transcriptChanged || rangesChanged || prevOutline.lastFailedSlice !== undefined
+      transcriptChanged ||
+      rangesChanged ||
+      prevOutline.lastFailedSlice !== undefined ||
+      prevOutline.staleOutlineSeq !== undefined
         ? {
             outline: prevOutline.outline,
             loadedRanges,
@@ -435,7 +455,8 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
     nextTurnHistory =
       reuseOutline &&
       sameTurnRanges(prevOutline.loadedRanges, loadedRanges) &&
-      prevOutline.lastFailedSlice === undefined
+      prevOutline.lastFailedSlice === undefined &&
+      prevOutline.staleOutlineSeq === undefined
         ? prevOutline
         : {
             outline,

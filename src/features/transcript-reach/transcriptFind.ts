@@ -97,9 +97,13 @@ export function transcriptFindScopeNotice(input: {
   matchCount: number;
   hasOlderHistory: boolean;
   isLoadingOlder: boolean;
-}): { kind: 'loading-older' | 'older-history'; empty: boolean } | null {
+  olderHistoryError?: boolean;
+}): { kind: 'loading-older' | 'older-history' | 'older-history-error'; empty: boolean } | null {
   if (!input.hasQuery || !input.hasOlderHistory) return null;
   if (input.isLoadingOlder) return { kind: 'loading-older', empty: input.matchCount === 0 };
+  if (input.olderHistoryError) {
+    return { kind: 'older-history-error', empty: input.matchCount === 0 };
+  }
   return { kind: 'older-history', empty: input.matchCount === 0 };
 }
 

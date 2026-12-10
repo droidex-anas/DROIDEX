@@ -558,7 +558,14 @@ export default function ChatView({
     dispatch,
     viewportLayoutRef,
   });
-  const { syncVisibleSlices, requestSliceForAnchor, requestOlderSlice } = useTurnSliceLoader({
+  const {
+    syncVisibleSlices,
+    requestSliceForAnchor,
+    requestOlderSlice,
+    olderSliceStatus,
+    sliceLoadFailed,
+    retryFailedSlices,
+  } = useTurnSliceLoader({
     appSessionId: activeAppSessionId,
     enabled: hasTurnOutline,
     turnHistory,
@@ -694,6 +701,9 @@ export default function ChatView({
             {...(restore.error !== undefined ? { message: restore.error } : {})}
             onRetry={retryRestore}
           />
+        )}
+        {hasTurnOutline && sliceLoadFailed && restore?.status !== 'failed' && (
+          <RestoreFailedBanner onRetry={retryFailedSlices} />
         )}
         <EarlierHistoryControl
           hasMore={!hasTurnOutline && Boolean(olderCursor)}
@@ -876,7 +886,10 @@ export default function ChatView({
           rebuiltFromItemIndex={rebuiltFromFeedItemIndex}
           conversationKey={visibleConversationKey}
           hasOlderHistory={hasTurnOutline ? hasUnloadedOutlineTurns : Boolean(olderCursor)}
-          isLoadingOlder={loadingOlder}
+          isLoadingOlder={
+            hasTurnOutline ? olderSliceStatus === 'loading' || loadingOlder : loadingOlder
+          }
+          olderHistoryError={hasTurnOutline ? olderSliceStatus === 'failed' : false}
           onLoadOlder={loadOlderForReach}
           onScrollToRow={(rowId) => {
             conversationListRef.current?.scrollToRow(rowId);
