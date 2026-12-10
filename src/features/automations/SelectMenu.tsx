@@ -1,15 +1,7 @@
-import { Check, ChevronDown, Search } from '@droidex/icons';
-import {
-  type KeyboardEvent,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { Input } from '../../components/ui/Field';
+import { ChevronDown } from '@droidex/icons';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Menu } from '../../components/ui/Menu';
+import { Picker, usePicker } from '../../components/ui/Picker';
 import { Popover } from '../../components/ui/Popover';
 import {
   LARGE_LIST_THRESHOLD,
@@ -46,134 +38,18 @@ export function SelectMenu<Value extends string>({
   ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [scrollTop, setScrollTop] = useState(0);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const initialIndexRef = useRef(0);
-  const listboxId = useId();
   const selected = options.find((option) => option.value === value);
-  const visible = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) return options;
-    return options.filter((option) =>
-      `${option.label}\n${option.detail ?? ''}\n${option.keywords ?? ''}`
-        .toLowerCase()
-        .includes(normalized),
-    );
-  }, [options, query]);
-  const virtualized = visible.length > LARGE_LIST_THRESHOLD;
+  const label = ariaLabel ?? placeholder;
 
   const close = useCallback(() => {
     setOpen(false);
-    setQuery('');
-    setScrollTop(0);
   }, []);
-
-  const openMenu = useCallback(() => {
-    if (disabled) return;
-    const selectedIndex = options.findIndex((option) => option.value === value);
-    const nextIndex = selectedIndex >= 0 ? selectedIndex : 0;
-    initialIndexRef.current = nextIndex;
-    setActiveIndex(nextIndex);
-    setScrollTop(0);
-    setQuery('');
-    setOpen(true);
-  }, [disabled, options, value]);
-
-  const toggleMenu = useCallback(() => {
-    if (open) close();
-    else openMenu();
-  }, [close, open, openMenu]);
 
   useEffect(() => {
     if (!disabled || !open) return;
     close();
   }, [close, disabled, open]);
-
-  // Run once for each closed -> open transition. Inline option arrays from the
-  // editor are intentionally not dependencies: rebuilding an equivalent array
-  // must not refocus/recenter a menu every time the running timer ticks.
-  useLayoutEffect(() => {
-    if (!open) return;
-    const list = listRef.current;
-    const index = initialIndexRef.current;
-    if (list) {
-      if (visible.length > LARGE_LIST_THRESHOLD) {
-        const centered = Math.max(
-          0,
-          index * VIRTUAL_ROW_HEIGHT - Math.floor((list.clientHeight - VIRTUAL_ROW_HEIGHT) / 2),
-        );
-        // Set both the DOM scroll position and the virtual window before paint.
-        // The old requestAnimationFrame path briefly rendered the top of the
-        // timezone catalog, then jumped to the selected zone a frame later.
-        list.scrollTop = centered;
-        setScrollTop(centered);
-      } else {
-        ensureIndexVisible(list, index);
-      }
-    }
-    // `visible` and `options` are deliberately excluded; see comment above.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- visibility and options are intentionally read only when opening
-  }, [open]);
-
-  useEffect(() => {
-    if (!open || visible.length === 0) return;
-    const boundedIndex = Math.min(activeIndex, visible.length - 1);
-    if (boundedIndex !== activeIndex) {
-      setActiveIndex(boundedIndex);
-      return;
-    }
-    const list = listRef.current;
-    if (!list) return;
-    if (virtualized) {
-      const top = boundedIndex * VIRTUAL_ROW_HEIGHT;
-      const bottom = top + VIRTUAL_ROW_HEIGHT;
-      if (top < list.scrollTop) list.scrollTop = top;
-      else if (bottom > list.scrollTop + list.clientHeight) {
-        list.scrollTop = bottom - list.clientHeight;
-      }
-      setScrollTop(list.scrollTop);
-      return;
-    }
-    ensureIndexVisible(list, boundedIndex);
-  }, [activeIndex, open, visible.length, virtualized]);
-
-  const choose = useCallback(
-    (option: SelectOption<Value> | undefined) => {
-      if (!option) return;
-      // Close before the parent update replaces editor rows. Pointer selection
-      // commits on pointerdown so focus cannot bounce through a stale portal.
-      // The popover returns focus to this button as the panel unmounts.
-      close();
-      onChange(option.value);
-    },
-    [close, onChange],
-  );
-
-  const onListKeyDown = (event: KeyboardEvent) => {
-    // Home and End move the caret while the search field has focus.
-    const isEditingQuery = event.target instanceof HTMLInputElement;
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      if (visible.length > 0) {
-        setActiveIndex((index) => Math.min(visible.length - 1, index + 1));
-      }
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (visible.length > 0) setActiveIndex((index) => Math.max(0, index - 1));
-    } else if (event.key === 'Home' && !isEditingQuery) {
-      event.preventDefault();
-      if (visible.length > 0) setActiveIndex(0);
-    } else if (event.key === 'End' && !isEditingQuery) {
-      event.preventDefault();
-      if (visible.length > 0) setActiveIndex(visible.length - 1);
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      choose(visible[activeIndex]);
-    }
-  };
 
   return (
     <>
@@ -183,13 +59,14 @@ export function SelectMenu<Value extends string>({
         disabled={disabled}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
-        aria-controls={open ? listboxId : undefined}
         aria-expanded={open}
-        onClick={toggleMenu}
+        onClick={() => {
+          setOpen(!open);
+        }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
-            openMenu();
+            setOpen(true);
           }
         }}
         className={`inline-flex min-w-0 max-w-64 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-right text-body transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
@@ -208,191 +85,144 @@ export function SelectMenu<Value extends string>({
         open={open}
         anchorRef={buttonRef}
         onClose={close}
-        label={ariaLabel ?? placeholder}
+        label={label}
         placement={align === 'end' ? 'bottom-end' : 'bottom-start'}
         width={width}
       >
-        <div className="flex min-h-0 flex-col" onKeyDown={onListKeyDown}>
-          {searchable && (
-            <div className="m-2.5 flex h-control-lg items-center gap-2 rounded-md bg-field px-3 text-muted">
-              <Search className="size-icon-sm shrink-0" />
-              <Input
-                variant="embedded"
-                value={query}
-                aria-label={`Search ${ariaLabel ?? placeholder} options`}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setActiveIndex(0);
-                  setScrollTop(0);
-                  if (listRef.current) listRef.current.scrollTop = 0;
-                }}
-                placeholder="Search"
-              />
-            </div>
-          )}
-          <div
-            ref={listRef}
-            id={listboxId}
-            role="listbox"
-            aria-activedescendant={
-              visible[activeIndex] ? `${listboxId}-${String(activeIndex)}` : undefined
-            }
-            tabIndex={searchable ? -1 : 0}
-            onScroll={(event) => {
-              if (virtualized) setScrollTop(event.currentTarget.scrollTop);
-            }}
-            className="min-h-0 max-h-72 overflow-y-auto overscroll-contain p-1.5 outline-none"
-          >
-            {virtualized ? (
-              <VirtualizedOptions
-                options={visible}
-                value={value}
-                activeIndex={activeIndex}
-                listboxId={listboxId}
-                scrollTop={scrollTop}
-                onActiveIndex={setActiveIndex}
-                onChoose={choose}
-              />
-            ) : (
-              visible.map((option, index) => (
-                <OptionButton
-                  key={option.value}
-                  option={option}
-                  index={index}
-                  listboxId={listboxId}
-                  selected={option.value === value}
-                  active={index === activeIndex}
-                  onActive={() => {
-                    setActiveIndex((current) => (current === index ? current : index));
-                  }}
-                  onChoose={() => {
-                    choose(option);
-                  }}
-                />
-              ))
-            )}
-            {visible.length === 0 && (
-              <div className="py-7 text-center text-caption text-muted">No matches</div>
-            )}
-          </div>
-        </div>
+        <OptionPicker
+          value={value}
+          options={options}
+          label={label}
+          searchable={searchable}
+          onChoose={(option) => {
+            // Close before the parent update replaces editor rows; the popover
+            // returns focus to the trigger as the panel unmounts.
+            close();
+            onChange(option.value);
+          }}
+        />
       </Popover>
     </>
   );
 }
 
-function VirtualizedOptions<Value extends string>({
-  options,
+function OptionPicker<Value extends string>({
   value,
-  activeIndex,
-  listboxId,
-  scrollTop,
-  onActiveIndex,
+  options,
+  label,
+  searchable,
   onChoose,
 }: {
-  options: readonly SelectOption<Value>[];
   value: Value;
-  activeIndex: number;
-  listboxId: string;
-  scrollTop: number;
-  onActiveIndex: (index: number) => void;
+  options: readonly SelectOption<Value>[];
+  label: string;
+  searchable: boolean;
   onChoose: (option: SelectOption<Value>) => void;
 }) {
-  const optionWindow = virtualOptionWindow(options.length, scrollTop);
-  return (
-    <div className="relative" style={{ height: optionWindow.totalHeight }}>
-      <div
-        className="absolute inset-x-0 top-0"
-        style={{ transform: `translateY(${String(optionWindow.offset)}px)` }}
-      >
-        {options.slice(optionWindow.start, optionWindow.end).map((option, localIndex) => {
-          const index = optionWindow.start + localIndex;
-          return (
-            <OptionButton
-              key={option.value}
-              option={option}
-              index={index}
-              listboxId={listboxId}
-              selected={option.value === value}
-              active={index === activeIndex}
-              fixedHeight
-              onActive={() => {
-                if (index !== activeIndex) onActiveIndex(index);
-              }}
-              onChoose={() => {
-                onChoose(option);
-              }}
-            />
-          );
-        })}
-      </div>
-    </div>
+  const [query, setQuery] = useState('');
+  const [scrollTop, setScrollTop] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const visible = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    if (!normalized) return options;
+    return options.filter((option) =>
+      `${option.label}\n${option.detail ?? ''}\n${option.keywords ?? ''}`
+        .toLowerCase()
+        .includes(normalized),
+    );
+  }, [options, query]);
+  const virtualized = visible.length > LARGE_LIST_THRESHOLD;
+  const picker = usePicker(
+    visible.length,
+    query ? 0 : visible.findIndex((option) => option.value === value),
   );
-}
 
-function OptionButton({
-  option,
-  index,
-  listboxId,
-  selected,
-  active,
-  fixedHeight = false,
-  onActive,
-  onChoose,
-}: {
-  option: SelectOption;
-  index: number;
-  listboxId: string;
-  selected: boolean;
-  active: boolean;
-  fixedHeight?: boolean;
-  onActive: () => void;
-  onChoose: () => void;
-}) {
-  return (
-    <button
-      id={`${listboxId}-${String(index)}`}
-      type="button"
-      role="option"
-      aria-selected={selected}
-      // The listbox (or the search field above it) owns arrow navigation and
-      // Enter through `aria-activedescendant`; a tab stop per option would let
-      // Tab and the active row disagree about what Enter selects.
-      tabIndex={-1}
-      onMouseMove={onActive}
-      onFocus={onActive}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        onChoose();
+  // Opens centred on the chosen option. Runs once: the editor rebuilds an equal
+  // option array every time its running timer ticks, which must not recentre.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || !virtualized) return;
+    const centered = Math.max(
+      0,
+      picker.active * VIRTUAL_ROW_HEIGHT - Math.floor((list.clientHeight - VIRTUAL_ROW_HEIGHT) / 2),
+    );
+    // Set both the DOM scroll position and the virtual window before paint.
+    list.scrollTop = centered;
+    setScrollTop(centered);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read only when opening
+  }, []);
+
+  // A virtual list keeps the highlighted option in view itself: it may not be
+  // rendered yet when the arrows jump to the far end.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || !virtualized || picker.active < 0) return;
+    const top = picker.active * VIRTUAL_ROW_HEIGHT;
+    const bottom = top + VIRTUAL_ROW_HEIGHT;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) {
+      list.scrollTop = bottom - list.clientHeight;
+    }
+    setScrollTop(list.scrollTop);
+  }, [picker.active, virtualized]);
+
+  const optionWindow = virtualized
+    ? virtualOptionWindow(visible.length, scrollTop)
+    : { start: 0, end: visible.length, offset: 0, totalHeight: undefined };
+  const rows = visible.slice(optionWindow.start, optionWindow.end).map((option, localIndex) => (
+    <Picker.Option
+      key={option.value}
+      index={optionWindow.start + localIndex}
+      checked={option.value === value}
+      onSelect={() => {
+        onChoose(option);
       }}
-      onClick={(event) => {
-        // Keyboard-generated clicks have detail 0. Pointer selection already
-        // committed during pointerdown and must not fire a second change.
-        if (event.detail === 0) onChoose();
-      }}
-      className={`flex w-full items-center gap-2 rounded-md px-2 text-left outline-none transition-colors ${
-        fixedHeight ? 'h-control-lg' : 'min-h-control-lg py-1.5'
-      } ${active ? 'bg-active dark:bg-surface' : 'hover:bg-elevated dark:hover:bg-surface/65'}`}
     >
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-body text-primary">{option.label}</span>
+        <span className="block truncate">{option.label}</span>
         {option.detail && option.detail !== option.label && (
-          <span className="mt-0.5 block truncate text-caption text-muted">{option.detail}</span>
+          <Menu.Description className="truncate">{option.detail}</Menu.Description>
         )}
       </span>
-      {selected && <Check className="size-icon-sm shrink-0 text-secondary" />}
-    </button>
-  );
-}
+    </Picker.Option>
+  ));
 
-function ensureIndexVisible(list: HTMLDivElement, index: number): void {
-  const option = list.querySelector<HTMLElement>(
-    `[role="option"]:nth-of-type(${String(index + 1)})`,
+  return (
+    <Picker state={picker}>
+      {searchable && (
+        <Picker.Search
+          value={query}
+          aria-label={`Search ${label} options`}
+          placeholder="Search"
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setScrollTop(0);
+            if (listRef.current) listRef.current.scrollTop = 0;
+          }}
+        />
+      )}
+      <Picker.List
+        ref={listRef}
+        label={label}
+        onScroll={(event) => {
+          if (virtualized) setScrollTop(event.currentTarget.scrollTop);
+        }}
+        className="max-h-72 overscroll-contain"
+      >
+        {virtualized ? (
+          <div className="relative" style={{ height: optionWindow.totalHeight }}>
+            <div
+              className="absolute inset-x-0 top-0"
+              style={{ transform: `translateY(${String(optionWindow.offset)}px)` }}
+            >
+              {rows}
+            </div>
+          </div>
+        ) : (
+          rows
+        )}
+        {visible.length === 0 && <Menu.Note>No matches</Menu.Note>}
+      </Picker.List>
+    </Picker>
   );
-  if (!option) return;
-  const top = option.offsetTop;
-  const bottom = top + option.offsetHeight;
-  if (top < list.scrollTop) list.scrollTop = top;
-  else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
 }

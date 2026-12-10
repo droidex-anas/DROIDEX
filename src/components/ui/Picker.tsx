@@ -148,6 +148,7 @@ function PickerSearch({ busy = false, onChange, onKeyDown, children, ...rest }: 
 }
 
 interface PickerListProps extends HTMLAttributes<HTMLDivElement> {
+  ref?: Ref<HTMLDivElement>;
   /** Accessible name of the list. */
   label: string;
 }
