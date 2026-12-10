@@ -62,20 +62,16 @@ function PromptChip({
       title={title ?? label}
       className={`inline-flex items-center gap-1.5 font-medium text-skill ${className}`}
     >
-      <Icon className="h-4 w-4 shrink-0" />
+      <Icon className="size-icon-md shrink-0" />
       {label}
     </span>
   );
 }
 
-// The `prose` line, matching the markdown shell.
-const PROMPT_LINE_PX = 22;
-
 function ClampedPrompt({ source, chips }: { source: string; chips: ReactNode }) {
   return (
     <ClampedBlock
       lines={16}
-      lineHeightPx={PROMPT_LINE_PX}
       fade="from-elevated via-elevated/90"
       contentClassName={
         chips
