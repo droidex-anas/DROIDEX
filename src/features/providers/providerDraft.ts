@@ -18,14 +18,13 @@ export function loadDraftProvider(): ProviderKind {
   }
 }
 
-// The provider a new session is actually created on. A stored pick can name a
-// provider this build cannot run — an older pick, a CLI that went away, a
-// status that has not arrived yet — and Droid is the one that always can.
+// The provider a new session is actually created on. A settled unavailable
+// pick falls back to Droid; no answer yet is only a pending probe, not a
+// verdict, so a sticky pick survives the startup window.
 export function effectiveProvider(draft: ProviderKind, statuses: ProviderStatus[]): ProviderKind {
-  const ready = statuses.some(
-    (status) => status.provider === draft && status.readiness === 'ready',
-  );
-  return ready ? draft : FALLBACK_PROVIDER;
+  const status = statuses.find((entry) => entry.provider === draft);
+  if (!status) return draft;
+  return status.readiness === 'ready' ? draft : FALLBACK_PROVIDER;
 }
 
 export function saveDraftProvider(provider: ProviderKind): void {

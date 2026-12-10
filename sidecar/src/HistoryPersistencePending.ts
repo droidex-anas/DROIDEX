@@ -7,6 +7,7 @@ import {
 import {
   copyPersistenceChild,
   copyPersistenceSummary,
+  estimatePersistedEventMetadataBytes,
   estimatePersistenceValueBytes,
   MAX_PERSISTENCE_BATCH_BYTES,
   MAX_PERSISTENCE_BATCH_ROWS,
@@ -48,7 +49,7 @@ export class HistoryPersistencePending {
   }
 
   enqueueEvent(value: PersistedEventMetadata): void {
-    const estimatedBytes = estimateValueBytes(value);
+    const estimatedBytes = estimatePersistedEventMetadataBytes(value);
     this.assertCapacity(1, estimatedBytes);
     this.events.push({ value, estimatedBytes, sequence: this.nextSequence++ });
     this.estimatedBytes += estimatedBytes;

@@ -32,14 +32,12 @@ function activityForChild(
   transcript: readonly TranscriptEvent[],
   child: ChildSessionSummary,
 ): ChildSessionActivity | undefined {
-  if (child.spawnLink?.kind !== 'tool-use') {
-    return { status: child.status, startedAt: child.startedAt };
-  }
-  return (
-    childSessionActivityForTarget(children, transcript, {
-      toolUseId: child.spawnLink.id,
-      childSessionId: child.childSessionId,
-      ...(child.label !== undefined ? { label: child.label } : {}),
-    }) ?? { status: child.status, startedAt: child.startedAt }
-  );
+  // Projections read only activity.latest; non-tool-use children use their
+  // polled child.activity instead.
+  if (child.spawnLink?.kind !== 'tool-use') return undefined;
+  return childSessionActivityForTarget(children, transcript, {
+    toolUseId: child.spawnLink.id,
+    childSessionId: child.childSessionId,
+    ...(child.label !== undefined ? { label: child.label } : {}),
+  });
 }

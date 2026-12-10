@@ -1,7 +1,10 @@
 import type { Action, AppState } from '../../hooks/useStore';
 import { pathsInSequence } from '../../hooks/attachmentStaging';
-import type { useImageAttachments } from '../../hooks/useImageAttachments';
-import type { useFileAttachments } from '../../hooks/useFileAttachments';
+import { commitOwnedAttachments } from './commitOwnedAttachments';
+import type {
+  ComposerDraftImage,
+  ComposerDraftPastedFile,
+} from '../../features/composer-drafts/composerDrafts';
 import { isAppUpdateInstalling } from '../../lib/appUpdate';
 import {
   childRuntimeSubmitTarget,
@@ -88,8 +91,14 @@ interface ComposerPromptSubmission {
   attachments: {
     intakeSequence: () => number;
     stagedFiles: () => { path: string; sequence: number }[];
-    images: Pick<ReturnType<typeof useImageAttachments>, 'whenReady' | 'clearReady'>;
-    documents: Pick<ReturnType<typeof useFileAttachments>, 'whenReady' | 'clearReady'>;
+    images: {
+      whenReady: (cutoff: number) => Promise<ComposerDraftImage[]>;
+      clearReady: (cutoff: number) => void;
+    };
+    documents: {
+      whenReady: (cutoff: number) => Promise<ComposerDraftPastedFile[]>;
+      clearReady: (cutoff: number) => void;
+    };
     canvasImages: Pick<ReturnType<typeof useCanvasImageReferences>, 'assetIdsFor' | 'remove'>;
     closeViewers: () => void;
   };
@@ -190,6 +199,7 @@ export async function submitComposerPrompt({
   const sentImageSequences = readyImages.map((image) => image.sequence);
   const imageAssetIds = await canvasImages.assetIdsFor(sentImageSequences);
   if (updateInterruptedSubmit()) return;
+  const ownedAttachmentPaths = pathsInSequence([...readyFiles, ...readyImages]);
   const allFiles = pathsInSequence([...attachments.stagedFiles(), ...readyFiles, ...readyImages]);
   const hasPayload =
     text ||
@@ -286,6 +296,7 @@ export async function submitComposerPrompt({
       target: destination.options,
       turnStarting,
       originHoldId: destination.originHoldId,
+      ownedAttachmentPaths,
       dispatch,
       getDraftState: getState,
       updateInterruptedSubmit,
@@ -304,7 +315,9 @@ export async function submitComposerPrompt({
     ...(mentions.length > 0 ? { mentions } : {}),
     ...(activeSkills.length > 0 ? { rowKeys: activeSkills.map(catalogRowKey) } : {}),
   });
-  const queuePrompt = (design?: QueuedPrompt['design']) => {
+  const pinOwnedAttachments = () => commitOwnedAttachments(ownedAttachmentPaths);
+  const queuePrompt = async (design?: QueuedPrompt['design']) => {
+    if (!(await pinOwnedAttachments())) return false;
     dispatch({
       type: 'QUEUE_PROMPT',
       appSessionId,
@@ -317,6 +330,7 @@ export async function submitComposerPrompt({
       },
     });
     references.detach();
+    return true;
   };
 
   // A design prompt goes with its marks' reference pack, built by the sidecar
@@ -336,8 +350,7 @@ export async function submitComposerPrompt({
       dispatch({ type: 'SET_DESIGN_MODE', appSessionId, open: false });
     };
     if (isLive) {
-      queuePrompt(design);
-      clearDesign();
+      if (await queuePrompt(design)) clearDesign();
       return;
     }
     turnStarting.start();
@@ -345,6 +358,7 @@ export async function submitComposerPrompt({
       waitForBaseline: () =>
         workingDirectory ? markGitTurnStart(workingDirectory, appSessionId) : Promise.resolve(),
       canCommit: () => !updateInterruptedSubmit(),
+      pin: pinOwnedAttachments,
       appendTranscript: () => {
         dispatch({
           type: 'SESSION_TRANSCRIPT',
@@ -386,8 +400,7 @@ export async function submitComposerPrompt({
   // Model is working and the user chose to queue: stage the prompt locally.
   // It is held client-side and delivered automatically when the turn finishes.
   if (isLive && mode === 'queue' && !targetChildSessionId) {
-    queuePrompt();
-    clearAfterSubmit();
+    if (await queuePrompt()) clearAfterSubmit();
     return;
   }
 
@@ -458,6 +471,7 @@ export async function submitComposerPrompt({
       currentTarget: readVisibleTarget,
       currentComposerRevision: draft.revision,
       canCommit: () => !isAppUpdateInstalling() && canRunAgents(),
+      pin: pinOwnedAttachments,
       appendTranscript,
       resetComposer: clearAfterSubmit,
       sendCommand,
@@ -471,10 +485,11 @@ export async function submitComposerPrompt({
 
   const committed = await commitPrimaryPromptAfterBaseline({
     // A steer the turn cannot take runs as the next turn and needs its own
-    // baseline; its bubble already shows, so the wait no longer delays it.
+    // baseline; the pending bubble is appended only after that baseline commits.
     waitForBaseline: () =>
       workingDirectory ? markGitTurnStart(workingDirectory, appSessionId) : Promise.resolve(),
     canCommit: () => !updateInterruptedSubmit(),
+    pin: pinOwnedAttachments,
     appendTranscript,
     resetComposer: clearAfterSubmit,
     sendCommand,

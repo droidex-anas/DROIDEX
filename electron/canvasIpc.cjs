@@ -54,9 +54,9 @@ function registerCanvasIpc({
     assertMainRenderer(event);
     return readKitImage(kitStoreRoot(app), assetId);
   });
-  const attachmentsDir = attachments.attachmentDirectory();
+  const attachmentsDir = attachments.attachmentStoreDirectory(app.getPath('userData'));
   // The importer reads a path, so pasted SVG markup passes through the
-  // attachments dir; the day-old sweep removes a file discard could not.
+  // attachment store as a draft object that discard removes immediately after import.
   ipcMain.handle('canvas-paste-svg', (event, { canvasId, svg }) => {
     assertMainRenderer(event);
     const importPasted = async (owner) => {

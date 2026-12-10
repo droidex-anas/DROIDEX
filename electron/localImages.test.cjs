@@ -8,6 +8,7 @@ const {
   LOCAL_IMAGE_SCHEME,
   imageMimeForPath,
   localImageRequestPath,
+  localImageRequestWidth,
   readLocalImage,
 } = require('./localImages.cjs');
 
@@ -34,6 +35,12 @@ test('localImageRequestPath round-trips spaces, expands a leading ~, and refuses
   assert.throws(() => localImageRequestPath('file:///tmp/a.png'), /Unsupported scheme/);
   assert.throws(() => localImageRequestPath(`${LOCAL_IMAGE_SCHEME}://local/`), /missing a path/);
   assert.throws(() => localImageRequestPath(requestUrl('shots/a.png')), /must be absolute/);
+});
+
+test('localImageRequestWidth accepts only the bounded derivative widths', () => {
+  const url = `${requestUrl('/tmp/a.png')}&w=768`;
+  assert.equal(localImageRequestWidth(url), 768);
+  assert.equal(localImageRequestWidth(`${requestUrl('/tmp/a.png')}&w=1024`), null);
 });
 
 test('readLocalImage returns the bytes and mime of a supported file', async () => {

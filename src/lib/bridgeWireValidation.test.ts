@@ -150,6 +150,41 @@ test('search results require the indexing flag and object rows; object payloads 
   assertAccepted({ type: 'settings.defaults', defaults: {} });
 });
 
+test('session lists accept either catalog completion boolean', () => {
+  const session = {
+    appSessionId: 'app-1',
+    provider: 'droid',
+    sessionPurpose: 'chat',
+    interactionMode: 'auto',
+    role: 'primary',
+    title: 'Chat',
+    goal: '',
+    cwd: '/repo',
+    autonomy: 'low',
+    phase: 'paused',
+    features: [],
+    tokensIn: 0,
+    tokensOut: 0,
+    contextTokens: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  for (const catalogComplete of [undefined, true, false]) {
+    assertAccepted({
+      type: 'sessions.list',
+      sessions: [session],
+      earlierSessionsByCwd: {},
+      ...(catalogComplete === undefined ? {} : { catalogComplete }),
+    });
+  }
+  assertRejected({
+    type: 'sessions.list',
+    sessions: [session],
+    earlierSessionsByCwd: {},
+    catalogComplete: 'true',
+  });
+});
+
 test('rejects malformed features in session summaries and mission updates', () => {
   const malformedFeature = { status: 'pending' };
   const session = {

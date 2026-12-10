@@ -1,6 +1,11 @@
 import type { ChildSessionSummary, SessionSummary } from '@droidex/protocol';
 import { childSessionIsLive } from './childSessions';
 
+// Runtime-only create/fork arrivals that no session list has vouched for yet.
+// The reducer only compares or deletes ids, so repeated StrictMode reducer
+// invocation is idempotent and the set never needs to be rendered or persisted.
+export const localSessionsAwaitingCatalog = new Set<string>();
+
 // Phases where the session is waiting on the user (or finished) — never "working".
 const INACTIVE = ['paused', 'completed', 'failed', 'awaiting_plan_approval', 'awaiting_run_start'];
 // Phases that unambiguously mean a turn is in flight, used only as a fallback
@@ -40,21 +45,33 @@ const SESSION_TELEMETRY_FIELDS: ReadonlySet<string> = new Set([
 // of flat objects), so compare them structurally with a depth cap. Anything
 // deeper falls back to identity, which fails safe — a spurious re-render, never
 // a stale one.
-function sameWireValue(a: unknown, b: unknown, depth: number): boolean {
-  if (Object.is(a, b)) return true;
-  if (depth <= 0 || typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((item, i) => sameWireValue(item, b[i], depth - 1));
+function sameWireArray(a: readonly unknown[], b: readonly unknown[], depth: number): boolean {
+  for (let index = 0; index < a.length; index += 1) {
+    if (!sameWireValue(a[index], b[index], depth - 1)) return false;
   }
+  return true;
+}
+
+function sameWireObject(a: object, b: object, depth: number): boolean {
   const keysA = Object.keys(a);
   const keysB = Object.keys(b);
   if (keysA.length !== keysB.length) return false;
   const recordA = a as Record<string, unknown>;
   const recordB = b as Record<string, unknown>;
-  return keysA.every(
-    (key) => key in recordB && sameWireValue(recordA[key], recordB[key], depth - 1),
-  );
+  for (const key of keysA) {
+    if (!(key in recordB) || !sameWireValue(recordA[key], recordB[key], depth - 1)) return false;
+  }
+  return true;
+}
+
+function sameWireValue(a: unknown, b: unknown, depth: number): boolean {
+  if (Object.is(a, b)) return true;
+  if (depth <= 0 || typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return sameWireArray(a, b, depth);
+  }
+  return sameWireObject(a, b, depth);
 }
 
 export function sameSessionExceptTelemetry(
@@ -63,27 +80,50 @@ export function sameSessionExceptTelemetry(
 ): boolean {
   if (previous === next) return true;
   if (!previous || !next) return false;
-  for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+  for (const key of Object.keys(previous)) {
     if (SESSION_TELEMETRY_FIELDS.has(key)) continue;
+    const field = key as keyof SessionSummary;
+    if (!sameWireValue(previous[field], next[field], 4)) return false;
+  }
+  for (const key of Object.keys(next)) {
+    if (Object.hasOwn(previous, key) || SESSION_TELEMETRY_FIELDS.has(key)) continue;
     const field = key as keyof SessionSummary;
     if (!sameWireValue(previous[field], next[field], 4)) return false;
   }
   return true;
 }
 
+type SessionsById = Readonly<Record<string, SessionSummary | null | undefined>>;
+
+const sessionsComparisonCache = new WeakMap<SessionsById, WeakMap<SessionsById, boolean>>();
+
 // Usage/context telemetry rewrites session objects on streaming frames without
 // changing anything a session list shows, so comparators that feed snapshot
-// scheduling and sidebar rendering ignore those fields per session.
-export function sameSessionsExceptTelemetry(
-  previous: Readonly<Record<string, Parameters<typeof sameSessionExceptTelemetry>[0] | undefined>>,
-  next: Readonly<Record<string, Parameters<typeof sameSessionExceptTelemetry>[0] | undefined>>,
-): boolean {
+// scheduling and sidebar rendering ignore those fields per session. Store
+// snapshots are immutable; WeakMap keys keep replaced maps out of the cache.
+export function sameSessionsExceptTelemetry(previous: SessionsById, next: SessionsById): boolean {
   if (Object.is(previous, next)) return true;
-  const ids = Object.keys(previous);
-  if (ids.length !== Object.keys(next).length) return false;
-  return ids.every(
-    (id) => Object.hasOwn(next, id) && sameSessionExceptTelemetry(previous[id], next[id]),
-  );
+  const cached = sessionsComparisonCache.get(previous)?.get(next);
+  if (cached !== undefined) return cached;
+
+  const previousIds = Object.keys(previous);
+  let result = previousIds.length === Object.keys(next).length;
+  if (result) {
+    for (const id of previousIds) {
+      if (!Object.hasOwn(next, id) || !sameSessionExceptTelemetry(previous[id], next[id])) {
+        result = false;
+        break;
+      }
+    }
+  }
+
+  let comparisons = sessionsComparisonCache.get(previous);
+  if (!comparisons) {
+    comparisons = new WeakMap();
+    sessionsComparisonCache.set(previous, comparisons);
+  }
+  comparisons.set(next, result);
+  return result;
 }
 
 interface SessionActivity {

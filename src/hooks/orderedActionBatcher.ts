@@ -1,6 +1,7 @@
 export interface OrderedActionBatcher<Action> {
   pushBridge(action: Action): void;
   pushBridgeBatch(actions: readonly Action[]): void;
+  flushBridge(): void;
   dispatchLocal(action: Action): void;
   dispose(): void;
 }
@@ -47,6 +48,7 @@ export function createOrderedActionBatcher<Action, Timer>({
       pushBridgeBatch([action]);
     },
     pushBridgeBatch,
+    flushBridge: flushFollowers,
     dispatchLocal(action) {
       flushFollowers();
       dispatchOne(action);

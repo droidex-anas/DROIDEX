@@ -1,8 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Download, ImageOff, Minus, Plus } from '@droidex/icons';
+import { Check, Copy, Download, ImageOff, Minus, Plus } from '@droidex/icons';
 import { wrapTabFocus } from '../../lib/focusTrap';
 import { pushEscapeLayer } from '../ui/escapeStack';
+import { useCopyImage } from './copyImage';
 import { downloadImage } from './downloadImage';
 import { IMAGE_VIEWER_TRANSITION, imageViewerContentMotion } from './imageViewerMotion';
 import { useZoomPan, ZOOM_STEP } from './useZoomPan';
@@ -69,6 +70,8 @@ export function ImageLightboxContent({
   });
   const { zoomBy, reset } = zoom;
   const zoomPercent = String(Math.round(zoom.scale * fitRatio * 100));
+  const canCopy = !/^blob:/i.test(src);
+  const { copied, copy } = useCopyImage(src);
 
   useEffect(() => {
     const opener = document.activeElement;
@@ -109,13 +112,18 @@ export function ImageLightboxContent({
         reset();
         return;
       }
+      if (!failed && canCopy && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        void copy();
+        return;
+      }
       wrapTabFocus(e, dialogRef.current);
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [failed, reset, zoomBy]);
+  }, [canCopy, copy, failed, reset, zoomBy]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -211,6 +219,14 @@ export function ImageLightboxContent({
             <Plus className="size-icon-md" />
           </ViewerToolbarButton>
           <ViewerToolbarDivider />
+          {canCopy && (
+            <ViewerToolbarButton
+              label={copied ? 'Copied' : 'Copy image'}
+              onClick={() => void copy()}
+            >
+              {copied ? <Check className="size-icon-md" /> : <Copy className="size-icon-md" />}
+            </ViewerToolbarButton>
+          )}
           <ViewerToolbarButton
             label="Download"
             onClick={() => {

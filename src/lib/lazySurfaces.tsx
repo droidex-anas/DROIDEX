@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
 import type { UtilityTool } from './utilityPanel';
 import {
   CommandPaletteSkeleton,
+  ContextPanelSkeleton,
   PanelSkeleton,
   UtilityPaneSkeleton,
 } from '../components/skeletons/WorkspaceSkeletons';
@@ -34,6 +35,7 @@ export const LAZY_SURFACE_LOADERS = {
     const module = await import('../components/environment/ReviewPanel');
     return { default: module.ReviewPanel };
   },
+  rightPanel: () => import('../components/RightPanel'),
   browser: async () => {
     const module = await import('../components/browser/BrowserFocusWorkspace');
     return { default: module.BrowserFocusWorkspace };
@@ -123,6 +125,7 @@ export const LazyPullRequestPane = lazy(LAZY_SURFACE_LOADERS.pullRequestPane);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
 export const LazyProjectsRoute = lazy(LAZY_SURFACE_LOADERS.projects);
 export const LazyReviewPanel = lazy(LAZY_SURFACE_LOADERS.review);
+const LazyRightPanel = lazy(LAZY_SURFACE_LOADERS.rightPanel);
 
 // Declared once at module scope: Chromium caches a rejected dynamic-import URL
 // for the document's lifetime, so a recreated lazy component would replay the
@@ -149,6 +152,14 @@ export const LazyThreadAttentionNotifier = lazy(LAZY_SURFACE_LOADERS.threadNotif
 export const LazySideChatsWorkspace = lazy(LAZY_SURFACE_LOADERS.sideChats);
 export const LazySideChatWindow = lazy(LAZY_SURFACE_LOADERS.sideChatWindow);
 
+export function RightPanelLazySurface({ onError }: { onError: () => void }) {
+  return (
+    <LazyBoundary onError={onError} loading={<ContextPanelSkeleton />}>
+      <LazyRightPanel />
+    </LazyBoundary>
+  );
+}
+
 function SidebarSearchLoading({ onClose }: { onClose: () => void }) {
   useEffect(() => pushEscapeLayer(onClose), [onClose]);
   return <CommandPaletteSkeleton label="Loading search" onBackdropClick={onClose} />;
@@ -164,10 +175,8 @@ export function SidebarSearchLazySurface({
   // A failed chunk can only be retried by reloading the window; the boundary
   // contains the failure inside this surface instead of unmounting the app.
   return (
-    <LazyBoundary fallback={null} onError={onError}>
-      <Suspense fallback={<SidebarSearchLoading onClose={onClose} />}>
-        <LazySidebarSearch />
-      </Suspense>
+    <LazyBoundary onError={onError} loading={<SidebarSearchLoading onClose={onClose} />}>
+      <LazySidebarSearch />
     </LazyBoundary>
   );
 }
@@ -183,15 +192,12 @@ export function SpecWikiLazySurface({ open, onError }: { open: boolean; onError:
   if (!hasOpened) return null;
   return (
     <LazyBoundary
-      fallback={null}
       onError={() => {
         setHasOpened(false);
         onError();
       }}
     >
-      <Suspense fallback={null}>
-        <LazySpecWikiModal />
-      </Suspense>
+      <LazySpecWikiModal />
     </LazyBoundary>
   );
 }

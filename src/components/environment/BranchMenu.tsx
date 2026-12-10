@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, useRef, useState } from 'react';
 import { Popover } from '../ui/Popover';
 import { Row, RowCaret } from '../ui/Row';
 import { LazyBoundary } from '../ui/LazyBoundary';
@@ -67,22 +67,21 @@ export function BranchMenu({
         width={288}
       >
         <LazyBoundary
-          fallback={<div className="p-3 text-label text-muted">Branches unavailable</div>}
+          error={<div className="p-3 text-label text-muted">Branches unavailable</div>}
+          loading={<div className="h-40" />}
         >
-          <Suspense fallback={<div className="h-40" />}>
-            <LazyBody
-              cwd={cwd}
-              env={env}
-              branches={branches}
-              live={live}
-              onChanged={onChanged}
-              busy={busy}
-              run={run}
-              closeFromAction={closeFromAction}
-              dirtyRef={dirtyRef}
-              setDirtyRef={setDirtyRef}
-            />
-          </Suspense>
+          <LazyBody
+            cwd={cwd}
+            env={env}
+            branches={branches}
+            live={live}
+            onChanged={onChanged}
+            busy={busy}
+            run={run}
+            closeFromAction={closeFromAction}
+            dirtyRef={dirtyRef}
+            setDirtyRef={setDirtyRef}
+          />
         </LazyBoundary>
       </Popover>
     </>

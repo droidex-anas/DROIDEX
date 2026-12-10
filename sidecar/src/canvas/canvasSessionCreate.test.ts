@@ -40,7 +40,7 @@ for (const target of ['new', 'saved'] as const) {
               projectBindings.push(ref);
             },
           },
-          Promise.resolve(workspace),
+          () => Promise.resolve(workspace),
           (event) => {
             h.events.push(event);
           },
@@ -122,7 +122,7 @@ test('a failed initial Canvas attachment fails the open and releases the session
         session,
         { clientRef: ref, canvas: intent },
         { beforeFirstTurn: async () => undefined },
-        Promise.resolve(workspace),
+        () => Promise.resolve(workspace),
         () => undefined,
         admission,
       ),
@@ -184,7 +184,7 @@ test('a cancelled create cannot attach to or clean up a resumed replacement', as
             await binding.promise;
           },
         },
-        Promise.resolve(workspace),
+        () => Promise.resolve(workspace),
         (event) => h.events.push(event),
         admission,
       ),
@@ -261,7 +261,7 @@ test('resume and send wait for Canvas preparation so the first model create uses
             await binding.promise;
           },
         },
-        Promise.resolve(workspace),
+        () => Promise.resolve(workspace),
         (event) => h.events.push(event),
         admission,
       ),
@@ -331,7 +331,7 @@ for (const stage of ['prepared', 'published'] as const) {
           session,
           { clientRef, canvas: intent },
           { beforeFirstTurn: async () => undefined },
-          Promise.resolve(workspace),
+          () => Promise.resolve(workspace),
           (event) => h.events.push(event),
           admission,
         ),
@@ -397,7 +397,7 @@ test('cancelling a queued Canvas create releases cleanup before an unrelated wri
         session,
         { clientRef, canvas },
         { beforeFirstTurn: async () => undefined },
-        Promise.resolve(workspace),
+        () => Promise.resolve(workspace),
         (event) => h.events.push(event),
         admission,
       ),

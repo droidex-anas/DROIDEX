@@ -4,6 +4,8 @@
 // are the ones every desktop app has, built from what the click actually landed
 // on so the menu never offers an action that cannot run.
 
+const imageSave = require('./imageSave.cjs');
+
 function spellingItems(params, options) {
   if (!params.misspelledWord) return [];
   const suggestions = params.dictionarySuggestions.slice(0, 5).map((word) => ({
@@ -18,6 +20,26 @@ function spellingItems(params, options) {
     {
       label: 'Add to Dictionary',
       click: () => options.addToDictionary(params.misspelledWord),
+    },
+    { type: 'separator' },
+  ];
+}
+
+function imageItems(params, options) {
+  if (params.mediaType !== 'image' || !params.srcURL) return [];
+  try {
+    imageSave.saveableImageProtocol(params.srcURL);
+  } catch {
+    return [];
+  }
+  return [
+    {
+      label: 'Copy Image',
+      click: () => {
+        Promise.resolve()
+          .then(() => options.copyImage(params.srcURL))
+          .catch((error) => options.logError(error.message));
+      },
     },
     { type: 'separator' },
   ];
@@ -63,6 +85,7 @@ function trimSeparators(template) {
 function createContextMenuTemplate(params, options) {
   return trimSeparators([
     ...spellingItems(params, options),
+    ...imageItems(params, options),
     ...linkItems(params, options),
     ...editItems(params),
   ]);
@@ -75,6 +98,15 @@ function installContextMenu(options) {
       replaceMisspelling: (word) => webContents.replaceMisspelling(word),
       addToDictionary: (word) => webContents.session.addWordToSpellCheckerDictionary(word),
       copyText: (text) => options.clipboard.writeText(text),
+      copyImage: (url) => {
+        const { nativeImage } = require('electron');
+        const imageClipboard = require('./imageClipboard.cjs');
+        return imageClipboard.copyImageToClipboard(url, {
+          nativeImage,
+          clipboard: options.clipboard,
+          sessionFetch: (target, init) => webContents.session.fetch(target, init),
+        });
+      },
       openExternal: (url) => {
         // The same http(s)-only rule the renderer's links go through.
         Promise.resolve()

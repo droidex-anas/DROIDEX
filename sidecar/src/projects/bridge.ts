@@ -30,7 +30,7 @@ type Command = z.infer<typeof commandSchema>;
 type Reply = Extract<ProjectEvent, { type: 'project.result' }>;
 
 export function createProjectCommandHandler(
-  ready: Promise<ProjectService>,
+  ready: () => Promise<ProjectService>,
   emit: (event: ServerEvent) => void,
 ): (command: unknown) => Promise<boolean> {
   const requests = new Map<string, { input: string; reply: Promise<Reply>; settled: boolean }>();
@@ -58,7 +58,7 @@ export function createProjectCommandHandler(
     const command = parsed.data;
     if (command.type === 'projects.list') {
       try {
-        (await ready).publish();
+        (await ready()).publish();
       } catch (error) {
         emit({ type: 'error', code: 'project.load_failed', message: errorMessage(error) });
       }
@@ -103,11 +103,11 @@ export function createProjectCommandHandler(
 }
 
 async function runCommand(
-  ready: Promise<ProjectService>,
+  ready: () => Promise<ProjectService>,
   command: Exclude<Command, { type: 'projects.list' }>,
 ): Promise<Reply> {
   try {
-    const projects = await ready;
+    const projects = await ready();
     let projectId: string | undefined;
     let appSessionId: string | undefined;
     switch (command.type) {
