@@ -146,13 +146,7 @@ export function PullRequestsView() {
     );
   }, [backlogIds, effectiveBoardState, list.prs, list.viewerLogin]);
 
-  if (!canList) {
-    return (
-      <PrWorkspace>
-        <PrWorkspaceEmpty cwd={inbox.listingCwds[0] ?? null} setup={setup} />
-      </PrWorkspace>
-    );
-  }
+  if (!canList) return <PrWorkspaceEmpty cwd={inbox.listingCwds[0] ?? null} setup={setup} />;
 
   const detailCwd = inbox.boundCwd;
   const detailNumber = inbox.selectedNumber;

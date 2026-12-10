@@ -309,8 +309,8 @@ export function PrInbox({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-3 px-8 pt-4 pb-3">
-        <h1 className="text-title text-primary">Pull Requests</h1>
+      <div className="flex shrink-0 items-center gap-3 px-8 py-3">
+        <h1 className="text-title text-primary">Pull requests</h1>
         {totalOpenCount > 0 ? <CountBadge size="md">{totalOpenCount}</CountBadge> : null}
         <RepoScopeMenu
           repos={repoOptions}

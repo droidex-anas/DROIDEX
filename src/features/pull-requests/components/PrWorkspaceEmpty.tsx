@@ -1,4 +1,8 @@
+import type { ReactNode } from 'react';
+import { FolderOpen, GitPullRequest } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
+import { EmptyState } from '../../../components/ui/EmptyState';
+import { Page, PageHeader } from '../../../components/ui/Page';
 import { GithubAuthPromptContent } from '../../../components/environment/GithubSetupCard';
 import { useGithubAuthCodeCopy } from '../../../hooks/useGithubAuthCodeCopy';
 import { useStoreDispatch } from '../../../hooks/useStore';
@@ -21,10 +25,6 @@ function setupEmptyCopy(setup: GithubSetupController): string {
   return 'Install GitHub CLI to load pull requests.';
 }
 
-function EmptyCopy({ children }: { children: string }) {
-  return <p className="max-w-sm text-center text-body text-muted">{children}</p>;
-}
-
 function PrGithubSetupEmpty({ setup }: { setup: GithubSetupController }) {
   const authCodeCopy = useGithubAuthCodeCopy(setup.authCode);
   const busy = setup.action !== 'idle' && !setup.authCode;
@@ -32,15 +32,14 @@ function PrGithubSetupEmpty({ setup }: { setup: GithubSetupController }) {
     setup.action === 'authenticating' ||
     (setup.action === 'installing' && setup.availability?.installMethod !== 'manual');
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center px-8">
-      <EmptyCopy>{setupEmptyCopy(setup)}</EmptyCopy>
+    <EmptyState icon={GitPullRequest} title="Connect GitHub" description={setupEmptyCopy(setup)}>
       {setup.error && (
-        <p aria-live="polite" className="mt-2 max-w-sm text-center text-caption text-danger">
+        <p aria-live="polite" className="mb-4 max-w-sm text-caption text-danger">
           {setup.error}
         </p>
       )}
       {setup.authCode ? (
-        <div className="mt-4 w-full max-w-sm">
+        <div className="w-full max-w-sm text-left">
           <GithubAuthPromptContent
             code={setup.authCode}
             copied={authCodeCopy.copied}
@@ -53,7 +52,7 @@ function PrGithubSetupEmpty({ setup }: { setup: GithubSetupController }) {
           />
         </div>
       ) : (
-        <div className="mt-4 flex items-center gap-2">
+        <div className="flex items-center gap-2">
           <Button variant="secondary" disabled={busy} onClick={setup.runPrimaryAction}>
             {setupActionLabel(setup)}
           </Button>
@@ -64,7 +63,37 @@ function PrGithubSetupEmpty({ setup }: { setup: GithubSetupController }) {
           )}
         </div>
       )}
-    </div>
+    </EmptyState>
+  );
+}
+
+function PrNoWorkspaceEmpty() {
+  const dispatch = useStoreDispatch();
+
+  const openWorkspace = async () => {
+    const nextCwd = await pickDirectory();
+    if (!nextCwd) return;
+    dispatch({ type: 'ADD_WORKSPACE', cwd: nextCwd });
+    // The previously selected number belongs to the old repository, so the new
+    // workspace opens with nothing selected.
+    dispatch({ type: 'OPEN_PULL_REQUESTS', cwd: nextCwd, number: null });
+  };
+
+  return (
+    <EmptyState
+      icon={FolderOpen}
+      title="No workspace open"
+      description="Open a workspace to see its pull requests."
+    >
+      <Button
+        variant="secondary"
+        onClick={() => {
+          void openWorkspace();
+        }}
+      >
+        Open workspace
+      </Button>
+    </EmptyState>
   );
 }
 
@@ -78,41 +107,14 @@ export function PrWorkspaceEmpty({
   cwd: string | null;
   setup: GithubSetupController;
 }) {
-  const dispatch = useStoreDispatch();
-
-  const openWorkspace = async () => {
-    const nextCwd = await pickDirectory();
-    if (!nextCwd) return;
-    dispatch({ type: 'ADD_WORKSPACE', cwd: nextCwd });
-    // The previously selected number belongs to the old repository, so the new
-    // workspace opens with nothing selected.
-    dispatch({ type: 'OPEN_PULL_REQUESTS', cwd: nextCwd, number: null });
-  };
-
-  if (!cwd) {
-    return (
-      <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center px-8">
-        <EmptyCopy>Open a workspace to see its pull requests.</EmptyCopy>
-        <Button
-          variant="secondary"
-          className="mt-4"
-          onClick={() => {
-            void openWorkspace();
-          }}
-        >
-          Open workspace
-        </Button>
-      </div>
-    );
-  }
-
-  if (setup.availability && !setup.isReady) {
-    return <PrGithubSetupEmpty setup={setup} />;
-  }
-
+  let body: ReactNode;
+  if (!cwd) body = <PrNoWorkspaceEmpty />;
+  else if (setup.availability && !setup.isReady) body = <PrGithubSetupEmpty setup={setup} />;
+  else body = <p className="text-body text-muted">Loading pull requests…</p>;
   return (
-    <div className="flex h-full min-h-0 flex-1 items-center justify-center px-8">
-      <p className="text-body text-muted">Loading pull requests…</p>
-    </div>
+    <Page measure="wide">
+      <PageHeader title="Pull requests" />
+      {body}
+    </Page>
   );
 }
