@@ -51,7 +51,7 @@ export function DesignSystemPickerPanel({
     rows.length,
     searching ? 0 : rows.findIndex((row) => sameKit(row.kit, current)),
   );
-  const active = rows.at(picker.active);
+  const active = picker.active < 0 ? undefined : rows[picker.active];
   const canOpen = (row: PickerRow) => onOpen !== null && row.kit.kind !== 'auto';
 
   // Right Arrow opens the active kit's document, once the caret is at the end of the search.

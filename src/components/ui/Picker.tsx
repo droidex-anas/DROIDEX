@@ -34,11 +34,12 @@ export interface PickerState {
 
 /**
  * Which option is highlighted among `count`: the one the user moved to, or
- * else `start` (the checked option, or the first match of a search).
+ * else `start` (the checked option, or the first match of a search; -1 for
+ * none).
  */
 export function usePicker(count: number, start: number): PickerState {
   const [moved, setMoved] = useState<number | null>(null);
-  const active = count === 0 ? -1 : Math.min(Math.max(moved ?? start, 0), count - 1);
+  const active = Math.min(moved ?? start, count - 1);
   return {
     active,
     count,
