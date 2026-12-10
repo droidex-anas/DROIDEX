@@ -324,6 +324,7 @@ export class AgentProcessMonitor {
         const discoverRoots = (table: ProcessRecord[], roots: Iterable<[number, TrackedRoot]>) => {
           const byPid = new Map(table.map((row) => [row.pid, row]));
           const verified = [...roots].flatMap(([pid, root]) => {
+            if (this.roots.get(pid) !== root) return [];
             const row = byPid.get(pid);
             if (!row || !matchesRoot(root, row)) return [];
             root.startedAt ??= row.startedAt;
