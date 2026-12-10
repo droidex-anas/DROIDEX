@@ -297,7 +297,7 @@ export function WorkingIndicator({
   const elapsed = useElapsed(startTs, true);
   const suffix = startTs != null && elapsed >= 1000 ? ` ${formatDuration(elapsed)}` : '';
   return (
-    <div className="cue-enter flex h-5 items-center">
+    <div className="cue-enter flex min-h-5 items-center">
       <span className="shimmer-text text-body-strong tabular-nums">
         <span aria-live="polite">{label}</span>
         <span aria-hidden="true">{suffix}…</span>

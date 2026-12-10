@@ -146,7 +146,7 @@ panel edge
   - Single-line items centre vertically.
   - Mixed sizes on one line, such as a header and its trailing caption, align on the baseline, not the centre.
   - In multi-line rows, the icon centres on the first line, not on the whole row.
-- **Numbers align right** in columns, in tabular figures, so the digits line up.
+- **Numbers align right** in columns, in tabular figures, so the digits line up. A Markdown table follows the alignment its author gave each column.
 - **One rhythm.** Every component height is even and on the 4px grid (20, 28, 32, 36), and every line height is even (12, 16, 18, 20, 22). Odd sizes are what make things look a pixel off.
 
 ## Text alignment

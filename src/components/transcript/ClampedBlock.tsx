@@ -17,37 +17,39 @@ function ExpandButton({ expanded, onClick }: { expanded: boolean; onClick: () =>
 }
 
 /* Caps long content at whole rendered lines, so the cut never slices through
-   one, and only when there is a meaningful amount to hide. `fade` is the
-   gradient that melts the last lines into the surface behind them. */
+   one, and only when there is a meaningful amount to hide. Lines are the
+   surrounding type style's own line box (`lh`), so the cap follows the UI size.
+   `fade` is the gradient that melts the last lines into the surface behind
+   them. */
 export function ClampedBlock({
   lines,
-  lineHeightPx,
   fade,
   contentClassName = 'flow-root',
   children,
 }: {
   lines: number;
-  lineHeightPx: number;
   fade: string;
   contentClassName?: string;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [contentHeight, setContentHeight] = useState<number | null>(null);
+  const [contentLines, setContentLines] = useState<number | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const clampPx = lineHeightPx * lines;
 
   // The cap lives on the outer box, so the inner box always reports the real
   // content height, including when an image or code card settles later. The
   // observer hands over a height the browser has already laid out, so a
   // transcript mounting many blocks never forces a synchronous layout for
-  // each one. `flow-root` keeps the last child's margin inside that height: a
-  // reading even a pixel short would slice the final line once expanded.
+  // each one, and the line box is a style value rather than a measurement.
+  // `flow-root` keeps the last child's margin inside that height, and the count
+  // rounds up: a reading even a pixel short would slice the final line once
+  // expanded.
   useEffect(() => {
     const content = contentRef.current;
     if (!content) return;
     const observer = new ResizeObserver(([entry]) => {
-      setContentHeight(Math.ceil(entry.contentRect.height));
+      const lineHeight = parseFloat(getComputedStyle(content).lineHeight);
+      setContentLines(Math.ceil(entry.contentRect.height / lineHeight));
     });
     observer.observe(content);
     return () => {
@@ -59,16 +61,16 @@ export function ClampedBlock({
   // instead of drawn at full height and then collapsed. Once measured, one line
   // of slack: content that only just overflows shows in full rather than
   // hiding a single line behind a control.
-  const clamped = contentHeight !== null && contentHeight > clampPx + lineHeightPx;
-  let maxHeight: number | undefined;
-  if (contentHeight === null) maxHeight = clampPx;
-  else if (clamped) maxHeight = expanded ? contentHeight : clampPx;
+  const clamped = contentLines !== null && contentLines > lines + 1;
+  let maxLines: number | undefined;
+  if (contentLines === null) maxLines = lines;
+  else if (clamped) maxLines = expanded ? contentLines : lines;
 
   return (
     <div className="relative w-full min-w-0">
       <div
         className="overflow-hidden transition-all duration-300 ease-out motion-reduce:transition-none"
-        style={maxHeight === undefined ? undefined : { maxHeight }}
+        style={maxLines === undefined ? undefined : { maxHeight: `${String(maxLines)}lh` }}
       >
         <div ref={contentRef} className={contentClassName}>
           {children}
