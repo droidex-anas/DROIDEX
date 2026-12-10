@@ -2,7 +2,8 @@ import { useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { stripAnsi, toolArgString } from '../../lib/tools';
 import { SkillIcon } from '../icons/SkillIcon';
-import { Caret, ErrorTag, Expand, InterruptedTag } from './primitives';
+import { Caret, ErrorTag, InterruptedTag } from './primitives';
+import { RowBody, RowLine, RowObject, RowToggle, RowVerb } from './row';
 import { ToolCallCard } from './commandCard';
 
 function skillName(args: unknown): string | undefined {
@@ -41,42 +42,35 @@ export function SkillCard({
   const label = (
     <>
       <SkillIcon className="size-icon-sm shrink-0" />
-      {running ? (
-        <span className="shimmer-text shrink-0 font-medium">Skill</span>
-      ) : (
-        <span className="shrink-0 text-secondary">Skill</span>
-      )}
+      <RowVerb live={running}>Skill</RowVerb>
       {name ? <span className="min-w-0 truncate font-medium text-skill">{name}</span> : null}
-      {detail ? <span className="min-w-0 truncate text-muted">{detail}</span> : null}
+      {detail ? <RowObject>{detail}</RowObject> : null}
     </>
   );
   const tags = <>{interrupted ? <InterruptedTag /> : error && <ErrorTag />}</>;
   if (!collapsible) {
     return (
-      <div className="flex min-w-0 items-center gap-1.5 text-body">
+      <RowLine>
         {label}
         {tags}
-      </div>
+      </RowLine>
     );
   }
   return (
     <div>
-      <button
-        onClick={() => {
+      <RowToggle
+        open={expanded}
+        onToggle={() => {
           setOpen((o) => !o);
         }}
-        className="group flex w-full min-w-0 items-center gap-1.5 text-left text-body"
-        aria-expanded={expanded}
       >
         {label}
         <Caret open={expanded} />
         {tags}
-      </button>
-      <Expand open={expanded}>
-        <div className="mt-1.5 pl-5">
-          <ToolCallCard heading={null} output={out} images={images} error={error} />
-        </div>
-      </Expand>
+      </RowToggle>
+      <RowBody open={expanded}>
+        <ToolCallCard heading={null} output={out} images={images} error={error} />
+      </RowBody>
     </div>
   );
 }

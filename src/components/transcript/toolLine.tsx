@@ -3,7 +3,8 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { describeToolCall, safeJson, stripAnsi, type ToolCallLabel } from '../../lib/tools';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { compactPath } from '../../lib/pathDisplay';
-import { Caret, ErrorTag, Expand, InterruptedTag, linkify } from './primitives';
+import { Caret, ErrorTag, InterruptedTag, linkify } from './primitives';
+import { RowBody, RowLine, RowObject, RowVerb, ToolOutput, ToolPanel } from './row';
 import { ToolCallCard } from './commandCard';
 import { LinkBadge } from './LinkBadge';
 import { TranscriptImage } from '../media/TranscriptImage';
@@ -21,7 +22,7 @@ function ToolTarget({
 }) {
   if (call.objectKind === 'none') return null;
   if (call.objectKind !== 'path') {
-    return <span className="min-w-0 truncate text-muted">{call.object}</span>;
+    return <RowObject>{call.object}</RowObject>;
   }
   const shown = compactPath(call.object);
   const slash = shown.lastIndexOf('/');
@@ -109,11 +110,7 @@ export function ToolLine({
   const verb = (
     <span className="flex shrink-0 items-center">
       {mark && <LinkBadge link={mark} />}
-      {running ? (
-        <span className="shimmer-text font-medium">{call.liveVerb}</span>
-      ) : (
-        <span className="text-secondary">{call.verb}</span>
-      )}
+      <RowVerb live={running}>{running ? call.liveVerb : call.verb}</RowVerb>
     </span>
   );
   const toggle = () => {
@@ -121,7 +118,7 @@ export function ToolLine({
   };
   return (
     <div>
-      <div className="group flex min-w-0 items-center gap-1.5 text-body">
+      <RowLine>
         {collapsible ? (
           <button
             type="button"
@@ -143,28 +140,26 @@ export function ToolLine({
           </button>
         )}
         {interrupted ? <InterruptedTag /> : error && <ErrorTag />}
-      </div>
+      </RowLine>
       {summaryRow}
       {hasBody && (
-        <Expand open={expanded}>
-          <div className="mt-1.5 pl-5">
-            <ToolCallCard
-              heading={
-                args ? (
-                  <pre className="whitespace-pre-wrap break-words text-primary">{args}</pre>
-                ) : null
-              }
-              output={out}
-              images={images}
-              error={error}
-            />
-          </div>
-        </Expand>
+        <RowBody open={expanded}>
+          <ToolCallCard
+            heading={
+              args ? (
+                <pre className="whitespace-pre-wrap break-words text-primary">{args}</pre>
+              ) : null
+            }
+            output={out}
+            images={images}
+            error={error}
+          />
+        </RowBody>
       )}
       {inlineError && (
-        <pre className="mt-1.5 max-h-56 overflow-auto rounded-sm bg-danger-soft px-2.5 py-2 font-mono text-code break-words whitespace-pre-wrap text-danger">
-          {linkify(out)}
-        </pre>
+        <ToolPanel tone="danger" className="mt-1.5">
+          <ToolOutput tone="danger">{linkify(out)}</ToolOutput>
+        </ToolPanel>
       )}
       {inlineImages.map((image, index) => (
         <div key={`${String(index)}-${image}`} className="mt-1.5">

@@ -16,6 +16,7 @@ import { formatDuration } from '../../lib/tools';
 import type { FeedChange, FeedItem } from '../chatFeed';
 import { DiffCard } from '../DiffView';
 import { Caret, Expand, useElapsed } from './primitives';
+import { RowBody, RowEnd, RowToggle } from './row';
 import { ChangeCount } from './ChangeCount';
 import { Button } from '../ui/Button';
 import { hasPendingCall, renderToolEvents, summarizeTools } from './rows';
@@ -56,28 +57,22 @@ export function ToolGroupItem({
   }
   return (
     <div>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => {
+      <RowToggle
+        open={open}
+        onToggle={() => {
           setOpen((o) => !o);
         }}
-        className="group flex items-center gap-1.5 text-left"
       >
         {inFlight ? (
           <span className="shimmer-text text-body-strong">{summary}</span>
         ) : (
-          <span className="text-body text-muted group-hover:text-secondary transition-colors">
-            {summary}
-          </span>
+          <span className="text-muted group-hover:text-secondary transition-colors">{summary}</span>
         )}
         <Caret open={open} />
-      </button>
-      <Expand open={open}>
-        <div className={`mt-2 pl-5 ${rows}`}>
-          {renderToolEvents(events, sessionLive, false, onOpenReviewFile)}
-        </div>
-      </Expand>
+      </RowToggle>
+      <RowBody open={open}>
+        <div className={rows}>{renderToolEvents(events, sessionLive, false, onOpenReviewFile)}</div>
+      </RowBody>
     </div>
   );
 }
@@ -208,32 +203,32 @@ export function DiffGroup({
 
   return (
     <div>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => {
+      <RowToggle
+        open={open}
+        onToggle={() => {
           if (!open) {
             setDisclosure((current) => reopenDiffDisclosure(current, changes.length));
           }
           setOverride(!open);
         }}
-        className="group flex w-full min-w-0 items-center gap-1.5 text-left"
       >
         <span
-          className={`min-w-0 truncate text-body-strong tabular-nums ${
-            writing ? 'shimmer-text' : 'text-muted group-hover:text-secondary'
+          className={`min-w-0 truncate tabular-nums ${
+            writing ? 'shimmer-text font-medium' : 'text-muted group-hover:text-secondary'
           }`}
         >
           {label}
         </span>
         <Caret open={open} />
-        <ChangeCount tone="add" value={added} />
-        <ChangeCount tone="del" value={removed} />
-      </button>
-      <Expand open={open}>
+        <RowEnd>
+          <ChangeCount tone="add" value={added} />
+          <ChangeCount tone="del" value={removed} />
+        </RowEnd>
+      </RowToggle>
+      <RowBody open={open}>
         {/* Gated on writing, not session liveness: adding the class to a settled
             group would replay the entrance on every card already shown. */}
-        <div className={`mt-2 space-y-2.5 pl-5${writing ? ' tool-rows-live' : ''}`}>
+        <div className={`space-y-2.5${writing ? ' tool-rows-live' : ''}`}>
           {shown.map((c) => (
             <DiffCard
               key={c.event.id}
@@ -267,7 +262,7 @@ export function DiffGroup({
             </Button>
           )}
         </div>
-      </Expand>
+      </RowBody>
     </div>
   );
 }

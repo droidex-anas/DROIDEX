@@ -129,17 +129,6 @@ export function Fold({
   );
 }
 
-/* ── The tone-separated panel for expanded tool and diff bodies. ── */
-export function ToolPanel({
-  children,
-  className = '',
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return <div className={`overflow-hidden rounded-lg bg-elevated/50 ${className}`}>{children}</div>;
-}
-
 // Writes text to the clipboard and reports `copied` for a short beat so the
 // control can show a check mark.
 export function useCopiedFlash(): { copied: boolean; copy: (text: string) => void } {
@@ -169,14 +158,10 @@ export function useCopiedFlash(): { copied: boolean; copy: (text: string) => voi
   return { copied, copy };
 }
 
-// A danger badge beside the label of a failed tool's header row; `emphasis` is
-// the row-level form an error line wears at its right edge.
-export function ErrorTag({ emphasis = false }: { emphasis?: boolean }) {
-  return (
-    <Badge tone="danger" className={emphasis ? 'ml-auto' : undefined}>
-      Error
-    </Badge>
-  );
+// A danger badge beside the label of a failed tool's header row; an error line
+// wears it in the row's trailing column.
+export function ErrorTag() {
+  return <Badge tone="danger">Error</Badge>;
 }
 
 // A call the user steered or stopped away from. It did not fail, so it wears
