@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { FolderOpen, GitPullRequest } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
 import { EmptyState } from '../../../components/ui/EmptyState';
@@ -107,14 +106,20 @@ export function PrWorkspaceEmpty({
   cwd: string | null;
   setup: GithubSetupController;
 }) {
-  let body: ReactNode;
-  if (!cwd) body = <PrNoWorkspaceEmpty />;
-  else if (setup.availability && !setup.isReady) body = <PrGithubSetupEmpty setup={setup} />;
-  else body = <p className="text-body text-muted">Loading pull requests…</p>;
+  const needsSetup = Boolean(setup.availability) && !setup.isReady;
+  // Still checking GitHub: the inbox usually follows, with its title at the
+  // left edge, so a framed title here would jump sideways a moment later.
+  if (cwd && !needsSetup) {
+    return (
+      <div className="flex h-full min-h-0 flex-1 items-center justify-center px-8">
+        <p className="text-body text-muted">Loading pull requests…</p>
+      </div>
+    );
+  }
   return (
     <Page measure="wide">
       <PageHeader title="Pull requests" />
-      {body}
+      {cwd ? <PrGithubSetupEmpty setup={setup} /> : <PrNoWorkspaceEmpty />}
     </Page>
   );
 }
