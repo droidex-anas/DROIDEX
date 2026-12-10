@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
-import { INLINE_CARD_DURATION_S, INLINE_CARD_EASE } from '../../components/inlineCardMotion';
+import { INLINE_CARD_DURATION_S } from '../../components/inlineCardMotion';
+import { EASE_SMOOTH_OUT } from '../../lib/motion';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { useGithubSetup } from '../../hooks/useGithubSetup';
 import { comparablePath } from '../../lib/pathComparison';
@@ -180,7 +181,7 @@ export function PullRequestsView() {
             exit={{ opacity: 0, x: travel }}
             transition={{
               duration: reduceMotion ? 0 : INLINE_CARD_DURATION_S,
-              ...(reduceMotion ? {} : { ease: INLINE_CARD_EASE }),
+              ...(reduceMotion ? {} : { ease: EASE_SMOOTH_OUT }),
             }}
             className="flex min-h-0 min-w-0 flex-1 flex-col"
           >
@@ -236,7 +237,7 @@ export function PullRequestsView() {
             exit={{ opacity: 0, x: -travel }}
             transition={{
               duration: reduceMotion ? 0 : INLINE_CARD_DURATION_S,
-              ...(reduceMotion ? {} : { ease: INLINE_CARD_EASE }),
+              ...(reduceMotion ? {} : { ease: EASE_SMOOTH_OUT }),
             }}
             className="flex min-h-0 min-w-0 flex-1 flex-col"
           >

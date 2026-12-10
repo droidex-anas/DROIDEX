@@ -9,9 +9,6 @@ import { EASE_SMOOTH_OUT } from '../lib/motion';
 
 // The cards' disclosure duration, shared with the agent lists.
 export const INLINE_CARD_DURATION_S = 0.22;
-// The former curve, still read by the projects and pull-request views until
-// they move onto EASE_SMOOTH_OUT.
-export const INLINE_CARD_EASE = [0.16, 1, 0.3, 1] as const;
 
 export interface InlineCardMotion {
   initial: { opacity: number; y?: number; scale?: number };

@@ -479,6 +479,9 @@ export default function Sidebar({
 
       {menuTarget && (
         <SessionContextMenu
+          // A fresh menu per row: one reopened on another row mid-fade would keep
+          // the first row's placement and skip its entrance.
+          key={menuTarget.appSessionId}
           open={rowMenu !== null}
           anchorRef={menuTarget.anchorRef}
           anchorPoint={menuTarget.anchorPoint}

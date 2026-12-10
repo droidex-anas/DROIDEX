@@ -42,10 +42,10 @@ In code this is `usePopoverPosition` (`src/components/ui/usePopoverPosition.ts`)
 
 The motion scale in [feel.md](feel.md#motion) has two readers holding the same values:
 
-- **Motion code imports it** from `src/lib/motion.ts`: `TRANSITION.quick`, `.open`, `.close` and `.move`, `SPRING.press` and `.panel`, and `EASE_SMOOTH_OUT` where a duration of its own is the point (a slow backdrop, a staggered list). Never copy a curve or a spring into a component.
+- **Motion code imports it** from `src/lib/motion.ts`: `TRANSITION.quick`, `.open`, `.close` and `.move`, `SPRING.press` and `.panel`, and `EASE_SMOOTH_OUT` where a duration of its own is the point (a slow backdrop, a staggered list). New motion takes its curve or spring from here. Older bespoke curves remain in a few screens and move over as those screens are touched.
 - **CSS reads the variables** at the top of `src/index.css`: `--duration-quick`, `--duration-open`, `--duration-close`, `--duration-fast` (the `move` step) and `--ease-smooth-out`. Tailwind exposes them as `duration-quick`, `duration-fast` and `ease-smooth-out`.
 
-Change a value in both places at once. `src/main.tsx` wraps the app in `<MotionConfig reducedMotion="user">`, so under reduced motion every Motion animation drops its movement and keeps its fade, with no wrapper of its own.
+Change a value in both places at once. `src/main.tsx` wraps the app in `<MotionConfig reducedMotion="user">`, so under reduced motion Motion animations drop their transforms and keep their fade, with no wrapper of their own. Width and height animations (the sidebar fold, expanding sections) are not covered by that setting and still run.
 
 ## Spacing inside components
 
