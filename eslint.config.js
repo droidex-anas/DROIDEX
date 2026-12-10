@@ -203,6 +203,11 @@ export default tseslint.config(
       'src/features/providers/wireValidation.ts',
       'src/features/automations/wireValidation.ts',
       'src/features/projects/validation.ts',
+      'src/features/canvas/wireChecks.ts',
+      'src/features/canvas/annotationValidation.ts',
+      'src/features/canvas/buildValidation.ts',
+      'src/features/canvas/designSystemDocumentValidation.ts',
+      'src/features/canvas/wireValidation.ts',
     ],
     ignores: TEST_FILES,
     plugins: {
