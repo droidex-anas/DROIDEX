@@ -1,4 +1,4 @@
-import { Folder } from 'lucide-react';
+import { Folder } from '@droidex/icons';
 import { WorktreeMenu } from './WorktreeMenu';
 import { Row } from '../ui/Row';
 import { DiffStat } from './DiffStat';

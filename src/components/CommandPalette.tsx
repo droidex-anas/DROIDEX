@@ -1,12 +1,11 @@
 import { useState, type ComponentType } from 'react';
-import { ArrowRight, Settings, SquarePen, SquareTerminal } from '@droidex/icons';
+import { ArrowRight, Settings, SquarePen, SquareTerminal, GitPullRequest } from '@droidex/icons';
 import { shallowEqual, useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { activeProduct } from '../features/tabs/tabStrip';
 import { isEmbedded } from '../lib/embed';
 import { formatChord } from '../lib/shortcuts';
 import type { UtilityTool } from '../lib/utilityPanel';
-import { GitPullRequestIcon } from './environment/GithubIcons';
 import PaletteShell from './PaletteShell';
 import { usePaletteNavigation } from './usePaletteNavigation';
 
@@ -58,7 +57,7 @@ export default function CommandPalette({ onOpenTool }: CommandPaletteProps) {
     });
   }
   commands.push(
-    { id: 'pull-requests', label: 'Pull Requests', icon: GitPullRequestIcon },
+    { id: 'pull-requests', label: 'Pull Requests', icon: GitPullRequest },
     {
       id: 'settings',
       label: 'Settings',

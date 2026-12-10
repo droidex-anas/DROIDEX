@@ -3,7 +3,7 @@
 // popover listing every agent. The section's height never depends on how many
 // agents exist, so spawning a wave never reflows the Context panel.
 import { useRef, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check } from '@droidex/icons';
 import type { ChildSessionInfo } from '../hooks/storeChildSession';
 import type { ChildStatus, ModelInfo } from '@droidex/protocol';
 import {

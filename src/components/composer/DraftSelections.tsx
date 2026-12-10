@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { X } from '@droidex/icons';
 
 const SKILL = 'var(--skill)';
 
@@ -25,7 +25,7 @@ const ROW_STYLE = {
 export interface DraftSelection {
   key: string;
   // Sized through className by the row; a mark may carry its own colour, like
-  // the skill Rosette and the Visualize pie.
+  // the Skill mark and the Visualize pie.
   icon: ComponentType<{ className?: string }>;
   /** A picture in the icon's place, such as a picked element's crop. */
   thumbnail?: ReactNode;

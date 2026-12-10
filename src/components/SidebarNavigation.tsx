@@ -5,11 +5,9 @@ import { isEmbedded } from '../lib/embed';
 import { opensInNewTab } from '../lib/shortcuts';
 import type { ViewPage } from '../features/tabs/tabStrip';
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
-import { GitPullRequestIcon } from './environment/GithubIcons';
-import { Clock, Spinner } from '@droidex/icons';
+import { Automation, GitPullRequest, Project, Spinner } from '@droidex/icons';
 import { Badge } from './ui/Badge';
 import { Row } from './ui/Row';
-import { ActivityStatusGlyph } from './ActivityStatusGlyph';
 import { projectsNavSignal } from '../lib/projectThreads';
 import { ProjectsIntro } from '../features/projects/ProjectsIntro';
 import { sessionAttention } from '../lib/sessionAttention';
@@ -76,7 +74,7 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
     <>
       <Row
         data-testid="pull-requests-nav"
-        icon={<GitPullRequestIcon className="size-icon-md" />}
+        icon={<GitPullRequest className="size-icon-md" />}
         label="Pull requests"
         active={state.mainView === 'pull-requests'}
         onClick={openPullRequests}
@@ -87,7 +85,7 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
         ref={projectsButtonRef}
         data-testid="projects-nav"
         aria-current={state.mainView === 'projects' ? 'page' : undefined}
-        icon={<ActivityStatusGlyph status="ready" decorative />}
+        icon={<Project className="size-icon-md" />}
         label="Projects"
         active={state.mainView === 'projects'}
         // A project runs while the user is elsewhere, so the entry says when
@@ -104,7 +102,7 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
         ref={automationsButtonRef}
         data-testid="automations-nav"
         aria-current={state.mainView === 'automations' ? 'page' : undefined}
-        icon={<Clock className="size-icon-md" />}
+        icon={<Automation className="size-icon-md" />}
         label="Automations"
         active={state.mainView === 'automations'}
         onClick={openAutomations}

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { RefreshCw, WorktreeIcon } from '@droidex/icons';
+import { RefreshCw, Worktree } from '@droidex/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shallowEqual, useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { reanchorSessionsForWorktreeRemoval } from '../lib/commands';
@@ -358,7 +358,7 @@ export function WorktreesSettings() {
             <p className="py-10 text-center text-body text-muted">Scanning workspaces…</p>
           ) : (
             <EmptyState
-              icon={WorktreeIcon}
+              icon={Worktree}
               title="No linked worktrees yet"
               description="Worktrees your chats work in show up here, grouped by repository."
             />

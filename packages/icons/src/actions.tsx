@@ -285,3 +285,19 @@ export const Settings = createIcon(
     <circle cx="12" cy="12" r="2.75" />
   </>,
 );
+
+export const Wrench = createIcon(
+  'wrench',
+  <path d="M15.5 3.75a4.75 4.75 0 0 0-4.4 6.55L4.4 17A1.85 1.85 0 0 0 7 19.6l6.7-6.7a4.75 4.75 0 0 0 6.2-5.75L17.25 9.8a1 1 0 0 1-1.4 0L14.2 8.15a1 1 0 0 1 0-1.4l2.65-2.65a4.7 4.7 0 0 0-1.35-.35Z" />,
+);
+
+// Save a picture: the frame opens at the corner the arrow leaves through.
+export const ImageDown = createIcon(
+  'image-down',
+  <>
+    <path d="M20.5 11V7.5c0-2-1-3-3-3h-11c-2 0-3 1-3 3v9c0 2 1 3 3 3H12" />
+    <circle cx="9" cy="9.5" r="1.5" />
+    <path d="m3.5 17 4.5-4.5a1 1 0 0 1 1.4 0l2.6 2.6" />
+    <path d="M17.5 13.5v7m-2.75-2.75 2.75 2.75 2.75-2.75" />
+  </>,
+);

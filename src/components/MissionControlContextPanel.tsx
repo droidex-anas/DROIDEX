@@ -1,13 +1,5 @@
 import { useState } from 'react';
-import {
-  Boxes,
-  ChevronDown,
-  FileDiff,
-  GitBranch,
-  GitCommitHorizontal,
-  Globe,
-  Monitor,
-} from 'lucide-react';
+import { Boxes, ChevronDown, FileDiff, GitBranch, GitCommit, Globe, Monitor } from '@droidex/icons';
 import type {
   ChildSessionSummary,
   ModelInfo,
@@ -126,7 +118,7 @@ export default function ContextColumn({
           title={repoStatus?.repoRoot ? `${env.branch} · ${repoStatus.repoRoot}` : env.branch}
           chevron
         />
-        <EnvRow icon={<GitCommitHorizontal className="w-4 h-4" />} label="Commit or push" />
+        <EnvRow icon={<GitCommit className="w-4 h-4" />} label="Commit or push" />
       </section>
 
       {/* Agents (model + live status merged) */}

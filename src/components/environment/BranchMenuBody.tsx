@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Check, Plus, Search, Spinner } from '@droidex/icons';
-import { GitBranchIcon } from './GithubIcons';
+import { AlertTriangle, Check, Plus, Search, Spinner, GitBranch } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Menu } from '../ui/Menu';
@@ -167,7 +166,7 @@ export default function BranchMenuBody({
               aria-disabled={busy || fetching}
               className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
             >
-              <GitBranchIcon size={14} className="shrink-0 text-muted" />
+              <GitBranch size={14} className="shrink-0 text-muted" />
               <span className="min-w-0 flex-1 truncate text-body text-primary">{b.name}</span>
               {ab && <span className="shrink-0 text-caption tabular-nums text-muted">{ab}</span>}
               {b.current && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
@@ -192,7 +191,7 @@ export default function BranchMenuBody({
               aria-disabled={busy || fetching}
               className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
             >
-              <GitBranchIcon size={14} className="shrink-0 text-muted/70" />
+              <GitBranch size={14} className="shrink-0 text-muted/70" />
               <span className="min-w-0 flex-1 truncate text-body text-secondary">{b.name}</span>
             </button>
           );

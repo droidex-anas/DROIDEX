@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight } from '@droidex/icons';
 import { Button } from './ui/Button';
 import type { ChildSessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { SpecRenderer } from './SpecRenderer';

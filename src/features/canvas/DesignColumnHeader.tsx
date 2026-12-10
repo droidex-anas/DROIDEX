@@ -8,9 +8,9 @@ import {
   Check,
   ChevronDown,
   LayoutTemplate,
-  MessageBubble,
-  MessageCirclePlus,
-  MessageThread,
+  Chat,
+  ChatPlus,
+  SideChat,
   Plus,
   Sketch,
   Trash,
@@ -182,7 +182,7 @@ function ChatsOnCanvas({
         return (
           <Menu.Item
             key={id}
-            icon={MessageBubble}
+            icon={Chat}
             role="menuitemradio"
             aria-checked={id === appSessionId}
             disabled={!reachable}
@@ -233,7 +233,7 @@ function TagFramesItem({ canvasId }: { canvasId: string }) {
         </p>
       ) : (
         <Menu.Item
-          icon={MessageThread}
+          icon={SideChat}
           onSelect={() => {
             toggleFramePins(attached.appSessionId, canvasId, attached.selected);
           }}
@@ -364,7 +364,7 @@ function NewMenu({ canvasId }: { canvasId: string }) {
         label="New"
       >
         <Menu.Item
-          icon={MessageCirclePlus}
+          icon={ChatPlus}
           onSelect={() => {
             startCanvasChat(canvasId);
           }}

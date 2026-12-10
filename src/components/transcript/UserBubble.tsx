@@ -1,6 +1,5 @@
 import { lazy, type ComponentType, type ReactNode } from 'react';
-import { Frame, MousePointer2, PenLine } from 'lucide-react';
-import { Component, MessageThread } from '@droidex/icons';
+import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { FileChip } from '../composer/FileChip';
@@ -22,7 +21,7 @@ const ImageAttachmentChip = lazy(async () => {
 });
 
 function BrowserReferenceChip({ reference }: { reference: BrowserTranscriptReference }) {
-  const Icon = reference.kind === 'element' ? MousePointer2 : PenLine;
+  const Icon = reference.kind === 'element' ? MousePointer : PenLine;
   return (
     <span
       title={
@@ -140,7 +139,7 @@ export function UserBubble({
     >
       {replyCount > 0 && (
         <PromptChip
-          icon={MessageThread}
+          icon={SideChat}
           label={replyCount === 1 ? '1 message' : `${String(replyCount)} messages`}
           title="Answers attached from the side chat"
           className="tabular-nums"

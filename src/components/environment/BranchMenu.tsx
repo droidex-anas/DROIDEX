@@ -1,8 +1,8 @@
+import { GitBranch, GitCommit } from '@droidex/icons';
 import { lazy, useRef, useState } from 'react';
 import { Popover } from '../ui/Popover';
 import { Row, RowCaret } from '../ui/Row';
 import { LazyBoundary } from '../ui/LazyBoundary';
-import { GitBranchIcon, GitCommitIcon } from './GithubIcons';
 import { usePopoverBusyAction } from '../../hooks/useBusyAction';
 import type { GitBranchList, GitEnvironment } from '../../types/vcs';
 
@@ -45,7 +45,7 @@ export function BranchMenu({
     <>
       <Row
         ref={anchorRef}
-        icon={current ? <GitBranchIcon size={16} /> : <GitCommitIcon size={16} />}
+        icon={current ? <GitBranch size={16} /> : <GitCommit size={16} />}
         label={current ?? detachedSha ?? 'Detached HEAD'}
         title={title}
         onClick={() => {

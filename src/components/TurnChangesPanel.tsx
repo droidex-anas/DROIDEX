@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight } from '@droidex/icons';
 import { useState } from 'react';
 
 import type { FileChange } from '../lib/diff';

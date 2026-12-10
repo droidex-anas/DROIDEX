@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { X } from '@droidex/icons';
 
 // The corner badge that takes a staged chip off the draft. Its hit area reaches
 // a little past the 16px badge so the corner is easy to land on.

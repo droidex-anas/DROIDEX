@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { childSessionInfo, formatDuration } from '../../lib/tools';
 import {

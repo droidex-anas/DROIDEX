@@ -1,5 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AudioLines, ChevronRight, FoldVertical, Info } from 'lucide-react';
+import {
+  GitFork as ForkIcon,
+  VoiceWave,
+  ChevronRight,
+  FoldVertical,
+  CircleInfo,
+} from '@droidex/icons';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { formatDuration } from '../../lib/tools';
 import { openExternal } from '../../lib/onboarding';
@@ -7,7 +13,6 @@ import { useStoreSelector } from '../../hooks/useStore';
 import { PROVIDER_LABELS, providerModelCatalog } from '../../features/providers/providerIdentity';
 import { resetLabel } from '../../lib/usageLimit';
 import type { ModelInfo, TranscriptEvent } from '@droidex/protocol';
-import { GitFork as ForkIcon } from '@droidex/icons';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 
@@ -307,7 +312,7 @@ export function WorkingIndicator({
 export function SpokenMark() {
   return (
     <span className="flex items-center gap-1 text-caption font-medium text-muted">
-      <AudioLines className="h-3 w-3" aria-hidden />
+      <VoiceWave className="h-3 w-3" aria-hidden />
       Spoken
     </span>
   );
@@ -368,7 +373,7 @@ export function TranscriptNotice({ event }: { event: TranscriptEvent }) {
       role="status"
       className="flex items-center justify-center gap-2 py-1 text-center text-body text-muted"
     >
-      <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+      <CircleInfo aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
       <span>{text}</span>
     </div>
   );

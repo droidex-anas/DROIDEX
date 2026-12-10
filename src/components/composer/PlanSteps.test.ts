@@ -59,7 +59,7 @@ test('a finished plan fills every ring and stops spinning', () => {
   );
   assert.doesNotMatch(html, /animate-spin/);
   // The current step lives in the summary, while the other completed step stays in the list.
-  assert.equal(html.match(/lucide-check/g)?.length, 2);
+  assert.equal(html.match(/data-icon="check"/g)?.length, 2);
   // The header falls back to the last step once nothing is running.
   assert.match(html, /Start a new app/);
 });

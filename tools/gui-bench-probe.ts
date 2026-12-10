@@ -367,7 +367,7 @@ export const GUI_BENCH_PROBE_SOURCE = `(function installGuiBenchProbe() {
             (node) => node.textContent === 'Mermaid',
           );
           const svg = cards
-            .map((label) => label.closest('div')?.parentElement?.querySelector('svg:not(.lucide)'))
+            .map((label) => label.closest('div')?.parentElement?.querySelector('svg:not([data-icon])'))
             .find(Boolean);
           if (svg) {
             resolve({ elapsedMs: performance.now() - started, found: true });

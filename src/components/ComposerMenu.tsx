@@ -10,8 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { Frame } from 'lucide-react';
-import { Check, Component, FileText } from '@droidex/icons';
+import { Check, Component, FileText, Frame } from '@droidex/icons';
 
 import { CatalogRowIcon } from './composer/CatalogRowIcon';
 import { frameSizeLabel } from '../features/canvas/canvasGeometry';

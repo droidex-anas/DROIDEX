@@ -11,7 +11,7 @@ The source of truth for how DROIDEX looks, feels and is built. New UI follows it
 | [tokens.json](tokens.json) | Every token, both themes: colour, type, spacing, size, radius, shadow, z-index |
 | [primitives.css](primitives.css) | Reference CSS for the primitives, written only with tokens |
 | [components/](components/) | Guidelines per component: Button, Badge, Input, Card, Page, EmptyState, ToolPanel, PanelRow, Popover, Toast, Alignment |
-| [icons/](icons/) | Proposed icons: the soft folder family and the wider cursors |
+| [icons/](icons/) | The icon guideline: drawing, naming, one meaning per icon, colour, file kinds |
 | [showcase.html](showcase.html) | Open in a browser: the app rebuilt with the system, plus live demos of every rule in both themes |
 
 ## Brand
@@ -125,7 +125,7 @@ Short and functional. Use 150ms for colour and icon swaps and 250ms for position
 
 ## Iconography
 
-Use the **DROIDEX icon set** (`packages/icons`). It has 166 curved 24px outline glyphs with a 1.5px stroke and round caps and joins, and many come in outline and `-filled` pairs. Draw them at `icon-md` 16px or `icon-sm` 14px, coloured `text-secondary` at rest and `text` on hover. The SVG files stroke with `currentColor`, which an `<img>` paints black, so inline the SVG to colour it. Use the filled variant for the selected or active state of the same action. Don't mix in other icon sets, and don't use emoji.
+Use the **DROIDEX icon set** (`packages/icons`). It is a set of curved outline glyphs on a 24px grid with a 1.75px line and round caps and joins, and many come in outline and `Filled` pairs. Each icon stands for one thing; [icons/](icons/) has the rules for drawing, naming and colour. Draw them at `icon-md` 16px or `icon-sm` 14px, coloured `text-secondary` at rest and `text` on hover. The SVG files stroke with `currentColor`, which an `<img>` paints black, so inline the SVG to colour it. Use the filled variant for the selected or active state of the same action. Don't mix in other icon sets, and don't use emoji.
 
 ## Logo
 

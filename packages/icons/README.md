@@ -1,8 +1,13 @@
 # DROIDEX icons
 
-Curved 24px icons for compact interfaces. React 19 components, plain SVG files,
-outline/filled pairs, and optional colors, badges, chips, and animation.
-No Lucide dependency, app runtime, or Tailwind requirement.
+Curved 24px icons for compact interfaces, one for each meaning. React 19
+components, plain SVG files, outline/filled pairs, and optional colors, badges,
+chips, and animation. No app runtime or Tailwind requirement.
+
+The rules for drawing, naming and colour are in
+[`docs/design-system/icons`](../../docs/design-system/icons/README.md). What each
+icon stands for is recorded in [`tools/meanings.mjs`](./tools/meanings.mjs) and
+shown in the gallery.
 
 ## Preview and build
 
@@ -52,14 +57,14 @@ React 19 is a peer dependency. The package is marked private to prevent
 accidental registry publication.
 
 ```tsx
-import { Copy, Rosette, RosetteFilled, CircleCheckFilled } from '@droidex/icons';
+import { Copy, Skill, SkillFilled, CircleCheckFilled } from '@droidex/icons';
 
 <button aria-label="Copy message">
   <Copy size={16} />
 </button>;
 
-<Rosette size={20} />;
-<RosetteFilled size={20} color="var(--accent)" />;
+<Skill size={20} />;
+<SkillFilled size={20} color="var(--accent)" />;
 <CircleCheckFilled size={16} aria-label="Checks passed" />;
 ```
 
@@ -75,15 +80,15 @@ outline icon into a filled one.
 ## Optional color, badge and chip styles
 
 ```tsx
-import { GhostFilled, Notebook, RosetteFilled } from '@droidex/icons';
+import { AgentFilled, Notebook, SkillFilled } from '@droidex/icons';
 import '@droidex/icons/styles.css';
 
 <span className="droid-icon-badge" data-droid-icon-tone="orange" data-droid-icon-shadow="true">
-  <GhostFilled size={22} />
+  <AgentFilled size={22} />
 </span>;
 
 <span className="droid-icon-chip">
-  <RosetteFilled size={16} data-droid-icon-tone="rose" />
+  <SkillFilled size={16} data-droid-icon-tone="rose" />
   Design skill
 </span>;
 
@@ -117,12 +122,12 @@ Sizes and colors remain the caller's choice.
 ## SVG and catalog
 
 Every component has a corresponding file in [`svg/`](./svg), using kebab-case:
-`RosetteFilled` → `svg/rosette-filled.svg`. Copy inline SVG markup to retain
+`SkillFilled` → `svg/skill-filled.svg`. Copy inline SVG markup to retain
 CSS `currentColor` inheritance. An SVG loaded through `<img>` cannot inherit
 the surrounding page's color; set a color inside the file in that case.
 The raw SVG spinner is static.
 
-Reference-inspired pairs include Rosette, Hierarchy, Ghost, MessageBubble,
+Outline and filled pairs include Agent, Skill, Hierarchy, Ghost, Chat,
 ConnectedNodes, Gauge, Visualize, Mic, VoiceWave, Lightbulb, AlertTriangle,
 Book, Books, Notebook, FileSearch, Cloud, CirclePlay, Bell, and CircleCheck.
 `VoiceWaveFilled` is the round voice-mode button: a disc with the bars cut out.

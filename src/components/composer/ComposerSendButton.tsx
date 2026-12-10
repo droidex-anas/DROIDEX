@@ -1,6 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowUp, Square } from 'lucide-react';
-import { Spinner } from '@droidex/icons';
+import { Spinner, ArrowUp, Square } from '@droidex/icons';
 import { Button } from '../ui/Button';
 
 export function ComposerSendButton({

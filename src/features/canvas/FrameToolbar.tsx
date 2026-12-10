@@ -15,7 +15,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Check, Ellipsis, MessageThread, Pencil, Play } from '@droidex/icons';
+import { Check, Ellipsis, SideChat, Pencil, Play } from '@droidex/icons';
 import { Popover } from '../../components/ui/Popover';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { TAG_KEY_LABEL } from './boardKeys';
@@ -239,7 +239,7 @@ function SelectToolbar({
             {tagged ? (
               <Check className="h-4 w-4" aria-hidden />
             ) : (
-              <MessageThread className="h-4 w-4" aria-hidden />
+              <SideChat className="h-4 w-4" aria-hidden />
             )}
           </button>
         </Tooltip>

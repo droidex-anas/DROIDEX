@@ -8,7 +8,7 @@ import { useGithubSetup } from '../hooks/useGithubSetup';
 import { reasoningEffortLabel } from '../lib/reasoningEffort';
 import { sessionModelDisplay } from '../features/providers/sessionModelDisplay';
 import { PROVIDER_MARKS } from '../features/providers/providerIdentity';
-import { ChevronRight, FileText } from 'lucide-react';
+import { ChevronRight, FileText } from '@droidex/icons';
 import {
   ModelIcon,
   DroidProxyMark,

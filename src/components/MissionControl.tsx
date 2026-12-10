@@ -5,8 +5,7 @@ import { useFollowLatest } from '../hooks/useFollowLatest';
 import { interruptVisibleSession } from '../lib/commands';
 import { utilityPanelForSession } from '../lib/utilityPanel';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Maximize2, X, Check } from 'lucide-react';
-import { PanelLeft } from '@droidex/icons';
+import { PanelLeft, Maximize, X, Check } from '@droidex/icons';
 
 import type {
   TranscriptEvent,
@@ -259,7 +258,7 @@ function PanelHeader({
           title="Expand"
           className="p-1 rounded-sm text-muted/60 hover:text-primary hover:bg-elevated transition-colors"
         >
-          <Maximize2 className="w-3.5 h-3.5" />
+          <Maximize className="w-3.5 h-3.5" />
         </button>
         {onCollapse && (
           <button

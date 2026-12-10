@@ -159,6 +159,24 @@ export default tseslint.config(
   },
 
   {
+    // The app draws every icon from packages/icons, so each one has a single
+    // meaning and the same line (packages/icons/README.md).
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: ['lucide-react', 'react-icons'].map((name) => ({
+            name,
+            message: 'Import icons from @droidex/icons. Add a missing glyph to packages/icons.',
+          })),
+          patterns: [{ group: ['react-icons/*'], message: 'Import icons from @droidex/icons.' }],
+        },
+      ],
+    },
+  },
+
+  {
     files: ['**/*.{test,spec}.{ts,tsx,cts,mts}', 'vite.config.ts', 'remote-web/vite.config.ts'],
     extends: [tseslint.configs.recommended],
     languageOptions: {

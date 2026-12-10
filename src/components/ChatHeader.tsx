@@ -1,6 +1,5 @@
 import { Suspense } from 'react';
-import { ChevronRight } from 'lucide-react';
-import { Square } from '@droidex/icons';
+import { Square, ChevronRight } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { TitleSweep } from './ui/TitleSweep';
 import { LazyAttachedChatsMenu } from '../lib/lazySurfaces';

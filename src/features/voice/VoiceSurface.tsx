@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ChevronDown, Keyboard, Mic, MicOff, Settings2, X } from 'lucide-react';
+import { ChevronDown, Keyboard, Mic, MicOff, SlidersHorizontal, X } from '@droidex/icons';
 import { WINDOW_CONTROLS_INSET_PX } from '../../lib/windowChrome';
 import { Button } from '../../components/ui/Button';
 import { pushEscapeLayer } from '../../components/ui/escapeStack';
@@ -168,7 +168,7 @@ function VoiceSurfaceDialog({ voice, appSessionId }: { voice: Voice; appSessionI
           <Button
             variant="ghost"
             shape="round"
-            icon={Settings2}
+            icon={SlidersHorizontal}
             onClick={() => {
               setSettingsOpen((open) => !open);
             }}

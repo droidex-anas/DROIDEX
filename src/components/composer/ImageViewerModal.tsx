@@ -2,8 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { FOCUSABLE_SELECTOR, wrapTabFocus } from '../../lib/focusTrap';
 import { createPortal } from 'react-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Check, Copy } from '@droidex/icons';
-import { Crop, Download } from 'lucide-react';
+import { Check, Copy, Crop, Download } from '@droidex/icons';
 import { useCopyImage } from '../media/copyImage';
 import { downloadImage } from '../media/downloadImage';
 import { IMAGE_VIEWER_TRANSITION, imageViewerContentMotion } from '../media/imageViewerMotion';

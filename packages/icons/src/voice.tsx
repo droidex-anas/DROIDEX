@@ -33,3 +33,13 @@ export const VoiceWaveFilled = createIcon(
     d="M12 2.75a9.25 9.25 0 1 1 0 18.5 9.25 9.25 0 0 1 0-18.5ZM7.15 10.7a.6.6 0 0 1 1.2 0v2.6a.6.6 0 0 1-1.2 0Zm2.75-2.35a.6.6 0 0 1 1.2 0v7.3a.6.6 0 0 1-1.2 0Zm2.75 1.25a.6.6 0 0 1 1.2 0v4.8a.6.6 0 0 1-1.2 0Zm2.75 1.5a.6.6 0 0 1 1.2 0v1.8a.6.6 0 0 1-1.2 0Z"
   />,
 );
+
+// The muted microphone: the capsule and cradle break where the slash crosses.
+export const MicOff = createIcon(
+  'mic-off',
+  <>
+    <path d="M15 10V6.25a3 3 0 0 0-5.5-1.65M9 9.25v1.5a3 3 0 0 0 4.6 2.55" />
+    <path d="M5.75 10v1a6.25 6.25 0 0 0 10.1 4.9m2.2-3.4c.15-.5.2-1 .2-1.5v-1M12 17.25v3.25" />
+    <path d="m4.5 4 15 16" />
+  </>,
+);

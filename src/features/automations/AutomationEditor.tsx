@@ -1,5 +1,4 @@
-import { MessageSquareText } from 'lucide-react';
-import { X } from '@droidex/icons';
+import { X, ChatText } from '@droidex/icons';
 import { useMemo } from 'react';
 import { FileChip } from '../../components/composer/FileChip';
 import { Button } from '../../components/ui/Button';
@@ -164,7 +163,7 @@ export function AutomationEditor({
 
           {isDelivery ? (
             <div className="mt-5 flex items-start gap-2.5 text-body text-secondary">
-              <MessageSquareText className="mt-0.5 size-icon-md shrink-0 text-muted" />
+              <ChatText className="mt-0.5 size-icon-md shrink-0 text-muted" />
               <div className="min-w-0">
                 <p className="truncate">{targetTitle ?? 'Original conversation'}</p>
                 <p className="mt-1 text-caption text-muted">

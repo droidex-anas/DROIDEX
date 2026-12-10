@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Globe } from 'lucide-react';
+import { Globe } from '@droidex/icons';
 import { faviconUrl, type LinkPresentation } from '../../lib/linkPresentation';
 
 // The mark shown before a link, so a list of sources can be scanned by site
