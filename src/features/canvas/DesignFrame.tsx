@@ -399,7 +399,7 @@ function SheetNote({
   return (
     <>
       <span className="canvas-sheet-icon">
-        <Icon className="h-4 w-4" aria-hidden />
+        <Icon className="size-icon-md" aria-hidden />
       </span>
       <p className="canvas-sheet-title">{title}</p>
       {!compact && <p className="canvas-sheet-detail">{detail}</p>}
