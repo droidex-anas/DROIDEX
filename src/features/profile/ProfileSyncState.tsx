@@ -45,7 +45,7 @@ export function ProfileSyncState({
     <motion.section
       aria-label="Usage indexing"
       role="status"
-      className="rounded-xl bg-surface p-5"
+      className="rounded-xl bg-surface p-5 shadow-sm"
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={TRANSITION.move}

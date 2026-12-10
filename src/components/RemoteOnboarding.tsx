@@ -6,6 +6,7 @@ import { JourneyStep, JourneySteps } from '../features/remote/RemoteJourney';
 import { RemoteAddressForm } from './RemoteAddressForm';
 import { RemoteAuthenticatorSetup, RemotePairingCode } from './RemotePairing';
 import { Button } from './ui/Button';
+import { Card } from './ui/Card';
 
 const STEPS = ['Username', 'Authenticator', 'Live'] as const;
 
@@ -63,7 +64,7 @@ export function RemoteOnboarding({
   const scene = step === 'live' ? liveScene(state) : SCENE[step];
 
   return (
-    <section className="rounded-xl bg-surface p-8 shadow-lg">
+    <Card as="section" className="p-8">
       <div className="mx-auto flex max-w-md flex-col gap-8">
         <RemoteArt scene={scene} className="mx-auto max-w-72" />
         <JourneySteps label="Set up Remote" steps={STEPS} current={STEP_INDEX[step]} />
@@ -134,7 +135,7 @@ export function RemoteOnboarding({
           </p>
         )}
       </div>
-    </section>
+    </Card>
   );
 }
 
