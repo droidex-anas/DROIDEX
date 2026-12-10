@@ -64,6 +64,10 @@ export function backgroundInvocation(
   // Only wrap resolved, verified native Mach-O executables so taskpolicy never
   // triggers `/bin/sh` fallback, hides ENOENT/ENOEXEC behind wrapper exit
   // codes, or resolves a different PATH/symlink target than preflight checked.
+  // Keeping external native agent CLIs wrapped is deliberate on Apple Silicon,
+  // where nice +10 alone provides no foreground preemption under CPU load; a
+  // corrupt or unsigned Mach-O binary that passes header checks may still die
+  // in taskpolicy instead of surfacing a direct spawn error.
   const target = resolveNativeExecutable(command, options.cwd, options.env);
   if (!target || target === taskpolicy) return { command, args };
 

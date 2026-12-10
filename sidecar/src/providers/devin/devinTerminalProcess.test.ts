@@ -65,6 +65,9 @@ test('losing the sidecar IPC connection reaps the terminal group', async (t) => 
 
 test('commands spawned through DevinTerminalProcess inherit lowered OS priority', async (t) => {
   let output = '';
+  const cleanEnv = Object.fromEntries(
+    Object.entries(childEnv()).filter(([key]) => !key.startsWith('DYLD_')),
+  );
   const terminal = new DevinTerminalProcess(
     process.execPath,
     [
@@ -72,7 +75,7 @@ test('commands spawned through DevinTerminalProcess inherit lowered OS priority'
       'const {execFileSync}=require("node:child_process");const {getPriority}=require("node:os");const pri=process.platform==="darwin"?Number(execFileSync("ps",["-o","pri=","-p",String(process.pid)],{encoding:"utf8"}).trim()):null;process.stdout.write(JSON.stringify({nice:getPriority(0),pri}));',
     ],
     tmpdir(),
-    childEnv(),
+    cleanEnv,
     (chunk) => {
       output += chunk;
     },
@@ -84,11 +87,12 @@ test('commands spawned through DevinTerminalProcess inherit lowered OS priority'
 
   const report = JSON.parse(output.trim()) as { nice: number; pri: number | null };
   const expectedNice = Math.max(getPriority(0), osConstants.priority.PRIORITY_BELOW_NORMAL);
-  assert.equal(report.nice, expectedNice);
   if (process.platform === 'darwin') {
     assert.ok(
       report.pri !== null && report.pri <= 20,
       `expected Utility QoS pri <= 20, got ${String(report.pri)}`,
     );
+  } else {
+    assert.equal(report.nice, expectedNice);
   }
 });

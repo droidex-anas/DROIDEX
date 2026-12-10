@@ -5,6 +5,8 @@ import {
   type JsonRpcMessage,
 } from '@factory/droid-sdk/node';
 import type { ChildProcess } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { applyBackgroundPriority, backgroundInvocation } from './processes/subprocessPriority.js';
 
 const PERMISSION_OPTION_ALIASES: Record<string, string> = {
@@ -21,7 +23,10 @@ export type ConnectableDroidTransport = DroidClientTransport & {
 type DroidTransportOptions = NonNullable<ConstructorParameters<typeof ProcessTransport>[0]>;
 
 export function createDroidTransport(options: DroidTransportOptions): ConnectableDroidTransport {
-  const { droidExecPath, onSpawned, ...restOptions } = options;
+  const { cwd: rawCwd, droidExecPath, onSpawned, ...restOptions } = options;
+  // Normalize `~` / `~/` once before preflight and SDK spawn so relative
+  // `droidExecPath` targets resolve against the same working directory.
+  const cwd = rawCwd !== undefined ? expandTildeCwd(rawCwd) : undefined;
   const env = options.env && exactEnv(options.env);
   const effectiveEnv = options.trustedEnv
     ? { ...(options.env ?? process.env), ...options.trustedEnv }
@@ -31,13 +36,14 @@ export function createDroidTransport(options: DroidTransportOptions): Connectabl
     ? { execPath: droidExecPath, prefixArgs: [] as string[] }
     : baseDeps.commandResolver.resolveDroidCommand(options.isDevelopment ?? false);
   const wrapped = backgroundInvocation(resolved.execPath, resolved.prefixArgs, {
-    cwd: options.cwd,
+    cwd,
     env: effectiveEnv,
   });
   const useWrapped = wrapped.command !== resolved.execPath;
   const transport = new ProcessTransport(
     {
       ...restOptions,
+      ...(cwd !== undefined ? { cwd } : {}),
       ...(env !== undefined ? { env } : {}),
       ...(!useWrapped && droidExecPath !== undefined ? { droidExecPath } : {}),
       onSpawned: (child) => {
@@ -58,6 +64,12 @@ export function createDroidTransport(options: DroidTransportOptions): Connectabl
       : undefined,
   );
   return wrapDroidTransport(transport);
+}
+
+function expandTildeCwd(cwd: string): string {
+  if (cwd === '~') return homedir();
+  if (cwd.startsWith('~/') || cwd.startsWith('~\\')) return join(homedir(), cwd.slice(2));
+  return cwd;
 }
 
 // ProcessTransport spawns with { ...process.env, ...env }, so a variable left out

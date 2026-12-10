@@ -586,9 +586,6 @@ test('spawned child and grandchild inherit lowered OS priority and preserve exit
   assert.equal(report.pid, child.pid);
 
   const expectedNice = Math.max(parentNice, BELOW_NORMAL);
-  assert.equal(report.nice, expectedNice);
-  assert.equal(report.grandchild.nice, expectedNice);
-
   if (process.platform === 'darwin') {
     const parentPri = await readMachPriority(process.pid);
     const expectedMaxPri = Math.min(parentPri, 20);
@@ -600,6 +597,36 @@ test('spawned child and grandchild inherit lowered OS priority and preserve exit
       report.grandchild.pri !== null && report.grandchild.pri <= expectedMaxPri,
       `grandchild pri=${String(report.grandchild.pri)}`,
     );
+
+    // Direct spawn verifies applyBackgroundPriority nice inheritance without
+    // racing taskpolicy's POSIX_SPAWN_SETEXEC image swap on macOS.
+    const directChild = spawn(process.execPath, ['-e', probeScript], {
+      env: cleanEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    applyBackgroundPriority(directChild);
+    let directOut = '';
+    directChild.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      directOut += chunk;
+    });
+    const [directCode] = await new Promise<[number | null, NodeJS.Signals | null]>(
+      (resolve, reject) => {
+        directChild.once('error', reject);
+        directChild.once('close', (code, sig) => {
+          resolve([code, sig]);
+        });
+      },
+    );
+    assert.equal(directCode, 42);
+    const directReport = JSON.parse(directOut.trim()) as {
+      nice: number;
+      grandchild: { nice: number };
+    };
+    assert.equal(directReport.nice, expectedNice);
+    assert.equal(directReport.grandchild.nice, expectedNice);
+  } else {
+    assert.equal(report.nice, expectedNice);
+    assert.equal(report.grandchild.nice, expectedNice);
   }
 
   // Verify SIGTERM reaches the child directly with no lingering wrapper.
