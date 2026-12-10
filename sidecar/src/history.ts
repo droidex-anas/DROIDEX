@@ -2,20 +2,27 @@ import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
-import { normalizeAutonomy, numberValue, objectValue, stringValue } from './values.js';
-import { reasoningValue } from './modelCatalog.js';
 import {
-  type SessionRole,
-  type ContextWindowTokens,
-  type FactoryDefaultSettings,
-  type SessionHistoryEntry,
-  type SessionSummary,
-  type ProgressEntry,
-  type ReasoningEffort,
-  type TranscriptEvent,
-  type TranscriptTurnOutline,
-  type TranscriptTurnRange,
-  DROID_PROFILES,
+  firstNonEmpty,
+  normalizeAutonomy,
+  numberValue,
+  objectValue,
+  stringValue,
+  uniqueStrings,
+} from './values.js';
+import { reasoningValue } from './modelCatalog.js';
+import { DROID_PROFILES, isRecord } from '@droidex/protocol';
+import type {
+  SessionRole,
+  ContextWindowTokens,
+  FactoryDefaultSettings,
+  SessionHistoryEntry,
+  SessionSummary,
+  ProgressEntry,
+  ReasoningEffort,
+  TranscriptEvent,
+  TranscriptTurnOutline,
+  TranscriptTurnRange,
 } from '@droidex/protocol';
 import {
   normalizeCompactionTokenLimit,
@@ -42,8 +49,8 @@ import {
   loadMissionControlSession,
   missionSessionId,
   projectMissionProgress,
+  readMissionState,
   resolveMissionDir,
-  type StoredMissionState,
 } from './historyMissions.js';
 import { shouldIncludeCwd, type HistoricalSummaryFilter } from './historySummaryFilter.js';
 import { parseJsonLines, readJson } from './jsonFiles.js';
@@ -116,9 +123,18 @@ export interface PersistedChildSession {
 export const SESSION_INDEX_FILENAME = 'session-index.sqlite';
 export const SESSION_SEARCH_INDEX_FILENAME = 'session-search.sqlite';
 
+function rowsOf(rows: unknown[]): Record<string, unknown>[] {
+  return rows.filter(isRecord);
+}
+
+function rowOf(row: unknown): Record<string, unknown> | undefined {
+  return isRecord(row) ? row : undefined;
+}
+
 function sessionTitle(start: StoredSessionStart, providerSessionId: string): string {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- Empty titles fall back to the next source.
-  return start.sessionTitle || start.title || `Session ${providerSessionId.slice(0, 8)}`;
+  return (
+    firstNonEmpty(start.sessionTitle, start.title) ?? `Session ${providerSessionId.slice(0, 8)}`
+  );
 }
 
 export function loadSessionHistory(): SessionHistoryEntry[] {
@@ -228,19 +244,16 @@ export class HistoryIndex {
   }
 
   summaryPatchesAndHidden(): SummaryPatchesAndHidden {
-    const rows = this.db.prepare(SUMMARY_ROWS_SQL).all(DROID_PROFILE_SCOPE_PREFIX) as Record<
-      string,
-      unknown
-    >[];
+    const rows = rowsOf(this.db.prepare(SUMMARY_ROWS_SQL).all(DROID_PROFILE_SCOPE_PREFIX));
     const patches = summaryPatchesFromRows(rows);
     applyStoredCompactionGenerations(this.db, patches);
     return { patches, hiddenProviderSessionIds: hiddenProviderSessionIdsFromRows(rows) };
   }
 
   appSessionIds(): string[] {
-    const rows = this.db
-      .prepare('SELECT app_session_id FROM app_sessions ORDER BY app_session_id')
-      .all() as { app_session_id: unknown }[];
+    const rows = rowsOf(
+      this.db.prepare('SELECT app_session_id FROM app_sessions ORDER BY app_session_id').all(),
+    );
     return rows.map((row) => {
       const id = stringValue(row.app_session_id);
       if (!id) throw new Error('Canonical history contains an invalid app session ID.');
@@ -249,13 +262,7 @@ export class HistoryIndex {
   }
 
   private summaryPatches(): Map<string, Partial<SessionSummary>> {
-    const rows = this.db.prepare(SUMMARY_ROWS_SQL).all(DROID_PROFILE_SCOPE_PREFIX) as Record<
-      string,
-      unknown
-    >[];
-    const patches = summaryPatchesFromRows(rows);
-    applyStoredCompactionGenerations(this.db, patches);
-    return patches;
+    return this.summaryPatchesAndHidden().patches;
   }
 
   childSessions(parentAppSessionId: string): PersistedChildSession[] {
@@ -266,11 +273,13 @@ export class HistoryIndex {
     parentAppSessionId: string,
     childSessionId: string,
   ): PersistedChildSession | undefined {
-    const row = this.db
-      .prepare(
-        'SELECT * FROM child_sessions WHERE parent_app_session_id = ? AND child_session_id = ?',
-      )
-      .get(parentAppSessionId, childSessionId) as Record<string, unknown> | undefined;
+    const row = rowOf(
+      this.db
+        .prepare(
+          'SELECT * FROM child_sessions WHERE parent_app_session_id = ? AND child_session_id = ?',
+        )
+        .get(parentAppSessionId, childSessionId),
+    );
     return row ? persistedChildSessionFromRow(row) : undefined;
   }
 
@@ -327,13 +336,15 @@ function readCanonicalHistory<T>(empty: T, read: (db: DatabaseSync) => T): T {
 // and rowid order reproduces the full scan's last-wins overwrite, so the
 // decode is row for row what the full-table read resolved to.
 function storedChainPatchRows(db: DatabaseSync, key: string): Map<string, Partial<SessionSummary>> {
-  const rows = db
-    .prepare(
-      `${SUMMARY_ROWS_SQL}
+  const rows = rowsOf(
+    db
+      .prepare(
+        `${SUMMARY_ROWS_SQL}
        WHERE app_sessions.app_session_id = ? OR app_sessions.provider_session_id = ?
        ORDER BY app_sessions.rowid`,
-    )
-    .all(DROID_PROFILE_SCOPE_PREFIX, key, key) as Record<string, unknown>[];
+      )
+      .all(DROID_PROFILE_SCOPE_PREFIX, key, key),
+  );
   return summaryPatchesFromRows(rows);
 }
 
@@ -351,11 +362,13 @@ function readChildSessionRows(
   db: DatabaseSync,
   parentAppSessionId: string,
 ): PersistedChildSession[] {
-  const rows = db
-    .prepare(
-      'SELECT * FROM child_sessions WHERE parent_app_session_id = ? ORDER BY updated_at ASC, child_session_id ASC',
-    )
-    .all(parentAppSessionId) as Record<string, unknown>[];
+  const rows = rowsOf(
+    db
+      .prepare(
+        'SELECT * FROM child_sessions WHERE parent_app_session_id = ? ORDER BY updated_at ASC, child_session_id ASC',
+      )
+      .all(parentAppSessionId),
+  );
   return rows.map(persistedChildSessionFromRow);
 }
 
@@ -363,9 +376,10 @@ function applyStoredCompactionGenerations(
   db: DatabaseSync,
   patches: Map<string, Partial<SessionSummary>>,
 ): void {
-  const rows = db
-    .prepare(
-      `SELECT app_session_id,
+  const rows = rowsOf(
+    db
+      .prepare(
+        `SELECT app_session_id,
               SUM(CASE WHEN id LIKE 'compaction-%' THEN 1 ELSE 0 END) AS live_count,
               SUM(CASE WHEN id NOT LIKE 'compaction-%' THEN 1 ELSE 0 END) AS history_count
        FROM events
@@ -373,8 +387,9 @@ function applyStoredCompactionGenerations(
          AND app_session_id IS NOT NULL
          AND (source_session_id = app_session_id OR source_session_id = 'primary')
        GROUP BY app_session_id`,
-    )
-    .all() as Record<string, unknown>[];
+      )
+      .all(),
+  );
   for (const row of rows) {
     const appSessionId = stringValue(row.app_session_id);
     const liveCount = numberValue(row.live_count) ?? 0;
@@ -487,7 +502,7 @@ export async function hydrateHistoricalSession(
   opts: { cursor?: string; limit?: number } = {},
 ): Promise<HydratedSessionHistory> {
   const dir = resolveMissionDir(missionId);
-  const state = readJson(join(dir, 'state.json')) as StoredMissionState;
+  const state = readMissionState(dir);
   const appSessionId = missionSessionId(state, dir);
 
   // The orchestrator backing session is rekeyed on every compaction, so the
@@ -536,20 +551,9 @@ export function resolveSessionChain(appSessionId: string, providerSessionId: str
   const currentSession = patch?.providerSessionId ?? providerSessionId;
   const sessionFiles = sessionPathIndex();
   const compactedFrom = patch?.compactedFromProviderSessionIds ?? [];
-  return dedupeStrings([appSessionId, ...compactedFrom, currentSession]).filter((id) =>
+  return uniqueStrings([appSessionId, ...compactedFrom, currentSession]).filter((id) =>
     sessionFiles.has(id),
   );
-}
-
-function dedupeStrings(values: (string | undefined)[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const value of values) {
-    if (!value || seen.has(value)) continue;
-    seen.add(value);
-    out.push(value);
-  }
-  return out;
 }
 
 const transcriptWindow = new HistoryTranscriptWindow();
@@ -623,21 +627,22 @@ export function loadOpenTranscriptTail(
 export function readFactoryDefaults(home = homedir()): FactoryDefaults {
   const path = join(home, '.factory', 'settings.json');
   if (!existsSync(path)) return {};
-  const settings = readJson(path) as Record<string, unknown>;
+  const settings = objectValue(readJson(path)) ?? {};
   const session = objectValue(settings.sessionDefaultSettings) ?? {};
   const missionControlSettings = objectValue(settings.missionModelSettings) ?? {};
   return {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- Empty model names fall back to the next source.
-    modelId: stringValue(session.model) || stringValue(session.modelId),
+    modelId: firstNonEmpty(stringValue(session.model), stringValue(session.modelId)),
     reasoningEffort: reasoningValue(session.reasoningEffort),
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- Empty model names fall back to the next source.
-    compactionModel: stringValue(settings.compactionModel) || stringValue(session.compactionModel),
+    compactionModel: firstNonEmpty(
+      stringValue(settings.compactionModel),
+      stringValue(session.compactionModel),
+    ),
     compactionTokenLimit: normalizeCompactionTokenLimit(settings.compactionTokenLimit),
     compactionTokenLimitPerModel: normalizeCompactionTokenLimitPerModel(
       settings.compactionTokenLimitPerModel,
     ),
     autonomy: normalizeAutonomy(session.autonomyLevel),
-    interactionMode: mapInteractionMode(stringValue(session.interactionMode)),
+    interactionMode: sessionInteractionModeValue(stringValue(session.interactionMode)),
     specModelId: stringValue(session.specModeModel),
     specReasoningEffort: reasoningValue(session.specModeReasoningEffort),
     missionOrchestratorModelId: stringValue(settings.missionOrchestratorModel),
@@ -649,11 +654,6 @@ export function readFactoryDefaults(home = homedir()): FactoryDefaults {
       missionControlSettings.validationWorkerReasoningEffort,
     ),
   };
-}
-
-function mapInteractionMode(value?: string): FactoryDefaults['interactionMode'] {
-  if (value === 'auto' || value === 'spec' || value === 'agi') return value;
-  return undefined;
 }
 
 // The worker-maintained file cache is the only owner that populates this path
@@ -682,6 +682,27 @@ function sessionPathIndex(): Map<string, string> {
   return sessionIndexMemo;
 }
 
+function optionalSessionSummaryFields(
+  start: StoredSessionStart,
+  filePath: string,
+  provider: SessionSummary['provider'],
+  sidecarSettings: Record<string, unknown>,
+): Partial<SessionSummary> {
+  const droidProfile = altSessionRoots().find(({ root }) =>
+    filePath.startsWith(`${root}${sep}`),
+  )?.profile;
+  return {
+    ...(droidProfile ? { droidProfile } : {}),
+    ...(start.resumeId ? { resumeId: start.resumeId } : {}),
+    // A Codex thread stored without the record started before Canvas existed,
+    // and one stored as 'at_start' started with the toolkit before v2, whose
+    // tools DROIDEX no longer answers: neither can design.
+    ...(provider === 'codex' ? { canvasTools: start.canvasTools === 'v2' ? 'v2' : 'none' }
+      : {}),
+    ...(hasProjectThreadTag(sidecarSettings) ? { projectThread: true } : {}),
+  };
+}
+
 // Builds the base summary and launch settings for one on-disk session file
 // from a single bounded head read. The summary is null when the file is not
 // admitted to durable top-level history. The app_sessions patch overlay is
@@ -708,22 +729,13 @@ function summarizeSessionFile(
   const isDurable = hasCompletedConversation || (provider !== DEFAULT_PROVIDER && hasPrompt);
   if (!classification || !isDurable) return { summary: null, ...cachedLaunch };
   const title = sessionTitle(start, providerSessionId);
-  const droidProfile = altSessionRoots().find(({ root }) =>
-    file.path.startsWith(`${root}${sep}`),
-  )?.profile;
   return {
     summary: {
       appSessionId: providerSessionId,
       providerSessionId,
       missionId: classification.missionId,
       provider,
-      ...(droidProfile ? { droidProfile } : {}),
-      ...(start.resumeId ? { resumeId: start.resumeId } : {}),
-      // A Codex thread stored without the record started before Canvas existed,
-      // and one stored as 'at_start' started with the toolkit before v2, whose
-      // tools DROIDEX no longer answers: neither can design.
-      ...(provider === 'codex' ? { canvasTools: start.canvasTools === 'v2' ? 'v2' : 'none' } : {}),
-      ...(hasProjectThreadTag(sidecarSettings) ? { projectThread: true } : {}),
+      ...optionalSessionSummaryFields(start, file.path, provider, sidecarSettings),
       sessionPurpose: classification.sessionPurpose,
       interactionMode: classification.interactionMode,
       role: classification.role,
@@ -803,6 +815,32 @@ function sessionInteractionMode(start: StoredSessionStart): string | undefined {
   return stringValue(direct) ?? stringValue(settings?.interactionMode);
 }
 
+function resolveModelAndReasoning(
+  sidecarSettings: Record<string, unknown>,
+  settings: Record<string, unknown>,
+  raw: Record<string, unknown>,
+): Pick<FactoryDefaults, 'modelId' | 'reasoningEffort'> {
+  // Once the sidecar names the model the head line is history, including when
+  // it names none: that is the record of a chat reset to its provider's own
+  // default, not an absent setting to fall back from.
+  const modelId = Object.hasOwn(sidecarSettings, 'modelId')
+    ? stringValue(sidecarSettings.modelId)
+    : firstNonEmpty(
+        stringValue(sidecarSettings.model),
+        stringValue(settings.modelId),
+        stringValue(settings.model),
+        stringValue(raw.modelId),
+        stringValue(raw.model),
+      );
+  const rawReasoning = Object.hasOwn(sidecarSettings, 'reasoningEffort')
+    ? stringValue(sidecarSettings.reasoningEffort)
+    : firstNonEmpty(stringValue(settings.reasoningEffort), stringValue(raw.reasoningEffort));
+  return {
+    modelId,
+    reasoningEffort: reasoningValue(rawReasoning),
+  };
+}
+
 function readSessionModelSettings(
   start: StoredSessionStart | undefined,
   sessionPath: string,
@@ -814,34 +852,17 @@ function readSessionModelSettings(
     fastMode: fastModeValue(
       sidecarSettings.fastMode !== undefined ? sidecarSettings.fastMode : raw.fastMode,
     ),
-    // Once the sidecar names the model the head line is history, including when
-    // it names none: that is the record of a chat reset to its provider's own
-    // default, not an absent setting to fall back from.
-    /* eslint-disable @typescript-eslint/prefer-nullish-coalescing -- Empty model names and reasoning efforts fall back to the next source. */
-    modelId: Object.hasOwn(sidecarSettings, 'modelId')
-      ? stringValue(sidecarSettings.modelId)
-      : stringValue(sidecarSettings.model) ||
-        stringValue(settings.modelId) ||
-        stringValue(settings.model) ||
-        stringValue(raw.modelId) ||
-        stringValue(raw.model),
-    reasoningEffort: reasoningValue(
-      Object.hasOwn(sidecarSettings, 'reasoningEffort')
-        ? stringValue(sidecarSettings.reasoningEffort)
-        : stringValue(settings.reasoningEffort) || stringValue(raw.reasoningEffort),
-    ),
-    /* eslint-enable @typescript-eslint/prefer-nullish-coalescing */
+    ...resolveModelAndReasoning(sidecarSettings, settings, raw),
     contextWindowTokens: contextWindowTokensValue(
       sidecarSettings.contextWindowTokens !== undefined
         ? sidecarSettings.contextWindowTokens
         : raw.contextWindowTokens,
     ),
-    /* eslint-disable @typescript-eslint/prefer-nullish-coalescing -- Empty model names fall back to the next source. */
-    compactionModel:
-      stringValue(sidecarSettings.compactionModel) ||
-      stringValue(settings.compactionModel) ||
+    compactionModel: firstNonEmpty(
+      stringValue(sidecarSettings.compactionModel),
+      stringValue(settings.compactionModel),
       stringValue(raw.compactionModel),
-    /* eslint-enable @typescript-eslint/prefer-nullish-coalescing */
+    ),
     compactionTokenLimit:
       normalizeCompactionTokenLimit(sidecarSettings.compactionTokenLimit) ??
       normalizeCompactionTokenLimit(settings.compactionTokenLimit) ??

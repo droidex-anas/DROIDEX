@@ -12,6 +12,7 @@ export const STRICT_CORE_FILES = [
   'src/features/canvas/designSystemDocumentValidation.ts',
   'src/features/canvas/wireValidation.ts',
   'sidecar/src/sessionRuntimeRetirement.ts',
+  'sidecar/src/values.ts',
 ];
 
 export default defineConfig({

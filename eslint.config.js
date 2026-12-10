@@ -209,6 +209,7 @@ export default tseslint.config(
       'src/features/canvas/designSystemDocumentValidation.ts',
       'src/features/canvas/wireValidation.ts',
       'sidecar/src/sessionRuntimeRetirement.ts',
+      'sidecar/src/values.ts',
     ],
     ignores: TEST_FILES,
     plugins: {
