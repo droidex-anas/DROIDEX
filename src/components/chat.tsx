@@ -5,7 +5,7 @@ import { isThreadSpawnCall, spawnedThread } from '../features/projects/threadToo
 import { threadBrief, threadReports } from '../features/projects/threadNotices';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
-import { copyTextForMessage } from '../features/transcript-reach/transcriptCopy';
+import { copyTextForMessage } from '../features/transcript-reach/transcriptMessageCopy';
 import { useStreamingActivity } from '../hooks/streamingText';
 import {
   childSessionTargetFromEvent,
@@ -35,10 +35,15 @@ import { ResponseActions } from './transcript/ResponseActions';
 import { correlateResults, ErrorLine, ThinkingItem } from './transcript/rows';
 import { DiffGroup, ToolGroupItem, WorkedGroup } from './transcript/groups';
 import { UserBubble } from './transcript/UserBubble';
+import { LazyBoundary } from './ui/LazyBoundary';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
 import { AgentWaveCard } from './agents/AgentWaveCard';
 import { BrowserCard } from './browser/BrowserCard';
-import { GeneratedImageCard } from './media/GeneratedImageCard';
+
+const GeneratedImageCard = lazy(async () => {
+  const module = await import('./media/GeneratedImageCard');
+  return { default: module.GeneratedImageCard };
+});
 
 const AutomationProposalCard = lazy(async () => {
   const module = await import('../features/automations/AutomationProposalCard');
@@ -548,11 +553,17 @@ export const FeedItemView = memo(function FeedItemView({
       );
     case 'generated_image':
       return (
-        <GeneratedImageCard
-          event={item.event}
-          output={item.result?.text}
-          running={live && !item.result}
-        />
+        <LazyBoundary
+          loading={
+            <div className="my-1.5 aspect-square w-chat-card max-w-full rounded-xl bg-elevated" />
+          }
+        >
+          <GeneratedImageCard
+            event={item.event}
+            output={item.result?.text}
+            running={live && !item.result}
+          />
+        </LazyBoundary>
       );
     case 'canvas_artifact':
       return (

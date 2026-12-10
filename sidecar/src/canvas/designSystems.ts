@@ -158,15 +158,7 @@ const BUILT_IN_DESIGN_SYSTEMS: readonly DesignSystem[] = [AUTO_DESIGN_SYSTEM, DR
   (system) => designSystemSchema.parse(system),
 );
 
-/**
- * What a request runs under when the user chose no kit and pinned no frame:
- * the agent takes the style from the prompt and the canvas instead.
- */
-export const AUTO_DESIGN_SYSTEM_REF: DesignSystemRef = {
-  id: AUTO_DESIGN_SYSTEM.id,
-  version: AUTO_DESIGN_SYSTEM.version,
-  mode: 'light',
-};
+export { AUTO_DESIGN_SYSTEM_REF } from './autoDesignSystemRef.js';
 
 export function designSystemKind(id: string): DesignSystemSummary['kind'] {
   if (id === AUTO_DESIGN_SYSTEM.id) return 'auto';

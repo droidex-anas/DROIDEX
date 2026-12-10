@@ -4,15 +4,15 @@
 // border-color falls back to currentColor (producing bright/white borders).
 const v = (name) => `color-mix(in srgb, var(${name}) calc(<alpha-value> * 100%), transparent)`;
 
-// Control and icon sizes from docs/design-system/tokens.json, for h-, w-,
-// size-, min-h- and min-w- (`size-control-sm`, `h-icon-md`).
+// Control and icon sizes from docs/design-system/tokens.json, driven by
+// deriveUiScaleTokens() so they scale in crisp even integers with UI font size.
 const sizes = {
-  'control-sm': '28px',
-  'control-md': '32px',
-  'control-lg': '36px',
-  'icon-sm': '14px',
-  'icon-md': '16px',
-  'icon-lg': '20px',
+  'control-sm': 'var(--size-control-sm)',
+  'control-md': 'var(--size-control-md)',
+  'control-lg': 'var(--size-control-lg)',
+  'icon-sm': 'var(--size-icon-sm)',
+  'icon-md': 'var(--size-icon-md)',
+  'icon-lg': 'var(--size-icon-lg)',
 };
 
 export default {
@@ -100,44 +100,99 @@ export default {
         'focus-update': 'var(--shadow-focus-update)',
       },
       // The design-system type scale (docs/design-system/README.md "Type"):
-      // one class sets size, line height, tracking and weight. #root's zoom
-      // scales these with the Appearance UI size like every other px value.
+      // one class sets size, line height, tracking and weight. All sizes and
+      // line heights come from deriveUiScaleTokens() so the Appearance UI size
+      // scales typography cleanly without CSS zoom subpixel distortion.
       // Families stay separate: `wordmark` pairs with `font-pixel`, `code` and
       // `code-sm` with `font-mono`, and `overline` with `uppercase`.
       fontSize: {
         // The first-run setup's welcome and step titles (rules.md "Type").
-        hero: ['48px', { lineHeight: '52px', letterSpacing: '-0.035em', fontWeight: '400' }],
-        wordmark: ['32px', { lineHeight: '32px', letterSpacing: '-0.04em', fontWeight: '400' }],
-        headline: ['30px', { lineHeight: '36px', letterSpacing: '-0.025em', fontWeight: '500' }],
-        display: ['24px', { lineHeight: '30px', letterSpacing: '-0.48px', fontWeight: '600' }],
-        title: ['22px', { lineHeight: '28px', letterSpacing: '-0.44px', fontWeight: '600' }],
-        heading: ['18px', { lineHeight: '22px', letterSpacing: '-0.27px', fontWeight: '600' }],
-        subheading: ['16px', { lineHeight: '20px', letterSpacing: '-0.16px', fontWeight: '600' }],
-        prose: ['14px', { lineHeight: '22px', letterSpacing: '-0.15px', fontWeight: '400' }],
-        'body-lg': ['14px', { lineHeight: '20px', letterSpacing: '-0.15px', fontWeight: '400' }],
-        body: ['13px', { lineHeight: '18px', letterSpacing: '-0.08px', fontWeight: '400' }],
-        'body-strong': [
-          '13px',
-          { lineHeight: '18px', letterSpacing: '-0.08px', fontWeight: '500' },
+        hero: [
+          'var(--font-size-hero)',
+          { lineHeight: 'var(--line-height-hero)', letterSpacing: '-0.035em', fontWeight: '400' },
         ],
-        label: ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
-        caption: ['11px', { lineHeight: '16px', letterSpacing: '0.06px', fontWeight: '400' }],
-        overline: ['10px', { lineHeight: '12px', letterSpacing: '0.8px', fontWeight: '500' }],
+        wordmark: [
+          'var(--font-size-wordmark)',
+          {
+            lineHeight: 'var(--line-height-wordmark)',
+            letterSpacing: '-0.04em',
+            fontWeight: '400',
+          },
+        ],
+        headline: [
+          'var(--font-size-headline)',
+          {
+            lineHeight: 'var(--line-height-headline)',
+            letterSpacing: '-0.025em',
+            fontWeight: '500',
+          },
+        ],
+        display: [
+          'var(--font-size-display)',
+          { lineHeight: 'var(--line-height-display)', letterSpacing: '-0.48px', fontWeight: '600' },
+        ],
+        title: [
+          'var(--font-size-title)',
+          { lineHeight: 'var(--line-height-title)', letterSpacing: '-0.44px', fontWeight: '600' },
+        ],
+        heading: [
+          'var(--font-size-heading)',
+          { lineHeight: 'var(--line-height-heading)', letterSpacing: '-0.27px', fontWeight: '600' },
+        ],
+        subheading: [
+          'var(--font-size-subheading)',
+          {
+            lineHeight: 'var(--line-height-subheading)',
+            letterSpacing: '-0.16px',
+            fontWeight: '600',
+          },
+        ],
+        prose: [
+          'var(--font-size-prose)',
+          { lineHeight: 'var(--line-height-prose)', letterSpacing: '-0.15px', fontWeight: '400' },
+        ],
+        'body-lg': [
+          'var(--font-size-body-lg)',
+          { lineHeight: 'var(--line-height-body-lg)', letterSpacing: '-0.15px', fontWeight: '400' },
+        ],
+        body: [
+          'var(--font-size-body)',
+          { lineHeight: 'var(--line-height-body)', letterSpacing: '-0.08px', fontWeight: '400' },
+        ],
+        'body-strong': [
+          'var(--font-size-body)',
+          { lineHeight: 'var(--line-height-body)', letterSpacing: '-0.08px', fontWeight: '500' },
+        ],
+        label: [
+          'var(--font-size-label)',
+          { lineHeight: 'var(--line-height-label)', letterSpacing: '0px', fontWeight: '500' },
+        ],
+        caption: [
+          'var(--font-size-caption)',
+          { lineHeight: 'var(--line-height-caption)', letterSpacing: '0.06px', fontWeight: '400' },
+        ],
+        overline: [
+          'var(--font-size-overline)',
+          { lineHeight: 'var(--line-height-overline)', letterSpacing: '0.8px', fontWeight: '500' },
+        ],
         // Follows the Appearance code size (12px by default, 18px leading).
         code: [
           'var(--code-font-size)',
           { lineHeight: '1.5', letterSpacing: '0px', fontWeight: '400' },
         ],
-        'code-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'code-sm': [
+          'var(--font-size-code-sm)',
+          { lineHeight: 'var(--line-height-code-sm)', letterSpacing: '0px', fontWeight: '400' },
+        ],
         // Temporary Mission Control density exception, documented in
         // docs/design-system/rules.md. The aliases are size-only so browser-normal
         // line height stays pixel-identical where the legacy markup did not set
         // one; explicit line-height cases use the semantic type styles above.
-        'mission-meta': '11px',
-        'mission-label': '12px',
-        'mission-body': '13px',
-        'mission-title': '14px',
-        'mission-detail': '16px',
+        'mission-meta': 'var(--font-size-caption)',
+        'mission-label': 'var(--font-size-label)',
+        'mission-body': 'var(--font-size-body)',
+        'mission-title': 'var(--font-size-body-lg)',
+        'mission-detail': 'var(--font-size-subheading)',
       },
       letterSpacing: {
         // Mission panel headers and the collapsed rail's vertical label.

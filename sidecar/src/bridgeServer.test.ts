@@ -504,6 +504,7 @@ test('health and perf metrics require the bridge token, and event-loop sampling 
     };
   };
   assert.equal((await fetch(`${base}/health`)).status, 401);
+  assert.equal((await fetch(`${base}/health?token=test-tokem`)).status, 401);
   assert.equal((await fetch(`${base}/perf/metrics`)).status, 401);
   const before = await health();
   assert.equal(before.ok, true);
@@ -720,6 +721,34 @@ function emptySnapshot(): BridgeRuntimeSnapshot {
     interrupted: [],
   };
 }
+
+test('commands from one socket dispatch in receive order across Canvas validation', async (t) => {
+  const commands: ClientCommand[] = [];
+  const harness = await bridgeServer(t, async (command) => {
+    commands.push(command);
+  });
+  const { socket } = await connect(t, harness);
+
+  socket.send(
+    JSON.stringify({
+      type: 'session.send',
+      appSessionId: 'chat-one',
+      text: 'continue',
+      canvasContext: {
+        designs: [{ designId: 'dsg_hey', revisionId: null }],
+        elements: [],
+        designSystem: { id: 'droidex', version: 1, mode: 'light' },
+      },
+    }),
+  );
+  socket.send(JSON.stringify({ type: 'session.interrupt', appSessionId: 'chat-one' }));
+
+  await waitFor(() => commands.length === 2);
+  assert.deepEqual(
+    commands.map((command) => command.type),
+    ['session.send', 'session.interrupt'],
+  );
+});
 
 test('a malformed pinned Canvas context is refused with its stable code and nothing else', async (t) => {
   const commands: ClientCommand[] = [];

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from '@droidex/icons';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import HarnessSegments from '../../features/providers/HarnessSegments';
@@ -10,6 +10,7 @@ import {
 } from '../../features/providers/providerIdentity';
 import { Popover } from '../ui/Popover';
 import type { SideChatHarness } from '../../lib/sideChats';
+import { listModels, refreshProviders } from '../../lib/commands';
 import ModelCatalogList from '../ModelCatalogList';
 import { ModelIcon } from '../ModelIcon';
 
@@ -36,6 +37,12 @@ export function SideChatHarnessPicker({
     ? catalog.find((entry) => entry.id === modelId)
     : providerDefaultModel(provider, catalog, statuses);
   const label = model?.displayName ?? modelId ?? PROVIDER_LABELS[provider];
+
+  useEffect(() => {
+    if (!open) return;
+    refreshProviders();
+    listModels();
+  }, [open]);
 
   return (
     <>

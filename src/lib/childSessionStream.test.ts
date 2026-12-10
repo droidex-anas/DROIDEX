@@ -31,6 +31,13 @@ function activity(latest: ChildSessionActivity['latest']): ChildSessionActivity 
   return { status: 'running', startedAt: 1_000, latest };
 }
 
+function previewOf(text: string): string {
+  return childStreamSnapshot(
+    child({ childSessionId: 'preview', status: 'running' }),
+    activity({ kind: 'text', text }),
+  ).preview;
+}
+
 test('child stream previews keep a fixed tail of lines and characters as an answer grows', () => {
   const snapshot = childStreamSnapshot(
     child({ childSessionId: 'writer', status: 'running' }),
@@ -172,6 +179,71 @@ test('projectChildStreamSnapshots reuses unchanged sibling identities', () => {
     ),
     second,
   );
+});
+
+test('child stream previews preserve line caps across sparse huge lines', () => {
+  const threeLineCap = Math.floor((280 - (3 - 1)) / 3);
+  const longMiddle = 'm'.repeat(1_000);
+  const longLine = 'x'.repeat(1_000);
+
+  assert.equal(previewOf(longLine), longLine.slice(-280));
+  assert.equal(
+    previewOf(`first\nsecond\n${longLine}`),
+    `first\nsecond\n${longLine.slice(-threeLineCap)}`,
+  );
+  assert.equal(
+    previewOf(`alpha\n${longMiddle}\nomega`),
+    `alpha\n${longMiddle.slice(-threeLineCap)}\nomega`,
+  );
+  assert.equal(
+    previewOf(`alpha\n${longMiddle}\n${'o'.repeat(200)}`),
+    `alpha\n${longMiddle.slice(-threeLineCap)}\n${'o'.repeat(200).slice(-threeLineCap)}`,
+  );
+});
+
+test('child stream previews include newline separators in the character budget', () => {
+  const line = 'x'.repeat(280);
+  const preview = previewOf(`${line}\n${line}\n${line}`);
+  assert.ok(preview.length <= 280);
+  assert.equal((preview.match(/\n/g) ?? []).length, 3 - 1);
+});
+
+test('child stream previews preserve trimming and empty-line semantics', () => {
+  assert.equal(previewOf(' \n\t'), '');
+  assert.equal(previewOf('alpha\n\nomega   \n\t'), 'alpha\n\nomega');
+  assert.equal(previewOf('alpha\nbeta   \n\t'), 'alpha\nbeta');
+});
+
+test('projectChildStreamSnapshots reuses only unchanged immutable inputs', () => {
+  const stableChild = child({ childSessionId: 'cached', status: 'running' });
+  const stableActivity = activity({ kind: 'text', text: 'stable' });
+  const first = projectChildStreamSnapshots([stableChild], () => stableActivity);
+  const second = projectChildStreamSnapshots([stableChild], () => stableActivity);
+  assert.equal(second.get('cached'), first.get('cached'));
+
+  const interruptibleChild = child({ childSessionId: 'interruptible', status: 'paused' });
+  const interruptibleActivity = activity({ kind: 'text', text: 'stable' });
+  const beforeInterrupt = projectChildStreamSnapshots(
+    [interruptibleChild],
+    () => interruptibleActivity,
+  );
+  const interrupted = projectChildStreamSnapshots(
+    [interruptibleChild],
+    () => interruptibleActivity,
+    'runtime lost',
+  );
+  assert.equal(beforeInterrupt.get('interruptible')?.phase, 'awaiting_approval');
+  assert.equal(interrupted.get('interruptible')?.phase, 'interrupted');
+
+  const updatedActivity = activity({ kind: 'text', text: 'stable with more output' });
+  const updated = projectChildStreamSnapshots([stableChild], () => updatedActivity);
+  assert.equal(updated.get('cached')?.preview.includes('more output'), true);
+  assert.notEqual(updated.get('cached'), first.get('cached'));
+
+  const replacementChild = { ...stableChild, status: 'completed' as const };
+  const settled = projectChildStreamSnapshots([replacementChild], () => stableActivity);
+  assert.equal(settled.get('cached')?.phase, 'settled');
+  assert.notEqual(settled.get('cached'), first.get('cached'));
 });
 
 test('phase labels only vary presentation by stream fidelity', () => {

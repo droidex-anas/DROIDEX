@@ -15,8 +15,6 @@ import { effortsFor } from '../ModelCatalogList';
 import useModelPicker from '../useModelPicker';
 
 const WIDTH_PX = 280;
-// Inside the window's 8px floating-layer margin on both sides.
-const MAX_WIDTH = 'calc(100vw - 16px)';
 
 // The effort slider for the chat's current model, with the harness's fast mode
 // and context window when it offers them: how the model runs, apart from which.
@@ -43,11 +41,7 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
   const showsContextWindow = offersContextWindow(provider);
 
   return (
-    <div
-      ref={panelRef}
-      style={{ width: WIDTH_PX, maxWidth: MAX_WIDTH }}
-      className="px-2.5 pt-1 pb-3"
-    >
+    <div ref={panelRef} style={{ width: WIDTH_PX }} className="max-w-full px-2.5 pt-1 pb-3">
       {(showsFastMode || showsContextWindow) && (
         <div className="flex h-8 items-center gap-1.5">
           {showsFastMode && (

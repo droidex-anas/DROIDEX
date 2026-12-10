@@ -102,8 +102,8 @@ export const listProjects = () => {
   bridge.send({ type: 'projects.list' });
 };
 
-export const listModels = () => {
-  bridge.send({ type: 'catalog.models' });
+export const listModels = (options: { passive?: boolean } = {}) => {
+  bridge.send({ type: 'catalog.models', ...(options.passive ? { passive: true } : {}) });
 };
 export const refreshProviders = () => {
   bridge.send({ type: 'provider.refresh' });

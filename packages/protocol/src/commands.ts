@@ -52,7 +52,7 @@ export type ClientCommand =
   | { type: 'droidproxy.install' }
   | { type: 'droidproxy.install.cancel' }
   | { type: 'droidproxy.factoryModels.apply' }
-  | { type: 'catalog.models' }
+  | { type: 'catalog.models'; passive?: boolean }
   | { type: 'provider.refresh' }
   // Asks for a harness's account usage, answered by `usage.updated`. With
   // `panelOpen`, /usage shows it: the read may start a short-lived harness

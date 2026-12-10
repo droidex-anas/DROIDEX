@@ -3,6 +3,8 @@ const localImages = require('./localImages.cjs');
 const favicons = require('./favicons.cjs');
 const canvasPreview = require('./canvasPreview.cjs');
 const canvasPreviewSession = require('./canvasPreviewSession.cjs');
+const attachments = require('./attachments.cjs');
+const imageThumbnails = require('./imageThumbnails.cjs');
 const { mayRequestPreviewAsset, readCanvasPreviewAsset } = require('./canvasPreviewAssets.cjs');
 
 function previewGuestSession(session) {
@@ -15,12 +17,22 @@ function kitStoreRoot(app) {
 
 function createAppProtocols({ app, session, sidecarSupervisor, canvasPreviewHosts }) {
   function registerLocalImageProtocol() {
+    const attachmentStore = attachments.attachmentStoreDirectory(app.getPath('userData'));
+    const thumbnailCache = path.join(attachmentStore, 'thumbs');
+    const immutableHashForPath = (filePath) => {
+      const name = attachments.objectNameForPath(attachmentStore, filePath);
+      return name === null ? null : name.split('.')[0];
+    };
     session.defaultSession.protocol.handle(localImages.LOCAL_IMAGE_SCHEME, async (request) => {
       try {
-        const filePath = localImages.localImageRequestPath(request.url);
-        const { mime, data } = await localImages.readLocalImage(filePath);
-        // no-store: an attachment path can be rewritten in place by a crop, and a
-        // cached body would keep showing the superseded pixels.
+        const { mime, data, immutable } = await imageThumbnails.readImageForRequest(request.url, {
+          cacheDir: thumbnailCache,
+          immutableHashForPath,
+          maxBytes: localImages.MAX_IMAGE_BYTES,
+          sourceMaxBytes: localImages.MAX_IMAGE_BYTES,
+        });
+        // Mutable workspace files stay no-store because their URL does not change
+        // when their bytes do. Content-addressed attachments are immutable.
         // The scheme is fetchable and serves image/svg+xml, so the response denies
         // every subresource and script: an SVG is inert in an <img>, but this keeps
         // it inert if a body is ever navigated to or embedded directly. nosniff
@@ -28,7 +40,7 @@ function createAppProtocols({ app, session, sidecarSupervisor, canvasPreviewHost
         return new Response(data, {
           headers: {
             'content-type': mime,
-            'cache-control': 'no-store',
+            'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-store',
             'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
             'x-content-type-options': 'nosniff',
           },

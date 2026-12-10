@@ -13,7 +13,7 @@ import { usePaletteNavigation } from './usePaletteNavigation';
 interface Command {
   id: 'new-tab' | 'new-terminal' | 'pull-requests' | 'settings';
   label: string;
-  icon: ComponentType<{ size?: number }>;
+  icon: ComponentType<{ className?: string }>;
   shortcut?: string;
 }
 
@@ -130,7 +130,7 @@ export default function CommandPalette({ onOpenTool }: CommandPaletteProps) {
             }`}
           >
             <span className="flex size-icon-md shrink-0 items-center justify-center text-muted">
-              <Icon size={16} />
+              <Icon className="size-icon-md" />
             </span>
             <span className="flex-1 text-body text-primary">{cmd.label}</span>
             {cmd.shortcut && (

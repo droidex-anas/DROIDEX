@@ -58,24 +58,6 @@ export async function saveImageUnlessStale(
   return null;
 }
 
-// Sequence is reserved before slow encoding, so completion order cannot reorder chips.
-export function insertBySequence<T extends { id: string }>(
-  items: T[],
-  item: T,
-  sequences: ReadonlyMap<string, number>,
-): T[] {
-  const order = (entry: T) => sequences.get(entry.id) ?? Number.MAX_SAFE_INTEGER;
-  return [...items, item].sort((a, b) => order(a) - order(b));
-}
-
-export function itemsBeforeCutoff<T extends { id: string }>(
-  items: readonly T[],
-  sequences: ReadonlyMap<string, number>,
-  cutoff: number,
-): T[] {
-  return items.filter((item) => (sequences.get(item.id) ?? Number.MAX_SAFE_INTEGER) < cutoff);
-}
-
 export function pathsInSequence(items: readonly { path: string; sequence: number }[]): string[] {
   return [...items].sort((a, b) => a.sequence - b.sequence).map((item) => item.path);
 }

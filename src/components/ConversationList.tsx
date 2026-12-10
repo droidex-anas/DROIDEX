@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 
 import type { FeedItem } from './chatFeed';
 import { feedRowId, type ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
@@ -26,6 +26,7 @@ import {
   findConversationRowIndex,
   initialScrollBottomPaddingGuess,
   initialScrollMarginGuess,
+  measureConversationRow,
   nearestOverflowParent,
   readConversationRowSizes,
   rememberConversationRowSizes,
@@ -54,7 +55,7 @@ interface ConversationListProps {
   initialScrollOffset?: number;
   initialPinned?: boolean;
   onMountedRowsChange?: (count: number) => void;
-  /** The list's height changed; called within the measurement that changed it. */
+  /** The list's height changed, either during measurement or a commit-time size report. */
   onResize?: () => void;
   /** Mounted row measurements changed, including offset-only re-measurement. */
   onMeasure?: () => void;
@@ -214,6 +215,13 @@ export function ConversationList({
     return end + scrollMargin + bottomPadding;
   });
 
+  const reportTotalSize = (instance: Virtualizer<HTMLElement, Element>) => {
+    const totalSize = instance.getTotalSize();
+    if (totalSize === totalSizeRef.current) return;
+    totalSizeRef.current = totalSize;
+    onResizeRef.current?.();
+  };
+
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement,
@@ -222,6 +230,7 @@ export function ConversationList({
     overscan: CONVERSATION_LIST_OVERSCAN,
     gap: CONVERSATION_LIST_GAP_PX,
     getItemKey: getVirtualItemKey,
+    measureElement: measureConversationRow,
     scrollMargin,
     initialRect,
     initialOffset,
@@ -240,22 +249,14 @@ export function ConversationList({
         measurementsRef.current = measurements;
         onMeasureRef.current?.();
       }
-      const totalSize = instance.getTotalSize();
-      if (totalSize === totalSizeRef.current) return;
-      totalSizeRef.current = totalSize;
-      onResizeRef.current?.();
+      reportTotalSize(instance);
     },
   });
 
   virtualizerInstanceRef.current = virtualizer;
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = shouldAdjustConversationRowOnSizeChange;
 
-  const syncScrollMargin = useConversationListLayout(
-    listElRef,
-    virtualizer,
-    items,
-    setScrollMargin,
-  );
+  const syncScrollMargin = useConversationListLayout(listElRef, virtualizer, setScrollMargin);
 
   // Position the shared scroll container BEFORE TanStack Virtual's mount
   // layout effect (_willUpdate) reads scrollElement.scrollTop. Without this,
@@ -279,6 +280,12 @@ export function ConversationList({
   );
 
   const virtualItems = virtualizer.getVirtualItems();
+
+  // Count appends do not emit virtualizer onChange by themselves; their size
+  // report must still reach tail following before paint.
+  useLayoutEffect(() => {
+    reportTotalSize(virtualizer);
+  });
 
   useLayoutEffect(() => {
     onMountedRowsChangeRef.current?.(virtualItems.length);

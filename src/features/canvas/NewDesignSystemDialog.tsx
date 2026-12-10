@@ -16,7 +16,7 @@ export function NewDesignSystemDialog({
 }) {
   return (
     // The text area takes the height the dialog has, so the dialog sets one.
-    <Dialog size="form" onClose={onClose} style={{ height: 'min(560px, calc(100vh - 4rem))' }}>
+    <Dialog size="form" onClose={onClose} style={{ height: 'min(560px, 100%)' }}>
       <NewDesignSystemForm kind={kind} onCreate={onCreate} onCancel={onClose} />
     </Dialog>
   );

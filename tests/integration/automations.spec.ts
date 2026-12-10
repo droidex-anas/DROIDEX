@@ -370,7 +370,7 @@ test('switching chats while attachments settle abandons scheduling and preserves
   expect(backend.requests).toEqual([]);
   await openChat(page, otherSession.title);
   await expect(dialog).toHaveCount(0);
-  await expect(composer).toHaveText('Continue after the attachment is ready');
+  await expect(composer).not.toContainText('Continue after the attachment is ready');
   await composer.fill('Keep the newly visible draft');
   attachment.resolve('/tmp/notes.txt');
   // A rejected app command is also a barrier: attachment intake and the shared
@@ -385,6 +385,9 @@ test('switching chats while attachments settle abandons scheduling and preserves
   await dialog.getByRole('button', { name: 'Close schedule' }).click();
   await composer.fill('Keep the newly visible draft');
   await openChat(page, session.title);
+  await expect(composer).toHaveText('Continue after the attachment is ready');
+  await expect(page.getByRole('button', { name: 'Remove file', exact: true })).toBeVisible();
+  await openChat(page, otherSession.title);
   await expect(composer).toHaveText('Keep the newly visible draft');
   expect(backend.requests).toEqual([]);
 });
@@ -425,6 +428,8 @@ test('switching chats after create keeps the acknowledgement scoped to its origi
   });
   await openChat(page, session.title);
   await expect(scheduled).toContainText('Continue the original review later');
+  await expect(composer).not.toContainText('Continue the original review later');
+  await openChat(page, otherSession.title);
   await expect(composer).toHaveText('Keep this design draft');
 });
 

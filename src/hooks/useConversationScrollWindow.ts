@@ -19,6 +19,7 @@ import {
   type DisclosureAnchor,
   rememberScrollSnapshot,
   restoreConversationScrollSnapshot,
+  scrollConversationToTail,
   shouldBindConversationContentResize,
   shouldCompensateConversationContentResize,
   shouldLoadOlderHistoryAtTop,
@@ -380,7 +381,7 @@ export function useConversationScrollWindow({
     lastPrependCommitAt.current = 0;
     setPinned(true);
     setAwayKey(null);
-    element.scrollTop = element.scrollHeight;
+    scrollConversationToTail(element);
   }, [scrollRef, setPinned]);
 
   // Execute a direct rail jump synchronously, leave the tail immediately, and
@@ -684,7 +685,7 @@ export function useConversationScrollWindow({
       return;
     }
     if (!isPinned.current || disclosureAnchor.current) return;
-    element.scrollTop = element.scrollHeight;
+    scrollConversationToTail(element);
   }, [restoreRetainedAnchor, scrollRef]);
 
   // When a random-access turn slice hydrates into real rows (replacing
@@ -696,7 +697,7 @@ export function useConversationScrollWindow({
     const element = scrollRef.current;
     if (!element) return;
     if (isPinned.current && !isUserScrolling.current) {
-      element.scrollTop = element.scrollHeight;
+      scrollConversationToTail(element);
       lastScrollTop.current = element.scrollTop;
       programmaticRestoreScrollTop.current = element.scrollTop;
       return;
@@ -710,15 +711,16 @@ export function useConversationScrollWindow({
   }, [restoreRetainedAnchor, scrollRef, turnHydrationVersion]);
 
   // Pin the scroll element to the tail before paint so cold history restores
-  // land straight at the latest turn instead of flashing the top first.
+  // land straight at the latest turn instead of flashing the top first;
+  // scrollConversationToTail skips subpixel writes once already at the bottom.
   useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
     if (isPinned.current && !isUserScrolling.current) {
-      element.scrollTop = element.scrollHeight;
+      scrollConversationToTail(element);
       lastScrollTop.current = element.scrollTop;
       programmaticRestoreScrollTop.current = element.scrollTop;
-    } else {
+    } else if (!isPinned.current) {
       // Output landing below a reader who is not scrolling can carry them a
       // screen away from the tail.
       updateAway(element);

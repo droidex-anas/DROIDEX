@@ -1,7 +1,9 @@
 import type { DesignReference } from '@droidex/protocol';
-import type { AttachedImage } from '../../hooks/useImageAttachments';
-import type { AttachedFile } from '../../hooks/useFileAttachments';
-import { imageSrc } from '../../lib/localImage';
+import type {
+  ComposerDraftImage,
+  ComposerDraftPastedFile,
+} from '../../features/composer-drafts/composerDrafts';
+import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { DesignMarkChip } from './DesignMarkChip';
 import { CanvasImageChip } from './CanvasImageChip';
 import { ImageChip } from './ImageChip';
@@ -10,16 +12,16 @@ import type { CanvasImageReference } from './useCanvasImageReferences';
 
 interface ComposerAttachmentsProps {
   designMarks: readonly DesignReference[];
-  images: readonly AttachedImage[];
-  files: readonly AttachedFile[];
+  images: readonly ComposerDraftImage[];
+  files: readonly ComposerDraftPastedFile[];
   attachedImagePaths: readonly string[];
   attachedDocumentPaths: readonly string[];
   workspaceRoot?: string | null;
   canvasReferenceOf: (sequence: number) => CanvasImageReference | undefined;
   onInsertMark: (mark: DesignReference) => void;
   onRemoveMark: (mark: DesignReference) => void;
-  onOpenImage: (image: AttachedImage) => void;
-  onRemoveImage: (image: AttachedImage) => void;
+  onOpenImage: (image: ComposerDraftImage) => void;
+  onRemoveImage: (image: ComposerDraftImage) => void;
   onRemoveFile: (id: string) => void;
   onOpenPath: (path: string) => void;
   onRemovePath: (path: string) => void;
@@ -62,6 +64,10 @@ export function ComposerAttachments({
       ))}
       {images.map((image) => {
         const reference = canvasReferenceOf(image.sequence);
+        const src =
+          imageThumbSrc(image.path, 128, workspaceRoot) ??
+          imageSrc(image.path, workspaceRoot) ??
+          '';
         const open = () => {
           onOpenImage(image);
         };
@@ -71,7 +77,7 @@ export function ComposerAttachments({
         return reference ? (
           <CanvasImageChip
             key={image.id}
-            src={image.preview}
+            src={src}
             reference={reference}
             onOpen={open}
             onRemove={remove}
@@ -79,7 +85,7 @@ export function ComposerAttachments({
         ) : (
           <ImageChip
             key={image.id}
-            src={image.preview}
+            src={src}
             label={basename(image.path)}
             onOpen={open}
             onRemove={remove}
@@ -97,7 +103,7 @@ export function ComposerAttachments({
         />
       ))}
       {attachedImagePaths.map((path) => {
-        const src = imageSrc(path, workspaceRoot);
+        const src = imageThumbSrc(path, 128, workspaceRoot) ?? imageSrc(path, workspaceRoot);
         const remove = () => {
           onRemovePath(path);
         };

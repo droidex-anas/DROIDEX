@@ -86,7 +86,7 @@ export function usePopoverPosition({
     }
     // The point is kept as an offset from the anchor's box, in viewport pixels
     // like the click, so the layer follows the anchor when its list scrolls
-    // and `hide` sees it leave, all unaffected by the UI zoom on #root.
+    // and `hide` sees it leave.
     const opened = anchor.getBoundingClientRect();
     const offsetX = anchorPoint.x - opened.left;
     const offsetY = anchorPoint.y - opened.top;

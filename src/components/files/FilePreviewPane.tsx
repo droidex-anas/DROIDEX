@@ -287,7 +287,7 @@ function TextPreview({ text, fileName }: { text: string; fileName: string }) {
   return (
     <div className="h-full overflow-auto">
       {truncated && (
-        <div className="sticky top-0 z-10 bg-surface/80 px-3 py-1.5 text-caption text-pretty tabular-nums text-warning backdrop-blur">
+        <div className="sticky top-0 z-10 bg-surface/80 px-3 py-1.5 text-caption text-pretty tabular-nums text-warning frosted">
           Showing first {formatBytes(visibleText.length)} of {formatBytes(text.length)} (truncated
           for performance).
         </div>
@@ -419,7 +419,7 @@ function ImagePreview({ bytes, fileName }: { bytes: Uint8Array; fileName: string
         <img
           src={url}
           alt={`Preview of ${fileName}`}
-          className={`image-checkerboard block max-h-full max-w-full rounded-md object-contain shadow-sm ${status === 'ready' ? 'motion-safe:animate-fade-in' : 'opacity-0'}`}
+          className={`image-checkerboard block max-h-full max-w-full rounded-md object-contain shadow-sm ${status === 'ready' ? 'animate-fade-in motion-reduce:animate-none' : 'opacity-0'}`}
           onLoad={() => {
             setStatus('ready');
           }}

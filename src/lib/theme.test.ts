@@ -3,11 +3,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   BUILT_IN_THEMES,
+  CODE_FONT_SIZE_BASE_PX,
+  CODE_FONT_SIZE_MAX_PX,
+  CODE_FONT_SIZE_MIN_PX,
   CUSTOM_THEME_ID,
   DEFAULT_THEME,
+  UI_FONT_SIZE_BASE_PX,
+  UI_FONT_SIZE_MAX_PX,
+  UI_FONT_SIZE_MIN_PX,
+  deriveUiScaleTokens,
   detectPresetId,
   newCustomThemeId,
+  normalizeCodeFontSize,
+  normalizeUiFontSize,
   parseCustomThemes,
+  terminalFontSize,
   parseThemePresetImport,
   removeCustomTheme,
   resolveVariant,
@@ -479,5 +489,102 @@ describe('newCustomThemeId', () => {
     const b = newCustomThemeId();
     assert.match(a, /^custom-/);
     assert.notEqual(a, b);
+  });
+});
+
+describe('UI font scaling helpers', () => {
+  it('normalizes font sizes to the single-source slider ranges and rejects malformed values', () => {
+    assert.equal(normalizeUiFontSize(13), 13);
+    assert.equal(normalizeUiFontSize(14), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize(18), UI_FONT_SIZE_MAX_PX);
+    assert.equal(normalizeUiFontSize(10), UI_FONT_SIZE_MIN_PX);
+    assert.equal(normalizeUiFontSize(80), UI_FONT_SIZE_MAX_PX);
+    assert.equal(normalizeUiFontSize(0), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize(-12), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize(Number.NaN), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize(Number.POSITIVE_INFINITY), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize('13'), UI_FONT_SIZE_BASE_PX);
+
+    assert.equal(normalizeCodeFontSize(12), CODE_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeCodeFontSize(6), CODE_FONT_SIZE_MIN_PX);
+    assert.equal(normalizeCodeFontSize(24), CODE_FONT_SIZE_MAX_PX);
+    assert.equal(normalizeCodeFontSize('12'), CODE_FONT_SIZE_BASE_PX);
+  });
+
+  it('derives the 14px UI and 12px code baselines exactly as docs/design-system/tokens.json specifies', () => {
+    const spec = JSON.parse(
+      readFileSync(new URL('../../docs/design-system/tokens.json', import.meta.url), 'utf8'),
+    ) as {
+      type: {
+        groups: { styles: { name: string; fontSize: string; lineHeight: string }[] }[];
+      };
+      size: { tokens: { name: string; value: string }[] };
+    };
+    const tokens = deriveUiScaleTokens(UI_FONT_SIZE_BASE_PX, CODE_FONT_SIZE_BASE_PX);
+
+    for (const style of spec.type.groups.flatMap((g) => g.styles)) {
+      if (style.name === 'code' || style.name === 'body-strong') continue;
+      assert.equal(tokens[`--font-size-${style.name}`], style.fontSize, `${style.name} size`);
+      assert.equal(tokens[`--line-height-${style.name}`], style.lineHeight, `${style.name} line`);
+    }
+    for (const token of spec.size.tokens) {
+      if (!token.name.startsWith('icon-') && !token.name.startsWith('control-')) continue;
+      assert.equal(tokens[`--size-${token.name}`], token.value, token.name);
+    }
+  });
+
+  it('produces crisp integer fonts, even line heights/sizes, and keeps code-sm below code across ranges', () => {
+    for (let ui = UI_FONT_SIZE_MIN_PX; ui <= UI_FONT_SIZE_MAX_PX; ui++) {
+      for (const code of [CODE_FONT_SIZE_MIN_PX, CODE_FONT_SIZE_BASE_PX, CODE_FONT_SIZE_MAX_PX]) {
+        const tokens = deriveUiScaleTokens(ui, code);
+        for (const [name, value] of Object.entries(tokens)) {
+          assert.match(value, /^\d+px$/, `${name} at ui=${ui} code=${code}`);
+          const px = Number.parseInt(value, 10);
+          if (name.startsWith('--line-height-') || name.startsWith('--size-')) {
+            assert.equal(px % 2, 0, `${name} (${px}px) at ui=${ui} code=${code} must be even`);
+          }
+        }
+        // Titlebar controls stay inside the fixed 36px macOS window chrome row.
+        const controlSm = Number.parseInt(tokens['--size-control-sm'], 10);
+        assert.ok(controlSm >= 24 && controlSm <= 32, `control-sm=${controlSm} at ui=${ui}`);
+        // code-sm tracks codeFontSize and never overtakes text-code.
+        const codeSm = Number.parseInt(tokens['--font-size-code-sm'], 10);
+        assert.ok(codeSm < code, `code-sm (${codeSm}) must be < code (${code}) at ui=${ui}`);
+        for (const style of [
+          'hero',
+          'headline',
+          'display',
+          'title',
+          'heading',
+          'subheading',
+          'prose',
+          'body-lg',
+          'body',
+          'label',
+          'caption',
+          'overline',
+          'code-sm',
+        ]) {
+          const fs = Number.parseInt(tokens[`--font-size-${style}`], 10);
+          const lh = Number.parseInt(tokens[`--line-height-${style}`], 10);
+          assert.ok(lh >= fs + 2, `${style} line-height ${lh} < font-size ${fs} + 2`);
+        }
+      }
+    }
+    const t12 = deriveUiScaleTokens(12);
+    const t14 = deriveUiScaleTokens(14);
+    const t18 = deriveUiScaleTokens(18);
+    assert.ok(
+      Number.parseInt(t12['--font-size-body'], 10) < Number.parseInt(t14['--font-size-body'], 10) &&
+        Number.parseInt(t14['--font-size-body'], 10) < Number.parseInt(t18['--font-size-body'], 10),
+    );
+    // Changing UI font size alone never changes code-sm.
+    assert.equal(t12['--font-size-code-sm'], t18['--font-size-code-sm']);
+    // Persisted fractional code sizes still produce integer code-sm < code.
+    assert.equal(deriveUiScaleTokens(14, 10.4)['--font-size-code-sm'], '9px');
+    // Terminal font size scales cleanly from 12px at the 14px UI baseline.
+    assert.equal(terminalFontSize(12), 10);
+    assert.equal(terminalFontSize(14), 12);
+    assert.equal(terminalFontSize(18), 15);
   });
 });

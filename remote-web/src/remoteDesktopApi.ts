@@ -12,6 +12,7 @@ import type {
   SharedStorageChange,
   SharedStorageKey,
 } from '../../src/lib/desktopContract';
+import { copyImageInBrowser } from './copyImage';
 import { forgetDevice } from './deviceStore';
 import { pickRemoteDirectory } from './FolderPicker';
 import type { RemoteConnection } from './remoteConnection';
@@ -72,6 +73,7 @@ export function createRemoteDesktopApi(
       ),
     pickFiles: () => pickFiles(connection),
     pathForFile: () => '',
+    copyImage: (url) => copyImageInBrowser(url),
     saveImageAs: async (url, name) => {
       await download(connection, url, name);
       return { saved: true, filePath: name };

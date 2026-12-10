@@ -236,16 +236,15 @@ import { join } from 'node:path';
 // the entry store. The scan, Git safety proof, settings pane, deletion
 // workflow, agents panel, and project tab bar stay lazy. The merged entry
 // measures 1_524_086, leaving ~3.9KB in line with the sidebar primitives.
-//
-// Raised from 1_528_000 to 1_554_000 for full-session turn outlines, random-access
-// slice hydration, virtualized turn skeletons, chat-switch row-size caching, and
-// 24-slot piano-rail scrubbing/preview navigation. All sit on the first-frame chat
-// and store restore paths so opening or switching chats paints the complete rail
-// and exact viewport without pop-in or layout recalculation. The entry measures
-// 1_548_927 (+24.8KB over main's 1_524_086), leaving ~5.1KB of headroom.
+// initialCssBytes raised from 110_000 to 113_000 for token-driven UI font
+// scaling: replacing #root CSS zoom with integer-snapped --font-size-*,
+// --line-height-*, and --size-* custom properties adds ~1.0KB of baseline
+// :root defaults in src/index.css plus ~1.3KB across Tailwind's compiled type,
+// control, and icon utilities. The production build measures 112_038 bytes,
+// leaving ~1KB of headroom, in line with past CSS raises.
 const BUDGETS = {
-  initialRendererJsBytes: 1_554_000,
-  initialCssBytes: 110_000,
+  initialRendererJsBytes: 1_528_000,
+  initialCssBytes: 113_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
 };

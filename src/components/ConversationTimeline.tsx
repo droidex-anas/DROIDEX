@@ -55,33 +55,41 @@ function useWheelStep(
   }, [enabled, onStep, ref]);
 }
 
-function measureTranscriptGutter(root: HTMLElement | null): number {
-  if (!root) return 0;
-  const frame = root.firstElementChild;
-  if (!(frame instanceof HTMLElement)) return 0;
-  const inset = frame.getBoundingClientRect().left - root.getBoundingClientRect().left;
-  const paddingLeft = parseFloat(getComputedStyle(frame).paddingLeft);
-  if (!Number.isFinite(inset) || !Number.isFinite(paddingLeft)) return 0;
-  return Math.round(inset + paddingLeft);
+// The transcript frame is a centred max-w-4xl column with px-10 padding.
+// ResizeObserver reports the scroller's content width and height after its
+// right inset and scrollbar are applied, so both gutter and viewport height
+// derive without forcing layout.
+const TRANSCRIPT_FRAME_MAX_WIDTH_PX = 896;
+const TRANSCRIPT_FRAME_PADDING_LEFT_PX = 40;
+
+function transcriptGutterForWidth(widthPx: number): number {
+  if (widthPx <= 0) return 0;
+  const frameInset = Math.max(0, (widthPx - TRANSCRIPT_FRAME_MAX_WIDTH_PX) / 2);
+  return Math.round(frameInset + TRANSCRIPT_FRAME_PADDING_LEFT_PX);
 }
 
 function useTranscriptViewport(scrollRef: RefObject<HTMLDivElement | null>): {
   gutter: number;
   heightRef: RefObject<number>;
 } {
-  const [gutter, setGutter] = useState(() => measureTranscriptGutter(scrollRef.current));
+  const [gutter, setGutter] = useState(() =>
+    scrollRef.current ? transcriptGutterForWidth(scrollRef.current.clientWidth) : 0,
+  );
   const heightRef = useRef(scrollRef.current?.clientHeight ?? 0);
   useLayoutEffect(() => {
     const root = scrollRef.current;
     if (!root) return undefined;
-    const measure = () => {
-      heightRef.current = root.clientHeight;
-      const next = measureTranscriptGutter(root);
-      setGutter((prev) => (prev === next ? prev : next));
-    };
-    measure();
+    heightRef.current = root.clientHeight;
+    const initial = transcriptGutterForWidth(root.clientWidth);
+    setGutter((prev) => (prev === initial ? prev : initial));
     if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      const box = entry.contentBoxSize[0];
+      heightRef.current = box.blockSize;
+      const next = transcriptGutterForWidth(box.inlineSize);
+      setGutter((prev) => (prev === next ? prev : next));
+    });
     observer.observe(root);
     return () => {
       observer.disconnect();
@@ -129,7 +137,6 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   const railRef = useRef<HTMLDivElement | null>(null);
   const slotRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const jumpTargetRef = useRef<string | null>(null);
-  const scheduleRef = useRef<() => void>(() => undefined);
   const dragRef = useRef<{
     id: number | null;
     y: number | null;
@@ -165,17 +172,8 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   latestRef.current = { anchors, indexById, slotCount: slots.length, previewIndex };
 
   useEffect(() => {
-    measureRefreshRef.current = () => {
-      scheduleRef.current();
-    };
-    return () => {
-      measureRefreshRef.current = () => undefined;
-    };
-  }, [measureRefreshRef]);
-
-  useEffect(() => {
-    scheduleRef.current();
-  }, [anchors, slots.length]);
+    measureRefreshRef.current();
+  }, [anchors, slots.length, measureRefreshRef]);
 
   useEffect(
     () => () => {
@@ -228,11 +226,10 @@ export const ConversationTimeline = memo(function ConversationTimeline({
       });
     };
     const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update);
+      if (frame) return;
+      frame = requestAnimationFrame(update);
     };
-    const onScroll = () => {
-      schedule();
-    };
+    measureRefreshRef.current = schedule;
     const onUserScroll = () => {
       jumpTargetRef.current = null;
     };
@@ -241,27 +238,27 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         jumpTargetRef.current = null;
       }
     };
-    scheduleRef.current = schedule;
-    root.addEventListener('scroll', onScroll, { passive: true });
+    root.addEventListener('scroll', schedule, { passive: true });
     root.addEventListener('wheel', onUserScroll, { passive: true });
     root.addEventListener('pointerdown', onUserScroll);
     root.addEventListener('touchstart', onUserScroll, { passive: true });
     root.addEventListener('keydown', onUserKeyDown);
     update();
     return () => {
-      scheduleRef.current = () => undefined;
-      root.removeEventListener('scroll', onScroll);
+      measureRefreshRef.current = () => undefined;
+      root.removeEventListener('scroll', schedule);
       root.removeEventListener('wheel', onUserScroll);
       root.removeEventListener('pointerdown', onUserScroll);
       root.removeEventListener('touchstart', onUserScroll);
       root.removeEventListener('keydown', onUserKeyDown);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [heightRef, scrollRef, viewportLayoutRef]);
+  }, [heightRef, measureRefreshRef, scrollRef, viewportLayoutRef]);
+
+  const isRailVisible = anchors.length >= 2 && railSize !== 'hidden';
 
   const previewTick = previewTarget?.tick ?? null;
   const previewAnchorRef = useMemo(() => ({ current: previewTick }), [previewTick]);
-  const isRailVisible = anchors.length >= 2 && railSize !== 'hidden';
   useEffect(() => {
     if (!isRailVisible) closePreview();
   }, [closePreview, isRailVisible]);

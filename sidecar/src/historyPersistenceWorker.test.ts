@@ -164,6 +164,22 @@ function temporaryHome(t: TestContext, prefix: string): string {
   return home;
 }
 
+test('an empty persistence queue closes without starting its worker', async (t) => {
+  const { dbPath } = workerDatabase(t);
+  let created = 0;
+  const client = new HistoryWorkerClient({
+    workerFactory: () => {
+      created += 1;
+      throw new Error('worker should not start');
+    },
+  });
+  const queue = new HistoryPersistenceQueue({ dbPath, client });
+
+  await queue.close();
+
+  assert.equal(created, 0);
+});
+
 test('worker persists a complete batch and awaits durability replies', async (t) => {
   const { dbPath } = workerDatabase(t);
   const client = new HistoryWorkerClient({ workerData: { dbPath, lane: 'persistence' } });
@@ -328,6 +344,10 @@ test('a close timeout does not leak an unhandled promise rejection', async (t) =
     transportTimeoutMs: 0,
     workerFactory: persistenceWorkerFactory(dbPath, workers),
   });
+  assert.equal(workers.length, 0);
+  const persistence = client.startPersist(summaryBatch());
+  assert.equal(workers.length, 1);
+  void persistence.promise.catch(() => undefined);
   await assert.rejects(async () => await client.close(), /did not respond within 0ms/);
   await settleMicrotasks();
   assert.deepEqual(unhandled, []);

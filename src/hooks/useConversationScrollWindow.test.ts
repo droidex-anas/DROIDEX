@@ -24,6 +24,7 @@ import {
   shouldCompensateConversationContentResize,
   shouldLoadOlderHistoryAtTop,
   shouldReleaseConversationTranscript,
+  scrollConversationToTail,
 } from './conversationScrollWindow';
 
 const settledPinned = {
@@ -192,11 +193,58 @@ test('anchor fallback locates a deep viewport row logarithmically', () => {
   assert.ok(geometryReads <= 14, `expected logarithmic reads, observed ${geometryReads}`);
 });
 
+test('tail following writes only when the bottom is beyond the pixel tolerance', () => {
+  let scrollTop = 1_699.5;
+  let writes = 0;
+  const element = {
+    get scrollTop() {
+      return scrollTop;
+    },
+    set scrollTop(value: number) {
+      writes += 1;
+      scrollTop = value;
+    },
+    scrollHeight: 2_400,
+    clientHeight: 700,
+  } as HTMLDivElement;
+
+  scrollConversationToTail(element);
+  assert.equal(writes, 0);
+  scrollTop = 1_698.9;
+  scrollConversationToTail(element);
+  assert.equal(scrollTop, 1_700);
+  assert.equal(writes, 1);
+  scrollConversationToTail(element);
+  assert.equal(writes, 1);
+});
+
+test('tail following does not rewrite a short transcript clamped at zero', () => {
+  let writes = 0;
+  const element = {
+    get scrollTop() {
+      return 0;
+    },
+    set scrollTop(_value: number) {
+      writes += 1;
+    },
+    scrollHeight: 320,
+    clientHeight: 700,
+  } as HTMLDivElement;
+
+  scrollConversationToTail(element);
+  scrollConversationToTail(element);
+  assert.equal(writes, 0);
+});
+
 test('content resize follows a pinned tail and preserves an unpinned row anchor', () => {
-  const pinnedElement = { scrollTop: 100, scrollHeight: 2_400 } as HTMLDivElement;
+  const pinnedElement = {
+    scrollTop: 100,
+    scrollHeight: 2_400,
+    clientHeight: 700,
+  } as HTMLDivElement;
   const pinned = applyConversationContentResize(pinnedElement, null, true, false);
   assert.equal(pinned.mode, 'follow-tail');
-  assert.equal(pinnedElement.scrollTop, 2_400);
+  assert.equal(pinnedElement.scrollTop, 1_700);
 
   const unpinnedElement = { scrollTop: 1_000, scrollHeight: 2_500 } as HTMLDivElement;
   const unpinned = applyConversationContentResize(

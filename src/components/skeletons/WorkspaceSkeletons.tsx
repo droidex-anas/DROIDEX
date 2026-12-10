@@ -98,6 +98,28 @@ export function PanelSkeleton({ title }: { title: string }) {
   );
 }
 
+export function ContextPanelSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading context"
+      className="pointer-events-none flex h-full w-full shrink-0 items-start px-3 pb-3 pt-11"
+    >
+      <div className="pointer-events-auto flex max-h-full w-full flex-col overflow-hidden rounded-xl bg-surface shadow-lg">
+        <div className="mb-1 flex h-11 shrink-0 items-center justify-between pl-4 pr-3">
+          <SkeletonLine width="4rem" height="h-3.5" />
+        </div>
+        <div className="space-y-3 overflow-hidden px-4 pb-4 pt-1">
+          <SkeletonLine width="68%" />
+          <SkeletonLine width="86%" />
+          <SkeletonLine width="52%" />
+          <SkeletonLine width="74%" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function UtilityPaneSkeleton() {
   return (
     <div

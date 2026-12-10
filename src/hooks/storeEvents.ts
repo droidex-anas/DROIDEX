@@ -153,6 +153,7 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         type: 'SESSION_LIST',
         sessions: ev.sessions,
         earlierSessionsByCwd: ev.earlierSessionsByCwd,
+        catalogComplete: ev.catalogComplete,
       };
     case 'session.history':
       return {

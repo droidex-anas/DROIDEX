@@ -109,7 +109,11 @@ export function PrStateIcon({
       title={dot ? `${label} · ${dot.label}` : label}
       className={cn('relative inline-flex', tone)}
     >
-      <Icon size={size} aria-label={name} />
+      <Icon
+        size={size === 14 || size === 16 ? undefined : size}
+        className={size === 14 ? 'size-icon-sm' : size === 16 ? 'size-icon-md' : undefined}
+        aria-label={name}
+      />
       {dot && (
         <span
           aria-hidden="true"
