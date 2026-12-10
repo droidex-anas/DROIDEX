@@ -6,6 +6,7 @@
 import { useRef, useState } from 'react';
 import { ChevronRight, Plus } from '@droidex/icons';
 import { Menu } from '../../components/ui/Menu';
+import { Picker } from '../../components/ui/Picker';
 import type { DesignSystemSource } from '@droidex/protocol';
 
 /** The chat's project folder, by name, and asking its agent for a kit from it. */
@@ -26,20 +27,18 @@ export function NewDesignSystemMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button
+      <Picker.Action
         ref={triggerRef}
-        type="button"
+        icon={Plus}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {
           setOpen((value) => !value);
         }}
-        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-body text-primary transition-colors hover:bg-elevated aria-expanded:bg-elevated focus-visible:bg-elevated focus-visible:outline-none dark:hover:bg-active dark:aria-expanded:bg-active dark:focus-visible:bg-active"
       >
-        <Plus aria-hidden className="size-icon-sm shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">New design system</span>
         <ChevronRight aria-hidden className="size-icon-sm shrink-0 text-muted" />
-      </button>
+      </Picker.Action>
       <Menu
         open={open}
         onClose={() => {

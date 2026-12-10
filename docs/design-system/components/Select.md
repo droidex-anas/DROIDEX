@@ -7,7 +7,7 @@ One value picked from a short list: a field that shows the value and opens a men
 - A swatch or logo may lead an option; it shows in the field too. Numbers set in tabular figures.
 - Keyboard: Enter, Space, Down or Up opens it on the current value. In the menu the arrows, Home, End and type-ahead move, Enter chooses, Escape and Tab close it and return to the field.
 - The field's accessible name is its label and its value ("Diff view: Unified"); the menu is named by the label.
-- For two to five options that fit side by side, use [SegmentedControl](SegmentedControl.md). For long lists that need search, use a searchable picker.
+- For two to five options that fit side by side, use [SegmentedControl](SegmentedControl.md). For long lists that need search, use a [Picker](Picker.md).
 - The consumer provides the label, options, value, change handler and the field's width.
 
 Implemented by `Select` in `src/components/ui/Select.tsx`.

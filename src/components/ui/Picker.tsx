@@ -1,0 +1,253 @@
+// A search field above a list of options, in a popover. The search keeps focus
+// while the arrows move the highlight, Enter chooses the highlighted option and
+// the pointer highlights what it rests on. Without a search the list takes the
+// keys itself. Options are Menu's rows, so a picker and a menu line up.
+
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useState,
+  type ButtonHTMLAttributes,
+  type ChangeEvent,
+  type HTMLAttributes,
+  type InputHTMLAttributes,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import { Search, Spinner, type IconComponent } from '@droidex/icons';
+import { cn } from './cn';
+import { Input } from './Field';
+import { BAND, ITEM_HIGHLIGHT, ITEM_ROW, ItemContent } from './Menu';
+import { navigationIndex } from './menuKeys';
+
+export interface PickerState {
+  /** The option the keys are on, -1 while there is none. */
+  active: number;
+  count: number;
+  move: (index: number) => void;
+  /** Back to the start option, as typing a search does. */
+  restart: () => void;
+}
+
+/**
+ * Which option is highlighted among `count`: the one the user moved to, or
+ * else `start` (the checked option, or the first match of a search).
+ */
+export function usePicker(count: number, start: number): PickerState {
+  const [moved, setMoved] = useState<number | null>(null);
+  const active = count === 0 ? -1 : Math.min(Math.max(moved ?? start, 0), count - 1);
+  return {
+    active,
+    count,
+    move: setMoved,
+    restart: () => {
+      setMoved(null);
+    },
+  };
+}
+
+interface PickerContextValue extends PickerState {
+  listId: string;
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+}
+
+const PickerContext = createContext<PickerContextValue | null>(null);
+
+function usePickerContext(): PickerContextValue {
+  const picker = useContext(PickerContext);
+  if (!picker) throw new Error('Picker parts must be rendered inside <Picker>.');
+  return picker;
+}
+
+function optionId(listId: string, index: number): string {
+  return `${listId}-${String(index)}`;
+}
+
+function PickerRoot({ state, children }: { state: PickerState; children: ReactNode }) {
+  const listId = useId();
+  const { active, count, move } = state;
+
+  useEffect(() => {
+    if (active >= 0) {
+      document.getElementById(optionId(listId, active))?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [listId, active]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (event.key === 'Enter') {
+      if (active < 0) return;
+      event.preventDefault();
+      document.getElementById(optionId(listId, active))?.click();
+      return;
+    }
+    // Home and End move the caret while the search has focus.
+    const inSearch = event.target instanceof HTMLInputElement;
+    if (inSearch && (event.key === 'Home' || event.key === 'End')) return;
+    const next = navigationIndex(event.key, active, count);
+    if (next === null) return;
+    event.preventDefault();
+    move(next);
+  };
+
+  return (
+    <PickerContext.Provider value={{ ...state, listId, onKeyDown }}>
+      {children}
+    </PickerContext.Provider>
+  );
+}
+
+interface PickerSearchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'children'> {
+  ref?: Ref<HTMLInputElement>;
+  /** Shows a spinner at the end while the list is being refreshed. */
+  busy?: boolean;
+  /** Controls at the end of the strip, such as a preview toggle. */
+  children?: ReactNode;
+}
+
+// The search strip at the head of the picker, on the footer's band.
+function PickerSearch({ busy = false, onChange, onKeyDown, children, ...rest }: PickerSearchProps) {
+  const picker = usePickerContext();
+  return (
+    <div className={cn('flex shrink-0 items-center gap-2 px-3.5 py-2', BAND)}>
+      <span className="flex w-icon-md shrink-0 justify-center">
+        <Search aria-hidden className="size-icon-sm text-muted" />
+      </span>
+      <Input
+        variant="embedded"
+        autoFocus
+        role="combobox"
+        aria-expanded
+        aria-controls={picker.listId}
+        aria-activedescendant={
+          picker.active < 0 ? undefined : optionId(picker.listId, picker.active)
+        }
+        spellCheck={false}
+        {...rest}
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          picker.restart();
+          onChange?.(event);
+        }}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          picker.onKeyDown(event);
+        }}
+      />
+      {busy && (
+        <Spinner
+          aria-hidden
+          className="size-icon-sm shrink-0 motion-safe:animate-spin-slow text-accent"
+        />
+      )}
+      {children}
+    </div>
+  );
+}
+
+interface PickerListProps extends HTMLAttributes<HTMLDivElement> {
+  /** Accessible name of the list. */
+  label: string;
+}
+
+// The scrolling list of options. Its className may cap its height.
+function PickerList({ label, className, children, ...rest }: PickerListProps) {
+  const picker = usePickerContext();
+  return (
+    <div
+      id={picker.listId}
+      role="listbox"
+      aria-label={label}
+      aria-activedescendant={picker.active < 0 ? undefined : optionId(picker.listId, picker.active)}
+      tabIndex={0}
+      {...rest}
+      onKeyDown={picker.onKeyDown}
+      className={cn('min-h-0 flex-1 overflow-y-auto p-1.5 outline-none', className)}
+    >
+      {children}
+    </div>
+  );
+}
+
+interface PickerOptionProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onSelect'> {
+  /** Its place among the options the keys move through. */
+  index: number;
+  icon?: IconComponent;
+  /** Makes the option one choice of a set, as `Menu.Item checked` does. */
+  checked?: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+}
+
+function PickerOption({
+  index,
+  icon,
+  checked,
+  disabled = false,
+  onSelect,
+  className,
+  children,
+  ...rest
+}: PickerOptionProps) {
+  const picker = usePickerContext();
+  const active = index === picker.active;
+  return (
+    <div
+      id={optionId(picker.listId, index)}
+      role="option"
+      aria-selected={active}
+      aria-checked={checked}
+      aria-disabled={disabled || undefined}
+      {...rest}
+      // Keeps focus in the search, or on the list, which own the keys.
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
+      onMouseMove={() => {
+        if (!active) picker.move(index);
+      }}
+      onClick={() => {
+        if (!disabled) onSelect();
+      }}
+      className={cn(ITEM_ROW, 'cursor-pointer text-primary', ITEM_HIGHLIGHT.active, className)}
+    >
+      <ItemContent icon={icon} checked={checked}>
+        {children}
+      </ItemContent>
+    </div>
+  );
+}
+
+interface PickerActionProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  ref?: Ref<HTMLButtonElement>;
+  icon?: IconComponent;
+}
+
+// A row that runs an action rather than choosing an option, such as Create
+// branch in the footer: an item's look, highlighted by the pointer and focus.
+function PickerAction({ icon, className, children, ...rest }: PickerActionProps) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={cn(ITEM_ROW, 'text-primary', ITEM_HIGHLIGHT.pointer, className)}
+    >
+      <ItemContent icon={icon}>{children}</ItemContent>
+    </button>
+  );
+}
+
+// Actions set apart at the foot of the picker, on the band of the window's tone.
+function PickerFooter({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...rest} className={cn('shrink-0 p-1.5', BAND, className)} />;
+}
+
+export const Picker = Object.assign(PickerRoot, {
+  Search: PickerSearch,
+  List: PickerList,
+  Option: PickerOption,
+  Action: PickerAction,
+  Footer: PickerFooter,
+});

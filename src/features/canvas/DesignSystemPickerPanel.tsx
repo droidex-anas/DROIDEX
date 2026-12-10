@@ -3,17 +3,16 @@
 // design system at the foot. The search field owns the keyboard: the arrows
 // move the active row, Enter chooses it and Right Arrow opens its document.
 
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, Search, Palette } from '@droidex/icons';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Palette } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
-import { Input } from '../../components/ui/Field';
+import { Menu } from '../../components/ui/Menu';
+import { Picker, usePicker } from '../../components/ui/Picker';
 import { Tooltip } from '../../components/ui/Tooltip';
-import { cn } from '../../components/ui/cn';
 import { recentDesignSystems } from './designSystemChoices';
-import { activeRow, pickerRows, rowAfterKey, type PickerRow } from './designSystemPickerRows';
+import { pickerRows, type PickerRow } from './designSystemPickerRows';
 import { sameKit, type KitList } from './designSystemsState';
 import { KitThumbnail } from './KitThumbnail';
-import { MenuHeading, MenuNote } from './menuRows';
 import { NewDesignSystemMenu, type FromProject } from './NewDesignSystemMenu';
 import { PreviewModeToggle, type PreviewMode } from './PreviewModeToggle';
 import type { DesignSystemRef, DesignSystemSource, DesignSystemSummary } from '@droidex/protocol';
@@ -40,7 +39,6 @@ export function DesignSystemPickerPanel({
 }) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<PreviewMode>(current.mode);
-  const [movedTo, setMovedTo] = useState<string | null>(null);
   // Read once per opening: choosing a kit closes the picker.
   const [recentIds] = useState(() => recentDesignSystems().map((choice) => choice.ref.id));
 
@@ -48,43 +46,30 @@ export function DesignSystemPickerPanel({
   const systems = list.status === 'listed' ? list.systems : [];
   const { auto, recent, presets, yours } = pickerRows(systems, query, recentIds);
   const rows = [...auto, ...recent, ...presets, ...yours];
-  const active = activeRow(rows, movedTo, current, searching);
-  const activeId = active ? optionId(active) : undefined;
+  // An unfiltered list opens on the current kit, a search on its first match.
+  const picker = usePicker(
+    rows.length,
+    searching ? 0 : rows.findIndex((row) => sameKit(row.kit, current)),
+  );
+  const active = rows.at(picker.active);
   const canOpen = (row: PickerRow) => onOpen !== null && row.kit.kind !== 'auto';
 
-  useEffect(() => {
-    if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
-  }, [activeId]);
-
+  // Right Arrow opens the active kit's document, once the caret is at the end of the search.
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      if (active) onPick(active.kit, mode);
-      return;
-    }
-    // Right Arrow still moves the caret until it reaches the end of the search.
     const caretAtEnd = event.currentTarget.selectionStart === query.length;
-    if (event.key === 'ArrowRight' && caretAtEnd && active && canOpen(active)) {
-      event.preventDefault();
-      onOpen?.(active.kit);
-      return;
-    }
-    const next = rowAfterKey(rows, active, event.key);
-    if (!next) return;
+    if (event.key !== 'ArrowRight' || !caretAtEnd || !active || !canOpen(active)) return;
     event.preventDefault();
-    setMovedTo(next.key);
+    onOpen?.(active.kit);
   };
 
   const option = (row: PickerRow) => (
     <KitOption
       key={row.key}
+      index={rows.indexOf(row)}
       row={row}
       mode={mode}
       isActive={row === active}
       isCurrent={sameKit(row.kit, current)}
-      onHover={() => {
-        setMovedTo(row.key);
-      }}
       onPick={() => {
         onPick(row.kit, mode);
       }}
@@ -93,45 +78,31 @@ export function DesignSystemPickerPanel({
   );
 
   return (
-    <>
-      <div className="flex shrink-0 items-center gap-2 bg-bg/40 px-2.5 py-2">
-        <Search aria-hidden className="size-icon-sm shrink-0 text-muted" />
-        <Input
-          variant="embedded"
-          autoFocus
-          role="combobox"
-          aria-expanded
-          aria-controls="design-system-options"
-          aria-activedescendant={activeId}
-          aria-label="Search design systems"
-          placeholder="Search design systems"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setMovedTo(null);
-          }}
-          onKeyDown={onKeyDown}
-        />
-        <PreviewModeToggle mode={mode} onChange={setMode} />
-      </div>
-
-      <div
-        id="design-system-options"
-        role="listbox"
-        aria-label="Design systems"
-        className="min-h-0 flex-1 overflow-y-auto p-1.5"
+    <Picker state={picker}>
+      <Picker.Search
+        aria-label="Search design systems"
+        placeholder="Search design systems"
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+        }}
+        onKeyDown={onKeyDown}
       >
-        {list.status === 'loading' && <MenuNote role="status">Reading design systems…</MenuNote>}
+        <PreviewModeToggle mode={mode} onChange={setMode} />
+      </Picker.Search>
+
+      <Picker.List label="Design systems">
+        {list.status === 'loading' && <Menu.Note role="status">Reading design systems…</Menu.Note>}
         {list.status === 'failed' && (
-          <div role="alert" className="flex flex-col items-start gap-2 px-2.5 pb-2 pt-1">
-            <p className="text-label font-normal text-danger">{list.message}</p>
-            <Button size="sm" onClick={onRetry}>
+          <>
+            <Menu.Note role="alert">{list.message}</Menu.Note>
+            <Button size="sm" className="mx-2 mb-2" onClick={onRetry}>
               Try again
             </Button>
-          </div>
+          </>
         )}
         {list.status === 'listed' && searching && rows.length === 0 && (
-          <MenuNote>No design system by that name.</MenuNote>
+          <Menu.Note>No design system by that name.</Menu.Note>
         )}
         {auto.map(option)}
         {recent.length > 0 && <OptionGroup label="Recent">{recent.map(option)}</OptionGroup>}
@@ -141,71 +112,53 @@ export function DesignSystemPickerPanel({
             {yours.length > 0 ? (
               yours.map(option)
             ) : (
-              <MenuNote>None yet. Start one from New design system.</MenuNote>
+              <Menu.Note>None yet. Start one from New design system.</Menu.Note>
             )}
           </OptionGroup>
         )}
-      </div>
+      </Picker.List>
 
-      <div className="shrink-0 bg-bg/40 p-1.5">
+      <Picker.Footer>
         <NewDesignSystemMenu
           onCompose={(kind) => {
             onCompose(kind, mode);
           }}
           fromProject={fromProject}
         />
-      </div>
-    </>
+      </Picker.Footer>
+    </Picker>
   );
 }
 
 function OptionGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div role="group" aria-label={label}>
-      <MenuHeading>{label}</MenuHeading>
+      <Menu.Label>{label}</Menu.Label>
       {children}
     </div>
   );
 }
 
-function optionId(row: PickerRow): string {
-  return `design-system-${row.key}`;
-}
-
 function KitOption({
+  index,
   row,
   mode,
   isActive,
   isCurrent,
-  onHover,
   onPick,
   onOpen,
 }: {
+  index: number;
   row: PickerRow;
   mode: PreviewMode;
   isActive: boolean;
   isCurrent: boolean;
-  onHover: () => void;
   onPick: () => void;
   onOpen: (() => void) | null;
 }) {
   const { kit } = row;
   return (
-    <div
-      id={optionId(row)}
-      role="option"
-      aria-selected={isActive}
-      onMouseMove={onHover}
-      // Keeps focus in the search field, which owns the keyboard.
-      onMouseDown={(event) => {
-        event.preventDefault();
-      }}
-      onClick={onPick}
-      className={cn(
-        'flex min-h-10 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1',
-        isActive && 'bg-elevated dark:bg-active',
-      )}
-    >
+    <Picker.Option index={index} checked={isCurrent} onSelect={onPick}>
       {kit.kind === 'auto' ? (
         <span className="flex aspect-kit w-16 shrink-0 items-center justify-center rounded-sm text-muted">
           <Palette aria-hidden className="size-icon-sm" />
@@ -215,7 +168,7 @@ function KitOption({
       )}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-body text-primary">{kit.name}</span>
+          <span className="truncate">{kit.name}</span>
           {kit.proposal && (
             <Tooltip label="Proposed changes">
               <span
@@ -227,7 +180,7 @@ function KitOption({
           )}
         </span>
         {kit.kind === 'auto' && (
-          <span className="text-caption text-muted">Styles from the request and the canvas</span>
+          <Menu.Description>Styles from the request and the canvas</Menu.Description>
         )}
       </span>
       {isActive && onOpen && (
@@ -244,7 +197,6 @@ function KitOption({
           Open
         </Button>
       )}
-      {isCurrent && <Check aria-label="Current" className="size-icon-sm shrink-0 text-accent" />}
-    </div>
+    </Picker.Option>
   );
 }

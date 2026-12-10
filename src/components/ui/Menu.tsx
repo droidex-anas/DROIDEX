@@ -6,6 +6,7 @@ import {
   type ButtonHTMLAttributes,
   type HTMLAttributes,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
   type RefObject,
 } from 'react';
@@ -128,10 +129,58 @@ function enabledItems(list: HTMLElement | null): HTMLElement[] {
   return Array.from(list?.querySelectorAll<HTMLElement>(ENABLED_ITEM) ?? []);
 }
 
+// The row every item shares, in a menu, a picker or a row of actions beside
+// them: one height, padding, radius, type and icon column.
+export const ITEM_ROW =
+  'flex w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-body outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+
+// The item highlight, by what moves it: keyboard focus in a menu, the active
+// option of a picker, or the pointer and keyboard focus on an action row.
+// Elevated on light, active on dark, where the raised layer already is the
+// elevated rung.
+export const ITEM_HIGHLIGHT = {
+  focus: 'focus:bg-elevated dark:focus:bg-active',
+  active: 'aria-selected:bg-elevated dark:aria-selected:bg-active',
+  pointer:
+    'hover:bg-elevated focus-visible:bg-elevated aria-expanded:bg-elevated dark:hover:bg-active dark:focus-visible:bg-active dark:aria-expanded:bg-active',
+};
+
+// The band of the window's tone that sets a footer, or a picker's search, apart.
+export const BAND = 'bg-bg/40';
+
 const ITEM_TONE = {
-  neutral: 'text-primary focus:bg-elevated dark:focus:bg-active',
+  neutral: `text-primary ${ITEM_HIGHLIGHT.focus}`,
   danger: 'text-danger focus:bg-danger-soft',
 };
+
+// An item's leading icon, its content and, for one choice of a set, the check
+// at its end; the other choices keep the check's column.
+export function ItemContent({
+  icon: Icon,
+  danger = false,
+  checked,
+  children,
+}: {
+  icon?: IconComponent;
+  danger?: boolean;
+  checked?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <>
+      {Icon && (
+        <Icon className={cn('size-icon-md shrink-0', !danger && 'text-muted')} aria-hidden="true" />
+      )}
+      {children}
+      {checked !== undefined && (
+        <Check
+          className={cn('ml-auto size-icon-sm shrink-0 text-accent', !checked && 'invisible')}
+          aria-hidden="true"
+        />
+      )}
+    </>
+  );
+}
 
 interface MenuItemProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onSelect'> {
   ref?: Ref<HTMLButtonElement>;
@@ -145,7 +194,7 @@ interface MenuItemProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'o
 
 function MenuItem({
   ref,
-  icon: Icon,
+  icon,
   danger = false,
   checked,
   disabled = false,
@@ -199,23 +248,11 @@ function MenuItem({
         if (disabled || blinkingRef.current || item === document.activeElement) return;
         item?.focus({ preventScroll: true });
       }}
-      className={cn(
-        'flex w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-body outline-none',
-        'aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
-        ITEM_TONE[danger ? 'danger' : 'neutral'],
-        className,
-      )}
+      className={cn(ITEM_ROW, ITEM_TONE[danger ? 'danger' : 'neutral'], className)}
     >
-      {Icon && (
-        <Icon className={cn('size-icon-md shrink-0', !danger && 'text-muted')} aria-hidden="true" />
-      )}
-      {children}
-      {checked !== undefined && (
-        <Check
-          className={cn('ml-auto size-icon-sm shrink-0 text-accent', !checked && 'invisible')}
-          aria-hidden="true"
-        />
-      )}
+      <ItemContent icon={icon} danger={danger} checked={checked}>
+        {children}
+      </ItemContent>
     </button>
   );
 }
@@ -259,7 +296,7 @@ function MenuNote({ role, className, ...rest }: HTMLAttributes<HTMLParagraphElem
 // Items set apart at the foot of the menu on a band of the window's tone,
 // reaching through the list's padding to its edges.
 function MenuFooter({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div {...rest} className={cn('-mx-1.5 -mb-1.5 mt-1 bg-bg/40 p-1.5', className)} />;
+  return <div {...rest} className={cn('-mx-1.5 -mb-1.5 mt-1 p-1.5', BAND, className)} />;
 }
 
 function MenuLabel({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {

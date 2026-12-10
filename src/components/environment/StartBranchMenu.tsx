@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, Plus, Search, Spinner, GitBranch } from '@droidex/icons';
+import { ChevronLeft, Plus, GitBranch } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Menu } from '../ui/Menu';
+import { Picker, usePicker } from '../ui/Picker';
 import { checkoutGitBranch, createGitBranch, stripRemotePrefix } from '../../lib/git';
 import type { ChatExecutionMode } from '../../lib/chatWorkspace';
 import { searchItems } from '../../lib/searchMatch';
@@ -10,10 +11,6 @@ import { useGitFetchOnOpen } from '../../hooks/useGitFetchOnOpen';
 import { useBusyAction } from '../../hooks/useBusyAction';
 import { toast } from '../../lib/toast';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
-
-// The pointer is the highlight in these popover lists: elevated on light,
-// active on dark, where the raised layer already is the elevated rung.
-const ITEM_HOVER = 'hover:bg-elevated dark:hover:bg-active';
 
 export function StartBranchMenu({
   onClose,
@@ -166,21 +163,26 @@ export function StartBranchMenu({
     ? remotes.find((remote) => remote.name === env?.defaultRef)
     : undefined;
   const otherRemotes = remotes.filter((remote) => remote !== defaultRemote);
-  const remoteRow = (remote: { name: string }) => (
-    <button
+  // The keys walk the rows in the order they show: the default base, the
+  // local branches, then the other remotes.
+  const names = [
+    ...(defaultRemote ? [defaultRemote.name] : []),
+    ...locals.map((b) => b.name),
+    ...otherRemotes.map((r) => r.name),
+  ];
+  const picker = usePicker(names.length, query ? 0 : names.findIndex((name) => name === selected));
+  const remoteRow = (remote: { name: string }, index: number) => (
+    <Picker.Option
       key={remote.name}
-      onClick={() => {
+      index={index}
+      icon={GitBranch}
+      checked={remote.name === selected}
+      onSelect={() => {
         pickBranch(remote.name, true);
       }}
-      aria-pressed={remote.name === selected}
-      className={`flex w-full items-center gap-2.5 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
     >
-      <GitBranch size={14} className="shrink-0 text-muted" />
-      <span className="min-w-0 flex-1 truncate text-body text-secondary">{remote.name}</span>
-      {remote.name === selected && (
-        <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-      )}
-    </button>
+      <span className="min-w-0 flex-1 truncate text-secondary">{remote.name}</span>
+    </Picker.Option>
   );
 
   let popoverLabel = 'Choose local branch';
@@ -230,70 +232,60 @@ export function StartBranchMenu({
           </Button>
         </div>
       ) : (
-        <>
-          <div className="flex items-center gap-2 bg-bg/40 px-2.5 py-2">
-            <Search className="size-icon-sm shrink-0 text-muted" />
-            <Input
-              variant="embedded"
-              autoFocus
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-              }}
-              placeholder="Search branches"
-              aria-label="Search branches"
-            />
-            {fetching && (
-              <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow text-accent" />
-            )}
-          </div>
-          <div className="max-h-72 overflow-y-auto py-1">
+        <Picker state={picker}>
+          <Picker.Search
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+            }}
+            placeholder="Search branches"
+            aria-label="Search branches"
+            busy={fetching}
+          />
+          <Picker.List label="Branches" className="max-h-72">
             {defaultRemote && (
               <>
-                <Menu.Label className="px-2.5">Default base</Menu.Label>
-                {remoteRow(defaultRemote)}
+                <Menu.Label>Default base</Menu.Label>
+                {remoteRow(defaultRemote, 0)}
               </>
             )}
 
-            <Menu.Label className="px-2.5">Branches</Menu.Label>
-            {locals.map((b) => (
-              <button
+            <Menu.Label>Branches</Menu.Label>
+            {locals.map((b, index) => (
+              <Picker.Option
                 key={b.name}
-                onClick={() => {
+                index={(defaultRemote ? 1 : 0) + index}
+                icon={GitBranch}
+                checked={b.name === selected}
+                onSelect={() => {
                   pickBranch(b.name, false);
                 }}
-                aria-pressed={b.name === selected}
-                className={`flex w-full items-center gap-2.5 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
               >
-                <GitBranch size={14} className="shrink-0 text-muted" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body text-primary">{b.name}</span>
+                  <span className="block truncate">{b.name}</span>
                   {b.name === selected ? (
-                    <span className="block truncate text-caption text-muted">
-                      {selectedDescription}
-                    </span>
+                    <Menu.Description className="truncate">{selectedDescription}</Menu.Description>
                   ) : (
                     b.subject && (
-                      <span className="block truncate text-caption text-muted">{b.subject}</span>
+                      <Menu.Description className="truncate">{b.subject}</Menu.Description>
                     )
                   )}
                 </span>
-                {b.name === selected && (
-                  <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-                )}
-              </button>
+              </Picker.Option>
             ))}
 
-            {otherRemotes.length > 0 && <Menu.Label className="px-2.5 pt-2">Remote</Menu.Label>}
-            {otherRemotes.map(remoteRow)}
+            {otherRemotes.length > 0 && <Menu.Label>Remote</Menu.Label>}
+            {otherRemotes.map((remote, index) =>
+              remoteRow(remote, names.length - otherRemotes.length + index),
+            )}
 
             {locals.length === 0 && remotes.length === 0 && (
-              <div className="px-2.5 py-2 text-caption text-muted">No branches match</div>
+              <Menu.Note>No branches match</Menu.Note>
             )}
-          </div>
+          </Picker.List>
 
           {executionMode === 'local' && (
-            <div className="bg-bg/40 p-1.5">
+            <Picker.Footer>
               {creatingNew ? (
                 <div className="space-y-1.5">
                   <Input
@@ -337,19 +329,18 @@ export function StartBranchMenu({
                   </div>
                 </div>
               ) : (
-                <button
+                <Picker.Action
+                  icon={Plus}
                   onClick={() => {
                     setCreatingNew(true);
                   }}
-                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary transition-colors ${ITEM_HOVER}`}
                 >
-                  <Plus className="size-icon-sm shrink-0 text-muted" />
                   Create and checkout new branch…
-                </button>
+                </Picker.Action>
               )}
-            </div>
+            </Picker.Footer>
           )}
-        </>
+        </Picker>
       )}
     </div>
   );
