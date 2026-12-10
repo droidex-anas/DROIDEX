@@ -7,6 +7,7 @@ import { AgentSummaryLine } from './AgentSummaryLine';
 import { agentDisclosureMotion, AgentRowList, foldedAgentRows } from './AgentRowList';
 import { agentMonitorMeta, agentMonitorTitle } from './agentMonitorModel';
 import { useAgentWave } from './useAgentWave';
+import { Card } from '../ui/Card';
 
 /* The agent monitor: one card for a turn's agents, whichever harness ran them.
    Collapsed it is a header strip over a summary line; expanding glides the
@@ -60,12 +61,13 @@ export function AgentMonitorCard({
   const visibleRows = foldedAgentRows(wave.rows, showAllRows);
 
   return (
-    <div
+    <Card
+      elevation="flat"
       data-testid="agent-monitor-card"
       onKeyDown={(event) => {
         if (event.key === 'Escape') setExpanded(false);
       }}
-      className="w-full overflow-hidden rounded-xl bg-surface"
+      className="w-full"
     >
       <button
         type="button"
@@ -118,6 +120,6 @@ export function AgentMonitorCard({
           </motion.div>
         ) : null}
       </AnimatePresence>
-    </div>
+    </Card>
   );
 }

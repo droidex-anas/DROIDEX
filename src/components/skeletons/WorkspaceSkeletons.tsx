@@ -107,7 +107,10 @@ export function ContextPanelSkeleton() {
       aria-label="Loading context"
       className="pointer-events-none flex h-full w-full shrink-0 items-start px-3 pb-3 pt-11"
     >
-      <Card floating className="pointer-events-auto flex max-h-full w-full flex-col px-1.5">
+      <Card
+        elevation="floating"
+        className="pointer-events-auto flex max-h-full w-full flex-col px-1.5"
+      >
         <PanelHeader leading={<SkeletonLine width="4rem" height="h-3.5" />} />
         <div className="space-y-3 overflow-hidden px-3 pb-4 pt-1">
           <SkeletonLine width="68%" />

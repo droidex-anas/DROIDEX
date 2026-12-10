@@ -7,6 +7,7 @@ import { openExternal } from '../../lib/onboarding';
 import { toast } from '../../lib/toast';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
 import { Menu } from '../ui/Menu';
 import { LinkBadge } from '../transcript/LinkBadge';
 
@@ -38,7 +39,7 @@ export function BrowserCard({
   const { page, link, title, site, doing } = cardText(events, working);
 
   return (
-    <div className="my-1.5 w-chat-card max-w-full overflow-hidden rounded-xl bg-surface">
+    <Card elevation="flat" className="my-1.5 w-chat-card max-w-full">
       <div className="flex items-center gap-1 py-2.5 pl-3.5 pr-2">
         <div className="min-w-0 flex-1">
           <div className="truncate text-body-strong text-primary">{title}</div>
@@ -66,7 +67,7 @@ export function BrowserCard({
         )}
         {page && !page.pending && isWholeUrl(page.url) && <PageMenu url={page.url} />}
       </div>
-    </div>
+    </Card>
   );
 }
 

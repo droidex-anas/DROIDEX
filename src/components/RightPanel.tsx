@@ -160,7 +160,10 @@ export default function RightPanel() {
           that used to arrive late and grow it — PR detection,
           subagent list — now share fixed slots or start collapsed, so the one
           remaining height change is the environment rows landing after mount. */}
-      <Card floating className="pointer-events-auto flex max-h-full w-full flex-col px-1.5">
+      <Card
+        elevation="floating"
+        className="pointer-events-auto flex max-h-full w-full flex-col px-1.5"
+      >
         {/* No close button: the top toolbar button toggles this panel. */}
         <PanelHeader title="Context">
           {working && <span className="shimmer-text text-caption font-medium">Working</span>}

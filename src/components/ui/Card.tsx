@@ -1,13 +1,20 @@
 import type { HTMLAttributes } from 'react';
 import { cn } from './cn';
 
+const ELEVATION = {
+  flat: undefined,
+  resting: 'shadow-sm',
+  floating: 'shadow-lg',
+} as const;
+
 interface CardProps extends HTMLAttributes<HTMLElement> {
   /** A `section`, `article` or `li` when the card is a landmark or an item of its own. */
   as?: 'div' | 'section' | 'article' | 'li';
   /** Pads the content with `space-4`. Leave it off when the rows inside pad themselves. */
   padded?: boolean;
-  /** Lifts the card over the content beneath it with `shadow-lg`, in place of the quiet `shadow-sm`. */
-  floating?: boolean;
+  /** `resting` on a page, `floating` over the content beneath it, `flat` among
+   *  the transcript's rows, where tone alone sets it off. */
+  elevation?: keyof typeof ELEVATION;
 }
 
 // A rounded surface that sets a block off the canvas (components/Card.md). The
@@ -17,7 +24,7 @@ interface CardProps extends HTMLAttributes<HTMLElement> {
 export function Card({
   as: Element = 'div',
   padded = false,
-  floating = false,
+  elevation = 'resting',
   className,
   ...rest
 }: CardProps) {
@@ -27,7 +34,7 @@ export function Card({
       className={cn(
         'overflow-hidden rounded-xl bg-surface',
         padded && 'p-4',
-        floating ? 'shadow-lg' : 'shadow-sm',
+        ELEVATION[elevation],
         className,
       )}
     />
