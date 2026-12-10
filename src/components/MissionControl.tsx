@@ -258,7 +258,7 @@ function PanelHeader({
           title="Expand"
           className="p-1 rounded-sm text-muted/60 hover:text-primary hover:bg-elevated transition-colors"
         >
-          <Maximize className="w-3.5 h-3.5" />
+          <Maximize className="size-icon-sm" />
         </button>
         {onCollapse && (
           <button
@@ -266,7 +266,7 @@ function PanelHeader({
             title="Collapse"
             className="p-1 rounded-sm text-muted/60 hover:text-primary hover:bg-elevated transition-colors"
           >
-            <PanelLeft className="w-3.5 h-3.5" />
+            <PanelLeft className="size-icon-sm" />
           </button>
         )}
       </div>
@@ -477,7 +477,7 @@ export default function MissionControl() {
               title="Expand features"
               className="p-1.5 rounded-sm text-muted hover:text-primary hover:bg-elevated transition-colors"
             >
-              <PanelLeft className="w-4 h-4" />
+              <PanelLeft className="size-icon-md" />
             </button>
             <span className="mt-3 text-mission-meta font-medium tracking-rail text-muted uppercase vertical-rl">
               Features

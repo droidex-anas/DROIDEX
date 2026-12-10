@@ -70,7 +70,7 @@ export function CanvasNavigator({ canvasId }: { canvasId: string }) {
   return (
     <div className="canvas-navigator">
       <label className="canvas-navigator-search">
-        <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <Search className="size-icon-sm shrink-0" aria-hidden />
         <input
           type="text"
           role="combobox"

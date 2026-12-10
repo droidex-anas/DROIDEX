@@ -49,7 +49,7 @@ function EnvRow({
     >
       <span className="text-muted shrink-0">{icon}</span>
       <span className="text-mission-body leading-none">{label}</span>
-      {chevron && <ChevronDown className="w-3.5 h-3.5 ml-1 text-muted/60" />}
+      {chevron && <ChevronDown className="size-icon-sm ml-1 text-muted/60" />}
     </button>
   );
 }

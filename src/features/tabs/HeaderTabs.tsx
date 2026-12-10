@@ -165,22 +165,22 @@ function TabGlyph({ item }: { item: TabItem }) {
   switch (item.kind) {
     case 'chat':
       if (item.live) return <Spinner size={13} className="motion-safe:animate-spin-slow" />;
-      if (item.design) return <Sketch className="h-3.5 w-3.5" />;
+      if (item.design) return <Sketch className="size-icon-sm" />;
       return item.provider ? (
         <ModelIcon provider={PROVIDER_MARKS[item.provider]} size={13} />
       ) : null;
     case 'new-chat':
       return item.design ? (
-        <Sketch className="h-3.5 w-3.5" />
+        <Sketch className="size-icon-sm" />
       ) : (
-        <SquarePen className="h-3.5 w-3.5" />
+        <SquarePen className="size-icon-sm" />
       );
     case 'projects':
-      return <Project className="h-3.5 w-3.5" />;
+      return <Project className="size-icon-sm" />;
     case 'pull-requests':
-      return <GitPullRequest className="h-3.5 w-3.5" />;
+      return <GitPullRequest className="size-icon-sm" />;
     case 'automations':
-      return <Automation className="h-3.5 w-3.5" />;
+      return <Automation className="size-icon-sm" />;
   }
 }
 

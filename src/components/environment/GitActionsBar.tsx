@@ -99,7 +99,7 @@ export function GitActionsBar({
           className="flex min-w-0 flex-1 items-center gap-2.5 rounded-l-md px-3 py-2 text-left"
         >
           <span className="flex size-icon-md shrink-0 items-center justify-center text-muted transition-colors group-hover:text-secondary">
-            <GitCommit size={16} />
+            <GitCommit className="size-icon-md" />
           </span>
           <span className="min-w-0 flex-1 truncate text-body text-primary">Commit or push</span>
         </button>

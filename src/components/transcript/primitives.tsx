@@ -456,7 +456,7 @@ export function TranscriptNotice({ event }: { event: TranscriptEvent }) {
       role="status"
       className="flex items-center justify-center gap-2 py-1 text-center text-body text-muted"
     >
-      <CircleInfo aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+      <CircleInfo aria-hidden="true" className="size-icon-sm shrink-0" strokeWidth={1.5} />
       <span>{text}</span>
     </div>
   );
@@ -470,7 +470,7 @@ export function CompactionDivider({ compactType }: { compactType?: 'auto' | 'man
     <div className={`flex items-center gap-3 py-1 ${manual ? 'text-secondary' : 'text-muted'}`}>
       <div className="h-px flex-1 bg-divider/70" />
       <span className="flex items-center gap-1.5 text-label whitespace-nowrap">
-        <FoldVertical className="h-3.5 w-3.5" />
+        <FoldVertical className="size-icon-sm" />
         {label}
       </span>
       <div className="h-px flex-1 bg-divider/70" />

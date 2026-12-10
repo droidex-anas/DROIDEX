@@ -43,7 +43,7 @@ export default function ModelCategoryFilter({
             : 'bg-field hover:bg-active dark:bg-bg/50 dark:hover:bg-surface/60 hover:text-primary'
         } ${filtered ? 'text-primary' : 'text-muted'}`}
       >
-        <ListFilter className="h-4 w-4" strokeWidth={1.5} />
+        <ListFilter className="size-icon-md" strokeWidth={1.5} />
         {filtered && (
           <span
             className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full"

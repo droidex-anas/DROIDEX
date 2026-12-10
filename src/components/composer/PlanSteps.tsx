@@ -207,7 +207,7 @@ export function PlanStepsPanel({
             />
             <span className="min-w-0 flex-1 truncate text-body text-primary">{current.text}</span>
             <ChevronDown
-              className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+              className={`size-icon-sm shrink-0 text-muted transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
             />
           </button>
 

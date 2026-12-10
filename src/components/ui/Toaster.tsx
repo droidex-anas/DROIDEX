@@ -168,7 +168,7 @@ export default function Toaster() {
                 t.ttl > 0 && 'opacity-0 group-hover:opacity-100',
               )}
             >
-              <X className="size-3.5" aria-hidden="true" />
+              <X className="size-icon-sm" aria-hidden="true" />
             </button>
           </motion.div>
         ))}

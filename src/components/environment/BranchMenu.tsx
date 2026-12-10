@@ -45,7 +45,9 @@ export function BranchMenu({
     <>
       <Row
         ref={anchorRef}
-        icon={current ? <GitBranch size={16} /> : <GitCommit size={16} />}
+        icon={
+          current ? <GitBranch className="size-icon-md" /> : <GitCommit className="size-icon-md" />
+        }
         label={current ?? detachedSha ?? 'Detached HEAD'}
         title={title}
         onClick={() => {

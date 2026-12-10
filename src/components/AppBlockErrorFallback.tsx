@@ -6,7 +6,7 @@ export function AppBlockErrorFallback({ message, source }: { message: string; so
     <div role="alert" className="my-3 rounded-xl bg-surface p-4 shadow-sm">
       <div className="flex items-start gap-3">
         <span className="mt-px flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning">
-          <CircleAlert aria-hidden="true" className="h-4 w-4" />
+          <CircleAlert aria-hidden="true" className="size-icon-md" />
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-body-strong text-balance leading-7 text-primary">

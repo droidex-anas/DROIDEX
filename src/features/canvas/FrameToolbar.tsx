@@ -201,7 +201,7 @@ function SelectToolbar({
             onInteract(frame);
           }}
         >
-          <Play className="h-4 w-4" aria-hidden />
+          <Play className="size-icon-md" aria-hidden />
         </button>
       </Tooltip>
       {onOpenSource && (
@@ -236,9 +236,9 @@ function SelectToolbar({
             }}
           >
             {tagged ? (
-              <Check className="h-4 w-4" aria-hidden />
+              <Check className="size-icon-md" aria-hidden />
             ) : (
-              <Chat className="h-4 w-4" aria-hidden />
+              <Chat className="size-icon-md" aria-hidden />
             )}
           </button>
         </Tooltip>
@@ -251,7 +251,7 @@ function SelectToolbar({
             aria-label={`Rename ${frame.name}`}
             onClick={onRename}
           >
-            <Pencil className="h-4 w-4" aria-hidden />
+            <Pencil className="size-icon-md" aria-hidden />
           </button>
         </Tooltip>
       )}
@@ -292,7 +292,7 @@ function SelectToolbar({
             setOpen(open === 'more' ? null : 'more');
           }}
         >
-          <Ellipsis className="h-4 w-4" aria-hidden />
+          <Ellipsis className="size-icon-md" aria-hidden />
         </button>
       </Tooltip>
 
@@ -458,7 +458,7 @@ function nextTool(tools: readonly ToolId[], current: ToolId, key: string): ToolI
 
 function CodeGlyph() {
   return (
-    <svg viewBox="0 0 24 24" width={16} height={16} fill="none" aria-hidden>
+    <svg viewBox="0 0 24 24" className="size-icon-md" fill="none" aria-hidden>
       <path
         d="M9 7 4 12l5 5M15 7l5 5-5 5"
         stroke="currentColor"

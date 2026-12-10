@@ -245,14 +245,14 @@ export default function RightPanel() {
             <div>
               <SectionHeader inset title="Spec" />
               <Row
-                icon={<FileText className="h-4 w-4" />}
+                icon={<FileText className="size-icon-md" />}
                 label={specTitle || 'Open spec'}
                 title={specTitle || undefined}
                 onClick={() => {
                   dispatch({ type: 'SPEC_OPEN_WIKI', appSessionId: activeSession.appSessionId });
                 }}
                 trailing={
-                  <ChevronRight className="h-3.5 w-3.5 text-muted/60 transition-colors group-hover:text-secondary" />
+                  <ChevronRight className="size-icon-sm text-muted/60 transition-colors group-hover:text-secondary" />
                 }
               />
             </div>

@@ -73,7 +73,7 @@ export const AnnotationTools = memo(function AnnotationTools({
             toggle('draw');
           }}
         >
-          <PenLine className="h-4 w-4" aria-hidden />
+          <PenLine className="size-icon-md" aria-hidden />
         </Tool>
         <Tool
           label="Shapes"
@@ -160,7 +160,7 @@ export const AnnotationTools = memo(function AnnotationTools({
 
 function Glyph({ path }: { path: string }) {
   return (
-    <svg viewBox="0 0 24 24" width={16} height={16} fill="none" aria-hidden>
+    <svg viewBox="0 0 24 24" className="size-icon-md" fill="none" aria-hidden>
       <path
         d={path}
         stroke="currentColor"

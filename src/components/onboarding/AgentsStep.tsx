@@ -153,7 +153,7 @@ export function AgentsStep({
                 </span>
               </span>
               <span className="ob-check" aria-hidden="true">
-                <Check size={14} strokeWidth={2.75} className="ob-tick" />
+                <Check strokeWidth={2.75} className="ob-tick size-icon-sm" />
               </span>
             </button>
           );

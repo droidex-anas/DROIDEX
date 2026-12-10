@@ -92,7 +92,7 @@ function CanvasNameMenu({ appSessionId, canvasId }: { appSessionId: string; canv
         <span className="min-w-0 truncate text-body-strong text-primary">
           {canvas?.name ?? 'Canvas'}
         </span>
-        <ChevronDown aria-hidden className="size-3 shrink-0 text-muted" />
+        <ChevronDown aria-hidden className="size-icon-sm shrink-0 text-muted" />
       </button>
 
       <Menu

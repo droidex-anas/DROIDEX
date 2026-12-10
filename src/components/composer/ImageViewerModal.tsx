@@ -176,20 +176,20 @@ function ImageViewerModalContent({
                 setCropping(true);
               }}
             >
-              <Crop className="h-4 w-4" />
+              <Crop className="size-icon-md" />
               <span className="pr-1">Crop</span>
             </ViewerToolbarButton>
             <ViewerToolbarButton
               label={copied ? 'Copied' : 'Copy image'}
               onClick={() => void copy()}
             >
-              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {copied ? <Check className="size-icon-md" /> : <Copy className="size-icon-md" />}
             </ViewerToolbarButton>
             <ViewerToolbarButton
               label="Download"
               onClick={() => void downloadImage(src, image.path)}
             >
-              <Download className="h-4 w-4" />
+              <Download className="size-icon-md" />
             </ViewerToolbarButton>
           </>
         )}

@@ -45,7 +45,7 @@ export function ComposerSendButton({
         busy
         title="Starting turn"
         aria-label="Starting turn"
-        icon={<Spinner className="h-4 w-4 motion-safe:animate-spin-slow" />}
+        icon={<Spinner className="size-icon-md motion-safe:animate-spin-slow" />}
         {...parkedProps}
       />
     );
@@ -59,7 +59,7 @@ export function ComposerSendButton({
         onClick={onStop}
         title="Working — click to stop"
         aria-label="Stop turn"
-        icon={<Square className="h-3.5 w-3.5" fill="currentColor" strokeWidth={0} />}
+        icon={<Square className="size-icon-sm" fill="currentColor" strokeWidth={0} />}
         {...parkedProps}
       />
     );
@@ -125,7 +125,7 @@ export function ComposerSendButton({
         disabled={disabled || (!live && !hasContent)}
         title={disabled ? title : undefined}
         aria-label={live ? (enterSteers ? 'Steer' : 'Queue prompt') : 'Send prompt'}
-        icon={<ArrowUp className="h-4 w-4" />}
+        icon={<ArrowUp className="size-icon-md" />}
         {...parkedProps}
       />
     </div>

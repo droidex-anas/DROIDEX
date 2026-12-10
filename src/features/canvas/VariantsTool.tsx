@@ -120,7 +120,7 @@ export function VariantsTool({
             if (!busy) toggleOptions();
           }}
         >
-          <ChevronDown className="size-3.5" aria-hidden />
+          <ChevronDown className="size-icon-sm" aria-hidden />
         </button>
       </Tooltip>
       <Popover
@@ -178,7 +178,7 @@ function BusyLabel({ busy, children }: { busy: boolean; children: string }) {
     <>
       <span className="invisible">{children}</span>
       <span className="absolute inset-0 grid place-items-center">
-        <Spinner className="size-3.5 animate-spin" aria-hidden />
+        <Spinner className="size-icon-sm animate-spin" aria-hidden />
       </span>
     </>
   );

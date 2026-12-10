@@ -52,7 +52,7 @@ function EditorPicker({
         <span className="flex items-center gap-1.5">
           <EditorIcon editor={value} size={14} />
           {editorLabel(value)}
-          <ChevronDown className="size-3" aria-hidden="true" />
+          <ChevronDown className="size-icon-sm" aria-hidden="true" />
         </span>
       </Button>
       <Menu
