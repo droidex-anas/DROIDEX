@@ -16,6 +16,7 @@ import { voiceStatusIsLive, voiceStatusLabel } from './voiceStatus';
 import { useVoiceTranscript } from './useVoiceTranscript';
 import type { Voice } from './useVoice';
 import type { VoiceTranscriptLine } from './voiceSessions';
+import { TRANSITION } from '../../lib/motion';
 
 /** Full-window voice surface, portalled like every overlay in the app. */
 export function VoiceSurface({ voice, appSessionId }: { voice: Voice; appSessionId: string }) {
@@ -101,7 +102,7 @@ function VoiceSurfaceDialog({ voice, appSessionId }: { voice: Voice; appSessionI
       initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 1.01 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 1.01 }}
-      transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.16, 1, 0.3, 1] }}
+      transition={reducedMotion ? { duration: 0 } : TRANSITION.move}
       className="fixed inset-0 z-dialog flex flex-col bg-bg text-primary"
     >
       {/* Nothing is titled here: the orb is the subject. The row exists so the

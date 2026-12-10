@@ -3,13 +3,13 @@ import { motion, useReducedMotion, type DragControls } from 'framer-motion';
 import { Folder, FolderMinus, FolderOpen, GripVertical, Plus } from '@droidex/icons';
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
+import { TRANSITION } from '../lib/motion';
 
-const EASE = [0.16, 1, 0.3, 1] as const;
 const MENU_WIDTH = 200;
 
 function WorkspaceFolderIcon({ open, reorderable }: { open: boolean; reorderable: boolean }) {
   const reduceMotion = useReducedMotion();
-  const duration = reduceMotion ? 0 : 0.15;
+  const transition = reduceMotion ? { duration: 0 } : TRANSITION.quick;
   return (
     <span
       className={`block size-icon-md shrink-0 transition-opacity duration-quick ${
@@ -21,7 +21,7 @@ function WorkspaceFolderIcon({ open, reorderable }: { open: boolean; reorderable
           className="absolute inset-0 flex items-center justify-center"
           initial={false}
           animate={{ opacity: open ? 0 : 1 }}
-          transition={{ duration, ease: EASE }}
+          transition={transition}
         >
           <Folder className="size-icon-md" />
         </motion.span>
@@ -29,7 +29,7 @@ function WorkspaceFolderIcon({ open, reorderable }: { open: boolean; reorderable
           className="absolute inset-0 flex items-center justify-center"
           initial={false}
           animate={{ opacity: open ? 1 : 0 }}
-          transition={{ duration, ease: EASE }}
+          transition={transition}
         >
           <FolderOpen className="size-icon-md" />
         </motion.span>

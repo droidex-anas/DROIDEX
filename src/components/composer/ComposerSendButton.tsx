@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowUp, Square } from 'lucide-react';
 import { Spinner } from '@droidex/icons';
 import { Button } from '../ui/Button';
+import { TRANSITION } from '../../lib/motion';
 
 export function ComposerSendButton({
   starting,
@@ -95,8 +96,8 @@ export function ComposerSendButton({
           <motion.div
             initial={reducedMotion ? false : { opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
-            transition={{ duration: reducedMotion ? 0 : 0.12, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, transition: TRANSITION.close }}
+            transition={reducedMotion ? { duration: 0 } : TRANSITION.open}
             className="absolute bottom-full right-0 z-popover mb-2 flex flex-col whitespace-nowrap rounded-lg bg-raised p-1.5 shadow-lg"
           >
             {hintRows.map((row) => (

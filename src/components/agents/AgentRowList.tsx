@@ -1,8 +1,8 @@
 import { motion } from 'framer-motion';
-import { INLINE_CARD_EASE } from '../inlineCardMotion';
 import type { ChildSessionSummary, ProviderKind } from '@droidex/protocol';
 import { AgentRow } from './AgentRow';
 import { agentPhaseSections, type AgentRow as AgentRowModel } from './agentMonitorModel';
+import { EASE_SMOOTH_OUT } from '../../lib/motion';
 
 /* The expanded rows of the card and its docked line. The card is read in the
    order the turn spawned its agents, so it never reorders them: a workflow
@@ -39,7 +39,7 @@ export function agentDisclosureMotion(reduceMotion: boolean) {
     initial: { height: 0, opacity: 0 },
     animate: { height: 'auto' as const, opacity: 1 },
     exit: { height: 0, opacity: 0 },
-    transition: { duration: AGENT_BODY_DURATION_S, ease: INLINE_CARD_EASE },
+    transition: { duration: AGENT_BODY_DURATION_S, ease: EASE_SMOOTH_OUT },
   };
 }
 
@@ -90,7 +90,7 @@ export function AgentRowList({
             initial={reduceMotion ? false : 'hidden'}
             animate="show"
             variants={{ show: { transition: { staggerChildren: AGENT_ROW_STAGGER_S } } }}
-            transition={{ duration: 0.2, ease: INLINE_CARD_EASE }}
+            transition={{ duration: 0.2, ease: EASE_SMOOTH_OUT }}
             className="px-2 pb-1.5"
           >
             {section.rows.map((row) => (

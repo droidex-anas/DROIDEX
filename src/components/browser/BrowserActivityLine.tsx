@@ -17,6 +17,7 @@ import { PendingSteers } from '../transcript/PendingSteers';
 import { WorkingIndicator } from '../transcript/primitives';
 import { summarizeTools } from '../transcript/rows';
 import { OVER_PAGE_CHIP } from './overPageChip';
+import { TRANSITION } from '../../lib/motion';
 
 const NO_EVENTS: TranscriptEvent[] = [];
 // The panel draws the turn's latest steps and leaves the rest to the chat,
@@ -139,8 +140,8 @@ export function BrowserActivityLine({ appSessionId }: { appSessionId: string }) 
             tabIndex={-1}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, transition: TRANSITION.close }}
+            transition={TRANSITION.open}
             onScroll={(event) => {
               const list = event.currentTarget;
               atBottomRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 8;

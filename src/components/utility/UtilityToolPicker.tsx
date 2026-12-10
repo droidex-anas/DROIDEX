@@ -5,6 +5,7 @@ import { preloadLazySurface } from '../../lib/chunkPreloader';
 import type { LazySurface } from '../../lib/lazySurfaces';
 import { Menu } from '../ui/Menu';
 import { utilityToolOption } from './utilityToolOptions';
+import { TRANSITION } from '../../lib/motion';
 
 const TOOL_SURFACES: Record<UtilityTool, LazySurface> = {
   review: 'review',
@@ -47,7 +48,7 @@ export function UtilityToolGrid({
             role="menuitem"
             initial={reduceMotion ? false : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25, delay: index * 0.04, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ ...TRANSITION.move, delay: index * 0.04 }}
             {...preloadHandlers(tool)}
             onClick={() => {
               onSelect(tool);

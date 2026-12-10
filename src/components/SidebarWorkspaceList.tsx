@@ -16,8 +16,7 @@ import type { SessionSummary } from '@droidex/protocol';
 import { SidebarSectionHeading } from './SidebarSectionHeading';
 import { SidebarWorkspaceRow } from './SidebarWorkspaceRow';
 import { SidebarMovingRow, SidebarSessionList, sidebarOrder } from './SidebarSessionList';
-
-const EASE = [0.16, 1, 0.3, 1] as const;
+import { TRANSITION } from '../lib/motion';
 
 // Animated expand/collapse for sidebar sections, no chrome. Reduced-motion
 // users get an instantaneous toggle (zero-duration transitions, same pattern
@@ -31,7 +30,7 @@ function Expand({ open, children }: { open: boolean; children: ReactNode }) {
           initial={{ height: 0, opacity: 0 }}
           animate={{ height: 'auto', opacity: 1 }}
           exit={{ height: 0, opacity: 0 }}
-          transition={{ duration: reduceMotion ? 0 : 0.2, ease: EASE }}
+          transition={reduceMotion ? { duration: 0 } : TRANSITION.move}
           className="overflow-hidden"
         >
           {children}

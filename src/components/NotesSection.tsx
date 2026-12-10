@@ -14,8 +14,8 @@ import {
   type NoteTag,
 } from '../lib/notesTags';
 import type { SessionNote } from '../lib/sessionNotes';
+import { TRANSITION } from '../lib/motion';
 
-const EASE = [0.16, 1, 0.3, 1] as const;
 const EMPTY_NOTES: SessionNote[] = [];
 
 // Scratch notes for the active session: write a thought down in the pad, it
@@ -154,7 +154,7 @@ export function NotesPanel({
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.22, ease: EASE }}
+              transition={TRANSITION.move}
               className="overflow-hidden"
             >
               <div className="pb-2 pt-1">
@@ -269,8 +269,8 @@ export function NotesPanel({
                       <motion.div
                         initial={{ opacity: 0, y: -4 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        transition={{ duration: 0.15, ease: EASE }}
+                        exit={{ opacity: 0, transition: TRANSITION.close }}
+                        transition={TRANSITION.open}
                         className="mt-1.5 overflow-hidden rounded-lg bg-raised py-1 shadow-lg"
                       >
                         {matchingTags.map((option, index) => (
@@ -311,7 +311,7 @@ export function NotesPanel({
                           initial={{ opacity: 0, height: 0 }}
                           animate={{ opacity: 1, height: 'auto' }}
                           exit={{ opacity: 0, height: 0 }}
-                          transition={{ duration: 0.22, ease: EASE }}
+                          transition={TRANSITION.move}
                           className="group relative overflow-hidden"
                         >
                           <button

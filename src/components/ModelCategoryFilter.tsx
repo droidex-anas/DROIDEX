@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ListFilter } from 'lucide-react';
 import type { CategoryOption, ModelCategory } from './modelCategories';
+import { TRANSITION } from '../lib/motion';
 
 const ACCENT = 'var(--accent)';
 
@@ -67,8 +68,8 @@ export default function ModelCategoryFilter({
           <motion.div
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, transition: TRANSITION.close }}
+            transition={TRANSITION.open}
             className="absolute right-0 top-full z-50 mt-1.5 w-44 overflow-hidden rounded-lg bg-raised p-1.5 shadow-lg"
           >
             {options.map((option) => {

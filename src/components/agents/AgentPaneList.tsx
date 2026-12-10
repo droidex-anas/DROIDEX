@@ -5,9 +5,10 @@ import { pauseAnimationsWhenOffscreen } from '../../lib/offscreenAnimations';
 import { formatRelativeTime } from '../../lib/time';
 import { formatDuration } from '../../lib/tools';
 import { AgentAvatar } from '../AgentAvatar';
-import { INLINE_CARD_DURATION_S, INLINE_CARD_EASE } from '../inlineCardMotion';
+import { INLINE_CARD_DURATION_S } from '../inlineCardMotion';
 import { AgentPaneExpand } from './AgentPaneExpand';
 import { agentListSections, isSettledAgentStatus, type AgentRow } from './agentMonitorModel';
+import { EASE_SMOOTH_OUT } from '../../lib/motion';
 
 /* The Subagents tab's list. A workflow groups its rows under its own phases;
    anything else splits into Active and Done. An active row carries what the
@@ -119,7 +120,7 @@ function AgentListRow({
       type="button"
       layout={!reduceMotion}
       layoutId={reduceMotion ? undefined : `agent-list:${row.key}`}
-      transition={{ duration: INLINE_CARD_DURATION_S, ease: INLINE_CARD_EASE }}
+      transition={{ duration: INLINE_CARD_DURATION_S, ease: EASE_SMOOTH_OUT }}
       data-testid="agent-pane-row"
       data-child-session-id={row.child.childSessionId}
       disabled={isPendingChildPlaceholder(row.child)}
