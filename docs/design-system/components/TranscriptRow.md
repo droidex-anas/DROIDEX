@@ -7,4 +7,12 @@ The one anatomy every step of an agent's work shares in the transcript: a comman
 - **Body**: what a row opens onto starts `space-1.5` below it and hangs `space-5` in (under the label on a row that leads with an icon), and opens with the transcript's expand motion. Output sits in a [ToolPanel](ToolPanel.md).
 - **Parts**: `RowToggle` (a collapsible row), `RowLine` (a row that only reads, or holds its own buttons), `RowVerb` (`live` for the running sweep), `RowObject`, `RowEnd` (the trailing column) and `RowBody`.
 
-Implemented by the row parts in `src/components/transcript/row.tsx`.
+## Card header
+
+The transcript's cards (the spec, the turn's changes) sit on a flat [Card](Card.md) and open with one header row.
+
+- `space-3` × `space-2` padding, `space-2` gap. A leading `icon-sm` chevron in `text-muted` turns a quarter when open; the title is `body-strong`, `text-primary` for content such as a spec's name and `text-secondary` (`quiet`) for a fixed name such as "Changes"; meta (counts, totals) is `caption` in tabular `text-muted` on the trailing edge, `space-2.5` apart.
+- The toggle takes the `elevated` hover fill at 40%. An action beside it, such as "Read spec", sits outside the toggle with its own hover, so the lit shape is always what the click opens.
+- The body pads itself.
+
+Implemented by the row parts in `src/components/transcript/row.tsx` and `CardHeader` in `src/components/transcript/CardHeader.tsx`.

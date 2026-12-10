@@ -9,9 +9,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronRight } from '@droidex/icons';
 import { Button } from './ui/Button';
+import { Card } from './ui/Card';
 import type { ChildSessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { SpecRenderer } from './SpecRenderer';
 import type { FileChange } from '../lib/diff';
@@ -55,7 +54,8 @@ import {
   trailingSubagentPoll,
 } from './chatFeedTurns';
 import { isSpecEcho } from './chat';
-import { ForkedFromDivider, WorkingIndicator } from './transcript/primitives';
+import { Expand, ForkedFromDivider, WorkingIndicator } from './transcript/primitives';
+import { CardHeader } from './transcript/CardHeader';
 import type { AgentMonitorData } from './agents/AgentMonitorCard';
 
 /* ── Collapsed spec card shown inline in chat (chevron to expand) ── */
@@ -74,46 +74,28 @@ const InlineSpecCard = memo(function InlineSpecCard({
   const sections = useMemo(() => (content.match(/^#{1,3}\s+/gm) ?? []).length, [content]);
 
   return (
-    <div className="rounded-lg bg-surface overflow-hidden">
-      <div className="flex items-center gap-2 px-3 py-2.5">
-        <button
-          onClick={() => {
-            setExpanded((e) => !e);
-          }}
-          aria-expanded={expanded}
-          className="flex items-center gap-2 flex-1 min-w-0 text-left group"
-        >
-          <ChevronRight
-            className={`w-4 h-4 shrink-0 text-muted transition-transform duration-200 ${expanded ? 'rotate-90' : ''}`}
-          />
-          <span className="truncate text-body-strong text-primary">{title}</span>
-          {sections > 0 && (
-            <span className="shrink-0 text-caption tabular-nums text-muted">
-              {sections} sections
-            </span>
-          )}
-        </button>
-        {onOpenWiki && (
-          <Button size="sm" onClick={onOpenWiki}>
-            Read spec
-          </Button>
-        )}
-      </div>
-      <AnimatePresence initial={false}>
-        {expanded && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.12, ease: 'linear' }}
-          >
-            <div className="px-4 pb-4 pt-2">
-              <SpecRenderer content={content} />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+    <Card elevation="flat">
+      <CardHeader
+        open={expanded}
+        onToggle={() => {
+          setExpanded((e) => !e);
+        }}
+        title={title}
+        meta={sections > 0 ? `${String(sections)} sections` : undefined}
+        action={
+          onOpenWiki && (
+            <Button size="sm" onClick={onOpenWiki}>
+              Read spec
+            </Button>
+          )
+        }
+      />
+      <Expand open={expanded}>
+        <div className="px-4 pb-4 pt-2">
+          <SpecRenderer content={content} />
+        </div>
+      </Expand>
+    </Card>
   );
 });
 

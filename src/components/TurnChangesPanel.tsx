@@ -1,9 +1,10 @@
-import { ChevronRight } from '@droidex/icons';
 import { useState } from 'react';
 
 import type { FileChange } from '../lib/diff';
 import { displayPath } from '../lib/pathDisplay';
+import { CardHeader } from './transcript/CardHeader';
 import { Expand } from './transcript/primitives';
+import { Card } from './ui/Card';
 
 export interface TurnChangesItem {
   type: 'turnChanges';
@@ -39,27 +40,23 @@ export default function TurnChangesPanel({
   const added = files.reduce((sum, file) => sum + file.added, 0);
   const removed = files.reduce((sum, file) => sum + file.removed, 0);
   return (
-    <div className="overflow-hidden rounded-xl bg-surface">
-      <button
-        onClick={() => {
+    <Card elevation="flat">
+      <CardHeader
+        open={open}
+        onToggle={() => {
           setOpen((current) => !current);
         }}
-        className="group flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-elevated/40"
-        aria-expanded={open}
-      >
-        <ChevronRight
-          className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-200 ${
-            open ? 'rotate-90' : ''
-          }`}
-        />
-        <span className="text-body-strong text-secondary">Changes</span>
-        <span className="ml-auto flex shrink-0 items-center gap-2.5">
-          <span className="text-caption tabular-nums text-muted">
-            {files.length} {files.length === 1 ? 'file' : 'files'}
-          </span>
-          <ChangeCount added={added} removed={removed} />
-        </span>
-      </button>
+        title="Changes"
+        quiet
+        meta={
+          <>
+            <span>
+              {files.length} {files.length === 1 ? 'file' : 'files'}
+            </span>
+            <ChangeCount added={added} removed={removed} />
+          </>
+        }
+      />
       <Expand open={open}>
         <div className="pt-1">
           {files.map((file) => {
@@ -79,6 +76,6 @@ export default function TurnChangesPanel({
           })}
         </div>
       </Expand>
-    </div>
+    </Card>
   );
 }
