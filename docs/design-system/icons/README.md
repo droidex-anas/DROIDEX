@@ -65,7 +65,7 @@ Folders are `Folder` and `FolderOpen`, with filled twins. Both carry the soft to
 
 1. Check the gallery for an icon that already carries the meaning.
 2. Draw the new glyph in the matching file under `packages/icons/src/`, reusing the shared shapes there (`SHEET`, `FOLDER`, `CHAT`, `RING`).
-3. Add its meaning to `tools/meanings.mjs`.
+3. Add its meaning to `packages/icons/tools/meanings.mjs`.
 4. Run `npm --prefix packages/icons run test`. It rebuilds the SVG files and the gallery.
 5. Look at it at 14px in both themes before using it.
 
