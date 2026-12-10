@@ -7,6 +7,7 @@ import { isEmbedded } from '../lib/embed';
 import { formatChord } from '../lib/shortcuts';
 import type { UtilityTool } from '../lib/utilityPanel';
 import PaletteShell from './PaletteShell';
+import { Kbd } from './ui/Kbd';
 import { usePaletteNavigation } from './usePaletteNavigation';
 
 interface Command {
@@ -132,9 +133,7 @@ export default function CommandPalette({ onOpenTool }: CommandPaletteProps) {
               <Icon className="size-icon-md" />
             </span>
             <span className="flex-1 text-body text-primary">{cmd.label}</span>
-            {cmd.shortcut && (
-              <span className="text-caption tabular-nums text-muted">{cmd.shortcut}</span>
-            )}
+            {cmd.shortcut && <Kbd>{cmd.shortcut}</Kbd>}
             {i === selected && <ArrowRight className="size-icon-sm text-accent" />}
           </button>
         );

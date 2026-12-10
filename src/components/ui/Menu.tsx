@@ -12,6 +12,7 @@ import {
 import { useMergeRefs } from '@floating-ui/react';
 import type { IconComponent } from '@droidex/icons';
 import { cn } from './cn';
+import { Kbd } from './Kbd';
 import { isTypeaheadKey, navigationIndex, typeaheadIndex } from './menuKeys';
 import { Popover, type PopoverProps } from './Popover';
 
@@ -208,17 +209,9 @@ function MenuItem({
   );
 }
 
-// A trailing keyboard shortcut inside an item, in Mac glyphs (⌘ ⇧ ⌥ ⌃ ↩).
-function MenuShortcut({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
-  return (
-    <span
-      {...rest}
-      className={cn(
-        'ml-auto shrink-0 rounded-sm bg-bg/70 px-1.5 text-caption tabular-nums text-secondary',
-        className,
-      )}
-    />
-  );
+// A trailing keyboard shortcut inside an item.
+function MenuShortcut({ className, ...rest }: HTMLAttributes<HTMLElement>) {
+  return <Kbd {...rest} className={cn('ml-auto', className)} />;
 }
 
 function MenuLabel({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
