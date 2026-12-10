@@ -269,8 +269,7 @@ export function useZoomPan({
     contentCursor: cursor,
     contentStyle: {
       transform: `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.scale)})`,
-      transition:
-        view.eased && !reduceMotion ? 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
+      transition: view.eased && !reduceMotion ? 'transform 180ms var(--ease-smooth-out)' : 'none',
     },
   };
 }

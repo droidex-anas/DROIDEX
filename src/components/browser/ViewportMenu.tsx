@@ -4,6 +4,7 @@ import { Check } from '@droidex/icons';
 import type { BrowserViewport, BrowserViewportMode } from '@droidex/protocol';
 import { VIEWPORT_LABELS, viewportForMode } from './browserViewport';
 import { OVER_PAGE_CHIP } from './overPageChip';
+import { TRANSITION } from '../../lib/motion';
 
 const MODES = Object.keys(VIEWPORT_LABELS) as BrowserViewportMode[];
 
@@ -91,8 +92,8 @@ export function ViewportMenu({
             }}
             initial={{ opacity: 0, x: menuX, y: 8, scale: 0.98 }}
             animate={{ opacity: 1, x: menuX, y: 0, scale: 1 }}
-            exit={{ opacity: 0, x: menuX, y: 8, scale: 0.98 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, x: menuX, transition: TRANSITION.close }}
+            transition={TRANSITION.open}
             className={`absolute bottom-full z-popover mb-2 w-56 overflow-hidden rounded-lg bg-raised p-1.5 shadow-lg ${
               menuAlign === 'end' ? 'right-0' : 'left-1/2'
             }`}

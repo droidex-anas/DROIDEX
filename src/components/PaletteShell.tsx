@@ -5,6 +5,7 @@ import { Search, X } from '@droidex/icons';
 import { Input } from './ui/Field';
 import { pushEscapeLayer } from './ui/escapeStack';
 import { wrapTabFocus } from '../lib/focusTrap';
+import { TRANSITION } from '../lib/motion';
 
 // Shared chrome for the command-palette overlays (⌘K command palette,
 // sidebar session search): backdrop, animated dialog, search input row, and
@@ -74,8 +75,8 @@ export default function PaletteShell({
         aria-label={inputAriaLabel}
         initial={{ scale: 0.96, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.96, opacity: 0 }}
-        transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+        exit={{ opacity: 0, transition: TRANSITION.close }}
+        transition={TRANSITION.open}
         // Capped at the room the backdrop's padding leaves, so the dialog
         // scrolls inside instead of running off the window.
         className="flex max-h-full w-full max-w-palette flex-col overflow-hidden rounded-2xl bg-raised shadow-lg"

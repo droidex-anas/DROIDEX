@@ -14,8 +14,8 @@ import {
 import { createIncrementalTranscriptFilter } from '../../lib/incrementalTranscriptFilter';
 import { visibleSessionTarget } from '../../lib/childSessions';
 import type { TranscriptEvent } from '@droidex/protocol';
+import { TRANSITION } from '../../lib/motion';
 
-const EASE = [0.16, 1, 0.3, 1] as const;
 const EMPTY_TRANSCRIPT: TranscriptEvent[] = [];
 
 function sameTodoItems(left: readonly TodoItem[], right: readonly TodoItem[]): boolean {
@@ -186,7 +186,7 @@ export function PlanStepsPanel({
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 10 }}
-          transition={{ duration: 0.22, ease: EASE }}
+          transition={TRANSITION.move}
           className="relative z-0 mx-10 -mb-3 min-w-0 overflow-hidden rounded-t-xl bg-surface pb-4 shadow-sm"
         >
           <button
@@ -213,7 +213,7 @@ export function PlanStepsPanel({
             id={listId}
             initial={false}
             animate={{ height: expanded ? 'auto' : 0 }}
-            transition={{ duration: 0.24, ease: EASE }}
+            transition={TRANSITION.move}
             className="expanded-steps scrollbar-gutter-auto min-h-0 overflow-y-auto"
             style={{ maxHeight: 'min(40vh, 350px)' }}
           >

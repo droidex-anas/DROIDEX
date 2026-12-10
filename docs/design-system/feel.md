@@ -31,18 +31,20 @@ Small cues tell people what's happening. Use words, weight and icons, not colour
 
 Motion explains change. It shows where something came from, where it went, and that your input landed. It is never decoration.
 
-| What | Duration | Easing |
-| --- | --- | --- |
-| Hover and colour changes | 120–150ms | `ease-out` |
-| Press, hover lift, toggles (anything that can reverse mid-way) | spring | stiffness 520, damping 38 |
-| Icon and text swaps | 150–200ms | `ease-in-out`, cross-fade with a 2px blur |
-| Popovers and menus opening | 120–150ms | `cubic-bezier(0.22, 1, 0.36, 1)` (smooth out) |
-| Popovers and menus closing | 80–100ms | `ease-in`, fade only |
-| Panels, sheets, the sidebar | 220–280ms | smooth out, or a spring (stiffness 400, damping 40) |
-| Dialogs | 180ms in, 120ms out | smooth out / `ease-in` |
-| List items arriving | 200ms each, staggered 30ms | smooth out, rising 8px |
-| Layout changes (resizing, reflowing, reordering) | spring, or 400–600ms `ease-out` for big moves | Motion `layout` / `layoutId` |
-| Expand and collapse | 200–250ms | smooth out, via `grid-template-rows` |
+| What | Duration | Easing | Token |
+| --- | --- | --- | --- |
+| Hover and colour changes | 150ms | `ease-out` | `quick` |
+| Press, hover lift, toggles (anything that can reverse mid-way) | spring | stiffness 520, damping 38 | `SPRING.press` |
+| Icon and text swaps | 150–200ms | `ease-in-out`, cross-fade with a 2px blur | `quick`; `--icon-swap-*` in CSS |
+| Popovers and menus opening | 140ms | `cubic-bezier(0.22, 1, 0.36, 1)` (smooth out) | `open` |
+| Popovers and menus closing | 90ms | `ease-in`, fade only | `close` |
+| Panels, sheets, the sidebar | 250ms | smooth out, or a spring (stiffness 400, damping 40) | `move`, `SPRING.panel` |
+| Dialogs | 180ms in, 120ms out | smooth out / `ease-in` | built into `Dialog` |
+| List items arriving | 200ms each, staggered 30ms | smooth out, rising 8px | `EASE_SMOOTH_OUT` |
+| Layout changes (resizing, reflowing, reordering) | spring, or 400–600ms `ease-out` for big moves | Motion `layout` / `layoutId` | `SPRING.panel` |
+| Expand and collapse | 250ms | smooth out, via `grid-template-rows` | `move` |
+
+The tokens are the scale in code: see [Motion tokens](engineering.md#motion-tokens) for where they live.
 
 **Rules:**
 

@@ -31,6 +31,7 @@ import {
   type TabPage,
 } from './tabStrip';
 import { focusedTile, gridTiles } from './tileGrid';
+import { TRANSITION } from '../../lib/motion';
 
 interface TabItem {
   id: string;
@@ -288,7 +289,7 @@ const TabList = memo(function TabList() {
               value={item.id}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+              transition={TRANSITION.quick}
               className={`group relative flex h-control-sm w-52 min-w-32 items-center rounded-md transition-colors ${
                 active
                   ? 'bg-active text-primary'

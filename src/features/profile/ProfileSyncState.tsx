@@ -3,6 +3,7 @@ import { AlertTriangle, Check, RefreshCw } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import type { UsageSyncState } from '../../../packages/remote/src/usage';
 import type { ProfileUsageSnapshot } from './profileShare';
+import { TRANSITION } from '../../lib/motion';
 
 const SOURCES: { key: keyof ProfileUsageSnapshot['sync']['sources']; label: string }[] = [
   { key: 'jsonl', label: 'Claude Code and Codex' },
@@ -47,7 +48,7 @@ export function ProfileSyncState({
       className="rounded-xl bg-surface p-5"
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+      transition={TRANSITION.move}
     >
       <div className="flex items-start justify-between gap-4">
         <div>

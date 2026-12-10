@@ -36,6 +36,7 @@ import { openReviewAt, planReviewFocus } from '../../lib/reviewFocus';
 import { createReviewPreviewRequest } from '../../lib/reviewPreview';
 import type { DiffFile } from '../../types/vcs';
 import { FileTypeIcon } from '../FileTypeIcon';
+import { TRANSITION } from '../../lib/motion';
 
 function ScopeSelector() {
   const dispatch = useStoreDispatch();
@@ -697,7 +698,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
               initial={{ opacity: 0, x: -12 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              transition={TRANSITION.move}
             >
               <div className="flex items-center justify-between px-3 py-1.5 text-caption tabular-nums text-muted">
                 <span>

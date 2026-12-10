@@ -283,6 +283,9 @@ export default function Sidebar({
     closeRowMenu,
     handleCopyMarkdown,
   } = rowActions;
+  // The chat menu keeps its last target while it fades out after closing.
+  const [menuTarget, setMenuTarget] = useState(rowMenu);
+  if (rowMenu && rowMenu !== menuTarget) setMenuTarget(rowMenu);
   const forkChat = useForkChat();
 
   // Read through a ref so the callback identity never changes and the row
@@ -474,10 +477,14 @@ export default function Sidebar({
         onRetireRemoteLaunch={remoteLaunch.retire}
       />
 
-      {rowMenu && (
+      {menuTarget && (
         <SessionContextMenu
-          anchorRef={rowMenu.anchorRef}
-          anchorPoint={rowMenu.anchorPoint}
+          // A fresh menu per row: one reopened on another row mid-fade would keep
+          // the first row's placement and skip its entrance.
+          key={menuTarget.appSessionId}
+          open={rowMenu !== null}
+          anchorRef={menuTarget.anchorRef}
+          anchorPoint={menuTarget.anchorPoint}
           settled={rowMenuSession ? statusFor(rowMenuSession) === 'settled' : false}
           onToggleSettled={
             rowMenuSession && canSettleSession(statusFor(rowMenuSession))
@@ -486,7 +493,7 @@ export default function Sidebar({
                 }
               : undefined
           }
-          pinned={isChatPinned(chatMetadata[rowMenu.appSessionId])}
+          pinned={isChatPinned(chatMetadata[menuTarget.appSessionId])}
           cwd={rowMenuSession?.cwd}
           {...(rowMenuSession
             ? {
@@ -496,10 +503,10 @@ export default function Sidebar({
             : {})}
           providerSessionId={rowMenuSession?.providerSessionId}
           onOpenInTab={() => {
-            handleOpenInTab(rowMenu.appSessionId);
+            handleOpenInTab(menuTarget.appSessionId);
           }}
           onRename={() => {
-            rowActions.startRenaming(rowMenu.appSessionId);
+            rowActions.startRenaming(menuTarget.appSessionId);
           }}
           {...(rowMenuSession && !rowMenuSession.missionId && !rowMenuSession.streaming
             ? {
@@ -513,15 +520,15 @@ export default function Sidebar({
             : {})}
           onTogglePin={() => {
             dispatch({
-              type: isChatPinned(chatMetadata[rowMenu.appSessionId]) ? 'UNPIN_CHAT' : 'PIN_CHAT',
-              appSessionId: rowMenu.appSessionId,
+              type: isChatPinned(chatMetadata[menuTarget.appSessionId]) ? 'UNPIN_CHAT' : 'PIN_CHAT',
+              appSessionId: menuTarget.appSessionId,
             });
           }}
           onArchive={() => {
-            dispatch({ type: 'ARCHIVE_CHAT', appSessionId: rowMenu.appSessionId });
+            dispatch({ type: 'ARCHIVE_CHAT', appSessionId: menuTarget.appSessionId });
           }}
           onCopyMarkdown={() => {
-            handleCopyMarkdown(rowMenu.appSessionId);
+            handleCopyMarkdown(menuTarget.appSessionId);
           }}
           onClose={closeRowMenu}
         />

@@ -19,6 +19,7 @@ import { Tooltip } from '../ui/Tooltip';
 import { WorkspaceHeaderButton } from '../WorkspaceHeaderButton';
 import { FilePreviewPane } from './FilePreviewPane';
 import { navigateTree } from './treeNavigation';
+import { TRANSITION } from '../../lib/motion';
 
 const FILE_TREE_ID = 'files-workspace-tree';
 
@@ -252,7 +253,7 @@ export function FilesWorkspace({
             ? { width: 0, minWidth: 0, opacity: 0 }
             : { width: '34%', minWidth: 150, opacity: 1 }
         }
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        transition={TRANSITION.move}
         inert={treeCollapsed}
         aria-hidden={treeCollapsed}
         className="flex h-full shrink-0 flex-col overflow-hidden bg-surface"

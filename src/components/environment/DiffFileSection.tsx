@@ -22,6 +22,7 @@ import { displayPath, relativeWorkspaceFilePath } from '../../lib/pathDisplay';
 import { toast } from '../../lib/toast';
 import { openWorkspaceFile, revealWorkspaceFile } from '../../lib/workspaceFileActions';
 import { Row } from '../ui/Row';
+import { TRANSITION } from '../../lib/motion';
 
 function fileActionError(error: unknown) {
   toast.error(error instanceof Error ? error.message : 'Could not open this file.');
@@ -282,7 +283,7 @@ export const DiffFileSection = memo(function DiffFileSection({
             initial={{ opacity: 0, y: -3 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ height: 0, opacity: 0, overflow: 'hidden' }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            transition={TRANSITION.move}
           >
             <DiffFileContent
               entry={entry}

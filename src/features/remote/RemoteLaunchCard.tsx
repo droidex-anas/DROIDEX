@@ -16,8 +16,8 @@ import {
   LAUNCH_MIRROR_RULES,
   LAUNCH_WIDTH,
 } from './remoteLaunchArtPaths';
+import { TRANSITION } from '../../lib/motion';
 
-const EASE = [0.16, 1, 0.3, 1] as const;
 const LOOP_SECONDS = 6;
 
 // One loop, as shares of LOOP_SECONDS: a packet leaves the laptop, the lock
@@ -144,7 +144,7 @@ export function RemoteLaunchCard({
       initial={{ opacity: 0, y: 10, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 6, scale: 0.98, height: 0, marginBottom: 0 }}
-      transition={{ duration: 0.22, ease: EASE }}
+      transition={TRANSITION.move}
       className="mb-2 overflow-hidden"
     >
       <section

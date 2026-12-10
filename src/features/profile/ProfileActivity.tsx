@@ -9,6 +9,7 @@ import {
 } from './activityCalendar';
 import type { ProfileUsageSnapshot } from './profileShare';
 import { tokenGap } from './usageGap';
+import { SPRING } from '../../lib/motion';
 
 type Period = 'Daily' | 'Weekly' | 'Cumulative';
 const PERIODS: Period[] = ['Daily', 'Weekly', 'Cumulative'];
@@ -121,7 +122,7 @@ export function ProfileActivity({
                     <motion.span
                       layoutId="profile-activity-period"
                       className="absolute inset-0 rounded-sm bg-active"
-                      transition={{ type: 'spring', stiffness: 520, damping: 38 }}
+                      transition={SPRING.press}
                     />
                   )}
                   <span className="relative z-10">{option}</span>
@@ -198,7 +199,7 @@ export function ProfileActivity({
                         ? {}
                         : {
                             // `backwards`: a held end frame would pin `transform` over the selected scale.
-                            animation: 'profile-cell-in 0.35s cubic-bezier(0.16,1,0.3,1) backwards',
+                            animation: 'profile-cell-in 0.35s var(--ease-smooth-out) backwards',
                             animationDelay: `${String(Math.min(Math.floor(index / 7) * 8, 420))}ms`,
                           }),
                     }}

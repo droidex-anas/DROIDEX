@@ -4,6 +4,7 @@ import type { UsageBreakdown } from '../../../packages/remote/src/usage';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
+import { EASE_SMOOTH_OUT } from '../../lib/motion';
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 // narrowSymbol keeps "$" in locales such as en-IN that would otherwise write "US$".
@@ -27,7 +28,6 @@ function price(micros: number): string {
   const dollars = micros / 1_000_000;
   return dollars < 1_000 ? usd.format(dollars) : compactUsd.format(dollars);
 }
-const EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 function tokenCount(row: UsageBreakdown): string | null {
   if (row.events === 0 || (row.tokens === 0 && !row.tokensComplete)) return null;
@@ -91,7 +91,11 @@ function BreakdownRow({
           }}
           initial={{ width: 0 }}
           animate={{ width: `${String((row.sessions / top) * 100)}%` }}
-          transition={{ duration: 0.7, ease: EASE, delay: 0.2 + Math.min(index, 8) * 0.06 }}
+          transition={{
+            duration: 0.7,
+            ease: EASE_SMOOTH_OUT,
+            delay: 0.2 + Math.min(index, 8) * 0.06,
+          }}
         />
       </div>
     </li>

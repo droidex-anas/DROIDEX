@@ -6,6 +6,7 @@ import { imageSrc } from '../../lib/localImage';
 import { BrowserPreview } from '../browser/BrowserPreview';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
+import { TRANSITION } from '../../lib/motion';
 
 const EDGE_PX = 16;
 const WIDTH_PX = 320;
@@ -115,7 +116,7 @@ export function ComputerUsePreviewWindow({
       initial={{ opacity: 0, scale: reducedMotion ? 1 : 0.94, y: reducedMotion ? 0 : -8, width }}
       animate={{ opacity: 1, scale: 1, y: 0, width }}
       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -6 }}
-      transition={{ duration: reducedMotion ? 0 : 0.2, ease: [0.16, 1, 0.3, 1] }}
+      transition={reducedMotion ? { duration: 0 } : TRANSITION.move}
     >
       <div className="flex h-9 items-center gap-1 px-1">
         <button
