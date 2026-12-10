@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, FileDiff, FolderOpen } from '@droidex/icons';
+import { ChevronDown, FileDiff, FolderOpen } from '@droidex/icons';
 import { listEditors, notify, openProject } from '../lib/desktop';
 import { toast } from '../lib/toast';
 import { EditorIcon } from './EditorIcon';
@@ -165,25 +165,18 @@ export default function EditorOpenMenu({
         <Menu.Divider />
         <Menu.Label>Default editor</Menu.Label>
 
-        {options.map((option) => {
-          const on = selected === option.id;
-          return (
-            <Menu.Item
-              key={option.id}
-              role="menuitemradio"
-              aria-checked={on}
-              onSelect={() => {
-                chooseDefault(option.id);
-              }}
-            >
-              <EditorIcon editor={option.id} size={16} />
-              <span className="flex-1 truncate">{option.label}</span>
-              {on && (
-                <Check className="ml-auto size-icon-sm shrink-0 text-accent" aria-hidden="true" />
-              )}
-            </Menu.Item>
-          );
-        })}
+        {options.map((option) => (
+          <Menu.Item
+            key={option.id}
+            checked={selected === option.id}
+            onSelect={() => {
+              chooseDefault(option.id);
+            }}
+          >
+            <EditorIcon editor={option.id} size={16} />
+            <span className="flex-1 truncate">{option.label}</span>
+          </Menu.Item>
+        ))}
 
         {!hasCwd && (
           <div className="px-2 py-1.5 text-caption text-pretty text-muted">

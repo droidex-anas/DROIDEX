@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, ChevronDown } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../features/providers/providerIdentity';
 import { EDITOR_OPTIONS, editorLabel, type EditorId } from '../../lib/editorOpen';
 import type { ProviderKind } from '@droidex/protocol';
@@ -63,15 +63,13 @@ function EditorPicker({
         anchorRef={buttonRef}
         label={OPEN_FILES_IN}
         placement="bottom-end"
-        width={200}
       >
         {EDITOR_OPTIONS.map((option) => {
           const available = installed.length === 0 || installed.includes(option.id);
           return (
             <Menu.Item
               key={option.id}
-              role="menuitemradio"
-              aria-checked={option.id === value}
+              checked={option.id === value}
               disabled={!available}
               title={available ? undefined : 'Not installed on this Mac'}
               onSelect={() => {
@@ -80,9 +78,6 @@ function EditorPicker({
             >
               <EditorIcon editor={option.id} size={16} />
               <span className="flex-1">{option.label}</span>
-              {option.id === value && (
-                <Check className="size-icon-sm text-accent" aria-hidden="true" />
-              )}
             </Menu.Item>
           );
         })}

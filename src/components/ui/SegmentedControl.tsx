@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Side } from '@floating-ui/react';
-import { Check, Ellipsis, type IconComponent } from '@droidex/icons';
+import { Ellipsis, type IconComponent } from '@droidex/icons';
 import { EASE_SMOOTH_OUT, TRANSITION, prefersReducedMotion } from '../../lib/motion';
 import { cn } from './cn';
 import { Menu } from './Menu';
@@ -274,16 +274,12 @@ function MoreSegment({
         {more.options.map((option) => (
           <Menu.Item
             key={option.value}
-            role="menuitemradio"
-            aria-checked={option === chosen}
+            checked={option === chosen}
             onSelect={() => {
               if (option !== chosen) onPick(option.value);
             }}
           >
             <span className="flex-1 truncate">{option.text ?? option.label}</span>
-            {option === chosen && (
-              <Check aria-hidden className="ml-auto size-icon-sm shrink-0 text-accent" />
-            )}
           </Menu.Item>
         ))}
       </Menu>

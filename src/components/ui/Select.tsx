@@ -2,7 +2,7 @@
 // opens a menu of the choices, the current one checked. Picking blinks and
 // closes as every menu does.
 import { useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
 import type { Placement } from '@floating-ui/react';
 import { cn } from './cn';
 import { Menu } from './Menu';
@@ -98,8 +98,7 @@ export function Select<T extends string>({
           return (
             <Menu.Item
               key={option.value}
-              role="menuitemradio"
-              aria-checked={checked}
+              checked={checked}
               onSelect={() => {
                 if (!checked) onChange(option.value);
               }}
@@ -107,9 +106,6 @@ export function Select<T extends string>({
             >
               {option.icon}
               <span className="min-w-0 flex-1 truncate">{option.label}</span>
-              {checked && (
-                <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-              )}
             </Menu.Item>
           );
         })}
