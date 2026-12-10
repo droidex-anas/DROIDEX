@@ -1,0 +1,15 @@
+# PanelHeader
+
+The title row a tool pane or side panel opens with: Review, Files, Terminal, and the context panel.
+
+- **One height**: 36px, the height of the utility pane's tab strip above it, so every pane's first row ends on the same line. It is window chrome, so it does not scale with the UI size setting.
+- **Inset**: `space-3` on the leading side, the pane's content edge. `space-1.5` on the trailing side, so a 28px ghost icon button ends its glyph on the same 12px edge.
+- **Leading** (optional): a 14–16px mark, or a control that names the pane instead of a title, such as the review scope or the open file's chip. A filled control aligns its box to the content edge.
+- **Title** (optional): `body-strong` in `text`, one line that truncates. A secondary part of the name, such as the terminal's folder, is `text-secondary`.
+- **Actions** (optional): ghost icon buttons and short captions on the trailing edge, `space-1.5` apart. Actions that only matter on hover may fade in, but they keep their space.
+- **No lines**: no divider under the header. A header can take the `surface` tone where it sits over `bg` content, as Review's does.
+- Panes named in words keep their name without a mark: Agents and Subagents are named by their tab and draw no header row.
+- Not a panel header: the browser's toolbar, which holds an address field and navigation, and a page's title ([Page](Page.md)).
+- The consumer provides the mark, the title and the actions.
+
+Implemented by `PanelHeader` in `src/components/ui/PanelHeader.tsx`.

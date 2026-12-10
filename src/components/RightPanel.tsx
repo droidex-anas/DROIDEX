@@ -30,6 +30,7 @@ import {
   visibleSessionTarget,
 } from '../lib/childSessions';
 import { Card } from './ui/Card';
+import { PanelHeader } from './ui/PanelHeader';
 
 export default function RightPanel() {
   const dispatch = useStoreDispatch();
@@ -160,14 +161,13 @@ export default function RightPanel() {
           that used to arrive late and grow it — PR detection, notes pad,
           subagent list — now share fixed slots or start collapsed, so the one
           remaining height change is the environment rows landing after mount. */}
-      <Card floating className="pointer-events-auto flex max-h-full w-full flex-col">
-        {/* Header (no close button — the top toolbar button toggles this panel) */}
-        <div className="mb-1 flex h-11 shrink-0 items-center justify-between pl-4 pr-3">
-          <span className="text-body font-semibold text-primary">Context</span>
+      <Card floating className="pointer-events-auto flex max-h-full w-full flex-col px-1.5">
+        {/* No close button: the top toolbar button toggles this panel. */}
+        <PanelHeader title="Context">
           {working && <span className="shimmer-text text-caption font-medium">Working</span>}
-        </div>
+        </PanelHeader>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-1.5 pb-2">
+        <div className="flex-1 min-h-0 overflow-y-auto pb-2">
           {/* Environment — git-backed rows only exist for folder-backed chats */}
           {activeSession && hasFolder && (
             <div>

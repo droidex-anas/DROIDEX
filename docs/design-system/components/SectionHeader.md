@@ -8,7 +8,7 @@ The small heading that names a group: a settings section above its card ("Compos
 - **On a page** it heads a card. It has no inset, so the title starts where the card's box starts, and `space-2` separates it from the card. The previous card's margin gives the `space-8` above it.
 - **In a panel or list** it heads rows (`inset`). It takes the rows' `space-3` inset, so inside the panel's `space-2` gutter the title starts on the 20px content edge, where the rows' icons start; `space-4` above, `space-1` below.
 - **No lines**: no divider under the header or around its group. Space alone separates groups.
-- Not a section header: the page title ([Page](Page.md)), a pane's title row, a card's own title (`subheading`), and menu group labels, which belong to [Popover](Popover.md).
+- Not a section header: the page title ([Page](Page.md)), a pane's title row ([PanelHeader](PanelHeader.md)), a card's own title (`subheading`), and menu group labels, which belong to [Popover](Popover.md).
 - The consumer provides the title, description and action.
 
 Implemented by `SectionHeader` in `src/components/ui/SectionHeader.tsx`.
