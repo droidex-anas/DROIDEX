@@ -5,7 +5,7 @@ One choice from a list long enough to search, in a [Popover](Popover.md): branch
 - A search strip heads it: a 14px search icon in `text-muted` and a borderless field on a band of `bg` at 40% that reaches the popover's edges, the same band as the footer. The field's text lines up with the options' labels. Controls that change the whole list (a spinner while it refreshes, a light/dark toggle) sit at the strip's end.
 - Options are [Popover](Popover.md) menu items: the same row, icon, label, `Menu.Description`, `Menu.Meta`, and the check at the end of the chosen option. Groups open with `Menu.Label`, and a line that is not an option (loading, no match) is a `Menu.Note`.
 - Actions that are not options (create a branch, open settings) sit in the footer band as item rows.
-- The highlight moves with the arrows, Home and End, and with the pointer; it opens on the chosen option, and on the first match while searching. Enter chooses the highlighted option, a click chooses the one under the pointer. Focus stays in the search so typing always filters, and Home and End there move the caret. Without a search the list takes focus and the keys.
+- The highlight moves with the arrows, Home and End, and with the pointer; it opens on the chosen option, if there is one, and on the first match while searching. Enter chooses the highlighted option, a click chooses the one under the pointer. Focus stays in the search so typing always filters, and Home and End there move the caret. Without a search the list takes focus and the keys itself.
 - The search is a combobox naming the highlighted option, the list a listbox, so a screen reader follows the highlight.
 - Call sites pass options, labels, icons, handlers and the list's maximum height, never row sizing.
 
