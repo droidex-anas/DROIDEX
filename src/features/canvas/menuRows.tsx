@@ -3,6 +3,7 @@
 
 import { Check } from '@droidex/icons';
 import { cn } from '../../components/ui/cn';
+import { Kbd } from '../../components/ui/Kbd';
 
 /** Wide enough for a canvas or chat name; the width the pane's tool menu uses. */
 export const MENU_WIDTH_PX = 248;
@@ -103,7 +104,7 @@ export function MenuRow({
       >
         {label}
       </span>
-      {hint && <span className="shrink-0 text-caption tabular-nums text-muted">{hint}</span>}
+      {hint && <Kbd>{hint}</Kbd>}
       {checked && <Check aria-label="Current" className="h-3.5 w-3.5 shrink-0 text-accent" />}
     </button>
   );

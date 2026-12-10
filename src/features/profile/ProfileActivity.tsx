@@ -1,4 +1,4 @@
-import { motion, useReducedMotion } from 'framer-motion';
+import { useReducedMotion } from 'framer-motion';
 import { useMemo, useState } from 'react';
 import {
   activityCalendar,
@@ -9,11 +9,14 @@ import {
 } from './activityCalendar';
 import type { ProfileUsageSnapshot } from './profileShare';
 import { tokenGap } from './usageGap';
-import { SPRING } from '../../lib/motion';
 import { Card } from '../../components/ui/Card';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
 
 type Period = 'Daily' | 'Weekly' | 'Cumulative';
-const PERIODS: Period[] = ['Daily', 'Weekly', 'Cumulative'];
+const PERIOD_SEGMENTS = (['Daily', 'Weekly', 'Cumulative'] as const).map((value) => ({
+  value,
+  label: value,
+}));
 const PERIOD_SUFFIX: Record<Period, string> = {
   Daily: '',
   Weekly: ' that week',
@@ -102,35 +105,13 @@ export function ProfileActivity({
           <p className="mt-0.5 text-caption tabular-nums text-muted">{summary}</p>
         </div>
         {tokensReported && (
-          <div
-            className="flex gap-0.5 rounded-md bg-elevated/70 p-0.5"
-            aria-label="Activity period"
-          >
-            {PERIODS.map((option) => {
-              const active = period === option;
-              return (
-                <button
-                  key={option}
-                  aria-pressed={active}
-                  onClick={() => {
-                    setPeriod(option);
-                  }}
-                  className={`relative h-7 rounded-sm px-3 text-label transition-colors duration-150 ${
-                    active ? 'text-primary' : 'text-muted hover:text-secondary'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="profile-activity-period"
-                      className="absolute inset-0 rounded-sm bg-active"
-                      transition={SPRING.press}
-                    />
-                  )}
-                  <span className="relative z-10">{option}</span>
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedControl
+            size="md"
+            label="Activity period"
+            options={PERIOD_SEGMENTS}
+            value={period}
+            onChange={setPeriod}
+          />
         )}
       </div>
 

@@ -20,41 +20,23 @@ import {
   type ThemeMode,
 } from '../lib/theme';
 import { NewChatLookSettings } from '../features/new-chat/NewChatLookSettings';
-import { Dropdown, PreviewCard } from './settingsKit';
+import { PreviewCard } from './settingsKit';
 import { PageHeader } from './ui/Page';
+import { SegmentedControl } from './ui/SegmentedControl';
+import { Select } from './ui/Select';
 import { ThemePresetCard } from './ThemePresetCard';
 import { SchemePreview } from './ThemePreview';
 import { Switch } from './Switch';
 import { Card } from './ui/Card';
 import { SectionHeader } from './ui/SectionHeader';
 
-/* ── shared controls ── */
-function ModeButton({
-  active,
-  onClick,
-  icon: Icon,
-  label,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ElementType;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`flex h-control-sm select-none items-center gap-1.5 rounded-md px-2.5 text-label transition-colors duration-150 ease-out ${
-        active ? 'bg-active text-primary' : 'text-muted hover:bg-elevated hover:text-primary'
-      }`}
-    >
-      <Icon aria-hidden="true" className="size-icon-sm" />
-      {label}
-    </button>
-  );
-}
+const APP_ICON_MODES = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'system', label: 'System' },
+] as const;
 
+/* ── shared controls ── */
 function Slider({
   label,
   sub,
@@ -168,32 +150,15 @@ export function AppearanceSection() {
               Match the system, or pick the light or dark DROIDEX icon
             </div>
           </div>
-          <div className="flex gap-1" role="group" aria-label="App icon">
-            <ModeButton
-              active={theme.appIconMode === 'light'}
-              onClick={() => {
-                updateTheme({ appIconMode: 'light' });
-              }}
-              icon={Sun}
-              label="Light"
-            />
-            <ModeButton
-              active={theme.appIconMode === 'dark'}
-              onClick={() => {
-                updateTheme({ appIconMode: 'dark' });
-              }}
-              icon={Moon}
-              label="Dark"
-            />
-            <ModeButton
-              active={theme.appIconMode === 'system'}
-              onClick={() => {
-                updateTheme({ appIconMode: 'system' });
-              }}
-              icon={Monitor}
-              label="System"
-            />
-          </div>
+          <SegmentedControl
+            size="md"
+            label="App icon"
+            options={APP_ICON_MODES}
+            value={theme.appIconMode}
+            onChange={(appIconMode) => {
+              updateTheme({ appIconMode });
+            }}
+          />
         </div>
       </Card>
 
@@ -209,10 +174,10 @@ export function AppearanceSection() {
               Typeface for the whole app (defaults to your OS font)
             </div>
           </div>
-          <Dropdown
-            ariaLabel="UI font"
+          <Select
+            label="UI font"
             value={theme.uiFont}
-            width="w-44"
+            className="w-44"
             options={UI_FONTS.map((f) => ({ value: f.id, label: f.label }))}
             onChange={(v) => {
               updateTheme({ uiFont: v });

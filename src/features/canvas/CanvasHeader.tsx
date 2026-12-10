@@ -4,7 +4,14 @@
 // leaves the composer exactly where it is.
 
 import { BrandMark } from '../../components/BrandMark';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { CanvasMenu } from './CanvasMenu';
+
+// Canvas is the only width this header shows, so picking Chat docks the board.
+const WIDTHS = [
+  { value: 'chat', label: 'Chat' },
+  { value: 'canvas', label: 'Canvas' },
+] as const;
 
 export function CanvasHeader({
   appSessionId,
@@ -20,39 +27,8 @@ export function CanvasHeader({
       <BrandMark size={13} className="shrink-0 text-primary" />
       <CanvasMenu appSessionId={appSessionId} canvasId={canvasId} />
       <div className="flex min-w-0 flex-1 items-center justify-end">
-        <div
-          role="radiogroup"
-          aria-label="Board width"
-          className="flex items-center gap-0.5 rounded-lg bg-elevated/60 p-0.5"
-        >
-          <WidthSegment label="Chat" selected={false} onSelect={onDock} />
-          <WidthSegment label="Canvas" selected />
-        </div>
+        <SegmentedControl label="Board width" options={WIDTHS} value="canvas" onChange={onDock} />
       </div>
     </div>
-  );
-}
-
-function WidthSegment({
-  label,
-  selected,
-  onSelect,
-}: {
-  label: string;
-  selected: boolean;
-  onSelect?: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      onClick={onSelect}
-      className={`cursor-pointer rounded-md px-2 py-0.5 text-caption font-medium transition-colors ${
-        selected ? 'bg-raised text-primary shadow-sm' : 'text-muted hover:text-primary'
-      }`}
-    >
-      {label}
-    </button>
   );
 }

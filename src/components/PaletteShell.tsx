@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { Search, X } from '@droidex/icons';
 import { Input } from './ui/Field';
+import { Kbd } from './ui/Kbd';
 import { pushEscapeLayer } from './ui/escapeStack';
 import { wrapTabFocus } from '../lib/focusTrap';
 import { TRANSITION } from '../lib/motion';
@@ -117,11 +118,11 @@ export default function PaletteShell({
         <div className="flex items-center justify-between gap-3 px-4 pt-2.5 pb-3">
           <div className="flex items-center gap-3 text-caption text-muted">
             <span className="flex items-center gap-1.5">
-              <kbd className="rounded-xs bg-active px-1 py-0.5 font-sans text-caption">↑↓</kbd>
+              <Kbd>↑↓</Kbd>
               Navigate
             </span>
             <span className="flex items-center gap-1.5">
-              <kbd className="rounded-xs bg-active px-1 py-0.5 font-sans text-caption">↵</kbd>
+              <Kbd>↵</Kbd>
               {enterHint}
             </span>
           </div>

@@ -41,7 +41,7 @@ import { ElementVectorPaint } from './ElementVectorPaint';
 import { NumberField } from './NumberField';
 import { firstFamily, sameFontStack } from './panelValues';
 import { isDrawn } from './previewDocument';
-import { MoreSegments, SegmentedControl, type Segment } from './SegmentedControl';
+import { SegmentedControl, type Segment } from '../../components/ui/SegmentedControl';
 import type { EditToken, ElementRef, FrameRect, SourceElement } from '@droidex/protocol';
 import { NoneMode, SizeMode } from './SizeModeMenu';
 import { bareTokenName } from './systemDocument/documentSections';
@@ -188,13 +188,16 @@ export const ElementPanel = memo(function ElementPanel({
     />
   );
   const segmented = (property: string, label: string, options: readonly Segment<string>[]) => (
-    <SegmentedControl
-      label={label}
-      options={options}
-      value={segmentValue(property, options)}
-      disabled={readOnly}
-      onPick={pick(property)}
-    />
+    <Labelled label={label}>
+      <SegmentedControl
+        fill
+        label={label}
+        options={options}
+        value={segmentValue(property, options)}
+        disabled={readOnly}
+        onChange={pick(property)}
+      />
+    </Labelled>
   );
   const colour = (property: string, label: string) => (
     <ColourField
@@ -331,24 +334,24 @@ export const ElementPanel = memo(function ElementPanel({
           />
         )}
         <Section title="Layout">
-          <SegmentedControl
-            label="Display"
-            options={LAYOUT}
-            value={layout ?? ''}
-            disabled={readOnly}
-            onPick={(next) => {
-              pick('display')(displayFor(display, next));
-            }}
-            more={
-              <MoreSegments
-                label="More displays"
-                options={MORE_DISPLAYS}
-                value={display}
-                disabled={readOnly}
-                onPick={pick('display')}
-              />
-            }
-          />
+          <Labelled label="Display">
+            <SegmentedControl
+              fill
+              label="Display"
+              options={LAYOUT}
+              value={layout ?? ''}
+              disabled={readOnly}
+              onChange={(next) => {
+                pick('display')(displayFor(display, next));
+              }}
+              more={{
+                label: 'More displays',
+                options: MORE_DISPLAYS,
+                value: display,
+                onChange: pick('display'),
+              }}
+            />
+          </Labelled>
           {layout === 'flex' && (
             <>
               {segmented('flexDirection', 'Direction', DIRECTION)}

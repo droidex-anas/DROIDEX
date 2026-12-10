@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Trash, Upload } from '@droidex/icons';
-import { Dropdown, PreviewCard, SettingRow } from '../../components/settingsKit';
+import { PreviewCard, SettingRow } from '../../components/settingsKit';
+import { Select } from '../../components/ui/Select';
 import { Switch } from '../../components/Switch';
 import { Button } from '../../components/ui/Button';
 import { DitherArt } from './DitherArt';
@@ -171,13 +172,13 @@ export function NewChatLookSettings() {
           label="Logo"
           description="Shown above the greeting. The harness logo follows the harness you pick."
         >
-          <Dropdown
-            ariaLabel="Logo"
+          <Select
+            label="Logo"
             value={look.logo}
+            className="w-44"
             options={LOGO_OPTIONS}
-            onChange={(value) => {
-              const choice = LOGO_OPTIONS.find((option) => option.value === value);
-              if (choice) choose({ logo: choice.value });
+            onChange={(logo) => {
+              choose({ logo });
             }}
           />
         </SettingRow>

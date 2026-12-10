@@ -1,8 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { MousePointer, PenLine } from '@droidex/icons';
 import { Button } from '../ui/Button';
-
-const KEY = 'rounded-xs bg-elevated px-1 font-sans text-caption font-medium text-primary';
+import { Kbd } from '../ui/Kbd';
 
 // Says design mode is on and how to use it, at the bottom of the page, with
 // the way out. It rises in as design mode starts.
@@ -41,7 +40,7 @@ export function DesignModePill({
                 {drawing ? 'Drawing.' : 'Design mode.'}
               </span>{' '}
               {drawing ? 'Draw over the page, ' : 'Click to select, '}
-              <kbd className={KEY}>D</kbd> {drawing ? 'to stop.' : 'to draw.'}
+              <Kbd>D</Kbd> {drawing ? 'to stop.' : 'to draw.'}
             </span>
             <Button variant="primary" size="sm" shape="round" onClick={onDone}>
               Done{' '}

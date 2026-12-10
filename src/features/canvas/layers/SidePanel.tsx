@@ -6,8 +6,8 @@
 import { useId, type KeyboardEvent, type ReactNode } from 'react';
 import { X } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
+import { Tabs } from '../../../components/ui/SegmentedControl';
 import { Tooltip } from '../../../components/ui/Tooltip';
-import { segmentClass } from '../segmentClass';
 import {
   COMPONENTS_KEY_LABEL,
   LAYERS_KEY_LABEL,
@@ -20,6 +20,11 @@ const TABS: Record<SidePanelTab, { label: string; keyLabel: string }> = {
   components: { label: 'Components', keyLabel: COMPONENTS_KEY_LABEL },
 };
 const TAB_ORDER: SidePanelTab[] = ['layers', 'components'];
+const TAB_SEGMENTS = TAB_ORDER.map((each) => ({
+  value: each,
+  label: `${TABS[each].label}  ${TABS[each].keyLabel}`,
+  text: TABS[each].label,
+}));
 
 export function SidePanel({
   tab,
@@ -55,14 +60,6 @@ export function SidePanel({
     // The keyboard stays in the panel when the tab it was in goes.
     document.getElementById(tabId(chosen))?.focus();
   };
-  // The tablist is one tab stop; the arrows switch tabs, as WAI-ARIA tabs do.
-  const onTabsKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    const next = tab === 'layers' ? 'components' : 'layers';
-    onTab(next);
-    document.getElementById(tabId(next))?.focus();
-  };
 
   return (
     <aside
@@ -71,36 +68,17 @@ export function SidePanel({
       onKeyDown={onKeyDown}
     >
       <div className="flex shrink-0 items-center justify-between gap-2 py-2 pl-2.5 pr-2">
-        <div
-          role="tablist"
-          aria-label="Side panel"
-          className="flex h-control-md min-w-0 flex-1 items-stretch gap-0.5 rounded-md bg-field p-0.5"
-          onKeyDown={onTabsKeyDown}
-        >
-          {TAB_ORDER.map((each) => (
-            <Tooltip
-              key={each}
-              label={`${TABS[each].label}  ${TABS[each].keyLabel}`}
-              placement="bottom"
-              className="flex min-w-0 flex-1"
-            >
-              <button
-                type="button"
-                id={tabId(each)}
-                role="tab"
-                aria-selected={tab === each}
-                aria-controls={`${id}-panel`}
-                tabIndex={tab === each ? 0 : -1}
-                className={segmentClass(tab === each, 'px-2.5')}
-                onClick={() => {
-                  onTab(each);
-                }}
-              >
-                <span className="truncate text-label">{TABS[each].label}</span>
-              </button>
-            </Tooltip>
-          ))}
-        </div>
+        <Tabs
+          fill
+          size="md"
+          label="Side panel"
+          options={TAB_SEGMENTS}
+          value={tab}
+          tabId={tabId}
+          panelId={`${id}-panel`}
+          onChange={onTab}
+          className="min-w-0 flex-1"
+        />
         <Tooltip label={`Close  ${shown.keyLabel}`} placement="bottom" className="flex shrink-0">
           <Button
             variant="ghost"

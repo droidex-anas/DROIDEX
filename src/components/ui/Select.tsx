@@ -1,0 +1,119 @@
+// One value picked from a short list: a filled field that shows the value and
+// opens a menu of the choices, the current one checked. Picking blinks and
+// closes as every menu does.
+import { useRef, useState, type ReactNode } from 'react';
+import { Check, ChevronDown } from '@droidex/icons';
+import type { Placement } from '@floating-ui/react';
+import { cn } from './cn';
+import { Menu } from './Menu';
+
+export interface SelectOption<T extends string> {
+  value: T;
+  label: string;
+  /** A swatch or logo before the label, in the field as well as the menu. */
+  icon?: ReactNode;
+}
+
+// engineering.md: a menu is 200–320px wide, and a select's at least as wide as its field.
+const MENU_WIDTH = { min: 200, max: 320 };
+
+export function Select<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  placeholder = 'Select…',
+  placement = 'bottom-end',
+  className,
+}: {
+  /** Names the field and its menu. */
+  label: string;
+  value: T;
+  options: readonly SelectOption<T>[];
+  onChange: (value: T) => void;
+  placeholder?: string;
+  placement?: Placement;
+  /** Sets the field's width, such as `w-44`. */
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [width, setWidth] = useState(MENU_WIDTH.min);
+  const fieldRef = useRef<HTMLButtonElement>(null);
+  const chosen = options.find((option) => option.value === value);
+  const text = chosen?.label ?? placeholder;
+
+  const show = () => {
+    const fieldWidth = fieldRef.current?.offsetWidth ?? 0;
+    setWidth(Math.min(MENU_WIDTH.max, Math.max(MENU_WIDTH.min, fieldWidth)));
+    setOpen(true);
+  };
+
+  return (
+    <>
+      <button
+        ref={fieldRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${label}: ${text}`}
+        onClick={() => {
+          if (open) setOpen(false);
+          else show();
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+          event.preventDefault();
+          show();
+        }}
+        className={cn(
+          'flex h-control-md min-w-0 shrink-0 select-none items-center justify-between gap-2 rounded-md px-3 text-body tabular-nums text-primary transition-colors duration-quick ease-smooth-out',
+          open ? 'bg-active' : 'bg-elevated hover:bg-active',
+          className,
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          {chosen?.icon}
+          <span className="truncate">{text}</span>
+        </span>
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            'size-icon-sm shrink-0 text-muted transition-transform duration-quick',
+            open && 'rotate-180',
+          )}
+        />
+      </button>
+      <Menu
+        open={open}
+        onClose={() => {
+          setOpen(false);
+        }}
+        anchorRef={fieldRef}
+        label={label}
+        placement={placement}
+        width={width}
+      >
+        {options.map((option) => {
+          const checked = option.value === value;
+          return (
+            <Menu.Item
+              key={option.value}
+              role="menuitemradio"
+              aria-checked={checked}
+              onSelect={() => {
+                if (!checked) onChange(option.value);
+              }}
+              className="tabular-nums"
+            >
+              {option.icon}
+              <span className="min-w-0 flex-1 truncate">{option.label}</span>
+              {checked && (
+                <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
+              )}
+            </Menu.Item>
+          );
+        })}
+      </Menu>
+    </>
+  );
+}

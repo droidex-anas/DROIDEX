@@ -20,6 +20,7 @@ import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 import { Menu } from '../ui/Menu';
 import { Row } from '../ui/Row';
+import { SegmentedControl } from '../ui/SegmentedControl';
 import { DiffFileSection } from './DiffFileSection';
 import { DetachedFocusPane, type DetachedFocus } from './DetachedFocusPane';
 import { CommitSheet } from './CommitSheet';
@@ -96,33 +97,24 @@ function ScopeSelector() {
   );
 }
 
-const VIEW_TOGGLE_ITEMS = [
-  { mode: 'unified' as const, icon: AlignLeft, title: 'Unified' },
-  { mode: 'split' as const, icon: Columns, title: 'Split' },
+const VIEW_SEGMENTS = [
+  { value: 'unified' as const, icon: AlignLeft, label: 'Unified' },
+  { value: 'split' as const, icon: Columns, label: 'Split' },
 ];
 
 function ViewToggle() {
   const dispatch = useStoreDispatch();
   const diffView = useStoreSelector((state) => state.diffView);
   return (
-    <div className="review-view-toggle flex items-center rounded-md bg-elevated p-0.5">
-      {VIEW_TOGGLE_ITEMS.map(({ mode, icon: Icon, title }) => (
-        <button
-          key={mode}
-          onClick={() => {
-            dispatch({ type: 'SET_DIFF_VIEW', mode });
-          }}
-          title={title}
-          aria-label={title}
-          aria-pressed={diffView === mode}
-          className={`rounded-sm p-1.5 transition-colors ${
-            diffView === mode ? 'bg-active text-primary' : 'text-muted hover:text-primary'
-          }`}
-        >
-          <Icon className="size-icon-sm" />
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      label="Diff view"
+      options={VIEW_SEGMENTS}
+      value={diffView}
+      onChange={(mode) => {
+        dispatch({ type: 'SET_DIFF_VIEW', mode });
+      }}
+      className="review-view-toggle"
+    />
   );
 }
 
