@@ -1,4 +1,5 @@
 import { PrimaryTurnState } from './PrimaryTurnState.js';
+import { OwnedProcessesFoundError } from './processes/processTermination.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -6,6 +7,7 @@ import type { LiveSession } from './SessionLifecycle.js';
 import {
   nextSessionRetirementAt,
   retirableSessions,
+  SESSION_RUNTIME_IDLE_RETIREMENT_MS,
   SessionRuntimeRetirement,
   type SessionRetirementFacts,
   type SessionRuntimeRetirementDependencies,
@@ -13,7 +15,7 @@ import {
 import { fakeProviderSession, FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
-const IDLE_MS = 1_800_000;
+const IDLE_MS = SESSION_RUNTIME_IDLE_RETIREMENT_MS;
 
 function facts(
   appSessionId: string,
@@ -52,9 +54,10 @@ test('a settled background session is retirable once it passes the idle budget, 
   assert.deepEqual(retirableSessions(ahead, 100, 1), []);
   assert.deepEqual(retirableSessions(ahead, 102, 1), ['a']);
 
-  // The next deadline follows the session that went idle first.
+  // A single idle off-screen session waits for its deadline; two exceed the cap of one and arm immediately.
+  assert.equal(nextSessionRetirementAt([facts('older', 1_000)], 10_000, IDLE_MS), 1_000 + IDLE_MS);
   const two = [facts('older', 1_000), facts('newer', 4_000)];
-  assert.equal(nextSessionRetirementAt(two, 10_000, IDLE_MS), 1_000 + IDLE_MS);
+  assert.equal(nextSessionRetirementAt(two, 10_000, IDLE_MS), 10_000);
   assert.equal(
     nextSessionRetirementAt([facts('busy', 1_000, { streaming: true })], 10_000, IDLE_MS),
     undefined,
@@ -191,7 +194,7 @@ test('cleanup rechecks runtime ownership after fresh process discovery yields', 
   }
 });
 
-test('only three settled off-screen runtimes stay warm, longest idle released first', async () => {
+test('only one settled off-screen runtime stays warm, longest idle released first', async () => {
   const h = ownerHarness();
   try {
     h.add('newest', 4_000);
@@ -204,11 +207,15 @@ test('only three settled off-screen runtimes stay warm, longest idle released fi
 
     assert.equal(h.owner.armedFor(), h.clock.now, 'exceeding the cap arms an immediate sweep');
     await h.owner.sweep();
-    assert.deepEqual(h.retired, ['oldest']);
+    assert.deepEqual(h.retired, ['oldest', 'second', 'third']);
 
-    h.clock.now = 2_000 + IDLE_MS - 1;
+    h.clock.now = 4_000 + IDLE_MS - 1;
     await h.owner.sweep();
-    assert.deepEqual(h.retired, ['oldest'], 'the remaining three keep their idle budget');
+    assert.deepEqual(
+      h.retired,
+      ['oldest', 'second', 'third'],
+      'the remaining runtime keeps its idle budget',
+    );
 
     h.clock.now = 4_000 + IDLE_MS;
     await h.owner.sweep();
@@ -234,15 +241,13 @@ test('a failed release counts toward the cap while waiting five minutes to retry
   try {
     h.add('oldest', 1_000);
     h.add('second', 2_000);
-    h.add('third', 3_000);
-    h.add('newest', 4_000);
     h.show();
     const retryAt = h.clock.now + 5 * 60_000;
 
     await h.owner.sweep();
     await h.owner.sweep();
     assert.deepEqual(h.retired, ['second']);
-    assert.deepEqual([...h.live.keys()], ['oldest', 'third', 'newest']);
+    assert.deepEqual([...h.live.keys()], ['oldest']);
     assert.equal(h.errors.length, 1);
     assert.equal(h.owner.armedFor(), retryAt);
 
@@ -256,8 +261,8 @@ test('a failed release counts toward the cap while waiting five minutes to retry
     h.add('resumed', retryAt);
     await h.owner.sweep();
     assert.deepEqual(h.retired, ['second', 'oldest']);
-    assert.deepEqual([...h.live.keys()], ['third', 'newest', 'resumed']);
-    assert.equal(h.owner.armedFor(), 3_000 + IDLE_MS);
+    assert.deepEqual([...h.live.keys()], ['resumed']);
+    assert.equal(h.owner.armedFor(), retryAt + IDLE_MS);
   } finally {
     h.owner.stop();
   }
@@ -380,11 +385,16 @@ test('capacity release chooses the oldest safe runtime and excludes the delivery
 
 test('a prompt that arrives during an earlier release saves the session behind it', async () => {
   let releaseSecond = (): void => undefined;
+  let markFirstStarted = (): void => undefined;
+  const firstStarted = new Promise<void>((resolve) => {
+    markFirstStarted = resolve;
+  });
   const retired: string[] = [];
   const h = ownerHarness({
     retire: (appSessionId) => {
       retired.push(appSessionId);
       if (appSessionId !== 'first') return Promise.resolve();
+      markFirstStarted();
       // Standing in for the awaited close of the session ahead in the queue.
       return new Promise<void>((resolve) => {
         releaseSecond = resolve;
@@ -397,6 +407,7 @@ test('a prompt that arrives during an earlier release saves the session behind i
   h.clock.now = IDLE_MS * 10;
 
   const sweeping = h.owner.sweep();
+  await firstStarted;
   second.turn.beginTypedTurn();
   releaseSecond();
   await sweeping;
@@ -406,10 +417,15 @@ test('a prompt that arrives during an earlier release saves the session behind i
 
 test('overlapping retirement sweeps wait for the same pending close', async () => {
   let finishClose = (): void => undefined;
+  let markStarted = (): void => undefined;
+  const closeStarted = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
   const h = ownerHarness({
     retire: (id) => {
       h.retired.push(id);
       h.live.delete(id);
+      markStarted();
       return new Promise<void>((resolve) => {
         finishClose = resolve;
       });
@@ -424,7 +440,7 @@ test('overlapping retirement sweeps wait for the same pending close', async () =
     const second = h.owner.sweep().then(() => {
       finished = true;
     });
-    await Promise.resolve();
+    await closeStarted;
     assert.equal(finished, false, 'an empty live set does not mean cleanup has finished');
     finishClose();
     await Promise.all([first, second]);
@@ -457,6 +473,27 @@ test('a failed release is reported and does not stop the rest of the sweep', asy
     },
   ]);
   assert.deepEqual(h.retired, ['fine']);
+});
+
+test('OwnedProcessesFoundError defers without emitting an error and capacity release tries the next candidate', async () => {
+  const h = ownerHarness({
+    retire: (appSessionId) => {
+      if (appSessionId === 'busy') return Promise.reject(new OwnedProcessesFoundError());
+      h.retired.push(appSessionId);
+      return Promise.resolve();
+    },
+  });
+  h.add('busy', 0);
+  h.add('next', 100);
+  h.show('elsewhere');
+  h.clock.now = IDLE_MS * 10;
+
+  assert.equal(await h.owner.releaseIfRetirable('busy'), false);
+  // Advance past the 10s cooldown so capacity release also hits 'busy' first and skips to 'next'.
+  h.clock.now += 15_000;
+  assert.equal(await h.owner.releaseOldestForCapacity('elsewhere'), true);
+  assert.deepEqual(h.retired, ['next']);
+  assert.deepEqual(h.errors, []);
 });
 
 test('the timer is armed only while a session is actually retirable', () => {
@@ -499,5 +536,131 @@ test('the timer is armed only while a session is actually retirable', () => {
   } finally {
     Reflect.set(globalThis, 'setTimeout', realSetTimeout);
     Reflect.set(globalThis, 'clearTimeout', realClearTimeout);
+  }
+});
+
+test('when the window is hidden, on-screen panes keep their idle grace and retire after the budget', async () => {
+  let hidden = false;
+  const h = ownerHarness({ isWindowHidden: () => hidden });
+  try {
+    h.add('left', 0);
+    h.add('right', 0);
+    h.add('working', 0).turn.beginTypedTurn();
+    h.clock.now = IDLE_MS * 10;
+    h.show('left', 'right', 'working');
+    assert.equal(h.owner.armedFor(), undefined);
+
+    // Hiding starts the idle clock for visible panes without immediately evicting split views.
+    hidden = true;
+    h.show('left', 'right', 'working');
+    assert.equal(h.owner.armedFor(), h.clock.now + IDLE_MS);
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, []);
+
+    // Returning to interactive before the budget cancels retirement.
+    h.clock.now += IDLE_MS - 1;
+    hidden = false;
+    h.show('left', 'right', 'working');
+    assert.equal(h.owner.armedFor(), undefined);
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, []);
+
+    // Staying hidden for a full budget retires settled panes while leaving active turns untouched.
+    hidden = true;
+    h.show('left', 'right', 'working');
+    h.clock.now += IDLE_MS;
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, ['left', 'right']);
+    assert.deepEqual([...h.live.keys()], ['working']);
+  } finally {
+    h.owner.stop();
+  }
+});
+
+test('adding a pane while the window is already hidden starts a fresh hidden grace period', async () => {
+  let hidden = false;
+  const h = ownerHarness({ isWindowHidden: () => hidden });
+  try {
+    h.add('first', 0);
+    h.clock.now = IDLE_MS * 10;
+    h.show('first');
+
+    hidden = true;
+    h.show('first');
+    const firstDeadline = h.clock.now + IDLE_MS;
+    assert.equal(h.owner.armedFor(), firstDeadline);
+
+    // Adding a second pane mid-hidden gives it a fresh grace without resetting the first pane's deadline.
+    h.clock.now += 60_000;
+    h.add('added-later', 0);
+    const addedDeadline = h.clock.now + IDLE_MS;
+    h.show('first', 'added-later');
+    assert.equal(h.owner.armedFor(), firstDeadline);
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, []);
+
+    h.clock.now = firstDeadline;
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, ['first']);
+    assert.equal(h.owner.armedFor(), addedDeadline);
+
+    h.clock.now = addedDeadline;
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, ['first', 'added-later']);
+  } finally {
+    h.owner.stop();
+  }
+});
+
+test('automatic sweep and capacity release check fresh process ownership and revalidate before retiring', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const owned = new Set<string>(['unpublished-server']);
+  let probeGate: { resolve: (hasWork: boolean) => void } | undefined;
+  const h = ownerHarness({
+    hasAgentProcesses: () => false,
+    hasOwnedProcesses: (appSessionId) => {
+      if (appSessionId === 'raced-turn') {
+        return new Promise<boolean>((resolve) => {
+          probeGate = { resolve };
+        });
+      }
+      return Promise.resolve(owned.has(appSessionId));
+    },
+  });
+  try {
+    h.add('unpublished-server', 1_000);
+    h.add('safe-second', 2_000);
+    h.add('safe-third', 3_000);
+    h.show('visible');
+
+    // Capacity release skips the oldest session owning unpublished work and retires the next safe one.
+    assert.equal(await h.owner.releaseOldestForCapacity('delivery-target'), true);
+    assert.deepEqual(h.retired, ['safe-second']);
+    assert.equal(h.live.has('unpublished-server'), true);
+
+    // An idle sweep past the budget defers the session with owned work on a bounded retry instead of spinning.
+    h.clock.now = 1_000 + IDLE_MS + 20_000;
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, ['safe-second', 'safe-third']);
+    assert.equal(h.live.has('unpublished-server'), true);
+    assert.equal(h.owner.armedFor(), h.clock.now + 10_000);
+
+    // Once the process exits and the retry window passes, the sweep retires it.
+    owned.clear();
+    h.clock.now += 10_000;
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, ['safe-second', 'safe-third', 'unpublished-server']);
+
+    // A turn starting while fresh ownership discovery awaits cancels retirement of that session.
+    const raced = h.add('raced-turn', 0);
+    const sweeping = h.owner.sweep();
+    await Promise.resolve();
+    raced.turn.beginTypedTurn();
+    probeGate?.resolve(false);
+    await sweeping;
+    assert.equal(h.live.has('raced-turn'), true);
+    assert.deepEqual(h.retired, ['safe-second', 'safe-third', 'unpublished-server']);
+  } finally {
+    h.owner.stop();
   }
 });

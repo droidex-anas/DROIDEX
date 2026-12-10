@@ -392,6 +392,21 @@ export const providerCloses = (h: SessionManagerTestContext, providerSessionId?:
     )
     .map((call) => String(call.args[0]));
 
+export async function pauseRetirementClose(
+  h: SessionManagerTestContext,
+  providerSessionId: string,
+): Promise<{ finish: () => Promise<void> }> {
+  const gate = h.provider.session(providerSessionId).deferNextClose();
+  const retiring = h.retireIdleSessionRuntimes();
+  await gate.entered;
+  return {
+    finish: async () => {
+      gate.resolve();
+      await retiring;
+    },
+  };
+}
+
 export function notifyDaemonCompaction(
   h: SessionManagerTestContext,
   providerSessionId: string,

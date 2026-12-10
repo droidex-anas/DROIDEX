@@ -51,6 +51,10 @@ export interface StreamGate {
   resolve(): void;
 }
 
+export interface CloseGate extends StreamGate {
+  readonly entered: Promise<void>;
+}
+
 export interface RejectableGate extends StreamGate {
   reject(error: unknown): void;
 }
@@ -125,7 +129,7 @@ export class FakeFactorySession implements FactorySession {
   private nextCompactGate?: DeferredStream;
   private nextContextStatsGate?: DeferredStream;
   private nextUpdateSettingsGate?: DeferredStream;
-  private nextCloseGate?: DeferredStream;
+  private nextCloseGate?: DeferredStream & { markEntered: () => void };
   private nextInterruptGate?: DeferredRejectable;
 
   constructor(
@@ -201,10 +205,19 @@ export class FakeFactorySession implements FactorySession {
     return gate;
   }
 
-  deferNextClose(): StreamGate {
+  deferNextClose(): CloseGate {
     const gate = this.defer();
-    this.nextCloseGate = gate;
-    return gate;
+    let markEntered = (): void => undefined;
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    this.nextCloseGate = Object.assign(gate, { markEntered });
+    return {
+      entered,
+      resolve: () => {
+        gate.resolve();
+      },
+    };
   }
 
   deferNextInterrupt(): RejectableGate {
@@ -328,6 +341,7 @@ export class FakeFactorySession implements FactorySession {
     delete this.nextCloseGate;
     const error = this.nextCloseError;
     delete this.nextCloseError;
+    gate?.markEntered();
     await gate?.promise;
     for (const g of this.allStreamGates) g.resolve();
     this.allStreamGates.clear();

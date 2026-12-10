@@ -18,6 +18,7 @@ export type AgentProcessHost = Pick<
 export type CreateAgentProcessMonitorOptions = Partial<AgentProcessHost> & {
   emit: (appSessionId: string, processes: AgentProcess[]) => void;
   onSnapshotChanged?: () => void;
+  hasActiveTurns?: () => boolean;
 };
 
 function scheduleTimer(callback: () => void, ms: number, referenced: boolean): { cancel(): void } {
@@ -46,6 +47,7 @@ export function createAgentProcessMonitor(
       }),
     emit: options.emit,
     onSnapshotChanged: options.onSnapshotChanged,
+    hasActiveTurns: options.hasActiveTurns,
     // Unref'd: the scan tick must never be the reason the process stays up.
     schedule: (callback, ms) => scheduleTimer(callback, ms, false),
     // Referenced: the kill grace poll runs during shutdown, and an unref'd

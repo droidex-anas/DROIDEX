@@ -221,6 +221,12 @@ for (const intent of readRemovalIntents(droidexUserDataDir())) {
 // Reconciliation repeats until nothing recoverable remains: a retry can fail
 // while the orphaned Git is still removing the tree, and only later rounds
 // observe it finished. The interval is unref'd so it never holds the process.
+let reconciliationTimer: ReturnType<typeof setInterval> | undefined;
+const stopReconciliationTimer = (): void => {
+  if (!reconciliationTimer) return;
+  clearInterval(reconciliationTimer);
+  reconciliationTimer = undefined;
+};
 const reconcileInterruptedRemovals = async (): Promise<void> => {
   for (const [target, root] of interruptedRemovals) {
     try {
@@ -232,10 +238,13 @@ const reconcileInterruptedRemovals = async (): Promise<void> => {
       );
     }
   }
+  if (interruptedRemovals.size === 0) stopReconciliationTimer();
 };
-void reconcileInterruptedRemovals();
-const reconciliationTimer = setInterval(() => void reconcileInterruptedRemovals(), 60_000);
-reconciliationTimer.unref();
+if (interruptedRemovals.size > 0) {
+  reconciliationTimer = setInterval(() => void reconcileInterruptedRemovals(), 60_000);
+  reconciliationTimer.unref();
+  void reconcileInterruptedRemovals();
+}
 registerTerminalAdmission((cwd) => manager.acquireTerminalAdmission(cwd), process);
 void usageSessions.queue(manager.appSessionIds());
 
@@ -395,6 +404,7 @@ server.ready
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopReconciliationTimer();
   lazyProjects.current?.close();
   // Committed git removal settles within its six-second SIGKILL deadline, and
   // shutdown awaits it before anything else. Force-exit must outlast that or

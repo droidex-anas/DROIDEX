@@ -11,12 +11,22 @@ const KILL_GRACE_MS = 3000;
 const KILL_POLL_MS = 150;
 const DISCOVERY_TIMEOUT_MS = 500;
 
+export class OwnedProcessesFoundError extends Error {
+  constructor() {
+    super('Session owns live processes; deferred idle retirement before signaling.');
+    this.name = 'OwnedProcessesFoundError';
+  }
+}
+
 export async function killProcessTree(
   rows: readonly ProcessRecord[],
   dependencies: ProcessTerminationDependencies,
   discovery?: {
     discover(table: ProcessRecord[]): ProcessRecord[];
     remember(rows: ProcessRecord[]): void;
+  },
+  options?: {
+    abortIfFound?: () => boolean;
   },
 ): Promise<void> {
   if (rows.length === 0 && !discovery) return;
@@ -69,6 +79,7 @@ export async function killProcessTree(
     }
     const survivors = [...targets.values()].reverse();
     if (survivors.length === 0 && (terminated.size === 0 || !discovery)) return;
+    if (options?.abortIfFound?.()) throw new OwnedProcessesFoundError();
     if (graceExpired(poll)) {
       for (const row of survivors) signal(row, 'SIGKILL');
       return;

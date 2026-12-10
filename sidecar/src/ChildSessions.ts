@@ -881,6 +881,7 @@ export class ChildSessions {
     if (child.turn.autoCompacting) this.d.compaction.cancel(this.automaticTarget(parent, child));
     const turnGeneration = ++child.turn.generation;
     child.turn.phase = 'streaming';
+    this.d.agentProcesses.noteActivity();
     const startedTurnAt = this.d.now();
     runtime.lastUsedAt = startedTurnAt;
     setChildStatus(child, 'running', startedTurnAt);

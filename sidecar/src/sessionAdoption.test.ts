@@ -517,7 +517,7 @@ test('a settled session idle past the budget is not given a provider process at 
   assert.deepEqual(journal.read().sessions, []);
 });
 
-test('boot resumes only the three most recently active settled sessions and an in-flight session', async (t) => {
+test('boot resumes only the most recently active settled session and an in-flight session', async (t) => {
   const { journal } = scratchJournal(t);
   const sessions = [5, 1, 4, 2, 3].map(
     (minutesIdle): LiveSessionIdentity => ({
@@ -543,7 +543,7 @@ test('boot resumes only the three most recently active settled sessions and an i
 
   await adoption.adopt();
 
-  assert.deepEqual(resumed, ['settled-1', 'settled-2', 'settled-3', 'streaming']);
+  assert.deepEqual(resumed, ['settled-1', 'streaming']);
 });
 
 test('boot skips a settled session that reaches its idle deadline while an earlier resume awaits', async (t) => {

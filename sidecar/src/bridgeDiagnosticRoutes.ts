@@ -34,7 +34,7 @@ function serveHealth(
       ok: true,
       generation: transport.generation,
       lastSeq: transport.lastSeq,
-      eventLoopDelayMs: hotPathMetrics.snapshot().eventLoop?.meanMs ?? 0,
+      eventLoopDelayMs: hotPathMetrics.eventLoopMeanMs(),
       workingSessions: options.workingSessionCount(),
     }),
   );

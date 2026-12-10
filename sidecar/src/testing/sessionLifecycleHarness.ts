@@ -203,6 +203,7 @@ export function createHarness(
         record('cleanup', 'processes.killSession', appSessionId);
         return killProcesses(appSessionId);
       },
+      noteActivity: () => undefined,
     },
     hasActiveSettingsChanges: () => false,
     waitForSettingsMutations: () => waitForSettings(),

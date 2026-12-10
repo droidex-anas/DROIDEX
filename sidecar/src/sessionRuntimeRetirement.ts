@@ -1,15 +1,19 @@
-// Provider runtimes cost hundreds of MiB each; keep at most three settled
-// off-screen runtimes live, releasing the longest idle first. History survives.
+// Provider runtimes cost hundreds of MiB each; keep at most one settled
+// off-screen runtime live, releasing the longest idle first. History survives.
 import type { LiveSession } from './SessionLifecycle.js';
 import type { SessionPhase } from '@droidex/protocol';
+import { OwnedProcessesFoundError } from './processes/processTermination.js';
 import { RuntimeRetirementTimer } from './runtimeRetirementTimer.js';
 
-// The three most recently idle runtimes retain the 30-minute budget; selecting
-// a released chat warms its runtime while the user types (sessionRuntimeWarmUp).
-export const SESSION_RUNTIME_IDLE_RETIREMENT_MS = 30 * 60_000;
-const SESSION_RUNTIME_IDLE_LIMIT = 3;
+// One recently idle off-screen runtime retains a 5-minute budget; selecting a
+// released chat warms its runtime while the user types (sessionRuntimeWarmUp).
+export const SESSION_RUNTIME_IDLE_RETIREMENT_MS = 5 * 60_000;
+const SESSION_RUNTIME_IDLE_LIMIT = 1;
 // A failed close must not retry and emit diagnostics every turn of the event loop.
 const SESSION_RUNTIME_RELEASE_RETRY_MS = 5 * 60_000;
+// A fresh process-ownership probe that spots unpublished agent work backs off
+// long enough for the monitor to publish it (or for a short command to exit).
+const SESSION_RUNTIME_PROCESS_RETRY_MS = 10_000;
 
 // `streaming` is the authority on whether a turn is in flight: nothing moves a
 // settled session out of 'running' or 'planning'. These phases mean the session
@@ -32,6 +36,7 @@ export interface SessionRetirementFacts {
   closing: boolean;
   coolingDown: boolean;
   onScreen: boolean;
+  windowHidden?: boolean;
   hasUnsettledChildren: boolean;
   hasOpenBrowser: boolean;
   hasPendingSettings: boolean;
@@ -45,7 +50,7 @@ export interface SessionRetirementFacts {
 // embedded browser with it.
 function isRetirableSession(facts: SessionRetirementFacts): boolean {
   return (
-    !facts.onScreen &&
+    (!facts.onScreen || facts.windowHidden === true) &&
     !UNANSWERED_PHASES.has(facts.phase) &&
     !facts.streaming &&
     !facts.compacting &&
@@ -73,7 +78,7 @@ function oldestRetirableSession(
   let oldest: SessionRetirementFacts | undefined;
   for (const session of facts) {
     if (session.appSessionId === excludedAppSessionId || session.coolingDown) continue;
-    if (!isRetirableSession(session)) continue;
+    if (session.onScreen || !isRetirableSession(session)) continue;
     if (!oldest || session.idleSince < oldest.idleSince) oldest = session;
   }
   return oldest;
@@ -123,17 +128,28 @@ export function retirableSessions(
   now: number,
   idleMs: number,
 ): string[] {
-  const eligible: SessionRetirementFacts[] = [];
+  const offScreen: SessionRetirementFacts[] = [];
+  const hiddenOnScreen: SessionRetirementFacts[] = [];
   for (const session of facts) {
-    if (isRetirableSession(session)) eligible.push(session);
+    if (!isRetirableSession(session)) continue;
+    if (session.onScreen) hiddenOnScreen.push(session);
+    else offScreen.push(session);
   }
-  eligible.sort((a, b) => a.idleSince - b.idleSince);
-  const excess = eligible.length - SESSION_RUNTIME_IDLE_LIMIT;
+  offScreen.sort((a, b) => a.idleSince - b.idleSince);
+  const excess = offScreen.length - SESSION_RUNTIME_IDLE_LIMIT;
   // A failed release leaves a live runtime; release the next-oldest instead.
-  return eligible
+  const selected = offScreen
     .filter((session) => !session.coolingDown)
-    .filter((session, index) => index < excess || isDueForRetirement(session, now, idleMs))
-    .map((session) => session.appSessionId);
+    .filter((session, index) => index < excess || isDueForRetirement(session, now, idleMs));
+  // Hidden on-screen panes keep their idle grace (avoiding churn on a brief
+  // window switch) and retire once the idle budget elapses while hidden.
+  for (const session of hiddenOnScreen) {
+    if (!session.coolingDown && isDueForRetirement(session, now, idleMs)) {
+      selected.push(session);
+    }
+  }
+  selected.sort((a, b) => a.idleSince - b.idleSince);
+  return selected.map((session) => session.appSessionId);
 }
 
 export function nextSessionRetirementAt(
@@ -142,15 +158,19 @@ export function nextSessionRetirementAt(
   idleMs: number,
 ): number | undefined {
   let earliest: number | undefined;
-  let count = 0;
+  let offScreenCount = 0;
+  let hasActiveOffScreen = false;
   for (const session of facts) {
     if (!isRetirableSession(session)) continue;
-    count++;
+    if (!session.onScreen) {
+      offScreenCount++;
+      if (!session.coolingDown) hasActiveOffScreen = true;
+    }
     if (session.coolingDown) continue;
     const dueAt = session.idleSince + idleMs;
     if (earliest === undefined || dueAt < earliest) earliest = dueAt;
   }
-  if (count > SESSION_RUNTIME_IDLE_LIMIT && earliest !== undefined) return now;
+  if (offScreenCount > SESSION_RUNTIME_IDLE_LIMIT && hasActiveOffScreen) return now;
   return earliest;
 }
 
@@ -158,6 +178,8 @@ export interface SessionRuntimeRetirementDependencies {
   liveSessions: () => readonly LiveSession[];
   // Null until the renderer first reports what is on screen.
   onScreenAppSessionIds: () => ReadonlySet<string> | null;
+  // True while the desktop window is hidden/minimized or in low-power tier.
+  isWindowHidden?: () => boolean;
   hasUnsettledChildren: (appSessionId: string) => boolean;
   hasOpenBrowser: (appSessionId: string) => boolean;
   hasPendingSettings: (appSessionId: string) => boolean;
@@ -178,6 +200,7 @@ export class SessionRuntimeRetirement {
   // without a reply must not count as idle for those twenty minutes.
   private readonly leftScreenAt = new Map<string, number>();
   private readonly releaseRetryAt = new Map<string, number>();
+  private wasHidden = false;
   private stopped = false;
   private sweeping: Promise<void> | null = null;
 
@@ -187,11 +210,21 @@ export class SessionRuntimeRetirement {
   // already returns the new one.
   noteOnScreen(previouslyOnScreen: ReadonlySet<string> | null): void {
     const onScreen = this.dependencies.onScreenAppSessionIds() ?? new Set<string>();
+    const hidden = this.dependencies.isWindowHidden?.() ?? false;
     const now = this.dependencies.now();
     for (const appSessionId of previouslyOnScreen ?? []) {
       if (!onScreen.has(appSessionId)) this.leftScreenAt.set(appSessionId, now);
     }
-    for (const appSessionId of onScreen) this.leftScreenAt.delete(appSessionId);
+    if (hidden) {
+      for (const appSessionId of onScreen) {
+        if (!this.wasHidden || !previouslyOnScreen?.has(appSessionId)) {
+          this.leftScreenAt.set(appSessionId, now);
+        }
+      }
+    } else {
+      for (const appSessionId of onScreen) this.leftScreenAt.delete(appSessionId);
+    }
+    this.wasHidden = hidden;
     this.arm();
   }
 
@@ -210,6 +243,7 @@ export class SessionRuntimeRetirement {
 
   stop(): void {
     this.stopped = true;
+    this.wasHidden = false;
     this.timer.cancel();
     this.leftScreenAt.clear();
     this.releaseRetryAt.clear();
@@ -228,19 +262,32 @@ export class SessionRuntimeRetirement {
       .liveSessions()
       .find((session) => session.summary.appSessionId === appSessionId);
     if (!live) return false;
-    if (!isRetirableSession(this.describe(live, onScreen, this.dependencies.now()))) return false;
+    const initial = this.describe(live, onScreen, this.dependencies.now());
+    if (initial.onScreen || !isRetirableSession(initial)) return false;
     if (await this.dependencies.hasOwnedProcesses(appSessionId)) return false;
     requireActive?.();
     const currentScreen = this.dependencies.onScreenAppSessionIds();
+    const current = currentScreen
+      ? this.describe(live, currentScreen, this.dependencies.now())
+      : undefined;
     if (
       this.stopped ||
-      !currentScreen ||
+      !current ||
       !this.dependencies.liveSessions().includes(live) ||
-      !isRetirableSession(this.describe(live, currentScreen, this.dependencies.now()))
+      current.onScreen ||
+      !isRetirableSession(current)
     )
       return false;
-    await this.dependencies.retire(appSessionId);
-    return true;
+    try {
+      await this.dependencies.retire(appSessionId);
+      return true;
+    } catch (error) {
+      if (error instanceof OwnedProcessesFoundError) {
+        this.deferOwnedProcesses(appSessionId, live, true);
+        return false;
+      }
+      throw error;
+    }
   }
 
   // Release settled off-screen runtimes over the cap or past the idle budget.
@@ -258,33 +305,58 @@ export class SessionRuntimeRetirement {
   // longest-idle one instead of waiting for the next sweep.
   async releaseOldestForCapacity(excludedAppSessionId: string): Promise<boolean> {
     const d = this.dependencies;
-    const candidate = oldestRetirableSession(this.facts(d.now()), excludedAppSessionId);
-    if (!candidate) return false;
-    try {
-      await d.retire(candidate.appSessionId);
-      return true;
-    } catch (error) {
-      this.releaseRetryAt.set(candidate.appSessionId, d.now() + SESSION_RUNTIME_RELEASE_RETRY_MS);
-      d.emitError(
-        candidate.appSessionId,
-        `Could not release this session's idle runtime: ${error instanceof Error ? error.message : String(error)}`,
+    const tried = new Set<string>([excludedAppSessionId]);
+    while (!this.isStopped()) {
+      const candidate = oldestRetirableSession(
+        this.facts(d.now()).filter((session) => !tried.has(session.appSessionId)),
+        excludedAppSessionId,
       );
-      return false;
+      if (!candidate) return false;
+      tried.add(candidate.appSessionId);
+      const live = await this.probeRetirableLive(candidate.appSessionId, true);
+      if (!live || !this.isStillCapacityCandidate(live)) continue;
+      try {
+        await d.retire(candidate.appSessionId);
+        return true;
+      } catch (error) {
+        if (error instanceof OwnedProcessesFoundError) {
+          this.deferOwnedProcesses(candidate.appSessionId, live, true);
+          continue;
+        }
+        this.releaseRetryAt.set(candidate.appSessionId, d.now() + SESSION_RUNTIME_RELEASE_RETRY_MS);
+        this.arm();
+        d.emitError(
+          candidate.appSessionId,
+          `Could not release this session's idle runtime: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return false;
+      }
     }
+    return false;
   }
 
   private async sweepOnce(): Promise<void> {
     const d = this.dependencies;
     const startedAt = d.now();
     for (const appSessionId of retirableSessions(this.facts(startedAt), startedAt, d.idleMs)) {
-      if (this.stopped) break;
+      if (this.isStopped()) break;
       // Each release awaits, and a prompt can reach a session still waiting in
       // this queue during that window, so the decision is taken again here.
-      const now = d.now();
-      if (!retirableSessions(this.facts(now), now, d.idleMs).includes(appSessionId)) continue;
+      const beforeProbe = d.now();
+      if (!retirableSessions(this.facts(beforeProbe), beforeProbe, d.idleMs).includes(appSessionId))
+        continue;
+      const live = await this.probeRetirableLive(appSessionId, false);
+      if (!live) continue;
+      const afterProbe = d.now();
+      if (!retirableSessions(this.facts(afterProbe), afterProbe, d.idleMs).includes(appSessionId))
+        continue;
       try {
         await d.retire(appSessionId);
       } catch (error) {
+        if (error instanceof OwnedProcessesFoundError) {
+          this.deferOwnedProcesses(appSessionId, live, false);
+          continue;
+        }
         this.releaseRetryAt.set(appSessionId, d.now() + SESSION_RUNTIME_RELEASE_RETRY_MS);
         d.emitError(
           appSessionId,
@@ -295,6 +367,52 @@ export class SessionRuntimeRetirement {
     // The sweep supersedes wakeups armed while a release was pending.
     this.timer.cancel();
     this.arm();
+  }
+
+  // Runs fresh process-ownership discovery before automatic retirement; returns
+  // the same live session only when it is still live and owns no processes.
+  private async probeRetirableLive(
+    appSessionId: string,
+    rearmOnOwned: boolean,
+  ): Promise<LiveSession | undefined> {
+    const d = this.dependencies;
+    const live = this.findLive(appSessionId);
+    if (!live) return undefined;
+    if (await d.hasOwnedProcesses(appSessionId)) {
+      this.deferOwnedProcesses(appSessionId, live, rearmOnOwned);
+      return undefined;
+    }
+    return !this.isStopped() && this.findLive(appSessionId) === live ? live : undefined;
+  }
+
+  private deferOwnedProcesses(
+    appSessionId: string,
+    live: LiveSession,
+    rearmOnOwned: boolean,
+  ): void {
+    if (this.isStopped() || this.findLive(appSessionId) !== live) return;
+    this.releaseRetryAt.set(
+      appSessionId,
+      this.dependencies.now() + SESSION_RUNTIME_PROCESS_RETRY_MS,
+    );
+    if (rearmOnOwned) this.arm();
+  }
+
+  private isStillCapacityCandidate(live: LiveSession): boolean {
+    const onScreen = this.dependencies.onScreenAppSessionIds();
+    if (!onScreen) return false;
+    const current = this.describe(live, onScreen, this.dependencies.now());
+    return !current.onScreen && !current.coolingDown && isRetirableSession(current);
+  }
+
+  private isStopped(): boolean {
+    return this.stopped;
+  }
+
+  private findLive(appSessionId: string): LiveSession | undefined {
+    return this.dependencies
+      .liveSessions()
+      .find((session) => session.summary.appSessionId === appSessionId);
   }
 
   // Nothing is retirable until the renderer has told us what the user is
@@ -326,6 +444,7 @@ export class SessionRuntimeRetirement {
       closing: live.turn.closeMode !== undefined,
       coolingDown: (this.releaseRetryAt.get(appSessionId) ?? 0) > now,
       onScreen: onScreen.has(appSessionId),
+      windowHidden: d.isWindowHidden?.() ?? false,
       hasUnsettledChildren: d.hasUnsettledChildren(appSessionId),
       hasOpenBrowser: d.hasOpenBrowser(appSessionId),
       hasPendingSettings: d.hasPendingSettings(appSessionId),
