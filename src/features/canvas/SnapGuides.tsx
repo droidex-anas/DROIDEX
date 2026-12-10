@@ -58,24 +58,18 @@ export function StageSnapGuides({
 interface GapNodes {
   line: HTMLElement;
   pill: HTMLElement;
-  /** The distance the pill shows, and its size on screen, read once per digit shape. */
+  /** The distance the pill shows, and its size on screen, read once per distance label. */
   label: string | null;
   size: Size | null;
 }
 
-/**
- * `.canvas-snap-pill` renders tabular numerals and `distanceLabel` emits only
- * digits plus an optional `.5`, so pills with the same length and decimal flag
- * share exact dimensions without forcing another layout read.
- */
-function pillSizeKey(label: string): string {
-  return label.includes('.') ? `${String(label.length)}.` : String(label.length);
-}
+const MAX_CACHED_PILL_SIZES = 256;
 
 /** Font and zoom tokens that affect pill text width without changing zoom scale. */
 function pillFontSignature(): string {
   if (typeof document === 'undefined') return '';
   const { style } = document.documentElement;
+  if (typeof style.getPropertyValue !== 'function') return '';
   return `${style.getPropertyValue('--ui-font-family')}\0${style.getPropertyValue('--ui-font-size')}\0${style.getPropertyValue('--ui-zoom')}`;
 }
 
@@ -119,14 +113,17 @@ class SnapGuideLayer {
       if (nodes.label === label) return;
       nodes.pill.textContent = label;
       nodes.label = label;
-      nodes.size = this.pillSizes.get(pillSizeKey(label)) ?? null;
+      nodes.size = this.pillSizes.get(label) ?? null;
     });
-    // Read after every write, so a draw lays the page out at most once, and only for a new digit shape.
+    // Read after every write, so a draw lays the page out at most once, and only for a new label.
     for (const nodes of this.gaps) {
       if (nodes.size !== null) continue;
       const measured = { width: nodes.pill.offsetWidth, height: nodes.pill.offsetHeight };
       nodes.size = measured;
-      if (nodes.label !== null) this.pillSizes.set(pillSizeKey(nodes.label), measured);
+      if (nodes.label !== null) {
+        if (this.pillSizes.size >= MAX_CACHED_PILL_SIZES) this.pillSizes.clear();
+        this.pillSizes.set(nodes.label, measured);
+      }
     }
     const laidOut = layOutGuides(
       marks,

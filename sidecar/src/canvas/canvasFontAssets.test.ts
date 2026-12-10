@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rename, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -52,4 +52,24 @@ test('hostKitFonts rejects a symlinked font store even after a warm cache hit', 
   await rename(storeDir, movedDir);
   await symlink(movedDir, storeDir);
   await assert.rejects(() => hostKitFonts(source), /The Canvas font store is not a directory\./);
+});
+
+test('hostKitFonts rejects an in-place corrupted font file even after a warm cache hit', async (t) => {
+  const profile = await mkdtemp(join(tmpdir(), 'canvas-fonts-corrupt-'));
+  const previous = process.env.DROIDEX_USER_DATA_DIR;
+  process.env.DROIDEX_USER_DATA_DIR = profile;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
+    else process.env.DROIDEX_USER_DATA_DIR = previous;
+    await rm(profile, { recursive: true, force: true });
+  });
+  const payload = Buffer.from('wOF2corrupt-check');
+  const source = `@font-face { font-family: CorruptCheck; src: url(data:font/woff2;base64,${payload.toString('base64')}); }`;
+  await hostKitFonts(source);
+  const storeDir = join(profile, 'canvas-fonts');
+  const [fontFile] = await readdir(storeDir);
+  assert.ok(fontFile);
+  // Overwrite with identical byte length to ensure metadata changes still trigger digest verification.
+  await writeFile(join(storeDir, fontFile), Buffer.from('wOF2CORRUPT-CHECK'));
+  await assert.rejects(() => hostKitFonts(source), /The saved Canvas font is damaged\./);
 });

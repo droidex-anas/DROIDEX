@@ -10,11 +10,13 @@ interface RootMetrics {
 interface CachedRoot {
   metrics: RootMetrics | null;
   layoutVersion: number;
+  zoom: string;
   expiresAt: number;
+  frameScheduled: boolean;
 }
 
-/** How long a cached measurement holds without a resize, scroll or press. */
-const METRICS_TTL_MS = 500;
+/** Upper bound for intra-frame reuse when rAF is throttled or unavailable. */
+const FRAME_TTL_MS = 16;
 
 const cachedRoots = new WeakMap<HTMLElement, CachedRoot>();
 let layoutVersion = 0;
@@ -25,6 +27,29 @@ function invalidateLayout(): void {
   layoutVersion += 1;
 }
 
+function zoomSignature(): string {
+  const cssZoom =
+    typeof document !== 'undefined' &&
+    typeof document.documentElement.style.getPropertyValue === 'function'
+      ? document.documentElement.style.getPropertyValue('--ui-zoom')
+      : '';
+  const dpr = typeof window !== 'undefined' ? String(window.devicePixelRatio) : '1';
+  const viewportScale =
+    typeof window !== 'undefined' && window.visualViewport
+      ? String(window.visualViewport.scale)
+      : '1';
+  return `${cssZoom}\0${dpr}\0${viewportScale}`;
+}
+
+function scheduleFrameInvalidation(entry: CachedRoot): void {
+  if (entry.frameScheduled || typeof requestAnimationFrame !== 'function') return;
+  entry.frameScheduled = true;
+  requestAnimationFrame(() => {
+    entry.frameScheduled = false;
+    entry.metrics = null;
+  });
+}
+
 function ensureBrowserObservers(): ResizeObserver | null {
   if (typeof window === 'undefined' || typeof ResizeObserver === 'undefined') return null;
   if (!listenersAttached) {
@@ -32,6 +57,10 @@ function ensureBrowserObservers(): ResizeObserver | null {
     window.addEventListener('resize', invalidateLayout, { passive: true });
     window.addEventListener('scroll', invalidateLayout, { capture: true, passive: true });
     window.addEventListener('pointerdown', invalidateLayout, { capture: true, passive: true });
+    window.addEventListener('pointerup', invalidateLayout, { capture: true, passive: true });
+    window.addEventListener('pointercancel', invalidateLayout, { capture: true, passive: true });
+    window.visualViewport?.addEventListener('resize', invalidateLayout, { passive: true });
+    window.visualViewport?.addEventListener('scroll', invalidateLayout, { passive: true });
   }
   resizeObserver ??= new ResizeObserver((entries) => {
     for (const entry of entries) {
@@ -59,13 +88,25 @@ function rootMetrics(root: HTMLElement): RootMetrics {
   const observer = ensureBrowserObservers();
   if (!observer) return measureRoot(root);
   const now = performance.now();
+  const zoom = zoomSignature();
   let entry = cachedRoots.get(root);
-  if (entry?.metrics && entry.layoutVersion === layoutVersion && now < entry.expiresAt) {
+  if (
+    entry?.metrics &&
+    entry.layoutVersion === layoutVersion &&
+    entry.zoom === zoom &&
+    now < entry.expiresAt
+  ) {
     return entry.metrics;
   }
   const metrics = measureRoot(root);
   if (!entry) {
-    entry = { metrics, layoutVersion, expiresAt: now + METRICS_TTL_MS };
+    entry = {
+      metrics,
+      layoutVersion,
+      zoom,
+      expiresAt: now + FRAME_TTL_MS,
+      frameScheduled: false,
+    };
     cachedRoots.set(root, entry);
     observer.observe(root);
     // Re-entering the board re-reads once so a layout shift before a gesture is never stale.
@@ -79,8 +120,10 @@ function rootMetrics(root: HTMLElement): RootMetrics {
   } else {
     entry.metrics = metrics;
     entry.layoutVersion = layoutVersion;
-    entry.expiresAt = now + METRICS_TTL_MS;
+    entry.zoom = zoom;
+    entry.expiresAt = now + FRAME_TTL_MS;
   }
+  scheduleFrameInvalidation(entry);
   return metrics;
 }
 

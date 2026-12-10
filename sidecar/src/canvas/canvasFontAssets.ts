@@ -108,6 +108,24 @@ async function isVerifiedOnDisk(target: string, expected: VerifiedFontStat): Pro
   }
 }
 
+async function verifyExistingFont(target: string, fontId: string): Promise<VerifiedFontStat> {
+  const existing = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const info = await existing.stat();
+    if (!info.isFile() || info.size < 1 || info.size > MAX_FONT_BYTES)
+      throw new Error('The saved Canvas font is damaged.');
+    if (
+      createHash('sha256')
+        .update(await existing.readFile())
+        .digest('hex') !== fontId
+    )
+      throw new Error('The saved Canvas font is damaged.');
+    return { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, ino: info.ino };
+  } finally {
+    await existing.close();
+  }
+}
+
 async function saveFont(
   directory: string,
   fontId: string,
@@ -123,21 +141,7 @@ async function saveFont(
     throw new Error('The Canvas font store is not a directory.');
   const target = join(directory, fontId);
   try {
-    const existing = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      const info = await existing.stat();
-      if (!info.isFile() || info.size < 1 || info.size > MAX_FONT_BYTES)
-        throw new Error('The saved Canvas font is damaged.');
-      if (
-        createHash('sha256')
-          .update(await existing.readFile())
-          .digest('hex') !== fontId
-      )
-        throw new Error('The saved Canvas font is damaged.');
-      return { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, ino: info.ino };
-    } finally {
-      await existing.close();
-    }
+    return await verifyExistingFont(target, fontId);
   } catch (error) {
     if (!isCode(error, 'ENOENT')) throw error;
   }
@@ -163,8 +167,9 @@ async function saveFont(
         await folder.close();
       }
     }
-    const info = await lstat(target);
-    return { size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, ino: info.ino };
+    // Verify the final on-disk entry via O_NOFOLLOW + digest so a concurrent
+    // replacement after rename can never populate the warm stat cache.
+    return await verifyExistingFont(target, fontId);
   } catch (error) {
     await rm(temporary, { force: true }).catch(() => undefined);
     throw error;

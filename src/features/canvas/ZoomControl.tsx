@@ -118,9 +118,9 @@ export function ZoomControl({
 
 /**
  * The zoom as a percentage, typed over: Enter goes there and Escape leaves it
- * as it was, and either hands the keyboard back to the board. While unfocused,
- * stage updates write straight to the input so pinch and wheel zoom commit
- * nothing in React.
+ * as it was, and either hands the keyboard back to the board. While there is
+ * no typed draft, stage updates write straight to the input so pinch and wheel
+ * zoom commit nothing in React.
  */
 function ZoomField({
   stage,
@@ -132,16 +132,20 @@ function ZoomField({
   focusBoard: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const editing = useRef(false);
   const dirty = useRef(false);
   // Frozen initial readout for static/first paint; live stage updates write straight to the DOM node.
   const [initialZoom] = useState(() => formatZoom(stage.viewport.scale));
 
   useLayoutEffect(() => {
     const sync = () => {
-      if (editing.current || !input.current) return;
+      if (dirty.current || !input.current) return;
       const shown = formatZoom(stage.viewport.scale);
-      if (input.current.value !== shown) input.current.value = shown;
+      if (input.current.value !== shown) {
+        input.current.value = shown;
+        if (typeof document !== 'undefined' && document.activeElement === input.current) {
+          input.current.select();
+        }
+      }
     };
     sync();
     return stage.subscribe(sync);
@@ -156,7 +160,6 @@ function ZoomField({
       spellCheck={false}
       defaultValue={initialZoom}
       onFocus={(event) => {
-        editing.current = true;
         dirty.current = false;
         event.currentTarget.select();
       }}
@@ -164,7 +167,6 @@ function ZoomField({
         dirty.current = true;
       }}
       onBlur={(event) => {
-        editing.current = false;
         dirty.current = false;
         event.currentTarget.value = formatZoom(stage.viewport.scale);
       }}
@@ -172,7 +174,6 @@ function ZoomField({
         if (event.key !== 'Enter' && event.key !== 'Escape') return;
         event.preventDefault();
         const percent = dirty.current ? Number.parseFloat(event.currentTarget.value) : NaN;
-        editing.current = false;
         dirty.current = false;
         if (event.key === 'Enter' && percent > 0) onZoomTo(percent / 100);
         event.currentTarget.value = formatZoom(stage.viewport.scale);
