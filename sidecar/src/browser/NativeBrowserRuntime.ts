@@ -1,5 +1,7 @@
 import type {
   BrowserColorScheme,
+  BrowserNativeActionPayload,
+  BrowserNativeOkResult,
   BrowserNativeRequest,
   BrowserNativeResult,
   BrowserElementInspection,
@@ -52,19 +54,25 @@ export class NativeBrowserRuntime implements BrowserRuntime {
   }
 
   async setViewport(viewport: BrowserViewport, viewportMode: BrowserViewportMode): Promise<void> {
-    const result = await this.send({ action: 'resize', viewport, viewportMode });
-    if (!result.ok) throw new Error(result.error ?? 'Native browser resize failed.');
+    this.requireOk(
+      await this.send({ action: 'resize', viewport, viewportMode }),
+      'Native browser resize failed.',
+    );
     this.viewport = viewport;
   }
 
   async setColorScheme(colorScheme: BrowserColorScheme): Promise<void> {
-    const result = await this.send({ action: 'colorScheme', colorScheme });
-    if (!result.ok) throw new Error(result.error ?? 'Native browser scheme change failed.');
+    this.requireOk(
+      await this.send({ action: 'colorScheme', colorScheme }),
+      'Native browser scheme change failed.',
+    );
   }
 
   async screenshot(options: BrowserScreenshotOptions = {}): Promise<BrowserScreenshot> {
-    const result = await this.send({ action: 'screenshot', ...options });
-    if (!result.ok) throw new Error(result.error ?? 'Native browser screenshot failed.');
+    const result = this.requireOk(
+      await this.send({ action: 'screenshot', ...options }),
+      'Native browser screenshot failed.',
+    );
     if (!result.image || !result.mimeType)
       throw new Error('Native browser did not return a screenshot.');
     return { image: result.image, mimeType: result.mimeType, text: result.text ?? '' };
@@ -79,8 +87,11 @@ export class NativeBrowserRuntime implements BrowserRuntime {
   }
 
   async find(query: string): Promise<{ text: string; matches: number }> {
-    const result = await this.send({ action: 'find', query });
-    return { text: this.textFrom(result), matches: result.matches ?? 0 };
+    const result = this.requireOk(
+      await this.send({ action: 'find', query }),
+      'Native browser read failed.',
+    );
+    return { text: result.text ?? '', matches: result.matches ?? 0 };
   }
 
   async click(
@@ -118,22 +129,30 @@ export class NativeBrowserRuntime implements BrowserRuntime {
   }
 
   async inspect(target: { ref: string } | { selector: string }): Promise<BrowserElementInspection> {
-    const result = await this.send({ action: 'inspect', ...target });
-    if (!result.ok) throw new Error(result.error ?? 'Native browser inspection failed.');
+    const result = this.requireOk(
+      await this.send({ action: 'inspect', ...target }),
+      'Native browser inspection failed.',
+    );
     if (!result.inspection) throw new Error('Native browser returned no element inspection.');
     return result.inspection;
   }
 
   async network(): Promise<BrowserNetworkEvent[]> {
-    const result = await this.send({ action: 'network' });
-    if (!result.ok) throw new Error(result.error ?? 'Native browser network inspection failed.');
-    return result.networkEvents ?? [];
+    return (
+      this.requireOk(
+        await this.send({ action: 'network' }),
+        'Native browser network inspection failed.',
+      ).networkEvents ?? []
+    );
   }
 
   async console(): Promise<BrowserConsoleEvent[]> {
-    const result = await this.send({ action: 'console' });
-    if (!result.ok) throw new Error(result.error ?? 'Native browser console inspection failed.');
-    return result.consoleEvents ?? [];
+    return (
+      this.requireOk(
+        await this.send({ action: 'console' }),
+        'Native browser console inspection failed.',
+      ).consoleEvents ?? []
+    );
   }
 
   async awaitViewport(viewport: BrowserViewport): Promise<BrowserActionResult> {
@@ -156,18 +175,11 @@ export class NativeBrowserRuntime implements BrowserRuntime {
     await this.send({ action: 'close' }).catch(() => undefined);
   }
 
-  private async act(
-    input: Omit<
-      BrowserNativeRequest,
-      'requestId' | 'appSessionId' | 'browserSessionId' | 'viewport'
-    >,
-  ): Promise<BrowserActionResult> {
+  private async act(input: BrowserNativeActionPayload): Promise<BrowserActionResult> {
     return this.resultFrom(await this.send(input));
   }
 
-  private send(
-    input: Omit<BrowserNativeRequest, 'requestId' | 'appSessionId' | 'browserSessionId'>,
-  ): Promise<BrowserNativeResult> {
+  private send(input: BrowserNativeActionPayload): Promise<BrowserNativeResult> {
     return this.options.request({
       requestId:
         this.options.nextRequestId?.() ??
@@ -179,10 +191,15 @@ export class NativeBrowserRuntime implements BrowserRuntime {
     });
   }
 
+  private requireOk(result: BrowserNativeResult, fallbackMessage: string): BrowserNativeOkResult {
+    if (!result.ok) throw new Error(result.error || fallbackMessage);
+    return result;
+  }
+
   private resultFrom(result: BrowserNativeResult, fallbackUrl?: string): BrowserActionResult {
-    if (!result.ok) throw new Error(result.error ?? 'Native browser action failed.');
-    const text = result.text ?? '';
-    if (result.snapshot) return { snapshot: result.snapshot, text };
+    const ok = this.requireOk(result, 'Native browser action failed.');
+    const text = ok.text ?? '';
+    if (ok.snapshot) return { snapshot: ok.snapshot, text };
     if (!fallbackUrl)
       throw new Error('Native browser action completed without a fresh page snapshot.');
     return {
@@ -192,7 +209,6 @@ export class NativeBrowserRuntime implements BrowserRuntime {
   }
 
   private textFrom(result: BrowserNativeResult): string {
-    if (!result.ok) throw new Error(result.error ?? 'Native browser read failed.');
-    return result.text ?? '';
+    return this.requireOk(result, 'Native browser read failed.').text ?? '';
   }
 }

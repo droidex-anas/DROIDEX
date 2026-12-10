@@ -18,7 +18,7 @@ test('NativeBrowserRuntime sends live requests with application and browser sess
         browserSessionId: request.browserSessionId,
         ok: true,
         snapshot: {
-          url: request.url ?? 'https://example.com/',
+          url: request.action === 'open' ? request.url : 'https://example.com/',
           title: 'Example',
           scroll: { x: 0, y: 0 },
         },
@@ -42,12 +42,17 @@ test('NativeBrowserRuntime sends live requests with application and browser sess
   assert.equal(requests[0].appSessionId, 'app-session-one');
   assert.equal(requests[0].browserSessionId, 'browser-one');
   assert.deepEqual(requests[0].viewport, { width: 900, height: 700, deviceScaleFactor: 2 });
-  assert.deepEqual({ x: requests[4].x, y: requests[4].y }, { x: 12, y: 34 });
-  assert.equal(requests[5].ref, 'e7');
-  assert.deepEqual(
-    { ref: requests[6].ref, value: requests[6].value },
-    { ref: 'e9', value: 'Canada' },
-  );
+  const clickReq = requests[4];
+  assert.equal(clickReq.action, 'click');
+  assert.ok('x' in clickReq);
+  assert.deepEqual({ x: clickReq.x, y: clickReq.y }, { x: 12, y: 34 });
+  const hoverReq = requests[5];
+  assert.equal(hoverReq.action, 'hover');
+  assert.ok('ref' in hoverReq);
+  assert.equal(hoverReq.ref, 'e7');
+  const fillReq = requests[6];
+  assert.equal(fillReq.action, 'fill');
+  assert.deepEqual({ ref: fillReq.ref, value: fillReq.value }, { ref: 'e9', value: 'Canada' });
 });
 
 type NativeSnapshot = Awaited<ReturnType<NativeBrowserRuntime['open']>>['snapshot'];
@@ -72,7 +77,7 @@ function runtimeAnswering(
 
 test('an open answered without a DOM snapshot stays usable and drops the previous page metadata', async () => {
   const runtime = runtimeAnswering((request) =>
-    request.url === 'https://example.com/first'
+    request.action === 'open' && request.url === 'https://example.com/first'
       ? {
           url: request.url,
           title: 'First page',

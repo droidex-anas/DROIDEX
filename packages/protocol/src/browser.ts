@@ -77,75 +77,80 @@ export interface BrowserConsoleEvent {
   source?: string;
 }
 
-export type BrowserNativeAction =
-  | 'open'
-  | 'reload'
-  | 'goBack'
-  | 'goForward'
-  | 'snapshot'
-  | 'readPage'
-  | 'readText'
-  | 'find'
-  | 'click'
-  | 'hover'
-  | 'fill'
-  | 'type'
-  | 'press'
-  | 'scroll'
-  | 'resize'
-  | 'colorScheme'
-  | 'inspect'
-  | 'network'
-  | 'console'
-  | 'screenshot'
-  | 'close'
-  | 'fillCredentials'
-  | 'wait'
-  | 'awaitViewport'
-  | 'evaluate';
-
-export interface BrowserNativeRequest {
+interface BrowserNativeRequestEnvelope {
   requestId: string;
   appSessionId: string;
   browserSessionId: string;
-  action: BrowserNativeAction;
-  url?: string;
   viewport?: BrowserViewport;
-  viewportMode?: BrowserViewportMode;
-  colorScheme?: BrowserColorScheme;
-  /** browser_evaluate: the JavaScript to run in the page. */
-  script?: string;
-  ref?: string;
-  filter?: 'interactive' | 'all';
-  maxChars?: number;
-  query?: string;
-  x?: number;
-  y?: number;
-  selector?: string;
-  text?: string;
-  /** browser_wait: text that must be gone, an address fragment, how long. */
-  textGone?: string;
-  urlIncludes?: string;
-  waitMs?: number;
-  value?: string;
-  submit?: boolean;
-  key?: string;
-  repeat?: number;
-  button?: 'left' | 'right' | 'middle';
-  count?: number;
-  modifiers?: string[];
-  direction?: BrowserScrollDirection;
-  pixels?: number;
-  region?: BrowserBox;
-  fullPage?: boolean;
-  format?: 'jpeg' | 'png';
 }
 
-export interface BrowserNativeResult {
+type BrowserNativeTarget = { ref: string } | { x: number; y: number };
+
+export type BrowserNativeActionPayload =
+  | { action: 'open'; url: string }
+  | {
+      action:
+        | 'reload'
+        | 'goBack'
+        | 'goForward'
+        | 'snapshot'
+        | 'network'
+        | 'console'
+        | 'close'
+        | 'fillCredentials';
+    }
+  | { action: 'resize'; viewport: BrowserViewport; viewportMode: BrowserViewportMode }
+  | { action: 'colorScheme'; colorScheme: BrowserColorScheme }
+  | { action: 'awaitViewport'; viewport: BrowserViewport }
+  | { action: 'readPage'; ref?: string; filter?: 'interactive' | 'all'; maxChars?: number }
+  | { action: 'readText'; maxChars?: number }
+  | { action: 'find'; query: string }
+  | ({
+      action: 'click';
+      button?: 'left' | 'right' | 'middle';
+      count?: number;
+      modifiers?: string[];
+    } & BrowserNativeTarget)
+  | ({ action: 'hover' } & BrowserNativeTarget)
+  | { action: 'fill'; ref: string; value: string }
+  | { action: 'type'; text: string; ref?: string; submit?: boolean }
+  | { action: 'press'; key: string; repeat?: number }
+  | ({
+      action: 'scroll';
+      direction?: BrowserScrollDirection;
+      pixels?: number;
+    } & BrowserNativeTarget)
+  | ({ action: 'inspect' } & ({ ref: string } | { selector: string }))
+  | {
+      action: 'screenshot';
+      ref?: string;
+      region?: BrowserBox;
+      fullPage?: boolean;
+      format?: 'jpeg' | 'png';
+    }
+  | {
+      action: 'wait';
+      text?: string;
+      textGone?: string;
+      ref?: string;
+      selector?: string;
+      urlIncludes?: string;
+      waitMs?: number;
+    }
+  | { action: 'evaluate'; script: string };
+
+export type BrowserNativeRequest = BrowserNativeRequestEnvelope & BrowserNativeActionPayload;
+
+export type BrowserNativeAction = BrowserNativeActionPayload['action'];
+
+interface BrowserNativeResultEnvelope {
   requestId: string;
   appSessionId: string;
   browserSessionId: string;
-  ok: boolean;
+}
+
+export type BrowserNativeOkResult = BrowserNativeResultEnvelope & {
+  ok: true;
   snapshot?: BrowserNativeSnapshot;
   inspection?: BrowserElementInspection;
   networkEvents?: BrowserNetworkEvent[];
@@ -156,8 +161,14 @@ export interface BrowserNativeResult {
   text?: string;
   /** How many lines browser_find matched. */
   matches?: number;
-  error?: string;
-}
+};
+
+export type BrowserNativeErrorResult = BrowserNativeResultEnvelope & {
+  ok: false;
+  error: string;
+};
+
+export type BrowserNativeResult = BrowserNativeOkResult | BrowserNativeErrorResult;
 
 export interface ElementSource {
   framework?: 'react' | 'vue' | 'svelte' | 'unknown';
