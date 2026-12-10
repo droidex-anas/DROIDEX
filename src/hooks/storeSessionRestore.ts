@@ -16,6 +16,7 @@ import {
 } from '../lib/transcriptHistory';
 import {
   isFullOutlineLoaded,
+  isTurnLoaded,
   loadedTurnRangesFromTranscript,
   mergeTurnRanges,
   sameTurnRanges,
@@ -340,15 +341,26 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
     const transcriptChanged = mergedTranscript !== existing;
     const loadedRanges = mergeTurnRanges(prevOutline.loadedRanges, range);
     const rangesChanged = !sameTurnRanges(prevOutline.loadedRanges, loadedRanges);
+    const prevFailed = prevOutline.lastFailedSlice;
+    const remainingFailedSlice =
+      prevFailed &&
+      !Array.from(
+        { length: prevFailed.turnRange.end - prevFailed.turnRange.start + 1 },
+        (_, offset) => prevFailed.turnRange.start + offset,
+      ).every((turnIndex) => isTurnLoaded(loadedRanges, turnIndex))
+        ? prevFailed
+        : undefined;
+    const failedSliceChanged = remainingFailedSlice !== prevOutline.lastFailedSlice;
     const nextTurnHistory: SessionTurnHistory =
       transcriptChanged ||
       rangesChanged ||
-      prevOutline.lastFailedSlice !== undefined ||
+      failedSliceChanged ||
       prevOutline.staleOutlineSeq !== undefined
         ? {
             outline: prevOutline.outline,
             loadedRanges,
             hydrationVersion: prevOutline.hydrationVersion + 1,
+            ...(remainingFailedSlice ? { lastFailedSlice: remainingFailedSlice } : {}),
           }
         : prevOutline;
     const stillHasMore = !isFullOutlineLoaded(

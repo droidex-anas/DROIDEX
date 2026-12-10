@@ -109,6 +109,7 @@ export function useTurnSliceLoader({
 } {
   const inFlightRef = useRef<InFlightSlice[]>([]);
   const retryAttemptsRef = useRef(new Map<string, number>());
+  const exhaustedRangesRef = useRef(new Map<string, TranscriptTurnRange>());
   const pendingOlderTargetRef = useRef<{
     appSessionId: string;
     range: TranscriptTurnRange;
@@ -184,6 +185,7 @@ export function useTurnSliceLoader({
 
   const markSliceExhausted = useCallback(
     (sessionId: string, range: TranscriptTurnRange) => {
+      exhaustedRangesRef.current.set(sliceKey(sessionId, range), range);
       setSliceLoadFailed(true);
       const pendingOlder = pendingOlderTargetRef.current;
       if (pendingOlder?.appSessionId === sessionId && rangesOverlap(pendingOlder.range, range)) {
@@ -239,6 +241,7 @@ export function useTurnSliceLoader({
   // Reset retry and failure state when switching sessions or receiving a new outline.
   useEffect(() => {
     retryAttemptsRef.current.clear();
+    exhaustedRangesRef.current.clear();
     pendingOlderTargetRef.current = null;
     lastRefreshedOutlineRef.current = null;
     clearRetry();
@@ -252,7 +255,18 @@ export function useTurnSliceLoader({
   useEffect(() => {
     clearDebounce();
     pruneInFlight(appSessionId, turnHistory);
-    setSliceLoadFailed(false);
+    if (!appSessionId || !turnHistory) {
+      exhaustedRangesRef.current.clear();
+      setSliceLoadFailed(false);
+    } else {
+      for (const [key, range] of exhaustedRangesRef.current) {
+        if (rangeCovered(turnHistory.loadedRanges, range)) {
+          exhaustedRangesRef.current.delete(key);
+          retryAttemptsRef.current.delete(key);
+        }
+      }
+      setSliceLoadFailed(exhaustedRangesRef.current.size > 0);
+    }
     const pendingOlder = pendingOlderTargetRef.current;
     if (
       !appSessionId ||
@@ -298,6 +312,7 @@ export function useTurnSliceLoader({
     inFlightRef.current = [];
     pendingOlderTargetRef.current = null;
     retryAttemptsRef.current.clear();
+    exhaustedRangesRef.current.clear();
     clearDebounce();
     clearRetry();
     clearExpiry();
@@ -366,6 +381,9 @@ export function useTurnSliceLoader({
       const key = sliceKey(sessionId, slice);
       if (allowExhaustedRetry) {
         retryAttemptsRef.current.delete(key);
+        if (exhaustedRangesRef.current.delete(key)) {
+          setSliceLoadFailed(exhaustedRangesRef.current.size > 0);
+        }
       } else if ((retryAttemptsRef.current.get(key) ?? 0) > MAX_SLICE_RETRIES) {
         return null;
       }
@@ -532,12 +550,13 @@ export function useTurnSliceLoader({
     if (!dispatched) return false;
     pendingOlderTargetRef.current = { appSessionId: sessionId, range: dispatched };
     updateOlderSliceStatus('loading');
-    setSliceLoadFailed(false);
+    setSliceLoadFailed(exhaustedRangesRef.current.size > 0);
     return true;
   }, [dispatchSlice, updateOlderSliceStatus]);
 
   const retryFailedSlices = useCallback(() => {
     retryAttemptsRef.current.clear();
+    exhaustedRangesRef.current.clear();
     setSliceLoadFailed(false);
     if (olderSliceStatusRef.current === 'failed') {
       requestOlderSlice();

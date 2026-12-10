@@ -137,7 +137,12 @@ export function reconcileTranscriptSlice(
     }
     consumed.add(match);
     if (match.seq !== event.seq || match.id !== event.id) {
-      updatedExisting.push(match);
+      const keepLongerText =
+        typeof event.text === 'string' &&
+        typeof match.text === 'string' &&
+        event.text.length > match.text.length &&
+        event.text.startsWith(match.text);
+      updatedExisting.push(keepLongerText ? { ...match, text: event.text } : match);
       replacedExisting = true;
     } else {
       updatedExisting.push(event);
