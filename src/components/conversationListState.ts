@@ -41,11 +41,181 @@ function estimatedListSize(count: number): number {
   return count * CONVERSATION_LIST_ESTIMATE_PX + Math.max(0, count - 1) * CONVERSATION_LIST_GAP_PX;
 }
 
+const MAX_CACHED_CONVERSATION_SIZES = 24;
+interface ConversationSizeSnapshot {
+  width: number;
+  sizes: Map<string, number>;
+}
+const conversationSizeSnapshots = new Map<string, ConversationSizeSnapshot>();
+let scrollMarginByElement = new WeakMap<HTMLElement, number>();
+let scrollBottomPaddingByElement = new WeakMap<HTMLElement, number>();
+
+export function readConversationRowSizes(
+  conversationKey: string | null | undefined,
+  width: number,
+): ReadonlyMap<string, number> | undefined {
+  if (!conversationKey) return undefined;
+  const entry = conversationSizeSnapshots.get(conversationKey);
+  if (!entry) return undefined;
+  if (width > 0 && entry.width > 0 && Math.abs(entry.width - width) >= 2) return undefined;
+  conversationSizeSnapshots.delete(conversationKey);
+  conversationSizeSnapshots.set(conversationKey, entry);
+  return entry.sizes;
+}
+
+export function rememberConversationRowSizes(
+  conversationKey: string | null | undefined,
+  width: number,
+  itemSizeCache: ReadonlyMap<string | number | bigint, number>,
+): void {
+  if (!conversationKey || itemSizeCache.size === 0) return;
+  const existing = conversationSizeSnapshots.get(conversationKey);
+  const sizes =
+    existing && (width <= 0 || existing.width <= 0 || Math.abs(existing.width - width) < 2)
+      ? existing.sizes
+      : new Map<string, number>();
+  for (const [key, value] of itemSizeCache) {
+    if (typeof key === 'string' && value > 0) sizes.set(key, value);
+  }
+  conversationSizeSnapshots.delete(conversationKey);
+  conversationSizeSnapshots.set(conversationKey, {
+    width: width > 0 ? width : (existing?.width ?? 0),
+    sizes,
+  });
+  while (conversationSizeSnapshots.size > MAX_CACHED_CONVERSATION_SIZES) {
+    const oldest = conversationSizeSnapshots.keys().next().value;
+    if (typeof oldest !== 'string') break;
+    conversationSizeSnapshots.delete(oldest);
+  }
+}
+
+export function clearConversationRowSizeCache(): void {
+  conversationSizeSnapshots.clear();
+  scrollMarginByElement = new WeakMap();
+  scrollBottomPaddingByElement = new WeakMap();
+}
+
+export function rememberScrollMarginPx(scroll: HTMLElement, marginPx: number): void {
+  if (Number.isFinite(marginPx) && marginPx >= 0) {
+    scrollMarginByElement.set(scroll, marginPx);
+  }
+}
+
+export function initialScrollMarginGuess(scroll: HTMLElement | null): number {
+  if (!scroll) return 0;
+  const cached = scrollMarginByElement.get(scroll);
+  if (cached !== undefined) return cached;
+  if (scroll.clientHeight <= 0) return 0;
+  const frame = scroll.firstElementChild;
+  if (frame instanceof HTMLElement && typeof getComputedStyle === 'function') {
+    const style = getComputedStyle(frame);
+    const paddingTop = parseFloat(style.paddingTop);
+    const paddingBottom = parseFloat(style.paddingBottom);
+    if (Number.isFinite(paddingBottom) && paddingBottom >= 0) {
+      scrollBottomPaddingByElement.set(scroll, Math.round(paddingBottom));
+    }
+    if (Number.isFinite(paddingTop) && paddingTop > 0) {
+      const rounded = Math.round(paddingTop);
+      scrollMarginByElement.set(scroll, rounded);
+      return rounded;
+    }
+  }
+  return 0;
+}
+
+export function initialScrollBottomPaddingGuess(scroll: HTMLElement | null): number {
+  if (!scroll) return 0;
+  const cached = scrollBottomPaddingByElement.get(scroll);
+  if (cached !== undefined) return cached;
+  if (scroll.clientHeight <= 0) return 0;
+  const frame = scroll.firstElementChild;
+  if (frame instanceof HTMLElement && typeof getComputedStyle === 'function') {
+    const paddingBottom = parseFloat(getComputedStyle(frame).paddingBottom);
+    if (Number.isFinite(paddingBottom) && paddingBottom >= 0) {
+      const rounded = Math.round(paddingBottom);
+      scrollBottomPaddingByElement.set(scroll, rounded);
+      return rounded;
+    }
+  }
+  return 0;
+}
+
 export function estimatedListEndOffset(
-  count: number,
+  source: number | readonly FeedItem[],
   viewportHeight: number = CONVERSATION_LIST_INITIAL_RECT.height,
+  cachedSizes?: ReadonlyMap<string, number>,
 ): number {
-  return Math.max(0, estimatedListSize(count) - viewportHeight);
+  if (typeof source === 'number') {
+    return Math.max(0, estimatedListSize(source) - viewportHeight);
+  }
+  if (source.length === 0) return 0;
+  let total = Math.max(0, source.length - 1) * CONVERSATION_LIST_GAP_PX;
+  for (const item of source) {
+    total += cachedSizes?.get(item.key) ?? estimateConversationItemHeight(item);
+  }
+  return Math.max(0, total - viewportHeight);
+}
+
+// Estimate a row's rendered height from its item shape and text length before
+// mount so virtual offsets, initial bottom scroll, prepends, and piano-rail
+// jumps stay close to real layout instead of snapping from a flat 96px guess.
+const MAX_ESTIMATE_SCAN_CHARS = 4_000;
+
+function estimateWrappedLines(text: string, charsPerLine: number): number {
+  const scanLen = Math.min(text.length, MAX_ESTIMATE_SCAN_CHARS);
+  let lines = 1;
+  let col = 0;
+  for (let i = 0; i < scanLen; i += 1) {
+    if (text.charCodeAt(i) === 10 || ++col >= charsPerLine) {
+      lines += 1;
+      col = 0;
+    }
+  }
+  return text.length > scanLen ? lines + Math.ceil((text.length - scanLen) / charsPerLine) : lines;
+}
+
+function estimateMessageHeight(author: string | undefined, text: string): number {
+  if (author === 'user') {
+    return Math.max(56, Math.min(640, 36 + estimateWrappedLines(text, 68) * 22));
+  }
+  const scanText =
+    text.length > MAX_ESTIMATE_SCAN_CHARS ? text.slice(0, MAX_ESTIMATE_SCAN_CHARS) : text;
+  const fences = scanText.includes('```') ? Math.floor((scanText.split('```').length - 1) / 2) : 0;
+  return Math.max(44, Math.min(2_400, 20 + estimateWrappedLines(text, 80) * 23 + fences * 32));
+}
+
+const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
+  worked: 36,
+  thinking: 36,
+  status: 36,
+  error: 36,
+  diff: 44,
+  child_session: 44,
+  generated_image: 280,
+  browser: 160,
+  canvas_artifact: 160,
+};
+
+export function estimateConversationItemHeight(item: FeedItem): number {
+  const fixed = FIXED_ITEM_HEIGHT[item.type];
+  if (fixed !== undefined) return fixed;
+  switch (item.type) {
+    case 'message':
+      return estimateMessageHeight(item.event.author, item.event.text ?? '');
+    case 'tools':
+      return Math.min(220, 12 + item.events.length * 30);
+    case 'diffs':
+      return Math.min(240, 16 + item.changes.length * 36);
+    case 'turnChanges':
+      // TurnChangesPanel opens expanded by default: 38px header + 30px per file row.
+      return Math.min(1_200, 38 + item.files.length * 30);
+    case 'child_sessions':
+      return Math.min(220, 48 + item.events.length * 34);
+    case 'turn_skeleton':
+      return item.outline.estimatedHeightPx;
+    default:
+      return 44;
+  }
 }
 
 export function isConversationAtLatest(
@@ -59,12 +229,16 @@ export function isConversationAtLatest(
 
 function deleteLookupRow(lookup: ConversationRowLookup, item: FeedItem): void {
   lookup.byMountKey.delete(item.key);
+  if (item.type === 'turn_skeleton') lookup.byMountKey.delete(item.outline.promptEventId);
   lookup.byViewportId.delete(feedRowId(item));
 }
 
 function setLookupRow(lookup: ConversationRowLookup, item: FeedItem, index: number): void {
   const relativeIndex = index - lookup.indexOffset;
   lookup.byMountKey.set(item.key, relativeIndex);
+  if (item.type === 'turn_skeleton') {
+    lookup.byMountKey.set(item.outline.promptEventId, relativeIndex);
+  }
   lookup.byViewportId.set(feedRowId(item), relativeIndex);
 }
 

@@ -13,7 +13,7 @@ const MAX_INACTIVE_TRANSCRIPT_ORDER = 32;
 // payload. The budget is large enough for the recent-switch working set to
 // survive A→B→C→A navigation, and small enough to stay below emergency memory.
 const INACTIVE_TRANSCRIPT_CACHE_MAX_SESSIONS = 8;
-const INACTIVE_TRANSCRIPT_CACHE_MAX_EVENTS = 4_800;
+const INACTIVE_TRANSCRIPT_CACHE_MAX_EVENTS = 2_400;
 export const INACTIVE_TRANSCRIPT_CACHE_MAX_COST = 24 * 1024 * 1024;
 
 // Once the LRU itself evicts a session it is cold again. Keep only its newest

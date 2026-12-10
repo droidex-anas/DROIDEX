@@ -105,6 +105,112 @@ function supersededLiveGapIds(existing: TranscriptEvent[], page: TranscriptEvent
   return ids;
 }
 
+// Merge a random-access historical slice into the existing transcript in
+// canonical `seq` order while keeping unsequenced events (seq === undefined)
+// anchored beside their surrounding sequenced events rather than shifting
+// interior live rows to the tail.
+export function reconcileTranscriptSlice(
+  existing: TranscriptEvent[],
+  sliceEvents: TranscriptEvent[],
+): TranscriptEvent[] {
+  if (sliceEvents.length === 0) return existing;
+  const incomingById = new Map<string, TranscriptEvent>();
+  const incomingByMessage = new Map<string, TranscriptEvent>();
+  for (const event of sliceEvents) {
+    incomingById.set(event.id, event);
+    const key = textMessageKey(event);
+    if (key) incomingByMessage.set(key, event);
+  }
+  const consumed = new Set<TranscriptEvent>();
+  const updatedExisting: TranscriptEvent[] = [];
+  let replacedExisting = false;
+  for (const event of existing) {
+    const key = textMessageKey(event);
+    const match = incomingById.get(event.id) ?? (key ? incomingByMessage.get(key) : undefined);
+    if (!match) {
+      updatedExisting.push(event);
+      continue;
+    }
+    if (consumed.has(match)) {
+      replacedExisting = true;
+      continue;
+    }
+    consumed.add(match);
+    if (match.seq !== event.seq || match.id !== event.id) {
+      const keepLongerText =
+        typeof event.text === 'string' &&
+        typeof match.text === 'string' &&
+        event.text.length > match.text.length &&
+        event.text.startsWith(match.text);
+      updatedExisting.push(keepLongerText ? { ...match, text: event.text } : match);
+      replacedExisting = true;
+    } else {
+      updatedExisting.push(event);
+    }
+  }
+  const incoming = sliceEvents.filter((event) => !consumed.has(event));
+  if (!replacedExisting && incoming.length === 0) return existing;
+
+  const sequenced: TranscriptEvent[] = [];
+  const beforeAnchor = new Map<TranscriptEvent, TranscriptEvent[]>();
+  const afterAnchor = new Map<TranscriptEvent, TranscriptEvent[]>();
+  const trailing: TranscriptEvent[] = [];
+
+  const attachSource = (source: readonly TranscriptEvent[]) => {
+    let firstSeqIdx = -1;
+    let lastSeqIdx = -1;
+    for (let i = 0; i < source.length; i += 1) {
+      if (source[i].seq !== undefined) {
+        if (firstSeqIdx === -1) firstSeqIdx = i;
+        lastSeqIdx = i;
+      }
+    }
+    if (firstSeqIdx === -1) {
+      trailing.push(...source);
+      return;
+    }
+    if (firstSeqIdx > 0) {
+      const anchor = source[firstSeqIdx];
+      const bucket = beforeAnchor.get(anchor) ?? [];
+      for (let i = 0; i < firstSeqIdx; i += 1) bucket.push(source[i]);
+      beforeAnchor.set(anchor, bucket);
+    }
+    let lastAnchor: TranscriptEvent | null = null;
+    for (let i = firstSeqIdx; i <= lastSeqIdx; i += 1) {
+      const event = source[i];
+      if (event.seq !== undefined) {
+        sequenced.push(event);
+        lastAnchor = event;
+      } else if (lastAnchor) {
+        const bucket = afterAnchor.get(lastAnchor) ?? [];
+        bucket.push(event);
+        afterAnchor.set(lastAnchor, bucket);
+      }
+    }
+    for (let i = lastSeqIdx + 1; i < source.length; i += 1) {
+      trailing.push(source[i]);
+    }
+  };
+
+  attachSource(updatedExisting);
+  attachSource(incoming);
+  sequenced.sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0));
+
+  if (beforeAnchor.size === 0 && afterAnchor.size === 0) {
+    return trailing.length > 0 ? [...sequenced, ...trailing] : sequenced;
+  }
+  const merged: TranscriptEvent[] = [];
+  for (const event of sequenced) {
+    const before = beforeAnchor.get(event);
+    if (before) merged.push(...before);
+    merged.push(event);
+    const after = afterAnchor.get(event);
+    if (after) merged.push(...after);
+  }
+  if (trailing.length > 0) merged.push(...trailing);
+  return merged;
+}
+
 export function reconcilePrependedTranscript(
   existing: TranscriptEvent[],
   olderPage: TranscriptEvent[],

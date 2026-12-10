@@ -58,11 +58,7 @@ export function UtilityPane({
   return (
     <aside
       aria-label="Utility pane"
-      className="relative flex h-full w-full min-w-0 flex-col overflow-hidden bg-sidebar"
-      style={{
-        backdropFilter: 'var(--sidebar-blur)',
-        WebkitBackdropFilter: 'var(--sidebar-blur)',
-      }}
+      className="sidebar-frost flex h-full w-full min-w-0 flex-col overflow-hidden"
     >
       {!expanded && (
         <PaneResizeHandle

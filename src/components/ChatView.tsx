@@ -1,4 +1,4 @@
-import { useRef, useEffect, useMemo, useCallback, Suspense, type ReactNode } from 'react';
+import { useRef, useEffect, useMemo, useCallback, useState, Suspense, type ReactNode } from 'react';
 import { Button } from './ui/Button';
 import { ChatHeader } from './ChatHeader';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
@@ -15,7 +15,6 @@ import type { SessionRestore } from '../hooks/storeChildSession';
 import { useSessionLive } from '../hooks/useSessionLive';
 import { primaryStreamingTextEvent } from '../lib/transcriptMutation';
 import { sessionAttention } from '../lib/sessionAttention';
-import { AnimatePresence, motion } from 'framer-motion';
 import { MessageFeed } from './MessageFeed';
 import { AppBlockRepairSessionContext } from './appBlockRepairContext';
 import { LiveProcessesContext } from './transcript/liveProcessesContext';
@@ -46,19 +45,16 @@ import { useScrolling } from './ui/useScrolling';
 import { ConversationTimeline } from './ConversationTimeline';
 import { NewChatHeading } from './NewChatHome';
 import { isChatWorktreePath } from '../lib/chatWorkspace';
-import { isEmbedded } from '../lib/embed';
 import {
   CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT,
   useConversationScrollWindow,
 } from '../hooks/useConversationScrollWindow';
 import { useChildStreamSnapshots } from '../hooks/useChildStreamSnapshots';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
-import {
-  restoreStatusForConversationTimeline,
-  useConversationTimeline,
-} from '../hooks/useConversationTimeline';
+import { useConversationTimeline } from '../hooks/useConversationTimeline';
+import { useTurnSliceLoader } from '../hooks/useTurnSliceLoader';
+import { isFullOutlineLoaded } from '../lib/transcriptTurnOutline';
 import { transcriptRehydrationLimit } from '../lib/transcriptStoreMemory';
-import { VIEWPORT_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
 import {
   equalVisibleChatState,
   newChatStart,
@@ -66,6 +62,7 @@ import {
   type ChatViewState,
 } from './chatViewState';
 import { createChatFeedProjector } from './chatFeedProjector';
+import { createOutlinedFeedComposer, createOutlinedTailSplitter } from './outlinedFeedComposer';
 import { foldApprovalRuns } from '../features/projects/approvalFold';
 import { setMountedFeedRows } from '../lib/rendererPerf';
 import { firstUserTranscriptEvent } from '../lib/transcriptIngestion';
@@ -91,19 +88,34 @@ function equalOrigin(left: ThreadOrigin | undefined, right: ThreadOrigin | undef
 // rows. Placeholders sit in the same boxes so content lands where they were.
 function TranscriptColumn({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto min-w-0 max-w-4xl px-6 py-6">
+    <div className="mx-auto min-w-0 max-w-4xl px-10 py-6">
       <div className="mx-auto min-w-0 max-w-2xl">{children}</div>
     </div>
   );
 }
 
-// While a conversation restores we show an animated placeholder instead of a
-// "Restoring…" label, so switching chats feels like content loading in (the way
-// most chat apps do) rather than a blank or busy screen.
+// Delayed conversation-shaped placeholder (feel.md): mounts nothing during fast
+// <300ms local restores, fades in a shaped skeleton at 300ms, and adds a quiet
+// status note only if a restore runs past 2s.
 function RestoringState() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setVisible(true);
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, []);
+  if (!visible) return null;
   return (
     <TranscriptColumn>
-      <TranscriptSkeleton />
+      <div role="status" aria-label="Restoring conversation" className="cue-enter">
+        <TranscriptSkeleton />
+        <p className="skeleton-slow-note mt-6 h-5 text-caption text-muted">
+          Restoring conversation…
+        </p>
+      </div>
     </TranscriptColumn>
   );
 }
@@ -135,18 +147,11 @@ export function EarlierHistoryControl({
       <div aria-atomic="true" aria-live="polite" className="sr-only">
         {loading ? 'Loading earlier messages…' : ''}
       </div>
-      <AnimatePresence initial={false}>
-        {loading && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16, ease: 'easeOut' }}
-          >
-            <EarlierHistorySkeleton />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {loading && (
+        <div className="cue-enter">
+          <EarlierHistorySkeleton />
+        </div>
+      )}
     </div>
   );
 }
@@ -440,6 +445,30 @@ export default function ChatView({
     dispatch,
   });
 
+  const turnHistory =
+    activeAppSessionId && !viewingChildSession
+      ? state.historyTurnOutline[activeAppSessionId]
+      : undefined;
+  const hasTurnOutline = Boolean(turnHistory && turnHistory.outline.length > 0);
+  const hasUnloadedOutlineTurns = Boolean(
+    turnHistory &&
+    turnHistory.outline.length > 0 &&
+    !isFullOutlineLoaded(turnHistory.outline.length, turnHistory.loadedRanges),
+  );
+  const feedOptions = {
+    childSessionCards: true,
+    specContent,
+    changes: true,
+    groupChildSessions: !viewingChildSession,
+    foldLiveTurn: toolActivity.density === 'compact',
+  };
+
+  const tailSplitterRef = useRef<ReturnType<typeof createOutlinedTailSplitter> | null>(null);
+  tailSplitterRef.current ??= createOutlinedTailSplitter();
+  const { tailTranscript, tailMutation } = hasTurnOutline
+    ? tailSplitterRef.current(allTranscript, state.transcriptMutation, turnHistory)
+    : { tailTranscript: allTranscript, tailMutation: state.transcriptMutation };
+
   const feedProjectorRef = useRef<ReturnType<typeof createChatFeedProjector> | null>(null);
   feedProjectorRef.current ??= createChatFeedProjector();
   // The projector owns visibility filtering because transcript mutation indices
@@ -447,18 +476,12 @@ export default function ChatView({
   // proven append and falls back to the canonical full builder on uncertainty.
   const projection = feedProjectorRef.current({
     conversationKey: visibleConversationKey ?? 'none:primary',
-    allTranscript,
-    transcriptMutation: state.transcriptMutation,
+    allTranscript: tailTranscript,
+    transcriptMutation: tailMutation,
     childSessionId: selectedChildSessionId ?? null,
     pending: live,
     retainedCost: activeAppSessionId ? (state.transcriptRetainedCost[activeAppSessionId] ?? 0) : 0,
-    options: {
-      childSessionCards: true,
-      specContent,
-      changes: true,
-      groupChildSessions: !viewingChildSession,
-      foldLiveTurn: toolActivity.density === 'compact',
-    },
+    options: feedOptions,
   });
   const transcript = projection.visibleTranscript;
   const streamingTextEvent = primaryStreamingTextEvent(
@@ -470,37 +493,52 @@ export default function ChatView({
     () => foldApprovalRuns(projection.feedItems, projection.rebuiltFromFeedItemIndex),
     [projection.feedItems, projection.rebuiltFromFeedItemIndex],
   );
-  const feedItems = approvalFolds.items;
-  const rebuiltFromFeedItemIndex = approvalFolds.rebuiltFromIndex;
   // Older history prepended ahead of a fold can regroup it, so that reads as a rebuild.
-  const feedUpdateKind =
-    projection.updateKind === 'prepend' && feedItems !== projection.feedItems
+  const tailUpdateKind =
+    projection.updateKind === 'prepend' && approvalFolds.items !== projection.feedItems
       ? 'full'
       : projection.updateKind;
+
+  const outlinedComposerRef = useRef<ReturnType<typeof createOutlinedFeedComposer> | null>(null);
+  outlinedComposerRef.current ??= createOutlinedFeedComposer();
+  // Always invoke the composer so switching away from an outlined chat clears
+  // its turnCache instead of retaining evicted historical payloads.
+  const composedFeed = outlinedComposerRef.current({
+    conversationKey: visibleConversationKey ?? 'none:primary',
+    turnHistory: hasTurnOutline ? turnHistory : undefined,
+    visibleTranscript: allTranscript,
+    tailFeedItems: approvalFolds.items,
+    tailUpdateKind,
+    tailRebuiltFromIndex: approvalFolds.rebuiltFromIndex,
+    options: feedOptions,
+  });
+  const feedItems = composedFeed.items;
+  const feedUpdateKind = composedFeed.updateKind;
+  const rebuiltFromFeedItemIndex = composedFeed.rebuiltFromIndex;
+
   const tailLen = transcript.at(-1)?.text?.length ?? 0;
-  const { timelineAnchors, isAutoPagingOlderHistory } = useConversationTimeline({
+  const { timelineAnchors } = useConversationTimeline({
     feedItems,
     projectionMode: timelineAnchorProjectionMode(feedUpdateKind),
     isViewingChildSession: viewingChildSession,
     conversationKey: visibleConversationKey,
-    historyAppSessionId,
-    olderCursor,
-    isLoadingOlder: loadingOlder,
-    isTranscriptWindowAtCapacity:
-      allTranscript.length > VIEWPORT_TRANSCRIPT_POLICY.highWaterEvents ||
-      (activeSession
-        ? (state.transcriptRetainedCost[activeSession.appSessionId] ?? 0) >
-          VIEWPORT_TRANSCRIPT_POLICY.highWaterCost
-        : false),
-    restoreStatus: restoreStatusForConversationTimeline(restore?.status, !isEmbedded()),
+    ...(turnHistory ? { turnOutline: turnHistory.outline } : {}),
   });
+  const showTimelineRail = Boolean(activeSession && timelineAnchors.length >= 2);
+  const syncVisibleSlicesRef = useRef<() => void>(() => undefined);
+  const onVisibleViewportChange = useCallback(() => {
+    syncVisibleSlicesRef.current();
+  }, []);
   const {
     onScroll,
     onListResize,
     jumpToLatest,
+    performJump,
     isAwayFromLatest,
+    isPinnedRef,
     requestOlderHistory,
     restoredScrollOffset,
+    restoredPinned,
   } = useConversationScrollWindow({
     scrollRef,
     visibleConversationKey,
@@ -510,23 +548,48 @@ export default function ChatView({
     historyChildSessionId,
     olderCursor,
     isLoadingOlder: loadingOlder,
-    transcriptLength: transcript.length,
+    hasTurnOutline,
+    turnHydrationVersion: turnHistory?.hydrationVersion ?? 0,
+    onVisibleViewportChange,
+    transcriptLength: allTranscript.length,
     transcriptTailLength: tailLen,
-    retainedTranscriptLength: transcript.length,
+    retainedTranscriptLength: allTranscript.length,
     isConversationLive: live,
-    isAutoPagingOlderHistory,
     dispatch,
     viewportLayoutRef,
   });
-
-  // Old/large chats restore only a recent window, which can hold too few final
-  // responses for the rail to be useful. Page older history in (via the same
-  // prepend-stable path as scroll prefetch) until there are enough anchors or
-  // the compaction chain is exhausted, so the timeline works on any chat.
-  useEffect(() => {
-    if (!isAutoPagingOlderHistory) return;
-    requestOlderHistory();
-  }, [isAutoPagingOlderHistory, requestOlderHistory]);
+  const {
+    syncVisibleSlices,
+    requestSliceForAnchor,
+    requestOlderSlice,
+    olderSliceStatus,
+    sliceLoadFailed,
+    retryFailedSlices,
+  } = useTurnSliceLoader({
+    appSessionId: activeAppSessionId,
+    enabled: hasTurnOutline,
+    turnHistory,
+    feedItems,
+    viewportLayoutRef,
+    isPinnedRef,
+  });
+  syncVisibleSlicesRef.current = syncVisibleSlices;
+  const jumpToTimelineAnchor = useCallback(
+    (id: string, options?: { scrubbing?: boolean }) => {
+      performJump(id, () => {
+        conversationListRef.current?.scrollToRow(id);
+      });
+      requestSliceForAnchor(id, options);
+    },
+    [performJump, requestSliceForAnchor],
+  );
+  const loadOlderForReach = useCallback(() => {
+    if (hasTurnOutline && hasUnloadedOutlineTurns) {
+      requestOlderSlice();
+      return;
+    }
+    requestOlderHistory(CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT);
+  }, [hasTurnOutline, hasUnloadedOutlineTurns, requestOlderHistory, requestOlderSlice]);
 
   const stopSelectedChild =
     visibleTarget.kind === 'child' && visibleTarget.canInterrupt
@@ -627,14 +690,11 @@ export default function ChatView({
     ) ?? NO_LIVE_PROCESSES;
   const messageFeedAgentMonitor = agentMonitor;
   let conversationContent: ReactNode;
-  if (activeSession && transcript.length > 0) {
+  if (activeSession && (transcript.length > 0 || feedItems.length > 0)) {
     conversationContent = (
-      <motion.div
+      <div
         key={`${activeAppSessionId ?? 'none'}:${viewingChildSession ? String(selectedChildSessionId) : 'primary'}`}
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-        className="mx-auto min-w-0 px-6 py-6 max-w-4xl"
+        className="mx-auto min-w-0 max-w-4xl px-10 py-6"
       >
         {restore?.status === 'failed' && (
           <RestoreFailedBanner
@@ -642,11 +702,18 @@ export default function ChatView({
             onRetry={retryRestore}
           />
         )}
-        <EarlierHistoryControl hasMore={Boolean(olderCursor)} loading={loadingOlder} />
+        {hasTurnOutline && sliceLoadFailed && restore?.status !== 'failed' && (
+          <RestoreFailedBanner onRetry={retryFailedSlices} />
+        )}
+        <EarlierHistoryControl
+          hasMore={!hasTurnOutline && Boolean(olderCursor)}
+          loading={!hasTurnOutline && loadingOlder}
+        />
         <LiveProcessesContext.Provider value={liveProcesses}>
           <MessageFeed
             events={transcript}
             items={feedItems}
+            conversationKey={visibleConversationKey}
             updateKind={feedUpdateKind}
             rebuiltFromItemIndex={rebuiltFromFeedItemIndex}
             pending={live}
@@ -678,12 +745,13 @@ export default function ChatView({
             scrollElementRef={scrollRef}
             viewportLayoutRef={viewportLayoutRef}
             listRef={conversationListRef}
+            initialPinned={restoredPinned}
             {...(restoredScrollOffset !== undefined
               ? { initialScrollOffset: restoredScrollOffset }
               : {})}
           />
         </LiveProcessesContext.Provider>
-      </motion.div>
+      </div>
     );
   } else if (activeSession && restore?.status === 'failed') {
     conversationContent = (
@@ -710,6 +778,8 @@ export default function ChatView({
     );
   } else if (activeSession && restore?.status === 'loading') {
     conversationContent = <RestoringState />;
+  } else if (activeSession) {
+    conversationContent = null;
   } else if (startingCompose) {
     conversationContent = (
       <TranscriptColumn>
@@ -717,7 +787,7 @@ export default function ChatView({
         <div className="prompt-enter pt-2">
           <UserBubble event={startingCompose} />
         </div>
-        <div className="mt-6">
+        <div className="skeleton-delayed mt-6">
           <ChatSkeleton />
         </div>
       </TranscriptColumn>
@@ -815,28 +885,18 @@ export default function ChatView({
           updateKind={feedUpdateKind}
           rebuiltFromItemIndex={rebuiltFromFeedItemIndex}
           conversationKey={visibleConversationKey}
-          hasOlderHistory={Boolean(olderCursor)}
-          isLoadingOlder={loadingOlder}
-          onLoadOlder={() => {
-            requestOlderHistory(CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT);
-          }}
+          hasOlderHistory={hasTurnOutline ? hasUnloadedOutlineTurns : Boolean(olderCursor)}
+          isLoadingOlder={
+            hasTurnOutline ? olderSliceStatus === 'loading' || loadingOlder : loadingOlder
+          }
+          olderHistoryError={hasTurnOutline ? olderSliceStatus === 'failed' : false}
+          onLoadOlder={loadOlderForReach}
           onScrollToRow={(rowId) => {
             conversationListRef.current?.scrollToRow(rowId);
           }}
-          enabled={Boolean(activeSession && transcript.length > 0)}
+          enabled={Boolean(activeSession && (transcript.length > 0 || feedItems.length > 0))}
           takesShortcuts={tile?.focused ?? true}
         >
-          {activeSession && timelineAnchors.length >= 2 && (
-            <ConversationTimeline
-              scrollRef={scrollRef}
-              viewportLayoutRef={viewportLayoutRef}
-              anchors={timelineAnchors}
-              measureRefreshRef={timelineMeasureRefreshRef}
-              onJumpToAnchor={(id) => {
-                conversationListRef.current?.scrollToRow(id);
-              }}
-            />
-          )}
           <div
             ref={scrollRef}
             onScroll={onScroll}
@@ -854,6 +914,16 @@ export default function ChatView({
               {conversationContent}
             </AppBlockRepairSessionContext.Provider>
           </div>
+          {showTimelineRail && (
+            <ConversationTimeline
+              key={visibleConversationKey}
+              scrollRef={scrollRef}
+              viewportLayoutRef={viewportLayoutRef}
+              anchors={timelineAnchors}
+              measureRefreshRef={timelineMeasureRefreshRef}
+              onJumpToAnchor={jumpToTimelineAnchor}
+            />
+          )}
           <JumpToLatest
             visible={isAwayFromLatest}
             onJump={() => {

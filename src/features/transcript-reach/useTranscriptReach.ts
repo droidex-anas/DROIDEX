@@ -28,6 +28,7 @@ export interface UseTranscriptReachOptions {
   conversationKey: string | null;
   hasOlderHistory: boolean;
   isLoadingOlder: boolean;
+  olderHistoryError?: boolean;
   onLoadOlder: () => void;
   onScrollToRow: (rowId: string) => void;
   enabled: boolean;
@@ -44,6 +45,7 @@ export function useTranscriptReach({
   conversationKey,
   hasOlderHistory,
   isLoadingOlder,
+  olderHistoryError = false,
   onLoadOlder,
   onScrollToRow,
   enabled,
@@ -173,6 +175,7 @@ export function useTranscriptReach({
       matchCount: state.matches.length,
       hasOlderHistory,
       isLoadingOlder,
+      olderHistoryError,
     }),
     onLoadOlder,
     copyRange,

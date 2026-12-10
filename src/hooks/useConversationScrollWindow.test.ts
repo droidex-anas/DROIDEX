@@ -14,8 +14,11 @@ import {
   touchDisclosureAnchor,
   didCommitRequestedHistoryPrepend,
   isAwayFromLatest,
+  CONTINUOUS_SCROLL_SETTLE_MS,
   isProgrammaticViewportRestoreScroll,
   nextPinnedState,
+  olderHistorySettleMs,
+  SCROLL_SETTLE_MS,
   deferredViewportRestoreAction,
   shouldBindConversationContentResize,
   shouldCompensateConversationContentResize,
@@ -27,7 +30,6 @@ import {
 const settledPinned = {
   isConversationLive: false,
   isLoadingOlder: false,
-  isAutoPagingOlderHistory: false,
   isPinned: true,
 };
 
@@ -64,7 +66,6 @@ test('disclosure anchoring captures, holds, adjusts both directions, and release
 test('a conversation releases its transcript only when settled, bottom-pinned, and not paging', () => {
   assert.equal(shouldReleaseConversationTranscript(settledPinned), true);
   for (const blocker of [
-    { isAutoPagingOlderHistory: true },
     { isLoadingOlder: true },
     { isPinned: false },
     // Live primary and child conversations stay pinned in memory.
@@ -110,6 +111,29 @@ test('older history loads only near the top with a cursor and no page in flight'
   assert.equal(shouldLoadOlderHistoryAtTop({ ...nearTop, scrollTop: 480 }), false);
   assert.equal(shouldLoadOlderHistoryAtTop({ ...nearTop, hasOlderCursor: false }), false);
   assert.equal(shouldLoadOlderHistoryAtTop({ ...nearTop, isLoadingOlder: true }), false);
+});
+
+test('continuous backward paging and resting at the hard top shorten the older-history settle delay', () => {
+  assert.equal(
+    olderHistorySettleMs({ scrollTop: 180, nowMs: 10_000, lastPrependCommitAtMs: 0 }),
+    SCROLL_SETTLE_MS,
+    'first near-top flick waits the full settle window',
+  );
+  assert.equal(
+    olderHistorySettleMs({ scrollTop: 0, nowMs: 10_000, lastPrependCommitAtMs: 0 }),
+    CONTINUOUS_SCROLL_SETTLE_MS,
+    'resting at the hard top loads promptly',
+  );
+  assert.equal(
+    olderHistorySettleMs({ scrollTop: 220, nowMs: 10_800, lastPrependCommitAtMs: 10_000 }),
+    CONTINUOUS_SCROLL_SETTLE_MS,
+    'subsequent pages during continuous scroll-back shorten the settle delay',
+  );
+  assert.equal(
+    olderHistorySettleMs({ scrollTop: 220, nowMs: 12_000, lastPrependCommitAtMs: 10_000 }),
+    SCROLL_SETTLE_MS,
+    'a paused reader reverts to the standard settle delay',
+  );
 });
 
 test('ordinary live appends do not start prepend restoration', () => {

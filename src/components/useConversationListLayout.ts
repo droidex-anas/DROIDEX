@@ -7,7 +7,7 @@ import {
   type SetStateAction,
 } from 'react';
 import type { Virtualizer } from '@tanstack/react-virtual';
-import { scrollMarginBetween } from './conversationListState';
+import { rememberScrollMarginPx, scrollMarginBetween } from './conversationListState';
 
 export function useConversationListLayout(
   listRef: RefObject<HTMLElement | null>,
@@ -20,10 +20,13 @@ export function useConversationListLayout(
     const scroll = getScrollElement();
     if (!list || !scroll) return;
     const next = scrollMarginBetween(list, scroll);
+    rememberScrollMarginPx(scroll, next);
     if (Math.abs(next - virtualizer.options.scrollMargin) <= 0.5) return;
     // Restoration reads offsets synchronously before React can commit a margin
-    // state update, so the virtualizer's measurement inputs must move first.
+    // state update, so both the virtualizer's inputs and measurementsCache must
+    // reflect the new scrollMargin immediately.
     virtualizer.setOptions({ ...virtualizer.options, scrollMargin: next });
+    virtualizer.getTotalSize();
     setScrollMargin(next);
   }, [getScrollElement, listRef, setScrollMargin, virtualizer]);
   const bindingRef = useRef<{

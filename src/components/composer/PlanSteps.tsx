@@ -129,11 +129,13 @@ export default function PlanSteps({
   );
   const steps = useStoreSelector(selectSteps);
 
+  const resetKey = `${appSessionId ?? ''}:${selectedAgent ?? ''}`;
   return (
     <PlanStepsPanel
+      key={resetKey}
       steps={steps}
       isRunning={isLive}
-      resetKey={`${appSessionId ?? ''}:${selectedAgent ?? ''}`}
+      resetKey={resetKey}
       expanded={expanded}
       onExpandedChange={onExpandedChange}
     />

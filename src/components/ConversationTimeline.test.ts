@@ -2,15 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   activeTimelineAnchorId,
+  anchorIndexForPointerY,
+  buildTimelineSlots,
+  MAX_TIMELINE_SLOTS,
   projectTimelineAnchors,
-  rememberTimelineCapacityBlock,
-  restoreStatusForConversationTimeline,
-  shouldPrimeConversationTimeline,
+  slotIndexForAnchor,
 } from '../hooks/useConversationTimeline';
 import type { FeedItem } from './chatFeed';
-import type { TranscriptEvent } from '@droidex/protocol';
+import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 
 function message(
   id: string,
@@ -120,50 +122,6 @@ test('Escape resets card hover truth so the next preview can close after both su
   await act(async () => preview.leavePreview());
   await act(async () => t.mock.timers.tick(100));
   assert.equal(preview.previewTarget, null);
-});
-
-test('timeline capacity blocks survive conversation switches', () => {
-  let blocked = rememberTimelineCapacityBlock(new Set(), 'app-1:primary', true);
-  blocked = rememberTimelineCapacityBlock(blocked, 'app-2:primary', false);
-
-  assert.equal(blocked.has('app-1:primary'), true);
-  assert.equal(blocked.has('app-2:primary'), false);
-});
-
-test('desktop timelines prime until initial restore settles', () => {
-  const base = {
-    isViewingChildSession: false,
-    anchorCount: 5,
-    targetAnchorCount: 12,
-  };
-
-  assert.equal(shouldPrimeConversationTimeline({ ...base, restoreStatus: undefined }), true);
-  assert.equal(shouldPrimeConversationTimeline({ ...base, restoreStatus: 'loading' }), true);
-  assert.equal(shouldPrimeConversationTimeline({ ...base, restoreStatus: 'paged' }), true);
-  assert.equal(shouldPrimeConversationTimeline({ ...base, restoreStatus: 'loaded' }), false);
-  assert.equal(shouldPrimeConversationTimeline({ ...base, restoreStatus: 'failed' }), false);
-  assert.equal(
-    shouldPrimeConversationTimeline({
-      ...base,
-      restoreStatus: 'paged',
-      isTranscriptWindowAtCapacity: true,
-    }),
-    false,
-  );
-  assert.equal(
-    shouldPrimeConversationTimeline({
-      ...base,
-      isViewingChildSession: true,
-      restoreStatus: 'loading',
-    }),
-    false,
-  );
-});
-
-test('embedded timelines treat their intentionally skipped restore as loaded', () => {
-  assert.equal(restoreStatusForConversationTimeline(undefined, false), 'loaded');
-  assert.equal(restoreStatusForConversationTimeline(undefined, true), 'loading');
-  assert.equal(restoreStatusForConversationTimeline('paged', false), 'paged');
 });
 
 test('incremental assistant output reuses long timeline anchors until a prompt changes', () => {
@@ -345,4 +303,203 @@ test('incremental timeline reuse inspects only the current turn in a long chat',
 
   assert.strictEqual(streamed.anchors, initial.anchors);
   assert.ok(itemReads <= 2, `expected a tail-only scan, observed ${itemReads} item reads`);
+});
+
+test('long timelines partition every prompt across bounded slots and scrub cleanly from start to end', () => {
+  const shortSlots = buildTimelineSlots(6, MAX_TIMELINE_SLOTS);
+  assert.equal(shortSlots.length, 6);
+  assert.deepEqual(
+    shortSlots.map((slot) => [slot.startIndex, slot.endIndex]),
+    [
+      [0, 0],
+      [1, 1],
+      [2, 2],
+      [3, 3],
+      [4, 4],
+      [5, 5],
+    ],
+  );
+
+  const count = 220;
+  const slots = buildTimelineSlots(count, MAX_TIMELINE_SLOTS);
+  assert.equal(slots.length, MAX_TIMELINE_SLOTS);
+  assert.equal(slots[0].startIndex, 0);
+  assert.equal(slots[slots.length - 1].endIndex, count - 1);
+  for (let i = 1; i < slots.length; i += 1) {
+    assert.equal(slots[i].startIndex, slots[i - 1].endIndex + 1);
+  }
+  for (let anchorIndex = 0; anchorIndex < count; anchorIndex += 1) {
+    const slotIndex = slotIndexForAnchor(anchorIndex, count, slots.length);
+    assert.ok(
+      anchorIndex >= slots[slotIndex].startIndex && anchorIndex <= slots[slotIndex].endIndex,
+    );
+  }
+
+  assert.equal(anchorIndexForPointerY(90, 100, 144, count), 0);
+  assert.equal(anchorIndexForPointerY(100, 100, 144, count), 0);
+  assert.equal(anchorIndexForPointerY(172, 100, 144, count), 110);
+  assert.equal(anchorIndexForPointerY(244, 100, 144, count), count - 1);
+  assert.equal(anchorIndexForPointerY(300, 100, 144, count), count - 1);
+});
+
+test('turnOutline anchors stay reference-stable during hydration, append live prompts, and resolve missing offsets', () => {
+  const outline: TranscriptTurnOutline[] = [
+    {
+      turnIndex: 0,
+      promptEventId: 'u-0',
+      startSeq: 100,
+      endSeq: 199,
+      estimatedHeightPx: 200,
+      promptLines: 1,
+      replyLines: 2,
+      label: 'First',
+    },
+    {
+      turnIndex: 1,
+      promptEventId: 'u-1',
+      startSeq: 200,
+      endSeq: 299,
+      estimatedHeightPx: 200,
+      promptLines: 1,
+      replyLines: 2,
+      label: 'Second',
+    },
+    {
+      turnIndex: 2,
+      promptEventId: 'u-2',
+      startSeq: 300,
+      endSeq: 399,
+      estimatedHeightPx: 200,
+      promptLines: 1,
+      replyLines: 2,
+      label: 'Third',
+    },
+  ];
+  const skeleton0: FeedItem = {
+    type: 'turn_skeleton',
+    key: 'turn-skeleton:u-0',
+    outline: outline[0],
+  };
+  const skeleton1: FeedItem = {
+    type: 'turn_skeleton',
+    key: 'turn-skeleton:u-1',
+    outline: outline[1],
+  };
+  const loadedTail = [message('u-2', 'Third', 'user'), message('a-2', 'Reply 2')];
+
+  const initial = projectTimelineAnchors(undefined, {
+    conversationKey: 'app-1:primary',
+    feedItems: [skeleton0, skeleton1, ...loadedTail],
+    projectionMode: 'full',
+    turnOutline: outline,
+  });
+  assert.deepEqual(
+    initial.anchors.map((a) => a.id),
+    ['u-0', 'u-1', 'u-2'],
+  );
+
+  // Hydrating turn 0 in place must reuse the exact anchor array reference so the rail never reloads.
+  const hydrated = projectTimelineAnchors(initial, {
+    conversationKey: 'app-1:primary',
+    feedItems: [
+      message('u-0', 'First', 'user'),
+      message('a-0', 'Reply 0'),
+      skeleton1,
+      ...loadedTail,
+    ],
+    projectionMode: 'full',
+    turnOutline: outline,
+  });
+  assert.strictEqual(hydrated.anchors, initial.anchors);
+
+  // Sending a new live prompt appends beyond the persisted outline.
+  const withLive = projectTimelineAnchors(hydrated, {
+    conversationKey: 'app-1:primary',
+    feedItems: [
+      message('u-0', 'First', 'user'),
+      message('a-0', 'Reply 0'),
+      skeleton1,
+      ...loadedTail,
+      message('local-live-3', 'Fourth live', 'user'),
+    ],
+    projectionMode: 'incremental',
+    turnOutline: outline,
+  });
+  assert.deepEqual(
+    withLive.anchors.map((a) => a.id),
+    ['u-0', 'u-1', 'u-2', 'local-live-3'],
+  );
+
+  // Missing intermediate anchor offset falls back to nearest neighbor instead of breaking active tick tracking.
+  const offsets = new Map<string, number>([
+    ['u-0', 0],
+    ['u-2', 800],
+    ['local-live-3', 1200],
+  ]);
+  assert.equal(
+    activeTimelineAnchorId({
+      anchors: withLive.anchors,
+      scrollTop: 850,
+      viewportHeight: 400,
+      rowContentOffset: (anchorId) => offsets.get(anchorId),
+    }),
+    'u-2',
+  );
+});
+
+test('activeTimelineAnchorId locates an in-band anchor even after an unresolved gap', () => {
+  const anchors = Array.from({ length: 8 }, (_, index) => ({
+    id: `p-${String(index)}`,
+    label: `Prompt ${String(index)}`,
+  }));
+  // Anchors 0..4 are above bandStart, anchor 5 is unresolved, anchor 6 is inside [bandStart, bandEnd].
+  const offsets = new Map<string, number>([
+    ['p-0', 0],
+    ['p-1', 100],
+    ['p-2', 200],
+    ['p-3', 300],
+    ['p-4', 400],
+    ['p-6', 1_050],
+    ['p-7', 1_500],
+  ]);
+
+  assert.equal(
+    activeTimelineAnchorId({
+      anchors,
+      scrollTop: 1_000,
+      viewportHeight: 600,
+      rowContentOffset: (anchorId) => offsets.get(anchorId),
+    }),
+    'p-6',
+  );
+});
+
+test('ConversationTimeline does not force layout reads during render', async () => {
+  const { ConversationTimeline } = await import('./ConversationTimeline');
+  let layoutReads = 0;
+  const scrollEl = {
+    get clientWidth() {
+      layoutReads += 1;
+      return 1_200;
+    },
+    get clientHeight() {
+      layoutReads += 1;
+      return 800;
+    },
+  } as unknown as HTMLDivElement;
+
+  renderToStaticMarkup(
+    createElement(ConversationTimeline, {
+      scrollRef: { current: scrollEl },
+      viewportLayoutRef: { current: null },
+      anchors: [
+        { id: 'p-1', label: 'One' },
+        { id: 'p-2', label: 'Two' },
+      ],
+      onJumpToAnchor: () => undefined,
+      measureRefreshRef: { current: () => undefined },
+    }),
+  );
+
+  assert.equal(layoutReads, 0, 'initial render must defer viewport measurement to useLayoutEffect');
 });

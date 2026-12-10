@@ -154,3 +154,25 @@ export interface KitReference {
   version: number;
   status: 'saved' | 'proposed' | 'applied';
 }
+
+/** Inclusive 0-based range of turns within a conversation's outline. */
+export interface TranscriptTurnRange {
+  start: number;
+  end: number;
+}
+
+/** Lightweight metadata for one conversation turn so the renderer can paint
+ *  the complete piano rail and height-matched skeleton placeholders before
+ *  hydrating random-access slices from disk. */
+export interface TranscriptTurnOutline {
+  turnIndex: number;
+  promptEventId: string;
+  label: string;
+  reply?: string;
+  startSeq: number;
+  endSeq: number;
+  estimatedHeightPx: number;
+  promptLines: number;
+  replyLines: number;
+  hasWorkFold?: boolean;
+}

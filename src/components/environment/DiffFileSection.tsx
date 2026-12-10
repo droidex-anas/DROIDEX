@@ -75,8 +75,14 @@ function BinaryWorkspacePreview({
     content = <div className="p-4 text-body text-pretty text-muted">Binary file not shown</div>;
   } else if (!current) {
     content = visible ? (
-      <div className="flex items-center gap-2 px-4 py-3 text-caption text-muted">
-        <Spinner className="size-icon-sm motion-safe:animate-spin-slow" /> Loading preview…
+      <div
+        role="status"
+        aria-label="Loading preview"
+        className="skeleton-delayed flex flex-1 flex-col gap-3 p-4"
+      >
+        <div className="skeleton-block h-3 w-40" aria-hidden="true" />
+        <div className="skeleton-block flex-1 rounded-lg" aria-hidden="true" />
+        <p className="skeleton-slow-note text-caption text-muted">Loading preview…</p>
       </div>
     ) : null;
   } else {
@@ -135,8 +141,17 @@ function DiffFileContent({
     case undefined:
     case 'loading':
       return (
-        <div className="flex items-center gap-2 px-4 py-3 text-caption text-muted">
-          <Spinner className="size-icon-sm motion-safe:animate-spin-slow" /> Loading diff…
+        <div
+          role="status"
+          aria-label="Loading diff"
+          className="skeleton-delayed space-y-2 px-4 py-3"
+        >
+          {(['68%', '82%', '54%', '74%', '46%'] as const).map((width, index) => (
+            <div key={index} className="flex items-center gap-3">
+              <div className="skeleton-block h-3 w-8 shrink-0" aria-hidden="true" />
+              <div className="skeleton-block h-3" style={{ width }} aria-hidden="true" />
+            </div>
+          ))}
         </div>
       );
     case 'failed':

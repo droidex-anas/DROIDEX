@@ -121,6 +121,7 @@ const InlineSpecCard = memo(function InlineSpecCard({
 export function MessageFeed({
   events,
   items: providedItems,
+  conversationKey,
   pending,
   streamingTextEvent,
   cwd,
@@ -143,6 +144,7 @@ export function MessageFeed({
   viewportLayoutRef,
   listRef,
   initialScrollOffset,
+  initialPinned = true,
   updateKind = 'full',
   rebuiltFromItemIndex = 0,
   density = DEFAULT_TOOL_ACTIVITY.density,
@@ -151,6 +153,7 @@ export function MessageFeed({
 }: {
   events: TranscriptEvent[];
   items?: FeedItem[];
+  conversationKey?: string | null;
   pending: boolean;
   // The transcript event still receiving streamed text, identified from the
   // transcript mutation even when tool rows after it make it non-tail.
@@ -180,6 +183,7 @@ export function MessageFeed({
   viewportLayoutRef?: RefObject<ConversationViewportLayout | null>;
   listRef?: RefObject<ConversationListHandle | null>;
   initialScrollOffset?: number;
+  initialPinned?: boolean;
   updateKind?: 'full' | 'append' | 'prepend';
   rebuiltFromItemIndex?: number;
   // Render-only tool-activity detail level; forwarded to every row.
@@ -243,7 +247,8 @@ export function MessageFeed({
   // Rows before the live turn are settled: interrupted calls never receive
   // results, so only the live turn may treat them as in flight.
   const liveTurnFrom = useMemo(() => liveExecutionTurnStart(items), [items]);
-  const feedIdentity = `${events[0]?.appSessionId ?? ''}:${events[0]?.sourceSessionId ?? ''}`;
+  const feedIdentity =
+    conversationKey ?? `${events[0]?.appSessionId ?? ''}:${events[0]?.sourceSessionId ?? ''}`;
   const renderedFeedRef = useRef<{ identity: string; items: FeedItem[] } | null>(null);
   const previousFeed = renderedFeedRef.current;
   useEffect(() => {
@@ -378,12 +383,14 @@ export function MessageFeed({
 
         <ConversationList
           items={items}
+          conversationKey={conversationKey}
           updateKind={updateKind}
           rebuiltFromItemIndex={rebuiltFromItemIndex}
           scrollElementRef={scrollElementRef}
           viewportLayoutRef={viewportLayoutRef}
           listRef={listRef}
           initialScrollOffset={initialScrollOffset}
+          initialPinned={initialPinned}
           onMountedRowsChange={onMountedRowsChange}
           onResize={onListResize}
           onMeasure={onRowsMeasure}

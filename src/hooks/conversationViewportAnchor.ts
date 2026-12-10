@@ -14,6 +14,8 @@ export interface ViewportAnchorRestore {
 
 export interface ConversationViewportLayout {
   rowContentOffset(rowId: string): number | undefined;
+  viewportTopRow?(scrollTop: number): { rowId: string; contentOffset: number } | undefined;
+  visibleItemRange?(): { startIndex: number; endIndex: number } | null;
   syncScrollMargin?(): void;
 }
 
@@ -31,6 +33,7 @@ export function feedItemTailId(item: FeedItem): string {
     return item.changes.at(-1)?.event.id ?? item.key;
   }
   if (item.type === 'turnChanges') return item.tailEventId;
+  if (item.type === 'turn_skeleton') return item.outline.promptEventId;
   return item.event.id;
 }
 
@@ -39,7 +42,8 @@ export function feedItemTailId(item: FeedItem): string {
 // anchoring has the opposite requirement during history prepend: an older page
 // can extend that group backward, while its tail event remains unchanged.
 export function feedRowId(item: FeedItem): string {
-  const rowType = item.type === 'diffs' ? 'diff' : item.type;
+  const rowType =
+    item.type === 'diffs' ? 'diff' : item.type === 'turn_skeleton' ? 'message' : item.type;
   return `${rowType}:${feedItemTailId(item)}`;
 }
 
@@ -113,7 +117,17 @@ function measureRowOffsetTop(element: HTMLDivElement, row: HTMLElement): number 
 export function captureViewportAnchor(
   element: HTMLDivElement,
   allowFullScan = false,
+  layout?: ConversationViewportLayout | null,
 ): ViewportAnchor | null {
+  const layoutTop = layout?.viewportTopRow?.(element.scrollTop);
+  if (layoutTop) {
+    return {
+      rowId: layoutTop.rowId,
+      rowOffsetTop: layoutTop.contentOffset - element.scrollTop,
+      scrollTop: element.scrollTop,
+      scrollHeight: element.scrollHeight,
+    };
+  }
   if (!allowFullScan) {
     const visibleRow = rowNearViewportTop(element);
     const visibleRowId = visibleRow?.dataset.feedRowId;
@@ -208,12 +222,14 @@ export function viewportAnchorAfterScroll({
   isPinned,
   isLoadingOlder,
   isRestoringViewport,
+  layout,
 }: {
   element: HTMLDivElement;
   anchor: ViewportAnchor | null;
   isPinned: boolean;
   isLoadingOlder: boolean;
   isRestoringViewport: boolean;
+  layout?: ConversationViewportLayout | null;
 }): ViewportAnchor | null {
   if (isPinned) return null;
   if (
@@ -224,7 +240,7 @@ export function viewportAnchorAfterScroll({
     })
   )
     return anchor;
-  return captureViewportAnchor(element);
+  return captureViewportAnchor(element, false, layout);
 }
 
 export function shouldCaptureViewportAnchorAfterScroll(options: {

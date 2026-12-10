@@ -216,8 +216,18 @@ export function McpServersSection(props: McpServersSectionProps) {
     );
   } else if (props.servers.length === 0) {
     serverList = (
-      <Card padded className="flex items-center gap-2 text-body text-muted">
-        <Spinner className="size-icon-md motion-safe:animate-spin-slow" /> Loading MCP servers…
+      <Card role="status" aria-label="Loading MCP servers" className="skeleton-delayed">
+        {(['38%', '46%', '32%'] as const).map((width, index) => (
+          <div key={index} className="flex items-center gap-3 px-4 py-3">
+            <div className="skeleton-block size-5 shrink-0 rounded-md" aria-hidden="true" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="skeleton-block h-3.5" style={{ width }} aria-hidden="true" />
+              <div className="skeleton-block h-2.5 w-40" aria-hidden="true" />
+            </div>
+            <div className="skeleton-block h-5 w-16 shrink-0 rounded-full" aria-hidden="true" />
+          </div>
+        ))}
+        <p className="skeleton-slow-note px-4 pb-3 text-caption text-muted">Loading MCP servers…</p>
       </Card>
     );
   } else {

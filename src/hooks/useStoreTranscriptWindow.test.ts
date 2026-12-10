@@ -340,7 +340,7 @@ test('child viewport release preserves parent and sibling rows and invalidates o
     isViewportPinned: true,
   });
   assert.equal(Object.hasOwn(next.childHistory.active['child-a'], 'olderCursor'), false);
-  assert.equal(transcriptRehydrationLimit(next.childHistory.active['child-a']), 1_200);
+  assert.equal(transcriptRehydrationLimit(next.childHistory.active['child-a']), 400);
   assert.equal(next.historyLoaded.active, true);
 });
 
@@ -399,7 +399,7 @@ test('the inactive cache evicts the least recently visited session over its coun
   assert.equal(state.transcripts['session-0'].length, 1);
   assert.equal(state.transcripts['session-0'].at(-1)?.id, transcripts['session-0'].at(-1)?.id);
   assert.equal(state.historyLoaded['session-0'], false);
-  assert.equal(transcriptRehydrationLimit(state.sessionRestore['session-0']), 400);
+  assert.equal(transcriptRehydrationLimit(state.sessionRestore['session-0']), 120);
   assert.equal(state.transcripts['session-1'], transcripts['session-1']);
   assert.equal(state.transcripts['session-8'], transcripts['session-8']);
 });

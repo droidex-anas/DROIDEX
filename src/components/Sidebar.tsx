@@ -347,15 +347,7 @@ export default function Sidebar({
   };
 
   return (
-    <aside
-      data-testid="left-navigation"
-      className="flex h-full flex-col"
-      style={{
-        background: 'var(--sidebar)',
-        backdropFilter: 'var(--sidebar-blur)',
-        WebkitBackdropFilter: 'var(--sidebar-blur)',
-      }}
-    >
+    <aside data-testid="left-navigation" className="sidebar-frost flex h-full flex-col">
       {/* The window's top row, under the floating sidebar toggle. */}
       <div
         data-electron-drag-region

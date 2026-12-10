@@ -15,7 +15,7 @@ import {
   WrapText,
   X,
 } from '@droidex/icons';
-import { Copy, PanelLeft, Spinner } from '@droidex/icons';
+import { Copy, PanelLeft } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 import { Menu } from '../ui/Menu';
@@ -702,9 +702,29 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
                 {review.files.length === 0 ? (
-                  <div className="px-3 py-3 text-body text-muted">
-                    {review.loadingList ? 'Loading…' : 'No changes in this scope'}
-                  </div>
+                  review.loadingList ? (
+                    <div
+                      role="status"
+                      aria-label="Loading changed files"
+                      className="skeleton-delayed space-y-1 py-1"
+                    >
+                      {(['70%', '54%', '82%', '62%', '48%'] as const).map((width, index) => (
+                        <div key={index} className="flex h-8 items-center gap-2 px-2.5">
+                          <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
+                          <div className="min-w-0 flex-1">
+                            <div
+                              className="skeleton-block h-3"
+                              style={{ width }}
+                              aria-hidden="true"
+                            />
+                          </div>
+                          <div className="skeleton-block h-2.5 w-8 shrink-0" aria-hidden="true" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="px-3 py-3 text-body text-muted">No changes in this scope</div>
+                  )
                 ) : (
                   <>
                     {review.files.slice(0, renderLimit).map((file) => (
@@ -744,15 +764,33 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
               }}
             />
           ) : review.files.length === 0 ? (
-            <div className="flex h-full items-center justify-center gap-2 text-body text-muted">
-              {review.loadingList ? (
-                <>
-                  <Spinner className="size-icon-md motion-safe:animate-spin-slow" /> Loading…
-                </>
-              ) : (
-                'No changes in this scope'
-              )}
-            </div>
+            review.loadingList ? (
+              <div
+                role="status"
+                aria-label="Loading changes"
+                className="skeleton-delayed flex h-full flex-col"
+              >
+                <div className="flex h-9 shrink-0 items-center gap-2 bg-surface px-3">
+                  <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
+                  <div className="skeleton-block h-3 w-40" aria-hidden="true" />
+                </div>
+                <div className="space-y-2.5 p-4">
+                  {(['62%', '84%', '74%', '46%', '78%', '58%'] as const).map((width, index) => (
+                    <div key={index} className="flex items-center gap-3">
+                      <div className="skeleton-block h-3 w-8 shrink-0" aria-hidden="true" />
+                      <div className="skeleton-block h-3" style={{ width }} aria-hidden="true" />
+                    </div>
+                  ))}
+                  <p className="skeleton-slow-note pt-3 text-caption text-muted">
+                    Loading changes…
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex h-full items-center justify-center text-body text-muted">
+                No changes in this scope
+              </div>
+            )
           ) : (
             <>
               {review.files.slice(0, renderLimit).map((file) => (

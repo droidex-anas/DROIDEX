@@ -28,6 +28,8 @@ import type {
   PermissionRequest,
   SessionQuestion,
   TranscriptEvent,
+  TranscriptTurnOutline,
+  TranscriptTurnRange,
 } from './transcript.js';
 import type { BrowserState } from './browser.js';
 import type { SidebarRequest } from './sidebar.js';
@@ -269,8 +271,13 @@ export type ServerEvent =
       progress: ProgressEntry[];
       transcripts: TranscriptEvent[];
       childSessions?: ChildSessionSummary[];
-      mode?: 'replace' | 'prepend' | 'refresh';
+      mode?: 'replace' | 'prepend' | 'refresh' | 'slice';
       olderCursor?: string;
+      // Full-session turn outline for paged primary sessions so the piano rail
+      // and virtualized skeleton timeline are complete from initial open.
+      turnOutline?: TranscriptTurnOutline[];
+      // Inclusive 0-based turn range hydrated by a mode: 'slice' response.
+      turnRange?: TranscriptTurnRange;
       // Restore telemetry: how many transcript events this page delivered and
       // whether older history remains to page in. Lets the client show an
       // explicit restoring/partial/complete state instead of guessing.
@@ -282,6 +289,9 @@ export type ServerEvent =
       appSessionId: string;
       childSessionId?: string;
       message: string;
+      // Set when a random-access turn-slice fetch failed so the client can
+      // settle and retry that slice without marking the session failed.
+      turnRange?: TranscriptTurnRange;
     }
   | {
       type: 'sessions.searchResults';

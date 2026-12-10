@@ -3,7 +3,7 @@ import { browserToolOf } from '../lib/browserTools';
 import { mergeChildSessionSpawn } from '../lib/childSessions';
 import { classifyEvent } from '../lib/transcript';
 import { hasTodoPayload, isChildSessionTool, isImageGenerationTool } from '../lib/tools';
-import type { TranscriptEvent } from '@droidex/protocol';
+import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 import { canvasArtifactRows, type CanvasArtifactItem } from './chatFeedArtifacts';
 import type { TurnChangesItem } from './TurnChangesPanel';
 
@@ -118,7 +118,8 @@ export type FeedItem =
       label?: string;
     }
   | CanvasArtifactItem
-  | TurnChangesItem;
+  | TurnChangesItem
+  | { type: 'turn_skeleton'; key: string; outline: TranscriptTurnOutline };
 
 // Extraction is cached per tool-args object, so unchanged edits compare equal
 // by identity before any diff line is read.
@@ -142,6 +143,9 @@ function sameFileChange(a: FileChange, b: FileChange): boolean {
 // value rather than object identity.
 export function sameFeedEvents(a: FeedItem, b: FeedItem): boolean {
   if (a.type !== b.type || a.key !== b.key) return false;
+  if (a.type === 'turn_skeleton' && b.type === 'turn_skeleton') {
+    return a.outline === b.outline;
+  }
   if (a.type === 'tools' && b.type === 'tools') {
     return a.events.length === b.events.length && a.events.every((e, i) => e === b.events[i]);
   }
