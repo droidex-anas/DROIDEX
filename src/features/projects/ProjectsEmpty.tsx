@@ -1,9 +1,10 @@
-import { Bell, Hierarchy, MessageBubble, Plus, Rosette } from '@droidex/icons';
+import { Bell, CircleAlert, Hierarchy, MessageBubble, Plus, Rosette } from '@droidex/icons';
 import { useReducedMotion } from 'framer-motion';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { ModelIcon, type Provider } from '../../components/ModelIcon';
 import { StarterTiles } from '../../components/StarterTile';
 import { Button } from '../../components/ui/Button';
+import { EmptyState } from '../../components/ui/EmptyState';
 import { PROJECT_STARTERS } from './projectStarters';
 
 const STEPS = [
@@ -40,37 +41,34 @@ export function ProjectsEmpty({
   offerStart: boolean;
   onStart: (prompt?: string) => void;
 }) {
-  if (error || loading) {
+  if (error) {
     return (
-      <div className="px-6 py-16 text-center">
-        <h2 className="text-subheading text-primary">
-          {error ? 'Projects could not be loaded' : 'Loading projects…'}
-        </h2>
-        {error && <p className="mx-auto mt-2 max-w-sm text-body text-muted">{error}</p>}
-      </div>
+      <EmptyState icon={CircleAlert} title="Projects could not be loaded" description={error} />
     );
   }
+  if (loading) {
+    return <p className="py-10 text-center text-body text-muted">Loading projects…</p>;
+  }
   return (
-    <div className="flex flex-col items-center pt-6 text-center">
-      <ProjectCrew />
-      <h2 className="mt-8 text-title text-primary">One chat, one goal</h2>
-      <p className="mx-auto mt-2 max-w-md text-body-lg text-muted">
-        A project is a chat that leads the work. Give it a goal once, and it writes the plan, hands
-        out the parts and keeps you posted until it is done.
-      </p>
-      {offerStart && (
-        <Button
-          variant="primary"
-          icon={Plus}
-          className="mt-6"
-          onClick={() => {
-            onStart();
-          }}
-        >
-          Start a project
-        </Button>
-      )}
-      <ul className="mt-12 grid w-full grid-cols-3 gap-6">
+    <>
+      <EmptyState
+        illustration={<ProjectCrew />}
+        title="One chat, one goal"
+        description="A project is a chat that leads the work. Give it a goal once, and it writes the plan, hands out the parts and keeps you posted until it is done."
+      >
+        {offerStart && (
+          <Button
+            variant="primary"
+            icon={Plus}
+            onClick={() => {
+              onStart();
+            }}
+          >
+            Start a project
+          </Button>
+        )}
+      </EmptyState>
+      <ul className="mt-2 grid grid-cols-3 gap-6 text-center">
         {STEPS.map((step) => (
           <li key={step.title} className="flex flex-col items-center">
             <span className="flex size-10 items-center justify-center rounded-full bg-surface text-secondary">
@@ -81,11 +79,11 @@ export function ProjectsEmpty({
           </li>
         ))}
       </ul>
-      <div className="mt-10 w-full text-left">
+      <div className="mt-10">
         <h3 className="pb-3 text-label text-muted">Or start from one of these</h3>
         <StarterTiles starters={PROJECT_STARTERS} onPick={onStart} onPreview={noPreview} />
       </div>
-    </div>
+    </>
   );
 }
 

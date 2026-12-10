@@ -26,10 +26,12 @@ import type {
   McpToolInfo,
 } from '@droidex/protocol';
 import { AddMcpServerDialog } from './McpServerForm';
-import { GroupLabel, SectionTitle } from './settingsKit';
+import { GroupLabel } from './settingsKit';
 import { Switch } from './Switch';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
+import { EmptyState } from './ui/EmptyState';
+import { PageHeader } from './ui/Page';
 
 let requestSequence = 0;
 const nextRequestId = () => `mcp-${Date.now().toString(36)}-${String(++requestSequence)}`;
@@ -189,21 +191,32 @@ export function McpServersSection(props: McpServersSectionProps) {
     addStarted.current = false;
   }, [isAdding, props.error, props.isMutating]);
 
+  const addServer = (
+    <Button
+      icon={Plus}
+      onClick={() => {
+        setIsAdding(true);
+      }}
+    >
+      Add server
+    </Button>
+  );
+  const empty = !props.isLoading && props.servers.length === 0;
   let serverList: React.ReactNode;
-  if (props.isLoading && props.servers.length === 0) {
+  if (empty) {
     serverList = (
-      <div className="flex items-center gap-2 rounded-xl bg-surface px-4 py-5 text-body text-muted shadow-lg">
-        <Spinner className="size-icon-md motion-safe:animate-spin-slow" /> Loading MCP servers…
-      </div>
+      <EmptyState
+        icon={Server}
+        title="No MCP servers configured"
+        description="Add a user server here or define a project server in .factory/mcp.json."
+      >
+        {addServer}
+      </EmptyState>
     );
   } else if (props.servers.length === 0) {
     serverList = (
-      <div className="rounded-xl bg-surface px-5 py-8 text-center">
-        <Server className="mx-auto mb-2 size-icon-lg text-muted" />
-        <div className="text-body-strong text-balance text-primary">No MCP servers configured</div>
-        <div className="mt-1 text-caption text-pretty text-muted">
-          Add a user server here or define a project server in .factory/mcp.json.
-        </div>
+      <div className="flex items-center gap-2 rounded-xl bg-surface px-4 py-5 text-body text-muted shadow-lg">
+        <Spinner className="size-icon-md motion-safe:animate-spin-slow" /> Loading MCP servers…
       </div>
     );
   } else {
@@ -225,21 +238,21 @@ export function McpServersSection(props: McpServersSectionProps) {
   }
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <div className="flex items-start justify-between gap-4">
-        <SectionTitle
-          title="MCP servers"
-          sub="Shows Droid's effective server catalog and authentication state. User and project servers are merged with DROIDEX browser tools when sessions start."
-        />
-        <Button
-          variant="ghost"
-          icon={RefreshCw}
-          loading={props.isLoading}
-          onClick={props.onRefresh}
-          disabled={props.isLoading || props.isMutating}
-          aria-label="Refresh MCP servers"
-        />
-      </div>
+    <div>
+      <PageHeader
+        title="MCP servers"
+        description="Shows Droid's effective server catalog and authentication state. User and project servers are merged with DROIDEX browser tools when sessions start."
+        actions={
+          <Button
+            variant="ghost"
+            icon={RefreshCw}
+            loading={props.isLoading}
+            onClick={props.onRefresh}
+            disabled={props.isLoading || props.isMutating}
+            aria-label="Refresh MCP servers"
+          />
+        }
+      />
 
       <div className="mb-5 flex items-center gap-2 text-caption tabular-nums text-muted">
         <span>{props.summary.connected} connected</span>
@@ -262,15 +275,7 @@ export function McpServersSection(props: McpServersSectionProps) {
 
       {serverList}
 
-      <Button
-        icon={Plus}
-        className="mt-5"
-        onClick={() => {
-          setIsAdding(true);
-        }}
-      >
-        Add server
-      </Button>
+      {!empty && <div className="mt-5">{addServer}</div>}
 
       <AnimatePresence>
         {isAdding && (

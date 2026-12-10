@@ -133,10 +133,13 @@ export function UtilityPaneSkeleton() {
   );
 }
 
-export function SettingsPanelSkeleton() {
+export function SettingsPanelSkeleton({ navWidth }: { navWidth: number }) {
   return (
     <div role="status" aria-label="Loading settings" className="flex min-h-0 flex-1 bg-bg">
-      <aside className="flex w-60 shrink-0 flex-col bg-surface/40 p-4 space-y-3">
+      <aside
+        style={{ width: navWidth }}
+        className="flex shrink-0 flex-col bg-surface/40 p-4 space-y-3"
+      >
         <SkeletonLine width="60%" />
         <SkeletonLine width="80%" />
         <SkeletonLine width="70%" />

@@ -102,6 +102,18 @@ Spacing is how DROIDEX groups things, instead of lines. The closer two things ar
 | Tool panels | `space-3` |
 | The composer | `space-3` |
 
+## Frame
+
+The screens that fill the main area on their own (Automations, Projects, Pull requests and Settings) share one frame, so moving between them nothing jumps.
+
+- **Sidebar.** The app sidebar is 288 wide by default, and people can drag it between 288 and 480. The width belongs to the person, never to a screen: no screen changes it, and the Settings nav takes the same width, so with the sidebar open the content edge stays put when Settings opens.
+- **Two measures.** A page centres one column in the main area: `reading`, 672 (`max-w-page-reading`), for screens read top to bottom, and `wide`, 960 (`max-w-page-wide`), for lists people scan. When the window is narrower the column keeps `space-8` from the edges.
+- **Title line.** The top of the page title's box sits 48 below the top of the main area: the 36 drag strip, then `space-3`. The title is `title`, with a short description, a line or two of `body` in `text-muted`, under it and its actions level with it on the right. The page body starts `space-6` below.
+- **Which screen uses which.** Automations and Pull requests are wide. Projects and every Settings page are reading. The pull request inbox and diff fill the main area edge to edge and keep only the title line.
+- **Empty screens keep their title.** A screen with nothing in it still shows its page title, with an [empty state](components/EmptyState.md) in the column.
+
+Build it with `Page` and `PageHeader` ([components/Page.md](components/Page.md)). Pass layout to the element that uses it, as a class or a prop, never as a CSS variable set on the main area or a page container.
+
 ## Alignment: the ruler test
 
 Every surface is built on the same few vertical lines, so measuring any screen with a ruler gives the same numbers.
@@ -184,7 +196,8 @@ panel edge
 | Tooltips | up to 240 wide |
 | Dialogs | 440 (confirm), 560 (form), 720 (content), 768 wide × 82vh tall (expanded), `radius-2xl` |
 | Command palette | 576 (`max-w-palette`), `radius-2xl` |
-| Sidebar | 280 (fixed today) |
+| Sidebar | 288 by default, resizable to 480; the Settings nav matches it ([Frame](#frame)) |
+| Page column | 672 reading (`max-w-page-reading`), 960 wide (`max-w-page-wide`) |
 | Reading column | transcript rows 672 (`max-w-2xl`); replies fill the row, edge to edge with cards and the composer |
 
 ## Colour budget
