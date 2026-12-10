@@ -153,7 +153,7 @@ export class NativeBrowserRuntime implements BrowserRuntime {
   }
 
   async close(): Promise<void> {
-    await this.send({ action: 'close' }).catch(() => {});
+    await this.send({ action: 'close' }).catch(() => undefined);
   }
 
   private async act(

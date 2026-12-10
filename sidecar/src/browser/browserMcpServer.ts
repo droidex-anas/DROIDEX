@@ -349,16 +349,20 @@ export function createBrowserMcpServer(
             .optional()
             .describe('Optional user design instruction to keep alongside the returned context.'),
         },
-        safeTool(async (input) => {
+        safeTool((input) => {
           const context = manager.designContext(appSessionId());
           const refs = context.references;
-          const images = refs
-            .filter((r) => r.screenshot)
-            .map((r) => ({
-              type: 'image' as const,
-              data: r.screenshot!.base64,
-              mimeType: 'image/png' as const,
-            }));
+          const images = refs.flatMap((r) =>
+            r.screenshot
+              ? [
+                  {
+                    type: 'image' as const,
+                    data: r.screenshot.base64,
+                    mimeType: 'image/png' as const,
+                  },
+                ]
+              : [],
+          );
           const result = jsonResult({
             ok: true,
             instruction: input.instruction,
@@ -384,7 +388,7 @@ export function createBrowserMcpServer(
               'Design reference id returned by design-mode, e.g. @live-ab12cd or @region-...',
             ),
         },
-        safeTool(async (input) => {
+        safeTool((input) => {
           const ref = manager.referenceDetail(appSessionId(), input.id);
           if (!ref) {
             return jsonResult({

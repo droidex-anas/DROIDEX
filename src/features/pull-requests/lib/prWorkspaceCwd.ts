@@ -65,7 +65,7 @@ function focusPullRequestCwd(input: {
     return null;
   }
   const draft = input.draftCwd?.trim();
-  return draft || null;
+  return draft && draft.length > 0 ? draft : null;
 }
 
 export function resolvePrInboxContext(input: {
@@ -85,7 +85,7 @@ export function resolvePrInboxContext(input: {
     ...(focusCwd ? [focusCwd] : []),
     ...input.workspaceCwds,
   ]);
-  const currentCwd = repositoryRootCwd(focusCwd) ?? listingCwds[0] ?? null;
+  const currentCwd = repositoryRootCwd(focusCwd) ?? listingCwds.at(0) ?? null;
   const selectedRoot = repositoryRootCwd(input.boundCwd);
   const boundCwd =
     selectedRoot && listingCwds.some((cwd) => comparablePath(cwd) === comparablePath(selectedRoot))

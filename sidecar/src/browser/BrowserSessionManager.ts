@@ -500,7 +500,7 @@ export class BrowserSessionManager {
     const closing = [...this.sessions.values()];
     this.sessions.clear();
     this.sent.clear();
-    await Promise.all(closing.map((session) => session.runtime.close().catch(() => {})));
+    await Promise.all(closing.map((session) => session.runtime.close().catch(() => undefined)));
   }
 
   private sessionFor(
@@ -578,7 +578,7 @@ export class BrowserSessionManager {
     input: ReferenceInput,
     screenshot?: DesignSelectionScreenshot,
   ): Promise<StoredDesignReference> {
-    const id = input.id ?? input.anchor.id ?? `ref-${randomUUID()}`;
+    const id = input.id ?? input.anchor.id;
     const anchor: DesignAnchor = { ...input.anchor, id };
     if (screenshot && !anchor.screenshotPath) {
       anchor.screenshotPath = await this.persistImage(

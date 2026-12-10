@@ -477,7 +477,9 @@ export function applyCachedSummary(
 }
 
 function definedPatch(patch: Partial<SessionSummary>): Partial<SessionSummary> {
-  return Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+  return Object.fromEntries(
+    Object.entries<unknown>(patch).filter(([, value]) => value !== undefined),
+  );
 }
 
 export async function hydrateHistoricalSession(

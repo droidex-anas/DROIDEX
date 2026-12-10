@@ -58,7 +58,7 @@ export default function EditorOpenMenu({
 
   useEffect(() => {
     let cancelled = false;
-    listEditors().then((found) => {
+    void listEditors().then((found) => {
       if (cancelled || found.length === 0) return;
       setInstalled(found);
       // If the saved default isn't installed, fall back to the first available
@@ -83,7 +83,9 @@ export default function EditorOpenMenu({
       {variant === 'toolbar' ? (
         <div className="flex items-center rounded-sm overflow-hidden">
           <button
-            onClick={() => hasCwd && openCodebase(cwd)}
+            onClick={() => {
+              if (hasCwd) openCodebase(cwd);
+            }}
             disabled={!hasCwd}
             title={
               hasCwd ? `Open codebase with ${editorLabel(selected)}` : 'No folder for this session'

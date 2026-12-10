@@ -8,7 +8,7 @@ export function parseSkillActivation(text: string): SkillActivation | undefined 
   const match = /^Skill "([^"\r\n]+)" activated(?:: ([\s\S]*))?$/.exec(text.trim());
   if (!match) return undefined;
   const skillName = match[1];
-  const prompt = match[2]?.trim() ?? '';
+  const prompt = match.at(2)?.trim() ?? '';
   return {
     skillName,
     prompt,

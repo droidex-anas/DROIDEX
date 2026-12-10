@@ -45,7 +45,7 @@ function githubPullRequestIdentity(url: string | undefined): string | null {
 }
 
 function localPullRequestIdentity(cwd: string, number: number): string {
-  const suffix = `#${number}`;
+  const suffix = `#${String(number)}`;
   const path = comparablePath(cwd);
   if (path.length + suffix.length <= BACKLOG_ID_MAX) return `${path}${suffix}`;
   return `p:${fnv1aHex(path)}${suffix}`;
