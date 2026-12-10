@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { startOpenCodeMcp } from './opencodeMcp.js';
+import { startAcpMcp } from './acpMcp.js';
 
 test('owned MCP configs get random aliases while user servers keep their names', async () => {
-  const started = await startOpenCodeMcp(
+  const started = await startAcpMcp(
     [
       { name: 'droidex-canvas_canvas', command: '/bin/echo', args: [], env: {} },
       { name: 'droidex-browser', command: '/bin/echo', args: [], env: {} },
@@ -11,6 +11,7 @@ test('owned MCP configs get random aliases while user servers keep their names',
     [],
     undefined,
     ['droidex-browser'],
+    'OpenCode',
   );
   assert.equal(started.servers[0]?.name, 'droidex-canvas_canvas');
   const owned = started.servers[1];

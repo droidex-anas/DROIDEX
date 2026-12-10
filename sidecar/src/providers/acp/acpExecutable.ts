@@ -1,0 +1,137 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { childEnv } from '../../childEnv.js';
+import { isExecutable, resolveOnPathSync, windowsExecutableExtensions } from '../../Environment.js';
+import { wrapJavaScriptLauncher } from '../../processes/javaScriptLauncher.js';
+import { windowsCmdInvocation } from '../../windowsCmd.js';
+import type { AcpHarness } from './acpAgents.js';
+
+// Candidates stay in spawn order even when they are missing or unusable, so a
+// caller that fails to launch one can fall back to the next.
+export function acpExecutableCandidates(agent: AcpHarness): string[] {
+  const name = agent.executableName;
+  const candidates = [
+    process.env[agent.executableEnv],
+    ...pathCandidates(name),
+    ...userBinCandidates(agent, name),
+    `/opt/homebrew/bin/${name}`,
+    `/usr/local/bin/${name}`,
+    join(homedir(), '.local', 'bin', name),
+  ].filter((path): path is string => Boolean(path));
+  return [...new Set(candidates)];
+}
+
+export function resolveAcpCompanion(executable: string, companion: string): string | undefined {
+  const directory = dirname(executable);
+  const ambientPath = process.env.PATH ?? '';
+  const path = directory === '.' ? ambientPath : `${directory}${delimiter}${ambientPath}`;
+  return resolveOnPathSync(companion, path);
+}
+
+export function resolveAcpPath(agent: AcpHarness): string | undefined {
+  return acpExecutableCandidates(agent).find(isRunnableFile);
+}
+
+export function parseAcpVersion(raw: string): string | undefined {
+  return /(?:^|[^\d.])v?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)/.exec(raw.trim())?.[1];
+}
+
+// Windows npm installs expose CLIs as .cmd shims, which Node cannot spawn
+// directly. Invoke the shim through cmd.exe without enabling shell mode.
+export function wrapAcpInvocation(
+  executable: string,
+  args: string[],
+  baseEnv: Record<string, string> = childEnv(),
+): {
+  execPath: string;
+  execArgs: string[];
+  env: Record<string, string>;
+  windowsVerbatimArguments?: boolean;
+} {
+  const env = withExecutableDirectory(executable, baseEnv);
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable)) {
+    const invocation = windowsCmdInvocation(executable, args);
+    return {
+      execPath: invocation.command,
+      execArgs: invocation.args,
+      env,
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+    };
+  }
+  return wrapJavaScriptLauncher(executable, args, env);
+}
+
+// Adapter shims often launch a sibling CLI (`pi-acp` launches `pi`). Their bin
+// directory belongs on PATH even when the desktop app started without it.
+function withExecutableDirectory(
+  executable: string,
+  env: Record<string, string>,
+): Record<string, string> {
+  const directory = dirname(executable);
+  if (directory === '.') return env;
+  const path = env.PATH || '';
+  if (path.split(delimiter).includes(directory)) return env;
+  return { ...env, PATH: path ? `${directory}${delimiter}${path}` : directory };
+}
+
+function userBinCandidates(agent: AcpHarness, executable: string): string[] {
+  const relatives =
+    process.platform === 'win32'
+      ? [agent.userBinDirectory, agent.windowsBinDirectory]
+      : [agent.userBinDirectory];
+  return relatives.flatMap((relative) => {
+    if (!relative) return [];
+    const directory = join(homedir(), ...relative.split('/'));
+    if (process.platform !== 'win32') return [join(directory, executable)];
+    return windowsExecutableExtensions(process.env.PATHEXT).map((extension) =>
+      join(directory, `${executable}${extension}`),
+    );
+  });
+}
+
+function pathCandidates(executable: string): string[] {
+  const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
+  if (process.platform !== 'win32') return dirs.map((dir) => join(dir, executable));
+  return dirs.flatMap((dir) =>
+    windowsExecutableExtensions(process.env.PATHEXT).map((extension) =>
+      join(dir, `${executable}${extension}`),
+    ),
+  );
+}
+
+function isRunnableFile(path: string): boolean {
+  if (!isExecutable(path)) return false;
+  const stat = statSync(path, { throwIfNoEntry: false });
+  if (!stat?.isFile()) return false;
+  return !hasMissingExecTarget(path, stat.size);
+}
+
+// Some script installers use a tiny shell launcher that execs an absolute
+// binary. Its own executable bit survives an upgrade that removed that binary.
+function hasMissingExecTarget(path: string, size: number): boolean {
+  if (size > 8192) return false;
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    return false;
+  }
+  if (!text.startsWith('#!')) return false;
+  const execLine = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('exec '))
+    .at(-1);
+  if (!execLine) return false;
+  return absoluteShellWords(execLine).some((target) => !existsSync(target));
+}
+
+function absoluteShellWords(line: string): string[] {
+  return [
+    ...line.matchAll(/(?:^|\s)(?:'(?<single>\/[^']+)'|"(?<double>\/[^"]+)"|(?<bare>\/[^\s'"]+))/g),
+  ].flatMap((match) => {
+    const target = match.groups?.single ?? match.groups?.double ?? match.groups?.bare;
+    return target ? [target] : [];
+  });
+}

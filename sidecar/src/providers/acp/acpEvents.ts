@@ -3,11 +3,11 @@ import type { SessionNotification, ToolCallUpdate, Usage } from '@agentclientpro
 import type { NormalizedEvent } from '../../normalize.js';
 import type { TranscriptEvent } from '@droidex/protocol';
 
-export function openCodeToolName(tool: ToolCallUpdate): string {
+export function acpToolName(tool: ToolCallUpdate): string {
   return tool.name ?? tool.title ?? 'Tool';
 }
 
-export class OpenCodeEvents {
+export class AcpEvents {
   private readonly tools = new Map<string, ToolCallUpdate>();
   private readonly completed = new Set<string>();
   private tokensIn?: number;
@@ -19,12 +19,13 @@ export class OpenCodeEvents {
   constructor(
     private readonly appSessionId: string,
     private readonly sessionId: string,
+    private readonly agentLabel: string,
   ) {}
 
   startTurn(): void {
     this.contextTokens = undefined;
     this.maxContextTokens = undefined;
-    this.forkPointId = `opencode-turn-${randomUUID()}`;
+    this.forkPointId = `acp-turn-${randomUUID()}`;
   }
 
   interrupt(): NormalizedEvent[] {
@@ -36,13 +37,13 @@ export class OpenCodeEvents {
         this.transcript({
           kind: 'tool_result',
           toolUseId: tool.toolCallId,
-          toolName: openCodeToolName(tool),
+          toolName: acpToolName(tool),
           text: 'Interrupted',
           interrupted: true,
         }),
       );
     }
-    events.push(this.transcript({ kind: 'status', text: 'OpenCode turn interrupted.' }));
+    events.push(this.transcript({ kind: 'status', text: `${this.agentLabel} turn interrupted.` }));
     return events;
   }
 
@@ -102,7 +103,7 @@ export class OpenCodeEvents {
           this.transcript({
             kind: 'tool_call',
             toolUseId: tool.toolCallId,
-            toolName: openCodeToolName(tool),
+            toolName: acpToolName(tool),
             toolArgs: tool.rawInput,
             ...(!terminal && tool.content != null ? { text } : {}),
           }),
@@ -113,7 +114,7 @@ export class OpenCodeEvents {
             this.transcript({
               kind: 'tool_result',
               toolUseId: tool.toolCallId,
-              toolName: openCodeToolName(tool),
+              toolName: acpToolName(tool),
               text,
               isError: tool.status === 'failed',
             }),
@@ -144,10 +145,10 @@ export class OpenCodeEvents {
             kind: 'compaction',
             text:
               update.status === 'completed'
-                ? 'OpenCode compacted the conversation.'
+                ? `${this.agentLabel} compacted the conversation.`
                 : update.status === 'failed'
-                  ? (update.error ?? 'OpenCode compaction failed.')
-                  : 'OpenCode is compacting the conversation.',
+                  ? (update.error ?? `${this.agentLabel} compaction failed.`)
+                  : `${this.agentLabel} is compacting the conversation.`,
             compactType: 'auto',
             ...(update.status === 'in_progress' ? { transient: true } : {}),
           }),

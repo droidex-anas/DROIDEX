@@ -3,7 +3,7 @@
 // answers { ok: true, ... } or the failure envelope with its next step
 // (canvasMcpValidation), and is listed with a strict schema (canvasMcpSchemas).
 
-import type { ProviderKind, SessionPurpose } from '@droidex/protocol';
+import { ACP_PROVIDER_KINDS, type ProviderKind, type SessionPurpose } from '@droidex/protocol';
 import type { CanvasCapture } from './canvasCaptures.js';
 import { canvasMcpAppTools } from './canvasMcpAppTools.js';
 import { canvasMcpBoardTools } from './canvasMcpBoardTools.js';
@@ -28,7 +28,9 @@ export function canvasMcpInstructions(
   purpose?: SessionPurpose,
 ): string | undefined {
   if (purpose !== 'design') return undefined;
-  return kind === 'opencode' ? DESIGN_SESSION_GUIDANCE : DESIGN_CANVAS_MCP_INSTRUCTIONS;
+  return ACP_PROVIDER_KINDS.some((provider) => provider === kind)
+    ? DESIGN_SESSION_GUIDANCE
+    : DESIGN_CANVAS_MCP_INSTRUCTIONS;
 }
 
 /** One endpoint belongs to one chat; no tool argument can choose another chat. */

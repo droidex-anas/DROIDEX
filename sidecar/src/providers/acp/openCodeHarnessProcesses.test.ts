@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AgentProcessMonitor } from '../../processes/AgentProcessMonitor.js';
 import type { ProcessRecord } from '../../processes/processTree.js';
-import { isOpenCodeHarnessProcess } from './opencodeHarnessProcesses.js';
+import { isOpenCodeHarnessProcess } from './openCodeHarnessProcesses.js';
 
-test('the OpenCode control plane is hidden without hiding or sparing its user-work subtree', async () => {
+test('the Acp control plane is hidden without hiding or sparing its user-work subtree', async () => {
   const rows: ProcessRecord[] = [
     { pid: 600, ppid: 1, startedAt: 0, command: 'opencode acp' },
     { pid: 700, ppid: 600, startedAt: 0, command: 'opencode serve --stdio --port 0' },

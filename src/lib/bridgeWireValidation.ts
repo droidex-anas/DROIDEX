@@ -1,6 +1,7 @@
 import { SECRET_SERVICES, SECRET_STATUSES } from '@droidex/protocol';
 import { isCanvasEvent } from '../features/canvas/wireValidation';
 import { isProjectView, isProjectResult } from '../features/projects/validation';
+import { HARNESS_CLI_PROVIDER_KINDS } from '@droidex/protocol';
 import type {
   BridgeResetMessage,
   BridgeRuntimeSnapshot,
@@ -732,7 +733,7 @@ function isEnvironmentReport(value: unknown): boolean {
 }
 
 function isHarnessCliProvider(value: unknown): boolean {
-  return value === 'claude' || value === 'codex' || value === 'devin' || value === 'opencode';
+  return HARNESS_CLI_PROVIDER_KINDS.some((kind) => kind === value);
 }
 
 function isHarnessCliState(value: unknown): boolean {

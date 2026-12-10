@@ -54,8 +54,8 @@ export function buildDroidInvocation(args: string[]): { execPath: string; execAr
   return wrapDroidInvocation(resolveDroidPath(), args);
 }
 
-export function resolveOnPathSync(command: string): string | undefined {
-  const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
+export function resolveOnPathSync(command: string, path = process.env.PATH): string | undefined {
+  const dirs = (path ?? '').split(delimiter).filter(Boolean);
   if (process.platform === 'win32') {
     const exts = windowsExecutableExtensions(process.env.PATHEXT);
     for (const dir of dirs) {
@@ -122,6 +122,7 @@ export function availableChannels(
   // The brew installer uses `--cask`, which only exists on macOS Homebrew;
   // Linuxbrew would fail deterministically.
   if (pm.brew && platform === 'darwin') channels.push('brew');
+  if (platform === 'win32') channels.push('powershell');
   if (pm.npm) channels.push('npm');
   return channels;
 }

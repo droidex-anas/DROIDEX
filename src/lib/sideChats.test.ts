@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { HarnessModels } from '../hooks/persistedUiPreferences';
+import { emptyHarnessModels, type HarnessModels } from '../hooks/persistedUiPreferences';
 import {
   promptWithSideChatReplies,
   sideChatPromptFromCommand,
@@ -26,11 +26,10 @@ const source = sessionSummary('source', {
 });
 
 const harnessModels: HarnessModels = {
+  ...emptyHarnessModels(),
   droid: { modelId: 'droid-default', reasoning: 'low' },
   claude: { modelId: 'claude-default', reasoning: 'medium' },
   codex: { modelId: 'gpt-default', reasoning: 'medium' },
-  devin: {},
-  opencode: {},
 };
 
 test('a side chat runs on its source harness and model unless another is picked', () => {

@@ -107,7 +107,10 @@ export function SignIn({
   onSkip: () => void;
 }) {
   const label = PROVIDER_LABELS[agent];
-  const account = agent === 'opencode' ? 'a model provider' : `your ${AGENT_MAKERS[agent]} account`;
+  const account =
+    agent === 'opencode' || agent === 'pi'
+      ? 'a model provider'
+      : `your ${AGENT_MAKERS[agent]} account`;
   const [showKey, setShowKey] = useState(false);
   // The status the last check started from: a new status object means its
   // answer arrived, so the check is over without a flag to reset.

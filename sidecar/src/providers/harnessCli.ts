@@ -1,8 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import {
@@ -12,6 +12,7 @@ import {
   type ShellCommand,
 } from '../CliInstaller.js';
 import { isExecutable } from '../Environment.js';
+import { HARNESS_CLI_PROVIDER_KINDS } from '@droidex/protocol';
 import type {
   ClientCommand,
   HarnessCliProvider,
@@ -23,15 +24,11 @@ import type {
 import { resolveClaudePath } from './claude/claudeExecutable.js';
 import { resolveCodexPath, wrapCodexInvocation } from './codex/codexExecutable.js';
 import { resolveDevinPath } from './devin/devinExecutable.js';
-import { resolveOpenCodePath } from './opencode/opencodeExecutable.js';
+import { resolveAcpPath, wrapAcpInvocation } from './acp/acpExecutable.js';
+import { ACP_HARNESSES, isAcpHarnessKind, type AcpHarness } from './acp/acpAgents.js';
 import { childEnv } from '../childEnv.js';
 
-const HARNESS_CLI_PROVIDERS: readonly HarnessCliProvider[] = [
-  'claude',
-  'codex',
-  'devin',
-  'opencode',
-];
+const HARNESS_CLI_PROVIDERS = HARNESS_CLI_PROVIDER_KINDS;
 const VERSION_TIMEOUT_MS = 10_000;
 
 const execFileAsync = promisify(execFile);
@@ -77,6 +74,69 @@ const INSTALLERS: Record<HarnessCliProvider, Partial<Record<InstallChannel, Shel
     brew: { command: 'brew', args: ['install', 'anomalyco/tap/opencode-v2'] },
     npm: { command: 'npm', args: ['install', '-g', '@opencode/cli'] },
   },
+  grok: {
+    script: {
+      command: 'sh',
+      args: [
+        '-c',
+        'f="$(mktemp)" && curl -fsSL https://x.ai/cli/unified/install.sh -o "$f" && bash "$f"; r=$?; rm -f "$f"; exit $r',
+      ],
+    },
+    brew: { command: 'brew', args: ['install', '--cask', 'grok-build'] },
+    powershell: {
+      command: 'powershell',
+      args: ['-NoProfile', '-Command', 'irm https://x.ai/cli/unified/install.ps1 | iex'],
+    },
+  },
+  gemini: {
+    brew: { command: 'brew', args: ['install', 'gemini-cli'] },
+    npm: { command: 'npm', args: ['install', '-g', '@google/gemini-cli'] },
+  },
+  cursor: {
+    script: {
+      command: 'sh',
+      args: [
+        '-c',
+        'f="$(mktemp)" && curl -fsSL https://cursor.com/install -o "$f" && bash "$f"; r=$?; rm -f "$f"; exit $r',
+      ],
+    },
+    brew: { command: 'brew', args: ['install', '--cask', 'cursor-cli'] },
+    powershell: {
+      command: 'powershell',
+      args: ['-NoProfile', '-Command', 'irm https://cursor.com/install?win32=true | iex'],
+    },
+  },
+  pi: {
+    npm: { command: 'npm', args: ['install', '-g', '@earendil-works/pi-coding-agent', 'pi-acp'] },
+  },
+  amp: {
+    npm: { command: 'npm', args: ['install', '-g', '@ampcode/cli', 'amp-acp'] },
+  },
+  antigravity: {
+    script: {
+      command: 'sh',
+      args: [
+        '-c',
+        'f="$(mktemp)" && curl -fsSL https://antigravity.google/cli/install.sh -o "$f" && bash "$f"; r=$?; rm -f "$f"; exit $r',
+      ],
+    },
+    brew: { command: 'brew', args: ['install', '--cask', 'antigravity-cli'] },
+    powershell: {
+      command: 'powershell',
+      args: ['-NoProfile', '-Command', 'irm https://antigravity.google/cli/install.ps1 | iex'],
+    },
+  },
+  copilot: {
+    script: {
+      command: 'sh',
+      args: [
+        '-c',
+        'f="$(mktemp)" && curl -fsSL https://gh.io/copilot-install -o "$f" && bash "$f"; r=$?; rm -f "$f"; exit $r',
+      ],
+    },
+    brew: { command: 'brew', args: ['install', '--cask', 'copilot-cli'] },
+    npm: { command: 'npm', args: ['install', '-g', '@github/copilot'] },
+  },
 };
 
 export function buildHarnessInstallCommand(
@@ -98,11 +158,53 @@ interface InstalledCli {
   update: ShellCommand | null;
 }
 
+function isGrokManagedPath(path: string): boolean {
+  const normalized = path.replaceAll('\\', '/').toLowerCase();
+  return normalized.includes('/.grok/');
+}
+
+function npmUpdatePackages(
+  provider: HarnessCliProvider | undefined,
+  packageName: string,
+): string[] {
+  if (provider === 'pi') return ['@earendil-works/pi-coding-agent@latest', 'pi-acp@latest'];
+  if (provider === 'amp') return ['@ampcode/cli@latest', 'amp-acp@latest'];
+  return [`${packageName}@latest`];
+}
+
+function npmInstall(
+  path: string,
+  bin: string,
+  npmCommand: string,
+  provider: HarnessCliProvider | undefined,
+  packageName: string,
+): InstalledCli {
+  return {
+    path,
+    source: 'npm',
+    update: {
+      command: npmCommand,
+      args: ['install', '--global', ...npmUpdatePackages(provider, packageName)],
+      // npm is a Node script; the install's own Node must be the one found.
+      env: { ...process.env, PATH: [bin, process.env.PATH].filter(Boolean).join(delimiter) },
+    },
+  };
+}
+
 // The binary the provider would spawn, followed to the file it links to: that
 // file's location names the installer that owns it, and so the command that
 // can replace it. Each updater is invoked by the path the install itself
 // implies, since a GUI-launched app does not inherit the shell's PATH.
-export function locateInstall(path: string, resolvedPath: string): InstalledCli {
+export function locateInstall(
+  path: string,
+  resolvedPath: string,
+  provider?: HarnessCliProvider,
+): InstalledCli {
+  // Grok Build's unified installer may expose its agent-host binary as
+  // cursor-agent. Grok owns that install and its updater; Cursor must not run
+  // a second updater against the same file.
+  if (provider === 'cursor' && isGrokManagedPath(resolvedPath))
+    return { path, source: 'native', update: null };
   if (resolvedPath.includes('/ChatGPT.app/Contents/'))
     return { path, source: 'chatgpt', update: null };
   const brew = /^(.*)\/(Caskroom|Cellar)\/([^/]+)\//.exec(resolvedPath);
@@ -117,28 +219,44 @@ export function locateInstall(path: string, resolvedPath: string): InstalledCli 
       },
     };
   }
-  const npm = /^(.*)\/lib\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(resolvedPath);
-  if (npm) {
-    const [, prefix, packageName] = npm;
+  const normalizedPath = resolvedPath.replaceAll('\\', '/');
+  const posixNpm = /^(.*)\/lib\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(normalizedPath);
+  if (posixNpm) {
+    const [, prefix, packageName] = posixNpm;
     const bin = join(prefix, 'bin');
     const npmPath = join(bin, 'npm');
-    return {
-      path,
-      source: 'npm',
-      update: {
-        command: isExecutable(npmPath) ? npmPath : 'npm',
-        args: ['install', '--global', `${packageName}@latest`],
-        // npm is a Node script; the install's own Node must be the one found.
-        env: { ...process.env, PATH: [bin, process.env.PATH].filter(Boolean).join(delimiter) },
-      },
-    };
+    return npmInstall(path, bin, isExecutable(npmPath) ? npmPath : 'npm', provider, packageName);
+  }
+  const windowsNpm = /^.*?\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(normalizedPath);
+  if (windowsNpm) {
+    const defaultPrefix = /^(.*\/npm)\/node_modules\/(?:@[^/]+\/)?[^/]+\//.exec(
+      normalizedPath,
+    )?.[1];
+    const bin = defaultPrefix ?? dirname(path);
+    const npmPath = join(bin, 'npm.cmd');
+    // The default prefix contains only package shims until npm upgrades itself.
+    // Other Windows layouts put npm.cmd beside the package shims; project-local
+    // node_modules/.bin directories never do.
+    if (defaultPrefix || isExecutable(npmPath))
+      return npmInstall(
+        path,
+        bin,
+        isExecutable(npmPath) ? npmPath : 'npm',
+        provider,
+        windowsNpm[1],
+      );
   }
   // Native installs update themselves in place. OpenCode's canonical command is
-  // `upgrade`; `update` is only its alias.
+  // `upgrade`; `update` is only its alias. The Pi and Amp ACP adapters are only
+  // distributed through npm, and Gemini has package-manager updates but no CLI
+  // update command, so those unmanaged binaries have no safe updater.
+  const noNativeUpdater = provider === 'pi' || provider === 'amp' || provider === 'gemini';
   return {
     path,
     source: 'native',
-    update: { command: path, args: [basename(path) === 'opencode' ? 'upgrade' : 'update'] },
+    update: noNativeUpdater
+      ? null
+      : { command: path, args: [basename(path) === 'opencode' ? 'upgrade' : 'update'] },
   };
 }
 
@@ -150,8 +268,9 @@ function resolveHarnessPath(provider: HarnessCliProvider): string | undefined {
       return resolveCodexPath();
     case 'devin':
       return resolveDevinPath();
-    case 'opencode':
-      return resolveOpenCodePath();
+    default:
+      if (isAcpHarnessKind(provider)) return resolveAcpPath(ACP_HARNESSES[provider]);
+      throw new Error(`Unknown harness CLI provider: ${String(provider)}`);
   }
 }
 
@@ -159,9 +278,23 @@ function findInstall(provider: HarnessCliProvider): InstalledCli | undefined {
   const path = resolveHarnessPath(provider);
   if (!path) return undefined;
   try {
-    return locateInstall(path, realpathSync(path));
+    return locateInstall(path, resolveInstallTarget(path), provider);
   } catch {
     return undefined;
+  }
+}
+
+// npm's Windows bin entries are cmd shims, not symlinks. The shim text carries
+// the package target relative to its own directory, which is the path whose
+// layout names npm as the install owner.
+function resolveInstallTarget(path: string): string {
+  const resolved = realpathSync(path);
+  if (process.platform !== 'win32' || !/\.cmd$/i.test(resolved)) return resolved;
+  try {
+    const target = /"%(?:~dp0|dp0%)\\([^"]+?)"\s+%\*/.exec(readFileSync(resolved, 'utf8'))?.[1];
+    return target ? join(dirname(resolved), target) : resolved;
+  } catch {
+    return resolved;
   }
 }
 
@@ -171,11 +304,17 @@ async function installedVersion(
   provider: HarnessCliProvider,
   path: string,
 ): Promise<string | undefined> {
-  try {
-    const executableInvocation =
-      provider === 'codex'
-        ? wrapCodexInvocation(path, ['--version'])
+  const acpHarness: AcpHarness | undefined = isAcpHarnessKind(provider)
+    ? ACP_HARNESSES[provider]
+    : undefined;
+  if (acpHarness?.versionArgs?.length === 0) return undefined;
+  const executableInvocation =
+    provider === 'codex'
+      ? wrapCodexInvocation(path, ['--version'])
+      : acpHarness
+        ? wrapAcpInvocation(path, [...(acpHarness.versionArgs ?? ['--version'])])
         : { execPath: path, execArgs: ['--version'], env: childEnv() };
+  try {
     const invocation = streamingInvocation({
       command: executableInvocation.execPath,
       args: executableInvocation.execArgs,

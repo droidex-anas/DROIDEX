@@ -150,6 +150,7 @@ export function SessionContextMenu({
           // a path with spaces pastes back intact.
           onSelect={() => {
             const command = sessionResumeCommand(provider, shellQuote(resumeSessionId));
+            if (!command) return;
             const resume = cwd ? `cd ${shellQuote(cwd)} && ${command}` : command;
             copyText(
               resumeSessionId,

@@ -78,4 +78,6 @@ test('a mode names its consequence only where the harness qualifies it', () => {
     /commands and other actions still ask/,
   );
   assert.match(autonomyConsequence('opencode', 'high') ?? '', /mode switches still ask/);
+  for (const provider of ['pi', 'amp'] as const)
+    assert.match(autonomyConsequence(provider, 'off') ?? '', /own permission settings/);
 });

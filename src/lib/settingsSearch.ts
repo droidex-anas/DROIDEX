@@ -193,6 +193,13 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'codex',
     'devin',
     'opencode',
+    'grok',
+    'gemini',
+    'cursor',
+    'pi',
+    'amp',
+    'antigravity',
+    'copilot',
     'new chat model',
   ]),
   e('Configuration', 'Tool activity', [

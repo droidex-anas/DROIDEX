@@ -1,11 +1,22 @@
 import type { AvailableCommand } from '@agentclientprotocol/sdk/unstable';
 import type { SkillInfo } from '@droidex/protocol';
-import { OPENCODE_KIND } from './opencodeKind.js';
+import type { AcpHarness } from './acpAgents.js';
 
-// DROIDEX owns the mode control; compact remains available because it is a real session action.
-const CLIENT_OWNED_COMMANDS = new Set(['build', 'plan']);
+// DROIDEX owns the mode and autonomy controls; compact remains available because
+// it is a real session action.
+const CLIENT_OWNED_COMMANDS = new Set([
+  'build',
+  'plan',
+  'always-approve',
+  'allow-all',
+  'permissions',
+  'reset-allowed-tools',
+  'autopilot',
+]);
 
-export class OpenCodeCatalog {
+export class AcpCatalog {
+  constructor(private readonly agent: AcpHarness) {}
+
   private items: SkillInfo[] = [];
   private readonly listeners = new Set<(items: SkillInfo[]) => void>();
 
@@ -21,22 +32,22 @@ export class OpenCodeCatalog {
   }
 
   update(commands: readonly AvailableCommand[]): void {
-    const items = openCodeCatalogItems(commands);
+    const items = acpCatalogItems(this.agent, commands);
     if (sameItems(this.items, items)) return;
     this.items = items;
     for (const listener of this.listeners) listener(items);
   }
 }
 
-// OpenCode does not publish category metadata today. ACP reserves `_meta` for
+// ACP agents do not publish category metadata today. ACP reserves `_meta` for
 // extension data, so unknown metadata must not reclassify these as skills.
-function openCodeCatalogItems(commands: readonly AvailableCommand[]): SkillInfo[] {
+function acpCatalogItems(agent: AcpHarness, commands: readonly AvailableCommand[]): SkillInfo[] {
   return commands.flatMap((command) => {
     const name = command.name.trim();
     if (!name || CLIENT_OWNED_COMMANDS.has(name.toLowerCase())) return [];
     return [
       {
-        provider: OPENCODE_KIND,
+        provider: agent.kind,
         kind: 'command' as const,
         name,
         description: command.description,
@@ -44,7 +55,7 @@ function openCodeCatalogItems(commands: readonly AvailableCommand[]): SkillInfo[
         ...(command.input?.hint ? { argumentHint: command.input.hint } : {}),
         execution: 'harness' as const,
         location: 'builtin' as const,
-        filePath: `opencode://command/${name}`,
+        filePath: `${agent.kind}://command/${name}`,
         enabled: true,
         userInvocable: true,
       },

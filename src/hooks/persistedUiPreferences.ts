@@ -1,5 +1,6 @@
 import { sanitizePersistedPrWorkspace } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { sanitizePersistedPrBacklog } from '../features/pull-requests/lib/prBacklog';
+import { PROVIDER_KINDS } from '@droidex/protocol';
 import type {
   BrowserState,
   ModelInfo,
@@ -56,8 +57,12 @@ export type HarnessModels = Record<ProviderKind, HarnessModel>;
 
 const HARNESS_MODELS_STORAGE_KEY = 'droid-harness-models-v1';
 
+export function emptyHarnessModels(): HarnessModels {
+  return Object.fromEntries(PROVIDER_KINDS.map((provider) => [provider, {}])) as HarnessModels;
+}
+
 export function loadHarnessModels(): HarnessModels {
-  const models: HarnessModels = { droid: {}, claude: {}, codex: {}, devin: {}, opencode: {} };
+  const models = emptyHarnessModels();
   try {
     const raw = getLocalStorage()?.getItem(HARNESS_MODELS_STORAGE_KEY);
     if (!raw) return models;

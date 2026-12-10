@@ -31,6 +31,7 @@ import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
 import { sessionFilePath } from './history.js';
 
+import { isAcpHarnessKind } from './providers/acp/acpAgents.js';
 import type { SessionRegistry } from './SessionRegistry.js';
 import type { PrimaryAutomaticCompactionTarget, SessionCompaction } from './SessionCompaction.js';
 import type { SessionEventFlow } from './SessionEventFlow.js';
@@ -844,7 +845,7 @@ export class SessionLifecycle {
       pendingLiveSession = liveSession;
       this.subscribeAutomaticCompaction(liveSession);
       await d.registry.register(liveSession, requireCurrentResume);
-      if (kind === 'claude' || kind === 'devin' || kind === 'opencode')
+      if (kind === 'claude' || kind === 'devin' || isAcpHarnessKind(kind))
         d.context.preserveUsage(appSessionId, {
           tokensIn: projectedSummary.tokensIn,
           tokensOut: projectedSummary.tokensOut,

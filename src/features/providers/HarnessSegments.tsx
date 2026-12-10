@@ -14,6 +14,13 @@ const SHORT_LABELS: Record<ProviderKind, string> = {
   codex: 'Codex',
   devin: 'Devin',
   opencode: 'OpenCode',
+  grok: 'Grok',
+  gemini: 'Gemini',
+  cursor: 'Cursor',
+  pi: 'Pi',
+  amp: 'Amp',
+  antigravity: 'Antigravity',
+  copilot: 'Copilot',
 };
 
 function gridColumnsClass(count: number): string {
@@ -133,7 +140,7 @@ export default function HarnessSegments({
               if (!selected) onSelect(kind);
             }}
             className={cn(
-              'group relative flex h-control-sm w-full min-w-0 select-none items-center justify-center rounded-sm px-2 text-label transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+              'group relative flex h-control-sm w-full min-w-0 select-none items-center justify-center rounded-sm px-1 text-label transition-colors disabled:cursor-not-allowed disabled:opacity-40',
               segmentTone(selected, unavailable),
             )}
           >

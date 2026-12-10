@@ -57,7 +57,7 @@ const ready = (provider: ProviderKind): ProviderStatus => ({
   models: [],
 });
 
-test('renders all five harnesses in a balanced two-row radiogroup with disabled states', () => {
+test('renders every harness in a balanced multi-row radiogroup with disabled states', () => {
   const html = renderSegments('opencode', [
     ready('droid'),
     { provider: 'claude', readiness: 'unauthenticated' },
@@ -67,12 +67,10 @@ test('renders all five harnesses in a balanced two-row radiogroup with disabled 
   ]);
 
   assert.match(html, /role="radiogroup"/);
-  assert.match(html, /grid-cols-6/);
-  assert.equal((html.match(/col-span-2/g) ?? []).length, 3);
-  assert.equal((html.match(/col-span-3/g) ?? []).length, 2);
-  assert.equal((html.match(/role="radio"/g) ?? []).length, 5);
+  assert.match(html, /grid-cols-3/);
+  assert.equal((html.match(/role="radio"/g) ?? []).length, 12);
   assert.equal((html.match(/aria-checked="true"/g) ?? []).length, 1);
-  assert.equal((html.match(/disabled=""/g) ?? []).length, 2);
+  assert.equal((html.match(/disabled=""/g) ?? []).length, 9);
   assert.equal((html.match(/tabindex="0"/g) ?? []).length, 1);
   assert.match(html, /aria-checked="true"[^>]*tabindex="0"[\s\S]*?>OpenCode</);
 });

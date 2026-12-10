@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ProviderInteractions } from '../interactions.js';
-import { openCodePermission } from './opencodePermissions.js';
+import { acpPermission } from './acpPermissions.js';
 
 function interactions(overrides: Partial<ProviderInteractions> = {}): ProviderInteractions {
   return {
@@ -13,14 +13,14 @@ function interactions(overrides: Partial<ProviderInteractions> = {}): ProviderIn
   };
 }
 
-test('openCodePermission rejects task and spec-mutating requests directly', async () => {
+test('acpPermission rejects task and spec-mutating requests directly', async () => {
   let asked = 0;
   const answer = (
-    kind: Parameters<typeof openCodePermission>[1]['toolCall']['kind'],
+    kind: Parameters<typeof acpPermission>[1]['toolCall']['kind'],
     title: string,
     interactionMode: 'auto' | 'spec',
   ) =>
-    openCodePermission(
+    acpPermission(
       'app',
       {
         sessionId: 'session',
@@ -43,7 +43,7 @@ test('openCodePermission rejects task and spec-mutating requests directly', asyn
         },
       }),
       new AbortController().signal,
-      { autonomy: 'high', interactionMode },
+      { providerKind: 'opencode', autonomy: 'high', interactionMode },
     );
   const rejected = { outcome: { outcome: 'selected', optionId: 'reject' } };
   assert.deepEqual(await answer('other', 'task', 'auto'), rejected);
@@ -52,7 +52,7 @@ test('openCodePermission rejects task and spec-mutating requests directly', asyn
   assert.equal(asked, 0);
 });
 
-test('openCodePermission exposes only session-aliased owned MCP tools to the shared policy', async () => {
+test('acpPermission exposes only session-aliased owned MCP tools to the shared policy', async () => {
   const aliases = new Map([
     ['droidex-canvas-aa00aa00aa00', 'droidex-canvas'],
     ['droidex-browser-bb00bb00bb00', 'droidex-browser'],
@@ -61,7 +61,7 @@ test('openCodePermission exposes only session-aliased owned MCP tools to the sha
   ]);
   const ask = async (title: string, name?: string) => {
     const seen: { serverName: string; toolName: string }[][] = [];
-    const response = await openCodePermission(
+    const response = await acpPermission(
       'app',
       {
         sessionId: 'session',
@@ -85,7 +85,12 @@ test('openCodePermission exposes only session-aliased owned MCP tools to the sha
         },
       }),
       new AbortController().signal,
-      { autonomy: 'off', interactionMode: 'auto', ownedServerAliases: aliases },
+      {
+        providerKind: 'opencode',
+        autonomy: 'off',
+        interactionMode: 'auto',
+        ownedServerAliases: aliases,
+      },
     );
     return { response, seen };
   };

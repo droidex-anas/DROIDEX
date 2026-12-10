@@ -94,3 +94,21 @@ test('a settled missing Droid drops a saved pin that unprobed or ready Droid kee
     undefined,
   );
 });
+
+test('ACP harness identity uses each official CLI command surface', () => {
+  assert.equal(PROVIDER_SIGN_IN_COMMANDS.grok, 'grok login');
+  assert.equal(PROVIDER_SIGN_IN_COMMANDS.gemini, 'gemini');
+  assert.equal(PROVIDER_SIGN_IN_COMMANDS.cursor, 'cursor-agent login');
+  assert.equal(PROVIDER_SIGN_IN_COMMANDS.pi, 'pi');
+  assert.equal(PROVIDER_SIGN_IN_COMMANDS.amp, 'amp login');
+  assert.equal(PROVIDER_SIGN_IN_COMMANDS.antigravity, 'agy login');
+  assert.equal(PROVIDER_SIGN_IN_COMMANDS.copilot, 'copilot login');
+  assert.equal(sessionResumeCommand('grok', "'ses'"), "grok --resume 'ses'");
+  assert.equal(sessionResumeCommand('gemini', "'ses'"), "gemini --resume 'ses'");
+  assert.equal(sessionResumeCommand('cursor', "'ses'"), "cursor-agent --resume 'ses'");
+  assert.equal(sessionResumeCommand('pi', "'ses'"), "pi --session 'ses'");
+  assert.equal(sessionResumeCommand('antigravity', "'ses'"), "agy --conversation 'ses'");
+  assert.equal(sessionResumeCommand('copilot', "'ses'"), "copilot --resume='ses'");
+  assert.equal(sessionResumeId({ provider: 'amp', providerSessionId: 'S-1' }), undefined);
+  assert.equal(sessionResumeCommand('amp', "'S-1'"), undefined);
+});

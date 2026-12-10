@@ -3,7 +3,13 @@ import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 import { childEnv } from '../../childEnv.js';
 import { isExecutable } from '../../Environment.js';
-import type { ModelInfo, ProviderStatus, SkillInfo } from '@droidex/protocol';
+import {
+  PROVIDER_LABELS,
+  PROVIDER_SIGN_IN_COMMANDS,
+  type ModelInfo,
+  type ProviderStatus,
+  type SkillInfo,
+} from '@droidex/protocol';
 import type {
   ProviderForkHandle,
   ProviderForkSource,
@@ -13,48 +19,50 @@ import type {
   UsageReading,
 } from '../session.js';
 import {
-  openCodeExecutableCandidates,
-  parseOpenCodeVersion,
-  wrapOpenCodeInvocation,
-} from './opencodeExecutable.js';
-import { readOpenCodeForkSeed, saveOpenCodeForkSeed } from './opencodeForkSeed.js';
-import { OpenCodeSession } from './opencodeSession.js';
-import {
-  OpenCodeClient,
-  OpenCodeLaunchError,
-  openCodeAuthRequiredError,
-} from './opencodeClient.js';
+  acpExecutableCandidates,
+  parseAcpVersion,
+  resolveAcpCompanion,
+  wrapAcpInvocation,
+} from './acpExecutable.js';
+import { readAcpForkSeed, saveAcpForkSeed } from './acpForkSeed.js';
+import { AcpSession } from './acpSession.js';
+import { AcpClient, AcpLaunchError, acpAuthRequiredError, authenticateAcp } from './acpClient.js';
 import {
   configModelCatalog,
+  extensionModelCatalog,
   effortMetadata,
   selectValues,
-  type OpenCodeEffortMetadata,
-} from './opencodeModels.js';
-import { OPENCODE_KIND } from './opencodeKind.js';
+  acpConfigOption,
+  type AcpEffortMetadata,
+} from './acpModels.js';
+import type { AcpHarness } from './acpAgents.js';
 
 const exec = promisify(execFile);
-const INSTALL_HINT = 'Install OpenCode, then run opencode auth login.';
 
-interface OpenCodeCommandOptions {
+interface AcpCommandOptions {
   env: Record<string, string>;
   signal: AbortSignal;
   timeout: number;
 }
 
-export class OpenCodeProvider implements ProbedProvider {
-  readonly kind = OPENCODE_KIND;
+export class AcpProvider implements ProbedProvider {
+  readonly kind: AcpHarness['kind'];
 
-  async create(input: ProviderOpenInput): Promise<OpenCodeSession> {
+  constructor(private readonly agent: AcpHarness) {
+    this.kind = agent.kind;
+  }
+
+  async create(input: ProviderOpenInput): Promise<AcpSession> {
     return this.withExecutableFallback(async (executable) => {
-      const session = new OpenCodeSession(executable, input);
+      const session = new AcpSession(this.agent, executable, input);
       await session.open();
       return session;
     });
   }
 
-  async resume(providerSessionId: string, input: ProviderResumeInput): Promise<OpenCodeSession> {
+  async resume(providerSessionId: string, input: ProviderResumeInput): Promise<AcpSession> {
     return this.withExecutableFallback(async (executable) => {
-      const session = new OpenCodeSession(executable, input);
+      const session = new AcpSession(this.agent, executable, input);
       await session.open(providerSessionId);
       return session;
     });
@@ -63,7 +71,7 @@ export class OpenCodeProvider implements ProbedProvider {
   async fork(source: ProviderForkSource): Promise<ProviderForkHandle> {
     return this.withExecutableFallback(async (executable) => {
       const cwd = source.cwd ?? homedir();
-      const client = new OpenCodeClient(executable, cwd, {
+      const client = new AcpClient(this.agent, executable, cwd, {
         update: () => undefined,
         permission: () => Promise.resolve({ outcome: { outcome: 'cancelled' } }),
         elicitation: () => Promise.resolve({ action: 'cancel' }),
@@ -71,16 +79,17 @@ export class OpenCodeProvider implements ProbedProvider {
       try {
         const signal = AbortSignal.timeout(30_000);
         const initialized = await client.initialize(signal);
+        await authenticateAcp(client, this.agent, initialized, signal);
         // Transcript turn points are not ACP cursors. A source holding an unsent
         // seed has backend history that is missing that seed, so cloning it
         // natively would clone incomplete context.
         const native =
           initialized.agentCapabilities?.sessionCapabilities?.fork != null &&
           !source.forkPointId &&
-          (await readOpenCodeForkSeed(source.providerSessionId)) === undefined;
+          (await readAcpForkSeed(this.agent.kind, source.providerSessionId)) === undefined;
         if (!native && !source.transcriptSeed?.trim())
           throw new Error(
-            'Cannot fork OpenCode: the app-owned transcript is unavailable or empty.',
+            `Cannot fork ${PROVIDER_LABELS[this.agent.kind]}: the app-owned transcript is unavailable or empty.`,
           );
         const options = { cancellationSignal: signal, stopWaitingOnCancel: true };
         const copy = native
@@ -102,10 +111,10 @@ export class OpenCodeProvider implements ProbedProvider {
               options,
             );
         if (!native && source.transcriptSeed !== undefined)
-          await saveOpenCodeForkSeed(copy.sessionId, source.transcriptSeed);
+          await saveAcpForkSeed(this.agent.kind, copy.sessionId, source.transcriptSeed);
         return { providerSessionId: copy.sessionId };
       } catch (error) {
-        throw openCodeAuthRequiredError(error) ?? error;
+        throw acpAuthRequiredError(error, this.agent) ?? error;
       } finally {
         await client.stop();
       }
@@ -121,36 +130,53 @@ export class OpenCodeProvider implements ProbedProvider {
     publishItems?: (items: SkillInfo[]) => void,
     publishModels?: (models: ModelInfo[]) => void,
   ): Promise<ProviderStatus> {
-    if (!openCodeExecutableCandidates().some(isExecutable))
-      return unavailable('missing', INSTALL_HINT);
+    if (!acpExecutableCandidates(this.agent).some(isExecutable))
+      return unavailable(this.agent, 'missing', this.agent.installHint);
     const abort = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
     let version: string | undefined;
     try {
       return await this.withExecutableFallback(async (executable) => {
         version = undefined;
-        let session: OpenCodeSession | undefined;
+        let session: AcpSession | undefined;
         let stopCatalogUpdates: (() => void) | undefined;
         try {
-          const reported = await execOpenCode(executable, ['--version'], {
-            env: childEnv(),
-            signal: abort,
-            timeout: 15_000,
-          });
-          version = parseOpenCodeVersion(reported.stdout);
-          session = probeSession(executable);
+          await checkAuthenticationProbe(this.agent, executable, abort);
+          const versionArgs = this.agent.versionArgs ?? ['--version'];
+          if (versionArgs.length > 0) {
+            const reported = await execAcp(executable, [...versionArgs], {
+              env: childEnv(),
+              signal: abort,
+              timeout: 15_000,
+            });
+            version = parseAcpVersion(reported.stdout);
+          }
+          session = probeSession(this.agent, executable);
           if (publishItems)
             stopCatalogUpdates = session.onCatalogUpdated((items) => {
               if (!signal.aborted) publishItems(items);
             });
           await session.open(undefined, abort);
           abort.throwIfAborted();
-          const model = session.configOptions.find((option) => option.id === 'model');
-          const efforts = await scanEffortMetadata(session, model, abort);
+          const model = acpConfigOption(session.configOptions, 'model');
+          const uniform = this.agent.uniformEfforts
+            ? effortMetadata(acpConfigOption(session.configOptions, 'effort'))
+            : undefined;
+          const efforts =
+            this.agent.scanModelEfforts === true
+              ? await scanEffortMetadata(session, model, abort)
+              : new Map<string, AcpEffortMetadata>(
+                  uniform ? selectValues(model).map((modelId) => [modelId, uniform]) : [],
+                );
           abort.throwIfAborted();
-          const catalog = configModelCatalog(model, efforts);
+          const catalog = this.agent.catalogMethod
+            ? extensionModelCatalog(
+                await session.requestExtension(this.agent.catalogMethod, abort),
+                typeof model?.currentValue === 'string' ? model.currentValue : undefined,
+              )
+            : configModelCatalog(model, efforts);
           if (catalog.models.length > 0) publishModels?.(catalog.models);
           return {
-            provider: OPENCODE_KIND,
+            provider: this.agent.kind,
             readiness: 'ready',
             models: catalog.models,
             ...(version ? { version } : {}),
@@ -164,56 +190,75 @@ export class OpenCodeProvider implements ProbedProvider {
     } catch (error) {
       if (signal.aborted) throw error;
       const message = error instanceof Error ? error.message : String(error);
-      const login = /auth|login|credential|unauthori[sz]ed|api key/i.test(message);
+      const login = /auth|login|credential|unauthori[sz]ed|api key|signed out/i.test(message);
       return unavailable(
+        this.agent,
         login ? 'unauthenticated' : 'error',
-        login ? 'Run opencode auth login to sign in.' : message,
+        login ? `Run ${PROVIDER_SIGN_IN_COMMANDS[this.agent.kind]} to sign in.` : message,
         version,
       );
     }
   }
 
   private async withExecutableFallback<T>(start: (executable: string) => Promise<T>): Promise<T> {
-    const candidates = openCodeExecutableCandidates().filter(isExecutable);
-    if (candidates.length === 0) throw new Error(INSTALL_HINT);
+    const candidates = acpExecutableCandidates(this.agent).filter(isExecutable);
+    if (candidates.length === 0) throw new Error(this.agent.installHint);
     let failure: Error | undefined;
     for (const executable of candidates) {
       try {
         return await start(executable);
       } catch (error) {
-        if (!(error instanceof OpenCodeLaunchError)) throw error;
+        if (!(error instanceof AcpLaunchError)) throw error;
         failure ??= error;
       }
     }
-    throw failure ?? new Error(INSTALL_HINT);
+    throw failure ?? new Error(this.agent.installHint);
   }
 }
 
-async function execOpenCode(
+async function checkAuthenticationProbe(
+  agent: AcpHarness,
+  executable: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const probe = agent.authenticationProbe;
+  if (!probe) return;
+  const companion = resolveAcpCompanion(executable, probe.executableName);
+  if (!companion) throw new Error(agent.installHint);
+  const result = await execAcp(companion, [...probe.args], {
+    env: childEnv(),
+    signal,
+    timeout: 15_000,
+  });
+  if (result.stdout.trim() === probe.signedOutOutput) throw new Error('Authentication required');
+}
+
+async function execAcp(
   executable: string,
   args: string[],
-  options: OpenCodeCommandOptions,
+  options: AcpCommandOptions,
 ): Promise<{ stdout: string; stderr: string }> {
-  const invocation = wrapOpenCodeInvocation(executable, args);
+  const invocation = wrapAcpInvocation(executable, args, options.env);
   try {
     return await exec(invocation.execPath, invocation.execArgs, {
       ...options,
+      env: invocation.env,
       windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     });
   } catch (error) {
     if (options.signal.aborted) throw error;
-    throw new OpenCodeLaunchError(error instanceof Error ? error : new Error(String(error)));
+    throw new AcpLaunchError(error instanceof Error ? error : new Error(String(error)));
   }
 }
 
 // Choosing each advertised model once is the only authoritative way ACP reveals
 // that model's own effort selector. The probe session is disposable and sends no prompt.
 async function scanEffortMetadata(
-  session: OpenCodeSession,
-  model: OpenCodeSession['configOptions'][number] | undefined,
+  session: AcpSession,
+  model: AcpSession['configOptions'][number] | undefined,
   signal: AbortSignal,
-): Promise<ReadonlyMap<string, OpenCodeEffortMetadata>> {
-  const scanned = new Map<string, OpenCodeEffortMetadata>();
+): Promise<ReadonlyMap<string, AcpEffortMetadata>> {
+  const scanned = new Map<string, AcpEffortMetadata>();
   const closeOnAbort = () => {
     void session.close().catch(() => undefined);
   };
@@ -224,10 +269,7 @@ async function scanEffortMetadata(
       signal.throwIfAborted();
       try {
         await session.setModel({ modelId });
-        scanned.set(
-          modelId,
-          effortMetadata(session.configOptions.find((option) => option.id === 'effort')),
-        );
+        scanned.set(modelId, effortMetadata(acpConfigOption(session.configOptions, 'effort')));
       } catch (error) {
         if (signal.aborted || session.isClosed) throw error;
         // A row that refuses selection remains in the ACP catalog without reasoning metadata.
@@ -241,28 +283,34 @@ async function scanEffortMetadata(
   return scanned;
 }
 
-function probeSession(executable: string): OpenCodeSession {
-  return new OpenCodeSession(executable, {
-    cwd: homedir(),
-    autonomy: 'off',
-    interactionMode: 'auto',
-    mcpServers: [],
-    interactions: {
-      isActive: () => false,
-      cancelPending: () => undefined,
-      requestApproval: () => Promise.resolve('cancel'),
-      requestQuestion: () => Promise.resolve({ cancelled: true, answers: [] }),
+function probeSession(agent: AcpHarness, executable: string): AcpSession {
+  return new AcpSession(
+    agent,
+    executable,
+    {
+      cwd: homedir(),
+      autonomy: 'off',
+      interactionMode: 'auto',
+      mcpServers: [],
+      interactions: {
+        isActive: () => false,
+        cancelPending: () => undefined,
+        requestApproval: () => Promise.resolve('cancel'),
+        requestQuestion: () => Promise.resolve({ cancelled: true, answers: [] }),
+      },
     },
-  });
+    { ...process.env, NO_BROWSER: 'true' },
+  );
 }
 
 function unavailable(
+  agent: AcpHarness,
   readiness: ProviderStatus['readiness'],
   message: string,
   version?: string,
 ): ProviderStatus {
   return {
-    provider: OPENCODE_KIND,
+    provider: agent.kind,
     readiness,
     message,
     models: [],

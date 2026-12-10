@@ -366,6 +366,13 @@ const HARNESS_COMMAND_LABELS: Record<ProviderKind, string> = {
   codex: 'Codex commands',
   devin: 'Devin commands',
   opencode: 'OpenCode commands',
+  grok: 'Grok Build commands',
+  gemini: 'Gemini commands',
+  cursor: 'Cursor commands',
+  pi: 'Pi commands',
+  amp: 'Amp commands',
+  antigravity: 'Antigravity commands',
+  copilot: 'Copilot commands',
 };
 
 function slashSections(

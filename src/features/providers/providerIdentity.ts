@@ -1,19 +1,15 @@
 import type { MARK_PATHS } from '../../components/ModelIcon';
-import type {
-  DroidProfile,
-  ModelInfo,
-  ProviderKind,
-  ProviderReadiness,
-  ProviderStatus,
+import {
+  PROVIDER_LABELS,
+  PROVIDER_SIGN_IN_COMMANDS,
+  type DroidProfile,
+  type ModelInfo,
+  type ProviderKind,
+  type ProviderReadiness,
+  type ProviderStatus,
 } from '@droidex/protocol';
 
-export const PROVIDER_LABELS: Record<ProviderKind, string> = {
-  droid: 'Droid',
-  claude: 'Claude Code',
-  codex: 'Codex',
-  devin: 'Devin',
-  opencode: 'OpenCode',
-};
+export { PROVIDER_LABELS, PROVIDER_SIGN_IN_COMMANDS };
 
 // Each Alt profile is signed in through its own wrapper command.
 export const DROID_PROFILE_LOGINS: Record<DroidProfile, { label: string; command: string }> = {
@@ -29,15 +25,13 @@ export const PROVIDER_USAGE_URLS: Record<ProviderKind, string> = {
   codex: 'https://chatgpt.com/codex/settings/usage',
   devin: 'https://app.devin.ai',
   opencode: 'https://opencode.ai/console',
-};
-
-// What each harness's own CLI runs to sign in, typed in a terminal.
-export const PROVIDER_SIGN_IN_COMMANDS: Record<ProviderKind, string> = {
-  droid: 'droid',
-  claude: 'claude',
-  codex: 'codex login',
-  devin: 'devin auth login',
-  opencode: 'opencode auth login',
+  grok: 'https://console.x.ai/',
+  gemini: 'https://aistudio.google.com/',
+  cursor: 'https://cursor.com/settings',
+  pi: 'https://github.com/earendil-works/pi',
+  amp: 'https://ampcode.com/',
+  antigravity: 'https://antigravity.google/',
+  copilot: 'https://github.com/settings/copilot',
 };
 
 // Harness marks share one size across the provider pickers.
@@ -47,12 +41,29 @@ export const PROVIDER_MARKS: Record<ProviderKind, keyof typeof MARK_PATHS> = {
   codex: 'openai',
   devin: 'devin',
   opencode: 'opencode',
+  grok: 'xai',
+  gemini: 'google',
+  cursor: 'cursor',
+  pi: 'pi',
+  amp: 'amp',
+  antigravity: 'google',
+  copilot: 'copilot',
 };
 
 // A provider whose sessions can plan before they act, so the composer offers
 // the Spec toggle for a chat on it. Mission Control and compaction remain
 // Droid's own subsystems.
-const PLANNING_PROVIDERS = new Set<ProviderKind>(['droid', 'claude', 'devin', 'opencode']);
+const PLANNING_PROVIDERS = new Set<ProviderKind>([
+  'droid',
+  'claude',
+  'devin',
+  'opencode',
+  'grok',
+  'gemini',
+  'cursor',
+  'antigravity',
+  'copilot',
+]);
 
 export function supportsSpecMode(provider: ProviderKind): boolean {
   return PLANNING_PROVIDERS.has(provider);
@@ -170,17 +181,21 @@ export function providerModelSelection(
 }
 
 // How each harness's own CLI picks a conversation back up, and the id it takes.
-// Droid, Claude Code, Devin and OpenCode resume by the session id DROIDEX pinned;
-// Codex mints its own thread id, which is the only one its CLI knows.
+// Droid, Claude Code, Devin and most ACP harnesses resume by the session id
+// DROIDEX pinned; Codex mints its own thread id, which is the only one its CLI knows.
 export function sessionResumeId(session: {
   provider: ProviderKind;
   providerSessionId?: string;
   resumeId?: string;
 }): string | undefined {
+  // amp-acp's public S-... session id is adapter-local; the native CLI only
+  // knows the private T-... thread id, which generic ACP does not expose.
+  if (session.provider === 'amp') return undefined;
   return session.provider === 'codex' ? session.resumeId : session.providerSessionId;
 }
 
-export function sessionResumeCommand(provider: ProviderKind, quotedId: string): string {
+export function sessionResumeCommand(provider: ProviderKind, quotedId: string): string | undefined {
+  if (provider === 'amp') return undefined;
   switch (provider) {
     case 'droid':
       return `droid -r ${quotedId}`;
@@ -192,5 +207,17 @@ export function sessionResumeCommand(provider: ProviderKind, quotedId: string): 
       return `devin --resume ${quotedId}`;
     case 'opencode':
       return `opencode --session ${quotedId}`;
+    case 'grok':
+      return `grok --resume ${quotedId}`;
+    case 'gemini':
+      return `gemini --resume ${quotedId}`;
+    case 'cursor':
+      return `cursor-agent --resume ${quotedId}`;
+    case 'pi':
+      return `pi --session ${quotedId}`;
+    case 'antigravity':
+      return `agy --conversation ${quotedId}`;
+    case 'copilot':
+      return `copilot --resume=${quotedId}`;
   }
 }

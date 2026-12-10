@@ -4,7 +4,7 @@ export interface OnboardingState {
   completed: boolean;
   version: number;
   defaultEditor?: string;
-  installChannel?: 'script' | 'brew' | 'npm';
+  installChannel?: 'script' | 'brew' | 'npm' | 'powershell';
   cliAutoUpdate?: boolean;
   harnessCliAutoUpdate?: boolean;
   appAutoUpdate?: boolean;
