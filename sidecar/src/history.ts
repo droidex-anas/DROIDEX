@@ -518,8 +518,8 @@ export async function hydrateHistoricalSession(
         olderCursor: outlined.olderCursor,
         ...(outlined.turnOutline ? { turnOutline: outlined.turnOutline } : {}),
       };
-    } catch {
-      /* fall back to the already-loaded initial window when outline attachment fails */
+    } catch (error) {
+      console.error('Failed to attach history turn outline:', error);
     }
   }
   return { progress, transcripts: window.events, olderCursor: window.olderCursor };

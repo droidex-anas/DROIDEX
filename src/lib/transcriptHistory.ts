@@ -114,13 +114,37 @@ export function reconcileTranscriptSlice(
   sliceEvents: TranscriptEvent[],
 ): TranscriptEvent[] {
   if (sliceEvents.length === 0) return existing;
-  const existingIds = new Set(existing.map((event) => event.id));
-  const existingMessages = new Set(existing.map(textMessageKey).filter((key) => key !== undefined));
-  const incoming = sliceEvents.filter((event) => {
+  const incomingById = new Map<string, TranscriptEvent>();
+  const incomingByMessage = new Map<string, TranscriptEvent>();
+  for (const event of sliceEvents) {
+    incomingById.set(event.id, event);
     const key = textMessageKey(event);
-    return !existingIds.has(event.id) && (!key || !existingMessages.has(key));
-  });
-  if (incoming.length === 0) return existing;
+    if (key) incomingByMessage.set(key, event);
+  }
+  const consumed = new Set<TranscriptEvent>();
+  const updatedExisting: TranscriptEvent[] = [];
+  let replacedExisting = false;
+  for (const event of existing) {
+    const key = textMessageKey(event);
+    const match = incomingById.get(event.id) ?? (key ? incomingByMessage.get(key) : undefined);
+    if (!match) {
+      updatedExisting.push(event);
+      continue;
+    }
+    if (consumed.has(match)) {
+      replacedExisting = true;
+      continue;
+    }
+    consumed.add(match);
+    if (match.seq !== event.seq || match.id !== event.id) {
+      updatedExisting.push(match);
+      replacedExisting = true;
+    } else {
+      updatedExisting.push(event);
+    }
+  }
+  const incoming = sliceEvents.filter((event) => !consumed.has(event));
+  if (!replacedExisting && incoming.length === 0) return existing;
 
   const sequenced: TranscriptEvent[] = [];
   const beforeAnchor = new Map<TranscriptEvent, TranscriptEvent[]>();
@@ -163,7 +187,7 @@ export function reconcileTranscriptSlice(
     }
   };
 
-  attachSource(existing);
+  attachSource(updatedExisting);
   attachSource(incoming);
   sequenced.sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0));
 

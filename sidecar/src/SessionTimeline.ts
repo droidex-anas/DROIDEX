@@ -715,8 +715,8 @@ export class SessionTimeline {
           ...(outlined.olderCursor ? { olderCursor: outlined.olderCursor } : {}),
           ...(outlined.turnOutline ? { turnOutline: outlined.turnOutline } : {}),
         };
-      } catch {
-        /* fall back to the already-loaded initial window when outline attachment fails */
+      } catch (error) {
+        console.error('Failed to attach session turn outline:', error);
       }
     }
     return {

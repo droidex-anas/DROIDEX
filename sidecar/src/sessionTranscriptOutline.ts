@@ -69,9 +69,14 @@ export function estimateOutlineWrappedLines(text: string, charsPerLine: number):
   let lines = 1;
   let col = 0;
   for (let i = 0; i < scanLen; i += 1) {
-    if (text.charCodeAt(i) === 10 || ++col >= charsPerLine) {
+    if (text.charCodeAt(i) === 10) {
       lines += 1;
       col = 0;
+    } else if (col >= charsPerLine) {
+      lines += 1;
+      col = 1;
+    } else {
+      col += 1;
     }
   }
   return text.length > scanLen ? lines + Math.ceil((text.length - scanLen) / charsPerLine) : lines;
@@ -149,20 +154,23 @@ export function estimateOutlineMarkdownReply(text: string): { lines: number; hei
   };
 }
 
+function truncateOutlinePreview(text: string): string {
+  if (text.length <= OUTLINE_PREVIEW_MAX_CHARS) return text;
+  let end = OUTLINE_PREVIEW_MAX_CHARS;
+  const code = text.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return `${text.slice(0, end).trimEnd()}…`;
+}
+
 export function formatOutlinePromptLabel(text?: string, skills?: readonly string[]): string {
   const collapsed = (text ?? '').replace(/\s+/g, ' ').trim();
   const base = collapsed || (skills && skills.length > 0 ? skills.join(', ') : 'Message');
-  return base.length > OUTLINE_PREVIEW_MAX_CHARS
-    ? `${base.slice(0, OUTLINE_PREVIEW_MAX_CHARS).trimEnd()}…`
-    : base;
+  return truncateOutlinePreview(base);
 }
 
 export function formatOutlineReplySnippet(text: string): string | undefined {
   const snippet = text.replace(/[`*#]/g, '').replace(/\s+/g, ' ').trim();
-  if (!snippet) return undefined;
-  return snippet.length > OUTLINE_PREVIEW_MAX_CHARS
-    ? `${snippet.slice(0, OUTLINE_PREVIEW_MAX_CHARS).trimEnd()}…`
-    : snippet;
+  return snippet ? truncateOutlinePreview(snippet) : undefined;
 }
 
 export function firstIndexAfter(sorted: readonly number[], value: number): number {

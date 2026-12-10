@@ -240,89 +240,124 @@ test('stale or mismatched slices are rejected, slice errors preserve sessionRest
     olderCursor: 'v2:0:2:0',
     turnOutline: updatedOutline,
   });
+  assert.strictEqual(metadataUpdated.historyTurnOutline.m1?.outline, updatedOutline);
 
-  test('hydrating an older turn slice preserves interior unsequenced live events in their original turn', () => {
-    const outline: TranscriptTurnOutline[] = [
-      {
-        turnIndex: 0,
-        promptEventId: 'u0',
-        startSeq: 100,
-        endSeq: 199,
-        estimatedHeightPx: 180,
-        promptLines: 1,
-        replyLines: 2,
-        label: 'P0',
-      },
-      {
-        turnIndex: 1,
-        promptEventId: 'u1',
-        startSeq: 200,
-        endSeq: 299,
-        estimatedHeightPx: 180,
-        promptLines: 1,
-        replyLines: 2,
-        label: 'P1',
-      },
-      {
-        turnIndex: 2,
-        promptEventId: 'u2',
-        startSeq: 300,
-        endSeq: 399,
-        estimatedHeightPx: 180,
-        promptLines: 1,
-        replyLines: 2,
-        label: 'P2',
-      },
-    ];
-    const liveCorrection: TranscriptEvent = {
-      id: 'live-correction',
-      appSessionId: 'm1',
-      sourceSessionId: 'm1',
-      role: 'primary',
-      ts: 25,
-      kind: 'text',
-      text: 'Wait, check turn 1 again',
-    };
-    const liveTail: TranscriptEvent = {
-      id: 'live-tail',
-      appSessionId: 'm1',
-      sourceSessionId: 'm1',
-      role: 'primary',
-      ts: 40,
-      kind: 'text',
-      text: 'Streaming newest reply',
-    };
-    const paged = reducer(initialState as unknown as AppState, {
-      type: 'SESSION_HISTORY',
-      appSessionId: 'm1',
-      progress: [],
-      transcripts: [
-        userEv('u1', 20, 'P1', 200),
-        ev('a1', 21, 'A1', 210),
-        liveCorrection,
-        userEv('u2', 30, 'P2', 300),
-        ev('a2', 31, 'A2', 310),
-        liveTail,
-      ],
-      mode: 'replace',
-      hasMore: true,
-      olderCursor: 'v2:0:1:0',
-      turnOutline: outline,
-    });
-
-    const hydrated = reducer(paged, {
+  // Validated slice replaces a stale ID-matched row retained at an older seq after outline refresh.
+  const shiftedOutline: TranscriptTurnOutline[] = [
+    { ...outline[0], startSeq: 500, endSeq: 599 },
+    { ...outline[1], startSeq: 600, endSeq: 699 },
+  ];
+  const withStaleCopy = reducer(
+    reducer(paged, {
       type: 'SESSION_HISTORY',
       appSessionId: 'm1',
       progress: [],
       transcripts: [userEv('u0', 10, 'P0', 100), ev('a0', 11, 'A0', 110)],
       mode: 'slice',
       turnRange: { start: 0, end: 0 },
-    });
-
-    assert.deepEqual(
-      hydrated.transcripts.m1.map((item) => item.id),
-      ['u0', 'a0', 'u1', 'a1', 'live-correction', 'u2', 'a2', 'live-tail'],
-    );
+    }),
+    {
+      type: 'SESSION_HISTORY',
+      appSessionId: 'm1',
+      progress: [],
+      transcripts: [userEv('u1', 20, 'P1', 600), ev('a1', 21, 'A1', 610)],
+      mode: 'replace',
+      hasMore: true,
+      olderCursor: 'v2:0:2:0',
+      turnOutline: shiftedOutline,
+    },
+  );
+  const rehydrated = reducer(withStaleCopy, {
+    type: 'SESSION_HISTORY',
+    appSessionId: 'm1',
+    progress: [],
+    transcripts: [userEv('u0', 10, 'P0', 500), ev('a0', 11, 'A0', 510)],
+    mode: 'slice',
+    turnRange: { start: 0, end: 0 },
   });
-  assert.strictEqual(metadataUpdated.historyTurnOutline.m1?.outline, updatedOutline);
+  assert.equal(rehydrated.transcripts.m1.find((item) => item.id === 'u0')?.seq, 500);
+});
+
+test('hydrating an older turn slice preserves interior unsequenced live events in their original turn', () => {
+  const outline: TranscriptTurnOutline[] = [
+    {
+      turnIndex: 0,
+      promptEventId: 'u0',
+      startSeq: 100,
+      endSeq: 199,
+      estimatedHeightPx: 180,
+      promptLines: 1,
+      replyLines: 2,
+      label: 'P0',
+    },
+    {
+      turnIndex: 1,
+      promptEventId: 'u1',
+      startSeq: 200,
+      endSeq: 299,
+      estimatedHeightPx: 180,
+      promptLines: 1,
+      replyLines: 2,
+      label: 'P1',
+    },
+    {
+      turnIndex: 2,
+      promptEventId: 'u2',
+      startSeq: 300,
+      endSeq: 399,
+      estimatedHeightPx: 180,
+      promptLines: 1,
+      replyLines: 2,
+      label: 'P2',
+    },
+  ];
+  const liveCorrection: TranscriptEvent = {
+    id: 'live-correction',
+    appSessionId: 'm1',
+    sourceSessionId: 'm1',
+    role: 'primary',
+    ts: 25,
+    kind: 'text',
+    text: 'Wait, check turn 1 again',
+  };
+  const liveTail: TranscriptEvent = {
+    id: 'live-tail',
+    appSessionId: 'm1',
+    sourceSessionId: 'm1',
+    role: 'primary',
+    ts: 40,
+    kind: 'text',
+    text: 'Streaming newest reply',
+  };
+  const paged = reducer(initialState as unknown as AppState, {
+    type: 'SESSION_HISTORY',
+    appSessionId: 'm1',
+    progress: [],
+    transcripts: [
+      userEv('u1', 20, 'P1', 200),
+      ev('a1', 21, 'A1', 210),
+      liveCorrection,
+      userEv('u2', 30, 'P2', 300),
+      ev('a2', 31, 'A2', 310),
+      liveTail,
+    ],
+    mode: 'replace',
+    hasMore: true,
+    olderCursor: 'v2:0:1:0',
+    turnOutline: outline,
+  });
+
+  const hydrated = reducer(paged, {
+    type: 'SESSION_HISTORY',
+    appSessionId: 'm1',
+    progress: [],
+    transcripts: [userEv('u0', 10, 'P0', 100), ev('a0', 11, 'A0', 110)],
+    mode: 'slice',
+    turnRange: { start: 0, end: 0 },
+  });
+
+  assert.deepEqual(
+    hydrated.transcripts.m1.map((item) => item.id),
+    ['u0', 'a0', 'u1', 'a1', 'live-correction', 'u2', 'a2', 'live-tail'],
+  );
 });

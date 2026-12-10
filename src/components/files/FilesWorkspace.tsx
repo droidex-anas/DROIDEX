@@ -278,10 +278,6 @@ export function FilesWorkspace({
             ))}
             <p className="skeleton-slow-note px-1.5 pt-2 text-caption text-muted">Loading files…</p>
           </div>
-        ) : errors[''] ? (
-          <p role="alert" className="min-h-0 flex-1 overflow-auto px-3 py-3 text-body text-danger">
-            {errors['']}
-          </p>
         ) : (
           <>
             <div
@@ -316,6 +312,11 @@ export function FilesWorkspace({
                 else focusRow(action.path);
               }}
             >
+              {errors[''] && (
+                <p role="alert" className="px-2 py-3 text-body text-danger">
+                  {errors['']}
+                </p>
+              )}
               {visible.map((entry) => (
                 <FileTreeRow
                   key={entry.relative}

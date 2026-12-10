@@ -252,6 +252,7 @@ export function useTurnSliceLoader({
   useEffect(() => {
     clearDebounce();
     pruneInFlight(appSessionId, turnHistory);
+    setSliceLoadFailed(false);
     const pendingOlder = pendingOlderTargetRef.current;
     if (
       !appSessionId ||
@@ -260,7 +261,6 @@ export function useTurnSliceLoader({
     ) {
       pendingOlderTargetRef.current = null;
       updateOlderSliceStatus('idle');
-      setSliceLoadFailed(false);
     } else if (
       pendingOlder?.appSessionId === appSessionId &&
       rangeCovered(turnHistory.loadedRanges, pendingOlder.range)
