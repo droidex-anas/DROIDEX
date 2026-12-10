@@ -10,7 +10,6 @@ import {
   LayoutTemplate,
   Chat,
   SquarePen,
-  SideChat,
   Plus,
   Sketch,
   Trash,
@@ -233,7 +232,7 @@ function TagFramesItem({ canvasId }: { canvasId: string }) {
         </p>
       ) : (
         <Menu.Item
-          icon={SideChat}
+          icon={Chat}
           onSelect={() => {
             toggleFramePins(attached.appSessionId, canvasId, attached.selected);
           }}

@@ -167,7 +167,9 @@ export default function RightPanel() {
           {working && <span className="shimmer-text text-caption font-medium">Working</span>}
         </PanelHeader>
 
-        <div className="flex-1 min-h-0 overflow-y-auto pb-2">
+        {/* The gutter keeps the rows' focus outlines inside the scroller; the
+            negative margin keeps the scrollbar on the card's edge. */}
+        <div className="-mx-1.5 flex-1 min-h-0 overflow-y-auto px-1.5 pb-2">
           {/* Environment — git-backed rows only exist for folder-backed chats */}
           {activeSession && hasFolder && (
             <div>

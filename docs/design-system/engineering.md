@@ -18,7 +18,7 @@ All floating UI (menus, pickers, tooltips, the model selector, the branch menu) 
 
 - **Preferred side, then flip.** Each popover names a preferred placement (`bottom-start` for menus under a trigger, `top` for the composer's menus, `right-start` for sidebar submenus). If it doesn't fit there, it flips to the opposite side. If neither fits, it takes the side with the most room.
 - **Shift to stay inside.** After placing, slide it along the anchor's edge so it stays at least `space-2` (8px) inside the window.
-- **Size to the space.** Set `max-height` to the room left on its side minus 8px and scroll inside. Never let the window scroll or clip it. Keep width 200–320px for menus, and at least the trigger's width for selects.
+- **Size to the space.** Set `max-height` to the room left on its side minus 8px and scroll inside. Never let the window scroll or clip it. Keep width 200–320px for menus, and within that the trigger's width for selects.
 - **Offset from the anchor.** 4–6px between trigger and popover, 8px for tooltips.
 - **Open from the anchor.** Set `transform-origin` to the anchor side of the final placement, and fade in while rising 4px from that side (`open`: 140ms, `ease-smooth-out`). A popover that flipped upward animates from below.
 - **Animate from the side it actually landed on.** A tooltip or menu that flipped at the window edge must animate from its real side, not the one you asked for. Have the positioning hook write the final placement to `data-side="top|bottom|left|right"` and key the entrance animation off that. CSS anchored container queries (`@container anchored(fallback: flip-block)`) will do this in pure CSS, but they're newer than the Chromium in Electron 39, so use `data-side` for now.

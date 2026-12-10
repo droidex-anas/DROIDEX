@@ -198,7 +198,7 @@ export function ComputerUsePreviewWindow({
             initial={{ height: 0 }}
             animate={{ height: (width * 10) / 16 }}
             exit={{ height: 0 }}
-            transition={{ duration: reducedMotion ? 0 : 0.18 }}
+            transition={reducedMotion ? { duration: 0 } : TRANSITION.move}
             className="overflow-hidden"
           >
             {source.kind === 'browser' ? (

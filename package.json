@@ -126,7 +126,6 @@
     "katex": "^0.16.47",
     "knip": "^6.16.1",
     "lint-staged": "^17.0.7",
-    "lucide-react": "^0.460.0",
     "mermaid": "^11.16.1",
     "pdfjs-dist": "^6.2.108",
     "postcss": "^8.4.47",

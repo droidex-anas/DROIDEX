@@ -151,7 +151,7 @@ export const meanings = {
   Braces: 'Structured data: JSON and the like',
   SquareCode: 'A code block',
   TextSelect: 'Plain text',
-  Scan: 'Spacing',
+  Scan: 'Corner radius',
   ClipboardCopy: 'Copy in another format',
   ClipboardPaste: 'Paste',
   Scissors: 'Cut',

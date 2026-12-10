@@ -4,6 +4,7 @@
 // over from the segment it left.
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import type { Side } from '@floating-ui/react';
 import { Check, Ellipsis, type IconComponent } from '@droidex/icons';
 import { EASE_SMOOTH_OUT, TRANSITION, prefersReducedMotion } from '../../lib/motion';
 import { cn } from './cn';
@@ -48,6 +49,8 @@ interface TrackProps<T extends string | number> {
   fill?: boolean;
   /** Shows the value but takes no picks, as a read-only panel does. */
   disabled?: boolean;
+  /** Where the segments' tooltips open: `bottom` in a top row. */
+  tooltipPlacement?: Side;
   /** Layout only. */
   className?: string;
 }
@@ -82,6 +85,7 @@ function Track<T extends string | number>({
   size = 'sm',
   fill = false,
   disabled = false,
+  tooltipPlacement,
   className,
   tabId,
   panelId,
@@ -190,7 +194,12 @@ function Track<T extends string | number>({
           const width =
             option.icon || (fill && !hasIcons) ? 'flex min-w-0 flex-1' : 'flex shrink-0';
           return option.icon || option.text !== undefined ? (
-            <Tooltip key={option.value} label={option.label} className={width}>
+            <Tooltip
+              key={option.value}
+              label={option.label}
+              placement={tooltipPlacement}
+              className={width}
+            >
               {button}
             </Tooltip>
           ) : (
@@ -204,6 +213,7 @@ function Track<T extends string | number>({
         <MoreSegment
           more={more}
           disabled={disabled}
+          tooltipPlacement={tooltipPlacement}
           onPick={(next) => {
             noteThumb();
             more.onChange(next);
@@ -217,10 +227,12 @@ function Track<T extends string | number>({
 function MoreSegment({
   more,
   disabled,
+  tooltipPlacement,
   onPick,
 }: {
   more: MoreSegments;
   disabled: boolean;
+  tooltipPlacement?: Side;
   onPick: (value: string) => void;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
@@ -228,7 +240,11 @@ function MoreSegment({
   const chosen = more.options.find((option) => option.value === more.value);
   return (
     <>
-      <Tooltip label={chosen?.label ?? more.label} className="flex min-w-7 shrink-0">
+      <Tooltip
+        label={chosen?.label ?? more.label}
+        placement={tooltipPlacement}
+        className="flex min-w-7 shrink-0"
+      >
         <button
           ref={anchor}
           type="button"

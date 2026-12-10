@@ -1,4 +1,4 @@
-import { Bell, Chat, CircleAlert, Hierarchy, Plus, Skill } from '@droidex/icons';
+import { Bell, Chat, CircleAlert, Hierarchy, Plus, Project } from '@droidex/icons';
 import { useReducedMotion } from 'framer-motion';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { ModelIcon, type Provider } from '../../components/ModelIcon';
@@ -149,7 +149,7 @@ function ProjectCrew() {
       </svg>
 
       <span className="absolute inset-x-0 top-0 mx-auto flex h-control-md w-fit items-center gap-1.5 rounded-full bg-raised pl-2.5 pr-3.5 shadow-sm">
-        <Skill className="size-icon-sm text-accent" />
+        <Project className="size-icon-sm text-accent" />
         <span className="whitespace-nowrap text-label text-primary">Ship dark mode</span>
       </span>
 

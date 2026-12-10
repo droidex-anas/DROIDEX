@@ -19,7 +19,6 @@
   "ignoreExportsUsedInFile": { "interface": true, "type": true },
   "ignoreBinaries": ["iconutil", "ps", "xdotool"],
   "ignoreDependencies": [
-    "lucide-react",
     "@types/react",
     "@types/react-dom",
     "autoprefixer",

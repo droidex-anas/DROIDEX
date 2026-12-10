@@ -92,7 +92,7 @@ export default function ContextColumn({
           <EditorOpenMenu cwd={mission.cwd} hasRepo={!!repoStatus} />
         </div>
         <EnvRow
-          icon={<FileDiff className="w-4 h-4" />}
+          icon={<FileDiff className="size-icon-md" />}
           label={env.changes}
           title={
             repoStatus
@@ -104,7 +104,7 @@ export default function ContextColumn({
           }}
         />
         <EnvRow
-          icon={<Monitor className="w-4 h-4" />}
+          icon={<Monitor className="size-icon-md" />}
           label={env.location}
           title={repoStatus?.repoRoot ?? mission.cwd}
           chevron
@@ -113,12 +113,12 @@ export default function ContextColumn({
           }}
         />
         <EnvRow
-          icon={<GitBranch className="w-4 h-4" />}
+          icon={<GitBranch className="size-icon-md" />}
           label={env.branch}
           title={repoStatus?.repoRoot ? `${env.branch} · ${repoStatus.repoRoot}` : env.branch}
           chevron
         />
-        <EnvRow icon={<GitCommit className="w-4 h-4" />} label="Commit or push" />
+        <EnvRow icon={<GitCommit className="size-icon-md" />} label="Commit or push" />
       </section>
 
       {/* Agents (model + live status merged) */}

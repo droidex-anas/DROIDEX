@@ -14,7 +14,7 @@ export interface SelectOption<T extends string> {
   icon?: ReactNode;
 }
 
-// engineering.md: a menu is 200–320px wide, and a select's at least as wide as its field.
+// engineering.md: a menu is 200–320px wide, and a select's matches its field within that.
 const MENU_WIDTH = { min: 200, max: 320 };
 
 export function Select<T extends string>({

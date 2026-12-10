@@ -7,7 +7,7 @@ import {
   Hierarchy,
   Play,
   Plus,
-  Skill,
+  Project,
   Spinner,
   X,
 } from '@droidex/icons';
@@ -321,7 +321,7 @@ function ProjectSwitcher({
         }}
         className="flex h-control-sm min-w-0 items-center gap-2 rounded-md px-2 text-subheading text-primary transition-colors hover:bg-elevated"
       >
-        <Skill className="size-icon-md shrink-0 text-accent" aria-hidden="true" />
+        <Project className="size-icon-md shrink-0 text-accent" aria-hidden="true" />
         <span className="max-w-64 truncate">{current.project.title}</span>
         <ChevronDown className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
       </button>

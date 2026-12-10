@@ -382,8 +382,9 @@ export function EarlierHistorySkeleton() {
   );
 }
 
-/* ── Working indicator — one shimmer label in a fixed line box, fading in so
-   the feed's rhythm never jumps when the cue appears ── */
+/* ── Working indicator — one shimmer label, at least one 20px line tall and
+   fading in, so the feed's rhythm never jumps when the cue appears. A larger
+   UI size, or a step name long enough to wrap, makes it taller. ── */
 export function WorkingIndicator({
   label = 'Working',
   startTs,

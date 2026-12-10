@@ -49,6 +49,6 @@ export const Keyboard = createIcon(
   'keyboard',
   <>
     <rect x="2.5" y="6" width="19" height="12" rx="3.5" />
-    <path d="M6.5 10h.01m3.49 0h.01m3.49 0H14m3.5 0h.01M8 14h8" />
+    <path d="M6.5 10h.01m3.49 0h.01m3.99 0h.01m3.49 0h.01M8 14h8" />
   </>,
 );

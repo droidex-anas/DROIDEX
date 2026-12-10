@@ -9,7 +9,7 @@
 // the arrows, Home and End in reading order.
 
 import type { MouseEvent, PointerEvent, Ref } from 'react';
-import { SideChat } from '@droidex/icons';
+import { Chat } from '@droidex/icons';
 import { Badge } from '../../components/ui/Badge';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { TAG_KEY_LABEL } from './boardKeys';
@@ -161,7 +161,7 @@ function FrameTag({ tagged, onTag }: { tagged: boolean; onTag: () => void }) {
           event.stopPropagation();
         }}
       >
-        <SideChat className="size-icon-sm" aria-hidden />
+        <Chat className="size-icon-sm" aria-hidden />
       </span>
     </Tooltip>
   );

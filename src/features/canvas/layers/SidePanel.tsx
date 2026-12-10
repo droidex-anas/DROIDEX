@@ -77,6 +77,7 @@ export function SidePanel({
           tabId={tabId}
           panelId={`${id}-panel`}
           onChange={onTab}
+          tooltipPlacement="bottom"
           className="min-w-0 flex-1"
         />
         <Tooltip label={`Close  ${shown.keyLabel}`} placement="bottom" className="flex shrink-0">

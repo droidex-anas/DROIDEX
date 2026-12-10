@@ -110,7 +110,7 @@ The screens that fill the main area on their own (Automations, Projects, Pull re
 - **Sidebar.** The app sidebar is 288 wide by default, and people can drag it between 288 and 480. The width belongs to the person, never to a screen: no screen changes it, and the Settings nav takes the same width, so with the sidebar open the content edge stays put when Settings opens.
 - **Two measures.** A page centres one column in the main area: `reading`, 672 (`max-w-page-reading`), for screens read top to bottom, and `wide`, 960 (`max-w-page-wide`), for lists people scan. When the window is narrower the column keeps `space-8` from the edges.
 - **Title line.** The top of the page title's box sits 48 below the top of the main area: the 36 drag strip, then `space-3`. The title is `title`, with a short description, a line or two of `body` in `text-muted`, under it and its actions level with it on the right. The page body starts `space-6` below.
-- **Which screen uses which.** Automations and Pull requests are wide. Projects and every Settings page are reading. The pull request inbox and diff fill the main area edge to edge and keep only the title line.
+- **Which screen uses which.** Automations and the empty Pull requests screen are wide. Projects and every Settings page are reading. The pull request inbox and diff fill the main area edge to edge and keep only the title line.
 - **Empty screens keep their title.** A screen with nothing in it still shows its page title, with an [empty state](components/EmptyState.md) in the column.
 
 Build it with `Page` and `PageHeader` ([components/Page.md](components/Page.md)). Pass layout to the element that uses it, as a class or a prop, never as a CSS variable set on the main area or a page container.

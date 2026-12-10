@@ -74,14 +74,17 @@ export function MenuRadioRow({
 export function MenuRow({
   label,
   hint,
+  meta,
   checked = false,
   disabled = false,
   numericLabel = false,
   onRun,
 }: {
   label: string;
-  /** A keyboard shortcut, shown muted at the row's end. */
+  /** A keyboard shortcut, shown in a key chip at the row's end. */
   hint?: string;
+  /** Short trailing text that is not a key, such as a frame's size. */
+  meta?: string;
   checked?: boolean;
   disabled?: boolean;
   /** Tabular figures when the label carries a count. */
@@ -104,6 +107,7 @@ export function MenuRow({
       >
         {label}
       </span>
+      {meta && <span className="shrink-0 text-caption tabular-nums text-muted">{meta}</span>}
       {hint && <Kbd>{hint}</Kbd>}
       {checked && <Check aria-label="Current" className="h-3.5 w-3.5 shrink-0 text-accent" />}
     </button>

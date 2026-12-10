@@ -53,7 +53,7 @@ export function FrameSizeMenu({
                 <MenuRow
                   key={name}
                   label={name}
-                  hint={`${String(width)} × ${String(height)}`}
+                  meta={`${String(width)} × ${String(height)}`}
                   checked={rect.width === width && rect.height === height}
                   onRun={() => {
                     resize({ width, height });

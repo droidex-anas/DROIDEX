@@ -3,7 +3,7 @@
 One value picked from a short list: a field that shows the value and opens a menu of the choices.
 
 - Field: `elevated` fill, no border, `radius-md`, `control-md` (32px) tall with `space-3` side padding, `body` text in `text`, a 14px chevron in `text-muted` at the end that turns over while open. Hover and open step the fill to `active`. Its width is set by the row, usually 160–208px in a settings row.
-- The menu is the [Popover](Popover.md) menu: at least as wide as the field and 200–320px, opening under it on the end side. The current value is highlighted on open and carries a 14px check in `accent`. Choosing blinks and closes like every menu item.
+- The menu is the [Popover](Popover.md) menu: 200–320px wide, matching the field's width when that falls in range, opening under it on the end side. The current value is highlighted on open and carries a 14px check in `accent`. Choosing blinks and closes like every menu item.
 - A swatch or logo may lead an option; it shows in the field too. Numbers set in tabular figures.
 - Keyboard: Enter, Space, Down or Up opens it on the current value. In the menu the arrows, Home, End and type-ahead move, Enter chooses, Escape and Tab close it and return to the field.
 - The field's accessible name is its label and its value ("Diff view: Unified"); the menu is named by the label.
