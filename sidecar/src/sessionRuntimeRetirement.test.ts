@@ -384,11 +384,16 @@ test('capacity release chooses the oldest safe runtime and excludes the delivery
 
 test('a prompt that arrives during an earlier release saves the session behind it', async () => {
   let releaseSecond = (): void => undefined;
+  let markFirstStarted = (): void => undefined;
+  const firstStarted = new Promise<void>((resolve) => {
+    markFirstStarted = resolve;
+  });
   const retired: string[] = [];
   const h = ownerHarness({
     retire: (appSessionId) => {
       retired.push(appSessionId);
       if (appSessionId !== 'first') return Promise.resolve();
+      markFirstStarted();
       // Standing in for the awaited close of the session ahead in the queue.
       return new Promise<void>((resolve) => {
         releaseSecond = resolve;
@@ -401,6 +406,7 @@ test('a prompt that arrives during an earlier release saves the session behind i
   h.clock.now = IDLE_MS * 10;
 
   const sweeping = h.owner.sweep();
+  await firstStarted;
   second.turn.beginTypedTurn();
   releaseSecond();
   await sweeping;
@@ -410,10 +416,15 @@ test('a prompt that arrives during an earlier release saves the session behind i
 
 test('overlapping retirement sweeps wait for the same pending close', async () => {
   let finishClose = (): void => undefined;
+  let markStarted = (): void => undefined;
+  const closeStarted = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
   const h = ownerHarness({
     retire: (id) => {
       h.retired.push(id);
       h.live.delete(id);
+      markStarted();
       return new Promise<void>((resolve) => {
         finishClose = resolve;
       });
@@ -428,7 +439,7 @@ test('overlapping retirement sweeps wait for the same pending close', async () =
     const second = h.owner.sweep().then(() => {
       finished = true;
     });
-    await Promise.resolve();
+    await closeStarted;
     assert.equal(finished, false, 'an empty live set does not mean cleanup has finished');
     finishClose();
     await Promise.all([first, second]);
@@ -539,6 +550,94 @@ test('when the window is hidden, on-screen panes keep their idle grace and retir
     await h.owner.sweep();
     assert.deepEqual(h.retired, ['left', 'right']);
     assert.deepEqual([...h.live.keys()], ['working']);
+  } finally {
+    h.owner.stop();
+  }
+});
+
+test('adding a pane while the window is already hidden starts a fresh hidden grace period', async () => {
+  let hidden = false;
+  const h = ownerHarness({ isWindowHidden: () => hidden });
+  try {
+    h.add('first', 0);
+    h.clock.now = IDLE_MS * 10;
+    h.show('first');
+
+    hidden = true;
+    h.show('first');
+    const firstDeadline = h.clock.now + IDLE_MS;
+    assert.equal(h.owner.armedFor(), firstDeadline);
+
+    // Adding a second pane mid-hidden gives it a fresh grace without resetting the first pane's deadline.
+    h.clock.now += 60_000;
+    h.add('added-later', 0);
+    const addedDeadline = h.clock.now + IDLE_MS;
+    h.show('first', 'added-later');
+    assert.equal(h.owner.armedFor(), firstDeadline);
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, []);
+
+    h.clock.now = firstDeadline;
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, ['first']);
+    assert.equal(h.owner.armedFor(), addedDeadline);
+
+    h.clock.now = addedDeadline;
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, ['first', 'added-later']);
+  } finally {
+    h.owner.stop();
+  }
+});
+
+test('automatic sweep and capacity release check fresh process ownership and revalidate before retiring', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const owned = new Set<string>(['unpublished-server']);
+  let probeGate: { resolve: (hasWork: boolean) => void } | undefined;
+  const h = ownerHarness({
+    hasAgentProcesses: () => false,
+    hasOwnedProcesses: (appSessionId) => {
+      if (appSessionId === 'raced-turn') {
+        return new Promise<boolean>((resolve) => {
+          probeGate = { resolve };
+        });
+      }
+      return Promise.resolve(owned.has(appSessionId));
+    },
+  });
+  try {
+    h.add('unpublished-server', 1_000);
+    h.add('safe-second', 2_000);
+    h.add('safe-third', 3_000);
+    h.show('visible');
+
+    // Capacity release skips the oldest session owning unpublished work and retires the next safe one.
+    assert.equal(await h.owner.releaseOldestForCapacity('delivery-target'), true);
+    assert.deepEqual(h.retired, ['safe-second']);
+    assert.equal(h.live.has('unpublished-server'), true);
+
+    // An idle sweep past the budget defers the session with owned work on a bounded retry instead of spinning.
+    h.clock.now = 1_000 + IDLE_MS + 20_000;
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, ['safe-second', 'safe-third']);
+    assert.equal(h.live.has('unpublished-server'), true);
+    assert.equal(h.owner.armedFor(), h.clock.now + 10_000);
+
+    // Once the process exits and the retry window passes, the sweep retires it.
+    owned.clear();
+    h.clock.now += 10_000;
+    await h.owner.sweep();
+    assert.deepEqual(h.retired, ['safe-second', 'safe-third', 'unpublished-server']);
+
+    // A turn starting while fresh ownership discovery awaits cancels retirement of that session.
+    const raced = h.add('raced-turn', 0);
+    const sweeping = h.owner.sweep();
+    await Promise.resolve();
+    raced.turn.beginTypedTurn();
+    probeGate?.resolve(false);
+    await sweeping;
+    assert.equal(h.live.has('raced-turn'), true);
+    assert.deepEqual(h.retired, ['safe-second', 'safe-third', 'unpublished-server']);
   } finally {
     h.owner.stop();
   }

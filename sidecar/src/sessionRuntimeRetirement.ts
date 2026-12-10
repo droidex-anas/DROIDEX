@@ -10,6 +10,9 @@ export const SESSION_RUNTIME_IDLE_RETIREMENT_MS = 5 * 60_000;
 const SESSION_RUNTIME_IDLE_LIMIT = 1;
 // A failed close must not retry and emit diagnostics every turn of the event loop.
 const SESSION_RUNTIME_RELEASE_RETRY_MS = 5 * 60_000;
+// A fresh process-ownership probe that spots unpublished agent work backs off
+// long enough for the monitor to publish it (or for a short command to exit).
+const SESSION_RUNTIME_PROCESS_RETRY_MS = 10_000;
 
 // `streaming` is the authority on whether a turn is in flight: nothing moves a
 // settled session out of 'running' or 'planning'. These phases mean the session
@@ -211,9 +214,13 @@ export class SessionRuntimeRetirement {
     for (const appSessionId of previouslyOnScreen ?? []) {
       if (!onScreen.has(appSessionId)) this.leftScreenAt.set(appSessionId, now);
     }
-    if (hidden && !this.wasHidden) {
-      for (const appSessionId of onScreen) this.leftScreenAt.set(appSessionId, now);
-    } else if (!hidden) {
+    if (hidden) {
+      for (const appSessionId of onScreen) {
+        if (!this.wasHidden || !previouslyOnScreen?.has(appSessionId)) {
+          this.leftScreenAt.set(appSessionId, now);
+        }
+      }
+    } else {
       for (const appSessionId of onScreen) this.leftScreenAt.delete(appSessionId);
     }
     this.wasHidden = hidden;
@@ -289,30 +296,47 @@ export class SessionRuntimeRetirement {
   // longest-idle one instead of waiting for the next sweep.
   async releaseOldestForCapacity(excludedAppSessionId: string): Promise<boolean> {
     const d = this.dependencies;
-    const candidate = oldestRetirableSession(this.facts(d.now()), excludedAppSessionId);
-    if (!candidate) return false;
-    try {
-      await d.retire(candidate.appSessionId);
-      return true;
-    } catch (error) {
-      this.releaseRetryAt.set(candidate.appSessionId, d.now() + SESSION_RUNTIME_RELEASE_RETRY_MS);
-      d.emitError(
-        candidate.appSessionId,
-        `Could not release this session's idle runtime: ${error instanceof Error ? error.message : String(error)}`,
+    const tried = new Set<string>([excludedAppSessionId]);
+    while (!this.isStopped()) {
+      const candidate = oldestRetirableSession(
+        this.facts(d.now()).filter((session) => !tried.has(session.appSessionId)),
+        excludedAppSessionId,
       );
-      return false;
+      if (!candidate) return false;
+      tried.add(candidate.appSessionId);
+      const live = await this.probeRetirableLive(candidate.appSessionId, true);
+      if (!live || !this.isStillCapacityCandidate(live)) continue;
+      try {
+        await d.retire(candidate.appSessionId);
+        return true;
+      } catch (error) {
+        this.releaseRetryAt.set(candidate.appSessionId, d.now() + SESSION_RUNTIME_RELEASE_RETRY_MS);
+        this.arm();
+        d.emitError(
+          candidate.appSessionId,
+          `Could not release this session's idle runtime: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return false;
+      }
     }
+    return false;
   }
 
   private async sweepOnce(): Promise<void> {
     const d = this.dependencies;
     const startedAt = d.now();
     for (const appSessionId of retirableSessions(this.facts(startedAt), startedAt, d.idleMs)) {
-      if (this.stopped) break;
+      if (this.isStopped()) break;
       // Each release awaits, and a prompt can reach a session still waiting in
       // this queue during that window, so the decision is taken again here.
-      const now = d.now();
-      if (!retirableSessions(this.facts(now), now, d.idleMs).includes(appSessionId)) continue;
+      const beforeProbe = d.now();
+      if (!retirableSessions(this.facts(beforeProbe), beforeProbe, d.idleMs).includes(appSessionId))
+        continue;
+      const live = await this.probeRetirableLive(appSessionId, false);
+      if (!live) continue;
+      const afterProbe = d.now();
+      if (!retirableSessions(this.facts(afterProbe), afterProbe, d.idleMs).includes(appSessionId))
+        continue;
       try {
         await d.retire(appSessionId);
       } catch (error) {
@@ -326,6 +350,42 @@ export class SessionRuntimeRetirement {
     // The sweep supersedes wakeups armed while a release was pending.
     this.timer.cancel();
     this.arm();
+  }
+
+  // Runs fresh process-ownership discovery before automatic retirement; returns
+  // the same live session only when it is still live and owns no processes.
+  private async probeRetirableLive(
+    appSessionId: string,
+    rearmOnOwned: boolean,
+  ): Promise<LiveSession | undefined> {
+    const d = this.dependencies;
+    const live = this.findLive(appSessionId);
+    if (!live) return undefined;
+    if (await d.hasOwnedProcesses(appSessionId)) {
+      if (!this.isStopped() && this.findLive(appSessionId) === live) {
+        this.releaseRetryAt.set(appSessionId, d.now() + SESSION_RUNTIME_PROCESS_RETRY_MS);
+        if (rearmOnOwned) this.arm();
+      }
+      return undefined;
+    }
+    return !this.isStopped() && this.findLive(appSessionId) === live ? live : undefined;
+  }
+
+  private isStillCapacityCandidate(live: LiveSession): boolean {
+    const onScreen = this.dependencies.onScreenAppSessionIds();
+    if (!onScreen) return false;
+    const current = this.describe(live, onScreen, this.dependencies.now());
+    return !current.onScreen && !current.coolingDown && isRetirableSession(current);
+  }
+
+  private isStopped(): boolean {
+    return this.stopped;
+  }
+
+  private findLive(appSessionId: string): LiveSession | undefined {
+    return this.dependencies
+      .liveSessions()
+      .find((session) => session.summary.appSessionId === appSessionId);
   }
 
   // Nothing is retirable until the renderer has told us what the user is

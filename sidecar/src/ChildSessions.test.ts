@@ -117,6 +117,7 @@ function createHarness(
         record('cleanup', 'processes.adopt', appSessionId, pid);
         return options.adoptDescendants?.(isCurrent) ?? Promise.resolve(true);
       },
+      noteActivity: () => undefined,
     },
     registry: { getLive: (id) => (id === parentId ? parent : undefined) },
     history,

@@ -7,6 +7,7 @@ import { writeProviderConversation } from './testing/historyCharacterizationSupp
 import {
   chatCommand,
   createSessionManagerTestContext,
+  pauseRetirementClose,
   providerCloses,
 } from './testing/sessionManagerTestContext.js';
 
@@ -157,6 +158,92 @@ test('hiding the window pauses warm-up, retires idle visible runtimes, and unhid
       h.runtime.loadCalls.map((call) => call.sessionId),
       [beside],
     );
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('refocusing a session while retirement is still closing waits for close and re-warms it', async () => {
+  const h = createSessionManagerTestContext({ sessionRuntimeIdleMs: 0 });
+  try {
+    await h.create(chatCommand('focused', { goal: 'first' }));
+    await h.waitForIdle();
+    const created = h.events.find(
+      (event): event is Extract<Protocol.ServerEvent, { type: 'session.created' }> =>
+        event.type === 'session.created',
+    );
+    const focused = created?.session.appSessionId;
+    assert.ok(focused);
+    writeProviderConversation(h.home, focused, 'focused');
+
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'hidden',
+      focusedAppSessionId: focused,
+      visibleAppSessionIds: [focused],
+    });
+    const retirement = await pauseRetirementClose(h, focused);
+
+    // User un-hides the window while retirement's provider close is still pending.
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'interactive',
+      focusedAppSessionId: focused,
+      visibleAppSessionIds: [focused],
+    });
+    const warming = h.warmSelectedSessionRuntime();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(h.runtime.loadCalls.length, 0, 'warm-up waits for the in-flight close to finish');
+
+    await Promise.all([retirement.finish(), warming]);
+    assert.deepEqual(
+      h.runtime.loadCalls.map((call) => call.sessionId),
+      [focused],
+      'warm-up reopens the focused session once retirement finishes closing it',
+    );
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('opening a browser while retirement is still closing waits so retirement cannot destroy it', async () => {
+  const h = createSessionManagerTestContext({ sessionRuntimeIdleMs: 0 });
+  try {
+    await h.create(chatCommand('focused', { goal: 'first' }));
+    await h.waitForIdle();
+    const created = h.events.find(
+      (event): event is Extract<Protocol.ServerEvent, { type: 'session.created' }> =>
+        event.type === 'session.created',
+    );
+    const focused = created?.session.appSessionId;
+    assert.ok(focused);
+
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'hidden',
+      focusedAppSessionId: focused,
+      visibleAppSessionIds: [focused],
+    });
+    const retirement = await pauseRetirementClose(h, focused);
+
+    const opening = h.handle({
+      type: 'browser.open',
+      appSessionId: focused,
+      url: 'https://example.test',
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(
+      h.browsers.hasSession(focused),
+      false,
+      'browser.open waits behind the pending close',
+    );
+
+    await Promise.all([retirement.finish(), opening]);
+    assert.equal(h.browsers.hasSession(focused), true, 'new browser survives retirement close');
+    const browserEvents = h.events
+      .filter((event) => event.type === 'browser.updated' || event.type === 'browser.closed')
+      .map((event) => event.type);
+    assert.equal(browserEvents.at(-1), 'browser.updated');
   } finally {
     await h.dispose();
   }

@@ -98,3 +98,78 @@ test('a quiet provider skips port scans, backs off to QUIET_TICK_MS, and wakes i
     monitor.dispose();
   }
 });
+
+test('active turns keep TICK_MS, retryable delivery stays at IDLE_TICK_MS, and fresh ownership wakes a quiet monitor', async () => {
+  let rows: ProcessRecord[] = [providerRow];
+  let now = 100_000;
+  let activeTurns = true;
+  let failSnapshot = false;
+  const delays: number[] = [];
+  let held: Array<() => void> = [];
+
+  const monitor = new AgentProcessMonitor({
+    listProcesses: async () => rows,
+    listWorkingDirectories: async () => new Map(),
+    listListeningPorts: async () => new Map(),
+    kill: () => undefined,
+    emit: () => undefined,
+    onSnapshotChanged: () => {
+      if (failSnapshot) throw new Error('disk full');
+    },
+    hasActiveTurns: () => activeTurns,
+    scheduleKillPoll: (cb) => {
+      setImmediate(cb);
+      return { cancel() {} };
+    },
+    schedule: (cb, ms) => {
+      delays.push(ms);
+      held.push(cb);
+      return {
+        cancel() {
+          held = held.filter((item) => item !== cb);
+        },
+      };
+    },
+    now: () => now,
+  });
+
+  const fire = async () => {
+    const pending = held;
+    held = [];
+    for (const cb of pending) cb();
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+  };
+
+  try {
+    monitor.track('app-1', 600, () => true);
+    await fire();
+
+    // Even past the 60s activity window, an active turn never drops to QUIET_TICK_MS.
+    now += 90_000;
+    await fire();
+    assert.equal(delays.at(-1), TICK_MS);
+
+    // Once the turn finishes with a dirty snapshot, retry caps at IDLE_TICK_MS instead of QUIET_TICK_MS.
+    activeTurns = false;
+    failSnapshot = true;
+    monitor.track('app-2', 601, () => true);
+    rows = [providerRow, { pid: 601, ppid: 1, startedAt: 0, command: '/usr/local/bin/droid exec' }];
+    await fire();
+    now += 90_000;
+    await fire();
+    assert.equal(delays.at(-1), IDLE_TICK_MS);
+
+    // Once persistence succeeds and nothing is running, cadence drops to QUIET_TICK_MS.
+    failSnapshot = false;
+    await fire();
+    assert.equal(delays.at(-1), QUIET_TICK_MS);
+
+    // A fresh ownership probe spotting a live descendant wakes the quiet monitor back to TICK_MS.
+    rows = [...rows, { pid: 700, ppid: 600, startedAt: now, command: 'node server.js' }];
+    assert.equal(await monitor.hasOwnedProcesses('app-1'), true);
+    assert.equal(delays.at(-1), TICK_MS);
+  } finally {
+    monitor.dispose();
+  }
+});

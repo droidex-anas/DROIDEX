@@ -60,7 +60,8 @@ function createSidecarSupervisor(options) {
   let readyWaiters = [];
   let currentPowerTier = 'interactive';
   let heartbeatActive = false;
-  let heartbeatDelayMs = 0;
+  let heartbeatIntervalMs = 0;
+  let lastHeartbeatPollAt = null;
   let cancelHeartbeat = null;
   let cancelRestart = null;
   let stopping = null;
@@ -90,14 +91,14 @@ function createSidecarSupervisor(options) {
     const next = tier === 'hidden' || tier === 'low-power' ? tier : 'interactive';
     if (currentPowerTier === next) return;
     currentPowerTier = next;
-    if (heartbeatActive && nextHeartbeatIntervalMs() !== heartbeatDelayMs) armHeartbeat();
+    if (heartbeatActive && nextHeartbeatIntervalMs() !== heartbeatIntervalMs) armHeartbeat();
   }
 
   function setLifecycle(next, reason) {
     if (lifecycle === next && reason === lastReason) return;
     lifecycle = next;
     lastReason = reason ?? null;
-    if (heartbeatActive && nextHeartbeatIntervalMs() !== heartbeatDelayMs) armHeartbeat();
+    if (heartbeatActive && nextHeartbeatIntervalMs() !== heartbeatIntervalMs) armHeartbeat();
     const current = snapshot();
     for (const listener of listeners) listener(current);
   }
@@ -393,6 +394,7 @@ function createSidecarSupervisor(options) {
     const info = bridgeInfo;
     const run = activeRun;
     if (!info || !run || lifecycle === 'stopped' || lifecycle === 'recovery-required') return;
+    lastHeartbeatPollAt = now();
     void requestHealth({
       port: info.port,
       token: info.token,
@@ -423,11 +425,13 @@ function createSidecarSupervisor(options) {
   function armHeartbeat() {
     if (!heartbeatActive) return;
     cancelHeartbeat?.();
-    const delayMs = nextHeartbeatIntervalMs();
-    heartbeatDelayMs = delayMs;
+    const intervalMs = nextHeartbeatIntervalMs();
+    heartbeatIntervalMs = intervalMs;
+    const elapsedMs = lastHeartbeatPollAt === null ? 0 : Math.max(0, now() - lastHeartbeatPollAt);
+    const delayMs = Math.max(0, intervalMs - elapsedMs);
     cancelHeartbeat = schedule(() => {
       cancelHeartbeat = null;
-      heartbeatDelayMs = 0;
+      heartbeatIntervalMs = 0;
       if (!heartbeatActive) return;
       pollHeartbeat();
       armHeartbeat();
@@ -443,7 +447,8 @@ function createSidecarSupervisor(options) {
 
   function stopHeartbeat() {
     heartbeatActive = false;
-    heartbeatDelayMs = 0;
+    heartbeatIntervalMs = 0;
+    lastHeartbeatPollAt = null;
     cancelHeartbeat?.();
     cancelHeartbeat = null;
   }

@@ -13,6 +13,9 @@ export interface AgentProcessMonitorDependencies {
   kill: (pid: number, signal: 'SIGTERM' | 'SIGKILL') => void;
   emit: (appSessionId: string, processes: AgentProcess[]) => void;
   onSnapshotChanged?: () => void;
+  // True while any primary or child turn is actively running; prevents backing
+  // off to QUIET_TICK_MS during long silent turns before a subprocess starts.
+  hasActiveTurns?: () => boolean;
   schedule: (callback: () => void, ms: number) => { cancel(): void };
   // Referenced twin of `schedule`, used only for the kill grace poll so a
   // shutdown cannot exit the loop before the SIGKILL sweep runs.
@@ -202,7 +205,9 @@ export class AgentProcessMonitor {
 
   // Safety checks bypass presentation age filters and the periodic scan.
   async hasOwnedProcesses(appSessionId: string): Promise<boolean> {
-    return (await this.inspectWork()).some((entry) => entry.appSessionId === appSessionId);
+    const found = (await this.inspectWork()).some((entry) => entry.appSessionId === appSessionId);
+    if (found) this.noteActivity();
+    return found;
   }
 
   async usesWorktree(cwd: string): Promise<boolean> {
@@ -380,15 +385,16 @@ export class AgentProcessMonitor {
     this.snapshotDirty = false;
   }
 
+  private hasUnpublishedChanges(): boolean {
+    return [...this.current].some(([id, rows]) => {
+      const published = this.published.get(id);
+      return published === undefined || !sameProcessList(published, rows);
+    });
+  }
+
   private hasWork(): boolean {
     return (
-      !this.disposed &&
-      (this.roots.size > 0 ||
-        this.snapshotDirty ||
-        [...this.current].some(([id, rows]) => {
-          const published = this.published.get(id);
-          return published === undefined || !sameProcessList(published, rows);
-        }))
+      !this.disposed && (this.roots.size > 0 || this.snapshotDirty || this.hasUnpublishedChanges())
     );
   }
 
@@ -396,10 +402,16 @@ export class AgentProcessMonitor {
     const needsRootStartTime = [...this.roots.values()].some(
       (root) => root.startedAt === undefined,
     );
-    if (needsRootStartTime || this.d.now() - this.lastActivityAt <= ACTIVE_WINDOW_MS) {
+    if (
+      needsRootStartTime ||
+      this.d.hasActiveTurns?.() === true ||
+      this.d.now() - this.lastActivityAt <= ACTIVE_WINDOW_MS
+    ) {
       return TICK_MS;
     }
     const hasTrackedWork =
+      this.snapshotDirty ||
+      this.hasUnpublishedChanges() ||
       [...this.descendants.values()].some((rows) => rows.length > 0) ||
       [...this.roots.values()].some((root) => root.kind === 'adopted' || root.kind === 'work');
     return hasTrackedWork ? IDLE_TICK_MS : QUIET_TICK_MS;

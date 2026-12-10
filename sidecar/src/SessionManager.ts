@@ -658,6 +658,11 @@ export class SessionManager {
     });
     this.agentProcesses = createAgentProcessMonitor({
       ...options.dependencies?.agentProcessHost,
+      hasActiveTurns: () =>
+        this.registry
+          .liveSessionsSnapshot()
+          .some((live) => live.turn.streaming || live.summary.streaming === true) ||
+        this.childSessions.counts().working > 0,
       onSnapshotChanged: () => {
         this.adoption.persistLiveSet();
       },
@@ -1070,6 +1075,7 @@ export class SessionManager {
     });
     this.runtimeWarmUp = new SessionRuntimeWarmUp({
       ready: () => this.sessionFiles.whenBootReconciled(),
+      waitForPendingClose: (id) => this.lifecycle.waitForPendingClose(id),
       isResumable: (id) => this.registry.getCanonicalSummary(id) !== undefined,
       isLive: (id) => this.registry.getLive(id) !== undefined,
       resume: (id) => this.lifecycle.resume(id),
@@ -1144,6 +1150,7 @@ export class SessionManager {
         this.sessionPrompt(appSessionId, text, responseFormat),
       sendPrompt: (appSessionId, prompt, mentions, canvasContext) =>
         this.lifecycle.send(appSessionId, prompt, mentions, undefined, canvasContext),
+      waitForPendingClose: (appSessionId) => this.lifecycle.waitForPendingClose(appSessionId),
       requestBrowser:
         options.requestBrowser ??
         (() =>

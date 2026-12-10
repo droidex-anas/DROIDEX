@@ -41,6 +41,8 @@ export interface SessionBrowserDependencies {
     mentions?: ProviderMention[],
     canvasContext?: CanvasTurnContext,
   ) => Promise<void>;
+  /** Waits for any in-flight runtime close before opening a browser for this chat. */
+  waitForPendingClose?: (appSessionId: string) => Promise<void> | undefined;
   /** Runs a request in the desktop app, which owns the pages. */
   requestBrowser: RequestBrowser;
 }
@@ -99,12 +101,16 @@ export class SessionBrowser {
   }
 
   private async open(cmd: Extract<ClientCommand, { type: 'browser.open' }>): Promise<void> {
-    await this.handleBrowser(cmd.appSessionId, () =>
-      this.d.browsers.open({
-        ...cmd,
-        appSessionId: this.requireBrowserAppSessionId(cmd.appSessionId),
-      }),
-    );
+    await this.handleBrowser(cmd.appSessionId, () => {
+      const appSessionId = this.requireBrowserAppSessionId(cmd.appSessionId);
+      const pendingClose = this.d.waitForPendingClose?.(appSessionId);
+      const openBrowser = () =>
+        this.d.browsers.open({
+          ...cmd,
+          appSessionId,
+        });
+      return pendingClose ? pendingClose.then(openBrowser) : openBrowser();
+    });
   }
 
   async close(cmd: Extract<ClientCommand, { type: 'browser.close' }>): Promise<void> {

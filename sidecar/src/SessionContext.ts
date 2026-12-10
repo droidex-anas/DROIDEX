@@ -231,14 +231,14 @@ export class SessionContext {
     this.pollers.reschedule();
   }
 
-  // What the renderer reports the user is looking at: the chat they are
-  // working in, and every chat on screen including it. Owned here because poll
-  // cadence already keys off it; other policies read it rather than tracking
-  // their own copy.
   backgroundTier(): BackgroundWorkTier {
     return this.backgroundWorkTier;
   }
 
+  // What the renderer reports the user is looking at: the chat they are
+  // working in, and every chat on screen including it. Owned here because poll
+  // cadence already keys off it; other policies read it rather than tracking
+  // their own copy.
   focusedSession(): string | null {
     return this.focusedAppSessionId;
   }

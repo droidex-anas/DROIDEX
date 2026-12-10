@@ -16,6 +16,9 @@ export interface SessionRuntimeWarmUpDependencies {
   // Resolves once the sidecar knows which stored sessions exist, so a selection
   // made before then is warmed against a real summary rather than guessed at.
   ready: () => Promise<void>;
+  // Waits for an in-flight retirement or provider close before checking
+  // liveness, so returning focus mid-close still re-warms once close settles.
+  waitForPendingClose?: (appSessionId: string) => Promise<void> | undefined;
   // False for a session this build cannot reopen: no stored summary, or one
   // bound to a provider that is not routable here.
   isResumable: (appSessionId: string) => boolean;
@@ -83,10 +86,16 @@ export class SessionRuntimeWarmUp {
     return run;
   }
 
+  private isCurrentSelection(appSessionId: string): boolean {
+    return !this.stopped && this.selectedId === appSessionId;
+  }
+
   private async resumeIfWorthwhile(appSessionId: string): Promise<void> {
     const d = this.dependencies;
     await d.ready();
-    if (this.stopped || this.selectedId !== appSessionId) return;
+    if (!this.isCurrentSelection(appSessionId)) return;
+    await d.waitForPendingClose?.(appSessionId);
+    if (!this.isCurrentSelection(appSessionId)) return;
     if (d.isLive(appSessionId) || !d.isResumable(appSessionId)) return;
     await d.resume(appSessionId);
   }

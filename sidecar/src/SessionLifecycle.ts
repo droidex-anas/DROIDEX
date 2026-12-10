@@ -206,7 +206,7 @@ export interface SessionLifecycleDependencies {
   childSessions: Pick<ChildSessions, 'attachParent' | 'closeParent' | 'retryAgentWave'>;
   agentProcesses: Pick<
     AgentProcessMonitor,
-    'track' | 'untrack' | 'killSession' | 'setIgnoredCommands'
+    'track' | 'untrack' | 'killSession' | 'setIgnoredCommands' | 'noteActivity'
   >;
   applyPendingSettingsToSummary: (summary: SessionSummary) => SessionSummary;
   recordLineage: (appSessionId: string, lineage: SessionLineage) => void;
@@ -1397,6 +1397,28 @@ export class SessionLifecycle {
     await this.drive(liveSession.summary.appSessionId, next);
   }
 
+  waitForPendingClose(requestedId: string): Promise<void> | undefined {
+    const appSessionId = this.chatKey(requestedId);
+    const first = this.pendingCloseFor(appSessionId);
+    if (!first) return undefined;
+    return (async () => {
+      let previous: Promise<void> | undefined;
+      for (
+        let closing: Promise<void> | undefined = first;
+        closing && closing !== previous;
+        closing = this.pendingCloseFor(appSessionId)
+      ) {
+        previous = closing;
+        await closing.catch(() => undefined);
+      }
+    })();
+  }
+
+  private pendingCloseFor(appSessionId: string): Promise<void> | undefined {
+    const liveSession = this.dependencies.registry.getLive(appSessionId);
+    return liveSession?.providerClosePromise ?? liveSession?.closePromise;
+  }
+
   async close(requestedId: string, mode: SessionCloseMode = 'discard-pending'): Promise<void> {
     // A resume in flight is filed under the chat's own id.
     const appSessionId = this.chatKey(requestedId);
@@ -1746,6 +1768,7 @@ export class SessionLifecycle {
           resolveDelegatedTurn = resolve;
         });
         delegatedTurn = liveSession.turn.beginDelegatedTurn(settled);
+        this.dependencies.agentProcesses.noteActivity();
         // A settled turn leaves the chat's own source closed, and nothing else
         // reopens it for a turn the provider started: without this the spoken
         // request's work is dropped as post-turn noise.
@@ -2120,6 +2143,7 @@ export class SessionLifecycle {
     let turn: Promise<void> | undefined;
     const canvasTurn = d.canvasTurns.beginTurn(stableAppSessionId, prompt.canvasContext);
     const ownership = liveSession.turn.beginTypedTurn();
+    d.agentProcesses.noteActivity();
     try {
       this.rememberSteerOutcome(liveSession, prompt, 'delivered');
       liveSession.canvasTurn = canvasTurn;

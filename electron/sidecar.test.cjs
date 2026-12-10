@@ -610,3 +610,43 @@ test('terminal admission is bound to the supervised sidecar run', async () => {
   child.emit('exit', 0, null);
   await stopping;
 });
+
+test('power-tier transitions preserve elapsed heartbeat time so visibility toggles cannot starve /health', async () => {
+  const child = fakeChild();
+  let healthCalls = 0;
+  let failHealth = false;
+  const { supervisor, scheduled, advance } = harness([child], {
+    requestHealth: async () => {
+      healthCalls += 1;
+      if (failHealth) throw new Error('timeout');
+      return { ok: true };
+    },
+  });
+  child.stdout.write('SIDECAR_READY 43001\n');
+  await supervisor.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.snapshot().lifecycle, 'healthy');
+  assert.equal(healthCalls, 1);
+
+  failHealth = true;
+  // Toggling hidden and interactive every 5s must not reset the 10s interactive countdown.
+  advance(5_000);
+  supervisor.setPowerTier('hidden');
+  const hiddenPending = scheduled.filter((item) => !item.cancelled);
+  assert.equal(hiddenPending.length, 1);
+  assert.equal(hiddenPending[0].delayMs, 25_000);
+
+  advance(5_000);
+  supervisor.setPowerTier('interactive');
+  const interactivePending = scheduled.filter((item) => !item.cancelled);
+  assert.equal(interactivePending.length, 1);
+  assert.equal(interactivePending[0].delayMs, 0);
+
+  // Firing the immediate due timer polls /health and detects the hung bridge.
+  interactivePending[0].cancelled = true;
+  interactivePending[0].callback();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(healthCalls, 2);
+  assert.equal(supervisor.snapshot().lifecycle, 'degraded');
+  assert.equal(supervisor.snapshot().bridgeResponsive, false);
+});
