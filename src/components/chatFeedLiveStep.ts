@@ -24,12 +24,14 @@ const STEP: Record<ToolCat, string> = {
   other: 'Using a tool',
 };
 
-// The call the fold ends on while it is still out. Once its result is back the
-// step is over, and the turn is working on what comes next.
+// The latest call that is still out. Once every result is back the step is
+// over, and the turn is working on what comes next.
 function lastCall(item: FeedItem): TranscriptEvent | undefined {
   if (item.type === 'tools') {
-    const last = item.events.at(-1);
-    return last?.kind === 'tool_call' ? last : undefined;
+    const answered = new Set(
+      item.events.filter((e) => e.kind === 'tool_result').map((e) => e.toolUseId),
+    );
+    return item.events.findLast((e) => e.kind === 'tool_call' && !answered.has(e.toolUseId));
   }
   if (item.type === 'diffs') return item.changes.at(-1)?.event;
   return item.type === 'diff' ? item.event : undefined;

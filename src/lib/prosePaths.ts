@@ -156,7 +156,7 @@ const WHOLE_NAME_FILES = new Set(['dockerfile', 'makefile', 'rakefile', 'gemfile
 
 // Extensionless documents a repository keeps by convention.
 const PROJECT_DOCUMENTS = new Set(
-  'license readme changelog notice authors contributing codeowners'.split(' '),
+  'LICENSE README CHANGELOG NOTICE AUTHORS CONTRIBUTING CODEOWNERS'.split(' '),
 );
 
 const DOTFILE_NAMES = new Set([
@@ -255,6 +255,9 @@ export function repoPathInProse(text: string): string | null {
   if (segments.length === 1 && path === mention && readsAsCode(name)) return null;
   if (namesASiteHost(segments[0])) return null;
   if (namesAFileName(name)) return path;
-  // `LICENSE` alone reads as the word; under a directory it is the file.
-  return segments.length > 1 && PROJECT_DOCUMENTS.has(name.toLowerCase()) ? path : null;
+  // `LICENSE` alone reads as the word; under a directory or cited with a line
+  // it is the file. Written in capitals, as the convention has it: `app/authors`
+  // is a route.
+  const placed = segments.length > 1 || path !== mention;
+  return placed && PROJECT_DOCUMENTS.has(name) ? path : null;
 }
