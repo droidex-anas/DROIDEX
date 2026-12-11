@@ -158,7 +158,7 @@ export const meanings = {
 
   // Files
   File: 'A file of an unknown kind',
-  FileText: 'A document: text or PDF',
+  FileText: 'A written document',
   FileDiff: 'A file with changes',
   Files: 'The Files tool',
   Folder: 'A folder',

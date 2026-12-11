@@ -1,8 +1,8 @@
 import { createIcon, SOFT_FILL } from './Icon.js';
 
 // A sheet with one corner cut. There is no fold line: at 14px it is one stroke
-// too many. A file's kind is drawn by its own mark (Code, Braces, Terminal), not
-// by a small mark inside a sheet.
+// too many. A file with a language wears that language's mark (languages.tsx),
+// never a small mark inside a sheet.
 const SHEET = (
   <path d="M8.75 3.5h5.1c.75 0 1.35.25 1.9.8l2.45 2.45c.55.55.8 1.15.8 1.9v8.1c0 2.6-1.15 3.75-3.75 3.75h-6.5C6.15 20.5 5 19.35 5 16.75v-9.5C5 4.65 6.15 3.5 8.75 3.5Z" />
 );
