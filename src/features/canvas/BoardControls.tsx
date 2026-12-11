@@ -19,7 +19,7 @@ import { ALT_MODIFIER_LABEL } from '../../lib/shortcuts';
 import { COMPONENTS_KEY_LABEL, LAYERS_KEY_LABEL, type SidePanelTab } from './boardKeys';
 import type { BoardStage } from './boardStage';
 import { Tool } from './BoardTool';
-import type { AlignEdge, DistributeAxis } from './canvasGeometry';
+import type { AlignEdge, DistributeAxis } from '@droidex/protocol';
 import { revealStyle, type CanvasMotion } from './canvasMotion';
 import type { BoardMode } from './canvasState';
 import { ZoomControl, type ZoomCommand } from './ZoomControl';

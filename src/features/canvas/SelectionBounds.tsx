@@ -1,4 +1,5 @@
-import { boundsOf, type PlacedFrame } from './canvasGeometry';
+import { boundsOf } from '@droidex/protocol';
+import type { PlacedFrame } from './canvasGeometry';
 
 /**
  * The box around a selection of several frames and their combined size under
