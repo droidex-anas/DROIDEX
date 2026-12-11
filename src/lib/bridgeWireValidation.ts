@@ -300,6 +300,10 @@ export function isServerEvent(value: unknown): value is ServerEvent {
       return isPermissionRequest(value.request);
     case 'question.requested':
       return isSessionQuestion(value.question);
+    case 'secret.requested':
+      return isSecretRequest(value.request);
+    case 'secret.run_requested':
+      return isSecretRun(value.run);
     case 'interaction.cancelled':
     case 'question.answered':
       return hasStrings(value, ['appSessionId', 'requestId']);
@@ -643,6 +647,28 @@ function isSessionQuestion(value: unknown): boolean {
             (option.description === undefined || typeof option.description === 'string'),
         ),
     )
+  );
+}
+
+function isSecretRequest(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasStrings(value, ['appSessionId', 'requestId', 'name', 'service', 'reason']) &&
+    Array.isArray(value.saved) &&
+    value.saved.every(
+      (saved) => isRecord(saved) && hasStrings(saved, ['id', 'name', 'label', 'service', 'status']),
+    )
+  );
+}
+
+function isSecretRun(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasStrings(value, ['appSessionId', 'requestId', 'resolvedPath', 'cwd']) &&
+    stringArray(value.argv) &&
+    stringArray(value.secrets) &&
+    stringArray(value.warnings) &&
+    isOptionalString(value.stdin)
   );
 }
 

@@ -8,6 +8,7 @@ import type {
 import type { CanvasEvent } from './canvas.js';
 import type { ProjectEvent } from './projects.js';
 import type { McpServerEvent } from './mcp.js';
+import type { SecretRequest, SecretRun } from './secrets.js';
 import type { AutomationBridgeEvent } from './automations.js';
 import type {
   ContextStatsSnapshot,
@@ -213,6 +214,10 @@ export type ServerEvent =
   | { type: 'event.appended'; event: TranscriptEvent }
   | { type: 'approval.requested'; request: PermissionRequest }
   | { type: 'question.requested'; question: SessionQuestion }
+  // A secret request or secret run waiting on the user; retired with
+  // interaction.cancelled. Display only: decisions go through the desktop app.
+  | { type: 'secret.requested'; request: SecretRequest }
+  | { type: 'secret.run_requested'; run: SecretRun }
   // Removes a settled or abandoned approval, or an abandoned question.
   | { type: 'interaction.cancelled'; appSessionId: string; requestId: string }
   // A question another chat answered, so the window stops asking it.

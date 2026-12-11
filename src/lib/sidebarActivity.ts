@@ -47,6 +47,7 @@ export function chatActivitySignals(
     AppState,
     | 'pendingPermissions'
     | 'pendingQuestions'
+    | 'pendingSecrets'
     | 'activeAppSessionId'
     | 'sessionLastSeen'
     | 'chatMetadata'
@@ -56,7 +57,12 @@ export function chatActivitySignals(
   const id = session.appSessionId;
   const metadata: Partial<ChatMetadataMap> = state.chatMetadata;
   return {
-    attention: sessionAttention(id, state.pendingPermissions, state.pendingQuestions),
+    attention: sessionAttention(
+      id,
+      state.pendingPermissions,
+      state.pendingQuestions,
+      state.pendingSecrets,
+    ),
     unread: sessionIsUnread(session, state.activeAppSessionId, state.sessionLastSeen[id]),
     settledAt: preferences.settled[id],
     prDone: linkedPrsDone(metadata[id]),

@@ -19,6 +19,8 @@ const IMMEDIATE_EVENT_TYPES = new Set<ServerEvent['type']>([
   'child.updated',
   'approval.requested',
   'question.requested',
+  'secret.requested',
+  'secret.run_requested',
   'child.error',
   'error',
   'session.history',

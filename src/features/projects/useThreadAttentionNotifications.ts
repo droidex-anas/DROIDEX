@@ -48,6 +48,7 @@ export function useThreadAttentionNotifications(): void {
             thread.appSessionId,
             state.pendingPermissions,
             state.pendingQuestions,
+            state.pendingSecrets,
           );
           const key = `${thread.appSessionId}:${kind ?? ''}`;
           if (!kind) {

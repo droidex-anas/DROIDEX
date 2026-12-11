@@ -30,6 +30,9 @@ const TOOL_TITLES = new Map([
   ['session_send', 'Message a DROIDEX chat'],
   ['session_stop', 'Stop a DROIDEX chat'],
   ['session_mark', 'Mark DROIDEX chats'],
+  ['secret_request', 'Ask for a secret'],
+  ['secret_run', 'Run a command with a secret'],
+  ['secret_list', 'List saved secrets'],
 ]);
 
 // Reading and steering this chat's own threads only moves text between
@@ -40,7 +43,8 @@ const TOOL_TITLES = new Map([
 // changes nothing.
 // Starting a chat spends real work under its own autonomy, and messaging,
 // stopping or moving a chat the user follows acts on their work, so those ask
-// unless this chat runs at High.
+// unless this chat runs at High. The secret tools raise DROIDEX's own card,
+// which no autonomy level skips, so a second prompt in front of it adds nothing.
 const ALWAYS_ALLOWED = new Set([
   'thread_answer',
   'thread_approve',
@@ -64,6 +68,9 @@ const ALWAYS_ALLOWED = new Set([
   'factory_usage',
   'session_list',
   'session_read',
+  'secret_request',
+  'secret_run',
+  'secret_list',
 ]);
 
 /** Human approval text for DROIDEX tools; task context stays out of the card. */

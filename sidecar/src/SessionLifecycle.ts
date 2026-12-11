@@ -232,6 +232,9 @@ export interface SessionLifecycleDependencies {
   openProviderTranscript: (summary: SessionSummary) => void;
   forgetProviderTranscript: (appSessionId: string) => void | Promise<void>;
   forgetInteractions: (appSessionId: string) => void;
+  // A stopped turn takes its secret cards and runs with it, whatever the
+  // provider does with its own pending prompts.
+  cancelSecrets: (appSessionId: string) => void;
   forgetEventFlow: (appSessionId: string) => void;
   forgetMissionControl: (appSessionId: string) => void;
   forgetPendingSettings: (appSessionId: string) => void;
@@ -1253,6 +1256,7 @@ export class SessionLifecycle {
     // As for a Stop: the turn's authority ends before the interrupt is awaited,
     // and one the provider refuses leaves the turn running without it.
     liveSession.canvasTurn?.revoke();
+    this.dependencies.cancelSecrets(appSessionId);
     this.dependencies.appendProgress(appSessionId, 'Stopping the turn to send now...');
     // A refusal is reported first, so the turn settling after it sees it.
     const interrupt = liveSession.session.interrupt().catch((error: unknown) => {
@@ -1349,6 +1353,7 @@ export class SessionLifecycle {
     // once, even while the provider is still unwinding it. A Stop the provider
     // refuses leaves the turn running without one, which is the safe direction.
     liveSession.canvasTurn?.revoke();
+    this.dependencies.cancelSecrets(appSessionId);
     try {
       await liveSession.session.interrupt();
     } catch (error) {

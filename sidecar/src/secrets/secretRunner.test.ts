@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+import { planSecretRun, runSecretCommand } from './secretRunner.js';
+
+const project = realpathSync(mkdtempSync(path.join(tmpdir(), 'secret-run-project-')));
+const bin = realpathSync(mkdtempSync(path.join(tmpdir(), 'secret-run-bin-')));
+const PATH = `${bin}:/bin:/usr/bin`;
+
+function program(folder: string, name: string): string {
+  const file = path.join(folder, name);
+  writeFileSync(file, '#!/bin/sh\nexit 0\n');
+  chmodSync(file, 0o755);
+  return file;
+}
+
+const never = new AbortController().signal;
+
+test('arguments reach the program as literal text, with no shell between', async () => {
+  const plan = await planSecretRun(
+    { argv: ['echo', '$(whoami)', 'a;b', '`id`'], secrets: ['GH_TOKEN'] },
+    project,
+    { PATH },
+  );
+  const result = await runSecretCommand(plan, { GH_TOKEN: 'ghp_canary_value' }, never, { PATH });
+  assert.equal(result.stdout, '$(whoami) a;b `id`\n');
+  assert.equal(result.exitCode, 0);
+});
+
+test('the secret is in the child environment and the bridge token is not', async () => {
+  const previous = process.env.BRIDGE_TOKEN;
+  process.env.BRIDGE_TOKEN = 'bridge-canary';
+  try {
+    const plan = await planSecretRun({ argv: ['env'], secrets: ['GH_TOKEN'] }, project, { PATH });
+    const result = await runSecretCommand(plan, { GH_TOKEN: 'ghp_canary_value' }, never);
+    assert.match(result.stdout, /^GH_TOKEN=\[secret GH_TOKEN\]$/m);
+    assert.match(result.stdout, /^GIT_CONFIG_KEY_0=core\.hooksPath$/m);
+    assert.doesNotMatch(result.stdout, /BRIDGE_TOKEN|bridge-canary|ghp_canary_value/);
+  } finally {
+    if (previous === undefined) delete process.env.BRIDGE_TOKEN;
+    else process.env.BRIDGE_TOKEN = previous;
+  }
+});
+
+test('a program the agent could have written is refused', async () => {
+  const planted = program(project, 'gh');
+  await assert.rejects(
+    planSecretRun({ argv: ['./gh'], secrets: ['GH_TOKEN'] }, project, { PATH }),
+    /not a relative path/,
+  );
+  await assert.rejects(
+    planSecretRun({ argv: [planted], secrets: ['GH_TOKEN'] }, project, { PATH }),
+    /inside the project/,
+  );
+  await assert.rejects(
+    planSecretRun({ argv: ['gh'], secrets: ['GH_TOKEN'] }, project, { PATH: `${project}:${PATH}` }),
+    /inside the project/,
+  );
+});
+
+test('a login that would store the token is refused', async () => {
+  program(bin, 'gh');
+  await assert.rejects(
+    planSecretRun(
+      { argv: ['gh', 'auth', 'login', '--with-token'], stdin: 'GH_TOKEN', secrets: [] },
+      project,
+      {
+        PATH,
+      },
+    ),
+    /GH_TOKEN for gh/,
+  );
+  const plan = await planSecretRun(
+    { argv: ['gh', 'pr', 'create'], secrets: ['GH_TOKEN'] },
+    project,
+    { PATH },
+  );
+  assert.equal(plan.resolvedPath, path.join(bin, 'gh'));
+});

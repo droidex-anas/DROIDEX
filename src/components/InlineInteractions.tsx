@@ -5,16 +5,18 @@ import type { QuestionSurface } from './AskUserInline';
 const PlanApprovalInline = lazy(() => import('./PlanApprovalInline'));
 const PermissionInline = lazy(() => import('./PermissionInline'));
 const AskUserInline = lazy(() => import('./AskUserInline'));
+const SecretInline = lazy(() => import('./secrets/SecretInline'));
 
 /**
  * The cards a chat shows while it is blocked on the user: a plan to approve, an
- * approval to answer, a question to answer. They load on the chat's first
+ * approval to answer, a question to answer, a secret to paste or a command
+ * to run with one. They load on the chat's first
  * pending request rather than with the composer, and stay mounted afterwards so
  * a card that settles still plays its way out.
  *
  * The three flags say which cards this place owns: the composer keeps the plan
  * bar and shows a question in its own field, and whichever of the composer and
- * the voice surface is on screen shows the approvals.
+ * the voice surface is on screen shows the approvals and the secret cards.
  */
 export default function InlineInteractions({
   appSessionId,
@@ -33,7 +35,8 @@ export default function InlineInteractions({
     if (!appSessionId) return false;
     return (
       Boolean(current.pendingPermissions[appSessionId]?.length) ||
-      Boolean(current.pendingQuestions[appSessionId]?.length)
+      Boolean(current.pendingQuestions[appSessionId]?.length) ||
+      Boolean(current.pendingSecrets[appSessionId]?.length)
     );
   });
   const [askedSessionId, setAskedSessionId] = useState<string | null>(null);
@@ -47,6 +50,7 @@ export default function InlineInteractions({
     <Suspense fallback={null}>
       {plans && <PlanApprovalInline appSessionId={appSessionId} />}
       {permissions && <PermissionInline appSessionId={appSessionId} />}
+      {permissions && <SecretInline appSessionId={appSessionId} />}
       {questions && <AskUserInline appSessionId={appSessionId} surface={questionSurface} />}
     </Suspense>
   );

@@ -115,7 +115,12 @@ function mcpToolTarget(toolUse: unknown): McpToolTarget | null {
   if (stringValue(details.type) !== 'mcp_tool') return null;
   const rawToolName = stringValue(details.toolName);
   const explicitServerName = stringValue(details.serverName);
-  const split = splitNamespacedTool(rawToolName);
+  let split = splitNamespacedTool(rawToolName);
+  // Droid names a tool it loaded on demand "<server>__<tool>".
+  const loadedPrefix = `${explicitServerName}__`;
+  if (!split.serverName && explicitServerName && rawToolName.startsWith(loadedPrefix)) {
+    split = { serverName: explicitServerName, toolName: rawToolName.slice(loadedPrefix.length) };
+  }
   if (
     explicitServerName &&
     split.serverName &&

@@ -162,6 +162,7 @@ import { reduceStoreActionBatch } from './storeActionBatch';
 import { reduceAgentSettings, type AgentSettingsAction } from './storeAgentSettings';
 import {
   reduceSessionInteractions,
+  type PendingSecret,
   type SessionInteractionsAction,
 } from './storeSessionInteractions';
 import { reduceSideChats, type SideChatAction } from './storeSideChats';
@@ -307,6 +308,9 @@ export interface AppState {
   pendingPermissions: Partial<Record<string, PermissionRequest[]>>;
   // Same scoping for AskUser questions: keyed by the asking session.
   pendingQuestions: Partial<Record<string, SessionQuestion[]>>;
+  // Secret requests and runs, keyed by the asking session. Display only: the
+  // answers go to the desktop app, never through this store.
+  pendingSecrets: Partial<Record<string, PendingSecret[]>>;
   contextStats: {
     primary: Record<string, ContextStatsSnapshot>;
     child: Record<string, Record<string, ContextStatsSnapshot>>;
@@ -763,6 +767,7 @@ export const initialState: AppState = {
   childRuntime: {},
   pendingPermissions: {},
   pendingQuestions: {},
+  pendingSecrets: {},
   contextStats: { primary: {}, child: {} },
   specPlans: {},
   sessionSpecs: {},
@@ -1226,6 +1231,7 @@ function reduceAction(state: AppState, action: Action): AppState {
     case 'SPEC_CLOSE_WIKI':
     case 'SESSION_PERMISSION':
     case 'SESSION_QUESTION':
+    case 'SESSION_SECRET':
     case 'CLEAR_PERMISSION':
     case 'CLEAR_QUESTION':
     case 'CLEAR_INTERACTION':

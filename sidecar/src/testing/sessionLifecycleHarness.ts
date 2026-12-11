@@ -244,6 +244,7 @@ export function createHarness(
     onScheduledCapacityChanged: () => {
       capacityReleases += 1;
     },
+    cancelSecrets: () => undefined,
     forgetInteractions: (appSessionId) => {
       forgettingAfterUnregister.push(registry.getLive(appSessionId) === undefined);
       record('cleanup', 'interactions.forget', appSessionId);

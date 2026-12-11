@@ -103,6 +103,7 @@ export function useThreadSignals(threadIds: readonly string[]): ThreadSignals {
       sessions: state.sessions,
       pendingPermissions: state.pendingPermissions,
       pendingQuestions: state.pendingQuestions,
+      pendingSecrets: state.pendingSecrets,
     }),
     shallowEqual,
   );
@@ -110,7 +111,8 @@ export function useThreadSignals(threadIds: readonly string[]): ThreadSignals {
   return useMemo(
     () => ({
       sessions: live.sessions,
-      attention: (id) => sessionAttention(id, live.pendingPermissions, live.pendingQuestions),
+      attention: (id) =>
+        sessionAttention(id, live.pendingPermissions, live.pendingQuestions, live.pendingSecrets),
       asking: (id) => {
         const permission = live.pendingPermissions[id]?.[0];
         const asked = [

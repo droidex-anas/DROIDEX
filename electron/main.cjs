@@ -24,6 +24,7 @@ const {
   shell,
   webContents,
 } = require('electron');
+
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -53,6 +54,8 @@ const { createAppUpdater } = require('./appUpdater.cjs');
 const { createDiagnostics } = require('./diagnostics.cjs');
 const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 const { createRemoteAccess } = require('./remoteAccess.cjs');
+const { createAgentSecrets } = require('./agentSecrets.cjs');
+const { registerAgentSecretsIpc } = require('./agentSecretsIpc.cjs');
 const { createDesktopIpc } = require('./desktopIpc.cjs');
 const { createRemoteDesktop } = require('./remoteDesktop.cjs');
 const { createProfileUsage } = require('./profileUsage.cjs');
@@ -140,6 +143,13 @@ const usageAnalytics = createUsageAnalytics({
   config: buildMetadata.datadog,
   logError: (message, error) => console.error('[usage-analytics] %s:', message, error),
 });
+const agentSecrets = createAgentSecrets({
+  app,
+  safeStorage,
+  notifyChanged: () => {
+    if (isWindowUsable(getMainWindow())) getMainWindow().webContents.send('secrets-changed');
+  },
+});
 const sidecarSupervisor = createSidecarSupervisor({
   entryPath: sidecarEntry,
   canvasRuntimeDir,
@@ -149,6 +159,7 @@ const sidecarSupervisor = createSidecarSupervisor({
   readFactoryApiKey: getApiKey,
   onUnexpectedExit: (error) => diagnostics.captureException(error, { process: 'sidecar' }),
   onMessage: (message, reply, runEnded) => {
+    if (agentSecrets.handleSidecarMessage(message, reply, runEnded)) return;
     if (!projectImageRequests(message, reply, runEnded))
       void nativeBrowserRequests.handle(message, reply, runEnded);
   },
@@ -355,6 +366,7 @@ app.whenReady().then(async () => {
     logError: (message) => console.error('[menu] %s', message),
   });
   remoteAccess.registerIpc(desktopIpc);
+  registerAgentSecretsIpc({ ipcMain, assertRenderer: assertMainRenderer, agentSecrets });
   profileUsage.registerIpc(desktopIpc);
   sidecarSupervisor.registerIpc(desktopIpc);
   registerNotificationIpc({ desktopIpc, remoteAccess, notificationActivation });
