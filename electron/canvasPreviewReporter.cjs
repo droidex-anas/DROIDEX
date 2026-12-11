@@ -135,10 +135,18 @@ const GENERATED_FRAME_REPORTER = `(() => {
     requestAnimationFrame(() => {
       if (globalThis.__droidexCanvasRenderState?.state !== 'committed') return;
       // The root fills the frame, so its own box changes only when the frame
-      // does; its children's boxes change when the content grows or shrinks.
+      // does; its children's boxes change when the content grows or shrinks,
+      // and a re-render can swap those children for new ones.
       const observer = new ResizeObserver(measure);
+      const observeChildren = () => {
+        for (const child of root.children) observer.observe(child);
+      };
       observer.observe(root);
-      for (const child of root.children) observer.observe(child);
+      observeChildren();
+      new MutationObserver(() => {
+        observeChildren();
+        measure();
+      }).observe(root, { childList: true });
       measure();
       post('ready', {});
       // Fonts and images settle after the first paint without resizing the root.
