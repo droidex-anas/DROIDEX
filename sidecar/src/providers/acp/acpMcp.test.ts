@@ -20,3 +20,27 @@ test('owned MCP configs get random aliases while user servers keep their names',
   assert.equal(started.ownedServerAliases.has('droidex-canvas_canvas'), false);
   assert.equal(started.ownedServerAliases.has('droidex-browser'), false);
 });
+
+test('unsupported owned remote servers are omitted while user servers still fail', async () => {
+  const canvas = {
+    name: 'droidex-canvas',
+    type: 'http' as const,
+    url: 'http://127.0.0.1:3000/mcp',
+    headers: [],
+  };
+
+  const started = await startAcpMcp(
+    [canvas],
+    [],
+    { http: false, sse: false },
+    ['droidex-canvas'],
+    'Pi',
+  );
+  assert.deepEqual(started.servers, []);
+  assert.equal(started.ownedServerAliases.size, 0);
+
+  await assert.rejects(
+    startAcpMcp([canvas], [], { http: false, sse: false }, [], 'Pi'),
+    /Pi does not support HTTP MCP server: droidex-canvas/,
+  );
+});

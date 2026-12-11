@@ -15,8 +15,17 @@ export async function startAcpMcp(
   agentLabel: string,
 ): Promise<StartedAcpMcp> {
   const ownedNames = new Set(ownedServerNames);
-  const entries = configs.map((config) => ({ config, owned: ownedNames.has(config.name) }));
-  for (const server of servers) entries.push({ config: await server.start(), owned: true });
+  const unsupported = (config: McpServerConfig) =>
+    !('command' in config) &&
+    ((config.type === 'http' && capabilities?.http !== true) ||
+      (config.type === 'sse' && capabilities?.sse !== true));
+  const entries = configs
+    .map((config) => ({ config, owned: ownedNames.has(config.name) }))
+    .filter(({ config, owned }) => !owned || !unsupported(config));
+  for (const server of servers) {
+    const config = await server.start();
+    if (!unsupported(config)) entries.push({ config, owned: true });
+  }
   const names = new Set<string>();
   for (const { config } of entries) {
     if (names.has(config.name))

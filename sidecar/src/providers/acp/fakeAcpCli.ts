@@ -55,6 +55,7 @@ const legacy=()=>fs.existsSync(path.join(process.cwd(),'legacy-acp'));
 const mixedLegacy=()=>Boolean(process.env['CURSOR_AGENT_PATH']);
 const grok=()=>Boolean(process.env['GROK_PATH']);
 const copilot=()=>Boolean(process.env['COPILOT_PATH']);
+const pi=()=>Boolean(process.env['PI_ACP_PATH']);
 const copilotAgentMode='https://agentclientprotocol.com/protocol/session-modes#agent';
 const copilotPlanMode='https://agentclientprotocol.com/protocol/session-modes#plan';
 const extensionEffort=(value)=>({id:'reasoning',name:'Reasoning',category:'thought_level',type:'select',currentValue:value,options:effortValues.map((effort)=>({value:effort,name:effort}))});
@@ -142,7 +143,7 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
   if(message.id!==undefined&&!message.method){const resolve=pending.get(message.id);pending.delete(message.id);resolve?.(message.result);continue}
   log(message);
   const id=message.id;
-  if(message.method==='initialize')respond(id,{protocolVersion:1,agentCapabilities:{loadSession:true,mcpCapabilities:{http:true,sse:true},promptCapabilities:{embeddedContext:true,image:true},sessionCapabilities:{close:{},fork:{},list:{},resume:{}}},authMethods:grok()?[{id:'cached_token',name:'Cached token'}]:process.env['CURSOR_AGENT_PATH']?[{id:'cursor_login',name:'Cursor Login'}]:[{id:'opencode-login',name:'Login with opencode',description:'Run \\\`opencode auth login\\\` in the terminal'}],agentInfo:{name:'Acp',version:'1.18.30'},_meta:grok()?{defaultAuthMethodId:'cached_token'}:undefined});
+  if(message.method==='initialize')respond(id,{protocolVersion:1,agentCapabilities:{loadSession:true,mcpCapabilities:pi()?{http:false,sse:false}:{http:true,sse:true},promptCapabilities:{embeddedContext:true,image:true},sessionCapabilities:{close:{},fork:{},list:{},resume:{}}},authMethods:grok()?[{id:'cached_token',name:'Cached token'}]:process.env['CURSOR_AGENT_PATH']?[{id:'cursor_login',name:'Cursor Login'}]:[{id:'opencode-login',name:'Login with opencode',description:'Run \\\`opencode auth login\\\` in the terminal'}],agentInfo:{name:'Acp',version:'1.18.30'},_meta:grok()?{defaultAuthMethodId:'cached_token'}:undefined});
   else if(message.method==='authenticate')respond(id,grok()?{_meta:{email:'grok@example.com'}}:{});
   else if(message.method==='session/new'){
    if(process.env['ACP_FAKE_AUTH_REQUIRED'])fail(id,-32000,'Authentication required');

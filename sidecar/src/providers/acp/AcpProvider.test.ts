@@ -611,6 +611,24 @@ test('delivers stdio, http, and sse MCP servers when advertised', async (t) => {
   ]);
 });
 
+test('pi opens without unsupported owned HTTP MCP servers', async (t) => {
+  const cwd = await fixture(t, 'PI_ACP_PATH');
+  const canvas: McpServerConfig = {
+    name: 'droidex-canvas',
+    type: 'http',
+    url: 'http://127.0.0.1:3000/mcp',
+    headers: [],
+  };
+  const session = await new AcpProvider(ACP_HARNESSES.pi).create({
+    ...openInput(cwd, undefined, [canvas]),
+    ownedMcpServerNames: ['droidex-canvas'],
+  });
+  await session.close();
+
+  const created = (await requests(cwd)).find((request) => request.method === 'session/new');
+  assert.deepEqual(created?.params?.mcpServers, []);
+});
+
 test('resumes, forks, and closes whole provider sessions without delete or authenticate', async (t) => {
   const cwd = await fixture(t);
   const provider = new AcpProvider(ACP_HARNESSES.opencode);
