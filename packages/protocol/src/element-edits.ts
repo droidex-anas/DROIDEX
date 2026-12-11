@@ -1,46 +1,21 @@
-import type { ElementRef, WriteReceipt } from './canvas-state.js';
+import type { z } from 'zod/v3';
+import type { WriteReceipt } from './canvas-state.js';
+import type {
+  editElementInputSchema,
+  layerChangeSchema,
+  layerRefSchema,
+  styleValueSchema,
+} from './wire/canvasCore.js';
 
 /** One property's new value: a kit token's name (`--ds-space-2`) or a raw CSS value. */
-export interface StyleValue {
-  property: string;
-  value: string;
-}
-
-export interface EditElementInput {
-  mutationId: string;
-  edit:
-    | {
-        element: ElementRef;
-        change:
-          | { kind: 'text'; value: string }
-          | { kind: 'style'; styles: StyleValue[] }
-          | { kind: 'image'; assetId: string }
-          /** A literal `<path>`'s `d`, as SVG path data separated by spaces and commas only. */
-          | { kind: 'path'; d: string };
-      }
-    | {
-        layer: LayerRef;
-        change: LayerChange;
-      };
-}
+export type StyleValue = z.infer<typeof styleValueSchema>;
+export type EditElementInput = z.infer<typeof editElementInputSchema>;
 
 /** A row of a frame's revision's outline, as a layer edit names it. */
-export interface LayerRef {
-  designId: string;
-  revisionId: string;
-  nodeId: string;
-}
+export type LayerRef = z.infer<typeof layerRefSchema>;
+export type LayerChange = z.infer<typeof layerChangeSchema>;
 
-export type LayerChange =
-  /** Into the element row `parentId`, before its child row `beforeId`, or last for null. */
-  | { kind: 'move'; parentId: string; beforeId: string | null }
-  | { kind: 'remove' }
-  /** A copy right after the layer. */
-  | { kind: 'duplicate' }
-  /** The element given Tailwind's `hidden` class, or without it to show again. */
-  | { kind: 'hide'; hidden: boolean };
-
-/** An edit's revision, and the nodeId of the row a layer edit lands on in it (the moved or hidden layer, its copy, or the row a removed one leaves the keyboard to); null for any other edit, or a replay. */
+/** An edit's revision, and the nodeId of the row a layer edit lands on in it; null for any other edit, or a replay. */
 export interface ElementEdited {
   receipt: WriteReceipt;
   landed: string | null;

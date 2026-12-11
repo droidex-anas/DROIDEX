@@ -21,5 +21,5 @@ export interface AutomationStore {
   runs: AutomationRun[];
   proposals: AutomationProposal[];
   /** Which run started a chat, for the chats an automation started. */
-  sessionOrigins: Partial<Record<string, AutomationSessionOrigin>>;
+  sessionOrigins: Record<string, AutomationSessionOrigin>;
 }
