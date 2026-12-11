@@ -367,7 +367,7 @@ export function CanvasBoardMount({
     >
       {columnSlot &&
         createPortal(
-          <CanvasColumnTabs tab={columnTab} onTab={setColumnTab}>
+          <CanvasColumnTabs appSessionId={appSessionId} tab={columnTab} onTab={setColumnTab}>
             {elements !== null ? (
               <LayersPanel
                 board={boardArea}

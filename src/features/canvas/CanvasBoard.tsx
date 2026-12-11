@@ -172,7 +172,6 @@ export function CanvasBoard({
 
   const view = useBoardViewport(board, frames, motion, restoredViewport, rightInset);
   const { fitTo, stage } = view;
-  useBoardToastPlacement(board, rightInset);
   // What the callbacks the gesture machine holds read, since they cannot close
   // over the render that registered them. Filled in below, once the rects the
   // board actually draws are known.
@@ -339,6 +338,7 @@ export function CanvasBoard({
     [],
   );
   const { toolbar } = annotation;
+  useBoardToastPlacement(board, rightInset, toolbar.showColors);
   const annotationTools = useMemo(
     () => (
       <AnnotationTools

@@ -136,6 +136,15 @@ test('Layers picks, lights and renames frames, and hands the keyboard to the boa
   await expect(tree).toBeVisible();
   await page.keyboard.press('Alt+Digit0');
   await expect(tree).toBeHidden();
+  // From the transcript too, and the transcript under Layers is out of the keyboard's reach.
+  const transcript = page.locator('[data-harness-transcript]');
+  await transcript.getByRole('button', { name: 'Copy message' }).focus();
+  await page.keyboard.press('Alt+Digit1');
+  await expect(page.getByRole('tab', { name: 'Layers' })).toBeFocused();
+  await expect(transcript).toHaveAttribute('inert', '');
+  await page.keyboard.press('Alt+Digit1');
+  await expect(chat).toBeFocused();
+  await expect(transcript).not.toHaveAttribute('inert');
   // The arrows step through the tabs with the keyboard, and ⌥2 opens Components on its search.
   await chat.focus();
   await page.keyboard.press('ArrowRight');

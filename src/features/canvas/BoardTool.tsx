@@ -13,6 +13,7 @@ export function Tool({
   pressed,
   expanded,
   disabled = false,
+  roving,
   onClick,
   children,
 }: {
@@ -24,6 +25,8 @@ export function Tool({
   /** For a tool that shows or hides a panel, in place of `pressed`. */
   expanded?: boolean;
   disabled?: boolean;
+  /** Its place in a bar the arrows walk (nextTool): its id there, and whether it is the bar's tab stop. */
+  roving?: { 'data-tool': string; tabIndex: number; onFocus: () => void };
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -35,6 +38,7 @@ export function Tool({
         aria-pressed={pressed}
         aria-expanded={expanded}
         disabled={disabled}
+        {...roving}
         onClick={onClick}
         className="canvas-tool"
       >

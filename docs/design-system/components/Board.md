@@ -69,10 +69,10 @@ What a sheet says when it has no live preview: centred, at most 280px wide on sc
 
 ## Column tabs
 
-The board has no panel of its own. While a chat's canvas is on the board, the chat column beside it shows three tabs under its header: Chat, Layers and Components. Layers and Components lie over the transcript, and the composer stays at the column's foot on every tab.
+The board has no panel of its own. While a chat's canvas is on the board, the chat column beside it shows three tabs under its header: Chat, Layers and Components. Their row opens with the board and stays while another canvas loads or a document takes the board's place, so the transcript never jumps. Layers and Components lie over the transcript, which is out of the keyboard's reach under them, and the composer stays at the column's foot on every tab.
 
 - Text tabs in a row padded `space-3`, `space-0.5` apart: `label`, `control-sm` tall, padded `space-2.5`, `radius-md`. `text-muted` at rest and `text` under the pointer; the open tab takes a `raised-hover` fill and `text`.
-- The board's Layers toggle and the toolbar's Components tool show their tab, or the chat again from it; so do ⌥1 and ⌥2, and ⌥0 shows the chat.
+- The board's Layers toggle and the toolbar's Components tool show their tab, or the chat again from it; so do ⌥1 and ⌥2, and ⌥0 shows the chat, on the board or anywhere in the column but a text field that types them.
 - The tablist is one tab stop that the arrows walk.
 
 ## Floating bars
@@ -87,7 +87,7 @@ The board has no panel of its own. While a chat's canvas is on the board, the ch
 | Selection toolbar | Over a selection of several frames | `N frames` · align ×6 · distribute ×2 |
 
 - The toolbar centres on the board. Where the board is too narrow to centre it clear of the zoom bar, it moves right of the zoom bar, then onto a line of its own under it.
-- The two context bars, the frame toolbar and the selection toolbar, stand 32px off what they act on, above the label row or, where that leaves the board or covers another frame, below the size pill. They follow pan and zoom at screen size and step aside while a drag holds their frames.
+- The two context bars, the frame toolbar and the selection toolbar, stand 38px off what they act on, above the label row or, where that leaves the board or covers another frame, below the size pill. They follow pan and zoom at screen size and step aside while a drag holds their frames.
 - What a board tool could not do is an error toast (`ui/Toaster`) for as long as it holds, not a bar of its own.
 
 | Part | Spec |

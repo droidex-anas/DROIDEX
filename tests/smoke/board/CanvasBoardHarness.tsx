@@ -30,7 +30,11 @@ import {
   recordPlacements,
   revisionEntry,
 } from '../../../src/features/canvas/boardHistory';
-import { offerColumnSlot, useColumnSlot } from '../../../src/features/canvas/boardOnScreen';
+import {
+  offerColumnSlot,
+  useColumnSlot,
+  useColumnTabs,
+} from '../../../src/features/canvas/boardOnScreen';
 import { CanvasColumnTabs } from '../../../src/features/canvas/CanvasColumnTabs';
 import { CanvasBoard, type CanvasBoardHandle } from '../../../src/features/canvas/CanvasBoard';
 import {
@@ -625,6 +629,7 @@ function Harness() {
   const [exporting, setExporting] = useState<CanvasFrame | null>(null);
   const [columnTab, setColumnTab] = useState<ColumnTab>(params.has('layers') ? 'layers' : 'chat');
   const columnSlot = useColumnSlot('chat_1');
+  const columnTabs = useColumnTabs('chat_1');
   const boardArea = useRef<HTMLDivElement>(null);
   const [runs] = useState(() => new PreviewRuns());
   const shownFrames = useMemo(() => snapshot.frames.filter(({ hidden }) => !hidden), [snapshot]);
@@ -974,7 +979,7 @@ function Harness() {
         >
           {columnSlot &&
             createPortal(
-              <CanvasColumnTabs tab={columnTab} onTab={setColumnTab}>
+              <CanvasColumnTabs appSessionId="chat_1" tab={columnTab} onTab={setColumnTab}>
                 {columnTab === 'components' ? (
                   <ComponentsPanel
                     kit={undefined}
@@ -1094,8 +1099,9 @@ function Harness() {
             />
           )}
         </div>
-        {/* The chat column beside the board, as ChatView lays it out: the slot
-            for the board's tabs over the transcript, and the composer's place. */}
+        {/* The chat column beside the board, as ChatView lays it out: the row
+            the board lays its tabs in, the transcript under them, which takes
+            the tabs' keys, and the composer's place. */}
         <aside
           data-harness-column
           style={{
@@ -1106,8 +1112,28 @@ function Harness() {
             height: 800,
           }}
         >
-          <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
-            <div ref={offerSlot} />
+          <div
+            style={{
+              position: 'relative',
+              display: 'flex',
+              flexDirection: 'column',
+              flex: 1,
+              minHeight: 0,
+            }}
+            onKeyDown={columnTabs?.onKeyDown}
+          >
+            <div className="row-open">
+              <div>
+                <div ref={offerSlot} className="h-9" />
+              </div>
+            </div>
+            <div
+              data-harness-transcript
+              inert={columnTabs !== null && columnTabs.shown !== 'chat'}
+              style={{ flex: 1 }}
+            >
+              <button type="button">Copy message</button>
+            </div>
           </div>
           <div data-harness-composer />
         </aside>

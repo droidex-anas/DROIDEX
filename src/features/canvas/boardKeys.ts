@@ -1,5 +1,6 @@
 // What a key means on the board: the zoom, mode, tag, column tab and annotation tool shortcuts, Edit's element keys, which elements
-// keep their own keys, and how focus moves between frames and between marks.
+// keep their own keys, and how focus moves between frames, between marks and
+// along a floating bar.
 // The board reads these; nothing here touches React state.
 
 import type { KeyboardEvent } from 'react';
@@ -215,6 +216,23 @@ export function focusStep(
       return order[0];
     case 'End':
       return order[order.length - 1];
+    default:
+      return null;
+  }
+}
+
+/** Where the arrows, Home and End take the keyboard in a floating bar of `tools`; null for any other key. */
+export function nextTool<Id>(tools: readonly Id[], current: Id, key: string): Id | null {
+  const at = tools.indexOf(current);
+  switch (key) {
+    case 'ArrowRight':
+      return tools[(at + 1) % tools.length];
+    case 'ArrowLeft':
+      return tools[(at - 1 + tools.length) % tools.length];
+    case 'Home':
+      return tools[0];
+    case 'End':
+      return tools[tools.length - 1];
     default:
       return null;
   }

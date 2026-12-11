@@ -18,7 +18,7 @@ import {
 import { Chat, Check, Ellipsis, Pencil, Play } from '@droidex/icons';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
-import { TAG_KEY_LABEL } from './boardKeys';
+import { nextTool, TAG_KEY_LABEL } from './boardKeys';
 import { ToolDivider } from './BoardTool';
 import type { Point } from './canvasGeometry';
 import { revealStyle, type CanvasMotion } from './canvasMotion';
@@ -443,21 +443,6 @@ function toolsShown({
   if (source) tools.push('use-variant');
   tools.push('more');
   return tools;
-}
-function nextTool(tools: readonly ToolId[], current: ToolId, key: string): ToolId | null {
-  const at = tools.indexOf(current);
-  switch (key) {
-    case 'ArrowRight':
-      return tools[(at + 1) % tools.length];
-    case 'ArrowLeft':
-      return tools[(at - 1 + tools.length) % tools.length];
-    case 'Home':
-      return tools[0];
-    case 'End':
-      return tools[tools.length - 1];
-    default:
-      return null;
-  }
 }
 
 function CodeGlyph() {

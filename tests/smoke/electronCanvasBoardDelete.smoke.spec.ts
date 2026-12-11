@@ -101,6 +101,19 @@ test('the undo toast keeps to the corner a docked panel leaves, above the bottom
   const remaining = await box(frame(page, 'B'));
   expect(placed.y).toBeGreaterThan(remaining.y + remaining.height);
 
+  // An armed tool's options over the toolbar lift it as well.
+  await page.evaluate(() => window.boardHarness.resize(1500));
+  await page.getByTestId('canvas-board').focus();
+  await page.keyboard.press('r');
+  const options = await box(page.locator('.canvas-tool-options'));
+  await expect
+    .poll(async () => {
+      const moved = await box(toast);
+      return Math.round(moved.y + moved.height);
+    })
+    .toBe(Math.round(options.y - 8));
+  await page.keyboard.press('Escape');
+
   // Too narrow to sit beside the zoom bar and the toolbar, the toast stands above both.
   await page.evaluate(() => window.boardHarness.resize(600));
   const zoom = await box(page.getByRole('group', { name: 'Zoom' }));

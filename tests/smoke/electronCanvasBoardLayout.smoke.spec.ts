@@ -90,6 +90,16 @@ test('⌘A selects every frame, and a multiple selection is measured by its own 
   await expect(page.locator('[data-design-frame] .canvas-frame-size')).toHaveCount(0);
   await expect(page.locator('[data-handle]')).toHaveCount(0);
 
+  // Its toolbar is one tab stop the arrows walk, past the spacing tools two frames cannot use.
+  const bar = page.getByRole('toolbar', { name: 'Selection actions' });
+  await expect(bar.locator('[tabindex="0"]')).toHaveCount(1);
+  await bar.getByRole('button', { name: 'Align left edges' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(bar.getByRole('button', { name: 'Align bottom edges' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(bar.getByRole('button', { name: 'Align left edges' })).toBeFocused();
+
+  await page.getByTestId('canvas-board').focus();
   await page.keyboard.press('Escape');
   await expect(bounds).toHaveCount(0);
 });
