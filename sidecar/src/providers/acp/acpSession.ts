@@ -62,6 +62,7 @@ export class AcpSession implements ProviderSession {
   private acknowledgeSeedInFlight?: () => void;
   private changes: Promise<void> = Promise.resolve();
   readonly closed: Promise<Error | undefined>;
+  discardedResumeSettings?: ProviderSession['discardedResumeSettings'];
   configOptions: SessionConfigOption[] = [];
   accountLabel?: string;
   private legacyRoles = new Set<'model' | 'mode'>();
@@ -394,16 +395,24 @@ export class AcpSession implements ProviderSession {
   // ran. A fast-moving CLI may have removed that model or effort since; resume
   // must open on the harness's current default rather than brick the chat.
   private async restoreModel(settings: ProviderModelSettings): Promise<void> {
-    let restoreEffort = true;
     if (settings.modelId) {
       const model = acpConfigOption(this.configOptions, 'model');
-      restoreEffort = selectValues(model).includes(settings.modelId);
-      if (restoreEffort) await this.setModel({ modelId: settings.modelId });
+      if (!selectValues(model).includes(settings.modelId)) {
+        this.discardedResumeSettings = {
+          modelId: settings.modelId,
+          ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
+        };
+        return;
+      }
+      await this.setModel({ modelId: settings.modelId });
     }
-    if (!restoreEffort || !settings.reasoningEffort) return;
+    if (!settings.reasoningEffort) return;
     const effort = acpConfigOption(this.configOptions, 'effort');
-    if (selectValues(effort).includes(settings.reasoningEffort))
+    if (selectValues(effort).includes(settings.reasoningEffort)) {
       await this.setModel({ reasoningEffort: settings.reasoningEffort });
+    } else {
+      this.discardedResumeSettings = { reasoningEffort: settings.reasoningEffort };
+    }
   }
 
   setModel(settings: ProviderModelSettings): Promise<void> {

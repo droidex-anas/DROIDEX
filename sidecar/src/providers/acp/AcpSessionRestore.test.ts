@@ -34,6 +34,10 @@ test('resume ignores stored model settings the harness no longer offers', async 
     stale.configOptions.find((option) => option.id === 'model')?.currentValue,
     'opencode/big-pickle',
   );
+  assert.deepEqual(stale.discardedResumeSettings, {
+    modelId: 'removed/model',
+    reasoningEffort: 'high',
+  });
   let entries = await acpRequests(cwd);
   assert.equal(
     entries.some((request) => request.params?.configId === 'model'),
@@ -54,6 +58,7 @@ test('resume ignores stored model settings the harness no longer offers', async 
     effortOnly.configOptions.find((option) => option.id === 'effort'),
     undefined,
   );
+  assert.deepEqual(effortOnly.discardedResumeSettings, { reasoningEffort: 'high' });
   entries = await acpRequests(cwd);
   assert.equal(
     entries.some((request) => request.params?.configId === 'effort'),
@@ -72,4 +77,5 @@ test('resume ignores stored model settings the harness no longer offers', async 
     'openai/gpt-6.1-sol',
   );
   assert.equal(valid.configOptions.find((option) => option.id === 'effort')?.currentValue, 'high');
+  assert.equal(valid.discardedResumeSettings, undefined);
 });

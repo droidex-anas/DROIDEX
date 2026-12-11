@@ -828,6 +828,7 @@ export class SessionLifecycle {
         historical,
         appSessionId,
         providerSessionId,
+        discardedResumeSettings: providerSession.discardedResumeSettings,
         isCurrent: () => !d.isShutdownStarted() && pendingSession === providerSession,
       });
       // A closed settings write must settle before registration changes its target.
@@ -896,11 +897,17 @@ export class SessionLifecycle {
       historical: SessionSummary | undefined;
       appSessionId: string;
       providerSessionId: string;
+      discardedResumeSettings?: ProviderSession['discardedResumeSettings'];
       isCurrent: () => boolean;
       requireCurrent: () => void;
     },
   ): Promise<SessionSummary> {
-    if (!session) return buildResumedProviderSummary(input.historical, input.appSessionId);
+    if (!session)
+      return buildResumedProviderSummary(
+        input.historical,
+        input.appSessionId,
+        input.discardedResumeSettings,
+      );
     const d = this.dependencies;
     const defaults = input.historical?.droidProfile
       ? readFactoryDefaults(droidHome(input.historical.droidProfile))
