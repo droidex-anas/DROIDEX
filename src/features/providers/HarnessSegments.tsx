@@ -125,7 +125,7 @@ export default function HarnessSegments({
               event.preventDefault();
             }}
             onClick={() => {
-              if (!selected) onSelect(kind);
+              onSelect(kind);
             }}
             className={cn(
               'group relative flex h-control-sm w-full min-w-0 select-none items-center justify-center rounded-sm px-1 text-label transition-colors',

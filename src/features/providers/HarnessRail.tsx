@@ -34,7 +34,7 @@ export default function HarnessRail({
             aria-checked={selected}
             title={title}
             onClick={() => {
-              if (!selected) onSelect(provider);
+              onSelect(provider);
             }}
             className={`grid size-control-md place-items-center rounded-md transition-colors ${tone}`}
           >

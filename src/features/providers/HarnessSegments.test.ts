@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement, type ComponentProps, type KeyboardEvent, type ReactElement } from 'react';
+import {
+  Children,
+  createElement,
+  type ComponentProps,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ProviderKind, ProviderStatus } from '@droidex/protocol';
 import HarnessSegments from './HarnessSegments';
@@ -28,6 +35,22 @@ function captureKeyDown(props: SegmentsProps): KeyHandler {
   renderToStaticMarkup(createElement(Probe));
   assert.ok(onKeyDown, 'HarnessSegments should attach onKeyDown to its radiogroup');
   return onKeyDown;
+}
+
+function captureClick(props: SegmentsProps, index: number): () => void {
+  let group: ReactElement<{ children?: ReactNode }> | undefined;
+  function Probe() {
+    group = HarnessSegments(props) as ReactElement<{ children?: ReactNode }>;
+    return null;
+  }
+  renderToStaticMarkup(createElement(Probe));
+  assert.ok(group, 'HarnessSegments should render its radiogroup');
+  const tooltip = Children.toArray(group.props.children)[index] as
+    | ReactElement<{ children?: ReactElement<{ onClick?: unknown }> }>
+    | undefined;
+  const onClick = tooltip?.props.children?.props.onClick;
+  assert.equal(typeof onClick, 'function');
+  return onClick as () => void;
 }
 
 function dispatchKey(handler: KeyHandler, key: string) {
@@ -83,6 +106,22 @@ test('renders nothing while no harness is runnable', () => {
     renderSegments('opencode', [{ provider: 'opencode', readiness: 'unauthenticated' }]),
     '',
   );
+});
+
+test('clicking the visible fallback selection still selects it', () => {
+  const selected: ProviderKind[] = [];
+  const click = captureClick(
+    {
+      provider: 'grok',
+      statuses: [ready('grok'), { provider: 'opencode', readiness: 'unauthenticated' }],
+      onSelect: (kind) => selected.push(kind),
+    },
+    0,
+  );
+
+  click();
+
+  assert.deepEqual(selected, ['grok']);
 });
 
 test('keeps the radiogroup keyboard-reachable when the selected harness is unavailable', () => {
