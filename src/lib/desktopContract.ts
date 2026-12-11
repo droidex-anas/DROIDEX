@@ -448,8 +448,11 @@ export interface DroidexApi {
   terminalHasChildren: (id: string) => Promise<boolean>;
   terminalList: (appSessionId: string) => Promise<TerminalSessionInfo[]>;
   terminalSubscribe: (id: string) => TerminalDataChannel;
-  /** Agent secrets. Values go to main only; nothing here ever returns one. */
-  secrets: {
+  /**
+   * Agent secrets. Values go to main only; nothing here ever returns one.
+   * Absent in a paired browser: secrets are handled only in the laptop's own window.
+   */
+  secrets?: {
     submit: (args: { requestId: string; value: string; label?: string }) => Promise<SecretResult>;
     useSaved: (args: { requestId: string; secretId: string }) => Promise<SecretResult>;
     decline: (args: { requestId: string }) => Promise<SecretResult>;
