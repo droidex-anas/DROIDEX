@@ -2,36 +2,27 @@ import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import { EXPIRED_TURN } from '../../canvas/canvasError.js';
 
-/** Each Claude process keeps its own tool-use binding until that process closes. */
+/**
+ * Pins every Canvas call to the turn lease that was live when the model made
+ * it, so a call that runs late cannot act under a later turn. Each Claude
+ * process keeps its own tool-use binding until that process closes.
+ */
 export function claudeCanvasHook(
-  scopeForRead: () => string | undefined,
+  activeScope: () => string | undefined,
 ): NonNullable<NonNullable<Options['hooks']>['PreToolUse']>[number] {
-  const reads = new Map<string, string>();
+  const pinned = new Map<string, string>();
   return {
     matcher: `mcp__${CANVAS_MCP_SERVER_NAME}__.*`,
     hooks: [
       (input) => {
         if (input.hook_event_name !== 'PreToolUse') return Promise.resolve({});
-        // Auto hands the call to the CLI's classifier, which may refuse it
-        // before canUseTool is asked. Asking routes it to DROIDEX's own rule,
-        // which allows every Canvas tool without a card.
-        const ask = input.permission_mode === 'auto';
-        if (
-          input.tool_name !== `mcp__${CANVAS_MCP_SERVER_NAME}__canvas_read` &&
-          input.tool_name !== `mcp__${CANVAS_MCP_SERVER_NAME}__canvas_inspect`
-        )
-          return Promise.resolve(
-            ask
-              ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
-              : {},
-          );
         const provided =
           typeof input.tool_input === 'object' && input.tool_input !== null
             ? (input.tool_input as Record<string, unknown>)
             : {};
-        const prior = reads.get(input.tool_use_id);
+        const prior = pinned.get(input.tool_use_id);
         const requested = typeof provided.scopeId === 'string' ? provided.scopeId : undefined;
-        const scopeId = prior ?? requested ?? scopeForRead();
+        const scopeId = prior ?? requested ?? activeScope();
         if (!scopeId || (prior && requested && prior !== requested))
           return Promise.resolve({
             hookSpecificOutput: {
@@ -40,7 +31,11 @@ export function claudeCanvasHook(
               permissionDecisionReason: `scope_expired: ${EXPIRED_TURN}`,
             },
           });
-        reads.set(input.tool_use_id, scopeId);
+        pinned.set(input.tool_use_id, scopeId);
+        // Auto hands the call to the CLI's classifier, which may refuse it
+        // before canUseTool is asked. Asking routes it to DROIDEX's own rule,
+        // which allows every Canvas tool without a card.
+        const ask = input.permission_mode === 'auto';
         return Promise.resolve({
           hookSpecificOutput: {
             hookEventName: 'PreToolUse',
