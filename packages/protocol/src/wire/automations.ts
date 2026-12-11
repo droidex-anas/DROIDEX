@@ -194,7 +194,11 @@ export const automationSnapshotSchema = z.object({
   automations: z.array(automationSchema),
   runs: z.array(automationRunSchema),
   proposals: z.array(automationProposalSchema),
-  sessionOrigins: z.record(z.string(), automationSessionOriginSchema),
+  sessionOrigins: z
+    .record(z.string(), automationSessionOriginSchema)
+    .transform(
+      (value): Partial<Record<string, z.infer<typeof automationSessionOriginSchema>>> => value,
+    ),
   queuedRunCount: nonNegInt,
   activeRunCount: nonNegInt,
   scheduler: automationSchedulerStatusSchema,
