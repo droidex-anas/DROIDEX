@@ -54,6 +54,9 @@ import type { CanvasScope } from './canvasScopes.js';
 import { canvasIdentifierSchema, designSystemRefSchema, writeFilesInputSchema } from './schema.js';
 import { listDesignSystems, readDesignSystem } from './designSystems.js';
 
+/** Why a frame to compare can be missing from a screenshot without failing the rest. */
+const UNSEEN: ReadonlySet<string> = new Set(['capture_unavailable', 'invalid_input']);
+
 /** The facts a tool answers with, and the base64 PNGs the model sees beside them, in order. */
 type ToolValue = Record<string, unknown> & { pngs?: string[] };
 
@@ -337,17 +340,16 @@ export function createCanvasMcpServer(
           const pngs = [png];
           const compared = [];
           for (const designId of input.compareWith) {
-            const other = await scopedFrame(scope, designId);
-            const seen = { designId, name: other.frame.name, rect: other.frame.rect };
             try {
+              const other = await scopedFrame(scope, designId);
               pngs.push(
                 await captureFrame(canvasId, other.frame, scope, { format: 'png', scale: null }),
               );
-              compared.push({ ...seen, image: pngs.length });
+              const { name, rect } = other.frame;
+              compared.push({ designId, name, rect, image: pngs.length });
             } catch (error) {
-              if (!(error instanceof CanvasCommandError) || error.code !== 'capture_unavailable')
-                throw error;
-              compared.push({ ...seen, unavailable: error.message });
+              if (!(error instanceof CanvasCommandError) || !UNSEEN.has(error.code)) throw error;
+              compared.push({ designId, unavailable: error.message });
             }
           }
           return { ...facts, name: frame.name, rect: frame.rect, image: 1, compared, pngs };

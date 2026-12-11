@@ -19,9 +19,11 @@ export interface PreviewSlots {
   live: string[];
   /** Frames that held a slot and lost it; their previews reload on return. */
   released: string[];
+  /** Live frames mounted only for an agent's capture, which leave without a release notice. */
+  borrowed: string[];
 }
 
-export const NO_PREVIEW_SLOTS: PreviewSlots = { live: [], released: [] };
+export const NO_PREVIEW_SLOTS: PreviewSlots = { live: [], released: [], borrowed: [] };
 
 export interface PreviewSlotRequest {
   /** Every frame the canvas still has, so a deleted design is forgotten. */
@@ -59,13 +61,17 @@ export function reducePreviewSlots(slots: PreviewSlots, request: PreviewSlotRequ
     if (!live.includes(designId)) live.push(designId);
   }
   const demanded = (request.demanded ?? []).filter((id) => exists.has(id) && !live.includes(id));
-  live.push(...[...new Set(demanded)].slice(0, MAX_DEMANDED_PREVIEWS));
+  const borrowed = [...new Set(demanded)].slice(0, MAX_DEMANDED_PREVIEWS);
+  live.push(...borrowed);
 
   const mounted = new Set(live);
-  const released = [...new Set([...slots.released, ...slots.live])].filter(
+  const lost = slots.live.filter((id) => !slots.borrowed.includes(id));
+  const released = [...new Set([...slots.released, ...lost])].filter(
     (id) => exists.has(id) && !mounted.has(id),
   );
-  return same(slots.live, live) && same(slots.released, released) ? slots : { live, released };
+  return same(slots.live, live) && same(slots.released, released) && same(slots.borrowed, borrowed)
+    ? slots
+    : { live, released, borrowed };
 }
 
 /** How much nearer a live document tile counts, so a small scroll does not swap it for a neighbour. */

@@ -237,3 +237,23 @@ test('a screen-sized pixel width or height is noted, since the user resizes fram
   );
   assert.doesNotMatch(fixed[0].message, /w-\[240px\]/);
 });
+
+test('a pinned size in a size-[..] class or a stylesheet @apply is noted too', () => {
+  const findings = check({
+    'main.tsx': `import './styles.css';
+
+export default function Home() {
+  return <main className="size-[900px] shell" />;
+}
+`,
+    'styles.css': `.shell {
+  @apply w-[1440px];
+}
+`,
+  });
+  const fixed = findings.filter((finding) => finding.code === 'code_quality_fixed_size');
+  assert.deepEqual(places(fixed), [
+    'code_quality_fixed_size main.tsx:4',
+    'code_quality_fixed_size styles.css:2',
+  ]);
+});

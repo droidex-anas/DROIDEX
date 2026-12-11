@@ -71,8 +71,11 @@ export const inspectSchema = z
   })
   .strict()
   .refine(
-    (input) => input.kind === 'screenshot' || input.compareWith.length === 0,
-    'compareWith needs kind screenshot.',
+    (input) =>
+      input.compareWith.length === 0 ||
+      (input.kind === 'screenshot' &&
+        new Set([input.designId, ...input.compareWith]).size === input.compareWith.length + 1),
+    'compareWith needs kind screenshot, and names other frames, each once.',
   );
 export const themeSchema = z.discriminatedUnion('operation', [
   z

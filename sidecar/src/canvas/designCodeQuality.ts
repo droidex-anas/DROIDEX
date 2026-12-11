@@ -69,12 +69,8 @@ export function checkCodeQuality(
   const scripts = scriptSources(files);
   const findings = unusedNames(scripts);
   for (const source of scripts)
-    findings.push(
-      ...staticStyles(source),
-      ...repeatedMarkup(source),
-      ...oversized(source),
-      ...fixedSizes(source),
-    );
+    findings.push(...staticStyles(source), ...repeatedMarkup(source), ...oversized(source));
+  findings.push(...fixedSizes(scripts, files));
   // Under a kit, the kit check names each raw value with the token to use instead.
   if (!holdsToKit(system, rule)) findings.push(...rawClassValues(scripts, files));
   return findings.slice(0, MAX_FINDINGS);
@@ -297,29 +293,49 @@ function topLevelFunctions(source: ts.SourceFile): { name: string; node: ts.Node
 }
 
 /** `w-[1440px]` and the like: a layout pinned to one frame size leaves blank space when the frame grows. */
-function fixedSizes(source: ts.SourceFile): CanvasDiagnostic[] {
-  const pinned = new Map<string, number>();
-  const visit = (node: ts.Node): void => {
-    if (isTextLiteral(node)) {
-      const line = lineOf(source, node.getStart(source));
-      for (const token of node.text.split(/\s+/)) {
-        const utility = withoutVariants(token);
-        if (!pinned.has(utility) && pinsScreenSize(utility)) pinned.set(utility, line);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  if (pinned.size === 0) return [];
-  const places = [...pinned].map(([utility, line]) => `${utility} (line ${String(line)})`);
-  return [
-    {
+function fixedSizes(scripts: readonly ts.SourceFile[], files: SourceFiles): CanvasDiagnostic[] {
+  const findings: CanvasDiagnostic[] = [];
+  const report = (file: string, pinned: ReadonlyMap<string, number>): void => {
+    if (pinned.size === 0) return;
+    const places = [...pinned].map(([utility, line]) => `${utility} (line ${String(line)})`);
+    findings.push({
       code: CODE_QUALITY_CODES.fixedSize,
       message: `Fixed screen sizes: ${listed(places)}. The user resizes frames, so a pinned width or height leaves blank space or clips. Let the root fill the frame (w-full min-h-screen), lay out with flex or grid, and cap a reading column with max-w-*.`,
-      file: source.fileName,
+      file,
       line: Math.min(...pinned.values()),
-    },
-  ];
+    });
+  };
+  for (const source of scripts) {
+    const pinned = new Map<string, number>();
+    const visit = (node: ts.Node): void => {
+      if (isTextLiteral(node))
+        readPinnedSizes(pinned, node.text, lineOf(source, node.getStart(source)));
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    report(source.fileName, pinned);
+  }
+  for (const [file, text] of Object.entries(files)) {
+    if (!file.endsWith('.css')) continue;
+    const pinned = new Map<string, number>();
+    try {
+      postcss.parse(text).walkAtRules('apply', (rule) => {
+        readPinnedSizes(pinned, rule.params, rule.source?.start?.line ?? 1);
+      });
+    } catch {
+      // The stylesheet build reports the syntax error itself.
+      continue;
+    }
+    report(file, pinned);
+  }
+  return findings;
+}
+
+function readPinnedSizes(pinned: Map<string, number>, classList: string, line: number): void {
+  for (const token of classList.split(/\s+/)) {
+    const utility = withoutVariants(token);
+    if (!pinned.has(utility) && pinsScreenSize(utility)) pinned.set(utility, line);
+  }
 }
 
 function pinsScreenSize(utility: string): boolean {
@@ -327,6 +343,7 @@ function pinsScreenSize(utility: string): boolean {
   const pixels = arbitrary && /^(\d+(?:\.\d+)?)px$/.exec(arbitrary.value.trim());
   if (!arbitrary || !pixels) return false;
   const size = Number(pixels[1]);
+  if (arbitrary.prefix === 'size') return size >= SCREEN_HEIGHT_PX;
   if (arbitrary.prefix === 'w' || arbitrary.prefix === 'min-w') return size >= SCREEN_WIDTH_PX;
   if (arbitrary.prefix === 'h' || arbitrary.prefix === 'min-h') return size >= SCREEN_HEIGHT_PX;
   return false;
