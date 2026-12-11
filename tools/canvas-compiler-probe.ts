@@ -1,13 +1,16 @@
 // Compiles the kit example and chart with the owned runtime, through the real
-// compiler worker and its packaged environment. The child refuses outbound
-// network calls and reports outside module resolutions through shutdown.
+// compiler worker and its packaged environment. A small host process starts the
+// worker thread as the sidecar does; the thread refuses outbound network calls
+// and reports outside module resolutions through shutdown.
 //
 // Damaged copies have checkout modules above them to expose accidental
 // fallthrough. The release verifier must refuse each tree the worker refuses;
 // the isolated chart copy proves its dependency closure without that ancestor.
 //
 //   npm run canvas:probe                     # the staged runtime, built dist
-//   npm run canvas:probe -- <path-to-.app>   # a packaged app's own resources
+//   npm run canvas:probe -- <path-to-.app>   # a packaged app's own resources; the
+//                                            # app must allow ELECTRON_RUN_AS_NODE,
+//                                            # as the release verifier's copy does
 
 import { execFileSync, fork } from 'node:child_process';
 import {
@@ -226,6 +229,17 @@ for (const [module, names] of [
 globalThis.fetch = refuse;
 `;
 
+// Starts the compiler thread with the guard loaded and relays its messages.
+const WORKER_HOST = `
+const { Worker } = require('node:worker_threads');
+const [entry, guard] = process.argv.slice(2);
+const worker = new Worker(entry, { execArgv: ['--import', guard] });
+process.on('message', (message) => worker.postMessage(message));
+worker.on('message', (message) => process.send(message));
+worker.on('error', (error) => console.error(error));
+worker.on('exit', (code) => process.exit(code));
+`;
+
 interface ProbeTarget {
   label: string;
   runtimeDir: string;
@@ -288,7 +302,7 @@ function compileInput(files?: DesignCompileInput['files']): DesignCompileInput {
 }
 
 /**
- * One compile and then a graceful shutdown through the forked compiler.
+ * One compile and then a graceful shutdown through the compiler thread.
  * `runtimeDir` is what the Electron host would pass as
  * DROIDEX_CANVAS_RUNTIME_DIR; omitting it is a host that lost the variable.
  */
@@ -301,7 +315,9 @@ async function runWorker(
   // one rather than the machine's.
   const home = mkdtempSync(join(tmpdir(), 'canvas-compiler-probe-'));
   const guard = `data:text/javascript,${encodeURIComponent(CHILD_GUARD)}`;
-  const compiler = fork(target.compilerEntry, [], {
+  const host = join(home, 'compiler-host.cjs');
+  writeFileSync(host, WORKER_HOST);
+  const compiler = fork(host, [target.compilerEntry, guard], {
     execArgv: [],
     execPath: target.execPath,
     serialization: 'advanced',
@@ -310,7 +326,6 @@ async function runWorker(
       HOME: home,
       ELECTRON_RUN_AS_NODE: '1',
       DROIDEX_USER_DATA_DIR: join(home, 'profile'),
-      NODE_OPTIONS: `--import ${JSON.stringify(guard)}`,
       ...(runtimeDir === null
         ? {}
         : {

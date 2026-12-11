@@ -2,7 +2,7 @@
 // IPC handlers as the main window's top frame and as renderers they must reject,
 // or (argv[2] === 'window') checks the main window's guards and teardown.
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, fork } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -174,8 +174,8 @@ async function bootMain(options = {}) {
   fs.mkdirSync(userData);
   fs.writeFileSync(preferenceFilePath(userData), JSON.stringify({ version: 1, enabled: false }));
   const sidecarEntry = path.join(root, 'sidecar.cjs');
-  // Never reports ready, and exits once the supervisor's stdin pipe closes.
-  fs.writeFileSync(sidecarEntry, 'process.stdin.resume();\n');
+  // Never reports ready, and runs until the supervisor stops it.
+  fs.writeFileSync(sidecarEntry, 'setInterval(() => {}, 60_000);\n');
   // Even a handler that slips past its guard must not reach the real home directory.
   process.env.HOME = root;
   process.env.DROIDEX_USER_DATA_DIR = userData;
@@ -188,6 +188,21 @@ async function bootMain(options = {}) {
     userData,
     version: '0.0.0',
   });
+  // The sidecar's utility process, as a plain Node child.
+  electron.utilityProcess = {
+    fork(modulePath, args, { cwd, env }) {
+      const child = fork(modulePath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+      const utility = new EventEmitter();
+      utility.stdout = child.stdout;
+      utility.stderr = child.stderr;
+      utility.pid = child.pid;
+      utility.postMessage = (message) => child.send(message);
+      utility.kill = () => child.kill();
+      child.on('message', (message) => utility.emit('message', message));
+      child.on('exit', (code) => utility.emit('exit', code ?? 1));
+      return utility;
+    },
+  };
   const channels = new Map();
   const register = (channel, handler) => channels.set(channel, handler);
   electron.ipcMain.handle = register;

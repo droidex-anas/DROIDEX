@@ -176,7 +176,12 @@ export class CodexProvider implements Provider {
     // A refresh cancelled during shutdown must not leave a process behind.
     if (signal.aborted) return unavailable('error', PROBE_CANCELLED);
 
-    const client = new AppServerClient(executable, tmpdir());
+    let client: AppServerClient;
+    try {
+      client = new AppServerClient(executable, tmpdir());
+    } catch (error) {
+      return unavailable('error', errorMessage(error));
+    }
     const deadline = { expired: false };
     const stop = () => {
       void client.close();

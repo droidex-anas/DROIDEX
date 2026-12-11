@@ -4,13 +4,10 @@ import { RUNTIME_UNAVAILABLE } from './compiler.js';
 import { compilerResponse } from './compilerResponse.js';
 
 test('a reply the protocol does not define is not an answer', () => {
-  // What the forked compiler sends is the one thing here this module does not
+  // What the compiler thread sends is the one thing here this module does not
   // write, and an unknown reason would otherwise reach the renderer as advice
-  // to restart. This covers the rule, not its wiring: `liveCompiler`'s listener
-  // calling it, losing and ending the process, and the next build forking a
-  // replacement, are exercised only by a throwaway probe driving a real child,
-  // because nothing can make the packaged worker send a malformed reply —
-  // `compilerEnv` deletes NODE_OPTIONS and the entry path is not injectable.
+  // to restart. This covers the rule; compiler.test.ts covers the wiring that
+  // loses and ends the thread on such a reply.
   const unavailable = {
     requestId: 1,
     status: 'unavailable',

@@ -25,6 +25,15 @@ const {
   webContents,
 } = require('electron');
 
+// The installed app never opens a debugging port: through one, another
+// program could drive the window and approve its own secret runs.
+if (
+  app.isPackaged &&
+  ['remote-debugging-port', 'remote-debugging-pipe'].some((name) => app.commandLine.hasSwitch(name))
+) {
+  app.exit(1);
+  return;
+}
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');

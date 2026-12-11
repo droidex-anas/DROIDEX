@@ -14,7 +14,7 @@ import {
   RUNTIME_UNAVAILABLE,
   type CompiledDesign,
 } from './compiler.js';
-import { CompilerProcesses, type DesignCompiler } from './canvasCompilerProcesses.js';
+import type { DesignCompiler } from './canvasCompilerProcesses.js';
 import { readDesignSystem } from './designSystems.js';
 import { CHART_DESIGN } from './fixtures/chart.js';
 import { LIBRARY_DESIGN } from './fixtures/library.js';
@@ -22,7 +22,7 @@ import { AUTO_DESIGN_SYSTEM } from './presets/auto.js';
 import type { CanvasDiagnostic, SourceFiles } from '@droidex/protocol';
 import { applyElementEdit } from './sourceElementEdits.js';
 
-import { compileInput, mockCompilerProcesses } from '../testing/canvasCompilerSupport.js';
+import { compileInput, mockCompilerThreads } from '../testing/canvasCompilerSupport.js';
 
 // One real worker for every case that only reads its answer; the cases that
 // end a worker's life own their own.
@@ -360,8 +360,8 @@ test('terminating rejects every in-flight compile and accepts no more', async ()
   await assert.rejects(compileStateful(worker), CompilerUnavailableError);
 });
 
-test('concurrent termination waits for child exit, not a stopped acknowledgement', async (t) => {
-  const children = mockCompilerProcesses(t);
+test('concurrent termination waits for thread exit, not a stopped acknowledgement', async (t) => {
+  const threads = mockCompilerThreads(t);
   const worker = new CompilerWorker();
   const controllers = [new AbortController(), new AbortController()];
   const rejected = controllers.map((controller) =>
@@ -371,8 +371,8 @@ test('concurrent termination waits for child exit, not a stopped acknowledgement
     ),
   );
   const first = worker.terminate();
-  const child = children[0];
-  assert.ok(child);
+  const thread = threads[0];
+  assert.ok(thread);
   const second = worker.terminate();
   const completed = [false, false];
   const ending = [first, second].map((promise, index) =>
@@ -385,36 +385,35 @@ test('concurrent termination waits for child exit, not a stopped acknowledgement
   await assert.rejects(compileStateful(worker), CompilerUnavailableError);
   for (const controller of controllers) controller.abort();
   assert.deepEqual(
-    child.requests.map((request) => request.type),
+    thread.requests.map((request) => request.type),
     ['compile', 'compile', 'shutdown'],
   );
-  const shutdown = child.requests.find((request) => request.type === 'shutdown');
+  const shutdown = thread.requests.find((request) => request.type === 'shutdown');
   assert.ok(shutdown);
-  child.emit('message', { requestId: shutdown.requestId, status: 'stopped' });
+  thread.emit('message', { requestId: shutdown.requestId, status: 'stopped' });
   await new Promise<void>((resolve) => setImmediate(resolve));
 
   assert.deepEqual(completed, [false, false], 'every caller remains pending until exit');
   assert.equal(first, second, 'termination callers share one promise');
-  assert.deepEqual(child.signals, [], 'an acknowledged shutdown can exit gracefully');
-  child.exit();
+  assert.equal(thread.terminated, false, 'an acknowledged shutdown can end gracefully');
+  thread.exit();
   await Promise.all(ending);
   assert.deepEqual(completed, [true, true]);
   assert.equal(worker.terminate(), first);
   t.mock.timers.tick(2_000);
-  assert.deepEqual(child.signals, [], 'exit clears the shutdown grace timer');
+  assert.equal(thread.terminated, false, 'exit clears the shutdown grace timer');
 });
 
-for (const failure of ['IPC error', 'malformed reply'] as const) {
-  test(`a live compiler ${failure} retains ownership through close and kill until exit`, async (t) => {
+for (const failure of ['thread error', 'malformed reply'] as const) {
+  test(`a live compiler ${failure} retains ownership through terminate until exit`, async (t) => {
     t.mock.method(console, 'error', () => undefined);
-    const children = mockCompilerProcesses(t);
+    const threads = mockCompilerThreads(t);
     const worker = new CompilerWorker();
     const rejected = assert.rejects(compileStateful(worker), CompilerUnavailableError);
-    const child = children[0];
-    assert.ok(child);
-    Object.defineProperty(child, 'pid', { value: 1234 });
-    if (failure === 'IPC error') child.emit('error', new Error('IPC failed with a live process'));
-    else child.emit('message', { status: 'not-a-compiler-reply' });
+    const thread = threads[0];
+    assert.ok(thread);
+    if (failure === 'thread error') thread.emit('error', new Error('The compiler threw.'));
+    else thread.emit('message', { status: 'not-a-compiler-reply' });
     await rejected;
     const replacement = compileStateful(worker);
     const refused = assert.rejects(replacement, CompilerUnavailableError);
@@ -422,80 +421,38 @@ for (const failure of ['IPC error', 'malformed reply'] as const) {
     const closing = worker.terminate().then(() => {
       closed = true;
     });
-    child.emit('close', 1, null);
     t.mock.timers.tick(2_000);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.equal(children.length, 1, 'replacement work must not fork over the living child');
-    assert.equal(closed, false, 'neither IPC failure, close, nor SIGKILL proves physical exit');
-    assert.deepEqual(child.signals, ['SIGKILL']);
-    child.exit();
+    assert.equal(threads.length, 1, 'replacement work must not start over the living thread');
+    assert.equal(closed, false, 'neither the failure nor terminate() proves the thread exited');
+    assert.equal(thread.terminated, true);
+    thread.exit();
     await Promise.all([closing, refused]);
     assert.equal(closed, true);
-    assert.equal(children.length, 1, 'shutdown invalidates the replacement waiting for exit');
+    assert.equal(threads.length, 1, 'shutdown invalidates the replacement waiting for exit');
   });
 }
 
-test('a failed spawn close settles concurrent termination and the process drain', async (t) => {
-  const children = mockCompilerProcesses(t);
-  const processes = new CompilerProcesses();
-  const slot = { compiler: null };
-  const worker = processes.of(slot);
-  const rejected = assert.rejects(compileStateful(worker), CompilerUnavailableError);
-  const child = children[0];
-  assert.ok(child);
-  Object.defineProperty(child, 'pid', { value: undefined });
-
-  const first = worker.terminate();
-  const second = worker.terminate();
-  processes.end(slot);
-  const completed = [false, false, false];
-  const ending = [first, second, processes.drain()].map((promise, index) =>
-    promise.then(() => {
-      completed[index] = true;
-    }),
-  );
-  await rejected;
-
-  child.emit('error', Object.assign(new Error('spawn failed'), { code: 'EAGAIN' }));
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.deepEqual(completed, [false, false, false], 'spawn failure still awaits close');
-
-  child.emit('close', -11, null);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.deepEqual([...completed], [true, true, true], 'no child exists to emit an exit');
-  await Promise.all(ending);
-  t.mock.timers.tick(2_000);
-  assert.deepEqual(child.signals, [], 'failed-spawn close clears the shutdown grace timer');
-});
-
-test('the shutdown grace kills the compiler but waits for its exit', async (t) => {
-  const children = mockCompilerProcesses(t);
+test('the shutdown grace terminates the compiler but waits for its exit', async (t) => {
+  const threads = mockCompilerThreads(t);
   const worker = new CompilerWorker();
   const rejected = assert.rejects(compileStateful(worker), CompilerUnavailableError);
   let completed = false;
   const ending = worker.terminate().then(() => {
     completed = true;
   });
-  const child = children[0];
-  assert.ok(child);
-  Object.defineProperty(child, 'pid', { value: 1_234 });
+  const thread = threads[0];
+  assert.ok(thread);
   await rejected;
 
   t.mock.timers.tick(1_999);
-  assert.deepEqual(child.signals, [], 'the compiler gets its full cleanup grace');
+  assert.equal(thread.terminated, false, 'the compiler gets its full cleanup grace');
   t.mock.timers.tick(1);
   await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(child.killed, true);
-  assert.equal(completed, false, 'sending a kill signal is not a child exit');
-  assert.deepEqual(child.signals, ['SIGKILL']);
-  child.emit('error', new Error('The IPC channel closed during shutdown.'));
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(completed, false, 'an IPC error is not a child exit');
-  child.emit('close', null, null);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(completed, false, "a live child's close is not a child exit");
+  assert.equal(thread.terminated, true);
+  assert.equal(completed, false, 'asking a thread to terminate is not its exit');
 
-  child.exit();
+  thread.exit();
   await ending;
   assert.equal(completed, true);
 });
@@ -764,39 +721,23 @@ test('an adversarial closing tag never ends the inline style or script', async (
 
 test('ending the compiler leaves no process of its own behind', async (t) => {
   if (process.platform === 'win32') return;
-  // esbuild's service is killed but never reaped by the loop that spawned it
-  // unless that loop is a process the sidecar owns, so both PIDs are captured
-  // while they are alive: a <defunct> process no longer matches by name.
-  for (const ending of ['terminate', 'crash'] as const) {
-    const others = compilerProcessIds();
-    const worker = new CompilerWorker();
-    t.after(() => worker.terminate());
-    await compileStateful(worker);
+  // esbuild's service is killed but reaped only by the thread loop that spawned
+  // it, so its PID is captured while it is alive: a <defunct> process no longer
+  // matches by name.
+  const others = new Set(childProcessIds());
+  const worker = new CompilerWorker();
+  t.after(() => worker.terminate());
+  await compileStateful(worker);
 
-    const compiler = [...compilerProcessIds()].find((pid) => !others.has(pid));
-    assert.ok(compiler, 'the compiler runs in a process of its own');
-    const service = childProcessIds(compiler)[0];
-    assert.ok(service, 'the bundler runs a service process');
-
-    if (ending === 'terminate') await worker.terminate();
-    else process.kill(Number(compiler), 'SIGKILL');
-
-    for (let turn = 0; turn < 500; turn += 1) {
-      if (!processState(compiler) && !processState(service)) break;
-      await new Promise((resolve) => setImmediate(resolve));
-    }
-    // A reaped process has no state at all; a zombie still reports one.
-    assert.equal(processState(compiler), '', `compiler gone after ${ending}`);
-    assert.equal(processState(service), '', `service gone after ${ending}`);
-  }
+  const started = childProcessIds().filter((pid) => !others.has(pid));
+  assert.ok(started.length > 0, 'the bundler runs a service process');
+  await worker.terminate();
+  // A reaped process has no state at all; a zombie still reports one.
+  for (const pid of started) assert.equal(processState(pid), '', `process ${pid} reaped`);
 });
 
-function compilerProcessIds(): Set<string> {
-  return new Set(listProcesses(`pgrep -P ${String(process.pid)} -f compilerWorker`));
-}
-
-function childProcessIds(parent: string): string[] {
-  return listProcesses(`pgrep -P ${parent}`);
+function childProcessIds(): string[] {
+  return listProcesses(`pgrep -P ${String(process.pid)}`);
 }
 
 function processState(pid: string): string {
@@ -813,8 +754,9 @@ function shell(command: string): string {
 
 /**
  * Runs `start` with `runtime` as the directory the app owns. The compiler reads
- * the variable in the child it forks, and `compile` forks before it returns, so
- * the mutation lasts exactly that one synchronous call.
+ * the variable from the environment its thread is started with, and `compile`
+ * starts it before it returns, so the mutation lasts exactly that one
+ * synchronous call.
  */
 function withOwnedRuntime<T>(runtime: string, start: () => T): T {
   const previous = process.env.DROIDEX_CANVAS_RUNTIME_DIR;

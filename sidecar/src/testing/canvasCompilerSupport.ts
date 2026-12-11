@@ -1,6 +1,7 @@
-import childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import type { TestContext } from 'node:test';
+import workerThreads from 'node:worker_threads';
 import type { CompilerRequest, DesignCompileInput } from '../canvas/compiler.js';
 import { AUTO_DESIGN_SYSTEM_REF } from '../canvas/designSystems.js';
 import type { SourceFiles } from '@droidex/protocol';
@@ -25,46 +26,47 @@ export function compileInput(
   };
 }
 
-/** IPC replies, kill delivery and process exit are independent events. */
-export class ControlledCompilerProcess extends childProcess.ChildProcess {
+/** Replies, a `terminate()` call and the thread's exit are independent events. */
+export class ControlledCompilerThread extends EventEmitter {
   readonly requests: CompilerRequest[] = [];
-  readonly signals: (NodeJS.Signals | number)[] = [];
-  override killed = false;
-  override exitCode: number | null = null;
-  override connected = true;
+  terminated = false;
+  exited = false;
 
-  override send(request: CompilerRequest): boolean {
+  postMessage(request: CompilerRequest): void {
     this.requests.push(request);
-    return true;
   }
 
-  override kill(signal: NodeJS.Signals | number = 'SIGTERM'): boolean {
-    this.signals.push(signal);
-    this.killed = true;
-    return true;
+  terminate(): Promise<number> {
+    this.terminated = true;
+    return new Promise((resolve) => this.once('exit', resolve));
   }
 
   exit(): void {
-    if (this.exitCode !== null) return;
-    this.exitCode = 0;
-    this.connected = false;
-    this.emit('exit', 0, null);
+    if (this.exited) return;
+    this.exited = true;
+    this.emit('exit', 0);
   }
 }
 
-export function mockCompilerProcesses(t: TestContext): ControlledCompilerProcess[] {
+export function mockCompilerThreads(t: TestContext): ControlledCompilerThread[] {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const children: ControlledCompilerProcess[] = [];
-  const fork = t.mock.method(childProcess, 'fork', () => {
-    const child = new ControlledCompilerProcess();
-    children.push(child);
-    return child;
-  });
+  const threads: ControlledCompilerThread[] = [];
+  // Constructed with `new`, so it returns the thread rather than using `this`.
+  function startThread(): ControlledCompilerThread {
+    const thread = new ControlledCompilerThread();
+    threads.push(thread);
+    return thread;
+  }
+  const start = t.mock.method(
+    workerThreads,
+    'Worker',
+    startThread as unknown as typeof workerThreads.Worker,
+  );
   syncBuiltinESMExports();
   t.after(() => {
-    for (const child of children) child.exit();
-    fork.mock.restore();
+    for (const thread of threads) thread.exit();
+    start.mock.restore();
     syncBuiltinESMExports();
   });
-  return children;
+  return threads;
 }

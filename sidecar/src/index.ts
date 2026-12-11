@@ -1,3 +1,4 @@
+import './utilityParent.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { CanvasStorageLoader, type CanvasStorage } from './canvas/canvasStorage.js';

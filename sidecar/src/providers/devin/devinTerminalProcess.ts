@@ -1,65 +1,31 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { Duplex } from 'node:stream';
 import type { WaitForTerminalExitResponse } from '@agentclientprotocol/sdk';
-import { childEnv } from '../../childEnv.js';
 import { tolerantCommandRunner } from '../../processes/processTree.js';
 import {
   applyBackgroundPriority,
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
 
-// Keep the group leader alive until release; only a live member may signal its group.
-// Never rename it with process.title: macOS would register each Electron helper
-// as another foreground DROIDEX app in the Dock.
-const GROUP_OWNER = String.raw`
-const { spawn } = require('node:child_process');
-let command, status, drain, finished = false, stopping = false;
-const killGroup = () => {
-  if (process.platform === 'win32') process.exit();
-  process.kill(0, 'SIGKILL');
-};
-const finish = () => {
-  if (finished || !status) return;
-  finished = true;
-  clearTimeout(drain);
-  if (!process.connected) return killGroup();
-  process.send({ type: 'exit', status }, () => { if (stopping) killGroup(); });
-};
-const stop = () => {
-  if (stopping) return;
-  stopping = true;
-  if (finished) return killGroup();
-  if (status) return finish();
-  if (command) command.kill('SIGTERM');
-  setTimeout(killGroup, 1000);
-};
-process.on('SIGTERM', stop);
-process.on('disconnect', killGroup);
-process.on('error', killGroup);
-process.once('message', ({ command: executable, args, env }) => {
-  if (stopping) return;
-  command = spawn(executable, args, { shell: args.length === 0, env, stdio: 'pipe', windowsHide: true });
-  command.stdin.end();
-  for (const stream of [command.stdout, command.stderr]) {
-    stream.setEncoding('utf8').on('data', (text) => {
-      if (process.connected && !process.send({ type: 'output', text }, () => stream.resume())) stream.pause();
-    });
-  }
-  command.once('spawn', () => process.send({ type: 'started' }));
-  command.once('error', (error) => process.send({ type: 'error', message: error.message }));
-  command.once('exit', (exitCode, signal) => {
-    status = { exitCode, signal };
-    if (stopping) finish();
-    else drain = setTimeout(finish, 1000);
-  });
-  command.once('close', finish);
-});
+// The group leader execs the command, so its exit status reaches the sidecar
+// untouched. A watcher forked before the exec stays in the group until
+// release: a process group id cannot be reused while a member lives, and only
+// a member may signal the group. Fd 3 is a socket to the sidecar: when the
+// sidecar ends it (release, or the sidecar is gone) the watcher terminates the
+// group, gives the command a second, then kills the group, itself included,
+// which closes the socket. It ignores SIGTERM so a command that signals its
+// own group (`kill 0`) cannot end the watch.
+const GROUP_OWNER = `
+( (
+  trap '' TERM
+  read -r _ <&3
+  kill -s TERM 0
+  i=0
+  while [ $i -lt 10 ] && kill -0 $$; do sleep 0.1; i=$((i + 1)); done
+  kill -s KILL 0
+) >/dev/null 2>&1 & )
+exec "$@" 3>&-
 `;
-
-type TerminalMessage =
-  | { type: 'started' }
-  | { type: 'output'; text: string }
-  | { type: 'exit'; status: WaitForTerminalExitResponse }
-  | { type: 'error'; message: string };
 
 async function waitForGroupExit(pgid: number): Promise<void> {
   const deadline = Date.now() + 3000;
@@ -75,8 +41,26 @@ async function waitForGroupExit(pgid: number): Promise<void> {
   }
 }
 
+function spawnGroupLeader(
+  command: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): ChildProcess {
+  const argv = args.length === 0 ? ['/bin/sh', '-c', command] : [command, ...args];
+  const launch = backgroundInvocation('/bin/sh', ['-c', GROUP_OWNER, 'sh', ...argv], { cwd, env });
+  return spawn(launch.command, launch.args, {
+    cwd,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+    detached: true,
+  });
+}
+
 export class DevinTerminalProcess {
   private stopping?: Promise<void>;
+  private ended = false;
+  private readonly watcher?: Duplex;
   readonly child: ChildProcess;
   readonly displayCommand: string;
   readonly started: Promise<void>;
@@ -91,75 +75,57 @@ export class DevinTerminalProcess {
     output: (text: string) => void,
   ) {
     this.displayCommand = `devin-terminal ${command}`;
-    const ownerEnv = { ...childEnv(), ELECTRON_RUN_AS_NODE: '1' };
-    const launch = backgroundInvocation(process.execPath, ['-e', GROUP_OWNER], {
-      cwd,
-      env: ownerEnv,
-    });
-    const child = spawn(launch.command, launch.args, {
-      cwd,
-      env: ownerEnv,
-      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-      detached: process.platform !== 'win32',
-      windowsHide: true,
-    });
+    // Windows has no process groups to own: the command runs directly.
+    const child =
+      process.platform === 'win32'
+        ? spawn(command, args, {
+            cwd,
+            env,
+            shell: args.length === 0,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            windowsHide: true,
+          })
+        : spawnGroupLeader(command, args, cwd, env);
     applyBackgroundPriority(child);
     this.child = child;
-    let resolveStarted!: () => void;
-    let rejectStarted!: (error: Error) => void;
-    let resolveExit!: (status: WaitForTerminalExitResponse) => void;
-    let status: WaitForTerminalExitResponse | undefined;
+    const watcher = child.stdio[3];
+    if (watcher instanceof Duplex) this.watcher = watcher.resume();
     this.started = new Promise((resolve, reject) => {
-      resolveStarted = resolve;
-      rejectStarted = reject;
+      child.once('spawn', resolve);
+      child.once('error', reject);
     });
+    const outputClosed = Promise.all(
+      [child.stdout, child.stderr].map(
+        (stream) =>
+          new Promise((resolve) => {
+            stream?.setEncoding('utf8').on('data', output).once('close', resolve);
+          }),
+      ),
+    );
     this.exited = new Promise((resolve) => {
-      resolveExit = resolve;
-    });
-    this.closed = new Promise((resolve) => {
-      const finish = (exitCode: number | null, signal: NodeJS.Signals | null) => {
-        rejectStarted(
-          new Error(`Devin terminal exited before starting (${String(signal ?? exitCode)}).`),
-        );
-        resolveExit(status ?? { exitCode, signal });
-        resolve();
-      };
-      child.once('close', finish);
-      // Explicit IPC disconnection can suppress close even after the owner exits.
-      const finishDisconnected = () => {
-        if (!child.connected && !this.isAlive()) finish(child.exitCode, child.signalCode);
-      };
-      child.once('exit', finishDisconnected);
-      child.once('disconnect', finishDisconnected);
-    });
-    child.once('error', rejectStarted);
-    child.once('spawn', () => {
-      child.send({ command, args, env }, (error) => {
-        if (error) rejectStarted(error);
+      child.once('exit', (exitCode, signal) => {
+        const report = () => {
+          resolve({ exitCode, signal });
+        };
+        // Background jobs may keep the output open; it gets a second to drain.
+        const drain = setTimeout(report, 1000);
+        void outputClosed.then(() => {
+          clearTimeout(drain);
+          report();
+        });
       });
     });
-    child.on('message', (message) => {
-      const event = message as TerminalMessage;
-      switch (event.type) {
-        case 'started':
-          resolveStarted();
-          break;
-        case 'output':
-          output(event.text);
-          break;
-        case 'exit':
-          status = event.status;
-          resolveExit(status);
-          break;
-        case 'error':
-          rejectStarted(new Error(event.message));
-          break;
-      }
+    // Node closes the child once every stdio stream has, the watcher's included.
+    this.closed = new Promise((resolve) => {
+      child.once('close', () => {
+        this.ended = true;
+        resolve();
+      });
     });
   }
 
   isAlive(): boolean {
-    return this.child.exitCode === null && this.child.signalCode === null;
+    return !this.ended;
   }
 
   stop(): Promise<void> {
@@ -171,9 +137,13 @@ export class DevinTerminalProcess {
   }
 
   private async stopGroup(): Promise<void> {
-    if (this.isAlive()) this.child.kill('SIGTERM');
+    if (!this.watcher) {
+      this.child.kill();
+      await this.closed;
+      return;
+    }
+    this.watcher.end();
     await this.closed;
-    if (process.platform !== 'win32' && this.child.pid !== undefined)
-      await waitForGroupExit(this.child.pid);
+    if (this.child.pid !== undefined) await waitForGroupExit(this.child.pid);
   }
 }

@@ -1,6 +1,6 @@
-// What the forked compiler sends back, read as the protocol defines it: the
-// compiler is a separate process, so its replies are checked like any input
-// that crosses a boundary.
+// What the compiler thread sends back, read as the protocol defines it: its
+// replies cross a thread boundary, so they are checked like any input that
+// crosses a boundary.
 
 import type {
   CompiledDesign,
@@ -32,9 +32,9 @@ const EDIT_FAILURE_CODES: readonly EditFailureCode[] = [
 ];
 
 /**
- * The child's answer, or null when what arrived is not one: the compiler is a
- * forked process, and what it sends is the one thing in this module that is not
- * this module's own. Only the shape the protocol defines is read. An answer for
+ * The compiler's answer, or null when what arrived is not one: the compiler is
+ * a worker thread, and what it sends is the one thing in this module that is
+ * not this module's own. Only the shape the protocol defines is read. An answer for
  * a request nobody is waiting for is not malformed — a cancelled compile is
  * answered after its caller has already been told, and `settle` drops it — so
  * `requestId` is checked for its type and nothing more.
