@@ -1,5 +1,6 @@
 import { PROVIDER_KINDS, type ProviderKind, type ProviderStatus } from '@droidex/protocol';
 import { getLocalStorage } from '../../lib/localStorage';
+import { runnableProviders } from './providerIdentity';
 
 // The provider the next new session is created on. Sticky: the last pick is
 // what the composer offers on the next chat and after a restart.
@@ -25,7 +26,7 @@ export function effectiveProvider(draft: ProviderKind, statuses: ProviderStatus[
   const status = statuses.find((entry) => entry.provider === draft);
   if (!status) return draft;
   if (status.readiness === 'ready') return draft;
-  return statuses.find((entry) => entry.readiness === 'ready')?.provider ?? FALLBACK_PROVIDER;
+  return runnableProviders(statuses)[0] ?? FALLBACK_PROVIDER;
 }
 
 export function saveDraftProvider(provider: ProviderKind): void {
