@@ -1,4 +1,5 @@
 import { z } from 'zod/v3';
+import { figmaSeedSchema } from './figma.js';
 import {
   ANNOTATION_LIMITS,
   CANVAS_LIMITS,
@@ -178,6 +179,7 @@ export const canvasSeedSchema = z.discriminatedUnion('kind', [
     .strict(),
   z.object({ kind: z.literal('library'), itemId: canvasIdentifierSchema }).strict(),
   z.object({ kind: z.literal('svg'), assetId: assetIdSchema }).strict(),
+  figmaSeedSchema,
   z
     .object({
       kind: z.literal('component'),
@@ -325,8 +327,14 @@ export const createFramesInputSchema = z
             name: canvasNameSchema,
             width: dimensionPxSchema,
             height: dimensionPxSchema,
-            designSystem: designSystemRefSchema,
-            seed: canvasSeedSchema.optional(),
+            designSystem: designSystemRefSchema.describe(
+              'The design system the frame builds with, as { id, version, mode }: the turn’s selected one, pinned.designSystem in canvas_read, unless the user asked for another.',
+            ),
+            seed: canvasSeedSchema
+              .optional()
+              .describe(
+                'Where the frame’s first source comes from instead of an empty frame. revision: a revision on this canvas. library: a library item the user named, by itemId. svg: an SVG canvas_import_image returned, by assetId, as a vector frame. component: an entry of the frame’s design system catalog, by name, with props set to options design_system_read lists for it.',
+              ),
             variantOf: canvasIdentifierSchema.optional(),
           })
           .strict(),
@@ -456,6 +464,14 @@ export const styleValueSchema = z
   .object({ property: z.string().min(1).max(64), value: z.string().min(1).max(128) })
   .strict();
 
+export const elementStylesSchema = z
+  .array(styleValueSchema)
+  .min(1, STYLE_COUNT_MESSAGE)
+  .max(CANVAS_LIMITS.maxStylesPerEdit, STYLE_COUNT_MESSAGE)
+  .refine((styles) => !hasDuplicate(styles.map((style) => style.property)), {
+    message: STYLE_REPEAT_MESSAGE,
+  });
+
 export const layerRefSchema = revisionRefSchema.extend({ nodeId: outlineNodeIdSchema });
 
 export const layerChangeSchema = z.discriminatedUnion('kind', [
@@ -480,18 +496,7 @@ export const editElementInputSchema = z
           element: elementRefSchema,
           change: z.discriminatedUnion('kind', [
             z.object({ kind: z.literal('text'), value: sourceFileSchema }).strict(),
-            z
-              .object({
-                kind: z.literal('style'),
-                styles: z
-                  .array(styleValueSchema)
-                  .min(1, STYLE_COUNT_MESSAGE)
-                  .max(CANVAS_LIMITS.maxStylesPerEdit, STYLE_COUNT_MESSAGE)
-                  .refine((styles) => !hasDuplicate(styles.map((style) => style.property)), {
-                    message: STYLE_REPEAT_MESSAGE,
-                  }),
-              })
-              .strict(),
+            z.object({ kind: z.literal('style'), styles: elementStylesSchema }).strict(),
             z.object({ kind: z.literal('image'), assetId: canvasIdentifierSchema }).strict(),
             z
               .object({

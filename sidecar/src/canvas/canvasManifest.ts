@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { ANNOTATION_LIMITS, annotationSchema } from './canvasAnnotationSchema.js';
 import { canvasError } from './canvasError.js';
 import { hasOrderedRevisions, revisionRecordSchema } from './canvasRevisionMetadata.js';
-import { stackingOrderSchema } from './frameEditSchema.js';
+import { stackingOrderSchema } from '@droidex/protocol/wire';
 import type { EditElementInput } from '@droidex/protocol';
 import {
   CANVAS_LIMITS,

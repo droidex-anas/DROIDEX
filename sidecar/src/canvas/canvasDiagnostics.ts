@@ -1,24 +1,8 @@
-import { z } from 'zod';
-import type { CanvasDiagnostic } from '@droidex/protocol';
-import { CANVAS_LIMITS } from './schema.js';
+import { MAX_BUILD_DIAGNOSTICS, type CanvasDiagnostic } from '@droidex/protocol';
+export { MAX_BUILD_DIAGNOSTICS };
+export { canvasDiagnosticSchema } from '@droidex/protocol/wire';
 
-export const MAX_BUILD_DIAGNOSTICS = 64;
 const MAX_DIAGNOSTIC_MESSAGE_LENGTH = 2048;
-
-/** A diagnostic read back from outside this process: a cached outcome or a compiler reply. */
-export const canvasDiagnosticSchema = z
-  .object({
-    code: z.string().min(1).max(64),
-    message: z.string().min(1).max(MAX_DIAGNOSTIC_MESSAGE_LENGTH),
-    // A design path, or one under `@droidex/design-system/`.
-    file: z
-      .string()
-      .max(CANVAS_LIMITS.maxSourcePathLength + 64)
-      .optional(),
-    line: z.number().int().nonnegative().optional(),
-    column: z.number().int().nonnegative().optional(),
-  })
-  .strict();
 
 /** Keeps compiler replies, live frames and cached outcomes within the wire limits. */
 export function boundDiagnostics(diagnostics: readonly CanvasDiagnostic[]): CanvasDiagnostic[] {

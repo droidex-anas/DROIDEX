@@ -1,7 +1,7 @@
 import type { SessionConfigOption } from '@agentclientprotocol/sdk/unstable';
 import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
 
-export const ACP_EFFORT_ORDER: readonly ReasoningEffort[] = [
+const ACP_EFFORT_ORDER: readonly ReasoningEffort[] = [
   'off',
   'none',
   'minimal',

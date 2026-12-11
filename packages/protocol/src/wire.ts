@@ -1,6 +1,7 @@
 export * from './wire/providers.js';
 export * from './wire/automations.js';
 export * from './wire/projects.js';
+export * from './wire/figma.js';
 export * from './wire/canvasCore.js';
 export * from './wire/canvasDocument.js';
 export * from './wire/canvas.js';

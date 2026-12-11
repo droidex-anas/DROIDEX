@@ -6,8 +6,7 @@
 import path from 'node:path';
 import type { ModuleDeclarations, ModuleExport } from './compilerModules.js';
 import { DESIGN_PACKAGE_ENTRIES } from './designPackages.js';
-import type { LibrarySkip, CanvasDiagnostic } from '@droidex/protocol';
-import { MAX_LIBRARY_EXPORTS } from './designSystemProvenance.js';
+import { MAX_LIBRARY_EXPORTS, type LibrarySkip, type CanvasDiagnostic } from '@droidex/protocol';
 import { withKitTokens } from './libraryTheme.js';
 
 /** Where the kit keeps the library's cn() helper. */

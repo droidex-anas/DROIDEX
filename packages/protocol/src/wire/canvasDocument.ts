@@ -305,7 +305,7 @@ export const designSystemProvenanceSchema = z.union([
     .strict(),
 ]);
 
-const importNameSchema = z
+export const importNameSchema = z
   .string()
   .regex(/^[A-Za-z_$][\w$]*$/, 'Name one export, such as Button')
   .max(CATALOG_LIMITS.maxNameLength);

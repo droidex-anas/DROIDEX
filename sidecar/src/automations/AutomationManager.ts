@@ -1,6 +1,6 @@
 import { AutomationAttachments } from './automationAttachments.js';
 import { AutomationDeliveries, type DeliverAutomationMessage } from './automationDeliveries.js';
-import { automationCommandSchema } from './automationSchemas.js';
+import { automationCommandSchema } from '@droidex/protocol/wire';
 import { join } from 'node:path';
 import type {
   ServerEvent,

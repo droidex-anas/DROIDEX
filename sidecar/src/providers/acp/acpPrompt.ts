@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url';
 import type { ContentBlock, PromptCapabilities } from '@agentclientprotocol/sdk/unstable';
 import type { ProviderMention } from '@droidex/protocol';
 
-export interface AcpForkContext {
+interface AcpForkContext {
   sessionId: string;
   seed: string;
 }

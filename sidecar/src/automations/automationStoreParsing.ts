@@ -1,9 +1,9 @@
 import { PERMISSION_SEMANTICS_REVISION } from '../permissionSemantics.js';
 import {
   automationFilesSchema,
-  automationScheduleSchema,
+  automationScheduleInputSchema as automationScheduleSchema,
   automationTargetSchema,
-} from './automationSchemas.js';
+} from '@droidex/protocol/wire';
 import {
   isReasoningEffort,
   isAutonomy,

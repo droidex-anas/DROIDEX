@@ -12,13 +12,13 @@ import { MAX_KIT_CAPTURE_BASE64_LENGTH } from './kitCaptures.js';
 import { catalogNameSchema, propPicksSchema } from './kitCatalog.js';
 import {
   arrangeFramesInputSchema,
+  editElementInputSchema,
   removeFramesInputSchema,
   renameFrameInputSchema,
   reorderFramesInputSchema,
   setFrameHiddenInputSchema,
   undoRemovalInputSchema,
-} from './frameEditSchema.js';
-import { editElementInputSchema } from './elementEditSchema.js';
+} from '@droidex/protocol/wire';
 import type { CanvasCommand } from '@droidex/protocol';
 import {
   CANVAS_LIMITS,

@@ -3,14 +3,18 @@ import test from 'node:test';
 
 import type { DesignSystemDocumentView, CanvasEvent, DocumentSection } from '@droidex/protocol';
 import { documentSectionsSchema } from '../../../sidecar/src/canvas/designSystemDocument.js';
-import { designSystemProvenanceSchema } from '../../../sidecar/src/canvas/designSystemProvenance.js';
 import { catalogListing, catalogPropSchema } from '../../../sidecar/src/canvas/kitCatalog.js';
 import { STARTER_FILES, STARTER_TOKENS } from '../../../sidecar/src/canvas/presets/starter.js';
 
 import { editTokens } from '../../../sidecar/src/canvas/styleEdits.js';
 import { DROIDEX_DOCUMENT_SECTIONS } from '../../../sidecar/src/testing/droidexDocument.js';
 
-import { isCanvasEvent, isDocumentSections, isKitDocument } from '@droidex/protocol/wire';
+import {
+  designSystemProvenanceSchema,
+  isCanvasEvent,
+  isDocumentSections,
+  isKitDocument,
+} from '@droidex/protocol/wire';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
