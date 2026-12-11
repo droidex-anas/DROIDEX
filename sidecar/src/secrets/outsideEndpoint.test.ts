@@ -30,6 +30,9 @@ async function setup(t: test.TestContext) {
   const ops: SecretsOp[] = [];
   const emitted: ServerEvent[] = [];
   const listeners: ((change: OutsideChange) => void)[] = [];
+  const push = (change: OutsideChange) => {
+    for (const listener of listeners) listener(change);
+  };
   let reportListening = (): void => undefined;
   const listening = new Promise<void>((resolve) => (reportListening = resolve));
   let reportWaiting = (): void => undefined;
@@ -39,7 +42,10 @@ async function setup(t: test.TestContext) {
       const sent: SecretsOp = op;
       ops.push(sent);
       let result: unknown = {};
-      if (sent.kind === 'outside-watch') result = { port };
+      if (sent.kind === 'outside-watch')
+        queueMicrotask(() => {
+          push({ type: 'listen', port });
+        });
       if (sent.kind === 'identify-client')
         result = { client: sent.token === TOKEN ? { id: 'c1', name: 'CLI' } : null };
       if (sent.kind === 'outside-status') reportListening();
@@ -67,9 +73,6 @@ async function setup(t: test.TestContext) {
       },
       body: JSON.stringify(body),
     });
-  const push = (change: OutsideChange) => {
-    for (const listener of listeners) listener(change);
-  };
   // fetch cannot send its own Host header, which is the point of this one.
   const statusWithHost = (host: string) =>
     new Promise<number | undefined>((resolve, reject) => {

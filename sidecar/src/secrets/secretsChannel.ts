@@ -45,7 +45,7 @@ interface SecretsResults {
   cancel: Record<string, never>;
   list: { secrets: SecretSummary[] };
   'identify-client': { client: OutsideAgent | null };
-  'outside-watch': { port: number | null };
+  'outside-watch': Record<string, never>;
   'outside-status': Record<string, never>;
 }
 

@@ -16,7 +16,8 @@ function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
     ipcMain.handle(channel, async (event, payload) => {
       assertRenderer(event);
       try {
-        return { ok: true, ...(await action(parse(payload))) };
+        await action(parse(payload));
+        return { ok: true };
       } catch (error) {
         return { ok: false, error: failureMessage(error) };
       }
@@ -63,16 +64,17 @@ function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
   // Agents outside DROIDEX. Creating one is the only answer that carries a
   // token: the window shows it once, inside the setup the user copies.
   const { clients } = agentSecrets;
-  handleAction(
-    'secrets-clients-create',
-    (payload) => {
+  ipcMain.handle('secrets-clients-create', async (event, payload) => {
+    assertRenderer(event);
+    try {
       if (!Object.hasOwn(HARNESS_NAMES, payload.harness)) {
         throw new SecretsRefusal('Invalid agent.');
       }
-      return { harness: payload.harness };
-    },
-    clients.create,
-  );
+      return { ok: true, ...(await clients.create({ harness: payload.harness })) };
+    } catch (error) {
+      return { ok: false, error: failureMessage(error) };
+    }
+  });
   handleAction(
     'secrets-clients-rename',
     (payload) => ({ id: id(payload, 'id'), name: clientName(payload) }),

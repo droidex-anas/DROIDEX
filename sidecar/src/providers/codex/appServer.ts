@@ -2,12 +2,16 @@
 // JSON-RPC's envelope shapes but without its `jsonrpc` field. Owns the framing,
 // request correlation and the lifetime of the one process it speaks to.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 import { errMsg } from '../../errors.js';
 import {
   applyBackgroundPriority,
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
+import { OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import { wrapCodexInvocation } from './codexExecutable.js';
 
 // A line this long is a runaway payload rather than a message: fail the client
@@ -55,7 +59,7 @@ export class AppServerClient {
   // variables: Codex reads its home, login and config from it, and a relocated
   // home would report the user as signed out.
   constructor(executable: string, cwd: string) {
-    const invocation = wrapCodexInvocation(executable, ['app-server']);
+    const invocation = wrapCodexInvocation(executable, [...outsideSecretsOff(), 'app-server']);
     const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, {
       cwd,
       env: invocation.env,
@@ -278,4 +282,23 @@ function wireMessage(line: string): WireMessage | undefined {
     return 'id' in message && !identified ? undefined : message;
   if (!identified) return undefined;
   return 'result' in message !== 'error' in message ? message : undefined;
+}
+
+// A chat has its own secret tools. The server the user added for Codex in the
+// terminal sits in the same config.toml, and through it a chat could pass as
+// that terminal agent. Turned off only where it is defined: an override for a
+// server Codex does not know would leave an entry with no url or command.
+function outsideSecretsOff(): string[] {
+  const home = process.env.CODEX_HOME ?? join(homedir(), '.codex');
+  let config: string;
+  try {
+    config = readFileSync(join(home, 'config.toml'), 'utf8');
+  } catch {
+    return [];
+  }
+  const table = new RegExp(
+    String.raw`^\s*\[mcp_servers\.["']?${OUTSIDE_SECRETS_SERVER}["']?\]`,
+    'm',
+  );
+  return table.test(config) ? ['-c', `mcp_servers.${OUTSIDE_SECRETS_SERVER}.enabled=false`] : [];
 }

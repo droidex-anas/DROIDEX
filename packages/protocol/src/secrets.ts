@@ -75,6 +75,8 @@ export type SecretDecision =
 // the user created.
 
 export const OUTSIDE_AGENT_HARNESSES = ['claude', 'codex'] as const;
+/** The MCP server name the setup puts in the harness's own config. */
+export const OUTSIDE_SECRETS_SERVER = 'droidex-secrets';
 export type OutsideAgentHarness = (typeof OUTSIDE_AGENT_HARNESSES)[number];
 
 /** Who asked, as the user named the client. */

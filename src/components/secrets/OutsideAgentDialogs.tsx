@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { Check, Copy } from '@droidex/icons';
-import type { OutsideAgentSummary } from '@droidex/protocol';
+import { OUTSIDE_SECRETS_SERVER as SERVER_NAME, type OutsideAgentSummary } from '@droidex/protocol';
 import type { SecretResult } from '../../lib/desktopContract';
 import { Button } from '../ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../ui/Dialog';
 import { Field, Input } from '../ui/Field';
 import { useVaultAction } from './useVaultAction';
-
-const SERVER_NAME = 'droidex-secrets';
 
 /** What the user runs or pastes so the harness reaches DROIDEX with this client's token. */
 function setupFor(harness: OutsideAgentSummary['harness'], url: string, token: string) {

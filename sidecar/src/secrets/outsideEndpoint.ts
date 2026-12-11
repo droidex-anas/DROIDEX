@@ -39,9 +39,15 @@ export function startOutsideEndpoint(
       const listener = createServer((request, response) => {
         void serve(request, response, next);
       });
+      // Agents connect one call at a time; this bounds what anything else can hold open.
+      listener.maxConnections = 32;
       try {
         listener.listen(next, '127.0.0.1');
         await once(listener, 'listening');
+        // An accept failure, such as running out of file descriptors, must not end the sidecar.
+        listener.on('error', (error) => {
+          console.error(`Outside secrets endpoint: ${error.message}`);
+        });
         server = listener;
         void report(undefined);
       } catch (error) {
@@ -165,12 +171,8 @@ export function startOutsideEndpoint(
     if (change.type === 'revoked') cards.revoke(change.clientId);
     else listen(change.port);
   });
-  channel.request({ kind: 'outside-watch' }).then(
-    ({ port: saved }) => {
-      listen(saved);
-    },
-    () => undefined,
-  );
+  // Main answers with a push of the port to listen on.
+  channel.request({ kind: 'outside-watch' }).catch(() => undefined);
 
   return {
     close: () => {

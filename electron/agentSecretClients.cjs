@@ -59,10 +59,13 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     switch (op.kind) {
       case 'identify-client':
         return identify(op.token);
+      // Answered with a push, not in the reply: a push sent while the reply
+      // was on its way would otherwise be overtaken by an older port.
       case 'outside-watch':
         watcher = { reply, runEnded };
         listenError = null;
-        return { port: await listeningPort() };
+        await pushPort();
+        return {};
       default: // 'outside-status'
         listenError = typeof op.error === 'string' ? op.error.slice(0, 300) : null;
         notifyChanged();
@@ -102,7 +105,9 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
   /** The new client with its token, shown once for the user to put in the harness's config. */
   async function create({ harness }) {
     const token = crypto.randomBytes(32).toString('base64url');
-    const free = (await file.loaded()).port ?? (await reservePort());
+    // A port nobody listened on while no agent was connected may have been
+    // taken since, so the first agent gets a fresh one.
+    const free = await reservePort();
     let created;
     await update((current) => {
       if (current.clients.length >= MAX_CLIENTS) {
@@ -115,7 +120,8 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
         tokenHash: digest(token).toString('hex'),
         createdAt: Date.now(),
       };
-      return { port: current.port ?? free, clients: [...current.clients, created] };
+      const port = current.clients.length > 0 && current.port ? current.port : free;
+      return { port, clients: [...current.clients, created] };
     });
     await pushPort();
     return { client: summary(created), url: urlFor((await file.loaded()).port), token };
@@ -135,11 +141,23 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     await pushPort();
   }
 
-  /** For a port another program took: every client must be set up again with the new address. */
+  /**
+   * For a port another program took. Every client is disconnected: each must
+   * be set up again with the new address, and its token may have gone to
+   * whatever holds the old port.
+   */
   async function movePort() {
     const port = await reservePort();
-    await update((current) => ({ ...current, port }));
+    let dropped = [];
+    await update((current) => {
+      dropped = current.clients;
+      return { port, clients: [] };
+    });
     listenError = null;
+    for (const client of dropped) {
+      onRevoked(client.id);
+      push({ type: 'secrets.client-revoked', clientId: client.id });
+    }
     await pushPort();
   }
 
