@@ -1,5 +1,5 @@
 // Import from Figma: one small card for the whole flow, opened from the
-// board's rail, the empty canvas, or a frame link pasted on the board. With no
+// board's toolbar, the empty canvas, or a frame link pasted on the board. With no
 // token saved it asks for one right there; then it takes the frame link, shows
 // the import running, and says plainly what to change when Figma or the link
 // says no. The frame lands on the board, focused, and the card closes. Closed
@@ -186,6 +186,8 @@ export function FigmaImportPopover({
 
   const importing = phase === 'importing';
   const busy = phase !== 'idle';
+  // The toolbar's tool opens it above the toolbar; the empty canvas's card, or a point, beside it.
+  const aboveToolbar = request.anchor !== null && request.anchor.dataset.figmaImport === undefined;
 
   return (
     <Popover
@@ -194,10 +196,10 @@ export function FigmaImportPopover({
       anchorRef={anchorRef}
       anchorPoint={request.anchor ? undefined : request.point}
       label={step === 'connect' ? 'Connect Figma' : 'Import from Figma'}
-      placement="right-start"
+      placement={aboveToolbar ? 'top' : 'right-start'}
       width={360}
-      // Clear of the rail it hangs from, rather than the primitive's 4px.
-      className="ml-2.5 rounded-xl"
+      // Clear of the bar or card it hangs from, rather than the primitive's 4px.
+      className={aboveToolbar ? '-mt-2 rounded-xl' : 'ml-2.5 rounded-xl'}
     >
       <header className="flex items-center gap-3 px-5 pb-4 pt-5">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-text/5">

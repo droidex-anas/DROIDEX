@@ -8,7 +8,7 @@ import { boardTarget } from './useBoardPaste';
 
 export function useFigmaImport(
   boardArea: RefObject<HTMLElement | null>,
-  /** The board can take new frames, so the rail and the empty canvas offer the import. */
+  /** The board can take new frames, so the toolbar and the empty canvas offer the import. */
   offered: boolean,
   target: {
     appSessionId: string;
@@ -27,7 +27,7 @@ export function useFigmaImport(
     };
   }, [target.canvasId]);
 
-  // The card hangs from the rail's tool or the empty canvas's card; failing
+  // The card hangs from the toolbar's tool or the empty canvas's card; failing
   // both, it opens near the board's top left.
   const open = (link: string) => {
     const area = boardArea.current;
@@ -51,7 +51,7 @@ export function useFigmaImport(
       }}
     />
   );
-  // Stable, so the board's memoised rail keeps its props.
+  // Stable, so the board's memoised controls keep their props.
   const openRef = useRef(open);
   openRef.current = open;
   const startImport = useCallback(() => {

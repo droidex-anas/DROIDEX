@@ -814,9 +814,9 @@ test('the marks share one tab stop: the arrows walk them, ⌥ nudges, Delete han
   await openBoard(page, 14, 'reduce', '&marks=1');
   const mark = (id: string) => page.locator(`[data-annotation="${id}"]`);
   const board = page.getByTestId('canvas-board');
-  // The marks' one stop sits after the frames and before the rail, on the
-  // first mark in reading order.
-  await page.getByRole('button', { name: 'Select', exact: true }).focus();
+  // The marks' one stop sits after the frames and before the board's own
+  // bars, the zoom bar first, on the first mark in reading order.
+  await page.getByRole('button', { name: 'Zoom out', exact: true }).focus();
   await page.keyboard.press('Shift+Tab');
   await expect(mark('agent-box')).toBeFocused();
   await expect(mark('agent-box')).toHaveAccessibleName('Rectangle by the agent, on Design A');

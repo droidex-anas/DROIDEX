@@ -798,7 +798,7 @@ element's children within the same block of the same component, in the file's ow
 and line endings, leaving strings and templates as written; a move into or out of text, or into
 an element whose content a prop sets, is refused. It also removes a layer, closing a parent it
 leaves empty to `<ul></ul>` and keeping an instance's component, or puts a copy right after it,
-refused when the layer writes an `id`. The board's Components tab beside Layers adds a kit
+refused when the layer writes an `id`. The Components tab beside Layers adds a kit
 catalog entry as a new frame rather than an edit: a `{ kind: 'component', entry, props }` seed
 of `canvas.createFrames` names an entry of the kit the new frame pins, and staging writes the
 frame's `main.tsx` as that entry alone, centred in a box that hugs it, with each prop picked in

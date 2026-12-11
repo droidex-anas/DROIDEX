@@ -3,11 +3,8 @@ import { Button } from './ui/Button';
 import { ChatHeader } from './ChatHeader';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { projectForSession, threadOrigin, type ThreadOrigin } from '../lib/projectThreads';
-import {
-  LazyCanvasColumnTabs,
-  LazyDesignColumnHeader,
-  LazyProjectChatBar,
-} from '../lib/lazySurfaces';
+import { LazyDesignColumnHeader, LazyProjectChatBar } from '../lib/lazySurfaces';
+import { offerColumnSlot, useColumnTabs } from '../features/canvas/boardOnScreen';
 import { utilityPanelForSession } from '../lib/utilityPanel';
 import { openReviewAt, type OpenReviewFileHandler } from '../lib/reviewFocus';
 import type { FileChange } from '../lib/diff';
@@ -222,6 +219,14 @@ export default function ChatView({
   const rowLeadPx = useStoreSelector(viewRowLeadPx);
   const tabStripShown = useStoreSelector(showsTabStrip);
   const boardCanvasId = useStoreSelector((current) => canvasOnBoard(current, appSessionId));
+  // The board beside this chat lays its column tabs here (CanvasColumnTabs).
+  const boardSlot = useCallback(
+    (slot: HTMLDivElement) =>
+      appSessionId === null ? undefined : offerColumnSlot(appSessionId, slot),
+    [appSessionId],
+  );
+  const columnTabs = useColumnTabs(appSessionId);
+  const underBoardPanel = columnTabs !== null && columnTabs.shown !== 'chat';
   const inDesign = useStoreSelector((current) => activeProduct(current) === 'design');
   // Tool-activity settings are render-only feed props; select them apart from
   // the obscured-gated chat state so a settings change always applies live.
@@ -870,73 +875,79 @@ export default function ChatView({
   }
 
   return (
-    <div data-testid="chat-view" className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
+    <div
+      data-testid="chat-view"
+      className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
+      onKeyDown={columnTabs?.onKeyDown}
+    >
       {header}
       <div className="relative flex-1 min-h-0 min-w-0 flex flex-col">
         {activeSession && boardCanvasId !== null && (
-          // Opens with the board, so the transcript eases down under it; a
-          // switch to another canvas keeps the row and swaps only its tabs.
+          // Opens with the board, so the transcript eases down under it, and
+          // stays while another canvas loads or a document takes the board's
+          // place; the board lays its tabs in it.
           <div className="row-open">
             <div>
-              <Suspense fallback={<div className="h-9" />}>
-                <LazyCanvasColumnTabs key={boardCanvasId} canvasId={boardCanvasId} />
-              </Suspense>
+              <div ref={boardSlot} className="h-9" />
             </div>
           </div>
         )}
-        <TranscriptReachHost
-          items={feedItems}
-          updateKind={feedUpdateKind}
-          rebuiltFromItemIndex={rebuiltFromFeedItemIndex}
-          conversationKey={visibleConversationKey}
-          hasOlderHistory={hasTurnOutline ? hasUnloadedOutlineTurns : Boolean(olderCursor)}
-          isLoadingOlder={
-            hasTurnOutline ? olderSliceStatus === 'loading' || loadingOlder : loadingOlder
-          }
-          olderHistoryError={hasTurnOutline ? olderSliceStatus === 'failed' : false}
-          onLoadOlder={loadOlderForReach}
-          onScrollToRow={(rowId) => {
-            conversationListRef.current?.scrollToRow(rowId);
-          }}
-          enabled={Boolean(activeSession && (transcript.length > 0 || feedItems.length > 0))}
-          takesShortcuts={tile?.focused ?? true}
-        >
-          <div
-            ref={scrollRef}
-            onScroll={onScroll}
-            className={`scrollbar-gutter-both flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
-              besidePane ? 'scrollbar-while-scrolling' : ''
-            }`}
-            style={{
-              paddingRight: rightInset ? 312 : undefined,
-              overflowAnchor: 'none',
+        {/* Under a board panel the transcript and its find bar are out of reach. */}
+        <div inert={underBoardPanel} className="relative flex-1 min-h-0 min-w-0 flex flex-col">
+          <TranscriptReachHost
+            items={feedItems}
+            updateKind={feedUpdateKind}
+            rebuiltFromItemIndex={rebuiltFromFeedItemIndex}
+            conversationKey={visibleConversationKey}
+            hasOlderHistory={hasTurnOutline ? hasUnloadedOutlineTurns : Boolean(olderCursor)}
+            isLoadingOlder={
+              hasTurnOutline ? olderSliceStatus === 'loading' || loadingOlder : loadingOlder
+            }
+            olderHistoryError={hasTurnOutline ? olderSliceStatus === 'failed' : false}
+            onLoadOlder={loadOlderForReach}
+            onScrollToRow={(rowId) => {
+              conversationListRef.current?.scrollToRow(rowId);
             }}
+            enabled={Boolean(activeSession && (transcript.length > 0 || feedItems.length > 0))}
+            takesShortcuts={tile?.focused ?? true}
           >
-            <AppBlockRepairSessionContext.Provider
-              value={viewingChildSession ? null : (activeAppSessionId ?? null)}
+            <div
+              ref={scrollRef}
+              onScroll={onScroll}
+              className={`scrollbar-gutter-both flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
+                besidePane ? 'scrollbar-while-scrolling' : ''
+              }`}
+              style={{
+                paddingRight: rightInset ? 312 : undefined,
+                overflowAnchor: 'none',
+              }}
             >
-              {conversationContent}
-            </AppBlockRepairSessionContext.Provider>
-          </div>
-          {showTimelineRail && (
-            <ConversationTimeline
-              key={visibleConversationKey}
-              scrollRef={scrollRef}
-              viewportLayoutRef={viewportLayoutRef}
-              anchors={timelineAnchors}
-              measureRefreshRef={timelineMeasureRefreshRef}
-              onJumpToAnchor={jumpToTimelineAnchor}
+              <AppBlockRepairSessionContext.Provider
+                value={viewingChildSession ? null : (activeAppSessionId ?? null)}
+              >
+                {conversationContent}
+              </AppBlockRepairSessionContext.Provider>
+            </div>
+            {showTimelineRail && (
+              <ConversationTimeline
+                key={visibleConversationKey}
+                scrollRef={scrollRef}
+                viewportLayoutRef={viewportLayoutRef}
+                anchors={timelineAnchors}
+                measureRefreshRef={timelineMeasureRefreshRef}
+                onJumpToAnchor={jumpToTimelineAnchor}
+              />
+            )}
+            <JumpToLatest
+              visible={isAwayFromLatest}
+              onJump={() => {
+                conversationListRef.current?.cancelScrollToRow();
+                jumpToLatest();
+              }}
+              {...(rightInset ? { rightInsetPx: 312 } : {})}
             />
-          )}
-          <JumpToLatest
-            visible={isAwayFromLatest}
-            onJump={() => {
-              conversationListRef.current?.cancelScrollToRow();
-              jumpToLatest();
-            }}
-            {...(rightInset ? { rightInsetPx: 312 } : {})}
-          />
-        </TranscriptReachHost>
+          </TranscriptReachHost>
+        </div>
       </div>
     </div>
   );

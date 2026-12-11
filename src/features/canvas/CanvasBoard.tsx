@@ -1,6 +1,7 @@
-// The board: one transformed world layer holding the frames, the keyboard
-// commands over it, the tool rail in its top-left corner and the zoom readout
-// in its bottom-left.
+// The board: one transformed world layer holding the frames and the toolbars
+// that stand over a selection, the keyboard commands over it, and the board's
+// own tools along its bottom (BoardControls.tsx). What a tool could not do is an
+// error toast for as long as it holds.
 
 import {
   useCallback,
@@ -19,10 +20,11 @@ import type {
   CanvasFrame,
   CanvasSnapshot,
 } from '@droidex/protocol';
+import { dismissToast, pushToast } from '../../lib/toast';
 import { DrawSurface } from './AnnotationLayer';
 import { AnnotationTools } from './AnnotationTools';
 import { boardCommands } from './boardCommands';
-import { BoardControls, type SidePanelToggle } from './BoardControls';
+import { BoardControls, type ColumnToggle } from './BoardControls';
 import { BoardOverlays } from './BoardOverlays';
 import { BoardWorld } from './BoardWorld';
 import { useBoardAnnouncer } from './boardAnnouncer';
@@ -48,6 +50,7 @@ import type { PreviewRuns } from './previewRuns';
 import { useCanvasMotion } from './useCanvasMotion';
 import type { ReadSource } from './useChangeTours';
 import { RubberBand } from './RubberBand';
+import { SelectionToolbar } from './SelectionToolbar';
 import { StageSnapGuides } from './SnapGuides';
 import { useAnnotationEditor } from './useAnnotationEditor';
 import { useBoardGestures } from './useBoardGestures';
@@ -103,7 +106,7 @@ export interface CanvasBoardProps {
     revisionId: string,
     selections: PreviewSelections,
   ) => ReactNode;
-  /** Mode and selection, so the toolbar and navigator read the same values. */
+  /** Mode and selection, so the toolbar and the Layers panel read the same values. */
   interaction: BoardInteraction;
   onInteractionChange: (next: BoardInteraction) => void;
   presence: CanvasPresence;
@@ -129,8 +132,8 @@ export interface CanvasBoardProps {
    * laid out beside the board needs none, since the board measures without it.
    */
   rightInset?: number;
-  /** The rail's Layers and Components tools; absent where the board has no panel beside it. */
-  side?: SidePanelToggle;
+  /** The Layers toggle and the toolbar's Components tool; absent where no chat column shows those tabs. */
+  column?: ColumnToggle;
   /** Opens Import from Figma; absent where the board cannot take new frames. */
   onImportFigma?: () => void;
 }
@@ -158,7 +161,7 @@ export function CanvasBoard({
   restoredViewport,
   onLeave,
   rightInset = 0,
-  side,
+  column,
   onImportFigma,
 }: CanvasBoardProps) {
   const motion = useCanvasMotion();
@@ -169,7 +172,6 @@ export function CanvasBoard({
 
   const view = useBoardViewport(board, frames, motion, restoredViewport, rightInset);
   const { fitTo, stage } = view;
-  useBoardToastPlacement(board, rightInset, interaction.selectedFrameIds.length >= 2);
   // What the callbacks the gesture machine holds read, since they cannot close
   // over the render that registered them. Filled in below, once the rects the
   // board actually draws are known.
@@ -335,20 +337,28 @@ export function CanvasBoard({
     }),
     [],
   );
-  const { rail } = annotation;
+  const { toolbar } = annotation;
+  useBoardToastPlacement(board, rightInset, toolbar.showColors);
   const annotationTools = useMemo(
     () => (
       <AnnotationTools
-        tool={rail.tool}
-        color={rail.color}
-        showColors={rail.showColors}
-        onTool={rail.onTool}
-        onColor={rail.onColor}
+        tool={toolbar.tool}
+        color={toolbar.color}
+        showColors={toolbar.showColors}
+        onTool={toolbar.onTool}
+        onColor={toolbar.onColor}
       />
     ),
-    [rail.tool, rail.color, rail.showColors, rail.onTool, rail.onColor],
+    [toolbar.tool, toolbar.color, toolbar.showColors, toolbar.onTool, toolbar.onColor],
   );
   const boardError = gestures.layoutError || annotation.error || editor.error || picker.error;
+  useEffect(() => {
+    if (boardError === '') return undefined;
+    const shown = pushToast(boardError, 'error', 0);
+    return () => {
+      dismissToast(shown);
+    };
+  }, [boardError]);
   const focusBoard = useCallback(() => {
     board.current?.focus({ preventScroll: true });
   }, []);
@@ -457,6 +467,18 @@ export function CanvasBoard({
             marks={annotation.layer}
             pointerTaken={annotation.tool !== null || gestures.spaceHeld}
           />
+          {interaction.mode === 'select' && (
+            <SelectionToolbar
+              drawn={drawn}
+              selectedFrameIds={interaction.selectedFrameIds}
+              viewport={view.viewport}
+              size={view.size}
+              held={gestures.held}
+              motion={motion}
+              onAlign={controlCommands.align}
+              onDistribute={controlCommands.distribute}
+            />
+          )}
         </BoardWorld>
 
         {annotation.tool && (
@@ -480,20 +502,16 @@ export function CanvasBoard({
 
         <BoardControls
           stage={stage}
-          motion={motion}
           mode={interaction.mode}
-          selectedCount={interaction.selectedFrameIds.length}
+          hasSelection={interaction.selectedFrameIds.length > 0}
           hasFrames={frames.length > 0}
           canDesign={canDesign}
-          error={boardError}
           onMode={controlCommands.setMode}
           onZoom={controlCommands.zoom}
           onZoomTo={view.zoomTo}
           focusBoard={focusBoard}
-          onAlign={controlCommands.align}
-          onDistribute={controlCommands.distribute}
           annotationTools={annotationTools}
-          side={side}
+          column={column}
           onImportFigma={onImportFigma}
         />
 

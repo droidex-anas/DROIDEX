@@ -168,7 +168,7 @@
   }
 
   .canvas-frame-tag:hover {
-    background: color-mix(in srgb, var(--text) 8%, transparent);
+    background: var(--raised-hover);
     color: var(--text);
   }
 }
@@ -303,14 +303,14 @@
   border-radius: 7px;
   font: 500 12px / 18px var(--canvas-chrome-font);
   color: var(--text);
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+  background: var(--raised-hover);
   transition: background 120ms;
 }
 
 .canvas-sheet-action:hover,
 .canvas-sheet-action:focus-visible {
   outline: none;
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--raised-pressed);
 }
 
 /* A preview's notice across the sheet's bottom edge: full width, screen-size

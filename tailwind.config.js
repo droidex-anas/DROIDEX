@@ -53,6 +53,8 @@ export default {
         field: v('--field'),
         active: v('--active'),
         raised: v('--raised'),
+        'raised-hover': v('--raised-hover'),
+        'raised-pressed': v('--raised-pressed'),
         code: v('--code-bg'),
         'prompt-bubble': v('--prompt-bubble-bg'),
         sidebar: v('--sidebar'),

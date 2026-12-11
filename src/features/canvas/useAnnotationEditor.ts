@@ -481,8 +481,8 @@ export function useAnnotationEditor({
       onCommitText: commitText,
       onCancelText: cancelText,
     },
-    /** The rail's annotation group. */
-    rail: {
+    /** The toolbar's annotation group. */
+    toolbar: {
       tool,
       color: selected?.draft.color ?? color,
       showColors: tool !== null || selected !== null,
