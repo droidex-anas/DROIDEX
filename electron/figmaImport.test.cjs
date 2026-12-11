@@ -70,7 +70,7 @@ function figmaApi(document) {
   const fetch = async (url, init) => {
     calls.push({ url, token: init.headers?.['X-Figma-Token'] });
     const json = (body) => ({ ok: true, status: 200, json: async () => body });
-    const bytes = (body) => ({ ok: true, status: 200, arrayBuffer: async () => body });
+    const bytes = (body) => new Response(body);
     if (url.includes('/nodes?'))
       return json({ nodes: { [url.split('ids=')[1].replace('%3A', ':')]: { document } } });
     if (url.includes('/images/')) return json({ images: { '1:4': 'https://s3/icon.svg' } });
@@ -193,11 +193,7 @@ test('an image fill past the canvas image limit is left out, and the frame still
   const fetch = api.fetch;
   api.fetch = async (url, init) =>
     url === 'https://s3/photo'
-      ? {
-          ok: true,
-          status: 200,
-          arrayBuffer: async () => Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024)]),
-        }
+      ? new Response(Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024)]))
       : fetch(url, init);
   const { root } = await readFigmaFrame({
     token: 't',

@@ -112,10 +112,10 @@ async function readFigmaFrame({ token, link, importImage, fetch: request, signal
     );
     for (const id of batch) {
       const url = rendered?.images?.[id];
-      // Figma renders nothing for an empty vector; it draws nothing either.
-      if (typeof url !== 'string') continue;
-      const asset = await importImage('figma.svg', await download(request, url, signal));
-      pictureAssets.set(id, asset.assetId);
+      const svg = typeof url === 'string' ? await download(request, url, signal) : null;
+      // An empty vector renders nothing; a huge one is left out like a huge photo.
+      if (svg === null) continue;
+      pictureAssets.set(id, (await importImage('figma.svg', svg)).assetId);
     }
   }
 
@@ -126,12 +126,13 @@ async function readFigmaFrame({ token, link, importImage, fetch: request, signal
       const url = fills?.meta?.images?.[ref];
       if (typeof url !== 'string') continue;
       const bytes = await download(request, url, signal);
+      if (bytes === null) continue;
       const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[
         imageMediaType(bytes)
       ];
       // A GIF, or a picture past the canvas's image limit, is left out of the
       // frame rather than failing it.
-      if (!extension || bytes.length > MAX_IMAGE_BYTES) continue;
+      if (!extension) continue;
       imageAssets.set(ref, (await importImage(`figma.${extension}`, bytes)).assetId);
     }
   }
@@ -363,10 +364,19 @@ function hex(color, opacity) {
   return `#${channel(color.r)}${channel(color.g)}${channel(color.b)}${alpha < 1 ? channel(alpha) : ''}`;
 }
 
+/** The response's bytes, or null once they pass the canvas's image limit. */
 async function download(request, url, signal) {
   const response = await call(request, url, { signal });
   if (!response.ok) throw unreachable();
-  return Buffer.from(await response.arrayBuffer());
+  const chunks = [];
+  let size = 0;
+  // Read as it streams, so a huge file is dropped before it fills memory.
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length;
+    if (size > MAX_IMAGE_BYTES) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 async function call(request, url, init) {
