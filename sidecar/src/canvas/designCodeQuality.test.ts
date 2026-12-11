@@ -217,3 +217,23 @@ test('a file past 300 lines, or a component past 150, is asked to split', () => 
   assert.match(findings[0].message, /App is 158 lines/);
   assert.match(findings[1].message, /data\.ts is 302 lines/);
 });
+
+test('a screen-sized pixel width or height is noted, since the user resizes frames', () => {
+  const findings = check({
+    'main.tsx': `export default function Home() {
+  return (
+    <main className="h-[900px] w-[1440px]">
+      <aside className="w-[240px] lg:min-w-[800px]" />
+    </main>
+  );
+}
+`,
+  });
+  const fixed = findings.filter((finding) => finding.code === 'code_quality_fixed_size');
+  assert.deepEqual(places(fixed), ['code_quality_fixed_size main.tsx:3']);
+  assert.match(
+    fixed[0].message,
+    /h-\[900px\] \(line 3\), w-\[1440px\] \(line 3\), min-w-\[800px\] \(line 4\)/,
+  );
+  assert.doesNotMatch(fixed[0].message, /w-\[240px\]/);
+});

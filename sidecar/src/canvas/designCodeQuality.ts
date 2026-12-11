@@ -4,7 +4,9 @@
 // scale values in [..] classes, repeated markup mapped from data, and files and
 // components small enough to read. The findings are advice on a frame that
 // built: they never fail a build under any rule, and `off` turns them off with
-// the kit check. Each check reports once per file, naming every place.
+// the kit check. Each check reports once per file, naming every place. A frame
+// is a viewport the user resizes, so a screen-sized pixel width or height that
+// pins the layout is noted too.
 
 import postcss from 'postcss';
 import ts from 'typescript';
@@ -35,6 +37,9 @@ const SCRIPT_KINDS: ReadonlyMap<string, ts.ScriptKind> = new Map([
 /** Arbitrary utilities whose value belongs on a scale: font size, radius, spacing, shadow. */
 const SCALE_UTILITY =
   /^(?:text|rounded(?:-[a-z]{1,2})?|[pm][xytrblse]?|gap(?:-[xy])?|space-[xy]|shadow)$/;
+/** A pixel width or height this large is a screen's size, not a component's. */
+const SCREEN_WIDTH_PX = 768;
+const SCREEN_HEIGHT_PX = 600;
 // Only the unused-name checks are read, so no library, types or imports are loaded.
 const UNUSED_NAME_CHECK: ts.CompilerOptions = {
   noLib: true,
@@ -64,7 +69,12 @@ export function checkCodeQuality(
   const scripts = scriptSources(files);
   const findings = unusedNames(scripts);
   for (const source of scripts)
-    findings.push(...staticStyles(source), ...repeatedMarkup(source), ...oversized(source));
+    findings.push(
+      ...staticStyles(source),
+      ...repeatedMarkup(source),
+      ...oversized(source),
+      ...fixedSizes(source),
+    );
   // Under a kit, the kit check names each raw value with the token to use instead.
   if (!holdsToKit(system, rule)) findings.push(...rawClassValues(scripts, files));
   return findings.slice(0, MAX_FINDINGS);
@@ -284,6 +294,42 @@ function topLevelFunctions(source: ts.SourceFile): { name: string; node: ts.Node
     }
   }
   return functions;
+}
+
+/** `w-[1440px]` and the like: a layout pinned to one frame size leaves blank space when the frame grows. */
+function fixedSizes(source: ts.SourceFile): CanvasDiagnostic[] {
+  const pinned = new Map<string, number>();
+  const visit = (node: ts.Node): void => {
+    if (isTextLiteral(node)) {
+      const line = lineOf(source, node.getStart(source));
+      for (const token of node.text.split(/\s+/)) {
+        const utility = withoutVariants(token);
+        if (!pinned.has(utility) && pinsScreenSize(utility)) pinned.set(utility, line);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  if (pinned.size === 0) return [];
+  const places = [...pinned].map(([utility, line]) => `${utility} (line ${String(line)})`);
+  return [
+    {
+      code: CODE_QUALITY_CODES.fixedSize,
+      message: `Fixed screen sizes: ${listed(places)}. The user resizes frames, so a pinned width or height leaves blank space or clips. Let the root fill the frame (w-full min-h-screen), lay out with flex or grid, and cap a reading column with max-w-*.`,
+      file: source.fileName,
+      line: Math.min(...pinned.values()),
+    },
+  ];
+}
+
+function pinsScreenSize(utility: string): boolean {
+  const arbitrary = arbitraryUtility(utility);
+  const pixels = arbitrary && /^(\d+(?:\.\d+)?)px$/.exec(arbitrary.value.trim());
+  if (!arbitrary || !pixels) return false;
+  const size = Number(pixels[1]);
+  if (arbitrary.prefix === 'w' || arbitrary.prefix === 'min-w') return size >= SCREEN_WIDTH_PX;
+  if (arbitrary.prefix === 'h' || arbitrary.prefix === 'min-h') return size >= SCREEN_HEIGHT_PX;
+  return false;
 }
 
 /** `[..]` classes holding a raw colour or scale value rather than a token reference. */

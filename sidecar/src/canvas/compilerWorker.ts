@@ -219,7 +219,8 @@ function stopIfCancelled(signal: AbortSignal): void {
  * kit images are the preview host's to serve. Every design frame and kit
  * preview is a fixed viewport, so a reserved scrollbar gutter, whether the kit
  * or the design asks for it, would only show as an empty strip down its right
- * edge. Exported apps keep the rule.
+ * edge. Exported apps keep the rule. The root fills the viewport, so a design's
+ * h-full root follows its frame when the user resizes it.
  */
 function previewDocument(css: string, js: string, mode: DesignSystemRef['mode']): string {
   return `<!doctype html>
@@ -233,6 +234,7 @@ ${EARLY_FAILURE_SCRIPT}
 <style>
 ${escapeClosingTag(resolveKitAssetReferences(css), 'style')}
 html { scrollbar-gutter: auto; }
+html, body, #${ROOT_ELEMENT_ID} { height: 100%; }
 </style>
 </head>
 <body>
