@@ -285,6 +285,34 @@ test('a fill beside a drawing takes what is left and wraps below it when narrow'
   assert.match(mainTsx, /<p className="flex-1 min-w-\[240px\] /);
 });
 
+test('a fill beside a picture takes what is left and wraps below it when narrow', () => {
+  const mainTsx = figmaFrameSource(
+    LINK,
+    frame({
+      width: 1000,
+      layout: { ...ROW, gap: 0 },
+      children: [
+        {
+          kind: 'picture',
+          name: 'Hero',
+          x: 0,
+          y: 0,
+          width: 600,
+          height: 120,
+          absolute: false,
+          sizing: { width: 'fixed', height: 'fixed' },
+          constraints: { horizontal: 'start', vertical: 'start' },
+          opacity: 1,
+          assetId: ASSET,
+        },
+        label('Caption', { width: 400, sizing: { width: 'fill', height: 'hug' } }),
+      ],
+    }),
+  );
+  assert.match(mainTsx, /antialiased flex flex-wrap/);
+  assert.match(mainTsx, /<p className="flex-1 min-w-\[240px\] /);
+});
+
 test('a layer placed by position follows its constraints', () => {
   const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
   const shape = (

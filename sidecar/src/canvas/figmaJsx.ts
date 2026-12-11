@@ -133,7 +133,7 @@ function inRow(child: FigmaNode, parent: FigmaBox): string[] {
   const wraps = holdsText(child);
   const classes: string[] = [];
   if (width === 'fill' && holdsDrawing(parent))
-    // Beside a drawing that keeps its width, the fill takes what is left and
+    // Beside a picture or drawing that keeps its width, the fill takes what is left and
     // drops below it once that is too little to read.
     classes.push('flex-1', `min-w-[${px(Math.min(child.width, FILL_MIN_WIDTH))}]`);
   else if (width === 'fill') classes.push(`flex-[1_1_${px(child.width)}]`, 'min-w-0');
@@ -218,9 +218,11 @@ function holdsText(figma: FigmaNode): boolean {
   return figma.kind === 'text' || (figma.kind === 'box' && figma.children.some(holdsText));
 }
 
-/** A row holding a drawing wraps, since the drawing will not give way. */
+/** A row holding a picture or drawing wraps, since neither will give way. */
 function holdsDrawing(figma: FigmaBox): boolean {
-  return figma.children.some((child) => !child.absolute && drawing(child));
+  return figma.children.some(
+    (child) => !child.absolute && (child.kind === 'picture' || drawing(child)),
+  );
 }
 
 /**
