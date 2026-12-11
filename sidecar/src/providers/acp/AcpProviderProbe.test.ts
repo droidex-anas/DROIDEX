@@ -86,6 +86,23 @@ test('stock grok is not mistaken for Grok Build', async (t) => {
   assert.equal(resolveAcpPath(ACP_HARNESSES.grok), unified);
 
   if (process.platform !== 'win32') {
+    const launcherBin = join(cwd, 'launcher-bin');
+    const launcherLib = join(cwd, 'launcher-lib');
+    await Promise.all([mkdir(launcherBin), mkdir(launcherLib)]);
+    const hiddenUnified = join(launcherLib, 'agent-host-2.0.15-macos-aarch64');
+    const launcher = join(launcherBin, 'grok');
+    await writeFile(hiddenUnified, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    await writeFile(launcher, `#!/bin/sh\nexec "${hiddenUnified}" "$@"\n`, { mode: 0o755 });
+    process.env.GROK_PATH = launcher;
+    assert.equal(resolveAcpPath(ACP_HARNESSES.grok), launcher);
+
+    const hiddenStock = join(launcherLib, 'grok-1.0.106-macos-aarch64');
+    const stockLauncher = join(launcherBin, 'stock-grok');
+    await writeFile(hiddenStock, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    await writeFile(stockLauncher, `#!/bin/sh\nexec "${hiddenStock}" "$@"\n`, { mode: 0o755 });
+    process.env.GROK_PATH = stockLauncher;
+    assert.equal(resolveAcpPath(ACP_HARNESSES.grok), undefined);
+
     const bin = join(cwd, 'layout-bin');
     const downloads = join(cwd, 'layout-downloads');
     await Promise.all([mkdir(bin), mkdir(downloads)]);

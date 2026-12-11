@@ -127,6 +127,15 @@ function hasInstallMarker(agent: AcpHarness, path: string): boolean {
     // The executable bit already proved the path exists; a vanishing symlink is
     // handled when spawn fails and the next candidate is tried.
   }
+  const stat = statSync(resolved, { throwIfNoEntry: false });
+  const launchTarget = stat?.isFile() ? staticExecTarget(resolved, stat.size) : undefined;
+  if (launchTarget) {
+    try {
+      resolved = realpathSync(launchTarget);
+    } catch {
+      // isRunnableFile already rejected a missing launcher target.
+    }
+  }
   const target = basename(resolved).toLowerCase();
   if (target === marker || target.startsWith(`${marker}-`) || target.startsWith(`${marker}.`))
     return true;
@@ -140,22 +149,25 @@ function hasInstallMarker(agent: AcpHarness, path: string): boolean {
 // Some script installers use a tiny shell launcher that execs an absolute
 // binary. Its own executable bit survives an upgrade that removed that binary.
 function hasMissingExecTarget(path: string, size: number): boolean {
-  if (size > 8192) return false;
+  const target = staticExecTarget(path, size);
+  return target !== undefined && !existsSync(target);
+}
+
+function staticExecTarget(path: string, size: number): string | undefined {
+  if (size > 8192) return undefined;
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
   } catch {
-    return false;
+    return undefined;
   }
-  if (!text.startsWith('#!')) return false;
+  if (!text.startsWith('#!')) return undefined;
   const execLine = text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.startsWith('exec '))
     .at(-1);
-  if (!execLine) return false;
-  const target = execTarget(execLine);
-  return target !== undefined && !existsSync(target);
+  return execLine ? execTarget(execLine) : undefined;
 }
 
 function execTarget(line: string): string | undefined {
