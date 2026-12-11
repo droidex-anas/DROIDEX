@@ -82,10 +82,10 @@ export interface SessionManagerTestContext {
   readonly browsers: FakeBrowserSessionManager;
   readonly home: string;
   readonly mcpServerCloseCalls: number;
-  deliverScheduledMessage: SessionManager['deliverScheduledMessage'];
+  deliverScheduledMessage: SessionManager['lifecycle']['deliverScheduled'];
   workingSessionCount: SessionManager['workingSessionCount'];
   setChildHistoryWatch: SessionManager['setChildHistoryWatch'];
-  clearChildHistoryWatch: SessionManager['clearChildHistoryWatch'];
+  clearChildHistoryWatch: SessionManager['childHistoryWatch']['clearOwner'];
   handle(command: Protocol.ClientCommand): Promise<void>;
   create(
     command: Omit<Extract<Protocol.ClientCommand, { type: 'session.create' }>, 'type'>,
@@ -313,14 +313,16 @@ export function createSessionManagerTestContext(
         .length;
     },
     handle,
-    deliverScheduledMessage: manager.deliverScheduledMessage.bind(manager),
+    deliverScheduledMessage: manager.lifecycle.deliverScheduled.bind(manager.lifecycle),
     workingSessionCount: () => manager.workingSessionCount(),
     setChildHistoryWatch: manager.setChildHistoryWatch.bind(manager),
-    clearChildHistoryWatch: manager.clearChildHistoryWatch.bind(manager),
+    clearChildHistoryWatch: (owner: object) => {
+      manager.childHistoryWatch.clearOwner(owner);
+    },
     create: (command) => handle({ type: 'session.create', ...command }),
-    retireIdleSessionRuntimes: () => manager.retireIdleSessionRuntimes(),
-    warmSelectedSessionRuntime: () => manager.warmSelectedSessionRuntime(),
-    scanAgentProcesses: () => manager.scanAgentProcesses(),
+    retireIdleSessionRuntimes: () => manager.runtimeRetirement.sweep(),
+    warmSelectedSessionRuntime: () => manager.runtimeWarmUp.flush(),
+    scanAgentProcesses: () => manager.agentProcesses.scan(),
     shutdown: () => manager.shutdown(),
     waitForIdle: () => new Promise((resolve) => setImmediate(resolve)),
     dispose: async () => {

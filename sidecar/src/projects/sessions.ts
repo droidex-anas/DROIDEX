@@ -88,47 +88,26 @@ interface Launch {
   error?: string;
 }
 
-type Host = Pick<
-  SessionManager,
-  | 'handle'
-  | 'createAutomaticSession'
-  | 'automaticRuntimeLoad'
-  | 'makeAutomaticRuntimeRoom'
-  | 'sessionSummary'
-  | 'transcriptTail'
-  | 'isSessionLive'
-  | 'isQuestionPending'
-  | 'isApprovalPending'
-  | 'isAwaitingAnswer'
-  | 'pendingApproval'
-  | 'approveFor'
-  | 'deliverScheduledMessage'
-  | 'providerCatalog'
-  | 'answerQuestion'
-  | 'steerRunningTurn'
-  | 'resourceCounts'
->;
-
 /** Correlates session creation and commits membership before the first provider turn. */
 export class ProjectSessions implements ProjectPort {
   private readonly launching = new Map<string, Launch>();
 
-  constructor(private readonly host: Host) {}
+  constructor(private readonly host: SessionManager) {}
 
   get(appSessionId: string): SessionSummary | undefined {
-    return this.host.sessionSummary(appSessionId);
+    return this.host.registry.resolveSummary(appSessionId);
   }
 
   transcriptTail(appSessionId: string, limit: number) {
-    return this.host.transcriptTail(appSessionId, limit, true);
+    return this.host.timeline.tail(appSessionId, limit, true);
   }
 
   runtimeLoad(): { live: number; limit: number } {
-    return this.host.automaticRuntimeLoad();
+    return this.host.lifecycle.runtimeLoad();
   }
 
   makeRoom(appSessionId: string): Promise<boolean> {
-    return this.host.makeAutomaticRuntimeRoom(appSessionId);
+    return this.host.lifecycle.makeAutomaticRuntimeRoom(appSessionId);
   }
 
   catalog(): Promise<ProviderStatus[]> {
@@ -159,13 +138,14 @@ export class ProjectSessions implements ProjectPort {
         interactionMode: 'auto' as const,
       };
       if (role === 'lead') await this.host.handle(command);
-      else if (!(await this.host.createAutomaticSession(command, appSessionId))) return null;
+      else if (!(await this.host.lifecycle.createAutomatic(command, appSessionId))) return null;
       if (launch.error) throw new Error(launch.error);
       // Admission can close after the bind (a shutdown, a cancelled resume),
       // and that path reports no error at all. Its cleanup can leave a
       // historical row behind, so the question is whether the conversation is
       // open, not whether the manager has heard of it.
-      if (launch.session && !this.host.isSessionLive(launch.session.appSessionId)) return undefined;
+      if (launch.session && !this.host.registry.getLive(launch.session.appSessionId))
+        return undefined;
       return launch.session;
     } finally {
       if (this.launching.get(clientRef) === launch) this.launching.delete(clientRef);
@@ -206,31 +186,31 @@ export class ProjectSessions implements ProjectPort {
     isCurrent: () => boolean,
     wakingProjectLead = false,
   ) {
-    return this.host.deliverScheduledMessage(appSessionId, prompt, isCurrent, wakingProjectLead);
+    return this.host.lifecycle.deliverScheduled(appSessionId, prompt, isCurrent, wakingProjectLead);
   }
 
   isAsking(appSessionId: string, requestId: string): boolean {
-    return this.host.isQuestionPending(appSessionId, requestId);
+    return this.host.interactions.isQuestionPending(appSessionId, requestId);
   }
 
   isLive(appSessionId: string): boolean {
-    return this.host.isSessionLive(appSessionId);
+    return this.host.registry.getLive(appSessionId) !== undefined;
   }
 
   awaitingApproval(appSessionId: string): boolean {
-    return this.host.isApprovalPending(appSessionId);
+    return this.host.interactions.hasPendingApproval(appSessionId);
   }
 
   awaitingAnswer(appSessionId: string): boolean {
-    return this.host.isAwaitingAnswer(appSessionId);
+    return this.host.interactions.isAwaitingAnswer(appSessionId);
   }
 
   pendingApproval(appSessionId: string, requestId?: string) {
-    return this.host.pendingApproval(appSessionId, requestId);
+    return this.host.interactions.pendingApproval(appSessionId, requestId);
   }
 
   approveFor(source: string, target: string, requestId: string, decision: 'allow' | 'deny') {
-    return this.host.approveFor(source, target, requestId, decision);
+    return this.host.interactions.approveFor(source, target, requestId, decision);
   }
 
   configure(appSessionId: string, settings: ThreadSettings): Promise<void> {
@@ -244,7 +224,7 @@ export class ProjectSessions implements ProjectPort {
     now: boolean,
     delivery?: SteeredReportDelivery,
   ) {
-    return this.host.steerRunningTurn(appSessionId, prompt, isCurrent, now, delivery);
+    return this.host.lifecycle.steerRunningTurn(appSessionId, prompt, isCurrent, now, delivery);
   }
 
   rename(appSessionId: string, title: string): Promise<void> {

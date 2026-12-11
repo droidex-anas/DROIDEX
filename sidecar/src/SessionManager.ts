@@ -6,8 +6,7 @@ import {
 } from './worktreeRemovalIntents.js';
 import { removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
 import { relocateClaudeTranscripts } from './providers/claude/claudeTranscriptReanchor.js';
-import type { SteeredReportDelivery } from './SessionLifecycle.js';
-import type { AutomationDeliveryReceipt } from './automations/types.js';
+
 import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
 import { ProjectExports, type ProjectExportAdmission } from './canvas/projectExports.js';
@@ -466,28 +465,28 @@ export class SessionManager {
   // Context windows observed from provider stats for catalog-missing models.
   private readonly learnedModelContextWindows = new Map<string, number>();
   private readonly runtime: FactoryRuntime;
-  private readonly history: SessionHistory;
-  private readonly registry: SessionRegistry<LiveSession>;
-  private readonly timeline: SessionTimeline;
-  private readonly interactions: SessionInteractions;
+  readonly history: SessionHistory;
+  readonly registry: SessionRegistry<LiveSession>;
+  readonly timeline: SessionTimeline;
+  readonly interactions: SessionInteractions;
   private readonly eventFlow: SessionEventFlow;
   private readonly context: SessionContext;
   private readonly compaction: SessionCompaction;
   private readonly childSessions: ChildSessions;
-  private readonly childHistoryWatch: ChildHistoryWatch;
+  readonly childHistoryWatch: ChildHistoryWatch;
   private readonly missionControlPolicy: MissionControlPolicy;
-  private readonly lifecycle: SessionLifecycle;
+  readonly lifecycle: SessionLifecycle;
   private readonly removalIntentsBaseDir = droidexUserDataDir();
   private readonly worktreeCleanup = new TemporaryWorktreeCleanup({
     reserve: (cwd, cancel) => this.lifecycle.reserveWorktreeRemoval(cwd, cancel),
     remove: (root, cwd, commit, requireActive) =>
       this.removeWorktree(root, cwd, commit, requireActive),
   });
-  private readonly runtimeRetirement: SessionRuntimeRetirement;
-  private readonly runtimeWarmUp: SessionRuntimeWarmUp;
+  readonly runtimeRetirement: SessionRuntimeRetirement;
+  readonly runtimeWarmUp: SessionRuntimeWarmUp;
   private readonly adoption: SessionAdoption;
-  private readonly agentProcesses: AgentProcessMonitor;
-  private readonly sessionFiles: SessionFileServing;
+  readonly agentProcesses: AgentProcessMonitor;
+  readonly sessionFiles: SessionFileServing;
   private readonly sessionBrowser: SessionBrowser;
   private readonly secretTools: SecretToolsHost;
   private readonly sidebarRequests = new SidebarRequests((event) => {
@@ -604,18 +603,6 @@ export class SessionManager {
       void this.refreshModelsAfterFactoryChange();
     },
   );
-
-  acquireTerminalAdmission(cwd: string): (() => void) | undefined {
-    return this.lifecycle.acquireTerminalAdmission(cwd);
-  }
-
-  blockOrphanedRemovalTarget(cwd: string): void {
-    this.lifecycle.blockOrphanedRemovalTarget(cwd);
-  }
-
-  clearOrphanedRemovalTarget(cwd: string): void {
-    this.lifecycle.clearOrphanedRemovalTarget(cwd);
-  }
 
   // Retries an interrupted removal through the fully revalidating path. A
   // missing target only needs its fence cleared; the scan is the backstop
@@ -1246,10 +1233,6 @@ export class SessionManager {
     };
   }
 
-  startSessionFileServing(): void {
-    this.sessionFiles.start();
-  }
-
   setChildHistoryWatch(
     owner: object,
     command: Extract<ClientCommand, { type: 'child.watchHistory' }>,
@@ -1258,13 +1241,9 @@ export class SessionManager {
     this.childHistoryWatch.set(owner, command);
   }
 
-  clearChildHistoryWatch(owner: object): void {
-    this.childHistoryWatch.clearOwner(owner);
-  }
-
   /**
    * Resolves once session history knows every stored conversation. Call it
-   * after startSessionFileServing, since it starts that work itself otherwise.
+   * after sessionFiles.start(), since it starts that work itself otherwise.
    */
   async whenSessionHistoryReady(): Promise<void> {
     await this.sessionFiles.whenBootReconciled();
@@ -1349,27 +1328,6 @@ export class SessionManager {
       persistence,
       interrupted: [...this.adoption.records()],
     });
-  }
-
-  appSessionIds(): string[] {
-    return this.history.appSessionIds();
-  }
-
-  // Runs on its own idle timer; exposed so callers can force the sweep.
-  retireIdleSessionRuntimes(): Promise<void> {
-    return this.runtimeRetirement.sweep();
-  }
-
-  // Start the selected chat's runtime now instead of waiting out the delay that
-  // keeps a scroll through the sidebar from opening one per row.
-  warmSelectedSessionRuntime(): Promise<void> {
-    return this.runtimeWarmUp.flush();
-  }
-
-  // Runs on its own tick while a session is tracked; exposed so callers can
-  // force the scan.
-  scanAgentProcesses(): Promise<void> {
-    return this.agentProcesses.scan();
   }
 
   resourceCounts(): HotPathResourceCounts {
@@ -1867,40 +1825,6 @@ export class SessionManager {
     });
   }
 
-  automaticRuntimeLoad(): { live: number; limit: number } {
-    return this.lifecycle.runtimeLoad();
-  }
-
-  makeAutomaticRuntimeRoom(appSessionId: string): Promise<boolean> {
-    return this.lifecycle.makeAutomaticRuntimeRoom(appSessionId);
-  }
-
-  createAutomaticSession(
-    command: Extract<ClientCommand, { type: 'session.create' }>,
-    appSessionId?: string,
-  ): Promise<boolean> {
-    return this.lifecycle.createAutomatic(command, appSessionId);
-  }
-
-  deliverScheduledMessage(
-    appSessionId: string,
-    prompt: string,
-    isCurrent: () => boolean,
-    wakingProjectLead = false,
-  ): Promise<AutomationDeliveryReceipt> {
-    return this.lifecycle.deliverScheduled(appSessionId, prompt, isCurrent, wakingProjectLead);
-  }
-
-  steerRunningTurn(
-    appSessionId: string,
-    prompt: string,
-    isCurrent: () => boolean,
-    now = false,
-    delivery?: SteeredReportDelivery,
-  ): Promise<boolean> {
-    return this.lifecycle.steerRunningTurn(appSessionId, prompt, isCurrent, now, delivery);
-  }
-
   async automationSessionContext(appSessionId: string): Promise<{
     cwd: string | null;
     modelId: string | null;
@@ -1923,10 +1847,6 @@ export class SessionManager {
     };
   }
 
-  sessionSummary(appSessionId: string): SessionSummary | undefined {
-    return this.registry.resolveSummary(appSessionId);
-  }
-
   /** The chat's project folder, or null for a chat started outside a project. */
   projectFolder(appSessionId: string): string | null {
     const summary = this.registry.resolveSummary(appSessionId);
@@ -1942,38 +1862,6 @@ export class SessionManager {
     if (!liveSession || liveSession.turn.closeMode === 'discard-pending') return null;
     const folder = this.projectFolder(appSessionId);
     return folder === null ? null : this.projectExports.admit(appSessionId, folder);
-  }
-
-  transcriptTail(appSessionId: string, limit: number, fullText = false) {
-    return this.timeline.tail(appSessionId, limit, fullText);
-  }
-
-  /** Whether a question a conversation was asked is still waiting for an answer. */
-  isQuestionPending(appSessionId: string, requestId: string): boolean {
-    return this.interactions.isQuestionPending(appSessionId, requestId);
-  }
-
-  /** Whether this conversation is stopped on a permission request only the user can answer. */
-  isApprovalPending(appSessionId: string): boolean {
-    return this.interactions.hasPendingApproval(appSessionId);
-  }
-
-  /** Whether this conversation's turn is stopped until an approval or a question is answered. */
-  isAwaitingAnswer(appSessionId: string): boolean {
-    return this.interactions.isAwaitingAnswer(appSessionId);
-  }
-
-  pendingApproval(appSessionId: string, requestId?: string) {
-    return this.interactions.pendingApproval(appSessionId, requestId);
-  }
-
-  approveFor(source: string, target: string, requestId: string, decision: 'allow' | 'deny') {
-    return this.interactions.approveFor(source, target, requestId, decision);
-  }
-
-  /** Whether this conversation is open right now, rather than merely known. */
-  isSessionLive(appSessionId: string): boolean {
-    return this.registry.getLive(appSessionId) !== undefined;
   }
 
   /**
