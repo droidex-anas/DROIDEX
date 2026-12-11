@@ -24,13 +24,12 @@ interface ReasoningChipProps {
 
 /**
  * The composer's reasoning control beside the model chip: it names the level the
- * chat runs at and opens the effort slider for its model. A catalog that proves
- * there is no effort choice omits the dead control; an unanswered catalog keeps
- * the dimmed placeholder so it does not flicker in and out while loading.
+ * chat runs at and opens the effort slider for its model. A published model
+ * with no effort choice omits the dead control; before the catalog answers, the
+ * dimmed placeholder keeps the composer row from flickering in and out.
  */
 export function ReasoningChip(props: ReasoningChipProps) {
-  if (props.model?.supportedReasoningEfforts !== undefined && !offersEffortChoice(props.model))
-    return null;
+  if (props.model && !offersEffortChoice(props.model)) return null;
   return <ReasoningChipControl {...props} />;
 }
 

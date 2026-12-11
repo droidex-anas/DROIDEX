@@ -174,7 +174,8 @@ export function configModelCatalog(
       supportsFastMode: false,
       isDefault: option.value === model.currentValue,
     };
-    if (effort) row.supportedReasoningEfforts = effort.supportedReasoningEfforts;
+    if (effort && effort.supportedReasoningEfforts.length > 0)
+      row.supportedReasoningEfforts = effort.supportedReasoningEfforts;
     if (effort?.defaultReasoningEffort) row.defaultReasoningEffort = effort.defaultReasoningEffort;
     return row;
   });
@@ -212,7 +213,8 @@ export function extensionModelCatalog(
       supportsFastMode: false,
       isDefault: row.value === currentModelId,
     };
-    model.supportedReasoningEfforts = effort.supportedReasoningEfforts;
+    if (effort.supportedReasoningEfforts.length > 0)
+      model.supportedReasoningEfforts = effort.supportedReasoningEfforts;
     if (effort.defaultReasoningEffort) model.defaultReasoningEffort = effort.defaultReasoningEffort;
     return model;
   });
