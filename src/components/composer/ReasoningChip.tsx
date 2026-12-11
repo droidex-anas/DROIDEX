@@ -30,7 +30,7 @@ interface ReasoningChipProps {
  */
 export function ReasoningChip(props: ReasoningChipProps) {
   if (props.model && !offersEffortChoice(props.model)) return null;
-  return <ReasoningChipControl {...props} />;
+  return <ReasoningChipControl key={props.model?.id ?? 'loading'} {...props} />;
 }
 
 function ReasoningChipControl({
