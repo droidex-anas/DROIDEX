@@ -12,7 +12,7 @@ export function canvasMcpImageTools(context: CanvasToolContext): DroidTool[] {
   return [
     tool(
       'canvas_export',
-      'Render a frame’s current revision to an image file in the chat’s project folder, for a deliverable such as a poster, logo, icon or social image: a PNG at 1, 2 or 3 times its CSS size, or an SVG when the frame’s root is a single <svg>. It needs a ready build and the canvas open in a DROIDEX window, and never replaces a file unless overwrite is true. Returns the file’s path, size and bytes, and shows the PNG.',
+      'Render a frame’s current revision to an image file in the chat’s project folder, for a deliverable such as a poster, logo, icon or social image: a PNG at 1, 2 or 3 times its CSS size, or an SVG when the frame’s root is a single <svg>. It needs a ready build and the canvas open in a DROIDEX window, and never replaces a file unless overwrite is true. Returns the file’s path, size and bytes, and shows a PNG export.',
       exportSchema.shape,
       (raw) =>
         context.run(raw, 'mutation', async (scope) => {

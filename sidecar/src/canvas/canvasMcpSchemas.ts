@@ -59,7 +59,7 @@ export const sourceShape = {
     .describe('An earlier revision of this frame to read; the current one when left out.'),
   elementId: canvasIdentifierSchema
     .optional()
-    .describe('One picked element: answers only the lines that write it.'),
+    .describe('One picked element of the current build: answers only the lines that write it.'),
   paths: z
     .array(z.string().min(1).max(256))
     .min(1)

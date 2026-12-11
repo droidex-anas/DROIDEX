@@ -65,9 +65,13 @@ export function canvasMcpBoardTools(context: CanvasToolContext): DroidTool[] {
           if (input.elementId) {
             const element = agentElement(frame.build, files, revisionId, input.elementId);
             if (!element)
-              throw canvasError('invalid_input', 'That element is not in this revision’s build.', {
-                next: 'Read the file that writes it with canvas_source and paths instead.',
-              });
+              throw canvasError(
+                'invalid_input',
+                'Elements are read only from the frame’s current ready build.',
+                {
+                  next: 'Read the file that writes it with canvas_source and paths instead.',
+                },
+              );
             return { designId, revisionId, element };
           }
           const paths = Object.keys(files).sort();

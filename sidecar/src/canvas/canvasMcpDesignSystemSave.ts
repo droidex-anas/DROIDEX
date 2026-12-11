@@ -67,7 +67,7 @@ export const kitSaveShape = {
   files: sourceFilesSchema
     .optional()
     .describe(
-      'Changed kit files, each with its whole contents. catalog.json lists each primitive’s insertable JSX as [{ name, module, uses, icons, jsx, note }]: jsx is one standalone element or fragment naming only its uses (index.tsx exports), its icons (lucide-react) and what it binds itself; give a primitive you add its entry.',
+      'Changed kit files, each with its whole contents. catalog.json lists each primitive’s insertable JSX as [{ name, module, uses, icons, jsx, note, props }]: jsx is one standalone element or fragment naming only its uses (index.tsx exports), its icons (lucide-react) and what it binds itself; props lists the options the user can pick as [{ name, options, default }], so keep an entry’s props as you read them; give a primitive you add its entry.',
     ),
   examples: sourceFilesSchema
     .optional()

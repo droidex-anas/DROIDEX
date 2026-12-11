@@ -625,7 +625,8 @@ if shutdown revokes the turn while the final flush finishes.
 A validation refusal has no publication receipt, so its diagnostics revalidate
 the captured lease before delivery. Authored kit saves cannot claim source-owned
 provenance.
-`canvas_read` lists each frame's build report, `canvas_source` reads a revision's files
+`canvas_read` lists a page of frames with each one's build report (`offset` and `limit`
+page larger boards), `canvas_source` reads a revision's files
 or the lines that write one picked element, and `canvas_view` captures one to four
 frames beside their build reports. `canvas_edit` makes one text or style change to an
 element the user picked for the turn, through the pane's element-edit owner
