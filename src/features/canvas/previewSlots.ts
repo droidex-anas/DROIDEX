@@ -12,7 +12,7 @@
 /** Spec §11: at most four live previews on a board, measured at 50 frames. */
 export const MAX_LIVE_PREVIEWS = 4;
 /** Frames an agent is waiting to capture, mounted past the four while it waits. */
-export const MAX_DEMANDED_PREVIEWS = 2;
+const MAX_DEMANDED_PREVIEWS = 2;
 
 export interface PreviewSlots {
   /** The frames whose previews are mounted, in the order they claimed a slot. */
