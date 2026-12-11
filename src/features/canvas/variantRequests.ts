@@ -4,13 +4,13 @@
 
 import { elementName } from './elementPins';
 import type { PickedElement } from './pickedElement';
-import type {
-  CanvasFrame,
-  CreateFramesInput,
-  DesignSystemRef,
-  RevisionRef,
+import {
+  MAX_FRAME_NAME_LENGTH,
+  type CanvasFrame,
+  type CreateFramesInput,
+  type DesignSystemRef,
+  type RevisionRef,
 } from '@droidex/protocol';
-import { MAX_FRAME_NAME_LENGTH } from './wireValidation';
 
 /** What changes; `explore` may leave the kit and the project's look behind. */
 export type VariantKind = 'any' | 'layout' | 'style' | 'colour' | 'explore';

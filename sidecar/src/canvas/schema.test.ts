@@ -9,7 +9,7 @@ import type * as Annotations from './canvasAnnotationSchema.js';
 import type * as Catalog from './kitCatalog.js';
 import type * as Provenance from './designSystemProvenance.js';
 import type * as DesignSystems from './designSystems.js';
-import { isCanvasEvent } from '../../../src/features/canvas/wireValidation.js';
+import { isCanvasEvent } from '@droidex/protocol/wire';
 import {
   annotateCanvasInputSchema,
   type AnnotateCanvasInput,

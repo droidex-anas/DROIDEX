@@ -2,13 +2,14 @@
 // against another, and what was removed put back in place to show struck
 // through. A draft is compared with its base; slice 2b compares a proposal.
 
-import type {
-  DocumentSection,
-  DocumentToken,
-  DesignSystemCover,
-  DesignSystemVersionContent,
+import {
+  isTokenName,
+  isTokenValue,
+  type DocumentSection,
+  type DocumentToken,
+  type DesignSystemCover,
+  type DesignSystemVersionContent,
 } from '@droidex/protocol';
-import { isTokenName, isTokenValue } from '../designSystemDocumentValidation';
 import type { PreviewMode } from '../PreviewModeToggle';
 
 import { modeValue } from './specimenStyle';

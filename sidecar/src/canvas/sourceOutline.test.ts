@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isBuild } from '../../../src/features/canvas/buildValidation.js';
+import { isBuild } from '@droidex/protocol/wire';
 import type { SourceFiles } from '@droidex/protocol';
 import { sourceOutlineSchema } from './schema.js';
 import { instrumentSource } from './sourceElements.js';

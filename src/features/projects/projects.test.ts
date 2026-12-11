@@ -12,7 +12,7 @@ import {
 } from '../../../sidecar/src/testing/projectServiceHarness';
 import { initialState, reducer, StaticStoreProvider, type AppState } from '../../hooks/useStore';
 import { adaptEvent } from '../../hooks/storeEvents';
-import { isServerEvent } from '../../lib/bridgeWireValidation';
+import { isServerEvent } from '@droidex/protocol/wire';
 import { loadKnownThreadIds, saveKnownThreadIds } from '../../lib/projectThreads';
 import { withLocalStorageMap } from '../../test/localStorage';
 import type { SessionSummary, TranscriptEvent, ProjectView } from '@droidex/protocol';

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from '../../lib/toast';
 import { canvasMessage } from './client';
-import type { CanvasFrame } from '@droidex/protocol';
-import { MAX_FRAME_NAME_LENGTH } from './wireValidation';
+import { MAX_FRAME_NAME_LENGTH, type CanvasFrame } from '@droidex/protocol';
 
 /**
  * A frame's name while it is renamed, on its board label or its layers row.

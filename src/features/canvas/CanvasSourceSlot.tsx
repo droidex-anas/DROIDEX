@@ -6,8 +6,7 @@
 import { lazy, Suspense, useMemo } from 'react';
 import { canvasClient as canvas } from './canvasClient';
 import type { HistoryClient } from './frameHistory';
-import type { CanvasFrame } from '@droidex/protocol';
-import { MAX_REVISION_PAGE_SIZE } from './wireValidation';
+import { MAX_REVISION_PAGE_SIZE, type CanvasFrame } from '@droidex/protocol';
 
 const LazySourcePanel = lazy(async () => ({
   default: (await import('./CanvasSourcePanel')).CanvasSourcePanel,

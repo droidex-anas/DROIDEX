@@ -2,14 +2,15 @@ import { getBridgeInfo, onSidecarStatus, openBridgeSocket } from './desktop';
 import type { BridgeSocket, SidecarSupervisorSnapshot } from './desktopContract';
 import { noteBridgeEventReceived } from './rendererPerf';
 import { setTransportHealth } from './runtimeHealth';
-import type * as bridgeWireValidation from './bridgeWireValidation';
 import {
   BRIDGE_PROTOCOL_VERSION,
+  isRecord,
   type BridgeResetMessage,
   type BridgeSnapshotMessage,
   type ClientCommand,
   type ServerEvent,
   type ServerEventBatch,
+  type ServerWireMessage,
 } from '@droidex/protocol';
 
 type Listener = (event: ServerEvent) => void;
@@ -25,7 +26,10 @@ type ReconnectScheduler = (callback: () => void, delayMs: number) => void;
 type SidecarStatusSubscriber = (handler: (status: SidecarSupervisorSnapshot) => void) => () => void;
 
 const UNSUPPORTED_PROTOCOL_CLOSE_CODE = 1002;
-type WireValidation = typeof bridgeWireValidation;
+interface WireValidation {
+  serverWireMessage(value: unknown): ServerWireMessage | null;
+  isServerEvent(value: unknown): value is ServerEvent;
+}
 
 /**
  * How many commands this bridge holds while it is disconnected. The sidecar
@@ -74,7 +78,8 @@ export class Bridge {
     private readonly schedule: ReconnectScheduler = (callback, delayMs) => {
       setTimeout(callback, delayMs);
     },
-    private readonly loadWireValidation = () => import('./bridgeWireValidation'),
+    private readonly loadWireValidation: () => Promise<WireValidation> = () =>
+      import('@droidex/protocol/wire'),
     private readonly subscribeSidecarStatus: SidecarStatusSubscriber = onSidecarStatus,
   ) {}
 
@@ -459,10 +464,6 @@ function eventsFromSnapshot(message: BridgeSnapshotMessage): ServerEvent[] {
     });
   }
   return events;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 export const bridge = new Bridge();

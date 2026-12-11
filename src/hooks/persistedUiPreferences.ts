@@ -1,4 +1,4 @@
-import { isRecord, oneOf } from '@droidex/protocol';
+import { isRecord } from '@droidex/protocol';
 import { sanitizePersistedPrWorkspace } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { sanitizePersistedPrBacklog } from '../features/pull-requests/lib/prBacklog';
 import type {
@@ -91,8 +91,9 @@ const MAIN_VIEWS: readonly MainView[] = [
   'projects',
   'library',
 ];
-const isDiffScope = oneOf(DIFF_SCOPES);
-const isMainView = oneOf(MAIN_VIEWS);
+const isDiffScope = (value: unknown): value is DiffScope =>
+  DIFF_SCOPES.some((item) => item === value);
+const isMainView = (value: unknown): value is MainView => MAIN_VIEWS.some((item) => item === value);
 
 const defaultAgentConfig: AgentConfig = {
   worker: { modelId: undefined, reasoning: 'medium' },

@@ -2,7 +2,8 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "paths": {
     "@droidex/icons": ["packages/icons/src/index.ts"],
-    "@droidex/protocol": ["packages/protocol/src/index.ts"]
+    "@droidex/protocol": ["packages/protocol/src/index.ts"],
+    "@droidex/protocol/wire": ["packages/protocol/src/wire.ts"]
   },
   "entry": [
     "src/main.tsx",
