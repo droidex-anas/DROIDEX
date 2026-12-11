@@ -1,0 +1,142 @@
+import { z } from 'zod';
+import type { FigmaBox, FigmaNode } from '@droidex/protocol';
+
+// Main reads Figma's API; this is the boundary where its reduced frame becomes
+// trusted. Colours and font names are checked to the characters a Tailwind
+// arbitrary value can carry, so figmaJsx writes them into classes unescaped.
+
+export const FIGMA_LIMITS = { maxNodes: 2000, maxDepth: 48, maxTextLength: 20_000 } as const;
+
+const colorSchema = z.string().regex(/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/);
+const assetIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
+const lengthSchema = z.number().finite().min(-100_000).max(100_000);
+const sizeSchema = z.number().finite().min(0).max(100_000);
+const sizingSchema = z.enum(['fixed', 'hug', 'fill']);
+
+const fillSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('solid'), color: colorSchema }).strict(),
+  z
+    .object({
+      kind: z.literal('linear'),
+      angle: z.number().finite(),
+      stops: z
+        .array(z.object({ color: colorSchema, position: z.number().min(0).max(1) }).strict())
+        .min(2)
+        .max(16),
+    })
+    .strict(),
+  z
+    .object({ kind: z.literal('image'), assetId: assetIdSchema, fit: z.enum(['cover', 'contain']) })
+    .strict(),
+]);
+
+const base = {
+  name: z.string().max(200),
+  x: lengthSchema,
+  y: lengthSchema,
+  width: sizeSchema,
+  height: sizeSchema,
+  absolute: z.boolean(),
+  sizing: z.object({ width: sizingSchema, height: sizingSchema }).strict().nullable(),
+  opacity: z.number().min(0).max(1),
+};
+
+const textSchema = z
+  .object({
+    ...base,
+    kind: z.literal('text'),
+    characters: z.string().max(FIGMA_LIMITS.maxTextLength),
+    color: colorSchema.nullable(),
+    fontFamily: z.string().regex(/^[A-Za-z0-9 -]{1,80}$/),
+    fontWeight: z.number().int().min(1).max(1000),
+    fontSize: z.number().finite().positive().max(1000),
+    italic: z.boolean(),
+    lineHeight: z.number().finite().positive().max(2000).nullable(),
+    letterSpacing: z.number().finite().min(-100).max(100),
+    align: z.enum(['left', 'center', 'right', 'justify']),
+    textCase: z.enum(['none', 'upper', 'lower', 'title']),
+    decoration: z.enum(['none', 'underline', 'strikethrough']),
+  })
+  .strict();
+
+const pictureSchema = z
+  .object({ ...base, kind: z.literal('picture'), assetId: assetIdSchema })
+  .strict();
+
+const boxSchema: z.ZodType<FigmaBox> = z.lazy(() =>
+  z
+    .object({
+      ...base,
+      kind: z.literal('box'),
+      layout: z
+        .object({
+          direction: z.enum(['row', 'column']),
+          gap: lengthSchema,
+          padding: z.tuple([sizeSchema, sizeSchema, sizeSchema, sizeSchema]),
+          justify: z.enum(['start', 'center', 'end', 'between']),
+          align: z.enum(['start', 'center', 'end', 'baseline']),
+          wrap: z.boolean(),
+        })
+        .strict()
+        .nullable(),
+      fills: z.array(fillSchema).max(8),
+      stroke: z
+        .object({
+          color: colorSchema,
+          weight: z.number().finite().positive().max(1000),
+          align: z.enum(['inside', 'center', 'outside']),
+        })
+        .strict()
+        .nullable(),
+      radius: z.union([
+        z.literal('full'),
+        z.tuple([sizeSchema, sizeSchema, sizeSchema, sizeSchema]),
+      ]),
+      shadows: z
+        .array(
+          z
+            .object({
+              inset: z.boolean(),
+              x: lengthSchema,
+              y: lengthSchema,
+              blur: sizeSchema,
+              spread: lengthSchema,
+              color: colorSchema,
+            })
+            .strict(),
+        )
+        .max(8),
+      clips: z.boolean(),
+      children: z.array(nodeSchema),
+    })
+    .strict(),
+);
+
+const nodeSchema: z.ZodType<FigmaNode> = z.lazy(() =>
+  z.union([boxSchema, textSchema, pictureSchema]),
+);
+
+/** The frame a figma seed carries, bounded in nodes and depth. */
+export const figmaRootSchema = boxSchema.superRefine((root, context) => {
+  let nodes = 0;
+  let deepest = 0;
+  const walk = (node: FigmaNode, depth: number) => {
+    nodes += 1;
+    deepest = Math.max(deepest, depth);
+    if (node.kind === 'box') for (const child of node.children) walk(child, depth + 1);
+  };
+  walk(root, 1);
+  if (nodes > FIGMA_LIMITS.maxNodes || deepest > FIGMA_LIMITS.maxDepth)
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `A Figma import draws at most ${String(FIGMA_LIMITS.maxNodes)} layers, ${String(FIGMA_LIMITS.maxDepth)} deep. Import a smaller frame.`,
+    });
+});
+
+export const figmaSeedSchema = z
+  .object({
+    kind: z.literal('figma'),
+    link: z.string().url().max(2048),
+    root: figmaRootSchema,
+  })
+  .strict();
