@@ -94,4 +94,13 @@ test('a login that would store the token is refused', async () => {
     { PATH },
   );
   assert.equal(plan.resolvedPath, path.join(bin, 'gh'));
+  for (const argv of [
+    ['gh', 'extension', 'exec', 'x'],
+    ['gh', 'copilot', 'suggest'],
+  ]) {
+    await assert.rejects(
+      planSecretRun({ argv, secrets: ['GH_TOKEN'] }, project, { PATH }),
+      /own commands/,
+    );
+  }
 });

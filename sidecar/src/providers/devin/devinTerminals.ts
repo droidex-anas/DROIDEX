@@ -101,6 +101,8 @@ export class DevinTerminals {
     });
     void process.exited.then((status) => {
       terminal.exitStatus = status;
+      // The work root moves from the command to the watcher.
+      this.publishProcesses();
     });
     try {
       this.publishProcesses();

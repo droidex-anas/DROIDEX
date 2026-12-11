@@ -358,10 +358,13 @@ export async function runSecretCommand(
 
     let ended: 'timeout' | 'aborted' | undefined;
     // A child that left the group (setsid, a daemon) can hold the pipes open
-    // after the program exits; a stopped run does not wait for it.
+    // after the program exits; a stopped run gives what is already written a
+    // moment to arrive, then stops waiting for it.
     const dropOutput = () => {
-      child.stdout.destroy();
-      child.stderr.destroy();
+      setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, 250).unref();
     };
     const stop = (why: 'timeout' | 'aborted') => {
       ended ??= why;
