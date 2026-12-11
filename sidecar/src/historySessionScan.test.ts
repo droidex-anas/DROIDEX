@@ -790,6 +790,10 @@ test('a Codex transcript keeps the Canvas tools its thread started with', async 
   );
   const claude = providerSummary('claude-canvas-per-open');
   assert.equal(await scanned(claude.appSessionId, claude), undefined);
+  const pi = providerSummary('pi-canvas-none', { provider: 'pi', canvasTools: 'none' });
+  assert.equal(await scanned(pi.appSessionId, pi), 'none');
+  const opencode = providerSummary('opencode-canvas-before-record', { provider: 'opencode' });
+  assert.equal(await scanned(opencode.appSessionId, opencode), undefined);
 });
 
 function providerSummary(
