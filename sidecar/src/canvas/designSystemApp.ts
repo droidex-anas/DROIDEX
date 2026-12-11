@@ -127,6 +127,7 @@ function agentRules(kit: DesignSystem): string {
       : []),
     "Take every colour, type style, space, radius and shadow from the design system's tokens, whose light and dark values are in `canvas-export/modes.json`, or from the Tailwind classes they map to in `canvas-export/tailwind-config.json`. Never write raw values such as hex colours or pixel sizes, and never Tailwind's default palette classes such as `bg-blue-500`.",
     'Put new shared components in `src/components/`, composed from the primitives. `src/main.tsx` default-exports the root component.',
+    'Before you finish UI work in a DROIDEX chat, run its `design_system_check` tool and fix what it finds.',
     'Leave `design-system/` and `canvas-export/` as they are: they are a pinned copy of the design system version `design-system.json` names. When the design system itself should change, ask the user, who changes it in DROIDEX and copies the new version in.',
     'Build with `npm install`, then `npm run build`, which writes `dist/`. `npm run preview` builds and serves it at http://127.0.0.1:4173.',
   ];

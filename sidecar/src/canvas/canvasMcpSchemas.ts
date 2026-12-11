@@ -264,3 +264,17 @@ export const designSystemApplySchema = z
     ref: designSystemRefSchema.describe('The design system version and mode to apply.'),
   })
   .strict();
+
+export const designSystemCheckSchema = z
+  .object({
+    ...scopeShape,
+    paths: z
+      .array(projectPathSchema)
+      .min(1)
+      .max(16)
+      .default(['src'])
+      .describe(
+        'The files and folders to check, relative to the project folder; src when left out.',
+      ),
+  })
+  .strict();

@@ -84,15 +84,22 @@ function editResponse(
   return undefined;
 }
 
-/** The answer to a read of source rather than a build: its modules, a catalog's failures, or an entry's picks. */
+/** The answer to a read of source rather than a build: its modules, a catalog's failures, an entry's picks, or code's adherence findings. */
 function readResponse(
   requestId: number,
-  { status, modules, failures, jsx }: Record<string, unknown>,
+  { status, modules, failures, jsx, diagnostics }: Record<string, unknown>,
 ):
-  | Extract<CompilerResponse, { status: 'modules' | 'catalogChecked' | 'picked' }>
+  | Extract<
+      CompilerResponse,
+      { status: 'modules' | 'catalogChecked' | 'picked' | 'adherenceChecked' }
+    >
   | null
   | undefined {
   if (status === 'picked') return typeof jsx === 'string' ? { requestId, status, jsx } : null;
+  if (status === 'adherenceChecked')
+    return Array.isArray(diagnostics)
+      ? { requestId, status, diagnostics: diagnostics as CanvasDiagnostic[] }
+      : null;
   if (status === 'catalogChecked') {
     const parsed = kitFailureSchema.array().safeParse(failures);
     return parsed.success ? { requestId, status, failures: parsed.data } : null;

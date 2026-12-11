@@ -40,7 +40,7 @@ async function createFrame(call: Harness['call'], scopeId: string | undefined, m
   return { canvasId: created.created.canvasId, designId: first.designId };
 }
 
-test('fourteen Canvas tools are discoverable and an inactive chat cannot read', async (t) => {
+test('fifteen Canvas tools are discoverable and an inactive chat cannot read', async (t) => {
   const h = await harness(t);
   assert.equal(h.server.name, CANVAS_MCP_SERVER_NAME);
   assert.deepEqual(

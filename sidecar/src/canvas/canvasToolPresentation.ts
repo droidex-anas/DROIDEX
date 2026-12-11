@@ -7,7 +7,7 @@ import {
 
 import { objectValue } from '../values.js';
 
-const THEME_OPERATIONS = ['read', 'save', 'apply'] as const;
+const THEME_OPERATIONS = ['read', 'save', 'apply', 'check'] as const;
 type ThemeOperation = (typeof THEME_OPERATIONS)[number];
 const IMAGE_KINDS = ['render', 'import'] as const;
 type ImageKind = (typeof IMAGE_KINDS)[number];
@@ -67,6 +67,7 @@ const ACTIONS: Record<PresentedToolName, CanvasActivity['action']> = {
   design_system_read: 'theme',
   design_system_save: 'theme',
   design_system_apply: 'theme',
+  design_system_check: 'theme',
   canvas_inspect: 'inspect',
   canvas_image: 'image',
   canvas_theme: 'theme',
@@ -76,6 +77,7 @@ const THEME_OPERATION: Partial<Record<PresentedToolName, ThemeOperation>> = {
   design_system_read: 'read',
   design_system_save: 'save',
   design_system_apply: 'apply',
+  design_system_check: 'check',
 };
 const IMAGE_KIND: Partial<Record<PresentedToolName, ImageKind>> = {
   canvas_export: 'render',
@@ -95,6 +97,7 @@ const THEME_VERBS: Record<ThemeOperation, readonly [string, string, string]> = {
   read: VERBS.theme,
   save: ['Saving design system', 'Saved design system', 'Could not save design system'],
   apply: ['Applying design system', 'Applied design system', 'Could not apply design system'],
+  check: ['Checking design system', 'Checked design system', 'Could not check design system'],
 };
 const IMAGE_VERBS: Record<ImageKind, readonly [string, string, string]> = {
   render: VERBS.image,

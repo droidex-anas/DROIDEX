@@ -18,5 +18,5 @@ export function sessionGuidance(
 
 // Not every harness reads AGENTS.md (Claude Code does not), so each is told where the rules are.
 function designSystemAppGuidance({ id, version }: DesignSystemRef): string {
-  return `This project builds on version ${String(version)} of the DROIDEX design system ${id}, which design-system.json names. Before you build UI, read AGENTS.md and DESIGN.md. Build UI from the design system's primitives, imported from @droidex/design-system, and take every colour, type size, space, radius and shadow from its tokens, never raw values or Tailwind's default palette classes.`;
+  return `This project builds on version ${String(version)} of the DROIDEX design system ${id}, which design-system.json names. Before you build UI, read AGENTS.md and DESIGN.md. Build UI from the design system's primitives, imported from @droidex/design-system, and take every colour, type size, space, radius and shadow from its tokens, never raw values or Tailwind's default palette classes. When you change UI, call design_system_check (a droidex-canvas MCP tool) and fix what it finds before you reply.`;
 }
