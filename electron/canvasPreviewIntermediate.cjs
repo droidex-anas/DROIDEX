@@ -22,6 +22,7 @@ const MAX_PREVIEW_QUEUED_EVENTS = 64;
 const PREVIEW_LAYOUT_KEYS = [
   'viewportWidth',
   'viewportHeight',
+  'contentLeft',
   'contentWidth',
   'contentHeight',
   'overflowX',

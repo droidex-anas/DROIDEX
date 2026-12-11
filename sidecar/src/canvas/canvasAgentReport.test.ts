@@ -136,6 +136,7 @@ test('a rendered build reports its layout, with a note for each thing that does 
   const fits = rendered({
     viewportWidth: 1440,
     viewportHeight: 900,
+    contentLeft: 0,
     contentWidth: 1440,
     contentHeight: 1600,
     overflowX: 0,
@@ -151,6 +152,7 @@ test('a rendered build reports its layout, with a note for each thing that does 
   const pinned = rendered({
     viewportWidth: 1800,
     viewportHeight: 900,
+    contentLeft: 0,
     contentWidth: 1440,
     contentHeight: 400,
     overflowX: 0,
@@ -162,11 +164,26 @@ test('a rendered build reports its layout, with a note for each thing that does 
   assert.match(pinned.layout.notes[0], /1440px of the 1800px frame, leaving 360px empty/);
   assert.match(pinned.layout.notes[1], /ends 500px above/);
   assert.match(pinned.layout.notes[2], /^2 text boxes cut off/);
-  assert.match(pinned.next, /layout does not fit the frame/);
+  assert.match(pinned.next, /layout may not fit the frame/);
+
+  // A centred column leaves its margins on both sides on purpose.
+  const centred = rendered({
+    viewportWidth: 1800,
+    viewportHeight: 900,
+    contentLeft: 300,
+    contentWidth: 1500,
+    contentHeight: 900,
+    overflowX: 0,
+    overflowY: 0,
+    clippedText: 0,
+  });
+  assert.ok(centred.status === 'ready' && centred.layout);
+  assert.equal(centred.layout.notes, undefined);
 
   const wide = rendered({
     viewportWidth: 393,
     viewportHeight: 852,
+    contentLeft: 0,
     contentWidth: 520,
     contentHeight: 852,
     overflowX: 127,

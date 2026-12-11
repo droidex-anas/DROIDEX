@@ -48,6 +48,7 @@ test('every bounded event shape is accepted', () => {
       event: 'layout',
       viewportWidth: 1440,
       viewportHeight: 900,
+      contentLeft: 0,
       contentWidth: 1200,
       contentHeight: 900,
       overflowX: 0,

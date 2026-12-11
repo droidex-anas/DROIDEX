@@ -101,12 +101,14 @@ export interface PreviewReport {
 
 /**
  * The rendered design measured against its frame, in CSS pixels: the frame's
- * size, how far its painted boxes reach from the top left, how far the page
+ * size, where its boxes start from the left and how far they reach from the
+ * top left, how far the page
  * scrolls past each edge, and how many boxes cut their own text off.
  */
 export interface PreviewLayout {
   viewportWidth: number;
   viewportHeight: number;
+  contentLeft: number;
   contentWidth: number;
   contentHeight: number;
   overflowX: number;

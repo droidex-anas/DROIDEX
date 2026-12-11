@@ -77,7 +77,7 @@ export type BuildReport =
  */
 interface LayoutReport {
   frame: { width: number; height: number };
-  content: { width: number; height: number };
+  content: { left: number; width: number; height: number };
   scrolls: { x: number; y: number };
   clippedText: number;
   notes?: string[];
@@ -90,7 +90,9 @@ function layoutReport(layout: PreviewLayout): LayoutReport {
   const { viewportWidth: width, viewportHeight: height, contentWidth, contentHeight } = layout;
   const notes: string[] = [];
   const emptyRight = width - contentWidth;
-  if (emptyRight >= EMPTY_SPACE_PX && contentWidth < width * 0.9)
+  // Centred content leaves a margin on both sides on purpose; a pinned width leaves it on one.
+  const pinnedLeft = layout.contentLeft < emptyRight / 2;
+  if (emptyRight >= EMPTY_SPACE_PX && contentWidth < width * 0.9 && pinnedLeft)
     notes.push(
       `Content reaches ${String(contentWidth)}px of the ${String(width)}px frame, leaving ${String(emptyRight)}px empty on the right. Let the root fill the width (w-full) instead of a fixed width.`,
     );
@@ -109,7 +111,7 @@ function layoutReport(layout: PreviewLayout): LayoutReport {
     );
   return {
     frame: { width, height },
-    content: { width: contentWidth, height: contentHeight },
+    content: { left: layout.contentLeft, width: contentWidth, height: contentHeight },
     scrolls: { x: layout.overflowX, y: layout.overflowY },
     clippedText: layout.clippedText,
     ...(notes.length > 0 ? { notes } : {}),
@@ -227,7 +229,7 @@ function readyNext(
 ): string {
   if (threw) return `It rendered, then threw. Fix the error and ${again}.`;
   if (misfits && preview?.outcome === 'rendered')
-    return `Built and rendered, but its layout does not fit the frame: fix each layout note and ${again}.`;
+    return `Built and rendered, but its layout may not fit the frame: fix each layout note that is not intended and ${again}.`;
   if (preview?.outcome === 'rendered') return `Built and rendered. To change it, ${again}.`;
   if (preview?.outcome === 'loading')
     return `Built; its preview is still loading. Call canvas_inspect in a moment to read whether it rendered.`;

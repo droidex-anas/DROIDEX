@@ -62,6 +62,8 @@ let previewMounts = 0;
 
 /** How many reported diagnostics one preview keeps on screen, and reports. */
 const SHOWN_PREVIEW_DIAGNOSTICS = 8;
+/** How long a frame's layout must hold still before the agent hears it again. */
+const LAYOUT_SETTLE_MS = 300;
 
 /** The diagnostics a design throws itself, as opposed to the host's own notes. */
 const THROWN_CODES = new Set(['preview_error', 'render_failed']);
@@ -259,6 +261,7 @@ export function PreviewGuestFrame({
     let sent: PreviewReport['outcome'] | null = null;
     const errors: string[] = [];
     let layout: PreviewLayout | undefined;
+    let layoutTimer: ReturnType<typeof setTimeout> | null = null;
     const send = () => {
       if (sent === null) return;
       reported.current(canvasId, {
@@ -312,8 +315,13 @@ export function PreviewGuestFrame({
           },
           onResize: (size) => resized.current?.(designId, size),
           onLayout: (measured) => {
+            // A frame being dragged to a new size measures on every tick; report where it settles.
             layout = measured;
-            send();
+            if (layoutTimer) clearTimeout(layoutTimer);
+            layoutTimer = setTimeout(() => {
+              layoutTimer = null;
+              send();
+            }, LAYOUT_SETTLE_MS);
           },
           onDiagnostics: (entries) => {
             const fresh = entries.filter((entry) => THROWN_CODES.has(entry.code));
@@ -336,6 +344,7 @@ export function PreviewGuestFrame({
             detachSelections = null;
             thumbnailCapture.abort();
             if (thumbnailTimer) clearTimeout(thumbnailTimer);
+            if (layoutTimer) clearTimeout(layoutTimer);
             releaseCapture?.();
             releaseCapture = null;
             sizeObserver.disconnect();
@@ -358,6 +367,7 @@ export function PreviewGuestFrame({
       mounted = false;
       thumbnailCapture.abort();
       if (thumbnailTimer) clearTimeout(thumbnailTimer);
+      if (layoutTimer) clearTimeout(layoutTimer);
       releaseCapture?.();
       detachSelections?.();
       sizeObserver.disconnect();

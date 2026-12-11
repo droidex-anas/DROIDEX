@@ -285,6 +285,7 @@ export function readPreviewSnapshot(
 const LAYOUT_KEYS = [
   'viewportWidth',
   'viewportHeight',
+  'contentLeft',
   'contentWidth',
   'contentHeight',
   'overflowX',

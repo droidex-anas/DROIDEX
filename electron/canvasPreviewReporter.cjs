@@ -59,13 +59,26 @@ const GENERATED_FRAME_REPORTER = `(() => {
   let lastHeight = -1;
   let ready = false;
   let reportedError = false;
-  // What an agent cannot see without a picture: how far the design's painted
-  // boxes reach across the frame, what spills past its edges, and how many
-  // text boxes cut their own text off. Read from at most 2000 elements.
+  // What an agent cannot see without a picture: how far the design's boxes
+  // reach across the frame from each side, what spills past its edges, and how
+  // many boxes cut their own text off. Past 2000 elements the extent is taken
+  // as the page's whole scroll size, so a long design never reads as empty.
   let lastLayout = '';
+  const clipsOwnText = (node, box) => {
+    const range = document.createRange();
+    for (const child of node.childNodes) {
+      if (child.nodeType !== Node.TEXT_NODE || !child.data.trim()) continue;
+      range.selectNodeContents(child);
+      const text = range.getBoundingClientRect();
+      if (text.right > box.right + 1 || text.bottom > box.bottom + 1 || text.left < box.left - 1) return true;
+    }
+    return false;
+  };
   const measureLayout = () => {
     const viewportWidth = innerWidth;
     const viewportHeight = innerHeight;
+    const scroller = document.scrollingElement || document.documentElement;
+    let contentLeft = Infinity;
     let contentWidth = 0;
     let contentHeight = 0;
     let clippedText = 0;
@@ -74,17 +87,22 @@ const GENERATED_FRAME_REPORTER = `(() => {
       const node = elements[index];
       const box = node.getBoundingClientRect();
       if (box.width === 0 || box.height === 0) continue;
+      contentLeft = Math.min(contentLeft, box.left + scrollX);
       contentWidth = Math.max(contentWidth, box.right + scrollX);
       contentHeight = Math.max(contentHeight, box.bottom + scrollY);
       if (node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1) continue;
-      if (!Array.prototype.some.call(node.childNodes, (child) => child.nodeType === Node.TEXT_NODE && child.data.trim())) continue;
       const style = getComputedStyle(node);
-      if (style.overflowX !== 'visible' || style.overflowY !== 'visible') clippedText += 1;
+      if ((style.overflowX !== 'visible' || style.overflowY !== 'visible') && clipsOwnText(node, box)) clippedText += 1;
     }
-    const scroller = document.scrollingElement || document.documentElement;
+    if (elements.length > 2000) {
+      contentLeft = 0;
+      contentWidth = Math.max(contentWidth, scroller.scrollWidth);
+      contentHeight = Math.max(contentHeight, scroller.scrollHeight);
+    }
     const layout = {
       viewportWidth: viewportWidth,
       viewportHeight: viewportHeight,
+      contentLeft: contentLeft === Infinity ? 0 : Math.max(0, Math.floor(contentLeft)),
       contentWidth: Math.ceil(contentWidth),
       contentHeight: Math.ceil(contentHeight),
       overflowX: Math.max(0, scroller.scrollWidth - viewportWidth),
@@ -119,8 +137,9 @@ const GENERATED_FRAME_REPORTER = `(() => {
       new ResizeObserver(measure).observe(root);
       measure();
       post('ready', {});
-      // Fonts and images settle after the first paint.
-      setTimeout(measureLayout, 1000);
+      // Fonts and images settle after the first paint without resizing the root.
+      addEventListener('load', measureLayout, true);
+      document.fonts?.ready.then(measureLayout);
     });
   };
   addEventListener('droidex-canvas-render-state', renderState);

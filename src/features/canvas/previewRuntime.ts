@@ -398,6 +398,7 @@ class GuestRun implements PreviewRun {
         this.options.observer.onLayout?.({
           viewportWidth: event.viewportWidth,
           viewportHeight: event.viewportHeight,
+          contentLeft: event.contentLeft,
           contentWidth: event.contentWidth,
           contentHeight: event.contentHeight,
           overflowX: event.overflowX,
