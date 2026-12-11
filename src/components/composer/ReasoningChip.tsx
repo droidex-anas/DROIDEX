@@ -24,13 +24,12 @@ interface ReasoningChipProps {
 
 /**
  * The composer's reasoning control beside the model chip: it names the level the
- * chat runs at and opens the effort slider for its model. A published model
- * with no effort choice omits the dead control; before the catalog answers, the
- * dimmed placeholder keeps the composer row from flickering in and out.
+ * chat runs at and opens the effort slider for its model. It exists only when
+ * that model publishes more than one effort to pick between.
  */
 export function ReasoningChip(props: ReasoningChipProps) {
-  if (props.model && !offersEffortChoice(props.model)) return null;
-  return <ReasoningChipControl key={props.model?.id ?? 'loading'} {...props} />;
+  if (!offersEffortChoice(props.model)) return null;
+  return <ReasoningChipControl key={props.model?.id} {...props} />;
 }
 
 function ReasoningChipControl({
@@ -42,9 +41,8 @@ function ReasoningChipControl({
 }: ReasoningChipProps) {
   const [open, setOpen] = useState(false);
   const chipRef = useRef<HTMLButtonElement>(null);
-  const canPick = offersEffortChoice(model);
   // A chat with no effort of its own runs at its model's default.
-  const level = canPick ? (effort ?? model?.defaultReasoningEffort) : undefined;
+  const level = effort ?? model?.defaultReasoningEffort;
   const levelLabel = level ? reasoningEffortLabel(level, provider) : undefined;
   const label = levelLabel ? `Reasoning: ${levelLabel}` : 'Reasoning';
 
@@ -53,16 +51,14 @@ function ReasoningChipControl({
       <Chip
         ref={chipRef}
         icon={Brain}
-        aria-disabled={!canPick || undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={label}
-        title={canPick ? label : 'Reasoning levels are still loading'}
+        title={label}
         onPointerEnter={() => {
-          if (canPick) void loadReasoningPanel();
+          void loadReasoningPanel();
         }}
         onClick={() => {
-          if (!canPick) return;
           // A transition lets the code-split panel render before the layer
           // shows, instead of Suspense holding its content back for 300ms.
           startTransition(() => {
@@ -78,7 +74,7 @@ function ReasoningChipControl({
       </Chip>
       <Suspense fallback={null}>
         <Popover
-          open={open && canPick}
+          open={open}
           onClose={() => {
             setOpen(false);
           }}
