@@ -171,7 +171,11 @@ function staticExecTarget(path: string, size: number): string | undefined {
 }
 
 function execTarget(line: string): string | undefined {
-  const rest = line.trim().slice('exec '.length).trimStart();
+  const rest = line
+    .trim()
+    .slice('exec '.length)
+    .trimStart()
+    .replace(/^--\s+/, '');
   let target = '';
   let quote: string | undefined;
   for (const char of rest) {

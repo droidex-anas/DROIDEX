@@ -98,7 +98,7 @@ test('stock grok is not mistaken for Grok Build', async (t) => {
     const hiddenUnified = join(launcherLib, 'agent-host-2.0.15-macos-aarch64');
     const launcher = join(launcherBin, 'grok');
     await writeFile(hiddenUnified, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-    await writeFile(launcher, `#!/bin/sh\nexec "${hiddenUnified}" "$@"\n`, { mode: 0o755 });
+    await writeFile(launcher, `#!/bin/sh\nexec -- "${hiddenUnified}" "$@"\n`, { mode: 0o755 });
     process.env.GROK_PATH = launcher;
     assert.equal(resolveAcpPath(isolatedGrok), launcher);
 
