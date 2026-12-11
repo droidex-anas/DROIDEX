@@ -59,7 +59,45 @@ const GENERATED_FRAME_REPORTER = `(() => {
   let lastHeight = -1;
   let ready = false;
   let reportedError = false;
+  // What an agent cannot see without a picture: how far the design's painted
+  // boxes reach across the frame, what spills past its edges, and how many
+  // text boxes cut their own text off. Read from at most 2000 elements.
+  let lastLayout = '';
+  const measureLayout = () => {
+    const viewportWidth = innerWidth;
+    const viewportHeight = innerHeight;
+    let contentWidth = 0;
+    let contentHeight = 0;
+    let clippedText = 0;
+    const elements = root.getElementsByTagName('*');
+    for (let index = 0; index < elements.length && index < 2000; index += 1) {
+      const node = elements[index];
+      const box = node.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) continue;
+      contentWidth = Math.max(contentWidth, box.right + scrollX);
+      contentHeight = Math.max(contentHeight, box.bottom + scrollY);
+      if (node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1) continue;
+      if (!Array.prototype.some.call(node.childNodes, (child) => child.nodeType === Node.TEXT_NODE && child.data.trim())) continue;
+      const style = getComputedStyle(node);
+      if (style.overflowX !== 'visible' || style.overflowY !== 'visible') clippedText += 1;
+    }
+    const scroller = document.scrollingElement || document.documentElement;
+    const layout = {
+      viewportWidth: viewportWidth,
+      viewportHeight: viewportHeight,
+      contentWidth: Math.ceil(contentWidth),
+      contentHeight: Math.ceil(contentHeight),
+      overflowX: Math.max(0, scroller.scrollWidth - viewportWidth),
+      overflowY: Math.max(0, scroller.scrollHeight - viewportHeight),
+      clippedText: clippedText,
+    };
+    const key = JSON.stringify(layout);
+    if (key === lastLayout) return;
+    lastLayout = key;
+    post('layout', layout);
+  };
   const measure = () => {
+    measureLayout();
     const width = Math.ceil(root.scrollWidth);
     const height = Math.ceil(root.scrollHeight);
     if (width === lastWidth && height === lastHeight) return;
@@ -81,6 +119,8 @@ const GENERATED_FRAME_REPORTER = `(() => {
       new ResizeObserver(measure).observe(root);
       measure();
       post('ready', {});
+      // Fonts and images settle after the first paint.
+      setTimeout(measureLayout, 1000);
     });
   };
   addEventListener('droidex-canvas-render-state', renderState);

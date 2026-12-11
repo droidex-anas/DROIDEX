@@ -21,6 +21,7 @@ import type {
   CanvasDiagnostic,
   CanvasFrame,
   PreviewArtifact,
+  PreviewLayout,
   PreviewReport,
 } from '@droidex/protocol';
 
@@ -257,12 +258,23 @@ export function PreviewGuestFrame({
     let painted = false;
     let sent: PreviewReport['outcome'] | null = null;
     const errors: string[] = [];
+    let layout: PreviewLayout | undefined;
+    const send = () => {
+      if (sent === null) return;
+      reported.current(canvasId, {
+        designId,
+        revisionId,
+        outcome: sent,
+        errors: [...errors],
+        ...(layout ? { layout } : {}),
+      });
+    };
     const report = (outcome: PreviewReport['outcome'], thrown: string[] = []) => {
       const fresh = thrown.slice(0, SHOWN_PREVIEW_DIAGNOSTICS - errors.length);
       if (outcome === sent && fresh.length === 0) return;
       errors.push(...fresh);
       sent = outcome;
-      reported.current(canvasId, { designId, revisionId, outcome, errors: [...errors] });
+      send();
     };
 
     // Main binds the guest to this canvas before a design runs in it, so the
@@ -299,6 +311,10 @@ export function PreviewGuestFrame({
             if (run) detachSelections = selected.current?.attach(designId, revisionId, run) ?? null;
           },
           onResize: (size) => resized.current?.(designId, size),
+          onLayout: (measured) => {
+            layout = measured;
+            send();
+          },
           onDiagnostics: (entries) => {
             const fresh = entries.filter((entry) => THROWN_CODES.has(entry.code));
             if (fresh.length === 0) return;

@@ -95,6 +95,23 @@ export interface PreviewReport {
   revisionId: string;
   outcome: 'loading' | 'rendered' | 'failed';
   errors: string[];
+  /** How the rendered design sits in its frame, once it has painted. */
+  layout?: PreviewLayout;
+}
+
+/**
+ * The rendered design measured against its frame, in CSS pixels: the frame's
+ * size, how far its painted boxes reach from the top left, how far the page
+ * scrolls past each edge, and how many boxes cut their own text off.
+ */
+export interface PreviewLayout {
+  viewportWidth: number;
+  viewportHeight: number;
+  contentWidth: number;
+  contentHeight: number;
+  overflowX: number;
+  overflowY: number;
+  clippedText: number;
 }
 
 export interface OwnedAsset {

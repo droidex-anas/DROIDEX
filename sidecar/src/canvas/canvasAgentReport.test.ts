@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentFrame, buildReport } from './canvasAgentReport.js';
 import { AUTO_DESIGN_SYSTEM_REF } from './designSystems.js';
-import type { CanvasDiagnostic, CanvasFrame } from '@droidex/protocol';
+import type { CanvasDiagnostic, CanvasFrame, PreviewLayout } from '@droidex/protocol';
 
 function frame(diagnostics: CanvasDiagnostic[]): CanvasFrame {
   return {
@@ -122,4 +122,58 @@ test('a kit finding names the rule in effect: Guide notes it on the built frame,
 test('an agent sees a frame the user hid marked hidden, and a shown one unmarked', () => {
   assert.equal(agentFrame({ ...frame([]), hidden: true }, null).hidden, true);
   assert.equal('hidden' in agentFrame(frame([]), null), false);
+});
+
+test('a rendered build reports its layout, with a note for each thing that does not fit the frame', () => {
+  const rendered = (layout: PreviewLayout) =>
+    buildReport(frame([]), {
+      designId: 'design-1',
+      revisionId: 'revision-1',
+      outcome: 'rendered',
+      errors: [],
+      layout,
+    });
+  const fits = rendered({
+    viewportWidth: 1440,
+    viewportHeight: 900,
+    contentWidth: 1440,
+    contentHeight: 1600,
+    overflowX: 0,
+    overflowY: 700,
+    clippedText: 0,
+  });
+  assert.equal(fits.status, 'ready');
+  assert.ok(fits.status === 'ready' && fits.layout);
+  assert.deepEqual(fits.layout.scrolls, { x: 0, y: 700 });
+  assert.equal(fits.layout.notes, undefined);
+  assert.match(fits.next, /^Built and rendered\. To change it/);
+
+  const pinned = rendered({
+    viewportWidth: 1800,
+    viewportHeight: 900,
+    contentWidth: 1440,
+    contentHeight: 400,
+    overflowX: 0,
+    overflowY: 0,
+    clippedText: 2,
+  });
+  assert.ok(pinned.status === 'ready' && pinned.layout?.notes);
+  assert.equal(pinned.layout.notes.length, 3);
+  assert.match(pinned.layout.notes[0], /1440px of the 1800px frame, leaving 360px empty/);
+  assert.match(pinned.layout.notes[1], /ends 500px above/);
+  assert.match(pinned.layout.notes[2], /^2 text boxes cut off/);
+  assert.match(pinned.next, /layout does not fit the frame/);
+
+  const wide = rendered({
+    viewportWidth: 393,
+    viewportHeight: 852,
+    contentWidth: 520,
+    contentHeight: 852,
+    overflowX: 127,
+    overflowY: 0,
+    clippedText: 0,
+  });
+  assert.ok(wide.status === 'ready' && wide.layout?.notes);
+  assert.deepEqual(wide.layout.notes.length, 1);
+  assert.match(wide.layout.notes[0], /127px wider than the frame/);
 });
