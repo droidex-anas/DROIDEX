@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { figmaSeedSchema } from './figmaSchema.js';
 
 // Product limits from the Canvas design specification §5. They are contracts,
 // not defensive guesses, so the boundary is the single place they hold.
@@ -164,6 +165,7 @@ export const canvasSeedSchema = z.discriminatedUnion('kind', [
   revisionSeedSchema,
   z.object({ kind: z.literal('library'), itemId: canvasIdentifierSchema }).strict(),
   z.object({ kind: z.literal('svg'), assetId: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
+  figmaSeedSchema,
   // The frame's kit catalog checks the entry and each pick when the seed is staged.
   z
     .object({

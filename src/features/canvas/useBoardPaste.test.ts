@@ -5,9 +5,16 @@ import type {
   CanvasFrame,
   CreateFramesInput,
   CreateFramesResult,
+  FigmaBox,
   OwnedAsset,
 } from '@droidex/protocol';
-import { pastedSvg, placePastedSvg, type PasteBoard } from './useBoardPaste';
+import {
+  pastedFigmaLink,
+  pastedSvg,
+  placeFigmaFrame,
+  placePastedSvg,
+  type PasteBoard,
+} from './useBoardPaste';
 
 let shown: ToastItem[] = [];
 const stopWatching = subscribeToasts((toasts) => {
@@ -71,6 +78,27 @@ const logoFrame: CanvasFrame = {
   build: { status: 'pending', generation: 1 },
 };
 
+const FIGMA_LINK = 'https://www.figma.com/design/AbC123/Shop?node-id=1-2';
+
+const figmaRoot: FigmaBox = {
+  kind: 'box',
+  name: 'Checkout',
+  x: 0,
+  y: 0,
+  width: 390,
+  height: 844,
+  absolute: false,
+  sizing: null,
+  opacity: 1,
+  layout: null,
+  fills: [],
+  stroke: null,
+  radius: [0, 0, 0, 0],
+  shadows: [],
+  clips: true,
+  children: [],
+};
+
 function fakeBoard(result: Partial<CreateFramesResult> = {}) {
   let current = true;
   const created: CreateFramesInput[] = [];
@@ -81,11 +109,13 @@ function fakeBoard(result: Partial<CreateFramesResult> = {}) {
     beside: undefined,
     designSystem: { id: 'droidex', version: 1, mode: 'light' },
     importSvg: async () => asset,
+    importFigma: async () => ({ link: FIGMA_LINK, root: figmaRoot }),
     createFrames: async (input) => {
       created.push(input);
       return { canvasId: 'cv', frames: [logoFrame], ...result };
     },
     focusFrame: (designId) => focused.push(designId),
+    openFigmaSettings: () => {},
   };
   return { board, created, focused, leave: () => (current = false) };
 }
@@ -136,4 +166,43 @@ test('a paste begun before the board left its canvas creates nothing and says no
   };
   await placePastedSvg({ name: 'Logo mark', markup: async () => FIGMA }, failing.board);
   assert.deepEqual(shown, []);
+});
+
+test('a pasted Figma file link is offered to main; other text is not', () => {
+  const link = (text: string) => pastedFigmaLink(clipboard([], { 'text/plain': text }));
+  assert.equal(link(` ${FIGMA_LINK}\n`), FIGMA_LINK);
+  assert.equal(
+    link('https://www.figma.com/proto/AbC123/Shop?node-id=1-2'),
+    'https://www.figma.com/proto/AbC123/Shop?node-id=1-2',
+  );
+  assert.equal(link('https://figma.com.evil.test/design/AbC123'), null);
+  assert.equal(link(`see ${FIGMA_LINK}`), null);
+});
+
+test('a Figma frame is created from what main read, and a missing token offers Settings', async () => {
+  const { board, created, focused } = fakeBoard();
+  await placeFigmaFrame(FIGMA_LINK, board);
+  assert.deepEqual(created[0].frames, [
+    {
+      name: 'Checkout',
+      width: 390,
+      height: 844,
+      designSystem: { id: 'droidex', version: 1, mode: 'light' },
+      seed: { kind: 'figma', link: FIGMA_LINK, root: figmaRoot },
+    },
+  ]);
+  assert.deepEqual(focused, ['dsg_logo']);
+  assert.deepEqual(shown, []);
+
+  const tokenless = fakeBoard();
+  let opened = 0;
+  tokenless.board.openFigmaSettings = () => (opened += 1);
+  tokenless.board.importFigma = async () => {
+    throw { code: 'missing_token', message: 'Add your Figma token in Settings first.' };
+  };
+  await placeFigmaFrame(FIGMA_LINK, tokenless.board);
+  assert.deepEqual(tokenless.created, []);
+  assert.equal(shown.length, 1);
+  shown[0].action?.run();
+  assert.equal(opened, 1);
 });

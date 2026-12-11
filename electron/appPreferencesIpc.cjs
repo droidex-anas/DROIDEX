@@ -1,6 +1,7 @@
 const { app } = require('electron');
 const { setAppIcon } = require('./appIcon.cjs');
 const { setApiKey } = require('./apiKeyStore.cjs');
+const { getFigmaToken, setFigmaToken } = require('./figmaTokenStore.cjs');
 const { getOnboarding, setOnboarding } = require('./onboardingStore.cjs');
 const { openExternal } = require('./externalLinks.cjs');
 const {
@@ -19,6 +20,12 @@ function registerAppPreferencesIpc({
   });
   desktopIpc.handle('set-api-key', ({ key }) => {
     return setApiKey(key);
+  });
+  desktopIpc.handle('figma-token-status', async () => {
+    return (await getFigmaToken()) !== null;
+  });
+  desktopIpc.handle('figma-token-set', ({ token }) => {
+    return setFigmaToken(token);
   });
   desktopIpc.handle('onboarding-get', () => {
     return getOnboarding();
