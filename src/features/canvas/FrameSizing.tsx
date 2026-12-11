@@ -1,8 +1,10 @@
-// A frame selected on its own: its size under it, which opens the size menu in
-// Select, and the handles on every edge and corner that resize it.
+// A frame's size under it: on a frame selected on its own, with the size menu
+// in Select and the handles on every edge and corner that resize it; on any
+// other frame, while the pointer is on it.
 
 import { useRef, useState, type PointerEvent } from 'react';
 import { ChevronDown } from '@droidex/icons';
+import { Tooltip } from '../../components/ui/Tooltip';
 import { frameSizeLabel, type FrameHandle, type ResizeHandle } from './canvasGeometry';
 import type { BoardMode } from './canvasState';
 import { FrameSizeMenu, type FrameSize } from './FrameSizeMenu';
@@ -63,27 +65,29 @@ export function FrameSizing({
         >
           {resizable ? (
             <>
-              <button
-                ref={trigger}
-                type="button"
-                aria-haspopup="dialog"
-                aria-expanded={open}
-                title="Set size"
-                onKeyDown={(event) => {
-                  if (event.key !== 'Escape') return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onLeave();
-                }}
-                onClick={() => {
-                  setOpen((current) => !current);
-                }}
-              >
-                {/* A held frame's resize redraws this text outside React, so it names the button too. */}
-                <span className="sr-only">Size </span>
-                <span data-frame-size-text>{size}</span>
-                <ChevronDown className="h-3 w-3" aria-hidden />
-              </button>
+              <Tooltip label="Set size" placement="bottom">
+                <button
+                  ref={trigger}
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={open}
+                  className="canvas-size-pill"
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Escape') return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onLeave();
+                  }}
+                  onClick={() => {
+                    setOpen((current) => !current);
+                  }}
+                >
+                  {/* A held frame's resize redraws this text outside React, so it names the button too. */}
+                  <span className="sr-only">Size </span>
+                  <span data-frame-size-text>{size}</span>
+                  <ChevronDown className="size-icon-sm" aria-hidden />
+                </button>
+              </Tooltip>
               <FrameSizeMenu
                 open={open}
                 onClose={() => {
@@ -97,7 +101,9 @@ export function FrameSizing({
               />
             </>
           ) : (
-            <span data-frame-size-text>{size}</span>
+            <span data-frame-size-text className="canvas-size-pill">
+              {size}
+            </span>
           )}
         </div>
       )}
@@ -117,5 +123,14 @@ export function FrameSizing({
           />
         ))}
     </>
+  );
+}
+
+/** A frame that is not selected: its size, shown while the pointer is on the frame. */
+export function HoverFrameSize({ rect }: { rect: FrameRect }) {
+  return (
+    <div aria-hidden data-on-hover className="canvas-frame-size canvas-chrome">
+      <span className="canvas-size-pill">{frameSizeLabel(rect)}</span>
+    </div>
   );
 }

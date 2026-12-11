@@ -12,7 +12,15 @@ import { relative } from 'node:path';
 
 // Ring classes the focus-ring token makes legal: components that opt out of
 // the global :focus-visible outline (src/index.css) ring with this token.
-const ALLOWED_FOCUS_CLASSES = ['ring', 'ring-0', 'ring-1', 'ring-2', 'ring-inset', 'ring-focus-ring'];
+const ALLOWED_FOCUS_CLASSES = [
+  'ring',
+  'ring-0',
+  'ring-1',
+  'ring-1.5',
+  'ring-2',
+  'ring-inset',
+  'ring-focus-ring',
+];
 
 // Functions whose string arguments are class values, wherever they are called.
 const CLASS_HELPERS = new Set(['cn', 'clsx', 'twMerge', 'classnames']);

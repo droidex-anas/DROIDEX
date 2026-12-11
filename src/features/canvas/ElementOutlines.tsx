@@ -21,7 +21,7 @@ import { useScreenSize } from './useScreenSize';
 
 /** On screen: the tag's line, flush on the element, and the size chip's gap and line. */
 const TAG_HEIGHT_PX = 14;
-export const SIZE_ROOM_PX = 26;
+export const SIZE_ROOM_PX = 28;
 
 type TagSide = 'above' | 'below' | 'inside';
 
@@ -106,7 +106,7 @@ export function ElementOutlines({
               className="canvas-frame-size canvas-chrome"
               data-glide-anchor={'bottom-centre' satisfies GlideAnchor}
             >
-              <span ref={size}>
+              <span ref={size} className="canvas-size-pill">
                 {Math.round(selected.selection.shown.rect.width)} ×{' '}
                 {Math.round(selected.selection.shown.rect.height)}
               </span>

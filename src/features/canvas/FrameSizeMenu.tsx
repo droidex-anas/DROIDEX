@@ -9,6 +9,7 @@ import { Input } from '../../components/ui/Field';
 import { Menu } from '../../components/ui/Menu';
 import { Picker, usePicker } from '../../components/ui/Picker';
 import { Popover } from '../../components/ui/Popover';
+import { Tooltip } from '../../components/ui/Tooltip';
 import { MAX_FRAME_PX, MIN_FRAME_PX } from './canvasGeometry';
 import { FRAME_PRESETS, PRESET_GROUPS } from './framePresets';
 import type { FrameRect } from '@droidex/protocol';
@@ -121,15 +122,16 @@ function SizeFields({ rect, onResize }: { rect: FrameRect; onResize: (size: Fram
       <div className="flex items-center gap-1.5">
         {field('Width', width, setWidth)}
         {field('Height', height, setHeight)}
-        <Button
-          variant="ghost"
-          icon={RotateCcw}
-          aria-label="Swap width and height"
-          title="Swap width and height"
-          onClick={() => {
-            onResize({ width: Math.round(rect.height), height: Math.round(rect.width) });
-          }}
-        />
+        <Tooltip label="Swap width and height">
+          <Button
+            variant="ghost"
+            icon={RotateCcw}
+            aria-label="Swap width and height"
+            onClick={() => {
+              onResize({ width: Math.round(rect.height), height: Math.round(rect.width) });
+            }}
+          />
+        </Tooltip>
       </div>
       {refused && (dimension(width) === null || dimension(height) === null) && (
         <Menu.Note role="alert" className="tabular-nums">
