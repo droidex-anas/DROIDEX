@@ -80,7 +80,7 @@ const CARD = frame({
       width: 272,
       height: 96,
       sizing: { width: 'fill', height: 'fixed' },
-      fills: [{ kind: 'image', assetId: ASSET, fit: 'cover' }],
+      fills: [{ kind: 'image', assetId: ASSET, fit: 'cover', opacity: 1 }],
     }),
     label('Ceramic mug\n12 oz'),
     {
@@ -116,8 +116,8 @@ export default function Design() {
 }
 `.replace(
       '<div className="flex-1 min-h-0 self-stretch relative" />',
-      `<div className="shrink-0 h-[96px] self-stretch relative">
-        <img className="absolute inset-0 h-full w-full object-cover" src="canvas-asset:${ASSET}" alt="" />
+      `<div className="shrink-0 h-[96px] self-stretch relative isolate">
+        <img className="absolute inset-0 -z-10 h-full w-full rounded-[inherit] object-cover" src="canvas-asset:${ASSET}" alt="" />
       </div>`,
     ),
   );
@@ -148,12 +148,13 @@ test('a plain frame places each child absolutely, and text keeps its width to wr
   );
 });
 
-test('a centred stroke straddles the edge and gradients layer top first', () => {
+test('a centred stroke straddles the edge, and fills keep their stack order', () => {
   const mainTsx = figmaFrameSource(
     LINK,
     frame({
       stroke: { color: '#000000', weight: 2, align: 'center' },
       fills: [
+        { kind: 'solid', color: '#ffffff' },
         {
           kind: 'linear',
           angle: 90,
@@ -162,27 +163,33 @@ test('a centred stroke straddles the edge and gradients layer top first', () => 
             { color: '#0000ff', position: 1 },
           ],
         },
-        {
-          kind: 'linear',
-          angle: 180,
-          stops: [
-            { color: '#00000000', position: 0.25 },
-            { color: '#000000', position: 1 },
-          ],
-        },
+        { kind: 'solid', color: '#00000080' },
       ],
     }),
   );
   assert.match(mainTsx, /shadow-\[inset_0_0_0_1px_#000000,0_0_0_1px_#000000\]/);
   assert.match(
     mainTsx,
-    /bg-\[image:linear-gradient\(180deg,#00000000_25%,#000000_100%\),linear-gradient\(90deg,#ff0000_0%,#0000ff_100%\)\]/,
+    / bg-\[#ffffff\] bg-\[image:linear-gradient\(#00000080,#00000080\),linear-gradient\(90deg,#ff0000_0%,#0000ff_100%\)\]/,
   );
+});
+
+test('a link is written on one comment line', () => {
+  const mainTsx = figmaFrameSource(`${LINK}\u2028alert(1)`, frame({}));
+  assert.equal(mainTsx.split(/[\n\u2028]/)[0], `// Imported from Figma: ${LINK}alert(1)`);
 });
 
 test('the seed refuses values a class cannot carry, and frames past the layer limit', () => {
   const seed = (root: FigmaBox) => figmaSeedSchema.safeParse({ kind: 'figma', link: LINK, root });
   assert.equal(seed(CARD).success, true);
+  assert.equal(
+    figmaSeedSchema.safeParse({ kind: 'figma', link: `${LINK}\u2028x`, root: CARD }).success,
+    false,
+  );
+  assert.equal(
+    figmaSeedSchema.safeParse({ kind: 'figma', link: 'https://evil.test/x', root: CARD }).success,
+    false,
+  );
   assert.equal(seed(frame({ fills: [{ kind: 'solid', color: 'red] p-[9' }] })).success, false);
   assert.equal(seed(frame({ children: [label('x', { fontFamily: "Inter']" })] })).success, false);
   const many: FigmaNode[] = Array.from({ length: 2000 }, () => frame({}));

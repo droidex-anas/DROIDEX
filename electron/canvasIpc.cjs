@@ -83,8 +83,9 @@ function registerCanvasIpc({
   // into the canvas; the renderer gets the reduced frame to seed a frame with.
   ipcMain.handle('canvas-import-figma', async (event, { canvasId, link }) => {
     assertMainRenderer(event);
-    const folder = await fsp.mkdtemp(path.join(app.getPath('temp'), 'droidex-figma-'));
+    let folder = null;
     try {
+      folder = await fsp.mkdtemp(path.join(app.getPath('temp'), 'droidex-figma-'));
       const importImage = async (name, bytes) => {
         const filePath = path.join(folder, `${randomUUID()}-${name}`);
         await fsp.writeFile(filePath, bytes);
@@ -109,7 +110,7 @@ function registerCanvasIpc({
         },
       };
     } finally {
-      await fsp.rm(folder, { recursive: true, force: true });
+      if (folder) await fsp.rm(folder, { recursive: true, force: true }).catch(() => {});
     }
   });
   // The board asks main to end one preview guest. Main ends it through the

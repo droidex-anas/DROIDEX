@@ -15,7 +15,7 @@ import { Field, Input } from '../../components/ui/Field';
 import { Popover } from '../../components/ui/Popover';
 import type { AnchorPoint } from '../../components/ui/usePopoverPosition';
 import { PRIMARY_MODIFIER_LABEL } from '../../lib/shortcuts';
-import { toast } from '../../lib/toast';
+import { dismissToast, pushToast, toast } from '../../lib/toast';
 import {
   errorCode,
   failureMessage,
@@ -33,6 +33,20 @@ const TOKEN_STEPS = [
 ];
 const PASTE_KEYS = PRIMARY_MODIFIER_LABEL === '⌘' ? '⌘V' : 'Ctrl+V';
 type Phase = 'idle' | 'connecting' | 'importing';
+
+// Imports whose card closed early share one progress toast, which goes when the last ends.
+let backgroundImports = 0;
+let backgroundToast = 0;
+
+function sendToBackground() {
+  if (backgroundImports === 0) backgroundToast = pushToast('Importing from Figma…', 'info', 0);
+  backgroundImports += 1;
+}
+
+function endInBackground() {
+  backgroundImports -= 1;
+  if (backgroundImports === 0) dismissToast(backgroundToast);
+}
 
 export interface FigmaImportRequest {
   /** A link pasted on the board, imported as soon as Figma is connected; empty otherwise. */
@@ -63,12 +77,14 @@ export function FigmaImportPopover({
   const [failure, setFailure] = useState('');
   const anchorRef = useRef(request.anchor);
   const shown = useRef(true);
+  const running = useRef(false);
   const linkRef = useRef<HTMLInputElement>(null);
   const tokenRef = useRef<HTMLInputElement>(null);
 
   useEffect(
     () => () => {
       shown.current = false;
+      if (running.current) sendToBackground();
     },
     [],
   );
@@ -82,12 +98,17 @@ export function FigmaImportPopover({
       return;
     }
     setPhase('importing');
+    running.current = true;
     try {
       const frame = await placeFigmaFrame(target.trim(), board());
+      running.current = false;
+      if (!shown.current) endInBackground();
       if (frame) toast.success(`Imported “${frame.name}” from Figma.`);
       if (shown.current) onClose();
     } catch (error) {
+      running.current = false;
       if (!shown.current) {
+        endInBackground();
         toast.error(`Couldn’t import from Figma. ${failureMessage(error)}`);
         return;
       }

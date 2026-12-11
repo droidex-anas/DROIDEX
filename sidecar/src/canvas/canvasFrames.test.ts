@@ -184,6 +184,42 @@ test('a variant is placed only while the frame it is a variant of is on the boar
   });
 });
 
+test('a Figma frame records only its link, not the layer tree its source was drawn from', () => {
+  const link = 'https://www.figma.com/design/AbC/Shop?node-id=1-2';
+  const root = {
+    kind: 'box' as const,
+    name: 'Card',
+    x: 0,
+    y: 0,
+    width: 720,
+    height: 720,
+    absolute: false,
+    sizing: null,
+    opacity: 1,
+    layout: null,
+    fills: [],
+    stroke: null,
+    radius: [0, 0, 0, 0] as [number, number, number, number],
+    shadows: [],
+    clips: false,
+    children: [],
+  };
+  const staged = [
+    {
+      designId: 'dsg_figma',
+      revisionId: 'rev_figma',
+      frame: { ...frame, seed: { kind: 'figma' as const, link, root } },
+    },
+  ];
+  const [placed] = placeFrames(
+    staged,
+    emptyCanvasManifest('cv_01', 'Board', 1_767_225_600_000),
+    undefined,
+  );
+  assert.deepEqual(placed?.seed, { kind: 'figma', link });
+  assert.equal(placed?.seededRevisionId, 'rev_figma');
+});
+
 test('one write renames a file by case alone', async (t) => {
   const { files } = await withRevision(t);
   const write = (revisionId: string, sources: SourceFiles, deletedPaths: string[]) =>

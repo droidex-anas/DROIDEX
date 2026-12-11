@@ -17,7 +17,10 @@ export function useFigmaToken() {
         if (current) setSaved(value);
       },
       () => {
-        if (current) setSaved(false);
+        if (!current) return;
+        // The form stays usable: saving a new token replaces one that can't be read.
+        setSaved(false);
+        toast.error('Couldn’t read the saved Figma token. Save it again.');
       },
     );
     return () => {
@@ -31,11 +34,18 @@ export function useFigmaToken() {
       await setFigmaToken(token.trim());
       setSaved(token.trim() !== '');
       return true;
-    } catch {
-      toast.error('Couldn’t save the Figma token. Try again.');
+    } catch (error) {
+      // Main's reason, such as a system with no keychain, says what to do.
+      toast.error(`Couldn’t save the Figma token. ${saveFailure(error)}`);
       return false;
     }
   }, []);
 
   return { saved, save };
+}
+
+// Electron prefixes an IPC rejection with the channel it came through.
+function saveFailure(error: unknown): string {
+  if (!(error instanceof Error)) return 'Try again.';
+  return error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 }

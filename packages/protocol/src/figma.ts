@@ -9,7 +9,7 @@ export type FigmaFill =
   | { kind: 'solid'; color: FigmaColor }
   /** CSS angle in degrees, stops at 0–1. */
   | { kind: 'linear'; angle: number; stops: { color: FigmaColor; position: number }[] }
-  | { kind: 'image'; assetId: string; fit: 'cover' | 'contain' };
+  | { kind: 'image'; assetId: string; fit: 'cover' | 'contain'; opacity: number };
 
 export interface FigmaShadow {
   inset: boolean;
@@ -57,7 +57,7 @@ export interface FigmaBox extends FigmaNodeBase {
   layout: FigmaAutoLayout | null;
   fills: FigmaFill[];
   stroke: FigmaStroke | null;
-  /** Top left, top right, bottom right, bottom left; null for an ellipse's full round. */
+  /** Top left, top right, bottom right, bottom left; 'full' for an ellipse. */
   radius: [number, number, number, number] | 'full';
   shadows: FigmaShadow[];
   clips: boolean;

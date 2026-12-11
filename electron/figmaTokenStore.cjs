@@ -22,11 +22,19 @@ async function setFigmaToken(token) {
     await fsp.rm(tokenPath(), { force: true });
     return;
   }
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error('Electron safeStorage encryption is not available on this system.');
+  // basic_text is a hard-coded key, not the system keychain.
+  if (
+    !safeStorage.isEncryptionAvailable() ||
+    safeStorage.getSelectedStorageBackend?.() === 'basic_text'
+  ) {
+    throw new Error('This system has no keychain to keep the Figma token in.');
   }
-  await fsp.mkdir(path.dirname(tokenPath()), { recursive: true });
-  await fsp.writeFile(tokenPath(), safeStorage.encryptString(trimmed));
+  const target = tokenPath();
+  await fsp.mkdir(path.dirname(target), { recursive: true });
+  // Written beside and renamed over, so a crash never leaves half a token.
+  const temporary = `${target}.tmp`;
+  await fsp.writeFile(temporary, safeStorage.encryptString(trimmed), { mode: 0o600 });
+  await fsp.rename(temporary, target);
 }
 
 function tokenPath() {
