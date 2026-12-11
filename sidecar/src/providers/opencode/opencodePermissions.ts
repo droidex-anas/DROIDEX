@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type {
   CreateElicitationRequest,
   CreateElicitationResponse,
@@ -6,15 +5,16 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
-import type {
-  Autonomy,
-  PermissionKind,
-  PermissionOutcome,
-  SessionInteractionMode,
-  SessionQuestion,
-} from '@droidex/protocol';
-import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
+import type { Autonomy, SessionInteractionMode, SessionQuestion } from '@droidex/protocol';
+import type { ProviderInteractions } from '../interactions.js';
 import { acpToolName } from '../acp/acpEvents.js';
+import {
+  acpAutonomyAllows,
+  acpPermissionKind,
+  acpPermissionSignature,
+  rejectAcpPermission,
+  resolveAcpPermissionApproval,
+} from '../acp/acpPermissions.js';
 
 function directMcpTool(
   toolCall: RequestPermissionRequest['toolCall'],
@@ -30,18 +30,6 @@ function directMcpTool(
   return undefined;
 }
 
-function signature(toolCall: RequestPermissionRequest['toolCall']): string | undefined {
-  if (toolCall.kind === 'switch_mode' || toolCall.rawInput == null) return undefined;
-  const action = JSON.stringify({
-    kind: toolCall.kind,
-    input: toolCall.rawInput,
-    locations: toolCall.locations,
-    content: toolCall.content,
-  });
-  const digest = createHash('sha256').update(action).digest('hex');
-  return `opencode::${acpToolName(toolCall)}::${digest}`;
-}
-
 export async function openCodePermission(
   appSessionId: string,
   request: RequestPermissionRequest,
@@ -53,41 +41,29 @@ export async function openCodePermission(
     ownedServerAliases?: ReadonlyMap<string, string>;
   },
 ): Promise<RequestPermissionResponse> {
-  const cancelled: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } };
-  const isCancelled = () => signal.aborted || !interactions.isActive();
-  if (isCancelled()) return cancelled;
-  const kind = permissionKind(request.toolCall.kind);
+  const kind = acpPermissionKind(request.toolCall.kind, true);
   if (
     isTaskPermission(request.toolCall) ||
-    (control.interactionMode === 'spec' && isMutatingPermission(kind))
+    (control.interactionMode === 'spec' && (kind === 'edit' || kind === 'exec'))
   )
-    return rejectedPermission(request.options);
-  const toolSignature = signature(request.toolCall);
+    return rejectAcpPermission(request.options);
+  const toolName = acpToolName(request.toolCall);
   const mcpTool = directMcpTool(request.toolCall, control.ownedServerAliases);
-  const outcome = autonomyAllows(kind, control.autonomy)
-    ? 'proceed_once'
-    : await interactions.requestApproval({
-        request: {
-          appSessionId,
-          requestId: nextInteractionRequestId(),
-          kind,
-          title: request.toolCall.title ?? acpToolName(request.toolCall),
-          detail: JSON.stringify(request.toolCall.rawInput ?? request.toolCall.title ?? ''),
-          canAlwaysAllow:
-            Boolean(toolSignature) &&
-            request.options.some((option) => option.kind === 'allow_always'),
-          raw: request.toolCall,
-        },
-        confirmationType: kind,
-        ...(toolSignature ? { signature: toolSignature } : {}),
-        ...(mcpTool ? { mcpTools: [mcpTool] } : {}),
-        signal,
-        canApproveFor: (actor) =>
-          actor.provider === 'opencode' && autonomyAllows(kind, actor.autonomy),
-      });
-  if (outcome === 'cancel' || isCancelled()) return cancelled;
-  const option = permissionOption(request.options, outcome);
-  return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : cancelled;
+  return resolveAcpPermissionApproval({
+    provider: 'opencode',
+    appSessionId,
+    toolCall: request.toolCall,
+    options: request.options,
+    kind,
+    confirmationType: kind,
+    title: request.toolCall.title ?? toolName,
+    detail: JSON.stringify(request.toolCall.rawInput ?? request.toolCall.title ?? ''),
+    signature: acpPermissionSignature('opencode', toolName, request.toolCall),
+    ...(mcpTool ? { mcpTools: [mcpTool] } : {}),
+    autoApprove: acpAutonomyAllows(kind, control.autonomy),
+    interactions,
+    signal,
+  });
 }
 
 function isTaskPermission(toolCall: RequestPermissionRequest['toolCall']): boolean {
@@ -99,43 +75,6 @@ function isTaskPermission(toolCall: RequestPermissionRequest['toolCall']): boole
     !Array.isArray(input) &&
     typeof (input as { subagent_type?: unknown }).subagent_type === 'string'
   );
-}
-
-function rejectedPermission(
-  options: RequestPermissionRequest['options'],
-): RequestPermissionResponse {
-  const option = options.find((value) => value.kind === 'reject_once');
-  return option
-    ? { outcome: { outcome: 'selected', optionId: option.optionId } }
-    : { outcome: { outcome: 'cancelled' } };
-}
-
-function permissionKind(kind: RequestPermissionRequest['toolCall']['kind']): PermissionKind {
-  if (kind === 'edit' || kind === 'delete' || kind === 'move') return 'edit';
-  if (kind === 'execute') return 'exec';
-  if (kind === 'switch_mode') return 'spec';
-  return 'other';
-}
-
-function isMutatingPermission(kind: PermissionKind): boolean {
-  return kind === 'edit' || kind === 'exec';
-}
-
-function autonomyAllows(kind: PermissionKind, autonomy: Autonomy): boolean {
-  return (kind === 'edit' && autonomy !== 'off') || (kind === 'exec' && autonomy === 'high');
-}
-
-function permissionOption(
-  options: RequestPermissionRequest['options'],
-  outcome: PermissionOutcome,
-): RequestPermissionRequest['options'][number] | undefined {
-  if (outcome === 'proceed_always')
-    return (
-      options.find((option) => option.kind === 'allow_always') ??
-      options.find((option) => option.kind === 'allow_once')
-    );
-  if (outcome.startsWith('proceed')) return options.find((option) => option.kind === 'allow_once');
-  return options.find((option) => option.kind === 'reject_once');
 }
 
 export async function openCodeElicitation(

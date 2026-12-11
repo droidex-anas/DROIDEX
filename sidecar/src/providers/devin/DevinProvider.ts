@@ -1,23 +1,21 @@
 import { execFile } from 'node:child_process';
-import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 import { childEnv } from '../../childEnv.js';
 import type { ModelInfo, ProviderStatus, SkillInfo } from '@droidex/protocol';
 import type {
-  ProviderForkSource,
   ProviderForkHandle,
+  ProviderForkSource,
   ProbedProvider,
   ProviderOpenInput,
   ProviderResumeInput,
   UsageReading,
 } from '../session.js';
+import { unavailableStatus } from '../providerStatus.js';
+import { acpFork, acpProbeInput, scanAcpModels, scanModelIds } from '../acp/acpProvider.js';
 import { resolveDevinPath } from './devinExecutable.js';
-import { DevinSession } from './devinSession.js';
-import { DevinClient } from './devinClient.js';
+import { createDevinClient, DevinSession } from './devinSession.js';
 import { DevinTerminals } from './devinTerminals.js';
-import { readDevinLogin } from './devinCredentials.js';
-import { readAcpForkSeed, saveAcpForkSeed } from '../acp/acpForkSeed.js';
-import { selectValues } from '../acp/acpModels.js';
+import { authenticateDevin, readDevinLogin } from './devinCredentials.js';
 import {
   configModels,
   parseDevinModelListing,
@@ -60,65 +58,34 @@ export class DevinProvider implements ProbedProvider {
     return session;
   }
 
-  async fork(source: ProviderForkSource): Promise<ProviderForkHandle> {
-    const cwd = source.cwd ?? homedir();
-    const terminals = new DevinTerminals(
-      cwd,
-      () => false,
-      () => undefined,
-    );
-    const client = new DevinClient(this.executable(), cwd, {
-      terminals,
-      update: () => undefined,
-      permission: () => Promise.resolve({ outcome: { outcome: 'cancelled' } }),
-    });
-    try {
-      const signal = AbortSignal.timeout(30_000);
-      const initialized = await client.initialize(signal);
-      // Transcript turn points are not ACP cursors; never send them as native cursor IDs.
-      // A source still holding an unsent seed has no backend history to clone.
-      const native =
-        initialized.agentCapabilities?.sessionCapabilities?.fork != null &&
-        !source.forkPointId &&
-        (await readAcpForkSeed('devin', source.providerSessionId)) === undefined;
-      if (!native && !source.transcriptSeed?.trim())
-        throw new Error('Cannot fork Devin: the app-owned transcript is unavailable or empty.');
-      if (
-        !native &&
-        initialized.agentCapabilities?._meta?.['cognition.ai/persistOnCreate'] !== true
-      )
-        throw new Error('This Devin CLI cannot persist an idle copy. Update Devin and try again.');
-      const options = { cancellationSignal: signal, stopWaitingOnCancel: true };
-      await client.authenticate(initialized.authMethods, signal);
-      const copy = native
-        ? await client.connection.agent.request(
-            'session/fork',
-            {
-              sessionId: source.providerSessionId,
-              cwd,
-              mcpServers: [],
-            },
-            options,
-          )
-        : await client.connection.agent.request(
-            'session/new',
-            {
-              cwd,
-              mcpServers: [],
-              _meta: { 'cognition.ai/persistOnCreate': true },
-            },
-            options,
+  fork(source: ProviderForkSource): Promise<ProviderForkHandle> {
+    const executable = this.executable();
+    return acpFork({
+      provider: 'devin',
+      label: 'Devin',
+      source,
+      createClient: (cwd) => {
+        const terminals = new DevinTerminals(
+          cwd,
+          () => false,
+          () => undefined,
+        );
+        const client = createDevinClient(executable, cwd, terminals, {
+          update: () => undefined,
+          permission: () => Promise.resolve({ outcome: { outcome: 'cancelled' } }),
+        });
+        return { client, cleanup: () => terminals.close() };
+      },
+      authenticate: (client, initialized, signal) =>
+        authenticateDevin(client, initialized.authMethods, signal),
+      validateFallback: (initialized) => {
+        if (initialized.agentCapabilities?._meta?.['cognition.ai/persistOnCreate'] !== true)
+          throw new Error(
+            'This Devin CLI cannot persist an idle copy. Update Devin and try again.',
           );
-      if (!native && source.transcriptSeed !== undefined)
-        await saveAcpForkSeed('devin', copy.sessionId, source.transcriptSeed);
-      return { providerSessionId: copy.sessionId };
-    } finally {
-      try {
-        await client.stop();
-      } finally {
-        await terminals.close();
-      }
-    }
+      },
+      fallbackMeta: { 'cognition.ai/persistOnCreate': true },
+    });
   }
 
   readUsage(): Promise<UsageReading> {
@@ -131,7 +98,7 @@ export class DevinProvider implements ProbedProvider {
     publishModels?: (models: ModelInfo[]) => void,
   ): Promise<ProviderStatus> {
     const executable = resolveDevinPath();
-    if (!executable) return unavailable('missing', INSTALL_HINT);
+    if (!executable) return unavailableStatus('devin', 'missing', INSTALL_HINT);
     const abort = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
     const catalogAbortController = new AbortController();
     const catalogAbort = AbortSignal.any([
@@ -142,7 +109,6 @@ export class DevinProvider implements ProbedProvider {
     let session: DevinSession | undefined;
     let stopCatalogUpdates: (() => void) | undefined;
     let version: string | undefined;
-    let status: ProviderStatus | undefined;
     try {
       const options: DevinCommandOptions = { env: childEnv(), signal: abort, timeout: 15_000 };
       const catalogOptions: DevinCommandOptions = {
@@ -153,14 +119,19 @@ export class DevinProvider implements ProbedProvider {
       const reported = await exec(executable, ['--version'], options);
       version = /devin\s+(\S+)/i.exec(reported.stdout)?.[1];
       if (!(await readDevinLogin()))
-        return unavailable('unauthenticated', 'Run devin auth login to sign in.', version);
+        return unavailableStatus(
+          'devin',
+          'unauthenticated',
+          'Run devin auth login to sign in.',
+          version,
+        );
       abort.throwIfAborted();
       this.retainEnrichmentVersion(version);
       const listedCatalog = readDevinModelCatalog(executable, catalogOptions).then((catalog) => {
         if (catalog && this.thoughtMetadataVersion === version) this.modelCatalog = catalog;
         return catalog;
       });
-      session = probeSession(executable);
+      session = new DevinSession(executable, acpProbeInput());
       if (publishItems)
         stopCatalogUpdates = session.onCatalogUpdated((items) => {
           if (!signal.aborted) publishItems(items);
@@ -170,42 +141,18 @@ export class DevinProvider implements ProbedProvider {
       const model = session.configOptions.find((option) => option.id === 'model');
       const thought = session.configOptions.find((option) => option.id === 'thought_level');
       const scanned = this.scanThoughts(executable, model, version, signal).catch(() => undefined);
-      let models: ModelInfo[];
-      if (publishModels) {
-        const cached = this.cachedEnrichment(version);
-        let catalog = cached.catalog;
-        let thoughts = cached.thoughts;
-        let scanFinished = false;
-        const publishEnriched = () => {
-          if (!scanFinished || signal.aborted) return;
-          publishModels(configModels(model, thought, catalog, thoughts));
-        };
-        void listedCatalog
-          .then((listed) => {
-            if (listed) catalog = listed;
-            publishEnriched();
-          })
-          .catch(() => undefined);
-        void scanned
-          .then((metadata) => {
-            if (metadata) thoughts = metadata;
-            scanFinished = true;
-            publishEnriched();
-          })
-          .catch(() => undefined);
-        models = configModels(model, thought, catalog, thoughts);
-      } else {
-        const [catalog, metadata] = await Promise.all([listedCatalog, scanned]);
-        models = configModels(
-          model,
-          thought,
-          catalog ?? this.cachedEnrichment(version).catalog,
-          metadata,
-        );
-      }
+      const models = await this.resolveProbeModels({
+        model,
+        thought,
+        version,
+        listedCatalog,
+        scanned,
+        signal,
+        publishModels,
+      });
       await session.delete();
       abort.throwIfAborted();
-      status = {
+      return {
         provider: 'devin',
         readiness: 'ready',
         version,
@@ -219,7 +166,8 @@ export class DevinProvider implements ProbedProvider {
           message,
         );
       catalogAbortController.abort();
-      status = unavailable(
+      return unavailableStatus(
+        'devin',
         rejected ? 'unauthenticated' : 'error',
         rejected
           ? 'Devin rejected the stored credential. Run devin auth login to sign in again.'
@@ -234,7 +182,49 @@ export class DevinProvider implements ProbedProvider {
         // Cleanup of a disposable probe session must not replace the probe's answer.
       }
     }
-    return status;
+  }
+
+  private async resolveProbeModels(params: {
+    model: DevinSession['configOptions'][number] | undefined;
+    thought: DevinSession['configOptions'][number] | undefined;
+    version: string | undefined;
+    listedCatalog: Promise<DevinModelCatalog | undefined>;
+    scanned: Promise<ReadonlyMap<string, DevinThoughtMetadata> | undefined>;
+    signal: AbortSignal;
+    publishModels?: (models: ModelInfo[]) => void;
+  }): Promise<ModelInfo[]> {
+    const { model, thought, version, listedCatalog, scanned, signal, publishModels } = params;
+    if (!publishModels) {
+      const [catalog, metadata] = await Promise.all([listedCatalog, scanned]);
+      return configModels(
+        model,
+        thought,
+        catalog ?? this.cachedEnrichment(version).catalog,
+        metadata,
+      );
+    }
+    const cached = this.cachedEnrichment(version);
+    let catalog = cached.catalog;
+    let thoughts = cached.thoughts;
+    let scanFinished = false;
+    const publishEnriched = () => {
+      if (!scanFinished || signal.aborted) return;
+      publishModels(configModels(model, thought, catalog, thoughts));
+    };
+    void listedCatalog
+      .then((listed) => {
+        if (listed) catalog = listed;
+        publishEnriched();
+      })
+      .catch(() => undefined);
+    void scanned
+      .then((metadata) => {
+        if (metadata) thoughts = metadata;
+        scanFinished = true;
+        publishEnriched();
+      })
+      .catch(() => undefined);
+    return configModels(model, thought, catalog, thoughts);
   }
 
   private retainEnrichmentVersion(version?: string): void {
@@ -260,7 +250,8 @@ export class DevinProvider implements ProbedProvider {
     probeSignal: AbortSignal,
   ): Promise<ReadonlyMap<string, DevinThoughtMetadata>> {
     const cached = this.cachedEnrichment(version).thoughts;
-    const missing = selectValues(model).filter(
+    const missing = scanModelIds(
+      model,
       (modelId) => !modelId.startsWith('fusion-') && !cached.has(modelId),
     );
     if (missing.length === 0) return Promise.resolve(cached);
@@ -276,7 +267,15 @@ export class DevinProvider implements ProbedProvider {
       existing ??
       (async () => {
         const scanSignal = AbortSignal.any([probeSignal, AbortSignal.timeout(45_000)]);
-        const promise = scanThoughtMetadata(executable, missing, scanSignal);
+        const promise = scanAcpModels({
+          modelIds: missing,
+          signal: scanSignal,
+          concurrency: 4,
+          createSession: () => new DevinSession(executable, acpProbeInput()),
+          deleteSession: (session) => (session as DevinSession).delete(),
+          readOption: (options) =>
+            thoughtMetadata(options.find((option) => option.id === 'thought_level')),
+        });
         const currentScan = { version, covered: missing, signal: scanSignal, promise };
         this.thoughtScan = currentScan;
         try {
@@ -306,84 +305,6 @@ async function readDevinModelCatalog(
     const listed = await exec(executable, ['models', 'list', '--format', 'json'], options);
     return parseDevinModelListing(listed.stdout);
   } catch {
-    // Cost and context metadata enrich the picker; an older or signed-out CLI
-    // still has a usable ACP catalog without it.
     return undefined;
   }
-}
-
-function probeSession(executable: string): DevinSession {
-  return new DevinSession(executable, {
-    cwd: homedir(),
-    autonomy: 'off',
-    interactionMode: 'auto',
-    mcpServers: [],
-    interactions: {
-      isActive: () => false,
-      cancelPending: () => undefined,
-      requestApproval: () => Promise.resolve('cancel'),
-      requestQuestion: () => Promise.resolve({ cancelled: true, answers: [] }),
-    },
-  });
-}
-
-// Choosing each base model once is the only authoritative way ACP reveals that
-// model's own thought levels. The scan uses up to four short-lived scratch
-// sessions and sends no prompt.
-async function scanThoughtMetadata(
-  executable: string,
-  modelIds: readonly string[],
-  signal: AbortSignal,
-): Promise<ReadonlyMap<string, DevinThoughtMetadata>> {
-  const scanned = new Map<string, DevinThoughtMetadata>();
-  if (modelIds.length === 0) return scanned;
-  const workerCount = Math.min(4, modelIds.length);
-  const chunks = Array.from({ length: workerCount }, (): string[] => []);
-  modelIds.forEach((modelId, index) => chunks[index % workerCount]?.push(modelId));
-  const sessions = new Set<DevinSession>();
-  const closeOnAbort = () => {
-    for (const session of sessions) void session.close().catch(() => undefined);
-  };
-  signal.addEventListener('abort', closeOnAbort, { once: true });
-  const workers = chunks.map(async (modelIdsChunk) => {
-    const session = probeSession(executable);
-    sessions.add(session);
-    try {
-      await session.open(undefined, signal);
-      for (const modelId of modelIdsChunk) {
-        signal.throwIfAborted();
-        try {
-          await session.setModel({ modelId });
-          scanned.set(
-            modelId,
-            thoughtMetadata(session.configOptions.find((option) => option.id === 'thought_level')),
-          );
-        } catch {
-          // A row that refuses selection still remains selectable through ACP;
-          // it simply lacks reasoning metadata in the picker.
-        }
-      }
-    } catch {
-      // Thought metadata is optional enrichment. A worker failure must not turn
-      // an otherwise authenticated provider probe into an error.
-    } finally {
-      await session.delete().catch(() => undefined);
-      await session.close().catch(() => undefined);
-      sessions.delete(session);
-    }
-  });
-  try {
-    await Promise.all(workers);
-  } finally {
-    signal.removeEventListener('abort', closeOnAbort);
-  }
-  return scanned;
-}
-
-function unavailable(
-  readiness: ProviderStatus['readiness'],
-  message: string,
-  version?: string,
-): ProviderStatus {
-  return { provider: 'devin', readiness, message, models: [], ...(version ? { version } : {}) };
 }

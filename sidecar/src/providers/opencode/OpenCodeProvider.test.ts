@@ -8,7 +8,7 @@ import type { McpServerConfig } from '@factory/droid-sdk';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { ProviderInteractions } from '../interactions.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
-import type { OpenCodeClient } from './opencodeClient.js';
+import type { AcpClient } from '../acp/acpClient.js';
 import { acpPromptContent } from '../acp/acpPrompt.js';
 import { readAcpForkSeed } from '../acp/acpForkSeed.js';
 import { openCodeElicitation } from './opencodePermissions.js';
@@ -509,7 +509,7 @@ test('a closed connection preserves a fork seed instead of consuming it', async 
   });
   const session = await provider.resume(copy.providerSessionId, openInput(cwd));
   t.after(() => session.close().catch(() => undefined));
-  const client = Reflect.get(session, 'client') as OpenCodeClient;
+  const client = Reflect.get(session, 'client') as AcpClient;
   await writeFile(join(cwd, 'close-stdout-now'), '');
   await client.connection.closed;
   await assert.rejects(collect(session.stream('First request')));

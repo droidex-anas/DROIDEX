@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import type { AuthMethod } from '@agentclientprotocol/sdk/unstable';
+import type { AcpClient } from '../acp/acpClient.js';
 
 export function devinCredentialsPath(): string {
   if (process.platform === 'win32')
@@ -38,6 +40,29 @@ export async function readDevinLogin(): Promise<DevinLogin | undefined> {
   if (!apiKey) return undefined;
   const apiServerUrl = credentialValue(text, 'api_server_url');
   return apiServerUrl ? { apiKey, apiServerUrl } : { apiKey };
+}
+
+export async function authenticateDevin(
+  client: AcpClient,
+  authMethods: readonly AuthMethod[] | undefined,
+  signal?: AbortSignal,
+): Promise<void> {
+  const method = authMethods?.find((item) => !('type' in item));
+  if (!method)
+    throw new Error(
+      'Devin requires interactive terminal authentication. Run devin auth login, then retry.',
+    );
+  // Without the stored login this method opens a browser from a background process.
+  const login = await readDevinLogin();
+  if (!login) throw new Error('Devin is signed out. Run devin auth login, then retry.');
+  const meta = login.apiServerUrl
+    ? { api_key: login.apiKey, api_server_url: login.apiServerUrl }
+    : { api_key: login.apiKey };
+  await client.connection.agent.request(
+    'authenticate',
+    { methodId: method.id, _meta: meta },
+    signal ? { cancellationSignal: signal, stopWaitingOnCancel: true } : undefined,
+  );
 }
 
 function credentialValue(text: string, key: string): string | undefined {

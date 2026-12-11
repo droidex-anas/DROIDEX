@@ -50,3 +50,12 @@ function droidStatus(
     models,
   };
 }
+
+export function unavailableStatus(
+  provider: ProviderKind,
+  readiness: ProviderStatus['readiness'],
+  message: string,
+  version?: string,
+): ProviderStatus {
+  return { provider, readiness, message, models: [], ...(version ? { version } : {}) };
+}
