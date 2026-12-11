@@ -10,6 +10,7 @@ import { Badge } from './ui/Badge';
 import { Row } from './ui/Row';
 import { projectsNavSignal } from '../lib/projectThreads';
 import { ProjectsIntro } from '../features/projects/ProjectsIntro';
+import { OutsideSecretsRow } from './secrets/OutsideSecrets';
 import { sessionAttention } from '../lib/sessionAttention';
 import type { SessionSummary } from '@droidex/protocol';
 
@@ -114,6 +115,7 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
         onAuxClick={openAutomations}
         onMouseDown={preventAutoscroll}
       />
+      <OutsideSecretsRow />
     </>
   );
 }

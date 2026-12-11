@@ -11,6 +11,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { Menu } from '../ui/Menu';
 import { PageHeader } from '../ui/Page';
 import { DeleteSecretDialog, RenameSecretDialog, ReplaceSecretDialog } from './SecretDialogs';
+import { OutsideAgentsSettings } from './OutsideAgentsSettings';
 import { useVaultAction } from './useVaultAction';
 
 // Services DROIDEX can ask whether a token still works; the rest stay "Not checked".
@@ -142,6 +143,8 @@ export function SecretsSettings() {
       )}
 
       {content}
+
+      <OutsideAgentsSettings />
 
       <AnimatePresence>
         {editing?.kind === 'replace' && (

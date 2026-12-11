@@ -15,7 +15,13 @@ const MIN_LENGTH = 8;
  * input element: it never enters React state or the store, goes straight to
  * the desktop app, and the field is emptied as soon as it has gone.
  */
-export function SecretRequestCard({ request, agent }: { request: SecretRequest; agent: string }) {
+export function SecretRequestCard({
+  request,
+  agent,
+}: {
+  request: Omit<SecretRequest, 'appSessionId'>;
+  agent: string;
+}) {
   const vault = secretVault();
   const inputRef = useRef<HTMLInputElement>(null);
   const [length, setLength] = useState(0);

@@ -1,0 +1,202 @@
+import { once } from 'node:events';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+
+import type { OutsideAgent, ServerEvent } from '@droidex/protocol';
+import { OutsideCards } from './outsideCards.js';
+import { outsideRunInput } from './secretRunner.js';
+import type { DesktopSecretsChannel } from './secretsChannel.js';
+import { secretToolsFor, type SecretScope } from './secretTools.js';
+
+// The secret tools for agents outside DROIDEX: a Claude Code or Codex CLI in
+// the user's own terminal, connected in Settings → Secrets. It listens on
+// loopback, on the port main saved, only while main says a client exists, and
+// serves nothing but secret_request, secret_run and secret_list.
+//
+// Every request must carry a client's token, which main checks. A web page
+// cannot call it: any request with an Origin header is refused, and so is a
+// Host other than the loopback address itself, which stops DNS rebinding.
+
+const MAX_BODY_BYTES = 64 * 1024;
+
+export function startOutsideEndpoint(
+  channel: DesktopSecretsChannel,
+  emit: (event: ServerEvent) => void,
+) {
+  const cards = new OutsideCards(emit);
+  let server: Server | null = null;
+  let port: number | null = null;
+  // Changes apply one at a time, so a close never races the next listen.
+  let changes = Promise.resolve();
+
+  function listen(next: number | null) {
+    changes = changes.then(async () => {
+      if (next === port && (server || next === null)) return;
+      await stop();
+      if (next === null) return;
+      port = next;
+      const listener = createServer((request, response) => {
+        void serve(request, response, next);
+      });
+      try {
+        listener.listen(next, '127.0.0.1');
+        await once(listener, 'listening');
+        server = listener;
+        void report(undefined);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        void report(
+          code === 'EADDRINUSE'
+            ? `Another program is using port ${String(next)}.`
+            : `Could not listen on port ${String(next)}.`,
+        );
+      }
+    });
+  }
+
+  async function stop() {
+    port = null;
+    cards.closeAll();
+    const listener = server;
+    server = null;
+    if (!listener) return;
+    listener.closeAllConnections();
+    listener.close();
+    await once(listener, 'close');
+  }
+
+  function report(error: string | undefined) {
+    return channel
+      .request({ kind: 'outside-status', ...(error ? { error } : {}) })
+      .catch(() => undefined);
+  }
+
+  async function serve(request: IncomingMessage, response: ServerResponse, bound: number) {
+    if (
+      request.headers.origin !== undefined ||
+      request.headers.host !== `127.0.0.1:${String(bound)}`
+    ) {
+      refuse(response, 403);
+      return;
+    }
+    if (request.url !== '/mcp') {
+      refuse(response, 404);
+      return;
+    }
+    if (request.method !== 'POST') {
+      refuse(response, 405);
+      return;
+    }
+
+    let agent: OutsideAgent | null;
+    try {
+      const token = bearer(request.headers.authorization);
+      agent = token ? (await channel.request({ kind: 'identify-client', token })).client : null;
+    } catch {
+      refuse(response, 503);
+      return;
+    }
+    if (!agent) {
+      refuse(response, 401, { 'www-authenticate': 'Bearer' });
+      return;
+    }
+
+    let body: unknown;
+    try {
+      body = await readBody(request);
+    } catch {
+      refuse(response, 400);
+      return;
+    }
+
+    // The caller hanging up ends its wait, not the card: the next identical
+    // call takes the card up again.
+    const call = new AbortController();
+    const mcp = toolServer(agent, call.signal);
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+    response.on('close', () => {
+      call.abort(new Error('The agent stopped waiting.'));
+      void transport.close();
+      void mcp.close();
+    });
+    try {
+      await mcp.connect(transport);
+      await transport.handleRequest(request, response, body);
+    } catch {
+      refuse(response, 500);
+    }
+  }
+
+  function toolServer(agent: OutsideAgent, callSignal: AbortSignal) {
+    const scope: SecretScope = {
+      owner: { clientId: agent.id },
+      openCard: (key) => cards.open(agent, key),
+      findCard: (key) => cards.find(agent, key),
+      runFolder: (input) => input.cwd ?? '',
+      showRequest: (request) => {
+        cards.show({ kind: 'request', agent, ...request });
+      },
+      showRun: (run) => {
+        cards.show({ kind: 'run', agent, ...run });
+      },
+      callSignal,
+    };
+    const mcp = new McpServer({ name: 'droidex-secrets', version: '1.0.0' });
+    for (const entry of secretToolsFor(() => scope, channel, outsideRunInput)) {
+      mcp.registerTool(
+        entry.name,
+        { description: entry.description, inputSchema: entry.inputSchema ?? {} },
+        async (input: Record<string, unknown>) => {
+          const result = await entry.handler(input);
+          return typeof result === 'string'
+            ? { content: [{ type: 'text', text: result }] }
+            : result;
+        },
+      );
+    }
+    return mcp;
+  }
+
+  channel.onOutsideChange((change) => {
+    if (change.type === 'revoked') cards.revoke(change.clientId);
+    else listen(change.port);
+  });
+  channel.request({ kind: 'outside-watch' }).then(
+    ({ port: saved }) => {
+      listen(saved);
+    },
+    () => undefined,
+  );
+
+  return {
+    close: () => {
+      listen(null);
+      return changes;
+    },
+  };
+}
+
+function bearer(header: string | undefined): string | undefined {
+  const match = /^Bearer ([\w-]{20,200})$/.exec(header ?? '');
+  return match?.[1];
+}
+
+async function readBody(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const bytes = Buffer.from(chunk as Uint8Array);
+    size += bytes.length;
+    if (size > MAX_BODY_BYTES) throw new Error('Too large.');
+    chunks.push(bytes);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+function refuse(response: ServerResponse, status: number, headers: Record<string, string> = {}) {
+  if (!response.headersSent) response.writeHead(status, headers).end();
+}

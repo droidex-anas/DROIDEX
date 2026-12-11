@@ -67,3 +67,30 @@ export type SecretDecision =
   | { kind: 'granted'; name: string }
   | { kind: 'declined' }
   | { kind: 'approved' };
+
+// ---- Agents outside DROIDEX ----
+// A Claude Code or Codex CLI in the user's own terminal, connected in
+// Settings → Secrets, uses the same tools on a loopback endpoint. Its cards
+// belong to no chat: they are drawn in their own sheet, named by the client
+// the user created.
+
+export const OUTSIDE_AGENT_HARNESSES = ['claude', 'codex'] as const;
+export type OutsideAgentHarness = (typeof OUTSIDE_AGENT_HARNESSES)[number];
+
+/** Who asked, as the user named the client. */
+export interface OutsideAgent {
+  id: string;
+  name: string;
+}
+
+/** A connected client, as Settings lists it. */
+export interface OutsideAgentSummary extends OutsideAgent {
+  harness: OutsideAgentHarness;
+  createdAt: number;
+  lastUsedAt?: number;
+}
+
+/** A request or run an outside agent is waiting on. */
+export type OutsideSecretCard =
+  | ({ kind: 'request'; agent: OutsideAgent } & Omit<SecretRequest, 'appSessionId'>)
+  | ({ kind: 'run'; agent: OutsideAgent } & Omit<SecretRun, 'appSessionId'>);

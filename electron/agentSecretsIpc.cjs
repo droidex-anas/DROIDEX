@@ -3,6 +3,7 @@
 // browser can never reach these handlers; only the main window's top frame can.
 
 const { SecretsRefusal, failureMessage } = require('./agentSecrets.cjs');
+const { HARNESS_NAMES } = require('./agentSecretClients.cjs');
 
 const MIN_VALUE_LENGTH = 8;
 const MAX_VALUE_LENGTH = 16_384;
@@ -15,8 +16,7 @@ function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
     ipcMain.handle(channel, async (event, payload) => {
       assertRenderer(event);
       try {
-        await action(parse(payload));
-        return { ok: true };
+        return { ok: true, ...(await action(parse(payload))) };
       } catch (error) {
         return { ok: false, error: failureMessage(error) };
       }
@@ -60,6 +60,31 @@ function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
   handleAction('secrets-check', (payload) => ({ id: id(payload, 'id') }), agentSecrets.check);
   handleAction('secrets-remove', (payload) => ({ id: id(payload, 'id') }), agentSecrets.remove);
 
+  // Agents outside DROIDEX. Creating one is the only answer that carries a
+  // token: the window shows it once, inside the setup the user copies.
+  const { clients } = agentSecrets;
+  handleAction(
+    'secrets-clients-create',
+    (payload) => {
+      if (!Object.hasOwn(HARNESS_NAMES, payload.harness)) {
+        throw new SecretsRefusal('Invalid agent.');
+      }
+      return { harness: payload.harness };
+    },
+    clients.create,
+  );
+  handleAction(
+    'secrets-clients-rename',
+    (payload) => ({ id: id(payload, 'id'), name: clientName(payload) }),
+    clients.rename,
+  );
+  handleAction('secrets-clients-revoke', (payload) => ({ id: id(payload, 'id') }), clients.revoke);
+  handleAction('secrets-clients-move-port', () => ({}), clients.movePort);
+  ipcMain.handle('secrets-clients-list', async (event) => {
+    assertRenderer(event);
+    return clients.list();
+  });
+
   ipcMain.handle('secrets-list', async (event) => {
     assertRenderer(event);
     return agentSecrets.list();
@@ -94,6 +119,14 @@ function label(payload) {
   const trimmed = typeof text === 'string' ? text.trim() : '';
   if (trimmed.length === 0 || trimmed.length > MAX_LABEL_LENGTH) {
     throw new SecretsRefusal('A label needs 1 to 80 characters.');
+  }
+  return trimmed;
+}
+
+function clientName(payload) {
+  const trimmed = typeof payload.name === 'string' ? payload.name.trim() : '';
+  if (trimmed.length === 0 || trimmed.length > 60 || /[\p{Cc}\p{Cf}]/u.test(trimmed)) {
+    throw new SecretsRefusal('A name needs 1 to 60 characters.');
   }
   return trimmed;
 }

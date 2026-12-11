@@ -205,5 +205,12 @@ contextBridge.exposeInMainWorld('droidex', {
     remove: ({ id }) => ipcRenderer.invoke('secrets-remove', { id }),
     onChanged: (listener) => on('secrets-changed', () => listener()),
     available: () => ipcRenderer.invoke('secrets-available'),
+    clients: {
+      list: () => ipcRenderer.invoke('secrets-clients-list'),
+      create: ({ harness }) => ipcRenderer.invoke('secrets-clients-create', { harness }),
+      rename: ({ id, name }) => ipcRenderer.invoke('secrets-clients-rename', { id, name }),
+      revoke: ({ id }) => ipcRenderer.invoke('secrets-clients-revoke', { id }),
+      movePort: () => ipcRenderer.invoke('secrets-clients-move-port', {}),
+    },
   },
 });

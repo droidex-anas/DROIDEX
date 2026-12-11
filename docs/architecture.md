@@ -45,6 +45,7 @@ flowchart LR
 - The sidecar owns Droid SDK calls and child process environment shaping. It removes `FACTORY_API_KEY` unless a key is explicitly configured.
 - Live canonical session state stays in the sidecar. A bounded write-behind queue sends lossless event rows and latest-wins summary/child snapshots to the history worker in ordered transactions.
 - Packaged builds require a bridge token. Development builds may allow local no-token access with `BRIDGE_ALLOW_LOCAL_NO_TOKEN=1`.
+- Agents outside DROIDEX (a Claude Code or Codex CLI in the user's terminal) reach the three secret tools on a separate loopback MCP endpoint in the sidecar (`sidecar/src/secrets/outsideEndpoint.ts`). It listens only while the user has connected one in Settings → Secrets, on a port main saved. It checks every request's bearer token with main, which keeps only SHA-256 hashes, encrypted, in `agent-secret-clients.bin` (`electron/agentSecretClients.cjs`), and it refuses any `Origin` header and any `Host` other than the loopback address. Its cards belong to no chat: they open in their own sheet in the window, and are answered through the same preload IPC as a chat's. Disconnecting a client drops its pending entries in main, so nothing it opened can run afterwards. See `docs/internal/outside-agent-secrets.md`.
 
 ### Sidecar session core
 

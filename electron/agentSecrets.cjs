@@ -5,9 +5,10 @@
 // only for a run main itself approved, once.
 
 const crypto = require('node:crypto');
-const fs = require('node:fs/promises');
 const path = require('node:path');
 const { checkSecret, isCheckable } = require('./agentSecretChecks.cjs');
+const { createAgentSecretClients } = require('./agentSecretClients.cjs');
+const { createSecretsFile, keychainProblem, SecretsRefusal } = require('./secretsFile.cjs');
 
 const SERVICES = new Set(['github', 'openai', 'anthropic', 'npm', 'factory', 'other']);
 const NAME_PATTERN = /^[A-Z][A-Z0-9_]{1,63}$/;
@@ -19,9 +20,6 @@ const DEFAULT_LABELS = {
   factory: 'Factory key',
 };
 const NOT_WAITING = 'This request is no longer waiting.';
-
-/** A failure the user or agent can act on; its message is shown as is and never holds a value. */
-class SecretsRefusal extends Error {}
 
 /** Logs a failure nobody can act on, by its message only. */
 function logUnexpected(error) {
@@ -46,75 +44,32 @@ function isSavedRecord(record) {
 }
 
 function createAgentSecrets({ app, safeStorage, notifyChanged }) {
-  // Loaded on first use, then replaced only by a completed write.
-  let records = null;
-  let reading = null;
-  let writes = Promise.resolve();
-  // requestId -> { kind: 'request', name, service, reply, runEnded }
-  //            | { kind: 'run', names, approved, reply, runEnded }
+  const vault = createSecretsFile({
+    filePath: () => path.join(app.getPath('userData'), 'agent-secrets.bin'),
+    safeStorage,
+    empty: () => [],
+    isValid: (records) => Array.isArray(records) && records.every(isSavedRecord),
+    unreadable: 'Your saved secrets could not be read.',
+  });
+  const loaded = vault.loaded;
+  // requestId -> { kind: 'request', name, service, clientId?, reply, runEnded }
+  //            | { kind: 'run', names, approved, clientId?, reply, runEnded }
+  // clientId marks an entry opened by an agent outside DROIDEX.
   const pending = new Map();
+  const clients = createAgentSecretClients({
+    app,
+    safeStorage,
+    notifyChanged,
+    // A revoked client's open cards can no longer be answered or run.
+    onRevoked: (clientId) => {
+      for (const [requestId, entry] of pending) {
+        if (entry.clientId === clientId) pending.delete(requestId);
+      }
+    },
+  });
 
-  const vaultFile = () => path.join(app.getPath('userData'), 'agent-secrets.bin');
-
-  function keychainProblem() {
-    if (
-      !safeStorage.isEncryptionAvailable() ||
-      safeStorage.getSelectedStorageBackend?.() === 'basic_text'
-    ) {
-      return 'Saving secrets needs the system keychain. Unlock it and restart DROIDEX.';
-    }
-    return null;
-  }
-
-  async function readVault() {
-    let bytes;
-    try {
-      bytes = await fs.readFile(vaultFile());
-    } catch (error) {
-      if (error.code === 'ENOENT') return [];
-      throw error;
-    }
-    const problem = keychainProblem();
-    if (problem) throw new SecretsRefusal(problem);
-    let parsed;
-    try {
-      parsed = JSON.parse(safeStorage.decryptString(bytes));
-    } catch {
-      // A parse error quotes the text it choked on, which is the vault.
-      parsed = undefined;
-    }
-    if (!Array.isArray(parsed) || !parsed.every(isSavedRecord))
-      throw new SecretsRefusal('Your saved secrets could not be read.');
-    return parsed;
-  }
-
-  async function loaded() {
-    if (!records) {
-      const read = await (reading ??= readVault().finally(() => (reading = null)));
-      records ??= read;
-    }
-    return records;
-  }
-
-  // Serialized read-modify-write. `change` returns the next records, or the
-  // same array when there is nothing to write.
   function update(change) {
-    const run = writes.then(async () => {
-      const current = await loaded();
-      const next = change(current);
-      if (next === current) return false;
-      const problem = keychainProblem();
-      if (problem) throw new SecretsRefusal(problem);
-      const temporary = `${vaultFile()}.tmp`;
-      await fs.writeFile(temporary, safeStorage.encryptString(JSON.stringify(next)), {
-        mode: 0o600,
-      });
-      await fs.rename(temporary, vaultFile());
-      records = next;
-      return true;
-    });
-    writes = run.catch(() => {});
-    return run.then((changed) => {
+    return vault.update(change).then((changed) => {
       if (changed) notifyChanged();
     });
   }
@@ -183,6 +138,10 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
         return {};
       case 'list':
         return { secrets: (await loaded()).map(summary) };
+      case 'identify-client':
+      case 'outside-watch':
+      case 'outside-status':
+        return clients.sidecarOperation(op, reply, runEnded);
       default:
         throw new SecretsRefusal('Unknown secrets operation.');
     }
@@ -194,6 +153,10 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     pending.set(requestId, entry);
     try {
       const current = await loaded();
+      // An outside caller's client is checked again here: it may have been
+      // disconnected since the sidecar identified the call.
+      if (entry.clientId !== undefined && !(await clients.exists(entry.clientId)))
+        throw new SecretsRefusal(clients.REVOKED);
       if (pending.get(requestId) !== entry) throw new SecretsRefusal('This request was cancelled.');
       return open(current);
     } catch (error) {
@@ -207,7 +170,7 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     if (!NAME_PATTERN.test(name) || !SERVICES.has(service)) {
       throw new SecretsRefusal('Invalid secret request.');
     }
-    const entry = { kind: 'request', name, service, reply, runEnded };
+    const entry = { kind: 'request', name, service, clientId: op.clientId, reply, runEnded };
     return opening(requestId, entry, (current) => {
       const saved = [
         ...current.filter((secret) => secret.service === service),
@@ -221,7 +184,7 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
 
   function openRun(op, reply, runEnded) {
     const names = [...new Set(op.stdin === undefined ? op.secrets : [...op.secrets, op.stdin])];
-    const entry = { kind: 'run', names, approved: false, reply, runEnded };
+    const entry = { kind: 'run', names, approved: false, clientId: op.clientId, reply, runEnded };
     return opening(op.requestId, entry, (current) => {
       const missing = names.filter((name) => !current.some((secret) => secret.name === name));
       if (missing.length)
@@ -361,7 +324,7 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
   }
 
   function available() {
-    const problem = keychainProblem();
+    const problem = keychainProblem(safeStorage);
     return problem ? { ok: false, error: problem } : { ok: true };
   }
 
@@ -377,6 +340,7 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     remove,
     check,
     available,
+    clients,
   };
 }
 

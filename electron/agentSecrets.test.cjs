@@ -194,3 +194,42 @@ test('cancel is idempotent, and a request outlives neither a cancel nor its side
   assert.equal((await env.renderer('secrets-decline', { requestId: 'r2' })).ok, false);
   assert.equal(env.toSidecar.filter((message) => message.type === 'secrets.decision').length, 0);
 });
+
+test('an outside client is known only by its token, and disconnecting it voids its approved run', async (t) => {
+  const env = setup(t);
+  await env.sidecar({ kind: 'outside-watch' });
+  const created = await env.renderer('secrets-clients-create', { harness: 'claude' });
+  assert.equal(created.client.name, 'Claude Code');
+  const port = Number(new URL(created.url).port);
+  assert.deepEqual(env.toSidecar.at(-1), { type: 'secrets.outside', port });
+  const clientsFile = fs.readFileSync(path.join(env.userData, 'agent-secret-clients.bin'));
+  assert.ok(!Buffer.from(clientsFile).reverse().toString().includes(created.token));
+
+  const identify = async (token) =>
+    (await env.sidecar({ kind: 'identify-client', token })).result.client;
+  assert.deepEqual(await identify(created.token), { id: created.client.id, name: 'Claude Code' });
+  assert.equal(await identify(`${created.token.slice(0, -1)}x`), null);
+
+  await saveSecret(env, 'GH_TOKEN');
+  const run = {
+    kind: 'open-run',
+    requestId: 'outside-run',
+    clientId: created.client.id,
+    argv: ['gh'],
+    resolvedPath: '/usr/bin/gh',
+    secrets: ['GH_TOKEN'],
+    cwd: '/tmp',
+  };
+  assert.equal((await env.sidecar(run)).ok, true);
+  assert.equal((await env.renderer('secrets-approve-run', { requestId: 'outside-run' })).ok, true);
+
+  assert.equal((await env.renderer('secrets-clients-revoke', { id: created.client.id })).ok, true);
+  assert.equal((await env.sidecar({ kind: 'take-values', requestId: 'outside-run' })).ok, false);
+  assert.equal(await identify(created.token), null);
+  assert.equal((await env.sidecar({ ...run, requestId: 'after' })).ok, false);
+  const pushed = env.toSidecar.filter((message) => message.type !== 'secrets.result');
+  assert.deepEqual(pushed.slice(-2), [
+    { type: 'secrets.client-revoked', clientId: created.client.id },
+    { type: 'secrets.outside', port: null },
+  ]);
+});
