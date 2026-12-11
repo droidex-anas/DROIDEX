@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
@@ -26,6 +26,7 @@ import { AcpCatalog } from './acpCatalog.js';
 import { openCodeEnvironment } from './openCodePermissionConfig.js';
 import { ACP_HARNESSES } from './acpAgents.js';
 import { acpAuthRequiredError } from './acpClient.js';
+import { saveAcpForkSeed } from './acpForkSeed.js';
 import { AcpProvider } from './AcpProvider.js';
 import { acpFixture, acpRequests } from './acpTestFixture.js';
 
@@ -396,6 +397,26 @@ test('prepends the executable bin directory for sibling adapter commands', () =>
   const executable = join('/cli', 'bin', 'pi-acp');
   const invocation = wrapAcpInvocation(executable, [], { PATH: '/bin' });
   assert.equal(invocation.env.PATH, `${join('/cli', 'bin')}${delimiter}/bin`);
+});
+
+test('opencode fork seeds keep their pre-ACP location', async (t) => {
+  const base = await mkdtemp(join(tmpdir(), 'acp-seed-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const previousUserData = process.env.DROIDEX_USER_DATA_DIR;
+  process.env.DROIDEX_USER_DATA_DIR = base;
+  t.after(() => {
+    if (previousUserData === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
+    else process.env.DROIDEX_USER_DATA_DIR = previousUserData;
+  });
+
+  await saveAcpForkSeed('opencode', 'session 1', 'Earlier conversation');
+  assert.equal(
+    await readFile(
+      join(base, 'provider-sessions', 'opencode-fork-seeds', 'session%201.txt'),
+      'utf8',
+    ),
+    'Earlier conversation',
+  );
 });
 
 test('annotates each ACP model only with its own valid effort scan', () => {

@@ -4,12 +4,11 @@ import { dirname, join } from 'node:path';
 import { providerSessionsDir } from '../../droidexPaths.js';
 
 function seedPath(provider: string, sessionId: string): string {
-  return join(
-    providerSessionsDir(),
-    'acp-fork-seeds',
-    provider,
-    `${encodeURIComponent(sessionId)}.txt`,
-  );
+  const file = `${encodeURIComponent(sessionId)}.txt`;
+  // OpenCode owned pending fork seeds before the other ACP harnesses existed;
+  // keeping that directory preserves forks already waiting through an upgrade.
+  if (provider === 'opencode') return join(providerSessionsDir(), 'opencode-fork-seeds', file);
+  return join(providerSessionsDir(), 'acp-fork-seeds', provider, file);
 }
 
 export async function saveAcpForkSeed(
