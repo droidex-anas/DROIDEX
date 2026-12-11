@@ -1,6 +1,5 @@
 import { Suspense } from 'react';
-import { ChevronRight } from 'lucide-react';
-import { Square } from '@droidex/icons';
+import { Square, ChevronRight } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { TitleSweep } from './ui/TitleSweep';
 import { LazyAttachedChatsMenu } from '../lib/lazySurfaces';
@@ -108,7 +107,7 @@ export function ChatHeader({
         <HeaderTitle title={title} live={live} sub={sub} canvas={canvas} />
         {sub && (
           <>
-            <ChevronRight className="w-3.5 h-3.5 shrink-0 text-muted/50" />
+            <ChevronRight className="size-icon-sm shrink-0 text-muted/50" />
             <span
               className={`truncate text-body-strong max-w-48 ${sub.running ? 'shimmer-text' : 'text-primary'}`}
             >

@@ -845,6 +845,19 @@ canvas and refuses asset requests from another canvas, an unbound guest or the
 default session. Kit WOFF2 data is stored once under the profile and referenced
 from generated CSS through the same preview scheme.
 
+A Figma frame link pasted on the board is read by main, which alone holds the
+Figma personal access token (`figmaTokenStore.cjs`, encrypted with
+`safeStorage`). `figmaImport.cjs` reads the node through Figma's REST API, asks
+Figma to render vector layers and vector-only frames (icons) as SVGs, downloads
+image fills, imports both through the image importer above, and reduces the rest
+to the protocol's `FigmaBox`. The renderer creates the frame with a `figma` seed;
+the sidecar validates it (`figmaSchema.ts`, which caps layer count, depth and
+text length, and limits colours and font names to characters a Tailwind class
+can carry) and draws it as `main.tsx` with
+Tailwind classes (`figmaJsx.ts`): auto layout becomes flex, other frames place
+children absolutely, and strokes become spread shadows so they never move
+content.
+
 ### Electron main gauges
 
 - `electron/performanceMetrics.cjs` collects live WebContents, live PTYs, and

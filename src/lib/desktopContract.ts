@@ -17,6 +17,7 @@ import type {
   BrowserViewportMode,
   CanvasErrorCode,
   DesignSystemVersionRef,
+  FigmaImport,
   OwnedAsset,
   RevisionRef,
 } from '@droidex/protocol';
@@ -298,6 +299,8 @@ export interface DroidexApi {
   canvasPickImage: (canvasId: string) => Promise<OwnedAsset | null>;
   canvasDropImage: (canvasId: string, file: File) => Promise<OwnedAsset>;
   canvasPasteSvg: (canvasId: string, svg: string) => Promise<OwnedAsset>;
+  /** Reads the Figma frame a link names; its pictures become the canvas's images. */
+  canvasImportFigma: (canvasId: string, link: string) => Promise<FigmaImport>;
   canvasPickKitImage: () => Promise<OwnedAsset | null>;
   canvasDropKitImage: (file: File) => Promise<OwnedAsset>;
   /** A kit image's bytes, or null when the store does not hold that image intact. */
@@ -328,6 +331,9 @@ export interface DroidexApi {
   readPendingNotificationSession: () => Promise<{ appSessionId: string } | null>;
   ackNotificationActivate: (appSessionId: string) => Promise<{ ok: boolean }>;
   setApiKey: (key: string) => Promise<void>;
+  figmaTokenStatus: () => Promise<boolean>;
+  /** Saves the Figma personal access token, or removes it when empty. */
+  setFigmaToken: (token: string) => Promise<void>;
   listFiles: (dir: string) => Promise<string[]>;
   getPerformanceMetrics: () => Promise<DesktopPerformanceMetrics>;
   /** Null where previews cannot run, such as a Remote browser. */

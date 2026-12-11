@@ -1,12 +1,10 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Copy, RefreshCw, Send, ShieldCheck, Trash, X } from '@droidex/icons';
-import { ImageDown } from 'lucide-react';
+import { ArrowUp, Check, Copy, RefreshCw, ShieldCheck, Trash, X, ImageDown } from '@droidex/icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { downloadProfileCard, profileCardBlob } from '../features/profile/profileCard';
 import type { PublicProfileSnapshot } from '../features/profile/profileShare';
 import { Button } from './ui/Button';
-
-const EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
+import { EASE_SMOOTH_OUT, TRANSITION } from '../lib/motion';
 
 type ProfileMutation = 'publish' | 'update' | 'unpublish' | null;
 
@@ -128,7 +126,7 @@ export function ProfileSharePanel({
       initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -6 }}
-      transition={{ duration: 0.22, ease: EASE }}
+      transition={TRANSITION.move}
     >
       <div className="profile-card-preview relative overflow-hidden rounded-lg bg-elevated">
         <AnimatePresence>
@@ -140,7 +138,7 @@ export function ProfileSharePanel({
               className="absolute inset-0 h-full w-full"
               initial={{ opacity: 0, scale: 1.03, filter: 'blur(6px)' }}
               animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-              transition={{ duration: 0.4, ease: EASE }}
+              transition={{ duration: 0.4, ease: EASE_SMOOTH_OUT }}
             />
           )}
         </AnimatePresence>
@@ -214,7 +212,7 @@ export function ProfileSharePanel({
             <div className="flex gap-2">
               <Button
                 variant="primary"
-                icon={Send}
+                icon={ArrowUp}
                 className="flex-1"
                 disabled={busy || updateBlocked !== ''}
                 title={updateBlocked || undefined}

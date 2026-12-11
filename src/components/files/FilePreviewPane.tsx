@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, ExternalLink, FolderSearch } from '@droidex/icons';
+import { AlertTriangle, ExternalLink, FolderOpen } from '@droidex/icons';
 import { Highlight } from 'prism-react-renderer';
 import { readFilePreview } from '../../lib/desktop';
 import type { FilePreviewPayload } from '../../lib/desktopContract';
@@ -257,7 +257,7 @@ function FallbackNotice({
         <Button icon={ExternalLink} onClick={onOpenExternal}>
           Open externally
         </Button>
-        <Button variant="ghost" icon={FolderSearch} onClick={onReveal}>
+        <Button variant="ghost" icon={FolderOpen} onClick={onReveal}>
           Reveal
         </Button>
       </div>

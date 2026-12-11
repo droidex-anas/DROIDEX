@@ -149,6 +149,11 @@ contextBridge.exposeInMainWorld('droidex', {
   },
   canvasPasteSvg: async (canvasId, svg) =>
     canvasImageReply(await ipcRenderer.invoke('canvas-paste-svg', { canvasId, svg })),
+  canvasImportFigma: async (canvasId, link) => {
+    const reply = await ipcRenderer.invoke('canvas-import-figma', { canvasId, link });
+    if (reply.ok) return reply.figma;
+    throw { code: reply.error.code, message: reply.error.message };
+  },
   canvasPickKitImage: async () => {
     const reply = await ipcRenderer.invoke('canvas-pick-kit-image');
     return reply === null ? null : canvasImageReply(reply);

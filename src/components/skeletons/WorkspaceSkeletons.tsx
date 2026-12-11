@@ -1,3 +1,5 @@
+import { Card } from '../ui/Card';
+import { PanelHeader } from '../ui/PanelHeader';
 function SkeletonLine({ width, height = 'h-3' }: { width: string; height?: string }) {
   return <div className={`skeleton-block ${height}`} style={{ width }} aria-hidden="true" />;
 }
@@ -105,17 +107,18 @@ export function ContextPanelSkeleton() {
       aria-label="Loading context"
       className="pointer-events-none flex h-full w-full shrink-0 items-start px-3 pb-3 pt-11"
     >
-      <div className="pointer-events-auto flex max-h-full w-full flex-col overflow-hidden rounded-xl bg-surface shadow-lg">
-        <div className="mb-1 flex h-11 shrink-0 items-center justify-between pl-4 pr-3">
-          <SkeletonLine width="4rem" height="h-3.5" />
-        </div>
-        <div className="space-y-3 overflow-hidden px-4 pb-4 pt-1">
+      <Card
+        elevation="floating"
+        className="pointer-events-auto flex max-h-full w-full flex-col px-1.5"
+      >
+        <PanelHeader leading={<SkeletonLine width="4rem" height="h-3.5" />} />
+        <div className="space-y-3 overflow-hidden px-3 pb-4 pt-1">
           <SkeletonLine width="68%" />
           <SkeletonLine width="86%" />
           <SkeletonLine width="52%" />
           <SkeletonLine width="74%" />
         </div>
-      </div>
+      </Card>
     </div>
   );
 }
@@ -137,14 +140,17 @@ export function UtilityPaneSkeleton() {
   );
 }
 
-export function SettingsPanelSkeleton() {
+export function SettingsPanelSkeleton({ navWidth }: { navWidth: number }) {
   return (
     <div
       role="status"
       aria-label="Loading settings"
       className="skeleton-delayed flex min-h-0 flex-1 bg-bg"
     >
-      <aside className="flex w-60 shrink-0 flex-col space-y-3 bg-surface/40 p-4">
+      <aside
+        style={{ width: navWidth }}
+        className="flex shrink-0 flex-col space-y-3 bg-surface/40 p-4"
+      >
         <SkeletonLines widths={['60%', '80%', '70%', '75%']} />
       </aside>
       <main className="flex-1 space-y-4 p-6">
@@ -211,9 +217,9 @@ export function MissionControlSkeleton() {
             ['48%', '80%', '66%'],
           ] as const
         ).map((widths, index) => (
-          <div key={index} className="space-y-3 rounded-xl bg-surface p-4">
+          <Card key={index} padded className="space-y-3">
             <SkeletonLines widths={widths} />
-          </div>
+          </Card>
         ))}
       </div>
     </div>

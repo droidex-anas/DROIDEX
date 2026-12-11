@@ -2,6 +2,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { VoiceOrb } from './VoiceOrb';
 import { voiceStatusIsLive, voiceStatusLabel } from './voiceStatus';
 import { useVoiceConversation } from './VoiceProvider';
+import { TRANSITION } from '../../lib/motion';
 
 /**
  * The conversation with the chat in view: the orb floats above the composer
@@ -19,7 +20,7 @@ export function VoiceOrbDock() {
       initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.9 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.9 }}
-      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      transition={TRANSITION.move}
       className="pointer-events-none mb-4 flex flex-col items-center gap-1.5"
     >
       <button

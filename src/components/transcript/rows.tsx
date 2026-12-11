@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   toolMeta,
@@ -17,7 +17,8 @@ import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { classifyEvent } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
 import { StreamingCaret } from '../StreamingCaret';
-import { Caret, ErrorTag, Expand, firstLine, linkify, useElapsed } from './primitives';
+import { Caret, ErrorTag, firstLine, linkify, useElapsed } from './primitives';
+import { RowBody, RowEnd, RowToggle, ToolOutput, ToolPanel } from './row';
 import { CommandCard, CommandLine } from './commandCard';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { ToolLine } from './toolLine';
@@ -51,28 +52,27 @@ export function ThinkingItem({
       : 'Thought';
   return (
     <div>
-      <button
-        onClick={() => {
+      <RowToggle
+        open={open}
+        onToggle={() => {
           setOpen((o) => !o);
         }}
-        className="group flex items-center gap-1.5 text-left"
-        aria-expanded={open}
       >
         {active ? (
           <span className="shimmer-text text-body-strong tabular-nums">{label}</span>
         ) : (
-          <span className="text-body tabular-nums text-muted transition-colors group-hover:text-secondary">
+          <span className="tabular-nums text-muted transition-colors group-hover:text-secondary">
             {label}
           </span>
         )}
         <Caret open={open} />
-      </button>
-      <Expand open={open}>
-        <div className="mt-2 pl-5 text-body text-quiet whitespace-pre-wrap break-words">
+      </RowToggle>
+      <RowBody open={open}>
+        <div className="text-body text-quiet whitespace-pre-wrap break-words">
           {text}
           {active && <StreamingCaret />}
         </div>
-      </Expand>
+      </RowBody>
     </div>
   );
 }
@@ -211,25 +211,24 @@ export function ErrorLine({ text, attempts }: { text: string; attempts?: number 
   const label = /^error\b/i.test(head) ? head : `Error: ${head}`;
   return (
     <div>
-      <button
-        onClick={() => {
+      <RowToggle
+        open={open}
+        onToggle={() => {
           setOpen((o) => !o);
         }}
-        className="group flex w-full min-w-0 items-center gap-1.5 text-left text-body"
-        aria-expanded={open}
       >
         <span className="min-w-0 truncate text-secondary">{label}</span>
         {attempts ? <span className="shrink-0 text-muted">· {attempts} attempts</span> : null}
         <Caret open={open} />
-        <ErrorTag emphasis />
-      </button>
-      <Expand open={open}>
-        <div className="mt-1.5 pl-5">
-          <pre className="max-h-56 overflow-auto rounded-sm px-2.5 py-2 font-mono text-code whitespace-pre-wrap break-words bg-danger-soft text-danger">
-            {linkify(body)}
-          </pre>
-        </div>
-      </Expand>
+        <RowEnd>
+          <ErrorTag />
+        </RowEnd>
+      </RowToggle>
+      <RowBody open={open}>
+        <ToolPanel tone="danger">
+          <ToolOutput tone="danger">{linkify(body)}</ToolOutput>
+        </ToolPanel>
+      </RowBody>
     </div>
   );
 }
@@ -513,12 +512,9 @@ export function renderToolEvents(
       continue;
     }
     nodes.push(
-      <pre
-        key={e.id}
-        className="max-h-48 overflow-auto rounded-sm bg-bg/50 px-2.5 py-2 font-mono text-code text-muted/80 whitespace-pre-wrap break-words"
-      >
-        {linkify(body)}
-      </pre>,
+      <ToolPanel key={e.id} tone="recessed">
+        <ToolOutput tone="faint">{linkify(body)}</ToolOutput>
+      </ToolPanel>,
     );
   }
   return nodes;

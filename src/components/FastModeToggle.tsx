@@ -30,7 +30,10 @@ export function FastModeToggle({
             : 'text-muted enabled:hover:bg-elevated dark:enabled:hover:bg-surface/60 enabled:hover:text-primary'
         }`}
       >
-        <Zap size={14} className="transition-colors" fill={on ? 'currentColor' : 'transparent'} />
+        <Zap
+          className="size-icon-sm transition-colors"
+          fill={on ? 'currentColor' : 'transparent'}
+        />
       </button>
     </Tooltip>
   );

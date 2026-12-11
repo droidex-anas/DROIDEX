@@ -1,16 +1,24 @@
 import { memo, Suspense, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Reorder } from 'framer-motion';
-import { Clock, Columns, Plus, Sketch, Spinner, SquarePen, X } from '@droidex/icons';
+import {
+  Automation,
+  Columns,
+  GitPullRequest,
+  Plus,
+  Project,
+  Sketch,
+  Spinner,
+  SquarePen,
+  X,
+} from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { chatDisplayTitle, isDesignChat } from '../../lib/chatMetadata';
 import { isRemoteClient } from '../../lib/desktop';
 import { LazyCanvasTabName } from '../../lib/lazySurfaces';
 import { sessionIsLive } from '../../lib/sessions';
 import { PRIMARY_MODIFIER_LABEL, formatChord, hasPrimaryModifier } from '../../lib/shortcuts';
-import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
-import { GitPullRequestIcon } from '../../components/environment/GithubIcons';
 import { ModelIcon } from '../../components/ModelIcon';
 import { PROVIDER_MARKS } from '../providers/providerIdentity';
 import type { ProviderKind, SessionSummary } from '@droidex/protocol';
@@ -23,6 +31,7 @@ import {
   type TabPage,
 } from './tabStrip';
 import { focusedTile, gridTiles } from './tileGrid';
+import { TRANSITION } from '../../lib/motion';
 
 interface TabItem {
   id: string;
@@ -156,22 +165,22 @@ function TabGlyph({ item }: { item: TabItem }) {
   switch (item.kind) {
     case 'chat':
       if (item.live) return <Spinner size={13} className="motion-safe:animate-spin-slow" />;
-      if (item.design) return <Sketch className="h-3.5 w-3.5" />;
+      if (item.design) return <Sketch className="size-icon-sm" />;
       return item.provider ? (
         <ModelIcon provider={PROVIDER_MARKS[item.provider]} size={13} />
       ) : null;
     case 'new-chat':
       return item.design ? (
-        <Sketch className="h-3.5 w-3.5" />
+        <Sketch className="size-icon-sm" />
       ) : (
-        <SquarePen className="h-3.5 w-3.5" />
+        <SquarePen className="size-icon-sm" />
       );
     case 'projects':
-      return <ActivityStatusGlyph status="ready" decorative />;
+      return <Project className="size-icon-sm" />;
     case 'pull-requests':
-      return <GitPullRequestIcon size={13} />;
+      return <GitPullRequest className="size-icon-sm" />;
     case 'automations':
-      return <Clock className="h-3.5 w-3.5" />;
+      return <Automation className="size-icon-sm" />;
   }
 }
 
@@ -280,7 +289,7 @@ const TabList = memo(function TabList() {
               value={item.id}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+              transition={TRANSITION.quick}
               className={`group relative flex h-control-sm w-52 min-w-32 items-center rounded-md transition-colors ${
                 active
                   ? 'bg-active text-primary'

@@ -104,7 +104,7 @@ export function UtilityPane({
                       }}
                       className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm"
                     >
-                      <Icon className="size-icon-sm shrink-0" />
+                      {Icon && <Icon className="size-icon-sm shrink-0" />}
                       <span className="truncate">{tab.label}</span>
                     </button>
                     <Tooltip label={`Close ${tab.label}`} placement="bottom">

@@ -3,6 +3,7 @@ import type { Placement } from '@floating-ui/react';
 import { Brain } from '@droidex/icons';
 import { offersReasoningEffort, reasoningEffortLabel } from '../../lib/reasoningEffort';
 import type { ModelInfo, ProviderKind, ReasoningEffort } from '@droidex/protocol';
+import { Chip } from '../ui/Chip';
 import { Popover } from '../ui/Popover';
 
 const loadReasoningPanel = () => import('./ReasoningPanel');
@@ -40,15 +41,11 @@ export function ReasoningChip({
   const levelLabel = level ? reasoningEffortLabel(level, provider) : undefined;
   const label = levelLabel ? `Reasoning: ${levelLabel}` : 'Reasoning';
 
-  let tone = 'text-secondary hover:bg-active/60 hover:text-primary';
-  if (open) tone = 'bg-active text-primary';
-  else if (!canPick) tone = 'cursor-default text-muted opacity-60';
-
   return (
     <>
-      <button
+      <Chip
         ref={chipRef}
-        type="button"
+        icon={Brain}
         aria-disabled={!canPick || undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -65,15 +62,13 @@ export function ReasoningChip({
             setOpen((value) => !value);
           });
         }}
-        className={`flex h-control-sm shrink-0 items-center gap-1.5 rounded-md px-1.5 transition-colors ${tone}`}
       >
-        <Brain className="size-icon-sm shrink-0" aria-hidden="true" />
         {levelLabel && (
           <span className={`capitalize ${level === 'ultra' ? 'text-ultra' : ''}`}>
             {levelLabel}
           </span>
         )}
-      </button>
+      </Chip>
       <Suspense fallback={null}>
         <Popover
           open={open && canPick}

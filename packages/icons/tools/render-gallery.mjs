@@ -35,11 +35,11 @@ export function renderGallery() {
     .map((icon) => {
       const hasFilled = byName.has(`${icon.name}Filled`);
       const keywords =
-        `${icon.name} ${hasFilled ? `${icon.name}Filled` : ''} ${icon.category}`.toLowerCase();
+        `${icon.name} ${hasFilled ? `${icon.name}Filled` : ''} ${icon.category} ${icon.meaning}`.toLowerCase();
       return `<button type="button" class="icon-card inspectable" data-category="${icon.category}" data-search="${keywords}">
       <span class="card-glyph">${drawings(icon.name)}</span>
       <span class="icon-name">${icon.name}</span>
-      <span class="icon-kind">${hasFilled ? 'Outline + filled' : 'Single style'}</span>
+      <span class="icon-kind">${icon.meaning}</span>
     </button>`;
     })
     .join('');
@@ -65,7 +65,7 @@ export function renderGallery() {
       <div class="intro-copy">
         <p class="eyebrow">A small collection, considered.</p>
         <h1 id="intro-title">Small, by design.</h1>
-        <p class="subtitle">Curved silhouettes for everyday interfaces.<br>24px grid. React components. Plain SVGs.</p>
+        <p class="subtitle">Curved silhouettes for everyday interfaces.<br>One icon for each meaning. 24px grid, 1.75px line.</p>
       </div>
       <div class="reference-tray">
         ${featured
@@ -95,7 +95,7 @@ export function renderGallery() {
     <section class="specimens" aria-label="In-context previews">
       <div class="specimen">
         <h2>Made for chips</h2>
-        <div class="chip-row">${chip('Rosette', 'Design skill', 'rose')}${chip('Ghost', 'Code agent', 'orange')}${chip('ConnectedNodes', 'Connected', 'sand')}${chip('Notebook', 'Weekly review', 'violet')}${chip('FileSearch', 'Follow-up', 'green')}</div>
+        <div class="chip-row">${chip('Skill', 'Design skill', 'rose')}${chip('Ghost', 'Code agent', 'orange')}${chip('ConnectedNodes', 'Connected', 'sand')}${chip('Notebook', 'Weekly review', 'violet')}${chip('FileSearch', 'Follow-up', 'green')}</div>
       </div>
       <div class="specimen status-specimen">
         <h2>Quiet, useful status</h2>
@@ -111,7 +111,7 @@ export function renderGallery() {
         <label class="sr-only" for="category">Category</label>
         <select id="category"><option value="">All categories</option>${categories.map((name) => `<option>${name}</option>`).join('')}</select>
       </div>
-      <p class="filter-note">Filled applies to paired icons. Single-style icons keep their original geometry.</p>
+      <p class="filter-note">Each icon is listed with the one thing it stands for. Filled applies to paired icons; the rest keep their outline.</p>
       <!-- prettier-ignore -->
       <div class="icon-grid">${cards}</div>
       <p id="empty" hidden>No matching icons. Try another name or category.</p>

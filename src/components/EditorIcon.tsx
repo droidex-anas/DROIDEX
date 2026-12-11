@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Code, FolderOpen, Terminal } from 'lucide-react';
+import { Code, FolderOpen, Terminal } from '@droidex/icons';
 
 import { editorIcon } from '../lib/desktop';
 import type { EditorId } from '../lib/editorOpen';

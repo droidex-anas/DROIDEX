@@ -2,8 +2,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { DitherArt, type DitherSource } from './DitherArt';
 import { ART_PRESETS, useNewChatLook, type NewChatLook } from './newChatLook';
 import { useDraftHarness } from './useDraftHarness';
+import { EASE_SMOOTH_OUT } from '../../lib/motion';
 
-const FADE = { duration: 0.8, ease: [0.22, 1, 0.36, 1] } as const;
+const FADE = { duration: 0.8, ease: EASE_SMOOTH_OUT } as const;
 
 // Keeps the greeting and composer readable over any photo.
 const PHOTO_SCRIM =

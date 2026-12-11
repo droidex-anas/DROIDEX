@@ -1,4 +1,9 @@
-import type { DesignSystemVersionRef, OwnedAsset, RevisionRef } from '@droidex/protocol';
+import type {
+  DesignSystemVersionRef,
+  FigmaImport,
+  OwnedAsset,
+  RevisionRef,
+} from '@droidex/protocol';
 import type { EditorId, EditorTarget } from './editorOpen';
 import type { RepoStatus } from './repoEnvironment';
 import type { AppIconMode } from './appIcon';
@@ -170,6 +175,11 @@ export async function importPastedSvg(canvasId: string, svg: string): Promise<Ow
   return requireDesktopApi('Pasting SVGs needs the desktop app.').canvasPasteSvg(canvasId, svg);
 }
 
+// Reads a Figma frame through main, which holds the token; rejects like importCanvasImage.
+export async function importFigmaFrame(canvasId: string, link: string): Promise<FigmaImport> {
+  return requireDesktopApi('Figma import needs the desktop app.').canvasImportFigma(canvasId, link);
+}
+
 // Kit images (design system documents spec §8) enter the kit store only through
 // main's picker or a drop; main rejects with a curated { code, message }.
 export async function pickKitImage(): Promise<OwnedAsset | null> {
@@ -268,6 +278,14 @@ export async function setApiKey(key: string): Promise<void> {
   const api = desktopApi();
   if (!api) return;
   await api.setApiKey(key);
+}
+
+export async function figmaTokenSaved(): Promise<boolean> {
+  return requireDesktopApi('Figma import needs the desktop app.').figmaTokenStatus();
+}
+
+export async function setFigmaToken(token: string): Promise<void> {
+  await requireDesktopApi('Figma import needs the desktop app.').setFigmaToken(token);
 }
 
 export async function setAppIcon(mode: AppIconMode): Promise<void> {

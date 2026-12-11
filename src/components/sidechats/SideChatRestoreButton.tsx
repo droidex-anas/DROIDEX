@@ -1,4 +1,4 @@
-import { MessageBubble } from '@droidex/icons';
+import { SideChat } from '@droidex/icons';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { sessionIsLive } from '../../lib/sessions';
 import { currentSideChat, sideChatPanel } from '../../lib/sideChats';
@@ -51,7 +51,7 @@ export function SideChatRestoreButton({ sourceAppSessionId }: { sourceAppSession
           }}
           className="flex items-center gap-1.5 rounded-full bg-raised px-2.5 py-1 text-label text-secondary shadow-sm transition-colors hover:bg-elevated hover:text-primary"
         >
-          <MessageBubble className={`size-icon-sm ${starting || working ? 'animate-pulse' : ''}`} />
+          <SideChat className={`size-icon-sm ${starting || working ? 'animate-pulse' : ''}`} />
           Side chat
         </button>
       </Tooltip>

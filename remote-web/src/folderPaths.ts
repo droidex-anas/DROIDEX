@@ -1,7 +1,6 @@
 export interface Crumb {
   label: string;
   path: string;
-  isHome: boolean;
 }
 
 function separatorOf(path: string): '/' | '\\' {
@@ -24,21 +23,21 @@ export function breadcrumb(path: string, home: string | null): Crumb[] {
   let root: Crumb;
   let rest: string;
   if (home && (path === home || path.startsWith(`${home}${separator}`))) {
-    root = { label: baseName(home), path: home, isHome: true };
+    root = { label: 'Home', path: home };
     rest = path.slice(home.length);
   } else if (separator === '/') {
-    root = { label: '/', path: '/', isHome: false };
+    root = { label: '/', path: '/' };
     rest = path;
   } else {
     const drive = path.slice(0, path.indexOf(separator) + 1) || path;
-    root = { label: drive.replace(/\\$/, ''), path: drive, isHome: false };
+    root = { label: drive.replace(/\\$/, ''), path: drive };
     rest = path.slice(drive.length);
   }
   const crumbs = [root];
   let current = root.path;
   for (const name of rest.split(separator).filter(Boolean)) {
     current = joinPath(current, name);
-    crumbs.push({ label: name, path: current, isHome: false });
+    crumbs.push({ label: name, path: current });
   }
   return crumbs;
 }

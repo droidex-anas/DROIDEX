@@ -11,11 +11,12 @@ import { ChevronDown, Spinner } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Field';
 import { Popover } from '../../components/ui/Popover';
+import { SegmentedControl, type Segment } from '../../components/ui/SegmentedControl';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { elementLabel, elementName, type ElementPin } from './elementPins';
+import { Labelled } from './ElementPanelRows';
 import type { ToolButtonProps, ToolId } from './FrameToolbar';
 import type { CanvasFrame } from '@droidex/protocol';
-import { SegmentedControl, type Segment } from './SegmentedControl';
 import {
   DEFAULT_VARIANT_CHOICE,
   type VariantChoice,
@@ -119,7 +120,7 @@ export function VariantsTool({
             if (!busy) toggleOptions();
           }}
         >
-          <ChevronDown className="size-3.5" aria-hidden />
+          <ChevronDown className="size-icon-sm" aria-hidden />
         </button>
       </Tooltip>
       <Popover
@@ -177,7 +178,7 @@ function BusyLabel({ busy, children }: { busy: boolean; children: string }) {
     <>
       <span className="invisible">{children}</span>
       <span className="absolute inset-0 grid place-items-center">
-        <Spinner className="size-3.5 animate-spin" aria-hidden />
+        <Spinner className="size-icon-sm animate-spin" aria-hidden />
       </span>
     </>
   );
@@ -210,39 +211,39 @@ function VariantOptions({
       }}
     >
       {picks.length > 0 && (
-        <SegmentedControl
-          label="Of"
-          options={[
-            { value: 'frame', label: `Whole frame: ${frameName}`, text: 'Whole frame' },
-            {
-              value: 'picked',
-              label: picksName(picks),
-              numeric: picks.length > 1,
-              text:
-                picks.length === 1
-                  ? elementName(picks[0].element)
-                  : `${String(picks.length)} elements`,
-            },
-          ]}
-          value={of}
-          disabled={false}
-          onPick={setOf}
-        />
+        <Labelled label="Of">
+          <SegmentedControl
+            fill
+            label="Of"
+            options={[
+              { value: 'frame', label: `Whole frame: ${frameName}`, text: 'Whole frame' },
+              {
+                value: 'picked',
+                label: picksName(picks),
+                numeric: picks.length > 1,
+                text:
+                  picks.length === 1
+                    ? elementName(picks[0].element)
+                    : `${String(picks.length)} elements`,
+              },
+            ]}
+            value={of}
+            onChange={setOf}
+          />
+        </Labelled>
       )}
-      <SegmentedControl
-        label="Change"
-        options={KINDS}
-        value={kind}
-        disabled={false}
-        onPick={setKind}
-      />
-      <SegmentedControl
-        label="How many"
-        options={COUNTS}
-        value={count}
-        disabled={false}
-        onPick={setCount}
-      />
+      <Labelled label="Change">
+        <SegmentedControl fill label="Change" options={KINDS} value={kind} onChange={setKind} />
+      </Labelled>
+      <Labelled label="How many">
+        <SegmentedControl
+          fill
+          label="How many"
+          options={COUNTS}
+          value={count}
+          onChange={setCount}
+        />
+      </Labelled>
       <Field label="Direction (optional)">
         <Input
           variant="compact"

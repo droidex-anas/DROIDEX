@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
-import { Flame } from 'lucide-react';
-import { Check, Download, Link, ShieldCheck } from '@droidex/icons';
+import { Check, Download, Flame, Link, ShieldCheck } from '@droidex/icons';
 import type { PublicProfileSnapshot } from '../../packages/remote/src/profile';
 import { Badge } from '../../src/components/ui/Badge';
 import { Button } from '../../src/components/ui/Button';

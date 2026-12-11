@@ -399,7 +399,7 @@ function SheetNote({
   return (
     <>
       <span className="canvas-sheet-icon">
-        <Icon className="h-4 w-4" aria-hidden />
+        <Icon className="size-icon-md" aria-hidden />
       </span>
       <p className="canvas-sheet-title">{title}</p>
       {!compact && <p className="canvas-sheet-detail">{detail}</p>}
@@ -424,7 +424,7 @@ function FailedNote({
   return (
     <>
       <span className="canvas-sheet-icon" data-tone="danger">
-        <AlertTriangle className="h-4 w-4" aria-hidden />
+        <AlertTriangle className="size-icon-md" aria-hidden />
       </span>
       <p className="canvas-sheet-title">Didn’t build</p>
       {!compact && ruleNote && <p className="canvas-sheet-detail">{ruleNote}</p>}

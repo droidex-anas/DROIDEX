@@ -20,9 +20,10 @@ test('a skill answer reads as a named invocation with its result, never raw JSON
   const html = renderToStaticMarkup(
     createElement(SkillCard, { event: SKILL_EVENT, output: 'Reviewed src/auth.', forceOpen: true }),
   );
-  assert.match(html, /data-icon="rosette"/);
+  assert.match(html, /data-icon="skill"/);
   assert.match(html, /text-skill[^>]*>review</);
   assert.match(html, />src\/auth</);
   assert.match(html, /Reviewed src\/auth\./);
-  assert.ok(!html.includes('"skill"') && !html.includes('&quot;skill&quot;'));
+  // Raw JSON in rendered text is escaped, so the icon's own data-icon="skill" does not count.
+  assert.ok(!html.includes('&quot;skill&quot;'));
 });

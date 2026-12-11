@@ -4,7 +4,7 @@ import { chatsOnScreen, isChatInView, newDraft, withoutChats } from '../features
 import { withoutVoiceSession } from '../features/voice/voiceSessions';
 import { isChatHidden } from '../lib/chatMetadata';
 import { isRemoteClient } from '../lib/desktop';
-import { localSessionsAwaitingCatalog, sessionIsLive } from '../lib/sessions';
+import { localSessionsAwaitingCatalog, sessionIsLive, sessionIsUnread } from '../lib/sessions';
 import {
   enforceInactiveTranscriptCache,
   withInactiveTranscriptVisit,
@@ -14,7 +14,7 @@ import { invalidateSelectedChildOpening, releaseInactiveSelectedChild } from './
 import { closeLiveChat, withTilesSeen } from './storeSessionNavigation';
 import { reduceSessionCreated, reduceSessionForked } from './storeSessionArrivals';
 import { withoutChatComposerDrafts } from './storeComposerDrafts';
-import type { Action, AppState } from './useStore';
+import type { Action, AppState, UnreadMark } from './useStore';
 
 type SessionsAction = Extract<
   Action,
@@ -247,6 +247,19 @@ export function withInactiveTranscriptTileVisits(
   return next;
 }
 
+// Opening a chat with unread replies keeps when its reader last saw it, before
+// the opening stamps it seen.
+function unreadMarkOnOpen(
+  state: AppState,
+  session: SessionSummary | undefined,
+  openedAt: number,
+): UnreadMark | null {
+  if (!session) return null;
+  const lastSeenAt = state.sessionLastSeen[session.appSessionId];
+  if (!sessionIsUnread(session, state.activeAppSessionId, lastSeenAt)) return null;
+  return { appSessionId: session.appSessionId, lastSeenAt, openedAt };
+}
+
 function reduceSetActiveSession(
   state: AppState,
   action: Extract<SessionsAction, { type: 'SET_ACTIVE_SESSION' }>,
@@ -271,6 +284,12 @@ function reduceSetActiveSession(
     ...next,
     activeAppSessionId: action.id,
     sessionLastSeen,
+    // Coming back to the same chat from Projects or Automations is a new
+    // visit: what was new last time has been read.
+    unreadMark:
+      action.id === state.activeAppSessionId && state.mainView === 'session'
+        ? state.unreadMark
+        : unreadMarkOnOpen(state, action.id ? sessionsById[action.id] : undefined, now),
     draftChat: null,
     draftAutonomy: null,
     draftFastMode: false,
@@ -356,6 +375,7 @@ function reduceStartChat(
     reviewFocusPath: null,
     reviewFocusChange: null,
     sessionLastSeen,
+    unreadMark: null,
     mainView: 'session' as const,
     automationEditorRequest: null,
     tabStrip,

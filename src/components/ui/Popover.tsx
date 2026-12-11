@@ -1,7 +1,9 @@
 import {
+  Fragment,
   useContext,
   useEffect,
   useRef,
+  useState,
   type HTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
@@ -14,6 +16,7 @@ import { FOCUSABLE_SELECTOR, wrapTabFocus } from '../../lib/focusTrap';
 import { cn } from './cn';
 import { FloatingLayerRoot } from './floatingLayerRoot';
 import { useDismiss } from './useDismiss';
+import { useLayerPresence } from './useLayerPresence';
 import { usePopoverPosition, type AnchorPoint } from './usePopoverPosition';
 
 export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
@@ -40,7 +43,7 @@ export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
 // its anchor, portaled to <body> (or above the Dialog it opens from) so no
 // ancestor clips it, closed by Escape, a press outside or the anchor scrolling
 // away, with focus kept inside while open and handed back to the anchor on
-// close. The caller's trigger opens it.
+// close, before it fades out. The caller's trigger opens it.
 export function Popover({
   ref,
   open,
@@ -65,10 +68,15 @@ export function Popover({
   // outside it, the right-clicked anchor included, dismisses it.
   const panelRef = useDismiss(open, onClose, anchorPoint ? undefined : anchorRef, insidePressRef);
   const mergedRef = useMergeRefs([panelRef, ref]);
+  const presence = useLayerPresence(open, panelRef, { children, anchorPoint });
+  // Reopened while the last opening still fades, the content starts afresh,
+  // as it does from closed: no search, highlight or pending choice carries over.
+  const [opening, setOpening] = useState({ open, count: 0 });
+  if (opening.open !== open) setOpening({ open, count: opening.count + (open ? 1 : 0) });
   const { setFloating, floatingStyles, side, isPositioned, anchorHidden } = usePopoverPosition({
-    open,
+    open: presence.state !== 'closed',
     anchorRef: alignRef ?? anchorRef,
-    anchorPoint,
+    anchorPoint: presence.content.anchorPoint,
     placement,
     offsetPx: 4,
   });
@@ -80,12 +88,13 @@ export function Popover({
   }, [open, isPositioned, anchorHidden, onClose]);
 
   // If focus is inside the panel when it closes (Escape from a search input,
-  // an activated row unmounting), it would fall to <body>; hand it back to the
-  // anchor instead. React clears panelRef and unmounts the portal before this
-  // cleanup runs, so containment is tracked live via focusin. A close by an
-  // outside press moves focus to the pressed target first, clears the flag,
-  // and does not steal focus back. A panel still in the document has not
-  // closed (StrictMode replaying the effect), so its content keeps focus.
+  // an activated row unmounting), it would fall to <body> once the panel goes;
+  // hand it back to the anchor at once instead, not after the fade. Containment
+  // is tracked live via focusin, since a caller unmounting the popover clears
+  // panelRef first. A close by an outside press moves focus to the pressed
+  // target first, clears the flag, and does not steal focus back. A panel
+  // still in the document and not closing has not closed (StrictMode
+  // replaying the effect), so its content keeps focus.
   const focusInsideRef = useRef(false);
   useEffect(() => {
     const panel = panelRef.current;
@@ -108,7 +117,8 @@ export function Popover({
     const anchor = anchorRef.current;
     return () => {
       document.removeEventListener('focusin', track);
-      if (focusInsideRef.current && !panel.isConnected) anchor?.focus();
+      const closed = !panel.isConnected || panel.getAttribute('data-state') === 'closing';
+      if (focusInsideRef.current && closed) anchor?.focus();
       focusInsideRef.current = false;
     };
   }, [open, anchorRef, panelRef]);
@@ -123,15 +133,21 @@ export function Popover({
   const layerRoot = useContext(FloatingLayerRoot);
 
   // A static render (renderToStaticMarkup) has no <body> to portal into.
-  if (!open || typeof document === 'undefined') return null;
+  if (presence.state === 'closed' || typeof document === 'undefined') return null;
   return createPortal(
-    <div ref={setFloating} style={floatingStyles} className="z-popover">
+    <div
+      ref={setFloating}
+      style={floatingStyles}
+      className="z-popover"
+      inert={presence.state === 'closing'}
+    >
       <div
         ref={mergedRef}
         role="dialog"
         aria-label={label}
         tabIndex={-1}
         data-side={side}
+        data-state={presence.state}
         {...rest}
         onKeyDown={handleKeyDown}
         onMouseDown={(event) => {
@@ -145,7 +161,7 @@ export function Popover({
           className,
         )}
       >
-        {children}
+        <Fragment key={opening.count}>{presence.content.children}</Fragment>
       </div>
     </div>,
     layerRoot ?? document.body,
