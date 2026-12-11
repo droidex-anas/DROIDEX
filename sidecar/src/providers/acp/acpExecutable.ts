@@ -136,11 +136,21 @@ function hasMissingExecTarget(path: string, size: number): boolean {
 
 function execTarget(line: string): string | undefined {
   const rest = line.trim().slice('exec '.length).trimStart();
-  const quote = rest[0];
-  const quoted = quote === "'" || quote === '"';
-  const end = quoted ? rest.indexOf(quote, 1) : -1;
-  if (quoted && end < 0) return undefined;
-  const target = quoted ? rest.slice(1, end) : rest.split(/\s/, 1)[0];
-  if (!target.startsWith('/') || /[$`\\]/.test(target)) return undefined;
+  let target = '';
+  let quote: string | undefined;
+  for (const char of rest) {
+    if (quote) {
+      if (char === quote) quote = undefined;
+      else target += char;
+      continue;
+    }
+    if (/\s/.test(char)) break;
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    target += char;
+  }
+  if (quote || !target.startsWith('/') || /[$`\\]/.test(target)) return undefined;
   return target;
 }

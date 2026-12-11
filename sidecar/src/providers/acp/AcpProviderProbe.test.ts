@@ -360,14 +360,22 @@ test('wrapper target checks only static exec targets', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'acp-wrapper-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const target = join(dir, 'target');
+  const spacedDirectory = join(dir, 'spaced directory');
+  const spacedTarget = join(spacedDirectory, 'target');
   const wrapper = join(dir, 'opencode');
+  const partialWrapper = join(dir, 'opencode-partial');
   const variableWrapper = join(dir, 'opencode-variable');
+  await mkdir(spacedDirectory);
   await writeFile(target, '', { mode: 0o755 });
+  await writeFile(spacedTarget, '', { mode: 0o755 });
   await writeFile(
     wrapper,
     `#!/bin/sh\nexec "${target}" --log "${join(dir, 'missing.log')}" "$@"\n`,
     { mode: 0o755 },
   );
+  await writeFile(partialWrapper, `#!/bin/sh\nexec ${dir}/"spaced directory/target" "$@"\n`, {
+    mode: 0o755,
+  });
   await writeFile(
     variableWrapper,
     `#!/bin/sh\nVERSION=v1\nexec "${dir}/$VERSION/opencode" "$@"\n`,
@@ -381,6 +389,8 @@ test('wrapper target checks only static exec targets', async (t) => {
   });
   process.env.OPENCODE_PATH = wrapper;
   assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), wrapper);
+  process.env.OPENCODE_PATH = partialWrapper;
+  assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), partialWrapper);
   process.env.OPENCODE_PATH = variableWrapper;
   assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), variableWrapper);
 });
