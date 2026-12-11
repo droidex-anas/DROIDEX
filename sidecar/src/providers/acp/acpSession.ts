@@ -34,6 +34,7 @@ import {
 } from './acpModels.js';
 import { acpPromptContent, type AcpPromptContext } from './acpPrompt.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
+import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import type { AcpHarness } from './acpAgents.js';
 
 type SessionInput = ProviderOpenInput | ProviderResumeInput;
@@ -54,6 +55,7 @@ export class AcpSession implements ProviderSession {
   private mcpRelease?: Promise<void>;
   private mcpStart?: ReturnType<typeof startAcpMcp>;
   private ownedServerAliases: ReadonlyMap<string, string> = new Map();
+  private startedCanvasTools?: ProviderSession['canvasTools'];
   private currentAutonomy: Autonomy;
   private interactionMode: SessionInteractionMode;
   private selectedReasoningEffort?: string;
@@ -138,6 +140,10 @@ export class AcpSession implements ProviderSession {
     return this.currentAutonomy;
   }
 
+  get canvasTools(): ProviderSession['canvasTools'] {
+    return this.startedCanvasTools;
+  }
+
   get process() {
     return this.client.process;
   }
@@ -177,6 +183,12 @@ export class AcpSession implements ProviderSession {
       const startedMcp = await this.mcpStart;
       this.ownedServerAliases = startedMcp.ownedServerAliases;
       const mcpServers = startedMcp.servers;
+      if (!resumeId) {
+        const declaresCanvas = [...this.ownedServerAliases.values()].includes(
+          CANVAS_MCP_SERVER_NAME,
+        );
+        this.startedCanvasTools = declaresCanvas ? 'at_start' : 'none';
+      }
       this.requireOpen();
       const cwd = this.input.cwd ?? homedir();
       if (resumeId) {

@@ -611,6 +611,22 @@ test('delivers stdio, http, and sse MCP servers when advertised', async (t) => {
   ]);
 });
 
+test('a new ACP session records declared Canvas tools', async (t) => {
+  const cwd = await fixture(t);
+  const canvas: McpServerConfig = {
+    name: 'droidex-canvas',
+    type: 'http',
+    url: 'http://127.0.0.1:3000/mcp',
+    headers: [],
+  };
+  const session = await new AcpProvider(ACP_HARNESSES.opencode).create({
+    ...openInput(cwd, undefined, [canvas]),
+    ownedMcpServerNames: ['droidex-canvas'],
+  });
+  assert.equal(session.canvasTools, 'at_start');
+  await session.close();
+});
+
 test('pi opens without unsupported owned HTTP MCP servers', async (t) => {
   const cwd = await fixture(t, 'PI_ACP_PATH');
   const canvas: McpServerConfig = {
@@ -623,6 +639,7 @@ test('pi opens without unsupported owned HTTP MCP servers', async (t) => {
     ...openInput(cwd, undefined, [canvas]),
     ownedMcpServerNames: ['droidex-canvas'],
   });
+  assert.equal(session.canvasTools, 'none');
   await session.close();
 
   const created = (await requests(cwd)).find((request) => request.method === 'session/new');
