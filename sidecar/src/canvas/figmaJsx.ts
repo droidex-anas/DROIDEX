@@ -49,6 +49,8 @@ const VERTICAL = {
 } as const;
 /** Figma's fractional positions; a child this close to an edge has not crossed it. */
 const EDGE_PX = 0.5;
+/** The narrowest a fill beside a drawing gets before it wraps below it. */
+const FILL_MIN_WIDTH = 240;
 
 const WEIGHTS: Record<number, string> = {
   100: 'font-thin',
@@ -118,7 +120,7 @@ function node(child: FigmaNode, parent: FigmaBox, indent: string, overlap = ''):
 /** Where a child sits: by its sizing in an auto layout, or by its constraints. */
 function placed(child: FigmaNode, parent: FigmaBox): string[] {
   if (parent.layout === null || child.absolute) return pinned(child, parent);
-  return parent.layout.direction === 'row' ? inRow(child) : inColumn(child);
+  return parent.layout.direction === 'row' ? inRow(child, parent) : inColumn(child);
 }
 
 // A row is where space runs out as the frame narrows. Each width Figma laid
@@ -126,11 +128,15 @@ function placed(child: FigmaNode, parent: FigmaBox): string[] {
 // narrower its columns give way in proportion: a fill also shares any extra
 // room, a fixed width holding text only shrinks, and a picture or shape stays
 // put. A fixed height becomes a minimum where text could need more of it.
-function inRow(child: FigmaNode): string[] {
+function inRow(child: FigmaNode, parent: FigmaBox): string[] {
   const { width, height } = child.sizing ?? FIXED;
   const wraps = holdsText(child);
   const classes: string[] = [];
-  if (width === 'fill') classes.push(`flex-[1_1_${px(child.width)}]`, 'min-w-0');
+  if (width === 'fill' && holdsDrawing(parent))
+    // Beside a drawing that keeps its width, the fill takes what is left and
+    // drops below it once that is too little to read.
+    classes.push('flex-1', `min-w-[${px(Math.min(child.width, FILL_MIN_WIDTH))}]`);
+  else if (width === 'fill') classes.push(`flex-[1_1_${px(child.width)}]`, 'min-w-0');
   else if (width === 'fixed')
     classes.push(
       ...(wraps && !drawing(child)
@@ -210,6 +216,11 @@ function fromCentre(shift: number): string {
 /** Text, or a box holding some: what wraps onto more lines as the frame narrows. */
 function holdsText(figma: FigmaNode): boolean {
   return figma.kind === 'text' || (figma.kind === 'box' && figma.children.some(holdsText));
+}
+
+/** A row holding a drawing wraps, since the drawing will not give way. */
+function holdsDrawing(figma: FigmaBox): boolean {
+  return figma.children.some((child) => !child.absolute && drawing(child));
 }
 
 /**
@@ -312,7 +323,8 @@ function box(figma: FigmaBox, placement: string[], indent: string): string {
 function autoLayout(figma: FigmaBox, layout: FigmaAutoLayout): string[] {
   const classes = ['flex'];
   if (layout.direction === 'column') classes.push('flex-col');
-  const wraps = layout.wrap || (layout.direction === 'row' && hugsAll(figma));
+  const wraps =
+    layout.wrap || (layout.direction === 'row' && (hugsAll(figma) || holdsDrawing(figma)));
   if (wraps) classes.push('flex-wrap');
   if (layout.gap > 0) classes.push(`gap-[${px(layout.gap)}]`);
   else if (wraps && layout.justify === 'between') {

@@ -263,6 +263,28 @@ test('a box that places its layers by position keeps its width in a row and a co
   }
 });
 
+test('a fill beside a drawing takes what is left and wraps below it when narrow', () => {
+  const mainTsx = figmaFrameSource(
+    LINK,
+    frame({
+      width: 1000,
+      layout: { ...ROW, gap: 0 },
+      children: [
+        frame({
+          name: 'Ruler',
+          width: 600,
+          height: 120,
+          sizing: { width: 'fixed', height: 'fixed' },
+          children: [label('20', { x: 210, y: 10, sizing: null })],
+        }),
+        label('Fill starts at 8px', { width: 400, sizing: { width: 'fill', height: 'hug' } }),
+      ],
+    }),
+  );
+  assert.match(mainTsx, /antialiased flex flex-wrap/);
+  assert.match(mainTsx, /<p className="flex-1 min-w-\[240px\] /);
+});
+
 test('a layer placed by position follows its constraints', () => {
   const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
   const shape = (
