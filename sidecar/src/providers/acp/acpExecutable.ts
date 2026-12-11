@@ -70,9 +70,17 @@ function withExecutableDirectory(
 ): Record<string, string> {
   const directory = dirname(executable);
   if (directory === '.') return env;
-  const path = env.PATH || '';
-  if (path.split(delimiter).includes(directory)) return env;
-  return { ...env, PATH: path ? `${directory}${delimiter}${path}` : directory };
+  const pathKey =
+    process.platform === 'win32'
+      ? (Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'PATH')
+      : 'PATH';
+  const path = env[pathKey] || '';
+  const sameDirectory = (entry: string) =>
+    process.platform === 'win32'
+      ? entry.toLowerCase() === directory.toLowerCase()
+      : entry === directory;
+  if (path.split(delimiter).some(sameDirectory)) return env;
+  return { ...env, [pathKey]: path ? `${directory}${delimiter}${path}` : directory };
 }
 
 function userBinCandidates(agent: AcpHarness, executable: string): string[] {

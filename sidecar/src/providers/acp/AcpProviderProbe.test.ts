@@ -399,6 +399,17 @@ test('prepends the executable bin directory for sibling adapter commands', () =>
   assert.equal(invocation.env.PATH, `${join('/cli', 'bin')}${delimiter}/bin`);
 });
 
+test('preserves mixed-case Windows Path while prepending the harness directory', (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  if (!platform) throw new Error('process.platform cannot be controlled');
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  t.after(() => Object.defineProperty(process, 'platform', platform));
+
+  const invocation = wrapAcpInvocation('C:/npm/pi-acp.cmd', [], { Path: 'C:/Windows' });
+  assert.equal(invocation.env.Path, `C:/npm${delimiter}C:/Windows`);
+  assert.equal(invocation.env.PATH, undefined);
+});
+
 test('opencode fork seeds keep their pre-ACP location', async (t) => {
   const base = await mkdtemp(join(tmpdir(), 'acp-seed-'));
   t.after(() => rm(base, { recursive: true, force: true }));
