@@ -130,6 +130,8 @@ export interface CanvasBoardProps {
   rightInset?: number;
   /** The rail's Layers and Components tools; absent where the board has no panel beside it. */
   side?: SidePanelToggle;
+  /** Opens Import from Figma; absent where the board cannot take new frames. */
+  onImportFigma?: () => void;
 }
 
 export function CanvasBoard({
@@ -156,6 +158,7 @@ export function CanvasBoard({
   onLeave,
   rightInset = 0,
   side,
+  onImportFigma,
 }: CanvasBoardProps) {
   const motion = useCanvasMotion();
   const board = useRef<HTMLDivElement>(null);
@@ -486,6 +489,7 @@ export function CanvasBoard({
           onDistribute={controlCommands.distribute}
           annotationTools={annotationTools}
           side={side}
+          onImportFigma={onImportFigma}
         />
 
         <p role="status" className="sr-only">

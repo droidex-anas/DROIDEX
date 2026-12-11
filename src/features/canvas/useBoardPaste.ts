@@ -1,12 +1,12 @@
 // ⌘V on the board with SVG markup (Figma's Copy as SVG, a browser) or an .svg
 // file. Main imports it as an owned asset, and a frame seeded from that asset
-// draws it as source the board can pick. A Figma frame link is read through
-// Figma's API instead, so the frame arrives with its layers, auto layout and text.
+// draws it as source the board can pick. A Figma frame link opens the Figma
+// import dialog instead, which reads the frame through Figma's API so it
+// arrives with its layers, auto layout and text.
 
 import { useEffect, useRef, type RefObject } from 'react';
-import { useStoreDispatch } from '../../hooks/useStore';
 import { importFigmaFrame, importPastedSvg } from '../../lib/desktop';
-import { dismissToast, pushToast, toast } from '../../lib/toast';
+import { toast } from '../../lib/toast';
 import { isBoardEditor } from './boardKeys';
 import { canvasClient } from './canvasClient';
 import { AUTO_DESIGN_SYSTEM, designSystemChoice } from './designSystemChoices';
@@ -63,6 +63,18 @@ export function pastedFigmaLink(clipboard: { getData: (type: string) => string }
   return FIGMA_LINK.test(text) ? text : null;
 }
 
+/**
+ * What is wrong with a typed Figma link, said so a designer can fix it, or
+ * null when it can go to main. Main still checks the link names a frame.
+ */
+export function figmaLinkProblem(text: string): string | null {
+  const link = text.trim();
+  if (!FIGMA_LINK.test(link)) return 'That isn’t a Figma design link. Copy the link from Figma.';
+  if (!/[?&]node-id=/.test(link))
+    return 'This link opens the whole file. Copy the link to one frame instead.';
+  return null;
+}
+
 /** The board a paste lands on, as it was when the paste began. */
 export interface PasteBoard {
   canvasId: string;
@@ -74,7 +86,30 @@ export interface PasteBoard {
   importFigma: (canvasId: string, link: string) => Promise<FigmaImport>;
   createFrames: (input: CreateFramesInput) => Promise<CreateFramesResult>;
   focusFrame: (designId: string) => void;
-  openFigmaSettings: () => void;
+}
+
+/** Where a paste or an import lands: the board as it is now, for as long as `isCurrent` says. */
+export function boardTarget(
+  target: {
+    appSessionId: string;
+    canvasId: string;
+    beside: CanvasFrame | undefined;
+    focusFrame: (designId: string) => void;
+  },
+  isCurrent: () => boolean,
+): PasteBoard {
+  const { appSessionId, canvasId, beside, focusFrame } = target;
+  return {
+    canvasId,
+    isCurrent,
+    beside,
+    designSystem:
+      designSystemChoice(canvasId)?.ref ?? beside?.designSystem ?? AUTO_DESIGN_SYSTEM.ref,
+    importSvg: importPastedSvg,
+    importFigma: importFigmaFrame,
+    createFrames: (input) => canvasClient.createFrames(appSessionId, canvasId, input),
+    focusFrame,
+  };
 }
 
 /** Imports the SVG, then creates its frame, unless the board moved on in between. */
@@ -111,62 +146,53 @@ export async function placePastedSvg(svg: PastedSvg, board: PasteBoard): Promise
     toast.info(`${frame.name} was placed as an image because it ${KEPT_AS_IMAGE[reason]}.`);
 }
 
-/** Reads the frame through main, then creates it, unless the board moved on in between. */
-export async function placeFigmaFrame(link: string, board: PasteBoard): Promise<void> {
-  const importing = pushToast('Importing from Figma…', 'info', 0);
-  let created: CreateFramesResult;
-  try {
-    const figma = await board.importFigma(board.canvasId, link);
-    if (!board.isCurrent()) return;
-    created = await board.createFrames({
-      mutationId: crypto.randomUUID(),
-      ...(board.beside ? { placeBeside: { designId: board.beside.designId } } : {}),
-      frames: [
-        {
-          name: figma.root.name.trim().slice(0, MAX_NAME_LENGTH) || 'Figma frame',
-          width: figma.root.width,
-          height: figma.root.height,
-          designSystem: board.designSystem,
-          seed: { kind: 'figma', link: figma.link, root: figma.root },
-        },
-      ],
-    });
-  } catch (error) {
-    if (!board.isCurrent()) return;
-    if (errorCode(error) === 'missing_token')
-      pushToast('Add a Figma token in Settings to import Figma frames.', 'error', 0, {
-        label: 'Open Settings',
-        run: board.openFigmaSettings,
-      });
-    else toast.error(`Couldn’t import from Figma. ${failureMessage(error)}`);
-    return;
-  } finally {
-    dismissToast(importing);
-  }
+/**
+ * Reads the frame through main, creates it, and focuses it, unless the board
+ * moved on in between. Rejects with main's `{ code, message }`; the import
+ * dialog says what went wrong.
+ */
+export async function placeFigmaFrame(
+  link: string,
+  board: PasteBoard,
+): Promise<CanvasFrame | null> {
+  const figma = await board.importFigma(board.canvasId, link);
+  if (!board.isCurrent()) return null;
+  const created = await board.createFrames({
+    mutationId: crypto.randomUUID(),
+    ...(board.beside ? { placeBeside: { designId: board.beside.designId } } : {}),
+    frames: [
+      {
+        name: figma.root.name.trim().slice(0, MAX_NAME_LENGTH) || 'Figma frame',
+        width: figma.root.width,
+        height: figma.root.height,
+        designSystem: board.designSystem,
+        seed: { kind: 'figma', link: figma.link, root: figma.root },
+      },
+    ],
+  });
   const frame = created.frames.at(0);
-  if (frame && board.isCurrent()) board.focusFrame(frame.designId);
+  if (!frame || !board.isCurrent()) return null;
+  board.focusFrame(frame.designId);
+  return frame;
 }
 
-function pastePlacement(clipboard: DataTransfer): ((board: PasteBoard) => Promise<void>) | null {
-  const svg = pastedSvg(clipboard);
-  if (svg) return (board) => placePastedSvg(svg, board);
-  const link = pastedFigmaLink(clipboard);
-  return link === null ? null : (board) => placeFigmaFrame(link, board);
-}
-
-function errorCode(error: unknown): string | null {
+export function errorCode(error: unknown): string | null {
   if (typeof error === 'object' && error !== null && 'code' in error)
     if (typeof error.code === 'string') return error.code;
   return null;
 }
 
-function failureMessage(error: unknown): string {
+export function failureMessage(error: unknown): string {
   if (typeof error === 'object' && error !== null && 'message' in error)
     if (typeof error.message === 'string' && error.message) return error.message;
   return 'Canvas could not finish that request.';
 }
 
-/** The board area's paste handling, while it holds focus; a chat not attached to the canvas cannot add frames to it. */
+/**
+ * The board area's paste handling, while it holds focus; a chat not attached
+ * to the canvas cannot add frames to it. A Figma link goes to `onFigmaLink`,
+ * which opens the import dialog on it.
+ */
 export function useBoardPaste(
   boardArea: RefObject<HTMLElement | null>,
   paste: {
@@ -175,9 +201,9 @@ export function useBoardPaste(
     attached: boolean;
     beside: CanvasFrame | undefined;
     focusFrame: (designId: string) => void;
+    onFigmaLink: (link: string) => void;
   },
 ): void {
-  const dispatch = useStoreDispatch();
   const latest = useRef(paste);
   useEffect(() => {
     latest.current = paste;
@@ -190,34 +216,26 @@ export function useBoardPaste(
     // A paste on a focused element that is not editable goes to wherever the
     // text selection is, so the board's own focus decides, not the event's target.
     const onPaste = (event: globalThis.ClipboardEvent) => {
-      const { appSessionId, attached, beside, focusFrame } = latest.current;
+      const { attached, onFigmaLink } = latest.current;
       const focused = document.activeElement;
       const area = boardArea.current;
       if (!attached || event.defaultPrevented || !event.clipboardData) return;
       if (!focused || !area?.contains(focused) || isBoardEditor(focused)) return;
-      const place = pastePlacement(event.clipboardData);
-      if (!place) return;
+      const svg = pastedSvg(event.clipboardData);
+      const link = svg ? null : pastedFigmaLink(event.clipboardData);
+      if (!svg && link === null) return;
       event.preventDefault();
-      const board: PasteBoard = {
-        canvasId,
-        isCurrent: () => isCurrent,
-        beside,
-        designSystem:
-          designSystemChoice(canvasId)?.ref ?? beside?.designSystem ?? AUTO_DESIGN_SYSTEM.ref,
-        importSvg: importPastedSvg,
-        importFigma: importFigmaFrame,
-        createFrames: (input) => canvasClient.createFrames(appSessionId, canvasId, input),
-        focusFrame,
-        openFigmaSettings: () => {
-          dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Setup & updates' } });
-        },
-      };
-      void place(board);
+      if (link !== null) onFigmaLink(link);
+      else if (svg)
+        void placePastedSvg(
+          svg,
+          boardTarget(latest.current, () => isCurrent),
+        );
     };
     document.addEventListener('paste', onPaste);
     return () => {
       isCurrent = false;
       document.removeEventListener('paste', onPaste);
     };
-  }, [boardArea, canvasId, dispatch]);
+  }, [boardArea, canvasId]);
 }

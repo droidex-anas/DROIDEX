@@ -9,6 +9,7 @@ import type {
   OwnedAsset,
 } from '@droidex/protocol';
 import {
+  figmaLinkProblem,
   pastedFigmaLink,
   pastedSvg,
   placeFigmaFrame,
@@ -115,7 +116,6 @@ function fakeBoard(result: Partial<CreateFramesResult> = {}) {
       return { canvasId: 'cv', frames: [logoFrame], ...result };
     },
     focusFrame: (designId) => focused.push(designId),
-    openFigmaSettings: () => {},
   };
   return { board, created, focused, leave: () => (current = false) };
 }
@@ -179,9 +179,16 @@ test('a pasted Figma file link is offered to main; other text is not', () => {
   assert.equal(link(`see ${FIGMA_LINK}`), null);
 });
 
-test('a Figma frame is created from what main read, and a missing token offers Settings', async () => {
+test('a Figma link that names no frame is caught before it goes to main', () => {
+  assert.equal(figmaLinkProblem(FIGMA_LINK), null);
+  assert.match(figmaLinkProblem('https://www.figma.com/design/AbC123/Shop') ?? '', /whole file/);
+  assert.match(figmaLinkProblem('dribbble.com/shots/1') ?? '', /isn’t a Figma design link/);
+});
+
+test('a Figma frame is created from what main read and focused; a refusal reaches the dialog', async () => {
   const { board, created, focused } = fakeBoard();
-  await placeFigmaFrame(FIGMA_LINK, board);
+  const frame = await placeFigmaFrame(FIGMA_LINK, board);
+  assert.equal(frame?.designId, 'dsg_logo');
   assert.deepEqual(created[0].frames, [
     {
       name: 'Checkout',
@@ -195,14 +202,18 @@ test('a Figma frame is created from what main read, and a missing token offers S
   assert.deepEqual(shown, []);
 
   const tokenless = fakeBoard();
-  let opened = 0;
-  tokenless.board.openFigmaSettings = () => (opened += 1);
   tokenless.board.importFigma = async () => {
     throw { code: 'missing_token', message: 'Add your Figma token in Settings first.' };
   };
-  await placeFigmaFrame(FIGMA_LINK, tokenless.board);
+  await assert.rejects(placeFigmaFrame(FIGMA_LINK, tokenless.board), { code: 'missing_token' });
   assert.deepEqual(tokenless.created, []);
-  assert.equal(shown.length, 1);
-  shown[0].action?.run();
-  assert.equal(opened, 1);
+  assert.deepEqual(shown, []);
+
+  const left = fakeBoard();
+  left.board.importFigma = async () => {
+    left.leave();
+    return { link: FIGMA_LINK, root: figmaRoot };
+  };
+  assert.equal(await placeFigmaFrame(FIGMA_LINK, left.board), null);
+  assert.deepEqual(left.created, []);
 });
