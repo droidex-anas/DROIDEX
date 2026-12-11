@@ -5,7 +5,7 @@ import test from 'node:test';
 import type { ProviderInteractions } from '../interactions.js';
 import { AcpProvider } from './AcpProvider.js';
 import { ACP_HARNESSES } from './acpAgents.js';
-import { acpFixture as fixture } from './acpTestFixture.js';
+import { acpFixture as fixture, acpRequests as requests } from './acpTestFixture.js';
 
 function interactions(): ProviderInteractions {
   return {
@@ -39,5 +39,24 @@ test('resume keeps selector notifications when the response omits config state',
   assert.equal(
     session.configOptions.find((option) => option.id === 'model')?.currentValue,
     'opencode/big-pickle',
+  );
+});
+
+test('a modern replacement retires its legacy write method', async (t) => {
+  const cwd = await fixture(t, 'CURSOR_AGENT_PATH');
+  await writeFile(join(cwd, 'replace-legacy-model'), '');
+  const session = await new AcpProvider(ACP_HARNESSES.cursor).create(openInput(cwd));
+  t.after(() => session.close());
+
+  await session.setModel({ modelId: 'opencode/big-pickle' });
+  await session.setModel({ modelId: 'openai/gpt-6.1-sol' });
+
+  const entries = await requests(cwd);
+  assert.equal(entries.filter((request) => request.method === 'session/set_model').length, 1);
+  assert.deepEqual(
+    entries
+      .filter((request) => request.method === 'session/set_config_option')
+      .map((request) => [request.params?.configId, request.params?.value]),
+    [['model', 'openai/gpt-6.1-sol']],
   );
 });

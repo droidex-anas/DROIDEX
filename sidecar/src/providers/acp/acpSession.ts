@@ -457,11 +457,7 @@ export class AcpSession implements ProviderSession {
     if (this.isClosed || notification.sessionId !== this.sessionId) return;
     const update = notification.update;
     if (update.sessionUpdate === 'config_option_update')
-      this.configOptions = mergeConfigOptions(
-        this.configOptions,
-        update.configOptions,
-        this.legacyRoles,
-      );
+      this.applyConfigUpdate(update.configOptions);
     if (update.sessionUpdate === 'available_commands_update') {
       this.catalog.update(update.availableCommands);
       return;
@@ -536,11 +532,13 @@ export class AcpSession implements ProviderSession {
       value,
     });
     this.requireOpen();
-    this.configOptions = mergeConfigOptions(
-      this.configOptions,
-      response.configOptions,
-      this.legacyRoles,
-    );
+    this.applyConfigUpdate(response.configOptions);
+  }
+
+  private applyConfigUpdate(next: readonly SessionConfigOption[]): void {
+    this.configOptions = mergeConfigOptions(this.configOptions, next, this.legacyRoles);
+    if (acpConfigOption(next, 'model')) this.legacyRoles.delete('model');
+    if (acpConfigOption(next, 'mode')) this.legacyRoles.delete('mode');
   }
 
   private change(write: () => Promise<void>): Promise<void> {

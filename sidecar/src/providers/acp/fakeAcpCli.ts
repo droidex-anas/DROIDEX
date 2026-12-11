@@ -58,7 +58,12 @@ const copilotAgentMode='https://agentclientprotocol.com/protocol/session-modes#a
 const copilotPlanMode='https://agentclientprotocol.com/protocol/session-modes#plan';
 const extensionEffort=(value)=>({id:'reasoning',name:'Reasoning',category:'thought_level',type:'select',currentValue:value,options:effortValues.map((effort)=>({value:effort,name:effort}))});
 const extensionCatalog=()=>({models:models.map((option)=>({value:option.value,name:option.name,configOptions:option.value===reasoningModel?[extensionEffort('high')]:[]}))});
-const configWrite=(state)=>mixedLegacy()?[extensionEffort(state.effort??'high')]:configFor(state);
+const replacementModel=(state)=>({id:'model',name:'Model',category:'model',type:'select',currentValue:state.model,options:models});
+const replacement=()=>fs.existsSync(path.join(process.cwd(),'replace-legacy-model'));
+const configWrite=(state)=>mixedLegacy()?[
+ ...(replacement()?[replacementModel(state)]:[]),
+ extensionEffort(state.effort??'high'),
+]:configFor(state);
 const sessionConfig=(sessionId,state)=>{
  if(mixedLegacy())return {
   sessionId,
@@ -145,7 +150,7 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
   else if(message.method==='session/fork')respond(id,{sessionId:'fork-1'});
   else if(message.method==='session/cancel'){const held=heldPrompts.get(message.params.sessionId);if(held!==undefined){heldPrompts.delete(message.params.sessionId);respond(held,{stopReason:'cancelled'});}}
   else if(message.method==='session/close'){const held=heldPrompts.get(message.params.sessionId);if(held!==undefined){heldPrompts.delete(message.params.sessionId);respond(held,{stopReason:'cancelled'});}respond(id,{});}
-  else if(message.method==='session/set_model'){const state=sessions.get(message.params.sessionId);state.model=message.params.modelId;if(mixedLegacy())state.effort=message.params.modelId===reasoningModel?(state.effort??'low'):null;respond(id,{});}
+  else if(message.method==='session/set_model'){const state=sessions.get(message.params.sessionId);state.model=message.params.modelId;if(mixedLegacy())state.effort=message.params.modelId===reasoningModel?(state.effort??'low'):null;if(mixedLegacy()&&fs.existsSync(path.join(process.cwd(),'replace-legacy-model')))update(message.params.sessionId,{sessionUpdate:'config_option_update',configOptions:[replacementModel(state),extensionEffort(state.effort??'high')]});respond(id,{});}
   else if(message.method==='session/set_mode'){const state=sessions.get(message.params.sessionId);state.mode=message.params.modeId;respond(id,{});}
   else if(message.method==='session/set_config_option')setConfig(id,message.params);
   else if(message.method==='cursor/list_available_models')respond(id,extensionCatalog());
