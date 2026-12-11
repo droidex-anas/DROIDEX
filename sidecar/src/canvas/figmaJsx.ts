@@ -133,7 +133,7 @@ function inRow(child: FigmaNode): string[] {
   if (width === 'fill') classes.push(`flex-[1_1_${px(child.width)}]`, 'min-w-0');
   else if (width === 'fixed')
     classes.push(
-      ...(wraps
+      ...(wraps && !drawing(child)
         ? [`basis-[${px(child.width)}]`, 'min-w-0']
         : [`w-[${px(child.width)}]`, 'shrink-0']),
     );
@@ -155,7 +155,10 @@ function inColumn(child: FigmaNode): string[] {
     );
   if (width === 'fill') classes.push('self-stretch');
   else if (width === 'fixed')
-    classes.push(`w-[${px(child.width)}]`, ...(child.kind === 'picture' ? [] : ['max-w-full']));
+    classes.push(
+      `w-[${px(child.width)}]`,
+      ...(child.kind === 'picture' || drawing(child) ? [] : ['max-w-full']),
+    );
   return classes;
 }
 
@@ -207,6 +210,16 @@ function fromCentre(shift: number): string {
 /** Text, or a box holding some: what wraps onto more lines as the frame narrows. */
 function holdsText(figma: FigmaNode): boolean {
   return figma.kind === 'text' || (figma.kind === 'box' && figma.children.some(holdsText));
+}
+
+/**
+ * A box that places its layers by position is a drawing: narrower, its
+ * layers would spill out of it, so it keeps Figma's width.
+ */
+function drawing(figma: FigmaNode): boolean {
+  return (
+    figma.kind === 'box' && figma.children.some((child) => figma.layout === null || child.absolute)
+  );
 }
 
 /**

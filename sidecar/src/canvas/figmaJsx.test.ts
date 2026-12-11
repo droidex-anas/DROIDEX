@@ -245,6 +245,24 @@ test('a fill shares the row from its own width, and a row of labels wraps with s
   assert.match(mainTsx, /whitespace-pre-wrap">\{"8 {2}20 {2}46"\}/);
 });
 
+test('a box that places its layers by position keeps its width in a row and a column', () => {
+  const ruler = frame({
+    name: 'Ruler',
+    width: 600,
+    height: 120,
+    sizing: { width: 'fixed', height: 'fixed' },
+    children: [label('content starts 20', { x: 210, y: 10, sizing: null })],
+  });
+  for (const direction of ['row', 'column'] as const) {
+    const mainTsx = figmaFrameSource(
+      LINK,
+      frame({ width: 1000, layout: { ...ROW, direction }, children: [ruler] }),
+    );
+    assert.match(mainTsx, /<div className="[^"]*w-\[600px\][^"]*relative/);
+    assert.doesNotMatch(mainTsx, /basis-\[600px\]|max-w-full/);
+  }
+});
+
 test('a layer placed by position follows its constraints', () => {
   const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
   const shape = (
