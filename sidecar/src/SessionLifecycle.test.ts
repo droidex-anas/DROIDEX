@@ -10,7 +10,7 @@ import type {
 import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import { AUTO_DESIGN_SYSTEM_REF } from './canvas/designSystems.js';
 import { canvasRoot, quietBuilds } from './testing/canvasStorageSupport.js';
-import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
@@ -39,6 +39,7 @@ import { CodexProvider } from './providers/codex/CodexProvider.js';
 import { DevinProvider } from './providers/devin/DevinProvider.js';
 import { devinAcpCli, writeDevinTestCredentials } from './testing/devinAcpCli.js';
 import { SessionContext } from './SessionContext.js';
+import { providerSessionsDir } from './droidexPaths.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { DroidProviderSession } from './providers/droid/DroidProviderSession.js';
@@ -2233,6 +2234,49 @@ test('a cold Claude or OpenCode resume seeds historical billing usage once', asy
       [[appSessionId, { tokensIn: 100, tokensOut: 40 }]],
     );
   }
+});
+
+test('discarded ACP resume settings stay cleared in provider transcript settings', async (t) => {
+  const h = createHarness([
+    summary('discarded-chat', 'discarded-provider', {
+      provider: 'opencode',
+      modelId: 'removed/model',
+      reasoningEffort: 'high',
+    }),
+  ]);
+  t.after(() => h.lifecycle.closeAll());
+  const transcript = join(providerSessionsDir(), 'discarded-chat.jsonl');
+  await mkdir(providerSessionsDir(), { recursive: true });
+  await writeFile(transcript, `${JSON.stringify({ type: 'session_start' })}\n`);
+  h.setProvider({
+    kind: 'opencode',
+    create: () => Promise.reject(new Error('unexpected create')),
+    fork: () => Promise.reject(new Error('unexpected fork')),
+    readUsage: () => Promise.reject(new Error('unexpected usage read')),
+    resume: (id) =>
+      Promise.resolve({
+        provider: 'opencode',
+        providerSessionId: id,
+        autonomy: 'low',
+        discardedResumeSettings: { modelId: 'removed/model', reasoningEffort: 'high' },
+        async *stream() {},
+        steer: () => Promise.resolve(false),
+        setModel: () => Promise.resolve(),
+        setAutonomy: () => Promise.resolve(),
+        interrupt: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      }),
+  });
+
+  const resumed = await h.lifecycle.resume('discarded-chat');
+
+  assert.ok(resumed);
+  assert.equal(resumed.summary.modelId, undefined);
+  assert.equal(resumed.summary.reasoningEffort, undefined);
+  assert.deepEqual(
+    JSON.parse(await readFile(join(providerSessionsDir(), 'discarded-chat.settings.json'), 'utf8')),
+    { modelId: null, reasoningEffort: null },
+  );
 });
 
 test('Devin resume preserves saved spend through context-only and inference updates without reseeding live runtimes', async (t) => {

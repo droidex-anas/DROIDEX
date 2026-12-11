@@ -54,6 +54,7 @@ import {
 } from './sessionOpening.js';
 import type { ProviderInteractions } from './providers/interactions.js';
 import { requireProviderKind } from './providers/providerKind.js';
+import { writeProviderSessionSettings } from './providers/providerSessionSettings.js';
 import { failedTurnSummary, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { UsageLimitError, usageLimitDetails } from './providers/usageLimit.js';
 import {
@@ -845,6 +846,12 @@ export class SessionLifecycle {
         liveSession.restartBeforeNextTurn = true;
       pendingLiveSession = liveSession;
       this.subscribeAutomaticCompaction(liveSession);
+      const discarded = providerSession.discardedResumeSettings;
+      if (discarded)
+        writeProviderSessionSettings(appSessionId, {
+          ...(discarded.modelId !== undefined ? { modelId: null } : {}),
+          ...(discarded.reasoningEffort !== undefined ? { reasoningEffort: null } : {}),
+        });
       await d.registry.register(liveSession, requireCurrentResume);
       if (kind === 'claude' || kind === 'devin' || isAcpHarnessKind(kind))
         d.context.preserveUsage(appSessionId, {
