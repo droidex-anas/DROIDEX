@@ -194,5 +194,7 @@ contextBridge.exposeInMainWorld('droidex', {
   canvasExportSourceCancel: (requestId) =>
     ipcRenderer.invoke('canvas-export-source-cancel', { requestId }),
   canvasExportDesignSystem: (ref) => ipcRenderer.invoke('canvas-export-design-system', { ref }),
+  canvasCreateDesignSystemApp: (ref) =>
+    ipcRenderer.invoke('canvas-create-design-system-app', { ref }),
   terminalSubscribe: (id) => subscribeTerminalPort(id),
 });

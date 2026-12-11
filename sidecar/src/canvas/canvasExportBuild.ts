@@ -17,11 +17,15 @@ import {
 } from './designPackages.js';
 
 /**
- * The export's package.json. The canvas toolchain and its fixed runtime
- * packages are always listed; a library package (Radix, cva, clsx,
+ * The export's package.json, named `name`. The canvas toolchain and its fixed
+ * runtime packages are always listed; a library package (Radix, cva, clsx,
  * tailwind-merge) only when `sources` import it, as the compiler process reads them.
  */
-export async function exportPackageJson(sources: string[], signal?: AbortSignal): Promise<string> {
+export async function exportPackageJson(
+  name: string,
+  sources: string[],
+  signal?: AbortSignal,
+): Promise<string> {
   const imported = (await readModules(sources, signal)).flatMap((module) =>
     module.specifiers.map((specifier) => specifier.text),
   );
@@ -53,7 +57,7 @@ export async function exportPackageJson(sources: string[], signal?: AbortSignal)
       dependencies[name] = version(name);
     return `${JSON.stringify(
       {
-        name: 'droidex-canvas-export',
+        name,
         private: true,
         type: 'module',
         scripts: { build: 'node build.mjs', preview: 'node build.mjs --serve' },
@@ -169,10 +173,11 @@ if (process.argv.includes('--serve')) {
 export const EXPORT_README = `# Canvas source export
 
 The selected revision starts at \`src/main.tsx\`. Its pinned design system is in
-\`design-system/\`: React primitives, token CSS and font licences. The kit's
-guidance and examples are in \`canvas-export/\`. Font copies are in \`fonts/\`,
-selected light/dark values in \`canvas-export/modes.json\`, and the canvas and kit
-images the source and kit refer to in \`assets/\`.
+\`design-system/\`: React primitives, token CSS and font licences;
+\`design-system.json\` names its version. The kit's guidance and examples are in
+\`canvas-export/\`. Font copies are in \`fonts/\`, selected light/dark values in
+\`canvas-export/modes.json\`, and the canvas and kit images the source and kit
+refer to in \`assets/\`.
 
 Use Node.js 22 and npm. Run \`npm install\`, then \`npm run build\` and
 \`npm run preview\` to serve the result locally. The supported runtime imports

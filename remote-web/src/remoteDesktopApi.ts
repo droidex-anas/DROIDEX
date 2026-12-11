@@ -194,6 +194,12 @@ export function createRemoteDesktopApi(
         code: 'storage_failed',
         message: 'Exporting a design system is only available on your laptop.',
       }),
+    canvasCreateDesignSystemApp: () =>
+      Promise.resolve({
+        ok: false,
+        code: 'storage_failed',
+        message: 'Making an app from a design system is only available on your laptop.',
+      }),
   };
   // The forwarded methods return whatever the laptop's handlers return, which
   // is exactly what the desktop window receives over IPC.

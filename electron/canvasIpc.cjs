@@ -11,7 +11,11 @@ const {
 const { FigmaImportError, readFigmaFrame } = require('./figmaImport.cjs');
 const { getFigmaToken } = require('./figmaTokenStore.cjs');
 const { readKitImage } = require('./canvasPreviewAssets.cjs');
-const { createCanvasSourceExport, createDesignSystemExport } = require('./canvasSourceExport.cjs');
+const {
+  createCanvasSourceExport,
+  createDesignSystemApp,
+  createDesignSystemExport,
+} = require('./canvasSourceExport.cjs');
 const { kitStoreRoot } = require('./appProtocols.cjs');
 const { getMainWindow, assertMainRenderer } = require('./mainWindow.cjs');
 
@@ -33,6 +37,13 @@ function registerCanvasIpc({
   );
   const exportDesignSystem = createDesignSystemExport(
     exportHost({ title: 'Export design system', properties: ['openDirectory', 'createDirectory'] }),
+  );
+  const createApp = createDesignSystemApp(
+    exportHost({
+      title: 'New app from design system',
+      buttonLabel: 'Create app here',
+      properties: ['openDirectory', 'createDirectory'],
+    }),
   );
   const pickImage = async (owner) => {
     const result = await dialog.showOpenDialog(getMainWindow(), {
@@ -155,6 +166,10 @@ function registerCanvasIpc({
   ipcMain.handle('canvas-export-design-system', (event, input) => {
     assertMainRenderer(event);
     return exportDesignSystem(input);
+  });
+  ipcMain.handle('canvas-create-design-system-app', (event, input) => {
+    assertMainRenderer(event);
+    return createApp(input);
   });
 }
 

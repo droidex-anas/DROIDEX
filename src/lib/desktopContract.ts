@@ -16,6 +16,7 @@ import type { NativeBrowserChord } from './shortcuts';
 import type {
   BrowserViewportMode,
   CanvasErrorCode,
+  DesignSystemRef,
   DesignSystemVersionRef,
   FigmaImport,
   OwnedAsset,
@@ -104,11 +105,16 @@ export type CanvasPreviewCaptureResult =
   | { ok: true; mediaType: 'image/png'; bytes: Uint8Array }
   | { ok: false; error: { code: 'capture_unavailable'; message: string } };
 
-/** Both host exports answer this way, so a refusal reaches the renderer as its own message. */
+/** A host export answers this way, so a refusal reaches the renderer as its own message. */
 export type CanvasExportResult =
   | { ok: true; filesWritten: number }
   | { ok: false; cancelled: true }
   | { ok: false; code: CanvasErrorCode; message: string };
+
+/** A new app's answer also names the folder the user chose for it. */
+export type DesignSystemAppResult =
+  | { ok: true; filesWritten: number; directory: string }
+  | Extract<CanvasExportResult, { ok: false }>;
 
 /** A folder inside a chat's project, named relative to the project folder. */
 export interface ProjectExportTarget {
@@ -358,6 +364,7 @@ export interface DroidexApi {
   ) => Promise<CanvasExportResult>;
   canvasExportSourceCancel: (requestId: string) => Promise<void>;
   canvasExportDesignSystem: (ref: DesignSystemVersionRef) => Promise<CanvasExportResult>;
+  canvasCreateDesignSystemApp: (ref: DesignSystemRef) => Promise<DesignSystemAppResult>;
   systemIdleTime: () => Promise<number>;
   powerTier: () => Promise<DesktopPowerTierSnapshot>;
   onPowerTier: (handler: (snapshot: DesktopPowerTierSnapshot) => void) => () => void;
