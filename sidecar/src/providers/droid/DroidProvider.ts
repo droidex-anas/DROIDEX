@@ -41,10 +41,13 @@ export class DroidProvider implements Provider {
     mcpServers,
     interactions,
     droidLaunch,
+    title,
     sessionPurpose,
     leadsProject,
     appDesignSystem,
     projectThread,
+    systemPromptAppend,
+    extraEnv,
     droidProfile,
   }: ProviderOpenInput): Promise<ProviderSession> {
     const guidance = sessionGuidance(sessionPurpose, leadsProject, appDesignSystem);
@@ -65,11 +68,21 @@ export class DroidProvider implements Provider {
       ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
       autonomyLevel: autonomy,
       mcpServers,
-      // Design's guidance rides the process, which every load passes again; a
-      // chat's is kept with the session, so loads and compactions restore it.
-      ...(guidance && sessionPurpose === 'design' ? { systemPromptAppend: guidance } : {}),
+      // Design's guidance and Library memory append ride the process, which every
+      // load passes again; a chat's guidance is kept with the session.
+      ...(() => {
+        const trimmedAppend = systemPromptAppend?.trim();
+        const combined = [
+          guidance && sessionPurpose === 'design' ? guidance : undefined,
+          trimmedAppend && trimmedAppend.length > 0 ? trimmedAppend : undefined,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+        return combined ? { systemPromptAppend: combined } : {};
+      })(),
       ...(guidance && sessionPurpose !== 'design' ? { systemPrompt: guidance } : {}),
       ...(projectThread ? { projectThread } : {}),
+      ...(extraEnv ? { extraEnv } : {}),
       ...droidLaunch,
       droidProfile,
       ...droidInteractionHandlers(ref, interactions),
@@ -88,6 +101,9 @@ export class DroidProvider implements Provider {
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
       ref.id = appSessionId ?? session.sessionId;
+      if (title?.trim()) {
+        await session.renameSession({ title: title.trim() }).catch(() => undefined);
+      }
       providerSession = new DroidProviderSession(
         ref.id,
         session,
@@ -111,6 +127,8 @@ export class DroidProvider implements Provider {
       mcpServers,
       autonomy,
       sessionPurpose,
+      systemPromptAppend,
+      extraEnv,
       droidProfile,
     }: ProviderResumeInput,
   ): Promise<ProviderSession> {
@@ -125,7 +143,17 @@ export class DroidProvider implements Provider {
     const session = await this.runtime.loadSession(providerSessionId, {
       cwd,
       mcpServers,
-      ...(sessionPurpose === 'design' ? { systemPromptAppend: DESIGN_SESSION_GUIDANCE } : {}),
+      ...(() => {
+        const trimmedAppend = systemPromptAppend?.trim();
+        const combined = [
+          sessionPurpose === 'design' ? DESIGN_SESSION_GUIDANCE : undefined,
+          trimmedAppend && trimmedAppend.length > 0 ? trimmedAppend : undefined,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+        return combined ? { systemPromptAppend: combined } : {};
+      })(),
+      ...(extraEnv ? { extraEnv } : {}),
       droidProfile,
       ...droidInteractionHandlers(ref, interactions),
     });

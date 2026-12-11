@@ -28,6 +28,8 @@ import { serveLazyCanvasRoutes } from './canvas/lazyCanvasHttpRoutes.js';
 import { serveBridgeDiagnostics } from './bridgeDiagnosticRoutes.js';
 import { sameBridgeToken } from './bridgeToken.js';
 import { serveProfileUsage } from './usage/profileRoute.js';
+import type { LibraryService } from './library/LibraryService.js';
+import { serveLibraryObjects } from './library/libraryObjectRoute.js';
 
 const HOST = '127.0.0.1';
 const SOFT_CLIENT_BUFFER_BYTES = 512 * 1024;
@@ -68,6 +70,7 @@ export function startBridgeServer(options: {
   // Electron reads it from /health to warn before a quit stops working agents.
   workingSessionCount?: () => number;
   getProfileUsage?: () => unknown;
+  library?: LibraryService;
   onChildHistoryWatch?: (
     owner: object,
     command: Extract<ClientCommand, { type: 'child.watchHistory' }>,
@@ -102,6 +105,7 @@ export function startBridgeServer(options: {
     )
       return;
     if (serveProfileUsage(req, res, options.token, options.getProfileUsage)) return;
+    if (serveLibraryObjects(req, res, options.token, options.library)) return;
     if (
       serveBridgeDiagnostics(req, res, {
         token: options.token,

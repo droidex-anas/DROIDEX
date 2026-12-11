@@ -1,0 +1,738 @@
+import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
+import type {
+  LibraryHarnessKey,
+  MemoryBulkAction,
+  MemoryEntry,
+  MemoryKind,
+  MemoryScope,
+  MemorySourceKind,
+  MemoryStatus,
+  PersonalAccessEntry,
+  ProviderKind,
+} from '@droidex/protocol';
+import { repositoryHome } from '../repositoryHome.js';
+import { buildFtsQuery, parseJson, type LibraryDatabase } from './libraryDatabase.js';
+
+const MAX_MEMORY_TEXT_CHARS = 300;
+const MAX_MEMORY_SEARCH_RESULTS = 8;
+
+const STOP_WORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'that',
+  'this',
+  'from',
+  'have',
+  'when',
+  'always',
+  'never',
+  'use',
+  'avoid',
+  'prefer',
+  'keep',
+  'make',
+  'only',
+  'into',
+  'over',
+  'your',
+  'should',
+  'must',
+  'dont',
+  'not',
+  'all',
+  'any',
+  'but',
+  'are',
+  'was',
+]);
+
+interface RememberInput {
+  scope: MemoryScope;
+  kind: MemoryKind;
+  text: string;
+  whenCondition?: string;
+  topics?: readonly string[];
+  personal?: boolean;
+  /** Any folder of the workspace; stored as the repository it belongs to. */
+  workspaceKey?: string;
+  workspaceLabel?: string;
+  projectId?: string;
+  projectTitle?: string;
+  sourceKind: MemorySourceKind;
+  sourceLabel?: string;
+  sourceSessionId?: string;
+  sourceQuote?: string;
+  sourceHarness?: LibraryHarnessKey;
+  sourceHash?: string;
+  /** The memory this one supersedes. Without it, a rule retires the opposing rule of its own scope. */
+  replacesId?: string;
+}
+
+interface RememberResult {
+  entry: MemoryEntry;
+  /** True when an equal memory was already kept, so nothing was written. */
+  duplicate: boolean;
+  replaced?: MemoryEntry;
+}
+
+interface SearchMemoriesInput {
+  query?: string;
+  scope?: MemoryScope;
+  topic?: string;
+  personal?: boolean;
+  reason?: string;
+  limit?: number;
+  projectId?: string;
+  workspaceKey?: string;
+  appSessionId?: string;
+  sessionTitle?: string;
+  provider?: ProviderKind;
+}
+
+interface MemoryReader {
+  reason?: string;
+  appSessionId?: string;
+  sessionTitle?: string;
+  provider?: ProviderKind;
+}
+
+interface MemoryRow {
+  id: string;
+  scope: MemoryScope;
+  kind: MemoryKind;
+  text: string;
+  when_condition: string | null;
+  topics_json: string;
+  personal: number;
+  status: MemoryStatus;
+  workspace_key: string | null;
+  workspace_label: string | null;
+  project_id: string | null;
+  project_title: string | null;
+  source_kind: MemorySourceKind;
+  source_label: string | null;
+  source_session_id: string | null;
+  source_quote: string | null;
+  source_harness: LibraryHarnessKey | null;
+  source_hash: string | null;
+  replaces_id: string | null;
+  retired_by: string | null;
+  retired_reason: string | null;
+  read_count: number;
+  last_read_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+interface PersonalAccessRow {
+  id: string;
+  memory_id: string;
+  memory_text: string;
+  app_session_id: string | null;
+  session_title: string | null;
+  provider: ProviderKind | null;
+  reason: string;
+  accessed_at: number;
+}
+
+function rowToMemory(row: MemoryRow): MemoryEntry {
+  return {
+    id: row.id,
+    scope: row.scope,
+    kind: row.kind,
+    text: row.text,
+    ...(row.when_condition ? { whenCondition: row.when_condition } : {}),
+    topics: parseJson<string[]>(row.topics_json, []),
+    personal: row.personal === 1,
+    status: row.status,
+    ...(row.workspace_key ? { workspaceKey: row.workspace_key } : {}),
+    ...(row.workspace_label ? { workspaceLabel: row.workspace_label } : {}),
+    ...(row.project_id ? { projectId: row.project_id } : {}),
+    ...(row.project_title ? { projectTitle: row.project_title } : {}),
+    sourceKind: row.source_kind,
+    ...(row.source_label ? { sourceLabel: row.source_label } : {}),
+    ...(row.source_session_id ? { sourceSessionId: row.source_session_id } : {}),
+    ...(row.source_quote ? { sourceQuote: row.source_quote } : {}),
+    ...(row.source_harness ? { sourceHarness: row.source_harness } : {}),
+    ...(row.replaces_id ? { replacesId: row.replaces_id } : {}),
+    ...(row.retired_by ? { retiredBy: row.retired_by } : {}),
+    ...(row.retired_reason ? { retiredReason: row.retired_reason } : {}),
+    readCount: row.read_count,
+    ...(row.last_read_at ? { lastReadAt: row.last_read_at } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function rowToPersonalAccess(row: PersonalAccessRow): PersonalAccessEntry {
+  return {
+    id: row.id,
+    memoryId: row.memory_id,
+    memoryText: row.memory_text,
+    ...(row.app_session_id ? { appSessionId: row.app_session_id } : {}),
+    ...(row.session_title ? { sessionTitle: row.session_title } : {}),
+    ...(row.provider ? { provider: row.provider } : {}),
+    reason: row.reason,
+    accessedAt: row.accessed_at,
+  };
+}
+
+function trimOrNull(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  return trimmed;
+}
+
+/** One line, bounded: the form every memory is stored and compared in. */
+function cleanMemoryText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().slice(0, MAX_MEMORY_TEXT_CHARS);
+}
+
+function normalizeTopics(topics?: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const raw of topics ?? []) {
+    const clean = raw.trim().toLowerCase().replace(/^#/, '').slice(0, 40);
+    if (clean) out.add(clean);
+    if (out.size >= 8) break;
+  }
+  return [...out];
+}
+
+/** The repository a folder belongs to, so every worktree of it shares one memory. */
+export function workspaceKeyOf(folder: string | null | undefined): string | null {
+  const trimmed = trimOrNull(folder);
+  return trimmed ? repositoryHome(trimmed) : null;
+}
+
+/** A null patch field clears the column, an absent one keeps it. */
+function patchedText(next: string | null | undefined, current: string | null): string | null {
+  if (next === undefined) return current;
+  return next === null ? null : trimOrNull(next);
+}
+
+function significantTokens(text: string): Set<string> {
+  const words = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+  return new Set(words);
+}
+
+function hasOpposingDirective(a: string, b: string): boolean {
+  const negRe = /\b(never|don't|do not|avoid|no |stop |disable|without)\b/i;
+  const posRe = /\b(always|prefer|use |enable|must |default to|require)\b/i;
+  return (negRe.test(a) && posRe.test(b)) || (posRe.test(a) && negRe.test(b));
+}
+
+/**
+ * The memories every harness shares. `remember` is the only way an entry is
+ * written, whoever writes it, so the Library, agents and imports deduplicate
+ * and supersede by the same rules.
+ */
+export class LibraryMemory {
+  constructor(
+    private readonly store: LibraryDatabase,
+    private readonly changed: () => void,
+  ) {}
+
+  remember(input: RememberInput): RememberResult {
+    const result = this.store.transaction(() => this.rememberInTx(input));
+    if (!result.duplicate) this.changed();
+    return result;
+  }
+
+  /** Inserts a batch in one SQLite transaction and emits a single change notification. */
+  rememberMany(items: readonly RememberInput[]): {
+    importedCount: number;
+    skippedDuplicateCount: number;
+    replacedCount: number;
+  } {
+    let importedCount = 0;
+    let skippedDuplicateCount = 0;
+    let replacedCount = 0;
+    if (items.length === 0) return { importedCount, skippedDuplicateCount, replacedCount };
+    this.store.transaction(() => {
+      for (const item of items) {
+        const result = this.rememberInTx(item);
+        if (result.duplicate) skippedDuplicateCount += 1;
+        else importedCount += 1;
+        if (result.replaced) replacedCount += 1;
+      }
+    });
+    if (importedCount > 0) this.changed();
+    return { importedCount, skippedDuplicateCount, replacedCount };
+  }
+
+  private rememberInTx(input: RememberInput): RememberResult {
+    const text = cleanMemoryText(input.text);
+    if (!text) throw new Error('Memory text cannot be empty.');
+    const workspaceKey = workspaceKeyOf(input.workspaceKey);
+    const workspaceLabel =
+      trimOrNull(input.workspaceLabel) ?? (workspaceKey ? basename(workspaceKey) : null);
+    const projectId = trimOrNull(input.projectId);
+    const topics = normalizeTopics(input.topics);
+
+    const superseded = input.replacesId ? this.requireRow(input.replacesId) : undefined;
+    const place = { scope: input.scope, workspace: workspaceKey ?? workspaceLabel, projectId };
+    const duplicate = this.findDuplicate(text, place, input.sourceHash, superseded?.id);
+    if (duplicate) return { entry: rowToMemory(duplicate), duplicate: true };
+
+    const replaced =
+      superseded ?? (input.kind === 'rule' ? this.findOpposingRule(text, place) : undefined);
+    const now = Date.now();
+    if (replaced?.status === 'active') this.setStatus(replaced.id, 'retired', now);
+
+    const id = randomUUID();
+    this.store.db
+      .prepare(
+        `INSERT INTO memories
+          (id, scope, kind, text, when_condition, topics_json, personal, status, workspace_key, workspace_label, project_id, project_title, source_kind, source_label, source_session_id, source_quote, source_harness, source_hash, replaces_id, read_count, last_read_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
+      )
+      .run(
+        id,
+        input.scope,
+        input.kind,
+        text,
+        trimOrNull(input.whenCondition),
+        JSON.stringify(topics),
+        input.personal === true || input.scope === 'profile' ? 1 : 0,
+        workspaceKey,
+        workspaceLabel,
+        projectId,
+        trimOrNull(input.projectTitle),
+        input.sourceKind,
+        trimOrNull(input.sourceLabel),
+        trimOrNull(input.sourceSessionId),
+        trimOrNull(input.sourceQuote),
+        input.sourceHarness ?? null,
+        input.sourceHash ?? null,
+        replaced?.id ?? null,
+        now,
+        now,
+      );
+    const row = this.rowById(id);
+    this.syncFts(row);
+    return {
+      entry: rowToMemory(row),
+      duplicate: false,
+      ...(replaced ? { replaced: rowToMemory(replaced) } : {}),
+    };
+  }
+
+  /**
+   * An agent's edit. It supersedes the entry with a new one rather than
+   * rewriting it, so the Library can show what changed and undo it.
+   */
+  revise(input: {
+    id: string;
+    text?: string;
+    whenCondition?: string;
+    topics?: readonly string[];
+    reason: string;
+    sourceLabel: string;
+    sourceSessionId?: string;
+  }): RememberResult {
+    const current = this.requireRow(input.id);
+    if (current.status !== 'active') throw new Error('Only an active memory can be updated.');
+    return this.remember({
+      scope: current.scope,
+      kind: current.kind,
+      text: input.text ?? current.text,
+      whenCondition: input.whenCondition ?? current.when_condition ?? undefined,
+      topics: input.topics ?? parseJson<string[]>(current.topics_json, []),
+      personal: current.personal === 1,
+      workspaceKey: current.workspace_key ?? undefined,
+      workspaceLabel: current.workspace_label ?? undefined,
+      projectId: current.project_id ?? undefined,
+      projectTitle: current.project_title ?? undefined,
+      sourceKind: 'agent',
+      sourceLabel: input.sourceLabel,
+      sourceSessionId: input.sourceSessionId,
+      sourceQuote: input.reason,
+      sourceHarness: current.source_harness ?? undefined,
+      replacesId: current.id,
+    });
+  }
+
+  /** Takes an entry out of use and records who asked and why, so the user can put it back. */
+  retire(id: string, by: { label: string; reason: string }): MemoryEntry {
+    const row = this.requireRow(id);
+    if (row.status !== 'active') return rowToMemory(row);
+    const retired = this.store.transaction(() => {
+      this.store.db
+        .prepare(
+          "UPDATE memories SET status = 'retired', retired_by = ?, retired_reason = ?, updated_at = ? WHERE id = ?",
+        )
+        .run(by.label.trim(), by.reason.trim().slice(0, 300), Date.now(), row.id);
+      const next = this.rowById(row.id);
+      this.syncFts(next);
+      return rowToMemory(next);
+    });
+    this.changed();
+    return retired;
+  }
+
+  /**
+   * Reverses what an agent did to memory: an entry it added is removed and the
+   * one it replaced comes back; an entry it retired is active again.
+   */
+  undoAgentChange(id: string): void {
+    const row = this.requireRow(id);
+    const now = Date.now();
+    this.store.transaction(() => {
+      if (row.status === 'retired' && row.retired_by) {
+        this.setStatus(row.id, 'active', now);
+        return;
+      }
+      if (row.status !== 'active' || row.source_kind !== 'agent') {
+        throw new Error('That memory is not an agent change that can be undone.');
+      }
+      this.removeRow(row.id);
+      const replaced = row.replaces_id ? this.findRow(row.replaces_id) : undefined;
+      if (replaced?.status === 'retired') this.setStatus(replaced.id, 'active', now);
+    });
+    this.changed();
+  }
+
+  /** The user's own edit in the Library, applied in place. */
+  update(input: {
+    id: string;
+    text?: string;
+    scope?: MemoryScope;
+    kind?: MemoryKind;
+    whenCondition?: string | null;
+    topics?: string[];
+    personal?: boolean;
+    status?: MemoryStatus;
+    workspaceKey?: string | null;
+    workspaceLabel?: string | null;
+    projectId?: string | null;
+    projectTitle?: string | null;
+  }): MemoryEntry {
+    const existing = this.requireRow(input.id);
+    const text = input.text === undefined ? existing.text : cleanMemoryText(input.text);
+    if (!text) throw new Error('Memory text cannot be empty.');
+    const scope = input.scope ?? existing.scope;
+    const status = input.status ?? existing.status;
+    const personal = input.personal ?? (scope === 'profile' || existing.personal === 1);
+    const workspaceKey =
+      input.workspaceKey === undefined
+        ? existing.workspace_key
+        : workspaceKeyOf(input.workspaceKey);
+
+    const updated = this.store.transaction(() => {
+      this.store.db
+        .prepare(
+          `UPDATE memories SET
+            text = ?, scope = ?, kind = ?, when_condition = ?, topics_json = ?,
+            personal = ?, status = ?, workspace_key = ?, workspace_label = ?,
+            project_id = ?, project_title = ?, retired_by = ?, retired_reason = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(
+          text,
+          scope,
+          input.kind ?? existing.kind,
+          patchedText(input.whenCondition, existing.when_condition),
+          input.topics ? JSON.stringify(normalizeTopics(input.topics)) : existing.topics_json,
+          personal ? 1 : 0,
+          status,
+          workspaceKey,
+          patchedText(input.workspaceLabel, existing.workspace_label),
+          patchedText(input.projectId, existing.project_id),
+          patchedText(input.projectTitle, existing.project_title),
+          status === 'retired' ? existing.retired_by : null,
+          status === 'retired' ? existing.retired_reason : null,
+          Date.now(),
+          existing.id,
+        );
+      const row = this.rowById(existing.id);
+      this.syncFts(row);
+      return rowToMemory(row);
+    });
+    this.changed();
+    return updated;
+  }
+
+  delete(id: string): boolean {
+    return this.bulk('delete_selected', [id]) > 0;
+  }
+
+  bulk(action: MemoryBulkAction, ids: readonly string[]): number {
+    const now = Date.now();
+    const affected = this.store.transaction(() => {
+      let count = 0;
+      for (const id of ids) {
+        const row = this.findRow(id);
+        if (!row) continue;
+        if (action === 'delete_selected') this.removeRow(row.id);
+        else if (row.status === 'active') this.setStatus(row.id, 'retired', now);
+        else continue;
+        count += 1;
+      }
+      return count;
+    });
+    if (affected > 0) this.changed();
+    return affected;
+  }
+
+  /**
+   * What an agent finds: active entries that apply where it is working, at
+   * most eight. Personal entries need a reason, and every one read is logged.
+   */
+  search(input: SearchMemoriesInput): MemoryEntry[] {
+    if (input.personal && !input.reason?.trim()) {
+      throw new Error('Reading personal memory requires a clear non-empty reason.');
+    }
+    const limit = Math.min(
+      Math.max(input.limit ?? MAX_MEMORY_SEARCH_RESULTS, 1),
+      MAX_MEMORY_SEARCH_RESULTS,
+    );
+    // An entry with no workspace or project recorded applies everywhere.
+    const clauses = [
+      "m.status = 'active'",
+      "(m.scope != 'workspace' OR m.workspace_key IS NULL OR m.workspace_key = ?)",
+      "(m.scope != 'team' OR m.project_id IS NULL OR m.project_id = ?)",
+    ];
+    const params: (string | number)[] = [
+      workspaceKeyOf(input.workspaceKey) ?? '',
+      input.projectId?.trim() ?? '',
+    ];
+    if (!input.personal) clauses.push('m.personal = 0');
+    if (input.scope) {
+      clauses.push('m.scope = ?');
+      params.push(input.scope);
+    }
+    if (input.topic?.trim()) {
+      clauses.push('LOWER(m.topics_json) LIKE ?');
+      params.push(`%"${input.topic.trim().toLowerCase()}"%`);
+    }
+
+    const queryText = input.query?.trim() ?? '';
+    const ftsExpr = queryText && this.store.hasFts5 ? buildFtsQuery(queryText) : null;
+    let rows: MemoryRow[];
+    if (ftsExpr) {
+      rows = this.store.db
+        .prepare(
+          `SELECT m.* FROM memories_fts
+           INNER JOIN memories m ON m.id = memories_fts.memory_id
+           WHERE memories_fts MATCH ? AND ${clauses.join(' AND ')}
+           ORDER BY memories_fts.rank, m.updated_at DESC
+           LIMIT ?`,
+        )
+        .all(ftsExpr, ...params, limit) as unknown as MemoryRow[];
+    } else {
+      if (queryText) {
+        const like = `%${queryText.toLowerCase()}%`;
+        clauses.push(
+          "(LOWER(m.text) LIKE ? OR LOWER(COALESCE(m.when_condition, '')) LIKE ? OR LOWER(m.topics_json) LIKE ?)",
+        );
+        params.push(like, like, like);
+      }
+      rows = this.store.db
+        .prepare(
+          `SELECT m.* FROM memories m
+           WHERE ${clauses.join(' AND ')}
+           ORDER BY m.read_count DESC, m.updated_at DESC
+           LIMIT ?`,
+        )
+        .all(...params, limit) as unknown as MemoryRow[];
+    }
+
+    if (rows.length === 0) return [];
+    const loggedPersonal = this.store.transaction(() => this.recordReads(rows, input));
+    if (loggedPersonal) this.changed();
+    return rows.map(rowToMemory);
+  }
+
+  /** One entry by its id or the eight-character prefix the header shows. */
+  get(id: string, reader: MemoryReader = {}): MemoryEntry | null {
+    const row = this.findRow(id);
+    if (!row) return null;
+    if (row.personal === 1 && !reader.reason?.trim()) {
+      throw new Error('This is a personal memory. Provide a clear reason to read it.');
+    }
+    const loggedPersonal = this.store.transaction(() => this.recordReads([row], reader));
+    if (loggedPersonal) this.changed();
+    return rowToMemory(this.rowById(row.id));
+  }
+
+  /** Looks an entry up without counting it as read. */
+  find(idOrPrefix: string): MemoryEntry | undefined {
+    const row = this.findRow(idOrPrefix);
+    return row ? rowToMemory(row) : undefined;
+  }
+
+  list(status?: MemoryStatus): MemoryEntry[] {
+    const rows = (status
+      ? this.store.db
+          .prepare('SELECT * FROM memories WHERE status = ? ORDER BY updated_at DESC')
+          .all(status)
+      : this.store.db
+          .prepare('SELECT * FROM memories ORDER BY status ASC, updated_at DESC')
+          .all()) as unknown as MemoryRow[];
+    return rows.map(rowToMemory);
+  }
+
+  personalReads(limit = 50): PersonalAccessEntry[] {
+    const rows = this.store.db
+      .prepare('SELECT * FROM personal_access_log ORDER BY accessed_at DESC LIMIT ?')
+      .all(limit) as unknown as PersonalAccessRow[];
+    return rows.map(rowToPersonalAccess);
+  }
+
+  /** The import lines already taken in, retired ones included, so none comes back. */
+  importedHashes(): Set<string> {
+    const rows = this.store.db
+      .prepare('SELECT source_hash FROM memories WHERE source_hash IS NOT NULL')
+      .all() as unknown as { source_hash: string }[];
+    return new Set(rows.map((row) => row.source_hash));
+  }
+
+  private rowById(id: string): MemoryRow {
+    return this.store.db
+      .prepare('SELECT * FROM memories WHERE id = ?')
+      .get(id) as unknown as MemoryRow;
+  }
+
+  private findRow(idOrPrefix: string): MemoryRow | undefined {
+    const exact = this.store.db.prepare('SELECT * FROM memories WHERE id = ?').get(idOrPrefix) as
+      | MemoryRow
+      | undefined;
+    if (exact || !/^[0-9a-f-]{8,}$/i.test(idOrPrefix)) return exact;
+    const matches = this.store.db
+      .prepare('SELECT * FROM memories WHERE id LIKE ? LIMIT 2')
+      .all(`${idOrPrefix}%`) as unknown as MemoryRow[];
+    if (matches.length > 1) {
+      throw new Error('That id prefix matches more than one memory. Use the full id.');
+    }
+    return matches[0];
+  }
+
+  private requireRow(idOrPrefix: string): MemoryRow {
+    const row = this.findRow(idOrPrefix);
+    if (!row) throw new Error('Memory entry not found.');
+    return row;
+  }
+
+  private findDuplicate(
+    text: string,
+    place: { scope: MemoryScope; workspace: string | null; projectId: string | null },
+    sourceHash: string | undefined,
+    supersededId: string | undefined,
+  ): MemoryRow | undefined {
+    if (sourceHash) {
+      const imported = this.store.db
+        .prepare('SELECT * FROM memories WHERE source_hash = ? LIMIT 1')
+        .get(sourceHash) as MemoryRow | undefined;
+      if (imported) return imported;
+    }
+    return this.store.db
+      .prepare(
+        `SELECT * FROM memories
+         WHERE status = 'active' AND scope = ? AND LOWER(text) = LOWER(?)
+           AND COALESCE(workspace_key, workspace_label, '') = ?
+           AND COALESCE(project_id, '') = ?
+           AND id != ?
+         LIMIT 1`,
+      )
+      .get(place.scope, text, place.workspace ?? '', place.projectId ?? '', supersededId ?? '') as
+      | MemoryRow
+      | undefined;
+  }
+
+  /* A coarse test, kept to the rule's own scope and place so it can only
+     retire a rule the new one could actually contradict. Agents that know
+     which entry they are replacing name it instead. */
+  private findOpposingRule(
+    text: string,
+    place: { scope: MemoryScope; workspace: string | null; projectId: string | null },
+  ): MemoryRow | undefined {
+    const tokens = significantTokens(text);
+    if (tokens.size < 2) return undefined;
+    const rules = this.store.db
+      .prepare(
+        `SELECT * FROM memories
+         WHERE status = 'active' AND kind = 'rule' AND scope = ?
+           AND COALESCE(workspace_key, workspace_label, '') = ?
+           AND COALESCE(project_id, '') = ?`,
+      )
+      .all(place.scope, place.workspace ?? '', place.projectId ?? '') as unknown as MemoryRow[];
+    return rules.find((rule) => {
+      if (!hasOpposingDirective(text, rule.text)) return false;
+      const ruleTokens = significantTokens(rule.text);
+      let shared = 0;
+      for (const token of tokens) if (ruleTokens.has(token)) shared += 1;
+      return shared >= 2;
+    });
+  }
+
+  private setStatus(id: string, status: MemoryStatus, now: number): void {
+    this.store.db
+      .prepare(
+        'UPDATE memories SET status = ?, retired_by = NULL, retired_reason = NULL, updated_at = ? WHERE id = ?',
+      )
+      .run(status, now, id);
+    this.syncFts(this.rowById(id));
+  }
+
+  private removeRow(id: string): void {
+    this.store.db.prepare('DELETE FROM memories WHERE id = ?').run(id);
+    if (this.store.hasFts5) {
+      this.store.db.prepare('DELETE FROM memories_fts WHERE memory_id = ?').run(id);
+    }
+  }
+
+  /** Counts each read and logs the personal ones; true when any was personal. */
+  private recordReads(rows: readonly MemoryRow[], reader: MemoryReader): boolean {
+    const now = Date.now();
+    const bump = this.store.db.prepare(
+      'UPDATE memories SET read_count = read_count + 1, last_read_at = ? WHERE id = ?',
+    );
+    const log = this.store.db.prepare(
+      `INSERT INTO personal_access_log
+        (id, memory_id, memory_text, app_session_id, session_title, provider, reason, accessed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    let loggedPersonal = false;
+    for (const row of rows) {
+      bump.run(now, row.id);
+      if (row.personal !== 1) continue;
+      log.run(
+        randomUUID(),
+        row.id,
+        row.text.slice(0, 140),
+        reader.appSessionId ?? null,
+        reader.sessionTitle ?? null,
+        reader.provider ?? null,
+        trimOrNull(reader.reason) ?? 'Requested by agent',
+        now,
+      );
+      loggedPersonal = true;
+    }
+    return loggedPersonal;
+  }
+
+  private syncFts(row: MemoryRow): void {
+    if (!this.store.hasFts5) return;
+    this.store.db.prepare('DELETE FROM memories_fts WHERE memory_id = ?').run(row.id);
+    this.store.db
+      .prepare(
+        `INSERT INTO memories_fts (memory_id, text, when_condition, topics_text, workspace_label, project_title)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        row.id,
+        row.text,
+        row.when_condition ?? '',
+        parseJson<string[]>(row.topics_json, []).join(' '),
+        row.workspace_label ?? '',
+        row.project_title ?? '',
+      );
+  }
+}

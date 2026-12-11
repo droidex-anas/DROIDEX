@@ -526,7 +526,9 @@ test('a lead reads a thread in full and retunes it within its own autonomy', asy
 
   // A second answer keeps the first readable, and a silent turn erases neither.
   // The thread was told where its handoff goes; once written, its report names it.
-  const handoffFile = /Keep your handoff in "([^"]+)"/.exec(h.launched.at(-1)?.prompt ?? '')?.[1];
+  const handoffFile = /Keep your handoff in "([^"]+)"/.exec(
+    h.launched.at(-1)?.framing?.systemAppend ?? '',
+  )?.[1];
   assert.ok(handoffFile);
   writeFileSync(handoffFile, 'Findings.');
   await h.finish(main);
@@ -641,10 +643,13 @@ test('a title-only project brief survives a failed first spawn', async (t) => {
 test('a chat started without reportBack belongs to no project and reports nowhere', async (t) => {
   const h = await ordinaryChat(t, { ...input, title: 'Payments' });
   const chat = await h.projects.startChat('ordinary', { ...input, prompt: 'Port the client.' });
-  assert.equal(
-    h.launched.at(-1)?.prompt,
-    `${CHAT_BRIEF}\n\nStarted by: Payments\n\nTask:\nPort the client.`,
-  );
+  assert.equal(h.launched.at(-1)?.prompt, 'Port the client.');
+  assert.equal(h.launched.at(-1)?.framing?.systemAppend, `${CHAT_BRIEF}\nStarted by: Payments`);
+  assert.deepEqual(h.launched.at(-1)?.framing?.startedBy, {
+    appSessionId: 'ordinary',
+    title: 'Payments',
+    kind: 'chat',
+  });
   await h.finish(chat.appSessionId, 'Ported.');
   await drain();
   assert.equal(h.sent.length, 0);
