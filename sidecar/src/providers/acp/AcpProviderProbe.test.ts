@@ -366,9 +366,13 @@ test('wrapper target checks only static exec targets', async (t) => {
   const partialWrapper = join(dir, 'opencode-partial');
   const redirectWrapper = join(dir, 'opencode-redirect');
   const variableWrapper = join(dir, 'opencode-variable');
+  const globWrapper = join(dir, 'opencode-glob');
+  const globTargetDirectory = join(dir, 'glob-target');
   await mkdir(spacedDirectory);
+  await mkdir(globTargetDirectory);
   await writeFile(target, '', { mode: 0o755 });
   await writeFile(spacedTarget, '', { mode: 0o755 });
+  await writeFile(join(globTargetDirectory, 'target'), '', { mode: 0o755 });
   await writeFile(
     wrapper,
     `#!/bin/sh\nexec "${target}" --log "${join(dir, 'missing.log')}" "$@"\n`,
@@ -387,6 +391,7 @@ test('wrapper target checks only static exec targets', async (t) => {
     `#!/bin/sh\nVERSION=v1\nexec "${dir}/$VERSION/opencode" "$@"\n`,
     { mode: 0o755 },
   );
+  await writeFile(globWrapper, `#!/bin/sh\nexec ${dir}/glob-*/target "$@"\n`, { mode: 0o755 });
 
   const previous = process.env.OPENCODE_PATH;
   t.after(() => {
@@ -401,6 +406,8 @@ test('wrapper target checks only static exec targets', async (t) => {
   assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), redirectWrapper);
   process.env.OPENCODE_PATH = variableWrapper;
   assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), variableWrapper);
+  process.env.OPENCODE_PATH = globWrapper;
+  assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), globWrapper);
 });
 
 test('uses executable extensions for Windows user install fallbacks', (t) => {

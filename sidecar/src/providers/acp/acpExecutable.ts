@@ -151,6 +151,6 @@ function execTarget(line: string): string | undefined {
     }
     target += char;
   }
-  if (quote || !target.startsWith('/') || /[$`\\]/.test(target)) return undefined;
+  if (quote || !target.startsWith('/') || /[$`\\*?[\]{}]/.test(target)) return undefined;
   return target;
 }
