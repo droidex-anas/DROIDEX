@@ -1,5 +1,5 @@
 // The board's own tools, floating on it the way a design tool's do: Select,
-// Interact, Edit element, Design, the annotation tools, Fit, and Layers and
+// Interact, Edit element, Design, the annotation tools, Import from Figma, Fit, and Layers and
 // Components for the panel beside the board, in a raised rail at the top left, the
 // zoom bar at the bottom left, and align and distribute centred at the bottom
 // while a multiple selection gives them work (spec §4). Every control works on
@@ -8,6 +8,7 @@
 import { memo, type ReactNode } from 'react';
 import {
   Component,
+  Figma,
   Layers,
   Maximize,
   MousePointer,
@@ -15,7 +16,7 @@ import {
   Play,
   SlidersHorizontal,
 } from '@droidex/icons';
-import { ALT_MODIFIER_LABEL } from '../../lib/shortcuts';
+import { ALT_MODIFIER_LABEL, PRIMARY_MODIFIER_LABEL } from '../../lib/shortcuts';
 import { COMPONENTS_KEY_LABEL, LAYERS_KEY_LABEL, type SidePanelTab } from './boardKeys';
 import type { BoardStage } from './boardStage';
 import { Tool } from './BoardTool';
@@ -125,6 +126,8 @@ export interface BoardControlsProps {
   annotationTools: ReactNode;
   /** Absent where the board has no panel beside it. */
   side?: SidePanelToggle;
+  /** Opens Import from Figma; absent where the board cannot take new frames. */
+  onImportFigma?: () => void;
 }
 
 export const BoardControls = memo(function BoardControls({
@@ -143,6 +146,7 @@ export const BoardControls = memo(function BoardControls({
   onDistribute,
   annotationTools,
   side,
+  onImportFigma,
 }: BoardControlsProps) {
   return (
     <div
@@ -201,6 +205,18 @@ export const BoardControls = memo(function BoardControls({
         )}
         <span aria-hidden className="canvas-rail-divider" />
         {annotationTools}
+        {onImportFigma && (
+          <>
+            <span aria-hidden className="canvas-rail-divider" />
+            <Tool
+              label="Import from Figma"
+              tip={`Import from Figma · or paste a frame link  ${PRIMARY_MODIFIER_LABEL === '⌘' ? '⌘V' : 'Ctrl+V'}`}
+              onClick={onImportFigma}
+            >
+              <Figma className="size-icon-md" aria-hidden />
+            </Tool>
+          </>
+        )}
         <span aria-hidden className="canvas-rail-divider" />
         <Tool
           label="Fit"

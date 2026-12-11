@@ -26,7 +26,7 @@ import { useCoverCapture } from './canvasCovers';
 import type { Viewport } from './canvasGeometry';
 import { canvasMessage } from './client';
 import { TaggingChat } from './componentTagging';
-import { CanvasInvitation, CanvasToolsMissing } from './CanvasPaneStates';
+import { CanvasInvitation, CanvasToolsMissing, FigmaInvitation } from './CanvasPaneStates';
 import {
   lacksCanvasTools,
   picksElements,
@@ -56,6 +56,7 @@ import { PreviewRuns } from './previewRuns';
 
 import { useCanvasPresence, useLandedWrites } from './useCanvasPresence';
 import { useBoardPaste } from './useBoardPaste';
+import { useFigmaImport } from './useFigmaImport';
 import type { DesignPins } from './useDesignPicker';
 import { useElementEditor } from './useElementEditor';
 import { useFrameActions } from './useFrameActions';
@@ -308,12 +309,17 @@ export function CanvasBoardMount({
     const board = boardArea.current?.querySelector<HTMLElement>('[data-board-mode]');
     (board ?? boardArea.current?.querySelector('button'))?.focus();
   };
-  useBoardPaste(boardArea, {
+  // Only the chat's own canvas takes new frames, as a paste does.
+  const figma = useFigmaImport(boardArea, pinnable, {
     appSessionId,
     canvasId,
-    attached: pinnable,
     beside: frames.find((frame) => frame.designId === selectedFrameIds.at(0)),
-    focusFrame: (designId) => boardRef.current?.focusFrame(designId),
+    focusFrame: (designId: string) => boardRef.current?.focusFrame(designId),
+  });
+  useBoardPaste(boardArea, {
+    ...figma.target,
+    attached: pinnable,
+    onFigmaLink: figma.open,
   });
   const showingDocument = shownDocument !== null;
   // Layers stands beside the board or its invitation; Edit's element panel only beside a board.
@@ -430,11 +436,16 @@ export function CanvasBoardMount({
       )}
       <div ref={boardArea} className="min-h-0 min-w-0 flex-1">
         {snapshot.frames.length === 0 ? (
-          <EmptyCanvasView canvasId={canvasId} toolsMissing={toolsMissing} />
+          <EmptyCanvasView
+            canvasId={canvasId}
+            toolsMissing={toolsMissing}
+            onImportFigma={figma.start}
+          />
         ) : (
           <CanvasBoard
             ref={boardRef}
             side={side}
+            onImportFigma={figma.start}
             snapshot={snapshot}
             restoredViewport={restoredViewport}
             onLeave={onLeaveBoard}
@@ -459,12 +470,22 @@ export function CanvasBoardMount({
         )}
       </div>
       {frameActions.dialog}
+      {figma.popover}
     </div>
   );
 }
 
-function EmptyCanvasView({ canvasId, toolsMissing }: { canvasId: string; toolsMissing: boolean }) {
-  return toolsMissing ? <CanvasToolsMissing canvasId={canvasId} /> : <CanvasInvitation />;
+function EmptyCanvasView({
+  canvasId,
+  toolsMissing,
+  onImportFigma,
+}: {
+  canvasId: string;
+  toolsMissing: boolean;
+  onImportFigma: (() => void) | undefined;
+}) {
+  if (toolsMissing) return <CanvasToolsMissing canvasId={canvasId} />;
+  return <CanvasInvitation more={onImportFigma && <FigmaInvitation onImport={onImportFigma} />} />;
 }
 
 /** The kit the Components tab lists and adds from: the selected frame's, else the board's first frame's. */

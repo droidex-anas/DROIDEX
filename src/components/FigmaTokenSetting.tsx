@@ -1,94 +1,93 @@
-import { useEffect, useState } from 'react';
-import { figmaTokenSaved, setFigmaToken } from '../lib/desktop';
-import { toast } from '../lib/toast';
+import { useState } from 'react';
+import { ExternalLink } from '@droidex/icons';
+import { useFigmaToken } from '../hooks/useFigmaToken';
+import { openExternal } from '../lib/onboarding';
 import { SettingRow } from './settingsKit';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 
+const FIGMA_TOKEN_GUIDE = 'https://www.figma.com/developers/api#access-tokens';
+
 const TOKEN_HELP =
-  'Paste a Figma link on a canvas to import that frame. Make a personal access token in Figma under Settings › Security, with read access to file content.';
+  'Lets you import Figma frames onto a canvas. In Figma, open Settings › Security, generate a personal access token with read access to file content, and paste it here.';
 
-// The token goes straight to main, which keeps it encrypted; the renderer
-// only ever learns whether one is saved.
-export function FigmaTokenSetting() {
-  const [saved, setSaved] = useState<boolean | null>(null);
-  const [draft, setDraft] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let current = true;
-    void figmaTokenSaved().then(
-      (value) => {
-        if (current) setSaved(value);
-      },
-      () => {
-        if (!current) return;
-        // The form stays usable: saving a new token replaces one that can't be read.
-        setSaved(false);
-        toast.error('Couldn’t read the saved Figma token. Save it again.');
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, []);
-
-  const save = async (token: string) => {
-    setBusy(true);
-    try {
-      await setFigmaToken(token);
-      setSaved(token.trim() !== '');
-      setDraft('');
-    } catch (error) {
-      // Main's reason, such as a system with no keychain, says what to do.
-      toast.error(`Couldn’t save the Figma token. ${saveFailure(error)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
+/** Opens Figma's token guide in the browser. */
+export function FigmaTokenGuideButton() {
   return (
-    <SettingRow label="Figma token" description={TOKEN_HELP}>
-      {saved ? (
-        <div className="flex shrink-0 items-center gap-2">
-          <Badge tone="success">Saved</Badge>
-          <Button size="sm" disabled={busy} onClick={() => void save('')}>
-            Remove
-          </Button>
-        </div>
-      ) : (
-        <form
-          className="flex shrink-0 items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (draft.trim() !== '') void save(draft);
-          }}
-        >
-          <Input
-            variant="compact"
-            type="password"
-            autoComplete="off"
-            aria-label="Figma personal access token"
-            placeholder="figd_…"
-            value={draft}
-            disabled={saved === null || busy}
-            onChange={(event) => {
-              setDraft(event.target.value);
-            }}
-            className="w-48"
-          />
-          <Button size="sm" type="submit" disabled={draft.trim() === '' || busy}>
-            Save
-          </Button>
-        </form>
-      )}
-    </SettingRow>
+    <Button
+      variant="ghost"
+      size="sm"
+      icon={ExternalLink}
+      onClick={() => void openExternal(FIGMA_TOKEN_GUIDE)}
+    >
+      How to get a token
+    </Button>
   );
 }
 
-// Electron prefixes an IPC rejection with the channel it came through.
-function saveFailure(error: unknown): string {
-  if (!(error instanceof Error)) return '';
-  return error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+export function FigmaTokenSetting() {
+  const { saved, save } = useFigmaToken();
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (token: string) => {
+    setBusy(true);
+    if (await save(token)) setDraft('');
+    setBusy(false);
+  };
+
+  return (
+    <SettingRow label="Figma access" description={TOKEN_HELP}>
+      {saved ? (
+        <div className="flex shrink-0 items-center gap-2">
+          <Badge tone="success">Connected</Badge>
+          <Button
+            size="sm"
+            variant="danger"
+            loading={busy}
+            disabled={busy}
+            onClick={() => void submit('')}
+          >
+            Disconnect
+          </Button>
+        </div>
+      ) : (
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (draft.trim() !== '') void submit(draft);
+            }}
+          >
+            <Input
+              variant="compact"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="Figma personal access token"
+              placeholder="figd_…"
+              value={draft}
+              disabled={saved === null || busy}
+              onChange={(event) => {
+                setDraft(event.target.value);
+              }}
+              className="w-48"
+            />
+            <Button
+              size="sm"
+              variant="primary"
+              type="submit"
+              loading={busy}
+              disabled={draft.trim() === '' || busy}
+            >
+              Connect
+            </Button>
+          </form>
+          <FigmaTokenGuideButton />
+        </div>
+      )}
+    </SettingRow>
+  );
 }

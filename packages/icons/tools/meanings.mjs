@@ -96,6 +96,7 @@ export const meanings = {
   Download: 'Download',
   Upload: 'Upload',
   ImageDown: 'Save as a picture',
+  Figma: 'Import from Figma',
   ExternalLink: 'Open outside the app',
   Link: 'A link',
   Eye: 'Show',
