@@ -1,6 +1,10 @@
 import type { Autonomy } from '@droidex/protocol';
 
-const LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];
+export const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];
+
+export function isAutonomyHigher(a: Autonomy, b: Autonomy): boolean {
+  return AUTONOMY_LEVELS.indexOf(a) > AUTONOMY_LEVELS.indexOf(b);
+}
 
 export class SessionAutonomy {
   latestAutonomy: Autonomy;
@@ -25,7 +29,7 @@ export class SessionAutonomy {
   }
 
   get selection(): Autonomy {
-    return LEVELS.indexOf(this.latestAutonomy) < LEVELS.indexOf(this.confirmedAutonomy)
+    return isAutonomyHigher(this.confirmedAutonomy, this.latestAutonomy)
       ? this.latestAutonomy
       : this.confirmedAutonomy;
   }

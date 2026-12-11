@@ -19,7 +19,7 @@ import type {
   ProviderResumeInput,
   ProviderSession,
 } from '../session.js';
-import { MessageQueue } from '../claude/claudeMessages.js';
+import { MessageQueue } from '../messageQueue.js';
 import { AcpCatalog, type AcpCatalogOptions } from './acpCatalog.js';
 import type { AcpClient } from './acpClient.js';
 import { AcpEvents, type AcpEventsConfig } from './acpEvents.js';

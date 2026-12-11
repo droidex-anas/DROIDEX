@@ -7,7 +7,7 @@ import type {
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import { childEnv } from '../../childEnv.js';
 import type { ProviderChildSession, ProviderProcess } from '../session.js';
-import { SessionAutonomy } from '../sessionAutonomy.js';
+import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
 import { AcpClient } from '../acp/acpClient.js';
 import { DEVIN_EVENTS_CONFIG } from '../acp/acpEvents.js';
 import type { StartedAcpMcp } from '../acp/acpMcp.js';
@@ -29,8 +29,6 @@ const MODES: Record<Autonomy, string> = {
   medium: 'smart',
   high: 'bypass',
 };
-const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];
-
 const DEVIN_SESSION_CONFIG: AcpSessionConfig = {
   provider: 'devin',
   label: 'Devin',
@@ -108,9 +106,7 @@ export class DevinSession extends AcpSession {
           return autonomy;
         }),
       isApplied: () => true,
-      isUnsafe: () =>
-        AUTONOMY_LEVELS.indexOf(this.permissions.inForce) >
-        AUTONOMY_LEVELS.indexOf(this.permissions.latestAutonomy),
+      isUnsafe: () => isAutonomyHigher(this.permissions.inForce, this.permissions.latestAutonomy),
       interrupt: () => this.interrupt(),
       close: () => this.close(),
       requireOpen: () => {

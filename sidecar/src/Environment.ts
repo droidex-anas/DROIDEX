@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { accessSync, constants, existsSync } from 'node:fs';
+import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -18,18 +18,47 @@ const CLI_CANDIDATES = [
   '/usr/local/bin/droid',
 ];
 
+export function isRunnableFile(path: string): boolean {
+  return isExecutable(path) && statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+}
+
+export function resolveCliExecutable(
+  command: string,
+  envVar: string,
+  options: {
+    before?: readonly string[];
+    afterLocalBin?: readonly string[];
+    after?: readonly string[];
+    pathFirst?: boolean;
+    requireFile?: boolean;
+  } = {},
+): string | undefined {
+  const check = options.requireFile ? isRunnableFile : isExecutable;
+  const override = process.env[envVar];
+  if (override && check(override)) return override;
+  const standard = [
+    ...(options.before ?? []),
+    join(homedir(), '.local', 'bin', command),
+    ...(options.afterLocalBin ?? []),
+    `/opt/homebrew/bin/${command}`,
+    `/usr/local/bin/${command}`,
+  ];
+  const findPath = () => {
+    const onPath = resolveOnPathSync(command);
+    return onPath && check(onPath) ? onPath : undefined;
+  };
+  if (options.pathFirst) return findPath() ?? standard.find(check) ?? options.after?.find(check);
+  return standard.find(check) ?? findPath() ?? options.after?.find(check);
+}
+
 // Synchronous, runtime-facing resolver. Returns the literal `droid` (resolved
 // via PATH at spawn time) when no known location holds an executable.
 export function resolveDroidPath(): string {
-  // Only trust DROID_PATH when it points at a runnable binary; a stale override
-  // must fall through to a real install instead of being spawned and failing.
-  if (process.env.DROID_PATH && isExecutable(process.env.DROID_PATH)) return process.env.DROID_PATH;
-  for (const candidate of CLI_CANDIDATES) {
-    if (isExecutable(candidate)) return candidate;
-  }
-  // Resolve the real PATH entry (on Windows this is usually a `droid.cmd` shim)
-  // so callers can spawn it correctly instead of a bare `droid`.
-  return resolveOnPathSync('droid') ?? 'droid';
+  return (
+    resolveCliExecutable('droid', 'DROID_PATH', {
+      before: [join(homedir(), '.factory', 'bin', 'droid')],
+    }) ?? 'droid'
+  );
 }
 
 // Builds the spawn target for `spawnDroidDaemon`, which spawns without a shell.

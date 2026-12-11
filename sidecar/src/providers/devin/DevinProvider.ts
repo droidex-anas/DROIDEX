@@ -12,7 +12,7 @@ import type {
 } from '../session.js';
 import { unavailableStatus } from '../providerStatus.js';
 import { acpFork, acpProbeInput, scanAcpModels, scanModelIds } from '../acp/acpProvider.js';
-import { resolveDevinPath } from './devinExecutable.js';
+import { resolveCliExecutable } from '../../Environment.js';
 import { createDevinClient, DevinSession } from './devinSession.js';
 import { DevinTerminals } from './devinTerminals.js';
 import { authenticateDevin, readDevinLogin } from './devinCredentials.js';
@@ -26,6 +26,8 @@ import {
 
 const exec = promisify(execFile);
 const INSTALL_HINT = 'Install Devin CLI from https://cli.devin.ai, then run devin auth login.';
+const resolveDevinPath = () =>
+  resolveCliExecutable('devin', 'DEVIN_PATH', { pathFirst: true, requireFile: true });
 
 interface DevinCommandOptions {
   env: Record<string, string>;

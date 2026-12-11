@@ -41,7 +41,7 @@ import {
 import { CodexToolBridge } from './codexTools.js';
 import { CodexChildThreads } from './codexChildThreads.js';
 import { threadItem } from './codexItems.js';
-import { SessionAutonomy } from '../sessionAutonomy.js';
+import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
 import { CodexVoice } from './codexVoice.js';
 import {
   harnessCommand,
@@ -76,8 +76,6 @@ interface ThreadResponse {
   // The model the thread actually resolved to, which is what a reset goes back to.
   model: string;
 }
-
-const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];
 
 export class CodexSession implements ProviderSession {
   readonly provider = 'codex' as const;
@@ -185,9 +183,7 @@ export class CodexSession implements ProviderSession {
         });
       },
       isApplied: () => true,
-      isUnsafe: () =>
-        AUTONOMY_LEVELS.indexOf(this.permissions.inForce) >
-        AUTONOMY_LEVELS.indexOf(this.permissions.latestAutonomy),
+      isUnsafe: () => isAutonomyHigher(this.permissions.inForce, this.permissions.latestAutonomy),
       interrupt: () => this.stopUnenforceableTurns(),
       close: () => this.close(),
       requireOpen: () => {
@@ -455,15 +451,14 @@ export class CodexSession implements ProviderSession {
     const ceiling = this.delegatedAutonomyCeiling;
     if (
       ceiling !== undefined &&
-      (runningAutonomy === undefined ||
-        AUTONOMY_LEVELS.indexOf(ceiling) > AUTONOMY_LEVELS.indexOf(runningAutonomy))
+      (runningAutonomy === undefined || isAutonomyHigher(ceiling, runningAutonomy))
     )
       runningAutonomy = ceiling;
     const latest = this.permissions.latestAutonomy;
     if (
       turnId === this.stoppedTurnId ||
       runningAutonomy === undefined ||
-      AUTONOMY_LEVELS.indexOf(runningAutonomy) <= AUTONOMY_LEVELS.indexOf(latest) ||
+      !isAutonomyHigher(runningAutonomy, latest) ||
       codexAutonomy(runningAutonomy).approvalPolicy === 'untrusted'
     )
       return;
@@ -564,9 +559,7 @@ export class CodexSession implements ProviderSession {
     // started, every escalation can still reach a handoff.
     if (this.voice.isLive() || this.delegatedAutonomyCeiling !== undefined) {
       this.delegatedAutonomyCeiling ??= this.permissions.inForce;
-      if (
-        AUTONOMY_LEVELS.indexOf(autonomy) > AUTONOMY_LEVELS.indexOf(this.delegatedAutonomyCeiling)
-      )
+      if (isAutonomyHigher(autonomy, this.delegatedAutonomyCeiling))
         this.delegatedAutonomyCeiling = autonomy;
     }
     await this.client.request('thread/settings/update', {

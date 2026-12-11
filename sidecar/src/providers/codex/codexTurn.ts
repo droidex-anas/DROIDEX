@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { Autonomy, ProviderMention } from '@droidex/protocol';
 
+import { MessageQueue } from '../messageQueue.js';
 import type { ProviderModelSettings, SteerOutcome } from '../session.js';
 import { codexAutonomy, codexSandboxPolicy } from './codexApprovals.js';
 
@@ -86,57 +87,34 @@ export function reviewStartParams(threadId: string, instructions?: string) {
 // handlers and drained by the streaming turn. Events outside a turn have no
 // transcript to land in and are dropped.
 export class TurnStream {
-  private readonly queued: (NormalizedEvent | ((delivered: SteerOutcome) => void))[] = [];
-  private waiting?: () => void;
-  private settlement?: Error | 'done';
+  private readonly queue = new MessageQueue<
+    NormalizedEvent | ((delivered: SteerOutcome) => void)
+  >();
 
   push(events: (NormalizedEvent | ((delivered: SteerOutcome) => void))[]): void {
-    this.queued.push(...events);
-    this.wake();
+    for (const event of events) this.queue.push(event);
   }
 
-  // The turn is over: it completed, or the session released it because the
-  // consumer stopped reading. Either way a waiter inside drain() must wake.
   finish(): void {
-    this.settlement ??= 'done';
-    this.wake();
+    this.queue.close();
   }
 
   // Echoes reached Codex, but a departing consumer cannot acknowledge them.
   discard(): void {
-    for (const entry of this.queued) {
+    for (const entry of this.queue.drain()) {
       if (typeof entry === 'function') entry('unconfirmed');
     }
-    this.queued.length = 0;
-    this.finish();
+    this.queue.close();
   }
 
-  // First settlement wins: whichever of the failing error notification, the
-  // failed turn or the dead process arrives first is the turn's cause.
   fail(error: Error): void {
-    this.settlement ??= error;
-    this.wake();
+    this.queue.close(error);
   }
 
   async *drain(): AsyncGenerator<NormalizedEvent, void, undefined> {
-    for (;;) {
-      const next = this.queued.shift();
-      if (next) {
-        if (typeof next === 'function') next(true);
-        else yield next;
-        continue;
-      }
-      if (this.settlement === 'done') return;
-      if (this.settlement) throw this.settlement;
-      await new Promise<void>((resolve) => {
-        this.waiting = resolve;
-      });
+    for await (const next of this.queue) {
+      if (typeof next === 'function') next(true);
+      else yield next;
     }
-  }
-
-  private wake(): void {
-    const waiting = this.waiting;
-    this.waiting = undefined;
-    waiting?.();
   }
 }
