@@ -1473,6 +1473,7 @@ export class SessionLifecycle {
     // Before any external cleanup await, and before a resume can mint again.
     liveSession.createAdmission?.cancel();
     this.dependencies.canvasTurns.endSession(liveSession.summary.appSessionId);
+    this.dependencies.cancelSecrets(liveSession.summary.appSessionId);
     liveSession.turn.beginClose(mode);
     const existing = this.deferredCloses.get(liveSession);
     if (existing) {
@@ -1645,6 +1646,7 @@ export class SessionLifecycle {
     for (const liveSession of snapshot) {
       liveSession.createAdmission?.cancel();
       this.dependencies.canvasTurns.endSession(liveSession.summary.appSessionId);
+      this.dependencies.cancelSecrets(liveSession.summary.appSessionId);
     }
     this.dependencies.projectExports.endAll();
     this.forkOpens.clear();

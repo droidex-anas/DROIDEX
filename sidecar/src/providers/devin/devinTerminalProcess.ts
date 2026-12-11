@@ -15,18 +15,18 @@ import {
 // group, gives the command a second, then kills the group, itself included,
 // which closes the socket. It ignores SIGTERM so a command that signals its
 // own group (`kill 0`) cannot end the watch. The leader reports on the same
-// socket whether the command exists before it execs it.
+// socket whether the command exists before it execs it, and the watcher's pid.
 const GROUP_OWNER = `
-( (
+watcher=$( (
   trap '' TERM
   read -r _ <&3
   kill -s TERM 0
   i=0
   while [ $i -lt 10 ] && kill -0 $$; do sleep 0.1; i=$((i + 1)); done
   kill -s KILL 0
-) >/dev/null 2>&1 & )
+) >/dev/null 2>&1 & echo $! )
 command -v -- "$1" >/dev/null 2>&1 || { echo missing >&3; exit 127; }
-echo started >&3
+echo "started $watcher" >&3
 exec "$@" 3>&-
 `;
 
@@ -63,6 +63,8 @@ function spawnGroupLeader(
 export class DevinTerminalProcess {
   private stopping?: Promise<void>;
   private ended = false;
+  private commandExited = false;
+  private watcherPid?: number;
   private readonly watcher?: Duplex;
   readonly child: ChildProcess;
   readonly displayCommand: string;
@@ -101,8 +103,13 @@ export class DevinTerminalProcess {
       if (!this.watcher) child.once('spawn', resolve);
       else
         this.watcher.once('data', (report: Buffer) => {
-          if (report.toString().startsWith('started')) resolve();
-          else reject(new Error(`${command} was not found.`));
+          const started = /^started (\d+)/.exec(report.toString());
+          if (!started) {
+            reject(new Error(`${command} was not found.`));
+            return;
+          }
+          this.watcherPid = Number(started[1]);
+          resolve();
         });
     });
     const outputClosed = Promise.all(
@@ -115,6 +122,7 @@ export class DevinTerminalProcess {
     );
     this.exited = new Promise((resolve) => {
       child.once('exit', (exitCode, signal) => {
+        this.commandExited = true;
         const report = () => {
           resolve({ exitCode, signal });
         };
@@ -137,6 +145,15 @@ export class DevinTerminalProcess {
 
   isAlive(): boolean {
     return !this.ended;
+  }
+
+  /**
+   * The process that owns this terminal's work: the command while it runs,
+   * then the watcher, which holds the group and any background jobs until
+   * release.
+   */
+  get ownerPid(): number | undefined {
+    return this.commandExited ? this.watcherPid : this.child.pid;
   }
 
   stop(): Promise<void> {

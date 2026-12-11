@@ -188,28 +188,46 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     }
   }
 
-  async function openRequest(op, reply, runEnded) {
+  // The entry is held before the vault is read, so a cancel that arrives
+  // during the read removes it and the open fails instead of bringing it back.
+  async function opening(requestId, entry, open) {
+    pending.set(requestId, entry);
+    try {
+      const current = await loaded();
+      if (pending.get(requestId) !== entry) throw new SecretsRefusal('This request was cancelled.');
+      return open(current);
+    } catch (error) {
+      if (pending.get(requestId) === entry) pending.delete(requestId);
+      throw error;
+    }
+  }
+
+  function openRequest(op, reply, runEnded) {
     const { requestId, name, service } = op;
     if (!NAME_PATTERN.test(name) || !SERVICES.has(service)) {
       throw new SecretsRefusal('Invalid secret request.');
     }
-    const current = await loaded();
-    const saved = [
-      ...current.filter((secret) => secret.service === service),
-      ...current.filter((secret) => secret.service !== service),
-    ].map(summary);
-    if (current.some((secret) => secret.name === name)) return { exists: true, saved };
-    pending.set(requestId, { kind: 'request', name, service, reply, runEnded });
-    return { exists: false, saved };
+    const entry = { kind: 'request', name, service, reply, runEnded };
+    return opening(requestId, entry, (current) => {
+      const saved = [
+        ...current.filter((secret) => secret.service === service),
+        ...current.filter((secret) => secret.service !== service),
+      ].map(summary);
+      if (!current.some((secret) => secret.name === name)) return { exists: false, saved };
+      pending.delete(requestId);
+      return { exists: true, saved };
+    });
   }
 
-  async function openRun(op, reply, runEnded) {
+  function openRun(op, reply, runEnded) {
     const names = [...new Set(op.stdin === undefined ? op.secrets : [...op.secrets, op.stdin])];
-    const current = await loaded();
-    const missing = names.filter((name) => !current.some((secret) => secret.name === name));
-    if (missing.length) throw new SecretsRefusal(`No saved secret is named ${missing.join(', ')}.`);
-    pending.set(op.requestId, { kind: 'run', names, approved: false, reply, runEnded });
-    return {};
+    const entry = { kind: 'run', names, approved: false, reply, runEnded };
+    return opening(op.requestId, entry, (current) => {
+      const missing = names.filter((name) => !current.some((secret) => secret.name === name));
+      if (missing.length)
+        throw new SecretsRefusal(`No saved secret is named ${missing.join(', ')}.`);
+      return {};
+    });
   }
 
   async function takeValues(requestId) {

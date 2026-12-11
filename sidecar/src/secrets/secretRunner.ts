@@ -205,7 +205,6 @@ const GH_COMMANDS = new Set([
   'codespace',
   'completion',
   'config',
-  'copilot',
   'gist',
   'gpg-key',
   'help',
@@ -358,6 +357,20 @@ export async function runSecretCommand(
     child.stdin.end(plan.stdin ? values[plan.stdin] : undefined);
 
     let ended: 'timeout' | 'aborted' | undefined;
+    // A child that left the group (setsid, a daemon) can hold the pipes open
+    // after the program exits; a stopped run does not wait for it.
+    const dropOutput = () => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    const stop = (why: 'timeout' | 'aborted') => {
+      ended ??= why;
+      killGroup();
+      if (child.exitCode !== null || child.signalCode !== null) dropOutput();
+    };
+    child.on('exit', () => {
+      if (ended) dropOutput();
+    });
     const killGroup = () => {
       if (child.pid === undefined) return;
       try {
@@ -367,12 +380,10 @@ export async function runSecretCommand(
       }
     };
     const onAbort = () => {
-      ended ??= 'aborted';
-      killGroup();
+      stop('aborted');
     };
     const timer = setTimeout(() => {
-      ended ??= 'timeout';
-      killGroup();
+      stop('timeout');
     }, plan.timeoutMs);
     signal.addEventListener('abort', onAbort, { once: true });
 
@@ -476,7 +487,7 @@ async function writableFolders(root: string): Promise<string[]> {
       const main =
         gitdir && /^(.*)\/\.git\/worktrees\/[^/]+$/.exec(path.resolve(dir, gitdir.trim()));
       if (main) folders.push(await realpath(main[1]));
-      return folders;
+      // Keep walking: an agent can plant a .git to hide the repository above.
     }
     if (path.dirname(dir) === dir) return folders;
   }

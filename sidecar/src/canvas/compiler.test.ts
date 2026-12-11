@@ -736,16 +736,20 @@ test('ending the compiler leaves no process of its own behind', async (t) => {
   for (const pid of started) assert.equal(processState(pid), '', `process ${pid} reaped`);
 });
 
+// pgrep runs directly, so the lookup itself is not one of the children.
 function childProcessIds(): string[] {
-  return listProcesses(`pgrep -P ${String(process.pid)}`);
+  try {
+    return execFileSync('pgrep', ['-P', String(process.pid)])
+      .toString()
+      .split('\n')
+      .filter(Boolean);
+  } catch {
+    return []; // pgrep exits 1 when there are none
+  }
 }
 
 function processState(pid: string): string {
   return shell(`ps -o stat= -p ${pid} || true`);
-}
-
-function listProcesses(command: string): string[] {
-  return shell(`${command} || true`).split('\n').filter(Boolean);
 }
 
 function shell(command: string): string {

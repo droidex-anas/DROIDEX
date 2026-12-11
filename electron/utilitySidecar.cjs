@@ -30,11 +30,15 @@ function forkUtilitySidecar(entryPath, { cwd, env }) {
   sidecar.kill = (signal) => {
     if (sidecar.exitCode !== null) return false;
     sidecar.killed = true;
-    if (signal === 'SIGKILL' && child.pid) {
-      process.kill(child.pid, 'SIGKILL');
+    if (!child.pid) return child.kill();
+    // Electron's own kill() SIGKILLs the process 2 s after SIGTERM, inside the
+    // call; the sidecar's shutdown needs longer, and stop() owns the deadline.
+    try {
+      process.kill(child.pid, signal ?? 'SIGTERM');
       return true;
+    } catch {
+      return false;
     }
-    return child.kill();
   };
 
   child.on('message', (message) => sidecar.emit('message', message));

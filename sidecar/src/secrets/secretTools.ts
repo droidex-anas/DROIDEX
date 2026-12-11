@@ -49,15 +49,27 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
 
   // Main's pending entry goes with the card, whoever ends it. A cancel that
   // fails means the desktop app is gone, and its entries with it.
+  const cancel = (card: SecretCard): void => {
+    void channel.request({ kind: 'cancel', requestId: card.requestId }).catch(() => undefined);
+  };
+
   function openCard(chat: string, key: string): SecretCard {
     const card = interactions.openSecretCard(chat, key);
     card.signal.addEventListener(
       'abort',
-      () =>
-        void channel.request({ kind: 'cancel', requestId: card.requestId }).catch(() => undefined),
+      () => {
+        cancel(card);
+      },
       { once: true },
     );
     return card;
+  }
+
+  // An open that failed here, a timeout above all, may still finish in main.
+  function dropFailedOpen(card: SecretCard, error: unknown): never {
+    card.close();
+    cancel(card);
+    throw error;
   }
 
   return [
@@ -83,8 +95,7 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
               reason,
             });
           } catch (error) {
-            card.close();
-            throw error;
+            dropFailedOpen(card, error);
           }
           if (opened.exists) {
             if (!card.isCurrent()) throw new Error('The turn was stopped before this finished.');
@@ -143,8 +154,7 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
           try {
             await channel.request({ kind: 'open-run', ...run });
           } catch (error) {
-            card.close();
-            throw error;
+            dropFailedOpen(card, error);
           }
           if (!card.isCurrent()) throw new Error('The turn was stopped before this finished.');
           host.emit({ type: 'secret.run_requested', run: { ...run, warnings: plan.warnings } });

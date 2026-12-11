@@ -154,7 +154,7 @@ export class DevinTerminals {
 
   private processRoots(): ProviderProcess[] {
     return [...this.terminals.values()].flatMap(({ process }) => {
-      const pid = process.child.pid;
+      const pid = process.ownerPid;
       return pid !== undefined && process.isAlive()
         ? [{ pid, displayCommand: process.displayCommand, isAlive: () => process.isAlive() }]
         : [];

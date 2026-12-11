@@ -1232,6 +1232,7 @@ function reduceAction(state: AppState, action: Action): AppState {
     case 'SESSION_PERMISSION':
     case 'SESSION_QUESTION':
     case 'SESSION_SECRET':
+    case 'CLEAR_SECRETS':
     case 'CLEAR_PERMISSION':
     case 'CLEAR_QUESTION':
     case 'CLEAR_INTERACTION':
@@ -1805,6 +1806,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const unsubReplaced = bridge.subscribeRuntimeReplaced((liveAppSessionIds, resentRequestIds) => {
       batcher.pushBridgeBatch([
         { type: 'SETTINGS_UPDATES_UNANSWERED', liveAppSessionIds, resentRequestIds },
+        { type: 'CLEAR_SECRETS' },
       ]);
     });
     return () => {
