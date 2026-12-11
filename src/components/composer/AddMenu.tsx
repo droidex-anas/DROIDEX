@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { type RefObject, useMemo, useRef, useState } from 'react';
 import type { Placement } from '@floating-ui/react';
 import type { SkillInfo } from '@droidex/protocol';
 import {
@@ -55,6 +55,7 @@ export default function AddMenu({
   catalog,
   onPickRow,
   onReturnFocus,
+  composerRef,
   placement,
 }: {
   open: boolean;
@@ -69,6 +70,8 @@ export default function AddMenu({
   onPickRow: (row: SkillInfo) => void;
   /** Hands focus back to the draft, where the prompt continues. */
   onReturnFocus: () => void;
+  /** The composer's card: the menu opens against it, as wide as it is. */
+  composerRef: RefObject<HTMLElement | null>;
   placement: Placement;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -76,6 +79,7 @@ export default function AddMenu({
   // Each opening starts with an empty search, even one that catches the last
   // opening still fading out.
   const [opening, setOpening] = useState(0);
+  const [width, setWidth] = useState<number>();
   const spec = commands.commands.find((command) => command.cmd === '/spec');
   const actions: AddRow[] = [
     {
@@ -120,7 +124,10 @@ export default function AddMenu({
         ref={triggerRef}
         type="button"
         onClick={() => {
-          if (!open) setOpening(opening + 1);
+          if (!open) {
+            setOpening(opening + 1);
+            setWidth(composerRef.current?.offsetWidth);
+          }
           onOpenChange(!open);
         }}
         className={`flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
@@ -138,9 +145,10 @@ export default function AddMenu({
         open={open}
         onClose={close}
         anchorRef={triggerRef}
+        alignRef={composerRef}
         label="Add to this prompt"
         placement={placement}
-        width={320}
+        width={width}
       >
         <AddPicker
           key={opening}

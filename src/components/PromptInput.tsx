@@ -2298,6 +2298,7 @@ export default function PromptInput({
                 onReturnFocus={() => {
                   editorRef.current?.focus();
                 }}
+                composerRef={editorCardRef}
                 placement={`${pickerSide}-start`}
               />
             </div>
