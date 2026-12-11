@@ -321,40 +321,44 @@ test('parses bare and prefixed Acp versions', () => {
   assert.equal(parseAcpVersion('not a version'), undefined);
 });
 
-test('falls back past broken wrapper candidates', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'opencode-executable-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const envDir = join(dir, 'env');
-  const brokenDir = join(dir, 'broken');
-  const validDir = join(dir, 'valid');
-  await Promise.all([mkdir(envDir), mkdir(brokenDir), mkdir(validDir)]);
-  const missingTarget = join(dir, 'removed', 'opencode');
-  const wrapper = `#!/bin/sh\nexec "${missingTarget}" "$@"\n`;
-  const envCandidate = join(envDir, 'opencode');
-  const brokenCandidate = join(brokenDir, 'opencode');
-  const validCandidate = join(validDir, 'opencode');
-  await writeFile(envCandidate, wrapper, { mode: 0o755 });
-  await writeFile(brokenCandidate, wrapper, { mode: 0o755 });
-  await writeFile(validCandidate, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+test(
+  'falls back past broken wrapper candidates',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'opencode-executable-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const envDir = join(dir, 'env');
+    const brokenDir = join(dir, 'broken');
+    const validDir = join(dir, 'valid');
+    await Promise.all([mkdir(envDir), mkdir(brokenDir), mkdir(validDir)]);
+    const missingTarget = join(dir, 'removed', 'opencode');
+    const wrapper = `#!/bin/sh\nexec "${missingTarget}" "$@"\n`;
+    const envCandidate = join(envDir, 'opencode');
+    const brokenCandidate = join(brokenDir, 'opencode');
+    const validCandidate = join(validDir, 'opencode');
+    await writeFile(envCandidate, wrapper, { mode: 0o755 });
+    await writeFile(brokenCandidate, wrapper, { mode: 0o755 });
+    await writeFile(validCandidate, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 
-  const previousAcpPath = process.env.OPENCODE_PATH;
-  const previousPath = process.env.PATH;
-  process.env.OPENCODE_PATH = envCandidate;
-  process.env.PATH = [brokenDir, validDir].join(delimiter);
-  t.after(() => {
-    if (previousAcpPath === undefined) delete process.env.OPENCODE_PATH;
-    else process.env.OPENCODE_PATH = previousAcpPath;
-    if (previousPath === undefined) delete process.env.PATH;
-    else process.env.PATH = previousPath;
-  });
+    const previousAcpPath = process.env.OPENCODE_PATH;
+    const previousPath = process.env.PATH;
+    process.env.OPENCODE_PATH = envCandidate;
+    process.env.PATH = [brokenDir, validDir].join(delimiter);
+    t.after(() => {
+      if (previousAcpPath === undefined) delete process.env.OPENCODE_PATH;
+      else process.env.OPENCODE_PATH = previousAcpPath;
+      if (previousPath === undefined) delete process.env.PATH;
+      else process.env.PATH = previousPath;
+    });
 
-  assert.deepEqual(acpExecutableCandidates(ACP_HARNESSES.opencode).slice(0, 3), [
-    envCandidate,
-    brokenCandidate,
-    validCandidate,
-  ]);
-  assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), validCandidate);
-});
+    assert.deepEqual(acpExecutableCandidates(ACP_HARNESSES.opencode).slice(0, 3), [
+      envCandidate,
+      brokenCandidate,
+      validCandidate,
+    ]);
+    assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), validCandidate);
+  },
+);
 
 test('wrapper target checks only static exec targets', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'acp-wrapper-'));
