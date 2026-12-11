@@ -1,5 +1,5 @@
-// Where a context bar stands: the selected frame's toolbar, or the selection's
-// over several frames. Above the label row is its place; when that would leave
+// Where a context bar stands: the selected frame's toolbar, or the selection
+// toolbar over several frames. Above the label row is its place; when that would leave
 // the board or cover another frame, it ends where the frames end, then drops
 // below their size. It is never over the sheets it acts on, so it never hides
 // the design.

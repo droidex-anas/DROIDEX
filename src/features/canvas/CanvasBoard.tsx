@@ -467,16 +467,18 @@ export function CanvasBoard({
             marks={annotation.layer}
             pointerTaken={annotation.tool !== null || gestures.spaceHeld}
           />
-          <SelectionToolbar
-            drawn={drawn}
-            selectedFrameIds={interaction.selectedFrameIds}
-            viewport={view.viewport}
-            size={view.size}
-            held={gestures.held}
-            motion={motion}
-            onAlign={controlCommands.align}
-            onDistribute={controlCommands.distribute}
-          />
+          {interaction.mode === 'select' && (
+            <SelectionToolbar
+              drawn={drawn}
+              selectedFrameIds={interaction.selectedFrameIds}
+              viewport={view.viewport}
+              size={view.size}
+              held={gestures.held}
+              motion={motion}
+              onAlign={controlCommands.align}
+              onDistribute={controlCommands.distribute}
+            />
+          )}
         </BoardWorld>
 
         {annotation.tool && (
