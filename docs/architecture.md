@@ -398,7 +398,7 @@ non-replaceable event. Approvals, questions, sidebar requests, errors,
 lifecycle boundaries, history responses, and turn settlement flush immediately.
 Each event is serialized once at enqueue; byte accounting, batch assembly, and replay reuse that snapshot.
 
-Renderers must advertise bridge protocol 9, apply one wire batch as one
+Renderers must advertise bridge protocol 12, apply one wire batch as one
 ordered store transition, and reconnect with the last processed generation
 and sequence. Invalid batch envelopes or ordering require a fresh cursor;
 invalid events are dropped with payload-free warnings while valid events apply
