@@ -1,16 +1,7 @@
 import { type RefObject, useMemo, useRef, useState } from 'react';
 import type { Placement } from '@floating-ui/react';
 import type { SkillInfo } from '@droidex/protocol';
-import {
-  ConnectedNodes,
-  File,
-  Lightbulb,
-  Plugins,
-  Plus,
-  Skill,
-  Terminal,
-  type IconComponent,
-} from '@droidex/icons';
+import { File, Plus, type IconComponent } from '@droidex/icons';
 import { catalogRowText } from '../../lib/catalogRowText';
 import { VISUALIZE_COMMAND } from '../../lib/composePrompt';
 import { rankMenuCandidates } from '../../lib/composerMenuRanking';
@@ -18,6 +9,7 @@ import { VisualizeIcon } from '../icons/VisualizeIcon';
 import { Menu } from '../ui/Menu';
 import { Picker, usePicker } from '../ui/Picker';
 import { Popover } from '../ui/Popover';
+import { CatalogRowIcon } from './CatalogRowIcon';
 import { catalogRowKey } from './composerCatalog';
 import { CATALOG_LIMIT, harnessOffer, type ProviderAppCommands } from './menuItems';
 
@@ -26,20 +18,16 @@ interface AddRow {
   key: string;
   name: string;
   description: string;
-  icon: IconComponent;
+  /** One of the composer's own actions carries a glyph; a row of the harness's
+   * catalog carries its own mark, the one the slash menu shows. */
+  icon?: IconComponent;
+  item?: SkillInfo;
   /** What a search reads besides the name, when not the description alone. */
   search?: string;
   /** A mode or selection the row turns on and off, checked while it is on. */
   checked?: boolean;
   run: () => void;
 }
-
-const CATALOG_ICONS: Record<SkillInfo['kind'], IconComponent> = {
-  command: Terminal,
-  skill: Skill,
-  plugin: Plugins,
-  app: ConnectedNodes,
-};
 
 // The plus button and what it opens: everything the next prompt can carry
 // beyond words, in one searchable list. The composer's own actions lead, then
@@ -103,7 +91,7 @@ export default function AddMenu({
             key: 'spec',
             name: 'Spec mode',
             description: 'Plan before making changes',
-            icon: Lightbulb,
+            icon: spec.icon,
             checked: specMode,
             run: spec.run,
           },
@@ -178,7 +166,7 @@ function catalogGroups(
       ...catalogRowText(item),
       // The name as the harness writes it still finds the row.
       search: `${item.name} ${item.description}`,
-      icon: CATALOG_ICONS[item.kind],
+      item,
       run: () => {
         onPickRow(item);
       },
@@ -255,6 +243,7 @@ function AddPicker({
                   onChoose(row);
                 }}
               >
+                {row.item && <CatalogRowIcon item={row.item} />}
                 <Menu.Text description={row.description}>{row.name}</Menu.Text>
               </Picker.Option>
             ))}

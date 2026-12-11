@@ -3,14 +3,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ComponentType,
   type MouseEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { Check, Component, FileText, Frame } from '@droidex/icons';
+import { Check, Component, FileText, Frame, type IconComponent } from '@droidex/icons';
 
 import { CatalogRowIcon } from './composer/CatalogRowIcon';
 import { frameSizeLabel } from '../features/canvas/canvasGeometry';
@@ -24,7 +23,7 @@ export interface SlashCommand {
   /** Stored with its `/` trigger for matching; the menu shows the bare name. */
   cmd: string;
   desc: string;
-  icon: ComponentType<{ className?: string }>;
+  icon: IconComponent;
   /** Hides the harness's own command of the same name, which this one replaces. */
   supersedesHarnessCommand?: boolean;
   run: () => void;
