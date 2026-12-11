@@ -114,7 +114,6 @@ import { SessionTimeline } from './SessionTimeline.js';
 import { SessionContext, type LiveOperationTarget } from './SessionContext.js';
 import {
   SessionCompaction,
-  type AutoCompactionSettlement,
   type AutomaticCompactionTarget,
   type CompactionResourceKey,
   type CompactionRetuneTarget,
@@ -326,130 +325,11 @@ type UpstreamCommand =
   | AutomationBridgeCommand
   | Extract<ClientCommand, { type: 'child.watchHistory' }>;
 
-const HARNESS_CLI_COMMANDS = {
-  'harness.cli.check': true,
-  'harness.cli.install': true,
-  'harness.cli.update': true,
-} as const;
-const DROID_PROXY_COMMANDS = {
-  'droidproxy.status': true,
-  'droidproxy.launch': true,
-  'droidproxy.login': true,
-  'droidproxy.login.cancel': true,
-  'droidproxy.account.setEnabled': true,
-  'droidproxy.install': true,
-  'droidproxy.install.cancel': true,
-  'droidproxy.factoryModels.apply': true,
-} as const;
-const MCP_COMMANDS = {
-  'mcp.list': true,
-  'mcp.add': true,
-  'mcp.remove': true,
-  'mcp.toggle': true,
-  'mcp.authenticate': true,
-} as const;
-const INTERACTION_COMMANDS = {
-  'approval.respond': true,
-  'question.respond': true,
-} as const;
-const VOICE_COMMANDS = {
-  'voice.start': true,
-  'voice.stop': true,
-  'voice.voices': true,
-} as const;
-const BROWSER_COMMANDS = {
-  'browser.open': true,
-  'browser.restore': true,
-  'browser.reload': true,
-  'browser.resizeViewport': true,
-  'browser.design.addReference': true,
-  'browser.design.removeReferences': true,
-  'browser.design.sendPrompt': true,
-  'browser.close': true,
-} as const;
-const SUBSYSTEM_COMMANDS = {
-  ...HARNESS_CLI_COMMANDS,
-  ...DROID_PROXY_COMMANDS,
-  ...MCP_COMMANDS,
-  ...INTERACTION_COMMANDS,
-  ...VOICE_COMMANDS,
-  ...BROWSER_COMMANDS,
-} as const;
-const SESSION_TURN_COMMANDS = {
-  'session.create': true,
-  'session.send': true,
-  'session.repairApp': true,
-  'session.sendNow': true,
-  'session.withdrawSteer': true,
-  'session.interrupt': true,
-  'session.resume': true,
-  'session.close': true,
-  'session.processes.stop': true,
-} as const;
-const SESSION_CONFIG_COMMANDS = {
-  'session.updateSettings': true,
-  'session.compact': true,
-  'session.fork': true,
-  'session.rename': true,
-  'session.exportMarkdown': true,
-  'settings.defaults': true,
-  'settings.agent.update': true,
-  'settings.compaction.update': true,
-} as const;
-const CHILD_COMMANDS = {
-  'child.open': true,
-  'child.send': true,
-  'child.interrupt': true,
-  'child.loadHistory': true,
-  'child.updateSettings': true,
-} as const;
-const WORKSPACE_HISTORY_COMMANDS = {
-  'sessions.worktreeRemoval.remove': true,
-  'sessions.worktreeRemoval.cancel': true,
-  'sessions.reanchorCwd': true,
-  'sessions.list': true,
-  'history.list': true,
-  'session.loadHistory': true,
-  'sessions.search': true,
-  'history.indexingIdle': true,
-  'app.backgroundWork': true,
-} as const;
-const RUNTIME_CATALOG_COMMANDS = {
-  connect: true,
-  'runtime.status': true,
-  'env.detect': true,
-  'cli.install': true,
-  'cli.update': true,
-  'catalog.models': true,
-  'provider.refresh': true,
-  'usage.refresh': true,
-  'catalog.skills': true,
-  'sidebar.result': true,
-} as const;
-
-type CommandsFor<K extends Readonly<Record<string, true>>> = Extract<
-  ClientCommand,
-  { type: keyof K }
->;
-type HarnessCliCommand = CommandsFor<typeof HARNESS_CLI_COMMANDS>;
-type DroidProxyCommand = CommandsFor<typeof DROID_PROXY_COMMANDS>;
-type McpCommand = CommandsFor<typeof MCP_COMMANDS>;
-type InteractionCommand = CommandsFor<typeof INTERACTION_COMMANDS>;
-type VoiceCommand = CommandsFor<typeof VOICE_COMMANDS>;
-type BrowserCommand = CommandsFor<typeof BROWSER_COMMANDS>;
-type SubsystemCommand = CommandsFor<typeof SUBSYSTEM_COMMANDS>;
-type SessionTurnCommand = CommandsFor<typeof SESSION_TURN_COMMANDS>;
-type SessionConfigCommand = CommandsFor<typeof SESSION_CONFIG_COMMANDS>;
-type ChildSessionCommand = CommandsFor<typeof CHILD_COMMANDS>;
-type WorkspaceHistoryCommand = CommandsFor<typeof WORKSPACE_HISTORY_COMMANDS>;
-type RuntimeCatalogCommand = CommandsFor<typeof RUNTIME_CATALOG_COMMANDS>;
-
-function isCommandIn<T extends ClientCommand>(
-  cmd: ClientCommand,
-  keys: Readonly<Record<T['type'], true>>,
-): cmd is T {
-  return Object.hasOwn(keys, cmd.type);
-}
+type HandledCommand = Exclude<ClientCommand, UpstreamCommand>;
+type CommandHandlers = {
+  [K in HandledCommand['type']]: (cmd: Extract<HandledCommand, { type: K }>) => unknown;
+};
+type ErrorPayload = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
 export class SessionManager {
   private ready = false;
@@ -518,6 +398,10 @@ export class SessionManager {
   private readonly lineage = new SessionLineageStore(sessionLineagePath(droidexUserDataDir()));
   private readonly forks: SessionForks;
   private shutdownPromise?: Promise<void>;
+  private shutdownStarted = false;
+  private isShuttingDown(): boolean {
+    return this.shutdownStarted;
+  }
   // Providers serialize native writes; this tracks outstanding changes so
   // delivery and retirement cannot outlive them.
   private readonly autonomyMutationTails = new Map<string, Promise<boolean>>();
@@ -549,28 +433,30 @@ export class SessionManager {
   private readonly mcpSettings: McpSettings;
   private readonly factoryDefaultsOverride: SessionManagerDependencies['getFactoryDefaults'];
   private readonly nextChildSessionId: () => string;
-  private readonly droidProvider: DroidProvider;
   // Loaded with their first probe or session, after the sidecar is ready.
-  private readonly claudeProvider = new LazyProvider('claude', async () => {
-    const { ClaudeProvider } = await import('./providers/claude/ClaudeProvider.js');
-    return new ClaudeProvider((meters) => {
-      this.accountUsage.pushed('claude', meters);
-    });
-  });
-  private readonly codexProvider = new LazyProvider('codex', async () => {
-    const { CodexProvider } = await import('./providers/codex/CodexProvider.js');
-    return new CodexProvider((meters) => {
-      this.accountUsage.pushed('codex', meters);
-    });
-  });
-  private readonly devinProvider = new LazyProvider('devin', async () => {
-    const { DevinProvider } = await import('./providers/devin/DevinProvider.js');
-    return new DevinProvider();
-  });
-  private readonly opencodeProvider = new LazyProvider('opencode', async () => {
-    const { OpenCodeProvider } = await import('./providers/opencode/OpenCodeProvider.js');
-    return new OpenCodeProvider();
-  });
+  private readonly lazyProviders: readonly LazyProvider[] = [
+    new LazyProvider('claude', async () => {
+      const { ClaudeProvider } = await import('./providers/claude/ClaudeProvider.js');
+      return new ClaudeProvider((meters) => {
+        this.accountUsage.pushed('claude', meters);
+      });
+    }),
+    new LazyProvider('codex', async () => {
+      const { CodexProvider } = await import('./providers/codex/CodexProvider.js');
+      return new CodexProvider((meters) => {
+        this.accountUsage.pushed('codex', meters);
+      });
+    }),
+    new LazyProvider('devin', async () => {
+      const { DevinProvider } = await import('./providers/devin/DevinProvider.js');
+      return new DevinProvider();
+    }),
+    new LazyProvider('opencode', async () => {
+      const { OpenCodeProvider } = await import('./providers/opencode/OpenCodeProvider.js');
+      return new OpenCodeProvider();
+    }),
+  ];
+  private readonly providers: Record<ProviderKind, Provider>;
   private readonly accountUsage = new AccountUsage({
     // A chat that has begun closing still holds a connection, but not for long.
     liveSession: (provider) =>
@@ -580,10 +466,10 @@ export class SessionManager {
           (live) =>
             live.summary.provider === provider &&
             live.summary.droidProfile === undefined &&
-            !hasSessionCloseStarted(live) &&
+            live.turn.closeMode === undefined &&
             !live.session.isClosed,
         )?.session,
-    readWithoutSession: (provider, signal) => this.providerFor(provider).readUsage(signal),
+    readWithoutSession: (provider, signal) => this.providers[provider].readUsage(signal),
     emit: (event) => {
       this.emit(event);
     },
@@ -603,6 +489,7 @@ export class SessionManager {
       void this.refreshModelsAfterFactoryChange();
     },
   );
+  private readonly commandHandlers: CommandHandlers;
 
   // Retries an interrupted removal through the fully revalidating path. A
   // missing target only needs its fence cleared; the scan is the backstop
@@ -635,8 +522,22 @@ export class SessionManager {
     private readonly emit: Emit,
     options: SessionManagerOptions = {},
   ) {
+    const emitError = (error: ErrorPayload) => {
+      emit({ type: 'error', ...error });
+    };
+    const isShutdownStarted = () => this.isShuttingDown();
+    const whenBootReconciled = () => this.sessionFiles.whenBootReconciled();
+    const getFactoryDefaults = () => this.getFactoryDefaults();
+    const maxContextTokensForModel = (modelId?: string) => this.maxContextTokensForModel(modelId);
+
     this.providerProbes = new ProviderProbes(
-      options.providerProbes ?? this.defaultProviderProbes(),
+      options.providerProbes ??
+        new Map<ProviderKind, ProviderProbe>(
+          this.lazyProviders.map((p) => [
+            p.kind,
+            (signal, publish, publishModels) => p.probe(signal, publish, publishModels),
+          ]),
+        ),
       () => {
         void this.emitProviderStatus();
       },
@@ -652,47 +553,27 @@ export class SessionManager {
     this.canvasCapture = canvasHost.canvasCapture;
     this.kitPreviews = canvasHost.kitPreviews;
     this.importProjectImage = canvasHost.importProjectImage;
-    const limits = runtimeLimits(options.dependencies);
-    let startWatcher: (
-      options: SessionFileWatcherOptions,
-    ) => ReturnType<typeof startSessionFileWatcher>;
-    let startFactoryWatcher: typeof startFactorySettingsWatcher;
-    if (options.dependencies) {
-      this.runtime = options.dependencies.runtime;
-      this.history = options.dependencies.history;
-      this.browsers = options.dependencies.browsers;
-      this.createLocalMcpResource = options.dependencies.createLocalMcpResource;
-      this.createAutomationMcpResource = options.dependencies.createAutomationMcpResource;
-      this.createSessionsMcpResource = options.dependencies.createSessionsMcpResource;
-      this.mcpConfiguration = options.dependencies.mcpConfiguration;
-      this.loadConfiguredMcpServers = options.dependencies.loadConfiguredMcpServers;
-      this.factoryDefaultsOverride = options.dependencies.getFactoryDefaults;
-      this.nextChildSessionId = options.dependencies.nextChildSessionId ?? nextChildSessionId;
-      startWatcher = options.dependencies.startSessionFileWatcher ?? (() => null);
-      startFactoryWatcher = options.dependencies.startFactorySettingsWatcher ?? (() => null);
-    } else {
-      this.runtime = new DroidRuntime(options.initialFactoryApiKey);
-      this.history = new HistoryPersistence({
-        onStatusChanged: (status) => {
-          this.emit(serverEventForHistoryStatus(status));
-        },
-      });
-      const browsers = new BrowserSessionManager({
-        emit: (event) => {
-          this.emit(event);
-        },
-        runtimeFactory: (browserSessionId, viewport, appSessionId) =>
-          this.sessionBrowser.createRuntime(browserSessionId, viewport, appSessionId),
-      });
-      this.browsers = browsers;
-      this.browserSessionManager = browsers;
-      this.mcpConfiguration = new DroidMcpConfiguration();
-      this.loadConfiguredMcpServers = loadFactoryMcpServers;
-      this.factoryDefaultsOverride = undefined;
-      this.nextChildSessionId = nextChildSessionId;
-      startWatcher = startSessionFileWatcher;
-      startFactoryWatcher = startFactorySettingsWatcher;
-    }
+    const deps = options.dependencies;
+    const limits = runtimeLimits(deps);
+    const resolved = resolveDependencies(
+      options,
+      emit,
+      (browserSessionId, viewport, appSessionId) =>
+        this.sessionBrowser.createRuntime(browserSessionId, viewport, appSessionId),
+    );
+    this.runtime = resolved.runtime;
+    this.history = resolved.history;
+    this.browsers = resolved.browsers;
+    this.browserSessionManager = resolved.browserSessionManager;
+    this.createLocalMcpResource = resolved.createLocalMcpResource;
+    this.createAutomationMcpResource = resolved.createAutomationMcpResource;
+    this.createSessionsMcpResource = resolved.createSessionsMcpResource;
+    this.mcpConfiguration = resolved.mcpConfiguration;
+    this.loadConfiguredMcpServers = resolved.loadConfiguredMcpServers;
+    this.factoryDefaultsOverride = resolved.factoryDefaultsOverride;
+    this.nextChildSessionId = resolved.nextChildSessionId;
+    const { startWatcher, startFactoryWatcher } = resolved;
+
     this.droidModels = new DroidModelCatalog(
       () => this.runtime.status().droidPath,
       options.initialModels,
@@ -702,8 +583,14 @@ export class SessionManager {
         void this.refreshModelsAfterFactoryChange();
       },
     });
+    const droidProvider = new DroidProvider(this.runtime, (models) => {
+      this.adoptSessionModels(models);
+    });
+    const [claude, codex, devin, opencode] = this.lazyProviders;
+    this.providers = { droid: droidProvider, claude, codex, devin, opencode };
+
     this.agentProcesses = createAgentProcessMonitor({
-      ...options.dependencies?.agentProcessHost,
+      ...deps?.agentProcessHost,
       hasActiveTurns: () =>
         this.registry
           .liveSessionsSnapshot()
@@ -714,7 +601,7 @@ export class SessionManager {
       },
       emit: (appSessionId, processes) => {
         try {
-          this.emit({ type: 'session.processes', appSessionId, processes });
+          emit({ type: 'session.processes', appSessionId, processes });
         } finally {
           this.runtimeRetirement.arm();
         }
@@ -730,22 +617,20 @@ export class SessionManager {
         }),
       (cwd) => this.loadConfiguredMcpServers(cwd),
       this.mcpConfiguration,
-      (event) => {
-        this.emit(event);
-      },
+      emit,
     );
     this.history.onDurable = () => {
-      if (this.shutdownPromise) return;
+      if (this.shutdownStarted) return;
       this.registry.retryPendingDurability();
       this.childSessions.retryPendingDurability();
     };
     this.registry = new SessionRegistry({
       history: this.history,
-      loadOrdinarySessions: (options) => this.history.listHistoricalSessions(options),
+      loadOrdinarySessions: (listOptions) => this.history.listHistoricalSessions(listOptions),
       loadMissionControlSessions,
       projectSummary: (summary) => this.lineage.project(this.modelSettings.project({ ...summary })),
       onSummaryUpdated: (summary) => {
-        this.emit({ type: 'session.updated', session: summary });
+        emit({ type: 'session.updated', session: summary });
         this.adoption.observeSummary(summary);
         if (summary.streaming) this.agentProcesses.noteActivity();
         this.runtimeRetirement.arm();
@@ -762,17 +647,16 @@ export class SessionManager {
     this.historyQueries = new SessionHistoryQueries({
       searchSessions: (query, isStale) => this.history.searchSessions(query, isStale),
       resolveSummary: (id) => this.registry.resolveSummary(id),
-      emit: (event) => {
-        this.emit(event);
-      },
+      emit,
     });
     this.context = new SessionContext({
       registry: this.registry,
       runtime: this.runtime,
-      emit: (event) => {
-        this.emit(event);
-      },
-      maxContextTokensForSummary: (summary) => this.maxContextTokensForSummary(summary),
+      emit,
+      maxContextTokensForSummary: (summary) =>
+        summary.provider === 'droid'
+          ? this.maxContextTokensForModel(summary.modelId)
+          : summary.maxContextTokens,
       noteContextWindow: (modelId, contextWindowTokens) => {
         this.noteModelContextWindow(modelId, contextWindowTokens);
       },
@@ -792,19 +676,14 @@ export class SessionManager {
           const live = this.registry.getLive(event.event.appSessionId);
           if (live) this.turnFiles.get(live)?.observe(event.event);
         }
-        this.emit(event);
+        emit(event);
       },
-      emitError: (error) => {
-        this.emitError(error);
-      },
+      emitError,
       now: Date.now,
       liveSessionFile: (providerSessionId) => this.sessionFiles.liveSessionFile(providerSessionId),
-      ...(options.dependencies?.streamingCoalesceMs !== undefined
-        ? { streamingCoalesceMs: options.dependencies.streamingCoalesceMs }
+      ...(deps?.streamingCoalesceMs !== undefined
+        ? { streamingCoalesceMs: deps.streamingCoalesceMs }
         : {}),
-    });
-    this.droidProvider = new DroidProvider(this.runtime, (models) => {
-      this.adoptSessionModels(models);
     });
     this.interactions = new SessionInteractions({
       onSessionAvailable: options.onSessionAvailable,
@@ -812,14 +691,15 @@ export class SessionManager {
       updateSummary: (id, patch) => {
         this.registry.updateSummary(id, patch);
       },
-      emit: (event) => {
-        this.emit(event);
+      emit,
+      // An approved Spec plan runs in Auto; a failed approval returns to planning.
+      setProviderSpecMode: async (appSessionId, spec) => {
+        await this.registry
+          .getLive(appSessionId)
+          ?.session.setInteractionMode?.(spec ? 'spec' : 'auto');
       },
-      setProviderSpecMode: (appSessionId, spec) => this.setProviderSpecMode(appSessionId, spec),
       setAutonomy: (appSessionId, autonomy) => this.setAutonomy(appSessionId, autonomy),
-      emitError: (error) => {
-        this.emitError(error);
-      },
+      emitError,
     });
     this.compaction = new SessionCompaction({
       registry: this.registry,
@@ -829,21 +709,23 @@ export class SessionManager {
       agentProcesses: this.agentProcesses,
       canvasTurns: this.canvasTurns,
       interactionsFor: (ref) => this.interactions.interactionsFor(ref),
-      emitError: (error) => {
-        this.emitError(error);
-      },
+      emitError,
       observeProviderClosure: (liveSession) => {
         this.lifecycle.observeProviderClosure(liveSession);
       },
       rebindProviderProcesses: (liveSession, previous) => {
         this.lifecycle.rebindProviderProcesses(liveSession, previous);
       },
-      isShutdownStarted: () => this.shutdownPromise !== undefined,
-      getFactoryDefaults: () => this.getFactoryDefaults(),
-      maxContextTokensForModel: (modelId) => this.maxContextTokensForModel(modelId),
+      isShutdownStarted,
+      getFactoryDefaults,
+      maxContextTokensForModel,
       resolveAutomaticTarget: (key) => this.resolveAutomaticCompactionTarget(key),
       settleAutomatic: (settlement) => {
-        this.settleAutomaticCompaction(settlement);
+        if (settlement.kind === 'primary') {
+          void this.lifecycle.settleAfterCompaction(settlement.appSessionId);
+          return;
+        }
+        this.childSessions.settleAutomatic(settlement);
       },
       onPrimaryNotification: (target, notification) => {
         this.eventFlow.applyNotification(
@@ -897,9 +779,9 @@ export class SessionManager {
       },
       resolveDefaultSettings: (summary, initResult, role) =>
         this.resolveChildDefaultSettings(summary, initResult, role),
-      isShutdownStarted: () => this.shutdownPromise !== undefined,
+      isShutdownStarted,
       emit: (event) => {
-        this.emit(event);
+        emit(event);
         if (event.type !== 'session.child') return;
         if (event.child.status === 'running') this.agentProcesses.noteActivity();
         this.adoption.persistLiveSet();
@@ -914,9 +796,9 @@ export class SessionManager {
     });
     this.childHistoryWatch = new ChildHistoryWatch({
       fileHistorySource: (identity, limit) => this.childSessions.fileHistorySource(identity, limit),
-      whenHistoryReady: () => this.sessionFiles.whenBootReconciled(),
+      whenHistoryReady: whenBootReconciled,
       reportError: ({ parentAppSessionId, childSessionId }, error) => {
-        this.emit({
+        emit({
           type: 'session.history.error',
           appSessionId: parentAppSessionId,
           childSessionId,
@@ -928,7 +810,7 @@ export class SessionManager {
       history: this.history,
       startWatcher,
       isLiveSession: (providerSessionId) => this.registry.isCurrentLiveProvider(providerSessionId),
-      isShutdownStarted: () => this.shutdownPromise !== undefined,
+      isShutdownStarted,
       retryPendingLaunchSettings: (providerSessionIds) => {
         this.childSessions.retryPendingLaunchSettings(providerSessionIds);
       },
@@ -940,7 +822,7 @@ export class SessionManager {
       },
       listSummaries: (listOptions) => this.registry.listSummaries(listOptions),
       emitList: ({ sessions, earlierSessionsByCwd, catalogComplete }) => {
-        this.emit({
+        emit({
           type: 'sessions.list',
           sessions,
           earlierSessionsByCwd,
@@ -952,26 +834,24 @@ export class SessionManager {
       registry: this.registry,
       childSessions: this.childSessions,
       resolveCatalogDefaultSettings: () => this.resolveCatalogDefaultSettings(),
-      emit: (event) => {
-        this.emit(event);
-      },
+      emit,
     });
     this.modelSettings = new SessionModelSettings({
       validateModelSettings: async (summary, settings) => {
         if (settings.contextWindowTokens !== undefined)
-          await this.providerFor(summary.provider).validateModelSettings?.(settings);
+          await this.providers[summary.provider].validateModelSettings?.(settings);
       },
       registry: this.registry,
       runtime: this.runtime,
-      getFactoryDefaults: () => this.getFactoryDefaults(),
+      getFactoryDefaults,
       providerDefaultModelId: (provider) => this.providerProbes.status(provider)?.defaultModelId,
       knownModel: (provider, modelId) =>
         (provider === DEFAULT_PROVIDER
           ? this.droidModels.known()
           : (this.providerProbes.status(provider)?.models ?? [])
         ).find((model) => model.id === modelId),
-      maxContextTokensForModel: (modelId) => this.maxContextTokensForModel(modelId),
-      isShutdownStarted: () => this.shutdownPromise !== undefined,
+      maxContextTokensForModel,
+      isShutdownStarted,
       refreshPrimary: async (live, modelChanged) => {
         if (modelChanged && live.summary.provider === 'claude')
           this.context.invalidateWindow(live.summary.appSessionId);
@@ -989,30 +869,25 @@ export class SessionManager {
         // turn, so a scheduled delivery waiting on it can be rearmed.
         if (!this.autonomyMutationTails.has(appSessionId)) this.onSessionAvailable?.(appSessionId);
       },
-      emitError: (error) => {
-        this.emitError(error);
-      },
+      emitError,
     });
     this.sessionVoice = new SessionVoice({
       liveSession: (appSessionId) => this.registry.getLive(appSessionId)?.session,
       appendTranscript: (event) => {
         this.timeline.append(event);
       },
-      ensureRunning: async (appSessionId) => {
-        return (await this.lifecycle.prepareTurn(appSessionId))?.session;
-      },
-      emit: (event) => {
-        this.emit(event);
-      },
+      ensureRunning: async (appSessionId) =>
+        (await this.lifecycle.prepareTurn(appSessionId))?.session,
+      emit,
       liveChanged: () => {
         this.runtimeRetirement.arm();
       },
     });
     this.lifecycle = new SessionLifecycle({
-      whenSessionHistoryReady: () => this.sessionFiles.whenBootReconciled(),
+      whenSessionHistoryReady: whenBootReconciled,
       onUserPrompt: options.onUserPrompt,
       beforeFirstTurn: options.beforeFirstTurn,
-      provider: (kind) => this.providerFor(kind),
+      provider: (kind) => this.providers[kind],
       providerDefaultModelId: (kind) => this.providerProbes.status(kind)?.defaultModelId,
       leadsProject: options.leadsProject,
       startsProjectThread: options.startsProjectThread,
@@ -1024,12 +899,12 @@ export class SessionManager {
       ensureConnected: () => {
         if (!this.ready) this.connect();
       },
-      getFactoryDefaults: () => this.getFactoryDefaults(),
-      maxContextTokensForModel: (modelId) => this.maxContextTokensForModel(modelId),
+      getFactoryDefaults,
+      maxContextTokensForModel,
       startLocalMcpServers: (ref, kind, cwd) => this.startLocalMcpServers(ref, kind, cwd),
       interactionsFor: (ref) => this.interactions.interactionsFor(ref),
       compaction: this.compaction,
-      isShutdownStarted: () => this.shutdownPromise !== undefined,
+      isShutdownStarted,
       childSessions: this.childSessions,
       agentProcesses: this.agentProcesses,
       applyPendingSettingsToSummary: (summary) =>
@@ -1076,9 +951,7 @@ export class SessionManager {
       openProviderTranscript: (summary) => {
         this.openProviderTranscript(summary);
       },
-      forgetProviderTranscript: (appSessionId) => {
-        return this.timeline.releaseTranscript(appSessionId);
-      },
+      forgetProviderTranscript: (appSessionId) => this.timeline.releaseTranscript(appSessionId),
       forgetMissionControl: (appSessionId) => {
         this.missionControlPolicy.forget(appSessionId);
       },
@@ -1090,16 +963,12 @@ export class SessionManager {
       // shutdown is kept for the next sidecar to take up.
       closeBrowserSession: async (appSessionId) => {
         await this.browsers.close(appSessionId);
-        if (!this.shutdownPromise && !this.browsers.hasSession(appSessionId))
-          this.emit({ type: 'browser.closed', appSessionId, keepPane: true });
+        if (!this.shutdownStarted && !this.browsers.hasSession(appSessionId))
+          emit({ type: 'browser.closed', appSessionId, keepPane: true });
       },
       stopVoiceSession: (appSessionId) => this.sessionVoice.closeSession(appSessionId),
-      emit: (event) => {
-        this.emit(event);
-      },
-      emitError: (error) => {
-        this.emitError(error);
-      },
+      emit,
+      emitError,
       appendProgress: (appSessionId, text) => {
         this.timeline.appendProgress(appSessionId, text);
       },
@@ -1110,7 +979,7 @@ export class SessionManager {
         this.timeline.announcePrompt(appSessionId, text, true, steerId),
       catalogUpdated: (liveSession, items) => {
         if (this.registry.getLive(liveSession.summary.appSessionId) !== liveSession) return;
-        this.emit({
+        emit({
           type: 'catalog.updated',
           catalog: 'skills',
           items,
@@ -1134,13 +1003,13 @@ export class SessionManager {
       hasLiveVoice: (id) => this.sessionVoice.isLive(id),
       retire: (id) => this.lifecycle.close(id, 'preserve-pending', { abortIfOwnedProcesses: true }),
       emitError: (appSessionId, message) => {
-        this.emitError({ appSessionId, message });
+        emitError({ appSessionId, message });
       },
       idleMs: limits.sessionRuntimeIdleMs,
       now: Date.now,
     });
     this.runtimeWarmUp = new SessionRuntimeWarmUp({
-      ready: () => this.sessionFiles.whenBootReconciled(),
+      ready: whenBootReconciled,
       waitForPendingClose: (id) => this.lifecycle.waitForPendingClose(id),
       isResumable: (id) => this.registry.getCanonicalSummary(id) !== undefined,
       isLive: (id) => this.registry.getLive(id) !== undefined,
@@ -1148,8 +1017,8 @@ export class SessionManager {
     });
     this.adoption = new SessionAdoption({
       journal: new LiveRuntimeJournal(liveRuntimeJournalPath(droidexUserDataDir())),
-      historyReady: () => this.sessionFiles.whenBootReconciled(),
-      isShutdownStarted: () => this.shutdownPromise !== undefined,
+      historyReady: whenBootReconciled,
+      isShutdownStarted,
       registry: this.registry,
       lifecycle: {
         resume: (id) => this.lifecycle.resume(id, true),
@@ -1168,10 +1037,10 @@ export class SessionManager {
       persistSummaries: async (summaries) => {
         this.history.syncSummaries(summaries);
         await this.history.flush?.();
-        if (this.shutdownPromise) return;
+        if (this.shutdownStarted) return;
         for (const session of summaries) {
           if (!this.registry.getLive(session.appSessionId))
-            this.emit({ type: 'session.updated', session });
+            emit({ type: 'session.updated', session });
         }
       },
       appendStatus: (appSessionId, text) => {
@@ -1181,7 +1050,7 @@ export class SessionManager {
       now: Date.now,
     });
     this.forks = new SessionForks({
-      provider: (kind) => this.providerFor(kind),
+      provider: (kind) => this.providers[kind],
       registry: this.registry,
       lineage: this.lineage,
       indexSessionFiles: (change) => this.sessionFiles.indexNow(change),
@@ -1197,21 +1066,15 @@ export class SessionManager {
         this.lifecycle.endForkOpen(appSessionId);
       },
       isCloseRequested: (appSessionId) => this.lifecycle.isCloseRequested(appSessionId),
-      isShutdownStarted: () => this.shutdownPromise !== undefined,
+      isShutdownStarted,
       create: (command, branch) => this.lifecycle.create(command, branch),
       send: (appSessionId, text) => this.lifecycle.send(appSessionId, text),
-      emit: (event) => {
-        this.emit(event);
-      },
-      emitError: (error) => {
-        this.emitError(error);
-      },
+      emit,
+      emitError,
     });
     this.sessionBrowser = new SessionBrowser({
       browsers: this.browsers,
-      emit: (event) => {
-        this.emit(event);
-      },
+      emit,
       framePrompt: (appSessionId, text, responseFormat) =>
         this.sessionPrompt(appSessionId, text, responseFormat),
       sendPrompt: (appSessionId, prompt, mentions, canvasContext) =>
@@ -1227,17 +1090,16 @@ export class SessionManager {
       channel: options.secretsChannel ?? { request: noSecrets, waitForDecision: noSecrets },
       interactions: this.interactions,
       projectFolder: (appSessionId) => this.projectFolder(appSessionId),
-      emit: (event) => {
-        this.emit(event);
-      },
+      emit,
     };
+    this.commandHandlers = this.buildCommandHandlers();
   }
 
   setChildHistoryWatch(
     owner: object,
     command: Extract<ClientCommand, { type: 'child.watchHistory' }>,
   ): void {
-    if (this.shutdownPromise) return;
+    if (this.shutdownStarted) return;
     this.childHistoryWatch.set(owner, command);
   }
 
@@ -1451,311 +1313,218 @@ export class SessionManager {
   }
 
   async handle(cmd: ClientCommand): Promise<void> {
-    if (this.shutdownPromise) throw new Error('Session manager is shutting down.');
-    if (isCommandIn<SubsystemCommand>(cmd, SUBSYSTEM_COMMANDS)) {
-      await this.handleSubsystemCommand(cmd);
+    if (this.shutdownStarted) throw new Error('Session manager is shutting down.');
+    if (!Object.hasOwn(this.commandHandlers, cmd.type)) {
+      this.handleUnknownCommand(cmd);
       return;
     }
-    if (isCommandIn<SessionTurnCommand>(cmd, SESSION_TURN_COMMANDS)) {
-      await this.handleSessionTurnCommand(cmd);
-      return;
-    }
-    if (isCommandIn<SessionConfigCommand>(cmd, SESSION_CONFIG_COMMANDS)) {
-      await this.handleSessionConfigCommand(cmd);
-      return;
-    }
-    if (isCommandIn<ChildSessionCommand>(cmd, CHILD_COMMANDS)) {
-      await this.handleChildCommand(cmd);
-      return;
-    }
-    if (isCommandIn<WorkspaceHistoryCommand>(cmd, WORKSPACE_HISTORY_COMMANDS)) {
-      await this.handleWorkspaceHistoryCommand(cmd);
-      return;
-    }
-    if (isCommandIn<RuntimeCatalogCommand>(cmd, RUNTIME_CATALOG_COMMANDS)) {
-      await this.handleRuntimeCatalogCommand(cmd);
-      return;
-    }
-    // These command families are dispatched upstream of the session manager.
-    cmd satisfies UpstreamCommand;
-    this.handleUnknownCommand(cmd);
+    const fn = this.commandHandlers[cmd.type as HandledCommand['type']] as (
+      command: ClientCommand,
+    ) => unknown;
+    await fn(cmd);
   }
 
-  private async handleSubsystemCommand(cmd: SubsystemCommand): Promise<void> {
-    if (isCommandIn<HarnessCliCommand>(cmd, HARNESS_CLI_COMMANDS)) {
-      await this.harnessClis.handle(cmd);
-      return;
-    }
-    if (isCommandIn<DroidProxyCommand>(cmd, DROID_PROXY_COMMANDS)) {
-      await this.droidProxy.handle(cmd);
-      return;
-    }
-    if (isCommandIn<McpCommand>(cmd, MCP_COMMANDS)) {
+  private buildCommandHandlers(): CommandHandlers {
+    const harness = (cmd: Parameters<HarnessCliInstaller['handle']>[0]) =>
+      this.harnessClis.handle(cmd);
+    const proxy = (cmd: Parameters<DroidProxyController['handle']>[0]) =>
+      this.droidProxy.handle(cmd);
+    const mcp = async (cmd: Parameters<McpSettings['handle']>[0]) => {
       if (!this.ready) this.connect();
       await this.mcpSettings.handle(cmd);
-      return;
-    }
-    if (isCommandIn<InteractionCommand>(cmd, INTERACTION_COMMANDS)) {
-      await this.interactions.handle(cmd);
-      return;
-    }
-    if (isCommandIn<VoiceCommand>(cmd, VOICE_COMMANDS)) {
-      await this.handleVoiceCommand(cmd);
-      return;
-    }
-    await this.handleBrowserCommand(cmd);
-  }
-
-  private async handleVoiceCommand(cmd: VoiceCommand): Promise<void> {
-    if (cmd.type === 'voice.stop') {
-      // Stopping clears the live flag before Codex acknowledges the request.
-      // Recheck retirement now so a missing acknowledgement cannot pin it.
-      const stoppingVoice = this.sessionVoice.handle(cmd);
-      this.runtimeRetirement.arm();
-      await stoppingVoice;
-      return;
-    }
-    await this.sessionVoice.handle(cmd);
-    if (cmd.type === 'voice.start') this.runtimeRetirement.arm();
-  }
-
-  private async handleBrowserCommand(cmd: BrowserCommand): Promise<void> {
-    if (cmd.type === 'browser.close') {
-      await this.sessionBrowser.close(cmd);
-      // Closing the last resource a session was holding can make it retirable.
-      this.runtimeRetirement.arm();
-      return;
-    }
-    await this.sessionBrowser.handle(cmd);
-  }
-
-  private async handleSessionTurnCommand(cmd: SessionTurnCommand): Promise<void> {
-    switch (cmd.type) {
-      case 'session.create':
-        await this.lifecycle.create({
+    };
+    const interaction = (cmd: Parameters<SessionInteractions['handle']>[0]) =>
+      this.interactions.handle(cmd);
+    const browser = (cmd: Parameters<SessionBrowser['handle']>[0]) =>
+      this.sessionBrowser.handle(cmd);
+    return {
+      'harness.cli.check': harness,
+      'harness.cli.install': harness,
+      'harness.cli.update': harness,
+      'droidproxy.status': proxy,
+      'droidproxy.launch': proxy,
+      'droidproxy.login': proxy,
+      'droidproxy.login.cancel': proxy,
+      'droidproxy.account.setEnabled': proxy,
+      'droidproxy.install': proxy,
+      'droidproxy.install.cancel': proxy,
+      'droidproxy.factoryModels.apply': proxy,
+      'mcp.list': mcp,
+      'mcp.add': mcp,
+      'mcp.remove': mcp,
+      'mcp.toggle': mcp,
+      'mcp.authenticate': mcp,
+      'approval.respond': interaction,
+      'question.respond': interaction,
+      'voice.voices': (cmd) => this.sessionVoice.handle(cmd),
+      'voice.start': async (cmd) => {
+        await this.sessionVoice.handle(cmd);
+        this.runtimeRetirement.arm();
+      },
+      'voice.stop': async (cmd) => {
+        // Stopping clears the live flag before Codex acknowledges the request.
+        // Recheck retirement now so a missing acknowledgement cannot pin it.
+        const stoppingVoice = this.sessionVoice.handle(cmd);
+        this.runtimeRetirement.arm();
+        await stoppingVoice;
+      },
+      'browser.open': browser,
+      'browser.restore': browser,
+      'browser.reload': browser,
+      'browser.resizeViewport': browser,
+      'browser.design.addReference': browser,
+      'browser.design.removeReferences': browser,
+      'browser.design.sendPrompt': browser,
+      'browser.close': async (cmd) => {
+        await this.sessionBrowser.close(cmd);
+        // Closing the last resource a session was holding can make it retirable.
+        this.runtimeRetirement.arm();
+      },
+      'session.create': (cmd) =>
+        this.lifecycle.create({
           ...cmd,
           goal: this.sessionPrompt('', cmd.goal, cmd.responseFormat),
-        });
-        return;
-      case 'session.send':
-        await this.lifecycle.send(
+        }),
+      'session.send': (cmd) =>
+        this.lifecycle.send(
           cmd.appSessionId,
           this.sessionPrompt(cmd.appSessionId, cmd.text, cmd.responseFormat),
           cmd.mentions,
           cmd.steerId,
           cmd.canvasContext,
-        );
-        return;
-      case 'session.repairApp':
-        await this.lifecycle.send(cmd.appSessionId, formatAppRepairPrompt(cmd.error, cmd.source));
-        return;
-      case 'session.sendNow':
-        await this.lifecycle.sendNow(cmd.appSessionId, cmd.steerId);
-        return;
-      case 'session.withdrawSteer':
-        await this.handleWithdrawSteer(cmd);
-        return;
-      case 'session.interrupt':
-        await this.lifecycle.interrupt(cmd.appSessionId);
-        return;
-      case 'session.resume':
-        await this.lifecycle.resume(cmd.appSessionId);
-        return;
-      case 'session.close':
+        ),
+      'session.repairApp': (cmd) =>
+        this.lifecycle.send(cmd.appSessionId, formatAppRepairPrompt(cmd.error, cmd.source)),
+      'session.sendNow': (cmd) => this.lifecycle.sendNow(cmd.appSessionId, cmd.steerId),
+      'session.withdrawSteer': async (cmd) => {
+        const prompt = await this.lifecycle.withdrawSteer(cmd.appSessionId, cmd.steerId);
+        this.emit({
+          type: 'session.steerWithdrawn',
+          appSessionId: cmd.appSessionId,
+          steerId: cmd.steerId,
+          requestId: cmd.requestId,
+          withdrawn: prompt !== undefined,
+          ...(prompt ? { text: prompt.text } : {}),
+          ...(prompt?.mentions ? { mentions: prompt.mentions } : {}),
+        });
+      },
+      'session.interrupt': (cmd) => this.lifecycle.interrupt(cmd.appSessionId),
+      'session.resume': (cmd) => this.lifecycle.resume(cmd.appSessionId),
+      'session.close': (cmd) => {
         this.childHistoryWatch.clearParent(cmd.appSessionId);
-        await this.lifecycle.close(cmd.appSessionId);
-        return;
-      case 'session.processes.stop':
+        return this.lifecycle.close(cmd.appSessionId);
+      },
+      'session.processes.stop': async (cmd) => {
         await this.agentProcesses.stop(cmd.appSessionId, cmd.pid, cmd.managedId);
         // Stopping the last process a session was holding can make it retirable.
         this.runtimeRetirement.arm();
-        return;
-    }
-  }
-
-  private async handleSessionConfigCommand(cmd: SessionConfigCommand): Promise<void> {
-    switch (cmd.type) {
-      case 'session.updateSettings':
-        await this.handleUpdateSessionSettings(cmd);
-        return;
-      case 'session.compact':
-        await this.compactSession(cmd.appSessionId, cmd.customInstructions);
-        return;
-      case 'session.fork':
-        await this.forks.fork(cmd);
-        return;
-      case 'session.rename':
-        await this.renameSession(cmd.appSessionId, cmd.title);
-        return;
-      case 'session.exportMarkdown':
-        await this.historyQueries.exportMarkdown(cmd);
-        return;
-      case 'settings.defaults':
-        this.emitFactoryDefaults();
-        return;
-      case 'settings.agent.update':
+      },
+      'session.updateSettings': async (cmd) => {
         assertProviderUnchanged(cmd);
-        await this.modelSettings.updateAgent(cmd);
-        return;
-      case 'settings.compaction.update':
-        await this.compaction.updateLimits(cmd, this.compactionRetuneTargets());
-        return;
-    }
-  }
-
-  private async handleChildCommand(cmd: ChildSessionCommand): Promise<void> {
-    switch (cmd.type) {
-      case 'child.open':
-        await this.childSessions.open(cmd);
-        return;
-      case 'child.send':
-        await this.childSessions.send(
+        // Permission decisions cannot wait for a model change to finish the turn.
+        await Promise.all([
+          this.updatePrimaryModel(cmd),
+          cmd.autonomy !== undefined
+            ? this.setAutonomy(cmd.appSessionId, cmd.autonomy, cmd.requestId)
+            : undefined,
+        ]);
+        if (cmd.interactionMode !== undefined) {
+          await this.setInteractionMode(cmd.appSessionId, cmd.interactionMode);
+        }
+      },
+      'session.compact': (cmd) => this.compactSession(cmd.appSessionId, cmd.customInstructions),
+      'session.fork': (cmd) => this.forks.fork(cmd),
+      'session.rename': (cmd) => this.renameSession(cmd.appSessionId, cmd.title),
+      'session.exportMarkdown': (cmd) => this.historyQueries.exportMarkdown(cmd),
+      'settings.defaults': () => {
+        this.emit({
+          type: 'settings.defaults',
+          defaults: startupFactoryDefaults(readFactoryDefaults(), this.droidModels.known()),
+        });
+      },
+      'settings.agent.update': (cmd) => {
+        assertProviderUnchanged(cmd);
+        return this.modelSettings.updateAgent(cmd);
+      },
+      'settings.compaction.update': (cmd) =>
+        this.compaction.updateLimits(cmd, this.compactionRetuneTargets()),
+      'child.open': (cmd) => this.childSessions.open(cmd),
+      'child.send': (cmd) =>
+        this.childSessions.send(
           cmd,
           this.sessionPrompt(cmd.parentAppSessionId, cmd.text, cmd.responseFormat),
-        );
-        return;
-      case 'child.interrupt':
-        await this.childSessions.interrupt(cmd);
-        return;
-      case 'child.loadHistory':
+        ),
+      'child.interrupt': (cmd) => this.childSessions.interrupt(cmd),
+      'child.loadHistory': async (cmd) => {
         await this.sessionFiles.whenBootReconciled();
         await this.childSessions.loadHistory(cmd);
-        return;
-      case 'child.updateSettings':
-        await this.childSessions.updateSettings(cmd);
-        return;
-    }
-  }
-
-  private async handleWorkspaceHistoryCommand(cmd: WorkspaceHistoryCommand): Promise<void> {
-    switch (cmd.type) {
-      case 'sessions.worktreeRemoval.remove':
-        await this.handleWorktreeRemove(cmd);
-        return;
-      case 'sessions.worktreeRemoval.cancel':
+      },
+      'child.updateSettings': (cmd) => this.childSessions.updateSettings(cmd),
+      'sessions.worktreeRemoval.remove': async (cmd) => {
+        if (!isAbsolute(cmd.fromCwd) || !isAbsolute(cmd.repositoryRoot))
+          throw new Error('Worktree cleanup requires absolute checkout and repository paths.');
+        const result = await this.worktreeCleanup.remove(
+          cmd.requestId,
+          resolve(cmd.fromCwd),
+          resolve(cmd.repositoryRoot),
+          cmd.budgetMs,
+        );
+        this.emit({ type: 'sessions.worktreeRemoved', requestId: cmd.requestId, result });
+      },
+      'sessions.worktreeRemoval.cancel': (cmd) => {
         this.worktreeCleanup.cancel(cmd.requestId);
-        return;
-      case 'sessions.reanchorCwd':
-        await this.handleReanchorCwd(cmd);
-        return;
-      case 'sessions.list':
+      },
+      'sessions.reanchorCwd': (cmd) => this.handleReanchorCwd(cmd),
+      'sessions.list': async (cmd) => {
         await this.sessionFiles.list(cmd);
         this.emit({ type: 'sessions.processes', processes: this.agentProcesses.snapshot() });
-        return;
-      case 'history.list':
+      },
+      'history.list': () => {
         this.timeline.list();
-        return;
-      case 'session.loadHistory':
+      },
+      'session.loadHistory': async (cmd) => {
         await this.sessionFiles.whenBootReconciled();
         await this.timeline.load(cmd.appSessionId, cmd.cursor, cmd.limit, cmd.turnRange);
-        return;
-      case 'sessions.search':
-        await this.historyQueries.search(cmd);
-        return;
-      case 'history.indexingIdle':
-        await this.history.setIndexingIdle(cmd.isIdle);
-        return;
-      case 'app.backgroundWork':
+      },
+      'sessions.search': (cmd) => this.historyQueries.search(cmd),
+      'history.indexingIdle': (cmd) => this.history.setIndexingIdle(cmd.isIdle),
+      'app.backgroundWork': (cmd) => {
         this.handleBackgroundWork(cmd);
-        return;
-    }
-  }
-
-  private async handleRuntimeCatalogCommand(cmd: RuntimeCatalogCommand): Promise<void> {
-    switch (cmd.type) {
-      case 'connect':
+      },
+      connect: (cmd) => {
         this.connect(cmd.apiKey);
-        return;
-      case 'runtime.status':
+      },
+      'runtime.status': () => {
         this.emit({ type: 'runtime.updated', status: this.runtime.status() });
-        return;
-      case 'env.detect':
-        await this.emitEnvironment();
-        return;
-      case 'cli.install':
-        await this.runCliInstall(cmd.channel);
-        return;
-      case 'cli.update':
-        await this.runCliUpdate(cmd.channel);
-        return;
-      case 'catalog.models':
-        await this.handleCatalogModels(cmd.passive === true);
-        return;
-      case 'provider.refresh':
+      },
+      'env.detect': () => this.emitEnvironment(),
+      'cli.install': (cmd) => this.runCliAction('install', buildInstallCommand(cmd.channel)),
+      'cli.update': (cmd) => this.runCliUpdate(cmd.channel),
+      'catalog.models': async (cmd) => {
+        if (!this.modelRefresh || this.droidModels.hasSessionCatalog()) {
+          this.emit({
+            type: 'catalog.updated',
+            catalog: 'models',
+            items: this.droidModels.known(),
+          });
+        }
+        await this.emitProviderStatus();
+        this.requestModelCatalogRefresh(cmd.passive === true);
+      },
+      'provider.refresh': async () => {
         await this.emitProviderStatus();
         await this.providerProbes.refresh();
-        return;
-      case 'usage.refresh':
-        await this.accountUsage.refresh(cmd.provider, cmd);
-        return;
-      case 'catalog.skills':
-        await this.emitSkillCatalog(cmd.providerSessionId);
-        return;
-      case 'sidebar.result':
+      },
+      'usage.refresh': (cmd) => this.accountUsage.refresh(cmd.provider, cmd),
+      'catalog.skills': (cmd) => this.emitSkillCatalog(cmd.providerSessionId),
+      'sidebar.result': (cmd) => {
         this.sidebarRequests.answer(cmd.result);
-        return;
-    }
-  }
-
-  private async handleCatalogModels(passive: boolean): Promise<void> {
-    if (!this.modelRefresh || this.droidModels.hasSessionCatalog()) {
-      this.emit({
-        type: 'catalog.updated',
-        catalog: 'models',
-        items: this.droidModels.known(),
-      });
-    }
-    await this.emitProviderStatus();
-    this.requestModelCatalogRefresh(passive);
-  }
-
-  private async handleWithdrawSteer(
-    cmd: Extract<SessionTurnCommand, { type: 'session.withdrawSteer' }>,
-  ): Promise<void> {
-    const prompt = await this.lifecycle.withdrawSteer(cmd.appSessionId, cmd.steerId);
-    this.emit({
-      type: 'session.steerWithdrawn',
-      appSessionId: cmd.appSessionId,
-      steerId: cmd.steerId,
-      requestId: cmd.requestId,
-      withdrawn: prompt !== undefined,
-      ...(prompt ? { text: prompt.text } : {}),
-      ...(prompt?.mentions ? { mentions: prompt.mentions } : {}),
-    });
-  }
-
-  private async handleUpdateSessionSettings(
-    cmd: Extract<SessionConfigCommand, { type: 'session.updateSettings' }>,
-  ): Promise<void> {
-    assertProviderUnchanged(cmd);
-    // Permission decisions cannot wait for a model change to finish the turn.
-    await Promise.all([
-      this.updatePrimaryModel(cmd),
-      cmd.autonomy !== undefined
-        ? this.setAutonomy(cmd.appSessionId, cmd.autonomy, cmd.requestId)
-        : undefined,
-    ]);
-    if (cmd.interactionMode !== undefined) {
-      await this.setInteractionMode(cmd.appSessionId, cmd.interactionMode);
-    }
-  }
-
-  private async handleWorktreeRemove(
-    cmd: Extract<WorkspaceHistoryCommand, { type: 'sessions.worktreeRemoval.remove' }>,
-  ): Promise<void> {
-    if (!isAbsolute(cmd.fromCwd) || !isAbsolute(cmd.repositoryRoot))
-      throw new Error('Worktree cleanup requires absolute checkout and repository paths.');
-    const result = await this.worktreeCleanup.remove(
-      cmd.requestId,
-      resolve(cmd.fromCwd),
-      resolve(cmd.repositoryRoot),
-      cmd.budgetMs,
-    );
-    this.emit({ type: 'sessions.worktreeRemoved', requestId: cmd.requestId, result });
+      },
+    };
   }
 
   private async handleReanchorCwd(
-    cmd: Extract<WorkspaceHistoryCommand, { type: 'sessions.reanchorCwd' }>,
+    cmd: Extract<ClientCommand, { type: 'sessions.reanchorCwd' }>,
   ): Promise<void> {
     try {
       const fromCwd = resolve(cmd.fromCwd);
@@ -1766,7 +1535,7 @@ export class SessionManager {
       });
       if (!reservation) throw new Error('A session is opening in this worktree. Try again.');
       const requireActive = () => {
-        if (cancelled || this.shutdownPromise)
+        if (cancelled || this.shutdownStarted)
           throw new Error('A session opened during cleanup. Try again.');
       };
       let sessions: SessionSummary[];
@@ -1795,9 +1564,7 @@ export class SessionManager {
     }
   }
 
-  private handleBackgroundWork(
-    cmd: Extract<WorkspaceHistoryCommand, { type: 'app.backgroundWork' }>,
-  ): void {
+  private handleBackgroundWork(cmd: Extract<ClientCommand, { type: 'app.backgroundWork' }>): void {
     const previouslyFocused = this.context.focusedSession();
     const previouslyOnScreen = this.context.onScreenSessions();
     const previouslyInteractive = this.context.backgroundTier() === 'interactive';
@@ -1842,7 +1609,10 @@ export class SessionManager {
     return {
       cwd: summary.cwd.trim() || null,
       modelId,
-      reasoningEffort: resolveAutomationReasoningEffort(summary, modelId, defaultReasoning, models),
+      reasoningEffort:
+        summary.reasoningEffort ??
+        validReasoning(modelId ?? undefined, defaultReasoning, models) ??
+        null,
       autonomy: summary.autonomy,
     };
   }
@@ -1856,7 +1626,7 @@ export class SessionManager {
 
   /** Admits an export into the chat's project folder while the chat is open; null otherwise. */
   admitProjectExport(appSessionId: string): ProjectExportAdmission | null {
-    if (this.shutdownPromise) return null;
+    if (this.shutdownStarted) return null;
     // A closed chat keeps its summary, and its exports were already ended.
     const liveSession = this.registry.getLive(appSessionId);
     if (!liveSession || liveSession.turn.closeMode === 'discard-pending') return null;
@@ -1936,14 +1706,14 @@ export class SessionManager {
   private refreshModelCatalog(freshSession = false): Promise<ModelInfo[] | null> {
     this.startupCatalogDeferral.cancel();
     if (this.modelRefresh) return this.modelRefresh;
-    if (this.shutdownPromise) return Promise.resolve(null);
+    if (this.shutdownStarted) return Promise.resolve(null);
     this.modelRefresh = (async () => {
       let catalogChanged = false;
       let failure: unknown;
       try {
         const help = await this.droidModels.readHelp(this.shutdownController.signal);
         catalogChanged = help.changed;
-        if (this.shutdownPromise) return help.models;
+        if (this.isShuttingDown()) return help.models;
         if (this.droidModels.needsSessionCatalog()) {
           const freshCatalogSession = freshSession || this.droidModels.isSessionInvalidated();
           const { session, close } = await this.catalogSession(undefined, freshCatalogSession);
@@ -1993,13 +1763,13 @@ export class SessionManager {
       try {
         let dirty = true;
         while (dirty && !this.isShuttingDown()) {
-          this.consumeFactoryRefreshDirty();
+          this.factoryRefreshDirty = false;
           if (this.modelRefresh) await this.modelRefresh;
           if (!this.isShuttingDown()) {
             this.droidModels.invalidate();
             await this.refreshModelCatalog(true);
           }
-          dirty = this.consumeFactoryRefreshDirty();
+          dirty = this.factoryRefreshDirty;
         }
       } finally {
         this.factoryRefresh = null;
@@ -2009,20 +1779,10 @@ export class SessionManager {
     return this.factoryRefresh;
   }
 
-  private consumeFactoryRefreshDirty(): boolean {
-    const dirty = this.factoryRefreshDirty;
-    this.factoryRefreshDirty = false;
-    return dirty;
-  }
-
   private adoptSessionModels(available: readonly Record<string, unknown>[]): void {
     if (!this.droidModels.adoptSession(available)) return;
     this.emit({ type: 'catalog.updated', catalog: 'models', items: this.droidModels.known() });
     void this.emitProviderStatus();
-  }
-
-  private isShuttingDown(): boolean {
-    return this.shutdownPromise !== undefined;
   }
 
   // Droid's readiness follows the resolved CLI path and the catalog this
@@ -2032,31 +1792,25 @@ export class SessionManager {
   private async emitProviderStatus(): Promise<void> {
     // Status publication must never wait for a catalog probe or scratch session;
     // it validates defaults against only what the catalog already knows.
-    const resolved = await this.resolveKnownDroidDefault();
-    if (resolved.error !== undefined) {
-      this.emitError({ message: `Could not read the Droid defaults: ${errMsg(resolved.error)}` });
+    let modelId: string | undefined;
+    try {
+      const defaults = await this.factoryDefaultsForModels(this.droidModels.known());
+      // A Factory default configured for Spec names its own model, and that is
+      // the mode a new chat opens in, so the same selection answers here.
+      modelId = modelDefaultForMode(defaults.interactionMode ?? 'auto', defaults);
+    } catch (error) {
+      this.emitError({ message: `Could not read the Droid defaults: ${errMsg(error)}` });
     }
-    if (this.shutdownPromise) return;
+    if (this.shutdownStarted) return;
     this.emit({
       type: 'provider.status',
       statuses: providerStatuses(
         this.runtime.status().droidPath,
         this.droidModels.known(),
-        resolved.modelId,
+        modelId,
         (provider) => this.providerProbes.status(provider),
       ),
     });
-  }
-
-  private async resolveKnownDroidDefault(): Promise<{ modelId?: string; error?: unknown }> {
-    try {
-      const defaults = await this.factoryDefaultsForModels(this.droidModels.known());
-      // A Factory default configured for Spec names its own model, and that is
-      // the mode a new chat opens in, so the same selection answers here.
-      return { modelId: modelDefaultForMode(defaults.interactionMode ?? 'auto', defaults) };
-    } catch (error) {
-      return { error };
-    }
   }
 
   private async emitEnvironment(): Promise<void> {
@@ -2078,10 +1832,6 @@ export class SessionManager {
     await this.emitEnvironment();
   }
 
-  private async runCliInstall(channel: InstallChannel): Promise<void> {
-    await this.runCliAction('install', buildInstallCommand(channel));
-  }
-
   private async runCliUpdate(channel?: InstallChannel): Promise<void> {
     const status = this.runtime.status();
     const env = await detectEnvironment(status.apiKeyConfigured);
@@ -2100,13 +1850,6 @@ export class SessionManager {
     if (this.factoryDefaultsOverride) return this.factoryDefaultsOverride();
     return validateFactoryDefaults(readFactoryDefaults(), models);
   }
-
-  private emitFactoryDefaults(): void {
-    const defaults = readFactoryDefaults();
-    const models = this.droidModels.known();
-    this.emit({ type: 'settings.defaults', defaults: startupFactoryDefaults(defaults, models) });
-  }
-
 
   private async startLocalMcpServers(
     ref: { id: string; clientRef?: string; purpose?: SessionPurpose },
@@ -2243,12 +1986,6 @@ export class SessionManager {
       await Promise.all(servers.map((server) => server.close().catch(ignoreError)));
       throw err;
     }
-  }
-
-  private maxContextTokensForSummary(summary: SessionSummary): number | undefined {
-    return summary.provider === 'droid'
-      ? this.maxContextTokensForModel(summary.modelId)
-      : summary.maxContextTokens;
   }
 
   private maxContextTokensForModel(modelId?: string): number | undefined {
@@ -2455,9 +2192,9 @@ export class SessionManager {
 
   private isCurrentPrimarySession(liveSession: LiveSession): boolean {
     return (
-      !this.shutdownPromise &&
+      !this.shutdownStarted &&
       this.registry.getLive(liveSession.summary.appSessionId) === liveSession &&
-      !hasSessionCloseStarted(liveSession)
+      liveSession.turn.closeMode === undefined
     );
   }
 
@@ -2540,16 +2277,16 @@ export class SessionManager {
   ): ChildSettings {
     if (summary.sessionPurpose === 'mission-control')
       return this.missionControlPolicy.resolveDefaultSettings(summary.appSessionId, role);
-    const parentSettings = childSessionSettingsFromInit(initResult);
     const roleModelId = role === 'validator' ? summary.validatorModelId : summary.workerModelId;
     const roleReasoningEffort =
       role === 'validator' ? summary.validatorReasoningEffort : summary.workerReasoningEffort;
     const catalogDefault = this.resolveCatalogDefaultSettings();
     return {
-      modelId: summary.modelId ?? parentSettings.modelId ?? roleModelId ?? catalogDefault.modelId,
+      modelId:
+        summary.modelId ?? initResult.settings?.modelId ?? roleModelId ?? catalogDefault.modelId,
       reasoningEffort:
         summary.reasoningEffort ??
-        parentSettings.reasoningEffort ??
+        reasoningValue(initResult.settings?.reasoningEffort) ??
         roleReasoningEffort ??
         catalogDefault.reasoningEffort,
     };
@@ -2601,37 +2338,16 @@ export class SessionManager {
   ): AutomaticCompactionTarget | undefined {
     if (key.kind === 'child') return this.childSessions.resolveAutomaticTarget(key);
     const parent = this.registry.getLive(key.appSessionId);
-    if (!parent || hasSessionCloseStarted(parent)) return undefined;
+    if (!parent || parent.turn.closeMode !== undefined) return undefined;
     return this.primaryAutomaticCompactionTarget(parent);
   }
 
-  private settleAutomaticCompaction(settlement: AutoCompactionSettlement): void {
-    if (settlement.kind === 'primary') {
-      void this.lifecycle.settleAfterCompaction(settlement.appSessionId);
-      return;
-    }
-    this.childSessions.settleAutomatic(settlement);
-  }
-
-  private canonicalSessionId(
-    requestedAppSessionId: string,
-    liveSession: LiveSession | undefined,
-  ): string {
+  private canonicalSessionId(requestedAppSessionId: string, live?: LiveSession): string {
     return (
-      liveSession?.summary.appSessionId ??
+      live?.summary.appSessionId ??
       this.registry.getCanonicalSummary(requestedAppSessionId)?.appSessionId ??
       requestedAppSessionId
     );
-  }
-
-  private compactionBlockReason(liveSession: LiveSession | undefined): string | undefined {
-    if (liveSession?.createAdmission && !liveSession.createAdmission.canChangeProvider()) {
-      return 'This chat is still opening. Wait for it to finish before compacting.';
-    }
-    if (liveSession?.turn.streaming || liveSession?.compacting || liveSession?.autoCompacting) {
-      return 'Cannot compact while a turn is active. Try again when the model is idle.';
-    }
-    return undefined;
   }
 
   private async compactSession(
@@ -2646,7 +2362,7 @@ export class SessionManager {
     const previousLiveSession = this.registry.getLive(requestedAppSessionId);
     const appSessionId = this.canonicalSessionId(requestedAppSessionId, previousLiveSession);
     if (!isAdmitted(appSessionId)) return;
-    const blocked = this.compactionBlockReason(previousLiveSession);
+    const blocked = compactionBlockReason(previousLiveSession);
     if (blocked) {
       this.timeline.appendProgress(appSessionId, blocked);
       return;
@@ -2677,13 +2393,18 @@ export class SessionManager {
     >,
     previousLiveSession: LiveSession | undefined,
   ): Promise<void> {
-    const closeFailure = await this.closeForPermanentCompactionRecovery(result.appSessionId);
+    let closeError: unknown;
+    try {
+      await this.lifecycle.close(result.appSessionId, 'preserve-pending');
+    } catch (error) {
+      closeError = error;
+    }
     this.context.preserveUsage(result.appSessionId, result.carryover);
-    if (closeFailure) {
+    if (closeError !== undefined) {
       this.emitError({
         appSessionId: result.appSessionId,
         providerSessionId: previousLiveSession?.session.providerSessionId,
-        message: `Could not fully close the compacted session: ${errMsg(closeFailure.error)}`,
+        message: `Could not fully close the compacted session: ${errMsg(closeError)}`,
         recoverable: true,
       });
     }
@@ -2693,16 +2414,6 @@ export class SessionManager {
       message: `Compaction moved this conversation to a new session but reloading it failed: ${result.reloadError}. It will reload on your next message.`,
       recoverable: true,
     });
-  }
-
-  private async closeForPermanentCompactionRecovery(
-    appSessionId: string,
-  ): Promise<{ error: unknown } | undefined> {
-    try {
-      await this.lifecycle.close(appSessionId, 'preserve-pending');
-    } catch (error) {
-      return { error };
-    }
   }
 
   // The renderer shows a model change before it is confirmed and holds it until
@@ -2832,8 +2543,16 @@ export class SessionManager {
     try {
       await session.setInteractionMode(mode);
       if (!stillThisSession()) return;
-      if (liveSession.droid && mode === 'spec')
-        await this.alignSpecModeModel(liveSession.droid, liveSession.summary);
+      // Spec-mode turns run on specModeModelId; align it with the session's
+      // visible model so toggling into spec never switches models silently.
+      if (liveSession.droid && mode === 'spec' && liveSession.summary.modelId) {
+        const specSettings: Record<string, unknown> = {
+          specModeModelId: liveSession.summary.modelId,
+        };
+        if (liveSession.summary.reasoningEffort)
+          specSettings.specModeReasoningEffort = liveSession.summary.reasoningEffort;
+        await liveSession.droid.updateSettings(specSettings);
+      }
       if (!stillThisSession()) return;
       this.registry.updateSummary(stableAppSessionId, { interactionMode: mode });
       // The mode determines the default model when none is pinned, so the
@@ -2846,24 +2565,6 @@ export class SessionManager {
         message: `Could not switch interaction mode: ${errMsg(err)}`,
       });
     }
-  }
-
-  // An approved Spec plan runs in Auto, and a plan whose approval could not be
-  // recorded goes back to planning. Only the provider switch lives here; the
-  // interaction layer owns the summary update that goes with it.
-  private async setProviderSpecMode(appSessionId: string, spec: boolean): Promise<void> {
-    const session = this.registry.getLive(appSessionId)?.session;
-    await session?.setInteractionMode?.(spec ? 'spec' : 'auto');
-  }
-
-  // Spec-mode turns run on specModeModelId. Align it with the session's visible
-  // model so toggling into spec never switches models silently.
-  private async alignSpecModeModel(droid: FactorySession, summary: SessionSummary): Promise<void> {
-    const { modelId, reasoningEffort } = summary;
-    if (!modelId) return;
-    const specSettings: Record<string, unknown> = { specModeModelId: modelId };
-    if (reasoningEffort) specSettings.specModeReasoningEffort = reasoningEffort;
-    await droid.updateSettings(specSettings);
   }
 
   private async renameSession(requestedAppSessionId: string, title: string): Promise<void> {
@@ -2888,40 +2589,6 @@ export class SessionManager {
       this.registry.getLive(requestedAppSessionId)?.summary.appSessionId ??
       this.registry.resolveSummary(requestedAppSessionId)?.appSessionId;
     if (appSessionId) this.registry.updateSummary(appSessionId, { title: safeTitle });
-  }
-
-  // Every provider this build knows is routed here, so a new kind fails the
-  // build rather than a session.
-  private defaultProviderProbes(): Map<ProviderKind, ProviderProbe> {
-    return new Map<ProviderKind, ProviderProbe>([
-      [this.claudeProvider.kind, (signal, publish) => this.claudeProvider.probe(signal, publish)],
-      [this.codexProvider.kind, (signal, publish) => this.codexProvider.probe(signal, publish)],
-      [
-        this.devinProvider.kind,
-        (signal, publish, publishModels) =>
-          this.devinProvider.probe(signal, publish, publishModels),
-      ],
-      [
-        this.opencodeProvider.kind,
-        (signal, publish, publishModels) =>
-          this.opencodeProvider.probe(signal, publish, publishModels),
-      ],
-    ]);
-  }
-
-  private providerFor(kind: ProviderKind): Provider {
-    switch (kind) {
-      case 'droid':
-        return this.droidProvider;
-      case 'claude':
-        return this.claudeProvider;
-      case 'codex':
-        return this.codexProvider;
-      case 'devin':
-        return this.devinProvider;
-      case 'opencode':
-        return this.opencodeProvider;
-    }
   }
 
   private sessionProvider(appSessionId: string): ProviderKind {
@@ -3019,32 +2686,14 @@ export class SessionManager {
     }
   }
 
-  private emitError(error: {
-    code?: string;
-    clientRef?: string;
-    requestId?: string;
-    providerSessionId?: string;
-    appSessionId?: string;
-    message: string;
-    recoverable?: boolean;
-  }): void {
+  private emitError(error: ErrorPayload): void {
     this.emit({ type: 'error', ...error });
   }
 
   shutdown(): Promise<void> {
     if (this.shutdownPromise) return this.shutdownPromise;
-    let settlement: { resolve(): void; reject(error: unknown): void };
-    this.shutdownPromise = new Promise<void>((resolve, reject) => {
-      settlement = { resolve, reject };
-    });
-    void this.performShutdown().then(
-      () => {
-        settlement.resolve();
-      },
-      (error: unknown) => {
-        settlement.reject(error);
-      },
-    );
+    this.shutdownStarted = true;
+    this.shutdownPromise = this.performShutdown();
     return this.shutdownPromise;
   }
 
@@ -3116,6 +2765,63 @@ export class SessionManager {
   }
 }
 
+function compactionBlockReason(liveSession: LiveSession | undefined): string | undefined {
+  if (liveSession?.createAdmission && !liveSession.createAdmission.canChangeProvider()) {
+    return 'This chat is still opening. Wait for it to finish before compacting.';
+  }
+  if (liveSession?.turn.streaming || liveSession?.compacting || liveSession?.autoCompacting) {
+    return 'Cannot compact while a turn is active. Try again when the model is idle.';
+  }
+  return undefined;
+}
+
+function resolveDependencies(
+  options: SessionManagerOptions,
+  emit: Emit,
+  runtimeFactory: NonNullable<
+    ConstructorParameters<typeof BrowserSessionManager>[0]
+  >['runtimeFactory'],
+) {
+  const deps = options.dependencies;
+  if (deps) {
+    return {
+      runtime: deps.runtime,
+      history: deps.history,
+      browsers: deps.browsers,
+      browserSessionManager: undefined,
+      createLocalMcpResource: deps.createLocalMcpResource,
+      createAutomationMcpResource: deps.createAutomationMcpResource,
+      createSessionsMcpResource: deps.createSessionsMcpResource,
+      mcpConfiguration: deps.mcpConfiguration,
+      loadConfiguredMcpServers: deps.loadConfiguredMcpServers,
+      factoryDefaultsOverride: deps.getFactoryDefaults,
+      nextChildSessionId: deps.nextChildSessionId ?? nextChildSessionId,
+      startWatcher: deps.startSessionFileWatcher ?? (() => null),
+      startFactoryWatcher: deps.startFactorySettingsWatcher ?? (() => null),
+    };
+  }
+  const browsers = new BrowserSessionManager({ emit, runtimeFactory });
+  return {
+    runtime: new DroidRuntime(options.initialFactoryApiKey),
+    history: new HistoryPersistence({
+      onStatusChanged: (status) => {
+        emit(serverEventForHistoryStatus(status));
+      },
+    }),
+    browsers,
+    browserSessionManager: browsers,
+    createLocalMcpResource: undefined,
+    createAutomationMcpResource: undefined,
+    createSessionsMcpResource: undefined,
+    mcpConfiguration: new DroidMcpConfiguration(),
+    loadConfiguredMcpServers: loadFactoryMcpServers,
+    factoryDefaultsOverride: undefined,
+    nextChildSessionId,
+    startWatcher: startSessionFileWatcher,
+    startFactoryWatcher: startFactorySettingsWatcher,
+  };
+}
+
 function resolveCanvasHost(options: SessionManagerOptions) {
   return {
     canvasTurns: options.canvasTurns ?? new CanvasTurns(new CanvasScopes(), () => null),
@@ -3150,17 +2856,6 @@ function requireUniqueMcpNames(names: readonly string[]): void {
   }
 }
 
-function hasSessionCloseStarted(liveSession: LiveSession): boolean {
-  return liveSession.turn.closeMode !== undefined;
-}
-
-function childSessionSettingsFromInit(init: SessionInitResult): ChildSettings {
-  return {
-    modelId: init.settings?.modelId,
-    reasoningEffort: reasoningValue(init.settings?.reasoningEffort),
-  };
-}
-
 function arrayItems(result: unknown, key: string): unknown[] {
   const value = isRecord(result) ? result[key] : undefined;
   return Array.isArray(value) ? value : [result];
@@ -3184,17 +2879,4 @@ function assertAutomationSelectionSupported(
       `${model.displayName} does not support ${reasoningEffort} reasoning. Pick one of: ${supported.join(', ')}.`,
     );
   }
-}
-
-function resolveAutomationReasoningEffort(
-  summary: SessionSummary,
-  modelId: string | null,
-  defaultReasoning: ReasoningEffort | undefined,
-  models: ModelInfo[],
-): ReasoningEffort | null {
-  return (
-    summary.reasoningEffort ??
-    validReasoning(modelId ?? undefined, defaultReasoning, models) ??
-    null
-  );
 }
