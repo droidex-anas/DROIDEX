@@ -88,7 +88,7 @@ test('only a Codex thread started without the Canvas tools gets the new-chat rec
   assert.equal(lacksCanvasTools(sessionSummary('claude', { provider: 'claude' })), false);
   const codex = { provider: 'codex', resumeId: 'thread' } as const;
   assert.equal(
-    lacksCanvasTools(sessionSummary('codex-new', { ...codex, canvasTools: 'at_start' })),
+    lacksCanvasTools(sessionSummary('codex-new', { ...codex, canvasTools: 'v2' })),
     false,
   );
   assert.equal(

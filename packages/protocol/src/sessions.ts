@@ -194,9 +194,10 @@ export interface SessionSummary {
   resumeId?: string;
   // Absent means the agent receives the Canvas tools each time it opens, as on
   // Droid and Claude Code. A Codex thread keeps the dynamic tools it declared on
-  // `thread/start`, so a Codex session records which: 'none' is a thread started
-  // without them, which no resume can add.
-  canvasTools?: 'at_start' | 'none';
+  // `thread/start`, so a Codex session records which: 'v2' is a thread started
+  // with the current toolkit (the droidex-canvas server's version 2), and 'none'
+  // one started without it or with an earlier toolkit, which no resume can fix.
+  canvasTools?: 'v2' | 'none';
   // A project started this Droid session as one of its threads, which the
   // session's own tags record. Droid keeps every DROIDEX profile's sessions in
   // one place, so history lists a thread only in the profile that started it.

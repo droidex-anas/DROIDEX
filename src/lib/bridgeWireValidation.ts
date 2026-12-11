@@ -844,7 +844,7 @@ function isOptionalContextWindow(value: unknown): boolean {
 }
 
 function isOptionalCanvasTools(value: unknown): boolean {
-  return value === undefined || value === 'at_start' || value === 'none';
+  return value === undefined || value === 'v2' || value === 'none';
 }
 
 function isOptionalBoolean(value: unknown): boolean {
