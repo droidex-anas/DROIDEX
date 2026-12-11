@@ -18,6 +18,17 @@ export interface AcpRequestLogEntry {
 }
 
 const temporaryDirectories: string[] = [];
+const HARNESS_PATH_ENVS = [
+  'OPENCODE_PATH',
+  'GROK_PATH',
+  'GEMINI_PATH',
+  'CURSOR_AGENT_PATH',
+  'PI_ACP_PATH',
+  'AMP_ACP_PATH',
+  'ANTIGRAVITY_PATH',
+  'COPILOT_PATH',
+];
+
 after(async () => {
   await Promise.all(temporaryDirectories.map((path) => rm(path, { recursive: true, force: true })));
 });
@@ -27,13 +38,19 @@ export async function acpFixture(t: TestContext, executableEnv = 'OPENCODE_PATH'
   temporaryDirectories.push(cwd);
   const executable = join(cwd, 'opencode.cjs');
   await writeFile(executable, fakeAcpCli, { mode: 0o755 });
-  const previousPath = process.env[executableEnv];
+  const pathEnvs = [...new Set([...HARNESS_PATH_ENVS, executableEnv])];
+  const previousPaths = new Map(pathEnvs.map((key) => [key, process.env[key]]));
   const previousLog = process.env.ACP_TEST_REQUEST_LOG;
-  process.env[executableEnv] = executable;
+  for (const key of pathEnvs) {
+    if (key === executableEnv) process.env[key] = executable;
+    else Reflect.deleteProperty(process.env, key);
+  }
   process.env.ACP_TEST_REQUEST_LOG = join(cwd, 'requests.jsonl');
   t.after(() => {
-    if (previousPath === undefined) Reflect.deleteProperty(process.env, executableEnv);
-    else process.env[executableEnv] = previousPath;
+    for (const [key, value] of previousPaths) {
+      if (value === undefined) Reflect.deleteProperty(process.env, key);
+      else process.env[key] = value;
+    }
     if (previousLog === undefined) delete process.env.ACP_TEST_REQUEST_LOG;
     else process.env.ACP_TEST_REQUEST_LOG = previousLog;
   });

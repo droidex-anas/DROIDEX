@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
 import {
   RequestError,
@@ -54,6 +54,15 @@ test('amp probe checks CLI account state before opening an adapter session', asy
   assert.equal(status.readiness, 'unauthenticated');
   assert.match(status.message ?? '', /amp login/);
   assert.deepEqual(await acpRequests(cwd), []);
+});
+
+test('a missing amp companion is an install error rather than signed out', async (t) => {
+  await acpFixture(t, 'AMP_ACP_PATH');
+
+  const status = await new AcpProvider(ACP_HARNESSES.amp).probe(new AbortController().signal);
+
+  assert.equal(status.readiness, 'error');
+  assert.match(status.message ?? '', /requires amp on PATH/);
 });
 
 test('copilot probe scans per-model reasoning efforts', async (t) => {
@@ -347,6 +356,35 @@ test('falls back past broken wrapper candidates', async (t) => {
   assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), validCandidate);
 });
 
+test('wrapper target checks only static exec targets', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'acp-wrapper-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const target = join(dir, 'target');
+  const wrapper = join(dir, 'opencode');
+  const variableWrapper = join(dir, 'opencode-variable');
+  await writeFile(target, '', { mode: 0o755 });
+  await writeFile(
+    wrapper,
+    `#!/bin/sh\nexec "${target}" --log "${join(dir, 'missing.log')}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  await writeFile(
+    variableWrapper,
+    `#!/bin/sh\nVERSION=v1\nexec "${dir}/$VERSION/opencode" "$@"\n`,
+    { mode: 0o755 },
+  );
+
+  const previous = process.env.OPENCODE_PATH;
+  t.after(() => {
+    if (previous === undefined) delete process.env.OPENCODE_PATH;
+    else process.env.OPENCODE_PATH = previous;
+  });
+  process.env.OPENCODE_PATH = wrapper;
+  assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), wrapper);
+  process.env.OPENCODE_PATH = variableWrapper;
+  assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), variableWrapper);
+});
+
 test('uses executable extensions for Windows user install fallbacks', (t) => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   if (!platform) throw new Error('process.platform cannot be controlled');
@@ -375,10 +413,14 @@ test('uses executable extensions for Windows user install fallbacks', (t) => {
   assert.notEqual(executable, -1);
   assert.equal(extensionless, -1);
   assert.notEqual(npmCmd, -1);
-  assert.deepEqual(wrapAcpInvocation('C:\\npm\\opencode.cmd', ['acp'], { PATH: '.' }), {
+  const shim = 'C:\\npm\\opencode.cmd';
+  const shimDirectory = dirname(shim);
+  assert.deepEqual(wrapAcpInvocation(shim, ['acp'], { PATH: '.' }), {
     execPath: 'cmd.exe',
     execArgs: ['/d', '/s', '/c', String.raw`"C:\npm\opencode.cmd ^^^"acp^^^""`],
-    env: { PATH: '.' },
+    env: {
+      PATH: shimDirectory === '.' ? '.' : `${shimDirectory}${delimiter}.`,
+    },
     windowsVerbatimArguments: true,
   });
   assert.deepEqual(
@@ -388,8 +430,11 @@ test('uses executable extensions for Windows user install fallbacks', (t) => {
 });
 
 test('finds the Grok unified installer bin directory', () => {
+  const executable = join(homedir(), '.grok', 'bin', 'grok');
   assert.ok(
-    acpExecutableCandidates(ACP_HARNESSES.grok).includes(join(homedir(), '.grok', 'bin', 'grok')),
+    acpExecutableCandidates(ACP_HARNESSES.grok).some(
+      (candidate) => candidate === executable || candidate.startsWith(`${executable}.`),
+    ),
   );
 });
 

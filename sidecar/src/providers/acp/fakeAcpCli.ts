@@ -80,6 +80,10 @@ const sessionConfig=(sessionId,state)=>{
 };
 const newState=()=>({model:'opencode/big-pickle',effort:copilot()?'low':null,mode:fs.existsSync(path.join(process.cwd(),'custom-mode-only'))?'custom':copilot()?copilotAgentMode:'build'});
 const update=(sessionId,update)=>notify('session/update',{sessionId,update});
+const cancelPrompt=(sessionId)=>{
+ const held=heldPrompts.get(sessionId);
+ if(held!==undefined){heldPrompts.delete(sessionId);respond(held,{stopReason:'cancelled'});}
+};
 function permissionKind(text){
  if(text.includes('approve-exec'))return 'execute';
  if(text.includes('approve-edit'))return 'edit';
@@ -92,9 +96,12 @@ async function prompt(id,params){
  update(sessionId,{sessionUpdate:'available_commands_update',availableCommands:[{name:'review',description:'Review code'},{name:'always-approve',description:'Toggle always-approve mode'},{name:'allow-all',description:'Toggle allow-all mode'},{name:'permissions',description:'Edit permissions'},{name:'reset-allowed-tools',description:'Reset approvals'},{name:'autopilot',description:'Toggle autopilot mode'}]});
  const text=params.prompt.flatMap((block)=>block.type==='text'?[block.text]:[]).join('\\n');
  const kind=permissionKind(text);
- if(text.includes('hold-turn')){update(sessionId,{sessionUpdate:'agent_thought_chunk',messageId:'held-thought',content:{type:'text',text:'working'}});heldPrompts.set(sessionId,id);return;}
+ heldPrompts.set(sessionId,id);
+ if(text.includes('hold-turn')){update(sessionId,{sessionUpdate:'agent_thought_chunk',messageId:'held-thought',content:{type:'text',text:'working'}});return;}
  if(kind)await request('session/request_permission',{sessionId,toolCall:{toolCallId:'perm-tool',title:kind==='execute'?'Run tests':'Change files',kind,status:'pending',rawInput:{command:'npm test'}},options:[{optionId:'once',kind:'allow_once',name:'Allow once'},{optionId:'always',kind:'allow_always',name:'Always allow'},{optionId:'reject',kind:'reject_once',name:'Reject'}]});
  if(text.includes('ask-me'))await request('elicitation/create',{mode:'form',sessionId,message:'Choose a value',requestedSchema:{type:'object',properties:{choice:{type:'string',title:'Pick one',enum:['one','two']}},required:['choice']}});
+ if(heldPrompts.get(sessionId)!==id)return;
+ heldPrompts.delete(sessionId);
  update(sessionId,{sessionUpdate:'agent_thought_chunk',messageId:'thought-1',content:{type:'text',text:'thinking'}});
  update(sessionId,{sessionUpdate:'agent_message_chunk',messageId:'message-1',content:{type:'text',text:'answer'}});
  update(sessionId,{sessionUpdate:'tool_call',toolCallId:'tool-1',title:'Read file',status:'in_progress',rawInput:{path:'a.txt'}});
@@ -148,10 +155,10 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
    }else respond(id,sessionConfig(message.params.sessionId,state));
   }
   else if(message.method==='session/fork')respond(id,{sessionId:'fork-1'});
-  else if(message.method==='session/cancel'){const held=heldPrompts.get(message.params.sessionId);if(held!==undefined){heldPrompts.delete(message.params.sessionId);respond(held,{stopReason:'cancelled'});}}
-  else if(message.method==='session/close'){const held=heldPrompts.get(message.params.sessionId);if(held!==undefined){heldPrompts.delete(message.params.sessionId);respond(held,{stopReason:'cancelled'});}respond(id,{});}
-  else if(message.method==='session/set_model'){const state=sessions.get(message.params.sessionId);state.model=message.params.modelId;if(mixedLegacy())state.effort=message.params.modelId===reasoningModel?(state.effort??'low'):null;if(mixedLegacy()&&fs.existsSync(path.join(process.cwd(),'replace-legacy-model')))update(message.params.sessionId,{sessionUpdate:'config_option_update',configOptions:[replacementModel(state),extensionEffort(state.effort??'high')]});respond(id,{});}
-  else if(message.method==='session/set_mode'){const state=sessions.get(message.params.sessionId);state.mode=message.params.modeId;respond(id,{});}
+  else if(message.method==='session/cancel')cancelPrompt(message.params.sessionId);
+  else if(message.method==='session/close'){cancelPrompt(message.params.sessionId);respond(id,{});}
+  else if(message.method==='session/set_model'){const state=sessions.get(message.params.sessionId);if(!state)fail(id,-32002,'Resource not found',{sessionId:message.params.sessionId});else{state.model=message.params.modelId;if(mixedLegacy())state.effort=message.params.modelId===reasoningModel?(state.effort??'low'):null;if(mixedLegacy()&&fs.existsSync(path.join(process.cwd(),'replace-legacy-model')))update(message.params.sessionId,{sessionUpdate:'config_option_update',configOptions:[replacementModel(state),extensionEffort(state.effort??'high')]});respond(id,{});}}
+  else if(message.method==='session/set_mode'){const state=sessions.get(message.params.sessionId);if(!state)fail(id,-32002,'Resource not found',{sessionId:message.params.sessionId});else{state.mode=message.params.modeId;respond(id,{});}}
   else if(message.method==='session/set_config_option')setConfig(id,message.params);
   else if(message.method==='cursor/list_available_models')respond(id,extensionCatalog());
   else if(message.method==='session/prompt')void prompt(id,message.params);
