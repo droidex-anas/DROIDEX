@@ -136,7 +136,9 @@ export function lastInheritedItemIndex(items: readonly FeedItem[], forkedAt: num
 }
 
 // Where a chat opened with unread replies starts its new ones: the first item
-// holding something newer than the reader last saw. -1 when nothing read sits
+// holding something newer than the reader last saw. The feed does not always
+// draw in time order (a tool's card can sit under the answer that followed
+// it), so every item is weighed, not only the tail. -1 when nothing read sits
 // above it, or once the reader has written in the chat since opening it.
 export function firstUnreadItemIndex(
   items: readonly FeedItem[],
@@ -149,9 +151,7 @@ export function firstUnreadItemIndex(
     if (item.type === 'message' && item.event.author === 'user' && item.event.ts > mark.openedAt)
       return -1;
     const newest = newestTimestamp(item);
-    if (newest === undefined) continue;
-    if (newest <= mark.lastSeenAt) break;
-    first = index;
+    if (newest !== undefined && newest > mark.lastSeenAt) first = index;
   }
   return first > 0 ? first : -1;
 }

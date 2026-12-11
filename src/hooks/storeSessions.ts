@@ -284,8 +284,10 @@ function reduceSetActiveSession(
     ...next,
     activeAppSessionId: action.id,
     sessionLastSeen,
+    // Coming back to the same chat from Projects or Automations is a new
+    // visit: what was new last time has been read.
     unreadMark:
-      action.id === state.activeAppSessionId
+      action.id === state.activeAppSessionId && state.mainView === 'session'
         ? state.unreadMark
         : unreadMarkOnOpen(state, action.id ? sessionsById[action.id] : undefined, now),
     draftChat: null,

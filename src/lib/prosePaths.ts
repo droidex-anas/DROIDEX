@@ -154,7 +154,18 @@ function hasFileExtension(name: string): boolean {
 // ordinary words: "gitignore" in a sentence is prose, ".gitignore" is a file.
 const WHOLE_NAME_FILES = new Set(['dockerfile', 'makefile', 'rakefile', 'gemfile', 'procfile']);
 
+// Extensionless documents a repository keeps by convention.
+const PROJECT_DOCUMENTS = new Set(
+  'license readme changelog notice authors contributing codeowners'.split(' '),
+);
+
 const DOTFILE_NAMES = new Set([
+  'prettierignore',
+  'eslintignore',
+  'dockerignore',
+  'npmignore',
+  'gitmodules',
+  'editorconfig',
   'babelrc',
   'eslintrc',
   'prettierrc',
@@ -240,7 +251,10 @@ export function repoPathInProse(text: string): string | null {
   const segments = body.split('/');
   if (!spaceSitsInsideTheFileName(segments)) return null;
   const name = segments.at(-1) ?? '';
-  if (segments.length === 1 && readsAsCode(name)) return null;
+  // A line number is only ever cited for a file.
+  if (segments.length === 1 && path === mention && readsAsCode(name)) return null;
   if (namesASiteHost(segments[0])) return null;
-  return namesAFileName(name) ? path : null;
+  if (namesAFileName(name)) return path;
+  // `LICENSE` alone reads as the word; under a directory it is the file.
+  return segments.length > 1 && PROJECT_DOCUMENTS.has(name.toLowerCase()) ? path : null;
 }
