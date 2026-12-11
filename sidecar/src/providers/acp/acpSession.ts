@@ -392,27 +392,24 @@ export class AcpSession implements ProviderSession {
   }
 
   // Stored launch settings describe the harness as it was when the chat last
-  // ran. A fast-moving CLI may have removed that model or effort since; resume
-  // must open on the harness's current default rather than brick the chat.
+  // ran. Restore each one the harness still offers; a removed model or effort
+  // must not brick the chat.
   private async restoreModel(settings: ProviderModelSettings): Promise<void> {
+    const discarded: NonNullable<ProviderSession['discardedResumeSettings']> = {};
     if (settings.modelId) {
       const model = acpConfigOption(this.configOptions, 'model');
-      if (!selectValues(model).includes(settings.modelId)) {
-        this.discardedResumeSettings = {
-          modelId: settings.modelId,
-          ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
-        };
-        return;
-      }
-      await this.setModel({ modelId: settings.modelId });
+      if (selectValues(model).includes(settings.modelId))
+        await this.setModel({ modelId: settings.modelId });
+      else discarded.modelId = settings.modelId;
     }
-    if (!settings.reasoningEffort) return;
-    const effort = acpConfigOption(this.configOptions, 'effort');
-    if (selectValues(effort).includes(settings.reasoningEffort)) {
-      await this.setModel({ reasoningEffort: settings.reasoningEffort });
-    } else {
-      this.discardedResumeSettings = { reasoningEffort: settings.reasoningEffort };
+    if (settings.reasoningEffort) {
+      const effort = acpConfigOption(this.configOptions, 'effort');
+      if (selectValues(effort).includes(settings.reasoningEffort))
+        await this.setModel({ reasoningEffort: settings.reasoningEffort });
+      else discarded.reasoningEffort = settings.reasoningEffort;
     }
+    if (discarded.modelId !== undefined || discarded.reasoningEffort !== undefined)
+      this.discardedResumeSettings = discarded;
   }
 
   setModel(settings: ProviderModelSettings): Promise<void> {

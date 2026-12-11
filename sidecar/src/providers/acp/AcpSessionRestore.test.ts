@@ -79,3 +79,32 @@ test('resume ignores stored model settings the harness no longer offers', async 
   assert.equal(valid.configOptions.find((option) => option.id === 'effort')?.currentValue, 'high');
   assert.equal(valid.discardedResumeSettings, undefined);
 });
+
+test('resume keeps a stored effort the fallback model still offers', async (t) => {
+  const cwd = await acpFixture(t, 'COPILOT_PATH');
+  const provider = new AcpProvider(ACP_HARNESSES.copilot);
+  const stale = await provider.resume('session-stale-copilot', {
+    ...openInput(cwd),
+    modelId: 'removed/model',
+    reasoningEffort: 'high',
+  });
+  t.after(() => stale.close());
+
+  assert.equal(
+    stale.configOptions.find((option) => option.id === 'model')?.currentValue,
+    'opencode/big-pickle',
+  );
+  assert.equal(stale.configOptions.find((option) => option.id === 'effort')?.currentValue, 'high');
+  assert.deepEqual(stale.discardedResumeSettings, { modelId: 'removed/model' });
+  const entries = await acpRequests(cwd);
+  assert.equal(
+    entries.some((request) => request.params?.configId === 'model'),
+    false,
+  );
+  assert.equal(
+    entries.some(
+      (request) => request.params?.configId === 'effort' && request.params.value === 'high',
+    ),
+    true,
+  );
+});
