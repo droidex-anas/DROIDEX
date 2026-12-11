@@ -134,7 +134,11 @@ const GENERATED_FRAME_REPORTER = `(() => {
     ready = true;
     requestAnimationFrame(() => {
       if (globalThis.__droidexCanvasRenderState?.state !== 'committed') return;
-      new ResizeObserver(measure).observe(root);
+      // The root fills the frame, so its own box changes only when the frame
+      // does; its children's boxes change when the content grows or shrinks.
+      const observer = new ResizeObserver(measure);
+      observer.observe(root);
+      for (const child of root.children) observer.observe(child);
       measure();
       post('ready', {});
       // Fonts and images settle after the first paint without resizing the root.

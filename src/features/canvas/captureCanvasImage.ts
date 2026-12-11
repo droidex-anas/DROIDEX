@@ -296,12 +296,11 @@ async function captureShown(
 ): Promise<ReportCapture> {
   const { canvasId, designId, revisionId, image } = request;
   const ref = { designId, revisionId };
-  const reported = (capture: CaptureReport) => reportCapture(request, capture);
   if (image.format === 'svg') {
     const vector = await readCanvasVector(canvasId, ref);
-    if (vector === null) return reported({ ok: false, message: NOT_SHOWN });
-    if ('svg' in vector) return reported({ ok: true, svg: vector.svg });
-    return reported({
+    if (vector === null) return reportCapture(request, { ok: false, message: NOT_SHOWN });
+    if ('svg' in vector) return reportCapture(request, { ok: true, svg: vector.svg });
+    return reportCapture(request, {
       ok: false,
       message:
         vector.refused === 'too_large'
@@ -316,9 +315,9 @@ async function captureShown(
       new AbortController().signal,
       image.scale ?? undefined,
     );
-    return reported({ ok: true, png: base64(bytes) });
+    return reportCapture(request, { ok: true, png: base64(bytes) });
   } catch (error) {
-    return reported({
+    return reportCapture(request, {
       ok: false,
       message: error instanceof CanvasImageError ? error.message : UNAVAILABLE,
     });

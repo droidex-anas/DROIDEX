@@ -241,8 +241,7 @@ ${SVG_INTERMEDIATE}
       const layout = { event: 'layout' };
       for (const key of ${JSON.stringify(PREVIEW_LAYOUT_KEYS)}) {
         const value = size(data[key]);
-        if (value !== null && value > 1000000) return null;
-        if (value === null) return null;
+        if (value === null || value > 1000000) return null;
         layout[key] = value;
       }
       return layout;

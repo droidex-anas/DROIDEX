@@ -8,7 +8,7 @@ const NO_DEMANDS: readonly string[] = [];
 const demands = new Map<string, readonly string[]>();
 const listeners = new Set<() => void>();
 
-function set(canvasId: string, designIds: readonly string[]): void {
+function publish(canvasId: string, designIds: readonly string[]): void {
   if (designIds.length === 0) demands.delete(canvasId);
   else demands.set(canvasId, designIds);
   for (const listener of listeners) listener();
@@ -16,14 +16,14 @@ function set(canvasId: string, designIds: readonly string[]): void {
 
 /** Asks the board to mount that frame's preview; the call returned withdraws the ask. */
 export function demandPreview(canvasId: string, designId: string): () => void {
-  set(canvasId, [...(demands.get(canvasId) ?? NO_DEMANDS), designId]);
+  publish(canvasId, [...(demands.get(canvasId) ?? NO_DEMANDS), designId]);
   let withdrawn = false;
   return () => {
     if (withdrawn) return;
     withdrawn = true;
     const held = [...(demands.get(canvasId) ?? NO_DEMANDS)];
     held.splice(held.indexOf(designId), 1);
-    set(canvasId, held);
+    publish(canvasId, held);
   };
 }
 

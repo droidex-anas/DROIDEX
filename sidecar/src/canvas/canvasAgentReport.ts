@@ -207,7 +207,7 @@ function readyReport(
   const rendered = preview?.outcome === 'rendered';
   const errors = rendered ? preview.errors : [];
   const layout = rendered && preview.layout ? layoutReport(preview.layout) : undefined;
-  const next = readyNext(preview, again, errors.length > 0, layout?.notes !== undefined);
+  const next = readyNext(preview, again, errors.length > 0, layout);
   return {
     status: 'ready',
     revisionId,
@@ -225,10 +225,10 @@ function readyNext(
   preview: PreviewReport | null,
   again: string,
   threw: boolean,
-  misfits: boolean,
+  layout: LayoutReport | undefined,
 ): string {
   if (threw) return `It rendered, then threw. Fix the error and ${again}.`;
-  if (misfits && preview?.outcome === 'rendered')
+  if (layout?.notes)
     return `Built and rendered, but its layout may not fit the frame: fix each layout note that is not intended and ${again}.`;
   if (preview?.outcome === 'rendered') return `Built and rendered. To change it, ${again}.`;
   if (preview?.outcome === 'loading')
