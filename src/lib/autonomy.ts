@@ -41,7 +41,7 @@ export function autonomyConsequence(
     if (level === 'off') return 'This harness asks before file edits and commands.';
     if (level === 'low' || level === 'medium')
       return 'This harness auto-approves file edits; commands and other actions still ask.';
-    return 'This harness auto-approves file edits and commands; mode switches still ask.';
+    return 'This harness auto-approves file edits and commands; other actions still ask.';
   }
   if (provider === 'droid' && level === 'high') return "Droid's safety checks can still ask.";
   return undefined;

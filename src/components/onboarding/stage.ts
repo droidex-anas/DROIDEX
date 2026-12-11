@@ -70,7 +70,8 @@ function hero(shape: Figure['shape'], { fill, shimmer }: AgentProgress = FULL): 
 }
 
 function row(agents: readonly ProviderKind[], look: (agent: ProviderKind) => Partial<Figure>) {
-  const compact = agents.length > 6;
+  const fullWidth = agents.length * ROW_SIZE + (agents.length - 1) * ROW_GAP;
+  const compact = fullWidth > 2 * (BOARD_WIDTH - BOARD_CENTER_X);
   const size = compact ? 72 : ROW_SIZE;
   const gap = compact ? 16 : ROW_GAP;
   const columns = Math.min(6, agents.length);

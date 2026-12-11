@@ -1,10 +1,11 @@
+import type { InstallChannel } from '@droidex/protocol';
 import { isDesktop } from './desktop';
 
 export interface OnboardingState {
   completed: boolean;
   version: number;
   defaultEditor?: string;
-  installChannel?: 'script' | 'brew' | 'npm' | 'powershell';
+  installChannel?: InstallChannel;
   cliAutoUpdate?: boolean;
   harnessCliAutoUpdate?: boolean;
   appAutoUpdate?: boolean;

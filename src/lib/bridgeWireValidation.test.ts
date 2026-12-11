@@ -126,6 +126,27 @@ test('accepts provider statuses and rejects unknown providers or readiness', () 
 
 test('Harness CLI reports and install and update outcomes pass the bridge boundary', () => {
   assertAccepted({ type: 'harness.cli.report', clis: [{ provider: 'devin', installed: false }] });
+  const installed = {
+    provider: 'devin',
+    installed: true,
+    path: '/usr/local/bin/devin',
+    source: 'native',
+    updating: false,
+    updatable: true,
+  };
+  assertAccepted({ type: 'harness.cli.report', clis: [installed] });
+  assertRejected({
+    type: 'harness.cli.report',
+    clis: [
+      {
+        provider: 'devin',
+        installed: true,
+        path: '/usr/local/bin/devin',
+        source: 'native',
+        updating: false,
+      },
+    ],
+  });
   assertAccepted({
     type: 'harness.cli.report',
     clis: [{ provider: 'opencode', installed: false }],

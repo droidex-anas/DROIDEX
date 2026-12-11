@@ -196,7 +196,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'grok',
     'gemini',
     'cursor',
-    'pi',
+    'pi agent',
     'amp',
     'antigravity',
     'copilot',
