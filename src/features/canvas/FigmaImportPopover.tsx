@@ -78,21 +78,25 @@ export function FigmaImportPopover({
   const anchorRef = useRef(request.anchor);
   const shown = useRef(true);
   const running = useRef(false);
+  // Only a pasted link imports on its own, and only until the user takes over.
+  const autoImport = useRef(request.link !== '');
   const linkRef = useRef<HTMLInputElement>(null);
   const tokenRef = useRef<HTMLInputElement>(null);
 
-  useEffect(
-    () => () => {
+  // Set again on mount, as StrictMode replays this effect on a card that stays.
+  useEffect(() => {
+    shown.current = true;
+    return () => {
       shown.current = false;
       if (running.current) sendToBackground();
-    },
-    [],
-  );
+    };
+  }, []);
 
   const runImport = async (target: string) => {
     const problem = figmaLinkProblem(target);
     setFailure('');
     setLinkError(problem ?? undefined);
+    autoImport.current = false;
     if (problem) {
       linkRef.current?.focus();
       return;
@@ -115,6 +119,8 @@ export function FigmaImportPopover({
       setPhase('idle');
       const code = errorCode(error);
       if (code === 'missing_token' || code === 'unauthorized') {
+        // The link the user asked for imports once they connect again.
+        autoImport.current = true;
         setTokenError(
           code === 'unauthorized'
             ? 'Figma didn’t accept the saved token. Paste a new one with read access to file content.'
@@ -155,7 +161,7 @@ export function FigmaImportPopover({
     setTokenError(undefined);
     setStep('link');
     // A pasted link that brought the user here imports once Figma is connected.
-    if (figmaLinkProblem(link) === null) void runImport(link);
+    if (autoImport.current) void runImport(link);
   };
 
   const importing = phase === 'importing';
@@ -273,7 +279,7 @@ export function FigmaImportPopover({
                 ref={linkRef}
                 variant="compact"
                 leading={<Link className="mr-1.5 size-icon-sm" />}
-                type="url"
+                type="text"
                 inputMode="url"
                 autoComplete="off"
                 spellCheck={false}

@@ -42,7 +42,13 @@ export function FigmaTokenSetting() {
       {saved ? (
         <div className="flex shrink-0 items-center gap-2">
           <Badge tone="success">Connected</Badge>
-          <Button size="sm" variant="danger" disabled={busy} onClick={() => void submit('')}>
+          <Button
+            size="sm"
+            variant="danger"
+            loading={busy}
+            disabled={busy}
+            onClick={() => void submit('')}
+          >
             Disconnect
           </Button>
         </div>

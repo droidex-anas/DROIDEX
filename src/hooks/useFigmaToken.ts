@@ -36,7 +36,7 @@ export function useFigmaToken() {
       return true;
     } catch (error) {
       // Main's reason, such as a system with no keychain, says what to do.
-      toast.error(`Couldn’t save the Figma token. ${saveFailure(error)}`);
+      toast.error(`Couldn’t update the Figma token. ${saveFailure(error)}`);
       return false;
     }
   }, []);
