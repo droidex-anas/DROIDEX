@@ -41,6 +41,8 @@ import {
 const request = { requestId: canvasIdentifierSchema };
 const session = { appSessionId: z.string().min(1).max(200) };
 const target = { ...session, canvasId: canvasIdentifierSchema };
+/** A measured length in CSS pixels, or a count of elements, from a design's preview. */
+const layoutCount = z.number().int().nonnegative().max(1_000_000);
 const base64Schema = (maxLength: number) =>
   z
     .string()
@@ -127,6 +129,19 @@ export const canvasCommandSchema = z.discriminatedUnion('type', [
           outcome: z.enum(['loading', 'rendered', 'failed']),
           // The preview's own caps: eight diagnostics of at most 512 bytes each.
           errors: z.array(z.string().max(512)).max(8),
+          layout: z
+            .object({
+              viewportWidth: layoutCount,
+              viewportHeight: layoutCount,
+              contentLeft: layoutCount,
+              contentWidth: layoutCount,
+              contentHeight: layoutCount,
+              overflowX: layoutCount,
+              overflowY: layoutCount,
+              clippedText: layoutCount,
+            })
+            .strict()
+            .optional(),
         })
         .strict(),
     })

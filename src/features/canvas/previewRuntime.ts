@@ -40,7 +40,7 @@ import {
 } from './previewDocument';
 import { previewShapeScript, readPreviewShape, type PreviewShape } from './previewDocumentShape';
 import { previewTreeScript, readPreviewTree, type PreviewTree } from './previewDocumentTree';
-import type { CanvasDiagnostic, FrameRect } from '@droidex/protocol';
+import type { CanvasDiagnostic, FrameRect, PreviewLayout } from '@droidex/protocol';
 
 /** How long the board waits between two polls of one guest. */
 export const PREVIEW_POLL_INTERVAL_MS = 100;
@@ -96,6 +96,8 @@ export type PreviewLostReason = 'poll_timeout' | 'not_ready' | 'guest_gone';
 export interface PreviewObserver {
   onReady(): void;
   onResize(size: { width: number; height: number }): void;
+  /** The rendered design measured against its frame, each time that changes. */
+  onLayout?(layout: PreviewLayout): void;
   onDiagnostics(diagnostics: CanvasDiagnostic[]): void;
   /**
    * The guest's answer to this run's latest pick or select, under the sequence
@@ -391,6 +393,18 @@ class GuestRun implements PreviewRun {
         return;
       case 'resize':
         this.options.observer.onResize({ width: event.width, height: event.height });
+        return;
+      case 'layout':
+        this.options.observer.onLayout?.({
+          viewportWidth: event.viewportWidth,
+          viewportHeight: event.viewportHeight,
+          contentLeft: event.contentLeft,
+          contentWidth: event.contentWidth,
+          contentHeight: event.contentHeight,
+          overflowX: event.overflowX,
+          overflowY: event.overflowY,
+          clippedText: event.clippedText,
+        });
         return;
       case 'diagnostics':
         this.options.observer.onDiagnostics(event.diagnostics);

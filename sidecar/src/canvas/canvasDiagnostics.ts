@@ -61,6 +61,7 @@ export const CODE_QUALITY_CODES = {
   rawValue: 'code_quality_raw_value',
   repeatedMarkup: 'code_quality_repeated_markup',
   size: 'code_quality_size',
+  fixedSize: 'code_quality_fixed_size',
 } as const;
 
 const CODE_QUALITY_CODE_SET: ReadonlySet<string> = new Set(Object.values(CODE_QUALITY_CODES));

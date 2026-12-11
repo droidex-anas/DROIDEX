@@ -61,8 +61,22 @@ export const inspectSchema = z
     revisionId: canvasIdentifierSchema.optional(),
     kind: z.enum(['diagnostics', 'element', 'screenshot']).default('diagnostics'),
     elementId: canvasIdentifierSchema.optional(),
+    compareWith: z
+      .array(canvasIdentifierSchema)
+      .max(3)
+      .default([])
+      .describe(
+        'For screenshot: up to three more frames of this canvas to see beside it, one image each, in order after the first.',
+      ),
   })
-  .strict();
+  .strict()
+  .refine(
+    (input) =>
+      input.compareWith.length === 0 ||
+      (input.kind === 'screenshot' &&
+        new Set([input.designId, ...input.compareWith]).size === input.compareWith.length + 1),
+    'compareWith needs kind screenshot, and names other frames, each once.',
+  );
 export const themeSchema = z.discriminatedUnion('operation', [
   z
     .object({

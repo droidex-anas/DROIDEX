@@ -18,6 +18,17 @@ const {
 const MAX_PREVIEW_EVENT_BYTES = 4096;
 /** Events held between two polls. Over this, a message is dropped and counted. */
 const MAX_PREVIEW_QUEUED_EVENTS = 64;
+/** The counts one `layout` event carries, each a whole number of CSS pixels or elements. */
+const PREVIEW_LAYOUT_KEYS = [
+  'viewportWidth',
+  'viewportHeight',
+  'contentLeft',
+  'contentWidth',
+  'contentHeight',
+  'overflowX',
+  'overflowY',
+  'clippedText',
+];
 /** Diagnostics one message may carry, and how much text each may carry. */
 const MAX_PREVIEW_DIAGNOSTICS = 8;
 /**
@@ -225,6 +236,15 @@ ${SVG_INTERMEDIATE}
       const width = size(data.width);
       const height = size(data.height);
       return width === null || height === null ? null : { event: 'resize', width, height };
+    }
+    if (data.event === 'layout') {
+      const layout = { event: 'layout' };
+      for (const key of ${JSON.stringify(PREVIEW_LAYOUT_KEYS)}) {
+        const value = size(data[key]);
+        if (value === null || value > 1000000) return null;
+        layout[key] = value;
+      }
+      return layout;
     }
     if (data.event === 'diagnostics') {
       if (!Array.isArray(data.diagnostics)) return null;

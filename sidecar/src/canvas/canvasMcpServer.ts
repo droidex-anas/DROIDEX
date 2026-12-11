@@ -54,8 +54,11 @@ import type { CanvasScope } from './canvasScopes.js';
 import { canvasIdentifierSchema, designSystemRefSchema, writeFilesInputSchema } from './schema.js';
 import { listDesignSystems, readDesignSystem } from './designSystems.js';
 
-/** The facts a tool answers with, and a base64 PNG the model sees beside them. */
-type ToolValue = Record<string, unknown> & { png?: string };
+/** Why a frame to compare can be missing from a screenshot without failing the rest. */
+const UNSEEN: ReadonlySet<string> = new Set(['capture_unavailable', 'invalid_input']);
+
+/** The facts a tool answers with, and the base64 PNGs the model sees beside them, in order. */
+type ToolValue = Record<string, unknown> & { pngs?: string[] };
 
 export function canvasMcpInstructions(
   kind: ProviderKind,
@@ -88,15 +91,15 @@ export function createCanvasMcpServer(
         ? turns.requireScope(scopeId, appSessionId)
         : turns.activeScope(appSessionId);
       if (scope?.origin !== 'turn') throw canvasError('scope_expired', EXPIRED_TURN);
-      const { png, ...facts } = await handler(scope);
+      const { pngs = [], ...facts } = await handler(scope);
       // Successful mutations have already crossed their owner's publication gate.
       if (completion === 'read') turns.requireScope(scope.scopeId);
       const text = JSON.stringify({ ok: true, ...facts });
-      if (!png) return text;
+      if (pngs.length === 0) return text;
       return {
         content: [
           { type: 'text', text },
-          { type: 'image', data: png, mimeType: 'image/png' },
+          ...pngs.map((data) => ({ type: 'image' as const, data, mimeType: 'image/png' })),
         ],
       };
     } catch (error) {
@@ -250,7 +253,7 @@ export function createCanvasMcpServer(
     ),
     tool(
       'canvas_create',
-      'Reserve one to four named frames on the attached canvas using the scopeId from this turn’s canvas_read, then write each one with canvas_write: its entry is main.tsx, which default-exports a React component. Use placeBeside to place variants in one row below an existing frame, with variantOf naming that frame on each so the user can pick one, and seed to copy a revision from this canvas or a library item the user named by its itemId. A seed of kind svg with the assetId of an SVG imported by canvas_image makes a vector frame whose main.tsx is that SVG as JSX, or an <img> of it when it is too large or its <style> rules cannot be written onto its elements. Size each frame for its deliverable from the board’s size groups, in CSS pixels: Screens (Phone 393×852, Tablet 768×1024, Desktop 1440×900), Print at 96 dpi (A4 794×1123, A3 1123×1587, Letter 816×1056, Poster 18×24 in 1728×2304), Social (Square 1080×1080, Portrait 1080×1350, Story 1080×1920, Landscape 1200×630) and Logo (Logo 512×512, Wide logo 1024×320, Icon 256×256). Create a small working composition first; retry with the same mutationId and scopeId after a lost response. A design system is a kit saved with canvas_theme, not frames.',
+      'Reserve one to four named frames on the attached canvas using the scopeId from this turn’s canvas_read, then write each one with canvas_write: its entry is main.tsx, which default-exports a React component. Use placeBeside to place variants in one row below an existing frame, with variantOf naming that frame on each so the user can pick one, and seed to copy a revision from this canvas or a library item the user named by its itemId. A seed of kind svg with the assetId of an SVG imported by canvas_image makes a vector frame whose main.tsx is that SVG as JSX, or an <img> of it when it is too large or its <style> rules cannot be written onto its elements. Size each frame for its deliverable from the board’s size groups, in CSS pixels: Screens (Phone 393×852, Tablet 768×1024, Desktop 1440×900), Print at 96 dpi (A4 794×1123, A3 1123×1587, Letter 816×1056, Poster 18×24 in 1728×2304), Social (Square 1080×1080, Portrait 1080×1350, Story 1080×1920, Landscape 1200×630) and Logo (Logo 512×512, Wide logo 1024×320, Icon 256×256). That size is only the starting viewport: the user resizes frames, so the root fills the frame (w-full min-h-screen) with no fixed pixel width or height. Create a small working composition first; retry with the same mutationId and scopeId after a lost response. A design system is a kit saved with canvas_theme, not frames.',
       createSchema.shape,
       (raw) =>
         dispatch(raw, 'mutation', async (scope) => {
@@ -271,7 +274,7 @@ export function createCanvasMcpServer(
     ),
     tool(
       'canvas_write',
-      'Submit complete changed React/TSX files for a named frame using the scopeId from this turn’s canvas_read and the frame’s current revisionId (null for a new frame). The entry is main.tsx, which must default-export a React component; other relative .tsx, .ts and .css files are optional modules it imports. Imports may name react, lucide-react (UI icons), simple-icons (brand marks), recharts and @droidex/design-system (Tailwind available; a plain HTML document is not a frame); copy a project component in as a relative module, since project files cannot be imported. A tree without main.tsx is refused. The reply waits for the build: when it failed, fix the named file and line and write again in this turn. Use a new mutationId for each change and reuse it, with its scopeId, only to retry a lost response.',
+      'Submit complete changed React/TSX files for a named frame using the scopeId from this turn’s canvas_read and the frame’s current revisionId (null for a new frame). The entry is main.tsx, which must default-export a React component; other relative .tsx, .ts and .css files are optional modules it imports. Imports may name react, lucide-react (UI icons), simple-icons (brand marks), recharts and @droidex/design-system (Tailwind available; a plain HTML document is not a frame); copy a project component in as a relative module, since project files cannot be imported. A tree without main.tsx is refused. The reply waits for the build: when it failed, fix the named file and line and write again in this turn. Once it renders, build.layout measures the design against its frame, with notes on empty space, content wider than the frame and clipped text; fix those too. Use a new mutationId for each change and reuse it, with its scopeId, only to retry a lost response.',
       writeSchema.shape,
       (raw) =>
         dispatch(raw, 'mutation', async (scope) => {
@@ -307,8 +310,8 @@ export function createCanvasMcpServer(
     ),
     tool(
       'canvas_inspect',
-      'Read a frame’s build: its status, diagnostics with file and line, and the next step. canvas_write already reports the build it started, so inspect a build that was still running or a frame from an earlier turn. Set kind to screenshot to also see a PNG of its current revision as DROIDEX renders it; that needs a ready build and the design’s canvas open in a DROIDEX window, and otherwise reports capture_unavailable with the reason. Element capture is not available. Omit scopeId to read the active turn, or use only a scopeId this turn’s canvas_read returned.',
-      inspectSchema.shape,
+      'Read a frame’s build: its status, diagnostics with file and line, and the next step. canvas_write already reports the build it started, so inspect a build that was still running or a frame from an earlier turn. Set kind to screenshot to also see a PNG of its current revision as DROIDEX renders it, and name up to three more frames in compareWith to see them beside it, for example to check a set of screens or a variant against its original. A screenshot needs a ready build and the canvas open in a DROIDEX window, though not the frame itself on screen; otherwise it reports capture_unavailable with the reason. Check your own frames this way before you reply. Element capture is not available. Omit scopeId to read the active turn, or use only a scopeId this turn’s canvas_read returned.',
+      inspectSchema.innerType().shape,
       (raw) =>
         dispatch(raw, 'read', async (scope) => {
           const input = inspectSchema.parse(raw);
@@ -331,7 +334,25 @@ export function createCanvasMcpServer(
           };
           if (input.kind === 'diagnostics') return facts;
           const png = await captureFrame(canvasId, frame, scope, { format: 'png', scale: null });
-          return { ...facts, png };
+          if (input.compareWith.length === 0) return { ...facts, pngs: [png] };
+          // Each frame to compare is captured on its own, so one that cannot be seen
+          // is reported beside the rest rather than failing the screenshot.
+          const pngs = [png];
+          const compared = [];
+          for (const designId of input.compareWith) {
+            try {
+              const other = await scopedFrame(scope, designId);
+              pngs.push(
+                await captureFrame(canvasId, other.frame, scope, { format: 'png', scale: null }),
+              );
+              const { name, rect } = other.frame;
+              compared.push({ designId, name, rect, image: pngs.length });
+            } catch (error) {
+              if (!(error instanceof CanvasCommandError) || !UNSEEN.has(error.code)) throw error;
+              compared.push({ designId, unavailable: error.message });
+            }
+          }
+          return { ...facts, name: frame.name, rect: frame.rect, image: 1, compared, pngs };
         }),
     ),
     tool(

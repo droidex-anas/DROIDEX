@@ -224,7 +224,11 @@ test('a pasted DESIGN.md becomes a kit whose starter compiles on the shared prim
       },
       new AbortController().signal,
     );
-    assert.deepEqual(design.diagnostics, []);
+    // The fixture is a fixed-size sample screen; only its kit adherence is under test here.
+    const findings = design.diagnostics.filter(
+      (diagnostic) => diagnostic.code !== 'code_quality_fixed_size',
+    );
+    assert.deepEqual(findings, []);
     assert.ok(design.html.includes(mode === 'light' ? '#8a5a1f' : '#e3a857'));
   }
 });

@@ -71,7 +71,7 @@ export async function saveRender(
     width,
     height,
     bytes: bytes.length,
-    png: image.base64,
+    pngs: [image.base64],
   };
 }
 
