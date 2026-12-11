@@ -24,11 +24,13 @@ interface ReasoningChipProps {
 
 /**
  * The composer's reasoning control beside the model chip: it names the level the
- * chat runs at and opens the effort slider for its model. Models with no effort
- * choice omit the control rather than presenting a dead button.
+ * chat runs at and opens the effort slider for its model. A catalog that proves
+ * there is no effort choice omits the dead control; an unanswered catalog keeps
+ * the dimmed placeholder so it does not flicker in and out while loading.
  */
 export function ReasoningChip(props: ReasoningChipProps) {
-  if (!offersEffortChoice(props.model)) return null;
+  if (props.model?.supportedReasoningEfforts !== undefined && !offersEffortChoice(props.model))
+    return null;
   return <ReasoningChipControl {...props} />;
 }
 
@@ -41,8 +43,9 @@ function ReasoningChipControl({
 }: ReasoningChipProps) {
   const [open, setOpen] = useState(false);
   const chipRef = useRef<HTMLButtonElement>(null);
+  const canPick = offersEffortChoice(model);
   // A chat with no effort of its own runs at its model's default.
-  const level = effort ?? model?.defaultReasoningEffort;
+  const level = canPick ? (effort ?? model?.defaultReasoningEffort) : undefined;
   const levelLabel = level ? reasoningEffortLabel(level, provider) : undefined;
   const label = levelLabel ? `Reasoning: ${levelLabel}` : 'Reasoning';
 
@@ -51,14 +54,16 @@ function ReasoningChipControl({
       <Chip
         ref={chipRef}
         icon={Brain}
+        aria-disabled={!canPick || undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={label}
-        title={label}
+        title={canPick ? label : 'Reasoning levels are still loading'}
         onPointerEnter={() => {
-          void loadReasoningPanel();
+          if (canPick) void loadReasoningPanel();
         }}
         onClick={() => {
+          if (!canPick) return;
           // A transition lets the code-split panel render before the layer
           // shows, instead of Suspense holding its content back for 300ms.
           startTransition(() => {
@@ -74,7 +79,7 @@ function ReasoningChipControl({
       </Chip>
       <Suspense fallback={null}>
         <Popover
-          open={open}
+          open={open && canPick}
           onClose={() => {
             setOpen(false);
           }}

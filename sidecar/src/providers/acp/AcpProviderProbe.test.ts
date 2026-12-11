@@ -147,7 +147,7 @@ test('copilot probe scans per-model reasoning efforts', async (t) => {
   assert.equal(status.readiness, 'ready', status.message);
   assert.deepEqual(
     status.models.map((model) => model.supportedReasoningEfforts),
-    [undefined, ['low', 'medium', 'high', 'xhigh', 'max']],
+    [[], ['low', 'medium', 'high', 'xhigh', 'max']],
   );
   const entries = await acpRequests(cwd);
   assert.deepEqual(
@@ -353,7 +353,7 @@ test('reads per-model efforts from a catalog extension response', () => {
   assert.deepEqual(
     catalog.models.map((model) => [model.id, model.supportedReasoningEfforts]),
     [
-      ['composer-2.5', undefined],
+      ['composer-2.5', []],
       ['grok-4.6', ['low', 'high']],
     ],
   );
