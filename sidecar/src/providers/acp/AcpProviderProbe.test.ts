@@ -364,6 +364,7 @@ test('wrapper target checks only static exec targets', async (t) => {
   const spacedTarget = join(spacedDirectory, 'target');
   const wrapper = join(dir, 'opencode');
   const partialWrapper = join(dir, 'opencode-partial');
+  const redirectWrapper = join(dir, 'opencode-redirect');
   const variableWrapper = join(dir, 'opencode-variable');
   await mkdir(spacedDirectory);
   await writeFile(target, '', { mode: 0o755 });
@@ -376,6 +377,11 @@ test('wrapper target checks only static exec targets', async (t) => {
   await writeFile(partialWrapper, `#!/bin/sh\nexec ${dir}/"spaced directory/target" "$@"\n`, {
     mode: 0o755,
   });
+  await writeFile(
+    redirectWrapper,
+    `#!/bin/sh\nexec ${dir}/"spaced directory/target">/dev/null 2>&1\n`,
+    { mode: 0o755 },
+  );
   await writeFile(
     variableWrapper,
     `#!/bin/sh\nVERSION=v1\nexec "${dir}/$VERSION/opencode" "$@"\n`,
@@ -391,6 +397,8 @@ test('wrapper target checks only static exec targets', async (t) => {
   assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), wrapper);
   process.env.OPENCODE_PATH = partialWrapper;
   assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), partialWrapper);
+  process.env.OPENCODE_PATH = redirectWrapper;
+  assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), redirectWrapper);
   process.env.OPENCODE_PATH = variableWrapper;
   assert.equal(resolveAcpPath(ACP_HARNESSES.opencode), variableWrapper);
 });

@@ -144,7 +144,7 @@ function execTarget(line: string): string | undefined {
       else target += char;
       continue;
     }
-    if (/\s/.test(char)) break;
+    if (/\s/.test(char) || '<>|&;'.includes(char)) break;
     if (char === "'" || char === '"') {
       quote = char;
       continue;
