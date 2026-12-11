@@ -91,7 +91,9 @@ export default function useModelPicker({
 
   const selectHarness = (provider: ProviderKind) => {
     dispatch({ type: 'SET_DRAFT_PROVIDER', provider });
-    // The catalog swaps with the harness; a stale filter would hide it.
+    // The catalog swaps only with the visible harness; reselecting it may
+    // still commit a fallback pick, but it must not clear the user's filter.
+    if (provider === state.provider) return;
     setQuery('');
     setCat('all');
   };
