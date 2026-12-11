@@ -1,4 +1,4 @@
-// canvas_theme's save (design system documents spec §11). The agent sends
+// design_system_save (design system documents spec §11). The agent sends
 // changes, not a whole document: the kit is built from its base, the changes
 // applied, validated and compiled. A new kit then saves as version 1; a change
 // to an existing user kit becomes its pending proposal, which the user accepts
@@ -59,15 +59,21 @@ const kitSchema = z
     "An existing kit's id and the version you read, or a new id and what it starts from: 'blank' (the shared primitives with default token values), { copy: { id, version } }, or { project: [{ path, kind }] }: theme files of this chat's project folder, named relative to it, with kind tailwind (a Tailwind config), css (a stylesheet of custom properties), tokens (a JS, TS or JSON module of token objects, read for its literals) or designMd (one markdown design doc at most); or, alone, a shadcn/ui library's components.json with kind shadcn, which copies its components into the kit with its stylesheet's tokens and its Tailwind config's theme. DROIDEX imports them under their own token names; follow with changes for what the import missed.",
   );
 
-/** What a save adds to canvas_theme's input; a save needs `kit`. */
+/** What design_system_save takes besides its mutationId; a save needs `kit`. */
 export const kitSaveShape = {
   kit: kitSchema,
   name: z.string().trim().min(1).max(DESIGN_SYSTEM_LIMITS.maxNameLength).optional(),
   changes: documentChangesSchema.optional(),
-  files: sourceFilesSchema.optional().describe('Changed kit files, each with its whole contents.'),
+  files: sourceFilesSchema
+    .optional()
+    .describe(
+      'Changed kit files, each with its whole contents. catalog.json lists each primitive’s insertable JSX as [{ name, module, uses, icons, jsx, note }]: jsx is one standalone element or fragment naming only its uses (index.tsx exports), its icons (lucide-react) and what it binds itself; give a primitive you add its entry.',
+    ),
   examples: sourceFilesSchema
     .optional()
-    .describe('Changed example files for the cover and previews, each with its whole contents.'),
+    .describe(
+      `Changed example files, each with its whole contents: ${COVER_EXAMPLE} (1200 × 480) for the cover and one per preview, each root fixed at its preview’s size with overflow hidden.`,
+    ),
   cover: z
     .literal('preview')
     .nullable()
@@ -83,6 +89,7 @@ export class KitBuildError extends CanvasCommandError {
     super(
       'invalid_source',
       'The design system does not build. Fix the files the diagnostics name and save again.',
+      { diagnostics },
     );
   }
 }

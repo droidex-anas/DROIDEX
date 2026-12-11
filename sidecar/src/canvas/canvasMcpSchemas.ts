@@ -1,147 +1,261 @@
-// The argument schemas of the canvas MCP tools. A mutation needs the scopeId
-// its turn's canvas_read returned; a read may omit it to use the active turn.
+// The argument schemas of the canvas MCP tools. Every tool runs under the
+// current turn's lease; scopeId is optional and only names one of its leases.
 
 import { z } from 'zod';
 import { kitSaveShape } from './canvasMcpDesignSystemSave.js';
 import { annotateCanvasInputSchema } from './canvasAnnotationSchema.js';
-import { arrangeFramesInputSchema } from './frameEditSchema.js';
+import { elementStylesSchema } from './elementEditSchema.js';
+import { removeFramesInputSchema } from './frameEditSchema.js';
 import { catalogNameSchema } from './kitCatalog.js';
 import { MAX_PROJECT_PATH_LENGTH } from './projectPaths.js';
 import {
+  CANVAS_LIMITS,
   canvasIdentifierSchema,
   createFramesInputSchema,
   designSystemRefSchema,
+  frameRectSchema,
+  hasDuplicate,
+  sourceFileSchema,
+  versionSchema,
   writeFilesInputSchema,
 } from './schema.js';
 
-export const scopeIdSchema = z
-  .string()
-  .min(1)
-  .max(200)
-  .describe(
-    'The exact scopeId returned by this turn’s canvas_read. Never invent an ID or reuse one from an earlier turn.',
-  );
 const scopeShape = {
-  scopeId: scopeIdSchema
+  scopeId: z
+    .string()
+    .min(1)
+    .max(200)
     .optional()
-    .describe(
-      'Omit scopeId to begin the turn. Only supply a scopeId this turn’s canvas_read returned to keep reading that lease’s pinned references.',
-    ),
+    .describe('Leave it out to act in the current turn. Never invent one.'),
 };
-const mutationScopeShape = { scopeId: scopeIdSchema };
 export const scopeArgumentSchema = z.object(scopeShape).passthrough();
-export const pageSchema = z.number().int().min(0).max(100_000);
-/** The catalog entries one canvas_theme catalog read names. */
-export const entryNamesSchema = z.array(catalogNameSchema).min(1).max(16);
+
+const mutationIdSchema = canvasIdentifierSchema.describe(
+  'A new id for each change; resend the same id only to retry a lost reply.',
+);
+
+const pageSchema = z.number().int().min(0).max(100_000);
+const projectPathSchema = z.string().min(1).max(MAX_PROJECT_PATH_LENGTH);
+const designIdsSchema = (max: number) =>
+  z
+    .array(canvasIdentifierSchema)
+    .min(1)
+    .max(max)
+    .refine((ids) => !hasDuplicate(ids), 'Name each frame once.');
+
 export const readSchema = z
   .object({
     ...scopeShape,
-    view: z.enum(['summary', 'design']).default('summary'),
-    designId: canvasIdentifierSchema.optional(),
-    revisionId: canvasIdentifierSchema.optional(),
-    elementId: canvasIdentifierSchema.optional(),
-    paths: z.array(z.string().min(1).max(256)).max(16).optional(),
-    offset: pageSchema.default(0),
+    offset: pageSchema.default(0).describe('The first frame to list, for a board of many frames.'),
     limit: z.number().int().min(1).max(32).default(32),
   })
+  .strict();
+
+export const sourceShape = {
+  ...scopeShape,
+  designId: canvasIdentifierSchema,
+  revisionId: canvasIdentifierSchema
+    .optional()
+    .describe('An earlier revision of this frame to read; the current one when left out.'),
+  elementId: canvasIdentifierSchema
+    .optional()
+    .describe('One picked element: answers only the lines that write it.'),
+  paths: z
+    .array(z.string().min(1).max(256))
+    .min(1)
+    .max(16)
+    .optional()
+    .describe('The files to read; every file when left out.'),
+};
+export const sourceSchema = z
+  .object(sourceShape)
   .strict()
-  .refine((input) => input.view === 'design' || !input.elementId, 'elementId needs view design.');
-export const createSchema = createFramesInputSchema.extend(mutationScopeShape).strict();
-export const writeSchema = z
-  .object({ ...writeFilesInputSchema.innerType().shape, ...mutationScopeShape })
+  .refine((input) => !(input.elementId && input.paths), 'Name elementId or paths, not both.');
+
+export const viewSchema = z.object({ ...scopeShape, designIds: designIdsSchema(4) }).strict();
+
+const createShape = {
+  ...createFramesInputSchema.shape,
+  ...scopeShape,
+  mutationId: mutationIdSchema,
+  frames: createFramesInputSchema.shape.frames.describe(
+    'One to four frames, each sized in CSS pixels for its deliverable: Phone 393×852, Tablet 768×1024, Desktop 1440×900; A4 794×1123, A3 1123×1587, Letter 816×1056, Poster 1728×2304; Square 1080×1080, Portrait 1080×1350, Story 1080×1920, Landscape 1200×630; Logo 512×512, Wide logo 1024×320, Icon 256×256.',
+  ),
+};
+export const createSchema = z.object(createShape).strict();
+
+const writeFields = writeFilesInputSchema.innerType().shape;
+export const writeShape = {
+  ...writeFields,
+  ...scopeShape,
+  mutationId: mutationIdSchema,
+  expectedRevisionId: writeFields.expectedRevisionId.describe(
+    'The frame’s current revisionId, or null for a frame with no source yet.',
+  ),
+  deletedPaths: writeFields.deletedPaths
+    .default([])
+    .describe('Files of the current revision to delete.'),
+};
+export const writeSchema = z.object(writeShape).strict();
+
+export const editShape = {
+  ...scopeShape,
+  mutationId: mutationIdSchema,
+  designId: canvasIdentifierSchema,
+  elementId: canvasIdentifierSchema.describe('A picked element’s id, as canvas_read lists it.'),
+  text: sourceFileSchema.optional().describe('The element’s new text.'),
+  styles: elementStylesSchema
+    .optional()
+    .describe(
+      'Styles to set, as { property, value }: a camelCase CSS property (padding, color, fontWeight) and a kit token (--ds-space-4) or CSS value.',
+    ),
+};
+export const editSchema = z
+  .object(editShape)
+  .strict()
+  .refine(
+    (input) => (input.text === undefined) !== (input.styles === undefined),
+    'Set text or styles, one per edit.',
+  );
+
+const ALIGN_EDGES = ['left', 'centerX', 'right', 'top', 'centerY', 'bottom'] as const;
+export const arrangeShape = {
+  ...scopeShape,
+  mutationId: mutationIdSchema,
+  frames: z
+    .array(
+      z
+        .object({
+          designId: canvasIdentifierSchema,
+          expectedLayoutVersion: versionSchema.describe('The layoutVersion canvas_read listed.'),
+          rect: frameRectSchema
+            .optional()
+            .describe('The frame’s whole new place and size; leave it out to align or distribute.'),
+        })
+        .strict(),
+    )
+    .min(1)
+    .max(CANVAS_LIMITS.maxFramesPerArrange)
+    .refine(
+      (frames) => !hasDuplicate(frames.map((frame) => frame.designId)),
+      'Name each frame once.',
+    ),
+  align: z
+    .enum(ALIGN_EDGES)
+    .optional()
+    .describe('Line the frames up on this edge or centre of their bounds.'),
+  distribute: z
+    .enum(['horizontal', 'vertical'])
+    .optional()
+    .describe('Space the frames evenly between the outermost two.'),
+};
+export const arrangeSchema = z
+  .object(arrangeShape)
+  .strict()
+  .superRefine((input, ctx) => {
+    const issue = arrangeIssue(input);
+    if (issue) ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+  });
+
+function arrangeIssue(input: {
+  frames: { rect?: unknown }[];
+  align?: string;
+  distribute?: string;
+}): string | null {
+  const rects = input.frames.filter((frame) => frame.rect !== undefined).length;
+  if (input.align && input.distribute) return 'Align or distribute, one per arrange.';
+  if (!input.align && !input.distribute)
+    return rects === input.frames.length ? null : 'Give each frame its rect.';
+  if (rects > 0) return 'Leave rects out to align or distribute.';
+  if (input.align && input.frames.length < 2) return 'Align two or more frames.';
+  if (input.distribute && input.frames.length < 3) return 'Distribute three or more frames.';
+  return null;
+}
+
+export const removeSchema = removeFramesInputSchema
+  .extend({ ...scopeShape, mutationId: mutationIdSchema })
   .strict();
-export const arrangeSchema = arrangeFramesInputSchema.extend(mutationScopeShape).strict();
-export const annotateSchema = z
-  .object({ ...annotateCanvasInputSchema.innerType().shape, ...mutationScopeShape })
-  .strict();
-export const inspectSchema = z
+
+export const annotateShape = {
+  ...annotateCanvasInputSchema.innerType().shape,
+  ...scopeShape,
+  mutationId: mutationIdSchema,
+};
+export const annotateSchema = z.object(annotateShape).strict();
+
+export const exportSchema = z
   .object({
     ...scopeShape,
     designId: canvasIdentifierSchema,
-    revisionId: canvasIdentifierSchema.optional(),
-    kind: z.enum(['diagnostics', 'element', 'screenshot']).default('diagnostics'),
-    elementId: canvasIdentifierSchema.optional(),
-    compareWith: z
-      .array(canvasIdentifierSchema)
-      .max(3)
-      .default([])
-      .describe(
-        'For screenshot: up to three more frames of this canvas to see beside it, one image each, in order after the first.',
-      ),
+    to: projectPathSchema.describe('The file to write, relative to the project folder.'),
+    format: z
+      .enum(['png', 'svg'])
+      .default('png')
+      .describe('svg only for a frame whose root element is a single <svg>.'),
+    scale: z
+      .union([z.literal(1), z.literal(2), z.literal(3)])
+      .default(1)
+      .describe('PNG pixels per CSS pixel; 1 is the frame’s own size.'),
+    overwrite: z.boolean().default(false).describe('Replace a file already at that path.'),
   })
-  .strict()
-  .refine(
-    (input) =>
-      input.compareWith.length === 0 ||
-      (input.kind === 'screenshot' &&
-        new Set([input.designId, ...input.compareWith]).size === input.compareWith.length + 1),
-    'compareWith needs kind screenshot, and names other frames, each once.',
-  );
-export const themeSchema = z.discriminatedUnion('operation', [
+  .strict();
+
+export const importImageSchema = z
+  .object({
+    ...scopeShape,
+    from: projectPathSchema.describe('The image to import, relative to the project folder.'),
+  })
+  .strict();
+
+/** The catalog entries one design_system_read catalog read names. */
+const entryNamesSchema = z.array(catalogNameSchema).min(1).max(16);
+export const designSystemReadShape = {
+  ...scopeShape,
+  view: z
+    .enum(['list', 'kit', 'catalog'])
+    .describe('list: every design system. kit: one whole kit. catalog: its ready-made components.'),
+  ref: designSystemRefSchema
+    .optional()
+    .describe('The kit to read; required for kit, the turn’s kit for catalog when left out.'),
+  entries: entryNamesSchema
+    .optional()
+    .describe('For catalog: the components to read by name; all of them when left out.'),
+  offset: pageSchema.optional().describe('For list: the first design system to list.'),
+  limit: z.number().int().min(1).max(32).optional(),
+};
+export const designSystemReadSchema = z.discriminatedUnion('view', [
   z
     .object({
       ...scopeShape,
-      operation: z.literal('list'),
+      view: z.literal('list'),
       offset: pageSchema.default(0),
       limit: z.number().int().min(1).max(32).default(32),
     })
     .strict(),
-  z.object({ ...scopeShape, operation: z.literal('read'), ref: designSystemRefSchema }).strict(),
+  z.object({ ...scopeShape, view: z.literal('kit'), ref: designSystemRefSchema }).strict(),
   z
     .object({
       ...scopeShape,
-      operation: z.literal('catalog'),
+      view: z.literal('catalog'),
       ref: designSystemRefSchema.optional(),
       entries: entryNamesSchema.optional(),
     })
     .strict(),
-  z
-    .object({
-      ...mutationScopeShape,
-      operation: z.literal('save'),
-      mutationId: canvasIdentifierSchema,
-      ...kitSaveShape,
-    })
-    .strict(),
-  z
-    .object({
-      ...mutationScopeShape,
-      operation: z.literal('apply'),
-      mutationId: canvasIdentifierSchema,
-      designId: canvasIdentifierSchema,
-      expectedRevisionId: canvasIdentifierSchema,
-      ref: designSystemRefSchema,
-    })
-    .strict(),
 ]);
-const projectPathSchema = z.string().min(1).max(MAX_PROJECT_PATH_LENGTH);
-const scaleSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
-/** canvas_image's arguments as MCP lists them; `imageSchema` holds each kind to its own. */
-export const imageShape = {
-  ...mutationScopeShape,
-  kind: z.enum(['render', 'import']),
-  designId: canvasIdentifierSchema.optional(),
-  format: z.enum(['png', 'svg']).optional(),
-  scale: scaleSchema.optional().describe('PNG pixels per CSS pixel; 1 is the frame’s own size.'),
-  to: projectPathSchema
-    .optional()
-    .describe('For render: the file to write, relative to the project folder.'),
-  overwrite: z.boolean().optional(),
-  from: projectPathSchema
-    .optional()
-    .describe('For import: the image to import, relative to the project folder.'),
+
+export const designSystemSaveShape = {
+  ...scopeShape,
+  mutationId: mutationIdSchema,
+  ...kitSaveShape,
 };
-export const imageSchema = z.discriminatedUnion('kind', [
-  z
-    .object({
-      ...mutationScopeShape,
-      kind: z.literal('render'),
-      designId: canvasIdentifierSchema,
-      format: z.enum(['png', 'svg']).default('png'),
-      scale: scaleSchema.default(1),
-      to: projectPathSchema,
-      overwrite: z.boolean().default(false),
-    })
-    .strict(),
-  z.object({ ...mutationScopeShape, kind: z.literal('import'), from: projectPathSchema }).strict(),
-]);
+export const designSystemSaveSchema = z.object(designSystemSaveShape).strict();
+
+export const designSystemApplySchema = z
+  .object({
+    ...scopeShape,
+    mutationId: mutationIdSchema,
+    designId: canvasIdentifierSchema,
+    expectedRevisionId: canvasIdentifierSchema.describe('The frame’s current revisionId.'),
+    ref: designSystemRefSchema.describe('The design system version and mode to apply.'),
+  })
+  .strict();

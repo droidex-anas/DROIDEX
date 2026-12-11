@@ -22,10 +22,9 @@ function ev(overrides: Partial<TranscriptEvent> & Pick<TranscriptEvent, 'kind'>)
   };
 }
 
-/** A theme save whose note, token and example each carry `marker`. */
+/** A design system save whose note, token and example each carry `marker`. */
 function themeSave(marker: string) {
   return {
-    operation: 'save',
     kit: { id: 'acme', baseVersion: 1 },
     changes: [
       { set: 'note', label: 'voice.md', body: marker },
@@ -168,7 +167,7 @@ test('native Canvas replay exports safe activity while preserving ordinary tools
     const call = {
       type: 'tool_use',
       id,
-      name: 'droidex-canvas___canvas_theme',
+      name: 'droidex-canvas___design_system_save',
       input: themeSave(canary),
     };
     lines.push(
@@ -264,7 +263,7 @@ test('Codex Canvas completion, failure and interruption export as safe activity 
         type: 'dynamicToolCall',
         id: `theme-${status}`,
         namespace: 'droidex_canvas',
-        tool: 'canvas_theme',
+        tool: 'design_system_save',
         arguments: themeSave(canary),
         contentItems: [{ type: 'inputText', text }],
         success: status === 'completed',

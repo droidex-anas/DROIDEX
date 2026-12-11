@@ -62,9 +62,12 @@ async function imageTurn(t: TestContext, capture: CanvasCapture, importImage?: I
     deletedPaths: [],
   });
   assert.ok(written.receipt);
-  const image = (input: Record<string, unknown>) => h.call('canvas_image', { scopeId, ...input });
+  const exportFrame = (input: Record<string, unknown>) =>
+    h.call('canvas_export', { scopeId, ...input });
+  const importFile = (input: Record<string, unknown>) =>
+    h.call('canvas_import_image', { scopeId, ...input });
   const { revisionId } = written.receipt;
-  return { h, lease, project, scopeId, canvasId, designId, revisionId, image };
+  return { h, lease, project, scopeId, canvasId, designId, revisionId, exportFrame, importFile };
 }
 
 test('a render writes the revision’s PNG at its scale into the project, and keeps an existing file', async (t) => {
@@ -73,9 +76,9 @@ test('a render writes the revision’s PNG at its scale into the project, and ke
     asked.push(image);
     return Promise.resolve(PNG);
   });
-  const tool = turn.h.server.tools.find((entry) => entry.name === 'canvas_image');
+  const tool = turn.h.server.tools.find((entry) => entry.name === 'canvas_export');
   assert.ok(tool);
-  const render = { kind: 'render', designId: turn.designId, scale: 2, to: 'exports/poster.png' };
+  const render = { designId: turn.designId, scale: 2, to: 'exports/poster.png' };
 
   const [facts, image] = toolContent(await tool.handler({ scopeId: turn.scopeId, ...render }));
   assert.deepEqual(JSON.parse(facts.text ?? ''), {
@@ -92,10 +95,10 @@ test('a render writes the revision’s PNG at its scale into the project, and ke
   assert.deepEqual(asked, [{ format: 'png', scale: 2 }]);
   assert.deepEqual(await readFile(join(turn.project, 'exports/poster.png')), CANVAS_PNG);
 
-  const again = await turn.image(render);
+  const again = await turn.exportFrame(render);
   assert.equal(again.code, 'invalid_input');
   assert.match(again.message ?? '', /already exists/);
-  assert.equal((await turn.image({ ...render, overwrite: true })).ok, true);
+  assert.equal((await turn.exportFrame({ ...render, overwrite: true })).ok, true);
   assert.deepEqual(await readdir(join(turn.project, 'exports')), ['poster.png']);
 });
 
@@ -108,7 +111,7 @@ test('a render names a file inside the project with its format’s extension, an
   const outside = await temporaryFolder(t, 'canvas-image-outside-');
   await symlink(outside, join(turn.project, 'linked'));
   const render = (to: string, format = 'png') =>
-    turn.image({ kind: 'render', designId: turn.designId, format, to });
+    turn.exportFrame({ designId: turn.designId, format, to });
 
   for (const to of ['../poster.png', join(outside, 'poster.png'), 'a\\..\\..\\poster.png']) {
     const reply = await render(to);
@@ -138,8 +141,7 @@ test('a render whose folder is swapped for a link after it was checked writes no
   });
   syncBuiltinESMExports();
   try {
-    const reply = await turn.image({
-      kind: 'render',
+    const reply = await turn.exportFrame({
       designId: turn.designId,
       to: 'exports/poster.png',
       overwrite: true,
@@ -173,8 +175,7 @@ test('a render whose turn ends while it is writing leaves the existing file and 
   });
   syncBuiltinESMExports();
   try {
-    const reply = turn.image({
-      kind: 'render',
+    const reply = turn.exportFrame({
       designId: turn.designId,
       to: 'exports/poster.png',
       overwrite: true,
@@ -207,8 +208,7 @@ test('an SVG render is sanitised before it is written, and a refused capture wri
   answers.forEach((answer) => answer.catch(() => undefined));
   const turn = await imageTurn(t, () => answers.shift() ?? Promise.reject(new Error('unasked')));
 
-  const saved = await turn.image({
-    kind: 'render',
+  const saved = await turn.exportFrame({
     designId: turn.designId,
     format: 'svg',
     to: 'logo.svg',
@@ -218,16 +218,14 @@ test('an SVG render is sanitised before it is written, and a refused capture wri
   assert.ok(svg.startsWith(SANITISED_SVG_PREFIX));
   assert.doesNotMatch(svg, /script/);
 
-  const notVector = await turn.image({
-    kind: 'render',
+  const notVector = await turn.exportFrame({
     designId: turn.designId,
     format: 'svg',
     to: 'card.svg',
   });
   assert.equal(notVector.code, 'capture_unavailable');
   assert.match(notVector.message ?? '', /not a single root <svg>/);
-  const tooLarge = await turn.image({
-    kind: 'render',
+  const tooLarge = await turn.exportFrame({
     designId: turn.designId,
     scale: 3,
     to: 'big.png',
@@ -256,7 +254,7 @@ test('an import hands main an image inside the project and answers with its asse
   await writeFile(join(turn.project, 'notes.txt'), 'notes');
   await symlink(join(outside, 'secret.png'), join(turn.project, 'secret.png'));
 
-  const imported = await turn.image({ kind: 'import', from: 'assets/logo.png' });
+  const imported = await turn.importFile({ from: 'assets/logo.png' });
   assert.deepEqual(imported, {
     ok: true,
     assetId: ASSET.assetId,
@@ -266,7 +264,7 @@ test('an import hands main an image inside the project and answers with its asse
     reference: `canvas-asset:${ASSET.assetId}`,
   });
   for (const from of ['../secret.png', 'secret.png', 'notes.txt', 'missing.png']) {
-    assert.equal((await turn.image({ kind: 'import', from })).code, 'invalid_input', from);
+    assert.equal((await turn.importFile({ from })).code, 'invalid_input', from);
   }
   const logo = join(turn.project, 'assets/logo.png');
   const { dev, ino, size } = await lstat(logo);

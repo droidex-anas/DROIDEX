@@ -40,7 +40,7 @@ async function createFrame(call: Harness['call'], scopeId: string | undefined, m
   return { canvasId: created.created.canvasId, designId: first.designId };
 }
 
-test('eight Canvas tools are discoverable and an inactive chat cannot read', async (t) => {
+test('fourteen Canvas tools are discoverable and an inactive chat cannot read', async (t) => {
   const h = await harness(t);
   assert.equal(h.server.name, CANVAS_MCP_SERVER_NAME);
   assert.deepEqual(
@@ -106,18 +106,17 @@ test('MCP initialization carries the Design brief selected for its provider', as
     } else {
       assert.equal(result.instructions, undefined);
     }
-    const read = server.tools.find((entry) => entry.name === 'canvas_read');
-    assert.match(read?.description ?? '', /style from[^.]*request[^.]*project[^.]*frames/);
   }
 });
 
-test('a fabricated read scope tells the model to obtain the active turn lease first', async (t) => {
+test('a fabricated scope is refused with the step to leave it out', async (t) => {
   const h = await harness(t);
   h.turns.beginTurn('chat-one', undefined);
   const refused = await h.call('canvas_read', { scopeId: 'pricing-card-three-tiers' });
   assert.equal(refused.ok, false);
   assert.equal(refused.code, 'invalid_input');
-  assert.match(refused.message ?? '', /Call canvas_read with no arguments first/);
+  assert.match(refused.message ?? '', /Leave scopeId out to use the current turn/);
+  assert.equal(refused.next, 'Correct the arguments the message names and call again.');
 
   const read = await h.call('canvas_read', {});
   assert.equal(read.ok, true);
@@ -177,24 +176,23 @@ test('HTTP Canvas calls strictly validate raw arguments and return payload-free 
   assert.deepEqual(h.workspace.listCanvases(), []);
 });
 
-test('theme listing is bounded, a catalog read defaults to the turn’s kit, and saving requires a client mutation ID', async (t) => {
+test('design system listing is bounded, a catalog read defaults to the turn’s kit, and saving requires a client mutation ID', async (t) => {
   const { scopeId, ...h } = await openTurn(t);
   assert.equal((await h.call('canvas_read', { unknown: 'secret' })).code, 'invalid_input');
-  const listed = await h.call('canvas_theme', { operation: 'list', limit: 1 });
+  const listed = await h.call('design_system_read', { view: 'list', limit: 1 });
   assert.equal(listed.ok, true);
   assert.equal(listed.systems?.length, 1);
   // With no ref it reads the turn's kit, Auto, whose catalog the shared primitives fill.
-  const catalog = await h.call('canvas_theme', { operation: 'catalog', entries: ['button'] });
+  const catalog = await h.call('design_system_read', { view: 'catalog', entries: ['button'] });
   assert.equal(catalog.entries?.map(({ name }) => name).join(), 'Button');
   const save = {
     scopeId,
-    operation: 'save',
     kit: { id: 'mutation-required-kit', from: { copy: { id: 'droidex', version: 1 } } },
   };
-  assert.equal((await h.call('canvas_theme', save)).code, 'invalid_input');
+  assert.equal((await h.call('design_system_save', save)).code, 'invalid_input');
   assert.equal(
     (
-      await h.call('canvas_theme', {
+      await h.call('design_system_save', {
         ...save,
         mutationId: 'forged-provenance',
         provenance: {
@@ -205,7 +203,7 @@ test('theme listing is bounded, a catalog read defaults to the turn’s kit, and
     ).code,
     'invalid_input',
   );
-  assert.equal((await h.call('canvas_theme', { ...save, mutationId: 'save-kit' })).ok, true);
+  assert.equal((await h.call('design_system_save', { ...save, mutationId: 'save-kit' })).ok, true);
 });
 
 test('read binds the newest steer, an earlier named lease stays pinned, and another chat cannot borrow it', async (t) => {
@@ -245,28 +243,29 @@ for (const [ending, refusalCode] of [
   ['settlement', 'scope_expired'],
   ['provider replacement', 'invalid_input'],
 ] as const)
-  test(`a delayed lease-less mutation cannot borrow authority after ${ending}`, async (t) => {
+  test(`a mutation naming a lease ended by ${ending} is refused, and one naming none acts in the current turn`, async (t) => {
     const h = await harness(t);
     const first = h.turns.beginTurn('chat-one', undefined);
     const oldScopeId = h.turns.activeScope('chat-one')?.scopeId;
     assert.ok(oldScopeId);
-    const delivery = deferred();
     const input = { mutationId: 'delayed-create', frames: [frame] };
-    const pending = delivery.promise.then(() => h.call('canvas_create', input));
     if (ending === 'settlement') first.revoke();
     else h.turns.endSession('chat-one');
-    h.turns.beginTurn('chat-one', undefined);
-    delivery.resolve();
-    assert.equal((await pending).code, 'invalid_input');
     assert.equal(
       (await h.call('canvas_create', { ...input, scopeId: oldScopeId })).code,
       refusalCode,
     );
+    // Between turns no lease is live, so a call naming none has no authority either.
+    assert.equal((await h.call('canvas_create', input)).code, 'scope_expired');
     assert.deepEqual(h.workspace.listCanvases(), []);
-    assert.equal(h.workspace.attachedCanvasId('chat-one'), null);
+
+    h.turns.beginTurn('chat-one', undefined);
+    const current = await h.call('canvas_create', input);
+    assert.equal(current.ok, true);
+    assert.equal(h.workspace.attachedCanvasId('chat-one'), current.created?.canvasId);
   });
 
-test('a frame-scoped turn cannot inspect another frame on the same canvas', async (t) => {
+test('a frame-scoped turn cannot read or view another frame on the same canvas', async (t) => {
   const h = await harness(t);
   const wholeCanvas = h.turns.beginTurn('chat-one', undefined);
   const created = await h.call('canvas_create', {
@@ -288,18 +287,11 @@ test('a frame-scoped turn cannot inspect another frame on the same canvas', asyn
     summary.frames?.map((item) => item.designId),
     [allowed.designId],
   );
+  const source = await h.call('canvas_source', { designId: other.designId });
+  assert.equal(source.code, 'scope_expired');
+  assert.match(source.next ?? '', /only the frames the user pinned/);
   assert.equal(
-    (
-      await h.call('canvas_read', {
-        view: 'design',
-        designId: other.designId,
-        revisionId: 'revision',
-      })
-    ).code,
-    'scope_expired',
-  );
-  assert.equal(
-    (await h.call('canvas_inspect', { designId: other.designId })).code,
+    (await h.call('canvas_view', { designIds: [other.designId] })).code,
     'scope_expired',
   );
   scoped.revoke();
@@ -342,18 +334,25 @@ test('lost create response retries to the same canvas and invalid source paths h
   assert.ok(revisionId);
   assert.equal(written.canvasId, first.created?.canvasId);
   const [heading] = instrumentSource({ 'main.tsx': source }, revisionId).elements;
-  const read = { view: 'design', designId, revisionId, elementId: heading.elementId };
-  const picked = await h.call('canvas_read', read);
+  const read = { designId, revisionId, elementId: heading.elementId };
+  const picked = await h.call('canvas_source', read);
   assert.deepEqual(
     [picked.element?.line, picked.element?.endLine, picked.element?.source],
     [3, 5, '    <h1>\n      Hey\n    </h1>'],
   );
-  assert.equal((await h.call('canvas_read', { ...read, elementId: 'gone' })).code, 'invalid_input');
+  assert.equal(
+    (await h.call('canvas_source', { ...read, elementId: 'gone' })).code,
+    'invalid_input',
+  );
   const summary = await h.call('canvas_read', { elementId: heading.elementId });
   assert.equal(summary.code, 'invalid_input');
-  assert.equal((await h.call('canvas_inspect', { designId })).ok, true);
+  // Without a revision, the source is the frame's current one.
+  const current = await h.call('canvas_source', { designId });
+  assert.deepEqual([current.paths, current.files], [['main.tsx'], { 'main.tsx': source }]);
+  const missing = await h.call('canvas_source', { designId, paths: ['gone.tsx'] });
+  assert.equal(missing.code, 'invalid_source_path');
   assert.equal(
-    (await h.call('canvas_inspect', { designId, kind: 'screenshot' })).code,
+    (await h.call('canvas_view', { designIds: [designId] })).code,
     'capture_unavailable',
   );
   assert.equal(
@@ -415,13 +414,10 @@ test('canvas_write refuses a tree with no entry and reports its build in the sam
   const later = await h.call('canvas_read', { scopeId });
   assert.equal(later.designSystemAdherence, 'guide');
   assert.equal(later.designSystem, undefined, 'only the opening read carries the kit');
-  assert.equal(
-    (await h.call('canvas_inspect', { designId: frames[0].designId })).build?.status,
-    'ready',
-  );
+  assert.equal(later.frames?.[0]?.build?.status, 'ready');
 });
 
-test('canvas_inspect answers a screenshot with the PNG of the current revision beside its build report', async (t) => {
+test('canvas_view answers the PNG of the current revision beside its build report', async (t) => {
   const png = CANVAS_PNG.toString('base64');
   const asked: { canvasId: string; designId: string; revisionId: string; aborted: boolean }[] = [];
   const [reached, held] = [deferred(), deferred()];
@@ -449,18 +445,19 @@ test('canvas_inspect answers a screenshot with the PNG of the current revision b
   });
   assert.ok(written.receipt);
   const { revisionId } = written.receipt;
-  const inspect = h.server.tools.find((entry) => entry.name === 'canvas_inspect');
-  assert.ok(inspect);
+  const view = h.server.tools.find((entry) => entry.name === 'canvas_view');
+  assert.ok(view);
 
-  const [facts, image] = toolContent(await inspect.handler({ designId, kind: 'screenshot' }));
-  const reply = JSON.parse(facts.text ?? '') as Reply & { revisionId?: string };
-  assert.equal(reply.revisionId, revisionId);
-  assert.equal(reply.build?.status, 'ready');
+  const [facts, image] = toolContent(await view.handler({ designIds: [designId] }));
+  const [seen] = (JSON.parse(facts.text ?? '') as { frames: (Reply & { revisionId?: string })[] })
+    .frames;
+  assert.equal(seen.revisionId, revisionId);
+  assert.equal(seen.build?.status, 'ready');
   assert.deepEqual(image, { type: 'image', data: png, mimeType: 'image/png' });
   assert.deepEqual(asked, [{ canvasId, designId, revisionId, aborted: false }]);
 
   // A capture that settles after its turn ended never reaches the model.
-  const expiring = inspect.handler({ designId, kind: 'screenshot' });
+  const expiring = view.handler({ designIds: [designId] });
   await reached.promise;
   turn.revoke();
   held.resolve();
@@ -537,7 +534,7 @@ test('Canvas create inserts a library item and validates its item id', async (t)
   assert.equal(refused.code, 'invalid_input');
 });
 
-for (const name of ['canvas_write', 'canvas_theme', 'canvas_annotate'] as const) {
+for (const name of ['canvas_write', 'design_system_apply', 'canvas_annotate'] as const) {
   test(`a published ${name} keeps its MCP success after turn revocation`, async (t) => {
     const held = holdManifestWrite('published');
     const h = await harness(t, held.fs);
@@ -545,7 +542,7 @@ for (const name of ['canvas_write', 'canvas_theme', 'canvas_annotate'] as const)
     const scopeId = (await h.call('canvas_read', {})).scopeId;
     const { canvasId, designId } = await createFrame(h.call, scopeId, 'initial');
     let revisionId: string | null = null;
-    if (name === 'canvas_theme') {
+    if (name === 'design_system_apply') {
       const written = await h.call('canvas_write', {
         scopeId,
         mutationId: 'source',
@@ -567,10 +564,9 @@ for (const name of ['canvas_write', 'canvas_theme', 'canvas_annotate'] as const)
         files: { 'main.tsx': 'export default () => null' },
         deletedPaths: [],
       };
-    } else if (name === 'canvas_theme') {
+    } else if (name === 'design_system_apply') {
       input = {
         scopeId,
-        operation: 'apply',
         mutationId: 'published-theme',
         designId,
         expectedRevisionId: revisionId,
@@ -601,7 +597,8 @@ for (const name of ['canvas_write', 'canvas_theme', 'canvas_annotate'] as const)
     } else {
       assert.ok(result.receipt);
       assert.equal(snapshot.frames[0]?.revisionId, result.receipt.revisionId);
-      if (name === 'canvas_theme') assert.equal(snapshot.frames[0]?.designSystem.mode, 'dark');
+      if (name === 'design_system_apply')
+        assert.equal(snapshot.frames[0]?.designSystem.mode, 'dark');
     }
   });
 }
@@ -627,9 +624,8 @@ test('a source read loses its captured lease while waiting and cannot borrow a r
     await released.promise;
     return files;
   });
-  const reading = h.call('canvas_read', {
+  const reading = h.call('canvas_source', {
     scopeId,
-    view: 'design',
     designId,
     revisionId: written.receipt.revisionId,
   });
@@ -643,7 +639,7 @@ test('a source read loses its captured lease while waiting and cannot borrow a r
   assert.ok(!JSON.stringify(reply).includes('READ_SENTINEL'));
 });
 
-test('MCP theme apply validates token mapping before publication and preserves retry receipts', async (t) => {
+test('design_system_apply validates token mapping before publication and preserves retry receipts', async (t) => {
   const { scopeId, ...h } = await openTurn(t);
   const { canvasId, designId } = await createFrame(h.call, scopeId, 'theme-frame');
   const write = (mutationId: string, expectedRevisionId: string | null, text: string) =>
@@ -663,14 +659,13 @@ test('MCP theme apply validates token mapping before publication and preserves r
   assert.ok(source.receipt);
   const input = {
     scopeId,
-    operation: 'apply',
     mutationId: 'apply-kit',
     designId,
     expectedRevisionId: source.receipt.revisionId,
     ref: { id: 'auto', version: 1, mode: 'dark' },
   };
   const before = h.workspace.snapshot(canvasId);
-  assert.equal((await h.call('canvas_theme', input)).code, 'invalid_source');
+  assert.equal((await h.call('design_system_apply', input)).code, 'invalid_source');
   assert.deepEqual(h.workspace.snapshot(canvasId), before);
   const fixed = await write(
     'theme-fix',
@@ -679,7 +674,7 @@ test('MCP theme apply validates token mapping before publication and preserves r
   );
   assert.ok(fixed.receipt);
   input.expectedRevisionId = fixed.receipt.revisionId;
-  const applied = await h.call('canvas_theme', input);
+  const applied = await h.call('design_system_apply', input);
   assert.equal(applied.ok, true);
   assert.ok(applied.receipt);
   assert.deepEqual(h.workspace.snapshot(canvasId).frames[0].designSystem, input.ref);
@@ -694,11 +689,11 @@ test('MCP theme apply validates token mapping before publication and preserves r
     true,
   );
   const after = h.workspace.snapshot(canvasId);
-  assert.deepEqual((await h.call('canvas_theme', input)).receipt, applied.receipt);
+  assert.deepEqual((await h.call('design_system_apply', input)).receipt, applied.receipt);
   assert.deepEqual(h.workspace.snapshot(canvasId), after);
 });
 
-test('a delayed theme validation refusal cannot disclose source after its turn is replaced', async (t) => {
+test('a delayed design system refusal cannot disclose source after its turn is replaced', async (t) => {
   const { scopeId, ...h } = await openTurn(t);
   const { canvasId, designId } = await createFrame(h.call, scopeId, 'validation-frame');
   const source = await h.call('canvas_write', {
@@ -731,9 +726,8 @@ test('a delayed theme validation refusal cannot disclose source after its turn i
       },
     });
   });
-  const applying = h.call('canvas_theme', {
+  const applying = h.call('design_system_apply', {
     scopeId,
-    operation: 'apply',
     mutationId: 'validation-apply',
     designId,
     expectedRevisionId: source.receipt.revisionId,

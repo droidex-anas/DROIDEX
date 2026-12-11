@@ -47,9 +47,9 @@ function tokenValue(sections: DesignSystem['sections'], name: string) {
 }
 
 test('a new kit saves as version 1 by the agent, from blank or from a copy', async (t) => {
-  const { scopeId, call } = await openTurn(t);
+  const { call } = await openTurn(t);
   const save = (mutationId: string, input: Record<string, unknown>) =>
-    call('canvas_theme', { scopeId, operation: 'save', mutationId, ...input });
+    call('design_system_save', { mutationId, ...input });
 
   const saved = await save('new-acme', {
     kit: { id: 'acme', from: 'blank' },
@@ -93,11 +93,9 @@ test("a new kit reads the theme files of the chat's own project folder, and a ch
   await mkdir(join(folder, 'src'), { recursive: true });
   await writeFile(join(folder, 'src/index.css'), ':root { --primary: #c2410c; }');
   let projectFolder: string | null = folder;
-  const { scopeId, call } = await openTurn(t, () => projectFolder);
+  const { call } = await openTurn(t, () => projectFolder);
   const save = (mutationId: string) =>
-    call('canvas_theme', {
-      scopeId,
-      operation: 'save',
+    call('design_system_save', {
       mutationId,
       kit: { id: mutationId, from: { project: [{ path: 'src/index.css', kind: 'css' }] } },
       name: 'Acme',
@@ -115,11 +113,9 @@ test("a new kit reads the theme files of the chat's own project folder, and a ch
 });
 
 test('a change to a user kit becomes its proposal, and the kit keeps its version', async (t) => {
-  const { scopeId, call } = await openTurn(t);
+  const { call } = await openTurn(t);
   await userKit('studio');
-  const proposed = await call('canvas_theme', {
-    scopeId,
-    operation: 'save',
+  const proposed = await call('design_system_save', {
     mutationId: 'tweak',
     kit: { id: 'studio', baseVersion: 1 },
     changes: [accent],
@@ -137,14 +133,14 @@ test('a change to a user kit becomes its proposal, and the kit keeps its version
     (await listDesignSystemVersions('studio')).map((entry) => entry.version),
     [1],
   );
-  const listed = await call('canvas_theme', { operation: 'list' });
+  const listed = await call('design_system_read', { view: 'list' });
   assert.equal(listed.systems?.find((system) => system.id === 'studio')?.proposal, true);
 });
 
 test('a preset refuses and names a copy, and a deleted kit refuses', async (t) => {
-  const { scopeId, call } = await openTurn(t);
+  const { call } = await openTurn(t);
   const change = (mutationId: string, kit: Record<string, unknown>) =>
-    call('canvas_theme', { scopeId, operation: 'save', mutationId, kit, changes: [accent] });
+    call('design_system_save', { mutationId, kit, changes: [accent] });
 
   const preset = await change('preset', { id: 'droidex', baseVersion: 1 });
   assert.equal(preset.code, 'preset_read_only');
@@ -157,11 +153,9 @@ test('a preset refuses and names a copy, and a deleted kit refuses', async (t) =
 });
 
 test('a stale base refuses with the latest version, and a kit that does not build with its diagnostics', async (t) => {
-  const { scopeId, call } = await openTurn(t);
+  const { call } = await openTurn(t);
   await userKit('busy', 2);
-  const stale = await call('canvas_theme', {
-    scopeId,
-    operation: 'save',
+  const stale = await call('design_system_save', {
     mutationId: 'stale',
     kit: { id: 'busy', baseVersion: 1 },
     changes: [accent],
@@ -170,10 +164,12 @@ test('a stale base refuses with the latest version, and a kit that does not buil
     { code: stale.code, latestVersion: stale.latestVersion },
     { code: 'revision_conflict', latestVersion: 2 },
   );
+  assert.equal(
+    stale.next,
+    'Read version 2 with design_system_read, then save your changes again with that baseVersion.',
+  );
 
-  const broken = await call('canvas_theme', {
-    scopeId,
-    operation: 'save',
+  const broken = await call('design_system_save', {
     mutationId: 'broken',
     kit: { id: 'busy', baseVersion: 2 },
     changes: [
@@ -186,9 +182,7 @@ test('a stale base refuses with the latest version, and a kit that does not buil
     broken.diagnostics?.map(({ file, line }) => ({ file, line })),
     [{ file: 'examples/Pricing.tsx', line: 2 }],
   );
-  const unshown = await call('canvas_theme', {
-    scopeId,
-    operation: 'save',
+  const unshown = await call('design_system_save', {
     mutationId: 'unshown',
     kit: { id: 'busy', baseVersion: 2 },
     examples: { 'Unused.tsx': 'BROKEN' },

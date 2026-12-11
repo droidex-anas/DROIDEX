@@ -34,6 +34,7 @@ export interface Reply {
   ok: boolean;
   code?: string;
   message?: string;
+  next?: string;
   scopeId?: string;
   pinned?: { designs: { designId: string }[] };
   canvasId?: string;
@@ -41,7 +42,10 @@ export interface Reply {
   created?: { canvasId: string; frames: { designId: string; revisionId: string | null }[] };
   receipt?: { revisionId: string };
   element?: { elementId: string; line: number; endLine: number; source: string };
-  frames?: { designId: string }[];
+  frames?: { designId: string; build?: { status: string } }[];
+  files?: Record<string, string>;
+  paths?: string[];
+  removedDesignIds?: string[];
   systems?: { id: string; version: number; proposal: boolean }[];
   status?: string;
   ref?: { id: string; version: number };

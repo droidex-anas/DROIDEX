@@ -199,7 +199,7 @@ export class CanvasFrameEdits {
             throw canvasError(
               'layout_conflict',
               'Another frame now occupies that location. Move it, then try Undo again.',
-              changed.rect,
+              { currentRect: changed.rect },
             );
         }
         for (const design of pending.designs) {
