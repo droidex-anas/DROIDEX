@@ -283,10 +283,15 @@ test('a transcript DROIDEX writes for a non-Droid session is enumerated and repl
 
   // A later choice lives in the settings file beside the transcript and wins
   // over the head line the chat started from.
-  writeProviderSessionSettings(appSessionId, { fastMode: false, contextWindowTokens: 200000 });
+  writeProviderSessionSettings(appSessionId, {
+    modelId: null,
+    fastMode: false,
+    contextWindowTokens: 200000,
+  });
   const restored = reconciledHistorySessions().find(
     (row) => row.summary.appSessionId === appSessionId,
   );
+  assert.equal(restored?.summary.modelId, undefined);
   assert.equal(restored?.summary.fastMode, false);
   assert.equal(restored?.summary.contextWindowTokens, 200000);
 

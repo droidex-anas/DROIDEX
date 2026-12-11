@@ -847,6 +847,8 @@ export class SessionLifecycle {
       pendingLiveSession = liveSession;
       this.subscribeAutomaticCompaction(liveSession);
       const discarded = providerSession.discardedResumeSettings;
+      // Transcript heads are immutable; the adjacent settings file is how a
+      // reset survives later history rebuilds.
       if (discarded)
         writeProviderSessionSettings(appSessionId, {
           ...(discarded.modelId !== undefined ? { modelId: null } : {}),
