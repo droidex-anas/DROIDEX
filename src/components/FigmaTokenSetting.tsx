@@ -40,8 +40,9 @@ export function FigmaTokenSetting() {
       await setFigmaToken(token);
       setSaved(token.trim() !== '');
       setDraft('');
-    } catch {
-      toast.error('Couldn’t save the Figma token.');
+    } catch (error) {
+      // Main's reason, such as a system with no keychain, says what to do.
+      toast.error(`Couldn’t save the Figma token. ${saveFailure(error)}`);
     } finally {
       setBusy(false);
     }
@@ -84,4 +85,10 @@ export function FigmaTokenSetting() {
       )}
     </SettingRow>
   );
+}
+
+// Electron prefixes an IPC rejection with the channel it came through.
+function saveFailure(error: unknown): string {
+  if (!(error instanceof Error)) return '';
+  return error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 }

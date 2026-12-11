@@ -5,7 +5,13 @@ import type { FigmaBox, FigmaNode } from '@droidex/protocol';
 // trusted. Colours and font names are checked to the characters a Tailwind
 // arbitrary value can carry, so figmaJsx writes them into classes unescaped.
 
-const FIGMA_LIMITS = { maxNodes: 2000, maxDepth: 48, maxTextLength: 20_000 } as const;
+// maxTotalText is CANVAS_LIMITS.maxFileBytes, which schema.ts (this file's importer) owns.
+const FIGMA_LIMITS = {
+  maxNodes: 2000,
+  maxDepth: 48,
+  maxTextLength: 20_000,
+  maxTotalText: 256 * 1024,
+} as const;
 
 const colorSchema = z.string().regex(/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/);
 const assetIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
@@ -125,9 +131,11 @@ const nodeSchema: z.ZodType<FigmaNode> = z.lazy(() =>
 export const figmaRootSchema = boxSchema.superRefine((root, context) => {
   let nodes = 0;
   let deepest = 0;
+  let characters = 0;
   const walk = (node: FigmaNode, depth: number) => {
     nodes += 1;
     deepest = Math.max(deepest, depth);
+    if (node.kind === 'text') characters += node.characters.length;
     if (node.kind === 'box') for (const child of node.children) walk(child, depth + 1);
   };
   walk(root, 1);
@@ -135,6 +143,12 @@ export const figmaRootSchema = boxSchema.superRefine((root, context) => {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: `A Figma import draws at most ${String(FIGMA_LIMITS.maxNodes)} layers, ${String(FIGMA_LIMITS.maxDepth)} deep. Import a smaller frame.`,
+    });
+  // Text alone past a design file's size can never fit, so it is refused before drawing.
+  if (characters > FIGMA_LIMITS.maxTotalText)
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'This Figma frame has too much text to draw as one design. Import a smaller frame.',
     });
 });
 

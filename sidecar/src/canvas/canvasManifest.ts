@@ -36,6 +36,12 @@ const versionSchema = z.number().int().nonnegative();
 // An appSessionId never reaches a filesystem path, so it is bounded, not charset-checked.
 const appSessionIdSchema = z.string().min(1).max(200);
 
+// A figma seed keeps only its link; its layer tree was drawn into the source.
+const figmaProvenanceSchema = z
+  .object({ kind: z.literal('figma'), link: z.string().max(2048) })
+  .strict();
+const seedProvenanceSchema = z.union([canvasSeedSchema, figmaProvenanceSchema]);
+
 const persistedDesignSchema = z
   .object({
     designId: canvasIdentifierSchema,
@@ -49,7 +55,7 @@ const persistedDesignSchema = z
     lastWorkingRevisionId: canvasIdentifierSchema.nullable(),
     designSystem: designSystemRefSchema,
     // Provenance only: this design owns its source copy independently.
-    seed: canvasSeedSchema.optional(),
+    seed: seedProvenanceSchema.optional(),
     // The frame this one was made as a variant of, which may since have been removed.
     variantOf: canvasIdentifierSchema.optional(),
     // The revision the seed made, so a reader can tell that copy from later work.

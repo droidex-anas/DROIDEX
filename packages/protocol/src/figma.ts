@@ -57,7 +57,7 @@ export interface FigmaBox extends FigmaNodeBase {
   layout: FigmaAutoLayout | null;
   fills: FigmaFill[];
   stroke: FigmaStroke | null;
-  /** Top left, top right, bottom right, bottom left; null for an ellipse's full round. */
+  /** Top left, top right, bottom right, bottom left; 'full' for an ellipse. */
   radius: [number, number, number, number] | 'full';
   shadows: FigmaShadow[];
   clips: boolean;
