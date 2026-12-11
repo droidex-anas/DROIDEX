@@ -9,6 +9,7 @@ Browse the set with `npm --prefix packages/icons run dev`, or open `packages/ico
 - **Grid and line.** A 24px grid, a 1.75px line, round caps and joins, and about 3.5px of optical padding. The app shows icons at 16px (`icon-md`) and 14px (`icon-sm`), where the line lands near 1.1px and holds beside 13px text.
 - **Shape.** Soft, continuous corners and plump silhouettes: the sheet, the folder, the window, and the chat bubble all share the same corner. One idea per icon. If a detail does not survive at 14px, leave it out.
 - **Soft tone.** One 20% fill of the icon's own colour marks the body of a thing that holds other things: a folder, a project's flag, the front bubble of a side chat. It is a tone, not a colour, and it is never used to decorate.
+- **Language marks.** The one exception to the line: a language or tool's published mark is a solid shape, drawn as its owner draws it, and is used only as a file's icon.
 - **Filled twins.** An icon gets a `Filled` twin only when it has a selected state or is an identity mark. The twin has its own geometry, with details cut out as transparent holes.
 
 ## One icon, one meaning
@@ -23,14 +24,15 @@ Browse the set with `npm --prefix packages/icons run dev`, or open `packages/ico
 
 ## Colour
 
-An icon takes the colour of the text beside it: `text-secondary` at rest, `text` on hover or when selected, `text-muted` for file and folder icons. Colour appears on an icon in two cases only:
+An icon takes the colour of the text beside it: `text-secondary` at rest, `text` on hover or when selected, `text-muted` for folders and for files with no language mark. Colour appears on an icon in three cases only:
 
 | Case | Colour | Where |
 | --- | --- | --- |
 | Status | `success`, `warning`, `danger`, `accent` | A check, an alert, a session's activity glyph, a pull request's state. Always beside a word. |
 | Identity mark | `skill-mark`, `visualize-mark` | The Skill and Visualize icons keep their hue wherever they sit. Adding a mark to this list is a design decision. |
+| Language mark | `accent`, `warning`, `success`, `danger` | A file's language or kind in a file tree, a diff or a file card. One tone per kind, set in `FileTypeIcon`. |
 
-A file's language mark carries a quiet tone of its own (`accent`, `warning`, `success`, `danger`), as the file tree has always drawn it. A subagent's pixel creature is an avatar, not an icon, and keeps its own colour.
+A subagent's pixel creature is an avatar, not an icon, and keeps its own colour.
 
 ## Chats
 

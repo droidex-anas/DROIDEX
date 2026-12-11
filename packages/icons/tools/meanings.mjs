@@ -147,8 +147,8 @@ export const meanings = {
   List: 'A bulleted list',
   ListOrdered: 'A numbered list',
   Table: 'A table',
-  Code: 'Code, and a source file in any language',
-  Braces: 'Structured data: JSON and the like',
+  Code: 'Code',
+  Braces: 'Structured data',
   SquareCode: 'A code block',
   TextSelect: 'Plain text',
   Scan: 'Corner radius',
@@ -158,7 +158,7 @@ export const meanings = {
 
   // Files
   File: 'A file of an unknown kind',
-  FileText: 'A document: Markdown, text or PDF',
+  FileText: 'A document: text or PDF',
   FileDiff: 'A file with changes',
   Files: 'The Files tool',
   Folder: 'A folder',
@@ -205,7 +205,7 @@ export const meanings = {
   Minimize: 'Leave full screen',
   Monitor: 'This computer',
   Server: 'A remote machine',
-  Terminal: 'A command, or a script of them',
+  Terminal: 'A command',
   SquareTerminal: 'The Terminal tool',
   Picture: 'A picture',
   Type: 'Typography',
