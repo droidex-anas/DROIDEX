@@ -26,8 +26,14 @@ export interface FigmaStroke {
   align: 'inside' | 'center' | 'outside';
 }
 
-/** How a child of an auto layout sizes on each axis; null outside one. */
+/** Figma's layout sizing on one axis. */
 export type FigmaSizing = 'fixed' | 'hug' | 'fill';
+
+/**
+ * How a layer placed by position follows its parent's edges on one axis:
+ * pinned to the start (left, top), the end, the centre, both edges, or scaled.
+ */
+export type FigmaConstraint = 'start' | 'end' | 'center' | 'stretch' | 'scale';
 
 export interface FigmaAutoLayout {
   direction: 'row' | 'column';
@@ -48,7 +54,14 @@ interface FigmaNodeBase {
   height: number;
   /** Positioned on its own inside an auto layout parent. */
   absolute: boolean;
+  /**
+   * Figma's sizing on each axis for a layer inside an auto layout, and for
+   * text outside one (from its auto resize); null for any other layer, which
+   * keeps its size.
+   */
   sizing: { width: FigmaSizing; height: FigmaSizing } | null;
+  /** Where the layer is placed by position rather than by an auto layout; null otherwise. */
+  constraints: { horizontal: FigmaConstraint; vertical: FigmaConstraint } | null;
   opacity: number;
 }
 
@@ -88,8 +101,23 @@ export interface FigmaPicture extends FigmaNodeBase {
 
 export type FigmaNode = FigmaBox | FigmaText | FigmaPicture;
 
+/** One WOFF2 file of a font the frame's text is set in, as Google Fonts serves it. */
+export interface FigmaFont {
+  family: string;
+  italic: boolean;
+  /** The weights it draws, from and to: equal for a static face. */
+  weight: [number, number];
+  /** The CSS `unicode-range` it covers. */
+  unicodeRange: string;
+  /** Base64. */
+  woff2: string;
+}
+
 /** The frame a Figma link names, ready to seed a canvas frame. */
 export interface FigmaImport {
   link: string;
   root: FigmaBox;
+  fonts: FigmaFont[];
+  /** Families its text uses that could not be embedded. */
+  missingFonts: string[];
 }

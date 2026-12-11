@@ -195,6 +195,7 @@ test('a Figma frame records only its link, not the layer tree its source was dra
     height: 720,
     absolute: false,
     sizing: null,
+    constraints: null,
     opacity: 1,
     layout: null,
     fills: [],
@@ -208,7 +209,7 @@ test('a Figma frame records only its link, not the layer tree its source was dra
     {
       designId: 'dsg_figma',
       revisionId: 'rev_figma',
-      frame: { ...frame, seed: { kind: 'figma' as const, link, root } },
+      frame: { ...frame, seed: { kind: 'figma' as const, link, root, fonts: [] } },
     },
   ];
   const [placed] = placeFrames(

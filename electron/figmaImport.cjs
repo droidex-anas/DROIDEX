@@ -2,9 +2,11 @@
 // the `FigmaBox` a canvas frame is seeded from (packages/protocol figma.ts).
 // Vector shapes and icons are rendered by Figma as SVGs, and image fills are
 // downloaded; both become this canvas's own images through the image importer.
+// The fonts its text is set in come from Google Fonts.
 
 const { MAX_IMAGE_BYTES } = require('./canvasImageImport.cjs');
 const { imageMediaType } = require('./canvasPreviewAssets.cjs');
+const { embedGoogleFonts } = require('./googleFonts.cjs');
 
 const API = 'https://api.figma.com/v1';
 const FIGMA_HOSTS = new Set(['figma.com', 'www.figma.com']);
@@ -26,6 +28,21 @@ const FRAME_TYPES = new Set([
 ]);
 const SHAPE_TYPES = new Set(['RECTANGLE', 'ELLIPSE']);
 const VECTOR_TYPES = new Set(['VECTOR', 'BOOLEAN_OPERATION', 'STAR', 'LINE', 'REGULAR_POLYGON']);
+const FIXED = { width: 'fixed', height: 'fixed' };
+const TEXT_SIZING = {
+  WIDTH_AND_HEIGHT: { width: 'hug', height: 'hug' },
+  HEIGHT: { width: 'fixed', height: 'hug' },
+};
+const CONSTRAINTS = {
+  LEFT: 'start',
+  TOP: 'start',
+  RIGHT: 'end',
+  BOTTOM: 'end',
+  CENTER: 'center',
+  LEFT_RIGHT: 'stretch',
+  TOP_BOTTOM: 'stretch',
+  SCALE: 'scale',
+};
 
 class FigmaImportError extends Error {
   constructor(code, message) {
@@ -59,7 +76,7 @@ function parseFigmaLink(text) {
 
 /**
  * `importImage(name, bytes)` makes bytes this canvas's image and returns its
- * owned asset. Returns the protocol's `FigmaImport`.
+ * owned asset. `fetch` reads Google Fonts too. Returns the protocol's `FigmaImport`.
  */
 async function readFigmaFrame({ token, link, importImage, fetch: request, signal }) {
   const parsed = typeof link === 'string' ? parseFigmaLink(link) : null;
@@ -137,11 +154,9 @@ async function readFigmaFrame({ token, link, importImage, fetch: request, signal
     }
   }
 
-  const root = reduce(document, document.absoluteBoundingBox, null, {
-    pictureAssets,
-    imageAssets,
-  });
-  return { link: parsed.link, root };
+  const root = reduce(document, null, { pictureAssets, imageAssets });
+  const { fonts, missing } = await embedGoogleFonts(textFaces(root), request, signal);
+  return { link: parsed.link, root, fonts, missingFonts: missing };
 }
 
 // A page link (Figma's default node-id=0-1) names its one frame, when it has just one.
@@ -195,18 +210,19 @@ function collect(node, plan, depth) {
   for (const child of node.children ?? []) if (visible(child)) collect(child, plan, depth + 1);
 }
 
-function reduce(node, parentBox, parentLayout, assets) {
+/** `parent` is the box and auto layout the node sits in, or null for the frame itself. */
+function reduce(node, parent, assets) {
   const box = node.absoluteBoundingBox;
+  const absolute = node.layoutPositioning === 'ABSOLUTE';
   const base = {
     name: String(node.name ?? '').slice(0, 200),
-    x: box.x - parentBox.x,
-    y: box.y - parentBox.y,
+    x: parent ? box.x - parent.box.x : 0,
+    y: parent ? box.y - parent.box.y : 0,
     width: box.width,
     height: box.height,
-    absolute: node.layoutPositioning === 'ABSOLUTE',
-    sizing: parentLayout
-      ? { width: sizing(node.layoutSizingHorizontal), height: sizing(node.layoutSizingVertical) }
-      : null,
+    absolute,
+    sizing: sizingOf(node, parent?.layout ?? null),
+    constraints: parent && (parent.layout === null || absolute) ? constraints(node) : null,
     opacity: node.opacity ?? 1,
   };
   if (assets.pictureAssets.has(node.id))
@@ -219,7 +235,7 @@ function reduce(node, parentBox, parentLayout, assets) {
     if (!visible(child)) continue;
     // A vector Figma rendered nothing for is dropped with it.
     if (isPicture(child) && !assets.pictureAssets.has(child.id)) continue;
-    children.push(reduce(child, box, layout, assets));
+    children.push(reduce(child, { box, layout }, assets));
   }
   return {
     ...base,
@@ -234,10 +250,27 @@ function reduce(node, parentBox, parentLayout, assets) {
   };
 }
 
+// Text outside an auto layout sizes by its auto resize; Figma names the
+// sizing of auto layout children and frames itself.
+function sizingOf(node, parentLayout) {
+  if (node.type === 'TEXT' && !parentLayout)
+    return TEXT_SIZING[node.style?.textAutoResize] ?? FIXED;
+  const { layoutSizingHorizontal: width, layoutSizingVertical: height } = node;
+  if (width && height) return { width: sizing(width), height: sizing(height) };
+  return parentLayout ? FIXED : null;
+}
+
 function sizing(value) {
   if (value === 'FILL') return 'fill';
   if (value === 'HUG') return 'hug';
   return 'fixed';
+}
+
+function constraints(node) {
+  return {
+    horizontal: CONSTRAINTS[node.constraints?.horizontal] ?? 'start',
+    vertical: CONSTRAINTS[node.constraints?.vertical] ?? 'start',
+  };
 }
 
 function autoLayout(node) {
@@ -340,10 +373,8 @@ function text(node) {
     fontWeight: Math.round(style.fontWeight ?? 400),
     fontSize: style.fontSize ?? 16,
     italic: style.italic === true,
-    lineHeight:
-      style.lineHeightUnit === 'INTRINSIC_%' || !(style.lineHeightPx > 0)
-        ? null
-        : style.lineHeightPx,
+    // Figma gives the pixels for every unit, its auto line height included.
+    lineHeight: style.lineHeightPx > 0 ? style.lineHeightPx : null,
     letterSpacing: style.letterSpacing ?? 0,
     align:
       { CENTER: 'center', RIGHT: 'right', JUSTIFIED: 'justify' }[style.textAlignHorizontal] ??
@@ -352,6 +383,29 @@ function text(node) {
     decoration:
       { UNDERLINE: 'underline', STRIKETHROUGH: 'strikethrough' }[style.textDecoration] ?? 'none',
   };
+}
+
+/** Each family, weight and style the frame's text is set in, with the characters set in it. */
+function textFaces(root) {
+  const faces = new Map();
+  const walk = (node) => {
+    if (node.kind === 'box') node.children.forEach(walk);
+    // Reduce names this generic family when Figma's name had no usable character.
+    if (node.kind !== 'text' || node.characters === '' || node.fontFamily === 'sans-serif') return;
+    // The weight figmaJsx draws: the nearest hundred.
+    const weight = Math.min(900, Math.max(100, Math.round(node.fontWeight / 100) * 100));
+    const key = `${node.fontFamily} ${String(weight)} ${String(node.italic)}`;
+    const face = faces.get(key) ?? {
+      family: node.fontFamily,
+      weight,
+      italic: node.italic,
+      characters: '',
+    };
+    face.characters += node.characters;
+    faces.set(key, face);
+  };
+  walk(root);
+  return [...faces.values()];
 }
 
 /** `#rrggbb`, with an alpha byte only when the colour is not opaque. */

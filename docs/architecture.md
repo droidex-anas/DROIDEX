@@ -850,13 +850,21 @@ Figma personal access token (`figmaTokenStore.cjs`, encrypted with
 `safeStorage`). `figmaImport.cjs` reads the node through Figma's REST API, asks
 Figma to render vector layers and vector-only frames (icons) as SVGs, downloads
 image fills, imports both through the image importer above, and reduces the rest
-to the protocol's `FigmaBox`. The renderer creates the frame with a `figma` seed;
+to the protocol's `FigmaBox`. It also fetches the faces the frame's text is set
+in from Google Fonts as WOFF2 (`googleFonts.cjs`: the Latin subset and any other
+the text needs, within a budget that fits the design's source limits); a family
+it cannot embed is named back, and a toast names the ones this
+computer lacks too. The renderer creates the frame with a `figma` seed;
 the sidecar validates it (`figmaSchema.ts`, which caps layer count, depth and
-text length, and limits colours and font names to characters a Tailwind class
-can carry) and draws it as `main.tsx` with
-Tailwind classes (`figmaJsx.ts`): auto layout becomes flex, other frames place
-children absolutely, and strokes become spread shadows so they never move
-content.
+text length, and limits colours, font names and font data to characters a
+Tailwind class or stylesheet can carry) and draws it as `main.tsx` with
+Tailwind classes (`figmaJsx.ts`) beside a `fonts/<family>.css` stylesheet per
+family. The drawing is fluid, because a frame is a viewport the user resizes:
+the root fills the frame, auto layout becomes flex, a fixed width that holds
+text becomes a basis that shrinks in proportion, a fixed height that holds text
+a minimum, other frames place children by their Figma constraints, a clip stays
+only where a child paints past its box or into a rounded corner, and strokes
+become spread shadows so they never move content.
 
 ### Electron main gauges
 
