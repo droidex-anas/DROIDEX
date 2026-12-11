@@ -108,11 +108,12 @@ export function inlineSkillName(code: string): string | null {
   return /^`\/([^`\s]+)`$/.exec(code)?.[1] ?? null;
 }
 
-// Fenced code is literal text, so a name written inside it names nothing.
-const FENCED_CODE = /^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\1|(?![\s\S]))/gm;
+// Fenced code is literal text, so a name written inside it names nothing. The
+// fence may sit in a quote or a list, behind their markers.
+const FENCED_CODE = /^[ \t>]*(`{3,}|~{3,})[\s\S]*?(?:^[ \t>]*\1|(?![\s\S]))/gm;
 // One backtick each side: a name in ``double`` backticks is code, as the
-// draft's markdown reads it.
-const INLINE_SKILL = /(?<!`)`\/([^`\s]+)`(?!`)/g;
+// draft's markdown reads it, and an escaped backtick opens no code at all.
+const INLINE_SKILL = /(?<![`\\])`\/([^`\s]+)`(?!`)/g;
 
 /** The skills a text names inline, in the order it first names them. */
 export function skillsNamedInline<T extends { name: string }>(

@@ -1074,14 +1074,16 @@ export default function PromptInput({
   // turn. A skill picked after other words stays where it was written, as its
   // name in inline code that the draft draws as its chip, so the agent reads
   // which part of the prompt it is for; the text then holds it, and deleting
-  // the chip drops it. Anything else is staged as a chip at the start of the
-  // draft.
+  // the chip drops it. The text holds only the name, so a skill that shares
+  // its name with another is staged instead, which keeps the one picked.
+  // Anything else is staged as a chip at the start of the draft.
   const runCatalogRow = (row: SkillInfo, range: DraftRange) => {
     if (row.kind === 'command') {
       replaceDraft(range, `/${row.name} `);
       return;
     }
-    if (row.kind === 'skill' && input.slice(0, range.start).trim() !== '') {
+    const sameName = invocableSkills.filter((skill) => skill.name === row.name).length;
+    if (row.kind === 'skill' && sameName === 1 && input.slice(0, range.start).trim() !== '') {
       setActiveSkills((prev) => prev.filter((skill) => skill.filePath !== row.filePath));
       replaceDraft(range, `${inlineSkillToken(row.name)} `);
       return;
@@ -2292,8 +2294,10 @@ export default function PromptInput({
                 catalog={catalog}
                 // What it adds lands at the caret, as if typed there.
                 onPickRow={(row) => {
+                  // A harness reads a command only at the start of the prompt.
                   const caret = editorRef.current?.selection().end ?? input.length;
-                  runCatalogRow(row, { start: caret, end: caret });
+                  const at = row.kind === 'command' ? 0 : caret;
+                  runCatalogRow(row, { start: at, end: at });
                 }}
                 onReturnFocus={() => {
                   editorRef.current?.focus();
