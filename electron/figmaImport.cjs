@@ -370,11 +370,16 @@ async function download(request, url, signal) {
   if (!response.ok || !response.body) throw unreachable();
   const chunks = [];
   let size = 0;
-  // Read as it streams, so a huge file is dropped before it fills memory.
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > MAX_IMAGE_BYTES) return null;
-    chunks.push(chunk);
+  try {
+    // Read as it streams, so a huge file is dropped before it fills memory.
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > MAX_IMAGE_BYTES) return null;
+      chunks.push(chunk);
+    }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw unreachable();
   }
   return Buffer.concat(chunks);
 }
