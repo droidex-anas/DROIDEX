@@ -26,7 +26,7 @@ const noteSchema = z.string().optional().describe('A short usage note; an empty 
 const sectionSchema = z
   .string()
   .optional()
-  .describe('A section id from canvas_theme read, or a section kind such as components.');
+  .describe('A section id from design_system_read kit, or a section kind such as components.');
 
 const changeSchema = z.union([
   z
@@ -236,7 +236,7 @@ class DocumentEdit {
     const kind = kinds.find((candidate) => candidate === wanted);
     if (kind) return this.sectionOf(kind);
     throw refusal(
-      `There is no section ${wanted}. Name a section id from canvas_theme read, or one of ${kinds.join(', ')}.`,
+      `There is no section ${wanted}. Name a section id from design_system_read kit, or one of ${kinds.join(', ')}.`,
     );
   }
 

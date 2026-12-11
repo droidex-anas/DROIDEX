@@ -4,14 +4,15 @@
 // model thousands of tokens and answer nothing it can act on; an element the
 // user picked is told one at a time, when the agent asks for it.
 //
-// canvas_write waits a bounded time for the build it started and then for an
-// open preview to say whether it rendered, so an agent that broke its design
-// hears why inside the same call and fixes it in the same turn. The call always
-// ends: a slow build is reported as still building, an unconfirmed render as
-// built.
+// A source change (canvas_write, canvas_edit, design_system_apply) waits a
+// bounded time for the build it started and then for an open preview to say
+// whether it rendered, so an agent that broke its design hears why inside the
+// same call and fixes it in the same turn. The call always ends: a slow build
+// is reported as still building, an unconfirmed render as built.
 
 import type { CanvasChangeFeed } from './canvasChangeFeed.js';
 import type { CanvasPreviewReports } from './canvasPreviewReports.js';
+import type { CanvasWorkspace } from './CanvasWorkspace.js';
 import {
   ADHERENCE_CODES,
   isAdherenceDiagnostic,
@@ -24,6 +25,7 @@ import type {
   PreviewLayout,
   PreviewReport,
   SourceFiles,
+  WriteReceipt,
 } from '@droidex/protocol';
 import { CANVAS_LIMITS } from './schema.js';
 
@@ -179,7 +181,7 @@ export function buildReport(frame: CanvasFrame, preview: PreviewReport | null): 
   return {
     status: 'building',
     revisionId,
-    next: 'Still building. Call canvas_inspect for the outcome before revising it.',
+    next: 'Still building. Call canvas_read in a moment for the outcome before revising it.',
   };
 }
 
@@ -232,7 +234,7 @@ function readyNext(
     return `Built and rendered, but its layout may not fit the frame: fix each layout note that is not intended and ${again}.`;
   if (preview?.outcome === 'rendered') return `Built and rendered. To change it, ${again}.`;
   if (preview?.outcome === 'loading')
-    return `Built; its preview is still loading. Call canvas_inspect in a moment to read whether it rendered.`;
+    return `Built; its preview is still loading. Call canvas_read in a moment to read whether it rendered.`;
   return `Built; no open preview has confirmed it renders. To change it, ${again}.`;
 }
 
@@ -266,13 +268,35 @@ function designSystemReport(
   };
 }
 
+/** What a source change answers: its receipt, and the build its revision settled on. */
+export async function writeReport(
+  workspace: Pick<CanvasWorkspace, 'changes' | 'previews' | 'snapshot'>,
+  canvasId: string | null,
+  receipt: WriteReceipt,
+): Promise<{ canvasId?: string; receipt: WriteReceipt; build?: BuildReport }> {
+  // The workspace refuses a write under a lease with no canvas; this narrows the type.
+  if (canvasId === null) return { receipt };
+  const frame = await settledFrame(
+    workspace.changes,
+    () => workspace.snapshot(canvasId).frames.find((entry) => entry.designId === receipt.designId),
+    receipt.revisionId,
+  );
+  if (!frame) return { canvasId, receipt };
+  // A newer write moved the frame on; report the build it is on now.
+  const preview =
+    frame.revisionId === receipt.revisionId && frame.build.status === 'ready'
+      ? await renderedPreview(workspace.previews, canvasId, frame)
+      : workspace.previews.reportFor(canvasId, frame);
+  return { canvasId, receipt, build: buildReport(frame, preview) };
+}
+
 /**
  * The open pane's latest word on a frame that just built, once its preview
  * rendered or failed or the wait ran out: null when no pane started a preview
  * soon, `loading` when one never settled. The first `loading` fixes the one
  * deadline, so remounts cannot stretch the call.
  */
-export function renderedPreview(
+function renderedPreview(
   previews: CanvasPreviewReports,
   canvasId: string,
   frame: CanvasFrame,
@@ -317,7 +341,7 @@ export function renderedPreview(
  * in one tick, so an outcome that landed before the call is read and one that
  * lands after it is heard.
  */
-export function settledFrame(
+function settledFrame(
   changes: CanvasChangeFeed,
   readFrame: () => CanvasFrame | undefined,
   revisionId: string,

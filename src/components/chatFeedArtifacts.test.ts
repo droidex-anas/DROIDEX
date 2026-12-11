@@ -165,7 +165,7 @@ function themeTool(toolUseId: string, designSystem?: Activity['designSystem']): 
   return [
     ev({
       kind: 'tool_call',
-      toolName: 'canvas_theme',
+      toolName: 'design_system_save',
       toolUseId,
       canvasActivity: { ...activity, state: 'running' },
     }),

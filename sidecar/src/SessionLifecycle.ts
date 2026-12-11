@@ -479,7 +479,7 @@ export class SessionLifecycle {
         mcpServers: mcp.configs,
         ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
         ...(kind === 'claude'
-          ? { canvasScopeForRead: () => d.canvasTurns.activeScope(ref.id)?.scopeId }
+          ? { canvasActiveScope: () => d.canvasTurns.activeScope(ref.id)?.scopeId }
           : {}),
         interactions: d.interactionsFor(ref),
         ...(kind === 'droid'
@@ -794,7 +794,7 @@ export class SessionLifecycle {
         interactions: d.interactionsFor(ref),
         ...(mcp.inAppServers ? { inAppMcpServers: mcp.inAppServers } : {}),
         ...(kind === 'claude'
-          ? { canvasScopeForRead: () => d.canvasTurns.activeScope(appSessionId)?.scopeId }
+          ? { canvasActiveScope: () => d.canvasTurns.activeScope(appSessionId)?.scopeId }
           : {}),
         cwd: runtimeCwd,
         modelId: historical?.modelId,

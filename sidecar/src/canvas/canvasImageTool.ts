@@ -1,6 +1,6 @@
-// canvas_image's files: a frame's render written into the chat's project
-// folder, and an image in that folder handed to main to become one of the
-// canvas's assets. The folder comes from the session, never from the agent,
+// canvas_export's and canvas_import_image's files: a frame's render written
+// into the chat's project folder, and an image in that folder handed to main to
+// become one of the canvas's assets. The folder comes from the session, never from the agent,
 // and every path the agent names stays inside it.
 
 import { randomUUID } from 'node:crypto';
@@ -181,7 +181,10 @@ function insideProject(raw: string): string {
 }
 
 async function projectRoot(folder: string | null): Promise<string> {
-  if (folder === null) throw refusal(NO_FOLDER);
+  if (folder === null)
+    throw canvasError('invalid_input', NO_FOLDER, {
+      next: 'Tell the user that images need a chat started in a project folder.',
+    });
   try {
     return await realpath(folder);
   } catch {

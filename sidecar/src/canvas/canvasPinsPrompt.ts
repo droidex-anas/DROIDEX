@@ -3,15 +3,14 @@
 // block (built by the renderer's promptWithCanvasPins). The model reads the
 // whole prompt; replay splits the blocks back out, so the bubble shows the
 // components and frames as chips beside what the user typed. Picked elements
-// have no chip there, so only their block goes.
-const COMPONENTS_OPEN =
-  '<canvas_components>\nThe user tagged these kit components for this request; read each with canvas_theme catalog, its ref-id, ref-version and ref-mode as ref, and write its jsx and imports as given, with each prop in its props set to the option named.';
+// have no chip there, so only their block goes. A block is found by its tag,
+// not by the sentence the renderer writes after it, so a prompt keeps its chips
+// when that sentence changes.
+const COMPONENTS_OPEN = '<canvas_components>\n';
 const COMPONENTS_CLOSE = '</canvas_components>';
-const FRAMES_OPEN =
-  '<canvas_frames>\nThe user pinned these canvas frames to this request; "this" and "it" mean them.';
+const FRAMES_OPEN = '<canvas_frames>\n';
 const FRAMES_CLOSE = '</canvas_frames>';
-const ELEMENTS_OPEN =
-  '<canvas_elements>\nThe user picked these elements for this request; change them, not the rest of their designs.';
+const ELEMENTS_OPEN = '<canvas_elements>\n';
 const ELEMENTS_CLOSE = '</canvas_elements>';
 // Only a whole line as componentLine writes it: quoted attributes, escaped
 // values, and picks as name=option pairs.

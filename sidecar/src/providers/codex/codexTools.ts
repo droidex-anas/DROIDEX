@@ -6,7 +6,7 @@ import { mcpGrantSignature } from '../../mcpGrant.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue } from '../../values.js';
-import { invalidCanvasArguments } from '../../canvas/canvasMcpValidation.js';
+import { canvasToolFailure } from '../../canvas/canvasMcpValidation.js';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import type { OpenPrompts } from './codexApprovals.js';
 
@@ -89,7 +89,7 @@ export class CodexToolBridge {
           server.name === SESSIONS_MCP_SERVER_NAME
             ? "DROIDEX app tools: start chats and threads, record the project brief, and list, read, message, stop or settle the chats in the user's sidebar, including what needs the user."
             : server.name === CANVAS_MCP_SERVER_NAME
-              ? 'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas, create named frames, write complete files, inspect builds, arrange frames, annotate the board, and read or apply design systems.'
+              ? 'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas and frame source, create, write, edit, view, arrange and remove frames, annotate the board, export and import images, and read, save or apply design systems.'
               : 'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.',
         tools,
       };
@@ -159,13 +159,8 @@ export class CodexToolBridge {
         input: entry.input.parse(call.arguments),
       };
     } catch (error) {
-      if (entry.serverName === CANVAS_MCP_SERVER_NAME && error instanceof z.ZodError) {
-        const failure = invalidCanvasArguments(error);
-        return reply(
-          JSON.stringify({ ok: false, code: failure.code, message: failure.message }),
-          false,
-        );
-      }
+      if (entry.serverName === CANVAS_MCP_SERVER_NAME && error instanceof z.ZodError)
+        return reply(canvasToolFailure(error), false);
       return reply(`Invalid tool arguments: ${message(error)}`, false);
     }
   }

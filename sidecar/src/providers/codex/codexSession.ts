@@ -286,7 +286,7 @@ export class CodexSession implements ProviderSession {
         }));
     this.threadId = response.thread.id;
     this.threadModel = response.model;
-    if (!resumeId) this.startedCanvasTools = this.declaresCanvasTools ? 'at_start' : 'none';
+    if (!resumeId) this.startedCanvasTools = this.declaresCanvasTools ? 'v2' : 'none';
     this.mapper.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
     this.childThreads.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
     this.catalog ??= new CodexCatalog(this.client, [this.cwd]);

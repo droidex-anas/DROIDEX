@@ -213,6 +213,8 @@ test('a prompt wrapped in DROIDEX guidance, side-chat answers or pinned frames r
 test('a stored prompt shows its tagged kit components as chips, with their options and their kit named once there are two', () => {
   const component = (kit: string, id: string, name: string, props = '') =>
     `<component kit="${kit}" ref-id="${id}" ref-version="3" ref-mode="light"${props && ` props="${props}"`}>${name}</component>`;
+  // Written before the canvas tools were renamed: a block is found by its tag, so the
+  // sentence after it can change and a stored prompt keeps its chips.
   const block = (...lines: string[]) =>
     [
       '<canvas_components>',

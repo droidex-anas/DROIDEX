@@ -9,7 +9,7 @@ import { claudeCanUseTool, claudePermissionMode } from './claudePermissions.js';
 import { sessionOptions } from './claudeOptions.js';
 import { claudeCanvasHook } from './claudeCanvasHook.js';
 
-for (const kind of ['read', 'inspect'] as const)
+for (const kind of ['read', 'write'] as const)
   test(`Claude Canvas ${kind} hook keeps each tool-use ID on its original lease`, async () => {
     let active: string | undefined = 'turn-first';
     const hook = claudeCanvasHook(() => active).hooks[0];
@@ -65,17 +65,12 @@ test('Claude Canvas hook routes calls to canUseTool under Auto instead of the cl
       undefined,
       { signal: new AbortController().signal },
     );
-  assert.deepEqual(await call('canvas_write', 'auto'), {
-    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' },
-  });
-  assert.deepEqual(await call('canvas_read', 'auto'), {
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: 'ask',
-      updatedInput: { scopeId: 'turn-first' },
-    },
-  });
-  assert.deepEqual(await call('canvas_write', 'default'), {});
+  const pinned = { hookEventName: 'PreToolUse', updatedInput: { scopeId: 'turn-first' } };
+  for (const tool of ['canvas_write', 'canvas_read'])
+    assert.deepEqual(await call(tool, 'auto'), {
+      hookSpecificOutput: { ...pinned, permissionDecision: 'ask' },
+    });
+  assert.deepEqual(await call('canvas_write', 'default'), { hookSpecificOutput: pinned });
 });
 
 test('Claude maps product permission modes to distinct CLI modes', () => {

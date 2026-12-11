@@ -42,5 +42,8 @@ test('the Design brief and its MCP instructions stay within what every turn can 
 
 test('the Design brief and its MCP instructions send a named or tagged kit component through its catalog entry', () => {
   for (const copy of [DESIGN_SESSION_GUIDANCE, DESIGN_CANVAS_MCP_INSTRUCTIONS])
-    assert.match(copy, /names or tags a component of [^.]*canvas_theme catalog and write its jsx/);
+    assert.match(
+      copy,
+      /names or tags a component of [^.]*design_system_read catalog and write its jsx/,
+    );
 });

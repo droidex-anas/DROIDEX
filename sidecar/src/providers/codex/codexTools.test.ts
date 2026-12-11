@@ -266,7 +266,7 @@ test('a new Codex thread declares its tools and a resumed thread keeps its store
       { name: 'droidex_canvas', deferred: true },
     ],
   );
-  assert.equal(fresh.canvasTools, 'at_start');
+  assert.equal(fresh.canvasTools, 'v2');
   // The folder's own developer instructions stay, ahead of the note naming the tools.
   const instructions = (start?.params as { developerInstructions: string }).developerInstructions;
   assert.ok(instructions.startsWith('Workspace guidance.\n\n'));

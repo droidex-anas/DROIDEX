@@ -313,8 +313,14 @@ export const createFramesInputSchema = z
             name: canvasNameSchema,
             width: dimensionPxSchema,
             height: dimensionPxSchema,
-            designSystem: designSystemRefSchema,
-            seed: canvasSeedSchema.optional(),
+            designSystem: designSystemRefSchema.describe(
+              'The design system the frame builds with, as { id, version, mode }: the turn’s selected one, pinned.designSystem in canvas_read, unless the user asked for another.',
+            ),
+            seed: canvasSeedSchema
+              .optional()
+              .describe(
+                'Where the frame’s first source comes from instead of an empty frame. revision: a revision on this canvas. library: a library item the user named, by itemId. svg: an SVG canvas_import_image returned, by assetId, as a vector frame. component: an entry of the frame’s design system catalog, by name, with props set to options design_system_read lists for it.',
+              ),
             variantOf: canvasIdentifierSchema.optional(),
           })
           .strict(),

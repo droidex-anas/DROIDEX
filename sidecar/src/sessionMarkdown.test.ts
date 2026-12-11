@@ -22,10 +22,9 @@ function ev(overrides: Partial<TranscriptEvent> & Pick<TranscriptEvent, 'kind'>)
   };
 }
 
-/** A theme save whose note, token and example each carry `marker`. */
+/** A design system save whose note, token and example each carry `marker`. */
 function themeSave(marker: string) {
   return {
-    operation: 'save',
     kit: { id: 'acme', baseVersion: 1 },
     changes: [
       { set: 'note', label: 'voice.md', body: marker },
@@ -161,16 +160,19 @@ test('native Canvas replay exports safe activity while preserving ordinary tools
       ]),
     );
   }
-  for (const [id, content, isError] of [
-    ['proposed', PROPOSED, false],
-    ['refused', `Tool error: ${canary}`, true],
+  for (const [id, name, input, content, isError] of [
+    ['proposed', 'design_system_save', themeSave(canary), PROPOSED, false],
+    ['refused', 'design_system_save', themeSave(canary), `Tool error: ${canary}`, true],
+    // Stored before canvas_theme was split into the design_system tools.
+    [
+      'retired',
+      'canvas_theme',
+      { operation: 'save', ...themeSave(canary) },
+      `Tool error: ${canary}`,
+      true,
+    ],
   ] as const) {
-    const call = {
-      type: 'tool_use',
-      id,
-      name: 'droidex-canvas___canvas_theme',
-      input: themeSave(canary),
-    };
+    const call = { type: 'tool_use', id, name: `droidex-canvas___${name}`, input };
     lines.push(
       line(`call-${id}`, 'assistant', [call]),
       line(`result-${id}`, 'user', [
@@ -199,7 +201,7 @@ test('native Canvas replay exports safe activity while preserving ordinary tools
   assert.match(md, /\*\*Canvas:\*\* Could not update design/);
   assert.match(md, /\*\*Canvas:\*\* Canvas tool stopped\./);
   assert.match(md, /\*\*Canvas:\*\* Proposed changes to design system acme/);
-  assert.match(md, /\*\*Canvas:\*\* Could not save design system/);
+  assert.equal(md.match(/\*\*Canvas:\*\* Could not save design system/g)?.length, 2);
   assert.match(md, /\*\*Tool: mcp__other__canvas_write\*\*/);
   assert.ok(md.includes(`\`\`\`\n${canary}\n\`\`\``));
   assert.ok(md.includes(`## User\n\nPlease show ${canary}`));
@@ -264,7 +266,7 @@ test('Codex Canvas completion, failure and interruption export as safe activity 
         type: 'dynamicToolCall',
         id: `theme-${status}`,
         namespace: 'droidex_canvas',
-        tool: 'canvas_theme',
+        tool: 'design_system_save',
         arguments: themeSave(canary),
         contentItems: [{ type: 'inputText', text }],
         success: status === 'completed',

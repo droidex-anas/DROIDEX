@@ -517,7 +517,7 @@ test('the document saves on its latest version, restores an older one and is ann
     4,
   );
 
-  // canvas_theme saves through the same owner, so an agent's save is announced too.
+  // design_system_save saves through the same owner, so an agent's save is announced too.
   await canvas.handle({ ...deleteStudio, requestId: 'undo', mutationId: 'undo', deleted: false });
   const before = canvas.events.length;
   await saveDesignSystem(await readDesignSystem({ id: 'studio', version: 3 }), {

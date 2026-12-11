@@ -69,7 +69,7 @@ export function sessionOptions(
     hooks: {
       PreToolUse: [
         ...(CLAUDE_SESSIONS_TOOL_HOOKS?.PreToolUse ?? []),
-        ...(input.canvasScopeForRead ? [claudeCanvasHook(input.canvasScopeForRead)] : []),
+        ...(input.canvasActiveScope ? [claudeCanvasHook(input.canvasActiveScope)] : []),
       ],
     },
     // The SDK would otherwise own the subprocess privately; spawning it here is

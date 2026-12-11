@@ -430,15 +430,12 @@ test('Claude always-allow suppression prevents grant reuse, caching, and SDK rul
   });
 });
 
-test('Canvas tools proceed without a card at autonomy off under either harness naming', async () => {
+test('Canvas tools proceed without a card at autonomy off under either harness naming, but removal asks', async () => {
   const harness = createInteractionsHarness();
   harness.addLiveSession('design').summary.autonomy = 'off';
   const interactions = harness.interactions.interactionsFor({ id: 'design' });
-  for (const mcpTool of [
-    { serverName: 'droidex-canvas', toolName: 'canvas_write' },
-    { serverName: 'droidex_canvas', toolName: 'canvas_read' },
-  ]) {
-    const outcome = await interactions.requestApproval({
+  const ask = (mcpTool: { serverName: string; toolName: string }) =>
+    interactions.requestApproval({
       request: {
         appSessionId: 'design',
         requestId: `canvas-${mcpTool.toolName}`,
@@ -451,9 +448,19 @@ test('Canvas tools proceed without a card at autonomy off under either harness n
       confirmationType: 'mcp_tool',
       mcpTools: [mcpTool],
     });
-    assert.equal(outcome, 'proceed_once');
-  }
+  for (const mcpTool of [
+    { serverName: 'droidex-canvas', toolName: 'canvas_write' },
+    { serverName: 'droidex_canvas', toolName: 'canvas_read' },
+  ])
+    assert.equal(await ask(mcpTool), 'proceed_once');
   assert.equal(approvalRequests(harness.emitted).length, 0);
+
+  // The user has no Undo for a frame an agent removes, so removal shows its card.
+  const removal = ask({ serverName: 'droidex-canvas', toolName: 'canvas_remove' });
+  const card = latestApprovalRequest(harness.emitted);
+  assert.equal(card.requestId, 'canvas-canvas_remove');
+  await harness.interactions.respondToApproval('design', card.requestId, 'cancel');
+  assert.equal(await removal, 'cancel');
 });
 
 // SessionManager wiring: the module tests above own settlement rules; these

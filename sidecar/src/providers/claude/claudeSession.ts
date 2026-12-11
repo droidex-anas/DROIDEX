@@ -65,7 +65,7 @@ export interface ClaudeSessionInput {
   defaultModel?: ClaudeDefaultModel;
   models: ModelInfo[];
   mcpServers: Record<string, McpServerConfig>;
-  canvasScopeForRead?: () => string | undefined;
+  canvasActiveScope?: () => string | undefined;
   interactions: ProviderInteractions;
   // Set when reopening a stored session instead of starting a new one.
   resumeId?: string;

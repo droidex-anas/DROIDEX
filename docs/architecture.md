@@ -565,20 +565,36 @@ successfully; build publication checks the captured job at the final manifest re
 
 ### Canvas agent tools
 
-Each chat gets one local `droidex-canvas` MCP server with eight tools: read, create,
-write, inspect, image, arrange, annotate, and theme. Annotations are the board's own layer,
+Each chat gets one local `droidex-canvas` MCP server with fourteen tools:
+`canvas_read`, `canvas_source`, `canvas_view`, `canvas_create`, `canvas_write`,
+`canvas_edit`, `canvas_arrange`, `canvas_remove`, `canvas_annotate`, `canvas_export`,
+`canvas_import_image`, `design_system_read`, `design_system_save` and
+`design_system_apply`. They are grouped by what they touch (`canvasMcpBoardTools.ts`,
+`canvasMcpFrameTools.ts`, `canvasMcpImageTools.ts`, `canvasMcpDesignSystemTools.ts`)
+over one shared context (`canvasMcpContext.ts`). Annotations are the board's own layer,
 versioned apart from frames; `canvas_read` relates each one to the frames it is
-over, near or points at, and an agent may change only the annotations its chat drew. `CanvasTurns` mints a scope when a turn starts;
-call `canvas_read` with no arguments first to obtain that chat's newest live lease.
-Reads may then name a returned `scopeId` to retain its pinned references across
-steers; Claude's read hook relies on this to bind retries to their original lease.
-Never invent a scope ID. Unknown IDs and IDs issued to another chat return
-`invalid_input` with this recovery step; known revoked IDs return `scope_expired`.
+over, near or points at, and an agent may change only the annotations its chat drew. `CanvasTurns` mints a scope when a turn starts.
+Every tool takes an optional `scopeId`, and `canvas_read` returns none, so an agent
+never handles scope IDs: a call without one binds to the chat's newest live lease (a
+steer's, once there is one) when the call arrives. On the Droid, OpenCode and Devin
+loopback a call arrives when it runs, not when the model made it, so a late call could
+otherwise land in the next turn, after Stop or Send now, or under a steer's lease.
+A mutation that names no scope therefore acts only under a lease `canvas_read` has
+answered (`canvasMcpContext.ts`); under any other it returns `scope_expired` with the
+next step `Call canvas_read, then call again.` Claude's `PreToolUse` hook names a scope
+on every canvas call, the lease live when the model made it, and Codex dynamic tools
+refuse a call from an earlier turn. Unknown IDs and IDs issued to another chat return
+`invalid_input`; known revoked IDs return `scope_expired`.
 `CanvasTurns` retains issued IDs and their chat owners for the live provider era,
 without retaining revoked scope payloads. `endSession` drops that chat's issued
-IDs, so requests naming its closed era return `invalid_input`. Every mutation
-requires its explicit `scopeId`; retries keep the original scope and cannot
-borrow a later turn's authority. Named leases expire when their turn or provider ends.
+IDs, so requests naming its closed era return `invalid_input`. A call naming no
+scope between turns has no lease and returns `scope_expired`. Named leases expire
+when their turn or provider ends.
+
+Every refusal answers one envelope, `{ ok: false, code, message, next }`
+(`canvasMcpValidation.ts`). `next` is the step the agent takes to recover: the
+code's default, unless the throw site names a better one in `canvasError`'s details,
+as a build report's `next` is the step after a build.
 
 Frames stack in manifest order, back to front, and the board paints them in that
 order. The Layers panel's `canvas.reorderFrames` replaces the whole order and is
@@ -605,11 +621,20 @@ explicit user request may authorize repository edits.
 Read replies revalidate that lease after awaited work. Mutation owners check it
 at publication; a mutation already published durably returns its receipt even
 if shutdown revokes the turn while the final flush finishes.
-Theme apply validates source token mappings after replay and revision checks.
+`design_system_apply` validates source token mappings after replay and revision checks.
 A validation refusal has no publication receipt, so its diagnostics revalidate
 the captured lease before delivery. Authored kit saves cannot claim source-owned
 provenance.
-`canvas_inspect` reads build diagnostics or requests capture, not the canvas summary.
+`canvas_read` lists a page of frames with each one's build report (`offset` and `limit`
+page larger boards), `canvas_source` reads a revision's files
+or the lines that write one picked element, and `canvas_view` captures one to four
+frames beside their build reports. `canvas_edit` makes one text or style change to an
+element the user picked for the turn, through the pane's element-edit owner
+(`canvasElementEdit.ts`); the pick names the revision the user saw, so `canvas_edit`
+works only until the frame changes; after any change to it, use `canvas_write`.
+`canvas_remove` removes frames the lease may change, with the tombstone the pane's
+removal leaves, but no Undo reaches the user, so it is the one canvas tool DROIDEX
+does not approve by itself (`canvasMcpNames.ts`): the chat's approval rules decide.
 `canvas_write` refuses a tree that cannot be a design (`designEntry.ts`: no `main.tsx`,
 or an HTML page in its place) before staging a revision, then waits
 for that revision's build, at most the build deadline plus queueing, and answers a
@@ -628,12 +653,12 @@ ready build as the report's `designSystem` notes; under `strict` they fail it, a
 report's next step names the rule either way. The board's canvas menu and the chat
 column header's canvas menu offer the three rules (`designSystemRule.ts`); a frame
 whose ready build carries findings shows a kit notes badge on its label, which opens
-its source, and a build the strict rule failed says so on the frame. A turn's
-opening `canvas_read` carries the pinned kit's name, mode, token and primitive names and
+its source, and a build the strict rule failed says so on the frame. A lease's
+first `canvas_read` carries the pinned kit's name, mode, token and primitive names and
 guidance (`designSystemBrief.ts`, under 21 KiB), its catalog's entry names (1 KiB more)
 and the canvas's rule; under Auto, before a project chat's first design, that guidance
-also asks the agent to offer a kit from the project. `canvas_theme` reads full kits, and
-reads a kit's catalog entries by name with their JSX, kit and icon imports, notes and props (`kitCatalog.ts`)
+also asks the agent to offer a kit from the project. `design_system_read` reads full kits,
+and a kit's catalog entries by name with their JSX, kit and icon imports, notes and props (`kitCatalog.ts`)
 so the agent writes a component the user names or tags as its entry gives it. A component
 tagged from the composer's `@` menu (`componentPins.ts`) reaches the agent as a
 `<canvas_components>` block naming the entry and its kit's ref; the sidecar strips that
@@ -641,21 +666,24 @@ block from the replayed bubble and keeps its names as chips. Once the build is r
 an open pane to start the preview and then one 13 s deadline for it to render. The pane reports
 `loading`, `rendered` or `failed` through `canvas.reportPreview`; `CanvasPreviewReports`
 keeps the latest per design, so a design that compiles and then throws reaches the
-agent as `render_failed`. Reports are the pane's word, never canonical state. Read,
-create and inspect return the same compact frames, without element maps.
+agent as `render_failed`. Reports are the pane's word, never canonical state. Read
+and create return the same compact frames, and view the same build reports, without
+element maps.
 `CanvasWorkspace` owns board
 mutations, including retry receipts and attachment bootstrap; the design-system
 store owns immutable kit versions. Droid and Claude use
 the per-chat loopback endpoint; Codex declares the same tools through dynamic
 tools on thread start. A Codex summary's `canvasTools` records whether its thread
-started with them; a thread started without them never gains them on resume, so
-its pane and unwritten artifact cards offer a new chat on the canvas instead.
-Claude's session-local `PreToolUse` hook pins both
-`canvas_read` and `canvas_inspect` tool-use IDs to their original leases. Child
+started with them: `v2` for the current toolkit, and `none` for a thread started
+without it or with an earlier one (stored as `at_start`). A thread keeps its tools on
+resume, so for `none` its pane and unwritten artifact cards offer a new chat on the
+canvas instead.
+Claude's session-local `PreToolUse` hook pins every
+canvas tool-use ID to the lease live when the model made the call. Child
 runtimes do not inherit the parent's Canvas endpoint without an assigned child
 scope.
 
-An inspect screenshot reuses the preview capture below; the sidecar holds no
+`canvas_view` reuses the preview capture below; the sidecar holds no
 pixels. It needs the frame's current revision to have a ready build, then
 `CanvasCaptures` broadcasts `canvas.captureRequest` naming that exact revision
 and the image it wants (a PNG at 1x, 2x, 3x or the page's display scale, or a
@@ -668,10 +696,10 @@ valid answer in the format asked for, a PNG at most 8 MiB or an SVG at most
 or seven seconds without an answer return `capture_unavailable`. Revoking the
 turn's lease aborts the wait, and a read revalidates its lease before delivery,
 so a capture that settles after its turn ended is dropped. Writes and turn
-settlement never wait on a capture. Element capture remains `capture_unavailable`.
+settlement never wait on a capture.
 
-`canvas_image` (`canvasImageTool.ts`) works in the chat's project folder, which
-comes from the session, never from the agent. A render takes the same capture at
+`canvas_export` and `canvas_import_image` (`canvasImageTool.ts`) work in the chat's
+project folder, which comes from the session, never from the agent. An export takes the same capture at
 the scale or format asked for, sanitises an SVG with `sanitiseSvg`, and writes it
 to a relative path inside the folder: no `..`, no absolute path, no symbolic link
 on the way, and no replacing a file unless `overwrite` is set. An import checks the
@@ -980,7 +1008,7 @@ Canvas source export is a host action. Electron main opens the destination choos
 
 Export to project, from a frame's More menu in a chat that has a project folder, skips the chooser. The renderer names the chat and a folder relative to its project, with a request ID; the sidecar takes the project folder from that chat's session, never from the renderer or the request. It reads the revision first, then makes the folder under the project's real path. Before each staged write and before publication it finds the folder, its staging copy and their parent again, and refuses with nothing published once one has moved, become a link or left the project. A window remains between each check and the write after it, because Node has no directory-relative rename. `ProjectExports` admits the export against the chat, so closing the chat aborts it with `scope_expired`. Closing the dialog cancels it through main by its request ID, which aborts the HTTP request. Either way the staging copy is removed and the folder stays empty, though folders made for it stay. A late answer to a closed dialog shows nothing. A frame whose kit was made from that project's shadcn/ui library is exported as project source instead (`projectLibraryExport.ts`): when components.json, its ui alias and stylesheet still read and every module the kit recorded is still a file in the ui folder that the alias reaches through `tsconfig.json`'s paths, and copying it again gives the kit's file (so a project with the same paths but other components does not pass), each `@droidex/design-system` import becomes imports of those modules through the alias, each kit token the project sets as the same kind of value in both modes becomes the project's, under the stylesheet's own spelling (`hsl(var(--x))` where the project sets bare HSL channels), and the export writes only that source, the images it refers to, the kit's guidance, a `tokens.css` holding the kit values of tokens the project lacks, and a README naming each mapping. Otherwise it copies the kit as any export does, and the README says why. The compiler process reads the imports, so the main sidecar parses no TypeScript. A plain export always copies.
 
-A kit's other actions are Canvas WebSocket commands answered by `designSystemCommands.ts` without a canvas or scope, because kits are global. The document lists, reads and saves versions, restores an earlier one, and from its more menu duplicates the kit as a copy with `copiedFrom` provenance or deletes it with Undo; the design system picker's new-kit form imports a pasted DESIGN.md, CSS variables or a Tailwind config. An agent's `canvas_theme` change to an existing user kit is not saved: `designSystemProposals.ts` keeps it as the kit's one pending proposal, which the user reviews in the document and accepts as the next version or discards. Every save goes through `saveDesignSystem`, the owner `canvas_theme` saves through, and a new kit is named by its mutation ID so a retried save finds the version it published. `designSystemImport.ts` maps familiar token names onto the `--ds-*` contract the shared primitives read and keeps every other token under its own name; a read reports those as `unmapped`. `designSystemTokens.ts` owns the root and `data-mode` token rule, hex expansion and the competing-value report for import; the importer's wider selectors build on it and refuse competing values. Imports parse CSS with PostCSS and read a config's literals only (`configLiterals.ts`), never running it, and keep the TypeScript parser out of the sidecar's main process. Pasted nesting, token count and value nesting are bounded before any recursive reader runs, so an oversized paste is refused as `invalid_input`. The renderer reaches these commands through `canvasClient.designSystems`, and the export answers its IPC call with a result rather than a throw. A shadcn/ui library imports from its `components.json` alone (`designSystemLibrary.ts`), which needs the `tsconfig.json` beside it to map its aliases and the stylesheet and Tailwind config it names: DROIDEX copies up to 96 of the ui folder's components, those the canvas can load, and the cn() helper into the kit (which holds up to 128 files, twice a design's) with their `@/` imports pointed at the kit's files (`libraryComponents.ts`), records in the kit's provenance one review record per file it left out, or kept while the kit entry takes none or not all of its exports, each with a reason code and a detail of at most 200 characters that never names an absolute path; up to 128 records within 32 KiB are listed, with a count of each kind, so a long record never refuses the import, and the document shows them under its provenance line, imports the stylesheet's custom properties through `designSystemImport.ts`, and keeps the Tailwind config's literal theme as the kit's `tailwind.theme.json` (`libraryTheme.ts`), reporting and leaving out the values that are computed or that the kit's theme cannot hold. The compiler process reads the components' imports and exports with the TypeScript parser (`moduleDeclarations.ts`), so this path keeps it out of the main process too. The canvas applies that file as `theme.extend`, so a key it names replaces the stock value, while a hand-made kit's tokens only add classes (`kitTailwindTheme.ts`); style edits and adherence read the same theme. A Tailwind 4 project, a `tailwind.prefix` and `cssVariables: false` are refused, since the canvas builds unprefixed Tailwind 3.4 classes over the stylesheet's variables.
+A kit's other actions are Canvas WebSocket commands answered by `designSystemCommands.ts` without a canvas or scope, because kits are global. The document lists, reads and saves versions, restores an earlier one, and from its more menu duplicates the kit as a copy with `copiedFrom` provenance or deletes it with Undo; the design system picker's new-kit form imports a pasted DESIGN.md, CSS variables or a Tailwind config. An agent's `design_system_save` change to an existing user kit is not saved: `designSystemProposals.ts` keeps it as the kit's one pending proposal, which the user reviews in the document and accepts as the next version or discards. Every save goes through `saveDesignSystem`, the owner `design_system_save` saves through, and a new kit is named by its mutation ID so a retried save finds the version it published. `designSystemImport.ts` maps familiar token names onto the `--ds-*` contract the shared primitives read and keeps every other token under its own name; a read reports those as `unmapped`. `designSystemTokens.ts` owns the root and `data-mode` token rule, hex expansion and the competing-value report for import; the importer's wider selectors build on it and refuse competing values. Imports parse CSS with PostCSS and read a config's literals only (`configLiterals.ts`), never running it, and keep the TypeScript parser out of the sidecar's main process. Pasted nesting, token count and value nesting are bounded before any recursive reader runs, so an oversized paste is refused as `invalid_input`. The renderer reaches these commands through `canvasClient.designSystems`, and the export answers its IPC call with a result rather than a throw. A shadcn/ui library imports from its `components.json` alone (`designSystemLibrary.ts`), which needs the `tsconfig.json` beside it to map its aliases and the stylesheet and Tailwind config it names: DROIDEX copies up to 96 of the ui folder's components, those the canvas can load, and the cn() helper into the kit (which holds up to 128 files, twice a design's) with their `@/` imports pointed at the kit's files (`libraryComponents.ts`), records in the kit's provenance one review record per file it left out, or kept while the kit entry takes none or not all of its exports, each with a reason code and a detail of at most 200 characters that never names an absolute path; up to 128 records within 32 KiB are listed, with a count of each kind, so a long record never refuses the import, and the document shows them under its provenance line, imports the stylesheet's custom properties through `designSystemImport.ts`, and keeps the Tailwind config's literal theme as the kit's `tailwind.theme.json` (`libraryTheme.ts`), reporting and leaving out the values that are computed or that the kit's theme cannot hold. The compiler process reads the components' imports and exports with the TypeScript parser (`moduleDeclarations.ts`), so this path keeps it out of the main process too. The canvas applies that file as `theme.extend`, so a key it names replaces the stock value, while a hand-made kit's tokens only add classes (`kitTailwindTheme.ts`); style edits and adherence read the same theme. A Tailwind 4 project, a `tailwind.prefix` and `cssVariables: false` are refused, since the canvas builds unprefixed Tailwind 3.4 classes over the stylesheet's variables.
 
 A kit's `catalog.json` (`kitCatalog.ts`) lists insertable JSX for its primitives: up to 128 entries, each a name, the kit file it shows, the kit exports and lucide-react icons it names, one JSX element or fragment of at most 4 KiB and a note. It is data and never runs on its own. After the kit's entry and examples, `KitPreviews.check` asks the compiler process to check the catalog (`catalogCheck.ts`): each entry is parsed on its own and must be exactly one element or fragment naming only its own uses and icons, what it binds itself and `undefined`, so no entry can borrow another's import, reach a global or load a module; then every entry is built once under the kit, each as its own module with its own imports, so the kit's real exports decide what an entry may use and a failure is told as the entry whose module it is in. A broken entry refuses a save as a broken example does. The presets carry hand-written catalogs (`presets/catalogs.ts`). A shadcn/ui library import seeds the catalog from shadcn's own demos at a pinned commit (`libraryCatalogSeeds.json`, written by `tools/extract-shadcn-catalog.mjs`), keeping a seed only when its module was copied and the names it uses are kit exports, leaving out one that gives a component's literal `cva()` variant (such as `variant` or `size`) a quoted value the table does not define (esbuild does not type-check, so the build cannot catch it) with a `demo_left_out` record in the import review, and leaving out one that fails the save's catalog check with a save diagnostic (`libraryCatalog.ts`). The seeded kit carries shadcn/ui's MIT notice as its file `licenses/shadcn-ui.txt`, so an exported kit keeps it. A seeded entry's optional `props` (at most 8, each a name, 2 to 32 options and a default among them) are the enum variants of its first element that uses a kit component, read from the one `cva()` table that component's own declaration uses, in the file the kit entry exports it from, only when `cva` is imported as a value and every key and value is a literal (`libraryVariants.ts`); a component that uses no such table, or two, offers none, and boolean variants are left out, and the default is what the demo writes, else the table's default. The document view carries each entry's name, module (null when the entry names no kit file), note and props, and the JSX stays in the sidecar. The document lists them after the Components section's notes and previews, in a Components section of its own for a kit without one, and its search matches an entry's name, module or note (`CatalogSection.tsx`, `documentSearch.ts`). An open entry runs in one live guest: `canvas.readKitPreview` with a `{ kind: 'catalog', ref, entry, props }` target builds that entry alone on a page from the saved version its `ref` names (a proposal's catalog is never built), with the variant picks in `props` written on it, keyed apart from the previews by entry and picks, so the preview cap is untouched. An entry at its defaults can be kept as its capture, an `{ entry }` item stored beside the previews' stills under a hash of the entry's name, and the canvas drawer's Components rows show it as their thumbnail; a picked variant is built live and never captured.
 

@@ -2,14 +2,7 @@
 // a zoom, or a new place for frames. Each command means the same wherever it
 // is asked, and each placement is one layout write through the board's hand.
 
-import {
-  alignRects,
-  distributeRects,
-  type AlignEdge,
-  type DistributeAxis,
-  type PlacedFrame,
-  type Point,
-} from './canvasGeometry';
+import type { PlacedFrame, Point } from './canvasGeometry';
 import {
   picksElements,
   type BoardInteraction,
@@ -17,7 +10,14 @@ import {
   type BoardMode,
 } from './canvasState';
 import type { FrameSize } from './FrameSizeMenu';
-import type { CanvasFrame, FrameRect } from '@droidex/protocol';
+import {
+  alignRects,
+  distributeRects,
+  type AlignEdge,
+  type CanvasFrame,
+  type DistributeAxis,
+  type FrameRect,
+} from '@droidex/protocol';
 import type { ZoomCommand } from './ZoomControl';
 
 interface CommandInputs {
