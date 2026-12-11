@@ -18,27 +18,32 @@ import type {
   ProviderSession,
 } from '../session.js';
 import { MessageQueue } from '../claude/claudeMessages.js';
+import { AcpCatalog, type AcpCatalogOptions } from '../acp/acpCatalog.js';
+import { AcpEvents, OPENCODE_EVENTS_CONFIG } from '../acp/acpEvents.js';
+import { consumeAcpForkSeed, readAcpForkSeed } from '../acp/acpForkSeed.js';
+import { startAcpMcp, type StartedAcpMcp } from '../acp/acpMcp.js';
+import { selectValues } from '../acp/acpModels.js';
+import { acpPromptContent, type AcpPromptContext } from '../acp/acpPrompt.js';
 import { OpenCodeClient, openCodeAuthRequiredError } from './opencodeClient.js';
-import { OpenCodeEvents } from './opencodeEvents.js';
-import { startOpenCodeMcp } from './opencodeMcp.js';
-import { OpenCodeCatalog } from './opencodeCatalog.js';
 import { openCodeElicitation, openCodePermission } from './opencodePermissions.js';
 import { isOpenCodeHarnessProcess } from './opencodeHarnessProcesses.js';
-import { consumeOpenCodeForkSeed, readOpenCodeForkSeed } from './opencodeForkSeed.js';
-import { selectValues } from './opencodeModels.js';
-import { openCodePromptContent, type OpenCodePromptContext } from './opencodePrompt.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
-import { OPENCODE_KIND } from './opencodeKind.js';
+
+export const OPENCODE_CATALOG_OPTIONS: AcpCatalogOptions = {
+  provider: 'opencode',
+  clientOwnedCommands: new Set(['build', 'plan']),
+  deduplicate: true,
+};
 
 type SessionInput = ProviderOpenInput | ProviderResumeInput;
 
 export class OpenCodeSession implements ProviderSession {
-  readonly provider = OPENCODE_KIND;
+  readonly provider = 'opencode';
   private readonly client: OpenCodeClient;
   private sessionId?: string;
   private pendingSeed?: string;
   private pendingGuidance?: string;
-  private mapper?: OpenCodeEvents;
+  private mapper?: AcpEvents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private capabilities?: InitializeResponse['agentCapabilities'];
   private queue?: MessageQueue<NormalizedEvent>;
@@ -46,7 +51,7 @@ export class OpenCodeSession implements ProviderSession {
   private closing = false;
   private closePromise?: Promise<void>;
   private mcpRelease?: Promise<void>;
-  private mcpStart?: ReturnType<typeof startOpenCodeMcp>;
+  private mcpStart?: Promise<StartedAcpMcp>;
   private ownedServerAliases: ReadonlyMap<string, string> = new Map();
   private currentAutonomy: Autonomy;
   private interactionMode: SessionInteractionMode;
@@ -55,7 +60,7 @@ export class OpenCodeSession implements ProviderSession {
   private changes: Promise<void> = Promise.resolve();
   readonly closed: Promise<Error | undefined>;
   configOptions: SessionConfigOption[] = [];
-  private readonly catalog = new OpenCodeCatalog();
+  private readonly catalog = new AcpCatalog(OPENCODE_CATALOG_OPTIONS);
 
   constructor(
     executable: string,
@@ -154,12 +159,15 @@ export class OpenCodeSession implements ProviderSession {
       const initialized = await this.client.initialize(abort);
       this.requireOpen();
       this.capabilities = initialized.agentCapabilities;
-      this.mcpStart = startOpenCodeMcp(
-        this.input.mcpServers ?? [],
-        this.input.inAppMcpServers ?? [],
-        this.capabilities?.mcpCapabilities,
-        this.input.ownedMcpServerNames ?? [],
-      );
+      this.mcpStart = startAcpMcp({
+        label: 'OpenCode',
+        configs: this.input.mcpServers ?? [],
+        servers: this.input.inAppMcpServers ?? [],
+        checkCapabilities: true,
+        capabilities: this.capabilities?.mcpCapabilities,
+        ownedServerNames: this.input.ownedMcpServerNames ?? [],
+        aliasOwned: true,
+      });
       const startedMcp = await this.mcpStart;
       this.ownedServerAliases = startedMcp.ownedServerAliases;
       const mcpServers = startedMcp.servers;
@@ -188,11 +196,12 @@ export class OpenCodeSession implements ProviderSession {
         this.sessionId = created.sessionId;
         if (created.configOptions) this.configOptions = created.configOptions;
       }
-      this.mapper = new OpenCodeEvents(
+      this.mapper = new AcpEvents(
+        OPENCODE_EVENTS_CONFIG,
         this.input.appSessionId ?? this.providerSessionId,
         this.providerSessionId,
       );
-      const pendingSeed = await readOpenCodeForkSeed(this.providerSessionId);
+      const pendingSeed = await readAcpForkSeed('opencode', this.providerSessionId);
       this.requireOpen();
       this.pendingSeed = pendingSeed;
       await this.setInteractionMode(this.interactionMode);
@@ -237,10 +246,10 @@ export class OpenCodeSession implements ProviderSession {
         const slashCommand = prompt.trimStart().startsWith('/');
         const seed = slashCommand ? undefined : this.pendingSeed;
         const guidance = slashCommand ? undefined : this.pendingGuidance;
-        const context: OpenCodePromptContext = {};
+        const context: AcpPromptContext = {};
         if (seed !== undefined) context.fork = { sessionId: this.providerSessionId, seed };
         if (guidance !== undefined) context.guidance = guidance;
-        const content = openCodePromptContent(
+        const content = acpPromptContent(
           prompt,
           mentions,
           context,
@@ -255,7 +264,7 @@ export class OpenCodeSession implements ProviderSession {
           seed !== undefined
             ? () => {
                 if (this.pendingSeed === undefined) return;
-                consumeOpenCodeForkSeed(this.providerSessionId);
+                consumeAcpForkSeed('opencode', this.providerSessionId);
                 this.pendingSeed = undefined;
               }
             : undefined;

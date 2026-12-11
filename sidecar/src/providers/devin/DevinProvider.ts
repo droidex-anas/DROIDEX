@@ -16,11 +16,11 @@ import { DevinSession } from './devinSession.js';
 import { DevinClient } from './devinClient.js';
 import { DevinTerminals } from './devinTerminals.js';
 import { readDevinLogin } from './devinCredentials.js';
-import { readDevinForkSeed, saveDevinForkSeed } from './devinForkSeed.js';
+import { readAcpForkSeed, saveAcpForkSeed } from '../acp/acpForkSeed.js';
+import { selectValues } from '../acp/acpModels.js';
 import {
   configModels,
   parseDevinModelListing,
-  selectValues,
   thoughtMetadata,
   type DevinModelCatalog,
   type DevinThoughtMetadata,
@@ -80,7 +80,7 @@ export class DevinProvider implements ProbedProvider {
       const native =
         initialized.agentCapabilities?.sessionCapabilities?.fork != null &&
         !source.forkPointId &&
-        (await readDevinForkSeed(source.providerSessionId)) === undefined;
+        (await readAcpForkSeed('devin', source.providerSessionId)) === undefined;
       if (!native && !source.transcriptSeed?.trim())
         throw new Error('Cannot fork Devin: the app-owned transcript is unavailable or empty.');
       if (
@@ -110,7 +110,7 @@ export class DevinProvider implements ProbedProvider {
             options,
           );
       if (!native && source.transcriptSeed !== undefined)
-        await saveDevinForkSeed(copy.sessionId, source.transcriptSeed);
+        await saveAcpForkSeed('devin', copy.sessionId, source.transcriptSeed);
       return { providerSessionId: copy.sessionId };
     } finally {
       try {

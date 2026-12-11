@@ -10,8 +10,9 @@ import {
   resolveOpenCodePath,
   wrapOpenCodeInvocation,
 } from './opencodeExecutable.js';
-import { configModelCatalog, effortMetadata } from './opencodeModels.js';
-import { OpenCodeCatalog } from './opencodeCatalog.js';
+import { configModelCatalog, effortMetadata } from '../acp/acpModels.js';
+import { AcpCatalog } from '../acp/acpCatalog.js';
+import { OPENCODE_CATALOG_OPTIONS } from './opencodeSession.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
 test('composes an enforcing agent permission policy without raw env overrides', () => {
@@ -184,7 +185,7 @@ test('annotates each ACP model only with its own valid effort scan', () => {
 });
 
 test('publishes OpenCode commands once and hides client-owned modes', async () => {
-  const catalog = new OpenCodeCatalog();
+  const catalog = new AcpCatalog(OPENCODE_CATALOG_OPTIONS);
   const updates: string[][] = [];
   const stop = catalog.onCatalogUpdated((items) => updates.push(items.map((item) => item.name)));
   const commands: AvailableCommand[] = [

@@ -6,7 +6,10 @@ import type {
 import type { PermissionKind } from '@droidex/protocol';
 import { objectValue, trimmedString } from '../../values.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
-import { devinToolName } from './devinEvents.js';
+import { acpToolName } from '../acp/acpEvents.js';
+
+const devinToolName = (tool: RequestPermissionRequest['toolCall']) =>
+  acpToolName(tool, 'cognition.ai/inferenceToolName');
 
 function permissionSignature(toolCall: RequestPermissionRequest['toolCall']): string | undefined {
   if (toolCall.kind === 'switch_mode' || toolCall.rawInput == null) return undefined;

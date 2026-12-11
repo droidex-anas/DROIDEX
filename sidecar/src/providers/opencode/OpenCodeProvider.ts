@@ -17,20 +17,19 @@ import {
   parseOpenCodeVersion,
   wrapOpenCodeInvocation,
 } from './opencodeExecutable.js';
-import { readOpenCodeForkSeed, saveOpenCodeForkSeed } from './opencodeForkSeed.js';
+import { readAcpForkSeed, saveAcpForkSeed } from '../acp/acpForkSeed.js';
+import {
+  configModelCatalog,
+  effortMetadata,
+  selectValues,
+  type AcpEffortMetadata,
+} from '../acp/acpModels.js';
 import { OpenCodeSession } from './opencodeSession.js';
 import {
   OpenCodeClient,
   OpenCodeLaunchError,
   openCodeAuthRequiredError,
 } from './opencodeClient.js';
-import {
-  configModelCatalog,
-  effortMetadata,
-  selectValues,
-  type OpenCodeEffortMetadata,
-} from './opencodeModels.js';
-import { OPENCODE_KIND } from './opencodeKind.js';
 
 const exec = promisify(execFile);
 const INSTALL_HINT = 'Install OpenCode, then run opencode auth login.';
@@ -42,7 +41,7 @@ interface OpenCodeCommandOptions {
 }
 
 export class OpenCodeProvider implements ProbedProvider {
-  readonly kind = OPENCODE_KIND;
+  readonly kind = 'opencode';
 
   async create(input: ProviderOpenInput): Promise<OpenCodeSession> {
     return this.withExecutableFallback(async (executable) => {
@@ -77,7 +76,7 @@ export class OpenCodeProvider implements ProbedProvider {
         const native =
           initialized.agentCapabilities?.sessionCapabilities?.fork != null &&
           !source.forkPointId &&
-          (await readOpenCodeForkSeed(source.providerSessionId)) === undefined;
+          (await readAcpForkSeed('opencode', source.providerSessionId)) === undefined;
         if (!native && !source.transcriptSeed?.trim())
           throw new Error(
             'Cannot fork OpenCode: the app-owned transcript is unavailable or empty.',
@@ -102,7 +101,7 @@ export class OpenCodeProvider implements ProbedProvider {
               options,
             );
         if (!native && source.transcriptSeed !== undefined)
-          await saveOpenCodeForkSeed(copy.sessionId, source.transcriptSeed);
+          await saveAcpForkSeed('opencode', copy.sessionId, source.transcriptSeed);
         return { providerSessionId: copy.sessionId };
       } catch (error) {
         throw openCodeAuthRequiredError(error) ?? error;
@@ -150,7 +149,7 @@ export class OpenCodeProvider implements ProbedProvider {
           const catalog = configModelCatalog(model, efforts);
           if (catalog.models.length > 0) publishModels?.(catalog.models);
           return {
-            provider: OPENCODE_KIND,
+            provider: 'opencode',
             readiness: 'ready',
             models: catalog.models,
             ...(version ? { version } : {}),
@@ -212,8 +211,8 @@ async function scanEffortMetadata(
   session: OpenCodeSession,
   model: OpenCodeSession['configOptions'][number] | undefined,
   signal: AbortSignal,
-): Promise<ReadonlyMap<string, OpenCodeEffortMetadata>> {
-  const scanned = new Map<string, OpenCodeEffortMetadata>();
+): Promise<ReadonlyMap<string, AcpEffortMetadata>> {
+  const scanned = new Map<string, AcpEffortMetadata>();
   const closeOnAbort = () => {
     void session.close().catch(() => undefined);
   };
@@ -262,7 +261,7 @@ function unavailable(
   version?: string,
 ): ProviderStatus {
   return {
-    provider: OPENCODE_KIND,
+    provider: 'opencode',
     readiness,
     message,
     models: [],

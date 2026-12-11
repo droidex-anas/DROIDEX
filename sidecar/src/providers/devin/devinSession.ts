@@ -22,16 +22,16 @@ import type {
 } from '../session.js';
 import { MessageQueue } from '../claude/claudeMessages.js';
 import { SessionAutonomy } from '../sessionAutonomy.js';
+import { AcpCatalog } from '../acp/acpCatalog.js';
+import { AcpEvents, DEVIN_EVENTS_CONFIG } from '../acp/acpEvents.js';
+import { consumeAcpForkSeed, readAcpForkSeed } from '../acp/acpForkSeed.js';
+import { startAcpMcp, type StartedAcpMcp } from '../acp/acpMcp.js';
+import { selectValues } from '../acp/acpModels.js';
+import { acpPromptContent } from '../acp/acpPrompt.js';
 import { DevinClient } from './devinClient.js';
-import { DevinEvents } from './devinEvents.js';
-import { startDevinMcp } from './devinMcp.js';
-import { DevinCatalog } from './devinCatalog.js';
 import { devinPermission } from './devinPermissions.js';
 import { devinChildId, DevinSubagents } from './devinSubagents.js';
 import { DevinTerminals } from './devinTerminals.js';
-import { consumeDevinForkSeed, readDevinForkSeed } from './devinForkSeed.js';
-import { selectValues } from './devinModels.js';
-import { devinPromptContent } from './devinPrompt.js';
 
 const MODES: Record<Autonomy, string> = {
   off: 'accept-edits',
@@ -49,7 +49,7 @@ export class DevinSession implements ProviderSession {
   private sessionId?: string;
   private pendingSeed?: string;
   private pendingGuidance?: string;
-  private mapper?: DevinEvents;
+  private mapper?: AcpEvents;
   private subagents?: DevinSubagents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private capabilities?: InitializeResponse['agentCapabilities'];
@@ -58,14 +58,28 @@ export class DevinSession implements ProviderSession {
   private closing = false;
   private closePromise?: Promise<void>;
   private mcpRelease?: Promise<void>;
-  private mcpStart?: ReturnType<typeof startDevinMcp>;
+  private mcpStart?: Promise<StartedAcpMcp>;
   readonly closed: Promise<Error | undefined>;
   private readonly permissions: SessionAutonomy;
   private interactionMode: SessionInteractionMode;
   private selectedReasoningEffort?: ReasoningEffort;
   private changes: Promise<void> = Promise.resolve();
   configOptions: SessionConfigOption[] = [];
-  private readonly catalog = new DevinCatalog();
+  private readonly catalog = new AcpCatalog({
+    provider: 'devin',
+    clientOwnedCommands: new Set([
+      'ask',
+      'plan',
+      'code',
+      'smart',
+      'bypass',
+      'fast',
+      'bug',
+      'btw',
+      'rename',
+    ]),
+    isSkill: (command) => command._meta?.['cognition.ai/category'] === 'Skills',
+  });
 
   constructor(
     executable: string,
@@ -178,8 +192,12 @@ export class DevinSession implements ProviderSession {
       this.capabilities = initialized.agentCapabilities;
       await this.client.authenticate(initialized.authMethods, abort);
       this.requireOpen();
-      this.mcpStart = startDevinMcp(this.input.mcpServers ?? [], this.input.inAppMcpServers ?? []);
-      const mcpServers = await this.mcpStart;
+      this.mcpStart = startAcpMcp({
+        label: 'Devin',
+        configs: this.input.mcpServers ?? [],
+        servers: this.input.inAppMcpServers ?? [],
+      });
+      const mcpServers = (await this.mcpStart).servers;
       this.requireOpen();
       const cwd = this.input.cwd ?? homedir();
       if (resumeId) {
@@ -207,11 +225,12 @@ export class DevinSession implements ProviderSession {
         this.sessionId = created.sessionId;
         if (created.configOptions) this.configOptions = created.configOptions;
       }
-      this.mapper = new DevinEvents(
+      this.mapper = new AcpEvents(
+        DEVIN_EVENTS_CONFIG,
         this.input.appSessionId ?? this.providerSessionId,
         this.providerSessionId,
       );
-      const pendingSeed = await readDevinForkSeed(this.providerSessionId);
+      const pendingSeed = await readAcpForkSeed('devin', this.providerSessionId);
       this.requireOpen();
       this.pendingSeed = pendingSeed;
       this.subagents ??= new DevinSubagents(
@@ -260,17 +279,17 @@ export class DevinSession implements ProviderSession {
         const effectivePrompt = this.pendingGuidance
           ? `${this.pendingGuidance}\n\n${prompt}`
           : prompt;
-        const content = devinPromptContent(
+        const content = acpPromptContent(
           effectivePrompt,
           mentions,
           this.pendingSeed === undefined
             ? undefined
-            : { sessionId: this.providerSessionId, seed: this.pendingSeed },
+            : { fork: { sessionId: this.providerSessionId, seed: this.pendingSeed } },
           this.capabilities?.promptCapabilities,
         );
         this.pendingGuidance = undefined;
         if (this.pendingSeed !== undefined) {
-          consumeDevinForkSeed(this.providerSessionId);
+          consumeAcpForkSeed('devin', this.providerSessionId);
           this.pendingSeed = undefined;
         }
         this.mapper?.startTurn();

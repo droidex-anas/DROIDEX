@@ -9,9 +9,9 @@ import type { NormalizedEvent } from '../../normalize.js';
 import type { ProviderInteractions } from '../interactions.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
 import type { OpenCodeClient } from './opencodeClient.js';
-import { openCodePromptContent } from './opencodePrompt.js';
+import { acpPromptContent } from '../acp/acpPrompt.js';
+import { readAcpForkSeed } from '../acp/acpForkSeed.js';
 import { openCodeElicitation } from './opencodePermissions.js';
-import { readOpenCodeForkSeed } from './opencodeForkSeed.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
 const fakeCli = `#!/usr/bin/env node
@@ -513,7 +513,7 @@ test('a closed connection preserves a fork seed instead of consuming it', async 
   await writeFile(join(cwd, 'close-stdout-now'), '');
   await client.connection.closed;
   await assert.rejects(collect(session.stream('First request')));
-  assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
+  assert.equal(await readAcpForkSeed('opencode', copy.providerSessionId), 'Earlier conversation');
 });
 
 test('a transport write failure preserves a fork seed instead of consuming it', async (t) => {
@@ -533,7 +533,7 @@ test('a transport write failure preserves a fork seed instead of consuming it', 
   await writeFile(join(cwd, 'close-stdin-now'), '');
   await stdinClosed;
   await assert.rejects(collect(session.stream('First request')));
-  assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
+  assert.equal(await readAcpForkSeed('opencode', copy.providerSessionId), 'Earlier conversation');
 });
 
 test('integer elicitation answers become numbers', async () => {
@@ -725,7 +725,7 @@ test('checkpoint forks stay idle and seed their first non-command prompt', async
 
   const first = await provider.resume(copy.providerSessionId, openInput(cwd));
   await collect(first.stream('/review'));
-  assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
+  assert.equal(await readAcpForkSeed('opencode', copy.providerSessionId), 'Earlier conversation');
   await collect(first.stream('First request'));
   await first.close();
   const resumed = await provider.resume(copy.providerSessionId, openInput(cwd));
@@ -782,7 +782,7 @@ test('copying an unsent seeded fork seeds the next copy instead of cloning incom
 
 test('inline fork seeds are plain prompt text when embedded context is not advertised', () => {
   assert.deepEqual(
-    openCodePromptContent(
+    acpPromptContent(
       'Current',
       undefined,
       { fork: { sessionId: 'copy', seed: 'Earlier' } },
