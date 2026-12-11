@@ -142,8 +142,8 @@ const GENERATED_FRAME_REPORTER = `(() => {
       measure();
       post('ready', {});
       // Fonts and images settle after the first paint without resizing the root.
-      addEventListener('load', measureLayout, true);
-      document.fonts?.ready.then(measureLayout);
+      addEventListener('load', measure, true);
+      document.fonts?.ready.then(measure);
     });
   };
   addEventListener('droidex-canvas-render-state', renderState);
