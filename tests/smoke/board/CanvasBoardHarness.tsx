@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import Toaster from '../../../src/components/ui/Toaster';
 import type {
@@ -29,7 +30,7 @@ import {
   recordPlacements,
   revisionEntry,
 } from '../../../src/features/canvas/boardHistory';
-import { showBoard } from '../../../src/features/canvas/boardOnScreen';
+import { offerColumnSlot, useColumnSlot } from '../../../src/features/canvas/boardOnScreen';
 import { CanvasColumnTabs } from '../../../src/features/canvas/CanvasColumnTabs';
 import { CanvasBoard, type CanvasBoardHandle } from '../../../src/features/canvas/CanvasBoard';
 import {
@@ -45,9 +46,10 @@ import {
   type BoardInteraction,
 } from '../../../src/features/canvas/canvasState';
 import {
+  columnTabKey,
   isBoardEditor,
-  sidePanelKey,
-  type SidePanelTab,
+  toggledColumnTab,
+  type ColumnTab,
 } from '../../../src/features/canvas/boardKeys';
 import { canvasMessage, CanvasRequestError } from '../../../src/features/canvas/client';
 import { DesignPreview } from '../../../src/features/canvas/DesignPreview';
@@ -61,7 +63,6 @@ import {
 import { FrameRemovals } from '../../../src/features/canvas/frameRemovals';
 import { layerElements } from '../../../src/features/canvas/layers/layerElements';
 import { LayersPanel } from '../../../src/features/canvas/layers/LayersPanel';
-import { SidePanel } from '../../../src/features/canvas/layers/SidePanel';
 import { ComponentsPanel } from '../../../src/features/canvas/palette/ComponentsPanel';
 import type { BoardAdd } from '../../../src/features/canvas/palette/useAddToBoard';
 import { PreviewRuns } from '../../../src/features/canvas/previewRuns';
@@ -205,8 +206,8 @@ const RIGHT_INSET = Number(params.get('inset') ?? 0);
 
 // Two frames by default, which is what the geometry cases are measured against.
 // `?frames=n` adds more in a row below them for the preview-slot budget.
-// `?navigator=1` puts the chat column's Frames tab beside the board.
-// `?layers=1` gives the board its Layers tool, with the panel open at its left.
+// `?layers=1` gives the board its Layers and Components tools, with the chat
+// column beside it open on Layers.
 const PLACED: { designId: string; name: string; rect: FrameRect }[] = [
   { designId: 'a', name: 'Design A', rect: { x: 100, y: 50, width: 400, height: 300 } },
   { designId: 'b', name: 'Design B', rect: { x: 650, y: 300, width: 400, height: 300 } },
@@ -609,6 +610,8 @@ const readSource = (_designId: string, revisionId: string) => {
   return new Promise<typeof files>((resolve) => sourceReads.waiting.push(() => resolve(files)));
 };
 const takenOff = new Map<string, CanvasFrame>();
+// Stable, so the column offers its slot once rather than on every render.
+const offerSlot = (slot: HTMLDivElement) => offerColumnSlot('chat_1', slot);
 // The harness reads no kit, so the Components tab lists nothing and adds nothing.
 const NO_ADD: BoardAdd = { refusal: null, adding: null, failure: null };
 
@@ -620,8 +623,9 @@ function Harness() {
   const [width, setWidth] = useState(1000);
   const [sourceOpen, setSourceOpen] = useState<string | null>(null);
   const [exporting, setExporting] = useState<CanvasFrame | null>(null);
-  const [layersOpen, setLayersOpen] = useState(params.has('layers'));
-  const [sideTab, setSideTab] = useState<SidePanelTab>('layers');
+  const [columnTab, setColumnTab] = useState<ColumnTab>(params.has('layers') ? 'layers' : 'chat');
+  const columnSlot = useColumnSlot('chat_1');
+  const boardArea = useRef<HTMLDivElement>(null);
   const [runs] = useState(() => new PreviewRuns());
   const shownFrames = useMemo(() => snapshot.frames.filter(({ hidden }) => !hidden), [snapshot]);
   const renderPreview = useCallback(
@@ -692,21 +696,6 @@ function Harness() {
     syncElementPins('chat_1', snapshot);
     return syncFramePins('chat_1', snapshot);
   }, [snapshot]);
-  useEffect(() => {
-    if (!params.has('navigator')) return undefined;
-    return showBoard({
-      appSessionId: 'chat_1',
-      canvasId: snapshot.canvasId,
-      attached: true,
-      agentWorking: false,
-      frames: snapshot.frames,
-      selected: snapshot.frames.filter((frame) =>
-        interaction.selectedFrameIds.includes(frame.designId),
-      ),
-      sideColumns: 0,
-      focusFrame: (designId) => board.current?.focusFrame(designId),
-    });
-  }, [snapshot, interaction]);
   /** A change as the sidecar sends one: the frames without their builds, and the builds of `rebuilt` alone. */
   const change = (
     frames: CanvasFrame[],
@@ -966,153 +955,162 @@ function Harness() {
     document.querySelector<HTMLElement>('[data-board-mode]')?.focus();
   };
   return (
-    <div style={{ padding: 24 }}>
+    // No right padding: a 1280 px window holds the board and the column beside it.
+    <div style={{ padding: '24px 0 24px 24px' }}>
       <button type="button" id="outside" aria-pressed={interaction.selectedFrameIds.length > 0}>
         Outside board
       </button>
-      <div
-        data-canvas-board
-        style={{ position: 'relative', display: 'flex', width, height: 800, marginTop: 12 }}
-        onKeyDown={(event) => {
-          const tab = sidePanelKey(event);
-          if (!tab || isBoardEditor(event.target)) return;
-          event.preventDefault();
-          setLayersOpen(!layersOpen || sideTab !== tab);
-          setSideTab(tab);
-        }}
-      >
-        {layersOpen && (
-          <SidePanel
-            tab={sideTab}
-            onTab={setSideTab}
-            onClose={() => {
-              focusBoard(interaction.selectedFrameIds.at(0));
-              setLayersOpen(false);
-            }}
-          >
-            {sideTab === 'components' ? (
-              <ComponentsPanel
-                kit={undefined}
-                chatId={null}
-                add={NO_ADD}
-                onAdd={() => undefined}
-                onLeave={() => {
-                  focusBoard(
-                    interaction.selectedFrameIds.at(0) ?? editor.selection?.draft.element.designId,
-                  );
-                }}
-              />
-            ) : (
-              <LayersPanel
-                frames={snapshot.frames}
-                selectedFrameIds={interaction.selectedFrameIds}
-                agentWorking={presence.size > 0}
-                elements={elements}
-                onRename={frameActions.rename}
-                onSetHidden={(frame, hidden) => {
-                  hideCalls.push({ designId: frame.designId, hidden });
-                  setSnapshot(apply(shown.current, change([{ ...frame, hidden }], [])));
-                }}
-                onReorder={(designIds) => {
-                  reorderCalls.push(designIds);
-                  setSnapshot(apply(shown.current, { ...change([], []), order: designIds }));
-                }}
-                onEditLayer={editLayer}
-                onHistory={(step) =>
-                  step === 'undo'
-                    ? history.undo(snapshot.canvasId)
-                    : history.redo(snapshot.canvasId)
-                }
-                onPick={(designId, additive) => {
-                  setInteraction(
-                    reduceBoardInteraction(interaction, { type: 'pick', designId, additive }),
-                  );
-                }}
-                onFocusFrame={(designId) => board.current?.focusFrame(designId)}
-                onLeave={(designId) => board.current?.focusLabel(designId)}
-                onClose={() => {
-                  setLayersOpen(false);
-                }}
-              />
+      <div style={{ display: 'flex', marginTop: 12 }}>
+        <div
+          ref={boardArea}
+          data-canvas-board
+          style={{ position: 'relative', display: 'flex', flexShrink: 0, width, height: 800 }}
+          onKeyDown={(event) => {
+            const tab = columnTabKey(event);
+            if (!tab || isBoardEditor(event.target)) return;
+            event.preventDefault();
+            setColumnTab(toggledColumnTab(columnTab, tab));
+          }}
+        >
+          {columnSlot &&
+            createPortal(
+              <CanvasColumnTabs tab={columnTab} onTab={setColumnTab}>
+                {columnTab === 'components' ? (
+                  <ComponentsPanel
+                    kit={undefined}
+                    chatId={null}
+                    add={NO_ADD}
+                    onAdd={() => undefined}
+                    onLeave={() => {
+                      focusBoard(
+                        interaction.selectedFrameIds.at(0) ??
+                          editor.selection?.draft.element.designId,
+                      );
+                    }}
+                  />
+                ) : (
+                  <LayersPanel
+                    board={boardArea}
+                    frames={snapshot.frames}
+                    selectedFrameIds={interaction.selectedFrameIds}
+                    agentWorking={presence.size > 0}
+                    elements={elements}
+                    onRename={frameActions.rename}
+                    onSetHidden={(frame, hidden) => {
+                      hideCalls.push({ designId: frame.designId, hidden });
+                      setSnapshot(apply(shown.current, change([{ ...frame, hidden }], [])));
+                    }}
+                    onReorder={(designIds) => {
+                      reorderCalls.push(designIds);
+                      setSnapshot(apply(shown.current, { ...change([], []), order: designIds }));
+                    }}
+                    onEditLayer={editLayer}
+                    onHistory={(step) =>
+                      step === 'undo'
+                        ? history.undo(snapshot.canvasId)
+                        : history.redo(snapshot.canvasId)
+                    }
+                    onPick={(designId, additive) => {
+                      setInteraction(
+                        reduceBoardInteraction(interaction, { type: 'pick', designId, additive }),
+                      );
+                    }}
+                    onFocusFrame={(designId) => board.current?.focusFrame(designId)}
+                    onLeave={(designId) => board.current?.focusLabel(designId)}
+                    onClose={() => {
+                      setColumnTab('chat');
+                    }}
+                  />
+                )}
+              </CanvasColumnTabs>,
+              columnSlot,
             )}
-          </SidePanel>
-        )}
-        <CanvasBoard
-          ref={board}
-          side={
-            params.has('layers')
-              ? {
-                  shown: layersOpen ? sideTab : null,
-                  onToggle: (tab) => {
-                    setLayersOpen(!layersOpen || sideTab !== tab);
-                    setSideTab(tab);
-                  },
-                }
-              : undefined
-          }
-          rightInset={RIGHT_INSET}
-          snapshot={snapshot}
-          interaction={interaction}
-          presence={presence}
-          writes={writes}
-          readSource={readSource}
-          onInteractionChange={setInteraction}
-          renderPreview={renderPreview}
-          onArrangeFrames={arrangeFrames}
-          onAnnotate={(input) => {
-            annotateCalls.push(input);
-            return new Promise<void>((resolve, reject) =>
-              annotateReplies.push({ resolve, reject }),
-            );
-          }}
-          runs={runs}
-          editor={editor}
-          onOpenSource={setSourceOpen}
-          onRemoveFrames={(frames) => removals.remove('chat_1', snapshot.canvasId, frames)}
-          onHistory={(step) =>
-            step === 'undo' ? history.undo(snapshot.canvasId) : history.redo(snapshot.canvasId)
-          }
-          pinnedIds={new Set(tagged.map((pin) => pin.designId))}
-          onTagFrames={(designIds) => {
-            const frames = snapshot.frames.filter((frame) => designIds.includes(frame.designId));
-            toggleFramePins('chat_1', snapshot.canvasId, frames);
-          }}
-          // `?design=1` gives the board a chat to point at elements, as the chat's own canvas has.
-          design={
-            params.has('design')
-              ? {
-                  chatId: 'chat_1',
-                  pins: picks,
-                  pick: (frame, element, additive) =>
-                    pickElement('chat_1', snapshot.canvasId, frame, element, additive),
-                  clear: () => {
-                    unpinElements('chat_1');
-                  },
-                  seed: (text, send) => seeds.push({ text, send }),
-                }
-              : undefined
-          }
-          frameActions={frameActions}
-        />
-        {sourceOpen && (
-          <aside data-harness-source={sourceOpen} style={{ width: 280, flexShrink: 0 }}>
-            Source of {sourceOpen}
-          </aside>
-        )}
-        {RIGHT_INSET > 0 && (
-          <aside
-            data-harness-inset
-            className="bg-raised"
-            style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: RIGHT_INSET }}
+          <CanvasBoard
+            ref={board}
+            column={
+              params.has('layers')
+                ? {
+                    shown: columnTab,
+                    onToggle: (tab) => {
+                      setColumnTab(toggledColumnTab(columnTab, tab));
+                    },
+                  }
+                : undefined
+            }
+            rightInset={RIGHT_INSET}
+            snapshot={snapshot}
+            interaction={interaction}
+            presence={presence}
+            writes={writes}
+            readSource={readSource}
+            onInteractionChange={setInteraction}
+            renderPreview={renderPreview}
+            onArrangeFrames={arrangeFrames}
+            onAnnotate={(input) => {
+              annotateCalls.push(input);
+              return new Promise<void>((resolve, reject) =>
+                annotateReplies.push({ resolve, reject }),
+              );
+            }}
+            runs={runs}
+            editor={editor}
+            onOpenSource={setSourceOpen}
+            onRemoveFrames={(frames) => removals.remove('chat_1', snapshot.canvasId, frames)}
+            onHistory={(step) =>
+              step === 'undo' ? history.undo(snapshot.canvasId) : history.redo(snapshot.canvasId)
+            }
+            pinnedIds={new Set(tagged.map((pin) => pin.designId))}
+            onTagFrames={(designIds) => {
+              const frames = snapshot.frames.filter((frame) => designIds.includes(frame.designId));
+              toggleFramePins('chat_1', snapshot.canvasId, frames);
+            }}
+            // `?design=1` gives the board a chat to point at elements, as the chat's own canvas has.
+            design={
+              params.has('design')
+                ? {
+                    chatId: 'chat_1',
+                    pins: picks,
+                    pick: (frame, element, additive) =>
+                      pickElement('chat_1', snapshot.canvasId, frame, element, additive),
+                    clear: () => {
+                      unpinElements('chat_1');
+                    },
+                    seed: (text, send) => seeds.push({ text, send }),
+                  }
+                : undefined
+            }
+            frameActions={frameActions}
           />
-        )}
-        {params.has('navigator') && (
-          <aside
-            style={{ position: 'relative', display: 'flex', flexDirection: 'column', width: 260 }}
-          >
-            <CanvasColumnTabs canvasId={snapshot.canvasId} />
-          </aside>
-        )}
+          {sourceOpen && (
+            <aside data-harness-source={sourceOpen} style={{ width: 280, flexShrink: 0 }}>
+              Source of {sourceOpen}
+            </aside>
+          )}
+          {RIGHT_INSET > 0 && (
+            <aside
+              data-harness-inset
+              className="bg-raised"
+              style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: RIGHT_INSET }}
+            />
+          )}
+        </div>
+        {/* The chat column beside the board, as ChatView lays it out: the slot
+            for the board's tabs over the transcript, and the composer's place. */}
+        <aside
+          data-harness-column
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            flexShrink: 0,
+            width: 256,
+            height: 800,
+          }}
+        >
+          <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
+            <div ref={offerSlot} />
+          </div>
+          <div data-harness-composer />
+        </aside>
       </div>
       {exporting?.revisionId && (
         <ExportToProjectDialog

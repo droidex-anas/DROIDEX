@@ -1,8 +1,8 @@
 /* The bars that float on the board (Board.md, Floating bars): the toolbar
-   centred along its bottom with the zoom bar at its left, the side panel's
-   toggle at its top left while the panel is closed, the armed annotation
-   tool's options above the toolbar, and the context bars that stand over a
-   selection: the selected frame's toolbar, or the selection's over several.
+   centred along its bottom with the zoom bar at its left, the Layers toggle
+   at its top left, the armed annotation tool's options above the toolbar,
+   and the context bars that stand over a selection: the selected frame's
+   toolbar, or the selection's over several.
    Imported by the lazy Canvas surface, so they load with the board rather
    than on every app start. */
 
@@ -43,7 +43,7 @@
   position: relative;
 }
 
-.canvas-panel-toggle {
+.canvas-layers-toggle {
   position: absolute;
   z-index: 2;
   top: theme('spacing.4');
@@ -53,7 +53,7 @@
 /* Every bar is one shape. */
 .canvas-toolbar,
 .canvas-zoom,
-.canvas-panel-toggle,
+.canvas-layers-toggle,
 .canvas-tool-options,
 .canvas-frame-toolbar {
   display: flex;

@@ -24,7 +24,7 @@ import { dismissToast, pushToast } from '../../lib/toast';
 import { DrawSurface } from './AnnotationLayer';
 import { AnnotationTools } from './AnnotationTools';
 import { boardCommands } from './boardCommands';
-import { BoardControls, type SidePanelToggle } from './BoardControls';
+import { BoardControls, type ColumnToggle } from './BoardControls';
 import { BoardOverlays } from './BoardOverlays';
 import { BoardWorld } from './BoardWorld';
 import { useBoardAnnouncer } from './boardAnnouncer';
@@ -106,7 +106,7 @@ export interface CanvasBoardProps {
     revisionId: string,
     selections: PreviewSelections,
   ) => ReactNode;
-  /** Mode and selection, so the toolbar and navigator read the same values. */
+  /** Mode and selection, so the toolbar and the Layers panel read the same values. */
   interaction: BoardInteraction;
   onInteractionChange: (next: BoardInteraction) => void;
   presence: CanvasPresence;
@@ -132,8 +132,8 @@ export interface CanvasBoardProps {
    * laid out beside the board needs none, since the board measures without it.
    */
   rightInset?: number;
-  /** The side panel's toggle and the toolbar's Components tool; absent where the board has no panel beside it. */
-  side?: SidePanelToggle;
+  /** The Layers toggle and the toolbar's Components tool; absent where no chat column shows those tabs. */
+  column?: ColumnToggle;
   /** Opens Import from Figma; absent where the board cannot take new frames. */
   onImportFigma?: () => void;
 }
@@ -161,7 +161,7 @@ export function CanvasBoard({
   restoredViewport,
   onLeave,
   rightInset = 0,
-  side,
+  column,
   onImportFigma,
 }: CanvasBoardProps) {
   const motion = useCanvasMotion();
@@ -509,7 +509,7 @@ export function CanvasBoard({
           onZoomTo={view.zoomTo}
           focusBoard={focusBoard}
           annotationTools={annotationTools}
-          side={side}
+          column={column}
           onImportFigma={onImportFigma}
         />
 

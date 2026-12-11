@@ -3,11 +3,8 @@ import { Button } from './ui/Button';
 import { ChatHeader } from './ChatHeader';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { projectForSession, threadOrigin, type ThreadOrigin } from '../lib/projectThreads';
-import {
-  LazyCanvasColumnTabs,
-  LazyDesignColumnHeader,
-  LazyProjectChatBar,
-} from '../lib/lazySurfaces';
+import { LazyDesignColumnHeader, LazyProjectChatBar } from '../lib/lazySurfaces';
+import { offerColumnSlot } from '../features/canvas/boardOnScreen';
 import { utilityPanelForSession } from '../lib/utilityPanel';
 import { openReviewAt, type OpenReviewFileHandler } from '../lib/reviewFocus';
 import type { FileChange } from '../lib/diff';
@@ -222,6 +219,12 @@ export default function ChatView({
   const rowLeadPx = useStoreSelector(viewRowLeadPx);
   const tabStripShown = useStoreSelector(showsTabStrip);
   const boardCanvasId = useStoreSelector((current) => canvasOnBoard(current, appSessionId));
+  // The board beside this chat lays its column tabs here (CanvasColumnTabs).
+  const boardSlot = useCallback(
+    (slot: HTMLDivElement) =>
+      appSessionId === null ? undefined : offerColumnSlot(appSessionId, slot),
+    [appSessionId],
+  );
   const inDesign = useStoreSelector((current) => activeProduct(current) === 'design');
   // Tool-activity settings are render-only feed props; select them apart from
   // the obscured-gated chat state so a settings change always applies live.
@@ -873,17 +876,7 @@ export default function ChatView({
     <div data-testid="chat-view" className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
       {header}
       <div className="relative flex-1 min-h-0 min-w-0 flex flex-col">
-        {activeSession && boardCanvasId !== null && (
-          // Opens with the board, so the transcript eases down under it; a
-          // switch to another canvas keeps the row and swaps only its tabs.
-          <div className="row-open">
-            <div>
-              <Suspense fallback={<div className="h-9" />}>
-                <LazyCanvasColumnTabs key={boardCanvasId} canvasId={boardCanvasId} />
-              </Suspense>
-            </div>
-          </div>
-        )}
+        {activeSession && boardCanvasId !== null && <div ref={boardSlot} className="shrink-0" />}
         <TranscriptReachHost
           items={feedItems}
           updateKind={feedUpdateKind}

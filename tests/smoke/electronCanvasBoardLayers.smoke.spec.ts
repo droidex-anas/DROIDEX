@@ -1,7 +1,8 @@
-// The layers panel against the board harness: a row per frame, front to back,
-// with only the visible ones mounted, picking and lighting frames from
-// it, the keyboard's way to a frame and back, renaming, the rail's toggle,
-// and moving, deleting, duplicating and hiding a layer in its source.
+// The Layers tab of the chat column against the board harness: a row per frame,
+// front to back, with only the visible ones mounted, picking and lighting
+// frames from it, the keyboard's way to a frame and back, renaming, the board's
+// toggles and keys for the column's tabs, and moving, deleting, duplicating and
+// hiding a layer in its source.
 
 import { expect, test } from '@playwright/test';
 import { box, boardUrl, serveBoard, stubGuests } from './board/boardPage';
@@ -93,25 +94,25 @@ test('Layers picks, lights and renames frames, and hands the keyboard to the boa
   await expect(row('Hero')).toBeVisible();
   await expect(tree).toBeFocused();
 
-  // The panel's own toggle closes it, the board's toggle at its top left opens
-  // it again, and no frame moves on screen.
-  const close = page.getByRole('button', { name: 'Close layers', exact: true });
+  // The board's Layers toggle at its top left goes back to the chat and shows
+  // Layers again, in the chat column beside the board, and no frame moves.
   const toggle = page.getByRole('button', { name: 'Layers', exact: true });
-  await expect(toggle).toHaveCount(0);
-  const opened = await frameA.boundingBox();
-  await close.click();
-  await expect(tree).toBeHidden();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const chat = page.getByRole('tab', { name: 'Chat' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   const shownBoard = await board.boundingBox();
   const toggleBox = await toggle.boundingBox();
   expect(toggleBox && shownBoard && toggleBox.x - shownBoard.x).toBeLessThan(24);
   expect(toggleBox && shownBoard && toggleBox.y - shownBoard.y).toBeLessThan(24);
+  const opened = await frameA.boundingBox();
+  await toggle.click();
+  await expect(tree).toBeHidden();
+  await expect(chat).toHaveAttribute('aria-selected', 'true');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   expect(await frameA.boundingBox()).toEqual(opened);
   await toggle.click();
   await expect(row('Design X297')).toBeVisible();
-  await expect(toggle).toHaveCount(0);
-  expect(await frameA.boundingBox()).toEqual(opened);
-  // The toolbar's Components tool shows the other tab in the same panel, and back to Layers.
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  // The toolbar's Components tool shows the column's Components tab, and the Layers tab goes back.
   const components = page.getByRole('button', { name: 'Components', exact: true });
   await components.click();
   await expect(page.getByRole('tab', { name: 'Components' })).toHaveAttribute(
@@ -124,14 +125,25 @@ test('Layers picks, lights and renames frames, and hands the keyboard to the boa
   await expect(components).toHaveAttribute('aria-expanded', 'false');
   await expect(row('Design X297')).toBeVisible();
 
-  // ⌥1 closes it from inside, handing the keyboard to the row's frame.
+  // ⌥1 goes back to the chat from inside Layers, handing the keyboard to the row's frame.
   await tree.focus();
   await page.keyboard.press('Alt+Digit1');
   await expect(tree).toBeHidden();
+  await expect(chat).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('[data-design-frame="b"] [data-frame-header]')).toBeFocused();
-  // And from the board, ⌥1 opens it again.
+  // From the board, ⌥1 shows Layers again and ⌥0 the chat.
   await page.keyboard.press('Alt+Digit1');
   await expect(tree).toBeVisible();
+  await page.keyboard.press('Alt+Digit0');
+  await expect(tree).toBeHidden();
+  // The arrows step through the tabs with the keyboard, and ⌥2 opens Components on its search.
+  await chat.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Layers' })).toBeFocused();
+  await expect(tree).toBeVisible();
+  await page.keyboard.press('Alt+Digit2');
+  await expect(page.getByRole('tabpanel', { name: 'Components' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Search components' })).toBeFocused();
 });
 
 test('A rename that answers late or loses its frame leaves the next edit and the keyboard in the panel', async ({
@@ -288,7 +300,7 @@ test('A frame the keyboard leaves Layers for keeps its label and toolbar clear o
   const tree = page.getByRole('tree', { name: 'Frames' });
   const header = page.locator('[data-design-frame="a"] [data-frame-header]');
   await expect(header).toBeVisible();
-  // Where the panel toggle stands once the panel closes: 16 px in, a 36 px bar.
+  // Where the board's Layers toggle stands: 16 px in, a 36 px bar.
   const board = await page.getByTestId('canvas-board').boundingBox();
   const corner = (board?.x ?? 0) + 52;
   // Once the board has fitted, Design A moves into that corner, still wholly on the board.

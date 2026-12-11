@@ -67,6 +67,14 @@ What a sheet says when it has no live preview: centred, at most 280px wide on sc
 - The action is a secondary control on the sheet: `raised-hover` at rest, `raised-pressed` on hover and keyboard focus.
 - **Today:** the title sets 13/20, the detail 12/18, and the action is 26px tall with a 7px radius; the spec is `body-strong`, `caption` and a `control-sm` action at `radius-md`.
 
+## Column tabs
+
+The board has no panel of its own. While a chat's canvas is on the board, the chat column beside it shows three tabs under its header: Chat, Layers and Components. Layers and Components lie over the transcript, and the composer stays at the column's foot on every tab.
+
+- Text tabs in a row padded `space-3`, `space-0.5` apart: `label`, `control-sm` tall, padded `space-2.5`, `radius-md`. `text-muted` at rest and `text` under the pointer; the open tab takes a `raised-hover` fill and `text`.
+- The board's Layers toggle and the toolbar's Components tool show their tab, or the chat again from it; so do ⌥1 and ⌥2, and ⌥0 shows the chat.
+- The tablist is one tab stop that the arrows walk.
+
 ## Floating bars
 
 | Bar | Where | What it holds |
@@ -74,7 +82,7 @@ What a sheet says when it has no live preview: centred, at most 280px wide on sc
 | Toolbar | Bottom centre, `space-4` from the bottom edge | Select, Interact, Edit element, Design · Draw, Shapes, Text, Note · Components, Import from Figma |
 | Tool options | Above the toolbar, `space-2` off it, centred on it, while an annotation tool is armed or a mark is selected | The shapes, then the colours |
 | Zoom bar | Bottom left, `space-4` in | Zoom out, the zoom and its menu, zoom in · Fit. Nothing else changes the view. |
-| Panel toggle | Top left, `space-4` in, only while the side panel is closed | The panel icon, which opens Layers. The side panel closes with the same icon in its header. |
+| Layers toggle | Top left, `space-4` in | The panel icon. It shows the chat column's Layers tab, pressed while Layers shows, and the chat again from there. |
 | Frame toolbar | Over the selected frame | Its version, then its actions |
 | Selection toolbar | Over a selection of several frames | `N frames` · align ×6 · distribute ×2 |
 
@@ -91,7 +99,7 @@ What a sheet says when it has no live preview: centred, at most 280px wide on sc
 | Pressed (an armed tool, an option that is on, a panel shown) | `selection` at 14%, icon in `selection-label`. It keeps its fill under the pointer; keyboard focus adds the `focus-ring`. |
 | Menu open | `raised-pressed`. |
 | Disabled | 40% opacity, `not-allowed`, no hover. A busy tool shows a spinner at full opacity. |
-| Tooltip | `ui/Tooltip`: the tool's name, then its shortcut (`Select  V`), on the side away from the board edge the bar sits on: above the bottom bars and the context bars, below the panel toggle. |
+| Tooltip | `ui/Tooltip`: the tool's name, then its shortcut (`Select  V`), on the side away from the board edge the bar sits on: above the bottom bars and the context bars, below the Layers toggle. |
 | Separator | 1px × 16px in `divider-strong`, centred, between groups only ([rules.md](../rules.md#lines-that-carry-meaning)). |
 | Motion | Fills change over `duration-quick`. The context bars open with the popover reveal. |
 

@@ -1,10 +1,11 @@
 // The board's own tools, floating on it the way a design tool's do: one
 // toolbar centred along the board's bottom with Select, Interact, Edit element
 // and Design, the annotation tools, then Components and Import from Figma; the
-// zoom bar at the bottom left, which alone holds Fit; and while the side panel
-// is closed, its toggle at the top left. A selection's own tools stand over
-// it (FrameToolbar.tsx, SelectionToolbar.tsx). Every control works on the
-// board behind it, and each names its keyboard shortcut.
+// zoom bar at the bottom left, which alone holds Fit; and the Layers toggle at
+// the top left. Layers and Components show in the chat column's tabs. A
+// selection's own tools stand over it (FrameToolbar.tsx, SelectionToolbar.tsx).
+// Every control works on the board behind it, and each names its keyboard
+// shortcut.
 
 import { memo, type ReactNode } from 'react';
 import {
@@ -17,16 +18,16 @@ import {
   SlidersHorizontal,
 } from '@droidex/icons';
 import { ALT_MODIFIER_LABEL, PRIMARY_MODIFIER_LABEL } from '../../lib/shortcuts';
-import { COMPONENTS_KEY_LABEL, LAYERS_KEY_LABEL, type SidePanelTab } from './boardKeys';
+import { COLUMN_KEY_LABELS, type ColumnTab } from './boardKeys';
 import type { BoardStage } from './boardStage';
 import { Tool, ToolDivider } from './BoardTool';
 import type { BoardMode } from './canvasState';
 import { ZoomControl, type ZoomCommand } from './ZoomControl';
 
-/** The panel beside the board: the tab it shows, null while closed, and the tools' way to show a tab or close it. */
-export interface SidePanelToggle {
-  shown: SidePanelTab | null;
-  onToggle: (tab: SidePanelTab) => void;
+/** The chat column's tab, and the way to show Layers or Components there, or the chat again from the tab showing. */
+export interface ColumnToggle {
+  shown: ColumnTab;
+  onToggle: (tab: ColumnTab) => void;
 }
 
 export interface BoardControlsProps {
@@ -46,8 +47,8 @@ export interface BoardControlsProps {
   focusBoard: () => void;
   /** The toolbar's annotation group, which the board owns. */
   annotationTools: ReactNode;
-  /** Absent where the board has no panel beside it. */
-  side?: SidePanelToggle;
+  /** Absent where no chat column shows the board's Layers and Components. */
+  column?: ColumnToggle;
   /** Opens Import from Figma; absent where the board cannot take new frames. */
   onImportFigma?: () => void;
 }
@@ -63,7 +64,7 @@ export const BoardControls = memo(function BoardControls({
   onZoomTo,
   focusBoard,
   annotationTools,
-  side,
+  column,
   onImportFigma,
 }: BoardControlsProps) {
   return (
@@ -75,15 +76,15 @@ export const BoardControls = memo(function BoardControls({
         event.stopPropagation();
       }}
     >
-      {side?.shown === null && (
-        <div className="canvas-panel-toggle">
+      {column && (
+        <div className="canvas-layers-toggle">
           <Tool
             label="Layers"
-            tip={`Layers  ${LAYERS_KEY_LABEL}`}
+            tip={`Layers  ${COLUMN_KEY_LABELS.layers}`}
             tipSide="bottom"
-            expanded={false}
+            expanded={column.shown === 'layers'}
             onClick={() => {
-              side.onToggle('layers');
+              column.onToggle('layers');
             }}
           >
             <PanelLeft className="size-icon-md" aria-hidden />
@@ -152,17 +153,17 @@ export const BoardControls = memo(function BoardControls({
           </div>
           <ToolDivider />
           {annotationTools}
-          {(side !== undefined || onImportFigma !== undefined) && (
+          {(column !== undefined || onImportFigma !== undefined) && (
             <>
               <ToolDivider />
               <div role="group" aria-label="Insert" className="canvas-toolbar-group">
-                {side && (
+                {column && (
                   <Tool
                     label="Components"
-                    tip={`Components  ${COMPONENTS_KEY_LABEL}`}
-                    expanded={side.shown === 'components'}
+                    tip={`Components  ${COLUMN_KEY_LABELS.components}`}
+                    expanded={column.shown === 'components'}
                     onClick={() => {
-                      side.onToggle('components');
+                      column.onToggle('components');
                     }}
                   >
                     <Component className="size-icon-md" aria-hidden />
