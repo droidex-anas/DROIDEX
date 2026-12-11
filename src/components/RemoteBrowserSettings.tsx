@@ -7,6 +7,7 @@ import { SettingRow } from './settingsKit';
 import { Switch } from './Switch';
 import { Button } from './ui/Button';
 import { Dialog, DialogActions, DialogTitle } from './ui/Dialog';
+import { Card } from './ui/Card';
 
 const NOTIFICATION_HINT: Record<RemoteNotificationState, string> = {
   on: 'Your laptop pings this browser when an agent needs you.',
@@ -69,8 +70,8 @@ export function RemoteBrowserSettings() {
     setConfirmingForget(false);
   };
   return (
-    <div className="mx-auto max-w-xl space-y-3 pb-10">
-      <section className="rounded-xl bg-surface p-5">
+    <div className="space-y-3">
+      <Card as="section" padded>
         <h2 className="text-subheading text-primary">Remote</h2>
         <p className="mt-0.5 text-body text-muted">
           This browser runs DROIDEX from your laptop (@{controls.handle}).
@@ -85,9 +86,9 @@ export function RemoteBrowserSettings() {
             </span>
           </p>
         </div>
-      </section>
+      </Card>
 
-      <section className="rounded-xl bg-surface px-1 py-2">
+      <Card as="section">
         <SettingRow
           label="Notifications"
           description={notifications ? NOTIFICATION_HINT[notifications] : 'Checking…'}
@@ -118,7 +119,7 @@ export function RemoteBrowserSettings() {
             Forget…
           </Button>
         </SettingRow>
-      </section>
+      </Card>
 
       {error && !confirmingForget && (
         <p role="alert" className="px-1 text-label text-danger">

@@ -1,20 +1,20 @@
 import { useRef, type KeyboardEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { MessageBubble, Sketch } from '@droidex/icons';
+import { Chat, Sketch } from '@droidex/icons';
 import { useStoreSelector } from '../../hooks/useStore';
 import type { ProductMode } from '../../features/tabs/tabStrip';
 import { formatChord } from '../../lib/shortcuts';
 import { Tooltip } from '../ui/Tooltip';
+import { SPRING } from '../../lib/motion';
 
 const PRODUCTS = [
-  { mode: 'chat', label: 'Chat', Icon: MessageBubble },
+  { mode: 'chat', label: 'Chat', Icon: Chat },
   { mode: 'design', label: 'Design', Icon: Sketch },
 ] as const;
 
 const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 
 // A toggle can reverse mid-way, so its thumb keeps its speed (feel.md).
-const THUMB_SPRING = { type: 'spring', stiffness: 520, damping: 38 } as const;
 
 const TAG_DELAY_S = 1.5;
 const TAG_DRAW_S = 0.8;
@@ -105,7 +105,7 @@ export function ProductSwitch({
         style={{ width: 'calc(50% - 2px)' }}
         initial={false}
         animate={{ x: product === 'design' ? '100%' : '0%' }}
-        transition={reduceMotion ? { duration: 0 } : THUMB_SPRING}
+        transition={reduceMotion ? { duration: 0 } : SPRING.press}
       >
         <span className="block size-full rounded-md bg-raised shadow-sm dark:bg-active" />
       </motion.span>

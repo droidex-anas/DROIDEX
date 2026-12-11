@@ -22,7 +22,7 @@ const CropCanvas = lazy(() =>
 export function ElementCrop({ pin }: { pin: ElementPin }) {
   const box = pin.element.text?.box ?? pin.element.box;
   if (box.width < MIN_BOX_PX || box.height < MIN_BOX_PX)
-    return <MousePointerSquareDashed className="h-4 w-4" aria-hidden />;
+    return <MousePointerSquareDashed className="size-icon-md" aria-hidden />;
   // Sized from the box alone, so the chip keeps its width as the crop arrives.
   const width = Math.min(
     MAX_TILE_WIDTH_PX,
@@ -36,7 +36,7 @@ export function ElementCrop({ pin }: { pin: ElementPin }) {
       style={{ width }}
       aria-hidden
     >
-      <Suspense fallback={<MousePointerSquareDashed className="h-4 w-4" />}>
+      <Suspense fallback={<MousePointerSquareDashed className="size-icon-md" />}>
         <CropCanvas pin={pin} box={box} width={width} height={TILE_HEIGHT_PX} />
       </Suspense>
     </span>

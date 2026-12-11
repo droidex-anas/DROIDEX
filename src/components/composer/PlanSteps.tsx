@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ChevronDown, Circle } from 'lucide-react';
-import { Spinner } from '@droidex/icons';
+import { Spinner, Check, ChevronDown, Circle } from '@droidex/icons';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { useSessionLive } from '../../hooks/useSessionLive';
 import {
@@ -15,8 +14,8 @@ import {
 import { createIncrementalTranscriptFilter } from '../../lib/incrementalTranscriptFilter';
 import { visibleSessionTarget } from '../../lib/childSessions';
 import type { TranscriptEvent } from '@droidex/protocol';
+import { TRANSITION } from '../../lib/motion';
 
-const EASE = [0.16, 1, 0.3, 1] as const;
 const EMPTY_TRANSCRIPT: TranscriptEvent[] = [];
 
 function sameTodoItems(left: readonly TodoItem[], right: readonly TodoItem[]): boolean {
@@ -189,7 +188,7 @@ export function PlanStepsPanel({
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 10 }}
-          transition={{ duration: 0.22, ease: EASE }}
+          transition={TRANSITION.move}
           className="relative z-0 mx-10 -mb-3 min-w-0 overflow-hidden rounded-t-xl bg-surface pb-4 shadow-sm"
         >
           <button
@@ -208,7 +207,7 @@ export function PlanStepsPanel({
             />
             <span className="min-w-0 flex-1 truncate text-body text-primary">{current.text}</span>
             <ChevronDown
-              className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+              className={`size-icon-sm shrink-0 text-muted transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
             />
           </button>
 
@@ -216,7 +215,7 @@ export function PlanStepsPanel({
             id={listId}
             initial={false}
             animate={{ height: expanded ? 'auto' : 0 }}
-            transition={{ duration: 0.24, ease: EASE }}
+            transition={TRANSITION.move}
             className="expanded-steps scrollbar-gutter-auto min-h-0 overflow-y-auto"
             style={{ maxHeight: 'min(40vh, 350px)' }}
           >

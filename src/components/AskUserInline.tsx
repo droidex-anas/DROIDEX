@@ -5,7 +5,7 @@ import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { respondQuestion } from '../lib/commands';
 import type { QuestionAnswer, SessionQuestion } from '@droidex/protocol';
 import { ActivityStatusGlyph } from './ActivityStatusGlyph';
-import { INLINE_CARD_EASE, inlineCardMotion, type InlineCardMotion } from './inlineCardMotion';
+import { inlineCardMotion, type InlineCardMotion } from './inlineCardMotion';
 import { Button } from './ui/Button';
 import { cn } from './ui/cn';
 import {
@@ -16,6 +16,7 @@ import {
   stepperReducer,
   submissionAnswers,
 } from './askUserStepper';
+import { EASE_SMOOTH_OUT } from '../lib/motion';
 
 // The question a chat is waiting on, drawn in the composer's slot: the main
 // composer owns its surface there, and the other hosts draw it as their own
@@ -116,7 +117,7 @@ function composerFieldMotion(reduceMotion: boolean | null): InlineCardMotion {
     initial: { opacity: 0 },
     animate: { opacity: 1 },
     exit: { opacity: 0 },
-    transition: { duration: 0.15, ease: INLINE_CARD_EASE },
+    transition: { duration: 0.15, ease: EASE_SMOOTH_OUT },
   };
 }
 

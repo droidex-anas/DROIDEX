@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { VoiceButton } from './VoiceButton';
+import { EASE_SMOOTH_OUT } from '../../lib/motion';
 
 const ON_STAGE = { y: 0, scale: 1, opacity: 1 };
-const SWAP = { duration: 0.2, ease: [0.16, 1, 0.3, 1] } as const;
+const SWAP = { duration: 0.2, ease: EASE_SMOOTH_OUT } as const;
 
 /**
  * Voice and send share the composer's action slot; the draft decides which is

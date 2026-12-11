@@ -6,9 +6,12 @@ import { refreshAppUpdate, requestAppUpdate } from '../lib/appUpdate';
 import { hasActiveSessionWork } from '../lib/sessions';
 import { Switch } from './Switch';
 import { HarnessCliSettings } from './HarnessCliSettings';
-import { GroupLabel, SectionTitle, SettingRow } from './settingsKit';
+import { SettingRow } from './settingsKit';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
+import { PageHeader } from './ui/Page';
+import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
   const onboard = useOnboarding();
@@ -48,14 +51,14 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
           : "Couldn't check for updates";
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <SectionTitle
+    <div>
+      <PageHeader
         title="Setup & updates"
-        sub="Manage the Droid, Claude Code, and Codex CLIs, your sign-in, and app updates."
+        description="Manage the Droid, Claude Code, and Codex CLIs, your sign-in, and app updates."
       />
 
-      <GroupLabel>Droid CLI</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <SectionHeader title="Droid CLI" />
+      <Card className="mb-8">
         <SettingRow
           label="CLI status"
           description={env?.cli.present ? env.cli.path : 'Not detected on this machine.'}
@@ -105,16 +108,16 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
             </Button>
           )}
         </SettingRow>
-      </div>
+      </Card>
 
-      <GroupLabel>Agent CLIs</GroupLabel>
+      <SectionHeader title="Agent CLIs" />
       <HarnessCliSettings
         autoUpdate={onboarding?.harnessCliAutoUpdate ?? true}
         onAutoUpdateChange={(enabled) => void onboard.patch({ harnessCliAutoUpdate: enabled })}
       />
 
-      <GroupLabel>DROIDEX app</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <SectionHeader title="DROIDEX app" />
+      <Card className="mb-8">
         <SettingRow label="Current version" description={updateStatus}>
           <div className="flex items-center gap-2">
             <Button
@@ -149,10 +152,10 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
             onChange={(v) => void onboard.patch({ appAutoUpdate: v })}
           />
         </SettingRow>
-      </div>
+      </Card>
 
-      <GroupLabel>Onboarding</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg">
+      <SectionHeader title="Onboarding" />
+      <Card>
         <SettingRow label="Run setup again" description="Re-open the first-run setup tour.">
           <Button
             size="sm"
@@ -164,7 +167,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
             Run setup
           </Button>
         </SettingRow>
-      </div>
+      </Card>
     </div>
   );
 }

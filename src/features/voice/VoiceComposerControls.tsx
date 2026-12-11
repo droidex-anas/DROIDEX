@@ -1,4 +1,4 @@
-import { Mic, MicOff, X } from 'lucide-react';
+import { Mic, MicOff, X } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { useVoiceConversation } from './VoiceProvider';
 

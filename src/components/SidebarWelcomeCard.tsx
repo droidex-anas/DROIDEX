@@ -1,8 +1,7 @@
 import { motion } from 'framer-motion';
 import { SquarePen, X } from '@droidex/icons';
 import { Button } from './ui/Button';
-
-const EASE = [0.16, 1, 0.3, 1] as const;
+import { TRANSITION } from '../lib/motion';
 
 // Bundled nebula artwork for the header. Resolved through URL (not a static
 // import) so node-based render tests can load this module without an asset
@@ -30,7 +29,7 @@ export function SidebarWelcomeCard({
       initial={{ opacity: 0, y: 10, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 6, scale: 0.98, height: 0, marginBottom: 0 }}
-      transition={{ duration: 0.22, ease: EASE }}
+      transition={TRANSITION.move}
       className="mb-2 overflow-hidden"
     >
       <div className="relative overflow-hidden rounded-xl bg-raised shadow-lg">

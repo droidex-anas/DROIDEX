@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import {
   ChevronRight,
   ExternalLink,
-  FolderSearch,
+  FolderOpen,
   PanelLeft,
   RefreshCw,
   Spinner,
@@ -19,6 +19,8 @@ import { Tooltip } from '../ui/Tooltip';
 import { WorkspaceHeaderButton } from '../WorkspaceHeaderButton';
 import { FilePreviewPane } from './FilePreviewPane';
 import { navigateTree } from './treeNavigation';
+import { TRANSITION } from '../../lib/motion';
+import { PanelHeader } from '../ui/PanelHeader';
 
 const FILE_TREE_ID = 'files-workspace-tree';
 
@@ -252,18 +254,17 @@ export function FilesWorkspace({
             ? { width: 0, minWidth: 0, opacity: 0 }
             : { width: '34%', minWidth: 150, opacity: 1 }
         }
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        transition={TRANSITION.move}
         inert={treeCollapsed}
         aria-hidden={treeCollapsed}
         className="flex h-full shrink-0 flex-col overflow-hidden bg-surface"
       >
-        <header className="flex h-9 shrink-0 select-none items-center gap-1.5 pl-3 pr-1">
-          <FileTypeIcon filename={root} isDirectory expanded className="size-icon-sm" />
-          <span className="min-w-0 flex-1 truncate text-label text-secondary" title={root}>
-            {rootName}
-          </span>
+        <PanelHeader
+          leading={<FileTypeIcon filename={root} isDirectory expanded className="size-icon-sm" />}
+          title={<span title={root}>{rootName}</span>}
+        >
           <WorkspaceHeaderButton label="Refresh files" icon={RefreshCw} onClick={refresh} />
-        </header>
+        </PanelHeader>
         {!rootListing && !errors[''] ? (
           <div
             role="status"
@@ -344,26 +345,28 @@ export function FilesWorkspace({
       </motion.section>
 
       <section className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-9 shrink-0 items-center gap-1 pl-2 pr-1">
-          {relative && (
-            <div className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-md bg-elevated pl-2 pr-1">
-              <FileTypeIcon filename={fileName} className="size-icon-sm" />
-              <span className="min-w-0 truncate text-label text-primary">{fileName}</span>
-              <button
-                type="button"
-                aria-label="Close file"
-                title="Close file"
-                onClick={() => {
-                  focusTreeAfterPreviewClose();
-                  onSelectPath('');
-                }}
-                className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted transition-colors hover:bg-active hover:text-primary"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-          )}
-          <div className="flex-1" />
+        <PanelHeader
+          leading={
+            relative && (
+              <div className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-md bg-elevated pl-2 pr-1">
+                <FileTypeIcon filename={fileName} className="size-icon-sm" />
+                <span className="min-w-0 truncate text-label text-primary">{fileName}</span>
+                <button
+                  type="button"
+                  aria-label="Close file"
+                  title="Close file"
+                  onClick={() => {
+                    focusTreeAfterPreviewClose();
+                    onSelectPath('');
+                  }}
+                  className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted transition-colors hover:bg-active hover:text-primary"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )
+          }
+        >
           {relative && (
             <>
               <WorkspaceHeaderButton
@@ -373,12 +376,12 @@ export function FilesWorkspace({
               />
               <WorkspaceHeaderButton
                 label="Reveal in Finder / Explorer"
-                icon={FolderSearch}
+                icon={FolderOpen}
                 onClick={handleReveal}
               />
             </>
           )}
-        </header>
+        </PanelHeader>
         <div className="flex h-control-sm shrink-0 items-center gap-1 pl-3 pr-1">
           <nav
             className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-caption"

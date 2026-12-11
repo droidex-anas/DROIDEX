@@ -1,15 +1,18 @@
 import type { RefObject } from 'react';
 import {
+  Copy,
+  GitFork,
+  Pin,
+  PinOff,
   AppWindow,
   Archive,
   CircleCheck,
   FileText,
   Folder,
-  Link2,
+  Link,
   Pencil,
   RotateCcw,
-} from 'lucide-react';
-import { Copy, GitFork, Pin, PinOff } from '@droidex/icons';
+} from '@droidex/icons';
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
 import { toast } from '../lib/toast';
@@ -38,6 +41,7 @@ function copyText(text: string, message: string): void {
 }
 
 export interface SessionContextMenuProps {
+  open: boolean;
   // The row's actions button, or the right-clicked row with the click point.
   // Either way the anchor takes focus back when the menu closes.
   anchorRef: RefObject<HTMLElement | null>;
@@ -70,6 +74,7 @@ export interface SessionContextMenuProps {
 // expose the harness's own session so the user can continue it in that
 // harness's official CLI, or for Droid in the Factory web app.
 export function SessionContextMenu({
+  open,
   anchorRef,
   anchorPoint,
   pinned,
@@ -89,7 +94,7 @@ export function SessionContextMenu({
 }: SessionContextMenuProps) {
   return (
     <Menu
-      open
+      open={open}
       onClose={onClose}
       anchorRef={anchorRef}
       anchorPoint={anchorPoint}
@@ -157,7 +162,7 @@ export function SessionContextMenu({
       )}
       {provider === 'droid' && providerSessionId && (
         <Menu.Item
-          icon={Link2}
+          icon={Link}
           onSelect={() => {
             copyText(sessionWebLink(providerSessionId), 'Session link copied.');
           }}

@@ -114,6 +114,8 @@ export type FeedItem =
       items: FeedItem[];
       durationMs: number;
       runningSince?: number;
+      /** The step a running fold ends on, while nothing follows it below. */
+      step?: string;
       /** What the fold holds when it is not one turn's work. */
       label?: string;
     }
@@ -174,6 +176,7 @@ export function sameFeedEvents(a: FeedItem, b: FeedItem): boolean {
     return (
       a.durationMs === b.durationMs &&
       a.runningSince === b.runningSince &&
+      a.step === b.step &&
       a.label === b.label &&
       a.items.length === b.items.length &&
       a.items.every((item, i) => sameFeedEvents(item, b.items[i]))

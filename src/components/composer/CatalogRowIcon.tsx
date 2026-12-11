@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Terminal } from '@droidex/icons';
 import { ModelIcon } from '../ModelIcon';
 import { SkillIcon } from '../icons/SkillIcon';
 import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
@@ -16,23 +17,11 @@ const missingIcons = new Set<string>();
 
 const SLOT = 'h-4 w-4 shrink-0';
 
-/** A command's own sigil, the way both harnesses write it. */
-function CommandSigil({ className }: { className: string }) {
-  return (
-    <span
-      aria-hidden
-      className={`flex items-center justify-center text-body text-muted ${className}`}
-    >
-      /
-    </span>
-  );
-}
-
 /**
  * The mark a catalog row carries: the plugin's or app's own logo when the
  * harness publishes one, tinted by the brand colour it publishes with it;
  * otherwise the harness's own mark for what it owns, the skill glyph for a
- * skill, and the command's slash for a command. Never a stand-in letter tile.
+ * skill, and the command glyph for a command. Never a stand-in letter tile.
  */
 export function CatalogRowIcon({
   item,
@@ -73,7 +62,8 @@ export function CatalogRowIcon({
       />
     );
   }
-  if (item.kind === 'command') return <CommandSigil className={className} />;
+  if (item.kind === 'command')
+    return <Terminal className={`text-muted ${className}`} aria-hidden />;
   if (item.kind === 'skill') return <SkillIcon className={className} />;
   return (
     <span aria-hidden className={`flex items-center justify-center ${className}`}>

@@ -176,7 +176,7 @@ export function AssetPicture({ image, className }: { image: KitImage; className?
   if (image.status === 'missing')
     return (
       <span className="flex size-full flex-col items-center justify-center gap-1.5 p-3 text-center text-caption text-muted">
-        <ImageOff aria-hidden className="size-4" />
+        <ImageOff aria-hidden className="size-icon-md" />
         Not in DROIDEX
       </span>
     );

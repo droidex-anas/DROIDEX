@@ -6,7 +6,7 @@ import { pickDirectory } from '../lib/desktop';
 import { dismissSidebarCard, loadSidebarCardSeen } from '../lib/sidebarCards';
 import { SIDEBAR_WELCOME_CARD_ID } from './SidebarWelcomeCard';
 import { BrandMark } from './BrandMark';
-import { MessageCirclePlus, Search, SquarePen } from '@droidex/icons';
+import { ChatPlus, Search, SquarePen } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { Row } from './ui/Row';
 import { Tooltip } from './ui/Tooltip';
@@ -283,6 +283,9 @@ export default function Sidebar({
     closeRowMenu,
     handleCopyMarkdown,
   } = rowActions;
+  // The chat menu keeps its last target while it fades out after closing.
+  const [menuTarget, setMenuTarget] = useState(rowMenu);
+  if (rowMenu && rowMenu !== menuTarget) setMenuTarget(rowMenu);
   const forkChat = useForkChat();
 
   // Read through a ref so the callback identity never changes and the row
@@ -379,7 +382,7 @@ export default function Sidebar({
             <Button
               variant="ghost"
               size="sm"
-              icon={MessageCirclePlus}
+              icon={ChatPlus}
               data-testid="new-workspaceless-chat"
               aria-label="New chat without a workspace"
               onClick={() => {
@@ -409,7 +412,9 @@ export default function Sidebar({
       />
       <div
         ref={scrollRef}
-        className="scrollbar-while-scrolling scroll-fade-y-end min-h-0 flex-1 overflow-y-auto px-2"
+        // The bar's lane is always kept, so folding a long section away
+        // never widens the rows; with the lane, both sides sit 8px in.
+        className="scrollbar-while-scrolling scroll-fade-y-end min-h-0 flex-1 overflow-y-auto pl-2 pr-0.5 [scrollbar-gutter:stable]"
       >
         <div className="space-y-4">
           {unreadOnly && unreadCount === 0 && (
@@ -445,6 +450,10 @@ export default function Sidebar({
               isFiltered={unreadOnly || preferences.filter !== 'all'}
               activeAppSessionId={state.activeAppSessionId}
               renderRow={renderRow}
+              isWorking={(m) =>
+                sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId])
+              }
+              isUnread={isUnread}
               onAddWorkspace={pickAndChat}
               onNewChat={startChat}
               onRemoveWorkspace={(cwd) => {
@@ -466,10 +475,14 @@ export default function Sidebar({
         onRetireRemoteLaunch={remoteLaunch.retire}
       />
 
-      {rowMenu && (
+      {menuTarget && (
         <SessionContextMenu
-          anchorRef={rowMenu.anchorRef}
-          anchorPoint={rowMenu.anchorPoint}
+          // A fresh menu per row: one reopened on another row mid-fade would keep
+          // the first row's placement and skip its entrance.
+          key={menuTarget.appSessionId}
+          open={rowMenu !== null}
+          anchorRef={menuTarget.anchorRef}
+          anchorPoint={menuTarget.anchorPoint}
           settled={rowMenuSession ? statusFor(rowMenuSession) === 'settled' : false}
           onToggleSettled={
             rowMenuSession && canSettleSession(statusFor(rowMenuSession))
@@ -478,7 +491,7 @@ export default function Sidebar({
                 }
               : undefined
           }
-          pinned={isChatPinned(chatMetadata[rowMenu.appSessionId])}
+          pinned={isChatPinned(chatMetadata[menuTarget.appSessionId])}
           cwd={rowMenuSession?.cwd}
           {...(rowMenuSession
             ? {
@@ -488,10 +501,10 @@ export default function Sidebar({
             : {})}
           providerSessionId={rowMenuSession?.providerSessionId}
           onOpenInTab={() => {
-            handleOpenInTab(rowMenu.appSessionId);
+            handleOpenInTab(menuTarget.appSessionId);
           }}
           onRename={() => {
-            rowActions.startRenaming(rowMenu.appSessionId);
+            rowActions.startRenaming(menuTarget.appSessionId);
           }}
           {...(rowMenuSession && !rowMenuSession.missionId && !rowMenuSession.streaming
             ? {
@@ -505,15 +518,15 @@ export default function Sidebar({
             : {})}
           onTogglePin={() => {
             dispatch({
-              type: isChatPinned(chatMetadata[rowMenu.appSessionId]) ? 'UNPIN_CHAT' : 'PIN_CHAT',
-              appSessionId: rowMenu.appSessionId,
+              type: isChatPinned(chatMetadata[menuTarget.appSessionId]) ? 'UNPIN_CHAT' : 'PIN_CHAT',
+              appSessionId: menuTarget.appSessionId,
             });
           }}
           onArchive={() => {
-            dispatch({ type: 'ARCHIVE_CHAT', appSessionId: rowMenu.appSessionId });
+            dispatch({ type: 'ARCHIVE_CHAT', appSessionId: menuTarget.appSessionId });
           }}
           onCopyMarkdown={() => {
-            handleCopyMarkdown(rowMenu.appSessionId);
+            handleCopyMarkdown(menuTarget.appSessionId);
           }}
           onClose={closeRowMenu}
         />

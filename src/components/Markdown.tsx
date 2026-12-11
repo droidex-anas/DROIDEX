@@ -27,7 +27,7 @@ import { remarkInlineCodeRuns } from '../lib/remarkInlineCodeRuns';
 import { TranscriptImage } from './media/TranscriptImage';
 import { MermaidBlock, SvgCodeBlock } from './MarkdownDiagrams';
 import { localImageFilePath } from '../lib/localImage';
-import { markdownFileLinkPath } from '../lib/markdownFileLinks';
+import { markdownFileLinkPath, schemelessSiteUrl } from '../lib/markdownFileLinks';
 import {
   InlineCode,
   ProseWorkspaceOnly,
@@ -177,9 +177,11 @@ function MarkdownFence({
 // hook use (the link actions) is what the linter can see: a component.
 function MarkdownAnchor({
   children,
-  href,
+  href: destination,
   node,
 }: ComponentPropsWithoutRef<'a'> & Partial<ExtraProps>): ReactNode {
+  const href =
+    destination === undefined ? undefined : (schemelessSiteUrl(destination) ?? destination);
   const linkActions = useContext(LinkActionsContext);
   const onOpenReviewFile = useProseFileOpen();
   const workspaceRoot = useProseWorkspaceRoot();

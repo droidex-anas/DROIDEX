@@ -1,6 +1,8 @@
 import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Clock,
+  type IconComponent,
   Bold,
   ClipboardCopy,
   ClipboardPaste,
@@ -11,7 +13,7 @@ import {
   Heading2,
   Heading3,
   Italic,
-  Link2,
+  Link,
   List,
   ListOrdered,
   ListTodo,
@@ -20,9 +22,8 @@ import {
   SquareCode,
   Table,
   TextSelect,
-} from 'lucide-react';
+} from '@droidex/icons';
 import type { DraftFormatAction } from '../../lib/composerFormatting';
-import { Clock, type IconComponent } from '@droidex/icons';
 import { Menu } from '../ui/Menu';
 
 /* The composer's right-click menu. On a link it leads with opening or copying
@@ -63,7 +64,7 @@ const FORMAT_GROUPS: FormatButton[][] = [
     [Bold, 'Bold', 'bold', '⌘B'],
     [Italic, 'Italic', 'italic', '⌘I'],
     [Code, 'Inline code', 'inlineCode', '⌘E'],
-    [Link2, 'Link', 'link'],
+    [Link, 'Link', 'link'],
   ],
   [
     [Heading1, 'Heading 1', 'heading1'],

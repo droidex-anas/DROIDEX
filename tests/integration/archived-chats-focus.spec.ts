@@ -110,7 +110,7 @@ for (const scenario of [
           name: `Delete ${scenario.neighbor} permanently`,
           exact: true,
         })
-      : page.getByText('No archived chats.', { exact: true }).locator('..');
+      : page.getByText('No archived chats', { exact: true }).locator('..');
     await expect(target).toBeFocused();
   });
 }
@@ -154,7 +154,7 @@ test('an emptying delete does not pull focus from rows restored after new ones a
   await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('No archived chats.', { exact: true })).toBeVisible();
+  await expect(page.getByText('No archived chats', { exact: true })).toBeVisible();
   emit({
     type: 'sessions.list',
     sessions: [

@@ -9,6 +9,7 @@ import {
   AUTONOMY_LABELS,
   AUTONOMY_LEVELS,
 } from '../lib/autonomy';
+import { Chip } from './ui/Chip';
 import { Menu } from './ui/Menu';
 
 // One glyph per mode, reading left to right as the permissions open up.
@@ -76,15 +77,18 @@ export default function AutonomySelector({
     : `${AUTONOMY_LABELS[value]} — ${AUTONOMY_DESCRIPTIONS[value]}`;
 
   const Glyph = AUTONOMY_GLYPHS[value];
-  let tone = 'text-secondary hover:bg-active/60 hover:text-primary';
-  if (open) tone = 'bg-active text-primary';
-  else if (inactive) tone = 'cursor-not-allowed text-muted';
 
   return (
     <>
-      <button
+      <Chip
         ref={buttonRef}
-        type="button"
+        icon={
+          pending ? (
+            <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow" />
+          ) : (
+            <Glyph className="size-icon-sm shrink-0" strokeWidth={GLYPH_STROKE} />
+          )
+        }
         onClick={() => {
           setOpen((v) => !v);
         }}
@@ -94,15 +98,9 @@ export default function AutonomySelector({
         aria-busy={pending}
         aria-label={`Autonomy: ${AUTONOMY_LABELS[value]}`}
         title={title}
-        className={`flex h-control-sm min-w-0 items-center gap-1.5 rounded-full px-2.5 text-caption transition-colors ${tone}`}
       >
-        {pending ? (
-          <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow" />
-        ) : (
-          <Glyph className="size-icon-sm shrink-0" strokeWidth={GLYPH_STROKE} />
-        )}
         <span className="truncate">{AUTONOMY_LABELS[value]}</span>
-      </button>
+      </Chip>
 
       <Menu
         open={open}
@@ -170,7 +168,7 @@ function AutonomyRow({
         >
           {AUTONOMY_LABELS[level]}
         </span>
-        <span className="block text-caption text-muted">{AUTONOMY_DESCRIPTIONS[level]}</span>
+        <Menu.Description>{AUTONOMY_DESCRIPTIONS[level]}</Menu.Description>
         {consequence && (
           <span className="mt-1 block text-caption text-secondary">{consequence}</span>
         )}

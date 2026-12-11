@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Search, Settings } from '@droidex/icons';
-import { Input } from '../ui/Field';
-import { WorktreeIcon } from '../icons/WorktreeIcon';
-import { GitBranchIcon } from './GithubIcons';
+import { Settings, Worktree, GitBranch } from '@droidex/icons';
+import { Menu } from '../ui/Menu';
+import { Picker, usePicker } from '../ui/Picker';
 import { LocalGlyph } from './StartLocationGlyph';
 import type { ChatExecutionMode } from '../../lib/chatWorkspace';
 import { worktreeName } from '../../lib/git';
@@ -10,8 +9,6 @@ import { searchItems } from '../../lib/searchMatch';
 import { workspaceName } from '../../lib/workspaces';
 import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import type { GitWorktree } from '../../types/vcs';
-
-const ITEM_HOVER = 'hover:bg-elevated dark:hover:bg-active';
 
 // Where the composer's chat runs: an automatically named worktree, the main
 // checkout, or one of the repository's other worktrees, which search narrows.
@@ -68,128 +65,110 @@ export function StartLocationMenu({
     close();
   };
 
+  // Which row is checked, in the order the rows show; a search shows only the
+  // worktrees that match and starts on the first.
+  const checks = [
+    ...(searching ? [] : [temporarySelected, persistentSelected, onLocal]),
+    ...shown.map((w) => w.path === currentPath),
+  ];
+  const fixed = searching ? 0 : 3;
+  const picker = usePicker(checks.length, searching ? 0 : checks.indexOf(true));
+
   return (
     <div ref={rootRef}>
-      {worktrees.length > 0 && (
-        <div className="flex items-center gap-2 bg-bg/40 px-2.5 py-2">
-          <Search className="size-icon-sm shrink-0 text-muted" />
-          <Input
-            variant="embedded"
-            autoFocus
+      <Picker state={picker}>
+        {worktrees.length > 0 && (
+          <Picker.Search
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
             }}
-            onKeyDown={(e) => {
-              const top = shown.at(0);
-              if (e.key !== 'Enter' || !searching || !top?.path) return;
-              e.preventDefault();
-              startIn(top.path, top.branch ?? undefined);
-            }}
             placeholder="Search worktrees"
             aria-label="Search worktrees"
           />
-        </div>
-      )}
-      <div className="max-h-64 overflow-y-auto py-1">
-        {!searching && (
-          <>
-            <button
-              onClick={() => {
-                onTemporaryWorktree();
-                close();
-              }}
-              aria-pressed={temporarySelected}
-              className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
-            >
-              <WorktreeIcon className="size-icon-sm shrink-0 text-muted" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-body text-primary">Temporary worktree</span>
-                <span className="block truncate text-caption text-muted">
-                  Auto-cleaned when no work remains
-                </span>
-              </span>
-              {temporarySelected && (
-                <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-              )}
-            </button>
-            <button
-              onClick={() => {
-                onPersistentWorktree();
-                close();
-              }}
-              aria-pressed={persistentSelected}
-              className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
-            >
-              <GitBranchIcon size={14} className="shrink-0 text-muted" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-body text-primary">Persistent worktree</span>
-                <span className="block truncate text-caption text-muted">
-                  Auto-named branch; stays until you remove it
-                </span>
-              </span>
-              {persistentSelected && (
-                <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-              )}
-            </button>
-            <button
-              onClick={() => {
-                if (mainCheckout) startIn(mainCheckout.path, mainCheckout.branch);
-                else close();
-              }}
-              disabled={!mainCheckout}
-              aria-pressed={onLocal}
-              className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors enabled:hover:bg-elevated enabled:dark:hover:bg-active disabled:opacity-50"
-            >
-              <LocalGlyph className="size-icon-sm shrink-0 text-muted" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-body text-primary">Work locally</span>
-                <span className="block truncate text-caption text-muted">
-                  {mainCheckout
-                    ? `${mainCheckout.branch ?? 'detached'} · main checkout`
-                    : 'Loading main checkout…'}
-                </span>
-              </span>
-              {onLocal && (
-                <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-              )}
-            </button>
-          </>
         )}
-        {searching && shown.length === 0 && (
-          <p className="px-2.5 py-1.5 text-body text-muted">No worktrees match</p>
-        )}
-        {shown.map((w) => (
-          <button
-            key={w.path}
+        <Picker.List label="Worktrees" className="max-h-64">
+          {!searching && (
+            <>
+              <Picker.Option
+                index={0}
+                icon={Worktree}
+                checked={temporarySelected}
+                onSelect={() => {
+                  onTemporaryWorktree();
+                  close();
+                }}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">Temporary worktree</span>
+                  <Menu.Description className="truncate">
+                    Auto-cleaned when no work remains
+                  </Menu.Description>
+                </span>
+              </Picker.Option>
+              <Picker.Option
+                index={1}
+                icon={GitBranch}
+                checked={persistentSelected}
+                onSelect={() => {
+                  onPersistentWorktree();
+                  close();
+                }}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">Persistent worktree</span>
+                  <Menu.Description className="truncate">
+                    Auto-named branch; stays until you remove it
+                  </Menu.Description>
+                </span>
+              </Picker.Option>
+              <Picker.Option
+                index={2}
+                icon={LocalGlyph}
+                checked={onLocal}
+                disabled={!mainCheckout}
+                onSelect={() => {
+                  if (mainCheckout) startIn(mainCheckout.path, mainCheckout.branch);
+                }}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">Work locally</span>
+                  <Menu.Description className="truncate">
+                    {mainCheckout
+                      ? `${mainCheckout.branch ?? 'detached'} · main checkout`
+                      : 'Loading main checkout…'}
+                  </Menu.Description>
+                </span>
+              </Picker.Option>
+            </>
+          )}
+          {searching && shown.length === 0 && <Menu.Note>No worktrees match</Menu.Note>}
+          {shown.map((w, index) => (
+            <Picker.Option
+              key={w.path}
+              index={fixed + index}
+              icon={Worktree}
+              checked={currentPath === w.path}
+              onSelect={() => {
+                if (w.path) startIn(w.path, w.branch ?? undefined);
+              }}
+            >
+              <span className="min-w-0 flex-1 truncate text-secondary">{worktreeName(w)}</span>
+            </Picker.Option>
+          ))}
+        </Picker.List>
+        <Picker.Footer>
+          <Picker.Action
+            icon={Settings}
             onClick={() => {
-              if (w.path) startIn(w.path, w.branch ?? undefined);
+              onOpenSettings();
+              close();
             }}
-            aria-pressed={currentPath === w.path}
-            className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
           >
-            <WorktreeIcon className="size-icon-sm shrink-0 text-muted" />
-            <span className="min-w-0 flex-1 truncate text-body text-secondary">
-              {worktreeName(w)}
-            </span>
-            {currentPath === w.path && (
-              <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-            )}
-          </button>
-        ))}
-      </div>
-      <div className="bg-bg/40 p-1.5">
-        <button
-          onClick={() => {
-            onOpenSettings();
-            close();
-          }}
-          className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary transition-colors ${ITEM_HOVER}`}
-        >
-          <Settings className="size-icon-sm shrink-0 text-muted" />
-          Worktree settings…
-        </button>
-      </div>
+            Worktree settings…
+          </Picker.Action>
+        </Picker.Footer>
+      </Picker>
     </div>
   );
 }

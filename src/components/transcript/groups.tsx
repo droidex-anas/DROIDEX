@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import type { ToolActivityDensity } from '../../lib/toolActivity';
 import {
@@ -16,6 +16,7 @@ import { formatDuration } from '../../lib/tools';
 import type { FeedChange, FeedItem } from '../chatFeed';
 import { DiffCard } from '../DiffView';
 import { Caret, Expand, useElapsed } from './primitives';
+import { RowBody, RowEnd, RowToggle } from './row';
 import { ChangeCount } from './ChangeCount';
 import { Button } from '../ui/Button';
 import { hasPendingCall, renderToolEvents, summarizeTools } from './rows';
@@ -56,28 +57,22 @@ export function ToolGroupItem({
   }
   return (
     <div>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => {
+      <RowToggle
+        open={open}
+        onToggle={() => {
           setOpen((o) => !o);
         }}
-        className="group flex items-center gap-1.5 text-left"
       >
         {inFlight ? (
           <span className="shimmer-text text-body-strong">{summary}</span>
         ) : (
-          <span className="text-body text-muted group-hover:text-secondary transition-colors">
-            {summary}
-          </span>
+          <span className="text-muted group-hover:text-secondary transition-colors">{summary}</span>
         )}
         <Caret open={open} />
-      </button>
-      <Expand open={open}>
-        <div className={`mt-2 pl-5 ${rows}`}>
-          {renderToolEvents(events, sessionLive, false, onOpenReviewFile)}
-        </div>
-      </Expand>
+      </RowToggle>
+      <RowBody open={open}>
+        <div className={rows}>{renderToolEvents(events, sessionLive, false, onOpenReviewFile)}</div>
+      </RowBody>
     </div>
   );
 }
@@ -107,10 +102,10 @@ export function WorkedGroup({
         onClick={() => {
           setOpen((o) => !o);
         }}
-        className="flex h-control-sm min-w-0 items-center gap-1 text-left text-body-lg text-quiet transition-colors duration-150 hover:text-secondary focus-visible:text-secondary"
+        className="flex h-control-sm min-w-0 max-w-full items-center gap-1 text-left text-body-lg text-quiet transition-colors duration-150 hover:text-secondary focus-visible:text-secondary"
       >
         {item.runningSince != null ? (
-          <WorkingLabel startTs={item.runningSince} />
+          <WorkingLabel startTs={item.runningSince} step={item.step} />
         ) : item.label ? (
           <span className="shrink-0">{item.label}</span>
         ) : (
@@ -136,17 +131,23 @@ export function WorkedGroup({
   );
 }
 
-function WorkingLabel({ startTs }: { startTs: number }) {
+// "Working 12s", or the step the turn is on: "Running a command 12s". A
+// screen reader is told Working and nothing more: the step would otherwise be
+// read out again each time it changes.
+function WorkingLabel({ startTs, step = 'Working' }: { startTs: number; step?: string }) {
   const elapsed = useElapsed(startTs, true);
+  const time = elapsed >= 1000 ? ` ${formatDuration(elapsed)}` : '';
   return (
-    <span className="shimmer-text shrink-0">
-      <span aria-live="polite">Working</span>
-      {elapsed >= 1000 && (
-        <span aria-hidden="true" className="tabular-nums">
-          {' '}
-          {formatDuration(elapsed)}
-        </span>
-      )}
+    <span className="shimmer-sweep flex min-w-0 tabular-nums">
+      <span aria-live="polite" className="sr-only">
+        Working
+      </span>
+      <span aria-hidden="true" className="truncate">
+        {step}
+      </span>
+      <span aria-hidden="true" className="shrink-0 whitespace-pre">
+        {time}
+      </span>
     </span>
   );
 }
@@ -202,32 +203,32 @@ export function DiffGroup({
 
   return (
     <div>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => {
+      <RowToggle
+        open={open}
+        onToggle={() => {
           if (!open) {
             setDisclosure((current) => reopenDiffDisclosure(current, changes.length));
           }
           setOverride(!open);
         }}
-        className="group flex w-full min-w-0 items-center gap-1.5 text-left"
       >
         <span
-          className={`min-w-0 truncate text-body-strong tabular-nums ${
-            writing ? 'shimmer-text' : 'text-muted group-hover:text-secondary'
+          className={`min-w-0 truncate tabular-nums ${
+            writing ? 'shimmer-text font-medium' : 'text-muted group-hover:text-secondary'
           }`}
         >
           {label}
         </span>
         <Caret open={open} />
-        <ChangeCount tone="add" value={added} />
-        <ChangeCount tone="del" value={removed} />
-      </button>
-      <Expand open={open}>
+        <RowEnd>
+          <ChangeCount tone="add" value={added} />
+          <ChangeCount tone="del" value={removed} />
+        </RowEnd>
+      </RowToggle>
+      <RowBody open={open}>
         {/* Gated on writing, not session liveness: adding the class to a settled
             group would replay the entrance on every card already shown. */}
-        <div className={`mt-2 space-y-2.5 pl-5${writing ? ' tool-rows-live' : ''}`}>
+        <div className={`space-y-2.5${writing ? ' tool-rows-live' : ''}`}>
           {shown.map((c) => (
             <DiffCard
               key={c.event.id}
@@ -261,7 +262,7 @@ export function DiffGroup({
             </Button>
           )}
         </div>
-      </Expand>
+      </RowBody>
     </div>
   );
 }

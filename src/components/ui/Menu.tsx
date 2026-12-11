@@ -6,12 +6,14 @@ import {
   type ButtonHTMLAttributes,
   type HTMLAttributes,
   type KeyboardEvent,
+  type ReactNode,
   type Ref,
   type RefObject,
 } from 'react';
 import { useMergeRefs } from '@floating-ui/react';
-import type { IconComponent } from '@droidex/icons';
+import { Check, type IconComponent } from '@droidex/icons';
 import { cn } from './cn';
+import { Kbd } from './Kbd';
 import { isTypeaheadKey, navigationIndex, typeaheadIndex } from './menuKeys';
 import { Popover, type PopoverProps } from './Popover';
 
@@ -25,8 +27,9 @@ const ENABLED_ITEM = '[role^="menuitem"]:not([aria-disabled="true"])';
 
 interface MenuContextValue {
   listRef: RefObject<HTMLDivElement | null>;
-  /** The item whose select blink is running, if any. */
-  blinkingRef: RefObject<HTMLButtonElement | null>;
+  /** The selection whose blink is running, if any: one token per selection,
+   * since an item's element can outlive the opening it was chosen in. */
+  blinkingRef: RefObject<object | null>;
   close: () => void;
 }
 
@@ -59,12 +62,15 @@ function MenuRoot({
 }: MenuProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const mergedRef = useMergeRefs([listRef, ref]);
-  const blinkingRef = useRef<HTMLButtonElement>(null);
+  const blinkingRef = useRef<object>(null);
   const typeahead = useRef({ query: '', resetAt: 0 });
 
-  // A blink cut short by closing the menu must not hold over into the next opening.
+  // A blink cut short by closing the menu must not hold over into the next
+  // opening, and neither must the letters typed into the last one.
   useEffect(() => {
-    if (!open) blinkingRef.current = null;
+    if (open) return;
+    blinkingRef.current = null;
+    typeahead.current = { query: '', resetAt: 0 };
   }, [open]);
 
   // Opening highlights the checked choice, or else the first item, so the
@@ -127,22 +133,74 @@ function enabledItems(list: HTMLElement | null): HTMLElement[] {
   return Array.from(list?.querySelectorAll<HTMLElement>(ENABLED_ITEM) ?? []);
 }
 
+// The row every item shares, in a menu, a picker or a row of actions beside
+// them: one height, padding, radius, type and icon column.
+export const ITEM_ROW =
+  'flex w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-body outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+
+// The item highlight, by what moves it: keyboard focus in a menu, the active
+// option of a picker, or the pointer and keyboard focus on an action row.
+// Elevated on light, active on dark, where the raised layer already is the
+// elevated rung.
+export const ITEM_HIGHLIGHT = {
+  focus: 'focus:bg-elevated dark:focus:bg-active',
+  active: 'aria-selected:bg-elevated dark:aria-selected:bg-active',
+  pointer:
+    'hover:bg-elevated focus-visible:bg-elevated aria-expanded:bg-elevated dark:hover:bg-active dark:focus-visible:bg-active dark:aria-expanded:bg-active',
+};
+
+// The band of the window's tone that sets a footer, or a picker's search, apart.
+export const BAND = 'bg-bg/40';
+
 const ITEM_TONE = {
-  neutral: 'text-primary focus:bg-elevated dark:focus:bg-active',
+  neutral: `text-primary ${ITEM_HIGHLIGHT.focus}`,
   danger: 'text-danger focus:bg-danger-soft',
 };
+
+// An item's leading icon, its content and, for one choice of a set, the check
+// at its end; the other choices keep the check's column.
+export function ItemContent({
+  icon: Icon,
+  danger = false,
+  checked,
+  children,
+}: {
+  icon?: IconComponent;
+  danger?: boolean;
+  checked?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <>
+      {Icon && (
+        <Icon className={cn('size-icon-md shrink-0', !danger && 'text-muted')} aria-hidden="true" />
+      )}
+      {children}
+      {checked !== undefined && (
+        <Check
+          className={cn('ml-auto size-icon-sm shrink-0 text-accent', !checked && 'invisible')}
+          aria-hidden="true"
+        />
+      )}
+    </>
+  );
+}
 
 interface MenuItemProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onSelect'> {
   ref?: Ref<HTMLButtonElement>;
   icon?: IconComponent;
   danger?: boolean;
+  /** Makes the item one choice of a set: a check at its end marks the chosen
+   * one, and the other choices keep its column. */
+  checked?: boolean;
   onSelect: () => void;
 }
 
 function MenuItem({
   ref,
-  icon: Icon,
+  icon,
   danger = false,
+  checked,
   disabled = false,
   onSelect,
   onClick,
@@ -158,14 +216,18 @@ function MenuItem({
   const select = async () => {
     const item = itemRef.current;
     if (disabled || !item || blinkingRef.current) return;
-    blinkingRef.current = item;
+    const blink = {};
+    blinkingRef.current = blink;
     listRef.current?.focus({ preventScroll: true });
     await wait(SELECT_BLINK_MS);
     item.focus({ preventScroll: true });
     await wait(SELECT_BLINK_MS);
-    // A blink cut short by closing may already have handed the guard to the next one.
-    if (blinkingRef.current === item) blinkingRef.current = null;
-    // The menu may have been closed from elsewhere during the blink.
+    // Closing the menu from elsewhere during the blink cleared the guard (and
+    // may have handed it to the next opening's blink): the choice is dropped,
+    // even while the closed menu is still fading out.
+    if (blinkingRef.current !== blink) return;
+    blinkingRef.current = null;
+    // The item may have left the list during the blink.
     if (!item.isConnected) return;
     close();
     onSelect();
@@ -175,7 +237,8 @@ function MenuItem({
     <button
       ref={mergedRef}
       type="button"
-      role="menuitem"
+      role={checked === undefined ? 'menuitem' : 'menuitemradio'}
+      aria-checked={checked}
       tabIndex={-1}
       aria-disabled={disabled || undefined}
       data-danger={danger || undefined}
@@ -190,32 +253,74 @@ function MenuItem({
         if (disabled || blinkingRef.current || item === document.activeElement) return;
         item?.focus({ preventScroll: true });
       }}
-      className={cn(
-        'flex w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-body outline-none',
-        'aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
-        ITEM_TONE[danger ? 'danger' : 'neutral'],
-        className,
-      )}
+      className={cn(ITEM_ROW, ITEM_TONE[danger ? 'danger' : 'neutral'], className)}
     >
-      {Icon && (
-        <Icon className={cn('size-icon-md shrink-0', !danger && 'text-muted')} aria-hidden="true" />
-      )}
-      {children}
+      <ItemContent icon={icon} danger={danger} checked={checked}>
+        {children}
+      </ItemContent>
     </button>
   );
 }
 
-// A trailing keyboard shortcut inside an item, in Mac glyphs (⌘ ⇧ ⌥ ⌃ ↩).
-function MenuShortcut({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
+// A trailing keyboard shortcut inside an item.
+function MenuShortcut({ className, ...rest }: HTMLAttributes<HTMLElement>) {
+  return <Kbd {...rest} className={cn('ml-auto', className)} />;
+}
+
+// Short trailing text inside an item: a count, a size, a time. Beside a
+// check, the item's label takes the free space (`flex-1`).
+function MenuMeta({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
   return (
     <span
       {...rest}
+      className={cn('ml-auto shrink-0 text-caption tabular-nums text-muted', className)}
+    />
+  );
+}
+
+// A line under an item's label saying what it does or where it leads.
+function MenuDescription({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
+  return <span {...rest} className={cn('block text-caption text-muted', className)} />;
+}
+
+// An item's label with what it does beside it on the same line, aligned on
+// their baseline. The description gives way first: it truncates, and the label
+// only once the description has no room left.
+function MenuText({
+  description,
+  className,
+  children,
+  ...rest
+}: HTMLAttributes<HTMLSpanElement> & { description?: ReactNode }) {
+  return (
+    <span {...rest} className={cn('flex min-w-0 flex-1 items-baseline gap-2', className)}>
+      <span className="min-w-0 truncate">{children}</span>
+      {description && (
+        <span className="min-w-0 flex-1 truncate text-caption text-muted">{description}</span>
+      )}
+    </span>
+  );
+}
+
+// A line of the list that is not an item: loading, empty or failed.
+function MenuNote({ role, className, ...rest }: HTMLAttributes<HTMLParagraphElement>) {
+  return (
+    <p
+      role={role}
+      {...rest}
       className={cn(
-        'ml-auto shrink-0 rounded-sm bg-bg/70 px-1.5 text-caption tabular-nums text-secondary',
+        'px-2 py-1.5 text-caption',
+        role === 'alert' ? 'text-danger' : 'text-muted',
         className,
       )}
     />
   );
+}
+
+// Items set apart at the foot of the menu on a band of the window's tone,
+// reaching through the list's padding to its edges.
+function MenuFooter({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...rest} className={cn('-mx-1.5 -mb-1.5 mt-1 p-1.5', BAND, className)} />;
 }
 
 function MenuLabel({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
@@ -235,6 +340,11 @@ function MenuDivider({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
 export const Menu = Object.assign(MenuRoot, {
   Item: MenuItem,
   Shortcut: MenuShortcut,
+  Meta: MenuMeta,
+  Description: MenuDescription,
+  Text: MenuText,
+  Note: MenuNote,
+  Footer: MenuFooter,
   Label: MenuLabel,
   Divider: MenuDivider,
 });

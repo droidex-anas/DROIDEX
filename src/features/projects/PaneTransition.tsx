@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { INLINE_CARD_DURATION_S, INLINE_CARD_EASE } from '../../components/inlineCardMotion';
+import { INLINE_CARD_DURATION_S } from '../../components/inlineCardMotion';
+import { EASE_SMOOTH_OUT } from '../../lib/motion';
 
 /* Going into a thread, a project or a subagent and coming back is a lateral
    move, so the list and the open view slide past each other. Reduced motion
@@ -26,7 +27,7 @@ export function PaneTransition({
         exit={{ opacity: 0, x: open ? -travel : travel }}
         transition={{
           duration: reduceMotion ? 0 : INLINE_CARD_DURATION_S,
-          ...(reduceMotion ? {} : { ease: INLINE_CARD_EASE }),
+          ...(reduceMotion ? {} : { ease: EASE_SMOOTH_OUT }),
         }}
         className="flex min-h-0 flex-1 flex-col"
       >

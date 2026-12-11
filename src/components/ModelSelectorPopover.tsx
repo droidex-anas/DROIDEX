@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Search } from 'lucide-react';
+import { Search } from '@droidex/icons';
 import { Input } from './ui/Field';
 import type { AgentKind } from '../hooks/persistedUiPreferences';
 import {

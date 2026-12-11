@@ -1,5 +1,4 @@
-import { ChevronDown, Search } from 'lucide-react';
-import { X } from '@droidex/icons';
+import { X, ChevronDown, Search } from '@droidex/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Field';

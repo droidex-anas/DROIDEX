@@ -2,7 +2,8 @@ import { useContext, useState } from 'react';
 import { isCommandStillRunning, LiveProcessesContext } from './liveProcessesContext';
 import { stripAnsi } from '../../lib/tools';
 import { TranscriptImage } from '../media/TranscriptImage';
-import { Caret, ErrorTag, Expand, InterruptedTag, linkify, ToolPanel } from './primitives';
+import { Caret, ErrorTag, InterruptedTag, linkify } from './primitives';
+import { RowBody, RowLine, RowObject, RowToggle, RowVerb, ToolOutput, ToolPanel } from './row';
 
 function useCommandStillRunning(command: string): boolean {
   return isCommandStillRunning(command, useContext(LiveProcessesContext));
@@ -32,27 +33,23 @@ export function ToolCallCard({
 }) {
   const out = output ? stripAnsi(output).trimEnd() : '';
   return (
-    <ToolPanel className="group relative">
-      <div className="px-3.5 py-2.5 text-code">
-        {heading}
-        {running && <span className="shimmer-text text-body-strong">Running</span>}
-        {interrupted && <InterruptedTag />}
-        {images.length > 0 && (
-          <div className="mt-2 first:mt-0">
-            {images.map((image, index) => (
-              // One result can carry the same picture twice.
-              <TranscriptImage key={`${String(index)}-${image}`} reference={image} />
-            ))}
-          </div>
-        )}
-        {out && (
-          <pre
-            className={`mt-2 first:mt-0 max-h-56 overflow-auto whitespace-pre-wrap text-code break-words ${error ? 'text-danger' : 'text-muted'}`}
-          >
-            {error ? out : linkify(out)}
-          </pre>
-        )}
-      </div>
+    <ToolPanel className="group relative text-code">
+      {heading}
+      {running && <span className="shimmer-text text-body-strong">Running</span>}
+      {interrupted && <InterruptedTag />}
+      {images.length > 0 && (
+        <div className="mt-2 first:mt-0">
+          {images.map((image, index) => (
+            // One result can carry the same picture twice.
+            <TranscriptImage key={`${String(index)}-${image}`} reference={image} />
+          ))}
+        </div>
+      )}
+      {out && (
+        <ToolOutput tone={error ? 'danger' : 'muted'} className="mt-2 first:mt-0">
+          {error ? out : linkify(out)}
+        </ToolOutput>
+      )}
     </ToolPanel>
   );
 }
@@ -113,38 +110,32 @@ export function CommandLine({
   const [open, setOpen] = useState(false);
   const alive = useCommandStillRunning(command);
   const expanded = open || forceOpen;
+  const live = running || alive;
   const label = (
     <>
-      {running || alive ? (
-        <span className="shimmer-text shrink-0 font-medium">Running</span>
-      ) : (
-        <span className="shrink-0 text-secondary">Ran</span>
-      )}
-      <span className="min-w-0 truncate text-muted">{command}</span>
+      <RowVerb live={live}>{live ? 'Running' : 'Ran'}</RowVerb>
+      <RowObject>{command}</RowObject>
     </>
   );
   // Captured output stays reachable even while the call is still running.
   if (running && !output && !images?.length) {
-    return <div className="flex min-w-0 items-center gap-1.5 text-body">{label}</div>;
+    return <RowLine>{label}</RowLine>;
   }
   return (
     <div>
-      <button
-        onClick={() => {
+      <RowToggle
+        open={expanded}
+        onToggle={() => {
           setOpen((o) => !o);
         }}
-        className="group flex w-full min-w-0 items-center gap-1.5 text-left text-body"
-        aria-expanded={expanded}
       >
         {label}
         <Caret open={expanded} />
         {interrupted ? <InterruptedTag /> : error && <ErrorTag />}
-      </button>
-      <Expand open={expanded}>
-        <div className="mt-1.5 pl-5">
-          <CommandCard command={command} output={output} images={images} error={error} />
-        </div>
-      </Expand>
+      </RowToggle>
+      <RowBody open={expanded}>
+        <CommandCard command={command} output={output} images={images} error={error} />
+      </RowBody>
     </div>
   );
 }

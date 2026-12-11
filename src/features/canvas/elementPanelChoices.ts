@@ -31,7 +31,7 @@ import {
   NoWrap,
   WrapText,
 } from '@droidex/icons';
-import type { Segment } from './SegmentedControl';
+import type { Segment } from '../../components/ui/SegmentedControl';
 import type { ValueOption } from './ValuePickerField';
 
 export type Layout = 'block' | 'flex' | 'grid';

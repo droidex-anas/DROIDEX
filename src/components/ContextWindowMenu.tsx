@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, ChevronDown } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
 import type { ContextWindowTokens } from '@droidex/protocol';
 import { CONTEXT_WINDOW_LABEL, type ContextWindowOption } from '../lib/contextWindow';
 import { Menu } from './ui/Menu';
@@ -51,30 +51,22 @@ export default function ContextWindowMenu({
         anchorRef={buttonRef}
         label={CONTEXT_WINDOW_LABEL}
         placement="bottom-end"
-        width={200}
       >
         <Menu.Label>{CONTEXT_WINDOW_LABEL}</Menu.Label>
-        {options.map((option) => {
-          const on = option.value === selected;
-          return (
-            <Menu.Item
-              key={option.value}
-              role="menuitemradio"
-              aria-checked={on}
-              disabled={option.unavailableReason !== undefined}
-              title={option.unavailableReason}
-              onSelect={() => {
-                onSelect(option.value);
-              }}
-            >
-              <span className="flex size-icon-md shrink-0 items-center justify-center">
-                {on && <Check className="size-icon-sm text-accent" aria-hidden="true" />}
-              </span>
-              <span className="flex-1 tabular-nums">{option.label}</span>
-              {option.isProviderDefault && <span className="text-caption text-muted">Default</span>}
-            </Menu.Item>
-          );
-        })}
+        {options.map((option) => (
+          <Menu.Item
+            key={option.value}
+            checked={option.value === selected}
+            disabled={option.unavailableReason !== undefined}
+            title={option.unavailableReason}
+            onSelect={() => {
+              onSelect(option.value);
+            }}
+          >
+            <span className="flex-1 tabular-nums">{option.label}</span>
+            {option.isProviderDefault && <Menu.Meta>Default</Menu.Meta>}
+          </Menu.Item>
+        ))}
       </Menu>
     </>
   );

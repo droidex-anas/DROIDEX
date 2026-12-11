@@ -12,7 +12,6 @@ export interface DraftSelectionsState {
   setVisualizeSelected: (value: boolean) => void;
   /** The rows painted onto the draft's first line, in the order they read. */
   items: DraftSelection[];
-  hasSelection: boolean;
   /** How far the first line must start in, measured by the rendered row. */
   indentPx: number;
   setIndentPx: (px: number) => void;
@@ -80,7 +79,6 @@ export function useDraftSelections({
     visualizeSelected,
     setVisualizeSelected,
     items,
-    hasSelection: items.length > 0,
     indentPx,
     setIndentPx,
     clear,
