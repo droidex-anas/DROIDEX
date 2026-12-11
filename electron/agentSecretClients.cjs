@@ -1,6 +1,6 @@
 // Agents outside DROIDEX: a Claude Code or Codex CLI in the user's own
 // terminal reaches the secret tools on the sidecar's loopback endpoint with a
-// token the user created here. Main keeps only each token's SHA-256, in a file
+// token DROIDEX put in that harness's own settings when the user connected it. Main keeps only each token's SHA-256, in a file
 // encrypted like the vault, so a process that cannot use DROIDEX's keychain
 // entry can neither read the list nor plant a client. The endpoint listens
 // only while a client exists.
@@ -8,10 +8,10 @@
 const crypto = require('node:crypto');
 const net = require('node:net');
 const path = require('node:path');
-const { createSecretsFile, SecretsRefusal } = require('./secretsFile.cjs');
+const { createSecretsFile } = require('./secretsFile.cjs');
+const setup = require('./outsideAgentSetup.cjs');
 
 const HARNESS_NAMES = { claude: 'Claude Code', codex: 'Codex' };
-const MAX_CLIENTS = 20;
 const REVOKED = 'This agent was disconnected from DROIDEX.';
 // When a client was last used is for the Settings list. Writing it on every
 // call would be a disk write per request.
@@ -28,7 +28,7 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
       (saved.port === null || Number.isInteger(saved.port)) &&
       Array.isArray(saved.clients) &&
       saved.clients.every((client) =>
-        ['id', 'name', 'harness', 'tokenHash'].every((key) => typeof client?.[key] === 'string'),
+        ['id', 'harness', 'tokenHash'].every((key) => typeof client?.[key] === 'string'),
       ),
     unreadable: 'The agents connected from outside DROIDEX could not be read.',
   });
@@ -82,9 +82,14 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     );
     if (!client) return { client: null };
     if (Date.now() - (client.lastUsedAt ?? 0) > LAST_USED_STEP_MS) {
-      updateClient(client.id, (record) => ({ ...record, lastUsedAt: Date.now() })).catch(() => {});
+      update((current) => ({
+        ...current,
+        clients: current.clients.map((record) =>
+          record.id === client.id ? { ...record, lastUsedAt: Date.now() } : record,
+        ),
+      })).catch(() => {});
     }
-    return { client: { id: client.id, name: client.name } };
+    return { client: { id: client.id, name: HARNESS_NAMES[client.harness] } };
   }
 
   async function exists(id) {
@@ -94,90 +99,88 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
   // ---- Settings ----
 
   async function list() {
-    const { port, clients } = await file.loaded();
+    const { clients } = await file.loaded();
     return {
-      clients: clients.map(summary),
-      url: clients.length > 0 && port ? urlFor(port) : null,
+      agents: clients.map(({ harness, createdAt, lastUsedAt }) => ({
+        harness,
+        connectedAt: createdAt,
+        lastUsedAt,
+      })),
       listenError: clients.length > 0 ? listenError : null,
     };
   }
 
-  /** The new client with its token, shown once for the user to put in the harness's config. */
-  async function create({ harness }) {
+  /**
+   * Gives the harness a new token and puts it in the harness's own settings.
+   * A harness has one connection: connecting again replaces it. The token
+   * never leaves main except into that config.
+   */
+  async function connect({ harness }) {
     const token = crypto.randomBytes(32).toString('base64url');
+    const current = await file.loaded();
+    const others = current.clients.filter((client) => client.harness !== harness);
     // A port nobody listened on while no agent was connected may have been
     // taken since, so the first agent gets a fresh one.
-    const free = await reservePort();
-    let created;
-    await update((current) => {
-      if (current.clients.length >= MAX_CLIENTS) {
-        throw new SecretsRefusal(`Disconnect an agent first: at most ${MAX_CLIENTS} can connect.`);
-      }
-      created = {
-        id: crypto.randomUUID(),
-        name: unusedName(HARNESS_NAMES[harness], current.clients),
-        harness,
-        tokenHash: digest(token).toString('hex'),
-        createdAt: Date.now(),
+    const port = others.length > 0 && current.port ? current.port : await reservePort();
+    await setup.install(harness, { url: urlFor(port), token });
+    const client = {
+      id: crypto.randomUUID(),
+      harness,
+      tokenHash: digest(token).toString('hex'),
+      createdAt: Date.now(),
+    };
+    let replaced = [];
+    await update((latest) => {
+      replaced = latest.clients.filter((record) => record.harness === harness);
+      return {
+        port,
+        clients: [...latest.clients.filter((record) => record.harness !== harness), client],
       };
-      const port = current.clients.length > 0 && current.port ? current.port : free;
-      return { port, clients: [...current.clients, created] };
     });
+    dropped(replaced);
     await pushPort();
-    return { client: summary(created), url: urlFor((await file.loaded()).port), token };
   }
 
-  function rename({ id, name }) {
-    return updateClient(id, (client) => ({ ...client, name }));
-  }
-
-  async function revoke({ id }) {
+  async function disconnect({ harness }) {
+    let removed = [];
     await update((current) => {
-      if (!current.clients.some((client) => client.id === id)) throw notConnected();
-      return { ...current, clients: current.clients.filter((client) => client.id !== id) };
+      removed = current.clients.filter((client) => client.harness === harness);
+      if (removed.length === 0) return current;
+      return {
+        ...current,
+        clients: current.clients.filter((client) => client.harness !== harness),
+      };
     });
-    onRevoked(id);
-    push({ type: 'secrets.client-revoked', clientId: id });
+    dropped(removed);
     await pushPort();
+    await setup.uninstall(harness);
   }
 
   /**
-   * For a port another program took. Every client is disconnected: each must
-   * be set up again with the new address, and its token may have gone to
-   * whatever holds the old port.
+   * For a port another program took. Every harness is set up again on a new
+   * port with a new token: the old one may have gone to whatever holds the
+   * old port.
    */
   async function movePort() {
-    const port = await reservePort();
-    let dropped = [];
-    await update((current) => {
-      dropped = current.clients;
-      return { port, clients: [] };
-    });
+    const { clients } = await file.loaded();
     listenError = null;
-    for (const client of dropped) {
+    for (const { harness } of clients) await disconnect({ harness });
+    for (const { harness } of clients) await connect({ harness });
+  }
+
+  function dropped(clients) {
+    for (const client of clients) {
       onRevoked(client.id);
       push({ type: 'secrets.client-revoked', clientId: client.id });
     }
-    await pushPort();
-  }
-
-  function updateClient(id, change) {
-    return update((current) => {
-      const index = current.clients.findIndex((client) => client.id === id);
-      if (index < 0) throw notConnected();
-      const clients = current.clients.slice();
-      clients[index] = change(clients[index]);
-      return { ...current, clients };
-    });
   }
 
   return {
     sidecarOperation,
     exists,
     list,
-    create,
-    rename,
-    revoke,
+    connect,
+    disconnect,
     movePort,
     REVOKED,
   };
@@ -189,30 +192,6 @@ function digest(token) {
 
 function urlFor(port) {
   return `http://127.0.0.1:${String(port)}/mcp`;
-}
-
-function notConnected() {
-  return new SecretsRefusal('That agent is no longer connected.');
-}
-
-// "Claude Code", then "Claude Code 2" for a second terminal or computer.
-function unusedName(base, clients) {
-  const taken = new Set(clients.map((client) => client.name));
-  for (let n = 1; ; n += 1) {
-    const name = n === 1 ? base : `${base} ${String(n)}`;
-    if (!taken.has(name)) return name;
-  }
-}
-
-// What may leave main about a client: never its token's hash.
-function summary(client) {
-  return {
-    id: client.id,
-    name: client.name,
-    harness: client.harness,
-    createdAt: client.createdAt,
-    lastUsedAt: client.lastUsedAt,
-  };
 }
 
 // A port nothing listens on now. The sidecar binds it a moment later; if

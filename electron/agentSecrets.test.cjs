@@ -195,26 +195,48 @@ test('cancel is idempotent, and a request outlives neither a cancel nor its side
   assert.equal(env.toSidecar.filter((message) => message.type === 'secrets.decision').length, 0);
 });
 
-test('an outside client is known only by its token, and disconnecting it voids its approved run', async (t) => {
+test('connecting Codex puts its token only in config.toml, and disconnecting voids its approved run', async (t) => {
   const env = setup(t);
-  await env.sidecar({ kind: 'outside-watch' });
-  const created = await env.renderer('secrets-clients-create', { harness: 'claude' });
-  assert.equal(created.client.name, 'Claude Code');
-  const port = Number(new URL(created.url).port);
-  assert.deepEqual(env.toSidecar.at(-1), { type: 'secrets.outside', port });
-  const clientsFile = fs.readFileSync(path.join(env.userData, 'agent-secret-clients.bin'));
-  assert.ok(!Buffer.from(clientsFile).reverse().toString().includes(created.token));
+  const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'droidex-codex-home-'));
+  t.after(() => fs.rmSync(codexHome, { recursive: true, force: true }));
+  const previousHome = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = codexHome;
+  t.after(() => {
+    if (previousHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previousHome;
+  });
+  const configFile = path.join(codexHome, 'config.toml');
+  const own = 'model = "o5"\n\n[mcp_servers.other]\ncommand = "x"';
+  fs.writeFileSync(configFile, own);
 
-  const identify = async (token) =>
-    (await env.sidecar({ kind: 'identify-client', token })).result.client;
-  assert.deepEqual(await identify(created.token), { id: created.client.id, name: 'Claude Code' });
-  assert.equal(await identify(`${created.token.slice(0, -1)}x`), null);
+  await env.sidecar({ kind: 'outside-watch' });
+  assert.deepEqual(await env.renderer('secrets-clients-connect', { harness: 'codex' }), {
+    ok: true,
+  });
+  const config = fs.readFileSync(configFile, 'utf8');
+  const [, url, token] = /url = "(.+)"\nhttp_headers = \{ Authorization = "Bearer (.+)" \}/.exec(
+    config,
+  );
+  assert.ok(config.startsWith(own));
+  assert.deepEqual(env.toSidecar.at(-1), {
+    type: 'secrets.outside',
+    port: Number(new URL(url).port),
+  });
+  assert.ok(!JSON.stringify(env.toRenderer).includes(token));
+  const clientsFile = fs.readFileSync(path.join(env.userData, 'agent-secret-clients.bin'));
+  assert.ok(!Buffer.from(clientsFile).reverse().toString().includes(token));
+
+  const identify = async (presented) =>
+    (await env.sidecar({ kind: 'identify-client', token: presented })).result.client;
+  const client = await identify(token);
+  assert.equal(client.name, 'Codex');
+  assert.equal(await identify(`${token.slice(0, -1)}x`), null);
 
   await saveSecret(env, 'GH_TOKEN');
   const run = {
     kind: 'open-run',
     requestId: 'outside-run',
-    clientId: created.client.id,
+    clientId: client.id,
     argv: ['gh'],
     resolvedPath: '/usr/bin/gh',
     secrets: ['GH_TOKEN'],
@@ -223,13 +245,14 @@ test('an outside client is known only by its token, and disconnecting it voids i
   assert.equal((await env.sidecar(run)).ok, true);
   assert.equal((await env.renderer('secrets-approve-run', { requestId: 'outside-run' })).ok, true);
 
-  assert.equal((await env.renderer('secrets-clients-revoke', { id: created.client.id })).ok, true);
+  assert.equal((await env.renderer('secrets-clients-disconnect', { harness: 'codex' })).ok, true);
   assert.equal((await env.sidecar({ kind: 'take-values', requestId: 'outside-run' })).ok, false);
-  assert.equal(await identify(created.token), null);
+  assert.equal(await identify(token), null);
   assert.equal((await env.sidecar({ ...run, requestId: 'after' })).ok, false);
+  assert.equal(fs.readFileSync(configFile, 'utf8'), `${own}\n`);
   const pushed = env.toSidecar.filter((message) => message.type !== 'secrets.result');
   assert.deepEqual(pushed.slice(-2), [
-    { type: 'secrets.client-revoked', clientId: created.client.id },
+    { type: 'secrets.client-revoked', clientId: client.id },
     { type: 'secrets.outside', port: null },
   ]);
 });

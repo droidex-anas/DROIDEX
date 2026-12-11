@@ -39,19 +39,23 @@ an agent and saved in settings, so the harness config keeps working across
 restarts. It serves exactly `secret_request`, `secret_run` and `secret_list`,
 nothing else from the in-app servers.
 
-Both CLIs speak this natively, so there is nothing to install:
+Both CLIs speak this natively. Settings → Secrets lists Claude Code and Codex,
+one row each, and **Connect** sets the harness up in one click
+(`electron/outsideAgentSetup.cjs`):
 
-- **Claude Code**: Settings → Secrets → "Connect Claude Code" shows
-  `claude mcp add --scope user --transport http droidex-secrets <url> --header "Authorization: Bearer <token>"`
-  to copy and run.
-- **Codex**: the page shows a `config.toml` block to copy
-  (`[mcp_servers.droidex-secrets]` with `url` and `http_headers`).
+- **Claude Code**: main runs the user's own `claude mcp add --scope user
+  --transport http droidex-secrets <url> --header "Authorization: Bearer <token>"`
+  with no shell, since running sessions rewrite `~/.claude.json`.
+- **Codex**: main writes a `[mcp_servers.droidex-secrets]` table with `url` and
+  `http_headers` into `$CODEX_HOME/config.toml` (default `~/.codex`), keeping
+  everything else in the file.
 
-DROIDEX edits neither harness's config. While building, we dropped running
-`claude mcp add` for the user: the token ends up in plain text in
-`~/.claude.json` either way, so keeping it out of shell history protects
-nothing a same-user process could not already read. In exchange, main would
-have had to find and run the CLI itself.
+Each harness has one connection; connecting again replaces its token, and
+Disconnect voids the token, then removes the entry. The token never reaches
+the renderer: main creates it and writes it straight into the harness config,
+where it sits in plain text, readable by any process of the same user, as any
+MCP header does. An earlier build showed a command to copy instead. It
+protected nothing more, and the user found the setup awkward.
 
 Rejected alternatives:
 
@@ -90,8 +94,7 @@ there is nothing to go stale.
 
 The card names the caller with main's record, never with anything the agent
 sends: **"Claude Code (terminal) wants to run…"**, with a small "outside
-DROIDEX" tag. The name is the user's own ("Claude Code", "Codex on work
-laptop") and can be renamed in Settings.
+DROIDEX" tag. The name is the harness's: "Claude Code" or "Codex".
 
 What this cannot prove: which process holds the token. Anything that can read
 `~/.claude.json` can call as that client. That gains it no more than the agent
@@ -165,8 +168,8 @@ the entry from the harness's own config is the user's step; the page says so.
   with idle expiry and revoke.
 - `electron/agentSecrets.cjs`: client records, `identify-client`, owner on
   pending entries, revoke.
-- `electron/agentSecretsIpc.cjs`: `secrets-clients-*` handlers (list, create,
-  rename, revoke), same sender check as today.
+- `electron/agentSecretsIpc.cjs`: `secrets-clients-*` handlers (list, connect,
+  disconnect, move-port), same sender check as today.
 - `packages/protocol/src/secrets.ts`: owner field.
 - `src/components/secrets/`: the outside sheet, the Settings section, the
   notifier.

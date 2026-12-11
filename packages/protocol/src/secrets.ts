@@ -79,16 +79,16 @@ export const OUTSIDE_AGENT_HARNESSES = ['claude', 'codex'] as const;
 export const OUTSIDE_SECRETS_SERVER = 'droidex-secrets';
 export type OutsideAgentHarness = (typeof OUTSIDE_AGENT_HARNESSES)[number];
 
-/** Who asked, as the user named the client. */
+/** Who asked: the connection, and the harness's name. */
 export interface OutsideAgent {
   id: string;
   name: string;
 }
 
-/** A connected client, as Settings lists it. */
-export interface OutsideAgentSummary extends OutsideAgent {
+/** A connected harness, as Settings lists it. */
+export interface OutsideAgentSummary {
   harness: OutsideAgentHarness;
-  createdAt: number;
+  connectedAt: number;
   lastUsedAt?: number;
 }
 

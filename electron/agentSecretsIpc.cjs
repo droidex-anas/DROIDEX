@@ -61,26 +61,15 @@ function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
   handleAction('secrets-check', (payload) => ({ id: id(payload, 'id') }), agentSecrets.check);
   handleAction('secrets-remove', (payload) => ({ id: id(payload, 'id') }), agentSecrets.remove);
 
-  // Agents outside DROIDEX. Creating one is the only answer that carries a
-  // token: the window shows it once, inside the setup the user copies.
+  // Agents outside DROIDEX. Main puts the token straight into the harness's
+  // own settings, so no answer here ever carries one.
   const { clients } = agentSecrets;
-  ipcMain.handle('secrets-clients-create', async (event, payload) => {
-    assertRenderer(event);
-    try {
-      if (!Object.hasOwn(HARNESS_NAMES, payload.harness)) {
-        throw new SecretsRefusal('Invalid agent.');
-      }
-      return { ok: true, ...(await clients.create({ harness: payload.harness })) };
-    } catch (error) {
-      return { ok: false, error: failureMessage(error) };
-    }
-  });
-  handleAction(
-    'secrets-clients-rename',
-    (payload) => ({ id: id(payload, 'id'), name: clientName(payload) }),
-    clients.rename,
-  );
-  handleAction('secrets-clients-revoke', (payload) => ({ id: id(payload, 'id') }), clients.revoke);
+  const harness = (payload) => {
+    if (!Object.hasOwn(HARNESS_NAMES, payload.harness)) throw new SecretsRefusal('Invalid agent.');
+    return { harness: payload.harness };
+  };
+  handleAction('secrets-clients-connect', harness, clients.connect);
+  handleAction('secrets-clients-disconnect', harness, clients.disconnect);
   handleAction('secrets-clients-move-port', () => ({}), clients.movePort);
   ipcMain.handle('secrets-clients-list', async (event) => {
     assertRenderer(event);
@@ -121,14 +110,6 @@ function label(payload) {
   const trimmed = typeof text === 'string' ? text.trim() : '';
   if (trimmed.length === 0 || trimmed.length > MAX_LABEL_LENGTH) {
     throw new SecretsRefusal('A label needs 1 to 80 characters.');
-  }
-  return trimmed;
-}
-
-function clientName(payload) {
-  const trimmed = typeof payload.name === 'string' ? payload.name.trim() : '';
-  if (trimmed.length === 0 || trimmed.length > 60 || /[\p{Cc}\p{Cf}]/u.test(trimmed)) {
-    throw new SecretsRefusal('A name needs 1 to 60 characters.');
   }
   return trimmed;
 }

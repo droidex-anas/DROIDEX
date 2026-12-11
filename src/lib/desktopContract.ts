@@ -67,19 +67,12 @@ import type {
 /** Errors are sentences to show the user. */
 export type SecretResult = { ok: true } | { ok: false; error: string };
 
-/** The agents outside DROIDEX that may use saved secrets, and where they connect. */
+/** The agents outside DROIDEX that may use saved secrets. */
 export interface OutsideAgentsListing {
-  clients: OutsideAgentSummary[];
-  /** The endpoint's address, while any agent is connected. */
-  url: string | null;
+  agents: OutsideAgentSummary[];
   /** Why the endpoint is not listening, when it should be. */
   listenError: string | null;
 }
-
-/** A new client, with the one copy of its token the window will ever see. */
-export type OutsideAgentCreated =
-  | { ok: true; client: OutsideAgentSummary; url: string; token: string }
-  | { ok: false; error: string };
 
 export interface BridgeInfo {
   port: number;
@@ -482,9 +475,8 @@ export interface DroidexApi {
     available: () => Promise<SecretResult>;
     clients: {
       list: () => Promise<OutsideAgentsListing>;
-      create: (args: { harness: OutsideAgentHarness }) => Promise<OutsideAgentCreated>;
-      rename: (args: { id: string; name: string }) => Promise<SecretResult>;
-      revoke: (args: { id: string }) => Promise<SecretResult>;
+      connect: (args: { harness: OutsideAgentHarness }) => Promise<SecretResult>;
+      disconnect: (args: { harness: OutsideAgentHarness }) => Promise<SecretResult>;
       movePort: () => Promise<SecretResult>;
     };
   };
