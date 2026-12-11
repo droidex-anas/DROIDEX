@@ -210,6 +210,15 @@ export function createHarness(
     applyPendingSettingsToSummary: (item) => ({ ...item, ...projection }),
     recordLineage: () => undefined,
     applyPendingSessionSettings: (appSessionId) => applyPending(appSessionId),
+    discardPendingSettings: (_appSessionId, discarded) => {
+      if (discarded.modelId !== undefined && projection.modelId === discarded.modelId)
+        delete projection.modelId;
+      if (
+        discarded.reasoningEffort !== undefined &&
+        projection.reasoningEffort === discarded.reasoningEffort
+      )
+        delete projection.reasoningEffort;
+    },
     runPrimaryTurn: async (live, { prompt, delivery }) => {
       if (delivery && !delivery.isCurrent()) return;
       for await (const event of live.session.stream(prompt)) {

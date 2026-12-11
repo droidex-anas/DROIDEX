@@ -219,6 +219,10 @@ export interface SessionLifecycleDependencies {
   applyPendingSettingsToSummary: (summary: SessionSummary) => SessionSummary;
   recordLineage: (appSessionId: string, lineage: SessionLineage) => void;
   applyPendingSessionSettings: (appSessionId: string) => Promise<boolean>;
+  discardPendingSettings: (
+    appSessionId: string,
+    discarded: NonNullable<ProviderSession['discardedResumeSettings']>,
+  ) => void;
   waitForSettingsMutations?: (appSessionId: string) => Promise<void>;
   runPrimaryTurn: (liveSession: LiveSession, request: PrimaryTurnRequest) => Promise<void>;
   canvasTurns: Pick<CanvasTurns, 'beginTurn' | 'endSession' | 'activeScope'>;
@@ -823,6 +827,11 @@ export class SessionLifecycle {
       });
       pendingSession = providerSession;
       requireCurrentResume();
+      // A closed settings write must settle before registration changes its target.
+      await d.waitForSettingsMutations?.(appSessionId);
+      requireCurrentResume();
+      if (providerSession.discardedResumeSettings)
+        d.discardPendingSettings(appSessionId, providerSession.discardedResumeSettings);
       const session = droidSessionOf(providerSession);
       const summary = await this.resumedSummary(session, {
         requireCurrent: requireCurrentResume,
@@ -832,9 +841,6 @@ export class SessionLifecycle {
         discardedResumeSettings: providerSession.discardedResumeSettings,
         isCurrent: () => !d.isShutdownStarted() && pendingSession === providerSession,
       });
-      // A closed settings write must settle before registration changes its target.
-      await d.waitForSettingsMutations?.(appSessionId);
-      requireCurrentResume();
       // A relaunching chat is still held on the limit its last turn was refused on.
       const usageLimit = this.relaunches.get(appSessionId)?.usageLimit;
       const projectedSummary = d.applyPendingSettingsToSummary({

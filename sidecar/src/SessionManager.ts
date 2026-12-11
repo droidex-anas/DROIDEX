@@ -991,6 +991,8 @@ export class SessionManager {
         this.lineage.record(appSessionId, lineage);
       },
       applyPendingSessionSettings: (appSessionId) => this.modelSettings.applyPending(appSessionId),
+      discardPendingSettings: (appSessionId, discarded) =>
+        { this.modelSettings.discardPending(appSessionId, discarded); },
       waitForSettingsMutations: async (appSessionId) => {
         do {
           await Promise.all([

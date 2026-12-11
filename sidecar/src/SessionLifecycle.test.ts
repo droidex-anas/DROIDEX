@@ -2288,6 +2288,37 @@ test('a newer projected choice wins over discarded resume settings', async (t) =
   );
 });
 
+test('a rejected projected choice does not survive discarded resume settings', async (t) => {
+  const h = createHarness([
+    summary('discarded-rejected-chat', 'discarded-rejected-provider', {
+      provider: 'opencode',
+      modelId: 'removed/model',
+      reasoningEffort: 'high',
+    }),
+  ]);
+  t.after(() => h.lifecycle.closeAll());
+  await mkdir(providerSessionsDir(), { recursive: true });
+  await writeFile(
+    join(providerSessionsDir(), 'discarded-rejected-chat.jsonl'),
+    `${JSON.stringify({ type: 'session_start' })}\n`,
+  );
+  h.setProjection({ modelId: 'removed/model', reasoningEffort: 'high' });
+  h.setProvider(discardingResumeProvider());
+
+  assert.ok(await h.lifecycle.resume('discarded-rejected-chat'));
+  assert.equal(h.registry.getCanonicalSummary('discarded-rejected-chat')?.modelId, undefined);
+  assert.equal(
+    h.registry.getCanonicalSummary('discarded-rejected-chat')?.reasoningEffort,
+    undefined,
+  );
+  assert.deepEqual(
+    JSON.parse(
+      await readFile(join(providerSessionsDir(), 'discarded-rejected-chat.settings.json'), 'utf8'),
+    ),
+    { modelId: null, reasoningEffort: null },
+  );
+});
+
 test('a failed discarded resume registration leaves transcript settings untouched', async (t) => {
   const h = createHarness([
     summary('discarded-failed-chat', 'discarded-failed-provider', {
