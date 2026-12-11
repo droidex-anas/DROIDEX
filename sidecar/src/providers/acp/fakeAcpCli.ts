@@ -135,7 +135,13 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
    if(process.env['ACP_FAKE_AUTH_REQUIRED'])fail(id,-32000,'Authentication required');
    else{const sessionId='session-'+process.pid+'-'+nextSession++;sessions.set(sessionId,newState());respond(id,sessionConfig(sessionId,sessions.get(sessionId)));}
   }
-  else if(message.method==='session/resume'||message.method==='session/load'){sessions.set(message.params.sessionId,newState());respond(id,sessionConfig(message.params.sessionId,sessions.get(message.params.sessionId)));}
+  else if(message.method==='session/resume'||message.method==='session/load'){
+   const state=newState();sessions.set(message.params.sessionId,state);
+   if(fs.existsSync(path.join(process.cwd(),'resume-notify-config'))){
+    update(message.params.sessionId,{sessionUpdate:'config_option_update',configOptions:configFor(state)});
+    respond(id,{sessionId:message.params.sessionId});
+   }else respond(id,sessionConfig(message.params.sessionId,state));
+  }
   else if(message.method==='session/fork')respond(id,{sessionId:'fork-1'});
   else if(message.method==='session/cancel'){const held=heldPrompts.get(message.params.sessionId);if(held!==undefined){heldPrompts.delete(message.params.sessionId);respond(held,{stopReason:'cancelled'});}}
   else if(message.method==='session/close'){const held=heldPrompts.get(message.params.sessionId);if(held!==undefined){heldPrompts.delete(message.params.sessionId);respond(held,{stopReason:'cancelled'});}respond(id,{});}

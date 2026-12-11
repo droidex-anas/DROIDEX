@@ -492,6 +492,9 @@ export class AcpSession implements ProviderSession {
   }
 
   private readResponseConfig(response: Parameters<typeof responseConfigOptions>[0]): void {
+    // Resume notifications can arrive before a response that carries no config
+    // state of its own. An absent response shape is not an empty selector list.
+    if (response.configOptions == null && response.models == null && response.modes == null) return;
     const config = responseConfigOptions(response, Boolean(this.agent.modeValues));
     this.configOptions = config.options;
     this.legacyRoles = new Set([
