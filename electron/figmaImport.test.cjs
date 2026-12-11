@@ -203,3 +203,22 @@ test('an image fill past the canvas image limit is left out, and the frame still
   assert.deepEqual(api.imported, ['figma.svg']);
   assert.deepEqual(root.fills, [{ kind: 'solid', color: '#ffffff' }]);
 });
+
+test('a picture download that breaks mid-stream reads as Figma unreachable', async () => {
+  const api = figmaApi(CARD);
+  const fetch = api.fetch;
+  api.fetch = async (url, init) =>
+    url === 'https://s3/photo'
+      ? new Response(
+          new ReadableStream({
+            pull(controller) {
+              controller.error(new Error('socket hang up'));
+            },
+          }),
+        )
+      : fetch(url, init);
+  await assert.rejects(
+    readFigmaFrame({ token: 't', link: 'https://www.figma.com/design/AbC/S?node-id=1-2', ...api }),
+    { code: 'unreachable' },
+  );
+});
