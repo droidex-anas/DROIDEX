@@ -236,7 +236,7 @@ export function CanvasPlate({ title, children }: { title: string; children: Reac
       <div className="flex w-full max-w-xs flex-col gap-3 rounded-2xl bg-raised px-5 py-5 shadow-lg">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-muted">
-            <LayoutTemplate className="h-4 w-4" />
+            <LayoutTemplate className="size-icon-md" />
           </span>
           <h2 className="min-w-0 text-body-strong text-primary">{title}</h2>
         </div>
@@ -284,7 +284,7 @@ function CanvasStatusLine({ label }: { label: string }) {
       role="status"
       className="flex items-center gap-2 text-label font-normal text-muted animate-fade-in-late motion-reduce:animate-none"
     >
-      <Spinner size={14} className="shrink-0 motion-safe:animate-spin-slow" />
+      <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow" />
       {label}
     </p>
   );

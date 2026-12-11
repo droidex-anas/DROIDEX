@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ChevronDown, Keyboard, Mic, MicOff, Settings2, X } from 'lucide-react';
+import { ChevronDown, Keyboard, Mic, MicOff, SlidersHorizontal, X } from '@droidex/icons';
 import { WINDOW_CONTROLS_INSET_PX } from '../../lib/windowChrome';
 import { Button } from '../../components/ui/Button';
 import { pushEscapeLayer } from '../../components/ui/escapeStack';
@@ -16,6 +16,7 @@ import { voiceStatusIsLive, voiceStatusLabel } from './voiceStatus';
 import { useVoiceTranscript } from './useVoiceTranscript';
 import type { Voice } from './useVoice';
 import type { VoiceTranscriptLine } from './voiceSessions';
+import { TRANSITION } from '../../lib/motion';
 
 /** Full-window voice surface, portalled like every overlay in the app. */
 export function VoiceSurface({ voice, appSessionId }: { voice: Voice; appSessionId: string }) {
@@ -101,7 +102,7 @@ function VoiceSurfaceDialog({ voice, appSessionId }: { voice: Voice; appSessionI
       initial={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 1.01 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 1.01 }}
-      transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.16, 1, 0.3, 1] }}
+      transition={reducedMotion ? { duration: 0 } : TRANSITION.move}
       className="fixed inset-0 z-dialog flex flex-col bg-bg text-primary"
     >
       {/* Nothing is titled here: the orb is the subject. The row exists so the
@@ -168,7 +169,7 @@ function VoiceSurfaceDialog({ voice, appSessionId }: { voice: Voice; appSessionI
           <Button
             variant="ghost"
             shape="round"
-            icon={Settings2}
+            icon={SlidersHorizontal}
             onClick={() => {
               setSettingsOpen((open) => !open);
             }}

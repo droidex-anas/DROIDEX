@@ -8,9 +8,8 @@ import {
   Check,
   ChevronDown,
   LayoutTemplate,
-  MessageBubble,
-  MessageCirclePlus,
-  MessageThread,
+  Chat,
+  SquarePen,
   Plus,
   Sketch,
   Trash,
@@ -93,7 +92,7 @@ function CanvasNameMenu({ appSessionId, canvasId }: { appSessionId: string; canv
         <span className="min-w-0 truncate text-body-strong text-primary">
           {canvas?.name ?? 'Canvas'}
         </span>
-        <ChevronDown aria-hidden className="size-3 shrink-0 text-muted" />
+        <ChevronDown aria-hidden className="size-icon-sm shrink-0 text-muted" />
       </button>
 
       <Menu
@@ -182,7 +181,7 @@ function ChatsOnCanvas({
         return (
           <Menu.Item
             key={id}
-            icon={MessageBubble}
+            icon={Chat}
             role="menuitemradio"
             aria-checked={id === appSessionId}
             disabled={!reachable}
@@ -228,12 +227,12 @@ function TagFramesItem({ canvasId }: { canvasId: string }) {
     <>
       <Menu.Divider />
       {attached.selected.length === 0 ? (
-        <p className="px-2 py-1.5 text-caption tabular-nums text-muted">
+        <Menu.Note className="tabular-nums">
           {tagged === 1 ? '1 frame tagged in chat' : `${String(tagged)} frames tagged in chat`}
-        </p>
+        </Menu.Note>
       ) : (
         <Menu.Item
-          icon={MessageThread}
+          icon={Chat}
           onSelect={() => {
             toggleFramePins(attached.appSessionId, canvasId, attached.selected);
           }}
@@ -300,16 +299,8 @@ function OtherCanvases({ canvases, canvasId }: { canvases: Canvases; canvasId: s
   return (
     <>
       <Menu.Label>Canvases</Menu.Label>
-      {canvases.status === 'loading' && (
-        <p role="status" className="px-2 py-1.5 text-caption text-muted">
-          Reading canvases…
-        </p>
-      )}
-      {canvases.status === 'failed' && (
-        <p role="alert" className="px-2 py-1.5 text-caption text-danger">
-          {canvases.message}
-        </p>
-      )}
+      {canvases.status === 'loading' && <Menu.Note role="status">Reading canvases…</Menu.Note>}
+      {canvases.status === 'failed' && <Menu.Note role="alert">{canvases.message}</Menu.Note>}
       {others.map((summary) => (
         <Menu.Item
           key={summary.canvasId}
@@ -364,7 +355,7 @@ function NewMenu({ canvasId }: { canvasId: string }) {
         label="New"
       >
         <Menu.Item
-          icon={MessageCirclePlus}
+          icon={SquarePen}
           onSelect={() => {
             startCanvasChat(canvasId);
           }}

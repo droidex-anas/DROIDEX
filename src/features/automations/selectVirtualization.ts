@@ -1,6 +1,7 @@
 export const LARGE_LIST_THRESHOLD = 72;
-// The row height token (control-lg) in CSS pixels, for the virtual window.
-export const VIRTUAL_ROW_HEIGHT = 36;
+// A menu row's height in CSS pixels (the body line and its padding), for the
+// virtual window. Lists this long carry one line per option.
+export const VIRTUAL_ROW_HEIGHT = 30;
 const VIRTUAL_LIST_HEIGHT = 288;
 const VIRTUAL_OVERSCAN = 6;
 

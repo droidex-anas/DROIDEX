@@ -11,7 +11,17 @@ import {
   formatCharCount,
   webSourceName,
 } from '../../lib/webToolResults';
-import { Caret, ErrorTag, Expand, httpHref, InterruptedTag, linkify, openLink } from './primitives';
+import { Caret, ErrorTag, httpHref, InterruptedTag, linkify, openLink } from './primitives';
+import {
+  RowBody,
+  RowEnd,
+  RowLine,
+  RowObject,
+  RowToggle,
+  RowVerb,
+  ToolOutput,
+  ToolPanel,
+} from './row';
 import { LinkBadge } from './LinkBadge';
 import { Badge } from '../ui/Badge';
 import { describeLink } from '../../lib/linkPresentation';
@@ -40,7 +50,7 @@ function WebSourceRow({
             },
           }
         : {})}
-      className={`block rounded-md px-3 py-2 transition-colors hover:bg-elevated/60 focus-visible:bg-elevated/60 focus-visible:outline-none ${
+      className={`block rounded-md px-3.5 py-2 transition-colors hover:bg-elevated/60 focus-visible:bg-elevated/60 focus-visible:outline-none ${
         emphasize ? 'bg-elevated/40' : ''
       }`}
     >
@@ -54,10 +64,6 @@ function WebSourceRow({
       )}
     </a>
   );
-}
-
-function CountBadge({ label }: { label: string }) {
-  return <Badge className="ml-auto tabular-nums">{label}</Badge>;
 }
 
 function fetchSnippet(body: string): string {
@@ -80,10 +86,10 @@ export function fetchSizeBadge(chars: number, truncatedChars: number | null): st
 /* ── In-flight web tool row: shimmer label while the call has no result yet ── */
 function WebToolRunningRow({ label, detail }: { label: string; detail?: string }) {
   return (
-    <div className="flex min-w-0 items-center gap-1.5 text-body">
-      <span className="shimmer-text shrink-0 font-medium">{label}</span>
-      {detail ? <span className="min-w-0 truncate text-muted">{detail}</span> : null}
-    </div>
+    <RowLine>
+      <RowVerb live>{label}</RowVerb>
+      {detail ? <RowObject>{detail}</RowObject> : null}
+    </RowLine>
   );
 }
 
@@ -132,7 +138,7 @@ export function WebSearchCard({
   let body: React.ReactNode = null;
   if (expanded && results.length > 0) {
     body = (
-      <div className="mt-2 space-y-1">
+      <div className="space-y-1">
         {results.map((r, i) => (
           <WebSourceRow
             key={`${r.url}-${String(i)}`}
@@ -146,30 +152,29 @@ export function WebSearchCard({
     );
   } else if (expanded && raw) {
     body = (
-      <pre className="mt-1.5 max-h-44 overflow-auto rounded-sm bg-bg/50 px-2.5 py-2 font-mono text-code text-muted/80 whitespace-pre-wrap break-words">
-        {linkify(raw)}
-      </pre>
+      <ToolPanel tone="recessed">
+        <ToolOutput tone="faint">{linkify(raw)}</ToolOutput>
+      </ToolPanel>
     );
   }
 
   return (
     <div>
-      <button
-        onClick={() => {
+      <RowToggle
+        open={expanded}
+        onToggle={() => {
           setOpen((o) => !o);
         }}
-        className="group flex w-full min-w-0 items-center gap-1.5 text-left text-body"
-        aria-expanded={expanded}
       >
-        <span className="shrink-0 text-secondary">{isX ? 'Searched X' : 'Searched web'}</span>
-        {query ? <span className="min-w-0 truncate text-muted">{query}</span> : null}
+        <RowVerb>{isX ? 'Searched X' : 'Searched web'}</RowVerb>
+        {query ? <RowObject>{query}</RowObject> : null}
         <Caret open={expanded} />
         {trailing}
-      </button>
-      <Expand open={expanded}>
+      </RowToggle>
+      <RowBody open={expanded}>
         {body}
         <WebResultImages images={images} />
-      </Expand>
+      </RowBody>
     </div>
   );
 }
@@ -177,7 +182,7 @@ export function WebSearchCard({
 function WebResultImages({ images }: { images: string[] }) {
   if (images.length === 0) return null;
   return (
-    <div className="mt-2">
+    <div className="mt-2 first:mt-0">
       {images.map((image, index) => (
         // One result can carry the same picture twice.
         <TranscriptImage key={`${String(index)}-${image}`} reference={image} />
@@ -203,9 +208,9 @@ export function WebFetchBody({
 }) {
   if (error && hasBody) {
     return (
-      <pre className="mt-1.5 max-h-56 overflow-auto rounded-sm px-2.5 py-2 font-mono text-code whitespace-pre-wrap break-words bg-danger-soft text-danger">
-        {body}
-      </pre>
+      <ToolPanel tone="danger">
+        <ToolOutput tone="danger">{body}</ToolOutput>
+      </ToolPanel>
     );
   }
   if (!hasBody && url.length === 0) return null;
@@ -218,10 +223,10 @@ export function WebFetchBody({
   const rowSnippet = showBody && snippet.length > 0 ? snippet : undefined;
   const snippetNode =
     !showBody && snippet.length > 0 ? (
-      <div className="line-clamp-2 px-3 text-body text-muted">{linkify(snippet)}</div>
+      <div className="line-clamp-2 px-3.5 text-body text-muted">{linkify(snippet)}</div>
     ) : null;
   return (
-    <div className="mt-2 space-y-1">
+    <div className="space-y-1">
       <WebSourceRow title={title} snippet={rowSnippet} url={url} emphasize />
       {showBody ? <FetchBodyContent body={body} /> : snippetNode}
     </div>
@@ -233,22 +238,24 @@ function FetchBodyContent({ body }: { body: string }) {
   // Raw HTML dumps stay mono — they render poorly as markdown.
   if (looksLikeHtml(body)) {
     return (
-      <pre className="max-h-44 overflow-auto rounded-md bg-elevated/30 px-3 py-2 font-mono text-code text-muted whitespace-pre-wrap break-words">
-        {linkify(body)}
-      </pre>
+      <ToolPanel tone="quiet">
+        <ToolOutput>{linkify(body)}</ToolOutput>
+      </ToolPanel>
     );
   }
   return (
-    <div className="max-h-96 overflow-auto rounded-md bg-elevated/30 px-3.5 py-2.5">
-      {/* Fetched pages are untrusted: diagrams must stay off so an ```svg fence
-          in the body can never reach SvgCodeBlock's dangerouslySetInnerHTML, and
-          a `src/app.ts` in the page must not become a control for a local file. */}
-      <ProseFileLinks>
-        <Markdown allowGeneratedContent={false} allowImages={false}>
-          {body}
-        </Markdown>
-      </ProseFileLinks>
-    </div>
+    <ToolPanel tone="quiet">
+      <div className="max-h-96 overflow-auto">
+        {/* Fetched pages are untrusted: diagrams must stay off so an ```svg fence
+            in the body can never reach SvgCodeBlock's dangerouslySetInnerHTML, and
+            a `src/app.ts` in the page must not become a control for a local file. */}
+        <ProseFileLinks>
+          <Markdown allowGeneratedContent={false} allowImages={false}>
+            {body}
+          </Markdown>
+        </ProseFileLinks>
+      </div>
+    </ToolPanel>
   );
 }
 
@@ -263,7 +270,12 @@ function fetchTrailing(
 ): React.ReactNode {
   if (interrupted) return <InterruptedTag />;
   if (error) return <ErrorTag />;
-  if (badge) return <CountBadge label={badge} />;
+  if (badge)
+    return (
+      <RowEnd>
+        <Badge className="tabular-nums">{badge}</Badge>
+      </RowEnd>
+    );
   return null;
 }
 
@@ -313,19 +325,18 @@ export function WebFetchCard({
 
   return (
     <div>
-      <button
-        onClick={() => {
+      <RowToggle
+        open={expanded}
+        onToggle={() => {
           setOpen((o) => !o);
         }}
-        className="group flex w-full min-w-0 items-center gap-1.5 text-left text-body"
-        aria-expanded={expanded}
       >
-        <span className="shrink-0 text-secondary">Fetched</span>
-        <span className="min-w-0 truncate text-muted">{url.length > 0 ? url : displayTitle}</span>
+        <RowVerb>Fetched</RowVerb>
+        <RowObject>{url.length > 0 ? url : displayTitle}</RowObject>
         <Caret open={expanded} />
         {trailing}
-      </button>
-      <Expand open={expanded}>
+      </RowToggle>
+      <RowBody open={expanded}>
         <WebFetchBody
           error={error}
           hasBody={hasBody}
@@ -335,7 +346,7 @@ export function WebFetchCard({
           snippet={snippet}
         />
         <WebResultImages images={images} />
-      </Expand>
+      </RowBody>
     </div>
   );
 }

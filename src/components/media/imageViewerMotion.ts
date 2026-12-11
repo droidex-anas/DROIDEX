@@ -1,4 +1,5 @@
 import type { Transition } from 'framer-motion';
+import { EASE_SMOOTH_OUT } from '../../lib/motion';
 
 /**
  * Open motion shared by the two full-window image viewers — the transcript
@@ -11,7 +12,7 @@ import type { Transition } from 'framer-motion';
  */
 export const IMAGE_VIEWER_TRANSITION: Transition = {
   duration: 0.18,
-  ease: [0.16, 1, 0.3, 1],
+  ease: EASE_SMOOTH_OUT,
 };
 
 export function imageViewerContentMotion(reduceMotion: boolean | null) {

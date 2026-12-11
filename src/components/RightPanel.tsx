@@ -8,7 +8,7 @@ import { useGithubSetup } from '../hooks/useGithubSetup';
 import { reasoningEffortLabel } from '../lib/reasoningEffort';
 import { sessionModelDisplay } from '../features/providers/sessionModelDisplay';
 import { PROVIDER_MARKS } from '../features/providers/providerIdentity';
-import { ChevronRight, FileText } from 'lucide-react';
+import { ChevronRight, FileText } from '@droidex/icons';
 import {
   ModelIcon,
   DroidProxyMark,
@@ -16,10 +16,10 @@ import {
   resolveModelProvider,
   shortModelName,
 } from './ModelIcon';
-import NotesSection from './NotesSection';
 import { SubagentsSection } from './SubagentsPanel';
 import { useOpenAgent } from './agents/useOpenAgent';
-import { Row, SectionHeader } from './ui/Row';
+import { Row } from './ui/Row';
+import { SectionHeader } from './ui/SectionHeader';
 import { EnvironmentSection } from './environment/EnvironmentSection';
 import type { DiffStatMode } from '../types/vcs';
 import { diffModeToReviewScope } from '../lib/reviewScopes';
@@ -28,6 +28,8 @@ import {
   spawnedChildSessions,
   visibleSessionTarget,
 } from '../lib/childSessions';
+import { Card } from './ui/Card';
+import { PanelHeader } from './ui/PanelHeader';
 
 export default function RightPanel() {
   const dispatch = useStoreDispatch();
@@ -104,7 +106,7 @@ export default function RightPanel() {
   const { modelInfo, modelLabel, reasoningEffort } = sessionModelDisplay(activeSession, state);
 
   // Folderless chats have no git environment to load — the panel skips the
-  // Environment section so nothing spins forever. Subagents, spec, and notes
+  // Environment section so nothing spins forever. Subagents and spec
   // deliberately stay: they are session-scoped and work without a folder.
   const hasFolder = cwd !== '';
 
@@ -155,21 +157,25 @@ export default function RightPanel() {
       className="pointer-events-none shrink-0 w-full pt-11 pb-3 px-3 h-full flex items-start"
     >
       {/* The card hugs its content (capped at the available height). The rows
-          that used to arrive late and grow it — PR detection, notes pad,
+          that used to arrive late and grow it — PR detection,
           subagent list — now share fixed slots or start collapsed, so the one
           remaining height change is the environment rows landing after mount. */}
-      <div className="pointer-events-auto flex w-full max-h-full flex-col overflow-hidden rounded-xl bg-surface shadow-lg">
-        {/* Header (no close button — the top toolbar button toggles this panel) */}
-        <div className="mb-1 flex h-11 shrink-0 items-center justify-between pl-4 pr-3">
-          <span className="text-body font-semibold text-primary">Context</span>
+      <Card
+        elevation="floating"
+        className="pointer-events-auto flex max-h-full w-full flex-col px-1.5"
+      >
+        {/* No close button: the top toolbar button toggles this panel. */}
+        <PanelHeader title="Context">
           {working && <span className="shimmer-text text-caption font-medium">Working</span>}
-        </div>
+        </PanelHeader>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-1.5 pb-2">
+        {/* The gutter keeps the rows' focus outlines inside the scroller; the
+            negative margin keeps the scrollbar on the card's edge. */}
+        <div className="-mx-1.5 flex-1 min-h-0 overflow-y-auto px-1.5 pb-2">
           {/* Environment — git-backed rows only exist for folder-backed chats */}
           {activeSession && hasFolder && (
             <div>
-              <SectionHeader label="Environment" />
+              <SectionHeader inset title="Environment" />
               <EnvironmentSection
                 cwd={cwd}
                 env={git.env}
@@ -213,7 +219,7 @@ export default function RightPanel() {
               "Loading environment…" for a folder that doesn't exist. */}
           {activeSession && !hasFolder && (
             <div>
-              <SectionHeader label="Model" />
+              <SectionHeader inset title="Model" />
               {modelRow}
             </div>
           )}
@@ -237,34 +243,22 @@ export default function RightPanel() {
           {/* Spec — opens the full wiki reader for sessions that produced one */}
           {activeSession && activeSpec && (
             <div>
-              <SectionHeader label="Spec" />
+              <SectionHeader inset title="Spec" />
               <Row
-                icon={<FileText className="h-4 w-4" />}
+                icon={<FileText className="size-icon-md" />}
                 label={specTitle || 'Open spec'}
                 title={specTitle || undefined}
                 onClick={() => {
                   dispatch({ type: 'SPEC_OPEN_WIKI', appSessionId: activeSession.appSessionId });
                 }}
                 trailing={
-                  <ChevronRight className="h-3.5 w-3.5 text-muted/60 transition-colors group-hover:text-secondary" />
+                  <ChevronRight className="size-icon-sm text-muted/60 transition-colors group-hover:text-secondary" />
                 }
               />
             </div>
           )}
-
-          {/* Notes — scratch reminders that hand their text to the composer.
-              Keyed by session so the pad's draft and chipped tag reset on a
-              session switch instead of leaking into the next session. */}
-          {activeSession && (
-            <div>
-              <NotesSection
-                key={activeSession.appSessionId}
-                appSessionId={activeSession.appSessionId}
-              />
-            </div>
-          )}
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

@@ -1,13 +1,13 @@
 import { motion } from 'framer-motion';
-import { Flame } from 'lucide-react';
+import { Flame } from '@droidex/icons';
 import type { ReactNode } from 'react';
 import { hasReportedTokens } from '../../../packages/remote/src';
 import type { ProfileUsageSnapshot } from './profileShare';
 import { tokenGap } from './usageGap';
 import { useCountUp } from './useCountUp';
+import { TRANSITION } from '../../lib/motion';
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-const EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 function dayCount(count: number) {
   return `${String(count)} ${count === 1 ? 'day' : 'days'}`;
@@ -52,7 +52,7 @@ function Stat({
       className="rounded-lg bg-elevated/60 px-4 py-3"
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: EASE, delay: 0.1 + index * 0.05 }}
+      transition={{ ...TRANSITION.move, delay: 0.1 + index * 0.05 }}
     >
       <div className="flex items-center gap-1.5 text-heading tabular-nums text-primary">
         {prefix && <span className="font-normal text-muted">{prefix}</span>}

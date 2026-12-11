@@ -15,14 +15,13 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Check, Ellipsis, MessageThread, Pencil, Play } from '@droidex/icons';
-import { Popover } from '../../components/ui/Popover';
+import { Chat, Check, Ellipsis, Pencil, Play } from '@droidex/icons';
+import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { TAG_KEY_LABEL } from './boardKeys';
 import type { Point } from './canvasGeometry';
 import { revealStyle, type CanvasMotion } from './canvasMotion';
 import { revisionNumber, useFrameHistory, type HistoryClient } from './frameHistory';
-import { MENU_WIDTH_PX, MenuRow } from './menuRows';
 import type { ElementPin } from './elementPins';
 import { exportableRevision } from './captureCanvasImage';
 import type { CanvasFrame } from '@droidex/protocol';
@@ -202,7 +201,7 @@ function SelectToolbar({
             onInteract(frame);
           }}
         >
-          <Play className="h-4 w-4" aria-hidden />
+          <Play className="size-icon-md" aria-hidden />
         </button>
       </Tooltip>
       {onOpenSource && (
@@ -237,9 +236,9 @@ function SelectToolbar({
             }}
           >
             {tagged ? (
-              <Check className="h-4 w-4" aria-hidden />
+              <Check className="size-icon-md" aria-hidden />
             ) : (
-              <MessageThread className="h-4 w-4" aria-hidden />
+              <Chat className="size-icon-md" aria-hidden />
             )}
           </button>
         </Tooltip>
@@ -252,7 +251,7 @@ function SelectToolbar({
             aria-label={`Rename ${frame.name}`}
             onClick={onRename}
           >
-            <Pencil className="h-4 w-4" aria-hidden />
+            <Pencil className="size-icon-md" aria-hidden />
           </button>
         </Tooltip>
       )}
@@ -293,7 +292,7 @@ function SelectToolbar({
             setOpen(open === 'more' ? null : 'more');
           }}
         >
-          <Ellipsis className="h-4 w-4" aria-hidden />
+          <Ellipsis className="size-icon-md" aria-hidden />
         </button>
       </Tooltip>
 
@@ -307,22 +306,15 @@ function SelectToolbar({
         headRevisionId={frame.revisionId}
         canSwitch={actions.canEdit}
       />
-      <Popover
+      <Menu
         open={open === 'more'}
         onClose={close}
         anchorRef={moreAnchor}
         placement="bottom-start"
-        width={MENU_WIDTH_PX}
         label={`More for ${frame.name}`}
       >
-        <div
-          role="menu"
-          aria-label={`More for ${frame.name}`}
-          className="min-h-0 overflow-y-auto p-1"
-        >
-          <MoreItems frame={frame} actions={actions} close={close} onDelete={onDelete} />
-        </div>
-      </Popover>
+        <MoreItems frame={frame} actions={actions} onDelete={onDelete} />
+      </Menu>
     </ToolbarShell>
   );
 }
@@ -330,51 +322,46 @@ function SelectToolbar({
 function MoreItems({
   frame,
   actions,
-  close,
   onDelete,
 }: {
   frame: CanvasFrame;
   actions: FrameActions;
-  close: () => void;
   onDelete: () => void;
 }) {
   const { exportToProject } = actions;
   return (
     <>
-      <MenuRow
-        label="Save to library…"
+      <Menu.Item
         disabled={!frame.revisionId}
-        onRun={() => {
-          close();
+        onSelect={() => {
           actions.saveToLibrary(frame);
         }}
-      />
-      <MenuRow
-        label="Export image…"
+      >
+        Save to library…
+      </Menu.Item>
+      <Menu.Item
         disabled={!exportableRevision(frame)}
-        onRun={() => {
-          close();
+        onSelect={() => {
           actions.exportImage(frame);
         }}
-      />
+      >
+        Export image…
+      </Menu.Item>
       {exportToProject && (
-        <MenuRow
-          label="Export to project…"
+        <Menu.Item
           disabled={!frame.revisionId}
-          onRun={() => {
-            close();
+          onSelect={() => {
             exportToProject(frame);
           }}
-        />
+        >
+          Export to project…
+        </Menu.Item>
       )}
-      <MenuRow
-        label="Delete frame"
-        hint="⌫"
-        onRun={() => {
-          close();
-          onDelete();
-        }}
-      />
+      <Menu.Divider />
+      <Menu.Item danger onSelect={onDelete}>
+        Delete frame
+        <Menu.Shortcut>⌫</Menu.Shortcut>
+      </Menu.Item>
     </>
   );
 }
@@ -471,7 +458,7 @@ function nextTool(tools: readonly ToolId[], current: ToolId, key: string): ToolI
 
 function CodeGlyph() {
   return (
-    <svg viewBox="0 0 24 24" width={16} height={16} fill="none" aria-hidden>
+    <svg viewBox="0 0 24 24" className="size-icon-md" fill="none" aria-hidden>
       <path
         d="M9 7 4 12l5 5M15 7l5 5-5 5"
         stroke="currentColor"

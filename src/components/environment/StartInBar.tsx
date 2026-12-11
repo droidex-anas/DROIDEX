@@ -1,9 +1,9 @@
 import { lazy, useRef, useState } from 'react';
-import { Check, FolderGit, FolderPlus } from '@droidex/icons';
+import { Folder, FolderOpen, Worktree } from '@droidex/icons';
 import { Button } from '../ui/Button';
+import { Menu } from '../ui/Menu';
 import { Popover } from '../ui/Popover';
 import { LazyBoundary } from '../ui/LazyBoundary';
-import { WorktreeIcon } from '../icons/WorktreeIcon';
 import { LocalGlyph } from './StartLocationGlyph';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { useGitEnvironment } from '../../hooks/useGitEnvironment';
@@ -12,10 +12,6 @@ import { worktreeName } from '../../lib/git';
 import { toast } from '../../lib/toast';
 import { resolveMainCheckout, type ChatExecutionMode } from '../../lib/chatWorkspace';
 import { workspaceName } from '../../lib/workspaces';
-
-// The pointer is the highlight in these popover lists: elevated on light,
-// active on dark, where the raised layer already is the elevated rung.
-const ITEM_HOVER = 'hover:bg-elevated dark:hover:bg-active';
 
 const loadStartLocationMenu = async () => {
   const module = await import('./StartLocationMenu');
@@ -170,7 +166,7 @@ export function StartInBar({
         <Button
           variant="ghost"
           size="sm"
-          icon={<FolderPlus className="size-icon-sm" />}
+          icon={<FolderOpen className="size-icon-sm" />}
           labelClassName="max-w-36"
           shrinkable
           title="Project: Open folder…"
@@ -188,13 +184,13 @@ export function StartInBar({
         ref={repoRef}
         variant="ghost"
         size="sm"
-        icon={<FolderGit className="size-icon-sm" />}
+        icon={<Folder className="size-icon-sm" />}
         labelClassName="max-w-36"
         shrinkable
         title={`Project: ${workspaceName(repoRoot)}`}
         aria-label={`Project: ${workspaceName(repoRoot)}`}
         aria-expanded={repoOpen}
-        aria-haspopup="dialog"
+        aria-haspopup="menu"
         onClick={() => {
           setLocOpen(false);
           setBranchOpen(false);
@@ -203,7 +199,7 @@ export function StartInBar({
       >
         {workspaceName(repoRoot)}
       </Button>
-      <Popover
+      <Menu
         open={repoOpen}
         onClose={() => {
           setRepoOpen(false);
@@ -211,42 +207,35 @@ export function StartInBar({
         anchorRef={repoRef}
         label="Projects"
         placement="bottom-start"
-        width={264}
       >
-        <div className="max-h-64 overflow-y-auto py-1">
+        <div className="max-h-64 overflow-y-auto">
           {state.workspaceCwds.map((path) => (
-            <button
+            <Menu.Item
               key={path}
-              onClick={() => {
+              icon={Folder}
+              checked={path === repoRoot}
+              onSelect={() => {
                 startIn(path);
-                setRepoOpen(false);
               }}
-              aria-pressed={path === repoRoot}
-              className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
             >
-              <FolderGit className="size-icon-sm shrink-0 text-muted" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-body text-primary">{workspaceName(path)}</span>
-                <span className="block truncate text-caption text-muted">{path}</span>
+                <span className="block truncate">{workspaceName(path)}</span>
+                <Menu.Description className="truncate">{path}</Menu.Description>
               </span>
-              {path === repoRoot && (
-                <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-              )}
-            </button>
+            </Menu.Item>
           ))}
         </div>
-        <div className="bg-bg/40 p-1.5">
-          <button
-            onClick={() => {
+        <Menu.Footer>
+          <Menu.Item
+            icon={FolderOpen}
+            onSelect={() => {
               void openFolder();
             }}
-            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary transition-colors ${ITEM_HOVER}`}
           >
-            <FolderPlus className="size-icon-sm shrink-0 text-muted" />
             Open folder…
-          </button>
-        </div>
-      </Popover>
+          </Menu.Item>
+        </Menu.Footer>
+      </Menu>
 
       {isRepo && (
         <>
@@ -256,7 +245,7 @@ export function StartInBar({
             size="sm"
             icon={
               createsWorktree ? (
-                <WorktreeIcon className="size-icon-sm" />
+                <Worktree className="size-icon-sm" />
               ) : (
                 <LocalGlyph className="size-icon-sm" />
               )

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Ellipsis, ExternalLink, Link } from '@droidex/icons';
+import { Ellipsis } from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { browserPageOf, browserStepLabel, isWholeUrl } from '../../lib/browserTools';
 import { describeLink } from '../../lib/linkPresentation';
@@ -7,6 +7,7 @@ import { openExternal } from '../../lib/onboarding';
 import { toast } from '../../lib/toast';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
 import { Menu } from '../ui/Menu';
 import { LinkBadge } from '../transcript/LinkBadge';
 
@@ -38,7 +39,7 @@ export function BrowserCard({
   const { page, link, title, site, doing } = cardText(events, working);
 
   return (
-    <div className="my-1.5 w-chat-card max-w-full overflow-hidden rounded-xl bg-surface">
+    <Card elevation="flat" className="my-1.5 w-chat-card max-w-full">
       <div className="flex items-center gap-1 py-2.5 pl-3.5 pr-2">
         <div className="min-w-0 flex-1">
           <div className="truncate text-body-strong text-primary">{title}</div>
@@ -66,7 +67,7 @@ export function BrowserCard({
         )}
         {page && !page.pending && isWholeUrl(page.url) && <PageMenu url={page.url} />}
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -112,10 +113,16 @@ function PageMenu({ url }: { url: string }) {
         anchorRef={buttonRef}
         placement="bottom-end"
         label="Page options"
-        width={220}
       >
         <Menu.Item
-          icon={Link}
+          onSelect={() => {
+            void openExternal(url);
+          }}
+        >
+          Open in default browser
+        </Menu.Item>
+        <Menu.Divider />
+        <Menu.Item
           onSelect={() => {
             void navigator.clipboard
               .writeText(url)
@@ -124,14 +131,6 @@ function PageMenu({ url }: { url: string }) {
           }}
         >
           Copy link
-        </Menu.Item>
-        <Menu.Item
-          icon={ExternalLink}
-          onSelect={() => {
-            void openExternal(url);
-          }}
-        >
-          Open in default browser
         </Menu.Item>
       </Menu>
     </>

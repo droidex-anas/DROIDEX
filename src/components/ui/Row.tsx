@@ -89,29 +89,6 @@ export function Row({
   );
 }
 
-interface SectionHeaderProps extends HTMLAttributes<HTMLDivElement> {
-  label: ReactNode;
-  /** A trailing caption, aligned on the label's baseline. */
-  trailing?: ReactNode;
-}
-
-export function SectionHeader({ label, trailing, className, ...rest }: SectionHeaderProps) {
-  return (
-    <div
-      {...rest}
-      className={cn(
-        'flex select-none items-baseline justify-between gap-2 px-3 pb-1 pt-4',
-        className,
-      )}
-    >
-      <span className="min-w-0 truncate text-label text-muted">{label}</span>
-      {trailing !== undefined && (
-        <span className="shrink-0 text-caption tabular-nums text-muted">{trailing}</span>
-      )}
-    </div>
-  );
-}
-
 // The disclosure caret expandable rows carry on their trailing edge, so every
 // fold rotates and dims identically.
 export function RowCaret({ open }: { open: boolean }) {

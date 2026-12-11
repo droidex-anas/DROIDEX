@@ -3,7 +3,7 @@
 // a frame: it tags the entry in the chat's next prompt with the options shown
 // beside it, or takes the tag off. Untagged, it shows on hover and focus.
 
-import { Check, MessageThread } from '@droidex/icons';
+import { Chat, Check } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
 import { Tooltip } from '../../components/ui/Tooltip';
@@ -34,7 +34,7 @@ export function TagComponentButton({
       <Button
         variant="ghost"
         size="sm"
-        icon={tag === 'tagged' ? Check : MessageThread}
+        icon={tag === 'tagged' ? Check : Chat}
         aria-label={`Tag ${pin.name} in the chat`}
         aria-pressed={tag === 'tagged'}
         tabIndex={tabIndex}

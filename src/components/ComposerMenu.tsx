@@ -3,20 +3,19 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ComponentType,
   type MouseEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { Frame } from 'lucide-react';
-import { Check, Component, FileText } from '@droidex/icons';
+import { Check, Component, FileText, Frame, type IconComponent } from '@droidex/icons';
 
 import { CatalogRowIcon } from './composer/CatalogRowIcon';
 import { frameSizeLabel } from '../features/canvas/canvasGeometry';
 import { catalogLabel, rowScope, type MenuEntry, type MenuItem } from './composer/menuItems';
 import { inlineCardMotion } from './inlineCardMotion';
+import { ITEM_ROW, Menu } from './ui/Menu';
 import { Tooltip } from './ui/Tooltip';
 import type { SkillInfo } from '@droidex/protocol';
 
@@ -25,7 +24,7 @@ export interface SlashCommand {
   /** Stored with its `/` trigger for matching; the menu shows the bare name. */
   cmd: string;
   desc: string;
-  icon: ComponentType<{ className?: string }>;
+  icon: IconComponent;
   /** Hides the harness's own command of the same name, which this one replaces. */
   supersedesHarnessCommand?: boolean;
   run: () => void;
@@ -38,18 +37,14 @@ function basename(p: string): string {
   return i >= 0 ? p.slice(i + 1) : p;
 }
 
-function SectionHeading({ text, first }: { text: string; first: boolean }) {
-  return <div className={`px-2 pb-1 text-label text-muted ${first ? 'pt-1' : 'pt-3'}`}>{text}</div>;
-}
-
 // A plugin's skills sit under its name and mark, so the rows themselves can keep
 // the skill glyph and still read as the plugin's.
 function GroupHeading({ text, plugin }: { text: string; plugin: SkillInfo | null }) {
   return (
-    <div className="flex items-center gap-1.5 px-2 pb-1 pt-2 text-label text-muted">
+    <Menu.Label className="flex items-center gap-1.5 pt-2">
       {plugin && <CatalogRowIcon item={plugin} className="size-icon-sm shrink-0" />}
       <span className="truncate">{text}</span>
-    </div>
+    </Menu.Label>
   );
 }
 
@@ -92,7 +87,7 @@ function Row({
       }}
       onClick={runOnKeyboardClick}
       data-selected={active || undefined}
-      className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left data-[selected]:bg-elevated dark:data-[selected]:bg-active"
+      className={`${ITEM_ROW} min-w-0 text-primary focus-visible:bg-elevated data-[selected]:bg-elevated dark:focus-visible:bg-active dark:data-[selected]:bg-active`}
     >
       {children}
       {marked && <Check aria-label="Added" className="size-icon-sm shrink-0 text-accent" />}
@@ -100,30 +95,26 @@ function Row({
   );
 }
 
+// A name cut short by the row's width still reads in full on hover.
 function Name({ children }: { children: string }) {
   return (
-    <Tooltip label={children} className="min-w-0">
-      <span className="block min-w-0 truncate text-body-strong text-primary">{children}</span>
+    <Tooltip label={children} className="min-w-0 max-w-full align-bottom">
+      <span className="min-w-0 truncate">{children}</span>
     </Tooltip>
   );
 }
 
-function Detail({ children }: { children: ReactNode }) {
-  return <span className="min-w-0 flex-1 truncate text-body text-muted">{children}</span>;
-}
-
-function Scope({ children }: { children: string }) {
-  return <span className="shrink-0 text-caption text-muted">{children}</span>;
-}
-
+// Every row is the shared menu row: an icon, the name as it is typed, and what
+// it does beside it.
 function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
   if (item.type === 'command') {
     const Icon = item.command.icon;
     return (
       <>
         <Icon className={ICON} />
-        <Name>{item.command.cmd.slice(1)}</Name>
-        <Detail>{item.command.desc}</Detail>
+        <Menu.Text description={item.command.desc}>
+          <Name>{item.command.cmd.slice(1)}</Name>
+        </Menu.Text>
       </>
     );
   }
@@ -131,8 +122,9 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
     return (
       <>
         <FileText className={ICON} />
-        <Name>{basename(item.path)}</Name>
-        <Detail>{staged ? `Attached · ${item.path}` : item.path}</Detail>
+        <Menu.Text description={staged ? `Attached · ${item.path}` : item.path}>
+          <Name>{basename(item.path)}</Name>
+        </Menu.Text>
       </>
     );
   }
@@ -140,10 +132,11 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
     return (
       <>
         <Frame className={ICON} />
-        <Name>{item.frame.name}</Name>
-        <Detail>
-          <span className="tabular-nums">{frameSizeLabel(item.frame.rect)}</span>
-        </Detail>
+        <Menu.Text
+          description={<span className="tabular-nums">{frameSizeLabel(item.frame.rect)}</span>}
+        >
+          <Name>{item.frame.name}</Name>
+        </Menu.Text>
       </>
     );
   }
@@ -151,8 +144,9 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
     return (
       <>
         <Component className={ICON} />
-        <Name>{item.entry.name}</Name>
-        <Detail>{item.entry.note}</Detail>
+        <Menu.Text description={item.entry.note}>
+          <Name>{item.entry.name}</Name>
+        </Menu.Text>
       </>
     );
   }
@@ -160,22 +154,16 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
   return (
     <>
       <CatalogRowIcon item={row} />
-      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-        <Name>{catalogLabel(row)}</Name>
-        {row.argumentHint && (
-          <Tooltip label={row.argumentHint} className="min-w-0">
-            <span className="block min-w-0 truncate text-caption text-secondary">
-              {row.argumentHint}
-            </span>
-          </Tooltip>
-        )}
-        <Detail>{row.description}</Detail>
-        {/* A skill's source is worth saying. A command's system scope only repeats
-            the harness section; a plugin scope still names where it came from. */}
-        {(row.kind === 'skill' || (row.kind === 'command' && rowScope(row) !== 'system')) && (
-          <Scope>{rowScope(row)}</Scope>
-        )}
-      </span>
+      <Menu.Text description={row.description}>
+        <Name>
+          {row.argumentHint ? `${catalogLabel(row)} ${row.argumentHint}` : catalogLabel(row)}
+        </Name>
+      </Menu.Text>
+      {/* A skill's source is worth saying. A command's system scope only repeats
+          the harness section; a plugin scope still names where it came from. */}
+      {(row.kind === 'skill' || (row.kind === 'command' && rowScope(row) !== 'system')) && (
+        <Menu.Meta>{rowScope(row)}</Menu.Meta>
+      )}
     </>
   );
 }
@@ -369,7 +357,11 @@ export default function ComposerMenu({
         >
           {entries.map((entry, i) => {
             if (entry.kind === 'section') {
-              return <SectionHeading key={entry.key} text={entry.text} first={i === 0} />;
+              return (
+                <Menu.Label key={entry.key} className={i === 0 ? undefined : 'pt-3'}>
+                  {entry.text}
+                </Menu.Label>
+              );
             }
             if (entry.kind === 'group') {
               return <GroupHeading key={entry.key} text={entry.text} plugin={entry.plugin} />;

@@ -5,16 +5,17 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as icons from '@droidex/icons';
 import { catalog } from '../tools/catalog.mjs';
+import { meanings } from '../tools/meanings.mjs';
 
 test('public components accept size, color, SVG attributes and accessible labels', () => {
-  const decorative = renderToStaticMarkup(createElement(icons.Rosette, { size: 16 }));
+  const decorative = renderToStaticMarkup(createElement(icons.Skill, { size: 16 }));
   assert.match(decorative, /width="16" height="16"/);
   assert.match(decorative, /stroke="currentColor"/);
   assert.match(decorative, /aria-hidden="true"/);
   assert.doesNotMatch(decorative, /role=/);
 
   const labelled = renderToStaticMarkup(
-    createElement(icons.RosetteFilled, {
+    createElement(icons.SkillFilled, {
       size: 20,
       color: 'rebeccapurple',
       'aria-label': 'Design skill',
@@ -68,4 +69,11 @@ test('spinner keeps its heavier stroke and animation remains opt-in', () => {
   assert.doesNotMatch(html, /class=|style=|<animate/);
   const custom = renderToStaticMarkup(createElement(icons.Spinner, { strokeWidth: 1.5 }));
   assert.match(custom, /stroke-width="1.5"/);
+});
+
+test('every icon has one meaning, and no two icons share one', () => {
+  const outlines = catalog.filter((icon) => icon.variant === 'outline').map((icon) => icon.name);
+  assert.deepEqual(Object.keys(meanings).sort(), outlines.sort());
+  const assigned = Object.values(meanings).filter((meaning) => meaning !== 'Unassigned');
+  assert.equal(new Set(assigned).size, assigned.length);
 });

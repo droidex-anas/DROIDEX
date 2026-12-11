@@ -8,11 +8,14 @@ export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'ref' | 'childr
 
 export type IconComponent = FunctionComponent<IconProps>;
 
+// The one soft tone: it marks the body of a thing that holds other things.
+export const SOFT_FILL = { fill: 'currentColor', fillOpacity: 0.2 } as const;
+
 /* @__NO_SIDE_EFFECTS__ */
 export function createIcon(
   name: string,
   glyph: ReactNode,
-  defaultStrokeWidth = 1.5,
+  defaultStrokeWidth = 1.75,
 ): IconComponent {
   function Icon({
     size = 24,

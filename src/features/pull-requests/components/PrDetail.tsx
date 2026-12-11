@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
-import { INLINE_CARD_EASE } from '../../../components/inlineCardMotion';
+import { EASE_SMOOTH_OUT } from '../../../lib/motion';
 import type { PrComment, PullRequest } from '../../../types/vcs';
 import type { PrLineAnnotation } from '../lib/prAnnotations';
 import { usePullRequestDetail } from '../hooks/usePullRequestDetail';
@@ -248,7 +248,7 @@ export function PrDetail({
             initial={reduceMotion ? false : { opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            transition={{ duration: reduceMotion ? 0 : 0.14, ease: INLINE_CARD_EASE }}
+            transition={{ duration: reduceMotion ? 0 : 0.14, ease: EASE_SMOOTH_OUT }}
             className="h-full min-h-0"
           >
             {tab === 'summary' ? (

@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowUp, Square } from 'lucide-react';
-import { Spinner } from '@droidex/icons';
+import { Spinner, ArrowUp, Square } from '@droidex/icons';
 import { Button } from '../ui/Button';
+import { TRANSITION } from '../../lib/motion';
 
 export function ComposerSendButton({
   starting,
@@ -45,7 +45,7 @@ export function ComposerSendButton({
         busy
         title="Starting turn"
         aria-label="Starting turn"
-        icon={<Spinner className="h-4 w-4 motion-safe:animate-spin-slow" />}
+        icon={<Spinner className="size-icon-md motion-safe:animate-spin-slow" />}
         {...parkedProps}
       />
     );
@@ -59,7 +59,7 @@ export function ComposerSendButton({
         onClick={onStop}
         title="Working — click to stop"
         aria-label="Stop turn"
-        icon={<Square className="h-3.5 w-3.5" fill="currentColor" strokeWidth={0} />}
+        icon={<Square className="size-icon-sm" fill="currentColor" strokeWidth={0} />}
         {...parkedProps}
       />
     );
@@ -95,8 +95,8 @@ export function ComposerSendButton({
           <motion.div
             initial={reducedMotion ? false : { opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
-            transition={{ duration: reducedMotion ? 0 : 0.12, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, transition: TRANSITION.close }}
+            transition={reducedMotion ? { duration: 0 } : TRANSITION.open}
             className="absolute bottom-full right-0 z-popover mb-2 flex flex-col whitespace-nowrap rounded-lg bg-raised p-1.5 shadow-lg"
           >
             {hintRows.map((row) => (
@@ -125,7 +125,7 @@ export function ComposerSendButton({
         disabled={disabled || (!live && !hasContent)}
         title={disabled ? title : undefined}
         aria-label={live ? (enterSteers ? 'Steer' : 'Queue prompt') : 'Send prompt'}
-        icon={<ArrowUp className="h-4 w-4" />}
+        icon={<ArrowUp className="size-icon-md" />}
         {...parkedProps}
       />
     </div>

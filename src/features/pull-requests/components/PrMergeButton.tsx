@@ -97,7 +97,7 @@ export function PrMergeButton({
           >
             <span className="min-w-0">
               <span className="block">{method.label}</span>
-              <span className="block text-caption text-muted">{method.hint}</span>
+              <Menu.Description>{method.hint}</Menu.Description>
             </span>
           </Menu.Item>
         ))}

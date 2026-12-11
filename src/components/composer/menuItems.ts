@@ -9,7 +9,8 @@ import { catalogRowKey } from './composerCatalog';
 
 import type { SlashCommand } from '../ComposerMenu';
 
-const CATALOG_LIMIT = 40;
+// The most rows one group of a menu mounts; a search reaches the rest.
+export const CATALOG_LIMIT = 40;
 const FILE_LIMIT = 50;
 // A file whose path matches the query but whose name does not still belongs in
 // the list, below every file named for it.
@@ -137,23 +138,26 @@ function rankCommands(query: string, commands: SlashCommand[]): MenuItem[] {
     .map((command) => ({ type: 'command', command }));
 }
 
+// The harness's own commands, less the built-ins one of DROIDEX's replaces; a
+// user command with the same name is a custom command and stays.
+function harnessCommands(commands: SlashCommand[], catalog: SkillInfo[]): SkillInfo[] {
+  const superseded = new Set(
+    commands.filter((c) => c.supersedesHarnessCommand).map((c) => c.cmd.slice(1).toLowerCase()),
+  );
+  return offerable(catalog, 'command').filter(
+    (item) => rowScope(item) !== 'system' || !superseded.has(item.name.toLowerCase()),
+  );
+}
+
 function rankHarnessCommands(
   query: string,
   commands: SlashCommand[],
   catalog: SkillInfo[],
 ): MenuItem[] {
-  const superseded = new Set(
-    commands.filter((c) => c.supersedesHarnessCommand).map((c) => c.cmd.slice(1).toLowerCase()),
-  );
-  // Only built-ins are replaced; a user command with the same name is a custom command.
-  const offered = offerable(catalog, 'command').filter(
-    (item) => rowScope(item) !== 'system' || !superseded.has(item.name.toLowerCase()),
-  );
   return catalogRows(
-    rankMenuCandidates(query, offered, (item) => ({ name: item.name })).items.slice(
-      0,
-      CATALOG_LIMIT,
-    ),
+    rankMenuCandidates(query, harnessCommands(commands, catalog), (item) => ({
+      name: item.name,
+    })).items.slice(0, CATALOG_LIMIT),
   );
 }
 
@@ -297,6 +301,22 @@ export function composerMenu(
     return flatten(mentionSections(query, scopedCatalog, files, frames, components));
   const named = exactlyNamed(query, appCommands, scopedCatalog);
   return flatten(slashSections(query, provider, named.commands, named.catalog));
+}
+
+/**
+ * What the plus menu offers from the bound harness: the commands and skills
+ * `/` lists, and the plugins and apps `@` lists.
+ */
+export function harnessOffer(
+  { provider, commands }: ProviderAppCommands,
+  catalog: SkillInfo[],
+): { commands: SkillInfo[]; skills: SkillInfo[]; plugins: SkillInfo[] } {
+  const scoped = catalog.filter((item) => item.provider === provider);
+  return {
+    commands: harnessCommands(commands, scoped),
+    skills: offerable(scoped, 'skill'),
+    plugins: [...offerable(scoped, 'plugin'), ...offerable(scoped, 'app')],
+  };
 }
 
 function isNamed(name: string, query: string): boolean {

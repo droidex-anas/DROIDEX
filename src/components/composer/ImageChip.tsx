@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ImageOff } from 'lucide-react';
+import { ImageOff } from '@droidex/icons';
 import { ChipRemoveButton } from './ChipRemoveButton';
 
 // Thumbnail chip for an image staged in the composer. Clicking the image opens

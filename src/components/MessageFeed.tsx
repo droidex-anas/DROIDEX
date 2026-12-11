@@ -9,9 +9,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronRight } from 'lucide-react';
 import { Button } from './ui/Button';
+import { Card } from './ui/Card';
 import type { ChildSessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { SpecRenderer } from './SpecRenderer';
 import type { FileChange } from '../lib/diff';
@@ -35,6 +34,7 @@ import { FeedRow } from './messageFeedRows';
 import { WorktreeCreatedCard } from './WorktreeCreatedCard';
 import {
   appendedFeedItemKeysFromProjection,
+  firstUnreadItemIndex,
   isCopyableFinalResponse,
   forkOffer,
   lastInheritedItemIndex,
@@ -55,7 +55,13 @@ import {
   trailingSubagentPoll,
 } from './chatFeedTurns';
 import { isSpecEcho } from './chat';
-import { ForkedFromDivider, WorkingIndicator } from './transcript/primitives';
+import {
+  Expand,
+  ForkedFromDivider,
+  NewRepliesDivider,
+  WorkingIndicator,
+} from './transcript/primitives';
+import { CardHeader } from './transcript/CardHeader';
 import type { AgentMonitorData } from './agents/AgentMonitorCard';
 
 /* ── Collapsed spec card shown inline in chat (chevron to expand) ── */
@@ -74,46 +80,28 @@ const InlineSpecCard = memo(function InlineSpecCard({
   const sections = useMemo(() => (content.match(/^#{1,3}\s+/gm) ?? []).length, [content]);
 
   return (
-    <div className="rounded-lg bg-surface overflow-hidden">
-      <div className="flex items-center gap-2 px-3 py-2.5">
-        <button
-          onClick={() => {
-            setExpanded((e) => !e);
-          }}
-          aria-expanded={expanded}
-          className="flex items-center gap-2 flex-1 min-w-0 text-left group"
-        >
-          <ChevronRight
-            className={`w-4 h-4 shrink-0 text-muted transition-transform duration-200 ${expanded ? 'rotate-90' : ''}`}
-          />
-          <span className="truncate text-body-strong text-primary">{title}</span>
-          {sections > 0 && (
-            <span className="shrink-0 text-caption tabular-nums text-muted">
-              {sections} sections
-            </span>
-          )}
-        </button>
-        {onOpenWiki && (
-          <Button size="sm" onClick={onOpenWiki}>
-            Read spec
-          </Button>
-        )}
-      </div>
-      <AnimatePresence initial={false}>
-        {expanded && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.12, ease: 'linear' }}
-          >
-            <div className="px-4 pb-4 pt-2">
-              <SpecRenderer content={content} />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+    <Card elevation="flat">
+      <CardHeader
+        open={expanded}
+        onToggle={() => {
+          setExpanded((e) => !e);
+        }}
+        title={title}
+        meta={sections > 0 ? `${String(sections)} sections` : undefined}
+        action={
+          onOpenWiki && (
+            <Button size="sm" onClick={onOpenWiki}>
+              Read spec
+            </Button>
+          )
+        }
+      />
+      <Expand open={expanded}>
+        <div className="px-4 pb-4 pt-2">
+          <SpecRenderer content={content} />
+        </div>
+      </Expand>
+    </Card>
   );
 });
 
@@ -134,6 +122,7 @@ export function MessageFeed({
   onFork,
   forking = false,
   forkedFrom,
+  unreadMark,
   specContent,
   onOpenSpecWiki,
   createdWorktreePath,
@@ -173,6 +162,8 @@ export function MessageFeed({
   forking?: boolean;
   // Set on a forked chat: a divider marks where its inherited history ends.
   forkedFrom?: { forkedAt: number; onOpenSource: () => void };
+  // Set on a chat opened with unread replies: a divider marks where they start.
+  unreadMark?: { lastSeenAt: number; openedAt: number };
   specContent?: string;
   onOpenSpecWiki?: () => void;
   createdWorktreePath?: string;
@@ -288,6 +279,10 @@ export function MessageFeed({
     ? items.findIndex((item) => item.type === 'message' && item.event.author === 'user')
     : -1;
   const forkDividerAfter = forkedFrom ? lastInheritedItemIndex(items, forkedFrom.forkedAt) : -1;
+  const newRepliesFrom = useMemo(
+    () => (unreadMark ? firstUnreadItemIndex(items, unreadMark) : -1),
+    [items, unreadMark],
+  );
 
   const lastIdx = items.length - 1;
   // The chat's own latest reply: a changes row can follow it, and a native
@@ -399,6 +394,11 @@ export function MessageFeed({
             const fork = pending || !onFork ? undefined : forkOffer(item, finalResponseState);
             return (
               <>
+                {index === newRepliesFrom ? (
+                  <div className="mx-auto mb-4 min-w-0 max-w-2xl">
+                    <NewRepliesDivider />
+                  </div>
+                ) : null}
                 <FeedRow
                   item={item}
                   animateOnMount={shouldAnimateFeedRow(item, animateKeys, enteredKeys)}

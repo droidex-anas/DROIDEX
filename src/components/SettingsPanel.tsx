@@ -3,7 +3,6 @@ import { RemoteBrowserSettings } from './RemoteBrowserSettings';
 import { ProfileSettings } from './ProfileSettings';
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
-import type { SideChatDefaultPlacement } from '../hooks/persistedUiPreferences';
 import { ChevronLeft, Search, X } from '@droidex/icons';
 import { useEffect, useState } from 'react';
 import AutonomySelector from './AutonomySelector';
@@ -17,7 +16,8 @@ import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
 import { McpServersSettings } from './McpServersSettings';
 import { NotificationsSettings } from './NotificationsSettings';
 import { WorktreesSettings } from './WorktreesSettings';
-import { Dropdown, GroupLabel, SectionTitle, SettingRow } from './settingsKit';
+import { SettingRow } from './settingsKit';
+import { Select } from './ui/Select';
 import { HarnessModelSettings } from './HarnessModelSettings';
 import { ArchivedChatsSettings } from './ArchivedChatsSettings';
 import {
@@ -31,7 +31,10 @@ import {
 import { ToolActivitySettings } from './ToolActivitySettings';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
+import { Page, PageHeader } from './ui/Page';
 import { Row } from './ui/Row';
+import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 interface NavItem {
   label: SettingsTab;
@@ -74,60 +77,60 @@ function ConfigurationSection() {
   const defaultAutonomy = useStoreSelector((state) => state.defaultAutonomy);
   const sideChatPlacement = useStoreSelector((state) => state.sideChatDefaultPlacement);
   return (
-    <div className="max-w-2xl mx-auto">
-      <SectionTitle title="Configuration" />
-      <GroupLabel>Default models</GroupLabel>
+    <>
+      <PageHeader title="Configuration" />
+      <SectionHeader title="Default models" />
       <HarnessModelSettings />
-      <GroupLabel>Transcript</GroupLabel>
+      <SectionHeader title="Transcript" />
       <ToolActivitySettings />
-      <GroupLabel>Sessions</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg mb-8">
+      <SectionHeader title="Sessions" />
+      <Card className="mb-8">
         <SettingRow
           label="Default autonomy"
           description="How much new sessions may do without asking. The composer can override it for a single session."
         >
-          <AutonomySelector
-            scope="settings"
-            value={defaultAutonomy}
-            placement="bottom-end"
-            onSelect={(level) => {
-              dispatch({ type: 'SET_DEFAULT_AUTONOMY', autonomy: level });
-            }}
-          />
+          {/* The description wraps before the level's name truncates. */}
+          <div className="shrink-0">
+            <AutonomySelector
+              scope="settings"
+              value={defaultAutonomy}
+              placement="bottom-end"
+              onSelect={(level) => {
+                dispatch({ type: 'SET_DEFAULT_AUTONOMY', autonomy: level });
+              }}
+            />
+          </div>
         </SettingRow>
         <SettingRow
           label="Side chats open in"
           description="Where /btw and /side open a new side chat: the side pane beside the chat, or a popup window over it. Either can be moved once it is open."
         >
-          <Dropdown
-            ariaLabel="Side chats open in"
+          <Select
+            label="Side chats open in"
             value={sideChatPlacement}
-            width="w-44"
+            className="w-44"
             options={[
               { value: 'docked', label: 'Side pane' },
               { value: 'floating', label: 'Popup window' },
             ]}
             onChange={(placement) => {
-              dispatch({
-                type: 'SET_SIDE_CHAT_DEFAULT_PLACEMENT',
-                placement: placement as SideChatDefaultPlacement,
-              });
+              dispatch({ type: 'SET_SIDE_CHAT_DEFAULT_PLACEMENT', placement });
             }}
           />
         </SettingRow>
-      </div>
-    </div>
+      </Card>
+    </>
   );
 }
 
 function LaptopOnlySection({ title }: { title: string }) {
   return (
-    <div className="max-w-2xl mx-auto">
-      <SectionTitle title={title} />
+    <>
+      <PageHeader title={title} />
       <p className="text-body text-secondary">
         Open DROIDEX on your laptop to change {title} settings.
       </p>
-    </div>
+    </>
   );
 }
 
@@ -142,7 +145,7 @@ function SettingsSearchResults({
   onOpen: (hit: SettingsSearchHit) => void;
 }) {
   return (
-    <div className="mx-auto mb-8 max-w-2xl">
+    <div className="mb-8">
       <div className="mb-2 px-3 text-caption tabular-nums text-muted">
         {hits.length === 1 ? '1 match' : `${String(hits.length)} matches`}
       </div>
@@ -191,6 +194,7 @@ export default function SettingsPanel() {
     };
   }, shallowEqual);
   const request = useStoreSelector((state) => state.settingsRequest);
+  const sidebarWidth = useStoreSelector((state) => state.sidebarWidth);
   const [active, setActive] = useState<SettingsTab>(request?.tab ?? 'General');
   const [query, setQuery] = useState('');
 
@@ -276,8 +280,8 @@ export default function SettingsPanel() {
 
   return (
     <>
-      {/* Left nav */}
-      <aside className="w-60 shrink-0 flex flex-col bg-surface/40">
+      {/* Left nav, as wide as the app's sidebar so the content edge stays put. */}
+      <aside style={{ width: sidebarWidth }} className="flex shrink-0 flex-col bg-surface/40">
         {/* Traffic-light clearance */}
         <div data-electron-drag-region className="h-9 shrink-0" />
         <button
@@ -347,15 +351,12 @@ export default function SettingsPanel() {
         </nav>
       </aside>
 
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="px-10 py-8">
-          {q && hits.length > 0 && (
-            <SettingsSearchResults hits={hits} activeTab={active} onOpen={openHit} />
-          )}
-          {content}
-        </div>
-      </div>
+      <Page measure="reading">
+        {q && hits.length > 0 && (
+          <SettingsSearchResults hits={hits} activeTab={active} onOpen={openHit} />
+        )}
+        {content}
+      </Page>
     </>
   );
 }

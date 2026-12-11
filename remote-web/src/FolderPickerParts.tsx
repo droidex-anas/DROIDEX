@@ -1,6 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ChevronRight, Folder, FolderOpen } from '@droidex/icons';
-import { House } from 'lucide-react';
 import { Button } from '../../src/components/ui/Button';
 import { baseName, type Crumb, type ListingProblem } from './folderPaths';
 
@@ -49,7 +48,6 @@ export function Breadcrumbs({
                 current ? 'text-body-strong text-primary' : 'text-body text-secondary'
               }`}
             >
-              {crumb.isHome && <House className="size-icon-sm" aria-hidden="true" />}
               {crumb.label}
             </button>
           </span>
@@ -79,7 +77,6 @@ export function Places({
       <PlaceButton
         label="Home"
         title={home ?? 'Home'}
-        icon={<House className="size-icon-sm" aria-hidden="true" />}
         current={currentPath !== null && currentPath === home}
         onClick={() => {
           open(home ?? '~');
@@ -113,7 +110,7 @@ function PlaceButton({
 }: {
   label: string;
   title: string;
-  icon: ReactNode;
+  icon?: ReactNode;
   current: boolean;
   onClick: () => void;
 }) {
@@ -129,7 +126,7 @@ function PlaceButton({
           : 'bg-elevated text-body text-secondary hover:bg-active hover:text-primary sm:bg-transparent sm:hover:bg-elevated'
       }`}
     >
-      <span className="text-muted">{icon}</span>
+      {icon && <span className="text-muted">{icon}</span>}
       <span className="max-w-40 truncate">{label}</span>
     </button>
   );

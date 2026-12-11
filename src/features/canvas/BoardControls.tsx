@@ -9,7 +9,7 @@ import { memo, type ReactNode } from 'react';
 import {
   Component,
   Figma,
-  Hierarchy,
+  Layers,
   Maximize,
   MousePointer,
   MousePointerSquareDashed,
@@ -166,7 +166,7 @@ export const BoardControls = memo(function BoardControls({
             onMode('select');
           }}
         >
-          <MousePointer className="h-4 w-4" aria-hidden />
+          <MousePointer className="size-icon-md" aria-hidden />
         </Tool>
         <Tool
           label="Interact"
@@ -177,7 +177,7 @@ export const BoardControls = memo(function BoardControls({
             onMode('interact');
           }}
         >
-          <Play className="h-4 w-4" aria-hidden />
+          <Play className="size-icon-md" aria-hidden />
         </Tool>
         <Tool
           label="Edit element"
@@ -188,7 +188,7 @@ export const BoardControls = memo(function BoardControls({
             onMode('edit');
           }}
         >
-          <SlidersHorizontal className="h-4 w-4" aria-hidden />
+          <SlidersHorizontal className="size-icon-md" aria-hidden />
         </Tool>
         {canDesign && (
           <Tool
@@ -200,7 +200,7 @@ export const BoardControls = memo(function BoardControls({
               onMode('design');
             }}
           >
-            <MousePointerSquareDashed className="h-4 w-4" aria-hidden />
+            <MousePointerSquareDashed className="size-icon-md" aria-hidden />
           </Tool>
         )}
         <span aria-hidden className="canvas-rail-divider" />
@@ -213,7 +213,7 @@ export const BoardControls = memo(function BoardControls({
               tip={`Import from Figma · or paste a frame link  ${PRIMARY_MODIFIER_LABEL === '⌘' ? '⌘V' : 'Ctrl+V'}`}
               onClick={onImportFigma}
             >
-              <Figma className="h-4 w-4" aria-hidden />
+              <Figma className="size-icon-md" aria-hidden />
             </Tool>
           </>
         )}
@@ -226,7 +226,7 @@ export const BoardControls = memo(function BoardControls({
             onZoom('fit');
           }}
         >
-          <Maximize className="h-4 w-4" aria-hidden />
+          <Maximize className="size-icon-md" aria-hidden />
         </Tool>
         {side && (
           <>
@@ -239,7 +239,7 @@ export const BoardControls = memo(function BoardControls({
                 side.onToggle('layers');
               }}
             >
-              <Hierarchy className="h-4 w-4" aria-hidden />
+              <Layers className="size-icon-md" aria-hidden />
             </Tool>
             <Tool
               label="Components"
@@ -249,7 +249,7 @@ export const BoardControls = memo(function BoardControls({
                 side.onToggle('components');
               }}
             >
-              <Component className="h-4 w-4" aria-hidden />
+              <Component className="size-icon-md" aria-hidden />
             </Tool>
           </>
         )}
@@ -324,7 +324,7 @@ function GlyphTool({
       onClick={onClick}
       className="canvas-tool"
     >
-      <svg viewBox="0 0 24 24" width={14} height={14} fill="none" aria-hidden>
+      <svg viewBox="0 0 24 24" className="size-icon-sm" fill="none" aria-hidden>
         {glyph}
       </svg>
     </button>

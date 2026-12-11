@@ -658,6 +658,9 @@ export default function ChatView({
         },
       }
     : undefined;
+  const unreadMark = useStoreSelector((current) =>
+    current.unreadMark?.appSessionId === appSessionId ? current.unreadMark : null,
+  );
   const openSpecWiki = activeAppSessionId
     ? () => {
         dispatch({ type: 'SPEC_OPEN_WIKI', appSessionId: activeAppSessionId });
@@ -729,6 +732,7 @@ export default function ChatView({
               : {})}
             {...(forkActiveChat !== undefined ? { onFork: forkActiveChat, forking } : {})}
             {...(forkedFrom !== undefined ? { forkedFrom } : {})}
+            {...(unreadMark && !viewingChildSession ? { unreadMark } : {})}
             specContent={specContent}
             density={toolActivity.density}
             inlineDiffs={toolActivity.inlineDiffs}

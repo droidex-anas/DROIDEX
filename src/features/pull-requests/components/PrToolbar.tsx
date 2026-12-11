@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -7,23 +7,17 @@ import {
   Copy,
   Ellipsis,
   ExternalLink,
-  MessageBubble,
+  Chat,
   RefreshCw,
 } from '@droidex/icons';
-import { motion, useReducedMotion } from 'framer-motion';
 
 import { Button } from '../../../components/ui/Button';
 import { Menu } from '../../../components/ui/Menu';
+import { Tabs } from '../../../components/ui/SegmentedControl';
 import { Tooltip } from '../../../components/ui/Tooltip';
 import { openExternal } from '../../../lib/onboarding';
 import type { PrMergeMethod, PullRequest } from '../../../types/vcs';
-import {
-  arrowKeyTab,
-  PR_DETAIL_TABS,
-  prDetailTabId,
-  prDetailTabPanelId,
-  type PrDetailTab,
-} from '../lib/prTabs';
+import { PR_DETAIL_TABS, prDetailTabId, prDetailTabPanelId, type PrDetailTab } from '../lib/prTabs';
 import { PrMergeButton } from './PrMergeButton';
 import { PrReviewButton } from './PrReviewButton';
 
@@ -35,7 +29,6 @@ export interface PrToolbarQueueNav {
 }
 
 const COPIED_MS = 1200;
-const TAB_SPRING = { type: 'spring', stiffness: 520, damping: 38 } as const;
 const compactCount = new Intl.NumberFormat('en', {
   notation: 'compact',
   maximumFractionDigits: 1,
@@ -61,55 +54,21 @@ function PrTabs({
   showCounts: boolean;
   onTabChange: (tab: PrDetailTab) => void;
 }) {
-  const reduceMotion = useReducedMotion() === true;
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, current: PrDetailTab) => {
-    const next = arrowKeyTab(PR_DETAIL_TABS, current, event.key);
-    if (!next) return;
-    event.preventDefault();
-    onTabChange(next);
-    document.getElementById(prDetailTabId(next))?.focus();
-  };
   return (
-    <div
-      role="tablist"
-      aria-label="Pull request views"
-      className="relative isolate flex shrink-0 items-center gap-0.5 rounded-md bg-elevated p-0.5"
-    >
-      {PR_DETAIL_TABS.map((item) => {
-        const selected = tab === item.id;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            id={prDetailTabId(item.id)}
-            aria-controls={prDetailTabPanelId(item.id)}
-            aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
-            onKeyDown={(event) => {
-              onKeyDown(event, item.id);
-            }}
-            onClick={() => {
-              onTabChange(item.id);
-            }}
-            className={`relative flex h-control-sm select-none items-center gap-1.5 rounded-sm px-2.5 text-label transition-colors duration-quick ${
-              selected ? 'text-primary' : 'text-muted hover:text-secondary'
-            }`}
-          >
-            {item.label}
-            {item.id === 'changes' && showCounts && pr ? <ChangeCounts pr={pr} /> : null}
-            {selected ? (
-              <motion.span
-                layoutId="pr-detail-tab-pill"
-                aria-hidden="true"
-                transition={reduceMotion ? { duration: 0 } : TAB_SPRING}
-                className="pointer-events-none absolute inset-0 -z-10 rounded-sm bg-active shadow-sm"
-              />
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
+    <Tabs
+      size="md"
+      label="Pull request views"
+      options={PR_DETAIL_TABS.map((item) => ({
+        value: item.id,
+        label: item.label,
+        trailing: item.id === 'changes' && showCounts && pr ? <ChangeCounts pr={pr} /> : null,
+      }))}
+      value={tab}
+      tabId={prDetailTabId}
+      panelId={prDetailTabPanelId(tab)}
+      onChange={onTabChange}
+      className="shrink-0"
+    />
   );
 }
 
@@ -177,7 +136,7 @@ function OverflowActions({
         width={240}
       >
         <Menu.Item
-          icon={MessageBubble}
+          icon={Chat}
           disabled={!pr}
           onSelect={() => {
             if (pr) onOpenChat(pr);
@@ -269,7 +228,7 @@ function InlineActions({
         <Button
           variant="ghost"
           size="sm"
-          icon={MessageBubble}
+          icon={Chat}
           disabled={!pr}
           onClick={() => {
             if (pr) onOpenChat(pr);

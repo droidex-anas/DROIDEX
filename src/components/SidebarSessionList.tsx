@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { SIDEBAR_VISIBLE_SESSION_LIMIT } from '../lib/workspaces';
 import type { SessionSummary } from '@droidex/protocol';
+import { TRANSITION } from '../lib/motion';
 
 export interface SidebarSessionListProps {
   sessions: SessionSummary[];
@@ -52,7 +53,7 @@ export function SidebarMovingRow({
       layoutDependency={order}
       initial={arriving ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
-      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+      transition={TRANSITION.move}
     >
       {children}
     </motion.div>

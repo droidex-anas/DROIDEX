@@ -5,11 +5,10 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { ChevronDown } from '@droidex/icons';
-import { Popover } from '../../components/ui/Popover';
+import { Menu } from '../../components/ui/Menu';
 import { TitleSweep } from '../../components/ui/TitleSweep';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { chatDisplayTitle } from '../../lib/chatMetadata';
-import { MENU_WIDTH_PX, MenuHeading, MenuNote, MenuRow } from './menuRows';
 import { useCanvases } from './useCanvases';
 import { useOpenCanvas } from './useOpenCanvas';
 
@@ -61,48 +60,47 @@ export function AttachedChatsMenu({
         <ChevronDown aria-hidden className="h-3 w-3 shrink-0 text-muted" />
       </button>
 
-      <Popover
+      <Menu
         open={open}
         onClose={close}
         anchorRef={triggerRef}
         placement="bottom-start"
-        width={MENU_WIDTH_PX}
         label="Chats on this canvas"
       >
-        <div role="menu" aria-label="Chats on this canvas" className="min-h-0 overflow-y-auto p-1">
-          <MenuHeading>{canvas?.name ?? 'This canvas'}</MenuHeading>
-          {canvases.status === 'loading' && <MenuNote role="status">Reading its chats…</MenuNote>}
-          {canvases.status === 'failed' && <MenuNote role="alert">{canvases.message}</MenuNote>}
-          {canvases.status === 'listed' && attached.length === 0 && (
-            <MenuNote>Only this chat, so far.</MenuNote>
-          )}
-          {attached.map((id) => {
-            const reachable = id in titles;
-            return (
-              <MenuRow
-                key={id}
-                label={reachable ? titles[id] : 'Another window'}
-                checked={id === appSessionId}
-                disabled={!reachable}
-                onRun={() => {
-                  close();
-                  // The board on screen travels with the switch, so the other
-                  // chat opens on this canvas rather than on whatever its pane
-                  // last showed.
-                  if (id !== appSessionId) showCanvasInChat(id, canvasId);
-                }}
-              />
-            );
-          })}
-          <MenuRow
-            label="New chat with this canvas"
-            onRun={() => {
-              close();
-              startCanvasChat(canvasId);
-            }}
-          />
-        </div>
-      </Popover>
+        <Menu.Label className="truncate">{canvas?.name ?? 'This canvas'}</Menu.Label>
+        {canvases.status === 'loading' && <Menu.Note role="status">Reading its chats…</Menu.Note>}
+        {canvases.status === 'failed' && <Menu.Note role="alert">{canvases.message}</Menu.Note>}
+        {canvases.status === 'listed' && attached.length === 0 && (
+          <Menu.Note>Only this chat, so far.</Menu.Note>
+        )}
+        {attached.map((id) => {
+          const reachable = id in titles;
+          return (
+            <Menu.Item
+              key={id}
+              checked={id === appSessionId}
+              disabled={!reachable}
+              onSelect={() => {
+                // The board on screen travels with the switch, so the other
+                // chat opens on this canvas rather than on whatever its pane
+                // last showed.
+                if (id !== appSessionId) showCanvasInChat(id, canvasId);
+              }}
+            >
+              <span className="min-w-0 flex-1 truncate">
+                {reachable ? titles[id] : 'Another window'}
+              </span>
+            </Menu.Item>
+          );
+        })}
+        <Menu.Item
+          onSelect={() => {
+            startCanvasChat(canvasId);
+          }}
+        >
+          New chat with this canvas
+        </Menu.Item>
+      </Menu>
     </>
   );
 }

@@ -1,10 +1,11 @@
 import { createIcon } from './Icon.js';
 
-const ROSETTE =
+// The skill mark: a soft eight-lobed seal.
+const SKILL =
   'M9.2 5.1c.35-3 5.25-3 5.6 0 2.4-1.8 5.85 1.65 4.05 4.05 3 .35 3 5.25 0 5.6 1.8 2.4-1.65 5.85-4.05 4.05-.35 3-5.25 3-5.6 0-2.4 1.8-5.85-1.65-4.05-4.05-3-.35-3-5.25 0-5.6-1.8-2.4 1.65-5.85 4.05-4.05Z';
 
-export const Rosette = createIcon('rosette', <path d={ROSETTE} />);
-export const RosetteFilled = createIcon('rosette-filled', <path d={ROSETTE} fill="currentColor" />);
+export const Skill = createIcon('skill', <path d={SKILL} />);
+export const SkillFilled = createIcon('skill-filled', <path d={SKILL} fill="currentColor" />);
 
 const HIERARCHY_RAILS = <path d="M12 9v3.5m-6 3v-1a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1" />;
 
@@ -51,36 +52,6 @@ export const GhostFilled = createIcon(
     fillRule="evenodd"
     d={`${GHOST}${GHOST_EYES}M9.3 12.65a.75.75 0 0 0-.15 1.05 3.55 3.55 0 0 0 5.7 0 .75.75 0 1 0-1.2-.9 2.05 2.05 0 0 1-3.3 0 .75.75 0 0 0-1.05-.15Z`}
   />,
-);
-
-const MESSAGE_BUBBLE =
-  'M8 4h8c3.25 0 4.5 1.25 4.5 4.5v5c0 3.25-1.25 4.5-4.5 4.5h-.7L13 20.1c-.7.65-1.3.65-2 0L8.7 18H8c-3.25 0-4.5-1.25-4.5-4.5v-5C3.5 5.25 4.75 4 8 4Z';
-
-export const MessageBubble = createIcon(
-  'message-bubble',
-  <>
-    <path d={MESSAGE_BUBBLE} />
-    <path d="M8 9h8m-8 4h5" />
-  </>,
-);
-
-export const MessageBubbleFilled = createIcon(
-  'message-bubble-filled',
-  <path
-    fill="currentColor"
-    stroke="none"
-    fillRule="evenodd"
-    d={`${MESSAGE_BUBBLE}M8 8.25a.75.75 0 0 0 0 1.5h8a.75.75 0 0 0 0-1.5Zm0 4a.75.75 0 0 0 0 1.5h5a.75.75 0 0 0 0-1.5Z`}
-  />,
-);
-
-// A reply over the message it answers: the back bubble stops where the front one begins.
-export const MessageThread = createIcon(
-  'message-thread',
-  <>
-    <path d="M16 7.5C15.8 5.1 14.6 4 12 4H7C4.25 4 3 5.25 3 8v3.5c0 2 .75 3.15 2.5 3.4v2.35L8 15.2" />
-    <path d="M12 9h5c2.75 0 4 1.25 4 4v3c0 2.75-1.25 4-4 4h-.5v2.25L13.8 20H12c-2.75 0-4-1.25-4-4v-3c0-2.75 1.25-4 4-4Z" />
-  </>,
 );
 
 const NODE_RAILS = <path d="m8 12-1.25-4m4.8 4.25 4.2-5m-3.7 8.25 4.2 1" />;

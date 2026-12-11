@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileText } from 'lucide-react';
+import { FileText } from '@droidex/icons';
 import {
   attachmentDisplayName,
   fileKindInfo,

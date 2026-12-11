@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { File } from 'lucide-react';
+import { File } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   describeToolCall,
