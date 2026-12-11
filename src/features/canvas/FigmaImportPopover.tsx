@@ -48,6 +48,19 @@ function endInBackground() {
   if (backgroundImports === 0) dismissToast(backgroundToast);
 }
 
+/** Whether this computer has the family: a sample set in it measures unlike both generic fonts. */
+function installedFont(family: string): boolean {
+  const context = document.createElement('canvas').getContext('2d');
+  if (!context) return false;
+  const width = (font: string) => {
+    context.font = `40px ${font}`;
+    return context.measureText('mmmmmmmmmmlli10WQ').width;
+  };
+  return ['monospace', 'serif'].some(
+    (generic) => width(`"${family}", ${generic}`) !== width(generic),
+  );
+}
+
 export interface FigmaImportRequest {
   /** A link pasted on the board, imported as soon as Figma is connected; empty otherwise. */
   link: string;
@@ -104,10 +117,17 @@ export function FigmaImportPopover({
     setPhase('importing');
     running.current = true;
     try {
-      const frame = await placeFigmaFrame(target.trim(), board());
+      const placed = await placeFigmaFrame(target.trim(), board());
       running.current = false;
       if (!shown.current) endInBackground();
-      if (frame) toast.success(`Imported “${frame.name}” from Figma.`);
+      if (placed) {
+        toast.success(`Imported “${placed.frame.name}” from Figma.`);
+        const missing = placed.missingFonts.filter((family) => !installedFont(family));
+        if (missing.length > 0)
+          toast.info(
+            `Not on Google Fonts or this computer, so set in a fallback font: ${missing.join(', ')}.`,
+          );
+      }
       if (shown.current) onClose();
     } catch (error) {
       running.current = false;

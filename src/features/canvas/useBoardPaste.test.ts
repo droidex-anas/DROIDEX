@@ -6,6 +6,7 @@ import type {
   CreateFramesInput,
   CreateFramesResult,
   FigmaBox,
+  FigmaFont,
   OwnedAsset,
 } from '@droidex/protocol';
 import {
@@ -90,6 +91,7 @@ const figmaRoot: FigmaBox = {
   height: 844,
   absolute: false,
   sizing: null,
+  constraints: null,
   opacity: 1,
   layout: null,
   fills: [],
@@ -98,6 +100,13 @@ const figmaRoot: FigmaBox = {
   shadows: [],
   clips: true,
   children: [],
+};
+const FONT: FigmaFont = {
+  family: 'Inter',
+  italic: false,
+  weight: [400, 400],
+  unicodeRange: 'U+0000-00FF',
+  woff2: 'd09GMg==',
 };
 
 function fakeBoard(result: Partial<CreateFramesResult> = {}) {
@@ -110,7 +119,12 @@ function fakeBoard(result: Partial<CreateFramesResult> = {}) {
     beside: undefined,
     designSystem: { id: 'droidex', version: 1, mode: 'light' },
     importSvg: async () => asset,
-    importFigma: async () => ({ link: FIGMA_LINK, root: figmaRoot }),
+    importFigma: async () => ({
+      link: FIGMA_LINK,
+      root: figmaRoot,
+      fonts: [FONT],
+      missingFonts: ['SF Pro'],
+    }),
     createFrames: async (input) => {
       created.push(input);
       return { canvasId: 'cv', frames: [logoFrame], ...result };
@@ -187,15 +201,16 @@ test('a Figma link that names no frame is caught before it goes to main', () => 
 
 test('a Figma frame is created from what main read and focused; a refusal reaches the dialog', async () => {
   const { board, created, focused } = fakeBoard();
-  const frame = await placeFigmaFrame(FIGMA_LINK, board);
-  assert.equal(frame?.designId, 'dsg_logo');
+  const placed = await placeFigmaFrame(FIGMA_LINK, board);
+  assert.equal(placed?.frame.designId, 'dsg_logo');
+  assert.deepEqual(placed?.missingFonts, ['SF Pro']);
   assert.deepEqual(created[0].frames, [
     {
       name: 'Checkout',
       width: 390,
       height: 844,
       designSystem: { id: 'droidex', version: 1, mode: 'light' },
-      seed: { kind: 'figma', link: FIGMA_LINK, root: figmaRoot },
+      seed: { kind: 'figma', link: FIGMA_LINK, root: figmaRoot, fonts: [FONT] },
     },
   ]);
   assert.deepEqual(focused, ['dsg_logo']);
@@ -212,7 +227,7 @@ test('a Figma frame is created from what main read and focused; a refusal reache
   const left = fakeBoard();
   left.board.importFigma = async () => {
     left.leave();
-    return { link: FIGMA_LINK, root: figmaRoot };
+    return { link: FIGMA_LINK, root: figmaRoot, fonts: [], missingFonts: [] };
   };
   assert.equal(await placeFigmaFrame(FIGMA_LINK, left.board), null);
   assert.deepEqual(left.created, []);

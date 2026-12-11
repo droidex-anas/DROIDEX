@@ -222,3 +222,63 @@ test('a picture download that breaks mid-stream reads as Figma unreachable', asy
     { code: 'unreachable' },
   );
 });
+
+test('a layer placed by position keeps its constraints, text its auto resize, and its fonts embed', async () => {
+  const note = {
+    id: '2:2',
+    type: 'TEXT',
+    name: 'Note',
+    absoluteBoundingBox: at(300, 10, 80, 19),
+    constraints: { horizontal: 'RIGHT', vertical: 'TOP_BOTTOM' },
+    characters: 'Saved',
+    style: {
+      fontFamily: 'Inter',
+      fontWeight: 500,
+      fontSize: 16,
+      lineHeightPx: 19.36,
+      lineHeightUnit: 'INTRINSIC_%',
+      textAutoResize: 'WIDTH_AND_HEIGHT',
+    },
+  };
+  const board = {
+    id: '2:1',
+    type: 'FRAME',
+    name: 'Board',
+    absoluteBoundingBox: at(0, 0, 400, 300),
+    children: [note, { ...note, id: '2:3', style: { ...note.style, fontFamily: 'SF Pro' } }],
+  };
+  const api = figmaApi(board);
+  const latin = 'https://fonts.gstatic.com/s/inter/latin.woff2';
+  const figma = api.fetch;
+  const fetch = async (url, init) => {
+    if (url === 'https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,500')
+      return new Response(
+        `@font-face { src: url(${latin}) format('woff2'); unicode-range: U+0000-00FF; }`,
+      );
+    if (url.startsWith('https://fonts.googleapis.com/')) return new Response('', { status: 400 });
+    if (url === latin) return new Response(Buffer.from('wOF2data'));
+    return figma(url, init);
+  };
+  const imported = await readFigmaFrame({
+    token: 't',
+    link: 'https://www.figma.com/design/AbC/S?node-id=2-1',
+    ...api,
+    fetch,
+  });
+  const [text] = imported.root.children;
+  assert.equal(imported.root.constraints, null);
+  assert.deepEqual(
+    [text.x, text.constraints, text.sizing, text.lineHeight],
+    [300, { horizontal: 'end', vertical: 'stretch' }, { width: 'hug', height: 'hug' }, 19.36],
+  );
+  assert.deepEqual(imported.fonts, [
+    {
+      family: 'Inter',
+      italic: false,
+      weight: [500, 500],
+      unicodeRange: 'U+0000-00FF',
+      woff2: Buffer.from('wOF2data').toString('base64'),
+    },
+  ]);
+  assert.deepEqual(imported.missingFonts, ['SF Pro']);
+});

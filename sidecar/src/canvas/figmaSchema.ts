@@ -5,12 +5,15 @@ import type { FigmaBox, FigmaNode } from '@droidex/protocol';
 // trusted. Colours and font names are checked to the characters a Tailwind
 // arbitrary value can carry, so figmaJsx writes them into classes unescaped.
 
-// maxTotalText is CANVAS_LIMITS.maxFileBytes, which schema.ts (this file's importer) owns.
+// maxTotalText and maxFontLength are CANVAS_LIMITS.maxFileBytes, which schema.ts
+// (this file's importer) owns: a font is written into a stylesheet of its own family.
 const FIGMA_LIMITS = {
   maxNodes: 2000,
   maxDepth: 48,
   maxTextLength: 20_000,
   maxTotalText: 256 * 1024,
+  maxFonts: 64,
+  maxFontLength: 256 * 1024,
 } as const;
 
 const colorSchema = z.string().regex(/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/);
@@ -18,6 +21,11 @@ const assetIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const lengthSchema = z.number().finite().min(-100_000).max(100_000);
 const sizeSchema = z.number().finite().min(0).max(100_000);
 const sizingSchema = z.enum(['fixed', 'hug', 'fill']);
+const constraintSchema = z.enum(['start', 'end', 'center', 'stretch', 'scale']);
+const familySchema = z.string().regex(/^[A-Za-z0-9 -]{1,80}$/);
+const weightSchema = z.number().int().min(1).max(1000);
+const UNICODE_RANGE =
+  /^U\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?(?:, ?U\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?)*$/;
 
 const fillSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('solid'), color: colorSchema }).strict(),
@@ -49,6 +57,10 @@ const base = {
   height: sizeSchema,
   absolute: z.boolean(),
   sizing: z.object({ width: sizingSchema, height: sizingSchema }).strict().nullable(),
+  constraints: z
+    .object({ horizontal: constraintSchema, vertical: constraintSchema })
+    .strict()
+    .nullable(),
   opacity: z.number().min(0).max(1),
 };
 
@@ -58,8 +70,8 @@ const textSchema = z
     kind: z.literal('text'),
     characters: z.string().max(FIGMA_LIMITS.maxTextLength),
     color: colorSchema.nullable(),
-    fontFamily: z.string().regex(/^[A-Za-z0-9 -]{1,80}$/),
-    fontWeight: z.number().int().min(1).max(1000),
+    fontFamily: familySchema,
+    fontWeight: weightSchema,
     fontSize: z.number().finite().positive().max(1000),
     italic: z.boolean(),
     lineHeight: z.number().finite().positive().max(2000).nullable(),
@@ -152,6 +164,21 @@ export const figmaRootSchema = boxSchema.superRefine((root, context) => {
     });
 });
 
+// Written into a stylesheet's @font-face as is: the family is quoted, and the
+// range and base64 data hold no character that could end a declaration.
+const fontSchema = z
+  .object({
+    family: familySchema,
+    italic: z.boolean(),
+    weight: z.tuple([weightSchema, weightSchema]),
+    unicodeRange: z.string().max(4096).regex(UNICODE_RANGE),
+    woff2: z
+      .string()
+      .max(FIGMA_LIMITS.maxFontLength)
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  })
+  .strict();
+
 export const figmaSeedSchema = z
   .object({
     kind: z.literal('figma'),
@@ -161,5 +188,6 @@ export const figmaSeedSchema = z
       .max(2048)
       .regex(/^https:\/\/(?:www\.)?figma\.com\/[^\s\u2028\u2029]+$/),
     root: figmaRootSchema,
+    fonts: z.array(fontSchema).max(FIGMA_LIMITS.maxFonts),
   })
   .strict();

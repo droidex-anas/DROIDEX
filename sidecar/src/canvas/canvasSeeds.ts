@@ -17,7 +17,7 @@ import type {
   SvgImageReason,
 } from '@droidex/protocol';
 
-import { figmaFrameSource } from './figmaJsx.js';
+import { figmaFontSheets, figmaFrameSource } from './figmaJsx.js';
 import { svgFrameSource } from './svgJsx.js';
 
 export interface StagedSeed {
@@ -54,7 +54,10 @@ export async function stageSeed(
     svgAsImage = drawn.svgAsImage;
   } else if (seed.kind === 'figma') {
     // Main imported the frame's pictures into this canvas before it was created.
-    source = new Map([[DESIGN_ENTRY, figmaFrameSource(seed.link, seed.root)]]);
+    source = new Map([
+      [DESIGN_ENTRY, figmaFrameSource(seed.link, seed.root)],
+      ...figmaFontSheets(seed.fonts),
+    ]);
   } else {
     // Current leases authorize one canvas, including reads used to copy source.
     if (seed.canvasId !== canvasId)

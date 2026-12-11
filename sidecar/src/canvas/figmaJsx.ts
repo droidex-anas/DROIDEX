@@ -1,14 +1,22 @@
 // A Figma frame drawn as the design's own JSX: auto layout becomes flex, other
-// frames place their children absolutely, and every value is a Tailwind class
-// so an agent can move it onto the design system's tokens. figmaSchema already
-// checked colours and font names to characters an arbitrary value can carry.
+// frames place their children by their constraints, and every value is a
+// Tailwind class so an agent can move it onto the design system's tokens.
+// figmaSchema already checked colours and font names to characters an
+// arbitrary value can carry.
+//
+// A canvas frame is a viewport the user resizes, so the drawing is fluid: at
+// Figma's own width it lays out as Figma did, and narrower it reflows like a
+// web page instead of overflowing or cutting its text.
 
 import type {
   FigmaAutoLayout,
   FigmaBox,
+  FigmaConstraint,
   FigmaFill,
+  FigmaFont,
   FigmaNode,
   FigmaPicture,
+  FigmaSizing,
   FigmaText,
 } from '@droidex/protocol';
 import { canvasError } from './canvasError.js';
@@ -17,6 +25,30 @@ import { CANVAS_LIMITS } from './schema.js';
 // Figma's default layer names say nothing an agent can use.
 const DEFAULT_NAME =
   /^(?:frame|group|rectangle|ellipse|vector|line|polygon|star|text|union|subtract|intersect|exclude|image|auto layout)(?: \d+)?$/i;
+
+const FIXED: { width: FigmaSizing; height: FigmaSizing } = { width: 'fixed', height: 'fixed' };
+const START: { horizontal: FigmaConstraint; vertical: FigmaConstraint } = {
+  horizontal: 'start',
+  vertical: 'start',
+};
+const HORIZONTAL = {
+  constraint: 'horizontal',
+  offset: 'x',
+  size: 'width',
+  start: 'left',
+  end: 'right',
+  centre: '-translate-x-1/2',
+} as const;
+const VERTICAL = {
+  constraint: 'vertical',
+  offset: 'y',
+  size: 'height',
+  start: 'top',
+  end: 'bottom',
+  centre: '-translate-y-1/2',
+} as const;
+/** Figma's fractional positions; a child this close to an edge has not crossed it. */
+const EDGE_PX = 0.5;
 
 const WEIGHTS: Record<number, string> = {
   100: 'font-thin',
@@ -32,8 +64,9 @@ const WEIGHTS: Record<number, string> = {
 
 /** `main.tsx` for a frame seeded from a Figma link. */
 export function figmaFrameSource(link: string, root: FigmaBox): string {
-  const rootClasses = [`w-[${px(root.width)}]`, `h-[${px(root.height)}]`];
-  const body = box(root, rootClasses, '    ');
+  // The frame starts at Figma's size, so filling it draws Figma's layout.
+  // Figma draws text with greyscale antialiasing, as `antialiased` does.
+  const body = box(root, ['w-full', 'min-h-screen', 'antialiased'], '    ');
   const mainTsx = `// Imported from Figma: ${link.replace(/[\r\n\u2028\u2029]/g, '')}\nexport default function Design() {\n  return (\n${body}\n  );\n}\n`;
   if (Buffer.byteLength(mainTsx, 'utf8') > CANVAS_LIMITS.maxFileBytes)
     throw canvasError(
@@ -43,49 +76,199 @@ export function figmaFrameSource(link: string, root: FigmaBox): string {
   return mainTsx;
 }
 
-function node(
-  child: FigmaNode,
-  parent: FigmaAutoLayout | null,
-  indent: string,
-  overlap = '',
-): string {
+/**
+ * The frame's fonts, a stylesheet per family by path. Each embeds its WOFF2
+ * files, so the preview, which has no network, sets the text in them.
+ */
+export function figmaFontSheets(fonts: readonly FigmaFont[]): Map<string, string> {
+  const sheets = new Map<string, string>();
+  for (const font of fonts) {
+    const path = `fonts/${font.family.toLowerCase().replace(/ /g, '-')}.css`;
+    const [from, to] = font.weight;
+    const face = `@font-face {
+  font-family: '${font.family}';
+  font-style: ${font.italic ? 'italic' : 'normal'};
+  font-weight: ${from === to ? String(from) : `${String(from)} ${String(to)}`};
+  src: url(data:font/woff2;base64,${font.woff2}) format('woff2');
+  unicode-range: ${font.unicodeRange};
+}
+`;
+    sheets.set(path, (sheets.get(path) ?? `/* ${font.family}, from Google Fonts. */\n`) + face);
+  }
+  // Main embeds only what fits beside main.tsx, so this holds for any frame it read.
+  let bytes = 0;
+  for (const sheet of sheets.values()) {
+    const size = Buffer.byteLength(sheet, 'utf8');
+    bytes += size;
+    if (size > CANVAS_LIMITS.maxFileBytes)
+      throw canvasError('invalid_input', 'A font in this Figma frame is too large to embed.');
+  }
+  if (bytes > CANVAS_LIMITS.maxDesignSourceBytes - CANVAS_LIMITS.maxFileBytes)
+    throw canvasError('invalid_input', 'This Figma frame’s fonts are too large to embed.');
+  return sheets;
+}
+
+function node(child: FigmaNode, parent: FigmaBox, indent: string, overlap = ''): string {
   const placement = overlap === '' ? placed(child, parent) : [...placed(child, parent), overlap];
   if (child.kind === 'box') return box(child, placement, indent);
   if (child.kind === 'text') return text(child, placement, indent);
   return picture(child, placement, indent);
 }
 
-/** Where a child sits: absolutely in a plain frame, or by its sizing in an auto layout. */
-function placed(child: FigmaNode, parent: FigmaAutoLayout | null): string[] {
-  if (parent === null || child.absolute) {
-    const classes = ['absolute', `left-[${px(child.x)}]`, `top-[${px(child.y)}]`];
-    classes.push(`w-[${px(child.width)}]`);
-    // Text keeps its width so it wraps where Figma wrapped it, and grows down.
-    if (child.kind !== 'text') classes.push(`h-[${px(child.height)}]`);
-    return classes;
-  }
-  const sizing = child.sizing ?? { width: 'fixed', height: 'fixed' };
-  const row = parent.direction === 'row';
-  const width = { sizing: sizing.width, size: `w-[${px(child.width)}]` };
-  const height = { sizing: sizing.height, size: `h-[${px(child.height)}]` };
-  const [main, cross] = row ? [width, height] : [height, width];
+/** Where a child sits: by its sizing in an auto layout, or by its constraints. */
+function placed(child: FigmaNode, parent: FigmaBox): string[] {
+  if (parent.layout === null || child.absolute) return pinned(child, parent);
+  return parent.layout.direction === 'row' ? inRow(child) : inColumn(child);
+}
+
+// A row is where space runs out as the frame narrows. A fixed width becomes a
+// basis that shrinks in proportion where the content can wrap, and stays put
+// for pictures and shapes; a fixed height becomes a minimum where text could
+// need more of it.
+function inRow(child: FigmaNode): string[] {
+  const { width, height } = child.sizing ?? FIXED;
+  const wraps = holdsText(child);
   const classes: string[] = [];
-  if (main.sizing === 'fill') classes.push('flex-1', row ? 'min-w-0' : 'min-h-0');
-  else classes.push('shrink-0');
-  if (main.sizing === 'fixed') classes.push(main.size);
-  if (cross.sizing === 'fill') classes.push('self-stretch');
-  if (cross.sizing === 'fixed') classes.push(cross.size);
-  // Figma never wraps a text that hugs its width.
-  if (child.kind === 'text' && sizing.width === 'hug')
-    classes.push(child.characters.includes('\n') ? 'whitespace-pre' : 'whitespace-nowrap');
+  if (width === 'fill') classes.push('flex-1');
+  else if (width === 'fixed')
+    classes.push(
+      ...(wraps ? [`basis-[${px(child.width)}]`] : [`w-[${px(child.width)}]`, 'shrink-0']),
+    );
+  if (height === 'fill') classes.push('self-stretch');
+  else if (height === 'fixed') classes.push(`${wraps ? 'min-h' : 'h'}-[${px(child.height)}]`);
   return classes;
+}
+
+// A column grows down as its text wraps, and a fixed width gives way to a
+// narrower column; preflight already does that for a picture.
+function inColumn(child: FigmaNode): string[] {
+  const { width, height } = child.sizing ?? FIXED;
+  const wraps = holdsText(child);
+  const classes: string[] = [];
+  if (height === 'fill') classes.push('flex-1');
+  else if (height === 'fixed')
+    classes.push(
+      ...(wraps ? [`min-h-[${px(child.height)}]`] : [`h-[${px(child.height)}]`, 'shrink-0']),
+    );
+  if (width === 'fill') classes.push('self-stretch');
+  else if (width === 'fixed')
+    classes.push(`w-[${px(child.width)}]`, ...(child.kind === 'picture' ? [] : ['max-w-full']));
+  return classes;
+}
+
+/** A layer placed by position, each axis following its constraint from where Figma drew it. */
+function pinned(child: FigmaNode, parent: FigmaBox): string[] {
+  const sizing = child.sizing ?? FIXED;
+  // Text sizes its own height, and grows from its pin as it wraps.
+  let height: string | null = holdsText(child) ? 'min-h' : 'h';
+  if (child.kind === 'text' || sizing.height === 'hug') height = null;
+  return [
+    'absolute',
+    ...pin(HORIZONTAL, child, parent, sizing.width === 'hug' ? null : 'w'),
+    ...pin(VERTICAL, child, parent, height),
+  ];
+}
+
+/** One axis of a pinned layer; `length` names its size class, or null where its content sizes it. */
+function pin(
+  axis: typeof HORIZONTAL | typeof VERTICAL,
+  child: FigmaNode,
+  parent: FigmaBox,
+  length: string | null,
+): string[] {
+  const offset = child[axis.offset];
+  const size = child[axis.size];
+  const room = parent[axis.size];
+  const sized = length === null ? [] : [`${length}-[${px(size)}]`];
+  const after = room - offset - size;
+  const constraint = (child.constraints ?? START)[axis.constraint];
+  if (constraint === 'end') return [`${axis.end}-[${px(after)}]`, ...sized];
+  if (constraint === 'stretch')
+    return [`${axis.start}-[${px(offset)}]`, `${axis.end}-[${px(after)}]`];
+  if (constraint === 'center')
+    return [`${axis.start}-[${fromCentre(offset + size / 2 - room / 2)}]`, axis.centre, ...sized];
+  if (constraint === 'scale' && room > 0)
+    return [
+      `${axis.start}-[${percent(offset / room)}]`,
+      ...(length === null ? [] : [`${length}-[${percent(size / room)}]`]),
+    ];
+  return [`${axis.start}-[${px(offset)}]`, ...sized];
+}
+
+/** The parent's centre line, moved by `shift` pixels. */
+function fromCentre(shift: number): string {
+  if (number(shift) === '0') return '50%';
+  return `calc(50%${shift < 0 ? '-' : '+'}${px(Math.abs(shift))})`;
+}
+
+/** Text, or a box holding some: what wraps onto more lines as the frame narrows. */
+function holdsText(figma: FigmaNode): boolean {
+  return figma.kind === 'text' || (figma.kind === 'box' && figma.children.some(holdsText));
+}
+
+/**
+ * Figma clips most frames by default, though little reaches their edges. The
+ * clip stays where a child paints past the box or into a rounded corner;
+ * anywhere else it would only cut text that wraps as the frame narrows.
+ */
+function clipsChild(figma: FigmaBox): boolean {
+  return figma.children.some((child) => paintsPast(child, figma) || paintsCorner(child, figma));
+}
+
+function paintsPast(child: FigmaNode, parent: FigmaBox): boolean {
+  const reach = paintReach(child) - EDGE_PX;
+  return (
+    child.x - reach < 0 ||
+    child.y - reach < 0 ||
+    child.x + child.width + reach > parent.width ||
+    child.y + child.height + reach > parent.height
+  );
+}
+
+/** How far past its box a layer paints: an outer stroke or a shadow. */
+function paintReach(figma: FigmaNode): number {
+  if (figma.kind !== 'box') return 0;
+  const stroke = figma.stroke;
+  const outside =
+    stroke === null
+      ? 0
+      : { inside: 0, center: stroke.weight / 2, outside: stroke.weight }[stroke.align];
+  const shadows = figma.shadows
+    .filter((shadow) => !shadow.inset)
+    .map(
+      (shadow) => Math.max(Math.abs(shadow.x), Math.abs(shadow.y)) + shadow.blur + shadow.spread,
+    );
+  return Math.max(outside, ...shadows);
+}
+
+/** A picture or a painted box reaching into a corner the parent rounds, which the clip trims. */
+function paintsCorner(child: FigmaNode, parent: FigmaBox): boolean {
+  const painted =
+    child.kind === 'picture' ||
+    (child.kind === 'box' &&
+      (child.fills.length > 0 || child.stroke !== null || child.shadows.length > 0));
+  if (!painted) return false;
+  const [topLeft, topRight, bottomRight, bottomLeft] =
+    parent.radius === 'full'
+      ? Array<number>(4).fill(Math.min(parent.width, parent.height) / 2)
+      : parent.radius;
+  const left = child.x;
+  const top = child.y;
+  const right = parent.width - child.x - child.width;
+  const bottom = parent.height - child.y - child.height;
+  return (
+    (left < topLeft && top < topLeft) ||
+    (right < topRight && top < topRight) ||
+    (right < bottomRight && bottom < bottomRight) ||
+    (left < bottomLeft && bottom < bottomLeft)
+  );
 }
 
 function box(figma: FigmaBox, placement: string[], indent: string): string {
   const classes = [...placement];
   const images = figma.fills.filter((fill) => fill.kind === 'image');
   const positionsChildren =
-    figma.layout === null || images.length > 0 || figma.children.some((child) => child.absolute);
+    images.length > 0 || figma.children.some((child) => figma.layout === null || child.absolute);
   if (positionsChildren && !classes.includes('absolute')) classes.push('relative');
   if (images.length > 0) classes.push('isolate');
   if (figma.layout) classes.push(...autoLayout(figma.layout));
@@ -93,14 +276,14 @@ function box(figma: FigmaBox, placement: string[], indent: string): string {
   classes.push(...corners(figma.radius));
   const shadows = shadowList(figma);
   if (shadows.length > 0) classes.push(`shadow-[${shadows.join(',')}]`);
-  if (figma.clips) classes.push('overflow-hidden');
+  if (figma.clips && clipsChild(figma)) classes.push('overflow-hidden');
   classes.push(...opacity(figma.opacity));
 
   const inner = `${indent}  `;
   const children = [
     ...images.map((fill) => imageFill(fill, inner)),
     ...figma.children.map((child) => {
-      const drawn = node(child, figma.layout, inner, overlap(figma, child));
+      const drawn = node(child, figma, inner, overlap(figma, child));
       const label = child.kind === 'text' ? null : layerComment(child.name);
       return label === null ? drawn : `${inner}${label}\n${drawn}`;
     }),
@@ -116,7 +299,9 @@ function autoLayout(layout: FigmaAutoLayout): string[] {
   if (layout.wrap) classes.push('flex-wrap');
   if (layout.gap > 0) classes.push(`gap-[${px(layout.gap)}]`);
   classes.push(...padding(layout.padding));
-  classes.push(layout.justify === 'between' ? 'justify-between' : `justify-${layout.justify}`);
+  if (layout.justify !== 'start')
+    classes.push(layout.justify === 'between' ? 'justify-between' : `justify-${layout.justify}`);
+  // Flex stretches by default, where Figma starts.
   classes.push(`items-${layout.align}`);
   return classes;
 }
@@ -222,10 +407,11 @@ function shadowList(figma: FigmaBox): string[] {
 
 function text(figma: FigmaText, placement: string[], indent: string): string {
   const classes = [...placement];
-  classes.push(`font-['${figma.fontFamily.replace(/ /g, '_')}']`);
+  classes.push(fontStack(figma.fontFamily));
   classes.push(`text-[${px(figma.fontSize)}]`);
   classes.push(WEIGHTS[Math.min(900, Math.max(100, Math.round(figma.fontWeight / 100) * 100))]);
-  if (figma.lineHeight !== null) classes.push(`leading-[${px(figma.lineHeight)}]`);
+  // Not preflight's 1.5: the font's own, as Figma's auto line height is.
+  classes.push(`leading-[${figma.lineHeight === null ? 'normal' : px(figma.lineHeight)}]`);
   if (figma.letterSpacing !== 0) classes.push(`tracking-[${px(figma.letterSpacing)}]`);
   if (figma.color !== null) classes.push(`text-[${figma.color}]`);
   if (figma.align !== 'left') classes.push(`text-${figma.align}`);
@@ -235,11 +421,21 @@ function text(figma: FigmaText, placement: string[], indent: string): string {
   if (figma.textCase === 'title') classes.push('capitalize');
   if (figma.decoration === 'underline') classes.push('underline');
   if (figma.decoration === 'strikethrough') classes.push('line-through');
-  if (figma.characters.includes('\n') && !classes.some((name) => name.startsWith('whitespace-')))
-    classes.push('whitespace-pre-wrap');
+  if (figma.characters.includes('\n')) classes.push('whitespace-pre-wrap');
   classes.push(...opacity(figma.opacity));
   // A string expression keeps every character JSX text would trim or collapse.
   return `${indent}<p className="${classes.join(' ')}">{${JSON.stringify(figma.characters)}}</p>`;
+}
+
+/** The family, then the generic kind it most likely is, for a family neither embedded nor installed. */
+function fontStack(family: string): string {
+  return `font-['${family.replace(/ /g, '_')}',${genericFamily(family)}]`;
+}
+
+function genericFamily(family: string): string {
+  if (/mono|code/i.test(family)) return 'monospace';
+  if (/serif/i.test(family) && !/sans/i.test(family)) return 'serif';
+  return 'sans-serif';
 }
 
 function picture(figma: FigmaPicture, placement: string[], indent: string): string {

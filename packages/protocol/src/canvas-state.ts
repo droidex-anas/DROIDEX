@@ -1,6 +1,6 @@
 import type { DesignSystemRef, PropPick } from './design-systems.js';
 import type { Annotation, AnnotationChange } from './annotations.js';
-import type { FigmaBox } from './figma.js';
+import type { FigmaBox, FigmaFont } from './figma.js';
 
 /** How a canvas holds its designs to their pinned kit; `guide` is the default. */
 export type DesignSystemAdherence = 'off' | 'guide' | 'strict';
@@ -40,7 +40,7 @@ export type CanvasSeed =
   | { kind: 'library'; itemId: string }
   | { kind: 'svg'; assetId: string }
   /** A Figma frame main read, drawn as JSX with Tailwind classes. */
-  | { kind: 'figma'; link: string; root: FigmaBox }
+  | { kind: 'figma'; link: string; root: FigmaBox; fonts: FigmaFont[] }
   /** The frame's kit catalog entry alone on its page, with the picked props written on it. */
   | { kind: 'component'; entry: string; props: PropPick[] };
 

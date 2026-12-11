@@ -148,13 +148,14 @@ export async function placePastedSvg(svg: PastedSvg, board: PasteBoard): Promise
 
 /**
  * Reads the frame through main, creates it, and focuses it, unless the board
- * moved on in between. Rejects with main's `{ code, message }`; the import
- * dialog says what went wrong.
+ * moved on in between. Resolves with the families main could not embed, which
+ * show in a fallback font unless installed. Rejects with main's
+ * `{ code, message }`; the import dialog says what went wrong.
  */
 export async function placeFigmaFrame(
   link: string,
   board: PasteBoard,
-): Promise<CanvasFrame | null> {
+): Promise<{ frame: CanvasFrame; missingFonts: string[] } | null> {
   const figma = await board.importFigma(board.canvasId, link);
   if (!board.isCurrent()) return null;
   const created = await board.createFrames({
@@ -166,14 +167,14 @@ export async function placeFigmaFrame(
         width: figma.root.width,
         height: figma.root.height,
         designSystem: board.designSystem,
-        seed: { kind: 'figma', link: figma.link, root: figma.root },
+        seed: { kind: 'figma', link: figma.link, root: figma.root, fonts: figma.fonts },
       },
     ],
   });
   const frame = created.frames.at(0);
   if (!frame || !board.isCurrent()) return null;
   board.focusFrame(frame.designId);
-  return frame;
+  return { frame, missingFonts: figma.missingFonts };
 }
 
 export function errorCode(error: unknown): string | null {
