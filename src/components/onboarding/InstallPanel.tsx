@@ -2,7 +2,7 @@ import { Check, Download, RefreshCw, Spinner } from '@droidex/icons';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
 import type { InstallChannel, ProviderKind } from '@droidex/protocol';
 import { ActivityStatusGlyph } from '../ActivityStatusGlyph';
-import { ToolPanel } from '../transcript/primitives';
+import { ToolPanel } from '../transcript/row';
 import { Button } from '../ui/Button';
 import type { InstallOption } from './agents';
 import { CommandLine } from './CommandLine';
@@ -119,7 +119,7 @@ export function InstallLog({
   const first = Math.max(0, run.log.length - VISIBLE_LOG_LINES);
   return (
     <div className="flex flex-col gap-3">
-      <ToolPanel className="ob-inset h-40">
+      <ToolPanel flush className="ob-inset h-40">
         <div className="flex h-full flex-col px-3.5 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <span key={run.outcome} className="ob-pop flex shrink-0">

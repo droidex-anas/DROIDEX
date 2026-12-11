@@ -3,8 +3,10 @@ import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { Search, X } from '@droidex/icons';
 import { Input } from './ui/Field';
+import { Kbd } from './ui/Kbd';
 import { pushEscapeLayer } from './ui/escapeStack';
 import { wrapTabFocus } from '../lib/focusTrap';
+import { TRANSITION } from '../lib/motion';
 
 // Shared chrome for the command-palette overlays (⌘K command palette,
 // sidebar session search): backdrop, animated dialog, search input row, and
@@ -74,8 +76,8 @@ export default function PaletteShell({
         aria-label={inputAriaLabel}
         initial={{ scale: 0.96, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.96, opacity: 0 }}
-        transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+        exit={{ opacity: 0, transition: TRANSITION.close }}
+        transition={TRANSITION.open}
         // Capped at the room the backdrop's padding leaves, so the dialog
         // scrolls inside instead of running off the window.
         className="flex max-h-full w-full max-w-palette flex-col overflow-hidden rounded-2xl bg-raised shadow-lg"
@@ -116,11 +118,11 @@ export default function PaletteShell({
         <div className="flex items-center justify-between gap-3 px-4 pt-2.5 pb-3">
           <div className="flex items-center gap-3 text-caption text-muted">
             <span className="flex items-center gap-1.5">
-              <kbd className="rounded-xs bg-active px-1 py-0.5 font-sans text-caption">↑↓</kbd>
+              <Kbd>↑↓</Kbd>
               Navigate
             </span>
             <span className="flex items-center gap-1.5">
-              <kbd className="rounded-xs bg-active px-1 py-0.5 font-sans text-caption">↵</kbd>
+              <Kbd>↵</Kbd>
               {enterHint}
             </span>
           </div>

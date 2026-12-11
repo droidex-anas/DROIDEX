@@ -1,15 +1,15 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion, type DragControls } from 'framer-motion';
-import { Folder, FolderMinus, FolderOpen, GripVertical, Plus } from '@droidex/icons';
+import { Folder, FolderOpen, GripVertical, Minus, Plus, Spinner } from '@droidex/icons';
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
+import { TRANSITION } from '../lib/motion';
 
-const EASE = [0.16, 1, 0.3, 1] as const;
 const MENU_WIDTH = 200;
 
 function WorkspaceFolderIcon({ open, reorderable }: { open: boolean; reorderable: boolean }) {
   const reduceMotion = useReducedMotion();
-  const duration = reduceMotion ? 0 : 0.15;
+  const transition = reduceMotion ? { duration: 0 } : TRANSITION.quick;
   return (
     <span
       className={`block size-icon-md shrink-0 transition-opacity duration-quick ${
@@ -21,7 +21,7 @@ function WorkspaceFolderIcon({ open, reorderable }: { open: boolean; reorderable
           className="absolute inset-0 flex items-center justify-center"
           initial={false}
           animate={{ opacity: open ? 0 : 1 }}
-          transition={{ duration, ease: EASE }}
+          transition={transition}
         >
           <Folder className="size-icon-md" />
         </motion.span>
@@ -29,7 +29,7 @@ function WorkspaceFolderIcon({ open, reorderable }: { open: boolean; reorderable
           className="absolute inset-0 flex items-center justify-center"
           initial={false}
           animate={{ opacity: open ? 1 : 0 }}
-          transition={{ duration, ease: EASE }}
+          transition={transition}
         >
           <FolderOpen className="size-icon-md" />
         </motion.span>
@@ -41,6 +41,8 @@ function WorkspaceFolderIcon({ open, reorderable }: { open: boolean; reorderable
 export function SidebarWorkspaceRow({
   name,
   open,
+  working = false,
+  unread = false,
   onToggle,
   onNewChat,
   onRemove,
@@ -51,6 +53,9 @@ export function SidebarWorkspaceRow({
 }: {
   name: string;
   open: boolean;
+  // Shown only while folded, for the chats the folder hides.
+  working?: boolean;
+  unread?: boolean;
   onToggle: () => void;
   onNewChat: () => void;
   onRemove: () => void;
@@ -81,9 +86,19 @@ export function SidebarWorkspaceRow({
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-left"
         >
           <WorkspaceFolderIcon open={open} reorderable={reorderable} />
-          <span title={name} className="min-w-0 flex-1 truncate text-body text-primary">
+          <span
+            title={name}
+            className={`min-w-0 flex-1 truncate text-body text-primary${!open && unread ? ' font-semibold' : ''}`}
+          >
+            {!open && unread && <span className="sr-only">Unread: </span>}
             {name}
           </span>
+          {!open && working && (
+            <Spinner
+              className="size-icon-sm shrink-0 text-muted motion-safe:animate-spin-slow"
+              aria-label="working"
+            />
+          )}
         </button>
         {reorderable && (
           <button
@@ -125,23 +140,21 @@ export function SidebarWorkspaceRow({
         </button>
       </div>
       {children}
-      {menuPoint ? (
-        <Menu
-          open
-          onClose={closeMenu}
-          anchorRef={rowButtonRef}
-          anchorPoint={menuPoint}
-          label={`${name} workspace`}
-          width={MENU_WIDTH}
-          onContextMenu={(event) => {
-            event.preventDefault();
-          }}
-        >
-          <Menu.Item icon={FolderMinus} onSelect={onRemove}>
-            Remove workspace
-          </Menu.Item>
-        </Menu>
-      ) : null}
+      <Menu
+        open={menuPoint !== null}
+        onClose={closeMenu}
+        anchorRef={rowButtonRef}
+        {...(menuPoint ? { anchorPoint: menuPoint } : {})}
+        label={`${name} workspace`}
+        width={MENU_WIDTH}
+        onContextMenu={(event) => {
+          event.preventDefault();
+        }}
+      >
+        <Menu.Item icon={Minus} onSelect={onRemove}>
+          Remove workspace
+        </Menu.Item>
+      </Menu>
     </div>
   );
 }

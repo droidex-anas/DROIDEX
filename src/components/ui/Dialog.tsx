@@ -12,8 +12,9 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { FOCUSABLE_SELECTOR, wrapTabFocus } from '../../lib/focusTrap';
+import { EASE_SMOOTH_OUT, prefersReducedMotion } from '../../lib/motion';
 import { cn } from './cn';
 import { pushEscapeLayer } from './escapeStack';
 import { FloatingLayerRoot } from './floatingLayerRoot';
@@ -28,8 +29,8 @@ const SIZE: Record<DialogSize, string> = {
 };
 
 // feel.md: dialogs enter in 180ms smooth-out and leave in 120ms ease-in.
-const ENTER = { duration: 0.18, ease: [0.22, 1, 0.36, 1] } as const;
-const EXIT = { duration: 0.12, ease: 'easeIn' } as const;
+const ENTER = { duration: 0.18, ease: EASE_SMOOTH_OUT } as const;
+const EXIT_MS = 120;
 
 const TitleIdContext = createContext<string | undefined>(undefined);
 
@@ -50,8 +51,8 @@ interface DialogProps extends Omit<
 
 // A centred modal over a `bg` 60% backdrop. Mounting it opens it: focus moves
 // in, Tab stays inside, Escape closes through the shared stack, and focus goes
-// back to the opener on unmount. Name it with a <DialogTitle>. Wrap it in
-// AnimatePresence for the exit fade.
+// back to the opener on unmount, while the dialog fades out. Name it with a
+// <DialogTitle>.
 export function Dialog({
   onClose,
   role = 'dialog',
@@ -63,10 +64,10 @@ export function Dialog({
   children,
   ...rest
 }: DialogProps) {
+  const layerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [layerRoot, setLayerRoot] = useState<HTMLDivElement | null>(null);
   const titleId = useId();
-  const reduceMotion = useReducedMotion();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const dismissibleRef = useRef(dismissible);
@@ -82,6 +83,32 @@ export function Dialog({
       }),
     [],
   );
+
+  // Unmounting closes a dialog, and React removes it at once, so the exit
+  // fades a copy of its last frame. Callers then need no AnimatePresence.
+  useLayoutEffect(() => {
+    const layer = layerRef.current;
+    if (!layer) return;
+    return () => {
+      if (prefersReducedMotion()) return;
+      const copy = placeExitCopy(layer);
+      queueMicrotask(() => {
+        // Still in the document: StrictMode replaying the effect, or a
+        // Suspense boundary hiding the dialog, rather than a close.
+        if (layer.isConnected) {
+          copy.remove();
+          return;
+        }
+        const fade = copy.animate(
+          { opacity: 0 },
+          { duration: EXIT_MS, easing: 'ease-in', fill: 'forwards' },
+        );
+        fade.onfinish = () => {
+          copy.remove();
+        };
+      });
+    };
+  }, []);
 
   useEffect(() => {
     const opener = document.activeElement;
@@ -108,9 +135,9 @@ export function Dialog({
 
   const layer = (
     <motion.div
+      ref={layerRef}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1, transition: ENTER }}
-      exit={{ opacity: 0, transition: EXIT }}
       className="fixed inset-0 z-dialog flex items-center justify-center bg-bg/60 p-8"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && dismissible) onClose();
@@ -122,9 +149,8 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
+        initial={{ opacity: 0, scale: 0.96, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0, transition: ENTER }}
-        exit={{ opacity: 0, transition: EXIT }}
         {...rest}
         onKeyDown={handleKeyDown}
         className={cn(
@@ -150,6 +176,23 @@ export function Dialog({
     </>,
     document.body,
   );
+}
+
+// An inert copy of the layer placed beside it, scrolled where the layer is (a
+// clone starts at the top) and without ids, which the document must not repeat.
+function placeExitCopy(layer: HTMLElement): HTMLElement {
+  const copy = layer.cloneNode(true) as HTMLElement;
+  copy.inert = true;
+  layer.after(copy);
+  const copies = copy.querySelectorAll('*');
+  layer.querySelectorAll('*').forEach((original, index) => {
+    const element = copies.item(index);
+    if (original.scrollTop || original.scrollLeft) {
+      element.scrollTo(original.scrollLeft, original.scrollTop);
+    }
+    element.removeAttribute('id');
+  });
+  return copy;
 }
 
 export function DialogTitle({ className, ...rest }: HTMLAttributes<HTMLHeadingElement>) {

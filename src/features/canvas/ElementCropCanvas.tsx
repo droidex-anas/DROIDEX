@@ -62,7 +62,7 @@ export function ElementCropCanvas({
         hidden={!drawn}
         className="h-full w-full"
       />
-      {!drawn && <MousePointerSquareDashed className="h-4 w-4" />}
+      {!drawn && <MousePointerSquareDashed className="size-icon-md" />}
     </>
   );
 }

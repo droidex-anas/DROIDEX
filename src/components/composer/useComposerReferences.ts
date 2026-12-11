@@ -5,8 +5,7 @@
 // chosen for it. A prompt to a child carries none of these.
 
 import { createElement } from 'react';
-import { Frame } from 'lucide-react';
-import { Component, MessageThread, MousePointerSquareDashed } from '@droidex/icons';
+import { Component, SideChat, MousePointerSquareDashed, Frame } from '@droidex/icons';
 import {
   componentLabels,
   componentPinKey,
@@ -84,7 +83,7 @@ function useSentComponents(
 function repliesChip(count: number, onRemove: () => void): DraftSelection {
   return {
     key: 'side-chat-replies',
-    icon: MessageThread,
+    icon: SideChat,
     label: count === 1 ? '1 message' : `${String(count)} messages`,
     removeLabel: 'Remove side chat answers',
     onRemove,
@@ -201,18 +200,6 @@ export function useComposerReferences(appSessionId: string | null, toChild: bool
       unpin(framePins);
       unpinPicked(elementPins);
       if (appSessionId) unpinSentComponents(appSessionId, heldComponents);
-    },
-    /** Backspace on an empty draft takes the last chip off; false when there was none. */
-    removeLast: (): boolean => {
-      const lastComponent = components.at(-1);
-      const lastElement = elementPins.at(-1);
-      const lastFrame = framePins.at(-1);
-      if (lastComponent) untag([lastComponent]);
-      else if (lastElement) unpinPicked([lastElement]);
-      else if (lastFrame) unpin([lastFrame]);
-      else if (sideChatReplies.length > 0) detachReplies();
-      else return false;
-      return true;
     },
     restore: (prompt: QueuedPrompt) => {
       if (!appSessionId) return;

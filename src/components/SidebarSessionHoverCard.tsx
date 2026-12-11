@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { FolderOpen, WorktreeIcon } from '@droidex/icons';
+import { FolderOpen, Worktree } from '@droidex/icons';
 import type { ProviderKind, ReasoningEffort, SessionActivityStatus } from '@droidex/protocol';
 import type { SessionWorkspaceContext } from '../lib/workspaces';
 import { reasoningEffortLabel } from '../lib/reasoningEffort';
@@ -90,7 +90,7 @@ function workspaceRows(workspace: SessionWorkspaceContext) {
     rows.push(
       <MetadataRow
         key="worktree"
-        icon={<WorktreeIcon className="size-icon-sm" />}
+        icon={<Worktree className="size-icon-sm" />}
         value={workspace.worktreeName}
         meta="Worktree"
         title={workspace.worktreeCwd}

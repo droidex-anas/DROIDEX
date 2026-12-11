@@ -18,11 +18,14 @@
   src: url('./fonts/silkscreen-latin-400-normal.woff2') format('woff2');
 }
 
-/* Motion tokens (transitions.dev scale). Usage decides the token, not the
-   number: position change and open/close on --ease-smooth-out, icon and text
-   swaps on --ease-in-out. */
+/* Motion tokens, the scale in src/lib/motion.ts for CSS; keep the two in step.
+   Usage decides the token, not the number: hover, colour and icon swaps are
+   quick; floating layers open and close; panels and expand/collapse move
+   (--duration-fast) on --ease-smooth-out. */
 :root {
   --duration-quick: 150ms;
+  --duration-open: 140ms;
+  --duration-close: 90ms;
   --duration-fast: 250ms;
   --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: ease-in-out;
@@ -421,6 +424,32 @@
     animation: shimmer 1.8s ease-in-out infinite;
   }
 
+  /* The turn's own status line ("Working", "Running a command") sweeps a
+     highlight through its words instead. Unlike the pulse this repaints the
+     line every frame, so it is kept to that one line per chat. */
+  @keyframes shimmer-sweep {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+
+  .shimmer-sweep {
+    background: linear-gradient(
+      90deg,
+      var(--text-muted) 0%,
+      var(--text) 50%,
+      var(--text-muted) 100%
+    );
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer-sweep 1.8s linear infinite;
+  }
+
   /* A wait that may last hours: the pulse is calm, like a background task's. */
   .shimmer-slow {
     animation-duration: 3.6s;
@@ -526,6 +555,12 @@
     .caret-blink,
     .shimmer-text,
     .agent-avatar-pixel {
+      animation: none;
+    }
+
+    .shimmer-sweep {
+      background: none;
+      color: var(--text);
       animation: none;
     }
 
@@ -714,7 +749,7 @@
   .profile-banner-bar {
     transform-box: fill-box;
     transform-origin: bottom;
-    animation: profile-bar-in 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: profile-bar-in 0.7s var(--ease-smooth-out) both;
   }
 
   @keyframes profile-indeterminate {
@@ -734,7 +769,7 @@
   }
 
   .droid-rise {
-    animation: droid-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: droid-rise 0.5s var(--ease-smooth-out) both;
   }
 
   /* A row that arrives with what it belongs to grows from nothing, so what
@@ -781,8 +816,8 @@
       calc(var(--approval-panel-offset, 0px) + theme('spacing.4'))
     );
     transition:
-      right 240ms cubic-bezier(0.16, 1, 0.3, 1),
-      bottom 240ms cubic-bezier(0.16, 1, 0.3, 1);
+      right 240ms var(--ease-smooth-out),
+      bottom 240ms var(--ease-smooth-out);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -807,12 +842,12 @@
   /* A code-split card's row stays empty until its chunk lands, so the row
      rises when its content arrives rather than as an empty box. */
   .feed-row-enter:not(:empty) {
-    animation: feed-row-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation: feed-row-enter 0.2s var(--ease-smooth-out) backwards;
   }
 
   /* Tool rows landing in a live group share the same entrance. */
   .tool-rows-live > * {
-    animation: feed-row-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation: feed-row-enter 0.2s var(--ease-smooth-out) backwards;
   }
 
   /* A file chip landing while the turn runs grows in beside its siblings. */
@@ -828,7 +863,7 @@
   }
 
   .chip-enter {
-    animation: chip-enter 0.24s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation: chip-enter 0.24s var(--ease-smooth-out) backwards;
   }
 
   /* A digit of a growing line count, or a live verb settling ("Editing" to
@@ -867,7 +902,7 @@
   }
 
   .prompt-enter {
-    animation: prompt-enter 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation: prompt-enter 0.32s var(--ease-smooth-out) backwards;
   }
 
   /* A thread's message pops in the way a group chat's does: it grows out of
@@ -1116,6 +1151,21 @@
     text-wrap: pretty;
   }
 
+  /* The block being written breaks greedily. `pretty` and `balance` re-break
+     its last lines as each word lands, so words already read hop down a line
+     and back; the block settles into its final shape once writing moves on. */
+  .md-typing .md-shell > :last-child,
+  .md-typing .md-shell > :last-child :is(p, li) {
+    text-wrap-style: auto;
+  }
+
+  /* A numbered list that reaches two digits needs a gutter as wide as "10.",
+     at any UI size; in the one-digit gutter the marker hangs past the content
+     edge, and a folded prompt bubble clips it. */
+  :where(.md-shell) ol:has(> li:nth-child(10)) {
+    padding-inline-start: 3ch;
+  }
+
   /* Inline code in running text is a name, not a code surface, so it stays in
      the text's own face and size and reads by weight alone. No box and no
      padding: a selection highlights glyphs, never an inline box's padding, so
@@ -1137,6 +1187,27 @@
   /* Without a box, a link's colour is what marks code inside it as a link. */
   a .inline-code {
     color: inherit;
+  }
+
+  /* A skill named mid-sentence in the draft, drawn as its chip where the
+     inline code naming it sits: the Skill mark and the name in the colours of
+     the chips above the draft. The mark is the icon set's own file, masked so
+     it takes the skill-mark colour. */
+  .skill-mention {
+    font-weight: theme('fontWeight.medium');
+    color: var(--skill);
+    white-space: nowrap;
+  }
+
+  .skill-mention::before {
+    content: '';
+    display: inline-block;
+    width: var(--size-icon-md);
+    height: var(--size-icon-md);
+    margin-right: theme('spacing[1.5]');
+    vertical-align: text-bottom;
+    background-color: var(--skill-mark);
+    mask: url('../packages/icons/svg/skill.svg') center / contain no-repeat;
   }
 
   /* A mention that opens in Review: a hairline underline in a faint mix of the
@@ -1217,7 +1288,7 @@
   /* Ordered after the open state on purpose: the click fade must win over it. */
   .update-pill[data-swapping='true'] .update-pill-label {
     opacity: 0;
-    transition: opacity 90ms ease-in;
+    transition: opacity var(--duration-close) ease-in;
   }
 
   /* A floating layer's content box (ui/Popover, ui/Tooltip). A layer can reach
@@ -1248,7 +1319,7 @@
   }
 
   .floating-layer-enter {
-    animation: floating-layer-enter 140ms var(--ease-smooth-out);
+    animation: floating-layer-enter var(--duration-open) var(--ease-smooth-out);
   }
 
   .floating-layer-enter[data-side='bottom'] {
@@ -1531,8 +1602,8 @@
   @media (prefers-reduced-motion: no-preference) {
     .review-diff-annotate {
       transition:
-        opacity 140ms cubic-bezier(0.16, 1, 0.3, 1),
-        transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+        opacity 140ms var(--ease-smooth-out),
+        transform 140ms var(--ease-smooth-out),
         background-color 120ms ease;
     }
 
@@ -1667,7 +1738,7 @@
   }
 
   .file-tree-row {
-    animation: file-tree-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+    animation: file-tree-in 160ms var(--ease-smooth-out);
   }
 
   .image-checkerboard {

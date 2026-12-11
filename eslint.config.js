@@ -17,6 +17,17 @@ import designTokensRule, {
 const SLEEP_MESSAGE = 'No sleeps in tests. Use controlled promises or mocked timers.';
 const TEST_FILES = ['**/*.{test,spec}.{js,jsx,cjs,mjs,ts,tsx,cts,mts}'];
 
+// The app draws every icon from packages/icons, so each one has a single
+// meaning and the same line (packages/icons/README.md). The test-file block
+// repeats these, since its own no-restricted-imports replaces this one.
+const ICON_IMPORT_PATHS = ['lucide-react', 'react-icons'].map((name) => ({
+  name,
+  message: 'Import icons from @droidex/icons. Add a missing glyph to packages/icons.',
+}));
+const ICON_IMPORT_PATTERNS = [
+  { group: ['react-icons/*'], message: 'Import icons from @droidex/icons.' },
+];
+
 // Committed per-file violation counts for the design-token rule; the rule
 // reports only the excess over them, so lint fails the moment a count rises.
 // npm run quality:design-tokens keeps the baseline itself honest.
@@ -159,6 +170,16 @@ export default tseslint.config(
   },
 
   {
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { paths: ICON_IMPORT_PATHS, patterns: ICON_IMPORT_PATTERNS },
+      ],
+    },
+  },
+
+  {
     files: ['**/*.{test,spec}.{ts,tsx,cts,mts}', 'vite.config.ts', 'remote-web/vite.config.ts'],
     extends: [tseslint.configs.recommended],
     languageOptions: {
@@ -227,10 +248,14 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          paths: ['timers/promises', 'node:timers/promises'].map((name) => ({
-            name,
-            message: SLEEP_MESSAGE,
-          })),
+          paths: [
+            ...ICON_IMPORT_PATHS,
+            ...['timers/promises', 'node:timers/promises'].map((name) => ({
+              name,
+              message: SLEEP_MESSAGE,
+            })),
+          ],
+          patterns: ICON_IMPORT_PATTERNS,
         },
       ],
       'no-restricted-modules': ['error', { paths: ['timers/promises', 'node:timers/promises'] }],

@@ -4,8 +4,7 @@
 // show; its chevron opens the picker everywhere. A chosen kit clears to Auto.
 
 import { useCallback, useRef, useState } from 'react';
-import { Palette } from 'lucide-react';
-import { ChevronDown, X } from '@droidex/icons';
+import { ChevronDown, X, Palette } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Popover } from '../../components/ui/Popover';
 import { Tooltip } from '../../components/ui/Tooltip';

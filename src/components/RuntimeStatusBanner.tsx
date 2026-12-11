@@ -1,4 +1,4 @@
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from '@droidex/icons';
 import { createElement, useEffect, useState, type ComponentType } from 'react';
 
 import { useHistoryHealth } from '../hooks/useHistoryHealth';

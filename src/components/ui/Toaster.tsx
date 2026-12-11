@@ -11,9 +11,9 @@ import {
 } from '../../lib/toast';
 import { cn } from './cn';
 import { pushEscapeLayer } from './escapeStack';
+import { SPRING } from '../../lib/motion';
 
 export const TOAST_WIDTH_PX = 356;
-const STACK_SPRING = { type: 'spring', stiffness: 520, damping: 38 } as const;
 
 // The filled circle-alert the icon set does not have yet: CircleCheckFilled's
 // grammar (9.25 radius, even-odd knockout).
@@ -130,7 +130,7 @@ export default function Toaster() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12, ease: 'easeIn' } }}
-            transition={STACK_SPRING}
+            transition={SPRING.press}
             onFocus={() => {
               setFocusedId(t.id);
             }}
@@ -168,7 +168,7 @@ export default function Toaster() {
                 t.ttl > 0 && 'opacity-0 group-hover:opacity-100',
               )}
             >
-              <X className="size-3.5" aria-hidden="true" />
+              <X className="size-icon-sm" aria-hidden="true" />
             </button>
           </motion.div>
         ))}

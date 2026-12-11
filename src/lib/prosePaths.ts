@@ -1,7 +1,7 @@
 // Which inline code in a model's prose names a file the Review panel can open.
 // "See `src/components/ChatView.tsx:42`" should be reachable; `npm ci`,
-// `useState`, and `either/or` should stay plain text, so the shape has to be
-// unmistakably a path rather than merely plausible.
+// `useState`, `console.log` and `either/or` should stay plain text, so the
+// mention has to end in a file name rather than merely look like a path.
 
 // A mention may end in the line it is about (and editors often add the column);
 // Review opens whole files, so the suffix is trimmed off the path.
@@ -154,7 +154,18 @@ function hasFileExtension(name: string): boolean {
 // ordinary words: "gitignore" in a sentence is prose, ".gitignore" is a file.
 const WHOLE_NAME_FILES = new Set(['dockerfile', 'makefile', 'rakefile', 'gemfile', 'procfile']);
 
+// Extensionless documents a repository keeps by convention.
+const PROJECT_DOCUMENTS = new Set(
+  'LICENSE README CHANGELOG NOTICE AUTHORS CONTRIBUTING CODEOWNERS'.split(' '),
+);
+
 const DOTFILE_NAMES = new Set([
+  'prettierignore',
+  'eslintignore',
+  'dockerignore',
+  'npmignore',
+  'gitmodules',
+  'editorconfig',
   'babelrc',
   'eslintrc',
   'prettierrc',
@@ -172,6 +183,33 @@ function namesWholeNameFile(name: string): boolean {
   if (WHOLE_NAME_FILES.has(lower)) return true;
   if (lower === '.env' || lower.startsWith('.env.')) return true;
   return lower.startsWith('.') && DOTFILE_NAMES.has(lower.slice(1));
+}
+
+// A bare dotted name that reads as code or a product rather than a file: a
+// runtime member whose last part is also a file extension (`console.log`,
+// `process.env`), or a library named for its language (`Node.js`, `Next.js`).
+const CODE_MEMBERS = new Set(['console.log', 'process.env', 'import.meta.env']);
+const JS_LIBRARIES = new Set(
+  'node next nuxt vue react express nest three d3 chart ember angular'.split(' '),
+);
+
+function readsAsCode(name: string): boolean {
+  const lower = name.toLowerCase();
+  return CODE_MEMBERS.has(lower) || (lower.endsWith('.js') && JS_LIBRARIES.has(lower.slice(0, -3)));
+}
+
+// Top-level domains a host may end in. None is also a file extension, so
+// `install.sh` stays a file while `github.com/org/repo` and
+// `example.com/docs` read as pages on a site.
+const SITE_DOMAINS = new Set(
+  'com org net io dev app ai co edu gov me xyz info site page cloud uk de eu'.split(' '),
+);
+
+/** Whether a path segment is a web host: `www.` something, or a name under a known domain. */
+export function namesASiteHost(segment: string): boolean {
+  if (!/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/i.test(segment)) return false;
+  const lower = segment.toLowerCase();
+  return lower.startsWith('www.') || SITE_DOMAINS.has(lower.slice(lower.lastIndexOf('.') + 1));
 }
 
 // Inline code that cannot be a path at all: a command, a call, a glob, a URL or
@@ -197,10 +235,10 @@ export function namesAFileName(name: string): boolean {
 
 /**
  * The file path an inline-code mention names, or null when it names something
- * else. A path either ends in a known file name or extension, or is relative and
- * nests at least two directories deep, which keeps prose pairs like
- * `client/server`, bare directories and system binaries like `/usr/bin/node`
- * (nothing for Review to show) out of the clickable set.
+ * else. A path ends in a known file name or extension, so directories, routes
+ * and module names (`src/components`, `api/v1/users`, `next/font/google`) stay
+ * plain, and so do pages on a site (`github.com/org/repo`) and bare dotted
+ * names that read as code (`console.log`, `Node.js`).
  */
 export function repoPathInProse(text: string): string | null {
   // A Windows mention names the same file; Review compares normalized paths.
@@ -213,9 +251,13 @@ export function repoPathInProse(text: string): string | null {
   const segments = body.split('/');
   if (!spaceSitsInsideTheFileName(segments)) return null;
   const name = segments.at(-1) ?? '';
-  if (hasFileExtension(name) || namesWholeNameFile(name)) return path;
-  const absolute = drive !== '' || body.startsWith('/');
-  // The depth fallback has no extension to lean on, so a space in the last
-  // segment means prose ("src/lib/index.ts is stale"), not a file name.
-  return !absolute && segments.length > 2 && !name.includes(' ') ? path : null;
+  // A line number is only ever cited for a file.
+  if (segments.length === 1 && path === mention && readsAsCode(name)) return null;
+  if (namesASiteHost(segments[0])) return null;
+  if (namesAFileName(name)) return path;
+  // `LICENSE` alone reads as the word; under a directory or cited with a line
+  // it is the file. Written in capitals, as the convention has it: `app/authors`
+  // is a route.
+  const placed = segments.length > 1 || path !== mention;
+  return placed && PROJECT_DOCUMENTS.has(name) ? path : null;
 }

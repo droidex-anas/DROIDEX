@@ -41,7 +41,7 @@ export const UPDATE_COLORS = {
 } as const;
 
 // Prompt chip marks keep their own hue beside the blue skill label: rose for a
-// skill's Rosette, pink for the Visualize plugin.
+// Skill mark, pink for the Visualize plugin.
 const MARK_COLORS = {
   skill: { dark: '#ed4772', light: '#b82950' },
   visualize: { dark: '#f472b6', light: '#b8307a' },

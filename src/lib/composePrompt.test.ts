@@ -166,3 +166,13 @@ test('a bare compact alias runs as a command only when nothing is staged', () =>
   );
   assert.equal(runsAsCompactCommand('/compact', { ...nothingStaged, skillCount: 1 }), false);
 });
+
+test('a skill named mid-sentence is invoked and shown once, where it was written', () => {
+  const sent = composePrompt('how `/frontend-design` are you?', ['frontend-design'], []);
+  assert.equal(sent, '/frontend-design how `/frontend-design` are you?');
+  assert.deepEqual(promptDisplayParts(sent, ['frontend-design']), {
+    text: 'how `/frontend-design` are you?',
+    skills: [],
+    visualize: false,
+  });
+});

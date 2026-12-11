@@ -82,7 +82,7 @@ export function PrReviewButton({
                   <ExternalLink className="size-icon-sm text-muted" aria-hidden="true" />
                 ) : null}
               </span>
-              <span className="block text-caption text-muted">{option.hint}</span>
+              <Menu.Description>{option.hint}</Menu.Description>
             </span>
           </Menu.Item>
         ))}

@@ -2,8 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { FOCUSABLE_SELECTOR, wrapTabFocus } from '../../lib/focusTrap';
 import { createPortal } from 'react-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Check, Copy } from '@droidex/icons';
-import { Crop, Download } from 'lucide-react';
+import { Check, Copy, Crop, Download } from '@droidex/icons';
 import { useCopyImage } from '../media/copyImage';
 import { downloadImage } from '../media/downloadImage';
 import { IMAGE_VIEWER_TRANSITION, imageViewerContentMotion } from '../media/imageViewerMotion';
@@ -177,20 +176,20 @@ function ImageViewerModalContent({
                 setCropping(true);
               }}
             >
-              <Crop className="h-4 w-4" />
+              <Crop className="size-icon-md" />
               <span className="pr-1">Crop</span>
             </ViewerToolbarButton>
             <ViewerToolbarButton
               label={copied ? 'Copied' : 'Copy image'}
               onClick={() => void copy()}
             >
-              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {copied ? <Check className="size-icon-md" /> : <Copy className="size-icon-md" />}
             </ViewerToolbarButton>
             <ViewerToolbarButton
               label="Download"
               onClick={() => void downloadImage(src, image.path)}
             >
-              <Download className="h-4 w-4" />
+              <Download className="size-icon-md" />
             </ViewerToolbarButton>
           </>
         )}

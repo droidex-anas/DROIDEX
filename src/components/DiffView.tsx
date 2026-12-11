@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import type { FileChange, DiffOp } from '../lib/diff';
 import { displayPath } from '../lib/pathDisplay';
-import { Caret, Expand, ToolPanel } from './transcript/primitives';
+import { Caret } from './transcript/primitives';
 import { ChangeCount } from './transcript/ChangeCount';
+import { RowBody, RowEnd, RowLine, RowObject, RowVerb, ToolPanel } from './transcript/row';
 
 const ADD_FG = 'var(--diff-add-fg)';
 const DEL_FG = 'var(--diff-del-fg)';
@@ -55,7 +56,7 @@ export function DiffPreview({
   const preview = complete ? ops : ops.slice(0, PREVIEW_LINES);
   const more = ops.length - preview.length;
   return (
-    <ToolPanel className={className}>
+    <ToolPanel flush className={className}>
       <div className="max-h-56 overflow-auto py-1">
         <DiffLines ops={preview} />
         {more > 0 && (
@@ -86,15 +87,9 @@ const LIVE_VERB_LABEL: Record<FileChange['verb'], string> = {
 // plain verb. Rows that mount settled (history) never animate.
 function ChangeVerb({ verb, running }: { verb: FileChange['verb']; running: boolean }) {
   const [mountedRunning] = useState(running);
-  if (running) {
-    return <span className="shrink-0 shimmer-text text-body-strong">{LIVE_VERB_LABEL[verb]}</span>;
-  }
+  if (running) return <RowVerb live>{LIVE_VERB_LABEL[verb]}</RowVerb>;
   return (
-    <span
-      className={`shrink-0 text-body-strong text-secondary${mountedRunning ? ' text-swap-enter' : ''}`}
-    >
-      {VERB_LABEL[verb]}
-    </span>
+    <RowVerb className={mountedRunning ? 'text-swap-enter' : undefined}>{VERB_LABEL[verb]}</RowVerb>
   );
 }
 
@@ -135,7 +130,7 @@ export function DiffCard({
 
   return (
     <div>
-      <div className="group flex w-full min-w-0 items-center gap-1.5">
+      <RowLine>
         <button
           type="button"
           aria-expanded={onOpen ? undefined : open}
@@ -143,9 +138,7 @@ export function DiffCard({
           className="flex min-w-0 items-center gap-1.5 text-left"
         >
           <ChangeVerb verb={change.verb} running={running} />
-          <span title={change.path} className="min-w-0 truncate text-caption text-muted">
-            {label}
-          </span>
+          <RowObject title={change.path}>{label}</RowObject>
         </button>
         <button
           type="button"
@@ -156,13 +149,12 @@ export function DiffCard({
         >
           <Caret open={open} />
         </button>
-        <span className="ml-auto" />
-        <ChangeCount tone="add" value={change.added} />
-        <ChangeCount tone="del" value={change.removed} />
-      </div>
-      <Expand open={open}>
-        {open ? <DiffPreview ops={change.ops} className="mt-1.5" /> : null}
-      </Expand>
+        <RowEnd>
+          <ChangeCount tone="add" value={change.added} />
+          <ChangeCount tone="del" value={change.removed} />
+        </RowEnd>
+      </RowLine>
+      <RowBody open={open}>{open ? <DiffPreview ops={change.ops} /> : null}</RowBody>
     </div>
   );
 }

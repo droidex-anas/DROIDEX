@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import { ImageOff } from 'lucide-react';
+import { ImageOff } from '@droidex/icons';
 import { promptDisplayText } from '../../lib/composePrompt';
 import { imageSrc, isImagePath, pathBaseName } from '../../lib/localImage';
 import { FileChip } from './FileChip';

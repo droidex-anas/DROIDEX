@@ -5,12 +5,14 @@
 // from anywhere in it add, and ⌘L tags.
 
 import { useEffect, useId, useMemo, useRef, type KeyboardEvent } from 'react';
-import { ArrowLeft, Check, MessageThread } from '@droidex/icons';
+import { ArrowLeft, Chat, Check } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
+import { SegmentedControl, type Segment } from '../../../components/ui/SegmentedControl';
 import { Tooltip } from '../../../components/ui/Tooltip';
 import { ADD_KEY_LABEL, isAddKey, isTagKey, TAG_KEY_LABEL } from '../boardKeys';
 import { useComponentPins, type ComponentPin } from '../componentPins';
 import { componentTag, TAG_TOOLTIPS, toggleComponentPin } from '../componentTagging';
+import { Labelled } from '../ElementPanelRows';
 import { KitGuest } from '../KitGuest';
 import { useKitCapture } from '../kitCaptures';
 import type {
@@ -19,7 +21,6 @@ import type {
   KitPreviewTarget,
   PropPick,
 } from '@droidex/protocol';
-import { MoreSegments, SegmentedControl, type Segment } from '../SegmentedControl';
 import { useFitScale } from '../systemDocument/useFitScale';
 import type { RowTagging } from './ComponentsPanel';
 import type { ChosenProps } from './paletteRows';
@@ -218,24 +219,20 @@ function VariantPicker({
   const shown = segments.length > MAX_SEGMENTS ? segments.slice(0, MAX_SEGMENTS - 1) : segments;
   const rest = segments.slice(shown.length);
   return (
-    <SegmentedControl
-      label={name}
-      options={shown}
-      value={shown.some((segment) => segment.value === value) ? value : ''}
-      disabled={false}
-      more={
-        rest.length > 0 && (
-          <MoreSegments
-            label={`More ${name} options`}
-            options={rest}
-            value={value}
-            disabled={false}
-            onPick={onPick}
-          />
-        )
-      }
-      onPick={onPick}
-    />
+    <Labelled label={name}>
+      <SegmentedControl
+        fill
+        label={name}
+        options={shown}
+        value={shown.some((segment) => segment.value === value) ? value : ''}
+        more={
+          rest.length > 0
+            ? { label: `More ${name} options`, options: rest, value, onChange: onPick }
+            : undefined
+        }
+        onChange={onPick}
+      />
+    </Labelled>
   );
 }
 
@@ -245,7 +242,7 @@ function TagToggle({ chatId, pin }: { chatId: string; pin: ComponentPin }) {
   return (
     <Tooltip label={`${TAG_TOOLTIPS[tag]}  ${TAG_KEY_LABEL}`} className="flex shrink-0">
       <Button
-        icon={tag === 'tagged' ? Check : MessageThread}
+        icon={tag === 'tagged' ? Check : Chat}
         aria-pressed={tag === 'tagged'}
         onClick={() => {
           toggleComponentPin(chatId, pin);

@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { Markdown } from './Markdown';
 import { svgImageAlternative, svgImageSrc } from '../lib/svgMarkup';
 import { LayoutTemplate } from '@droidex/icons';
+import { EASE_SMOOTH_OUT } from '../lib/motion';
 
 type Segment =
   | { type: 'text'; content: string }
@@ -10,7 +11,6 @@ type Segment =
 
 // Arrival motion (docs/design-system/feel.md): 200ms smooth-out, staggered
 // 30ms per card, rising 8px.
-const EASE = [0.22, 1, 0.36, 1] as const;
 
 function parseSpecSegments(markdown: string): Segment[] {
   const segments: Segment[] = [];
@@ -90,7 +90,7 @@ function SvgVisualCard({ svgContent, index }: { svgContent: string; index: numbe
     <motion.div
       initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
       animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: EASE, delay: Math.min(index * 0.03, 0.3) }}
+      transition={{ duration: 0.2, ease: EASE_SMOOTH_OUT, delay: Math.min(index * 0.03, 0.3) }}
       className="rounded-xl bg-elevated p-4"
     >
       <div className="flex items-center justify-between">

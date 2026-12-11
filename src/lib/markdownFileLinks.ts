@@ -1,5 +1,5 @@
 import { localImageFilePath, workspaceFilePath } from './localImage';
-import { stripFileLineSuffix } from './prosePaths';
+import { namesASiteHost, stripFileLineSuffix } from './prosePaths';
 
 function decodeMarkdownPath(path: string): string {
   try {
@@ -27,4 +27,11 @@ export function markdownFileLinkPath(
   }
   const relative = workspaceFilePath(href, workspaceRoot);
   return relative === null ? null : stripFileLineSuffix(relative);
+}
+
+// A destination written without its scheme but led by a host
+// (`example.com/docs`) is a web page, not a workspace file.
+export function schemelessSiteUrl(href: string): string | null {
+  const host = href.split(/[/?#]/, 1)[0];
+  return namesASiteHost(host) ? `https://${href}` : null;
 }

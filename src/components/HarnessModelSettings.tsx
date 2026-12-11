@@ -19,6 +19,7 @@ import {
 import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
 import { ModelIcon, resolveModelProvider } from './ModelIcon';
 import { Dropdown } from './settingsKit';
+import { Card } from './ui/Card';
 
 const HARNESSES = Object.keys(PROVIDER_LABELS) as ProviderKind[];
 const DEFAULT_VALUE = '';
@@ -50,7 +51,7 @@ export function HarnessModelSettings() {
   }, []);
 
   return (
-    <div className="rounded-xl bg-surface shadow-lg mb-8">
+    <Card className="mb-8">
       {HARNESSES.map((provider) => (
         <HarnessModelRow
           key={provider}
@@ -63,7 +64,7 @@ export function HarnessModelSettings() {
           }}
         />
       ))}
-    </div>
+    </Card>
   );
 }
 

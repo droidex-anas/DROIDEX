@@ -5,7 +5,7 @@ import { LazyBoundary } from '../ui/LazyBoundary';
 import { worktreeName } from '../../lib/git';
 import { usePopoverBusyAction } from '../../hooks/useBusyAction';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
-import { WorktreeIcon } from '../icons/WorktreeIcon';
+import { Worktree } from '@droidex/icons';
 
 const LazyBody = lazy(() => import('./WorktreeMenuBody'));
 
@@ -39,7 +39,7 @@ export function WorktreeMenu({
     <>
       <Row
         ref={anchorRef}
-        icon={<WorktreeIcon className="size-icon-md" />}
+        icon={<Worktree className="size-icon-md" />}
         label={current ? worktreeName(current) : 'Worktree'}
         title="Worktrees"
         onClick={() => {

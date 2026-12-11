@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { childSessionInfo, formatDuration } from '../../lib/tools';
 import {
@@ -8,7 +8,8 @@ import {
   type ChildSessionActivity,
   type ChildSessionTarget,
 } from '../../lib/childSessions';
-import { Caret, Expand, useElapsed } from './primitives';
+import { Caret, useElapsed } from './primitives';
+import { RowBody, RowLine } from './row';
 
 /* ── Per-agent name color: deterministic pick so each droid keeps one hue ── */
 const CHILD_SESSION_COLORS = [
@@ -57,7 +58,7 @@ export function ChildSessionLine({
   };
   return (
     <div>
-      <div className="group flex items-center gap-1.5 text-body">
+      <RowLine>
         <button type="button" onClick={toggle} aria-expanded={open} className={muted}>
           {verb}
         </button>
@@ -81,33 +82,31 @@ export function ChildSessionLine({
         >
           <Caret open={open} />
         </button>
-      </div>
-      <Expand open={open}>
-        <div className="mt-2 pl-5">
-          {description && (
-            <div className="text-body text-pretty text-muted break-words">{description}</div>
-          )}
-          {latest && (
-            <div className="mt-1.5 text-body text-pretty break-words">
-              <span className={running ? 'shimmer-text font-medium' : 'text-secondary font-medium'}>
-                {latest.head}
-              </span>
-              {latest.body && <span className="ml-1.5 text-muted">{latest.body}</span>}
-            </div>
-          )}
-          {!latest && (
-            <div className="mt-1.5 text-body text-pretty text-muted">No activity captured yet.</div>
-          )}
-          <button
-            type="button"
-            onClick={navigate}
-            className="mt-2 inline-flex items-center gap-1 text-label text-muted transition-colors hover:text-primary"
-          >
-            Open session
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </Expand>
+      </RowLine>
+      <RowBody open={open}>
+        {description && (
+          <div className="text-body text-pretty text-muted break-words">{description}</div>
+        )}
+        {latest && (
+          <div className="mt-1.5 text-body text-pretty break-words">
+            <span className={running ? 'shimmer-text font-medium' : 'text-secondary font-medium'}>
+              {latest.head}
+            </span>
+            {latest.body && <span className="ml-1.5 text-muted">{latest.body}</span>}
+          </div>
+        )}
+        {!latest && (
+          <div className="mt-1.5 text-body text-pretty text-muted">No activity captured yet.</div>
+        )}
+        <button
+          type="button"
+          onClick={navigate}
+          className="mt-2 inline-flex items-center gap-1 text-label text-muted transition-colors hover:text-primary"
+        >
+          Open session
+          <ChevronRight className="size-icon-sm" />
+        </button>
+      </RowBody>
     </div>
   );
 }

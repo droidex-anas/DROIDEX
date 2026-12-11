@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ExternalLink, Plus, Spinner, Trash, X } from '@droidex/icons';
-import { Menu } from '../ui/Menu';
+import { Check, ExternalLink, Plus, Spinner, Trash, X, Worktree } from '@droidex/icons';
+import { cn } from '../ui/cn';
+import { ITEM_HIGHLIGHT, ITEM_ROW, Menu } from '../ui/Menu';
+import { Picker } from '../ui/Picker';
 import { BranchWorktreeCreateForm } from './BranchWorktreeCreateForm';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { isWorktreeInUse, removeGitWorktree, worktreeName } from '../../lib/git';
@@ -12,11 +14,6 @@ import { reanchorSessionsForWorktreeRemoval } from '../../lib/commands';
 import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import { removeWorktreeAndReanchor } from '../../lib/worktreeRemoval';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
-import { WorktreeIcon } from '../icons/WorktreeIcon';
-
-// The pointer is the highlight in these popover lists: elevated on light,
-// active on dark, where the raised layer already is the elevated rung.
-const ITEM_HOVER = 'hover:bg-elevated dark:hover:bg-active';
 
 function notifyWorktreeRemoved(reanchored: number, reanchorFailed: boolean): void {
   if (reanchorFailed) {
@@ -148,10 +145,10 @@ export default function WorktreeMenuBody({
 
   return (
     <>
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1">
-        <Menu.Label className="px-2.5">This session</Menu.Label>
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1.5">
+        <Menu.Label>This session</Menu.Label>
         {current && (
-          <div className="flex items-center gap-2 px-2.5 py-1.5">
+          <div className={ITEM_ROW}>
             <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
             <span className="min-w-0 flex-1 truncate text-body text-primary">
               {worktreeName(current)}
@@ -160,12 +157,9 @@ export default function WorktreeMenuBody({
           </div>
         )}
 
-        {others.length > 0 && <Menu.Label className="px-2.5 pt-2">Other worktrees</Menu.Label>}
+        {others.length > 0 && <Menu.Label>Other worktrees</Menu.Label>}
         {others.map((w) => (
-          <div
-            key={w.path}
-            className={`group flex items-center gap-2 px-2.5 py-1.5 transition-colors ${ITEM_HOVER}`}
-          >
+          <div key={w.path} className={cn(ITEM_ROW, 'group', ITEM_HIGHLIGHT.pointer)}>
             <button
               onClick={() => {
                 if (w.path) openInNewChat(w.path, w.branch);
@@ -173,7 +167,7 @@ export default function WorktreeMenuBody({
               title="Open this worktree in a new chat"
               className="flex min-w-0 flex-1 items-center gap-2 text-left"
             >
-              <WorktreeIcon className="size-icon-sm shrink-0 text-muted" />
+              <Worktree className="size-icon-sm shrink-0 text-muted" />
               <span className="min-w-0 flex-1 truncate text-body text-secondary">
                 {worktreeName(w)}
               </span>
@@ -234,7 +228,7 @@ export default function WorktreeMenuBody({
         ))}
       </div>
 
-      <div className="shrink-0 bg-bg/40 p-1.5">
+      <Picker.Footer>
         {creating ? (
           <BranchWorktreeCreateForm
             cwd={cwd}
@@ -260,17 +254,16 @@ export default function WorktreeMenuBody({
             }}
           />
         ) : (
-          <button
+          <Picker.Action
+            icon={Plus}
             onClick={() => {
               setCreating(true);
             }}
-            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary transition-colors ${ITEM_HOVER}`}
           >
-            <Plus className="size-icon-sm shrink-0 text-muted" />
             New persistent worktree…
-          </button>
+          </Picker.Action>
         )}
-      </div>
+      </Picker.Footer>
     </>
   );
 }
