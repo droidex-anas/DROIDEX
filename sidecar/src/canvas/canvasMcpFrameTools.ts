@@ -8,7 +8,6 @@ import {
   type CanvasErrorCode,
   type EditElementInput,
   type FrameRect,
-  type StyleValue,
 } from '@droidex/protocol';
 import { agentFrame, writeReport } from './canvasAgentReport.js';
 import { agentAnnotation } from './canvasAnnotationReport.js';
@@ -45,7 +44,7 @@ export function canvasMcpFrameTools(context: CanvasToolContext): DroidTool[] {
   return [
     tool(
       'canvas_create',
-      'Add one to four named frames to the canvas for the screens, comparisons or interactive visualizations the user asked for, then write each with canvas_write. placeBeside puts variants in a row below an existing frame, with variantOf naming it on each; seed starts a frame from a revision on this canvas, a library item the user named, or an SVG from canvas_import_image. Reuse an empty or failed frame rather than adding a duplicate. Returns the new frames.',
+      'Add one to four named frames to the canvas for the screens, comparisons or interactive visualizations the user asked for, then write each with canvas_write. placeBeside puts variants in a row below an existing frame, with variantOf naming it on each; seed starts a frame from existing work instead of empty source. Reuse an empty or failed frame rather than adding a duplicate. Returns the new frames.',
       createSchema.shape,
       (raw) =>
         context.run(raw, 'mutation', async (scope) => {
@@ -86,15 +85,14 @@ export function canvasMcpFrameTools(context: CanvasToolContext): DroidTool[] {
     ),
     tool(
       'canvas_edit',
-      'Change the text or the styles of one element the user picked for this turn, named by its designId and elementId. Styles become Tailwind classes, using the frame’s design-system tokens where they match. Commits a new revision and returns its build. For any other change, or a second change to the same element, use canvas_write.',
+      'Change the text or the styles of one element the user picked for this turn, named by its designId and elementId. Styles become Tailwind classes, using the frame’s design-system tokens where they match. Commits a new revision and returns its build. canvas_edit works only until the frame changes; after any change to it, use canvas_write, as for any other change.',
       editShape,
       (raw) =>
         context.run(raw, 'mutation', async (scope) => {
-          const input = editSchema.parse(raw);
-          const element = pickedElement(scope, input.designId, input.elementId);
+          const { mutationId, designId, elementId, change } = editSchema.parse(raw);
+          const element = pickedElement(scope, designId, elementId);
           const owner = await context.workspace();
-          const edit = { element, change: elementChange(input) };
-          const receipt = await editPicked(owner, scope, { mutationId: input.mutationId, edit });
+          const receipt = await editPicked(owner, scope, { mutationId, edit: { element, change } });
           return writeReport(owner, scope.canvasId, receipt);
         }),
     ),
@@ -113,7 +111,7 @@ export function canvasMcpFrameTools(context: CanvasToolContext): DroidTool[] {
     ),
     tool(
       'canvas_remove',
-      'Remove frames from the canvas. Remove only frames you made in this chat or the user asked you to remove.',
+      'Remove frames from the canvas. You cannot bring a removed frame back, so remove only frames you made in this chat or the user asked you to remove; when the user pinned frames for this turn, only those can be removed. Returns removedDesignIds.',
       removeSchema.shape,
       (raw) =>
         context.run(raw, 'mutation', async (scope) => {
@@ -163,13 +161,6 @@ function pickedElement(scope: TurnScope, designId: string, elementId: string) {
   return picked;
 }
 
-/** The schema has checked that an edit sets exactly one of the two. */
-function elementChange({ text, styles }: { text?: string; styles?: StyleValue[] }) {
-  if (text !== undefined) return { kind: 'text' as const, value: text };
-  if (styles !== undefined) return { kind: 'style' as const, styles };
-  throw canvasError('invalid_input', 'Set text or styles, one per edit.');
-}
-
 async function editPicked(owner: CanvasWorkspace, scope: TurnScope, input: EditElementInput) {
   try {
     return (await editCanvasElement(owner, scope, input)).receipt;
@@ -201,10 +192,10 @@ async function placed(
   frames: { designId: string; expectedLayoutVersion: number }[],
   place: (rects: FrameRect[]) => FrameRect[],
 ) {
-  const current: FrameRect[] = [];
-  for (const { designId } of frames)
-    current.push((await context.scopedFrame(scope, designId)).frame.rect);
-  const rects = place(current);
+  const board = await context.board(scope);
+  const rects = place(
+    frames.map(({ designId }) => context.frameIn(scope, board, designId).frame.rect),
+  );
   return frames.map(({ designId, expectedLayoutVersion }, index) => ({
     designId,
     expectedLayoutVersion,

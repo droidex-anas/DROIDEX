@@ -33,6 +33,8 @@ export type CanvasToolContext = ReturnType<typeof canvasToolContext>;
 
 export function canvasToolContext(deps: CanvasToolDeps) {
   const { workspace, turns, capture } = deps;
+  /** The leases canvas_read has answered under; its first read of each carries the kit brief. */
+  const opened = new WeakSet<TurnScope>();
 
   /**
    * Runs one call under the lease it names, or the chat's newest live one, and
@@ -51,6 +53,16 @@ export function canvasToolContext(deps: CanvasToolDeps) {
         ? turns.requireScope(scopeId, appSessionId)
         : turns.activeScope(appSessionId);
       if (scope?.origin !== 'turn') throw canvasError('scope_expired', EXPIRED_TURN);
+      // A call that names no lease binds to the newest one when it arrives, not
+      // when the model made it, so a late call could land in a later turn or
+      // under a steer's lease: it may change the canvas only under a lease
+      // canvas_read has answered.
+      if (completion === 'mutation' && !scopeId && !opened.has(scope))
+        throw canvasError(
+          'scope_expired',
+          'The canvas has not been read since the user’s latest message.',
+          { next: 'Call canvas_read, then call again.' },
+        );
       const { pngs = [], ...facts } = await handler(scope);
       if (completion === 'read') turns.requireScope(scope.scopeId);
       const text = JSON.stringify({ ok: true, ...facts });
@@ -76,11 +88,10 @@ export function canvasToolContext(deps: CanvasToolDeps) {
     return snapshot && withinScope(snapshot, scope);
   };
 
-  /** A frame this lease may use, on the canvas the chat is attached to. */
-  const scopedFrame = async (scope: CanvasScope, designId: string) => {
+  /** A frame this lease may use, in a snapshot of the board as the lease sees it. */
+  const frameIn = (scope: CanvasScope, snapshot: CanvasSnapshot | null, designId: string) => {
     if (scope.allowedDesignIds !== 'canvas' && !scope.allowedDesignIds.includes(designId))
       throw outsidePinnedFrames();
-    const snapshot = await board(scope);
     const frame = snapshot?.frames.find((entry) => entry.designId === designId);
     if (!snapshot || !frame)
       throw canvasError('invalid_input', 'That frame is not on this canvas.', {
@@ -88,6 +99,10 @@ export function canvasToolContext(deps: CanvasToolDeps) {
       });
     return { canvasId: snapshot.canvasId, frame };
   };
+
+  /** A frame this lease may use, on the canvas the chat is attached to. */
+  const scopedFrame = async (scope: CanvasScope, designId: string) =>
+    frameIn(scope, await board(scope), designId);
 
   /** The live preview's image of the frame's current revision, never another one. */
   const captureFrame = async (
@@ -108,7 +123,7 @@ export function canvasToolContext(deps: CanvasToolDeps) {
     return capture(canvasId, { designId, revisionId }, turns.scopeEnded(scope.scopeId), image);
   };
 
-  return { ...deps, run, wholeBoard, board, scopedFrame, captureFrame };
+  return { ...deps, opened, run, wholeBoard, board, frameIn, scopedFrame, captureFrame };
 }
 
 /** The canvas as this lease sees it: every frame, or only the frames it was assigned. */

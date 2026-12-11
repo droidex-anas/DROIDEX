@@ -47,7 +47,7 @@ export const readSchema = z
   .object({
     ...scopeShape,
     offset: pageSchema.default(0).describe('The first frame to list, for a board of many frames.'),
-    limit: z.number().int().min(1).max(32).default(32),
+    limit: z.number().int().min(1).max(32).default(32).describe('How many frames to list.'),
   })
   .strict();
 
@@ -110,13 +110,18 @@ export const editShape = {
       'Styles to set, as { property, value }: a camelCase CSS property (padding, color, fontWeight) and a kit token (--ds-space-4) or CSS value.',
     ),
 };
+/** An edit sets exactly one of text and styles, which becomes its change. */
 export const editSchema = z
   .object(editShape)
   .strict()
-  .refine(
-    (input) => (input.text === undefined) !== (input.styles === undefined),
-    'Set text or styles, one per edit.',
-  );
+  .transform(({ text, styles, ...edit }, ctx) => {
+    if (text !== undefined && styles === undefined)
+      return { ...edit, change: { kind: 'text' as const, value: text } };
+    if (styles !== undefined && text === undefined)
+      return { ...edit, change: { kind: 'style' as const, styles } };
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Set text or styles, one per edit.' });
+    return z.NEVER;
+  });
 
 const ALIGN_EDGES = ['left', 'centerX', 'right', 'top', 'centerY', 'bottom'] as const;
 export const arrangeShape = {

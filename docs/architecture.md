@@ -574,19 +574,22 @@ Each chat gets one local `droidex-canvas` MCP server with fourteen tools:
 over one shared context (`canvasMcpContext.ts`). Annotations are the board's own layer,
 versioned apart from frames; `canvas_read` relates each one to the frames it is
 over, near or points at, and an agent may change only the annotations its chat drew. `CanvasTurns` mints a scope when a turn starts.
-Every tool takes an optional `scopeId`: a call without one acts under the chat's
-newest live lease (a steer's, once there is one), so an agent never handles scope IDs.
-A call may name a scope ID to keep an earlier lease's pinned references across steers;
-Claude's `PreToolUse` hook names one on every canvas call, the lease live when the
-model made it. Unknown IDs and IDs issued to another chat return `invalid_input`;
-known revoked IDs return `scope_expired`.
+Every tool takes an optional `scopeId`, and `canvas_read` returns none, so an agent
+never handles scope IDs: a call without one binds to the chat's newest live lease (a
+steer's, once there is one) when the call arrives. On the Droid, OpenCode and Devin
+loopback a call arrives when it runs, not when the model made it, so a late call could
+otherwise land in the next turn, after Stop or Send now, or under a steer's lease.
+A mutation that names no scope therefore acts only under a lease `canvas_read` has
+answered (`canvasMcpContext.ts`); under any other it returns `scope_expired` with the
+next step `Call canvas_read, then call again.` Claude's `PreToolUse` hook names a scope
+on every canvas call, the lease live when the model made it, and Codex dynamic tools
+refuse a call from an earlier turn. Unknown IDs and IDs issued to another chat return
+`invalid_input`; known revoked IDs return `scope_expired`.
 `CanvasTurns` retains issued IDs and their chat owners for the live provider era,
 without retaining revoked scope payloads. `endSession` drops that chat's issued
 IDs, so requests naming its closed era return `invalid_input`. A call naming no
-scope between turns has no lease and returns `scope_expired`. Codex dynamic tools
-refuse a call from an earlier turn; on the Droid and OpenCode loopback, a call that
-names no scope and arrives after its turn ended acts in the next turn, if one has
-started. Named leases expire when their turn or provider ends.
+scope between turns has no lease and returns `scope_expired`. Named leases expire
+when their turn or provider ends.
 
 Every refusal answers one envelope, `{ ok: false, code, message, next }`
 (`canvasMcpValidation.ts`). `next` is the step the agent takes to recover: the
@@ -626,9 +629,11 @@ provenance.
 or the lines that write one picked element, and `canvas_view` captures one to four
 frames beside their build reports. `canvas_edit` makes one text or style change to an
 element the user picked for the turn, through the pane's element-edit owner
-(`canvasElementEdit.ts`); the pick names the revision the user saw, so a second change
-to that element goes through `canvas_write`. `canvas_remove` removes frames the lease
-may change, with the tombstone the pane's removal leaves.
+(`canvasElementEdit.ts`); the pick names the revision the user saw, so `canvas_edit`
+works only until the frame changes; after any change to it, use `canvas_write`.
+`canvas_remove` removes frames the lease may change, with the tombstone the pane's
+removal leaves, but no Undo reaches the user, so it is the one canvas tool DROIDEX
+does not approve by itself (`canvasMcpNames.ts`): the chat's approval rules decide.
 `canvas_write` refuses a tree that cannot be a design (`designEntry.ts`: no `main.tsx`,
 or an HTML page in its place) before staging a revision, then waits
 for that revision's build, at most the build deadline plus queueing, and answers a

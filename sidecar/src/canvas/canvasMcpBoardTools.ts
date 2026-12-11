@@ -14,12 +14,9 @@ import type { CanvasSnapshot } from '@droidex/protocol';
 const UNSEEN: ReadonlySet<string> = new Set(['capture_unavailable', 'invalid_input']);
 
 export function canvasMcpBoardTools(context: CanvasToolContext): DroidTool[] {
-  // The leases whose first read already carried the turn's design system brief.
-  const briefed = new WeakSet<TurnScope>();
-
   /** The selected kit's brief on a lease's first read, so the agent need not fetch it. */
   const openingBrief = async (scope: TurnScope, whole: CanvasSnapshot | null) => {
-    if (briefed.has(scope)) return {};
+    if (context.opened.has(scope)) return {};
     const designSystem = await designSystemBrief(scope.context.designSystem, {
       projectFolder: context.projectFolder(scope.appSessionId),
       hasDesigns: whole?.frames.some((frame) => frame.revisionId !== null) ?? false,
@@ -30,7 +27,7 @@ export function canvasMcpBoardTools(context: CanvasToolContext): DroidTool[] {
   return [
     tool(
       'canvas_read',
-      'Read this chat’s canvas: each frame’s designId, name, rect, layoutVersion, revisionId and build; what the user pinned for this turn (frames, then the only ones the turn may change, elements and images); the annotations, with the frames each is over, near or points at; and the design system to follow. Call it first in every turn. Its first read in a turn also returns that design system’s brief: token names, primitives, component names and guidance.',
+      'Read this chat’s canvas; call it first in every turn. Returns a page of its frames (limit of them from offset, with totalFrames), each with its designId, name, rect, layoutVersion, revisionId and build. Also returns what the user pinned for this turn (frames, which are then the only ones the turn may change; elements; images), every annotation with the frames it is over, near or points at, and the design system to follow. The turn’s first read adds that design system’s brief: token names, primitives, component names and guidance.',
       readSchema.shape,
       (raw) =>
         context.run(raw, 'read', async (scope) => {
@@ -41,8 +38,8 @@ export function canvasMcpBoardTools(context: CanvasToolContext): DroidTool[] {
           const board = snapshot
             ? await boardSummary(context, scope, snapshot, offset, limit)
             : { attached: false, frames: [] };
-          briefed.add(scope);
-          return { scopeId: scope.scopeId, pinned: scope.context, ...brief, ...board };
+          context.opened.add(scope);
+          return { pinned: scope.context, ...brief, ...board };
         }),
     ),
     tool(
@@ -85,7 +82,7 @@ export function canvasMcpBoardTools(context: CanvasToolContext): DroidTool[] {
     ),
     tool(
       'canvas_view',
-      'See one to four frames as DROIDEX renders them: a PNG of each frame’s current revision, beside its build and layout report (empty space, content wider than the frame, clipped text). Use it to check your frames before you reply, or to compare variants. It needs a ready build and the canvas open in a DROIDEX window, not the frames on screen; a frame it cannot capture is listed with the reason.',
+      'See one to four frames as DROIDEX renders them: a PNG of each frame’s current revision, beside its build and layout report (empty space, content wider than the frame, clipped text). Use it to check your frames before you reply, or to compare variants. It needs a ready build and the canvas open in a DROIDEX window, though the frames need not be on screen; a frame it cannot capture is listed with the reason.',
       viewSchema.shape,
       (raw) =>
         context.run(raw, 'read', async (scope) => {
@@ -93,7 +90,7 @@ export function canvasMcpBoardTools(context: CanvasToolContext): DroidTool[] {
           const { previews } = await context.workspace();
           const frames: Record<string, unknown>[] = [];
           const pngs: string[] = [];
-          const unseen: CanvasCommandError[] = [];
+          let unseen: CanvasCommandError | undefined;
           // Each frame is captured on its own, so one that cannot be seen is
           // reported beside the rest rather than failing the view.
           for (const designId of designIds) {
@@ -109,12 +106,12 @@ export function canvasMcpBoardTools(context: CanvasToolContext): DroidTool[] {
               frames.push({ designId, name, rect, revisionId, build, image: pngs.length });
             } catch (error) {
               if (!(error instanceof CanvasCommandError) || !UNSEEN.has(error.code)) throw error;
-              unseen.push(error);
+              unseen ??= error;
               frames.push({ designId, unavailable: error.message });
             }
           }
-          // Every frame was either captured or set aside as unseen.
-          if (pngs.length === 0) throw unseen[0];
+          // With no frame captured, the view fails as its first frame did.
+          if (unseen && pngs.length === 0) throw unseen;
           return { frames, pngs };
         }),
     ),

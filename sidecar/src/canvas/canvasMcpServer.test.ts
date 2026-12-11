@@ -120,10 +120,8 @@ test('a fabricated scope is refused with the step to leave it out', async (t) =>
 
   const read = await h.call('canvas_read', {});
   assert.equal(read.ok, true);
-  assert.ok(read.scopeId);
   // The opening read carries the pinned kit, so the agent can follow it unfetched.
   assert.equal(read.designSystem?.primitives.join(' '), 'Button Card Badge Input Tabs Dialog');
-  assert.equal(read.scopeId, h.turns.activeScope('chat-one')?.scopeId);
 });
 
 test('HTTP Canvas calls strictly validate raw arguments and return payload-free refusal envelopes', async (t) => {
@@ -213,12 +211,15 @@ test('read binds the newest steer, an earlier named lease stays pinned, and anot
     elements: [],
     designSystem: droidexKit,
   });
-  const oldId = (await h.call('canvas_read', {})).scopeId;
+  const oldId = h.turns.activeScope('chat-one')?.scopeId;
   first.addSteer({
     designs: [{ designId: 'steered', revisionId: null }],
     elements: [],
     designSystem: droidexKit,
   });
+  // A call naming no lease cannot act under the steer's until the model reads it.
+  const unread = await h.call('canvas_create', { mutationId: 'steered', frames: [frame] });
+  assert.equal(unread.code, 'scope_expired');
   assert.deepEqual(
     (await h.call('canvas_read', {})).pinned?.designs.map((ref) => ref.designId),
     ['steered'],
@@ -243,23 +244,34 @@ for (const [ending, refusalCode] of [
   ['settlement', 'scope_expired'],
   ['provider replacement', 'invalid_input'],
 ] as const)
-  test(`a mutation naming a lease ended by ${ending} is refused, and one naming none acts in the current turn`, async (t) => {
+  test(`a delayed mutation cannot borrow the next turn's authority after ${ending}`, async (t) => {
     const h = await harness(t);
     const first = h.turns.beginTurn('chat-one', undefined);
+    assert.equal((await h.call('canvas_read', {})).ok, true);
     const oldScopeId = h.turns.activeScope('chat-one')?.scopeId;
     assert.ok(oldScopeId);
+    const delivery = deferred();
     const input = { mutationId: 'delayed-create', frames: [frame] };
+    // An HTTP harness delivers the call it made in the first turn only now.
+    const pending = delivery.promise.then(() => h.call('canvas_create', input));
     if (ending === 'settlement') first.revoke();
     else h.turns.endSession('chat-one');
+    // Between turns no lease is live, so a call naming none has no authority.
+    assert.equal((await h.call('canvas_create', input)).code, 'scope_expired');
+    h.turns.beginTurn('chat-one', undefined);
+    delivery.resolve();
+    const delayed = await pending;
+    assert.equal(delayed.code, 'scope_expired');
+    assert.equal(delayed.next, 'Call canvas_read, then call again.');
     assert.equal(
       (await h.call('canvas_create', { ...input, scopeId: oldScopeId })).code,
       refusalCode,
     );
-    // Between turns no lease is live, so a call naming none has no authority either.
-    assert.equal((await h.call('canvas_create', input)).code, 'scope_expired');
     assert.deepEqual(h.workspace.listCanvases(), []);
+    assert.equal(h.workspace.attachedCanvasId('chat-one'), null);
 
-    h.turns.beginTurn('chat-one', undefined);
+    // Once the new turn reads the canvas, a call naming no lease acts in it.
+    assert.equal((await h.call('canvas_read', {})).ok, true);
     const current = await h.call('canvas_create', input);
     assert.equal(current.ok, true);
     assert.equal(h.workspace.attachedCanvasId('chat-one'), current.created?.canvasId);
@@ -268,8 +280,8 @@ for (const [ending, refusalCode] of [
 test('a frame-scoped turn cannot read or view another frame on the same canvas', async (t) => {
   const h = await harness(t);
   const wholeCanvas = h.turns.beginTurn('chat-one', undefined);
+  await h.call('canvas_read', {});
   const created = await h.call('canvas_create', {
-    scopeId: (await h.call('canvas_read', {})).scopeId,
     mutationId: 'create-pair',
     frames: [frame, { ...frame, name: 'Other' }],
   });
@@ -430,7 +442,8 @@ test('canvas_view answers the PNG of the current revision beside its build repor
     return png;
   });
   const turn = h.turns.beginTurn('chat-one', undefined);
-  const scopeId = (await h.call('canvas_read', {})).scopeId;
+  await h.call('canvas_read', {});
+  const scopeId = h.turns.activeScope('chat-one')?.scopeId;
   const created = await h.call('canvas_create', { scopeId, mutationId: 'create', frames: [frame] });
   assert.ok(created.created);
   const { canvasId } = created.created;
@@ -479,7 +492,8 @@ test('provider replacement while a write is staged refuses its old lease and lea
   });
   const h = await harness(t, fs);
   h.turns.beginTurn('chat-one', undefined);
-  const scopeId = (await h.call('canvas_read', {})).scopeId;
+  await h.call('canvas_read', {});
+  const scopeId = h.turns.activeScope('chat-one')?.scopeId;
   const { canvasId, designId } = await createFrame(h.call, scopeId, 'create-one');
   hold = true;
   const pending = h.call('canvas_write', {
@@ -539,7 +553,8 @@ for (const name of ['canvas_write', 'design_system_apply', 'canvas_annotate'] as
     const held = holdManifestWrite('published');
     const h = await harness(t, held.fs);
     h.turns.beginTurn('chat-one', undefined);
-    const scopeId = (await h.call('canvas_read', {})).scopeId;
+    await h.call('canvas_read', {});
+    const scopeId = h.turns.activeScope('chat-one')?.scopeId;
     const { canvasId, designId } = await createFrame(h.call, scopeId, 'initial');
     let revisionId: string | null = null;
     if (name === 'design_system_apply') {

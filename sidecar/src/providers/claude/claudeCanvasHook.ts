@@ -34,7 +34,7 @@ export function claudeCanvasHook(
         pinned.set(input.tool_use_id, scopeId);
         // Auto hands the call to the CLI's classifier, which may refuse it
         // before canUseTool is asked. Asking routes it to DROIDEX's own rule,
-        // which allows every Canvas tool without a card.
+        // which allows every Canvas tool but canvas_remove without a card.
         const ask = input.permission_mode === 'auto';
         return Promise.resolve({
           hookSpecificOutput: {

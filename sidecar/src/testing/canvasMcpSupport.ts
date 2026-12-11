@@ -35,7 +35,6 @@ export interface Reply {
   code?: string;
   message?: string;
   next?: string;
-  scopeId?: string;
   pinned?: { designs: { designId: string }[] };
   canvasId?: string;
   chatAttached?: true;
@@ -132,11 +131,15 @@ export async function harness(
 
 export type Harness = Awaited<ReturnType<typeof harness>>;
 
-/** A harness whose chat is in a turn that opened with canvas_read, as every turn does. */
+/**
+ * A harness whose chat is in a turn that opened with canvas_read, as every turn
+ * does, and that turn's lease, as Claude's hook names it on every call.
+ */
 export async function openTurn(t: TestContext, projectFolder?: () => string | null) {
   const h = await harness(t, undefined, undefined, projectFolder);
   h.turns.beginTurn('chat-one', undefined);
-  return { ...h, scopeId: (await h.call('canvas_read', {})).scopeId };
+  assert.equal((await h.call('canvas_read', {})).ok, true);
+  return { ...h, scopeId: h.turns.activeScope('chat-one')?.scopeId };
 }
 
 /**

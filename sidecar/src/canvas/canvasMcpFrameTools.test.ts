@@ -37,7 +37,7 @@ async function writtenFrames(h: Harness, source: string, count = 1) {
   return { canvasId, designId, revisionId: written.receipt.revisionId, frames };
 }
 
-/** A new turn in which the user picked the revision's first element. */
+/** A new turn, opened with canvas_read, in which the user picked the revision's first element. */
 async function pickFirstElement(
   h: Harness,
   canvasId: string,
@@ -52,6 +52,7 @@ async function pickFirstElement(
     elements: [element],
     designSystem: droidexKit,
   });
+  await h.call('canvas_read', {});
   return { turn, elementId: first.elementId };
 }
 
@@ -81,7 +82,7 @@ test('canvas_edit changes a picked element’s text or styles, and answers a ret
   assert.notEqual(retitled.receipt.revisionId, revisionId);
   assert.match(await mainOf(h, canvasId, designId, retitled.receipt.revisionId), /<h1>Welcome/);
   assert.deepEqual((await h.call('canvas_edit', edit)).receipt, retitled.receipt);
-  // The pick names the revision the user saw, so a second change goes through the file.
+  // The pick names the revision the user saw, so once the frame changes, edits go through the file.
   const again = await h.call('canvas_edit', { ...edit, mutationId: 'again', text: 'Hello' });
   assert.deepEqual([again.code, again.next], ['stale_revision', REWRITE]);
   first.turn.revoke();
@@ -104,6 +105,7 @@ test('canvas_remove removes frames once, and a pinned turn removes only its own'
   const { canvasId, frames } = await writtenFrames(h, 'export default () => <p>Hey</p>', 3);
   const [gone, pinned, other] = frames.map((entry) => entry.designId);
   const turn = h.turns.beginTurn('chat-one', undefined);
+  await h.call('canvas_read', {});
   const remove = { mutationId: 'remove', designIds: [gone] };
 
   assert.deepEqual((await h.call('canvas_remove', remove)).removedDesignIds, [gone]);
@@ -117,6 +119,7 @@ test('canvas_remove removes frames once, and a pinned turn removes only its own'
     elements: [],
     designSystem: droidexKit,
   });
+  await h.call('canvas_read', {});
   const refused = await h.call('canvas_remove', { mutationId: 'other', designIds: [other] });
   assert.equal(refused.code, 'scope_expired');
   assert.match(refused.next ?? '', /only the frames the user pinned/);
@@ -127,6 +130,7 @@ test('canvas_arrange aligns and distributes frames from where they stand', async
   const h = await harness(t);
   const { canvasId } = await writtenFrames(h, 'export default () => <p>Hey</p>', 3);
   h.turns.beginTurn('chat-one', undefined);
+  await h.call('canvas_read', {});
   const placed = () => h.workspace.snapshot(canvasId).frames;
   const listed = () =>
     placed().map(({ designId, layoutVersion }) => ({

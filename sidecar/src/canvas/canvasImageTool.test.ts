@@ -46,7 +46,8 @@ async function imageTurn(t: TestContext, capture: CanvasCapture, importImage?: I
   const project = await temporaryFolder(t, 'canvas-image-project-');
   const h = await harness(t, undefined, capture, () => project, importImage);
   const lease = h.turns.beginTurn('chat-one', undefined);
-  const scopeId = (await h.call('canvas_read', {})).scopeId;
+  await h.call('canvas_read', {});
+  const scopeId = h.turns.activeScope('chat-one')?.scopeId;
   const designSystem = { id: 'droidex', version: 1, mode: 'dark' };
   const frame = { name: 'Poster', width: 794, height: 1123, designSystem };
   const created = await h.call('canvas_create', { scopeId, mutationId: 'create', frames: [frame] });
