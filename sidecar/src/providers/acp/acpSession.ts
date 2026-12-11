@@ -224,10 +224,12 @@ export class AcpSession implements ProviderSession {
       this.pendingSeed = pendingSeed;
       await this.setInteractionMode(this.interactionMode);
       this.requireOpen();
-      await this.setModel({
-        modelId: this.input.modelId,
-        reasoningEffort: this.input.reasoningEffort,
-      });
+      if (resumeId) await this.restoreModel(this.input);
+      else
+        await this.setModel({
+          modelId: this.input.modelId,
+          reasoningEffort: this.input.reasoningEffort,
+        });
       this.requireOpen();
     } catch (error) {
       const failure =
@@ -386,6 +388,22 @@ export class AcpSession implements ProviderSession {
         throw new Error(`${this.label} could not activate ${selected} mode.`);
       this.interactionMode = mode;
     });
+  }
+
+  // Stored launch settings describe the harness as it was when the chat last
+  // ran. A fast-moving CLI may have removed that model or effort since; resume
+  // must open on the harness's current default rather than brick the chat.
+  private async restoreModel(settings: ProviderModelSettings): Promise<void> {
+    let restoreEffort = true;
+    if (settings.modelId) {
+      const model = acpConfigOption(this.configOptions, 'model');
+      restoreEffort = selectValues(model).includes(settings.modelId);
+      if (restoreEffort) await this.setModel({ modelId: settings.modelId });
+    }
+    if (!restoreEffort || !settings.reasoningEffort) return;
+    const effort = acpConfigOption(this.configOptions, 'effort');
+    if (selectValues(effort).includes(settings.reasoningEffort))
+      await this.setModel({ reasoningEffort: settings.reasoningEffort });
   }
 
   setModel(settings: ProviderModelSettings): Promise<void> {
