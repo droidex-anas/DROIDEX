@@ -93,3 +93,26 @@ test('a family Google lacks, cannot be reached for, or that is too large is miss
     name: 'AbortError',
   });
 });
+
+test('characters no subset lists come in one more file cut to just them', async () => {
+  const latin = 'https://fonts.gstatic.com/s/inter/latin.woff2';
+  const arrow = 'https://fonts.gstatic.com/l/font?kit=arrow';
+  const { fetch } = googleFonts(
+    { [latin]: WOFF2(40), [arrow]: WOFF2(8) },
+    {
+      'Inter:ital,wght@0,400': face(latin, LATIN),
+      'Inter:ital,wght@0,400&text=→': face(arrow, 'U+0-10FFFF'),
+    },
+  );
+  const { fonts } = await embedGoogleFonts(
+    [{ family: 'Inter', weight: 400, italic: false, characters: 'A → B' }],
+    fetch,
+  );
+  assert.deepEqual(
+    fonts.map(({ unicodeRange, woff2 }) => [unicodeRange, Buffer.from(woff2, 'base64').length]),
+    [
+      [LATIN, 40],
+      ['U+2192', 8],
+    ],
+  );
+});

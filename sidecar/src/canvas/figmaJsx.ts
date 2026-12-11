@@ -121,18 +121,21 @@ function placed(child: FigmaNode, parent: FigmaBox): string[] {
   return parent.layout.direction === 'row' ? inRow(child) : inColumn(child);
 }
 
-// A row is where space runs out as the frame narrows. A fixed width becomes a
-// basis that shrinks in proportion where the content can wrap, and stays put
-// for pictures and shapes; a fixed height becomes a minimum where text could
-// need more of it.
+// A row is where space runs out as the frame narrows. Each width Figma laid
+// out is the item's basis, so at Figma's width the row is Figma's and
+// narrower its columns give way in proportion: a fill also shares any extra
+// room, a fixed width holding text only shrinks, and a picture or shape stays
+// put. A fixed height becomes a minimum where text could need more of it.
 function inRow(child: FigmaNode): string[] {
   const { width, height } = child.sizing ?? FIXED;
   const wraps = holdsText(child);
   const classes: string[] = [];
-  if (width === 'fill') classes.push('flex-1');
+  if (width === 'fill') classes.push(`flex-[1_1_${px(child.width)}]`, 'min-w-0');
   else if (width === 'fixed')
     classes.push(
-      ...(wraps ? [`basis-[${px(child.width)}]`] : [`w-[${px(child.width)}]`, 'shrink-0']),
+      ...(wraps
+        ? [`basis-[${px(child.width)}]`, 'min-w-0']
+        : [`w-[${px(child.width)}]`, 'shrink-0']),
     );
   if (height === 'fill') classes.push('self-stretch');
   else if (height === 'fixed') classes.push(`${wraps ? 'min-h' : 'h'}-[${px(child.height)}]`);
@@ -271,7 +274,7 @@ function box(figma: FigmaBox, placement: string[], indent: string): string {
     images.length > 0 || figma.children.some((child) => figma.layout === null || child.absolute);
   if (positionsChildren && !classes.includes('absolute')) classes.push('relative');
   if (images.length > 0) classes.push('isolate');
-  if (figma.layout) classes.push(...autoLayout(figma.layout));
+  if (figma.layout) classes.push(...autoLayout(figma, figma.layout));
   classes.push(...background(figma.fills));
   classes.push(...corners(figma.radius));
   const shadows = shadowList(figma);
@@ -293,17 +296,41 @@ function box(figma: FigmaBox, placement: string[], indent: string): string {
   return `${open}>\n${children.join('\n')}\n${indent}</div>`;
 }
 
-function autoLayout(layout: FigmaAutoLayout): string[] {
+function autoLayout(figma: FigmaBox, layout: FigmaAutoLayout): string[] {
   const classes = ['flex'];
   if (layout.direction === 'column') classes.push('flex-col');
-  if (layout.wrap) classes.push('flex-wrap');
+  const wraps = layout.wrap || (layout.direction === 'row' && hugsAll(figma));
+  if (wraps) classes.push('flex-wrap');
   if (layout.gap > 0) classes.push(`gap-[${px(layout.gap)}]`);
+  else if (wraps && layout.justify === 'between') {
+    // Space between is Figma's only spacing here; keep some once it runs out.
+    const spacing = betweenSpacing(figma, layout);
+    if (spacing >= 1) classes.push(`gap-x-[${px(Math.min(spacing, 16))}]`);
+  }
   classes.push(...padding(layout.padding));
   if (layout.justify !== 'start')
     classes.push(layout.justify === 'between' ? 'justify-between' : `justify-${layout.justify}`);
   // Flex stretches by default, where Figma starts.
   classes.push(`items-${layout.align}`);
   return classes;
+}
+
+/**
+ * A row whose items all size to their content, such as labels, tags or
+ * buttons, wraps onto another line once they no longer fit, as a web page's
+ * would, rather than pressing them together.
+ */
+function hugsAll(figma: FigmaBox): boolean {
+  const items = figma.children.filter((child) => !child.absolute);
+  return items.length > 1 && items.every((child) => child.sizing?.width === 'hug');
+}
+
+/** The space Figma left between each pair of a space-between row's items. */
+function betweenSpacing(figma: FigmaBox, layout: FigmaAutoLayout): number {
+  const items = figma.children.filter((child) => !child.absolute);
+  const [, right, , left] = layout.padding;
+  const used = items.reduce((sum, child) => sum + child.width, 0);
+  return (figma.width - left - right - used) / (items.length - 1);
 }
 
 /**
@@ -421,10 +448,21 @@ function text(figma: FigmaText, placement: string[], indent: string): string {
   if (figma.textCase === 'title') classes.push('capitalize');
   if (figma.decoration === 'underline') classes.push('underline');
   if (figma.decoration === 'strikethrough') classes.push('line-through');
-  if (figma.characters.includes('\n')) classes.push('whitespace-pre-wrap');
+  classes.push(...whitespace(figma));
   classes.push(...opacity(figma.opacity));
   // A string expression keeps every character JSX text would trim or collapse.
   return `${indent}<p className="${classes.join(' ')}">{${JSON.stringify(figma.characters)}}</p>`;
+}
+
+/**
+ * Text that sizes its width to itself never wraps in Figma. Line breaks and
+ * runs of spaces, which a ruler or aligned label depends on, are kept as
+ * typed; HTML would collapse them.
+ */
+function whitespace(figma: FigmaText): string[] {
+  const kept = /\n| {2}|^ | $/.test(figma.characters);
+  if (figma.sizing?.width === 'hug') return [kept ? 'whitespace-pre' : 'whitespace-nowrap'];
+  return kept ? ['whitespace-pre-wrap'] : [];
 }
 
 /** The family, then the generic kind it most likely is, for a family neither embedded nor installed. */

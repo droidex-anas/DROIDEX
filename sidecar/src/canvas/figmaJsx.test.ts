@@ -123,7 +123,7 @@ export default function Design() {
       <div className="h-[96px] shrink-0 self-stretch relative isolate">
         <img className="absolute inset-0 -z-10 h-full w-full rounded-[inherit] object-cover" src="canvas-asset:${ASSET}" alt="" />
       </div>
-      <p className="font-['Open_Sans',sans-serif] text-[16px] font-semibold leading-[24px] text-[#111111] whitespace-pre-wrap">{"Ceramic mug\\n12 oz"}</p>
+      <p className="font-['Open_Sans',sans-serif] text-[16px] font-semibold leading-[24px] text-[#111111] whitespace-pre">{"Ceramic mug\\n12 oz"}</p>
       {/* Icon */}
       <img className="block absolute right-[10px] w-[20px] top-[8px] h-[20px] opacity-[0.5]" src="canvas-asset:${ASSET}" alt="" />
     </div>
@@ -150,7 +150,7 @@ const ROW: FigmaAutoLayout = {
   wrap: false,
 };
 
-test('a row shrinks fixed cells in proportion, grows a fixed height, and lets hugging text wrap', () => {
+test('a row shrinks fixed cells in proportion, grows a fixed height, and keeps hugging text on one line', () => {
   const cell = (characters: string, width: number) =>
     label(characters, { width, sizing: { width: 'fixed', height: 'hug' } });
   const mainTsx = figmaFrameSource(
@@ -197,16 +197,52 @@ test('a row shrinks fixed cells in proportion, grows a fixed height, and lets hu
     `    <div className="w-full min-h-screen antialiased flex flex-col p-[48px] items-start">
       {/* Header */}
       <div className="self-stretch flex justify-between items-center">
-        <p className="${font}">{"DROIDEX"}</p>
+        <p className="${font} whitespace-nowrap">{"DROIDEX"}</p>
         {/* Swatch */}
         <div className="w-[24px] shrink-0 h-[24px] bg-[#d9573b]" />
       </div>
       {/* Spec row */}
       <div className="min-h-[64px] self-stretch flex gap-[20px] items-center">
-        <p className="basis-[180px] ${font}">{"Role"}</p>
-        <p className="basis-[790px] ${font}">{"Inter 600 / 48 / 56"}</p>
-        <p className="basis-[334px] ${font}">{"Aa"}</p>`,
+        <p className="basis-[180px] min-w-0 ${font}">{"Role"}</p>
+        <p className="basis-[790px] min-w-0 ${font}">{"Inter 600 / 48 / 56"}</p>
+        <p className="basis-[334px] min-w-0 ${font}">{"Aa"}</p>`,
   );
+});
+
+test('a fill shares the row from its own width, and a row of labels wraps with some space kept', () => {
+  const tab = (characters: string) => label(characters, { width: 60 });
+  const mainTsx = figmaFrameSource(
+    LINK,
+    frame({
+      width: 1000,
+      layout: { ...ROW, gap: 0, padding: [0, 0, 0, 0] },
+      children: [
+        frame({
+          name: 'Index',
+          width: 600,
+          height: 24,
+          sizing: { width: 'fill', height: 'hug' },
+          layout: { ...ROW, gap: 0, justify: 'between' },
+          children: [tab('01 Identity'), tab('02 Palette'), tab('03 Type')],
+        }),
+        frame({
+          name: 'Ruler',
+          width: 400,
+          height: 24,
+          sizing: { width: 'fixed', height: 'hug' },
+          layout: ROW,
+          children: [label('8  20  46', { sizing: { width: 'fixed', height: 'hug' } })],
+        }),
+      ],
+    }),
+  );
+  assert.match(
+    mainTsx,
+    /<div className="flex-\[1_1_600px\] min-w-0 flex flex-wrap gap-x-\[16px\] justify-between/,
+  );
+  assert.match(mainTsx, /whitespace-nowrap">\{"01 Identity"\}/);
+  assert.match(mainTsx, /<div className="basis-\[400px\] min-w-0 flex gap-\[20px\]/);
+  assert.match(mainTsx, /whitespace-pre-wrap">\{"8 {2}20 {2}46"\}/);
 });
 
 test('a layer placed by position follows its constraints', () => {
