@@ -5,6 +5,7 @@ import {
   saveCanvasSvg,
 } from '../../lib/desktop';
 import type { CanvasImageSaveResult } from '../../lib/desktopContract';
+import { demandPreview } from './previewDemand';
 import type { PreviewVector } from './previewDocument';
 import type {
   CanvasCommand,
@@ -16,6 +17,8 @@ import type {
 } from '@droidex/protocol';
 
 const CAPTURE_DEADLINE_MS = 6_000;
+/** How long an agent's capture waits for the board to mount a frame it was not showing. */
+export const DEMAND_WAIT_MS = 8_000;
 const UNAVAILABLE = 'This design could not be captured. Keep its preview open and try again.';
 const NOT_SHOWN =
   'DROIDEX is not showing this revision. Keep the design open on its canvas until its preview appears, then try again.';
@@ -236,23 +239,64 @@ function saved(result: CanvasImageSaveResult): boolean {
   throw new CanvasImageError(result.message, result.code);
 }
 
+/** Resolves true once a live preview of that revision is ready, or false after `waitMs`. */
+function previewShown(canvasId: string, ref: RevisionRef, waitMs: number): Promise<boolean> {
+  if (livePreviews.has(captureKey(canvasId, ref))) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const finish = (shown: boolean) => {
+      clearTimeout(timer);
+      stop();
+      resolve(shown);
+    };
+    const stop = onCanvasPreviewShown(canvasId, ref, () => {
+      finish(true);
+    });
+    const timer = setTimeout(() => {
+      finish(false);
+    }, waitMs);
+  });
+}
+
 /**
  * An agent's screenshot or render, answered from this page's live preview of
- * exactly that revision. A page that is not showing it says so.
+ * exactly that revision. A frame the board is not showing is mounted for the
+ * capture and released after it; a page with no board for it says so.
  */
 export async function answerCaptureRequest(
   request: Extract<CanvasEvent, { type: 'canvas.captureRequest' }>,
 ): Promise<ReportCapture> {
-  const { captureId, canvasId, designId, revisionId, image } = request;
+  const { canvasId, designId, revisionId } = request;
   const ref = { designId, revisionId };
-  const reported = (capture: CaptureReport): ReportCapture => ({
+  const withdraw = livePreviews.has(captureKey(canvasId, ref))
+    ? null
+    : demandPreview(canvasId, designId);
+  try {
+    if (withdraw && !(await previewShown(canvasId, ref, DEMAND_WAIT_MS)))
+      return reportCapture(request, { ok: false, message: NOT_SHOWN });
+    return await captureShown(request);
+  } finally {
+    withdraw?.();
+  }
+}
+
+function reportCapture(
+  request: Extract<CanvasEvent, { type: 'canvas.captureRequest' }>,
+  capture: CaptureReport,
+): ReportCapture {
+  return {
     type: 'canvas.reportCapture',
     requestId: crypto.randomUUID(),
-    captureId,
+    captureId: request.captureId,
     capture,
-  });
-  if (!livePreviews.has(captureKey(canvasId, ref)))
-    return reported({ ok: false, message: NOT_SHOWN });
+  };
+}
+
+async function captureShown(
+  request: Extract<CanvasEvent, { type: 'canvas.captureRequest' }>,
+): Promise<ReportCapture> {
+  const { canvasId, designId, revisionId, image } = request;
+  const ref = { designId, revisionId };
+  const reported = (capture: CaptureReport) => reportCapture(request, capture);
   if (image.format === 'svg') {
     const vector = await readCanvasVector(canvasId, ref);
     if (vector === null) return reported({ ok: false, message: NOT_SHOWN });

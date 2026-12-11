@@ -61,8 +61,19 @@ export const inspectSchema = z
     revisionId: canvasIdentifierSchema.optional(),
     kind: z.enum(['diagnostics', 'element', 'screenshot']).default('diagnostics'),
     elementId: canvasIdentifierSchema.optional(),
+    compareWith: z
+      .array(canvasIdentifierSchema)
+      .max(3)
+      .default([])
+      .describe(
+        'For screenshot: up to three more frames of this canvas to see beside it, one image each, in order after the first.',
+      ),
   })
-  .strict();
+  .strict()
+  .refine(
+    (input) => input.kind === 'screenshot' || input.compareWith.length === 0,
+    'compareWith needs kind screenshot.',
+  );
 export const themeSchema = z.discriminatedUnion('operation', [
   z
     .object({

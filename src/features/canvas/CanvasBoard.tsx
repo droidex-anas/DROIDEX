@@ -40,6 +40,7 @@ import type { BoardInteraction } from './canvasState';
 import type { CanvasPresence, LandedWrites } from './canvasPresence';
 import { DesignPickPrompt } from './DesignPickPrompt';
 import type { PreviewSelections } from './DesignPreview';
+import { useDemandedPreviews } from './previewDemand';
 import { pickedOnBoard } from './elementOnBoard';
 import { ElementColumn } from './ElementColumn';
 import type { FrameActions } from './FrameToolbar';
@@ -280,7 +281,11 @@ export function CanvasBoard({
     () => visibleDesignIds(drawn, view.viewport, view.size),
     [drawn, view.viewport, view.size],
   );
-  const previews = useBoardPreviews(frames, visible, interaction, renderPreview, editor.selections);
+  const demanded = useDemandedPreviews(snapshot.canvasId);
+  const previews = useBoardPreviews(frames, visible, interaction, renderPreview, {
+    selections: editor.selections,
+    demanded,
+  });
   const announcement = useBoardAnnouncer({
     frames: snapshot.frames,
     shown: previews.shown,

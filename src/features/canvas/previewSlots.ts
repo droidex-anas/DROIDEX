@@ -11,6 +11,8 @@
 
 /** Spec §11: at most four live previews on a board, measured at 50 frames. */
 export const MAX_LIVE_PREVIEWS = 4;
+/** Frames an agent is waiting to capture, mounted past the four while it waits. */
+export const MAX_DEMANDED_PREVIEWS = 2;
 
 export interface PreviewSlots {
   /** The frames whose previews are mounted, in the order they claimed a slot. */
@@ -29,13 +31,17 @@ export interface PreviewSlotRequest {
   /** The frame Interact is driving, which keeps its slot wherever it is. */
   interacted: string | null;
   selected: readonly string[];
+  /** Frames an agent asked to capture, live wherever they are (previewDemand.ts). */
+  demanded?: readonly string[];
 }
 
 /**
  * The four frames that should be live. Priority runs: the interacted frame,
  * then selected frames the user can see, then frames already live and still
  * visible — keeping a mounted preview mounted is worth more than mounting a
- * nearer one — then the rest of what is visible.
+ * nearer one — then the rest of what is visible. A frame an agent is waiting
+ * to capture takes an extra slot rather than one of the four, so the frames the
+ * user is looking at never reload for it.
  */
 export function reducePreviewSlots(slots: PreviewSlots, request: PreviewSlotRequest): PreviewSlots {
   const exists = new Set(request.designIds);
@@ -52,6 +58,8 @@ export function reducePreviewSlots(slots: PreviewSlots, request: PreviewSlotRequ
     if (live.length === MAX_LIVE_PREVIEWS) break;
     if (!live.includes(designId)) live.push(designId);
   }
+  const demanded = (request.demanded ?? []).filter((id) => exists.has(id) && !live.includes(id));
+  live.push(...[...new Set(demanded)].slice(0, MAX_DEMANDED_PREVIEWS));
 
   const mounted = new Set(live);
   const released = [...new Set([...slots.released, ...slots.live])].filter(

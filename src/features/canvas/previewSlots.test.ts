@@ -110,3 +110,13 @@ test('an unchanged request keeps the same slots, so nothing remounts', () => {
 
   assert.equal(reducePreviewSlots(live, request({ visible: ['a', 'b'] })), live);
 });
+
+test('a frame an agent is waiting to capture goes live past the four, wherever it is', () => {
+  const slots = reducePreviewSlots(
+    NO_PREVIEW_SLOTS,
+    request({ visible: ['a', 'b', 'c', 'd', 'e'], demanded: ['f', 'b', 'f', 'gone'] }),
+  );
+
+  // The four visible frames keep their slots; 'b' is already live, and a deleted frame is ignored.
+  assert.deepEqual(slots.live, ['a', 'b', 'c', 'd', 'f']);
+});

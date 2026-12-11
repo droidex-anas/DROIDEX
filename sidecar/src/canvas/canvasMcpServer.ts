@@ -54,8 +54,8 @@ import type { CanvasScope } from './canvasScopes.js';
 import { canvasIdentifierSchema, designSystemRefSchema, writeFilesInputSchema } from './schema.js';
 import { listDesignSystems, readDesignSystem } from './designSystems.js';
 
-/** The facts a tool answers with, and a base64 PNG the model sees beside them. */
-type ToolValue = Record<string, unknown> & { png?: string };
+/** The facts a tool answers with, and the base64 PNGs the model sees beside them, in order. */
+type ToolValue = Record<string, unknown> & { pngs?: string[] };
 
 export function canvasMcpInstructions(
   kind: ProviderKind,
@@ -88,15 +88,15 @@ export function createCanvasMcpServer(
         ? turns.requireScope(scopeId, appSessionId)
         : turns.activeScope(appSessionId);
       if (scope?.origin !== 'turn') throw canvasError('scope_expired', EXPIRED_TURN);
-      const { png, ...facts } = await handler(scope);
+      const { pngs = [], ...facts } = await handler(scope);
       // Successful mutations have already crossed their owner's publication gate.
       if (completion === 'read') turns.requireScope(scope.scopeId);
       const text = JSON.stringify({ ok: true, ...facts });
-      if (!png) return text;
+      if (pngs.length === 0) return text;
       return {
         content: [
           { type: 'text', text },
-          { type: 'image', data: png, mimeType: 'image/png' },
+          ...pngs.map((data) => ({ type: 'image' as const, data, mimeType: 'image/png' })),
         ],
       };
     } catch (error) {
@@ -307,8 +307,8 @@ export function createCanvasMcpServer(
     ),
     tool(
       'canvas_inspect',
-      'Read a frame’s build: its status, diagnostics with file and line, and the next step. canvas_write already reports the build it started, so inspect a build that was still running or a frame from an earlier turn. Set kind to screenshot to also see a PNG of its current revision as DROIDEX renders it; that needs a ready build and the design’s canvas open in a DROIDEX window, and otherwise reports capture_unavailable with the reason. Element capture is not available. Omit scopeId to read the active turn, or use only a scopeId this turn’s canvas_read returned.',
-      inspectSchema.shape,
+      'Read a frame’s build: its status, diagnostics with file and line, and the next step. canvas_write already reports the build it started, so inspect a build that was still running or a frame from an earlier turn. Set kind to screenshot to also see a PNG of its current revision as DROIDEX renders it, and name up to three more frames in compareWith to see them beside it, for example to check a set of screens or a variant against its original. A screenshot needs a ready build and the canvas open in a DROIDEX window, though not the frame itself on screen; otherwise it reports capture_unavailable with the reason. Check your own frames this way before you reply. Element capture is not available. Omit scopeId to read the active turn, or use only a scopeId this turn’s canvas_read returned.',
+      inspectSchema.innerType().shape,
       (raw) =>
         dispatch(raw, 'read', async (scope) => {
           const input = inspectSchema.parse(raw);
@@ -331,7 +331,26 @@ export function createCanvasMcpServer(
           };
           if (input.kind === 'diagnostics') return facts;
           const png = await captureFrame(canvasId, frame, scope, { format: 'png', scale: null });
-          return { ...facts, png };
+          if (input.compareWith.length === 0) return { ...facts, pngs: [png] };
+          // Each frame to compare is captured on its own, so one that cannot be seen
+          // is reported beside the rest rather than failing the screenshot.
+          const pngs = [png];
+          const compared = [];
+          for (const designId of input.compareWith) {
+            const other = await scopedFrame(scope, designId);
+            const seen = { designId, name: other.frame.name, rect: other.frame.rect };
+            try {
+              pngs.push(
+                await captureFrame(canvasId, other.frame, scope, { format: 'png', scale: null }),
+              );
+              compared.push({ ...seen, image: pngs.length });
+            } catch (error) {
+              if (!(error instanceof CanvasCommandError) || error.code !== 'capture_unavailable')
+                throw error;
+              compared.push({ ...seen, unavailable: error.message });
+            }
+          }
+          return { ...facts, name: frame.name, rect: frame.rect, image: 1, compared, pngs };
         }),
     ),
     tool(
