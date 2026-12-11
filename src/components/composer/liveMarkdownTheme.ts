@@ -32,10 +32,10 @@ export const markdownStyles = EditorView.theme({
   // CodeMirror blinks with a hard on/off step; easing it makes the caret fade.
   // The selector matches the path CodeMirror sets its animation on.
   '&.cm-focused > .cm-scroller > .cm-cursorLayer': { animationTimingFunction: 'ease-in-out' },
-  // CodeMirror's own focused-selection rule walks the whole layer path, so the
-  // themed tint has to match that path to beat its default lavender.
-  '.cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground':
-    { backgroundColor: textTint(14) },
+  // Keep native ::selection consistent with the rest of DROIDEX.
+  '.cm-content ::selection': {
+    backgroundColor: 'color-mix(in srgb, var(--accent) 22%, transparent)',
+  },
   '.cm-md-strong': { fontWeight: '600' },
   '.cm-md-em': { fontStyle: 'italic' },
   '.cm-md-strike': { textDecoration: 'line-through', opacity: '0.65' },
@@ -87,39 +87,76 @@ export const markdownStyles = EditorView.theme({
   '.cm-md-table': { fontFamily: MONO, fontSize: 'var(--code-font-size)' },
   '.cm-md-tablehead': { fontWeight: '600' },
   '.cm-md-tableframe': {
-    margin: '6px 0',
+    position: 'relative',
+    margin: '10px 0',
+    maxWidth: '100%',
+    borderRadius: '10px',
+    background: 'var(--surface)',
+    overflow: 'hidden',
+    userSelect: 'text',
+    WebkitUserSelect: 'text',
+  },
+  '.cm-md-tablescroll': {
     maxWidth: '100%',
     overflowX: 'auto',
-    border: '1px solid var(--divider-strong)',
-    borderRadius: '10px',
-    cursor: 'text',
-    padding: '1px',
+  },
+  '.cm-md-table-copy': {
+    position: 'absolute',
+    top: '6px',
+    right: '6px',
+    zIndex: '2',
+    padding: '2px 8px',
+    borderRadius: '6px',
+    fontSize: 'var(--font-size-caption)',
+    lineHeight: 'var(--line-height-caption)',
+    fontWeight: '500',
+    color: 'var(--text-muted)',
+    background: 'var(--elevated)',
+    border: 'none',
+    cursor: 'pointer',
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+    opacity: '0',
+    transition: 'opacity 140ms ease-out, color 140ms ease-out',
+  },
+  '.cm-md-tableframe:hover .cm-md-table-copy, .cm-md-table-copy:focus-visible': {
+    opacity: '1',
+  },
+  '.cm-md-table-copy:hover': {
+    color: 'var(--text)',
   },
   '.cm-md-tableframe table': {
     minWidth: '100%',
     borderCollapse: 'collapse',
-    fontSize: 'var(--font-size-body)',
+    fontSize: 'calc(var(--font-size-body) * var(--doc-scale, 1))',
+    lineHeight: '1.5',
   },
-  '.cm-md-tableframe th, .cm-md-tableframe td': { outline: 'none' },
-  '.cm-md-tableframe th:focus, .cm-md-tableframe td:focus': {
-    background: 'color-mix(in srgb, var(--link) 14%, transparent)',
+  '.cm-md-tableframe th, .cm-md-tableframe td': {
+    outline: 'none',
+    cursor: 'text',
   },
+  '.cm-md-tableframe th[contenteditable="true"]:focus, .cm-md-tableframe td[contenteditable="true"]:focus':
+    {
+      background: 'color-mix(in srgb, var(--accent) 10%, transparent)',
+    },
   '.cm-md-tableframe th': {
-    padding: '5px 10px',
+    padding: '7px 12px',
     textAlign: 'left',
     fontWeight: '600',
     whiteSpace: 'nowrap',
     color: 'var(--text)',
-    background: textTint(4),
-    borderBottom: '1px solid var(--divider-strong)',
+    background: 'var(--elevated)',
+    borderBottom: '1px solid var(--divider)',
   },
   '.cm-md-tableframe td': {
-    padding: '5px 10px',
+    padding: '7px 12px',
     verticalAlign: 'top',
     color: 'var(--text-secondary)',
     borderTop: '1px solid var(--divider)',
   },
-  '.cm-md-tableframe tbody tr:nth-child(even)': { background: textTint(2) },
+  '.cm-md-tableframe tbody tr:hover': {
+    background: 'color-mix(in srgb, var(--elevated) 55%, transparent)',
+  },
   '.cm-md-hr': {
     display: 'inline-block',
     width: '90%',

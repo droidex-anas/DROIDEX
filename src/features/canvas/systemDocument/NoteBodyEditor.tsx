@@ -1,36 +1,30 @@
-// A note's body, edited in place (spec §6): the live markdown the composer
-// writes in, growing with the text, with no Done button — leaving the field
-// or ⌘Enter keeps the text, and Escape keeps it too, so a note is never lost
-// to a keystroke. Over its limit the text stays open with why.
+// A note's body, edited in place (spec §6): built on the shared MarkdownEditor,
+// growing with the text, with no Done button — leaving the field or ⌘Enter
+// keeps the text, and Escape keeps it too, so a note is never lost to a
+// keystroke. Over its limit the text stays open with why.
 
-import { useEffect, useImperativeHandle, useRef, useState, type MouseEvent, type Ref } from 'react';
-import { Compartment, EditorState } from '@codemirror/state';
-import { insertNewline } from '@codemirror/commands';
-import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view';
 import {
-  insertNewlineContinueMarkup,
-  liveMarkdown,
-} from '../../../components/composer/liveMarkdown';
-import { markdownStyles } from '../../../components/composer/liveMarkdownTheme';
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type Ref,
+} from 'react';
+import {
+  MarkdownEditor,
+  type MarkdownCaretPoint,
+  type MarkdownEditorHandle,
+} from '../../../components/markdown/MarkdownEditor';
 import { pushEscapeLayer } from '../../../components/ui/escapeStack';
 import { noteFieldLayout } from './noteFieldLayout';
 
 const utf8 = new TextEncoder();
 
-// The field grows with the note instead of scrolling, and inherits the type
-// around it, so the text keeps its place when the rendered note becomes the editor.
-const noteField = EditorView.theme({
-  '&': { fontSize: 'inherit' },
-  '.cm-scroller': { overflow: 'visible', lineHeight: 'inherit' },
-  '.cm-content': { padding: '0' },
-  '.cm-line': { padding: '0' },
-});
-
 /** A viewport point in the rendered note, where the caret goes once it is the editor. */
-export interface CaretPoint {
-  x: number;
-  y: number;
-}
+export type CaretPoint = MarkdownCaretPoint;
 
 /**
  * Where a click on a rendered note puts the caret, or null when the click is
@@ -72,72 +66,33 @@ export function NoteBodyEditor({
   /** Keeps the text; `keyboard` when ⌘Enter or Escape asked, so focus can return. */
   onCommit: (body: string, keyboard: boolean) => void;
 }) {
-  const hostRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<MarkdownEditorHandle>(null);
+  const [draft, setDraft] = useState(body);
   const [problem, setProblem] = useState<string | null>(null);
+  const settledRef = useRef(false);
+  const popEscapeRef = useRef<(() => void) | null>(null);
   const onCommitRef = useRef(onCommit);
   onCommitRef.current = onCommit;
-  const commitRef = useRef<(keyboard: boolean) => boolean>(() => true);
-  const viewRef = useRef<EditorView | null>(null);
-  const labelCompartment = useRef(new Compartment());
-
-  useImperativeHandle(ref, () => ({ commit: () => commitRef.current(false) }), []);
 
   useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    // Escape keeps the text like any other exit, but only while the field has
-    // focus: a title being edited above it owns Escape then.
-    let popEscape: (() => void) | null = null;
-    // The editor settles once, on kept text or at teardown. Destroying a focused
-    // view blurs it, and so does the focus a keyboard exit moves to the card;
-    // neither blur is the user leaving the field.
-    let isSettled = false;
-    const view = new EditorView({
-      state: EditorState.create({
-        doc: body,
-        extensions: [
-          liveMarkdown([noteField, markdownStyles]),
-          noteFieldLayout,
-          EditorView.lineWrapping,
-          cmPlaceholder(placeholder),
-          labelCompartment.current.of(labelAttribute(label)),
-          EditorView.contentAttributes.of({ 'aria-multiline': 'true', spellcheck: 'true' }),
-          keymap.of([
-            {
-              key: 'Enter',
-              run: (editor) => insertNewlineContinueMarkup(editor) || insertNewline(editor),
-            },
-            {
-              key: 'Mod-Enter',
-              run: () => {
-                commitRef.current(true);
-                return true;
-              },
-            },
-          ]),
-          EditorView.domEventHandlers({
-            focus: () => {
-              popEscape = pushEscapeLayer(() => {
-                commitRef.current(true);
-              });
-            },
-            blur: () => {
-              if (isSettled) return;
-              popEscape?.();
-              popEscape = null;
-              commitRef.current(false);
-            },
-          }),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) setProblem(null);
-          }),
-        ],
-      }),
-      parent: host,
-    });
-    commitRef.current = (keyboard) => {
-      if (isSettled) return true;
-      const text = view.state.doc.toString();
+    setDraft(body);
+    setProblem(null);
+    settledRef.current = false;
+  }, [body]);
+
+  useEffect(
+    () => () => {
+      settledRef.current = true;
+      popEscapeRef.current?.();
+      popEscapeRef.current = null;
+    },
+    [],
+  );
+
+  const commit = useCallback(
+    (keyboard: boolean): boolean => {
+      if (settledRef.current) return true;
+      const text = editorRef.current?.getValue() ?? draft;
       const bytes = utf8.encode(text).byteLength;
       if (bytes > maxBytes) {
         setProblem(
@@ -145,36 +100,53 @@ export function NoteBodyEditor({
         );
         return false;
       }
-      isSettled = true;
+      settledRef.current = true;
+      popEscapeRef.current?.();
+      popEscapeRef.current = null;
       onCommitRef.current(text, keyboard);
       return true;
-    };
-    viewRef.current = view;
-    if (autoFocus) {
-      view.focus();
-      const at = caretAt ? view.posAtCoords(caretAt) : null;
-      view.dispatch({ selection: { anchor: at ?? view.state.doc.length } });
-    }
-    return () => {
-      isSettled = true;
-      viewRef.current = null;
-      popEscape?.();
-      view.destroy();
-    };
-    // The editor owns its text while mounted; a changed note body remounts the card's editor.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor owns text while mounted and remounts for a new body
-  }, [body]);
+    },
+    [draft, maxBytes],
+  );
 
-  // A renamed note keeps the text being edited; only the field's name follows.
-  useEffect(() => {
-    viewRef.current?.dispatch({
-      effects: labelCompartment.current.reconfigure(labelAttribute(label)),
-    });
-  }, [label]);
+  useImperativeHandle(ref, () => ({ commit: () => commit(false) }), [commit]);
+
+  const extraExtensions = useMemo(() => [noteFieldLayout], []);
 
   return (
     <div className={className}>
-      <div ref={hostRef} className="kit-note-field" />
+      <MarkdownEditor
+        key={body}
+        ref={editorRef}
+        value={draft}
+        onChange={(next) => {
+          setDraft(next);
+          if (problem !== null) setProblem(null);
+        }}
+        label={label}
+        placeholder={placeholder}
+        variant="bare"
+        toolbar="none"
+        autoFocus={autoFocus}
+        caretAt={caretAt}
+        extraExtensions={extraExtensions}
+        editorClassName="kit-note-field"
+        onCommit={() => {
+          commit(true);
+        }}
+        onFocus={() => {
+          popEscapeRef.current?.();
+          popEscapeRef.current = pushEscapeLayer(() => {
+            commit(true);
+          });
+        }}
+        onBlur={() => {
+          if (settledRef.current) return;
+          popEscapeRef.current?.();
+          popEscapeRef.current = null;
+          commit(false);
+        }}
+      />
       {problem !== null && (
         <p role="alert" className="pt-1 text-caption tabular-nums text-danger">
           {problem}
@@ -182,10 +154,6 @@ export function NoteBodyEditor({
       )}
     </div>
   );
-}
-
-function labelAttribute(label: string) {
-  return EditorView.contentAttributes.of({ 'aria-label': label });
 }
 
 function size(bytes: number): string {

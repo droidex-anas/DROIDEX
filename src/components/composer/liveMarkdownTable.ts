@@ -1,11 +1,10 @@
 // A GFM table in the draft, drawn as a real table and edited as one.
 //
-// The pipes are only readable while you are lining them up; after that they are
-// noise, and a draft that will arrive as a table should look like one. Cells are
-// editable in place and write straight back into the markdown, so the document
-// stays plain text that is sent exactly as typed. The source is still reachable
-// — arrow into the block, or click the frame outside a cell — for the edits a
-// grid cannot express, such as adding a row or changing alignment.
+// At rest, cells are plain HTML <th>/<td> elements inside a contentEditable=false
+// frame so drag-selecting across cells or copying with Cmd+C uses Chromium's
+// native table selection without fighting separate editing hosts. Clicking a
+// single cell without dragging activates contentEditable on that cell alone for
+// inline editing, and blurring returns it to plain selectable markup.
 
 import { WidgetType } from '@codemirror/view';
 import type { EditorView } from '@codemirror/view';
@@ -59,6 +58,12 @@ function toTableMarkdown(rows: TableRows): string {
   return [line(rows.header), rows.delimiter, ...rows.body.map(line)].join('\n');
 }
 
+function toTableTsv(rows: TableRows): string {
+  const line = (cells: string[]) =>
+    cells.map((cell) => cell.replace(/\s+/g, ' ').trim()).join('\t');
+  return [line(rows.header), ...rows.body.map(line)].join('\n');
+}
+
 // Where each drawn table currently sits in the document. Editing a cell rewrites
 // that span, and the span moves as the draft above it changes, so it is kept on
 // the DOM node rather than captured by the listeners — which would go stale the
@@ -66,7 +71,7 @@ function toTableMarkdown(rows: TableRows): string {
 const widgetSpans = new WeakMap<HTMLElement, { from: number; to: number }>();
 
 function readCells(frame: HTMLElement): string[][] {
-  return [...frame.querySelectorAll('tr')].map((row) =>
+  return [...frame.querySelectorAll('table tr')].map((row) =>
     [...row.children].map((cell) => cell.textContent),
   );
 }
@@ -75,6 +80,23 @@ function rowsFromDom(frame: HTMLElement, delimiter: string): TableRows | null {
   const rows = readCells(frame);
   if (rows.length === 0) return null;
   return { header: rows[0], delimiter, body: rows.slice(1) };
+}
+
+function closestCell(node: EventTarget | null, frame: HTMLElement): HTMLTableCellElement | null {
+  if (!(node instanceof Node)) return null;
+  const el = node instanceof HTMLElement ? node : node.parentElement;
+  const cell = el?.closest('th, td');
+  return cell instanceof HTMLTableCellElement && frame.contains(cell) ? cell : null;
+}
+
+function placeCaretAtEnd(cell: HTMLElement): void {
+  const selection = window.getSelection();
+  if (!selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(cell);
+  range.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(range);
 }
 
 export class TableWidget extends WidgetType {
@@ -89,16 +111,12 @@ export class TableWidget extends WidgetType {
 
   // Position is part of identity. A table that only moved — text typed above it
   // — has to pass through updateDOM, which is where its span is refreshed.
-  // Matching on source alone let CodeMirror keep the node with a stale span, so
-  // the next cell edit rewrote whatever text now sat at the old offsets.
   eq(other: TableWidget) {
     return other.source === this.source && other.from === this.from;
   }
 
   // Cell edits have already changed this DOM — rebuilding it would drop the
-  // caret mid-word — so the node is kept and only its span is refreshed. A
-  // change from anywhere else does not match what the DOM shows, and there
-  // CodeMirror is left to build the widget again.
+  // caret mid-word — so the node is kept and only its span is refreshed.
   updateDOM(dom: HTMLElement) {
     const current = rowsFromDom(dom, this.rows.delimiter);
     if (!current || toTableMarkdown(current) !== this.source) return false;
@@ -107,17 +125,13 @@ export class TableWidget extends WidgetType {
   }
 
   private writeBack(frame: HTMLElement, view: EditorView) {
+    if (view.state.readOnly) return;
     const span = widgetSpans.get(frame);
     const rows = rowsFromDom(frame, this.rows.delimiter);
     if (!span || !rows) return;
     const markdown = toTableMarkdown(rows);
     if (markdown === view.state.doc.sliceString(span.from, span.to)) return;
 
-    // CodeMirror re-points the DOM selection at its own state after an update.
-    // The caret is inside a cell, which that state knows nothing about, so it
-    // would land at the end of the cell — typing into the middle of a word
-    // would scatter the letters to the end. The place in the text is taken
-    // before the update and put back after it.
     const selection = window.getSelection();
     const caretNode = selection?.anchorNode ?? null;
     const caretOffset = selection?.anchorOffset ?? 0;
@@ -135,14 +149,41 @@ export class TableWidget extends WidgetType {
 
   toDOM(view: EditorView) {
     const frame = document.createElement('div');
-    frame.className = 'cm-md-tableframe scrollbar-on-hover';
+    frame.className = 'cm-md-tableframe';
     frame.contentEditable = 'false';
     widgetSpans.set(frame, { from: this.from, to: this.to });
 
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'cm-md-table-copy';
+    copyBtn.textContent = 'Copy';
+    copyBtn.setAttribute('aria-label', 'Copy table');
+    let resetCopyTimer: number | null = null;
+    copyBtn.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    copyBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const rows = rowsFromDom(frame, this.rows.delimiter) ?? this.rows;
+      const text = toTableTsv(rows);
+      void navigator.clipboard.writeText(text).then(() => {
+        copyBtn.textContent = 'Copied';
+        if (resetCopyTimer !== null) window.clearTimeout(resetCopyTimer);
+        resetCopyTimer = window.setTimeout(() => {
+          copyBtn.textContent = 'Copy';
+          resetCopyTimer = null;
+        }, 1400);
+      });
+    });
+
+    const scroller = document.createElement('div');
+    scroller.className = 'cm-md-tablescroll scrollbar-on-hover';
+
     const table = document.createElement('table');
-    const fill = (cell: HTMLElement, text: string) => {
+    const fill = (cell: HTMLTableCellElement, text: string) => {
       cell.textContent = text;
-      cell.contentEditable = 'true';
       cell.spellcheck = false;
       return cell;
     };
@@ -154,27 +195,134 @@ export class TableWidget extends WidgetType {
     const body = table.createTBody();
     for (const row of this.rows.body) {
       const tr = body.insertRow();
-      // A short row still has to fill the header's columns, or the frame's
-      // borders stop lining up below it.
       for (let column = 0; column < this.rows.header.length; column += 1) {
         fill(tr.insertCell(), row[column] ?? '');
       }
     }
-    frame.appendChild(table);
+    scroller.appendChild(table);
+    frame.appendChild(scroller);
+    frame.appendChild(copyBtn);
+
+    let activeCell: HTMLTableCellElement | null = null;
+    let pointerDown: { x: number; y: number; cell: HTMLTableCellElement | null } | null = null;
+
+    const deactivateCell = (cell: HTMLTableCellElement | null) => {
+      if (!cell) return;
+      cell.removeAttribute('contenteditable');
+      if (activeCell === cell) activeCell = null;
+      this.writeBack(frame, view);
+    };
+
+    const activateCell = (cell: HTMLTableCellElement, selectAll = false) => {
+      if (view.state.readOnly) return;
+      if (activeCell && activeCell !== cell) deactivateCell(activeCell);
+      activeCell = cell;
+      cell.contentEditable = 'true';
+      cell.focus();
+      if (selectAll) {
+        const selection = window.getSelection();
+        if (selection) {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      } else {
+        placeCaretAtEnd(cell);
+      }
+    };
+
+    const allCells = () => [...table.querySelectorAll<HTMLTableCellElement>('th, td')];
+
+    frame.addEventListener('mousedown', (event) => {
+      if (event.target === copyBtn) return;
+      // Clear any CodeMirror selection outside the table so CodeMirror never
+      // leaves a stuck selection overlapping this widget.
+      if (!view.state.selection.main.empty) {
+        view.dispatch({ selection: { anchor: view.state.selection.main.head } });
+      }
+      if (event.target === frame || event.target === scroller) {
+        if (view.state.readOnly) return;
+        event.preventDefault();
+        deactivateCell(activeCell);
+        const span = widgetSpans.get(frame);
+        view.dispatch({ selection: { anchor: span?.from ?? this.from }, scrollIntoView: true });
+        view.focus();
+        return;
+      }
+      pointerDown = {
+        x: event.clientX,
+        y: event.clientY,
+        cell: closestCell(event.target, frame),
+      };
+    });
+
+    frame.addEventListener('mouseup', (event) => {
+      const start = pointerDown;
+      pointerDown = null;
+      if (!start?.cell) return;
+      const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+      const sel = window.getSelection();
+      const hasRangeSelection = Boolean(sel && !sel.isCollapsed);
+      // Only activate inline editing on a clean click inside one cell; if the
+      // user dragged to select text across cells, leave native selection alone.
+      if (moved >= 5 || hasRangeSelection) return;
+      const cell = closestCell(event.target, frame);
+      if (cell && cell === start.cell && activeCell !== cell) {
+        activateCell(cell);
+      }
+    });
+
+    frame.addEventListener('focusout', (event) => {
+      const next = event.relatedTarget;
+      if (activeCell && (!next || !(next instanceof Node) || !activeCell.contains(next))) {
+        deactivateCell(activeCell);
+      }
+    });
 
     frame.addEventListener('input', () => {
       this.writeBack(frame, view);
     });
-    // A cell is one line. Enter would split the row, and a rich paste would
-    // bring markup into text that has to survive as markdown.
+
     frame.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') event.preventDefault();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        window.getSelection()?.removeAllRanges();
+        if (activeCell) {
+          const cell = activeCell;
+          deactivateCell(cell);
+          cell.blur();
+        }
+        return;
+      }
+      if (!activeCell) return;
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        const cell = activeCell;
+        deactivateCell(cell);
+        cell.blur();
+        return;
+      }
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        const cells = allCells();
+        const idx = cells.indexOf(activeCell);
+        if (idx >= 0) {
+          const nextIdx = event.shiftKey ? idx - 1 : idx + 1;
+          if (nextIdx >= 0 && nextIdx < cells.length) {
+            activateCell(cells[nextIdx], true);
+          } else {
+            const cell = activeCell;
+            deactivateCell(cell);
+            cell.blur();
+          }
+        }
+      }
     });
-    // Paste lands as plain text on one line: markup pasted into a cell would
-    // not survive the trip back out to markdown, and a newline would split the
-    // row. Inserting it by hand means no input event fires, so the write-back
-    // is called directly.
+
     frame.addEventListener('paste', (event) => {
+      if (!activeCell) return;
       event.preventDefault();
       const text = (event.clipboardData?.getData('text/plain') ?? '').replace(/\s+/g, ' ');
       const selection = window.getSelection();
@@ -189,15 +337,7 @@ export class TableWidget extends WidgetType {
       selection.addRange(range);
       this.writeBack(frame, view);
     });
-    // Clicking the frame itself rather than a cell is the way back to the
-    // markdown, for the edits a grid cannot express.
-    frame.addEventListener('mousedown', (event) => {
-      if (event.target !== frame) return;
-      event.preventDefault();
-      const span = widgetSpans.get(frame);
-      view.dispatch({ selection: { anchor: span?.from ?? this.from }, scrollIntoView: true });
-      view.focus();
-    });
+
     return frame;
   }
 }
