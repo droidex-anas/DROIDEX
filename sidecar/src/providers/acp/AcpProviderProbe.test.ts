@@ -63,7 +63,13 @@ test('amp probe checks CLI account state before opening an adapter session', asy
 });
 
 test('a missing amp companion is an install error rather than signed out', async (t) => {
-  await acpFixture(t, 'AMP_ACP_PATH');
+  const cwd = await acpFixture(t, 'AMP_ACP_PATH');
+  const previousPath = process.env.PATH;
+  process.env.PATH = cwd;
+  t.after(() => {
+    if (previousPath === undefined) Reflect.deleteProperty(process.env, 'PATH');
+    else process.env.PATH = previousPath;
+  });
 
   const status = await new AcpProvider(ACP_HARNESSES.amp).probe(new AbortController().signal);
 
