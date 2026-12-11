@@ -336,6 +336,7 @@ export async function runSecretCommand(
   env.GIT_CONFIG_KEY_1 = 'core.fsmonitor';
   env.GIT_CONFIG_VALUE_1 = 'false';
   env.npm_config_ignore_scripts = 'true';
+  if (signal.aborted) throw abortError(signal);
 
   return new Promise((resolve, reject) => {
     const child = spawn(plan.resolvedPath, plan.argv.slice(1), {

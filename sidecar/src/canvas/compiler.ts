@@ -431,8 +431,10 @@ function compilerEnv(): NodeJS.ProcessEnv {
     ...(binary === null ? {} : { ESBUILD_BINARY_PATH: binary }),
   };
   // NODE_PATH would let a module from outside the owned runtime resolve in the
-  // compiler, and the export token is nothing the compiler needs.
+  // compiler, a worker reads NODE_OPTIONS from its env and would preload what it
+  // names, and the export token is nothing the compiler needs.
   delete env.NODE_PATH;
+  delete env.NODE_OPTIONS;
   delete env.CANVAS_EXPORT_TOKEN;
   return env;
 }

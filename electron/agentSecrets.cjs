@@ -159,7 +159,10 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
   function handleSidecarMessage(message, reply, runEnded) {
     if (message?.type !== 'secrets.request') return false;
     if (runEnded()) return true;
-    const answer = (fields) => reply({ type: 'secrets.result', id: message.id, ...fields });
+    // A run that ended while this was in flight gets nothing, values least of all.
+    const answer = (fields) => {
+      if (!runEnded()) reply({ type: 'secrets.result', id: message.id, ...fields });
+    };
     sidecarOperation(message.op, reply, runEnded).then(
       (result) => answer({ ok: true, result }),
       (error) => answer({ ok: false, error: failureMessage(error) }),

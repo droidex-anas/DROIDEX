@@ -87,6 +87,7 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
             throw error;
           }
           if (opened.exists) {
+            if (!card.isCurrent()) throw new Error('The turn was stopped before this finished.');
             card.close();
             return jsonResult({ status: 'granted', name: input.name });
           }

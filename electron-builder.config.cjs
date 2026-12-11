@@ -154,7 +154,7 @@ module.exports = {
       NSDownloadsFolderUsageDescription:
         'DROIDEX accesses downloaded project files only when you choose them for an agent session.',
       NSAppleEventsUsageDescription:
-        'An agent in DROIDEX wants to control this app for the task you gave it.',
+        'An agent in DROIDEX wants to control another app for the task you gave it.',
       NSMicrophoneUsageDescription:
         'DROIDEX uses the microphone only while you hold a voice conversation with an agent.',
       SUFeedURL: sparkleFeedUrl,

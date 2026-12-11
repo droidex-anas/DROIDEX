@@ -6,7 +6,8 @@ const CHECK_TIMEOUT_MS = 10_000;
 
 const ENDPOINTS = {
   github: {
-    looksLike: /^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)/,
+    // Not ghr_: a refresh token cannot call the API, only be exchanged.
+    looksLike: /^(ghp_|gho_|ghu_|ghs_|github_pat_)/,
     name: 'GitHub',
     url: 'https://api.github.com/user',
     headers: (value) => ({

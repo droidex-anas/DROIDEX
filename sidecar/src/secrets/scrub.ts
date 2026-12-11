@@ -61,8 +61,9 @@ function encodings(raw: string): string[] {
     JSON.stringify(value).slice(1, -1),
     // Base64 of the value when it starts partway into a group, as after
     // "user:" in a Basic auth header. The edge groups depend on the bytes
-    // around it, so only the middle is matched, and only for long values.
-    ...(bytes.length >= 16 ? [1, 2].map((offset) => offsetBase64(bytes, offset)) : []),
+    // around it, so only the middle is matched. Every saved value is at least
+    // 8 bytes, which leaves a middle of 4 characters or more.
+    ...(bytes.length >= 8 ? [1, 2].map((offset) => offsetBase64(bytes, offset)) : []),
   ];
 }
 

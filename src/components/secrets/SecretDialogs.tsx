@@ -100,7 +100,13 @@ export function ReplaceSecretDialog({
         <Button variant="ghost" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
-        <Button variant="primary" loading={busy} disabled={length < 8} onClick={() => void save()}>
+        <Button
+          variant="primary"
+          loading={busy}
+          busy={busy}
+          disabled={length < 8}
+          onClick={() => void save()}
+        >
           Replace
         </Button>
       </DialogActions>
@@ -151,6 +157,7 @@ export function RenameSecretDialog({
         <Button
           variant="primary"
           loading={busy}
+          busy={busy}
           disabled={!trimmed || trimmed === secret.label}
           onClick={() => void save()}
         >
@@ -189,7 +196,7 @@ export function DeleteSecretDialog({
         <Button variant="ghost" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
-        <Button variant="danger" loading={busy} onClick={() => void run(onDelete)}>
+        <Button variant="danger" loading={busy} busy={busy} onClick={() => void run(onDelete)}>
           Delete
         </Button>
       </DialogActions>

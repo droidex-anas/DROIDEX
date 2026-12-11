@@ -146,13 +146,13 @@ export class SessionInteractions {
    * Settled here, before anything awaits, so a decision or a run result that
    * arrives later finds its card gone.
    */
-  cancelSecrets(appSessionId: string): void {
+  cancelSecrets(appSessionId: string, announce = true): void {
     const scope = this.scopes.get(appSessionId);
     if (!scope) return;
     for (const [requestId, pending] of [...scope.pendingSecrets]) {
       scope.pendingSecrets.delete(requestId);
       pending.controller.abort(new Error('The turn was stopped before this finished.'));
-      if (!pending.running)
+      if (announce && !pending.running)
         this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
     }
   }
@@ -458,7 +458,8 @@ export class SessionInteractions {
   }
 
   forgetSession(appSessionId: string): void {
-    this.cancelSecrets(appSessionId);
+    // The chat is already gone, so nothing is announced.
+    this.cancelSecrets(appSessionId, false);
     this.scopes.delete(appSessionId);
   }
 

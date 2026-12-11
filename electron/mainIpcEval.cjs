@@ -175,7 +175,10 @@ async function bootMain(options = {}) {
   fs.writeFileSync(preferenceFilePath(userData), JSON.stringify({ version: 1, enabled: false }));
   const sidecarEntry = path.join(root, 'sidecar.cjs');
   // Never reports ready, and runs until the supervisor stops it.
-  fs.writeFileSync(sidecarEntry, 'setInterval(() => {}, 60_000);\n');
+  fs.writeFileSync(
+    sidecarEntry,
+    "setInterval(() => {}, 60_000);\nprocess.on('disconnect', () => process.exit(0));\n",
+  );
   // Even a handler that slips past its guard must not reach the real home directory.
   process.env.HOME = root;
   process.env.DROIDEX_USER_DATA_DIR = userData;

@@ -308,13 +308,19 @@ async function verifyLockedRuntime(appPath, label) {
 // run on a copy of the app with only that switch turned back on: the same
 // asar, sidecar, Canvas runtime and native modules, started as plain Node.
 async function nodeRunnableCopy(appPath, name) {
-  const copyPath = join(mkdtempSync(join(tmpdir(), `droidex-${name}-node-`)), appName);
-  run('/usr/bin/ditto', [appPath, copyPath]);
-  await flipFuses(copyPath, {
-    version: FuseVersion.V1,
-    resetAdHocDarwinSignature: true,
-    [FuseV1Options.RunAsNode]: true,
-  });
+  const folder = mkdtempSync(join(tmpdir(), `droidex-${name}-node-`));
+  const copyPath = join(folder, appName);
+  try {
+    run('/usr/bin/ditto', [appPath, copyPath]);
+    await flipFuses(copyPath, {
+      version: FuseVersion.V1,
+      resetAdHocDarwinSignature: true,
+      [FuseV1Options.RunAsNode]: true,
+    });
+  } catch (error) {
+    rmSync(folder, { recursive: true, force: true });
+    throw error;
+  }
   return copyPath;
 }
 

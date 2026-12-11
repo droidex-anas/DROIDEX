@@ -287,7 +287,10 @@ subscribe('child_process', (message) => {
   const { process: child } = message as { process: ChildProcess };
   children.add(child);
   child.once('spawn', () => applyBackgroundPriority(child));
-  child.once('exit', () => children.delete(child));
+  // A child that failed to spawn reports an error and never exits.
+  const forget = () => children.delete(child);
+  child.once('exit', forget);
+  child.once('error', forget);
 });
 
 function send(response: CompilerResponse): void {

@@ -38,8 +38,12 @@ function forkUtilitySidecar(entryPath, { cwd, env }) {
   };
 
   child.on('message', (message) => sidecar.emit('message', message));
-  child.on('error', (type, location) => {
-    sidecar.emit('error', new Error(`${type} at ${location}`));
+  // Electron's report is the crash's own diagnostics; it goes with the error.
+  child.on('error', (type, location, report) => {
+    sidecar.emit(
+      'error',
+      new Error(report ? `${type} at ${location}\n${report}` : `${type} at ${location}`),
+    );
   });
   child.once('exit', (code) => {
     sidecar.exitCode = code;
