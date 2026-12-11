@@ -107,7 +107,8 @@ export type CanvasPreviewCaptureResult =
 
 /** A host export answers this way, so a refusal reaches the renderer as its own message. */
 export type CanvasExportResult =
-  | { ok: true; filesWritten: number }
+  /** `directory` is the folder main's chooser picked; an export to project has none. */
+  | { ok: true; filesWritten: number; directory?: string }
   | { ok: false; cancelled: true }
   | { ok: false; code: CanvasErrorCode; message: string };
 

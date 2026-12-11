@@ -31,6 +31,25 @@ const appRequestSchema = z
 
 const PAGE_PADDING = '--ds-space-6';
 
+/** Lets editors and agents resolve the kit import `build.mjs` aliases. */
+const APP_TSCONFIG = `${JSON.stringify(
+  {
+    compilerOptions: {
+      target: 'ES2022',
+      module: 'ESNext',
+      moduleResolution: 'Bundler',
+      jsx: 'react-jsx',
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      paths: { '@droidex/design-system': ['./design-system/index.tsx'] },
+    },
+    include: ['src', 'design-system'],
+  },
+  null,
+  2,
+)}\n`;
+
 /** Writes a new app built on the kit version into the empty folder, named after the folder. */
 async function createDesignSystemApp(
   ref: DesignSystemRef,
@@ -60,6 +79,8 @@ async function createDesignSystemApp(
       ),
     },
     { path: 'build.mjs', content: BUILD_SCRIPT },
+    { path: 'tsconfig.json', content: APP_TSCONFIG },
+    { path: '.gitignore', content: 'node_modules/\ndist/\n' },
     { path: 'README.md', content: appReadme(name, kit) },
   ];
   await writeExport(directory, files, signal);
@@ -88,7 +109,8 @@ export default function App() {
 }
 
 function agentRules(kit: DesignSystem): string {
-  const primitives = kitPrimitives(kit);
+  // Components only: a kit entry may also export plain values (DROIDEX's iconNames).
+  const primitives = kitPrimitives(kit).filter((name) => /^[A-Z]/.test(name));
   const read = readKitCatalog(kit.files);
   const catalog = 'catalog' in read ? read.catalog.map(({ name }) => name) : [];
   const rules = [
@@ -100,12 +122,12 @@ function agentRules(kit: DesignSystem): string {
       : []),
     ...(catalog.length > 0
       ? [
-          `Start from the design system's catalog where an entry fits: ${catalog.map(codeSpan).join(', ')}. Each entry's JSX is in \`design-system/catalog.json\`.`,
+          `Start from the design system's catalog where an entry fits: ${catalog.map((name) => `“${markdownText(name)}”`).join(', ')}. Each entry's JSX is in \`design-system/catalog.json\`.`,
         ]
       : []),
     "Take every colour, type style, space, radius and shadow from the design system's tokens, whose light and dark values are in `canvas-export/modes.json`, or from the Tailwind classes they map to in `canvas-export/tailwind-config.json`. Never write raw values such as hex colours or pixel sizes, and never Tailwind's default palette classes such as `bg-blue-500`.",
     'Put new shared components in `src/components/`, composed from the primitives. `src/main.tsx` default-exports the root component.',
-    'Leave `design-system/` and `canvas-export/` as they are: they copy the design system version `design-system.json` names. Change the design system in DROIDEX.',
+    'Leave `design-system/` and `canvas-export/` as they are: they are a pinned copy of the design system version `design-system.json` names. When the design system itself should change, ask the user, who changes it in DROIDEX and copies the new version in.',
     'Build with `npm install`, then `npm run build`, which writes `dist/`. `npm run preview` builds and serves it at http://127.0.0.1:4173.',
   ];
   return `# Agent instructions
@@ -121,7 +143,7 @@ function appReadme(appName: string, kit: DesignSystem): string {
 
 An app built on version ${String(kit.version)} of ${markdownText(kit.name)}, a design system made in DROIDEX. Its interface starts at \`src/main.tsx\`, which default-exports the root component. \`DESIGN.md\` is the design system's guidance, and \`AGENTS.md\` holds the rules coding agents follow here.
 
-The design system is copied into \`design-system/\` and imported as \`@droidex/design-system\`; \`design-system.json\` names its version and the mode the app starts in. \`canvas-export/\` holds its light and dark token values and Tailwind theme, which \`build.mjs\` reads, and its examples. Any fonts it embeds are copied into \`fonts/\`, and any images it refers to into \`assets/\`.
+The design system is copied into \`design-system/\` and imported as \`@droidex/design-system\`; \`design-system.json\` names its version, and \`canvas-export/modes.json\` the mode the app starts in. \`canvas-export/\` holds its light and dark token values and Tailwind theme, which \`build.mjs\` reads, and its examples. Any fonts it embeds are copied into \`fonts/\`, and any images it refers to into \`assets/\`.
 
 Use Node.js 22 and npm. Run \`npm install\`, then \`npm run build\` to bundle \`src/\` with esbuild and Tailwind 3 into \`dist/\`, or \`npm run preview\` to build and serve it at http://127.0.0.1:4173.
 `;

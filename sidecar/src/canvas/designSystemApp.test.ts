@@ -51,8 +51,10 @@ test('a new app carries its kit version, rules naming the primitives, and a star
   const rules = await read('AGENTS.md');
   const catalog = readKitCatalog(kit.files);
   assert.ok('catalog' in catalog && catalog.catalog.length > 0);
-  for (const name of [...kitPrimitives(kit), ...catalog.catalog.map((entry) => entry.name)])
-    assert.ok(rules.includes(`\`${name}\``), name);
+  const components = kitPrimitives(kit).filter((name) => /^[A-Z]/.test(name));
+  for (const name of components) assert.ok(rules.includes(`\`${name}\``), name);
+  assert.ok(!rules.includes('`iconNames`'));
+  for (const { name } of catalog.catalog) assert.ok(rules.includes(`“${name}”`), name);
   assert.equal((JSON.parse(await read('package.json')) as { name: string }).name, 'acme-studio');
   assert.match(await read('src/main.tsx'), /^export default function App\(\)/m);
 
