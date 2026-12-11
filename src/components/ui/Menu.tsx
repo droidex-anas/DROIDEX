@@ -27,8 +27,9 @@ const ENABLED_ITEM = '[role^="menuitem"]:not([aria-disabled="true"])';
 
 interface MenuContextValue {
   listRef: RefObject<HTMLDivElement | null>;
-  /** The item whose select blink is running, if any. */
-  blinkingRef: RefObject<HTMLButtonElement | null>;
+  /** The selection whose blink is running, if any: one token per selection,
+   * since an item's element can outlive the opening it was chosen in. */
+  blinkingRef: RefObject<object | null>;
   close: () => void;
 }
 
@@ -61,12 +62,15 @@ function MenuRoot({
 }: MenuProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const mergedRef = useMergeRefs([listRef, ref]);
-  const blinkingRef = useRef<HTMLButtonElement>(null);
+  const blinkingRef = useRef<object>(null);
   const typeahead = useRef({ query: '', resetAt: 0 });
 
-  // A blink cut short by closing the menu must not hold over into the next opening.
+  // A blink cut short by closing the menu must not hold over into the next
+  // opening, and neither must the letters typed into the last one.
   useEffect(() => {
-    if (!open) blinkingRef.current = null;
+    if (open) return;
+    blinkingRef.current = null;
+    typeahead.current = { query: '', resetAt: 0 };
   }, [open]);
 
   // Opening highlights the checked choice, or else the first item, so the
@@ -212,7 +216,8 @@ function MenuItem({
   const select = async () => {
     const item = itemRef.current;
     if (disabled || !item || blinkingRef.current) return;
-    blinkingRef.current = item;
+    const blink = {};
+    blinkingRef.current = blink;
     listRef.current?.focus({ preventScroll: true });
     await wait(SELECT_BLINK_MS);
     item.focus({ preventScroll: true });
@@ -220,7 +225,7 @@ function MenuItem({
     // Closing the menu from elsewhere during the blink cleared the guard (and
     // may have handed it to the next opening's blink): the choice is dropped,
     // even while the closed menu is still fading out.
-    if (blinkingRef.current !== item) return;
+    if (blinkingRef.current !== blink) return;
     blinkingRef.current = null;
     // The item may have left the list during the blink.
     if (!item.isConnected) return;

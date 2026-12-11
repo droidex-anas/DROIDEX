@@ -35,15 +35,19 @@ export interface PickerState {
 /**
  * Which option is highlighted among `count`: the one the user moved to, or
  * else `start` (the checked option, or the first match of a search; -1 for
- * none).
+ * none). A list whose options can arrive or reorder while it is open passes
+ * their `keys`, so the highlight stays on the option and not on its place.
  */
-export function usePicker(count: number, start: number): PickerState {
-  const [moved, setMoved] = useState<number | null>(null);
-  const active = Math.min(moved ?? start, count - 1);
+export function usePicker(count: number, start: number, keys?: readonly string[]): PickerState {
+  const [moved, setMoved] = useState<number | string | null>(null);
+  const place = typeof moved === 'string' ? (keys?.indexOf(moved) ?? -1) : moved;
+  const active = Math.min(place === null || place < 0 ? start : place, count - 1);
   return {
     active,
     count,
-    move: setMoved,
+    move: (index) => {
+      setMoved(keys?.[index] ?? index);
+    },
     restart: () => {
       setMoved(null);
     },
@@ -71,7 +75,17 @@ function isDisabled(id: string): boolean {
   return document.getElementById(id)?.getAttribute('aria-disabled') === 'true';
 }
 
-function PickerRoot({ state, children }: { state: PickerState; children: ReactNode }) {
+function PickerRoot({
+  state,
+  onEnter,
+  children,
+}: {
+  state: PickerState;
+  /** Chooses the option at an index from the data. A list that does not render
+   * every option passes it; otherwise Enter clicks the highlighted option. */
+  onEnter?: (index: number) => void;
+  children: ReactNode;
+}) {
   const listId = useId();
   const { active, count, move } = state;
 
@@ -86,7 +100,8 @@ function PickerRoot({ state, children }: { state: PickerState; children: ReactNo
     if (event.key === 'Enter') {
       if (active < 0) return;
       event.preventDefault();
-      document.getElementById(optionId(listId, active))?.click();
+      if (onEnter) onEnter(active);
+      else document.getElementById(optionId(listId, active))?.click();
       return;
     }
     // Home and End move the caret while the search has focus.

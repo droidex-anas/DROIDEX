@@ -178,17 +178,31 @@ function OptionPicker<Value extends string>({
         onChoose(option);
       }}
     >
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{option.label}</span>
-        {option.detail && option.detail !== option.label && (
-          <Menu.Description className="truncate">{option.detail}</Menu.Description>
-        )}
-      </span>
+      {virtualized ? (
+        // One line per option, the height the virtual window counts in.
+        <Menu.Text description={option.detail !== option.label && option.detail}>
+          {option.label}
+        </Menu.Text>
+      ) : (
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{option.label}</span>
+          {option.detail && option.detail !== option.label && (
+            <Menu.Description className="truncate">{option.detail}</Menu.Description>
+          )}
+        </span>
+      )}
     </Picker.Option>
   ));
 
   return (
-    <Picker state={picker}>
+    // Enter chooses from the data: a virtual list may not have drawn the
+    // highlighted option.
+    <Picker
+      state={picker}
+      onEnter={(index) => {
+        onChoose(visible[index]);
+      }}
+    >
       {searchable && (
         <Picker.Search
           value={query}

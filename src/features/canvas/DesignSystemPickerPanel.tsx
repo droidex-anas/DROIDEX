@@ -50,6 +50,7 @@ export function DesignSystemPickerPanel({
   const picker = usePicker(
     rows.length,
     searching ? 0 : rows.findIndex((row) => sameKit(row.kit, current)),
+    rows.map((row) => row.key),
   );
   const active = picker.active < 0 ? undefined : rows[picker.active];
   const canOpen = (row: PickerRow) => onOpen !== null && row.kit.kind !== 'auto';

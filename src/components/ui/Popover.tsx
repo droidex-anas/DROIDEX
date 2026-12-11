@@ -1,7 +1,9 @@
 import {
+  Fragment,
   useContext,
   useEffect,
   useRef,
+  useState,
   type HTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
@@ -67,6 +69,10 @@ export function Popover({
   const panelRef = useDismiss(open, onClose, anchorPoint ? undefined : anchorRef, insidePressRef);
   const mergedRef = useMergeRefs([panelRef, ref]);
   const presence = useLayerPresence(open, panelRef, { children, anchorPoint });
+  // Reopened while the last opening still fades, the content starts afresh,
+  // as it does from closed: no search, highlight or pending choice carries over.
+  const [opening, setOpening] = useState({ open, count: 0 });
+  if (opening.open !== open) setOpening({ open, count: opening.count + (open ? 1 : 0) });
   const { setFloating, floatingStyles, side, isPositioned, anchorHidden } = usePopoverPosition({
     open: presence.state !== 'closed',
     anchorRef: alignRef ?? anchorRef,
@@ -155,7 +161,7 @@ export function Popover({
           className,
         )}
       >
-        {presence.content.children}
+        <Fragment key={opening.count}>{presence.content.children}</Fragment>
       </div>
     </div>,
     layerRoot ?? document.body,

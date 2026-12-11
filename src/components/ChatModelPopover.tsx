@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Search } from '@droidex/icons';
 import HarnessSegments from '../features/providers/HarnessSegments';
 import ChatModelList from './ChatModelList';
@@ -33,9 +33,12 @@ export default function ChatModelPopover({ appSessionId }: { appSessionId: strin
     updateModel,
   } = useModelPicker({ appSessionId, singleAgent: true });
 
-  // ↑/↓ walk the filtered list from the search field.
+  // ↑/↓ walk the filtered list from the search field. A closed picker stays
+  // in the document, inert, while it fades, and must not take the keys then.
+  const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!rootRef.current || rootRef.current.closest('[inert]')) return;
       if (e.defaultPrevented || filterOpen || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) {
         return;
       }
@@ -51,6 +54,7 @@ export default function ChatModelPopover({ appSessionId }: { appSessionId: strin
 
   return (
     <div
+      ref={rootRef}
       style={{ width: WIDTH_PX }}
       className="flex min-h-0 max-w-full flex-1 flex-col gap-1.5 p-1.5"
     >

@@ -195,9 +195,14 @@ function AddPicker({
   onChoose: (row: AddRow) => void;
 }) {
   const [query, setQuery] = useState('');
-  // Moving the highlight re-renders the list, but leaves this alone.
-  const { groups, count } = useMemo(() => {
-    const ranked = [{ label: 'Add', rows: actions }, ...catalogGroups(commands, catalog, onPickRow)]
+  // Reading the catalog into rows is the costly part, so a keystroke in the
+  // search only ranks them, and moving the highlight leaves both alone.
+  const all = useMemo(
+    () => [{ label: 'Add', rows: actions }, ...catalogGroups(commands, catalog, onPickRow)],
+    [actions, commands, catalog, onPickRow],
+  );
+  const { groups, count, keys } = useMemo(() => {
+    const ranked = all
       .map(({ label, rows }) => {
         const match = rankMenuCandidates(query, rows, (row) => ({
           name: row.name,
@@ -215,9 +220,11 @@ function AddPicker({
         return group;
       }),
       count: start,
+      keys: ranked.flatMap(({ rows }) => rows.map((row) => row.key)),
     };
-  }, [actions, commands, catalog, onPickRow, query]);
-  const picker = usePicker(count, 0);
+  }, [all, query]);
+  // A catalog that lands while the menu is open must not move the highlight.
+  const picker = usePicker(count, 0, keys);
 
   return (
     <Picker state={picker}>
