@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { childEnv } from '../../childEnv.js';
 import { isExecutable, resolveOnPathSync, windowsExecutableExtensions } from '../../Environment.js';
 import {
@@ -33,7 +33,11 @@ export function resolveAcpCompanion(executable: string, companion: string): stri
 }
 
 export function resolveAcpPath(agent: AcpHarness): string | undefined {
-  return acpExecutableCandidates(agent).find(isRunnableFile);
+  return acpExecutableCandidates(agent).find((path) => isRunnableAcpExecutable(agent, path));
+}
+
+export function isRunnableAcpExecutable(agent: AcpHarness, path: string): boolean {
+  return isRunnableFile(path) && hasInstallMarker(agent, path);
 }
 
 export function parseAcpVersion(raw: string): string | undefined {
@@ -111,6 +115,26 @@ function isRunnableFile(path: string): boolean {
   const stat = statSync(path, { throwIfNoEntry: false });
   if (!stat?.isFile()) return false;
   return !hasMissingExecTarget(path, stat.size);
+}
+
+function hasInstallMarker(agent: AcpHarness, path: string): boolean {
+  const marker = agent.installMarkerExecutable;
+  if (!marker) return true;
+  let resolved = path;
+  try {
+    resolved = realpathSync(path);
+  } catch {
+    // The executable bit already proved the path exists; a vanishing symlink is
+    // handled when spawn fails and the next candidate is tried.
+  }
+  const target = basename(resolved).toLowerCase();
+  if (target === marker || target.startsWith(`${marker}-`) || target.startsWith(`${marker}.`))
+    return true;
+  const extensions =
+    process.platform === 'win32' ? windowsExecutableExtensions(process.env.PATHEXT) : [''];
+  return extensions.some((extension) =>
+    isExecutable(join(dirname(resolved), `${marker}${extension}`)),
+  );
 }
 
 // Some script installers use a tiny shell launcher that execs an absolute

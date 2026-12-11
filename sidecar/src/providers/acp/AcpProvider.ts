@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 import { childEnv } from '../../childEnv.js';
-import { isExecutable } from '../../Environment.js';
 import {
   PROVIDER_LABELS,
   PROVIDER_SIGN_IN_COMMANDS,
@@ -20,6 +19,7 @@ import type {
 } from '../session.js';
 import {
   acpExecutableCandidates,
+  isRunnableAcpExecutable,
   parseAcpVersion,
   resolveAcpCompanion,
   wrapAcpInvocation,
@@ -130,7 +130,9 @@ export class AcpProvider implements ProbedProvider {
     publishItems?: (items: SkillInfo[]) => void,
     publishModels?: (models: ModelInfo[]) => void,
   ): Promise<ProviderStatus> {
-    if (!acpExecutableCandidates(this.agent).some(isExecutable))
+    if (
+      !acpExecutableCandidates(this.agent).some((path) => isRunnableAcpExecutable(this.agent, path))
+    )
       return unavailable(this.agent, 'missing', this.agent.installHint);
     const abort = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
     let version: string | undefined;
@@ -202,7 +204,9 @@ export class AcpProvider implements ProbedProvider {
   }
 
   private async withExecutableFallback<T>(start: (executable: string) => Promise<T>): Promise<T> {
-    const candidates = acpExecutableCandidates(this.agent).filter(isExecutable);
+    const candidates = acpExecutableCandidates(this.agent).filter((path) =>
+      isRunnableAcpExecutable(this.agent, path),
+    );
     if (candidates.length === 0) throw new Error(this.agent.installHint);
     let failure: Error | undefined;
     for (const executable of candidates) {

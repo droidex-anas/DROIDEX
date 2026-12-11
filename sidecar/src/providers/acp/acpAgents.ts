@@ -25,6 +25,8 @@ export interface AcpHarness {
   scanModelEfforts?: boolean;
   uniformEfforts?: boolean;
   versionArgs?: readonly string[];
+  /** A binary name that distinguishes this product's install from another CLI with the same command name. */
+  installMarkerExecutable?: string;
   authenticationProbe?: {
     executableName: string;
     args: readonly string[];
@@ -85,6 +87,7 @@ export const ACP_HARNESSES = {
     executableEnv: 'GROK_PATH',
     acpArgs: ['--no-auto-update', 'agent', 'stdio'],
     userBinDirectory: '.grok/bin',
+    installMarkerExecutable: 'agent-host',
     scanModelEfforts: true,
     modeValues: { auto: ['default'], spec: ['plan'] },
     installHint: 'Install Grok Build, then run grok login.',

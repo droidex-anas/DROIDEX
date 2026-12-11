@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
@@ -63,6 +63,58 @@ test('a missing amp companion is an install error rather than signed out', async
 
   assert.equal(status.readiness, 'error');
   assert.match(status.message ?? '', /requires amp on PATH/);
+});
+
+test('stock grok is not mistaken for Grok Build', async (t) => {
+  const cwd = await acpFixture(t, 'GROK_PATH');
+  await rm(join(cwd, 'agent-host'), { force: true });
+  const stock = join(cwd, 'grok-1.0.106-macos-aarch64');
+  await writeFile(stock, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  process.env.GROK_PATH = stock;
+  assert.equal(resolveAcpPath(ACP_HARNESSES.grok), undefined);
+
+  const command = join(cwd, 'grok');
+  await writeFile(command, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  process.env.GROK_PATH = command;
+  assert.equal(resolveAcpPath(ACP_HARNESSES.grok), undefined);
+  await writeFile(join(cwd, 'agent-host'), '', { mode: 0o755 });
+  assert.equal(resolveAcpPath(ACP_HARNESSES.grok), command);
+
+  const unified = join(cwd, 'agent-host-2.0.15-macos-aarch64');
+  await writeFile(unified, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  process.env.GROK_PATH = unified;
+  assert.equal(resolveAcpPath(ACP_HARNESSES.grok), unified);
+
+  if (process.platform !== 'win32') {
+    const bin = join(cwd, 'layout-bin');
+    const downloads = join(cwd, 'layout-downloads');
+    await Promise.all([mkdir(bin), mkdir(downloads)]);
+    const stockBinary = join(downloads, 'grok-1.0.106-macos-aarch64');
+    const commandLink = join(bin, 'grok');
+    await writeFile(stockBinary, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    await symlink(stockBinary, commandLink);
+    process.env.GROK_PATH = commandLink;
+    assert.equal(resolveAcpPath(ACP_HARNESSES.grok), undefined);
+
+    const unifiedBinary = join(downloads, 'agent-host-2.0.15-macos-aarch64');
+    const hostLink = join(bin, 'agent-host');
+    await writeFile(unifiedBinary, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    await symlink(unifiedBinary, hostLink);
+    await rm(commandLink);
+    await symlink(hostLink, commandLink);
+    assert.equal(resolveAcpPath(ACP_HARNESSES.grok), commandLink);
+  }
+});
+
+test('stock grok probes as missing Grok Build without opening ACP', async (t) => {
+  const cwd = await acpFixture(t, 'GROK_PATH');
+  await rm(join(cwd, 'agent-host'), { force: true });
+
+  const status = await new AcpProvider(ACP_HARNESSES.grok).probe(new AbortController().signal);
+
+  assert.equal(status.readiness, 'missing');
+  assert.equal(status.message, ACP_HARNESSES.grok.installHint);
+  assert.deepEqual(await acpRequests(cwd), []);
 });
 
 test('copilot probe scans per-model reasoning efforts', async (t) => {
