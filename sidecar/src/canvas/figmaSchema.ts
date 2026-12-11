@@ -5,7 +5,7 @@ import type { FigmaBox, FigmaNode } from '@droidex/protocol';
 // trusted. Colours and font names are checked to the characters a Tailwind
 // arbitrary value can carry, so figmaJsx writes them into classes unescaped.
 
-export const FIGMA_LIMITS = { maxNodes: 2000, maxDepth: 48, maxTextLength: 20_000 } as const;
+const FIGMA_LIMITS = { maxNodes: 2000, maxDepth: 48, maxTextLength: 20_000 } as const;
 
 const colorSchema = z.string().regex(/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/);
 const assetIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
