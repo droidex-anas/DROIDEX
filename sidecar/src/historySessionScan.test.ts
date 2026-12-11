@@ -219,6 +219,7 @@ test('a transcript DROIDEX writes for a non-Droid session is enumerated and repl
   const summary = providerSummary(appSessionId, {
     resumeId: 'thread-abc',
     modelId: 'claude-sonnet-4-5[1m]',
+    reasoningEffort: 'high',
     fastMode: true,
     contextWindowTokens: 1000000,
     queuedSends: 0,
@@ -277,6 +278,7 @@ test('a transcript DROIDEX writes for a non-Droid session is enumerated and repl
   assert.equal(listed?.summary.resumeId, 'thread-abc');
   // Without a model on the head line the restored session cannot be resumed.
   assert.equal(listed?.summary.modelId, 'claude-sonnet-4-5[1m]');
+  assert.equal(listed?.summary.reasoningEffort, 'high');
   assert.equal(listed?.summary.title, 'Claude session');
   assert.equal(listed?.summary.fastMode, true);
   assert.equal(listed?.summary.contextWindowTokens, 1000000);
@@ -285,6 +287,7 @@ test('a transcript DROIDEX writes for a non-Droid session is enumerated and repl
   // over the head line the chat started from.
   writeProviderSessionSettings(appSessionId, {
     modelId: null,
+    reasoningEffort: null,
     fastMode: false,
     contextWindowTokens: 200000,
   });
@@ -292,6 +295,7 @@ test('a transcript DROIDEX writes for a non-Droid session is enumerated and repl
     (row) => row.summary.appSessionId === appSessionId,
   );
   assert.equal(restored?.summary.modelId, undefined);
+  assert.equal(restored?.summary.reasoningEffort, undefined);
   assert.equal(restored?.summary.fastMode, false);
   assert.equal(restored?.summary.contextWindowTokens, 200000);
 
