@@ -14,6 +14,8 @@ const MAX_DEPTH = 48;
 const MAX_PICTURES = 200;
 const MAX_IMAGES = 50;
 const RENDER_BATCH = 50;
+// canvasImageImport.cjs's MAX_IMAGE_BYTES.
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 const FRAME_TYPES = new Set([
   'FRAME',
@@ -128,14 +130,10 @@ async function readFigmaFrame({ token, link, importImage, fetch: request, signal
       const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[
         imageMediaType(bytes)
       ];
-      // A GIF, or a picture too large or broken for the canvas to own, is left
-      // out of the frame rather than failing it.
-      if (!extension) continue;
-      try {
-        imageAssets.set(ref, (await importImage(`figma.${extension}`, bytes)).assetId);
-      } catch (error) {
-        if (error?.code !== 'invalid_input') throw error;
-      }
+      // A GIF, or a picture past the canvas's image limit, is left out of the
+      // frame rather than failing it.
+      if (!extension || bytes.length > MAX_IMAGE_BYTES) continue;
+      imageAssets.set(ref, (await importImage(`figma.${extension}`, bytes)).assetId);
     }
   }
 

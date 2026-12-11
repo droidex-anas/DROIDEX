@@ -188,18 +188,22 @@ test('a frame nested past the sidecar depth limit is refused before anything is 
   assert.deepEqual(api.imported, []);
 });
 
-test('an image fill the canvas refuses is left out, and the frame still imports', async () => {
+test('an image fill past the canvas image limit is left out, and the frame still imports', async () => {
   const api = figmaApi(CARD);
-  const importImage = api.importImage;
-  api.importImage = async (name, data) => {
-    if (name === 'figma.png')
-      throw Object.assign(new Error('Choose an image under 10 MiB.'), { code: 'invalid_input' });
-    return importImage(name, data);
-  };
+  const fetch = api.fetch;
+  api.fetch = async (url, init) =>
+    url === 'https://s3/photo'
+      ? {
+          ok: true,
+          status: 200,
+          arrayBuffer: async () => Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024)]),
+        }
+      : fetch(url, init);
   const { root } = await readFigmaFrame({
     token: 't',
     link: 'https://www.figma.com/design/AbC/S?node-id=1-2',
     ...api,
   });
+  assert.deepEqual(api.imported, ['figma.svg']);
   assert.deepEqual(root.fills, [{ kind: 'solid', color: '#ffffff' }]);
 });
