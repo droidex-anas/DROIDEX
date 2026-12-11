@@ -3,10 +3,10 @@ import { X } from '@droidex/icons';
 
 import { parseMcpVariables } from '../lib/mcpConfig';
 import type { McpServerInput } from '@droidex/protocol';
-import { Dropdown } from './settingsKit';
 import { Button } from './ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from './ui/Dialog';
 import { Field, Input } from './ui/Field';
+import { Select } from './ui/Select';
 
 type ServerType = McpServerInput['serverType'];
 
@@ -113,14 +113,12 @@ export function AddMcpServerDialog({
             </Field>
             <div className="flex flex-col gap-1.5">
               <span className="select-none text-label text-secondary">Type</span>
-              <Dropdown
+              <Select
+                label="Type"
                 value={serverType}
                 options={SERVER_TYPES}
-                ariaLabel="Type"
-                width="w-40"
-                onChange={(value) => {
-                  setServerType(serverTypeFromValue(value));
-                }}
+                className="w-40"
+                onChange={setServerType}
               />
             </div>
           </div>
@@ -173,11 +171,6 @@ export function AddMcpServerDialog({
       </form>
     </Dialog>
   );
-}
-
-function serverTypeFromValue(value: string): ServerType {
-  if (value === 'sse' || value === 'stdio') return value;
-  return 'http';
 }
 
 // Field's layout for a multi-line value: label above, hint below.

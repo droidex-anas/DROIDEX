@@ -20,6 +20,7 @@ import { submitFeedbackReport } from '../lib/feedbackReport';
 import { Button } from './ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from './ui/Dialog';
 import { Input } from './ui/Field';
+import { Kbd } from './ui/Kbd';
 
 const CATEGORIES: {
   value: FeedbackCategory;
@@ -255,7 +256,10 @@ export function FeedbackModal({ initialReport, onClose }: FeedbackModalProps) {
           </DialogBody>
 
           <DialogActions>
-            <span className="mr-auto text-caption text-muted">⌘↵ to submit</span>
+            <span className="mr-auto flex items-center gap-1.5 text-caption text-muted">
+              <Kbd>⌘↵</Kbd>
+              to submit
+            </span>
             <Button
               variant="primary"
               onClick={() => void submit()}

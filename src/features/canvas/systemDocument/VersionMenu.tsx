@@ -100,12 +100,10 @@ function VersionRow({
             Version {entry.version}
             {isLatest && <span className="sr-only">, latest</span>}
           </span>
-          <span className="shrink-0 text-caption tabular-nums text-muted">
-            {formatRelativeTime(Date.parse(entry.savedAt))}
-          </span>
+          <Menu.Meta>{formatRelativeTime(Date.parse(entry.savedAt))}</Menu.Meta>
         </span>
         {/* The line keeps its height while the summary is read, so rows do not jump. */}
-        <span className="truncate text-caption text-muted">{summary ?? '\u00a0'}</span>
+        <Menu.Description className="truncate">{summary ?? '\u00a0'}</Menu.Description>
       </span>
       <Check
         className={cn('size-icon-sm shrink-0 text-accent', !isLatest && 'invisible')}

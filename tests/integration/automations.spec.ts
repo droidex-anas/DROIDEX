@@ -59,7 +59,7 @@ async function setScheduleTime(surface: Locator, hour: string, minute = '00') {
 async function chooseZone(surface: Locator, zone: string) {
   const page = surface.page();
   await surface.getByRole('button', { name: 'Automation timezone', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Search Automation timezone options' }).fill(zone);
+  await page.getByRole('combobox', { name: 'Search Automation timezone options' }).fill(zone);
   await page.getByRole('option', { name: zone, exact: true }).click();
 }
 
@@ -612,7 +612,7 @@ test('time zone search keeps Home and End for the caret', async ({ page }) => {
   await page.getByTestId('automations-nav').click();
   await page.getByText(automation.title, { exact: true }).click();
   await page.getByRole('button', { name: 'Automation timezone' }).click();
-  const search = page.getByRole('textbox', { name: 'Search Automation timezone options' });
+  const search = page.getByRole('combobox', { name: 'Search Automation timezone options' });
   const listbox = page.getByRole('listbox');
   await search.fill('america');
   const caret = () => search.evaluate((input: HTMLInputElement) => input.selectionStart);

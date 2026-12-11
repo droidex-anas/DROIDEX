@@ -1,17 +1,13 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Check, Plus, Search, Spinner } from '@droidex/icons';
-import { GitBranchIcon } from './GithubIcons';
+import { AlertTriangle, Plus, GitBranch } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Menu } from '../ui/Menu';
+import { Picker, usePicker } from '../ui/Picker';
 import { checkoutGitBranch, createGitBranch, aheadBehindLabel } from '../../lib/git';
 import { useGitFetchOnOpen } from '../../hooks/useGitFetchOnOpen';
 import { toast } from '../../lib/toast';
 import type { GitActionResult, GitBranchList, GitEnvironment } from '../../types/vcs';
-
-// The pointer is the highlight in these popover lists: elevated on light,
-// active on dark, where the raised layer already is the elevated rung.
-const ITEM_HOVER = 'hover:bg-elevated dark:hover:bg-active';
 
 // The branch popover body, lazy-loaded on first open. It only exists while the
 // popover is open, so the fetch-on-open hook fires on mount and the search,
@@ -118,27 +114,23 @@ export default function BranchMenuBody({
       }
     });
 
+  const currentIndex = local.findIndex((b) => b.current);
+  const picker = usePicker(local.length + remote.length, query ? 0 : currentIndex);
+
   return (
-    <>
-      <div className="flex shrink-0 items-center gap-2 bg-bg/40 px-2.5 py-2">
-        <Search className="size-icon-sm shrink-0 text-muted" />
-        <Input
-          variant="embedded"
-          autoFocus
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-          }}
-          placeholder="Search branches"
-          aria-label="Search branches"
-        />
-        {(busy || fetching) && (
-          <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow text-accent" />
-        )}
-      </div>
+    <Picker state={picker}>
+      <Picker.Search
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+        }}
+        placeholder="Search branches"
+        aria-label="Search branches"
+        busy={busy || fetching}
+      />
 
       {dirtyRef && (
-        <div className="flex items-center gap-2 bg-warning-soft px-2.5 py-2 text-body text-primary">
+        <div className="flex items-center gap-2 bg-warning-soft px-3.5 py-2 text-body text-primary">
           <AlertTriangle className="size-icon-sm shrink-0 text-warning" />
           <span className="flex-1">Uncommitted changes.</span>
           <button
@@ -153,58 +145,54 @@ export default function BranchMenuBody({
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto py-1">
-        <Menu.Label className="px-2.5">Branches</Menu.Label>
-        {local.map((b) => {
+      <Picker.List label="Branches">
+        <Menu.Label>Branches</Menu.Label>
+        {local.map((b, index) => {
           const ab = aheadBehindLabel(b.ahead, b.behind);
           return (
-            <button
+            <Picker.Option
               key={b.name}
-              onClick={() => {
-                if (busy || fetching || b.current) return;
-                void doCheckout(b.name);
+              index={index}
+              icon={GitBranch}
+              checked={b.current}
+              disabled={busy || fetching}
+              onSelect={() => {
+                if (!b.current) void doCheckout(b.name);
               }}
-              aria-disabled={busy || fetching}
-              className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
             >
-              <GitBranchIcon size={14} className="shrink-0 text-muted" />
-              <span className="min-w-0 flex-1 truncate text-body text-primary">{b.name}</span>
-              {ab && <span className="shrink-0 text-caption tabular-nums text-muted">{ab}</span>}
-              {b.current && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
-            </button>
+              <span className="min-w-0 flex-1 truncate">{b.name}</span>
+              {ab && <Menu.Meta>{ab}</Menu.Meta>}
+            </Picker.Option>
           );
         })}
         {localOverflow > 0 && (
-          <div className="px-2.5 py-1.5 text-caption tabular-nums text-muted">
+          <Menu.Note className="tabular-nums">
             + {localOverflow} more, refine the search to see them
-          </div>
+          </Menu.Note>
         )}
 
-        {remote.length > 0 && <Menu.Label className="px-2.5 pt-2">Remote</Menu.Label>}
-        {remote.map((b) => {
-          return (
-            <button
-              key={b.name}
-              onClick={() => {
-                if (busy || fetching) return;
-                void doCheckout(b.name);
-              }}
-              aria-disabled={busy || fetching}
-              className={`flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors ${ITEM_HOVER}`}
-            >
-              <GitBranchIcon size={14} className="shrink-0 text-muted/70" />
-              <span className="min-w-0 flex-1 truncate text-body text-secondary">{b.name}</span>
-            </button>
-          );
-        })}
+        {remote.length > 0 && <Menu.Label>Remote</Menu.Label>}
+        {remote.map((b, index) => (
+          <Picker.Option
+            key={b.name}
+            index={local.length + index}
+            icon={GitBranch}
+            disabled={busy || fetching}
+            onSelect={() => {
+              void doCheckout(b.name);
+            }}
+          >
+            <span className="min-w-0 flex-1 truncate text-secondary">{b.name}</span>
+          </Picker.Option>
+        ))}
         {remoteOverflow > 0 && (
-          <div className="px-2.5 py-1.5 text-caption tabular-nums text-muted">
+          <Menu.Note className="tabular-nums">
             + {remoteOverflow} more, refine the search to see them
-          </div>
+          </Menu.Note>
         )}
-      </div>
+      </Picker.List>
 
-      <div className="shrink-0 bg-bg/40 p-1.5">
+      <Picker.Footer>
         {creating ? (
           <div className="flex items-center gap-1.5">
             <Input
@@ -232,17 +220,16 @@ export default function BranchMenuBody({
             </Button>
           </div>
         ) : (
-          <button
+          <Picker.Action
+            icon={Plus}
             onClick={() => {
               setCreating(true);
             }}
-            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary transition-colors ${ITEM_HOVER}`}
           >
-            <Plus className="size-icon-sm shrink-0 text-muted" />
             Create and checkout new branch…
-          </button>
+          </Picker.Action>
         )}
-      </div>
-    </>
+      </Picker.Footer>
+    </Picker>
   );
 }

@@ -2,9 +2,7 @@
 // from v1, the one on show checked. Choosing another switches the frame to it.
 
 import type { RefObject } from 'react';
-import { Check } from '@droidex/icons';
 import { Menu } from '../../components/ui/Menu';
-import { cn } from '../../components/ui/cn';
 import { formatRelativeTime } from '../../lib/time';
 import { toast } from '../../lib/toast';
 import type { FrameHistory, RevisionList } from './frameHistory';
@@ -97,21 +95,14 @@ function VersionItem({
   const saved = revision.state === 'saved' ? revision : null;
   return (
     <Menu.Item
-      role="menuitemradio"
-      aria-checked={isCurrent}
+      checked={isCurrent}
       disabled={!saved || (!canSwitch && !isCurrent)}
       onSelect={() => {
         if (!isCurrent) onSwitch(revision.revisionId);
       }}
     >
       <span className="min-w-0 flex-1 truncate tabular-nums">{`v${String(revision.version)}`}</span>
-      <span className="shrink-0 text-caption tabular-nums text-muted">
-        {saved ? formatRelativeTime(saved.createdAt) : 'Can’t be read'}
-      </span>
-      <Check
-        className={cn('size-icon-sm shrink-0 text-accent', !isCurrent && 'invisible')}
-        aria-hidden="true"
-      />
+      <Menu.Meta>{saved ? formatRelativeTime(saved.createdAt) : 'Can’t be read'}</Menu.Meta>
     </Menu.Item>
   );
 }

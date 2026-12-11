@@ -149,7 +149,7 @@ export function NewDesignSystemForm({
               onClick={() => fileRef.current?.click()}
               className={QUIET_BUTTON_CLASS}
             >
-              <Upload aria-hidden className="h-3.5 w-3.5" />
+              <Upload aria-hidden className="size-icon-sm" />
               Upload .md
             </button>
           </>

@@ -1,12 +1,14 @@
-import { CircleAlert, CirclePause, History } from 'lucide-react';
 import {
   Clock,
-  MessageSquareText,
+  ChatText,
   Pencil,
   Play,
   Spinner,
   Trash,
   type IconComponent,
+  CircleAlert,
+  CirclePause,
+  History,
 } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
@@ -126,7 +128,7 @@ export function AutomationRow({
       <div className="flex w-full shrink-0 items-center gap-0.5 pl-12 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:[@container(min-width:540px)]:opacity-0 [@container(min-width:540px)]:w-auto [@container(min-width:540px)]:pl-0">
         {sessionId && (
           <RowAction
-            icon={MessageSquareText}
+            icon={ChatText}
             label={
               isDelivery
                 ? 'Open target conversation'

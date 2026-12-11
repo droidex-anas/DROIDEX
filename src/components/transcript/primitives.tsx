@@ -1,5 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AudioLines, ChevronRight, FoldVertical, Info } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes } from 'react';
+import {
+  GitFork as ForkIcon,
+  VoiceWave,
+  ChevronRight,
+  FoldVertical,
+  CircleInfo,
+} from '@droidex/icons';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { formatDuration } from '../../lib/tools';
 import { openExternal } from '../../lib/onboarding';
@@ -7,7 +13,6 @@ import { useStoreSelector } from '../../hooks/useStore';
 import { PROVIDER_LABELS, providerModelCatalog } from '../../features/providers/providerIdentity';
 import { resetLabel } from '../../lib/usageLimit';
 import type { ModelInfo, TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
-import { GitFork as ForkIcon } from '@droidex/icons';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 
@@ -124,17 +129,6 @@ export function Fold({
   );
 }
 
-/* ── The tone-separated panel for expanded tool and diff bodies. ── */
-export function ToolPanel({
-  children,
-  className = '',
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return <div className={`overflow-hidden rounded-lg bg-elevated/50 ${className}`}>{children}</div>;
-}
-
 // Writes text to the clipboard and reports `copied` for a short beat so the
 // control can show a check mark.
 export function useCopiedFlash(): { copied: boolean; copy: (text: string) => void } {
@@ -164,14 +158,10 @@ export function useCopiedFlash(): { copied: boolean; copy: (text: string) => voi
   return { copied, copy };
 }
 
-// A danger badge beside the label of a failed tool's header row; `emphasis` is
-// the row-level form an error line wears at its right edge.
-export function ErrorTag({ emphasis = false }: { emphasis?: boolean }) {
-  return (
-    <Badge tone="danger" className={emphasis ? 'ml-auto' : undefined}>
-      Error
-    </Badge>
-  );
+// A danger badge beside the label of a failed tool's header row; an error line
+// wears it in the row's trailing column.
+export function ErrorTag() {
+  return <Badge tone="danger">Error</Badge>;
 }
 
 // A call the user steered or stopped away from. It did not fail, so it wears
@@ -377,8 +367,9 @@ export function EarlierHistorySkeleton() {
   );
 }
 
-/* ── Working indicator — one shimmer label in a fixed line box, fading in so
-   the feed's rhythm never jumps when the cue appears ── */
+/* ── Working indicator — one shimmer label, at least one 20px line tall and
+   fading in, so the feed's rhythm never jumps when the cue appears. A larger
+   UI size, or a step name long enough to wrap, makes it taller. ── */
 export function WorkingIndicator({
   label = 'Working',
   startTs,
@@ -389,8 +380,8 @@ export function WorkingIndicator({
   const elapsed = useElapsed(startTs, true);
   const suffix = startTs != null && elapsed >= 1000 ? ` ${formatDuration(elapsed)}` : '';
   return (
-    <div className="cue-enter flex h-5 items-center">
-      <span className="shimmer-text text-body-strong tabular-nums">
+    <div className="cue-enter flex min-h-5 items-center">
+      <span className="shimmer-sweep text-body-strong tabular-nums">
         <span aria-live="polite">{label}</span>
         <span aria-hidden="true">{suffix}…</span>
       </span>
@@ -404,7 +395,7 @@ export function WorkingIndicator({
 export function SpokenMark() {
   return (
     <span className="flex items-center gap-1 text-caption font-medium text-muted">
-      <AudioLines className="h-3 w-3" aria-hidden />
+      <VoiceWave className="h-3 w-3" aria-hidden />
       Spoken
     </span>
   );
@@ -465,8 +456,19 @@ export function TranscriptNotice({ event }: { event: TranscriptEvent }) {
       role="status"
       className="flex items-center justify-center gap-2 py-1 text-center text-body text-muted"
     >
-      <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+      <CircleInfo aria-hidden="true" className="size-icon-sm shrink-0" strokeWidth={1.5} />
       <span>{text}</span>
+    </div>
+  );
+}
+
+/* ── Transcript markers — a word or control between two hairlines ── */
+function TranscriptDivider({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div {...rest} className={`flex items-center gap-3 py-1 ${className ?? ''}`}>
+      <div className="h-px flex-1 bg-divider/70" />
+      {children}
+      <div className="h-px flex-1 bg-divider/70" />
     </div>
   );
 }
@@ -476,26 +478,31 @@ export function CompactionDivider({ compactType }: { compactType?: 'auto' | 'man
   const manual = compactType === 'manual';
   const label = manual ? 'Session compacted' : 'Context automatically compacted';
   return (
-    <div className={`flex items-center gap-3 py-1 ${manual ? 'text-secondary' : 'text-muted'}`}>
-      <div className="h-px flex-1 bg-divider/70" />
+    <TranscriptDivider className={manual ? 'text-secondary' : 'text-muted'}>
       <span className="flex items-center gap-1.5 text-label whitespace-nowrap">
-        <FoldVertical className="h-3.5 w-3.5" />
+        <FoldVertical className="size-icon-sm" />
         {label}
       </span>
-      <div className="h-px flex-1 bg-divider/70" />
-    </div>
+    </TranscriptDivider>
   );
 }
 
 /* ── Fork divider — where a forked chat's inherited history ends ── */
 export function ForkedFromDivider({ onOpenSource }: { onOpenSource: () => void }) {
   return (
-    <div className="flex items-center gap-3 py-1 text-muted">
-      <div className="h-px flex-1 bg-divider/70" />
+    <TranscriptDivider className="text-muted">
       <Button variant="ghost" size="sm" icon={ForkIcon} onClick={onOpenSource}>
         Forked from chat
       </Button>
-      <div className="h-px flex-1 bg-divider/70" />
-    </div>
+    </TranscriptDivider>
+  );
+}
+
+/* ── New divider — where a chat opened with unread replies starts its new ones ── */
+export function NewRepliesDivider() {
+  return (
+    <TranscriptDivider role="separator" aria-label="New messages" className="text-muted">
+      <span className="text-caption">New</span>
+    </TranscriptDivider>
   );
 }

@@ -1,0 +1,55 @@
+import type { TranscriptEvent } from '@droidex/protocol';
+import { browserToolOf } from '../lib/browserTools';
+import {
+  describeToolCall,
+  isImageGenerationTool,
+  isTodoTool,
+  isWebSearchTool,
+  toolMeta,
+  type ToolCat,
+} from '../lib/tools';
+import type { FeedItem } from './chatFeed';
+
+// The kind of work, never its command, pattern or path: those are one click
+// away, in the open fold.
+const STEP: Record<ToolCat, string> = {
+  read: 'Reading files',
+  create: 'Writing a file',
+  edit: 'Editing files',
+  exec: 'Running a command',
+  search: 'Searching through files',
+  web: 'Reading a web page',
+  skill: 'Loading a skill',
+  task: 'Starting a subagent',
+  other: 'Using a tool',
+};
+
+// The latest call that is still out. Once every result is back the step is
+// over, and the turn is working on what comes next.
+function lastCall(item: FeedItem): TranscriptEvent | undefined {
+  if (item.type === 'tools') {
+    const answered = new Set(
+      item.events.filter((e) => e.kind === 'tool_result').map((e) => e.toolUseId),
+    );
+    return item.events.findLast((e) => e.kind === 'tool_call' && !answered.has(e.toolUseId));
+  }
+  if (item.type === 'diffs') return item.changes.at(-1)?.event;
+  return item.type === 'diff' ? item.event : undefined;
+}
+
+// What a running turn is doing, in plain words, read off the step its fold
+// ends on. Undefined for a step that says no more than "Working".
+export function liveStep(item: FeedItem): string | undefined {
+  if (item.type === 'thinking') return 'Thinking';
+  const event = lastCall(item);
+  const name = event?.toolName;
+  if (!name) return undefined;
+  if (isTodoTool(name)) return 'Updating the plan';
+  if (isWebSearchTool(name)) return 'Searching the web';
+  if (isImageGenerationTool(name)) return 'Making an image';
+  if (browserToolOf(name)) return 'Using the browser';
+  const { cat } = toolMeta(name, event.toolArgs);
+  // A connector's "create comment" writes no file: without a path, it is a tool.
+  const namesFile = describeToolCall(name, event.toolArgs).objectKind === 'path';
+  return STEP[(cat === 'create' || cat === 'edit') && !namesFile ? 'other' : cat];
+}

@@ -2,9 +2,15 @@
 
 import { Moon, Sun } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Tooltip } from '../../components/ui/Tooltip';
 
 export type PreviewMode = 'light' | 'dark';
+
+const MODES = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+] as const;
 
 export function PreviewModeToggle({
   mode,
@@ -14,28 +20,13 @@ export function PreviewModeToggle({
   onChange: (mode: PreviewMode) => void;
 }) {
   return (
-    <div
-      role="radiogroup"
-      aria-label="Preview mode"
-      className="ml-auto flex items-center gap-0.5 rounded-lg bg-active/60 p-0.5"
-    >
-      {(['light', 'dark'] as const).map((option) => (
-        <button
-          key={option}
-          type="button"
-          role="radio"
-          aria-checked={mode === option}
-          onClick={() => {
-            onChange(option);
-          }}
-          className={`cursor-pointer rounded-md px-2 py-0.5 text-caption font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
-            mode === option ? 'bg-accent/15 text-primary' : 'text-muted hover:text-primary'
-          }`}
-        >
-          {option}
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      label="Preview mode"
+      options={MODES}
+      value={mode}
+      onChange={onChange}
+      className="ml-auto"
+    />
   );
 }
 

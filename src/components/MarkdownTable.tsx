@@ -1,13 +1,4 @@
-import type { CSSProperties } from 'react';
 import type { Components } from 'react-markdown';
-
-// GFM only knows left, center and right; the hast type also allows values
-// HTML tables never produce here.
-function alignStyle(align: string | undefined): CSSProperties | undefined {
-  return align === 'left' || align === 'center' || align === 'right'
-    ? { textAlign: align }
-    : undefined;
-}
 
 // GFM tables for the chat and spec presentations. A table wider than its column
 // scrolls inside its own frame instead of stretching the transcript: the frame
@@ -16,6 +7,7 @@ function alignStyle(align: string | undefined): CSSProperties | undefined {
 // line. With the scrollbar only shown on hover, the edge the table continues past
 // fades instead, so a clipped table never reads as complete. The frame and its
 // header separate by tone; only the dense body rows keep a divider.
+// react-markdown hands a column's GFM alignment over as the cell's `style`.
 export function markdownTableComponents(specMode: boolean): Components {
   const cell = specMode ? 'px-3.5 py-2.5' : 'px-2.5 py-1.5';
   return {
@@ -35,17 +27,17 @@ export function markdownTableComponents(specMode: boolean): Components {
     tbody: ({ children }) => (
       <tbody className="divide-y divide-divider [&_tr:hover]:bg-elevated/50">{children}</tbody>
     ),
-    th: ({ children, align }) => (
+    th: ({ children, style }) => (
       <th
-        style={alignStyle(align)}
+        style={style}
         className={`text-left align-top text-body-strong whitespace-nowrap text-primary ${cell}`}
       >
         {children}
       </th>
     ),
-    td: ({ children, align }) => (
+    td: ({ children, style }) => (
       <td
-        style={alignStyle(align)}
+        style={style}
         className={`min-w-28 align-top text-secondary first:font-medium first:text-primary ${cell}`}
       >
         {children}

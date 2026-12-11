@@ -5,8 +5,9 @@ import { ModelIcon } from '../../components/ModelIcon';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import { useNewChatLook } from './newChatLook';
 import { useDraftHarness } from './useDraftHarness';
+import { EASE_SMOOTH_OUT } from '../../lib/motion';
 
-const SWAP = { duration: 0.45, ease: [0.22, 1, 0.36, 1] } as const;
+const SWAP = { duration: 0.45, ease: EASE_SMOOTH_OUT } as const;
 const HIDDEN = { opacity: 0, scale: 0.7, filter: 'blur(6px)' };
 
 // The mark above a new chat's greeting. Following the harness, it swaps with a

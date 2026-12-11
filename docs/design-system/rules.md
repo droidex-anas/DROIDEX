@@ -21,7 +21,8 @@ Lines are rare. These are the only places one belongs:
 
 - Data tables (Markdown tables, rendered JSON tables, spreadsheet previews) rule their body rows with `divide-y divide-divider` on `<tbody>`, so long rows of cells can be read across.
 - Agent-to-agent reports and instruction messages in project chats keep their hairline: it marks who is speaking.
-- A completed turn's "Worked for" fold sits on a `divider` hairline, which marks where the agent's work ends and its answer begins.
+- A completed turn's "Worked for" fold sits on a `divider` hairline, which marks where the agent's work ends and its answer begins. A running turn's fold has none.
+- A transcript marker sits between two `divider` hairlines: where the context was compacted, where a fork's inherited history ends, and `New` in `caption` and `text-muted` above the first reply that arrived since the chat was last read. `New` shows when a chat with unread replies opens, stays put while it is open, and goes once the reader leaves the chat or writes in it.
 - A dashed drop-target outline is an interaction cue, only while dragging.
 - A colour swatch keeps a hairline edge, because an arbitrary user colour must read on any surface.
 - Diff lines, gutter markers and the split between a diff's old and new sides encode data.
@@ -102,6 +103,18 @@ Spacing is how DROIDEX groups things, instead of lines. The closer two things ar
 | Tool panels | `space-3` |
 | The composer | `space-3` |
 
+## Frame
+
+The screens that fill the main area on their own (Automations, Projects, Pull requests and Settings) share one frame, so moving between them nothing jumps.
+
+- **Sidebar.** The app sidebar is 288 wide by default, and people can drag it between 288 and 480. The width belongs to the person, never to a screen: no screen changes it, and the Settings nav takes the same width, so with the sidebar open the content edge stays put when Settings opens.
+- **Two measures.** A page centres one column in the main area: `reading`, 672 (`max-w-page-reading`), for screens read top to bottom, and `wide`, 960 (`max-w-page-wide`), for lists people scan. When the window is narrower the column keeps `space-8` from the edges.
+- **Title line.** The top of the page title's box sits 48 below the top of the main area: the 36 drag strip, then `space-3`. The title is `title`, with a short description, a line or two of `body` in `text-muted`, under it and its actions level with it on the right. The page body starts `space-6` below.
+- **Which screen uses which.** Automations and the empty Pull requests screen are wide. Projects and every Settings page are reading. The pull request inbox and diff fill the main area edge to edge and keep only the title line.
+- **Empty screens keep their title.** A screen with nothing in it still shows its page title, with an [empty state](components/EmptyState.md) in the column.
+
+Build it with `Page` and `PageHeader` ([components/Page.md](components/Page.md)). Pass layout to the element that uses it, as a class or a prop, never as a CSS variable set on the main area or a page container.
+
 ## Alignment: the ruler test
 
 Every surface is built on the same few vertical lines, so measuring any screen with a ruler gives the same numbers.
@@ -134,7 +147,7 @@ panel edge
   - Single-line items centre vertically.
   - Mixed sizes on one line, such as a header and its trailing caption, align on the baseline, not the centre.
   - In multi-line rows, the icon centres on the first line, not on the whole row.
-- **Numbers align right** in columns, in tabular figures, so the digits line up.
+- **Numbers align right** in columns, in tabular figures, so the digits line up. A Markdown table follows the alignment its author gave each column.
 - **One rhythm.** Every component height is even and on the 4px grid (20, 28, 32, 36), and every line height is even (12, 16, 18, 20, 22). Odd sizes are what make things look a pixel off.
 
 ## Text alignment
@@ -184,7 +197,8 @@ panel edge
 | Tooltips | up to 240 wide |
 | Dialogs | 440 (confirm), 560 (form), 720 (content), 768 wide × 82vh tall (expanded), `radius-2xl` |
 | Command palette | 576 (`max-w-palette`), `radius-2xl` |
-| Sidebar | 280 (fixed today) |
+| Sidebar | 288 by default, resizable to 480; the Settings nav matches it ([Frame](#frame)) |
+| Page column | 672 reading (`max-w-page-reading`), 960 wide (`max-w-page-wide`) |
 | Reading column | transcript rows 672 (`max-w-2xl`); replies fill the row, edge to edge with cards and the composer |
 
 ## Colour budget
@@ -204,6 +218,7 @@ If a screen has more than three colours besides the neutrals, something is decor
 - **Errors say what to do next:** "Branch names can't contain spaces", not "Invalid input".
 - **No exclamation marks, no emoji, no "please"** in UI chrome.
 - **Status words are states:** Waiting, Working, Ready to review, Done.
+- **A running turn's fold names the kind of step it is on,** in plain words on one line: "Thinking 12s", "Running a command 12s", "Reading files 12s". The command, pattern or path is in the open fold, never on this line. Once a note follows below the fold it reads "Working", and when the turn ends, "Worked for 44s".
 - **Numbers and units:** "2m ago", "14 files", "+42 −7".
 
 ## Illustrations, frames and design systems

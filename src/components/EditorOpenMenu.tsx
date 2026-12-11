@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check } from '@droidex/icons';
-import { ChevronDown, FileDiff, FolderOpen } from 'lucide-react';
+import { ChevronDown } from '@droidex/icons';
 import { listEditors, notify, openProject } from '../lib/desktop';
 import { toast } from '../lib/toast';
 import { EditorIcon } from './EditorIcon';
@@ -141,10 +140,8 @@ export default function EditorOpenMenu({
         anchorRef={buttonRef}
         label="Open with"
         placement="bottom-end"
-        width={208}
       >
         <Menu.Item
-          icon={FolderOpen}
           disabled={!hasCwd}
           onSelect={() => {
             void launch(cwd, selected, 'codebase');
@@ -153,44 +150,31 @@ export default function EditorOpenMenu({
           Open codebase
         </Menu.Item>
         <Menu.Item
-          icon={FileDiff}
           disabled={!hasCwd || !hasRepo}
           onSelect={() => {
             void launch(cwd, selected, 'diff');
           }}
         >
           Open current diff
-          {!hasRepo && hasCwd && <span className="ml-auto text-caption text-muted">No repo</span>}
+          {!hasRepo && hasCwd && <Menu.Meta>No repo</Menu.Meta>}
         </Menu.Item>
 
         <Menu.Divider />
         <Menu.Label>Default editor</Menu.Label>
 
-        {options.map((option) => {
-          const on = selected === option.id;
-          return (
-            <Menu.Item
-              key={option.id}
-              role="menuitemradio"
-              aria-checked={on}
-              onSelect={() => {
-                chooseDefault(option.id);
-              }}
-            >
-              <EditorIcon editor={option.id} size={16} />
-              <span className="flex-1 truncate">{option.label}</span>
-              {on && (
-                <Check className="ml-auto size-icon-sm shrink-0 text-accent" aria-hidden="true" />
-              )}
-            </Menu.Item>
-          );
-        })}
+        {options.map((option) => (
+          <Menu.Item
+            key={option.id}
+            checked={selected === option.id}
+            onSelect={() => {
+              chooseDefault(option.id);
+            }}
+          >
+            <Menu.Text>{option.label}</Menu.Text>
+          </Menu.Item>
+        ))}
 
-        {!hasCwd && (
-          <div className="px-2 py-1.5 text-caption text-pretty text-muted">
-            This session has no folder yet.
-          </div>
-        )}
+        {!hasCwd && <Menu.Note>This session has no folder yet.</Menu.Note>}
       </Menu>
     </>
   );

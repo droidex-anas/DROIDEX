@@ -1,12 +1,11 @@
 import {
   Activity,
-  ChangesIcon,
+  Browser,
+  Changes,
   Files,
   GitPullRequest,
-  Globe,
-  Hierarchy,
   LayoutTemplate,
-  MessageBubble,
+  SideChat,
   SquareTerminal,
   type IconComponent,
 } from '@droidex/icons';
@@ -15,14 +14,15 @@ import type { UtilityTool } from '../../lib/utilityPanel';
 export interface UtilityToolOption {
   tool: UtilityTool;
   label: string;
-  icon: IconComponent;
+  // Left out where no icon says it clearly: the word alone names the tool.
+  icon?: IconComponent;
   shortcut: string;
 }
 
 export const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
-  { tool: 'review', label: 'Review', icon: ChangesIcon, shortcut: '⌘⇧R' },
+  { tool: 'review', label: 'Review', icon: Changes, shortcut: '⌘⇧R' },
   { tool: 'terminal', label: 'Terminal', icon: SquareTerminal, shortcut: '⌃`' },
-  { tool: 'browser', label: 'Browser', icon: Globe, shortcut: '⌘⇧B' },
+  { tool: 'browser', label: 'Browser', icon: Browser, shortcut: '⌘⇧B' },
   { tool: 'files', label: 'Files', icon: Files, shortcut: '⌘⇧F' },
 ];
 
@@ -32,14 +32,12 @@ export const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
 const AGENTS_TOOL_OPTION: UtilityToolOption = {
   tool: 'agents',
   label: 'Subagents',
-  icon: Hierarchy,
   shortcut: '',
 };
 
 const THREADS_TOOL_OPTION: UtilityToolOption = {
   tool: 'threads',
   label: 'Agents',
-  icon: Hierarchy,
   shortcut: '',
 };
 
@@ -65,7 +63,7 @@ const BACKGROUND_TOOL_OPTION: UtilityToolOption = {
 const SIDE_TOOL_OPTION: UtilityToolOption = {
   tool: 'side',
   label: 'Side chat',
-  icon: MessageBubble,
+  icon: SideChat,
   shortcut: '',
 };
 

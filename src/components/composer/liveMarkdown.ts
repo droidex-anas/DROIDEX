@@ -26,6 +26,7 @@ import {
   type MarkdownDecorations,
 } from './liveMarkdownDecorations';
 import { liveMarkdownTheme } from './liveMarkdownTheme';
+import { setSkillNames } from './inlineSkills';
 
 // `##text` is not a heading in markdown — the space is required — so typing it
 // used to leave the hashes sitting there as literal text while `## text` folded
@@ -69,13 +70,15 @@ const headingAutoSpace = EditorView.inputHandler.of((view, from, to, text) => {
 // from state. It rebuilds when the document, the caret, or the parse changes:
 // the caret decides which markers fold, and the parser can finish a long paste
 // after the transaction that inserted it, which would otherwise leave the tail
-// of the draft unstyled until the next keystroke.
+// of the draft unstyled until the next keystroke. A new set of skill names
+// changes which inline code draws as a skill.
 const markdownDecorations = StateField.define<MarkdownDecorations>({
   create: (state) => buildMarkdownDecorations(state),
   update(current, transaction) {
     const caretMoved = caretOf(transaction.startState) !== caretOf(transaction.state);
     const reparsed = syntaxTree(transaction.startState) !== syntaxTree(transaction.state);
-    if (!transaction.docChanged && !caretMoved && !reparsed) return current;
+    const skillsChanged = transaction.effects.some((effect) => effect.is(setSkillNames));
+    if (!transaction.docChanged && !caretMoved && !reparsed && !skillsChanged) return current;
     return buildMarkdownDecorations(transaction.state);
   },
   provide: (field) => [

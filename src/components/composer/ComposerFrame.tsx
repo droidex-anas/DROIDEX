@@ -1,9 +1,6 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import type { CSSProperties, ReactNode } from 'react';
-
-// The panel spring (feel.md): a long move settles in about a third of a
-// second, and one reversed half-way keeps its speed instead of restarting.
-const TRAVEL = { type: 'spring', stiffness: 400, damping: 40 } as const;
+import { SPRING } from '../../lib/motion';
 
 /**
  * The composer's outer box. A new chat's composer stands in the middle of its
@@ -34,7 +31,7 @@ export function ComposerFrame({
     <motion.div
       layout="position"
       layoutDependency={centered}
-      transition={TRAVEL}
+      transition={SPRING.panel}
       className={className}
       style={style}
     >

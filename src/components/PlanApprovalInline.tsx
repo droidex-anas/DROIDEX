@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { respondPermission, sendToSession } from '../lib/commands';
@@ -7,6 +7,7 @@ import { AUTONOMY_LABELS } from '../lib/autonomy';
 import { isAppUpdateInstalling, useAppUpdate } from '../lib/appUpdate';
 import { inlineCardMotion } from './inlineCardMotion';
 import { Button } from './ui/Button';
+import { SegmentedControl } from './ui/SegmentedControl';
 
 // The same three modes the composer's permission menu names, as the choice
 // that starts implementation.
@@ -15,6 +16,11 @@ const AUTONOMY: { value: Autonomy; outcome: PermissionOutcome }[] = [
   { value: 'medium', outcome: 'proceed_auto_run_medium' },
   { value: 'high', outcome: 'proceed_auto_run_high' },
 ];
+const AUTONOMY_SEGMENTS = AUTONOMY.map(({ value }) => ({
+  value,
+  label: `Implement with ${AUTONOMY_LABELS[value]}`,
+  text: AUTONOMY_LABELS[value],
+}));
 
 // Bottom approval bar shown when a spec (exit_spec_mode) or mission plan
 // (propose_mission) is ready. Replaces the old full-screen popover: the plan
@@ -30,19 +36,6 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
   const [autonomy, setAutonomy] = useState<Autonomy>('high');
   const [comment, setComment] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const autonomyRefs = useRef<(HTMLButtonElement | null)[]>([]);
-
-  // Radio-group keyboard contract: only the checked option is a tab stop and
-  // the arrow keys move focus and selection together.
-  const onAutonomyKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown';
-    const backward = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
-    if (!forward && !backward) return;
-    e.preventDefault();
-    const nextIndex = (index + (forward ? 1 : -1) + AUTONOMY.length) % AUTONOMY.length;
-    setAutonomy(AUTONOMY[nextIndex].value);
-    autonomyRefs.current[nextIndex]?.focus();
-  };
 
   const requestId = req?.requestId;
   useEffect(() => {
@@ -140,39 +133,13 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
 
         <div className="flex flex-wrap items-center gap-2 px-4 pb-3.5">
           {isSpec && (
-            <div
-              role="radiogroup"
-              aria-label="Implementation autonomy"
-              className="flex items-center gap-0.5 rounded-full bg-elevated p-0.5"
-            >
-              {AUTONOMY.map((a, i) => {
-                const active = autonomy === a.value;
-                return (
-                  <button
-                    key={a.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    tabIndex={active ? 0 : -1}
-                    ref={(el) => {
-                      autonomyRefs.current[i] = el;
-                    }}
-                    onClick={() => {
-                      setAutonomy(a.value);
-                    }}
-                    onKeyDown={(e) => {
-                      onAutonomyKeyDown(e, i);
-                    }}
-                    title={`Implement with ${AUTONOMY_LABELS[a.value]}`}
-                    className={`rounded-full px-2.5 py-1 text-label transition-colors ${
-                      active ? 'bg-accent text-bg' : 'text-secondary hover:text-primary'
-                    }`}
-                  >
-                    {AUTONOMY_LABELS[a.value]}
-                  </button>
-                );
-              })}
-            </div>
+            <SegmentedControl
+              size="md"
+              label="Implementation autonomy"
+              options={AUTONOMY_SEGMENTS}
+              value={autonomy}
+              onChange={setAutonomy}
+            />
           )}
           <div className="flex-1" />
           <Button

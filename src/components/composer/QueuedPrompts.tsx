@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Frame } from 'lucide-react';
 import {
   Component,
   GripVertical,
@@ -7,6 +6,7 @@ import {
   MousePointerSquareDashed,
   Pencil,
   X,
+  Frame,
 } from '@droidex/icons';
 import type { QueuedPrompt } from '../../lib/promptQueue';
 import { formatResetTime } from '../../lib/usageLimit';

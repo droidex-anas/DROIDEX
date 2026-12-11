@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { MessageSquareText } from '@droidex/icons';
+import { ChatText } from '@droidex/icons';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { MessageBody } from '../../components/MessageBody';
 import { ModelIcon } from '../../components/ModelIcon';
@@ -19,7 +19,7 @@ export function ThreadBriefNotice({ brief }: { brief: ThreadBrief }) {
   return (
     <AgentMessage
       testId="thread-brief-notice"
-      mark={<MessageSquareText className="size-icon-sm text-muted" />}
+      mark={<ChatText className="size-icon-sm text-muted" />}
       markLabel="Task"
       head={<span className="truncate text-primary">{brief.lead}</span>}
       text={brief.task}
@@ -55,7 +55,7 @@ export function ThreadReportNotice({
         ) : (
           <AgentMessage
             key={`${report.lead}:${report.body.slice(0, 40)}`}
-            mark={<MessageSquareText className="size-icon-sm text-muted" />}
+            mark={<ChatText className="size-icon-sm text-muted" />}
             markLabel="Chat"
             head={<span className="truncate text-primary">{report.lead}</span>}
             text={report.body}
@@ -101,7 +101,7 @@ function ThreadMessage({
   const mark = provider ? (
     <ModelIcon provider={PROVIDER_MARKS[provider]} size={12} />
   ) : (
-    <MessageSquareText className="size-icon-sm text-muted" />
+    <ChatText className="size-icon-sm text-muted" />
   );
   const markLabel = provider ? `${PROVIDER_LABELS[provider]} agent` : 'Agent';
   // The lead decides an approval, so it reads as a quiet line of what was asked.

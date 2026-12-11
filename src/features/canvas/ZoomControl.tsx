@@ -61,7 +61,7 @@ export function ZoomControl({
           onZoom('out');
         }}
       >
-        <Minus className="h-4 w-4" aria-hidden />
+        <Minus className="size-icon-md" aria-hidden />
       </Tool>
       <div className="canvas-tool canvas-zoom-value">
         <ZoomField stage={stage} onZoomTo={onZoomTo} focusBoard={focusBoard} />
@@ -76,7 +76,7 @@ export function ZoomControl({
             setOpen((current) => !current);
           }}
         >
-          <ChevronUp className="h-3.5 w-3.5" aria-hidden />
+          <ChevronUp className="size-icon-sm" aria-hidden />
         </button>
       </div>
       <Tool
@@ -87,7 +87,7 @@ export function ZoomControl({
           onZoom('in');
         }}
       >
-        <Plus className="h-4 w-4" aria-hidden />
+        <Plus className="size-icon-md" aria-hidden />
       </Tool>
       <Menu
         open={open}

@@ -3,8 +3,7 @@
 // library item its next canvas starts from, in the composer's row.
 
 import { useEffect, useId, useState } from 'react';
-import { LibraryBig } from 'lucide-react';
-import { Search, X } from '@droidex/icons';
+import { Search, X, Books } from '@droidex/icons';
 import { SKETCH_INK } from '../../components/StarterTile';
 import { formatRelativeTime } from '../../lib/time';
 import { searchCanvases } from './canvasChats';
@@ -118,7 +117,7 @@ export function LibrarySeedChip() {
         }}
         className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-muted transition-colors hover:bg-active/60 hover:text-primary"
       >
-        <LibraryBig aria-hidden className="size-icon-sm shrink-0" />
+        <Books aria-hidden className="size-icon-sm shrink-0" />
         <span className="max-w-40 truncate">{armed ? armed.name : 'From library…'}</span>
       </button>
       {armed && (

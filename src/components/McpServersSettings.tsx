@@ -26,10 +26,13 @@ import type {
   McpToolInfo,
 } from '@droidex/protocol';
 import { AddMcpServerDialog } from './McpServerForm';
-import { GroupLabel, SectionTitle } from './settingsKit';
 import { Switch } from './Switch';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
+import { EmptyState } from './ui/EmptyState';
+import { PageHeader } from './ui/Page';
+import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 let requestSequence = 0;
 const nextRequestId = () => `mcp-${Date.now().toString(36)}-${String(++requestSequence)}`;
@@ -189,14 +192,31 @@ export function McpServersSection(props: McpServersSectionProps) {
     addStarted.current = false;
   }, [isAdding, props.error, props.isMutating]);
 
+  const addServer = (
+    <Button
+      icon={Plus}
+      onClick={() => {
+        setIsAdding(true);
+      }}
+    >
+      Add server
+    </Button>
+  );
+  const empty = !props.isLoading && props.servers.length === 0;
   let serverList: React.ReactNode;
-  if (props.isLoading && props.servers.length === 0) {
+  if (empty) {
     serverList = (
-      <div
-        role="status"
-        aria-label="Loading MCP servers"
-        className="skeleton-delayed overflow-hidden rounded-xl bg-surface shadow-lg"
+      <EmptyState
+        icon={Server}
+        title="No MCP servers configured"
+        description="Add a user server here or define a project server in .factory/mcp.json."
       >
+        {addServer}
+      </EmptyState>
+    );
+  } else if (props.servers.length === 0) {
+    serverList = (
+      <Card role="status" aria-label="Loading MCP servers" className="skeleton-delayed">
         {(['38%', '46%', '32%'] as const).map((width, index) => (
           <div key={index} className="flex items-center gap-3 px-4 py-3">
             <div className="skeleton-block size-5 shrink-0 rounded-md" aria-hidden="true" />
@@ -208,21 +228,11 @@ export function McpServersSection(props: McpServersSectionProps) {
           </div>
         ))}
         <p className="skeleton-slow-note px-4 pb-3 text-caption text-muted">Loading MCP servers…</p>
-      </div>
-    );
-  } else if (props.servers.length === 0) {
-    serverList = (
-      <div className="rounded-xl bg-surface px-5 py-8 text-center">
-        <Server className="mx-auto mb-2 size-icon-lg text-muted" />
-        <div className="text-body-strong text-balance text-primary">No MCP servers configured</div>
-        <div className="mt-1 text-caption text-pretty text-muted">
-          Add a user server here or define a project server in .factory/mcp.json.
-        </div>
-      </div>
+      </Card>
     );
   } else {
     serverList = (
-      <div className="overflow-hidden rounded-xl bg-surface shadow-lg">
+      <Card>
         {props.servers.map((server) => (
           <McpServerCard
             key={`${server.source}:${server.name}`}
@@ -234,26 +244,26 @@ export function McpServersSection(props: McpServersSectionProps) {
             onAuthenticate={props.onAuthenticate}
           />
         ))}
-      </div>
+      </Card>
     );
   }
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <div className="flex items-start justify-between gap-4">
-        <SectionTitle
-          title="MCP servers"
-          sub="Shows Droid's effective server catalog and authentication state. User and project servers are merged with DROIDEX browser tools when sessions start."
-        />
-        <Button
-          variant="ghost"
-          icon={RefreshCw}
-          loading={props.isLoading}
-          onClick={props.onRefresh}
-          disabled={props.isLoading || props.isMutating}
-          aria-label="Refresh MCP servers"
-        />
-      </div>
+    <div>
+      <PageHeader
+        title="MCP servers"
+        description="Shows Droid's effective server catalog and authentication state. User and project servers are merged with DROIDEX browser tools when sessions start."
+        actions={
+          <Button
+            variant="ghost"
+            icon={RefreshCw}
+            loading={props.isLoading}
+            onClick={props.onRefresh}
+            disabled={props.isLoading || props.isMutating}
+            aria-label="Refresh MCP servers"
+          />
+        }
+      />
 
       <div className="mb-5 flex items-center gap-2 text-caption tabular-nums text-muted">
         <span>{props.summary.connected} connected</span>
@@ -276,15 +286,7 @@ export function McpServersSection(props: McpServersSectionProps) {
 
       {serverList}
 
-      <Button
-        icon={Plus}
-        className="mt-5"
-        onClick={() => {
-          setIsAdding(true);
-        }}
-      >
-        Add server
-      </Button>
+      {!empty && <div className="mt-5">{addServer}</div>}
 
       <AnimatePresence>
         {isAdding && (
@@ -396,7 +398,7 @@ function McpServerCard({
             <div className="py-1 text-caption text-muted">No tools reported.</div>
           ) : (
             <>
-              <GroupLabel>Available tools</GroupLabel>
+              <SectionHeader title="Available tools" />
               <div className="grid gap-x-6 gap-y-3 pb-1 sm:grid-cols-2">
                 {tools.map((tool) => (
                   <div key={tool.name} className="min-w-0">

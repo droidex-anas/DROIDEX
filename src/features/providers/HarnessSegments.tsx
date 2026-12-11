@@ -5,6 +5,7 @@ import { ModelIcon } from '../../components/ModelIcon';
 import { cn } from '../../components/ui/cn';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { harnessChoice, PROVIDER_MARKS } from './providerIdentity';
+import { SPRING } from '../../lib/motion';
 
 // The rail speaks in full harness names; the segmented tray has room for short ones.
 const SHORT_LABELS: Record<ProviderKind, string> = {
@@ -14,8 +15,6 @@ const SHORT_LABELS: Record<ProviderKind, string> = {
   devin: 'Devin',
   opencode: 'OpenCode',
 };
-
-const PILL_SPRING = { type: 'spring', stiffness: 520, damping: 38 } as const;
 
 function gridColumnsClass(count: number): string {
   if (count <= 1) return 'grid-cols-1';
@@ -143,7 +142,7 @@ export default function HarnessSegments({
                 layoutId={`harness-pill-${groupId}`}
                 aria-hidden
                 className="absolute inset-0 rounded-sm bg-raised shadow-sm"
-                transition={reduceMotion ? { duration: 0 } : PILL_SPRING}
+                transition={reduceMotion ? { duration: 0 } : SPRING.press}
               />
             )}
             <span className="relative flex min-w-0 items-center gap-1.5">

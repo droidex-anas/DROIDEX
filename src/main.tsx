@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MotionConfig } from 'framer-motion';
 import { initialState, StoreProvider } from './hooks/useStore';
 import { initializeRendererDiagnostics } from './lib/rendererDiagnostics';
 import {
@@ -33,13 +34,17 @@ applyTheme(initialState.theme);
 const root = document.getElementById('root');
 if (!root) throw new Error('DROIDEX root element is missing.');
 
+// Every Motion animation honours the system's reduced-motion setting: what
+// moves or scales jumps to its end, and fades stay.
 createRoot(root).render(
   <StrictMode>
-    <StoreProvider>
-      <VoiceProvider>
-        <App />
-      </VoiceProvider>
-    </StoreProvider>
+    <MotionConfig reducedMotion="user">
+      <StoreProvider>
+        <VoiceProvider>
+          <App />
+        </VoiceProvider>
+      </StoreProvider>
+    </MotionConfig>
   </StrictMode>,
 );
 

@@ -7,8 +7,8 @@ import {
   SIDEBAR_MIN_WIDTH_PX,
 } from '../lib/sidebarWidth';
 import { PaneResizeHandle } from './utility/PaneResizeHandle';
+import { TRANSITION } from '../lib/motion';
 
-const FOLD = { duration: 0.18, ease: [0.16, 1, 0.3, 1] } as const;
 const FOLLOW_POINTER = { duration: 0 } as const;
 
 export function ResizableSidebar({ children }: { children: ReactNode }) {
@@ -36,9 +36,9 @@ export function ResizableSidebar({ children }: { children: ReactNode }) {
           animate={{
             width,
             opacity: 1,
-            transition: dragWidth === null ? FOLD : FOLLOW_POINTER,
+            transition: dragWidth === null ? TRANSITION.move : FOLLOW_POINTER,
           }}
-          exit={{ width: 0, opacity: 0, transition: FOLD }}
+          exit={{ width: 0, opacity: 0, transition: TRANSITION.move }}
           className="relative h-full shrink-0 overflow-hidden"
         >
           {/* Holds its width while the wrapper folds, so nothing reflows. */}

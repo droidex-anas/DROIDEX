@@ -20,38 +20,23 @@ import {
   type ThemeMode,
 } from '../lib/theme';
 import { NewChatLookSettings } from '../features/new-chat/NewChatLookSettings';
-import { Dropdown, GroupLabel, PreviewCard, SectionTitle } from './settingsKit';
+import { PreviewCard } from './settingsKit';
+import { PageHeader } from './ui/Page';
+import { SegmentedControl } from './ui/SegmentedControl';
+import { Select } from './ui/Select';
 import { ThemePresetCard } from './ThemePresetCard';
 import { SchemePreview } from './ThemePreview';
 import { Switch } from './Switch';
+import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
+
+const APP_ICON_MODES = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'system', label: 'System' },
+] as const;
 
 /* ── shared controls ── */
-function ModeButton({
-  active,
-  onClick,
-  icon: Icon,
-  label,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ElementType;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`flex h-control-sm select-none items-center gap-1.5 rounded-md px-2.5 text-label transition-colors duration-150 ease-out ${
-        active ? 'bg-active text-primary' : 'text-muted hover:bg-elevated hover:text-primary'
-      }`}
-    >
-      <Icon aria-hidden="true" className="size-icon-sm" />
-      {label}
-    </button>
-  );
-}
-
 function Slider({
   label,
   sub,
@@ -129,14 +114,14 @@ export function AppearanceSection() {
   ];
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <SectionTitle
+    <div>
+      <PageHeader
         title="Appearance"
-        sub="Choose how DROIDEX looks. Use a built-in theme or make your own."
+        description="Choose how DROIDEX looks. Use a built-in theme or make your own."
       />
 
       {/* Color scheme */}
-      <GroupLabel>Color scheme</GroupLabel>
+      <SectionHeader title="Color scheme" />
       <div className="grid grid-cols-3 gap-3 mb-8">
         {schemes.map(({ mode, label }) => (
           <PreviewCard
@@ -153,11 +138,11 @@ export function AppearanceSection() {
       </div>
 
       {/* Themes */}
-      <GroupLabel>Themes</GroupLabel>
+      <SectionHeader title="Themes" />
       <ThemePresetCard resolvedScheme={resolvedScheme} />
 
       {/* App icon */}
-      <div className="rounded-xl bg-surface shadow-lg p-4 mb-6">
+      <Card padded className="mb-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="text-body text-primary">App icon</div>
@@ -165,40 +150,23 @@ export function AppearanceSection() {
               Match the system, or pick the light or dark DROIDEX icon
             </div>
           </div>
-          <div className="flex gap-1" role="group" aria-label="App icon">
-            <ModeButton
-              active={theme.appIconMode === 'light'}
-              onClick={() => {
-                updateTheme({ appIconMode: 'light' });
-              }}
-              icon={Sun}
-              label="Light"
-            />
-            <ModeButton
-              active={theme.appIconMode === 'dark'}
-              onClick={() => {
-                updateTheme({ appIconMode: 'dark' });
-              }}
-              icon={Moon}
-              label="Dark"
-            />
-            <ModeButton
-              active={theme.appIconMode === 'system'}
-              onClick={() => {
-                updateTheme({ appIconMode: 'system' });
-              }}
-              icon={Monitor}
-              label="System"
-            />
-          </div>
+          <SegmentedControl
+            size="md"
+            label="App icon"
+            options={APP_ICON_MODES}
+            value={theme.appIconMode}
+            onChange={(appIconMode) => {
+              updateTheme({ appIconMode });
+            }}
+          />
         </div>
-      </div>
+      </Card>
 
       <NewChatLookSettings />
 
       {/* Typography + behavior */}
-      <GroupLabel>Typography & behavior</GroupLabel>
-      <div className="rounded-xl bg-surface px-4 shadow-lg">
+      <SectionHeader title="Typography & behavior" />
+      <Card className="px-4">
         <div className="flex items-center justify-between py-3">
           <div>
             <div className="text-body text-primary">UI font</div>
@@ -206,10 +174,10 @@ export function AppearanceSection() {
               Typeface for the whole app (defaults to your OS font)
             </div>
           </div>
-          <Dropdown
-            ariaLabel="UI font"
+          <Select
+            label="UI font"
             value={theme.uiFont}
-            width="w-44"
+            className="w-44"
             options={UI_FONTS.map((f) => ({ value: f.id, label: f.label }))}
             onChange={(v) => {
               updateTheme({ uiFont: v });
@@ -263,7 +231,7 @@ export function AppearanceSection() {
             }}
           />
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

@@ -4,8 +4,8 @@ import {
   FoldVertical,
   Gauge,
   ListTodo,
-  MessageBubble,
-  MessageSquareText,
+  SideChat,
+  ChatText,
   Models,
   Settings,
   Zap,
@@ -115,7 +115,7 @@ export function useComposerSlashCommands({
     {
       cmd: '/feedback',
       desc: 'Share private product feedback',
-      icon: MessageSquareText,
+      icon: ChatText,
       run: () => {
         openFeedbackReport('other');
       },
@@ -123,7 +123,7 @@ export function useComposerSlashCommands({
     ...['/side', '/btw'].map((cmd) => ({
       cmd,
       desc: 'Ask a side question without adding to this chat',
-      icon: MessageBubble,
+      icon: SideChat,
       run: () => {
         openSideChat('');
       },

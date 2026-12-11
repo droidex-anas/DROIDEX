@@ -10,8 +10,8 @@ The source of truth for how DROIDEX looks, feels and is built. New UI follows it
 | [engineering.md](engineering.md) | How to build it: primitives, popover positioning, dialogs, interaction details, and how the code enforces the tokens |
 | [tokens.json](tokens.json) | Every token, both themes: colour, type, spacing, size, radius, shadow, z-index |
 | [primitives.css](primitives.css) | Reference CSS for the primitives, written only with tokens |
-| [components/](components/) | Guidelines per component: Button, Badge, Input, Card, ToolPanel, PanelRow, Popover, Toast, Alignment |
-| [icons/](icons/) | Proposed icons: the soft folder family and the wider cursors |
+| [components/](components/) | Guidelines per component: Button, Chip, Badge, Input, Select, SegmentedControl, Kbd, Card, Page, EmptyState, SectionHeader, PanelHeader, TranscriptRow, ToolPanel, PanelRow, Popover, Picker, Toast, Alignment |
+| [icons/](icons/) | The icon guideline: drawing, naming, one meaning per icon, colour, file kinds |
 | [showcase.html](showcase.html) | Open in a browser: the app rebuilt with the system, plus live demos of every rule in both themes |
 
 ## Brand
@@ -125,7 +125,7 @@ Short and functional. Use 150ms for colour and icon swaps and 250ms for position
 
 ## Iconography
 
-Use the **DROIDEX icon set** (`packages/icons`). It has 166 curved 24px outline glyphs with a 1.5px stroke and round caps and joins, and many come in outline and `-filled` pairs. Draw them at `icon-md` 16px or `icon-sm` 14px, coloured `text-secondary` at rest and `text` on hover. The SVG files stroke with `currentColor`, which an `<img>` paints black, so inline the SVG to colour it. Use the filled variant for the selected or active state of the same action. Don't mix in other icon sets, and don't use emoji.
+Use the **DROIDEX icon set** (`packages/icons`). It is a set of curved outline glyphs on a 24px grid with a 1.75px line and round caps and joins, and many come in outline and `Filled` pairs. Each icon stands for one thing; [icons/](icons/) has the rules for drawing, naming and colour. Draw them at `icon-md` 16px or `icon-sm` 14px, coloured `text-secondary` at rest and `text` on hover. The SVG files stroke with `currentColor`, which an `<img>` paints black, so inline the SVG to colour it. Use the filled variant for the selected or active state of the same action. Don't mix in other icon sets, and don't use emoji.
 
 ## Logo
 
@@ -140,4 +140,4 @@ The built-in DROIDEX kit in Design canvases is this system as a kit: its tokens,
 - Only the **Default** preset is here. Midnight, Ember, Ocean and the branded presets in `src/lib/theme.ts` aren't, and neither is the "focused" diff style or the translucent sidebar variant.
 - The shell bundles Inter, JetBrains Mono and Silkscreen as WOFF2 files. Inter is the full variable face; Silkscreen covers latin, and JetBrains Mono covers latin. SF Pro and SF Mono are system faces.
 - The component guidelines were drawn from how the app styled its controls, redrawn without borders. The primitives that implement them live in `src/components/ui/`. Older surfaces still carry borders, raw values and per-component focus rings; the migration moves them onto the primitives one surface at a time, and the token ratchet (see [engineering.md](engineering.md#enforcement)) keeps the count falling.
-- Not brought in: `assets/brand/dmg-background.*` (installer art), motion as tokens (the timings live in feel.md), and the per-component Tailwind one-offs.
+- Not brought in: `assets/brand/dmg-background.*` (installer art) and the per-component Tailwind one-offs.

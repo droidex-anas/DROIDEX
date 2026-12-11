@@ -1,6 +1,6 @@
 import { useSidebarPagination } from '../hooks/useSidebarPagination';
 import { useState, type ReactNode } from 'react';
-import { LayoutGroup, MotionConfig } from 'framer-motion';
+import { LayoutGroup } from 'framer-motion';
 import type { SessionSummary, SessionActivityStatus } from '@droidex/protocol';
 import { ACTIVITY_GROUPS } from '../lib/sidebarActivity';
 import { SidebarSectionHeading } from './SidebarSectionHeading';
@@ -50,54 +50,52 @@ export function SidebarActivity({
     </SidebarMovingRow>
   );
   return (
-    <MotionConfig reducedMotion="user">
-      <LayoutGroup id="sidebar-inbox">
-        <div className="space-y-3">
-          {sessions.length === 0 && (
-            <p className="px-3 py-2 text-caption text-muted">
-              {hiddenCount > 0 ? 'Nothing to show right now.' : 'No tasks match this view.'}
-            </p>
-          )}
-          {groups.map(({ group, rows }) => {
-            if (rows.length === 0) return null;
-            // Settled starts folded away unless the view asks to show it.
-            const open = openGroups[group.label] ?? (group.label !== 'Settled' || showSettled);
-            return (
-              <section key={group.label} aria-label={group.label}>
-                <SidebarSectionHeading
-                  label={group.label}
-                  open={open}
-                  count={rows.length}
-                  onToggle={() => {
-                    setOpenGroups({ ...openGroups, [group.label]: !open });
+    <LayoutGroup id="sidebar-inbox">
+      <div className="space-y-3">
+        {sessions.length === 0 && (
+          <p className="px-3 py-2 text-caption text-muted">
+            {hiddenCount > 0 ? 'Nothing to show right now.' : 'No tasks match this view.'}
+          </p>
+        )}
+        {groups.map(({ group, rows }) => {
+          if (rows.length === 0) return null;
+          // Settled starts folded away unless the view asks to show it.
+          const open = openGroups[group.label] ?? (group.label !== 'Settled' || showSettled);
+          return (
+            <section key={group.label} aria-label={group.label}>
+              <SidebarSectionHeading
+                label={group.label}
+                open={open}
+                count={rows.length}
+                onToggle={() => {
+                  setOpenGroups({ ...openGroups, [group.label]: !open });
+                }}
+              />
+              {open && (
+                <SidebarSessionList
+                  sessions={rows}
+                  activeAppSessionId={activeAppSessionId}
+                  visibleCount={visibleCountFor(group.label)}
+                  defaultVisibleCount={defaultVisibleCount}
+                  renderRow={renderMovingRow}
+                  onShowMore={() => {
+                    showMore(group.label);
+                  }}
+                  onShowLess={() => {
+                    showLess(group.label);
                   }}
                 />
-                {open && (
-                  <SidebarSessionList
-                    sessions={rows}
-                    activeAppSessionId={activeAppSessionId}
-                    visibleCount={visibleCountFor(group.label)}
-                    defaultVisibleCount={defaultVisibleCount}
-                    renderRow={renderMovingRow}
-                    onShowMore={() => {
-                      showMore(group.label);
-                    }}
-                    onShowLess={() => {
-                      showLess(group.label);
-                    }}
-                  />
-                )}
-              </section>
-            );
-          })}
-          {hiddenCount > 0 && (
-            <p className="px-3 pt-1 text-caption tabular-nums text-muted/70">
-              {String(hiddenCount)} older {hiddenCount === 1 ? 'chat lives' : 'chats live'} in
-              Workspaces.
-            </p>
-          )}
-        </div>
-      </LayoutGroup>
-    </MotionConfig>
+              )}
+            </section>
+          );
+        })}
+        {hiddenCount > 0 && (
+          <p className="px-3 pt-1 text-caption tabular-nums text-muted/70">
+            {String(hiddenCount)} older {hiddenCount === 1 ? 'chat lives' : 'chats live'} in
+            Workspaces.
+          </p>
+        )}
+      </div>
+    </LayoutGroup>
   );
 }

@@ -416,7 +416,6 @@ export function pruneRemovedSessionState(
     sessionSpecs: pruneSessionRecord(state.sessionSpecs, retainedSessionIds),
     specWikiAppSessionId,
     promptQueue: pruneSessionRecord(state.promptQueue, retainedSessionIds),
-    sessionNotes: pruneSessionRecord(state.sessionNotes, retainedSessionIds),
     utilityPanels: pruneSessionRecord(state.utilityPanels, retainedSessionIds),
     canvasAttachments: pruneSessionRecord(state.canvasAttachments, retainedSessionIds),
     canvasChatRequests,

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Trash, Upload } from '@droidex/icons';
-import { Dropdown, GroupLabel, PreviewCard, SettingRow } from '../../components/settingsKit';
+import { PreviewCard, SettingRow } from '../../components/settingsKit';
+import { Select } from '../../components/ui/Select';
 import { Switch } from '../../components/Switch';
 import { Button } from '../../components/ui/Button';
 import { DitherArt } from './DitherArt';
@@ -18,6 +19,8 @@ import {
 } from './newChatLook';
 import { useDraftHarness } from './useDraftHarness';
 import type { ProviderKind } from '@droidex/protocol';
+import { Card } from '../../components/ui/Card';
+import { SectionHeader } from '../../components/ui/SectionHeader';
 
 const PRESET_LABELS: Record<ArtPreset, string> = {
   glow: 'Glow',
@@ -163,19 +166,19 @@ export function NewChatLookSettings() {
 
   return (
     <>
-      <GroupLabel>New chat</GroupLabel>
-      <div className="mb-6 rounded-xl bg-surface shadow-lg">
+      <SectionHeader title="New chat" />
+      <Card className="mb-6">
         <SettingRow
           label="Logo"
           description="Shown above the greeting. The harness logo follows the harness you pick."
         >
-          <Dropdown
-            ariaLabel="Logo"
+          <Select
+            label="Logo"
             value={look.logo}
+            className="w-44"
             options={LOGO_OPTIONS}
-            onChange={(value) => {
-              const choice = LOGO_OPTIONS.find((option) => option.value === value);
-              if (choice) choose({ logo: choice.value });
+            onChange={(logo) => {
+              choose({ logo });
             }}
           />
         </SettingRow>
@@ -244,7 +247,7 @@ export function NewChatLookSettings() {
             {error}
           </p>
         )}
-      </div>
+      </Card>
     </>
   );
 }

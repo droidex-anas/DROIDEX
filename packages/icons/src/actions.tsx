@@ -182,7 +182,7 @@ export const Play = createIcon(
   <path d="M7 6.5v11c0 1.65 1.1 2.3 2.5 1.45l8.85-5.5c1.35-.85 1.35-2.05 0-2.9L9.5 5.05C8.1 4.2 7 4.85 7 6.5Z" />,
 );
 
-export const Square = createIcon('square', <rect x="6" y="6" width="12" height="12" rx="3.5" />);
+export const Square = createIcon('square', <rect x="3.5" y="3.5" width="17" height="17" rx="3" />);
 
 export const Link = createIcon(
   'link',
@@ -283,5 +283,21 @@ export const Settings = createIcon(
   <>
     <path d="M10.45 5.6c.6-1.15 2.5-1.15 3.1 0L14.1 6.65c.3.55.9.9 1.55.85l1.2-.05c1.3-.05 2.25 1.55 1.55 2.65l-.65 1c-.35.55-.35 1.25 0 1.8l.65 1c.7 1.1-.25 2.7-1.55 2.65l-1.2-.05c-.65-.05-1.25.3-1.55.85l-.55 1.05c-.6 1.15-2.5 1.15-3.1 0l-.55-1.05c-.3-.55-.9-.9-1.55-.85l-1.2.05c-1.3.05-2.25-1.55-1.55-2.65l.65-1c.35-.55.35-1.25 0-1.8l-.65-1c-.7-1.1.25-2.7 1.55-2.65l1.2.05c.65.05 1.25-.3 1.55-.85Z" />
     <circle cx="12" cy="12" r="2.75" />
+  </>,
+);
+
+export const Wrench = createIcon(
+  'wrench',
+  <path d="M15.5 3.75a4.75 4.75 0 0 0-4.4 6.55L4.4 17A1.85 1.85 0 0 0 7 19.6l6.7-6.7a4.75 4.75 0 0 0 6.2-5.75L17.25 9.8a1 1 0 0 1-1.4 0L14.2 8.15a1 1 0 0 1 0-1.4l2.65-2.65a4.7 4.7 0 0 0-1.35-.35Z" />,
+);
+
+// Save a picture: the frame opens at the corner the arrow leaves through.
+export const ImageDown = createIcon(
+  'image-down',
+  <>
+    <path d="M20.5 11V7.5c0-2-1-3-3-3h-11c-2 0-3 1-3 3v9c0 2 1 3 3 3H12" />
+    <circle cx="9" cy="9.5" r="1.5" />
+    <path d="m3.5 17 4.5-4.5a1 1 0 0 1 1.4 0l2.6 2.6" />
+    <path d="M17.5 13.5v7m-2.75-2.75 2.75 2.75 2.75-2.75" />
   </>,
 );
