@@ -99,10 +99,13 @@ export class DevinTerminals {
     void process.closed.then(() => {
       this.publishProcesses();
     });
+    // The work root moves from the command to the watcher the moment the
+    // command exits, not after its output has drained.
+    process.child.once('exit', () => {
+      this.publishProcesses();
+    });
     void process.exited.then((status) => {
       terminal.exitStatus = status;
-      // The work root moves from the command to the watcher.
-      this.publishProcesses();
     });
     try {
       this.publishProcesses();
