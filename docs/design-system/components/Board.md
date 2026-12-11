@@ -61,7 +61,7 @@ What a sheet says when it has no live preview: centred, at most 280px wide on sc
 | Preview not running | play | Preview not running | Select it to run its preview. (Or: paused to keep four previews running.) |
 
 - A stopped frame with a captured picture shows the picture; "Preview not running" is its fallback.
-- While an agent works on a blank frame, the sheet takes a faint lattice in its colour for the agent to draw on. The lattice belongs to that sheet; the board never carries one.
+- While an agent works on a blank frame, the sheet stays plain `raised` under the agent's edge and a soft cloud of its colour. No dot or grid pattern appears on a sheet or on the board.
 - **Compact** sheets keep the title on one line and drop the detail. **Tiny** sheets keep only a failure's mark.
 - The action is `ui/Button` at `size="sm"` (`control-sm`, `label`, `radius-md`) in its `raised` variant, the secondary control on raised chrome: `raised-hover` at rest and `raised-pressed` under the pointer, `space-3` below the detail.
 

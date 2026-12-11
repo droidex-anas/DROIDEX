@@ -37,7 +37,7 @@ test('a frame an agent works on wears its colour until the work lands', async ({
   const kairo = working('A')(page);
   const lyra = working('B')(page);
 
-  // Kairo's frame has nothing yet, so it is a blank lattice; Lyra's design stays in view.
+  // Kairo's frame has nothing yet, so it is a blank sheet; Lyra's design stays in view.
   await expect(kairo.getByText('Kairo is working on this frame')).toBeAttached();
   await expect(lyra.getByText('Lyra is working on this frame')).toBeAttached();
   await expect(kairo.locator('.canvas-working-sheet')).toHaveCSS('opacity', '1');
