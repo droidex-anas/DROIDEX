@@ -827,11 +827,6 @@ export class SessionLifecycle {
       });
       pendingSession = providerSession;
       requireCurrentResume();
-      // A closed settings write must settle before registration changes its target.
-      await d.waitForSettingsMutations?.(appSessionId);
-      requireCurrentResume();
-      if (providerSession.discardedResumeSettings)
-        d.discardPendingSettings(appSessionId, providerSession.discardedResumeSettings);
       const session = droidSessionOf(providerSession);
       const summary = await this.resumedSummary(session, {
         requireCurrent: requireCurrentResume,
@@ -841,6 +836,11 @@ export class SessionLifecycle {
         discardedResumeSettings: providerSession.discardedResumeSettings,
         isCurrent: () => !d.isShutdownStarted() && pendingSession === providerSession,
       });
+      // A closed settings write must settle before registration changes its target.
+      await d.waitForSettingsMutations?.(appSessionId);
+      requireCurrentResume();
+      if (providerSession.discardedResumeSettings)
+        d.discardPendingSettings(appSessionId, providerSession.discardedResumeSettings);
       // A relaunching chat is still held on the limit its last turn was refused on.
       const usageLimit = this.relaunches.get(appSessionId)?.usageLimit;
       const projectedSummary = d.applyPendingSettingsToSummary({
