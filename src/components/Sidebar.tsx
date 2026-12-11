@@ -374,7 +374,7 @@ export default function Sidebar({
 
       {/* Navigation rows sit at session-row scale so the sidebar reads as one
               list instead of a banner above it. */}
-      <div className="px-2 pb-4 pt-2">
+      <div className="px-2 pb-4 pt-2 short:pb-2 short:pt-1">
         {/* The plus overlays the row's trailing edge, like a session row's menu. */}
         <div className="relative">
           <Row icon={<SquarePen className="size-icon-md" />} label="New chat" onClick={newChat} />

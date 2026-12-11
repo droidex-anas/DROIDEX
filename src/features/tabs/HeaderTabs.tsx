@@ -2,6 +2,7 @@ import { memo, Suspense, useEffect, useRef, type KeyboardEvent, type ReactNode }
 import { Reorder } from 'framer-motion';
 import {
   Automation,
+  Books,
   Columns,
   GitPullRequest,
   Plus,
@@ -83,6 +84,7 @@ const VIEW_LABELS = {
   projects: 'Projects',
   'pull-requests': 'Pull requests',
   automations: 'Automations',
+  library: 'Library',
 } as const;
 
 function pageItem(state: AppState, id: string, page: FocusedPage): TabItem {
@@ -181,6 +183,8 @@ function TabGlyph({ item }: { item: TabItem }) {
       return <GitPullRequest className="size-icon-sm" />;
     case 'automations':
       return <Automation className="size-icon-sm" />;
+    case 'library':
+      return <Books className="size-icon-sm" />;
   }
 }
 

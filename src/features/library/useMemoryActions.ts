@@ -1,0 +1,160 @@
+import { useState } from 'react';
+import type {
+  LibraryHarnessKey,
+  LibrarySnapshot,
+  MemoryEntry,
+  MemoryKind,
+  MemoryScope,
+} from '@droidex/protocol';
+import { toast } from '../../lib/toast';
+import {
+  bulkLibraryMemoryAction,
+  createLibraryMemory,
+  deleteLibraryMemory,
+  undoAgentMemoryChange,
+  updateLibraryMemory,
+  updateLibraryProfile,
+} from './libraryClient';
+import type { QuickMemoryInput } from './UnifiedMemoryView';
+
+export interface MemoryEditorDraft {
+  id?: string;
+  scope: MemoryScope;
+  kind: MemoryKind;
+  text: string;
+  whenCondition?: string;
+  topics: string[];
+  personal: boolean;
+  workspaceKey?: string;
+  workspaceLabel?: string;
+  projectId?: string;
+  projectTitle?: string;
+}
+
+export function useMemoryActions(
+  snapshot: LibrarySnapshot | null,
+  setSnapshot: (next: LibrarySnapshot) => void,
+  options?: { toastOnProfileSave?: boolean },
+) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [savingDialog, setSavingDialog] = useState(false);
+
+  const handleUpdateProfile = async (patch: {
+    preferredName?: string;
+    howToAddress?: string;
+    timezone?: string;
+    roleTitle?: string;
+    workingStyle?: string;
+  }) => {
+    const next = await updateLibraryProfile(patch);
+    setSnapshot(next);
+    if (options?.toastOnProfileSave) toast.success('Personalisation saved');
+  };
+
+  const handleQuickCreateMemory = async (draft: QuickMemoryInput) => {
+    const next = await createLibraryMemory(draft);
+    setSnapshot(next);
+    toast.success('Memory saved');
+  };
+
+  const handleSaveMemory = async (draft: MemoryEditorDraft, onDone?: () => void) => {
+    setSavingDialog(true);
+    try {
+      const next = draft.id
+        ? await updateLibraryMemory({
+            id: draft.id,
+            scope: draft.scope,
+            kind: draft.kind,
+            text: draft.text,
+            whenCondition: draft.whenCondition ?? null,
+            topics: draft.topics,
+            personal: draft.personal,
+            workspaceKey: draft.workspaceKey ?? null,
+            workspaceLabel: draft.workspaceLabel ?? null,
+            projectId: draft.projectId ?? null,
+            projectTitle: draft.projectTitle ?? null,
+          })
+        : await createLibraryMemory(draft);
+      setSnapshot(next);
+      onDone?.();
+      toast.success(draft.id ? 'Memory updated' : 'Memory saved');
+    } finally {
+      setSavingDialog(false);
+    }
+  };
+
+  const handleToggleRetire = async (entry: MemoryEntry) => {
+    setBusyId(entry.id);
+    try {
+      const nextStatus = entry.status === 'retired' ? 'active' : 'retired';
+      const next = await updateLibraryMemory({ id: entry.id, status: nextStatus });
+      setSnapshot(next);
+      toast.success(nextStatus === 'retired' ? 'Memory retired' : 'Memory reactivated');
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not update memory.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUndoAgentChange = async (id: string) => {
+    try {
+      setSnapshot(await undoAgentMemoryChange(id));
+      toast.success('Change undone');
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not undo the change.');
+    }
+  };
+
+  const handleDeleteMemory = async (id: string) => {
+    setBusyId(id);
+    try {
+      const next = await deleteLibraryMemory(id);
+      setSnapshot(next);
+      toast.success('Memory deleted');
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not delete memory.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteGroup = async (ids: string[], label: string) => {
+    if (ids.length === 0) return;
+    try {
+      const next = await bulkLibraryMemoryAction('delete_selected', ids);
+      setSnapshot(next);
+      toast.success(`Deleted ${label}`);
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not delete section.');
+    }
+  };
+
+  const handleToggleHarnessOnly = async (harness: LibraryHarnessKey, enabled: boolean) => {
+    if (!snapshot) return;
+    try {
+      const next = await updateLibraryProfile({
+        libraryOnlyHarnesses: {
+          ...snapshot.profile.libraryOnlyHarnesses,
+          [harness]: enabled,
+        },
+      });
+      setSnapshot(next);
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not update harness preference.');
+    }
+  };
+
+  return {
+    busyId,
+    savingDialog,
+    handleUpdateProfile,
+    handleQuickCreateMemory,
+    handleSaveMemory,
+    handleToggleRetire,
+    handleUndoAgentChange,
+    handleDeleteMemory,
+    handleDeleteGroup,
+    handleToggleHarnessOnly,
+  };
+}

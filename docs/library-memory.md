@@ -228,7 +228,7 @@ On startup, `runWorkspaceBackfill` discovers existing Canvas boards/frames, proj
 Memory is surfaced in two synchronized views backed by the same `useLibrary()` snapshot and protocol commands (`packages/protocol/src/library.ts`):
 
 1. **Library → Memory (`src/features/library/LibraryView.tsx`):**
-   - Library opens directly on **Memory** (`UnifiedMemoryView.tsx` + `UnifiedMemoryDetail.tsx`):
+   - Library opens on **Artifacts** by default. Select **Memory** to see the shared view (`UnifiedMemoryView.tsx` + `UnifiedMemoryDetail.tsx`):
      - **Floating Quick memory composer** tucked unobtrusively in the bottom-right corner (and triggered directly from any row's hover `+` button, pre-targeted to that topic, workspace, team, or profile).
      - **Search & Retired toggle** for instant client-side filtering and restoring retired entries.
      - **Changed by agents (`AgentMemoryChanges.tsx`):** what agents added, replaced, or retired in the last seven days, one line per session, expanding to each change with its source, reason, previous wording, and an **Undo** button.

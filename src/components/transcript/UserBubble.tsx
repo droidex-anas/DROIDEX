@@ -3,6 +3,7 @@ import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icon
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { FileChip } from '../composer/FileChip';
+import { extractLibraryArtifactTags } from '../../features/library/libraryArtifactTags';
 import { isImagePath } from '../../lib/localImage';
 import { isTempStoreAttachment } from '../../lib/fileKind';
 import { promptDisplayParts } from '../../lib/composePrompt';
@@ -18,6 +19,11 @@ import { ClampedBlock } from './ClampedBlock';
 const ImageAttachmentChip = lazy(async () => {
   const module = await import('../media/ImageAttachmentChip');
   return { default: module.ImageAttachmentChip };
+});
+
+const ChatArtifactCard = lazy(async () => {
+  const module = await import('../../features/library/ChatArtifactCard');
+  return { default: module.ChatArtifactCard };
 });
 
 function BrowserReferenceChip({ reference }: { reference: BrowserTranscriptReference }) {
@@ -116,8 +122,9 @@ export function UserBubble({
   // A replayed message has no files metadata, only the composed text it was sent
   // as, so attachments are recovered from its trailing @mention block.
   const message = userMessageAttachments(event.text, event.files);
-  const display = promptDisplayParts(message.text, event.skills);
-  const hasAttachments = message.files.length > 0 || browserRefs.length > 0;
+  const parsedArtifacts = extractLibraryArtifactTags(message.text);
+  const display = promptDisplayParts(parsedArtifacts.cleanText, event.skills);
+
   const replyCount = event.sideChatReplies?.length ?? 0;
   const frames = event.canvasFrames ?? [];
   const components = event.canvasComponents ?? [];
@@ -161,7 +168,19 @@ export function UserBubble({
   return (
     <div className="group/msg flex flex-col items-end gap-1.5">
       {event.spoken && <SpokenMark />}
-      {hasAttachments && (
+      {parsedArtifacts.artifacts.length > 0 && (
+        <div className="flex max-w-bubble flex-wrap justify-end gap-2">
+          {parsedArtifacts.artifacts.map((artifact) => (
+            <LazyBoundary
+              key={artifact.id}
+              loading={<span className="h-36 w-52 shrink-0 rounded-xl bg-bg/60" />}
+            >
+              <ChatArtifactCard item={artifact} />
+            </LazyBoundary>
+          ))}
+        </div>
+      )}
+      {(message.files.length > 0 || browserRefs.length > 0) && (
         <div className="flex max-w-bubble flex-wrap justify-end gap-1.5">
           {browserRefs.map((reference) => (
             <BrowserReferenceChip key={`${reference.kind}:${reference.id}`} reference={reference} />

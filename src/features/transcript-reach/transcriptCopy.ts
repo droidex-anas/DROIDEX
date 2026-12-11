@@ -1,6 +1,7 @@
 import type { FeedItem } from '../../components/chatFeed';
 import { browserPageOf } from '../../lib/browserTools';
 import type { FileChange } from '../../lib/diff';
+import { generatedImagePaths } from '../../lib/localImage';
 import { childSessionInfo } from '../../lib/childSessionEvents';
 import { stripAnsi, toolMeta } from '../../lib/tools';
 import type { TranscriptEvent } from '@droidex/protocol';
@@ -39,7 +40,7 @@ export function copyTextForFeedItem(item: FeedItem): string {
     case 'generated_image':
       // The file path, or the reason there is none; the prompt is already in the
       // chat as the user's own message.
-      return item.result?.text ?? '';
+      return generatedImagePaths(item.result).at(0) ?? item.result?.text ?? '';
     case 'browser':
       return browserPageOf(item.events)?.url ?? '';
     case 'turnChanges':
