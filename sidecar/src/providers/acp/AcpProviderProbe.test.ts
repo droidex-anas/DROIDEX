@@ -619,6 +619,30 @@ test('annotates each ACP model only with its own valid effort scan', () => {
   );
 });
 
+test('deduplicates repeated ACP model values at the catalog boundary', () => {
+  const model: SessionConfigOption = {
+    id: 'model',
+    name: 'Model',
+    category: 'model',
+    type: 'select',
+    currentValue: 'auto',
+    options: [
+      { value: 'auto', name: 'Auto' },
+      { value: 'auto', name: 'Auto' },
+      { value: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
+    ],
+  };
+
+  const catalog = configModelCatalog(model, new Map());
+  assert.deepEqual(
+    catalog.models.map((row) => [row.id, row.displayName, row.isDefault]),
+    [
+      ['auto', 'Auto', true],
+      ['gpt-6.2-sol', 'GPT-6.2 Sol', false],
+    ],
+  );
+});
+
 test('publishes Acp commands once and hides client-owned modes', async () => {
   const catalog = new AcpCatalog(ACP_HARNESSES.opencode);
   const updates: string[][] = [];

@@ -271,7 +271,14 @@ function extensionSelectOptions(raw: unknown): { value: string; name: string }[]
 
 function selectOptions(option: SessionConfigOption | undefined): { value: string; name: string }[] {
   if (option?.type !== 'select') return [];
-  return option.options.flatMap((entry) => ('group' in entry ? entry.options : [entry]));
+  const seen = new Set<string>();
+  return option.options
+    .flatMap((entry) => ('group' in entry ? entry.options : [entry]))
+    .filter((entry) => {
+      if (seen.has(entry.value)) return false;
+      seen.add(entry.value);
+      return true;
+    });
 }
 
 function orderedEfforts(values: readonly string[]): ReasoningEffort[] {
