@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -457,7 +458,7 @@ export function MarkdownEditor({
     [applyFormat, scrollToLine, value],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     const view = new EditorView({
@@ -545,6 +546,9 @@ export function MarkdownEditor({
       parent: host,
     });
     viewRef.current = view;
+    // CodeMirror initially draws only ten lines. Measure the editorial viewport
+    // before paint so the bottom of a tall document doesn't pop in a frame later.
+    if (variant === 'editorial') view.lineBlockAtHeight(0);
     if (autoFocus && !effectiveReadOnly) {
       view.focus();
       const at = caretAt ? view.posAtCoords(caretAt) : null;

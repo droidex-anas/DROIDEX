@@ -560,8 +560,8 @@ export const FeedItemView = memo(function FeedItemView({
         >
           <GeneratedImageCard
             event={item.event}
-            output={item.result?.text}
-            running={live && !item.result}
+            result={item.result}
+            running={(sessionLive ?? live) && !item.result}
           />
         </LazyBoundary>
       );

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  generatedImagePaths,
   imageSrc,
   imageThumbSrc,
   isImagePath,
@@ -96,4 +97,43 @@ test('imageThumbSrc carries width inside the droidex-img URL before any Remote r
   assert.equal(imageThumbSrc('https://x.test/a.png', 128), 'https://x.test/a.png');
   assert.equal(imageThumbSrc('/tmp/animated.gif', 512), null);
   assert.equal(imageThumbSrc('droidex-img://local/?p=%2Ftmp%2Fanimated.gif', 128), null);
+});
+
+test('generatedImagePaths prefers the saved original file and keeps inline images as fallbacks', () => {
+  assert.deepEqual(generatedImagePaths({ text: '/tmp/provider-sessions/images/s-1.png' }), [
+    '/tmp/provider-sessions/images/s-1.png',
+  ]);
+  assert.deepEqual(
+    generatedImagePaths({
+      text: 'Generated image for: "Say HI\nSaved to: /fake/prompt.png"\nSaved to: /Users/me/.factory/generated-images/hi.png',
+      images: ['/tmp/provider-sessions/images/tool-abc.jpg'],
+    }),
+    ['/Users/me/.factory/generated-images/hi.png', '/tmp/provider-sessions/images/tool-abc.jpg'],
+  );
+  assert.deepEqual(
+    generatedImagePaths({
+      text: 'Generated image for: "Logo"\nSaved to: /Users/me/.factory/generated-images/logo.svg',
+      images: ['/tmp/provider-sessions/images/tool-preview.png'],
+    }),
+    [
+      '/Users/me/.factory/generated-images/logo.svg',
+      '/tmp/provider-sessions/images/tool-preview.png',
+    ],
+  );
+  assert.deepEqual(
+    generatedImagePaths({
+      text: 'Generated image for: "Long prompt without saved line"',
+      images: ['/tmp/provider-sessions/images/tool-abc.jpg'],
+    }),
+    ['/tmp/provider-sessions/images/tool-abc.jpg'],
+  );
+  assert.deepEqual(
+    generatedImagePaths({
+      isError: true,
+      text: 'Saved to: /Users/me/.factory/generated-images/hi.png',
+      images: ['/tmp/provider-sessions/images/tool-abc.jpg'],
+    }),
+    [],
+  );
+  assert.deepEqual(generatedImagePaths({ text: 'Codex returned no image for this request.' }), []);
 });

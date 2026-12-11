@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   describeToolCall,
+  isImageGenerationTool,
   isWebSearchTool,
   isWebFetchTool,
   toolArgString,
@@ -178,4 +179,13 @@ test('describeToolCall categorises a namespaced tool by its bare name and keeps 
   const issue = describeToolCall('mcp__github__create_issue', { title: 'x' });
   assert.equal(issue.verb, 'Created');
   assert.equal(issue.source, 'github');
+});
+
+test('isImageGenerationTool matches Codex and Droid image generation calls only', () => {
+  assert.equal(isImageGenerationTool('image_generation'), true);
+  assert.equal(isImageGenerationTool('GenerateImage'), true);
+  assert.equal(isImageGenerationTool('droidex-canvas___canvas_image'), false);
+  assert.equal(isImageGenerationTool('describe_image'), false);
+  assert.equal(isImageGenerationTool('Read'), false);
+  assert.equal(isImageGenerationTool(undefined), false);
 });

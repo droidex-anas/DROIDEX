@@ -173,6 +173,40 @@ function imageSrcWithWidth(
   return loadableLocalImage(width === undefined ? url : `${url}&w=${String(width)}`);
 }
 
+// Droid's GenerateImage reports the full-resolution file (PNG, animated GIF,
+// or SVG) on a trailing "Saved to: <path>" line alongside an inline preview
+// block; Codex's image_generation reports only the bare path. Prefer the saved
+// original and keep inline tool images as fallbacks if that file moved.
+export function generatedImagePaths(result?: {
+  text?: string;
+  images?: readonly string[];
+  isError?: boolean;
+}): string[] {
+  if (!result || result.isError) return [];
+  const candidates: string[] = [];
+  const add = (candidate: string | undefined) => {
+    const trimmed = candidate?.trim();
+    if (!trimmed) return;
+    const localPath = localImageFilePath(trimmed);
+    let resolved: string | null = null;
+    if (localPath && isImagePath(localPath)) resolved = localPath;
+    else if (/^(?:https?:|data:|blob:|droidex-img:)/i.test(trimmed)) resolved = trimmed;
+    if (resolved && !candidates.includes(resolved)) candidates.push(resolved);
+  };
+  const text = result.text?.trim() ?? '';
+  if (text) {
+    if (!text.includes('\n')) add(text);
+    let savedPath: string | undefined;
+    for (const match of text.matchAll(/^Saved to:\s*(.+)$/gim)) {
+      const candidate = match[1].trim();
+      if (candidate) savedPath = candidate;
+    }
+    add(savedPath);
+  }
+  for (const image of result.images ?? []) add(image);
+  return candidates;
+}
+
 // A Remote browser has no droidex-img scheme; its service worker answers this
 // path with the bytes the laptop sends back (remote-web/public/sw.js).
 function loadableLocalImage(url: string): string {

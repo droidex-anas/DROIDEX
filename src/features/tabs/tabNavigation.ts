@@ -52,6 +52,8 @@ function pageNavigation(page: FocusedPage): Action {
       return { type: 'OPEN_PULL_REQUESTS' };
     case 'automations':
       return { type: 'OPEN_AUTOMATIONS' };
+    case 'library':
+      return { type: 'OPEN_LIBRARY' };
   }
 }
 

@@ -1,8 +1,9 @@
 // Pure spreadsheet model + CSV serialization + lightweight formula evaluator
 // for Library interactive sheets (`table` artifacts).
+import { parseDelimitedRows } from './libraryFormat';
 
-export const DEFAULT_SHEET_ROWS = 28;
-export const DEFAULT_SHEET_COLS = 10;
+const DEFAULT_SHEET_ROWS = 28;
+const DEFAULT_SHEET_COLS = 10;
 
 export type CellAlign = 'left' | 'center' | 'right';
 
@@ -10,10 +11,6 @@ export interface CellFormat {
   bold?: boolean;
   italic?: boolean;
   align?: CellAlign;
-}
-
-export interface SheetData {
-  rows: string[][];
 }
 
 export function columnIndexToLetter(index: number): string {
@@ -30,7 +27,7 @@ export function cellAddress(row: number, col: number): string {
   return `${columnIndexToLetter(col)}${String(row + 1)}`;
 }
 
-export function parseCellAddress(ref: string): { row: number; col: number } | null {
+function parseCellAddress(ref: string): { row: number; col: number } | null {
   const match = /^([A-Za-z]+)(\d+)$/.exec(ref.trim());
   if (!match) return null;
   const letters = match[1].toUpperCase();
@@ -49,52 +46,7 @@ export function parseCsvToGrid(
   minRows = DEFAULT_SHEET_ROWS,
   minCols = DEFAULT_SHEET_COLS,
 ): string[][] {
-  const parsed: string[][] = [];
-  if (raw.trim().length > 0) {
-    const firstLine = raw.split(/\r?\n/, 1)[0] ?? '';
-    const delimiter = firstLine.includes('\t') && !firstLine.includes(',') ? '\t' : ',';
-    let row: string[] = [];
-    let field = '';
-    let inQuotes = false;
-
-    for (let i = 0; i < raw.length; i++) {
-      const ch = raw[i];
-      if (inQuotes) {
-        if (ch === '"') {
-          if (raw[i + 1] === '"') {
-            field += '"';
-            i++;
-          } else {
-            inQuotes = false;
-          }
-        } else {
-          field += ch;
-        }
-      } else if (ch === '"') {
-        inQuotes = true;
-      } else if (ch === delimiter) {
-        row.push(field);
-        field = '';
-      } else if (ch === '\r') {
-        if (raw[i + 1] === '\n') i++;
-        row.push(field);
-        parsed.push(row);
-        row = [];
-        field = '';
-      } else if (ch === '\n') {
-        row.push(field);
-        parsed.push(row);
-        row = [];
-        field = '';
-      } else {
-        field += ch;
-      }
-    }
-    if (field.length > 0 || row.length > 0) {
-      row.push(field);
-      parsed.push(row);
-    }
-  }
+  const parsed = parseDelimitedRows(raw).rows;
 
   const colCount = Math.max(
     minCols,
