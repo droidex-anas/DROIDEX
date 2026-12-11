@@ -8,15 +8,11 @@ import {
 } from '../lib/exactChildSettings';
 import ModelCatalogList, { effortsFor, stepEffort, stepModel } from './ModelCatalogList';
 import ModelCategoryFilter from './ModelCategoryFilter';
-import HarnessRail from '../features/providers/HarnessRail';
 import useModelPicker from './useModelPicker';
 
 export type { ExactChildSettingsTarget } from '../lib/exactChildSettings';
 
 const WIDTH_PX = 380;
-// Matches HarnessRail's w-11 column: with the rail the panel widens so the
-// catalog keeps its room.
-const RAIL_WIDTH_PX = 44;
 
 const AGENTS: { kind: AgentKind; label: string; hint: string }[] = [
   { kind: 'primary', label: 'Primary', hint: 'Runs the session' },
@@ -48,9 +44,6 @@ export default function ModelSelectorPopover({
     filterOpen,
     setFilterOpen,
     provider,
-    providerStatuses,
-    showHarness,
-    selectHarness,
     childMode,
     childReady,
     disabled,
@@ -64,8 +57,6 @@ export default function ModelSelectorPopover({
     updateModel,
     updateReasoning,
   } = picker;
-  const width = WIDTH_PX + (showHarness ? RAIL_WIDTH_PX : 0);
-
   const active = AGENTS.find((a) => a.kind === selectedAgent) ?? {
     kind: selectedAgent,
     label: 'Agent',
@@ -108,93 +99,89 @@ export default function ModelSelectorPopover({
   ]);
 
   return (
-    <div style={{ width }} className="flex min-h-0 max-w-full flex-1 flex-col">
-      <div className="flex min-h-0 flex-1">
-        {showHarness && (
-          <HarnessRail current={provider} statuses={providerStatuses} onSelect={selectHarness} />
+    <div
+      style={{ width: WIDTH_PX }}
+      className="flex min-h-0 max-w-full flex-1 flex-col gap-1.5 p-1.5"
+    >
+      <div className="flex items-center justify-between gap-3 px-2 pt-1">
+        <span className="shrink-0 text-label text-secondary">
+          {childTarget ? childTarget.label : singleAgent ? 'Model' : 'Models'}
+        </span>
+        {childTarget ? (
+          <span className="truncate text-caption text-muted">
+            {childTarget.readiness === 'ready'
+              ? `${active.label} model`
+              : childSettingsReadinessLabel(childTarget.readiness)}
+          </span>
+        ) : (
+          <span
+            className="min-w-0 truncate text-body text-primary"
+            title={singleAgent ? 'Used for this chat' : active.hint}
+          >
+            {selectedLabel}
+          </span>
         )}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5 p-1.5">
-          <div className="flex items-center justify-between gap-3 px-2 pt-1">
-            <span className="shrink-0 text-label text-secondary">
-              {childTarget ? childTarget.label : singleAgent ? 'Model' : 'Models'}
-            </span>
-            {childTarget ? (
-              <span className="truncate text-caption text-muted">
-                {childTarget.readiness === 'ready'
-                  ? `${active.label} model`
-                  : childSettingsReadinessLabel(childTarget.readiness)}
-              </span>
-            ) : (
-              <span
-                className="min-w-0 truncate text-body text-primary"
-                title={singleAgent ? 'Used for this chat' : active.hint}
-              >
-                {selectedLabel}
-              </span>
-            )}
-          </div>
+      </div>
 
-          {!singleAgent && !childTarget && (
-            <div className="flex shrink-0 gap-0.5 rounded-md bg-elevated p-0.5 dark:bg-bg/60">
-              {AGENTS.map((a) => {
-                const on = a.kind === agent;
-                return (
-                  <button
-                    key={a.kind}
-                    onClick={() => {
-                      setAgent(a.kind);
-                    }}
-                    className={`h-control-sm flex-1 truncate rounded-sm px-2 text-label transition-colors ${
-                      on ? 'bg-raised text-primary' : 'text-muted hover:text-secondary'
-                    }`}
-                  >
-                    {a.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            <div className="flex h-control-md min-w-0 flex-1 items-center gap-2 rounded-md bg-field px-2 dark:bg-bg/50">
-              <Search className="size-icon-sm shrink-0 text-muted" />
-              <Input
-                variant="embedded"
-                autoFocus
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
+      {!singleAgent && !childTarget && (
+        <div className="flex shrink-0 gap-0.5 rounded-md bg-elevated p-0.5 dark:bg-bg/60">
+          {AGENTS.map((a) => {
+            const on = a.kind === agent;
+            return (
+              <button
+                key={a.kind}
+                onClick={() => {
+                  setAgent(a.kind);
                 }}
-                placeholder="Search models"
-                aria-label="Search models"
-              />
-            </div>
-            {catOptions.length > 0 && (
-              <ModelCategoryFilter
-                options={catOptions}
-                selected={cat}
-                open={filterOpen}
-                onOpenChange={setFilterOpen}
-                onSelect={setCat}
-              />
-            )}
-          </div>
+                className={`h-control-sm flex-1 truncate rounded-sm px-2 text-label transition-colors ${
+                  on ? 'bg-raised text-primary' : 'text-muted hover:text-secondary'
+                }`}
+              >
+                {a.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-          <ModelCatalogList
-            models={models}
-            hasRealModels={hasRealModels}
-            provider={provider}
-            selectedModelId={selectedRowId}
-            reasoning={effReasoning}
-            query={query}
-            onSelectModel={updateModel}
-            onSelectReasoning={updateReasoning}
-            disabled={disabled}
-            reasoningLocked={childMode}
-            showReasoning={showsReasoning}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex h-control-md min-w-0 flex-1 items-center gap-2 rounded-md bg-field px-2 dark:bg-bg/50">
+          <Search className="size-icon-sm shrink-0 text-muted" />
+          <Input
+            variant="embedded"
+            autoFocus
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+            }}
+            placeholder="Search models"
+            aria-label="Search models"
           />
         </div>
+        {catOptions.length > 0 && (
+          <ModelCategoryFilter
+            options={catOptions}
+            selected={cat}
+            open={filterOpen}
+            onOpenChange={setFilterOpen}
+            onSelect={setCat}
+          />
+        )}
       </div>
+
+      <ModelCatalogList
+        models={models}
+        hasRealModels={hasRealModels}
+        provider={provider}
+        selectedModelId={selectedRowId}
+        reasoning={effReasoning}
+        query={query}
+        onSelectModel={updateModel}
+        onSelectReasoning={updateReasoning}
+        disabled={disabled}
+        reasoningLocked={childMode}
+        showReasoning={showsReasoning}
+      />
     </div>
   );
 }
