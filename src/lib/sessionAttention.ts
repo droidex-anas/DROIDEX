@@ -16,8 +16,7 @@ export function sessionAttention(
   pendingSecrets: Record<string, PendingSecret[] | undefined>,
 ): SessionAttentionKind | null {
   const secrets = pendingSecrets[appSessionId] ?? [];
-  if (pendingPermissions[appSessionId]?.length || secrets.some(({ kind }) => kind === 'run'))
-    return 'approval';
+  if (pendingPermissions[appSessionId]?.length || secrets[0]?.kind === 'run') return 'approval';
   if (pendingQuestions[appSessionId]?.length || secrets.length) return 'question';
   return null;
 }

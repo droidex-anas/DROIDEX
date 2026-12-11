@@ -12,7 +12,7 @@ export function mcpGrantSignature(
   const key = `mcp::${serverName}::${toolName}`;
   const scope = sessionsGrantScope(serverName, toolName, input);
   if (scope !== undefined) return scope ? `${key}::${scope}` : '';
-  const split = splitNamespacedTool(toolName);
+  const split = splitNamespacedTool(toolName, serverName);
   if (!isAutomationMutationTool(serverName || split.serverName, split.toolName)) return key;
   const args = toolArgumentDigest(input);
   return args ? `${key}::${args}` : '';

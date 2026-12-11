@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { subscribe } from 'node:diagnostics_channel';
 import { once } from 'node:events';
 import { parentPort } from 'node:worker_threads';
+import { applyBackgroundPriority } from '../processes/subprocessPriority.js';
 import postcss from 'postcss';
 import { CanvasCommandError } from './canvasError.js';
 import { boundDiagnostics } from './canvasDiagnostics.js';
@@ -279,11 +280,13 @@ function ensureCanvasRuntime(): string | null {
 // Only the loop that spawned a child reaps it, and esbuild's `stop()` kills its
 // service child without waiting for it, so a thread that ended first would leave
 // the service <defunct> for the sidecar's whole life. The spawn channel names
-// each child this thread starts, and shutdown waits for their exits.
+// each child this thread starts, and shutdown waits for their exits. The
+// service does the heavy work, so it runs at background priority.
 const children = new Set<ChildProcess>();
 subscribe('child_process', (message) => {
   const { process: child } = message as { process: ChildProcess };
   children.add(child);
+  child.once('spawn', () => applyBackgroundPriority(child));
   child.once('exit', () => children.delete(child));
 });
 

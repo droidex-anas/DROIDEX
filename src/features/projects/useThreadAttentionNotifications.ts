@@ -35,6 +35,7 @@ export function useThreadAttentionNotifications(): void {
         state.projects,
         state.pendingPermissions,
         state.pendingQuestions,
+        state.pendingSecrets,
         state.tabStrip,
         state.activeAppSessionId,
         state.mainView,

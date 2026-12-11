@@ -1,3 +1,4 @@
+import { SECRET_SERVICES, SECRET_STATUSES } from '@droidex/protocol';
 import { isCanvasEvent } from '../features/canvas/wireValidation';
 import { isProjectView, isProjectResult } from '../features/projects/validation';
 import type {
@@ -650,13 +651,21 @@ function isSessionQuestion(value: unknown): boolean {
   );
 }
 
+// The cards look up a service's and a status's wording, so an unknown one is malformed.
+const isSecretService = (value: unknown) => SECRET_SERVICES.some((known) => known === value);
+
 function isSecretRequest(value: unknown): boolean {
   return (
     isRecord(value) &&
     hasStrings(value, ['appSessionId', 'requestId', 'name', 'service', 'reason']) &&
+    isSecretService(value.service) &&
     Array.isArray(value.saved) &&
     value.saved.every(
-      (saved) => isRecord(saved) && hasStrings(saved, ['id', 'name', 'label', 'service', 'status']),
+      (saved) =>
+        isRecord(saved) &&
+        hasStrings(saved, ['id', 'name', 'label']) &&
+        isSecretService(saved.service) &&
+        SECRET_STATUSES.some((known) => known === saved.status),
     )
   );
 }

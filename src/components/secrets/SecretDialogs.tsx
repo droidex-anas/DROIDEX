@@ -85,10 +85,11 @@ export function ReplaceSecretDialog({
                 variant="ghost"
                 size="sm"
                 icon={revealed ? EyeOff : Eye}
-                aria-label={revealed ? 'Hide' : 'Show'}
+                aria-label="Show value"
                 aria-pressed={revealed}
                 onClick={() => {
                   setRevealed((current) => !current);
+                  inputRef.current?.focus();
                 }}
               />
             }

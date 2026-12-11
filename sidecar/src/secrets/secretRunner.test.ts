@@ -9,6 +9,10 @@ import { planSecretRun, runSecretCommand } from './secretRunner.js';
 const project = realpathSync(mkdtempSync(path.join(tmpdir(), 'secret-run-project-')));
 const bin = realpathSync(mkdtempSync(path.join(tmpdir(), 'secret-run-bin-')));
 const PATH = `${bin}:/bin:/usr/bin`;
+// The runner refuses programs in the temporary folder, where these fixtures
+// live, so the folder it treats as temporary is a separate one.
+const temporary = realpathSync(mkdtempSync(path.join(tmpdir(), 'secret-run-tmp-')));
+process.env.TMPDIR = temporary;
 
 function program(folder: string, name: string): string {
   const file = path.join(folder, name);
@@ -53,11 +57,15 @@ test('a program the agent could have written is refused', async () => {
   );
   await assert.rejects(
     planSecretRun({ argv: [planted], secrets: ['GH_TOKEN'] }, project, { PATH }),
-    /inside the project/,
+    /where agents can write/,
   );
   await assert.rejects(
     planSecretRun({ argv: ['gh'], secrets: ['GH_TOKEN'] }, project, { PATH: `${project}:${PATH}` }),
-    /inside the project/,
+    /where agents can write/,
+  );
+  await assert.rejects(
+    planSecretRun({ argv: [program(temporary, 'gh')], secrets: ['GH_TOKEN'] }, project, { PATH }),
+    /where agents can write/,
   );
 });
 

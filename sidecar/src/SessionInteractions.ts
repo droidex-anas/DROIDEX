@@ -152,7 +152,8 @@ export class SessionInteractions {
     for (const [requestId, pending] of [...scope.pendingSecrets]) {
       scope.pendingSecrets.delete(requestId);
       pending.controller.abort(new Error('The turn was stopped before this finished.'));
-      this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
+      if (!pending.running)
+        this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
     }
   }
 
@@ -170,7 +171,7 @@ export class SessionInteractions {
     const live = this.dependencies.getLiveSession(appSessionId);
     const scope = live ? this.scopes.get(live.summary.appSessionId) : undefined;
     for (const [requestId, pending] of scope?.pendingSecrets ?? []) {
-      if (pending.key === key && pending.live === live)
+      if (pending.key === key && !pending.running && pending.live === live)
         return this.secretCard(live.summary.appSessionId, requestId, pending);
     }
     return undefined;
@@ -185,14 +186,19 @@ export class SessionInteractions {
       requestId,
       signal: pending.controller.signal,
       isCurrent,
+      // The card retires once the run starts, so the chat reads as working again;
+      // the run stays here until close, so a Stop still aborts it.
       setRunning: () => {
+        if (!isCurrent() || pending.running) return;
         pending.running = true;
+        this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
       },
       close: () => {
         const scope = this.scopes.get(appSessionId);
         if (scope?.pendingSecrets.get(requestId) !== pending) return;
         scope.pendingSecrets.delete(requestId);
-        this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
+        if (!pending.running)
+          this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
         if (!this.hasPending(appSessionId)) this.dependencies.onSessionAvailable?.(appSessionId);
       },
     };

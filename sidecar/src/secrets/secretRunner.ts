@@ -120,6 +120,8 @@ export interface SecretRunPlan {
   cwd: string;
   timeoutMs: number;
   warnings: string[];
+  /** The program file as it was checked, so a file swapped in after approval never runs. */
+  identity: string;
 }
 
 export interface SecretRunResult {
@@ -204,7 +206,6 @@ const GH_COMMANDS = new Set([
   'completion',
   'config',
   'copilot',
-  'extension',
   'gist',
   'gpg-key',
   'help',
@@ -250,7 +251,7 @@ export async function planSecretRun(
   for (const folder of await writableFolders(root)) {
     if (isInside(resolvedPath, folder))
       throw new Error(
-        `${resolvedPath} is inside the project, where agents can write. Use a program installed on this computer.`,
+        `${resolvedPath} is in the project or a temporary folder, where agents can write. Use a program installed on this computer.`,
       );
   }
   const names = [program, resolvedPath].map((entry) => path.basename(entry).toLowerCase());
@@ -265,7 +266,13 @@ export async function planSecretRun(
     cwd,
     timeoutMs: (input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000,
     warnings: warningsFor(names, resolvedPath),
+    identity: await fileIdentity(resolvedPath),
   };
+}
+
+async function fileIdentity(file: string): Promise<string> {
+  const { dev, ino, size, mtimeMs, ctimeMs } = await stat(file);
+  return [dev, ino, size, mtimeMs, ctimeMs].join(':');
 }
 
 function warningsFor(names: string[], resolvedPath: string): string[] {
@@ -307,15 +314,17 @@ async function gitCommands(git: string): Promise<Set<string>> {
   return new Set(stdout.split('\n').filter(Boolean));
 }
 
-export function runSecretCommand(
+export async function runSecretCommand(
   plan: SecretRunPlan,
   values: Record<string, string>,
   signal: AbortSignal,
   baseEnv: Record<string, string> = childEnv(),
 ): Promise<SecretRunResult> {
+  if ((await fileIdentity(plan.resolvedPath).catch(() => '')) !== plan.identity)
+    throw new Error(`${plan.resolvedPath} changed after it was approved, so it did not run.`);
   const used = [...plan.secrets, ...(plan.stdin ? [plan.stdin] : [])];
   const missing = used.find((name) => !(name in values));
-  if (missing) return Promise.reject(new Error(`The desktop app did not provide ${missing}.`));
+  if (missing) throw new Error(`The desktop app did not provide ${missing}.`);
   const scrubber = secretScrubber(Object.fromEntries(used.map((name) => [name, values[name]])));
   const env = { ...baseEnv };
   for (const name of plan.secrets) env[name] = values[name];
@@ -413,10 +422,11 @@ function capture(keep: number) {
       size += part.length;
     },
     text(scrubber: ReturnType<typeof secretScrubber>) {
+      // Bounded after scrubbing too, since a replacement can be longer than what it hides.
       const scrubbed = scrubber.scrub(Buffer.concat(chunks).toString('utf8'));
-      if (!truncated) return { text: scrubbed, truncated };
-      const bounded = scrubber.trimPartialTail(scrubbed);
-      return { text: bounded.slice(0, OUTPUT_CAP_BYTES), truncated };
+      if (!truncated && scrubbed.length <= OUTPUT_CAP_BYTES) return { text: scrubbed, truncated };
+      const bounded = truncated ? scrubber.trimPartialTail(scrubbed) : scrubbed;
+      return { text: bounded.slice(0, OUTPUT_CAP_BYTES), truncated: true };
     },
   };
 }
@@ -452,7 +462,8 @@ async function isExecutableFile(file: string): Promise<boolean> {
  * main checkout too, which usually contains it and which agents can also edit.
  */
 async function writableFolders(root: string): Promise<string[]> {
-  const folders = [root];
+  const temporary = [tmpdir(), '/tmp', '/var/tmp'].map((dir) => realpath(dir).catch(() => dir));
+  const folders = [root, ...(await Promise.all(temporary))];
   for (let dir = root; ; dir = path.dirname(dir)) {
     const dotGit = path.join(dir, '.git');
     const info = await stat(dotGit).catch(() => undefined);

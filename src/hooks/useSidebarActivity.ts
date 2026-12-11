@@ -163,10 +163,11 @@ export function useSidebarActivity(
         session,
         permission: state.pendingPermissions[session.appSessionId]?.[0],
         question: state.pendingQuestions[session.appSessionId]?.[0],
+        secret: state.pendingSecrets[session.appSessionId]?.[0],
         digest: freshDigest(digests, session),
         diff: diffs[session.cwd],
       }),
-    [digests, diffs, state.pendingPermissions, state.pendingQuestions],
+    [digests, diffs, state.pendingPermissions, state.pendingQuestions, state.pendingSecrets],
   );
 
   const inScope = useCallback(

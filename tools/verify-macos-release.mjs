@@ -318,13 +318,14 @@ async function nodeRunnableCopy(appPath, name) {
   return copyPath;
 }
 
-function verifyDistributedApp(appPath, architecture, label) {
+async function verifyDistributedApp(appPath, architecture, label) {
   const executablePath = join(appPath, 'Contents', 'MacOS', 'DROIDEX');
   const asarPath = join(appPath, 'Contents', 'Resources', 'app.asar');
   const stagedAsarPath = join(architecture.appPath, 'Contents', 'Resources', 'app.asar');
 
   if (requireSignedArtifacts) verifyDeveloperIdApp(appPath, label);
   else verifyFreeReleaseApp(appPath, label);
+  await verifyLockedRuntime(appPath, label);
   assert(
     run('/usr/bin/file', [executablePath]).includes(architecture.executableArch),
     `${label} has the wrong executable architecture`,
@@ -648,7 +649,7 @@ for (const architecture of architectures) {
       join(releaseDirectory, `droidex-${architecture.name}.zip`),
       extractionDirectory,
     ]);
-    verifyDistributedApp(
+    await verifyDistributedApp(
       join(extractionDirectory, appName),
       architecture,
       `${architecture.name} updater ZIP app`,
@@ -663,7 +664,7 @@ for (const architecture of architectures) {
       dmgPath,
     ]);
     try {
-      verifyDistributedApp(
+      await verifyDistributedApp(
         join(mountDirectory, appName),
         architecture,
         `${architecture.name} DMG app`,

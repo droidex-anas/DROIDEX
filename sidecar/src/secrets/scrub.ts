@@ -42,8 +42,10 @@ export function secretScrubber(secrets: Record<string, string>): SecretScrubber 
   };
 }
 
-function encodings(value: string): string[] {
-  const bytes = Buffer.from(value, 'utf8');
+function encodings(raw: string): string[] {
+  // As the command receives it: a lone surrogate arrives as U+FFFD.
+  const bytes = Buffer.from(raw, 'utf8');
+  const value = bytes.toString('utf8');
   const base64 = bytes.toString('base64');
   const base64Url = bytes.toString('base64url');
   const hex = bytes.toString('hex');

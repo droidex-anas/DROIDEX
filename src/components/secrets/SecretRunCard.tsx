@@ -17,11 +17,6 @@ function quoted(arg: string): string {
   return `'${visible.replaceAll("'", `'\\''`)}'`;
 }
 
-function folderName(path: string): string {
-  const trimmed = path.replace(/\/+$/u, '');
-  return trimmed.slice(trimmed.lastIndexOf('/') + 1) || trimmed;
-}
-
 function listed(names: string[]): string {
   if (names.length <= 1) return names.join('');
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
@@ -54,7 +49,8 @@ export function SecretRunCard({ run, agent }: { run: SecretRun; agent: string })
         <div className="min-w-0 flex-1">
           <div className="text-body-strong text-primary">Run with {listed(names)}?</div>
           <div className="mt-0.5 text-body text-muted">
-            {agent} wants to run this in {folderName(run.cwd)}
+            {agent} wants to run this in{' '}
+            <span className="break-all font-mono text-code-sm text-secondary">{run.cwd}</span>
           </div>
         </div>
       </div>
@@ -83,7 +79,8 @@ export function SecretRunCard({ run, agent }: { run: SecretRun; agent: string })
         ))}
         <li className="flex items-start gap-1.5">
           <Lock className="mt-0.5 size-3 shrink-0" aria-hidden />
-          The agent gets the output with every secret blanked out.
+          The agent gets the output with each secret blanked out, as written or in common encodings.
+          A program that disguises a secret some other way can still show it.
         </li>
       </ul>
 

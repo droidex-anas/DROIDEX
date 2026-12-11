@@ -152,7 +152,7 @@ export function sessionsGrantScope(
 
 /** The bare tool name when this is one of DROIDEX's session tools, or an empty string. */
 function sessionsTool(serverName: string, toolName: string): string {
-  const split = splitNamespacedTool(toolName.trim());
+  const split = splitNamespacedTool(toolName.trim(), serverName);
   if (normalizeMcpServerName(serverName || split.serverName) !== SESSIONS_MCP_SERVER_NAME)
     return '';
   const tool = split.toolName.trim().toLowerCase();

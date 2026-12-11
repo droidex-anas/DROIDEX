@@ -14,7 +14,8 @@ import {
 // sidecar ends it (release, or the sidecar is gone) the watcher terminates the
 // group, gives the command a second, then kills the group, itself included,
 // which closes the socket. It ignores SIGTERM so a command that signals its
-// own group (`kill 0`) cannot end the watch.
+// own group (`kill 0`) cannot end the watch. The leader reports on the same
+// socket whether the command exists before it execs it.
 const GROUP_OWNER = `
 ( (
   trap '' TERM
@@ -24,6 +25,8 @@ const GROUP_OWNER = `
   while [ $i -lt 10 ] && kill -0 $$; do sleep 0.1; i=$((i + 1)); done
   kill -s KILL 0
 ) >/dev/null 2>&1 & )
+command -v -- "$1" >/dev/null 2>&1 || { echo missing >&3; exit 127; }
+echo started >&3
 exec "$@" 3>&-
 `;
 
@@ -91,8 +94,16 @@ export class DevinTerminalProcess {
     const watcher = child.stdio[3];
     if (watcher instanceof Duplex) this.watcher = watcher.resume();
     this.started = new Promise((resolve, reject) => {
-      child.once('spawn', resolve);
       child.once('error', reject);
+      child.once('exit', () => {
+        reject(new Error(`${command} exited before it started.`));
+      });
+      if (!this.watcher) child.once('spawn', resolve);
+      else
+        this.watcher.once('data', (report: Buffer) => {
+          if (report.toString().startsWith('started')) resolve();
+          else reject(new Error(`${command} was not found.`));
+        });
     });
     const outputClosed = Promise.all(
       [child.stdout, child.stderr].map(

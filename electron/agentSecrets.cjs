@@ -35,6 +35,16 @@ function failureMessage(error) {
   return 'DROIDEX could not update your saved secrets.';
 }
 
+function isSavedRecord(record) {
+  return (
+    record !== null &&
+    typeof record === 'object' &&
+    ['id', 'name', 'label', 'service', 'status', 'value'].every(
+      (key) => typeof record[key] === 'string',
+    )
+  );
+}
+
 function createAgentSecrets({ app, safeStorage, notifyChanged }) {
   // Loaded on first use, then replaced only by a completed write.
   let records = null;
@@ -66,12 +76,16 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     }
     const problem = keychainProblem();
     if (problem) throw new SecretsRefusal(problem);
+    let parsed;
     try {
-      return JSON.parse(safeStorage.decryptString(bytes));
+      parsed = JSON.parse(safeStorage.decryptString(bytes));
     } catch {
       // A parse error quotes the text it choked on, which is the vault.
-      throw new SecretsRefusal('Your saved secrets could not be read.');
+      parsed = undefined;
     }
+    if (!Array.isArray(parsed) || !parsed.every(isSavedRecord))
+      throw new SecretsRefusal('Your saved secrets could not be read.');
+    return parsed;
   }
 
   async function loaded() {
@@ -309,7 +323,10 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
         ...current[index],
         status: outcome.status,
         checkedAt: Date.now(),
-        expiresAt: outcome.expiresAt,
+        // A rejected token keeps the expiry it had, so an expired one still reads as expired.
+        expiresAt:
+          outcome.expiresAt ??
+          (outcome.status === 'invalid' ? current[index].expiresAt : undefined),
       };
       return next;
     });

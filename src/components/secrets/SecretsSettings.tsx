@@ -11,6 +11,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { Menu } from '../ui/Menu';
 import { PageHeader } from '../ui/Page';
 import { DeleteSecretDialog, RenameSecretDialog, ReplaceSecretDialog } from './SecretDialogs';
+import { useVaultAction } from './useVaultAction';
 
 // Services DROIDEX can ask whether a token still works; the rest stay "Not checked".
 const CHECKABLE = new Set<SecretSummary['service']>(['github', 'openai', 'anthropic', 'npm']);
@@ -22,14 +23,19 @@ export function SecretsSettings() {
   const [vault] = useState(secretVault);
   const [secrets, setSecrets] = useState<SecretSummary[] | null>(null);
   const [unavailable, setUnavailable] = useState<string | null>(null);
-  const [checking, setChecking] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
+  const checkAction = useVaultAction<string>();
+  const [lastChecked, setLastChecked] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!vault) return;
-    const [available, listed] = await Promise.all([vault.available(), vault.list()]);
-    setUnavailable(available.ok ? null : available.error);
-    setSecrets(listed);
+    const [available, listed] = await Promise.all([
+      vault.available(),
+      vault.list().catch(() => null),
+    ]);
+    if (!available.ok) setUnavailable(available.error);
+    else setUnavailable(listed ? null : 'DROIDEX could not read your saved secrets.');
+    setSecrets(listed ?? []);
   }, [vault]);
 
   useEffect(() => {
@@ -49,14 +55,9 @@ export function SecretsSettings() {
     }
   }, [vault, secrets]);
 
-  const check = async (secret: SecretSummary) => {
-    if (!vault || checking) return;
-    setChecking(secret.id);
-    try {
-      await vault.check({ id: secret.id });
-    } finally {
-      setChecking(null);
-    }
+  const check = (secret: SecretSummary) => {
+    setLastChecked(secret.id);
+    void checkAction.run(secret.id, () => vault?.check({ id: secret.id }));
   };
 
   const failing = secrets?.filter(
@@ -82,7 +83,7 @@ export function SecretsSettings() {
       </Card>
     );
   } else if (secrets.length === 0) {
-    content = (
+    content = unavailable ? null : (
       <EmptyState
         icon={KeyRound}
         title="No secrets yet"
@@ -96,8 +97,15 @@ export function SecretsSettings() {
           <SecretRow
             key={secret.id}
             secret={secret}
-            checking={checking === secret.id}
-            onCheck={CHECKABLE.has(secret.service) ? () => void check(secret) : undefined}
+            checking={checkAction.busy === secret.id}
+            checkError={lastChecked === secret.id ? checkAction.error : null}
+            onCheck={
+              CHECKABLE.has(secret.service)
+                ? () => {
+                    check(secret);
+                  }
+                : undefined
+            }
             onEdit={(kind) => {
               setEditing({ kind, secret });
             }}
@@ -165,11 +173,13 @@ export function SecretsSettings() {
 function SecretRow({
   secret,
   checking,
+  checkError,
   onCheck,
   onEdit,
 }: {
   secret: SecretSummary;
   checking: boolean;
+  checkError: string | null;
   onCheck: (() => void) | undefined;
   onEdit: (kind: 'replace' | 'rename' | 'delete') => void;
 }) {
@@ -194,6 +204,11 @@ function SecretRow({
         <div className="mt-0.5 truncate text-caption tabular-nums text-muted">
           {details.join(' · ')}
         </div>
+        {checkError && (
+          <div role="alert" className="mt-0.5 text-caption text-danger">
+            {checkError}
+          </div>
+        )}
       </div>
       <Badge tone={status.tone}>{checking ? 'Checking…' : status.label}</Badge>
       <Button

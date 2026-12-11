@@ -1,5 +1,6 @@
 import type { SecretService, SecretStatus } from '@droidex/protocol';
 import { desktopApi, isRemoteClient } from './desktop';
+import type { PendingSecret } from '../hooks/storeSessionInteractions';
 
 /** What a secret of this service is called in a sentence: "needs a GitHub token". */
 export const SECRET_SERVICE_NOUN: Record<SecretService, string> = {
@@ -29,6 +30,13 @@ export const SECRET_STATUS: Record<
   invalid: { label: 'Not working', tone: 'danger' },
   unchecked: { label: 'Not checked', tone: 'neutral' },
 };
+
+/** One line naming what a waiting secret card asks of the user, for lists and inboxes. */
+export function secretAsk(secret: PendingSecret): string {
+  return secret.kind === 'request'
+    ? `Needs ${SECRET_SERVICE_NOUN[secret.service]} · ${secret.reason}`
+    : `Run ${secret.argv.join(' ')} with ${[...secret.secrets, ...(secret.stdin ? [secret.stdin] : [])].join(', ')}`;
+}
 
 /**
  * The desktop app's secret vault. Only the DROIDEX window on the Mac has it: a

@@ -16,7 +16,8 @@ export const SECRET_SERVICES = [
 ] as const;
 export type SecretService = (typeof SECRET_SERVICES)[number];
 
-export type SecretStatus = 'working' | 'expired' | 'invalid' | 'unchecked';
+export const SECRET_STATUSES = ['working', 'expired', 'invalid', 'unchecked'] as const;
+export type SecretStatus = (typeof SECRET_STATUSES)[number];
 
 /** What the renderer and the agent may know about a saved secret. */
 export interface SecretSummary {

@@ -126,7 +126,7 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
         const folder = host.projectFolder(chat);
         if (folder === null) throw new Error('Secret runs need a chat that has a project folder.');
         const plan = await planSecretRun(input, folder);
-        const key = `run:${JSON.stringify([plan.argv, plan.resolvedPath, plan.secrets, plan.stdin, plan.cwd])}`;
+        const key = `run:${JSON.stringify([plan.argv, plan.resolvedPath, plan.identity, plan.secrets, plan.stdin, plan.cwd, plan.timeoutMs])}`;
         let card = interactions.findSecretCard(chat, key);
         if (!card) {
           card = openCard(chat, key);

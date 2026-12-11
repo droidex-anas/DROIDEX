@@ -6,7 +6,7 @@ const CHECK_TIMEOUT_MS = 10_000;
 
 const ENDPOINTS = {
   github: {
-    prefixes: ['ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_', 'github_pat_'],
+    looksLike: /^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)/,
     name: 'GitHub',
     url: 'https://api.github.com/user',
     headers: (value) => ({
@@ -16,19 +16,20 @@ const ENDPOINTS = {
     }),
   },
   openai: {
-    prefixes: ['sk-'],
+    // Anthropic keys start with sk- too.
+    looksLike: /^sk-(?!ant-)/,
     name: 'OpenAI',
     url: 'https://api.openai.com/v1/models',
     headers: (value) => ({ authorization: `Bearer ${value}` }),
   },
   anthropic: {
-    prefixes: ['sk-ant-'],
+    looksLike: /^sk-ant-/,
     name: 'Anthropic',
     url: 'https://api.anthropic.com/v1/models',
     headers: (value) => ({ 'x-api-key': value, 'anthropic-version': '2023-06-01' }),
   },
   npm: {
-    prefixes: ['npm_'],
+    looksLike: /^npm_/,
     name: 'npm',
     url: 'https://registry.npmjs.org/-/whoami',
     headers: (value) => ({ authorization: `Bearer ${value}` }),
@@ -48,7 +49,7 @@ async function checkSecret({ service, value }) {
   const endpoint = ENDPOINTS[service];
   // The agent names the service, so a value that is not that service's token
   // is never sent to it.
-  if (!endpoint.prefixes.some((prefix) => value.startsWith(prefix)))
+  if (!endpoint.looksLike.test(value))
     return { error: `This is not a ${endpoint.name} token, so it was not sent there to check.` };
   let response;
   try {
@@ -62,10 +63,10 @@ async function checkSecret({ service, value }) {
     return { error: `Could not reach ${endpoint.name}. Try again later.` };
   }
   await response.body?.cancel();
-  if (response.status === 401) return { status: 'invalid' };
+  const expiresAt = service === 'github' ? githubExpiry(response.headers) : undefined;
+  if (response.status === 401) return { status: 'invalid', expiresAt };
   if (!response.ok) return { error: `${endpoint.name} could not check this secret right now.` };
-  if (service !== 'github') return { status: 'working' };
-  return { status: 'working', expiresAt: githubExpiry(response.headers) };
+  return { status: 'working', expiresAt };
 }
 
 // GitHub sends "2026-01-01 00:00:00 UTC" (or a numeric offset) for tokens that expire.
