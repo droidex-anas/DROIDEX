@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
-import { PROJECT_LEAD_INSTRUCTIONS } from '../../projects/projectLeadGuide.js';
+import { sessionGuidance } from '../../sessionGuidance.js';
 import type { DroidProfile, Autonomy } from '@droidex/protocol';
 
 import { normalizeAutonomy } from '../../values.js';
@@ -43,9 +43,11 @@ export class DroidProvider implements Provider {
     droidLaunch,
     sessionPurpose,
     leadsProject,
+    appDesignSystem,
     projectThread,
     droidProfile,
   }: ProviderOpenInput): Promise<ProviderSession> {
+    const guidance = sessionGuidance(sessionPurpose, leadsProject, appDesignSystem);
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
     // can ask for permission before the session exists, so the handlers read its
     // autonomy lazily from this holder.
@@ -63,8 +65,10 @@ export class DroidProvider implements Provider {
       ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
       autonomyLevel: autonomy,
       mcpServers,
-      ...(sessionPurpose === 'design' ? { systemPromptAppend: DESIGN_SESSION_GUIDANCE } : {}),
-      ...(leadsProject ? { systemPrompt: PROJECT_LEAD_INSTRUCTIONS } : {}),
+      // Design's guidance rides the process, which every load passes again; a
+      // chat's is kept with the session, so loads and compactions restore it.
+      ...(guidance && sessionPurpose === 'design' ? { systemPromptAppend: guidance } : {}),
+      ...(guidance && sessionPurpose !== 'design' ? { systemPrompt: guidance } : {}),
       ...(projectThread ? { projectThread } : {}),
       ...droidLaunch,
       droidProfile,

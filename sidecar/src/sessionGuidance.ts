@@ -1,12 +1,22 @@
 import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
 import { PROJECT_LEAD_INSTRUCTIONS } from './projects/projectLeadGuide.js';
-import type { SessionPurpose } from '@droidex/protocol';
+import type { DesignSystemRef, SessionPurpose } from '@droidex/protocol';
 
 /** What a session's harness appends to its system prompt, when its job needs saying. */
 export function sessionGuidance(
   sessionPurpose: SessionPurpose | undefined,
   leadsProject: boolean | undefined,
+  appDesignSystem: DesignSystemRef | undefined,
 ): string | undefined {
   if (sessionPurpose === 'design') return DESIGN_SESSION_GUIDANCE;
-  return leadsProject ? PROJECT_LEAD_INSTRUCTIONS : undefined;
+  const guidance = [
+    ...(leadsProject ? [PROJECT_LEAD_INSTRUCTIONS] : []),
+    ...(appDesignSystem ? [designSystemAppGuidance(appDesignSystem)] : []),
+  ];
+  return guidance.length > 0 ? guidance.join('\n\n') : undefined;
+}
+
+// Not every harness reads AGENTS.md (Claude Code does not), so each is told where the rules are.
+function designSystemAppGuidance({ id, version }: DesignSystemRef): string {
+  return `This project builds on version ${String(version)} of the DROIDEX design system ${id}, which design-system.json names. Before you build UI, read AGENTS.md and DESIGN.md. Build UI from the design system's primitives, imported from @droidex/design-system, and take every colour, type size, space, radius and shadow from its tokens, never raw values or Tailwind's default palette classes.`;
 }

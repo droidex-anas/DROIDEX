@@ -6,6 +6,7 @@ import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import type {
   Autonomy,
+  DesignSystemRef,
   SessionPurpose,
   SessionSummary,
   ProviderMention,
@@ -60,6 +61,7 @@ export interface CodexSessionInput {
   autonomy: Autonomy;
   sessionPurpose?: SessionPurpose;
   leadsProject?: boolean;
+  appDesignSystem?: DesignSystemRef;
   model: ProviderModelSettings;
   interactions: ProviderInteractions;
   inAppMcpServers?: SdkMcpServer[];
@@ -154,7 +156,11 @@ export class CodexSession implements ProviderSession {
     this.client = input.client;
     this.usage = new CodexRateLimits(this.client, input.onUsage);
     this.cwd = input.cwd;
-    this.guidance = sessionGuidance(input.sessionPurpose, input.leadsProject);
+    this.guidance = sessionGuidance(
+      input.sessionPurpose,
+      input.leadsProject,
+      input.appDesignSystem,
+    );
     this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
       (server) => server.name === CANVAS_MCP_SERVER_NAME,
     );

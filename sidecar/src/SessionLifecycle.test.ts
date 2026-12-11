@@ -8,6 +8,7 @@ import type {
   TranscriptEvent,
 } from '@droidex/protocol';
 import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
+import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
 import { AUTO_DESIGN_SYSTEM_REF } from './canvas/designSystems.js';
 import { canvasRoot, quietBuilds } from './testing/canvasStorageSupport.js';
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -238,6 +239,53 @@ test('folder-less chats run and resume in the DROIDEX chats directory', async (t
   queueLoad(resumed, 'provider-old');
   await resumed.lifecycle.resume('old-chat');
   assert.equal(resumed.runtime.loadCalls[0]?.handlers.cwd, chatCwd);
+});
+
+test('a session in a folder whose design-system.json names a kit opens told to build from it', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'kit-app-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const app = join(root, 'app');
+  const broken = join(root, 'broken');
+  await mkdir(app);
+  await mkdir(broken);
+  const manifest = { id: 'acme', version: 2, name: 'Acme', mode: 'light' } as const;
+  await writeFile(join(app, 'design-system.json'), JSON.stringify(manifest));
+  await writeFile(join(broken, 'design-system.json'), JSON.stringify({ id: 'acme' }));
+
+  const reading = { appDesignSystem: readDesignSystemManifest };
+  const created = createHarness([], undefined, reading);
+  for (const [id, cwd, sessionPurpose] of [
+    ['kit-chat', app, 'chat'],
+    ['kit-design', app, 'design'],
+    ['broken-chat', broken, 'chat'],
+  ] as const) {
+    queueCreate(created, id);
+    await created.lifecycle.create({ ...createCommand(), cwd, sessionPurpose });
+  }
+  const [chat, design, invalid] = created.runtime.createCalls;
+  assert.match(chat?.systemPrompt ?? '', /version 2 of the DROIDEX design system acme/);
+  assert.match(chat?.systemPrompt ?? '', /read AGENTS\.md and DESIGN\.md/);
+  assert.equal(design?.systemPrompt, undefined);
+  assert.equal(invalid?.systemPrompt, undefined);
+
+  const resumed = createHarness(
+    [summary('kit-chat', 'provider-kit', { cwd: app })],
+    undefined,
+    reading,
+  );
+  let resumedWith: ProviderResumeInput['appDesignSystem'];
+  resumed.setProvider(
+    harnessResumeProvider(
+      resumed,
+      new FakeFactorySession('provider-kit', {}, resumed.calls),
+      'claude',
+      (_, input) => {
+        resumedWith = input.appDesignSystem;
+      },
+    ),
+  );
+  await resumed.lifecycle.resume('kit-chat');
+  assert.deepEqual(resumedWith, { id: 'acme', version: 2, mode: 'light' });
 });
 
 test('create omits an unarmed daemon compaction limit from its summary', async () => {

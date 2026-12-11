@@ -21,6 +21,7 @@ import type { SavedRevision } from './canvasRevisionMetadata.js';
 import { canvasError, CanvasCommandError, storageFailure } from './canvasError.js';
 import { BUILD_SCRIPT, EXPORT_README, exportPackageJson } from './canvasExportBuild.js';
 import { kitGuidance, kitModes } from './designSystemDocument.js';
+import { DESIGN_SYSTEM_MANIFEST } from './designSystemManifest.js';
 import { readDesignSystem, type DesignSystem } from './designSystems.js';
 import { kitImageFiles, referencedKitAssetIds } from './kitAssets.js';
 import { canvasTailwindOptions } from './designStylesheet.js';
@@ -183,7 +184,7 @@ export function kitSourceFiles(kit: DesignSystem, mode: DesignSystemRef['mode'])
   for (const [path, content] of Object.entries(kit.files))
     files.push({ path: `design-system/${path}`, content });
   files.push({
-    path: 'design-system.json',
+    path: DESIGN_SYSTEM_MANIFEST,
     content: `${JSON.stringify({ id: kit.id, version: kit.version, name: kit.name, mode }, null, 2)}\n`,
   });
   files.push({
