@@ -1,22 +1,8 @@
 import { Lock, AlertTriangle } from '@droidex/icons';
 import type { SecretRun } from '@droidex/protocol';
-import { secretVault } from '../../lib/secrets';
+import { quoted, secretVault } from '../../lib/secrets';
 import { Button } from '../ui/Button';
 import { useVaultAction } from './useVaultAction';
-
-// Arguments are shown the way a shell would need them quoted, so what the
-// user reads is exactly what runs: one word per argument, nothing joined.
-// Invisible characters (newlines, right-to-left marks, zero-width and
-// non-breaking spaces) are spelled out, so no argument can hide or reorder
-// the ones around it.
-function quoted(arg: string): string {
-  if (arg !== '' && /^[\w@%+=:,./-]+$/u.test(arg)) return arg;
-  const visible = arg.replace(
-    /(?! )[\p{C}\p{Z}]/gu,
-    (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`,
-  );
-  return `'${visible.replaceAll("'", `'\\''`)}'`;
-}
 
 function listed(names: string[]): string {
   if (names.length <= 1) return names.join('');
@@ -51,7 +37,9 @@ export function SecretRunCard({ run, agent }: { run: SecretRun; agent: string })
           <div className="text-body-strong text-primary">Run with {listed(names)}?</div>
           <div className="mt-0.5 text-body text-muted">
             {agent} wants to run this in{' '}
-            <span className="break-all font-mono text-code-sm text-secondary">{run.cwd}</span>
+            <span className="break-all font-mono text-code-sm text-secondary">
+              {quoted(run.cwd)}
+            </span>
           </div>
         </div>
       </div>
@@ -61,7 +49,9 @@ export function SecretRunCard({ run, agent }: { run: SecretRun; agent: string })
           {run.argv.map(quoted).join(' ')}
         </code>
         {run.resolvedPath !== run.argv[0] && (
-          <div className="mt-1 font-mono text-code-sm break-all text-muted">{run.resolvedPath}</div>
+          <div className="mt-1 font-mono text-code-sm break-all text-muted">
+            {quoted(run.resolvedPath)}
+          </div>
         )}
       </div>
 

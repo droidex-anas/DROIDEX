@@ -31,11 +31,25 @@ export const SECRET_STATUS: Record<
   unchecked: { label: 'Not checked', tone: 'neutral' },
 };
 
+// Arguments are shown the way a shell would need them quoted, so what the
+// user reads is exactly what runs: one word per argument, nothing joined.
+// Invisible characters (newlines, right-to-left marks, zero-width and
+// non-breaking spaces) are spelled out, so no argument can hide or reorder
+// the ones around it.
+export function quoted(arg: string): string {
+  if (arg !== '' && /^[\w@%+=:,./-]+$/u.test(arg)) return arg;
+  const visible = arg.replace(
+    /(?! )[\p{C}\p{Z}]/gu,
+    (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`,
+  );
+  return `'${visible.replaceAll("'", `'\\''`)}'`;
+}
+
 /** One line naming what a waiting secret card asks of the user, for lists and inboxes. */
 export function secretAsk(secret: PendingSecret): string {
   return secret.kind === 'request'
     ? `Needs ${SECRET_SERVICE_NOUN[secret.service]} · ${secret.reason}`
-    : `Run ${secret.argv.join(' ')} with ${[...secret.secrets, ...(secret.stdin ? [secret.stdin] : [])].join(', ')}`;
+    : `Run ${secret.argv.map(quoted).join(' ')} with ${[...secret.secrets, ...(secret.stdin ? [secret.stdin] : [])].join(', ')}`;
 }
 
 /**

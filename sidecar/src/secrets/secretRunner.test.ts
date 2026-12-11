@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -7,7 +7,14 @@ import test from 'node:test';
 import { planSecretRun, runSecretCommand } from './secretRunner.js';
 
 const project = realpathSync(mkdtempSync(path.join(tmpdir(), 'secret-run-project-')));
-const bin = realpathSync(mkdtempSync(path.join(tmpdir(), 'secret-run-bin-')));
+// The runner refuses programs in /tmp, which is tmpdir() on Linux, so the
+// allowed program lives in the package's ignored cache instead.
+const cache = path.join(import.meta.dirname, '../../node_modules/.cache');
+mkdirSync(cache, { recursive: true });
+const bin = realpathSync(mkdtempSync(path.join(cache, 'secret-run-bin-')));
+test.after(() => {
+  rmSync(bin, { recursive: true, force: true });
+});
 const PATH = `${bin}:/bin:/usr/bin`;
 // The runner refuses programs in the temporary folder, where these fixtures
 // live, so the folder it treats as temporary is a separate one.
