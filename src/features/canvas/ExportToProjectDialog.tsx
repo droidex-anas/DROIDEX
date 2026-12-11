@@ -2,12 +2,12 @@
 // source tree into an empty folder of the chat's project. The sidecar finds the
 // project folder from the chat and keeps the export inside it.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/ui/Button';
+import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
 import { Field, Input } from '../../components/ui/Field';
 import { exportCanvasToProject } from '../../lib/desktop';
 import { toast } from '../../lib/toast';
-import { CanvasDialog } from './CanvasDialog';
 import { canvasMessage } from './client';
 import type { RevisionRef } from '@droidex/protocol';
 
@@ -38,7 +38,6 @@ export function ExportToProjectDialog({
   const [error, setError] = useState<string | null>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const ended = useRef<AbortSignal | null>(null);
-  const titleId = useId();
   const trimmed = folder.trim();
 
   // Closing the dialog, or anything that unmounts it, cancels the export it runs.
@@ -84,61 +83,54 @@ export function ExportToProjectDialog({
   };
 
   return (
-    <CanvasDialog
-      labelledBy={titleId}
-      onClose={onClose}
-      initialFocus={folderRef}
-      className="w-full max-w-sm"
-    >
+    <Dialog onClose={onClose} initialFocusRef={folderRef}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
           void run();
         }}
         aria-busy={pending}
-        className="flex flex-col gap-3 p-5"
+        className="flex min-h-0 flex-col"
       >
-        <div>
-          <h2 id={titleId} className="text-heading text-primary">
-            Export to project
-          </h2>
-          <p className="mt-1 text-label font-normal leading-5 text-muted">
-            Writes this design’s source and its design system into a new folder in this chat’s
-            project.
-          </p>
-        </div>
-        <Field
-          label="Folder in the project"
-          hint="A new or empty folder. The README there says how to build it."
-          error={error ?? undefined}
-        >
-          <Input
-            ref={folderRef}
-            variant="compact"
-            value={folder}
-            disabled={pending}
-            spellCheck={false}
-            onChange={(event) => {
-              setFolder(event.target.value);
-              setError(null);
-            }}
-          />
-        </Field>
-        <div className="flex items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>
+        <DialogTitle>Export to project</DialogTitle>
+        <p className="mt-1 text-body text-secondary">
+          Writes this design’s source and its design system into a new folder in this chat’s
+          project.
+        </p>
+        <DialogBody>
+          <Field
+            label="Folder in the project"
+            hint="A new or empty folder. The README there says how to build it."
+            error={error ?? undefined}
+          >
+            <Input
+              ref={folderRef}
+              value={folder}
+              disabled={pending}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
+              onChange={(event) => {
+                setFolder(event.target.value);
+                setError(null);
+              }}
+            />
+          </Field>
+        </DialogBody>
+        <DialogActions>
+          <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button
             type="submit"
             variant="primary"
-            size="sm"
             loading={pending}
             disabled={pending || trimmed === ''}
           >
             Export
           </Button>
-        </div>
+        </DialogActions>
       </form>
-    </CanvasDialog>
+    </Dialog>
   );
 }
