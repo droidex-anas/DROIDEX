@@ -2,6 +2,7 @@ export type { IconComponent, IconProps } from './Icon.js';
 export * from './actions.js';
 export * from './arrows.js';
 export * from './files.js';
+export * from './languages.js';
 export * from './git.js';
 export * from './layout.js';
 export * from './status.js';

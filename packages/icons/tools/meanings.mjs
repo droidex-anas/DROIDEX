@@ -164,6 +164,21 @@ export const meanings = {
   Folder: 'A folder',
   FolderOpen: 'A folder that is open',
 
+  // Languages
+  TypeScript: 'A TypeScript file',
+  ReactMark: 'A React component file',
+  JavaScript: 'A JavaScript file',
+  Json: 'A JSON file',
+  Css: 'A stylesheet',
+  Html: 'An HTML file',
+  Markdown: 'A Markdown file',
+  Python: 'A Python file',
+  Rust: 'A Rust file',
+  Shell: 'A shell script',
+  Docker: 'A Docker file',
+  Npm: 'A package manifest',
+  Dotenv: 'An environment file',
+
   // Git
   GitBranch: 'A branch',
   GitCommit: 'A commit',

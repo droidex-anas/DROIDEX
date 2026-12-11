@@ -30,7 +30,7 @@ An icon takes the colour of the text beside it: `text-secondary` at rest, `text`
 | Status | `success`, `warning`, `danger`, `accent` | A check, an alert, a session's activity glyph, a pull request's state. Always beside a word. |
 | Identity mark | `skill-mark`, `visualize-mark` | The Skill and Visualize icons keep their hue wherever they sit. Adding a mark to this list is a design decision. |
 
-File icons are not coloured by language. A subagent's pixel creature is an avatar, not an icon, and keeps its own colour.
+A file's language mark carries a quiet tone of its own (`accent`, `warning`, `success`, `danger`), as the file tree has always drawn it. A subagent's pixel creature is an avatar, not an icon, and keeps its own colour.
 
 ## Chats
 
@@ -38,17 +38,19 @@ Every chat icon is the same bubble, the DROIDEX block with its tail drawn out of
 
 ## Files and folders
 
-A file is drawn by the mark of its kind, not by a small mark inside a page: at 14px that cannot be read. The filename names the language; the icon says what sort of file it is.
+A file wears the published mark of its language or tool, so a TypeScript file reads as TypeScript before the name is read. The marks are solid shapes in `languages.tsx`, each in one tone. A kind with no mark of its own uses a DROIDEX glyph in the muted tone.
 
 | Kind | Icon |
 | --- | --- |
-| Source code and stylesheets, in any language | `Code` |
-| JSON, package manifests and other data | `Braces` |
-| Shell script | `Terminal` |
-| Configuration, Dockerfile | `SlidersHorizontal` |
-| Secrets (`.env`) | `Lock` |
+| TypeScript, React, JavaScript | `TypeScript`, `ReactMark`, `JavaScript` |
+| HTML, CSS | `Html`, `Css` |
+| Python, Rust, shell | `Python`, `Rust`, `Shell` |
+| JSON, package manifest | `Json`, `Npm` |
+| Markdown | `Markdown` |
+| Dockerfile, `.env` | `Docker`, `Dotenv` |
+| Configuration | `SlidersHorizontal` |
 | Picture, spreadsheet, archive | `Picture`, `Table`, `Archive` |
-| Markdown, text, PDF | `FileText` |
+| Text, PDF | `FileText` |
 | Anything else | `File` |
 
 Documents sit on the sheet: a page with one corner cut and no fold line. `FileDiff`, `FileSearch` and `Files` are drawn on it too.

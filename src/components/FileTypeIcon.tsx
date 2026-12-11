@@ -1,17 +1,26 @@
 import {
   Archive,
-  Braces,
-  Code,
+  Css,
+  Docker,
+  Dotenv,
   File,
   FileText,
   Folder,
   FolderOpen,
+  Html,
   type IconComponent,
-  Lock,
+  JavaScript,
+  Json,
+  Markdown,
+  Npm,
   Picture,
+  Python,
+  ReactMark,
+  Rust,
+  Shell,
   SlidersHorizontal,
   Table,
-  Terminal,
+  TypeScript,
 } from '@droidex/icons';
 import type { AriaAttributes } from 'react';
 import { resolveFilePresentation, type FilePresentationKind } from '../lib/filePresentation';
@@ -23,29 +32,29 @@ interface FileTypeIconProps extends Pick<AriaAttributes, 'aria-hidden' | 'aria-l
   className?: string;
 }
 
-// A file is drawn by the mark of its kind, all in the same quiet tone: at 14px
-// a mark inside a small page cannot be read. The filename names the language.
-const KIND_ICONS: Record<FilePresentationKind, IconComponent> = {
-  react: Code,
-  typescript: Code,
-  javascript: Code,
-  html: Code,
-  css: Code,
-  python: Code,
-  rust: Code,
-  json: Braces,
-  package: Braces,
-  shell: Terminal,
-  markdown: FileText,
-  pdf: FileText,
-  document: FileText,
-  docker: SlidersHorizontal,
-  config: SlidersHorizontal,
-  env: Lock,
-  image: Picture,
-  spreadsheet: Table,
-  archive: Archive,
-  unknown: File,
+// A file wears the mark of its language in one quiet tone; a kind with no mark
+// of its own uses a DROIDEX glyph.
+const KINDS: Record<FilePresentationKind, [IconComponent, string]> = {
+  react: [ReactMark, 'text-accent'],
+  typescript: [TypeScript, 'text-accent'],
+  javascript: [JavaScript, 'text-warning'],
+  json: [Json, 'text-warning'],
+  css: [Css, 'text-accent'],
+  html: [Html, 'text-warning'],
+  markdown: [Markdown, 'text-secondary'],
+  python: [Python, 'text-accent'],
+  rust: [Rust, 'text-warning'],
+  shell: [Shell, 'text-success'],
+  docker: [Docker, 'text-accent'],
+  package: [Npm, 'text-danger'],
+  env: [Dotenv, 'text-warning'],
+  config: [SlidersHorizontal, 'text-muted'],
+  image: [Picture, 'text-accent'],
+  pdf: [FileText, 'text-danger'],
+  document: [FileText, 'text-accent'],
+  spreadsheet: [Table, 'text-success'],
+  archive: [Archive, 'text-warning'],
+  unknown: [File, 'text-muted'],
 };
 
 export function FileTypeIcon({
@@ -56,13 +65,13 @@ export function FileTypeIcon({
   'aria-hidden': ariaHidden = true,
   'aria-label': ariaLabel,
 }: FileTypeIconProps) {
-  const presentation = resolveFilePresentation(filename);
-  const Icon = isDirectory ? (expanded ? FolderOpen : Folder) : KIND_ICONS[presentation.kind];
+  const [KindIcon, tone] = KINDS[resolveFilePresentation(filename).kind];
+  const Icon = isDirectory ? (expanded ? FolderOpen : Folder) : KindIcon;
   const sizeClasses = className ? '' : 'h-4 w-4';
 
   return (
     <Icon
-      className={`${sizeClasses} shrink-0 text-muted ${className ?? ''}`.trim()}
+      className={`${sizeClasses} shrink-0 ${isDirectory ? 'text-muted' : tone} ${className ?? ''}`.trim()}
       aria-hidden={ariaHidden}
       aria-label={ariaHidden ? undefined : (ariaLabel ?? filename)}
       role={ariaHidden ? undefined : 'img'}

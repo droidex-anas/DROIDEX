@@ -1,6 +1,7 @@
 import * as actions from '../dist/actions.js';
 import * as arrows from '../dist/arrows.js';
 import * as files from '../dist/files.js';
+import * as languages from '../dist/languages.js';
 import * as git from '../dist/git.js';
 import * as layout from '../dist/layout.js';
 import * as status from '../dist/status.js';
@@ -25,6 +26,7 @@ const groups = {
   Arrows: arrows,
   Text: text,
   Files: files,
+  Languages: languages,
   Git: git,
   Layout: layout,
 };
