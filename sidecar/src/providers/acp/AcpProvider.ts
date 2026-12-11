@@ -224,7 +224,8 @@ async function checkAuthenticationProbe(
   const probe = agent.authenticationProbe;
   if (!probe) return;
   const companion = resolveAcpCompanion(executable, probe.executableName);
-  if (!companion) throw new Error(agent.installHint);
+  if (!companion)
+    throw new Error(`${PROVIDER_LABELS[agent.kind]} requires ${probe.executableName} on PATH.`);
   const result = await execAcp(companion, [...probe.args], {
     env: childEnv(),
     signal,

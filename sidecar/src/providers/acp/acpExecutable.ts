@@ -3,7 +3,10 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { childEnv } from '../../childEnv.js';
 import { isExecutable, resolveOnPathSync, windowsExecutableExtensions } from '../../Environment.js';
-import { wrapJavaScriptLauncher } from '../../processes/javaScriptLauncher.js';
+import {
+  wrapJavaScriptLauncher,
+  type JavaScriptInvocation,
+} from '../../processes/javaScriptLauncher.js';
 import { windowsCmdInvocation } from '../../windowsCmd.js';
 import type { AcpHarness } from './acpAgents.js';
 
@@ -43,12 +46,7 @@ export function wrapAcpInvocation(
   executable: string,
   args: string[],
   baseEnv: Record<string, string> = childEnv(),
-): {
-  execPath: string;
-  execArgs: string[];
-  env: Record<string, string>;
-  windowsVerbatimArguments?: boolean;
-} {
+): JavaScriptInvocation {
   const env = withExecutableDirectory(executable, baseEnv);
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(executable)) {
     const invocation = windowsCmdInvocation(executable, args);
@@ -132,14 +130,17 @@ function hasMissingExecTarget(path: string, size: number): boolean {
     .filter((line) => line.startsWith('exec '))
     .at(-1);
   if (!execLine) return false;
-  return absoluteShellWords(execLine).some((target) => !existsSync(target));
+  const target = execTarget(execLine);
+  return target !== undefined && !existsSync(target);
 }
 
-function absoluteShellWords(line: string): string[] {
-  return [
-    ...line.matchAll(/(?:^|\s)(?:'(?<single>\/[^']+)'|"(?<double>\/[^"]+)"|(?<bare>\/[^\s'"]+))/g),
-  ].flatMap((match) => {
-    const target = match.groups?.single ?? match.groups?.double ?? match.groups?.bare;
-    return target ? [target] : [];
-  });
+function execTarget(line: string): string | undefined {
+  const rest = line.trim().slice('exec '.length).trimStart();
+  const quote = rest[0];
+  const quoted = quote === "'" || quote === '"';
+  const end = quoted ? rest.indexOf(quote, 1) : -1;
+  if (quoted && end < 0) return undefined;
+  const target = quoted ? rest.slice(1, end) : rest.split(/\s/, 1)[0];
+  if (!target.startsWith('/') || /[$`\\]/.test(target)) return undefined;
+  return target;
 }

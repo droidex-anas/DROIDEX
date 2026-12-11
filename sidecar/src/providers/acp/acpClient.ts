@@ -70,6 +70,7 @@ export class AcpClient {
   private readonly child: ChildProcessWithoutNullStreams;
   private stderr = '';
   private stopping = false;
+  private inputFailure: NodeJS.Timeout | undefined;
   private failure: Error | undefined;
   private settle!: (error: Error | undefined) => void;
   private stopPromise?: Promise<void>;
@@ -106,11 +107,10 @@ export class AcpClient {
       this.stderr = (this.stderr + chunk).slice(-4096);
     });
     this.child.stdin.on('error', (error) => {
-      this.finish(error);
+      this.deferInputFailure(error);
     });
     this.child.stdin.on('close', () => {
-      if (!this.stopping)
-        this.finish(new Error(`${PROVIDER_LABELS[agent.kind]} closed its input.`));
+      this.deferInputFailure(new Error(`${PROVIDER_LABELS[agent.kind]} closed its input.`));
     });
     this.connection = new ClientApp()
       .onNotification('session/update', ({ params }) => {
@@ -205,9 +205,20 @@ export class AcpClient {
     return this.stopPromise;
   }
 
+  private deferInputFailure(error: Error): void {
+    if (this.isClosed || this.stopping || this.inputFailure) return;
+    // A closing process normally emits exit/close with the stderr that explains
+    // the crash. Give that path the first chance to own the failure.
+    this.inputFailure = setTimeout(() => {
+      this.finish(error);
+    }, 500);
+    this.inputFailure.unref();
+  }
+
   private finish(error: Error | undefined): void {
     if (this.isClosed) return;
     this.isClosed = true;
+    if (this.inputFailure) clearTimeout(this.inputFailure);
     this.failure = error;
     this.connection.close(error);
     this.child.kill('SIGKILL');

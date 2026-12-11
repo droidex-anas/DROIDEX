@@ -7,6 +7,7 @@ export interface JavaScriptInvocation {
   execPath: string;
   execArgs: string[];
   env: Record<string, string>;
+  windowsVerbatimArguments?: boolean;
 }
 
 // JavaScript shims need a Node runtime even when a desktop app was launched

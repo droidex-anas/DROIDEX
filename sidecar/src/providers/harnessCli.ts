@@ -319,6 +319,9 @@ async function installedVersion(
       command: executableInvocation.execPath,
       args: executableInvocation.execArgs,
       env: executableInvocation.env,
+      ...(executableInvocation.windowsVerbatimArguments !== undefined
+        ? { windowsVerbatimArguments: executableInvocation.windowsVerbatimArguments }
+        : {}),
     });
     const { stdout } = await execFileAsync(invocation.command, invocation.args, {
       timeout: VERSION_TIMEOUT_MS,

@@ -2698,9 +2698,11 @@ export class SessionManager {
         return this.codexProvider;
       case 'devin':
         return this.devinProvider;
-      default:
+      default: {
         if (isAcpHarnessKind(kind)) return this.acpProvider(kind);
-        throw new Error(`Unknown provider: ${String(kind)}`);
+        const unrouted: never = kind;
+        throw new Error(`Unknown provider: ${String(unrouted)}`);
+      }
     }
   }
 
