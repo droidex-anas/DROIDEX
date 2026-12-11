@@ -36,7 +36,7 @@ const effortValues=['low','medium','high','xhigh','max'];
 const reasoningModel='openai/gpt-6.1-sol';
 const configFor=(state)=>{
  const model={id:'model',name:'Model',category:'model',type:'select',currentValue:state.model,options:models};
- if(fs.existsSync(path.join(process.cwd(),'no-mode-option')))return state.effort?[model,{id:'effort',name:'Effort',category:'thought_level',type:'select',currentValue:state.effort,options:effortValues.map((value)=>({value,name:value}))}]:[model];
+ if(grok()||fs.existsSync(path.join(process.cwd(),'no-mode-option')))return state.effort?[model,{id:'effort',name:'Effort',category:'thought_level',type:'select',currentValue:state.effort,options:effortValues.map((value)=>({value,name:value}))}]:[model];
  const customOnly=fs.existsSync(path.join(process.cwd(),'custom-mode-only'));
  const mode={id:'mode',name:'Session Mode',category:'mode',type:'select',currentValue:state.mode,options:customOnly?[
   {value:'custom',name:'custom',description:'Custom agent'},
@@ -53,6 +53,7 @@ const configFor=(state)=>{
 };
 const legacy=()=>fs.existsSync(path.join(process.cwd(),'legacy-acp'));
 const mixedLegacy=()=>Boolean(process.env['CURSOR_AGENT_PATH']);
+const grok=()=>Boolean(process.env['GROK_PATH']);
 const copilot=()=>Boolean(process.env['COPILOT_PATH']);
 const copilotAgentMode='https://agentclientprotocol.com/protocol/session-modes#agent';
 const copilotPlanMode='https://agentclientprotocol.com/protocol/session-modes#plan';
@@ -125,7 +126,7 @@ function setConfig(id,params){
   respond(id,{configOptions:configWrite(state)});
   return;
  }
- if(params.configId==='mode'&&['build','plan',copilotAgentMode,copilotPlanMode].includes(params.value)){
+ if(params.configId==='mode'&&['build','default','plan',copilotAgentMode,copilotPlanMode].includes(params.value)){
   state.mode=params.value;
   respond(id,{configOptions:configWrite(state)});
   return;
@@ -141,8 +142,8 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
   if(message.id!==undefined&&!message.method){const resolve=pending.get(message.id);pending.delete(message.id);resolve?.(message.result);continue}
   log(message);
   const id=message.id;
-  if(message.method==='initialize')respond(id,{protocolVersion:1,agentCapabilities:{loadSession:true,mcpCapabilities:{http:true,sse:true},promptCapabilities:{embeddedContext:true,image:true},sessionCapabilities:{close:{},fork:{},list:{},resume:{}}},authMethods:process.env['GROK_PATH']?[{id:'cached_token',name:'Cached token'}]:process.env['CURSOR_AGENT_PATH']?[{id:'cursor_login',name:'Cursor Login'}]:[{id:'opencode-login',name:'Login with opencode',description:'Run \\\`opencode auth login\\\` in the terminal'}],agentInfo:{name:'Acp',version:'1.18.30'},_meta:process.env['GROK_PATH']?{defaultAuthMethodId:'cached_token'}:undefined});
-  else if(message.method==='authenticate')respond(id,{});
+  if(message.method==='initialize')respond(id,{protocolVersion:1,agentCapabilities:{loadSession:true,mcpCapabilities:{http:true,sse:true},promptCapabilities:{embeddedContext:true,image:true},sessionCapabilities:{close:{},fork:{},list:{},resume:{}}},authMethods:grok()?[{id:'cached_token',name:'Cached token'}]:process.env['CURSOR_AGENT_PATH']?[{id:'cursor_login',name:'Cursor Login'}]:[{id:'opencode-login',name:'Login with opencode',description:'Run \\\`opencode auth login\\\` in the terminal'}],agentInfo:{name:'Acp',version:'1.18.30'},_meta:grok()?{defaultAuthMethodId:'cached_token'}:undefined});
+  else if(message.method==='authenticate')respond(id,grok()?{_meta:{email:'grok@example.com'}}:{});
   else if(message.method==='session/new'){
    if(process.env['ACP_FAKE_AUTH_REQUIRED'])fail(id,-32000,'Authentication required');
    else{const sessionId='session-'+process.pid+'-'+nextSession++;sessions.set(sessionId,newState());respond(id,sessionConfig(sessionId,sessions.get(sessionId)));}

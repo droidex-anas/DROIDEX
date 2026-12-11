@@ -1,4 +1,4 @@
-import type { InitializeResponse } from '@agentclientprotocol/sdk/unstable';
+import type { AuthenticateResponse, InitializeResponse } from '@agentclientprotocol/sdk/unstable';
 import { ACP_PROVIDER_KINDS, type AcpProviderKind, type ProviderKind } from '@droidex/protocol';
 import { childEnv } from '../../childEnv.js';
 import { openCodeEnvironment } from './openCodePermissionConfig.js';
@@ -16,8 +16,9 @@ export interface AcpHarness {
   windowsBinDirectory?: string;
   environment?: (base?: NodeJS.ProcessEnv) => Record<string, string>;
   clientCapabilityMeta?: Record<string, unknown>;
+  initializeMeta?: Record<string, unknown>;
   authMethod?: (initialized: InitializeResponse) => string | undefined;
-  authRequestMeta?: Record<string, unknown>;
+  authAccountLabel?: (methodId: string, response: AuthenticateResponse) => string | undefined;
   controlsHarnessProcess?: (command: string) => boolean;
   modeValues?: { auto: readonly string[]; spec: readonly string[] };
   catalogMethod?: string;
@@ -50,6 +51,20 @@ function grokAuthMethod(initialized: InitializeResponse): string | undefined {
     : undefined;
 }
 
+function grokAccountLabel(methodId: string, response: AuthenticateResponse): string {
+  const meta = response._meta ?? {};
+  const text = (key: string) => {
+    const value = meta[key];
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+  };
+  return (
+    text('email') ??
+    text('team_name') ??
+    text('subscription_tier') ??
+    (methodId === 'xai.api_key' ? 'API key' : 'Grok account')
+  );
+}
+
 export const ACP_HARNESSES = {
   opencode: {
     kind: 'opencode',
@@ -73,8 +88,9 @@ export const ACP_HARNESSES = {
     scanModelEfforts: true,
     modeValues: { auto: ['default'], spec: ['plan'] },
     installHint: 'Install Grok Build, then run grok login.',
+    initializeMeta: { clientType: 'extension', clientIdentifier: 'droidex' },
     authMethod: grokAuthMethod,
-    authRequestMeta: { headless: true },
+    authAccountLabel: grokAccountLabel,
   },
   gemini: {
     kind: 'gemini',

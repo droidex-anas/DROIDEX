@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ProviderReadiness, ProviderStatus } from '@droidex/protocol';
+import type { ProviderKind, ProviderReadiness, ProviderStatus } from '@droidex/protocol';
 import { effectiveProvider } from './providerDraft';
 
-function status(readiness: ProviderReadiness): ProviderStatus {
-  return { provider: 'opencode', readiness, models: [] };
+function status(readiness: ProviderReadiness, provider: ProviderKind = 'opencode'): ProviderStatus {
+  return { provider, readiness, models: [] };
 }
 
 test('an unprobed draft provider stays selected until its readiness settles', () => {
@@ -14,4 +14,15 @@ test('an unprobed draft provider stays selected until its readiness settles', ()
   for (const readiness of ['missing', 'unauthenticated', 'unsupported', 'error'] as const) {
     assert.equal(effectiveProvider('opencode', [status(readiness)]), 'droid');
   }
+});
+
+test('an unavailable draft falls back to the first runnable harness', () => {
+  assert.equal(
+    effectiveProvider('opencode', [
+      status('missing', 'droid'),
+      status('unauthenticated', 'opencode'),
+      status('ready', 'grok'),
+    ]),
+    'grok',
+  );
 });

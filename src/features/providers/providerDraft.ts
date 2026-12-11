@@ -19,12 +19,13 @@ export function loadDraftProvider(): ProviderKind {
 }
 
 // The provider a new session is actually created on. A settled unavailable
-// pick falls back to Droid; no answer yet is only a pending probe, not a
-// verdict, so a sticky pick survives the startup window.
+// pick falls back to the first runnable harness; no answer yet is only a
+// pending probe, not a verdict, so a sticky pick survives the startup window.
 export function effectiveProvider(draft: ProviderKind, statuses: ProviderStatus[]): ProviderKind {
   const status = statuses.find((entry) => entry.provider === draft);
   if (!status) return draft;
-  return status.readiness === 'ready' ? draft : FALLBACK_PROVIDER;
+  if (status.readiness === 'ready') return draft;
+  return statuses.find((entry) => entry.readiness === 'ready')?.provider ?? FALLBACK_PROVIDER;
 }
 
 export function saveDraftProvider(provider: ProviderKind): void {

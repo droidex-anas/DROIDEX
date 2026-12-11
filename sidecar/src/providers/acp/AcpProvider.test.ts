@@ -395,7 +395,6 @@ test('integer elicitation answers become numbers', async () => {
 
 test('a descriptor-declared mode is written when the agent omits the mode selector', async (t) => {
   const cwd = await fixture(t, 'GROK_PATH');
-  await writeFile(join(cwd, 'no-mode-option'), '');
   const session = await new AcpProvider(ACP_HARNESSES.grok).create(openInput(cwd));
   t.after(() => session.close().catch(() => undefined));
 
@@ -404,8 +403,12 @@ test('a descriptor-declared mode is written when the agent omits the mode select
   const entries = await requests(cwd);
   assert.deepEqual(
     entries.filter((request) => request.method === 'authenticate').map((request) => request.params),
-    [{ methodId: 'cached_token', _meta: { headless: true } }],
+    [{ methodId: 'cached_token' }],
   );
+  assert.deepEqual(entries.find((request) => request.method === 'initialize')?.params?._meta, {
+    clientType: 'extension',
+    clientIdentifier: 'droidex',
+  });
   assert.deepEqual(
     entries
       .filter((request) => request.method === 'session/set_mode')
@@ -509,6 +512,23 @@ test('probe scans each ACP model for its own reasoning efforts', async (t) => {
   assert.equal(
     entries.some((request) => request.method === 'authenticate'),
     false,
+  );
+});
+
+test('grok probe reports its authenticated account and client identity', async (t) => {
+  const cwd = await fixture(t, 'GROK_PATH');
+  const status = await new AcpProvider(ACP_HARNESSES.grok).probe(new AbortController().signal);
+
+  assert.equal(status.readiness, 'ready', status.message);
+  assert.equal(status.accountLabel, 'grok@example.com');
+  const entries = await requests(cwd);
+  assert.deepEqual(entries.find((request) => request.method === 'initialize')?.params?._meta, {
+    clientType: 'extension',
+    clientIdentifier: 'droidex',
+  });
+  assert.deepEqual(
+    entries.filter((request) => request.method === 'authenticate').map((request) => request.params),
+    [{ methodId: 'cached_token' }],
   );
 });
 

@@ -8,6 +8,7 @@ import {
   PROVIDER_SIGN_IN_COMMANDS,
   harnessChoice,
   providerDefaultModel,
+  runnableProviders,
   providerModelSelection,
   sessionResumeCommand,
   sessionResumeId,
@@ -50,21 +51,20 @@ test("a provider default can come from the catalog's default row", () => {
   );
 });
 
-test('Devin is selectable only when its provider probe is ready', () => {
+test('only ready providers are runnable harness choices', () => {
   const ready: ProviderStatus = { provider: 'devin', readiness: 'ready', models: [] };
-  assert.deepEqual(harnessChoice('devin', 'droid', [ready]), {
+  assert.deepEqual(harnessChoice('devin', 'droid'), {
     selected: false,
-    disabled: false,
     title: 'Run this chat on Devin',
   });
-  assert.equal(harnessChoice('devin', 'droid', []).disabled, true);
-  const signedOut: ProviderStatus = {
-    ...ready,
-    readiness: 'unauthenticated',
-    message: 'Run devin auth login to sign in.',
-  };
-  assert.equal(harnessChoice('devin', 'droid', [signedOut]).title, signedOut.message);
-  assert.equal(harnessChoice('devin', 'droid', [signedOut]).disabled, true);
+  assert.deepEqual(
+    runnableProviders([
+      ready,
+      { provider: 'grok', readiness: 'unauthenticated', models: [] },
+      { provider: 'droid', readiness: 'missing', models: [] },
+    ]),
+    ['devin'],
+  );
 });
 
 test('an unprobed provider keeps a saved model pin until its catalog is judged', () => {

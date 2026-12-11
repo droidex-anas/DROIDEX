@@ -179,6 +179,7 @@ export class AcpProvider implements ProbedProvider {
             provider: this.agent.kind,
             readiness: 'ready',
             models: catalog.models,
+            ...(session.accountLabel ? { accountLabel: session.accountLabel } : {}),
             ...(version ? { version } : {}),
             ...(catalog.defaultModelId ? { defaultModelId: catalog.defaultModelId } : {}),
           };

@@ -1,10 +1,10 @@
 import { useId, useRef, type KeyboardEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { PROVIDER_KINDS, type ProviderKind, type ProviderStatus } from '@droidex/protocol';
+import { type ProviderKind, type ProviderStatus } from '@droidex/protocol';
 import { ModelIcon } from '../../components/ModelIcon';
 import { cn } from '../../components/ui/cn';
 import { Tooltip } from '../../components/ui/Tooltip';
-import { harnessChoice, PROVIDER_MARKS } from './providerIdentity';
+import { harnessChoice, PROVIDER_MARKS, runnableProviders } from './providerIdentity';
 import { SPRING } from '../../lib/motion';
 
 // The rail speaks in full harness names; the segmented tray has room for short ones.
@@ -38,25 +38,20 @@ function segmentSpanClass(index: number, count: number): string {
   return index >= count - halfRowItems ? 'col-span-3' : 'col-span-2';
 }
 
-function segmentTone(selected: boolean, unavailable: boolean): string {
-  if (selected) return 'text-primary';
-  if (unavailable) return 'text-muted';
-  return 'cursor-pointer text-muted hover:bg-raised/60 hover:text-primary';
+function segmentTone(selected: boolean): string {
+  return selected
+    ? 'text-primary'
+    : 'cursor-pointer text-muted hover:bg-raised/60 hover:text-primary';
 }
 
-function nextEnabledIndex(current: number, step: 1 | -1, disabled: readonly boolean[]): number {
-  const count = disabled.length;
-  for (let offset = 1; offset < count; offset++) {
-    const next = (((current + step * offset) % count) + count) % count;
-    if (!disabled[next]) return next;
-  }
-  return -1;
+function nextIndex(current: number, step: 1 | -1, count: number): number {
+  return (((current + step) % count) + count) % count;
 }
 
 /**
  * Harness picker for the chat and side-chat model popovers: balanced multi-row
- * segments with a sliding selection pill and keyboard roving focus. As on the
- * rail, a harness with no usable status is not pickable yet.
+ * segments with a sliding selection pill and keyboard roving focus. Only
+ * runnable harnesses appear; setup belongs in onboarding and settings.
  */
 export default function HarnessSegments({
   provider,
@@ -70,33 +65,25 @@ export default function HarnessSegments({
   const groupId = useId();
   const reduceMotion = useReducedMotion();
   const buttonsRef = useRef<(HTMLButtonElement | null)[]>([]);
-  const count = PROVIDER_KINDS.length;
-
-  const choices = PROVIDER_KINDS.map((kind) => ({
+  const choices = runnableProviders(statuses).map((kind) => ({
     kind,
-    ...harnessChoice(kind, provider, statuses),
+    ...harnessChoice(kind, provider),
   }));
-  const disabledFlags = choices.map((choice) => choice.disabled);
-  const selectedIndex = choices.findIndex((choice) => choice.selected && !choice.disabled);
+  const count = choices.length;
+  const selectedIndex = choices.findIndex((choice) => choice.selected);
   // Keep the group keyboard-reachable even if the current harness is unavailable.
-  const focusIndex =
-    selectedIndex >= 0 ? selectedIndex : choices.findIndex((choice) => !choice.disabled);
+  const focusIndex = selectedIndex >= 0 ? selectedIndex : 0;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     let target = -1;
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      target = nextEnabledIndex(focusIndex, 1, disabledFlags);
+      target = nextIndex(focusIndex, 1, count);
     } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      target = nextEnabledIndex(focusIndex, -1, disabledFlags);
+      target = nextIndex(focusIndex, -1, count);
     } else if (event.key === 'Home') {
-      target = disabledFlags.findIndex((disabled) => !disabled);
+      target = 0;
     } else if (event.key === 'End') {
-      for (let i = count - 1; i >= 0; i--) {
-        if (!disabledFlags[i]) {
-          target = i;
-          break;
-        }
-      }
+      target = count - 1;
     } else {
       return;
     }
@@ -110,6 +97,8 @@ export default function HarnessSegments({
     buttonsRef.current[target]?.focus();
   };
 
+  if (count === 0) return null;
+
   return (
     <div
       role="radiogroup"
@@ -120,7 +109,7 @@ export default function HarnessSegments({
         gridColumnsClass(count),
       )}
     >
-      {choices.map(({ kind, selected, disabled: unavailable, title }, index) => (
+      {choices.map(({ kind, selected, title }, index) => (
         <Tooltip key={kind} label={title} className={cn('min-w-0', segmentSpanClass(index, count))}>
           <button
             ref={(node) => {
@@ -130,7 +119,6 @@ export default function HarnessSegments({
             role="radio"
             aria-checked={selected}
             tabIndex={index === focusIndex ? 0 : -1}
-            disabled={unavailable}
             // Keep typing focus in the popover's search field on pointer clicks;
             // Tab and arrow keys still focus and move through the radio group.
             onMouseDown={(event) => {
@@ -140,8 +128,8 @@ export default function HarnessSegments({
               if (!selected) onSelect(kind);
             }}
             className={cn(
-              'group relative flex h-control-sm w-full min-w-0 select-none items-center justify-center rounded-sm px-1 text-label transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-              segmentTone(selected, unavailable),
+              'group relative flex h-control-sm w-full min-w-0 select-none items-center justify-center rounded-sm px-1 text-label transition-colors',
+              segmentTone(selected),
             )}
           >
             {selected && (
@@ -156,7 +144,7 @@ export default function HarnessSegments({
               <span
                 className={cn(
                   'flex shrink-0 items-center transition-opacity',
-                  !selected && !unavailable && 'opacity-70 group-hover:opacity-100',
+                  !selected && 'opacity-70 group-hover:opacity-100',
                 )}
               >
                 <ModelIcon provider={PROVIDER_MARKS[kind]} size={14} />

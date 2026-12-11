@@ -61,6 +61,7 @@ export class AcpSession implements ProviderSession {
   private changes: Promise<void> = Promise.resolve();
   readonly closed: Promise<Error | undefined>;
   configOptions: SessionConfigOption[] = [];
+  accountLabel?: string;
   private legacyRoles = new Set<'model' | 'mode'>();
   private readonly label: string;
   private readonly catalog: AcpCatalog;
@@ -161,7 +162,10 @@ export class AcpSession implements ProviderSession {
       const initialized = await this.client.initialize(abort);
       this.requireOpen();
       this.capabilities = initialized.agentCapabilities;
-      await authenticateAcp(this.client, this.agent, initialized, abort);
+      const authenticated = await authenticateAcp(this.client, this.agent, initialized, abort);
+      this.accountLabel = authenticated
+        ? this.agent.authAccountLabel?.(authenticated.methodId, authenticated.response)
+        : undefined;
       this.requireOpen();
       this.mcpStart = startAcpMcp(
         this.input.mcpServers ?? [],

@@ -1,5 +1,6 @@
 import type { MARK_PATHS } from '../../components/ModelIcon';
 import {
+  PROVIDER_KINDS,
   PROVIDER_LABELS,
   PROVIDER_SIGN_IN_COMMANDS,
   type DroidProfile,
@@ -76,10 +77,10 @@ const READINESS_REASONS: Record<Exclude<ProviderReadiness, 'ready'>, string> = {
   error: 'Unavailable',
 };
 
-// Why a provider cannot be picked, for the picker's secondary line and for the
-// project form, which says the same thing before a project is started. A ready
-// provider needs no explanation and a missing status means the sidecar has not
-// reported yet.
+// Why a provider cannot run, for harness settings and for the project form,
+// which says the same thing before a project is started. A ready provider
+// needs no explanation and a missing status means the sidecar has not reported
+// yet.
 export function providerUnavailableReason(status: ProviderStatus | undefined): string | null {
   if (!status) return 'Checking availability…';
   if (status.readiness === 'ready') return null;
@@ -89,16 +90,23 @@ export function providerUnavailableReason(status: ProviderStatus | undefined): s
   return READINESS_REASONS[status.readiness];
 }
 
-// How one harness reads in a new chat's harness picker.
+// The harnesses a new chat can actually run on. Setup for the rest belongs in
+// onboarding and settings, not in every model picker.
+export function runnableProviders(statuses: ProviderStatus[]): ProviderKind[] {
+  return PROVIDER_KINDS.filter(
+    (provider) => statuses.find((entry) => entry.provider === provider)?.readiness === 'ready',
+  );
+}
+
+// How one runnable harness reads in a new chat's harness picker.
 export function harnessChoice(
   provider: ProviderKind,
   current: ProviderKind,
-  statuses: ProviderStatus[],
-): { selected: boolean; disabled: boolean; title: string } {
-  const selected = provider === current;
-  const label = PROVIDER_LABELS[provider];
-  const reason = providerUnavailableReason(statuses.find((entry) => entry.provider === provider));
-  return { selected, disabled: reason !== null, title: reason ?? `Run this chat on ${label}` };
+): { selected: boolean; title: string } {
+  return {
+    selected: provider === current,
+    title: `Run this chat on ${PROVIDER_LABELS[provider]}`,
+  };
 }
 
 // The sidecar republishes every status on each probe round, usually unchanged.

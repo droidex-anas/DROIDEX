@@ -57,7 +57,7 @@ const ready = (provider: ProviderKind): ProviderStatus => ({
   models: [],
 });
 
-test('renders every harness in a balanced multi-row radiogroup with disabled states', () => {
+test('renders only runnable harnesses in a balanced multi-row radiogroup', () => {
   const html = renderSegments('opencode', [
     ready('droid'),
     { provider: 'claude', readiness: 'unauthenticated' },
@@ -68,11 +68,21 @@ test('renders every harness in a balanced multi-row radiogroup with disabled sta
 
   assert.match(html, /role="radiogroup"/);
   assert.match(html, /grid-cols-3/);
-  assert.equal((html.match(/role="radio"/g) ?? []).length, 12);
+  assert.equal((html.match(/role="radio"/g) ?? []).length, 3);
   assert.equal((html.match(/aria-checked="true"/g) ?? []).length, 1);
-  assert.equal((html.match(/disabled=""/g) ?? []).length, 9);
+  assert.equal((html.match(/disabled=""/g) ?? []).length, 0);
+  assert.equal((html.match(/Claude/g) ?? []).length, 0);
+  assert.equal((html.match(/Devin/g) ?? []).length, 0);
   assert.equal((html.match(/tabindex="0"/g) ?? []).length, 1);
   assert.match(html, /aria-checked="true"[^>]*tabindex="0"[\s\S]*?>OpenCode</);
+});
+
+test('renders nothing while no harness is runnable', () => {
+  assert.equal(renderSegments('opencode', []), '');
+  assert.equal(
+    renderSegments('opencode', [{ provider: 'opencode', readiness: 'unauthenticated' }]),
+    '',
+  );
 });
 
 test('keeps the radiogroup keyboard-reachable when the selected harness is unavailable', () => {
@@ -86,7 +96,7 @@ test('keeps the radiogroup keyboard-reachable when the selected harness is unava
   assert.match(html, /aria-checked="false"[^>]*tabindex="0"[\s\S]*?>Claude</);
 });
 
-test('contains ArrowDown and ArrowUp inside the harness group while skipping disabled harnesses', () => {
+test('contains ArrowDown and ArrowUp inside the harness group while skipping unavailable harnesses', () => {
   const selected: ProviderKind[] = [];
   const statuses: ProviderStatus[] = [
     ready('droid'),
@@ -121,7 +131,7 @@ test('contains ArrowDown and ArrowUp inside the harness group while skipping dis
   });
 });
 
-test('still blocks ArrowDown from leaking when only one harness is enabled', () => {
+test('still blocks ArrowDown from leaking when only one harness is runnable', () => {
   const selected: ProviderKind[] = [];
   const onKeyDown = captureKeyDown({
     provider: 'droid',

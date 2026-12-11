@@ -7,6 +7,7 @@ import {
   type ClientConnection,
   type CreateElicitationRequest,
   type CreateElicitationResponse,
+  type AuthenticateResponse,
   type InitializeResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
@@ -50,18 +51,19 @@ export async function authenticateAcp(
   agent: AcpHarness,
   initialized: InitializeResponse,
   signal: AbortSignal,
-): Promise<void> {
-  if (!agent.authMethod) return;
+): Promise<{ methodId: string; response: AuthenticateResponse } | undefined> {
+  if (!agent.authMethod) return undefined;
   const methodId = agent.authMethod(initialized);
   if (!methodId)
     throw new Error(
       `${PROVIDER_LABELS[agent.kind]} is signed out. Run \`${PROVIDER_SIGN_IN_COMMANDS[agent.kind]}\` in the terminal, then retry.`,
     );
-  await client.connection.agent.request(
+  const response = await client.connection.agent.request(
     'authenticate',
-    { methodId, ...(agent.authRequestMeta ? { _meta: agent.authRequestMeta } : {}) },
+    { methodId },
     { cancellationSignal: signal, stopWaitingOnCancel: true },
   );
+  return { methodId, response };
 }
 
 export class AcpClient {
@@ -165,6 +167,7 @@ export class AcpClient {
             elicitation: { form: {} },
             ...(this.agent.clientCapabilityMeta ? { _meta: this.agent.clientCapabilityMeta } : {}),
           },
+          ...(this.agent.initializeMeta ? { _meta: this.agent.initializeMeta } : {}),
         },
         signal ? { cancellationSignal: signal, stopWaitingOnCancel: true } : undefined,
       );

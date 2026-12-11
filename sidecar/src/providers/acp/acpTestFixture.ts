@@ -13,6 +13,7 @@ export interface AcpRequestLogEntry {
     prompt?: unknown;
     sessionId?: string;
     cwd?: string;
+    _meta?: { clientType?: string; clientIdentifier?: string };
     clientCapabilities?: { _meta?: { parameterizedModelPicker?: boolean } };
   };
 }
