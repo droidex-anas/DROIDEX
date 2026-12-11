@@ -846,15 +846,18 @@ export class SessionLifecycle {
         liveSession.restartBeforeNextTurn = true;
       pendingLiveSession = liveSession;
       this.subscribeAutomaticCompaction(liveSession);
+      await d.registry.register(liveSession, requireCurrentResume);
       const discarded = providerSession.discardedResumeSettings;
       // Transcript heads are immutable; the adjacent settings file is how a
-      // reset survives later history rebuilds.
+      // reset survives later history rebuilds. A pending accepted choice is
+      // already projected into the summary and must win over the stale value.
       if (discarded)
         writeProviderSessionSettings(appSessionId, {
-          ...(discarded.modelId !== undefined ? { modelId: null } : {}),
-          ...(discarded.reasoningEffort !== undefined ? { reasoningEffort: null } : {}),
+          ...(discarded.modelId !== undefined ? { modelId: projectedSummary.modelId ?? null } : {}),
+          ...(discarded.reasoningEffort !== undefined
+            ? { reasoningEffort: projectedSummary.reasoningEffort ?? null }
+            : {}),
         });
-      await d.registry.register(liveSession, requireCurrentResume);
       if (kind === 'claude' || kind === 'devin' || isAcpHarnessKind(kind))
         d.context.preserveUsage(appSessionId, {
           tokensIn: projectedSummary.tokensIn,

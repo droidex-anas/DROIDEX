@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import type {
   CanvasTurnContext,
   ProviderKind,
@@ -2248,7 +2249,71 @@ test('discarded ACP resume settings stay cleared in provider transcript settings
   const transcript = join(providerSessionsDir(), 'discarded-chat.jsonl');
   await mkdir(providerSessionsDir(), { recursive: true });
   await writeFile(transcript, `${JSON.stringify({ type: 'session_start' })}\n`);
-  h.setProvider({
+  h.setProvider(discardingResumeProvider());
+
+  const resumed = await h.lifecycle.resume('discarded-chat');
+
+  assert.ok(resumed);
+  assert.equal(resumed.summary.modelId, undefined);
+  assert.equal(resumed.summary.reasoningEffort, undefined);
+  assert.deepEqual(
+    JSON.parse(await readFile(join(providerSessionsDir(), 'discarded-chat.settings.json'), 'utf8')),
+    { modelId: null, reasoningEffort: null },
+  );
+});
+
+test('a newer projected choice wins over discarded resume settings', async (t) => {
+  const h = createHarness([
+    summary('discarded-projected-chat', 'discarded-projected-provider', {
+      provider: 'opencode',
+      modelId: 'removed/model',
+      reasoningEffort: 'high',
+    }),
+  ]);
+  t.after(() => h.lifecycle.closeAll());
+  await mkdir(providerSessionsDir(), { recursive: true });
+  await writeFile(
+    join(providerSessionsDir(), 'discarded-projected-chat.jsonl'),
+    `${JSON.stringify({ type: 'session_start' })}\n`,
+  );
+  h.setProjection({ modelId: 'replacement/model', reasoningEffort: 'low' });
+  h.setProvider(discardingResumeProvider());
+
+  assert.ok(await h.lifecycle.resume('discarded-projected-chat'));
+  assert.deepEqual(
+    JSON.parse(
+      await readFile(join(providerSessionsDir(), 'discarded-projected-chat.settings.json'), 'utf8'),
+    ),
+    { modelId: 'replacement/model', reasoningEffort: 'low' },
+  );
+});
+
+test('a failed discarded resume registration leaves transcript settings untouched', async (t) => {
+  const h = createHarness([
+    summary('discarded-failed-chat', 'discarded-failed-provider', {
+      provider: 'opencode',
+      modelId: 'removed/model',
+      reasoningEffort: 'high',
+    }),
+  ]);
+  t.after(() => h.lifecycle.closeAll());
+  await mkdir(providerSessionsDir(), { recursive: true });
+  await writeFile(
+    join(providerSessionsDir(), 'discarded-failed-chat.jsonl'),
+    `${JSON.stringify({ type: 'session_start' })}\n`,
+  );
+  h.history.nextSyncError = new Error('history unavailable');
+  h.setProvider(discardingResumeProvider());
+
+  assert.equal(await h.lifecycle.resume('discarded-failed-chat'), undefined);
+  assert.equal(
+    existsSync(join(providerSessionsDir(), 'discarded-failed-chat.settings.json')),
+    false,
+  );
+});
+
+function discardingResumeProvider(): Provider {
+  return {
     kind: 'opencode',
     create: () => Promise.reject(new Error('unexpected create')),
     fork: () => Promise.reject(new Error('unexpected fork')),
@@ -2266,18 +2331,8 @@ test('discarded ACP resume settings stay cleared in provider transcript settings
         interrupt: () => Promise.resolve(),
         close: () => Promise.resolve(),
       }),
-  });
-
-  const resumed = await h.lifecycle.resume('discarded-chat');
-
-  assert.ok(resumed);
-  assert.equal(resumed.summary.modelId, undefined);
-  assert.equal(resumed.summary.reasoningEffort, undefined);
-  assert.deepEqual(
-    JSON.parse(await readFile(join(providerSessionsDir(), 'discarded-chat.settings.json'), 'utf8')),
-    { modelId: null, reasoningEffort: null },
-  );
-});
+  };
+}
 
 test('Devin resume preserves saved spend through context-only and inference updates without reseeding live runtimes', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'devin-resume-usage-'));
