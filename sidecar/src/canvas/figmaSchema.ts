@@ -12,7 +12,8 @@ const FIGMA_LIMITS = {
   maxDepth: 48,
   maxTextLength: 20_000,
   maxTotalText: 256 * 1024,
-  maxFonts: 64,
+  // A stylesheet per family, beside main.tsx, within a design's file limit.
+  maxFonts: 32,
   maxFontLength: 256 * 1024,
 } as const;
 

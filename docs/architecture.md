@@ -853,7 +853,7 @@ image fills, imports both through the image importer above, and reduces the rest
 to the protocol's `FigmaBox`. It also fetches the faces the frame's text is set
 in from Google Fonts as WOFF2 (`googleFonts.cjs`: the Latin subset and any other
 the text needs, within a budget that fits the design's source limits); a family
-it cannot embed is named back, and the import dialog lists the ones this
+it cannot embed is named back, and a toast names the ones this
 computer lacks too. The renderer creates the frame with a `figma` seed;
 the sidecar validates it (`figmaSchema.ts`, which caps layer count, depth and
 text length, and limits colours, font names and font data to characters a

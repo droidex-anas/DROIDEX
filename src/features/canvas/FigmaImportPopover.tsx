@@ -125,7 +125,7 @@ export function FigmaImportPopover({
         const missing = placed.missingFonts.filter((family) => !installedFont(family));
         if (missing.length > 0)
           toast.info(
-            `Not on Google Fonts or this computer, so set in a fallback font: ${missing.join(', ')}.`,
+            `Couldn’t get these fonts from Google Fonts or this computer, so they’re set in a fallback font: ${missing.join(', ')}.`,
           );
       }
       if (shown.current) onClose();

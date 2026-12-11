@@ -55,8 +55,9 @@ interface FigmaNodeBase {
   /** Positioned on its own inside an auto layout parent. */
   absolute: boolean;
   /**
-   * Inside an auto layout, for an auto layout frame and for text (from its
-   * auto resize); null for any other layer, which keeps its size.
+   * Figma's sizing on each axis for a layer inside an auto layout, and for
+   * text outside one (from its auto resize); null for any other layer, which
+   * keeps its size.
    */
   sizing: { width: FigmaSizing; height: FigmaSizing } | null;
   /** Where the layer is placed by position rather than by an auto layout; null otherwise. */

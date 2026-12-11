@@ -13,6 +13,8 @@ const USER_AGENT =
 // under the 1 MiB a design's source may hold.
 const MAX_FAMILY_BYTES = 180 * 1024;
 const MAX_FONT_BYTES = 540 * 1024;
+// figmaSchema's bound on a seed's font files.
+const MAX_FONTS = 32;
 const FONT_FACE = /@font-face\s*{([^}]*)}/g;
 const WOFF2_SOURCE =
   /src:\s*url\((https:\/\/fonts\.gstatic\.com\/[^)\s]+)\)\s*format\(['"]woff2['"]\)/;
@@ -36,7 +38,12 @@ async function embedGoogleFonts(faces, request, signal) {
       if (signal?.aborted) throw error;
     }
     const size = embedded.reduce((sum, font) => sum + font.bytes.length, 0);
-    if (embedded.length === 0 || size > MAX_FAMILY_BYTES || size > budget) {
+    if (
+      embedded.length === 0 ||
+      size > MAX_FAMILY_BYTES ||
+      size > budget ||
+      fonts.length + embedded.length > MAX_FONTS
+    ) {
       missing.push(family);
       continue;
     }
@@ -64,7 +71,9 @@ async function familyFonts(family, faces, request, signal) {
   const fonts = [];
   for (const { url, italic, weight, unicodeRange } of files.values()) {
     const bytes = await download(request, url, signal);
-    if (bytes) fonts.push({ family, italic, weight, unicodeRange, bytes });
+    // A family missing a file would set some of its text in another font.
+    if (!bytes) return [];
+    fonts.push({ family, italic, weight, unicodeRange, bytes });
   }
   return fonts;
 }
