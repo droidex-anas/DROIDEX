@@ -103,7 +103,7 @@ function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: Provide
       <div className="flex shrink-0 items-center gap-2">
         <span className="text-body tabular-nums text-muted">{cli.version ?? 'installed'}</span>
         {status?.readiness === 'ready' && <SignInBadge provider={cli.provider} status={status} />}
-        {cli.source !== 'chatgpt' && (
+        {cli.updatable && (
           <Button
             size="sm"
             onClick={() => {

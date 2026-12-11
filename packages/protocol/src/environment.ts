@@ -61,6 +61,7 @@ export type HarnessCliState =
       source: HarnessInstallSource;
       version?: string;
       updating: boolean;
+      updatable: boolean;
       // Why the last update from the app failed; cleared by a successful one.
       updateError?: string;
     };

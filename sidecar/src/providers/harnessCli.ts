@@ -482,6 +482,7 @@ export class HarnessCliInstaller {
       source: install.source,
       ...(version ? { version } : {}),
       updating: this.busy.has(provider),
+      updatable: install.update !== null,
       ...(updateError ? { updateError } : {}),
     };
   }
