@@ -7,7 +7,7 @@ Styles live in `src/features/canvas/`: `canvasBoard.css` (sheets, labels, sheet 
 ## Surface
 
 - Plain `bg`, edge to edge. No dot grid, pixel grid, texture or vignette at any zoom: frames and their shadows are the only things on it.
-- The board takes keyboard focus as a whole and shows the inset `focus-ring` only on `:focus-visible`.
+- The board takes keyboard focus as a whole and shows the 1.5px inset `focus-ring` only on `:focus-visible`.
 
 ## Frame sheet
 
@@ -18,39 +18,38 @@ Styles live in `src/features/canvas/`: `canvasBoard.css` (sheets, labels, sheet 
 ## Frame label
 
 - The row above the sheet, `space-1` above its top edge, with the name's first letter on the sheet's left edge. It drags the frame.
-- Name in `label`, `text-muted` at rest and `selection-label` while the frame is hovered, selected or lit from its layers row. A long name ellipsizes; a variant keeps its suffix and shortens its base.
-- After the name: the Interacting note in `selection-label`, the kit notes, and the chat tag. The tag is a 20px glyph with a 28px hit area, shown on frame hover, `raised-hover` under the pointer, and the selection tint with `selection-label` while tagged.
+- Name in `label`, `text-muted` at rest and `selection-label` while the frame is hovered, selected or lit from its layers row, padded `space-0.5` × `space-1` at `radius-xs`, so the row is 20px with `space-1.5` between its parts. A long name ellipsizes; a variant keeps its suffix and shortens its base. Its tooltip (`ui/Tooltip`) gives the whole name and the board's keys.
+- After the name: the Interacting note in `label` and `selection-label`, the kit notes, and the chat tag. The tag is a 20px glyph at `radius-xs` with a 28px hit area, shown on frame hover, `raised-hover` under the pointer, and the selection tint with `selection-label` while tagged.
 - Keyboard focus is a 1.5px `selection` ring around the name, which holds 3:1 on every board.
-- **Today:** the name sets 12/18 and the name and tag round at 5px, both off the scale.
 
 ## Selection
 
 | What | Line |
 | --- | --- |
 | Hovered frame, or one lit from its layers row | 1px `selection` |
-| Selected frame | 1px `selection`. **Today:** 1.5px |
+| Selected frame | 1px `selection` |
 | A multiple selection's box | 1px `selection` |
 | Hovered element (Edit, Design) | 1px `selection`, with its tag pill flush on the left edge |
 | Focused element (a pick) | 1.5px `selection` over a `selection` wash at 6% |
 | A frame an agent is working on | 2px inset in the agent's presence colour, hidden while the frame is selected |
 
 - Lines are box-shadow rings, never borders, so they add no layout.
-- The rubber band is a 1px `selection` line over `selection` at 8%. Snap guides are 1px `selection` lines with end ticks; their distance sits in the size pill's shape.
+- The rubber band is a 1px `selection` line over `selection` at 8%. Snap guides are 1px `selection` lines with end ticks; their distance sits in the size pill's shape and type.
 
 ## Size pill
 
-- Centred under the selected frame, `space-2` below it: `selection` fill, `on-selection` text, `caption` at 500 in tabular figures, padded `space-0.5` × `space-1.5`.
-- In Select it is a button that opens the size menu; hover, focus and open mix 18% `text` into the fill.
-- **Today:** 1px vertical padding and a 5px radius; the spec is `space-0.5` and `radius-xs`.
+- Centred under the selected frame, `space-2` below it: `selection` fill, `on-selection` text, `caption` at 500 in tabular figures, padded `space-0.5` × `space-1.5` at `radius-xs`, 20px tall. A multiple selection's box and a picked element carry the same pill.
+- In Select it is a button that opens the size menu, with an `icon-sm` chevron and a `Set size` tooltip; hover, focus and open mix 18% `text` into the fill.
+- A frame that is not selected shows its size while hovered or lit from its layers row, in neutral chrome: `raised` fill, `text-secondary`, `shadow-sm`. It fades in over `duration-quick`. Selection blue is for the selection only.
 
 ## Resize handles
 
-- A corner is an 8px square: 1.5px `selection` edge, `raised` fill, 2px radius (off the scale on purpose: `radius-xs` would read as a path handle's circle). Corners paint above neighbouring frames.
+- A corner is a `space-2` square: 1.5px `selection` edge, `raised` fill, 2px radius (off the scale on purpose: `radius-xs` would read as a path handle's circle). Corners paint above neighbouring frames.
 - Each edge is an invisible 10px strip centred on it, with its resize cursor. Edges draw nothing, so a neighbour keeps its presses.
 
 ## Sheet states
 
-What a sheet says when it has no live preview: centred, at most 280px wide on screen, a mark on a 32px `radius-md` tile of `text` at 6%, a title in `text` and a detail in `text-muted`.
+What a sheet says when it has no live preview: centred, at most 280px wide on screen and padded `space-4`, a mark on a 32px `radius-md` tile of `text` at 6%, a title in `body-strong` and `text` `space-3` below it, and a detail in `label` and `text-muted` `space-1` below the title. The detail is read, so it is `label` rather than `caption`.
 
 | State | Mark | Title | Detail |
 | --- | --- | --- | --- |
@@ -62,10 +61,9 @@ What a sheet says when it has no live preview: centred, at most 280px wide on sc
 | Preview not running | play | Preview not running | Select it to run its preview. (Or: paused to keep four previews running.) |
 
 - A stopped frame with a captured picture shows the picture; "Preview not running" is its fallback.
-- While an agent works on a blank frame, the sheet takes a faint lattice in its colour for the agent to draw on. The lattice belongs to that sheet; the board never carries one.
+- While an agent works on a frame, the frame wears the agent's edge and a faint (12%) cloud of its colour follows its cursor, over a live design too. A blank frame's sheet stays plain `raised`. No dot or grid pattern appears on a sheet or on the board.
 - **Compact** sheets keep the title on one line and drop the detail. **Tiny** sheets keep only a failure's mark.
-- The action is a secondary control on the sheet: `raised-hover` at rest, `raised-pressed` on hover and keyboard focus.
-- **Today:** the title sets 13/20, the detail 12/18, and the action is 26px tall with a 7px radius; the spec is `body-strong`, `caption` and a `control-sm` action at `radius-md`.
+- The action is `ui/Button` at `size="sm"` (`control-sm`, `label`, `radius-md`) in its `raised` variant, the secondary control on raised chrome: `raised-hover` at rest and `raised-pressed` under the pointer, `space-3` below the detail.
 
 ## Column tabs
 

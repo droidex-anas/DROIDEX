@@ -14,7 +14,6 @@
   /* Not --divider: dark themes blend that into the board until it reads
      1.04:1, which loses the sheet's edge against the board it sits on. */
   --canvas-sheet-edge: color-mix(in srgb, var(--text) 9%, transparent);
-  --canvas-chrome-font: var(--ui-font-family, system-ui, sans-serif);
 }
 
 /* A frame is a sheet: the design's viewport on a raised surface with a soft
@@ -25,7 +24,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: calc(4px / var(--board-scale));
+  border-radius: calc(theme('borderRadius.xs') / var(--board-scale));
   background: var(--raised);
   box-shadow:
     0 0 0 calc(1px / var(--board-scale)) var(--canvas-sheet-edge),
@@ -33,26 +32,19 @@
   transition: box-shadow var(--duration-quick) var(--ease-smooth-out);
 }
 
-/* Hover and selection draw the line the element Edit picks is drawn with,
-   1px on hover and 1.5px once selected. A layers row under the pointer
-   lights its frame the same way. */
-.canvas-frame:hover > .canvas-sheet,
-.canvas-frame[data-layer-hover] > .canvas-sheet {
+/* Hover and selection draw the same 1px selection line; a selected frame
+   adds its handles and its size. A layers row under the pointer lights its
+   frame the same way. */
+.canvas-frame:is(:hover, [data-layer-hover], [data-selected]) > .canvas-sheet {
   box-shadow:
     0 0 0 calc(1px / var(--board-scale)) var(--selection),
-    var(--shadow-sm);
-}
-
-.canvas-frame[data-selected] > .canvas-sheet {
-  box-shadow:
-    0 0 0 calc(1.5px / var(--board-scale)) var(--selection),
     var(--shadow-sm);
 }
 
 /* Anything drawn at screen size inside a frame: labels, notes, handles. */
 .canvas-chrome {
   transform: scale(calc(1 / var(--board-scale)));
-  font-family: var(--canvas-chrome-font);
+  font-family: var(--ui-font-family, system-ui, sans-serif);
 }
 
 /* The row above the sheet, which drags the frame: the name, then its kit notes
@@ -66,8 +58,8 @@
   width: calc(100% * var(--board-scale));
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-bottom: 4px;
+  gap: theme('spacing[1.5]');
+  padding-bottom: theme('spacing.1');
   transform-origin: 0 100%;
   touch-action: none;
   user-select: none;
@@ -78,19 +70,19 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
+  gap: theme('spacing[1.5]');
   outline: none;
 }
 
 .canvas-frame-name {
+  @apply text-label;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-left: -4px;
-  padding: 1px 4px;
-  border-radius: 5px;
-  font: 500 12px / 18px var(--canvas-chrome-font);
+  margin-left: calc(-1 * theme('spacing.1'));
+  padding: theme('spacing[0.5]') theme('spacing.1');
+  border-radius: theme('borderRadius.xs');
   color: var(--text-muted);
   transition:
     color var(--duration-quick) var(--ease-smooth-out),
@@ -128,8 +120,8 @@
 }
 
 .canvas-frame-note {
+  @apply text-label;
   flex-shrink: 0;
-  font: 500 12px / 18px var(--canvas-chrome-font);
   color: var(--selection-label);
 }
 
@@ -142,9 +134,9 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
+  width: theme('spacing.5');
+  height: theme('spacing.5');
+  border-radius: theme('borderRadius.xs');
   color: var(--text-muted);
   cursor: pointer;
   opacity: 0;
@@ -158,7 +150,7 @@
 .canvas-frame-tag::before {
   content: '';
   position: absolute;
-  inset: -4px;
+  inset: calc(-1 * theme('spacing.1'));
 }
 
 @media (hover: hover) {
@@ -198,7 +190,7 @@
 .canvas-frame-kit-notes::before {
   content: '';
   position: absolute;
-  inset: -4px 0;
+  inset: calc(-1 * theme('spacing.1')) 0;
 }
 
 .canvas-frame-kit-notes[data-opens] {
@@ -237,8 +229,8 @@
   max-width: min(280px, calc(100% * var(--board-scale)));
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 16px;
+  gap: theme('spacing.1');
+  padding: theme('spacing.4');
   text-align: center;
   transform-origin: 50% 50%;
 }
@@ -248,10 +240,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin-bottom: 8px;
-  border-radius: 8px;
+  width: theme('spacing.8');
+  height: theme('spacing.8');
+  margin-bottom: theme('spacing.2');
+  border-radius: theme('borderRadius.md');
   background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--text-muted);
 }
@@ -262,12 +254,12 @@
 }
 
 .canvas-sheet-title {
-  font: 500 13px / 20px var(--canvas-chrome-font);
+  @apply text-body-strong;
   color: var(--text);
 }
 
 .canvas-sheet-detail {
-  font: 400 12px / 18px var(--canvas-chrome-font);
+  @apply text-label;
   color: var(--text-muted);
 }
 
@@ -292,25 +284,7 @@
 
 .canvas-sheet-detail strong {
   font-weight: 500;
-  color: var(--text-secondary);
-}
-
-.canvas-sheet-action {
-  pointer-events: auto;
-  margin-top: 10px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font: 500 12px / 18px var(--canvas-chrome-font);
   color: var(--text);
-  background: var(--raised-hover);
-  transition: background 120ms;
-}
-
-.canvas-sheet-action:hover,
-.canvas-sheet-action:focus-visible {
-  outline: none;
-  background: var(--raised-pressed);
 }
 
 /* A preview's notice across the sheet's bottom edge: full width, screen-size
@@ -323,11 +297,11 @@
   display: flex;
   width: calc(100% * var(--board-scale));
   flex-direction: column;
-  gap: 2px;
-  padding: 8px 12px;
+  gap: theme('spacing[0.5]');
+  padding: theme('spacing.2') theme('spacing.3');
   background: color-mix(in srgb, var(--raised) 94%, transparent);
   box-shadow: 0 -1px 0 var(--canvas-sheet-edge);
-  font-family: var(--canvas-chrome-font);
+  font-family: var(--ui-font-family, system-ui, sans-serif);
   text-align: left;
   transform: scale(calc(1 / var(--board-scale)));
   transform-origin: 0 100%;
@@ -337,11 +311,11 @@
 /* A newer revision's stage, in the sheet's corner over the design still shown. */
 .canvas-sheet-badge {
   position: absolute;
-  top: calc(8px / var(--board-scale));
-  right: calc(8px / var(--board-scale));
+  top: calc(theme('spacing.2') / var(--board-scale));
+  right: calc(theme('spacing.2') / var(--board-scale));
   z-index: 1;
-  padding: 2px 10px;
-  border-radius: 6px;
+  padding: theme('spacing[0.5]') theme('spacing[2.5]');
+  border-radius: theme('borderRadius.sm');
   background: var(--raised);
   box-shadow: var(--shadow-sm);
   transform-origin: 100% 0;
@@ -372,7 +346,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: var(--canvas-chrome-font, var(--ui-font-family, system-ui, sans-serif));
+  font-family: var(--ui-font-family, system-ui, sans-serif);
   line-height: 1.3;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
