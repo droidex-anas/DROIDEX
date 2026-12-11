@@ -47,6 +47,8 @@ test('a reply the protocol does not define is not an answer', () => {
     { ...edited, landed: 'not-a-row' },
     { requestId: 1, status: 'edit_failed', code: 'unknown', message: 'bad' },
     { requestId: 1, status: 'catalogChecked', failures: [null, { entry: 42, diagnostic: 'oops' }] },
+    { requestId: 1, status: 'adherenceChecked' },
+    { requestId: 1, status: 'adherenceChecked', diagnostics: [{ code: 42, message: 'oops' }] },
   ]) {
     assert.equal(compilerResponse(malformed), null, JSON.stringify(malformed));
   }

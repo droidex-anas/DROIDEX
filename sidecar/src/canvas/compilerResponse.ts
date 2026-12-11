@@ -8,6 +8,7 @@ import type {
   CompilerUnavailableReason,
   EditFailureCode,
 } from './compiler.js';
+import { canvasDiagnosticSchema } from './canvasDiagnostics.js';
 import { moduleDeclarationsSchema } from './compilerModules.js';
 import { kitFailureSchema } from './kitCatalog.js';
 import type { CanvasDiagnostic } from '@droidex/protocol';
@@ -84,15 +85,22 @@ function editResponse(
   return undefined;
 }
 
-/** The answer to a read of source rather than a build: its modules, a catalog's failures, or an entry's picks. */
+/** The answer to a read of source rather than a build: its modules, a catalog's failures, an entry's picks, or code's adherence findings. */
 function readResponse(
   requestId: number,
-  { status, modules, failures, jsx }: Record<string, unknown>,
+  { status, modules, failures, jsx, diagnostics }: Record<string, unknown>,
 ):
-  | Extract<CompilerResponse, { status: 'modules' | 'catalogChecked' | 'picked' }>
+  | Extract<
+      CompilerResponse,
+      { status: 'modules' | 'catalogChecked' | 'picked' | 'adherenceChecked' }
+    >
   | null
   | undefined {
   if (status === 'picked') return typeof jsx === 'string' ? { requestId, status, jsx } : null;
+  if (status === 'adherenceChecked') {
+    const parsed = canvasDiagnosticSchema.array().safeParse(diagnostics);
+    return parsed.success ? { requestId, status, diagnostics: parsed.data } : null;
+  }
   if (status === 'catalogChecked') {
     const parsed = kitFailureSchema.array().safeParse(failures);
     return parsed.success ? { requestId, status, failures: parsed.data } : null;

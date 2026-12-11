@@ -1,4 +1,5 @@
 import type {
+  DesignSystemRef,
   DesignSystemVersionRef,
   FigmaImport,
   OwnedAsset,
@@ -14,6 +15,7 @@ import type {
   CanvasPreviewCaptureRequest,
   CanvasPreviewCaptureResult,
   CanvasExportResult,
+  DesignSystemAppResult,
   ProjectExportTarget,
   CanvasImageSaveResult,
   TerminalSessionInfo,
@@ -555,4 +557,16 @@ export async function exportDesignSystem(ref: DesignSystemVersionRef): Promise<C
       message: 'Open DROIDEX to export a design system.',
     };
   return api.canvasExportDesignSystem(ref);
+}
+
+/** Opens the host's folder chooser, then writes a new app built on one kit version there. */
+export async function createDesignSystemApp(ref: DesignSystemRef): Promise<DesignSystemAppResult> {
+  const api = desktopApi();
+  if (!api)
+    return {
+      ok: false,
+      code: 'storage_failed',
+      message: 'Open DROIDEX to make an app from a design system.',
+    };
+  return api.canvasCreateDesignSystemApp(ref);
 }

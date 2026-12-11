@@ -240,6 +240,48 @@ test('folder-less chats run and resume in the DROIDEX chats directory', async (t
   assert.equal(resumed.runtime.loadCalls[0]?.handlers.cwd, chatCwd);
 });
 
+test('a session in a folder whose design-system.json names a kit opens told to build from it', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'kit-app-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const app = join(root, 'app');
+  const broken = join(root, 'broken');
+  await mkdir(app);
+  await mkdir(broken);
+  const manifest = { id: 'acme', version: 2, name: 'Acme', mode: 'light' } as const;
+  await writeFile(join(app, 'design-system.json'), JSON.stringify(manifest));
+  await writeFile(join(broken, 'design-system.json'), JSON.stringify({ id: 'acme' }));
+
+  const created = createHarness();
+  for (const [id, cwd, sessionPurpose] of [
+    ['kit-chat', app, 'chat'],
+    ['kit-design', app, 'design'],
+    ['broken-chat', broken, 'chat'],
+  ] as const) {
+    queueCreate(created, id);
+    await created.lifecycle.create({ ...createCommand(), cwd, sessionPurpose });
+  }
+  const [chat, design, invalid] = created.runtime.createCalls;
+  assert.match(chat?.systemPrompt ?? '', /version 2 of the DROIDEX design system acme/);
+  assert.match(chat?.systemPrompt ?? '', /read AGENTS\.md and DESIGN\.md/);
+  assert.equal(design?.systemPrompt, undefined);
+  assert.equal(invalid?.systemPrompt, undefined);
+
+  const resumed = createHarness([summary('kit-chat', 'provider-kit', { cwd: app })]);
+  let resumedWith: ProviderResumeInput['appDesignSystem'];
+  resumed.setProvider(
+    harnessResumeProvider(
+      resumed,
+      new FakeFactorySession('provider-kit', {}, resumed.calls),
+      'claude',
+      (_, input) => {
+        resumedWith = input.appDesignSystem;
+      },
+    ),
+  );
+  await resumed.lifecycle.resume('kit-chat');
+  assert.deepEqual(resumedWith, { id: 'acme', version: 2, mode: 'light' });
+});
+
 test('create omits an unarmed daemon compaction limit from its summary', async () => {
   const harness = createHarness();
   const provider = queueCreate(harness, 'unarmed-create');
@@ -430,15 +472,18 @@ test('an eager resume and immediate send share one provider load', async () => {
   const harness = createHarness([summary('warm-app', 'warm-provider')]);
   const provider = queueLoad(harness, 'warm-provider');
   let releaseLimit: (limit: number) => void = () => undefined;
-  harness.setCompactionLimit(
-    () =>
-      new Promise<number>((resolve) => {
-        releaseLimit = resolve;
-      }),
-  );
+  const loaded = new Promise<void>((atLimit) => {
+    harness.setCompactionLimit(
+      () =>
+        new Promise<number>((resolve) => {
+          releaseLimit = resolve;
+          atLimit();
+        }),
+    );
+  });
 
   const warming = harness.lifecycle.resume('warm-app');
-  await new Promise<void>((resolve) => setImmediate(resolve));
+  await loaded;
   const sending = harness.lifecycle.send('warm-app', 'send while warming');
 
   assert.equal(harness.runtime.loadCalls.length, 1);
@@ -453,14 +498,17 @@ test('pending resumes prevent cleanup without holding unrelated opens', async ()
   const h = createHarness([{ ...summary('pending', 'provider'), cwd: '/repo/wt' }]);
   queueLoad(h, 'provider');
   let releaseLimit: (limit: number) => void = () => undefined;
-  h.setCompactionLimit(
-    () =>
-      new Promise<number>((resolve) => {
-        releaseLimit = resolve;
-      }),
-  );
+  const loaded = new Promise<void>((atLimit) => {
+    h.setCompactionLimit(
+      () =>
+        new Promise<number>((resolve) => {
+          releaseLimit = resolve;
+          atLimit();
+        }),
+    );
+  });
   const resume = h.lifecycle.resume('pending');
-  await new Promise<void>((resolve) => setImmediate(resolve));
+  await loaded;
   assert.equal(
     h.lifecycle.reserveWorktreeRemoval('/repo/wt', () => {}),
     undefined,
@@ -1228,14 +1276,17 @@ test('create and resume abandon in-flight opens when shutdown admission closes',
   const resuming = createHarness([historical]);
   const provider = queueLoad(resuming, 'resume-provider');
   let releaseResumeLimit: (limit: number) => void = () => undefined;
-  resuming.setCompactionLimit(
-    () =>
-      new Promise<number>((resolve) => {
-        releaseResumeLimit = resolve;
-      }),
-  );
+  const loaded = new Promise<void>((atLimit) => {
+    resuming.setCompactionLimit(
+      () =>
+        new Promise<number>((resolve) => {
+          releaseResumeLimit = resolve;
+          atLimit();
+        }),
+    );
+  });
   const resume = resuming.lifecycle.resume('resume-stable');
-  await new Promise<void>((resolve) => setImmediate(resolve));
+  await loaded;
   assert.equal(resuming.runtime.loadCalls.length, 1);
   resuming.setShutdownStarted(true);
   releaseResumeLimit(800);

@@ -15,6 +15,7 @@ import type { NormalizedEvent } from '../../normalize.js';
 import type {
   Autonomy,
   ContextWindowTokens,
+  DesignSystemRef,
   ProviderMention,
   ReasoningEffort,
   SessionInteractionMode,
@@ -56,6 +57,7 @@ export interface ClaudeSessionInput {
   interactionMode: SessionInteractionMode;
   sessionPurpose?: SessionPurpose;
   leadsProject?: boolean;
+  appDesignSystem?: DesignSystemRef;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
   fastMode?: boolean;

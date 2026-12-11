@@ -5,6 +5,7 @@
 
 import type { ProviderKind, SessionPurpose } from '@droidex/protocol';
 import type { CanvasCapture } from './canvasCaptures.js';
+import { canvasMcpAppTools } from './canvasMcpAppTools.js';
 import { canvasMcpBoardTools } from './canvasMcpBoardTools.js';
 import { canvasToolContext } from './canvasMcpContext.js';
 import { canvasMcpDesignSystemTools } from './canvasMcpDesignSystemTools.js';
@@ -55,6 +56,7 @@ export function createCanvasMcpServer(
     ...canvasMcpFrameTools(context),
     ...canvasMcpImageTools(context),
     ...canvasMcpDesignSystemTools(context),
+    ...canvasMcpAppTools(context),
   ];
   return new CanvasMcpServer(
     { name: CANVAS_MCP_SERVER_NAME, version: '2.0.0', tools: tools.map(validateCanvasTool) },

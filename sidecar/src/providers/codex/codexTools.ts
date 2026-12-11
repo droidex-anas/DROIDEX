@@ -89,7 +89,7 @@ export class CodexToolBridge {
           server.name === SESSIONS_MCP_SERVER_NAME
             ? "DROIDEX app tools: start chats and threads, record the project brief, and list, read, message, stop or settle the chats in the user's sidebar, including what needs the user."
             : server.name === CANVAS_MCP_SERVER_NAME
-              ? 'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas and frame source, create, write, edit, view, arrange and remove frames, annotate the board, export and import images, and read, save or apply design systems.'
+              ? 'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas and frame source, create, write, edit, view, arrange and remove frames, annotate the board, export and import images, read, save or apply design systems, and check the app’s code against its design system.'
               : 'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.',
         tools,
       };

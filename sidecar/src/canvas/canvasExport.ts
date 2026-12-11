@@ -21,6 +21,7 @@ import type { SavedRevision } from './canvasRevisionMetadata.js';
 import { canvasError, CanvasCommandError, storageFailure } from './canvasError.js';
 import { BUILD_SCRIPT, EXPORT_README, exportPackageJson } from './canvasExportBuild.js';
 import { kitGuidance, kitModes } from './designSystemDocument.js';
+import { DESIGN_SYSTEM_MANIFEST } from './designSystemManifest.js';
 import { readDesignSystem, type DesignSystem } from './designSystems.js';
 import { kitImageFiles, referencedKitAssetIds } from './kitAssets.js';
 import { canvasTailwindOptions } from './designStylesheet.js';
@@ -32,7 +33,7 @@ import {
 import type { ProjectExportAdmission } from './projectExports.js';
 import { libraryExport } from './projectLibraryExport.js';
 import { isInsideProject, MAX_PROJECT_PATH_LENGTH } from './projectPaths.js';
-import type { RevisionRef } from '@droidex/protocol';
+import type { DesignSystemRef, RevisionRef } from '@droidex/protocol';
 import { canvasIdentifierSchema, sourcePathSchema } from './schema.js';
 
 const COLLISION = 'The chosen folder is not empty. Choose an empty folder.';
@@ -150,24 +151,8 @@ async function canvasSourceFiles(
   const { saved, kit } = revision;
   const files: ExportFile[] = [];
   for (const [path, content] of saved.files) files.push({ path: `src/${path}`, content });
-  for (const [path, content] of Object.entries(kit.files))
-    files.push({ path: `design-system/${path}`, content });
-  files.push({
-    path: 'canvas-export/modes.json',
-    content: `${JSON.stringify({ selected: saved.designSystem.mode, modes: kitModes(kit.sections) }, null, 2)}\n`,
-  });
-  files.push({
-    path: 'canvas-export/tailwind-config.json',
-    content: `${JSON.stringify(canvasTailwindOptions(kit), null, 2)}\n`,
-  });
+  files.push(...kitSourceFiles(kit, saved.designSystem.mode));
   files.push({ path: 'canvas-export/guidance.md', content: kitGuidance(kit.name, kit.sections) });
-  files.push(
-    ...Object.entries(kit.examples).map(([path, content]) => ({
-      path: `canvas-export/examples/${path}`,
-      content,
-    })),
-  );
-
   files.push(
     ...(await imageFiles(
       revision,
@@ -175,25 +160,57 @@ async function canvasSourceFiles(
       signal,
     )),
   );
-
-  const fonts = new Map<string, Buffer>();
-  for (const content of Object.values(kit.files)) {
-    for (const match of content.matchAll(FONT_REFERENCE)) {
-      const bytes = Buffer.from(match[1], 'base64');
-      if (bytes.toString('ascii', 0, 4) !== 'wOF2')
-        throw canvasError('storage_failed', 'The pinned kit contains an invalid font.');
-      fonts.set(createHash('sha256').update(bytes).digest('hex'), bytes);
-    }
-  }
-  for (const [id, bytes] of fonts) files.push({ path: `fonts/${id}.woff2`, content: bytes });
-
   const sources = [...saved.files.values(), ...Object.values(kit.files)];
-  files.push({ path: 'package.json', content: await exportPackageJson(sources, signal) });
+  files.push({
+    path: 'package.json',
+    content: await exportPackageJson('droidex-canvas-export', sources, signal),
+  });
   files.push({ path: 'build.mjs', content: BUILD_SCRIPT });
   files.push({
     path: 'README.md',
     content: EXPORT_README + (projectMapping(kit) ?? '') + readmeNote,
   });
+  return files;
+}
+
+/**
+ * What a source tree built on a kit carries of it: the kit's files under
+ * `design-system/` and `design-system.json` naming its version and selected
+ * mode; under `canvas-export/`, the token values and Tailwind theme `build.mjs`
+ * reads and the kit's examples; and the fonts it embeds under `fonts/`.
+ */
+export function kitSourceFiles(kit: DesignSystem, mode: DesignSystemRef['mode']): ExportFile[] {
+  const files: ExportFile[] = [];
+  for (const [path, content] of Object.entries(kit.files))
+    files.push({ path: `design-system/${path}`, content });
+  files.push({
+    path: DESIGN_SYSTEM_MANIFEST,
+    content: `${JSON.stringify({ id: kit.id, version: kit.version, name: kit.name, mode }, null, 2)}\n`,
+  });
+  files.push({
+    path: 'canvas-export/modes.json',
+    content: `${JSON.stringify({ selected: mode, modes: kitModes(kit.sections) }, null, 2)}\n`,
+  });
+  files.push({
+    path: 'canvas-export/tailwind-config.json',
+    content: `${JSON.stringify(canvasTailwindOptions(kit), null, 2)}\n`,
+  });
+  files.push(
+    ...Object.entries(kit.examples).map(([path, content]) => ({
+      path: `canvas-export/examples/${path}`,
+      content,
+    })),
+  );
+  const fonts = new Map<string, Buffer>();
+  for (const content of Object.values(kit.files)) {
+    for (const match of content.matchAll(FONT_REFERENCE)) {
+      const bytes = Buffer.from(match[1], 'base64');
+      if (bytes.toString('ascii', 0, 4) !== 'wOF2')
+        throw canvasError('storage_failed', 'The design system contains an invalid font.');
+      fonts.set(createHash('sha256').update(bytes).digest('hex'), bytes);
+    }
+  }
+  for (const [id, bytes] of fonts) files.push({ path: `fonts/${id}.woff2`, content: bytes });
   return files;
 }
 

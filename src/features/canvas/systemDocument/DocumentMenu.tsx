@@ -1,31 +1,37 @@
-// The document's more menu (spec §10): Duplicate, Export… and, in the user's
-// own kits, Delete with Undo.
+// The document's more menu (spec §10): Duplicate, Export…, New app… and, in
+// the user's own kits, Delete with Undo.
 
 import { useRef } from 'react';
-import { Copy, Download, Trash } from '@droidex/icons';
+import { AppWindow, Copy, Download, Trash } from '@droidex/icons';
 import { useStoreDispatch } from '../../../hooks/useStore';
-import { exportDesignSystem } from '../../../lib/desktop';
+import { createDesignSystemApp, exportDesignSystem } from '../../../lib/desktop';
 import { dismissToast, pushToast } from '../../../lib/toast';
+import { workspaceName } from '../../../lib/workspaces';
 import { canvasClient } from '../canvasClient';
 import { canvasMessage, CanvasRequestError } from '../client';
 import { forgetDesignSystem } from '../designSystemChoices';
 import { MAX_KIT_NAME_LENGTH } from '../designSystemDocumentValidation';
-import type { DesignSystemDocumentView } from '@droidex/protocol';
+import type { DesignSystemDocumentView, DesignSystemRef } from '@droidex/protocol';
 import { ActionMenu } from './ActionMenu';
 import { useIsMounted } from './useIsMounted';
 
 const COPY_SUFFIX = ' copy';
 const UNDO_WINDOW_MS = 8000;
+const CHAT_OFFER_MS = 8000;
 
 export function DocumentMenu({
   view,
+  mode,
   onDuplicate,
   onBack,
 }: {
   view: DesignSystemDocumentView;
+  /** The mode the document shows, which a new app starts in. */
+  mode: DesignSystemRef['mode'];
   onDuplicate: () => void;
   onBack: () => void;
 }) {
+  const dispatch = useStoreDispatch();
   return (
     <ActionMenu
       label={`More actions for ${view.name}`}
@@ -36,6 +42,16 @@ export function DocumentMenu({
           icon: Download,
           run: () => {
             exportKit(view);
+          },
+        },
+        {
+          label: 'New app…',
+          icon: AppWindow,
+          run: () => {
+            createApp({ id: view.id, version: view.version, mode }, (directory) => {
+              dispatch({ type: 'ADD_WORKSPACE', cwd: directory });
+              dispatch({ type: 'START_CHAT', cwd: directory, executionMode: 'local' });
+            });
           },
         },
         ...(view.kind === 'user'
@@ -99,6 +115,30 @@ function exportKit(view: DesignSystemDocumentView) {
     (exported) => {
       if (exported.ok) pushToast(`Exported ${String(exported.filesWritten)} files`, 'success');
       else if (!('cancelled' in exported)) pushToast(exported.message, 'error');
+    },
+    (error: unknown) => {
+      pushToast(canvasMessage(error), 'error');
+    },
+  );
+}
+
+/** Writes a new app built on the version into a folder the user chooses, and offers a chat there. */
+function createApp(ref: DesignSystemRef, startChat: (directory: string) => void) {
+  createDesignSystemApp(ref).then(
+    (created) => {
+      if (created.ok) {
+        pushToast(
+          `Created the app in ${workspaceName(created.directory)}`,
+          'success',
+          CHAT_OFFER_MS,
+          {
+            label: 'Start a chat',
+            run: () => {
+              startChat(created.directory);
+            },
+          },
+        );
+      } else if (!('cancelled' in created)) pushToast(created.message, 'error');
     },
     (error: unknown) => {
       pushToast(canvasMessage(error), 'error');

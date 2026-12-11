@@ -156,6 +156,7 @@ test('exports the exact revision, referenced image, and complete pinned kit', as
     'canvas-export/tailwind-config.json',
     ...Object.keys(system.examples).map((path) => `canvas-export/examples/${path}`),
     ...Object.keys(system.files).map((path) => `design-system/${path}`),
+    'design-system.json',
     ...embeddedFontIds(system.files['fonts.css'] + system.files['tokens.css']).map(
       (id) => `fonts/${id}.woff2`,
     ),

@@ -264,3 +264,5 @@ export const designSystemApplySchema = z
     ref: designSystemRefSchema.describe('The design system version and mode to apply.'),
   })
   .strict();
+
+export const designSystemCheckSchema = z.object(scopeShape).strict();
