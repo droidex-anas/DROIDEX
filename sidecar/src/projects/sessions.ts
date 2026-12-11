@@ -26,6 +26,7 @@ export interface ProjectPort {
     clientRef?: string,
     appSessionId?: string,
     role?: LaunchRole,
+    framing?: LaunchFraming,
   ): Promise<SessionSummary | null | undefined>;
   deliver(
     appSessionId: string,
@@ -73,9 +74,17 @@ export interface ProjectPort {
     spawns, start automatically. */
 export type LaunchRole = 'lead' | 'thread' | 'chat';
 
+export interface LaunchFraming {
+  systemAppend: string;
+  startedBy?: { appSessionId?: string; title: string; kind: 'thread' | 'chat' };
+  projectId?: string;
+  includeThreadFacts?: boolean;
+}
+
 interface Launch {
   bind: (session: SessionSummary) => Promise<void>;
   role: LaunchRole;
+  framing?: LaunchFraming;
   session?: SessionSummary;
   error?: string;
 }
@@ -133,11 +142,12 @@ export class ProjectSessions implements ProjectPort {
     clientRef = `project:${randomUUID()}`,
     appSessionId?: string,
     role: LaunchRole = 'chat',
+    framing?: LaunchFraming,
   ): Promise<SessionSummary | null | undefined> {
     // A launch is found again by its clientRef, so two in flight must not share one.
     if (this.launching.has(clientRef))
       throw new Error('A project with this request is already starting.');
-    const launch: Launch = { bind, role };
+    const launch: Launch = { bind, role, ...(framing ? { framing } : {}) };
     this.launching.set(clientRef, launch);
     try {
       const { prompt, ...settings } = input;
@@ -171,6 +181,11 @@ export class ProjectSessions implements ProjectPort {
   /** Whether the session being created under this clientRef is a project's thread. */
   isThreadLaunch(clientRef: string): boolean {
     return this.launching.get(clientRef)?.role === 'thread';
+  }
+
+  /** Native system-slot framing for a thread or spawned chat launch. */
+  launchFraming(clientRef: string): LaunchFraming | undefined {
+    return this.launching.get(clientRef)?.framing;
   }
 
   async beforeFirstTurn(session: SessionSummary, clientRef: string): Promise<void> {

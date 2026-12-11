@@ -31,6 +31,7 @@ export interface ProviderOpenInput {
   // A queued thread already owns its application identity before the provider opens.
   appSessionId?: string;
   cwd: string;
+  title?: string;
   sessionPurpose?: SessionPurpose;
   /** The conversation leads a project, which its system prompt says. */
   leadsProject?: boolean;
@@ -38,6 +39,12 @@ export interface ProviderOpenInput {
   appDesignSystem?: DesignSystemRef;
   /** A project starts it as a thread, which Droid records on the session. */
   projectThread?: boolean;
+  /** Prompt-cache-stable system/developer prompt append (framing + Library memory header). */
+  systemPromptAppend?: string;
+  /** Session-scoped environment additions (DROIDEX_OUTPUTS, harness memory switches). */
+  extraEnv?: Record<string, string>;
+  /** True when the user enabled Library-only mode for this harness. */
+  disableNativeMemory?: boolean;
   interactionMode: SessionInteractionMode;
   autonomy: Autonomy;
   modelId?: string;
@@ -62,6 +69,11 @@ export interface ProviderResumeInput {
   sessionPurpose?: SessionPurpose;
   leadsProject?: boolean;
   appDesignSystem?: DesignSystemRef;
+  /** Prompt-cache-stable system/developer prompt append re-supplied on resume. */
+  systemPromptAppend?: string;
+  /** Session-scoped environment additions re-supplied on resume. */
+  extraEnv?: Record<string, string>;
+  disableNativeMemory?: boolean;
   // The provider's own resume handle when it differs from providerSessionId
   // (a Codex thread id); absent for providers that resume by session id.
   resumeId?: string;
@@ -259,6 +271,8 @@ export interface ProviderSession {
   // Only for a provider that has a planning mode of its own. Absent means the
   // session runs in Auto always, and the composer offers no Spec toggle for it.
   setInteractionMode?(mode: SessionInteractionMode): Promise<void>;
+  /** Sets the session title natively on harnesses that support it. */
+  rename?(title: string): Promise<void>;
   // Present only on a provider that can hold a voice conversation.
   readonly voice?: ProviderVoice;
   // Present when the session's own connection can read the account's usage.

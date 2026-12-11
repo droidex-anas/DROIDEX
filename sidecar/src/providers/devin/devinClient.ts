@@ -37,11 +37,12 @@ export class DevinClient {
       permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
       terminals: DevinTerminals;
     },
+    extraEnv?: Record<string, string>,
   ) {
     this.closed = new Promise((resolve) => {
       this.settle = resolve;
     });
-    const env = childEnv();
+    const env = extraEnv ? { ...childEnv(), ...extraEnv } : childEnv();
     const launch = backgroundInvocation(executable, ['acp'], { cwd, env });
     this.child = spawn(launch.command, launch.args, { cwd, env, stdio: 'pipe' });
     applyBackgroundPriority(this.child);

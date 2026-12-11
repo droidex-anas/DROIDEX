@@ -64,34 +64,44 @@ export class OpenCodeSession implements ProviderSession {
     // A Design chat's guidance reaches OpenCode as the canvas server's MCP instructions.
     this.pendingGuidance =
       input.sessionPurpose === 'design'
-        ? undefined
-        : sessionGuidance(input.sessionPurpose, input.leadsProject, input.appDesignSystem);
+        ? input.systemPromptAppend?.trim() || undefined
+        : sessionGuidance(
+            input.sessionPurpose,
+            input.leadsProject,
+            input.appDesignSystem,
+            input.systemPromptAppend,
+          );
     this.currentAutonomy = input.autonomy ?? 'low';
     this.interactionMode = input.interactionMode ?? 'auto';
-    this.client = new OpenCodeClient(executable, input.cwd ?? homedir(), {
-      update: (notification) => {
-        this.update(notification);
+    this.client = new OpenCodeClient(
+      executable,
+      input.cwd ?? homedir(),
+      {
+        update: (notification) => {
+          this.update(notification);
+        },
+        permission: (request) => {
+          if (this.isClosed || request.sessionId !== this.sessionId)
+            return Promise.resolve({ outcome: { outcome: 'cancelled' } });
+          return openCodePermission(
+            input.appSessionId ?? this.providerSessionId,
+            request,
+            input.interactions,
+            this.permissionAbort.signal,
+            {
+              autonomy: this.currentAutonomy,
+              interactionMode: this.interactionMode,
+              ownedServerAliases: this.ownedServerAliases,
+            },
+          );
+        },
+        elicitation: (request) => {
+          if (this.isClosed) return Promise.resolve({ action: 'cancel' });
+          return openCodeElicitation(request, input.interactions);
+        },
       },
-      permission: (request) => {
-        if (this.isClosed || request.sessionId !== this.sessionId)
-          return Promise.resolve({ outcome: { outcome: 'cancelled' } });
-        return openCodePermission(
-          input.appSessionId ?? this.providerSessionId,
-          request,
-          input.interactions,
-          this.permissionAbort.signal,
-          {
-            autonomy: this.currentAutonomy,
-            interactionMode: this.interactionMode,
-            ownedServerAliases: this.ownedServerAliases,
-          },
-        );
-      },
-      elicitation: (request) => {
-        if (this.isClosed) return Promise.resolve({ action: 'cancel' });
-        return openCodeElicitation(request, input.interactions);
-      },
-    });
+      input.extraEnv,
+    );
     this.closed = this.client.closed.then(async (error) => {
       this.permissionAbort.abort();
       input.interactions.cancelPending();

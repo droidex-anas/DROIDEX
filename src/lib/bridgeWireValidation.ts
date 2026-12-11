@@ -430,6 +430,32 @@ export function isServerEvent(value: unknown): value is ServerEvent {
       );
     case 'voice.error':
       return hasStrings(value, ['appSessionId', 'message']);
+    case 'library.snapshot':
+      return isRecord(value.snapshot);
+    case 'library.artifact.search.result':
+      return typeof value.requestId === 'string' && Array.isArray(value.artifacts);
+    case 'library.artifact.content':
+      return typeof value.requestId === 'string' && isRecord(value.content);
+    case 'library.artifact.created':
+      return isRecord(value.artifact);
+    case 'library.memory.headerPreview.result':
+      return typeof value.requestId === 'string' && isRecord(value.preview);
+    case 'library.import.sources':
+      return typeof value.requestId === 'string' && Array.isArray(value.sources);
+    case 'library.import.result':
+      return typeof value.requestId === 'string' && typeof value.importedCount === 'number';
+    case 'library.backfill.result':
+      return (
+        typeof value.requestId === 'string' &&
+        typeof value.artifactsAdded === 'number' &&
+        typeof value.memoriesAdded === 'number'
+      );
+    case 'library.skill.installed':
+      return hasStrings(value, ['requestId', 'path']) && typeof value.created === 'boolean';
+    case 'library.changed':
+      return true;
+    case 'library.error':
+      return typeof value.message === 'string';
     default: {
       const unexpected: never = type;
       void unexpected;

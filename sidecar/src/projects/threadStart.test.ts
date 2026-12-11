@@ -79,10 +79,14 @@ test('a thread starts with what the team noted and what the workspace remembers'
   assert.deepEqual([read.notes, read.memory], [[note], [memory]]);
 
   await h.projects.spawn(main, { ...input, title: 'Review' });
-  const prompt = h.launched.at(-1)?.prompt ?? '';
-  assert.match(prompt, /\n- Tests: npm --prefix sidecar test \(Scout, \d{4}-\d\d-\d\d\)\n/);
-  assert.match(prompt, /\n- The user merges to main \(user, in the brief, \d{4}-\d\d-\d\d\)\n/);
-  assert.ok(prompt.indexOf('- Tests:') < prompt.indexOf('\n\nTask:\n'));
+  const launched = h.launched.at(-1);
+  assert.equal(launched?.prompt, 'Build the feature.');
+  const framing = launched?.framing?.systemAppend ?? '';
+  assert.match(framing, /\n- Tests: npm --prefix sidecar test \(Scout, \d{4}-\d\d-\d\d\)\n/);
+  assert.match(
+    framing,
+    /\n- The user merges to main \(user, in the brief, \d{4}-\d\d-\d\d\)(?:\n|$)/,
+  );
 
   h.projects.removeNote(main, note.id);
   h.projects.forget(main, memory.id);

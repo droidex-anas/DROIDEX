@@ -51,6 +51,12 @@ interface ProjectTurnsDependencies {
   fail: (project: Project, error: unknown) => void;
   wakes: ProjectWakeQueue;
   files: ProjectFiles;
+  onArtifactFile?: (
+    project: Project,
+    thread: ProjectThreadRecord,
+    path: string,
+    note: string,
+  ) => void;
 }
 
 /**
@@ -163,12 +169,15 @@ export class ProjectTurns {
     replyId: string | undefined,
   ): string {
     const handoff = this.d.files.handoff(project, thread);
+    if (handoff) this.d.onArtifactFile?.(project, thread, handoff, 'Thread handoff');
     const handoffLine = handoff ? `Handoff file: ${handoff}` : '';
     if (reply.length <= REPORT_REPLY_CHARS || !replyId)
       return [reply, handoffLine].filter(Boolean).join('\n\n');
     let filed: string;
     try {
-      filed = `whole reply: ${this.d.files.saveReply(project, thread, reply, replyId)}`;
+      const replyPath = this.d.files.saveReply(project, thread, reply, replyId);
+      this.d.onArtifactFile?.(project, thread, replyPath, 'Thread full reply');
+      filed = `whole reply: ${replyPath}`;
     } catch (error) {
       console.warn(`Could not file the reply of project thread ${thread.appSessionId}:`, error);
       filed = 'read the whole reply with thread_read full: true';

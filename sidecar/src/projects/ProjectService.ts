@@ -11,6 +11,7 @@ import {
   type ThreadState,
 } from './projectTurns.js';
 import { randomUUID } from 'node:crypto';
+import type { LibraryService } from '../library/LibraryService.js';
 import type { ServerEvent, SessionSummary, ProjectView, ThreadInput } from '@droidex/protocol';
 import { SpawnedChats, type StartedChat } from './spawnedChats.js';
 import { fitLedger, LEDGER_LIMITS, type ProjectPersistence } from './store.js';
@@ -100,6 +101,7 @@ export class ProjectService {
     private readonly store: ProjectPersistence,
     private readonly emit: (event: ServerEvent) => void,
     private readonly files: ProjectFiles,
+    private readonly library?: LibraryService,
   ) {
     this.wakes = new ProjectWakeQueue(
       sessions,
@@ -149,6 +151,27 @@ export class ProjectService {
       },
       report: (project, thread, text, replyId, leadAlert) => {
         this.inbox.report(project, thread, text, replyId, leadAlert);
+      },
+      onArtifactFile: (project, thread, filePath, note) => {
+        try {
+          const sess = sessions.get(thread.appSessionId);
+          this.library?.saveArtifact({
+            title: `${thread.title} — ${note}`,
+            kind: 'doc',
+            sourcePath: filePath,
+            authorKind: 'agent',
+            appSessionId: thread.appSessionId,
+            provider: sess?.provider,
+            modelId: sess?.modelId,
+            projectId: project.id,
+            projectTitle: project.title,
+            threadTitle: thread.title,
+            tags: ['handoff'],
+            note,
+          });
+        } catch {
+          // Artifact capture never blocks project turn reporting.
+        }
       },
       leadFailed: (project) => {
         this.leadFailed(project);
@@ -202,8 +225,9 @@ export class ProjectService {
     store: ProjectPersistence,
     emit: (event: ServerEvent) => void,
     files: ProjectFiles,
+    library?: LibraryService,
   ): Promise<ProjectService> {
-    const owner = new ProjectService(sessions, store, emit, files);
+    const owner = new ProjectService(sessions, store, emit, files, library);
     const saved = await store.load();
     for (const project of saved) {
       project.launching = 0;
@@ -684,6 +708,12 @@ export class ProjectService {
     return this.reads.listThreads(this.requireProjectFor(source), source, all);
   }
 
+  /** Returns project metadata if this session belongs to a project. */
+  projectForSession(appSessionId: string): { id: string; title: string } | undefined {
+    const project = this.membership.get(appSessionId);
+    return project ? { id: project.id, title: project.title } : undefined;
+  }
+
   /** Whether this conversation is a project's lead, which its harness is told when it opens. */
   leads(appSessionId: string): boolean {
     const project = this.membership.get(appSessionId);
@@ -720,7 +750,23 @@ export class ProjectService {
   addNote(source: string, text: string): Fact {
     this.requireOpen();
     const project = this.requireProjectFor(source);
-    return this.files.notes(project).add(text, requireThread(project, source).title);
+    const thread = requireThread(project, source);
+    const fact = this.files.notes(project).add(text, thread.title);
+    try {
+      this.library?.memory.remember({
+        scope: 'team',
+        kind: 'fact',
+        text,
+        projectId: project.id,
+        projectTitle: project.title,
+        sourceKind: 'agent',
+        sourceLabel: `Agent in "${thread.title}"`,
+        sourceSessionId: source,
+      });
+    } catch {
+      // Keep note_add resilient.
+    }
+    return fact;
   }
 
   removeNote(source: string, id: string): void {
@@ -729,7 +775,25 @@ export class ProjectService {
 
   /** What the lead keeps about its workspace for the projects that come after this one. */
   remember(source: string, text: string, evidence: string): Fact {
-    return this.leadMemory(source).add(text, evidence);
+    const fact = this.leadMemory(source).add(text, evidence);
+    try {
+      const session = this.requireSession(source);
+      if (session.cwd.trim()) {
+        this.library?.memory.remember({
+          scope: 'workspace',
+          kind: 'fact',
+          text,
+          workspaceKey: session.cwd,
+          sourceKind: 'agent',
+          sourceLabel: `Agent in "${session.title}"`,
+          sourceSessionId: source,
+          sourceQuote: evidence,
+        });
+      }
+    } catch {
+      // Keep memory_add resilient.
+    }
+    return fact;
   }
 
   forget(source: string, id: string): void {

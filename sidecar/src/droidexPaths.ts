@@ -47,3 +47,9 @@ export function canvasLibraryDir(): string {
 export function droidexHistoryDir(): string {
   return nonEmptyEnv(process.env.DROIDEX_HISTORY_DIR, join(homedir(), '.factory', 'droidex'));
 }
+
+// Images saved by Droid's built-in GenerateImage tool (~/.factory/generated-images).
+// Resolved per call because tests steer HOME at runtime.
+export function factoryGeneratedImagesDir(): string {
+  return join(homedir(), '.factory', 'generated-images');
+}
