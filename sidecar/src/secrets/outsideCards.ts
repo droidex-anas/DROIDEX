@@ -54,7 +54,7 @@ export class OutsideCards {
   /** The open card asking for exactly this, so a repeated call waits on it again. */
   find(agent: OutsideAgent, key: string): SecretCard | undefined {
     for (const [requestId, card] of this.cards) {
-      if (card.agentId === agent.id && card.key === key) {
+      if (card.agentId === agent.id && card.key === key && !card.running) {
         card.touchedAt = this.now();
         if (card.shown) this.emit({ type: 'secret.outside_opened', card: card.shown });
         return this.handle(requestId, card);
@@ -97,7 +97,7 @@ export class OutsideCards {
     if (this.cards.get(requestId) !== card) return;
     this.cards.delete(requestId);
     if (reason) card.controller.abort(reason);
-    this.emit({ type: 'secret.outside_closed', requestId });
+    if (!card.running) this.emit({ type: 'secret.outside_closed', requestId });
     if (this.cards.size === 0) {
       clearInterval(this.sweeper);
       this.sweeper = undefined;
@@ -109,8 +109,12 @@ export class OutsideCards {
       requestId,
       signal: card.controller.signal,
       isCurrent: () => this.cards.get(requestId) === card,
+      // The card leaves the sheet once the run starts; it stays here until
+      // close, so a disconnect still stops the run.
       setRunning: () => {
+        if (this.cards.get(requestId) !== card || card.running) return;
         card.running = true;
+        this.emit({ type: 'secret.outside_closed', requestId });
       },
       close: () => {
         this.end(requestId, card);
