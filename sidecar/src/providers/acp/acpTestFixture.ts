@@ -19,6 +19,10 @@ export interface AcpRequestLogEntry {
 }
 
 const temporaryDirectories: string[] = [];
+export function grokInstallMarkerName(): string {
+  return process.platform === 'win32' ? 'agent-host.EXE' : 'agent-host';
+}
+
 const HARNESS_PATH_ENVS = [
   'OPENCODE_PATH',
   'GROK_PATH',
@@ -39,7 +43,8 @@ export async function acpFixture(t: TestContext, executableEnv = 'OPENCODE_PATH'
   temporaryDirectories.push(cwd);
   const executable = join(cwd, 'opencode.cjs');
   await writeFile(executable, fakeAcpCli, { mode: 0o755 });
-  if (executableEnv === 'GROK_PATH') await writeFile(join(cwd, 'agent-host'), '', { mode: 0o755 });
+  if (executableEnv === 'GROK_PATH')
+    await writeFile(join(cwd, grokInstallMarkerName()), '', { mode: 0o755 });
   const pathEnvs = [...new Set([...HARNESS_PATH_ENVS, executableEnv])];
   const previousPaths = new Map(pathEnvs.map((key) => [key, process.env[key]]));
   const previousLog = process.env.ACP_TEST_REQUEST_LOG;

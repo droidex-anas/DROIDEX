@@ -28,7 +28,13 @@ import { ACP_HARNESSES } from './acpAgents.js';
 import { acpAuthRequiredError } from './acpClient.js';
 import { saveAcpForkSeed } from './acpForkSeed.js';
 import { AcpProvider } from './AcpProvider.js';
-import { acpFixture, acpRequests } from './acpTestFixture.js';
+import { acpFixture, acpRequests, grokInstallMarkerName } from './acpTestFixture.js';
+
+const isolatedGrok = {
+  ...ACP_HARNESSES.grok,
+  executableName: 'droidex-test-grok',
+  userBinDirectory: '.droidex-test-grok/bin',
+};
 
 test('maps a browser-blocked Cursor login to its sign-in command', () => {
   const error = new RequestError(-32602, 'Invalid params', {
@@ -67,23 +73,23 @@ test('a missing amp companion is an install error rather than signed out', async
 
 test('stock grok is not mistaken for Grok Build', async (t) => {
   const cwd = await acpFixture(t, 'GROK_PATH');
-  await rm(join(cwd, 'agent-host'), { force: true });
+  await rm(join(cwd, grokInstallMarkerName()), { force: true });
   const stock = join(cwd, 'grok-1.0.106-macos-aarch64');
   await writeFile(stock, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   process.env.GROK_PATH = stock;
-  assert.equal(resolveAcpPath(ACP_HARNESSES.grok), undefined);
+  assert.equal(resolveAcpPath(isolatedGrok), undefined);
 
   const command = join(cwd, 'grok');
   await writeFile(command, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   process.env.GROK_PATH = command;
-  assert.equal(resolveAcpPath(ACP_HARNESSES.grok), undefined);
-  await writeFile(join(cwd, 'agent-host'), '', { mode: 0o755 });
-  assert.equal(resolveAcpPath(ACP_HARNESSES.grok), command);
+  assert.equal(resolveAcpPath(isolatedGrok), undefined);
+  await writeFile(join(cwd, grokInstallMarkerName()), '', { mode: 0o755 });
+  assert.equal(resolveAcpPath(isolatedGrok), command);
 
   const unified = join(cwd, 'agent-host-2.0.15-macos-aarch64');
   await writeFile(unified, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   process.env.GROK_PATH = unified;
-  assert.equal(resolveAcpPath(ACP_HARNESSES.grok), unified);
+  assert.equal(resolveAcpPath(isolatedGrok), unified);
 
   if (process.platform !== 'win32') {
     const launcherBin = join(cwd, 'launcher-bin');
@@ -94,14 +100,14 @@ test('stock grok is not mistaken for Grok Build', async (t) => {
     await writeFile(hiddenUnified, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await writeFile(launcher, `#!/bin/sh\nexec "${hiddenUnified}" "$@"\n`, { mode: 0o755 });
     process.env.GROK_PATH = launcher;
-    assert.equal(resolveAcpPath(ACP_HARNESSES.grok), launcher);
+    assert.equal(resolveAcpPath(isolatedGrok), launcher);
 
     const hiddenStock = join(launcherLib, 'grok-1.0.106-macos-aarch64');
     const stockLauncher = join(launcherBin, 'stock-grok');
     await writeFile(hiddenStock, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await writeFile(stockLauncher, `#!/bin/sh\nexec "${hiddenStock}" "$@"\n`, { mode: 0o755 });
     process.env.GROK_PATH = stockLauncher;
-    assert.equal(resolveAcpPath(ACP_HARNESSES.grok), undefined);
+    assert.equal(resolveAcpPath(isolatedGrok), undefined);
 
     const bin = join(cwd, 'layout-bin');
     const downloads = join(cwd, 'layout-downloads');
@@ -111,7 +117,7 @@ test('stock grok is not mistaken for Grok Build', async (t) => {
     await writeFile(stockBinary, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await symlink(stockBinary, commandLink);
     process.env.GROK_PATH = commandLink;
-    assert.equal(resolveAcpPath(ACP_HARNESSES.grok), undefined);
+    assert.equal(resolveAcpPath(isolatedGrok), undefined);
 
     const unifiedBinary = join(downloads, 'agent-host-2.0.15-macos-aarch64');
     const hostLink = join(bin, 'agent-host');
@@ -119,18 +125,18 @@ test('stock grok is not mistaken for Grok Build', async (t) => {
     await symlink(unifiedBinary, hostLink);
     await rm(commandLink);
     await symlink(hostLink, commandLink);
-    assert.equal(resolveAcpPath(ACP_HARNESSES.grok), commandLink);
+    assert.equal(resolveAcpPath(isolatedGrok), commandLink);
   }
 });
 
 test('stock grok probes as missing Grok Build without opening ACP', async (t) => {
   const cwd = await acpFixture(t, 'GROK_PATH');
-  await rm(join(cwd, 'agent-host'), { force: true });
+  await rm(join(cwd, grokInstallMarkerName()), { force: true });
 
-  const status = await new AcpProvider(ACP_HARNESSES.grok).probe(new AbortController().signal);
+  const status = await new AcpProvider(isolatedGrok).probe(new AbortController().signal);
 
   assert.equal(status.readiness, 'missing');
-  assert.equal(status.message, ACP_HARNESSES.grok.installHint);
+  assert.equal(status.message, isolatedGrok.installHint);
   assert.deepEqual(await acpRequests(cwd), []);
 });
 
