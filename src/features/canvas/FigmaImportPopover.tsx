@@ -176,9 +176,10 @@ export function FigmaImportPopover({
       label={step === 'connect' ? 'Connect Figma' : 'Import from Figma'}
       placement="right-start"
       width={360}
-      className="rounded-xl"
+      // Clear of the rail it hangs from, rather than the primitive's 4px.
+      className="ml-2.5 rounded-xl"
     >
-      <header className="flex items-center gap-3 px-4 pb-3 pt-4">
+      <header className="flex items-center gap-3 px-5 pb-4 pt-5">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-text/5">
           <FigmaLogo size={20} />
         </span>
@@ -197,7 +198,7 @@ export function FigmaImportPopover({
       {step === null && (
         <p
           role="status"
-          className="flex items-center gap-2 px-4 pb-4 text-label font-normal text-muted"
+          className="flex items-center gap-2 px-5 pb-5 text-label font-normal text-muted"
         >
           <Spinner className="size-icon-sm animate-spin" aria-hidden />
           Checking your Figma connection…
@@ -211,7 +212,7 @@ export function FigmaImportPopover({
             void connect();
           }}
         >
-          <div className="flex flex-col gap-3 px-4">
+          <div className="flex flex-col gap-4 px-5">
             <ol className="flex flex-col gap-2 rounded-lg bg-text/[0.04] p-3">
               {TOKEN_STEPS.map((text, index) => (
                 <li
@@ -269,7 +270,7 @@ export function FigmaImportPopover({
             void runImport(link);
           }}
         >
-          <div className="flex flex-col gap-3 px-4">
+          <div className="flex flex-col gap-4 px-5">
             <Field
               label="Frame link"
               error={linkError}
@@ -352,7 +353,7 @@ function LinkStatus({ importing, failure }: { importing: boolean; failure: strin
 
 function Footer({ children }: { children: ReactNode }) {
   return (
-    <div className="mt-4 flex items-center justify-between gap-2 bg-text/[0.03] px-3 py-2.5">
+    <div className="mt-5 flex items-center justify-between gap-2 bg-text/[0.03] px-4 py-3">
       {children}
     </div>
   );
