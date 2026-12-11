@@ -15,7 +15,6 @@ import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import type {
   CanvasTurnContext,
   ClientCommand,
-  DesignSystemRef,
   FactoryDefaultSettings,
   ProviderMention,
   ServerEvent,
@@ -26,6 +25,7 @@ import type {
   ProviderKind,
 } from '@droidex/protocol';
 import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.js';
+import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
@@ -191,8 +191,6 @@ export interface SessionLifecycleDependencies {
   providerDefaultModelId?: (kind: ProviderKind) => string | undefined;
   // A lead is known by its launch before it has an identity, and by its identity after.
   leadsProject?: (ref: { appSessionId?: string; clientRef?: string }) => boolean;
-  /** The kit version a session's folder builds on, which its harness tells it to build from. */
-  appDesignSystem?: (cwd: string) => Promise<DesignSystemRef | undefined>;
   // A thread is known by its launch; once created, its session says so itself.
   startsProjectThread?: (clientRef: string | undefined) => boolean;
   registry: SessionRegistry<LiveSession>;
@@ -461,7 +459,7 @@ export class SessionLifecycle {
         defaults,
       });
       const runtimeCwd = await sessionRuntimeCwd(appCwd);
-      const appDesignSystem = appCwd ? await d.appDesignSystem?.(appCwd) : undefined;
+      const appDesignSystem = appCwd ? await readDesignSystemManifest(appCwd) : undefined;
       this.requireOpenAdmission();
       const mcp = await d.startLocalMcpServers(ref, kind, appCwd);
       pendingMcpServers = mcp.servers;
@@ -790,7 +788,7 @@ export class SessionLifecycle {
       pendingMcpServers = mcp.servers;
       const runtimeCwd = await sessionRuntimeCwd(historical?.cwd ?? '');
       const appDesignSystem = historical?.cwd
-        ? await d.appDesignSystem?.(historical.cwd)
+        ? await readDesignSystemManifest(historical.cwd)
         : undefined;
       requireCurrentResume();
       const providerSession = await provider.resume(providerSessionId, {

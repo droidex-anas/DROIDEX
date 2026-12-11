@@ -12,6 +12,7 @@ interface CheckReply {
   ok: boolean;
   code?: string;
   findings?: { file?: string; line?: number; code: string }[];
+  notChecked?: string[];
 }
 
 test('design_system_check holds a chat’s app code to the kit its design-system.json names', async (t) => {
@@ -35,6 +36,10 @@ test('design_system_check holds a chat’s app code to the kit its design-system
     "export function Home() {\n  return <h1 style={{ color: '#ff0000' }}>Home</h1>;\n}\n",
   );
   assert.equal((await check()).code, 'invalid_input');
+  // Auto, which a canvas export of a design on no kit names, sets no standard.
+  const auto = { id: 'auto', version: 1, name: 'Auto', mode: 'light' };
+  await writeFile(join(project, 'design-system.json'), JSON.stringify(auto));
+  assert.equal((await check()).code, 'invalid_input');
 
   const manifest = { id: 'droidex', version: 1, name: 'DROIDEX', mode: 'light' };
   await writeFile(join(project, 'design-system.json'), JSON.stringify(manifest));
@@ -45,4 +50,13 @@ test('design_system_check holds a chat’s app code to the kit its design-system
     { file: 'src/main.tsx', line: undefined, code: 'design_system_unused' },
     { file: 'src/screens/Home.tsx', line: 2, code: 'design_system_color' },
   ]);
+
+  // A file the check cannot read may be the one that imports the kit.
+  await writeFile(join(project, 'src', 'Legacy.tsx'), Buffer.from([0xff, 0xfe]));
+  const partial = await check();
+  assert.deepEqual(partial.notChecked, ['src/Legacy.tsx']);
+  assert.deepEqual(
+    partial.findings?.map(({ code }) => code),
+    ['design_system_color'],
+  );
 });

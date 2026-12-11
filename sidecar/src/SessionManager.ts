@@ -15,7 +15,6 @@ import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { CanvasCapture } from './canvas/canvasCaptures.js';
 import type { ImportProjectImage } from './canvas/desktopImageChannel.js';
 import { canvasError } from './canvas/canvasError.js';
-import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import { type McpServerConfig } from '@factory/droid-sdk';
 import { randomUUID } from 'node:crypto';
@@ -957,7 +956,6 @@ export class SessionManager {
       provider: (kind) => this.providerFor(kind),
       providerDefaultModelId: (kind) => this.providerProbes.status(kind)?.defaultModelId,
       leadsProject: options.leadsProject,
-      appDesignSystem: readDesignSystemManifest,
       startsProjectThread: options.startsProjectThread,
       registry: this.registry,
       ensureConnected: () => {

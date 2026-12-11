@@ -306,9 +306,17 @@ process.on('message', (request: CompilerRequest) => {
   }
   // Reads the kit's Tailwind theme, so only once the runtime is vouched for.
   if (request.type === 'checkAdherence') {
-    const { requestId, files, kit, rule } = request;
-    const { diagnostics } = checkDesignSystemAdherence(files, kit, rule);
-    send({ requestId, status: 'adherenceChecked', diagnostics } satisfies CompilerResponse);
+    const { requestId, files, kit } = request;
+    try {
+      const { diagnostics } = checkDesignSystemAdherence(files, kit, 'guide');
+      send({
+        requestId,
+        status: 'adherenceChecked',
+        diagnostics: boundDiagnostics(diagnostics),
+      } satisfies CompilerResponse);
+    } catch (error) {
+      send({ requestId, ...outcomeOf(error) } satisfies CompilerResponse);
+    }
     return;
   }
   const controller = new AbortController();

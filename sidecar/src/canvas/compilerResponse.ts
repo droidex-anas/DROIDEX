@@ -8,6 +8,7 @@ import type {
   CompilerUnavailableReason,
   EditFailureCode,
 } from './compiler.js';
+import { canvasDiagnosticSchema } from './canvasDiagnostics.js';
 import { moduleDeclarationsSchema } from './compilerModules.js';
 import { kitFailureSchema } from './kitCatalog.js';
 import type { CanvasDiagnostic } from '@droidex/protocol';
@@ -96,10 +97,10 @@ function readResponse(
   | null
   | undefined {
   if (status === 'picked') return typeof jsx === 'string' ? { requestId, status, jsx } : null;
-  if (status === 'adherenceChecked')
-    return Array.isArray(diagnostics)
-      ? { requestId, status, diagnostics: diagnostics as CanvasDiagnostic[] }
-      : null;
+  if (status === 'adherenceChecked') {
+    const parsed = canvasDiagnosticSchema.array().safeParse(diagnostics);
+    return parsed.success ? { requestId, status, diagnostics: parsed.data } : null;
+  }
   if (status === 'catalogChecked') {
     const parsed = kitFailureSchema.array().safeParse(failures);
     return parsed.success ? { requestId, status, failures: parsed.data } : null;

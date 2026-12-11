@@ -123,13 +123,7 @@ export type CompilerRequest =
   | { type: 'readModules'; requestId: number; sources: string[] }
   | { type: 'writePicks'; requestId: number; entry: CatalogEntry; picks: readonly PropPick[] }
   | { type: 'checkCatalog'; requestId: number; kit: KitPreviewCompileInput['kit'] }
-  | {
-      type: 'checkAdherence';
-      requestId: number;
-      files: SourceFiles;
-      kit: DesignSystem;
-      rule: DesignSystemAdherence;
-    }
+  | { type: 'checkAdherence'; requestId: number; files: SourceFiles; kit: DesignSystem }
   | { type: 'cancel'; requestId: number }
   | { type: 'shutdown'; requestId: number };
 
@@ -269,16 +263,15 @@ export class CompilerWorker {
     );
   }
 
-  /** What holding `files` to `kit` under `rule` finds. */
+  /** What holding `files` to `kit` under the guide rule finds. */
   checkAdherence(
     files: SourceFiles,
     kit: DesignSystem,
-    rule: DesignSystemAdherence,
     signal: AbortSignal,
   ): Promise<CanvasDiagnostic[]> {
     return this.request(
       signal,
-      (requestId) => ({ type: 'checkAdherence', requestId, files, kit, rule }),
+      (requestId) => ({ type: 'checkAdherence', requestId, files, kit }),
       (response) => (response.status === 'adherenceChecked' ? response.diagnostics : undefined),
     );
   }
@@ -450,15 +443,14 @@ export async function entryWithPicks(
   }
 }
 
-/** What holding `files` to `kit` under `rule` finds, checked by a compiler process that ends with the check. */
+/** What holding `files` to `kit` under the guide rule finds, checked by a compiler process that ends with the check. */
 export async function checkAdherence(
   files: SourceFiles,
   kit: DesignSystem,
-  rule: DesignSystemAdherence,
 ): Promise<CanvasDiagnostic[]> {
   const compiler = new CompilerWorker();
   try {
-    return await compiler.checkAdherence(files, kit, rule, new AbortController().signal);
+    return await compiler.checkAdherence(files, kit, new AbortController().signal);
   } catch (error) {
     if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
     throw error;
