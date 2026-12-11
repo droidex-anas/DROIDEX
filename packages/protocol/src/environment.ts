@@ -61,7 +61,9 @@ export type HarnessCliState =
       source: HarnessInstallSource;
       version?: string;
       updating: boolean;
-      updatable: boolean;
+      // False when this install has no updater. Absent only from a protocol-v1
+      // peer built before the field existed; required again when the protocol moves.
+      updatable?: boolean;
       // Why the last update from the app failed; cleared by a successful one.
       updateError?: string;
     };

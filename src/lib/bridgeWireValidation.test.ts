@@ -135,17 +135,17 @@ test('Harness CLI reports and install and update outcomes pass the bridge bounda
     updatable: true,
   };
   assertAccepted({ type: 'harness.cli.report', clis: [installed] });
+  const protocolV1Peer = {
+    provider: 'devin',
+    installed: true,
+    path: '/usr/local/bin/devin',
+    source: 'native',
+    updating: false,
+  };
+  assertAccepted({ type: 'harness.cli.report', clis: [protocolV1Peer] });
   assertRejected({
     type: 'harness.cli.report',
-    clis: [
-      {
-        provider: 'devin',
-        installed: true,
-        path: '/usr/local/bin/devin',
-        source: 'native',
-        updating: false,
-      },
-    ],
+    clis: [{ ...protocolV1Peer, updatable: 'yes' }],
   });
   assertAccepted({
     type: 'harness.cli.report',
