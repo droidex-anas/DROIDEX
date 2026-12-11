@@ -16,6 +16,7 @@ import { frameSizeLabel } from '../features/canvas/canvasGeometry';
 import { catalogLabel, rowScope, type MenuEntry, type MenuItem } from './composer/menuItems';
 import { inlineCardMotion } from './inlineCardMotion';
 import { ITEM_ROW, Menu } from './ui/Menu';
+import { Tooltip } from './ui/Tooltip';
 import type { SkillInfo } from '@droidex/protocol';
 
 /** One of DROIDEX's own commands, run on the client instead of sent to the agent. */
@@ -86,11 +87,20 @@ function Row({
       }}
       onClick={runOnKeyboardClick}
       data-selected={active || undefined}
-      className={`${ITEM_ROW} min-w-0 text-primary data-[selected]:bg-elevated dark:data-[selected]:bg-active`}
+      className={`${ITEM_ROW} min-w-0 text-primary focus-visible:bg-elevated data-[selected]:bg-elevated dark:focus-visible:bg-active dark:data-[selected]:bg-active`}
     >
       {children}
       {marked && <Check aria-label="Added" className="size-icon-sm shrink-0 text-accent" />}
     </button>
+  );
+}
+
+// A name cut short by the row's width still reads in full on hover.
+function Name({ children }: { children: string }) {
+  return (
+    <Tooltip label={children} className="min-w-0 max-w-full align-bottom">
+      <span className="min-w-0 truncate">{children}</span>
+    </Tooltip>
   );
 }
 
@@ -102,7 +112,9 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
     return (
       <>
         <Icon className={ICON} />
-        <Menu.Text description={item.command.desc}>{item.command.cmd.slice(1)}</Menu.Text>
+        <Menu.Text description={item.command.desc}>
+          <Name>{item.command.cmd.slice(1)}</Name>
+        </Menu.Text>
       </>
     );
   }
@@ -111,7 +123,7 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
       <>
         <FileText className={ICON} />
         <Menu.Text description={staged ? `Attached · ${item.path}` : item.path}>
-          {basename(item.path)}
+          <Name>{basename(item.path)}</Name>
         </Menu.Text>
       </>
     );
@@ -120,7 +132,11 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
     return (
       <>
         <Frame className={ICON} />
-        <Menu.Text description={frameSizeLabel(item.frame.rect)}>{item.frame.name}</Menu.Text>
+        <Menu.Text
+          description={<span className="tabular-nums">{frameSizeLabel(item.frame.rect)}</span>}
+        >
+          <Name>{item.frame.name}</Name>
+        </Menu.Text>
       </>
     );
   }
@@ -128,7 +144,9 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
     return (
       <>
         <Component className={ICON} />
-        <Menu.Text description={item.entry.note}>{item.entry.name}</Menu.Text>
+        <Menu.Text description={item.entry.note}>
+          <Name>{item.entry.name}</Name>
+        </Menu.Text>
       </>
     );
   }
@@ -137,10 +155,9 @@ function RowBody({ item, staged }: { item: MenuItem; staged: boolean }) {
     <>
       <CatalogRowIcon item={row} />
       <Menu.Text description={row.description}>
-        {catalogLabel(row)}
-        {row.argumentHint && (
-          <span className="pl-2 text-caption text-secondary">{row.argumentHint}</span>
-        )}
+        <Name>
+          {row.argumentHint ? `${catalogLabel(row)} ${row.argumentHint}` : catalogLabel(row)}
+        </Name>
       </Menu.Text>
       {/* A skill's source is worth saying. A command's system scope only repeats
           the harness section; a plugin scope still names where it came from. */}
