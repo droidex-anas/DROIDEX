@@ -80,8 +80,11 @@ export function usePopoverPosition({
 
   useLayoutEffect(() => {
     const anchor = open ? anchorRef.current : null;
+    // Always the position reference: `setReference` leaves a point from the
+    // last opening in place, so a layer that stays mounted while closed would
+    // reopen from its button at the old right-click.
     if (!anchor || !anchorPoint) {
-      refs.setReference(anchor);
+      refs.setPositionReference(anchor);
       return;
     }
     // The point is kept as an offset from the anchor's box, in viewport pixels
@@ -90,7 +93,7 @@ export function usePopoverPosition({
     const opened = anchor.getBoundingClientRect();
     const offsetX = anchorPoint.x - opened.left;
     const offsetY = anchorPoint.y - opened.top;
-    refs.setReference({
+    refs.setPositionReference({
       getBoundingClientRect: () => {
         const box = anchor.getBoundingClientRect();
         return new DOMRect(box.left + offsetX, box.top + offsetY, 0, 0);

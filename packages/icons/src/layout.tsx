@@ -356,3 +356,42 @@ export const Repeat = createIcon(
     <path d="M19.5 12.5V14a4 4 0 0 1-4 4h-11" />
   </>,
 );
+
+// An artboard on the canvas: two rails each way that overrun their corners.
+export const Frame = createIcon('frame', <path d="M7 3.5v17m10-17v17M3.5 7h17m-17 10h17" />);
+
+export const Layers = createIcon(
+  'layers',
+  <>
+    <path d="M11.1 4.2 4.6 7.45c-.8.4-.8 1.2 0 1.6l6.5 3.25c.6.3 1.2.3 1.8 0l6.5-3.25c.8-.4.8-1.2 0-1.6L12.9 4.2c-.6-.3-1.2-.3-1.8 0Z" />
+    <path d="m4.5 12.5 6.6 3.3c.6.3 1.2.3 1.8 0l6.6-3.3" />
+    <path d="m4.5 16.5 6.6 3.3c.6.3 1.2.3 1.8 0l6.6-3.3" />
+  </>,
+);
+
+export const Box = createIcon(
+  'box',
+  <>
+    <path d="m12.9 3.75 5.7 3.1c.6.35.9.85.9 1.55v7.2c0 .7-.3 1.2-.9 1.55l-5.7 3.1c-.6.3-1.2.3-1.8 0l-5.7-3.1c-.6-.35-.9-.85-.9-1.55V8.4c0-.7.3-1.2.9-1.55l5.7-3.1c.6-.3 1.2-.3 1.8 0Z" />
+    <path d="M4.9 7.6 12 11.5l7.1-3.9M12 11.5v8.75" />
+  </>,
+);
+
+export const Palette = createIcon(
+  'palette',
+  <>
+    <path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.1 0 1.75-.75 1.75-1.6 0-.5-.2-.9-.45-1.25-.3-.4-.5-.8-.5-1.3 0-.95.75-1.6 1.7-1.6h1.75a4.25 4.25 0 0 0 4.25-4.25c0-3.9-3.8-7-8.5-7Z" />
+    <path d="M7.75 12h.01M9.75 8h.01m4.49-.5h.01" />
+  </>,
+);
+
+export const MoveHorizontal = createIcon(
+  'move-horizontal',
+  <path d="M3.5 12h17M7 8.5 3.5 12 7 15.5m10-7 3.5 3.5-3.5 3.5" />,
+);
+
+// Motion: three streams, two of them curling off at the end.
+export const Wind = createIcon(
+  'wind',
+  <path d="M3.5 9h9.75a2.75 2.75 0 1 0-2.6-3.6M3.5 13h14.25a2.75 2.75 0 1 1-2.6 3.6M3.5 17H9" />,
+);

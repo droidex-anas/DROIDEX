@@ -8,7 +8,6 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Browser, Copy, ExternalLink, GitPullRequest } from '@droidex/icons';
 
 import { useGitEnvironment } from '../hooks/useGitEnvironment';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
@@ -83,14 +82,12 @@ function LinkMenu({
       anchorRef={anchorRef}
       anchorPoint={menu?.point}
       label="Link actions"
-      width={232}
       onContextMenu={(event) => {
         event.preventDefault();
       }}
     >
       {inPullRequestPane ? (
         <Menu.Item
-          icon={GitPullRequest}
           onSelect={() => {
             onOpenInPullRequestPane(url);
           }}
@@ -100,7 +97,6 @@ function LinkMenu({
       ) : null}
       {inApp ? (
         <Menu.Item
-          icon={Browser}
           onSelect={() => {
             onOpenInApp(url);
           }}
@@ -109,15 +105,14 @@ function LinkMenu({
         </Menu.Item>
       ) : null}
       <Menu.Item
-        icon={ExternalLink}
         onSelect={() => {
           void openExternal(url);
         }}
       >
         Open in default browser
       </Menu.Item>
+      <Menu.Divider />
       <Menu.Item
-        icon={Copy}
         onSelect={() => {
           void navigator.clipboard.writeText(url);
         }}

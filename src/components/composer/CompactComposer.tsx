@@ -118,7 +118,7 @@ export function CompactComposer({
           onClick={onSend}
           disabled={!canSend}
           aria-label={sendLabel}
-          icon={<ArrowUp className="h-3.5 w-3.5" />}
+          icon={<ArrowUp className="size-icon-sm" />}
         />
       )}
     </>

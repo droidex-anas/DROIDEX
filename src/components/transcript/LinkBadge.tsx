@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Globe } from 'lucide-react';
+import { Globe } from '@droidex/icons';
 import { faviconUrl, type LinkPresentation } from '../../lib/linkPresentation';
 
 // The mark shown before a link, so a list of sources can be scanned by site
 // rather than read URL by URL. Inline rather than a flex row: the link text has
 // to keep wrapping normally around it.
 
-const MARK = 'mr-1.5 inline-block h-3.5 w-3.5 shrink-0 align-[-2px]';
+const MARK = 'mr-1.5 inline-block size-icon-sm shrink-0 align-[-2px]';
 
 // Favicons come from the desktop app's main process; a renderer running without
 // it — the plain dev server, server-side rendering — has nowhere to ask.

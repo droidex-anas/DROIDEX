@@ -4,8 +4,8 @@ import { HANDLE_PATTERN } from '../../../packages/remote/src';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Field';
 import type { ProfileIdentity } from './profileShare';
+import { TRANSITION } from '../../lib/motion';
 
-const EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 // The browser `pattern` attribute compiles with the `v` flag, which needs the hyphen escaped.
 const HANDLE_INPUT_PATTERN = HANDLE_PATTERN.source.replace('-]', '\\-]');
 
@@ -32,7 +32,7 @@ export function ProfileIdentityForm({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -6 }}
-      transition={{ duration: 0.2, ease: EASE }}
+      transition={TRANSITION.move}
       className="mt-4"
       onSubmit={(event) => {
         event.preventDefault();

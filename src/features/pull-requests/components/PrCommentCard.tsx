@@ -20,6 +20,7 @@ import { commentActionLabel, inlineLocation, reviewBadge } from '../lib/prTimeli
 import { PrBody } from './PrBody';
 import { FoldChevron, PrCollapse } from './PrCollapse';
 import { HunkPreview, ReactionChips } from './PrCommentContent';
+import { Card } from '../../../components/ui/Card';
 
 const THREAD_STATUS_ICON: Record<PrThreadStatus['icon'], IconComponent> = {
   check: Check,
@@ -112,7 +113,7 @@ export function PrCommentCard({ comment }: { comment: PrComment }) {
   const previewLine = location && preview ? `${location.label} · ${preview}` : preview;
 
   return (
-    <article className="rounded-xl bg-surface">
+    <Card as="article">
       {/* The meta sits beside the toggle, not inside it, so its link stays its
           own control. */}
       <header className="flex min-h-10 items-center gap-2 py-1.5 pr-1.5 pl-1.5">
@@ -159,6 +160,6 @@ export function PrCommentCard({ comment }: { comment: PrComment }) {
           <ReactionChips reactions={comment.reactions} />
         </div>
       </PrCollapse>
-    </article>
+    </Card>
   );
 }

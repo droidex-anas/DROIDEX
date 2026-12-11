@@ -3,33 +3,22 @@ import test from 'node:test';
 import { chipRemovedByBackspace, type ComposerChips } from './composerChips';
 
 const chips = (overrides: Partial<ComposerChips> = {}): ComposerChips => ({
-  visualizeSelected: false,
   pastedImageIds: [],
   pastedFileIds: [],
   imagePaths: [],
-  skillFilePaths: [],
   documentPaths: [],
   ...overrides,
 });
 
-// The selections sit on the caret's line and the attachments in a row above it,
-// so Backspace empties the line first and then works up through that row.
-test('backspace unwinds the selections before the attachment row', () => {
-  const full = chips({
-    visualizeSelected: true,
+// The attachment row unwinds from its right edge: files, then images, then
+// what was pasted.
+test('backspace unwinds the attachment row from its right edge', () => {
+  const staged = chips({
     pastedImageIds: ['img-1'],
     pastedFileIds: ['file-1'],
     imagePaths: ['/tmp/shot.png'],
-    skillFilePaths: ['/skills/review/SKILL.md'],
     documentPaths: ['/repo/notes.md'],
   });
-  assert.deepEqual(chipRemovedByBackspace(full), {
-    chip: 'skill',
-    filePath: '/skills/review/SKILL.md',
-  });
-  const noSkill = { ...full, skillFilePaths: [] };
-  assert.deepEqual(chipRemovedByBackspace(noSkill), { chip: 'visualize' });
-  const staged = { ...noSkill, visualizeSelected: false };
   assert.deepEqual(chipRemovedByBackspace(staged), { chip: 'attachment', path: '/repo/notes.md' });
   assert.deepEqual(chipRemovedByBackspace({ ...staged, documentPaths: [] }), {
     chip: 'attachment',

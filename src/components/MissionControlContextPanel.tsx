@@ -1,13 +1,5 @@
 import { useState } from 'react';
-import {
-  Boxes,
-  ChevronDown,
-  FileDiff,
-  GitBranch,
-  GitCommitHorizontal,
-  Globe,
-  Monitor,
-} from 'lucide-react';
+import { Boxes, ChevronDown, FileDiff, GitBranch, GitCommit, Globe, Monitor } from '@droidex/icons';
 import type {
   ChildSessionSummary,
   ModelInfo,
@@ -57,7 +49,7 @@ function EnvRow({
     >
       <span className="text-muted shrink-0">{icon}</span>
       <span className="text-mission-body leading-none">{label}</span>
-      {chevron && <ChevronDown className="w-3.5 h-3.5 ml-1 text-muted/60" />}
+      {chevron && <ChevronDown className="size-icon-sm ml-1 text-muted/60" />}
     </button>
   );
 }
@@ -100,7 +92,7 @@ export default function ContextColumn({
           <EditorOpenMenu cwd={mission.cwd} hasRepo={!!repoStatus} />
         </div>
         <EnvRow
-          icon={<FileDiff className="w-4 h-4" />}
+          icon={<FileDiff className="size-icon-md" />}
           label={env.changes}
           title={
             repoStatus
@@ -112,7 +104,7 @@ export default function ContextColumn({
           }}
         />
         <EnvRow
-          icon={<Monitor className="w-4 h-4" />}
+          icon={<Monitor className="size-icon-md" />}
           label={env.location}
           title={repoStatus?.repoRoot ?? mission.cwd}
           chevron
@@ -121,12 +113,12 @@ export default function ContextColumn({
           }}
         />
         <EnvRow
-          icon={<GitBranch className="w-4 h-4" />}
+          icon={<GitBranch className="size-icon-md" />}
           label={env.branch}
           title={repoStatus?.repoRoot ? `${env.branch} · ${repoStatus.repoRoot}` : env.branch}
           chevron
         />
-        <EnvRow icon={<GitCommitHorizontal className="w-4 h-4" />} label="Commit or push" />
+        <EnvRow icon={<GitCommit className="size-icon-md" />} label="Commit or push" />
       </section>
 
       {/* Agents (model + live status merged) */}
@@ -162,7 +154,7 @@ export default function ContextColumn({
             title={`${String(skills.length)} skills`}
             className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-muted hover:text-primary hover:bg-elevated/60 transition-colors"
           >
-            <Boxes className="w-4 h-4" />
+            <Boxes className="size-icon-md" />
             {skills.length > 0 && (
               <span className="text-mission-meta tabular-nums">{skills.length}</span>
             )}
@@ -171,7 +163,7 @@ export default function ContextColumn({
             title="Web"
             className="p-1.5 rounded-md text-muted hover:text-primary hover:bg-elevated/60 transition-colors"
           >
-            <Globe className="w-4 h-4" />
+            <Globe className="size-icon-md" />
           </button>
         </div>
         {big && skills.length > 0 && (

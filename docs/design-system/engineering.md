@@ -4,7 +4,7 @@ How to build DROIDEX components so they look right, stay consistent and get reus
 
 ## Build from primitives
 
-- **One component per pattern.** There is one `Button`, one `Menu`, one `Popover`, one `Tooltip`, one `Row`, one `Field`, one `Badge`, all in `src/components/ui/`. A new screen composes these; it doesn't restyle a `<button>` with its own Tailwind string. If a variant is missing, add it to the primitive.
+- **One component per pattern.** There is one `Button`, one `Chip`, one `Menu`, one `Picker`, one `Popover`, one `Tooltip`, one `Row`, one `Field`, one `Badge`, all in `src/components/ui/`. A new screen composes these; it doesn't restyle a `<button>` with its own Tailwind string. If a variant is missing, add it to the primitive.
 - **Variants are props, not classes.** `<Button variant="danger" size="sm" icon={Trash}>`. Inside, map props to classes in one place (a `cva`-style table). Callers never pass colour, radius or padding classes.
 - **Tokens only.** No hex values, no `text-[12.5px]`, no `rounded-[5px]`, no `p-[7px]`. If a value isn't a token, either use the nearest token or add a token on purpose. The `design-tokens` lint rule (`tools/eslint/design-tokens.mjs`) keeps it that way; see [Enforcement](#enforcement).
 - **Composition over configuration.** Build `Menu` from `Menu.Item`, `Menu.Divider`, `Menu.Shortcut` children rather than an `items={[…]}` array with a dozen flags. Callers can then put anything in a slot without the primitive growing a prop for it.
@@ -18,13 +18,13 @@ All floating UI (menus, pickers, tooltips, the model selector, the branch menu) 
 
 - **Preferred side, then flip.** Each popover names a preferred placement (`bottom-start` for menus under a trigger, `top` for the composer's menus, `right-start` for sidebar submenus). If it doesn't fit there, it flips to the opposite side. If neither fits, it takes the side with the most room.
 - **Shift to stay inside.** After placing, slide it along the anchor's edge so it stays at least `space-2` (8px) inside the window.
-- **Size to the space.** Set `max-height` to the room left on its side minus 8px and scroll inside. Never let the window scroll or clip it. Keep width 200–320px for menus, and at least the trigger's width for selects.
+- **Size to the space.** Set `max-height` to the room left on its side minus 8px and scroll inside. Never let the window scroll or clip it. Keep width 200–320px for menus, and within that the trigger's width for selects.
 - **Offset from the anchor.** 4–6px between trigger and popover, 8px for tooltips.
-- **Open from the anchor.** Set `transform-origin` to the anchor side of the final placement, and fade in while rising 4px from that side (120–150ms, `ease-smooth-out`). A popover that flipped upward animates from below.
+- **Open from the anchor.** Set `transform-origin` to the anchor side of the final placement, and fade in while rising 4px from that side (`open`: 140ms, `ease-smooth-out`). A popover that flipped upward animates from below.
 - **Animate from the side it actually landed on.** A tooltip or menu that flipped at the window edge must animate from its real side, not the one you asked for. Have the positioning hook write the final placement to `data-side="top|bottom|left|right"` and key the entrance animation off that. CSS anchored container queries (`@container anchored(fallback: flip-block)`) will do this in pure CSS, but they're newer than the Chromium in Electron 39, so use `data-side` for now.
 - **Portal and layer.** Render into a body-level portal so a parent's `overflow: hidden` or transform can't clip it. Give the layers fixed z-index tokens: `z-popover`, then `z-dialog`, then `z-toast`, then `z-tooltip`.
 - **Track the anchor.** Reposition on scroll, resize and anchor size changes. Close when the anchor scrolls out of view.
-- **Close cleanly.** Escape, a click outside, choosing an item, and focus leaving all close it. Focus then returns to the trigger.
+- **Close cleanly.** Escape, a click outside, choosing an item, and focus leaving all close it. Focus returns to the trigger at once, while the layer fades out (`close`: 90ms `ease-in`, inert and showing what it showed last).
 - **Submenus** open to the right and flip left at the edge. Leave a short hover delay (about 100ms) so moving the mouse diagonally into the submenu doesn't close it.
 
 In code this is `usePopoverPosition` (`src/components/ui/usePopoverPosition.ts`), built on `@floating-ui/react` (`offset`, `flip`, `shift`, `size`, `hide`, `autoUpdate`). `Popover`, `Menu` and `Tooltip` use it; never write per-component positioning maths.
@@ -36,6 +36,16 @@ In code this is `usePopoverPosition` (`src/components/ui/usePopoverPosition.ts`)
 - Use `radius-2xl`, `shadow-lg` and `space-6` padding. Put the title in `heading`, with actions bottom-right: the primary action last, a danger action on the left.
 - Darken the backdrop (`bg` at 60%). Don't blur it.
 - **Blur on its own layer.** Wherever blur is used (the frosted sidebar, a translucent toolbar), put `backdrop-filter` on a `::before` pseudo-layer behind the content, not on the element itself. The content then repaints without re-running the blur, which keeps animations smooth.
+- **Exits need no wrapper.** A `Dialog` fades a copy of its last frame when it unmounts, so it closes the same way however the caller mounts it. Don't wrap it in `AnimatePresence`.
+
+## Motion tokens
+
+The motion scale in [feel.md](feel.md#motion) has two readers holding the same values:
+
+- **Motion code imports it** from `src/lib/motion.ts`: `TRANSITION.quick`, `.open`, `.close` and `.move`, `SPRING.press` and `.panel`, and `EASE_SMOOTH_OUT` where a duration of its own is the point (a slow backdrop, a staggered list). New motion takes its curve or spring from here. Older bespoke curves remain in a few screens and move over as those screens are touched.
+- **CSS reads the variables** at the top of `src/index.css`: `--duration-quick`, `--duration-open`, `--duration-close`, `--duration-fast` (the `move` step) and `--ease-smooth-out`. Tailwind exposes them as `duration-quick`, `duration-fast` and `ease-smooth-out`.
+
+Change a value in both places at once. `src/main.tsx` wraps the app in `<MotionConfig reducedMotion="user">`, so under reduced motion Motion animations drop their transforms and keep their fade, with no wrapper of their own. Width and height animations (the sidebar fold, expanding sections) are not covered by that setting and still run.
 
 ## Spacing inside components
 
@@ -112,8 +122,11 @@ Small engineering choices that decide whether the app feels finished.
 **Text and inputs**
 
 - **Inline links** use `.inline-link` (`src/index.css`): coloured text that underlines on hover, the same as Markdown links. Give it `text-link` for a URL, or the entity's own colour for an in-app name; don't hand-roll `underline` and `hover:` styles.
-- **Inline code** uses `.inline-code` (`src/index.css`) everywhere it sits in running text, the transcript and the composer alike: the surrounding text's own sans face and size, set apart only by weight 500, with no box and no padding, so a selection stays one band. With `role="button"` it is a path that opens in Review, with a faint hairline underline that firms up on hover and focus.
-- **Text wrapping.** Use `text-wrap: balance` on headings and `text-wrap: pretty` on `prose`, so no orphaned single words.
+- **Inline code** uses `.inline-code` (`src/index.css`) everywhere it sits in running text, the transcript and the composer alike: the surrounding text's own sans face and size, set apart only by weight 500, with no box and no padding, so a selection stays one band. With `role="button"` it is a path that ends in a file name and opens in Review, with a faint hairline underline that firms up on hover and focus.
+- **Text wrapping.** Use `text-wrap: balance` on headings and `text-wrap: pretty` on `prose`, so no orphaned single words. The block a reply is still writing breaks greedily (`.md-typing`), because both modes re-break lines already read as each word lands; it settles into its final shape once writing moves on.
+- **Fold in lines, not pixels.** A fold caps content at whole lines of the text's own line box (`max-height` in `lh`, as `ClampedBlock` does), so the cut falls between lines at every UI size.
+- **Marks in running text scale with it.** An icon that sits in scaled text (the mark before a link, a chip in a sent prompt) takes `size-icon-sm` or `size-icon-md`, never a pixel size.
+- **Numbered lists.** A list that reaches ten items widens its gutter to `3ch`, so a two-digit marker stays inside the content edge.
 - **Truncate where the meaning is.** Paths truncate in the middle (`src/…/Popover.tsx`), branch names at the end. Show the full value in a tooltip.
 - **Inputs for code-ish values** (branch names, paths, commands) get `spellCheck={false} autoCorrect="off" autoCapitalize="off"`.
 - **Respect IME.** Enter-to-send checks `!e.nativeEvent.isComposing`, or people typing Japanese, Chinese or Korean send half a word.

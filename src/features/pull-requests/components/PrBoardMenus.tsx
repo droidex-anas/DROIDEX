@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, ChevronDown, ListFilter, X } from '@droidex/icons';
+import { ChevronDown, ListFilter, X } from '@droidex/icons';
 
 import { GitHubMarkIcon } from '../../../components/environment/GithubIcons';
 import { CountBadge } from '../../../components/ui/Badge';
@@ -63,23 +63,14 @@ export function RepoScopeMenu({
         anchorRef={triggerRef}
         placement="bottom-start"
         label="Repository filter"
-        width={240}
       >
         <Menu.Item
-          role="menuitemradio"
-          aria-checked={repoScope === null}
-          icon={repoScope === null ? Check : undefined}
+          checked={repoScope === null}
           onSelect={() => {
             onSelect(null);
           }}
         >
-          <span
-            className={
-              repoScope === null ? 'min-w-0 flex-1 truncate' : 'min-w-0 flex-1 truncate pl-6'
-            }
-          >
-            All repositories
-          </span>
+          <span className="min-w-0 flex-1 truncate">All repositories</span>
         </Menu.Item>
         <Menu.Divider />
         {repos.map((repo) => {
@@ -88,18 +79,12 @@ export function RepoScopeMenu({
           return (
             <Menu.Item
               key={repo.cwd}
-              role="menuitemradio"
-              aria-checked={checked}
-              icon={checked ? Check : undefined}
+              checked={checked}
               onSelect={() => {
                 onSelect(repo.cwd);
               }}
             >
-              <span
-                className={checked ? 'min-w-0 flex-1 truncate' : 'min-w-0 flex-1 truncate pl-6'}
-              >
-                {repo.repoName}
-              </span>
+              <span className="min-w-0 flex-1 truncate">{repo.repoName}</span>
               {repo.count !== null && repo.count > 0 ? (
                 <CountBadge size="sm">{repo.count}</CountBadge>
               ) : null}
@@ -171,43 +156,32 @@ export function PrFilterMenu({
         anchorRef={triggerRef}
         placement="bottom-start"
         label="Filter and sort pull requests"
-        width={220}
       >
         <Menu.Label>Status</Menu.Label>
-        {PR_QUICK_FILTERS.map((item) => {
-          const checked = quickFilter === item.id;
-          return (
-            <Menu.Item
-              key={item.id}
-              role="menuitemradio"
-              aria-checked={checked}
-              icon={checked ? Check : undefined}
-              onSelect={() => {
-                onQuickFilterChange(item.id);
-              }}
-            >
-              <span className={checked ? '' : 'pl-6'}>{item.label}</span>
-            </Menu.Item>
-          );
-        })}
+        {PR_QUICK_FILTERS.map((item) => (
+          <Menu.Item
+            key={item.id}
+            checked={quickFilter === item.id}
+            onSelect={() => {
+              onQuickFilterChange(item.id);
+            }}
+          >
+            {item.label}
+          </Menu.Item>
+        ))}
         <Menu.Divider />
         <Menu.Label>Sort by</Menu.Label>
-        {PR_SORT_OPTIONS.map((item) => {
-          const checked = sort === item.id;
-          return (
-            <Menu.Item
-              key={item.id}
-              role="menuitemradio"
-              aria-checked={checked}
-              icon={checked ? Check : undefined}
-              onSelect={() => {
-                onSortChange(item.id);
-              }}
-            >
-              <span className={checked ? '' : 'pl-6'}>{item.label}</span>
-            </Menu.Item>
-          );
-        })}
+        {PR_SORT_OPTIONS.map((item) => (
+          <Menu.Item
+            key={item.id}
+            checked={sort === item.id}
+            onSelect={() => {
+              onSortChange(item.id);
+            }}
+          >
+            {item.label}
+          </Menu.Item>
+        ))}
       </Menu>
     </div>
   );

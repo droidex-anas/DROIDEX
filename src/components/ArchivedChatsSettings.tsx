@@ -1,11 +1,13 @@
 import { useCallback, useState } from 'react';
-import { ArchiveRestore, Trash } from '@droidex/icons';
+import { Archive, ArchiveRestore, Trash } from '@droidex/icons';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { archivedChats, chatDisplayTitle } from '../lib/chatMetadata';
 import { formatRelativeTime } from '../lib/time';
 import { workspaceName } from '../lib/workspaces';
-import { SectionTitle } from './settingsKit';
 import { Button } from './ui/Button';
+import { EmptyState } from './ui/EmptyState';
+import { PageHeader } from './ui/Page';
+import { Card } from './ui/Card';
 
 // Settings > Archived chats: chats hidden from the sidebar live here. Restore
 // brings a chat back to the normal list; delete removes it from the app
@@ -57,17 +59,21 @@ export function ArchivedChatsSettings() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <SectionTitle
+    <div>
+      <PageHeader
         title="Archived chats"
-        sub="Hidden from your sidebar. Restore a chat to bring it back, or delete it for good."
+        description="Hidden from your sidebar. Restore a chat to bring it back, or delete it for good."
       />
       {rows.length === 0 ? (
-        <div tabIndex={-1} ref={focusEmptyState} className="rounded-xl bg-surface p-10 text-center">
-          <p className="text-body text-secondary">No archived chats.</p>
-        </div>
+        <EmptyState
+          tabIndex={-1}
+          ref={focusEmptyState}
+          icon={Archive}
+          title="No archived chats"
+          description="Chats you archive from the sidebar show up here."
+        />
       ) : (
-        <div className="overflow-hidden rounded-xl bg-surface shadow-lg">
+        <Card>
           {rows.map(({ session, archivedAt }, index) => {
             const title = chatDisplayTitle(session, chatMetadata[session.appSessionId]);
             const rowFocus =
@@ -158,7 +164,7 @@ export function ArchivedChatsSettings() {
               </div>
             );
           })}
-        </div>
+        </Card>
       )}
     </div>
   );

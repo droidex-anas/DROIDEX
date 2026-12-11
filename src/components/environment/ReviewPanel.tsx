@@ -20,6 +20,7 @@ import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 import { Menu } from '../ui/Menu';
 import { Row } from '../ui/Row';
+import { SegmentedControl } from '../ui/SegmentedControl';
 import { DiffFileSection } from './DiffFileSection';
 import { DetachedFocusPane, type DetachedFocus } from './DetachedFocusPane';
 import { CommitSheet } from './CommitSheet';
@@ -36,6 +37,8 @@ import { openReviewAt, planReviewFocus } from '../../lib/reviewFocus';
 import { createReviewPreviewRequest } from '../../lib/reviewPreview';
 import type { DiffFile } from '../../types/vcs';
 import { FileTypeIcon } from '../FileTypeIcon';
+import { TRANSITION } from '../../lib/motion';
+import { PanelHeader } from '../ui/PanelHeader';
 
 function ScopeSelector() {
   const dispatch = useStoreDispatch();
@@ -94,33 +97,24 @@ function ScopeSelector() {
   );
 }
 
-const VIEW_TOGGLE_ITEMS = [
-  { mode: 'unified' as const, icon: AlignLeft, title: 'Unified' },
-  { mode: 'split' as const, icon: Columns, title: 'Split' },
+const VIEW_SEGMENTS = [
+  { value: 'unified' as const, icon: AlignLeft, label: 'Unified' },
+  { value: 'split' as const, icon: Columns, label: 'Split' },
 ];
 
 function ViewToggle() {
   const dispatch = useStoreDispatch();
   const diffView = useStoreSelector((state) => state.diffView);
   return (
-    <div className="review-view-toggle flex items-center rounded-md bg-elevated p-0.5">
-      {VIEW_TOGGLE_ITEMS.map(({ mode, icon: Icon, title }) => (
-        <button
-          key={mode}
-          onClick={() => {
-            dispatch({ type: 'SET_DIFF_VIEW', mode });
-          }}
-          title={title}
-          aria-label={title}
-          aria-pressed={diffView === mode}
-          className={`rounded-sm p-1.5 transition-colors ${
-            diffView === mode ? 'bg-active text-primary' : 'text-muted hover:text-primary'
-          }`}
-        >
-          <Icon className="size-icon-sm" />
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      label="Diff view"
+      options={VIEW_SEGMENTS}
+      value={diffView}
+      onChange={(mode) => {
+        dispatch({ type: 'SET_DIFF_VIEW', mode });
+      }}
+      className="review-view-toggle"
+    />
   );
 }
 
@@ -506,9 +500,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
 
   return (
     <div ref={rootRef} className="review-pane flex h-full flex-col bg-bg">
-      <div className="flex h-9 shrink-0 items-center gap-1.5 bg-surface px-2">
-        <ScopeSelector />
-        <div className="flex-1" />
+      <PanelHeader className="bg-surface" leading={<ScopeSelector />}>
         <Button
           ref={commitRef}
           variant="ghost"
@@ -672,7 +664,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             <span className="flex-1 truncate">Copy patch</span>
           </Menu.Item>
         </Menu>
-      </div>
+      </PanelHeader>
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <AnimatePresence initial={false}>
@@ -697,7 +689,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
               initial={{ opacity: 0, x: -12 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -12 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              transition={TRANSITION.move}
             >
               <div className="flex items-center justify-between px-3 py-1.5 text-caption tabular-nums text-muted">
                 <span>

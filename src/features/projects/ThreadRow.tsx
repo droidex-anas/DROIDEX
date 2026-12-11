@@ -4,7 +4,8 @@ import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { ModelIcon } from '../../components/ModelIcon';
 import { AccountMark } from '../providers/AccountMark';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
-import { INLINE_CARD_DURATION_S, INLINE_CARD_EASE } from '../../components/inlineCardMotion';
+import { INLINE_CARD_DURATION_S } from '../../components/inlineCardMotion';
+import { EASE_SMOOTH_OUT } from '../../lib/motion';
 import { pauseAnimationsWhenOffscreen } from '../../lib/offscreenAnimations';
 import { formatRelativeTime } from '../../lib/time';
 import { threadAtRest, type ThreadRow as ThreadRowModel } from './threadBoard';
@@ -40,7 +41,7 @@ export function ThreadRow({
       type="button"
       layout={!reduceMotion}
       layoutId={reduceMotion ? undefined : `thread-row:${row.appSessionId}`}
-      transition={{ duration: INLINE_CARD_DURATION_S, ease: INLINE_CARD_EASE }}
+      transition={{ duration: INLINE_CARD_DURATION_S, ease: EASE_SMOOTH_OUT }}
       data-testid="thread-row"
       data-thread-status={row.status}
       title={row.title}

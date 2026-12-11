@@ -1,128 +1,62 @@
-import { createIcon } from './Icon.js';
+import { createIcon, SOFT_FILL } from './Icon.js';
 
-const PAGE = (
-  <>
-    <path d="M12.75 3.5H8.5c-2.2 0-3 1.15-3 3.5v10c0 2.35.8 3.5 3 3.5h7c2.2 0 3-1.15 3-3.5V9.25c0-.8-.25-1.4-.85-2l-2.9-2.9c-.6-.6-1.2-.85-2-.85Z" />
-    <path d="M13 3.6V7c0 1.1.4 1.5 1.5 1.5h3.9" />
-  </>
+// A sheet with one corner cut. There is no fold line: at 14px it is one stroke
+// too many. A file with a language wears that language's mark (languages.tsx),
+// never a small mark inside a sheet.
+const SHEET = (
+  <path d="M8.75 3.5h5.1c.75 0 1.35.25 1.9.8l2.45 2.45c.55.55.8 1.15.8 1.9v8.1c0 2.6-1.15 3.75-3.75 3.75h-6.5C6.15 20.5 5 19.35 5 16.75v-9.5C5 4.65 6.15 3.5 8.75 3.5Z" />
 );
 
-export const File = createIcon('file', PAGE);
+export const File = createIcon('file', SHEET);
 
 export const FileText = createIcon(
   'file-text',
   <>
-    {PAGE}
-    <path d="M9 12.5h6" />
-    <path d="M9 16h6" />
-  </>,
-);
-
-export const FileImage = createIcon(
-  'file-image',
-  <>
-    {PAGE}
-    <circle cx="9.5" cy="12.5" r="1.5" />
-    <path d="m18.5 16.5-3.3-3.3a1 1 0 0 0-1.4 0L9 18" />
-  </>,
-);
-
-export const FileSpreadsheet = createIcon(
-  'file-spreadsheet',
-  <>
-    {PAGE}
-    <path d="M8.5 13h7" />
-    <path d="M8.5 16.5h7" />
-    <path d="M12 13v3.5" />
-  </>,
-);
-
-export const FileArchive = createIcon(
-  'file-archive',
-  <>
-    {PAGE}
-    <path d="M10 3.5V6" />
-    <path d="M10 8.5V11" />
-    <rect x="8.5" y="13.5" width="3" height="3" rx="1" />
-  </>,
-);
-
-export const FileCog = createIcon(
-  'file-cog',
-  <>
-    {PAGE}
-    <circle cx="12" cy="15" r="2.2" />
-    <path d="M12 11.8v1" />
-    <path d="M12 17.2v1" />
-    <path d="M8.8 15h-1" />
-    <path d="M15.2 15h1" />
+    {SHEET}
+    <path d="M8.75 10.5h6.5m-6.5 3h6.5m-6.5 3h3.5" />
   </>,
 );
 
 export const FileDiff = createIcon(
   'file-diff',
   <>
-    {PAGE}
-    <path d="M12 10.5v4.5" />
-    <path d="M9.75 12.75h4.5" />
-    <path d="M9.75 17h4.5" />
+    {SHEET}
+    <path d="M12 9.75v4.5m-2.25-2.25h4.5m-4.5 5h4.5" />
   </>,
 );
 
 export const Files = createIcon(
   'files',
   <>
-    <path d="M15.5 3.5H10A2.5 2.5 0 0 0 7.5 6v10.5A2.5 2.5 0 0 0 10 19h7.5a2.5 2.5 0 0 0 2.5-2.5V7.5Z" />
-    <path d="M15.5 3.5V6A1.5 1.5 0 0 0 17 7.5h3" />
-    <path d="M4 8.5V18a2.5 2.5 0 0 0 2.5 2.5h9" />
+    <path d="M11.25 3.5h4.1c.75 0 1.35.25 1.9.8l2.2 2.2c.55.55.8 1.15.8 1.9v5.85c0 2.35-1 3.5-3.25 3.5h-5.75C9 17.75 8 16.6 8 14.25V7c0-2.35 1-3.5 3.25-3.5Z" />
+    <path d="M4.25 8v8.75c0 2.6 1.15 3.75 3.75 3.75h6.75" />
   </>,
 );
 
+// The folder shares the sheet's soft corners, and its tab eases into the body.
+// A folder holds things, so its body carries the soft tone.
 const FOLDER =
-  'M3 8.5A2.5 2.5 0 0 1 5.5 6h3.2a2 2 0 0 1 1.4.6l1.2 1.2a2 2 0 0 0 1.4.6h5.8A2.5 2.5 0 0 1 21 10.9v6.6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5Z';
+  'M3.5 16.25V7.75c0-1.6.75-2.25 2.25-2.25H8.6c.75 0 1.25.2 1.75.7l1.15 1.15c.5.5 1 .65 1.75.65h4.25c2.1 0 3 .95 3 3v5.25c0 2.3-.9 3.25-3 3.25h-11c-2.1 0-3-.95-3-3.25Z';
+const FOLDER_OPEN_BACK =
+  'M3.5 16.5V7.75c0-1.6.75-2.25 2.25-2.25H8.6c.75 0 1.25.2 1.75.7l1.15 1.15c.5.5 1 .65 1.75.65h3c1.55 0 2.25.7 2.25 2.25V11';
+const FOLDER_OPEN_FRONT =
+  'M6.35 12.95c.35-.95 1.05-1.45 2.15-1.45h11.4c1.1 0 1.55.6 1.2 1.6l-1.35 3.95c-.6 1.7-1.55 2.45-3.25 2.45H5.6c-1.4 0-2.05-.8-1.6-2.1Z';
 
-export const Folder = createIcon('folder', <path d={FOLDER} />);
+export const Folder = createIcon('folder', <path d={FOLDER} {...SOFT_FILL} />);
+export const FolderFilled = createIcon('folder-filled', <path d={FOLDER} fill="currentColor" />);
 
 export const FolderOpen = createIcon(
   'folder-open',
   <>
-    <path d="M3 17.5V8.5A2.5 2.5 0 0 1 5.5 6h3.2a2 2 0 0 1 1.4.6l1.2 1.2a2 2 0 0 0 1.4.6h4.8A2.5 2.5 0 0 1 19 10.9V12" />
-    <path d="M3.2 18.6 6.3 13.4a2 2 0 0 1 1.9-1.4H21a1 1 0 0 1 1 1.3l-1.6 5.3a2 2 0 0 1-1.9 1.4H5.5a2.5 2.5 0 0 1-2.3-1.4Z" />
+    <path d={FOLDER_OPEN_BACK} />
+    <path d={FOLDER_OPEN_FRONT} {...SOFT_FILL} />
   </>,
 );
 
-export const FolderPlus = createIcon(
-  'folder-plus',
+export const FolderOpenFilled = createIcon(
+  'folder-open-filled',
   <>
-    <path d={FOLDER} />
-    <path d="M12 11v6" />
-    <path d="M9 14h6" />
-  </>,
-);
-
-export const FolderMinus = createIcon(
-  'folder-minus',
-  <>
-    <path d={FOLDER} />
-    <path d="M9 14h6" />
-  </>,
-);
-
-export const FolderSearch = createIcon(
-  'folder-search',
-  <>
-    <path d={FOLDER} />
-    <circle cx="11.5" cy="13.5" r="2.5" />
-    <path d="m13.4 15.4 2.1 2.1" />
-  </>,
-);
-
-export const FolderGit = createIcon(
-  'folder-git',
-  <>
-    <path d={FOLDER} />
-    <circle cx="12" cy="14" r="2" />
-    <path d="M14 14h3" />
-    <path d="M7 14h3" />
+    <path d={FOLDER_OPEN_BACK} />
+    <path d={FOLDER_OPEN_FRONT} fill="currentColor" />
   </>,
 );

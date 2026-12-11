@@ -9,6 +9,7 @@ import { TerminalCloseConfirm } from './TerminalCloseConfirm';
 import { useStoreSelector } from '../../hooks/useStore';
 import type { ThemeConfig } from '../../hooks/persistedThemePreferences';
 import { terminalFontSize } from '../../lib/theme';
+import { PanelHeader } from '../ui/PanelHeader';
 
 export function TerminalWorkspace({
   tabId,
@@ -164,19 +165,21 @@ function TerminalHeader({
 }) {
   const folder = cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd;
   return (
-    <div className="group flex h-control-md shrink-0 select-none items-center gap-1 pl-3 pr-1">
-      <div className="flex min-w-0 flex-1 items-center">
-        <Tooltip label={cwd} placement="bottom" className="min-w-0">
-          <span className={`truncate text-label ${stopped ? 'text-secondary' : 'text-primary'}`}>
+    <PanelHeader
+      className="group"
+      title={
+        <Tooltip label={cwd} placement="bottom" className="min-w-0 max-w-full">
+          <span className={stopped ? 'truncate text-secondary' : 'truncate'}>
             {shellName}
             <span className="text-secondary"> · {folder}</span>
           </span>
         </Tooltip>
-      </div>
+      }
+    >
       <div className="flex items-center gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100">
         {children}
       </div>
-    </div>
+    </PanelHeader>
   );
 }
 

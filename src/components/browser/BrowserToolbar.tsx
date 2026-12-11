@@ -187,11 +187,11 @@ function AddressBar({
       }}
     >
       {searching ? (
-        <Search className="h-4 w-4 shrink-0 text-muted" />
+        <Search className="size-icon-md shrink-0 text-muted" />
       ) : link ? (
         <LinkBadge key={link.host} link={link} className="h-4 w-4 shrink-0" />
       ) : (
-        <Globe className="h-4 w-4 shrink-0 text-muted" />
+        <Globe className="size-icon-md shrink-0 text-muted" />
       )}
       <span className="relative h-full min-w-0 flex-1">
         <input
@@ -230,7 +230,7 @@ function AddressBar({
           aria-label="Secure connection"
           className="flex h-7 w-5 shrink-0 items-center justify-center text-muted group-focus-within:hidden"
         >
-          <Lock className="h-3.5 w-3.5" />
+          <Lock className="size-icon-sm" />
         </span>
       )}
       <Tooltip label="Open address (↵)" className="hidden shrink-0 group-focus-within:inline-flex">

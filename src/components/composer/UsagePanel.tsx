@@ -61,7 +61,7 @@ export function UsagePanel({
         <div className="flex min-w-0 flex-wrap items-center gap-x-4">
           <div className="flex min-w-0 flex-auto items-center gap-1.5 px-1.5 py-1">
             <span className="shrink-0 text-muted">
-              <Gauge className="h-3.5 w-3.5" strokeWidth={2} />
+              <Gauge className="size-icon-sm" strokeWidth={2} />
             </span>
             <span className="truncate font-medium text-primary">{name} usage</span>
           </div>
@@ -93,7 +93,7 @@ export function UsagePanel({
               onClick={onClose}
               className={`${ACTION_CLASS} text-muted`}
             >
-              <X className="h-3.5 w-3.5" strokeWidth={2} />
+              <X className="size-icon-sm" strokeWidth={2} />
             </button>
           </div>
         </div>

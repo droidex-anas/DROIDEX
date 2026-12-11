@@ -12,7 +12,10 @@ import {
 } from '../components/skeletons/WorkspaceSkeletons';
 
 test('lazy Suspense fallbacks render skeleton status regions', () => {
-  assert.match(renderToStaticMarkup(createElement(SettingsPanelSkeleton)), /Loading settings/);
+  assert.match(
+    renderToStaticMarkup(createElement(SettingsPanelSkeleton, { navWidth: 288 })),
+    /Loading settings/,
+  );
   assert.match(
     renderToStaticMarkup(createElement(CommandPaletteSkeleton)),
     /Loading command palette/,

@@ -137,3 +137,25 @@ export const GitCompareArrows = createIcon(
     <path d="m12.5 21-2.5-2.5 2.5-2.5" />
   </>,
 );
+
+// The Review tool: a tile of changes waiting to be read.
+export const Changes = createIcon(
+  'changes',
+  <>
+    <rect x="4.5" y="4.5" width="15" height="15" rx="4.5" />
+    <path d="M12 8.4v4.2" />
+    <path d="M9.9 10.5h4.2" />
+    <path d="M9.9 15.4h4.2" />
+  </>,
+);
+
+// A worktree forks the checkout in two: a trunk that splits into two arrows.
+export const Worktree = createIcon(
+  'worktree',
+  <>
+    <path d="M4 12h3l9-9" />
+    <path d="M11 3h5v5" />
+    <path d="m7 12 9 9" />
+    <path d="M11 21h5v-5" />
+  </>,
+);

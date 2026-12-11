@@ -7,21 +7,23 @@ import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'rea
 import { flushSync } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ListFilter,
+  Plus,
+  Search,
   BookOpen,
   Box,
   Circle,
   Copy,
   Hash,
-  ImageIcon,
+  Picture,
   Layers,
   MoveHorizontal,
   Palette,
   Scan,
   Type,
   Wind,
-  type LucideIcon,
-} from 'lucide-react';
-import { ListFilter, Plus, Search } from '@droidex/icons';
+  type IconComponent,
+} from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Field';
 import { Popover } from '../../../components/ui/Popover';
@@ -60,7 +62,7 @@ const NAV_HIDDEN_KEY = 'droid-design-system-nav-hidden';
 const NAV_MOVE = { duration: 0.24, ease: [0.22, 1, 0.36, 1] } as const;
 const NAV_LEAVE = { ...NAV_MOVE, duration: 0.18 } as const;
 
-const KIND_ICON: Partial<Record<DocumentSection['kind'], LucideIcon>> = {
+const KIND_ICON: Partial<Record<DocumentSection['kind'], IconComponent>> = {
   colors: Palette,
   typography: Type,
   spacing: MoveHorizontal,
@@ -68,18 +70,18 @@ const KIND_ICON: Partial<Record<DocumentSection['kind'], LucideIcon>> = {
   shadows: Copy,
   motion: Wind,
   components: Box,
-  assets: ImageIcon,
+  assets: Picture,
 };
 
 // Notes and other-token sections say what they hold only in their title.
-const TITLE_ICON = new Map<string, LucideIcon>([
+const TITLE_ICON = new Map<string, IconComponent>([
   ['overview', BookOpen],
   ['size', Circle],
   ['sizes', Circle],
   ['zindex', Layers],
 ]);
 
-function sectionIcon(entry: NavEntry): LucideIcon {
+function sectionIcon(entry: NavEntry): IconComponent {
   const titleKey = entry.title.toLowerCase().replace(/[^a-z]/g, '');
   return KIND_ICON[entry.kind] ?? TITLE_ICON.get(titleKey) ?? Hash;
 }

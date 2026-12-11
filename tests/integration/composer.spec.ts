@@ -24,7 +24,7 @@ test('the plus button offers plugins and Visualize joins the prompt as a selecti
   await expect(composer).toBeVisible();
 
   await page.getByTitle('Add files or a plugin').click();
-  const menu = page.getByRole('menu');
+  const menu = page.getByRole('dialog', { name: 'Add to this prompt' });
   await expect(menu.getByText('Files', { exact: true })).toBeVisible();
   await menu.getByText('Visualize', { exact: true }).click();
 
@@ -48,7 +48,7 @@ test('the plus button offers plugins and Visualize joins the prompt as a selecti
 
   // The row that added it takes it back off, and the line reclaims the space.
   await page.getByTitle('Add files or a plugin').click();
-  await menu.getByRole('menuitemcheckbox', { name: /Visualize/ }).click();
+  await menu.getByRole('option', { name: /Visualize/, checked: true }).click();
   await expect(removeChip).toHaveCount(0);
   await expect.poll(indent).toBe(BASE_PADDING_PX);
 
@@ -113,7 +113,10 @@ test('a selection too wide for the first line moves above it', async ({ page }) 
   const indent = indentOf(composer);
 
   await page.getByTitle('Add files or a plugin').click();
-  await page.getByRole('menu').getByText('Visualize', { exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Add to this prompt' })
+    .getByText('Visualize', { exact: true })
+    .click();
   await expect.poll(indent).toBeGreaterThan(BASE_PADDING_PX + 40);
 
   await page.setViewportSize({ width: 420, height: 900 });
@@ -129,25 +132,24 @@ test('the plus menu is reachable by keyboard and on a narrow window', async ({ p
 
   const trigger = page.getByTitle('Add files or a plugin');
   await trigger.click();
-  const menu = page.getByRole('menu');
+  const menu = page.getByRole('dialog', { name: 'Add to this prompt' });
   const box = (await menu.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(420);
 
-  // Opening focuses the first row; the arrows walk between them.
-  const focusedRow = () => page.evaluate(() => document.activeElement?.textContent ?? '');
-  await expect.poll(focusedRow).toContain('Files');
+  // Opening puts focus in the search on the first row; the arrows walk the rows.
+  await expect(menu.getByRole('combobox')).toBeFocused();
+  const highlighted = menu.locator('[role="option"][aria-selected="true"]');
+  await expect(highlighted).toContainText('Files');
   await page.keyboard.press('ArrowDown');
-  await expect.poll(focusedRow).toContain('Visualize');
-  await page.keyboard.press('ArrowDown');
-  await expect.poll(focusedRow).toContain('Files');
+  await expect(highlighted).toContainText('Visualize');
   await page.keyboard.press('ArrowUp');
-  await expect.poll(focusedRow).toContain('Visualize');
+  await expect(highlighted).toContainText('Files');
 
-  // Escape closes it and hands focus back to the button that opened it.
+  // Escape closes it and hands focus back to the draft.
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  await expect(composerOf(page)).toBeFocused();
 });
 
 test('the autonomy menu opens on the current level and picks one by its number', async ({
@@ -319,7 +321,10 @@ test('composer drafts stay with their chats across switching and reload', async 
   await rowA.click();
   await composer.fill('alpha draft');
   await page.getByTitle('Add files or a plugin').click();
-  await page.getByRole('menu').getByText('Visualize', { exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Add to this prompt' })
+    .getByText('Visualize', { exact: true })
+    .click();
   await expect(visualizeChip).toBeVisible();
 
   await rowB.click();

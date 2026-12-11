@@ -15,7 +15,7 @@ import {
   useStoreSelector,
   type AppState,
 } from './hooks/useStore';
-import { AnimatePresence, MotionConfig, motion, useTransform } from 'framer-motion';
+import { AnimatePresence, motion, useTransform } from 'framer-motion';
 import { PanelLeft, PanelRight } from '@droidex/icons';
 import { hasActiveSessionWork, sameSessionExceptTelemetry } from './lib/sessions';
 import { bridge } from './lib/bridge';
@@ -938,34 +938,32 @@ export default function App() {
                 of replaying its entrance. It slides in from the row's edge at
                 its full width, so it never reflows on the way, and it leaves at
                 once: a fading board would squeeze whatever takes its place. */}
-              <MotionConfig reducedMotion="user">
-                <AnimatePresence initial={false}>
-                  {designCanvasTab && activeSession && (
-                    <motion.div
-                      key="design-canvas"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0, transition: { duration: 0 } }}
-                      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                      style={{ width: boardWidth }}
-                      className="flex h-full shrink-0 justify-end overflow-hidden"
+              <AnimatePresence initial={false}>
+                {designCanvasTab && activeSession && (
+                  <motion.div
+                    key="design-canvas"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0, transition: { duration: 0 } }}
+                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    style={{ width: boardWidth }}
+                    className="flex h-full shrink-0 justify-end overflow-hidden"
+                  >
+                    <div
+                      className="relative h-full shrink-0"
+                      style={{
+                        width: Math.max(0, contentRowWidth - chatBesideBoard.width),
+                        minWidth: '100%',
+                      }}
                     >
-                      <div
-                        className="relative h-full shrink-0"
-                        style={{
-                          width: Math.max(0, contentRowWidth - chatBesideBoard.width),
-                          minWidth: '100%',
-                        }}
-                      >
-                        {/* Blank until the board is ready, which then fades in. */}
-                        <Suspense fallback={null}>
-                          {renderCanvasWorkspace(activeSession.appSessionId, designCanvasTab, true)}
-                        </Suspense>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </MotionConfig>
+                      {/* Blank until the board is ready, which then fades in. */}
+                      <Suspense fallback={null}>
+                        {renderCanvasWorkspace(activeSession.appSessionId, designCanvasTab, true)}
+                      </Suspense>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <AnimatePresence initial={false}>
                 {showUtilityPane && !designCanvasTab && (

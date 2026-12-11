@@ -6,10 +6,10 @@ import { wrapTabFocus } from '../lib/focusTrap';
 import { Button } from './ui/Button';
 import { SpecRenderer } from './SpecRenderer';
 import { SpecOutline, useSpecOutline } from './SpecOutline';
+import { EASE_SMOOTH_OUT } from '../lib/motion';
 
 // Dialog motion (docs/design-system/feel.md): 180ms smooth-out in, 120ms
 // ease-in out.
-const EASE = [0.22, 1, 0.36, 1] as const;
 
 function useActiveHeading(scrollRef: React.RefObject<HTMLDivElement | null>, headingIds: string[]) {
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -131,7 +131,7 @@ export function SpecModal({
             initial={hidden}
             animate={shown}
             exit={{ ...hidden, transition: { duration: 0.12, ease: 'easeIn' } }}
-            transition={{ duration: 0.18, ease: EASE }}
+            transition={{ duration: 0.18, ease: EASE_SMOOTH_OUT }}
             onKeyDown={(e) => {
               wrapTabFocus(e, panelRef.current);
             }}

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { getAutomaticDiagnostics, setAutomaticDiagnostics } from '../lib/rendererDiagnostics';
 import { getUsageAnalyticsPreference, setUsageAnalyticsPreference } from '../lib/usageAnalytics';
-import { GroupLabel, SectionTitle } from './settingsKit';
+import { PageHeader } from './ui/Page';
 import { Switch } from './Switch';
+import { Card } from './ui/Card';
+import { SectionHeader } from './ui/SectionHeader';
 
 interface Preference {
   enabled: boolean;
@@ -70,14 +72,14 @@ export function DiagnosticsSettings() {
   );
 
   return (
-    <div className="mx-auto max-w-2xl">
-      <SectionTitle
+    <div>
+      <PageHeader
         title="Privacy & diagnostics"
-        sub="Control the automatic operational data DROIDEX sends to its private Sentry project."
+        description="Control the automatic operational data DROIDEX sends to its private Sentry project."
       />
 
-      <GroupLabel>Automatic diagnostics</GroupLabel>
-      <div className="rounded-xl bg-surface shadow-lg">
+      <SectionHeader title="Automatic diagnostics" />
+      <Card>
         <div className="flex items-start justify-between gap-5 px-4 py-4">
           <div className="min-w-0">
             <div className="text-body text-primary">Crash reports and Release Health</div>
@@ -97,7 +99,7 @@ export function DiagnosticsSettings() {
             }}
           />
         </div>
-      </div>
+      </Card>
 
       <p className="mt-3 text-body text-muted">
         Changes apply immediately. Turning it off stops automatic reporting and deletes the local
@@ -110,10 +112,8 @@ export function DiagnosticsSettings() {
         </p>
       )}
 
-      <div className="mt-8">
-        <GroupLabel>Anonymous usage analytics</GroupLabel>
-      </div>
-      <div className="rounded-xl bg-surface shadow-lg">
+      <SectionHeader title="Anonymous usage analytics" className="mt-8" />
+      <Card>
         <div className="flex items-start justify-between gap-5 px-4 py-4">
           <div className="min-w-0">
             <div className="text-body text-primary">Count this installation</div>
@@ -136,7 +136,7 @@ export function DiagnosticsSettings() {
             }}
           />
         </div>
-      </div>
+      </Card>
 
       <p className="mt-3 text-body text-muted">
         Turning it off stops the counting and deletes the stored installation ID. Turning it back on

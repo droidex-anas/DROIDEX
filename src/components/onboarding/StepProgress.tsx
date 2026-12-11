@@ -42,7 +42,7 @@ export function StepProgress({
             >
               <span className="ob-progress-dot text-caption tabular-nums" aria-hidden="true">
                 {place === 'done' ? (
-                  <Check size={14} strokeWidth={2.75} className="ob-tick" />
+                  <Check strokeWidth={2.75} className="ob-tick size-icon-sm" />
                 ) : (
                   index + 1
                 )}

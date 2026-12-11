@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { stripAnsi } from '../../lib/tools';
-import { Caret, ErrorTag, Expand, InterruptedTag, ToolPanel } from './primitives';
+import { Caret, ErrorTag, InterruptedTag } from './primitives';
+import { RowBody, RowLine, RowObject, RowToggle, RowVerb, ToolPanel } from './row';
 import { ToolCallCard } from './commandCard';
 
 // Droid asks through `AskUser`, Claude through `AskUserQuestion`. Codex asks
@@ -89,13 +90,11 @@ export function QuestionLine({
   const verb = oneLineVerb({ running, interrupted, dismissed, empty: !error && !out });
   if (verb) {
     return (
-      <div className="flex min-w-0 items-center gap-1.5 text-body">
-        <span className={running ? 'shimmer-text shrink-0 font-medium' : 'shrink-0 text-secondary'}>
-          {verb}
-        </span>
-        <span className="min-w-0 truncate tabular-nums text-muted">{count}</span>
+      <RowLine>
+        <RowVerb live={running}>{verb}</RowVerb>
+        <RowObject className="tabular-nums">{count}</RowObject>
         {interrupted && <InterruptedTag />}
-      </div>
+      </RowLine>
     );
   }
   return <QuestionOutcome count={count} answered={answered} output={out} error={error} />;
@@ -115,37 +114,33 @@ function QuestionOutcome({
   const [open, setOpen] = useState(true);
   return (
     <div>
-      <button
-        type="button"
-        onClick={() => {
+      <RowToggle
+        open={open}
+        onToggle={() => {
           setOpen((o) => !o);
         }}
-        className="group flex w-full min-w-0 items-center gap-1.5 text-left text-body"
-        aria-expanded={open}
       >
-        <span className="shrink-0 text-secondary">{error ? 'Asked' : 'Answered'}</span>
-        <span className="min-w-0 truncate tabular-nums text-muted">{count}</span>
+        <RowVerb>{error ? 'Asked' : 'Answered'}</RowVerb>
+        <RowObject className="tabular-nums">{count}</RowObject>
         <Caret open={open} />
         {error && <ErrorTag />}
-      </button>
-      <Expand open={open}>
-        <div className="mt-1.5 pl-5">
-          {answered.length > 0 ? (
-            <ToolPanel>
-              <dl className="flex flex-col gap-2 px-3.5 py-2.5">
-                {answered.map(({ question, answer }, index) => (
-                  <div key={`${String(index)}-${question}`}>
-                    <dt className="text-caption text-muted break-words">{question}</dt>
-                    <dd className="text-body text-primary break-words">{shownAnswer(answer)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </ToolPanel>
-          ) : (
-            <ToolCallCard heading={null} output={output} error={error} />
-          )}
-        </div>
-      </Expand>
+      </RowToggle>
+      <RowBody open={open}>
+        {answered.length > 0 ? (
+          <ToolPanel>
+            <dl className="flex flex-col gap-2">
+              {answered.map(({ question, answer }, index) => (
+                <div key={`${String(index)}-${question}`}>
+                  <dt className="text-caption text-muted break-words">{question}</dt>
+                  <dd className="text-body text-primary break-words">{shownAnswer(answer)}</dd>
+                </div>
+              ))}
+            </dl>
+          </ToolPanel>
+        ) : (
+          <ToolCallCard heading={null} output={output} error={error} />
+        )}
+      </RowBody>
     </div>
   );
 }

@@ -7,7 +7,7 @@ import {
   Hierarchy,
   Play,
   Plus,
-  Rosette,
+  Project,
   Spinner,
   X,
 } from '@droidex/icons';
@@ -321,7 +321,7 @@ function ProjectSwitcher({
         }}
         className="flex h-control-sm min-w-0 items-center gap-2 rounded-md px-2 text-subheading text-primary transition-colors hover:bg-elevated"
       >
-        <Rosette className="size-icon-md shrink-0 text-accent" aria-hidden="true" />
+        <Project className="size-icon-md shrink-0 text-accent" aria-hidden="true" />
         <span className="max-w-64 truncate">{current.project.title}</span>
         <ChevronDown className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
       </button>
@@ -346,7 +346,7 @@ function ProjectSwitcher({
           >
             <span className="min-w-0">
               <span className="block truncate">{entry.project.title}</span>
-              <span className="block truncate text-caption text-muted">{entry.pulse.summary}</span>
+              <Menu.Description className="truncate">{entry.pulse.summary}</Menu.Description>
             </span>
           </Menu.Item>
         ))}
@@ -399,7 +399,7 @@ function AddConversation({
             <ThreadMark row={row} />
             <span className="min-w-0">
               <span className="block truncate">{row.title}</span>
-              <span className="block truncate text-caption text-muted">{row.detail}</span>
+              <Menu.Description className="truncate">{row.detail}</Menu.Description>
             </span>
           </Menu.Item>
         ))}

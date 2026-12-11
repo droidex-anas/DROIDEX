@@ -1,6 +1,6 @@
-import { motion } from 'framer-motion';
 import { AlertTriangle, Check, RefreshCw } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
 import type { UsageSyncState } from '../../../packages/remote/src/usage';
 import type { ProfileUsageSnapshot } from './profileShare';
 
@@ -41,14 +41,7 @@ export function ProfileSyncState({
 }) {
   const failed = sync.status === 'error';
   return (
-    <motion.section
-      aria-label="Usage indexing"
-      role="status"
-      className="rounded-xl bg-surface p-5"
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-    >
+    <Card as="section" padded aria-label="Usage indexing" role="status">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h3 className="text-body-strong text-primary">
@@ -96,6 +89,6 @@ export function ProfileSyncState({
           );
         })}
       </ul>
-    </motion.section>
+    </Card>
   );
 }

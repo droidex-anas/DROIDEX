@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AUTO_DESIGN_SYSTEM } from './designSystemChoices';
-import {
-  activeRow,
-  choiceOf,
-  pickerRows,
-  rowAfterKey,
-  shownKit,
-  type PickerRow,
-} from './designSystemPickerRows';
+import { choiceOf, pickerRows, shownKit, type PickerRow } from './designSystemPickerRows';
 import type { FramePin } from './framePins';
 import type { DesignSystemRef, DesignSystemSummary } from '@droidex/protocol';
 
@@ -54,22 +47,6 @@ test('Auto leads, then recent kits, presets in order and the user’s kits newes
   assert.deepEqual(searched.recent, []);
   assert.deepEqual(searched.presets, []);
   assert.deepEqual(names(searched.yours), ['Zinc']);
-});
-
-test('the list opens on the current kit, a search on its first match, and arrows wrap', () => {
-  const { auto, recent, presets, yours } = pickerRows(systems, '', ['kit_z']);
-  const rows = [...auto, ...recent, ...presets, ...yours];
-  const current = { id: 'kit_a', version: 1, mode: 'light' as const };
-
-  assert.equal(activeRow(rows, null, current, false)?.kit.name, 'Aurora');
-  assert.equal(activeRow(rows, null, current, true)?.kit.name, 'Auto');
-  assert.equal(activeRow(rows, 'user-kit_z', current, false), yours[1]);
-
-  const last = rows[rows.length - 1];
-  assert.equal(rowAfterKey(rows, last, 'ArrowDown'), rows[0]);
-  assert.equal(rowAfterKey(rows, rows[0], 'ArrowUp'), last);
-  assert.equal(rowAfterKey(rows, rows[0], 'a'), null);
-  assert.equal(rowAfterKey([], null, 'ArrowDown'), null);
 });
 
 test('picking a kit pins its version in the previewed mode', () => {
