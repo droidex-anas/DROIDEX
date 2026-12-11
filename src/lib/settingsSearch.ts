@@ -12,6 +12,7 @@ export type SettingsTab =
   | 'General'
   | 'Setup & updates'
   | 'Profile'
+  | 'Personalisation'
   | 'Remote'
   | 'Appearance'
   | 'Notifications'
@@ -50,6 +51,20 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'harness',
     'models',
     'share',
+  ]),
+  e('Personalisation', 'Personalisation & memory', [
+    'personalisation',
+    'personalization',
+    'preferred name',
+    'address',
+    'timezone',
+    'role',
+    'working style',
+    'memory',
+    'preferences',
+    'import memory',
+    'harnesses',
+    'library',
   ]),
   e('Remote', 'Remote access', [
     'phone',
