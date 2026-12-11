@@ -148,6 +148,34 @@ test('a plain frame places each child absolutely, and text keeps its width to wr
   );
 });
 
+test('negative spacing overlaps laid-out children with negative margins, not a gap', () => {
+  const stack = (direction: 'row' | 'column') =>
+    figmaFrameSource(
+      LINK,
+      frame({
+        layout: {
+          direction,
+          gap: -12,
+          padding: [0, 0, 0, 0],
+          justify: 'start',
+          align: 'start',
+          wrap: false,
+        },
+        children: [
+          frame({ name: 'A', width: 40, height: 40 }),
+          frame({ name: 'Badge', absolute: true }),
+          frame({ name: 'B', width: 40, height: 40 }),
+        ],
+      }),
+    );
+  const row = stack('row');
+  assert.doesNotMatch(row, /gap-/);
+  assert.match(row, /<div className="shrink-0 w-\[40px\] h-\[40px\] relative" \/>/);
+  assert.match(row, /<div className="shrink-0 w-\[40px\] h-\[40px\] -ml-\[12px\] relative" \/>/);
+  assert.doesNotMatch(row, /absolute[^"]*-ml-/);
+  assert.match(stack('column'), /w-\[40px\] -mt-\[12px\] relative" \/>/);
+});
+
 test('a centred stroke straddles the edge, and fills keep their stack order', () => {
   const mainTsx = figmaFrameSource(
     LINK,

@@ -43,8 +43,13 @@ export function figmaFrameSource(link: string, root: FigmaBox): string {
   return mainTsx;
 }
 
-function node(child: FigmaNode, parent: FigmaAutoLayout | null, indent: string): string {
-  const placement = placed(child, parent);
+function node(
+  child: FigmaNode,
+  parent: FigmaAutoLayout | null,
+  indent: string,
+  overlap = '',
+): string {
+  const placement = overlap === '' ? placed(child, parent) : [...placed(child, parent), overlap];
   if (child.kind === 'box') return box(child, placement, indent);
   if (child.kind === 'text') return text(child, placement, indent);
   return picture(child, placement, indent);
@@ -95,7 +100,7 @@ function box(figma: FigmaBox, placement: string[], indent: string): string {
   const children = [
     ...images.map((fill) => imageFill(fill, inner)),
     ...figma.children.map((child) => {
-      const drawn = node(child, figma.layout, inner);
+      const drawn = node(child, figma.layout, inner, overlap(figma, child));
       const label = child.kind === 'text' ? null : layerComment(child.name);
       return label === null ? drawn : `${inner}${label}\n${drawn}`;
     }),
@@ -109,11 +114,24 @@ function autoLayout(layout: FigmaAutoLayout): string[] {
   const classes = ['flex'];
   if (layout.direction === 'column') classes.push('flex-col');
   if (layout.wrap) classes.push('flex-wrap');
-  if (layout.gap !== 0) classes.push(`gap-[${px(layout.gap)}]`);
+  if (layout.gap > 0) classes.push(`gap-[${px(layout.gap)}]`);
   classes.push(...padding(layout.padding));
   classes.push(layout.justify === 'between' ? 'justify-between' : `justify-${layout.justify}`);
   classes.push(`items-${layout.align}`);
   return classes;
+}
+
+/**
+ * CSS drops a negative gap, so Figma's negative spacing pulls each laid-out
+ * child after the first back over its sibling with a negative margin. Later
+ * children paint on top, as in Figma.
+ */
+function overlap(figma: FigmaBox, child: FigmaNode): string {
+  const layout = figma.layout;
+  if (layout === null || layout.gap >= 0 || child.absolute) return '';
+  const first = figma.children.find((sibling) => !sibling.absolute);
+  if (child === first) return '';
+  return `${layout.direction === 'row' ? '-ml' : '-mt'}-[${px(-layout.gap)}]`;
 }
 
 function padding([top, right, bottom, left]: FigmaAutoLayout['padding']): string[] {
