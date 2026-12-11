@@ -823,8 +823,9 @@ Figma personal access token (`figmaTokenStore.cjs`, encrypted with
 Figma to render vector layers and vector-only frames (icons) as SVGs, downloads
 image fills, imports both through the image importer above, and reduces the rest
 to the protocol's `FigmaBox`. The renderer creates the frame with a `figma` seed;
-the sidecar validates it (`figmaSchema.ts`, which bounds layers and the
-characters colours and font names may hold) and draws it as `main.tsx` with
+the sidecar validates it (`figmaSchema.ts`, which caps layer count, depth and
+text length, and limits colours and font names to characters a Tailwind class
+can carry) and draws it as `main.tsx` with
 Tailwind classes (`figmaJsx.ts`): auto layout becomes flex, other frames place
 children absolutely, and strokes become spread shadows so they never move
 content.

@@ -121,7 +121,7 @@ test('a frame is reduced to layout, colour and text, with icons and photos impor
   });
   assert.deepEqual(root.fills, [
     { kind: 'solid', color: '#ffffff' },
-    { kind: 'image', assetId: 'b'.repeat(64), fit: 'contain' },
+    { kind: 'image', assetId: 'b'.repeat(64), fit: 'contain', opacity: 1 },
   ]);
   assert.deepEqual(root.stroke, { color: '#00000080', weight: 1, align: 'inside' });
   assert.deepEqual(root.radius, [12, 12, 12, 12]);
@@ -169,4 +169,37 @@ test('a page link reads its one frame; a token is needed and a node must be name
     readFigmaFrame({ token: 't', link: 'https://www.figma.com/design/AbC/S', ...figmaApi(CARD) }),
     /Copy link to selection/,
   );
+});
+
+test('a frame nested past the sidecar depth limit is refused before anything is imported', async () => {
+  let deep = { id: '9:0', type: 'RECTANGLE', absoluteBoundingBox: at(0, 0, 1, 1) };
+  for (let level = 1; level < 49; level += 1)
+    deep = {
+      id: `9:${String(level)}`,
+      type: 'FRAME',
+      absoluteBoundingBox: at(0, 0, 1, 1),
+      children: [deep],
+    };
+  const api = figmaApi(deep);
+  await assert.rejects(
+    readFigmaFrame({ token: 't', link: 'https://www.figma.com/design/AbC/S?node-id=9-48', ...api }),
+    /48 deep/,
+  );
+  assert.deepEqual(api.imported, []);
+});
+
+test('an image fill the canvas refuses is left out, and the frame still imports', async () => {
+  const api = figmaApi(CARD);
+  const importImage = api.importImage;
+  api.importImage = async (name, data) => {
+    if (name === 'figma.png')
+      throw Object.assign(new Error('Choose an image under 10 MiB.'), { code: 'invalid_input' });
+    return importImage(name, data);
+  };
+  const { root } = await readFigmaFrame({
+    token: 't',
+    link: 'https://www.figma.com/design/AbC/S?node-id=1-2',
+    ...api,
+  });
+  assert.deepEqual(root.fills, [{ kind: 'solid', color: '#ffffff' }]);
 });

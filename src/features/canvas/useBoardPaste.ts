@@ -111,8 +111,12 @@ export async function placePastedSvg(svg: PastedSvg, board: PasteBoard): Promise
     toast.info(`${frame.name} was placed as an image because it ${KEPT_AS_IMAGE[reason]}.`);
 }
 
+// Imports in flight share one progress toast, which goes when the last ends.
+let figmaImports = 0;
+
 /** Reads the frame through main, then creates it, unless the board moved on in between. */
 export async function placeFigmaFrame(link: string, board: PasteBoard): Promise<void> {
+  figmaImports += 1;
   const importing = pushToast('Importing from Figma…', 'info', 0);
   let created: CreateFramesResult;
   try {
@@ -141,7 +145,8 @@ export async function placeFigmaFrame(link: string, board: PasteBoard): Promise<
     else toast.error(`Couldn’t import from Figma. ${failureMessage(error)}`);
     return;
   } finally {
-    dismissToast(importing);
+    figmaImports -= 1;
+    if (figmaImports === 0) dismissToast(importing);
   }
   const frame = created.frames.at(0);
   if (frame && board.isCurrent()) board.focusFrame(frame.designId);

@@ -206,6 +206,22 @@ test('a pasted SVG is sent as markup and answers the owned asset or the curated 
   });
 });
 
+test('a Figma import answers the reduced frame or the curated error', async () => {
+  const figma = { link: 'https://www.figma.com/design/AbC/S?node-id=1-2', root: { kind: 'box' } };
+  const imported = loadApi({ ok: true, figma });
+  assert.deepEqual(await imported.api.canvasImportFigma('canvas_1', figma.link), figma);
+  assert.deepEqual(structuredClone(imported.calls), [
+    { channel: 'canvas-import-figma', payload: { canvasId: 'canvas_1', link: figma.link } },
+  ]);
+
+  const error = { code: 'missing_token', message: 'Add your Figma token in Settings first.' };
+  const refused = loadApi({ ok: false, error });
+  await assert.rejects(refused.api.canvasImportFigma('canvas_1', figma.link), (thrown) => {
+    assert.deepEqual(structuredClone(thrown), error);
+    return true;
+  });
+});
+
 test('GitHub device codes use a removable trusted event subscription', () => {
   const received = [];
   const { api, listeners, removedListeners } = loadApi();

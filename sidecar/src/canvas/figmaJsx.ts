@@ -34,7 +34,7 @@ const WEIGHTS: Record<number, string> = {
 export function figmaFrameSource(link: string, root: FigmaBox): string {
   const rootClasses = [`w-[${px(root.width)}]`, `h-[${px(root.height)}]`];
   const body = box(root, rootClasses, '    ');
-  const mainTsx = `// Imported from Figma: ${link.replace(/[\r\n]/g, '')}\nexport default function Design() {\n  return (\n${body}\n  );\n}\n`;
+  const mainTsx = `// Imported from Figma: ${link.replace(/[\r\n\u2028\u2029]/g, '')}\nexport default function Design() {\n  return (\n${body}\n  );\n}\n`;
   if (Buffer.byteLength(mainTsx, 'utf8') > CANVAS_LIMITS.maxFileBytes)
     throw canvasError(
       'invalid_input',
@@ -82,6 +82,7 @@ function box(figma: FigmaBox, placement: string[], indent: string): string {
   const positionsChildren =
     figma.layout === null || images.length > 0 || figma.children.some((child) => child.absolute);
   if (positionsChildren && !classes.includes('absolute')) classes.push('relative');
+  if (images.length > 0) classes.push('isolate');
   if (figma.layout) classes.push(...autoLayout(figma.layout));
   classes.push(...background(figma.fills));
   classes.push(...corners(figma.radius));
@@ -135,26 +136,35 @@ function padding([top, right, bottom, left]: FigmaAutoLayout['padding']): string
   return sides;
 }
 
-// Figma lists fills bottom first; CSS lists background layers top first. The
-// topmost solid is the background colour; gradients layer over it.
+// Figma lists fills bottom first; CSS lists background layers top first. A
+// solid at the bottom is the background colour, and every fill above it is a
+// layer. Pictures are drawn as images just above all of them (see imageFill).
 function background(fills: readonly FigmaFill[]): string[] {
-  const classes: string[] = [];
-  const solid = fills.findLast((fill) => fill.kind === 'solid');
-  if (solid) classes.push(`bg-[${solid.color}]`);
-  const gradients = fills
-    .filter((fill) => fill.kind === 'linear')
-    .reverse()
-    .map((fill) => {
-      const stops = fill.stops.map((stop) => `${stop.color}_${percent(stop.position)}`);
-      return `linear-gradient(${number(fill.angle)}deg,${stops.join(',')})`;
-    });
-  if (gradients.length > 0) classes.push(`bg-[image:${gradients.join(',')}]`);
+  const painted = fills.filter((fill) => fill.kind !== 'image');
+  const bottom = painted.at(0);
+  const color = bottom?.kind === 'solid' ? bottom.color : null;
+  const layers = (color === null ? painted : painted.slice(1)).reverse().map(backgroundLayer);
+  const classes = color === null ? [] : [`bg-[${color}]`];
+  if (layers.length > 0) classes.push(`bg-[image:${layers.join(',')}]`);
   return classes;
 }
 
+function backgroundLayer(fill: Exclude<FigmaFill, { kind: 'image' }>): string {
+  if (fill.kind === 'solid') return `linear-gradient(${fill.color},${fill.color})`;
+  const stops = fill.stops.map((stop) => `${stop.color}_${percent(stop.position)}`);
+  return `linear-gradient(${number(fill.angle)}deg,${stops.join(',')})`;
+}
+
+// Behind the frame's children and inside its corners, as a fill is: the frame
+// is isolated, so -z-10 stays above its background.
 function imageFill(fill: Extract<FigmaFill, { kind: 'image' }>, indent: string): string {
   const fit = fill.fit === 'cover' ? 'object-cover' : 'object-contain';
-  return `${indent}<img className="absolute inset-0 h-full w-full ${fit}" src="canvas-asset:${fill.assetId}" alt="" />`;
+  const classes = [
+    'absolute inset-0 -z-10 h-full w-full rounded-[inherit]',
+    fit,
+    ...opacity(fill.opacity),
+  ];
+  return `${indent}<img className="${classes.join(' ')}" src="canvas-asset:${fill.assetId}" alt="" />`;
 }
 
 function corners(radius: FigmaBox['radius']): string[] {

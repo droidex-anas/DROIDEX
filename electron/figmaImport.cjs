@@ -9,6 +9,8 @@ const API = 'https://api.figma.com/v1';
 const FIGMA_HOSTS = new Set(['figma.com', 'www.figma.com']);
 const FILE_ROUTES = new Set(['design', 'file', 'proto']);
 const MAX_NODES = 2000;
+// The sidecar's FIGMA_LIMITS.maxDepth.
+const MAX_DEPTH = 48;
 const MAX_PICTURES = 200;
 const MAX_IMAGES = 50;
 const RENDER_BATCH = 50;
@@ -98,7 +100,7 @@ async function readFigmaFrame({ token, link, importImage, fetch: request, signal
     throw invalid('Link to a frame, component or group, not a single layer.');
 
   const plan = { nodes: 0, pictures: new Map(), imageRefs: new Set() };
-  collect(document, plan, true);
+  collect(document, plan, 1);
 
   const pictureAssets = new Map();
   const ids = [...plan.pictures.keys()];
@@ -126,9 +128,14 @@ async function readFigmaFrame({ token, link, importImage, fetch: request, signal
       const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[
         imageMediaType(bytes)
       ];
-      // A GIF or other picture the canvas cannot own is left out of the frame.
+      // A GIF, or a picture too large or broken for the canvas to own, is left
+      // out of the frame rather than failing it.
       if (!extension) continue;
-      imageAssets.set(ref, (await importImage(`figma.${extension}`, bytes)).assetId);
+      try {
+        imageAssets.set(ref, (await importImage(`figma.${extension}`, bytes)).assetId);
+      } catch (error) {
+        if (error?.code !== 'invalid_input') throw error;
+      }
     }
   }
 
@@ -168,11 +175,15 @@ function hasImageFill(node) {
   return (node.fills ?? []).some((paint) => paint.visible !== false && paint.type === 'IMAGE');
 }
 
-function collect(node, plan, isRoot) {
+function collect(node, plan, depth) {
   plan.nodes += 1;
   if (plan.nodes > MAX_NODES)
     throw invalid(`That frame has more than ${String(MAX_NODES)} layers. Import a smaller frame.`);
-  if (!isRoot && isPicture(node)) {
+  if (depth > MAX_DEPTH)
+    throw invalid(
+      `That frame nests layers more than ${String(MAX_DEPTH)} deep. Import a smaller frame.`,
+    );
+  if (depth > 1 && isPicture(node)) {
     plan.pictures.set(node.id, true);
     if (plan.pictures.size > MAX_PICTURES)
       throw invalid(`That frame has more than ${String(MAX_PICTURES)} icons and vector shapes.`);
@@ -183,7 +194,7 @@ function collect(node, plan, isRoot) {
       plan.imageRefs.add(paint.imageRef);
   if (plan.imageRefs.size > MAX_IMAGES)
     throw invalid(`That frame has more than ${String(MAX_IMAGES)} images.`);
-  for (const child of node.children ?? []) if (visible(child)) collect(child, plan, false);
+  for (const child of node.children ?? []) if (visible(child)) collect(child, plan, depth + 1);
 }
 
 function reduce(node, parentBox, parentLayout, assets) {
@@ -275,7 +286,9 @@ function fill(paint, box, imageAssets) {
       {
         kind: 'image',
         assetId: imageAssets.get(paint.imageRef),
+        // Figma's TILE repeats the picture; the frame stretches it like FILL.
         fit: paint.scaleMode === 'FIT' ? 'contain' : 'cover',
+        opacity,
       },
     ];
   return [];

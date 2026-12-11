@@ -23,7 +23,10 @@ export function FigmaTokenSetting() {
         if (current) setSaved(value);
       },
       () => {
-        if (current) setSaved(false);
+        if (!current) return;
+        // The form stays usable: saving a new token replaces one that can't be read.
+        setSaved(false);
+        toast.error('Couldn’t read the saved Figma token. Save it again.');
       },
     );
     return () => {

@@ -9,7 +9,7 @@ export type FigmaFill =
   | { kind: 'solid'; color: FigmaColor }
   /** CSS angle in degrees, stops at 0–1. */
   | { kind: 'linear'; angle: number; stops: { color: FigmaColor; position: number }[] }
-  | { kind: 'image'; assetId: string; fit: 'cover' | 'contain' };
+  | { kind: 'image'; assetId: string; fit: 'cover' | 'contain'; opacity: number };
 
 export interface FigmaShadow {
   inset: boolean;

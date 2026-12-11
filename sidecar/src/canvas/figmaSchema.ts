@@ -26,7 +26,12 @@ const fillSchema = z.discriminatedUnion('kind', [
     })
     .strict(),
   z
-    .object({ kind: z.literal('image'), assetId: assetIdSchema, fit: z.enum(['cover', 'contain']) })
+    .object({
+      kind: z.literal('image'),
+      assetId: assetIdSchema,
+      fit: z.enum(['cover', 'contain']),
+      opacity: z.number().min(0).max(1),
+    })
     .strict(),
 ]);
 
@@ -136,7 +141,11 @@ export const figmaRootSchema = boxSchema.superRefine((root, context) => {
 export const figmaSeedSchema = z
   .object({
     kind: z.literal('figma'),
-    link: z.string().url().max(2048),
+    // Written into a line comment, so it may hold no line terminator.
+    link: z
+      .string()
+      .max(2048)
+      .regex(/^https:\/\/(?:www\.)?figma\.com\/[^\s\u2028\u2029]+$/),
     root: figmaRootSchema,
   })
   .strict();
