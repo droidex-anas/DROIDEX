@@ -367,11 +367,11 @@ function hex(color, opacity) {
 /** The response's bytes, or null once they pass the canvas's image limit. */
 async function download(request, url, signal) {
   const response = await call(request, url, { signal });
-  if (!response.ok) throw unreachable();
+  if (!response.ok || !response.body) throw unreachable();
   const chunks = [];
   let size = 0;
   // Read as it streams, so a huge file is dropped before it fills memory.
-  for await (const chunk of response.body ?? []) {
+  for await (const chunk of response.body) {
     size += chunk.length;
     if (size > MAX_IMAGE_BYTES) return null;
     chunks.push(chunk);
