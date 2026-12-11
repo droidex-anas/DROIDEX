@@ -391,7 +391,7 @@ function textFaces(root) {
   const walk = (node) => {
     if (node.kind === 'box') node.children.forEach(walk);
     // Reduce names this generic family when Figma's name had no usable character.
-    if (node.kind !== 'text' || node.fontFamily === 'sans-serif') return;
+    if (node.kind !== 'text' || node.characters === '' || node.fontFamily === 'sans-serif') return;
     // The weight figmaJsx draws: the nearest hundred.
     const weight = Math.min(900, Math.max(100, Math.round(node.fontWeight / 100) * 100));
     const key = `${node.fontFamily} ${String(weight)} ${String(node.italic)}`;

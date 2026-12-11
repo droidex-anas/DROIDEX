@@ -15,6 +15,9 @@ const MAX_FAMILY_BYTES = 180 * 1024;
 const MAX_FONT_BYTES = 540 * 1024;
 // figmaSchema's bound on a seed's font files.
 const MAX_FONTS = 32;
+// Past this many families a frame is a type specimen; the rest fall back
+// without asking Google for them.
+const MAX_FAMILIES = 12;
 const FONT_FACE = /@font-face\s*{([^}]*)}/g;
 const WOFF2_SOURCE =
   /src:\s*url\((https:\/\/fonts\.gstatic\.com\/[^)\s]+)\)\s*format\(['"]woff2['"]\)/;
@@ -30,12 +33,19 @@ async function embedGoogleFonts(faces, request, signal) {
   const fonts = [];
   const missing = [];
   let budget = MAX_FONT_BYTES;
+  let asked = 0;
   for (const [family, familyFaces] of families) {
+    if (asked === MAX_FAMILIES || fonts.length === MAX_FONTS) {
+      missing.push(family);
+      continue;
+    }
+    asked += 1;
     let embedded = [];
     try {
       embedded = await familyFonts(family, familyFaces, request, signal);
     } catch (error) {
       if (signal?.aborted) throw error;
+      console.warn(`[figma] Could not fetch ${family} from Google Fonts:`, error);
     }
     const size = embedded.reduce((sum, font) => sum + font.bytes.length, 0);
     if (
