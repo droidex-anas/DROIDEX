@@ -1,4 +1,4 @@
-// What the board's keys, rail, zoom bar and frame size menus ask of it: a mode,
+// What the board's keys, toolbars, zoom bar and frame size menus ask of it: a mode,
 // a zoom, or a new place for frames. Each command means the same wherever it
 // is asked, and each placement is one layout write through the board's hand.
 

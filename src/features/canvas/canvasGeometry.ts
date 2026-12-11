@@ -24,7 +24,7 @@ export interface Viewport {
 export const MIN_SCALE = 0.1;
 export const MAX_SCALE = 4;
 
-/** Screen padding Fit and focus leave around what they frame, which clears the tool rail; reveal keeps it on the left. */
+/** Screen padding Fit and focus leave around what they frame, which clears the board's bars; reveal keeps it on the left. */
 const FIT_PADDING_PX = 72;
 
 /**
@@ -107,9 +107,10 @@ export function fitFrames(rects: readonly FrameRect[], viewportSize: Point): Vie
 
 /**
  * The viewport that brings `rect` wholly into view at the same zoom with the
- * least travel, or null when it is in view already. The rail's column and the
- * label and toolbar above the frame count as out of view, so a revealed frame
- * keeps its chrome clear of the rail; one larger than the board shows its top left.
+ * least travel, or null when it is in view already. The padding along the left
+ * edge and the label and toolbar above the frame count as out of view, so a
+ * revealed frame keeps its chrome clear of the board's corner; one larger than
+ * the board shows its top left.
  */
 export function revealRect(viewport: Viewport, rect: FrameRect, size: Point): Viewport | null {
   const left = viewport.x + rect.x * viewport.scale;

@@ -1,12 +1,13 @@
 // The zoom bar at the board's bottom left: out and in, the zoom as a field to
-// type a percentage into, and the menu of zoom commands with their keys.
+// type a percentage into, the menu of zoom commands with their keys, and Fit.
+// Everything about the view is here and nowhere else.
 
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ChevronUp, Minus, Plus } from '@droidex/icons';
+import { ChevronUp, Maximize, Minus, Plus } from '@droidex/icons';
 import { Input } from '../../components/ui/Field';
 import { Menu } from '../../components/ui/Menu';
 import { useStage, type BoardStage } from './boardStage';
-import { Tool } from './BoardTool';
+import { Tool, ToolDivider } from './BoardTool';
 import { MAX_SCALE, MIN_SCALE } from './canvasGeometry';
 
 /** What the zoom menu and its shortcuts can ask the board to do. */
@@ -88,6 +89,17 @@ export function ZoomControl({
         }}
       >
         <Plus className="size-icon-md" aria-hidden />
+      </Tool>
+      <ToolDivider />
+      <Tool
+        label="Fit"
+        tip="Zoom to fit  ⇧1"
+        disabled={!enabled.fit}
+        onClick={() => {
+          onZoom('fit');
+        }}
+      >
+        <Maximize className="size-icon-md" aria-hidden />
       </Tool>
       <Menu
         open={open}

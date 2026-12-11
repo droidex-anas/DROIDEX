@@ -93,18 +93,25 @@ test('Layers picks, lights and renames frames, and hands the keyboard to the boa
   await expect(row('Hero')).toBeVisible();
   await expect(tree).toBeFocused();
 
-  // The rail's Layers tool closes the panel and opens it again, and no frame moves on screen.
-  const tool = page.getByRole('button', { name: 'Layers', exact: true });
-  await expect(tool).toHaveAttribute('aria-expanded', 'true');
+  // The panel's own toggle closes it, the board's toggle at its top left opens
+  // it again, and no frame moves on screen.
+  const close = page.getByRole('button', { name: 'Close layers', exact: true });
+  const toggle = page.getByRole('button', { name: 'Layers', exact: true });
+  await expect(toggle).toHaveCount(0);
   const opened = await frameA.boundingBox();
-  await tool.click();
+  await close.click();
   await expect(tree).toBeHidden();
-  await expect(tool).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const shownBoard = await board.boundingBox();
+  const toggleBox = await toggle.boundingBox();
+  expect(toggleBox && shownBoard && toggleBox.x - shownBoard.x).toBeLessThan(24);
+  expect(toggleBox && shownBoard && toggleBox.y - shownBoard.y).toBeLessThan(24);
   expect(await frameA.boundingBox()).toEqual(opened);
-  await tool.click();
+  await toggle.click();
   await expect(row('Design X297')).toBeVisible();
+  await expect(toggle).toHaveCount(0);
   expect(await frameA.boundingBox()).toEqual(opened);
-  // Its Components tool shows the other tab in the same panel, and back.
+  // The toolbar's Components tool shows the other tab in the same panel, and back to Layers.
   const components = page.getByRole('button', { name: 'Components', exact: true });
   await components.click();
   await expect(page.getByRole('tab', { name: 'Components' })).toHaveAttribute(
@@ -112,9 +119,9 @@ test('Layers picks, lights and renames frames, and hands the keyboard to the boa
     'true',
   );
   await expect(components).toHaveAttribute('aria-expanded', 'true');
-  await expect(tool).toHaveAttribute('aria-expanded', 'false');
   expect(await frameA.boundingBox()).toEqual(opened);
-  await tool.click();
+  await page.getByRole('tab', { name: 'Layers' }).click();
+  await expect(components).toHaveAttribute('aria-expanded', 'false');
   await expect(row('Design X297')).toBeVisible();
 
   // ⌥1 closes it from inside, handing the keyboard to the row's frame.
@@ -273,7 +280,7 @@ test('The keyboard stays on a frame that leaves the selection, and goes with a f
   await expect(row('Design X250')).toBeInViewport({ ratio: 1 });
   expect(await selection(page)).toEqual([]);
 });
-test('A frame the keyboard leaves Layers for keeps its label and toolbar clear of the rail', async ({
+test('A frame the keyboard leaves Layers for keeps its label and toolbar clear of the board corner', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -281,20 +288,21 @@ test('A frame the keyboard leaves Layers for keeps its label and toolbar clear o
   const tree = page.getByRole('tree', { name: 'Frames' });
   const header = page.locator('[data-design-frame="a"] [data-frame-header]');
   await expect(header).toBeVisible();
-  const rail = await page.getByRole('group', { name: 'Board input mode' }).boundingBox();
-  const railRight = (rail?.x ?? 0) + (rail?.width ?? 0);
-  // Once the board has fitted, Design A moves under the rail's column, still wholly on the board.
+  // Where the panel toggle stands once the panel closes: 16 px in, a 36 px bar.
+  const board = await page.getByTestId('canvas-board').boundingBox();
+  const corner = (board?.x ?? 0) + 52;
+  // Once the board has fitted, Design A moves into that corner, still wholly on the board.
   await page.evaluate(() => {
     window.boardHarness.publish('a', { x: 10, y: 50, width: 400, height: 300 }, 2);
   });
-  await expect.poll(async () => (await header.boundingBox())?.x).toBeLessThan(railRight);
+  await expect.poll(async () => (await header.boundingBox())?.x).toBeLessThan(corner);
 
   await tree.getByRole('treeitem', { name: 'Design A, Ready' }).click();
   await page.keyboard.press('Escape');
   await expect(header).toBeFocused();
-  expect((await header.boundingBox())?.x).toBeGreaterThan(railRight);
+  expect((await header.boundingBox())?.x).toBeGreaterThan(corner);
   const toolbar = await page.getByRole('toolbar', { name: 'Design A actions' }).boundingBox();
-  expect(toolbar?.x).toBeGreaterThan(railRight);
+  expect(toolbar?.x).toBeGreaterThan(corner);
 });
 
 test('Layers says a frame without a design is being written while an agent is at work on it', async ({

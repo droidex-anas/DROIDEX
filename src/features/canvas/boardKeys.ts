@@ -44,7 +44,7 @@ function digitZoom(event: KeyboardEvent): ZoomCommand | null {
   return null;
 }
 
-/** V for Select, I for Interact, E for Edit element and D for Design, as the rail's tips say. */
+/** V for Select, I for Interact, E for Edit element and D for Design, as the toolbar's tips say. */
 export function modeShortcut(event: KeyboardEvent): BoardMode | null {
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;
   if (event.key === 'v' || event.key === 'V') return 'select';
@@ -64,7 +64,7 @@ const ANNOTATION_KEYS = new Map<string, AnnotationTool>([
   ['n', 'note'],
 ]);
 
-/** A letter per annotation tool, as the rail's tips say. */
+/** A letter per annotation tool, as the toolbar's tips say. */
 export function annotationShortcut(event: KeyboardEvent): AnnotationTool | null {
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;
   return ANNOTATION_KEYS.get(event.key.toLowerCase()) ?? null;

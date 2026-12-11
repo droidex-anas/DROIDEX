@@ -1,10 +1,11 @@
 // The panel at the board's left: Layers or Components under their tabs, one
 // at a time. The tabs are segments, so the open one reads as chosen in either
 // theme. ⌥1 and ⌥2 go to their tab from anywhere in the panel, and close it
-// from the tab they name, as the rail's tools of the same names do.
+// from the tab they name. It closes with the panel icon the board shows at its
+// top left to open it again.
 
 import { useId, type KeyboardEvent, type ReactNode } from 'react';
-import { X } from '@droidex/icons';
+import { PanelLeft } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
 import { Tabs } from '../../../components/ui/SegmentedControl';
 import { Tooltip } from '../../../components/ui/Tooltip';
@@ -84,7 +85,7 @@ export function SidePanel({
           <Button
             variant="ghost"
             size="sm"
-            icon={X}
+            icon={PanelLeft}
             aria-label={`Close ${shown.label.toLowerCase()}`}
             onClick={onClose}
           />

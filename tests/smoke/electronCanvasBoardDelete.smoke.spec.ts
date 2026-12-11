@@ -72,7 +72,7 @@ test('⌘Z undoes the latest deletion once, and an occupied place is said plainl
   await expect(frame(page, 'B')).toHaveCount(0);
 });
 
-test('the undo toast keeps to the corner a docked panel leaves, above the zoom bar where they would meet', async ({
+test('the undo toast keeps to the corner a docked panel leaves, above the bottom bars where they would meet', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1300, height: 1100 });
@@ -91,6 +91,8 @@ test('the undo toast keeps to the corner a docked panel leaves, above the zoom b
   // Lets its rise in finish.
   await page.clock.runFor(1000);
 
+  // Wide enough for the toast beside the toolbar centred on the board.
+  await page.evaluate(() => window.boardHarness.resize(1800));
   const board = await box(page.getByTestId('canvas-board'));
   const panel = await box(page.locator('[data-harness-inset]'));
   const placed = await box(toast);
@@ -99,13 +101,14 @@ test('the undo toast keeps to the corner a docked panel leaves, above the zoom b
   const remaining = await box(frame(page, 'B'));
   expect(placed.y).toBeGreaterThan(remaining.y + remaining.height);
 
-  // Too narrow to sit beside the zoom bar, the toast stands above it.
+  // Too narrow to sit beside the zoom bar and the toolbar, the toast stands above both.
   await page.evaluate(() => window.boardHarness.resize(600));
   const zoom = await box(page.getByRole('group', { name: 'Zoom' }));
+  const toolbar = await box(page.locator('.canvas-toolbar'));
   await expect
     .poll(async () => {
       const moved = await box(toast);
       return Math.round(moved.y + moved.height);
     })
-    .toBe(Math.round(zoom.y - 8));
+    .toBe(Math.round(Math.min(zoom.y, toolbar.y) - 8));
 });

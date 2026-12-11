@@ -475,7 +475,7 @@ test('focus reaching a frame out of view never scrolls the board, so its tools k
     page.evaluate(() => {
       const root = document.querySelector<HTMLElement>('[data-testid="canvas-board"]')!;
       const zoom = root.querySelector<HTMLElement>('[role="group"][aria-label="Zoom"]')!;
-      const rail = root.querySelector<HTMLElement>('[aria-label="Board input mode"]')!;
+      const toolbar = root.querySelector<HTMLElement>('.canvas-toolbar')!;
       const outer = root.getBoundingClientRect();
       return {
         scroll: [root.scrollLeft, root.scrollTop],
@@ -483,9 +483,9 @@ test('focus reaching a frame out of view never scrolls the board, so its tools k
           zoom.getBoundingClientRect().left - outer.left,
           outer.bottom - zoom.getBoundingClientRect().bottom,
         ],
-        rail: [
-          rail.getBoundingClientRect().left - outer.left,
-          rail.getBoundingClientRect().top - outer.top,
+        toolbar: [
+          toolbar.getBoundingClientRect().left - outer.left,
+          outer.bottom - toolbar.getBoundingClientRect().bottom,
         ],
       };
     });

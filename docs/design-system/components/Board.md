@@ -69,27 +69,32 @@ What a sheet says when it has no live preview: centred, at most 280px wide on sc
 
 ## Floating bars
 
-The tool rail (top left), its tool options, the zoom bar (bottom left), the selection bar (bottom centre), the selected frame's toolbar and the board alert. The rail, zoom and selection bars sit `space-3` from the board's edges; the frame toolbar stands 32px off its frame, above the label or below the size pill.
+| Bar | Where | What it holds |
+| --- | --- | --- |
+| Toolbar | Bottom centre, `space-4` from the bottom edge | Select, Interact, Edit element, Design · Draw, Shapes, Text, Note · Components, Import from Figma |
+| Tool options | Above the toolbar, `space-2` off it, centred on it, while an annotation tool is armed or a mark is selected | The shapes, then the colours |
+| Zoom bar | Bottom left, `space-4` in | Zoom out, the zoom and its menu, zoom in · Fit. Nothing else changes the view. |
+| Panel toggle | Top left, `space-4` in, only while the side panel is closed | The panel icon, which opens Layers. The side panel closes with the same icon in its header. |
+| Frame toolbar | Over the selected frame | Its version, then its actions |
+| Selection toolbar | Over a selection of several frames | `N frames` · align ×6 · distribute ×2 |
+
+- The toolbar centres on the board. Where the board is too narrow to centre it clear of the zoom bar, it moves right of the zoom bar, then onto a line of its own under it.
+- The two context bars, the frame toolbar and the selection toolbar, stand 32px off what they act on, above the label row or, where that leaves the board or covers another frame, below the size pill. They follow pan and zoom at screen size and step aside while a drag holds their frames.
+- What a board tool could not do is an error toast (`ui/Toaster`) for as long as it holds, not a bar of its own.
 
 | Part | Spec |
 | --- | --- |
 | Bar | `raised`, `radius-lg`, padding `space-1`, gap `space-0.5`, `shadow-sm`. No border, no second shadow level. |
-| Tool | A square at `radius-md`: `control-md` in the rail, `control-sm` in context bars (tool options, zoom, selection bar, frame toolbar). `icon-md` in `text-secondary`. A text tool pads `space-2.5`. |
+| Tool | A square at `radius-md`: `control-md` in the toolbar, `control-sm` in every other bar. `icon-md` in `text-secondary`. A text tool pads `space-2.5`. |
+| Label | A context bar's subject (`2 frames`) in `label` and `text`, padded `space-2.5`, ahead of a separator. |
 | Hover, keyboard focus | `raised-hover`, icon in `text`. |
-| Pressed (an armed tool, an option that is on) | `selection` at 14%, icon in `selection-label`. |
+| Pressed (an armed tool, an option that is on, a panel shown) | `selection` at 14%, icon in `selection-label`. It keeps its fill under the pointer; keyboard focus adds the `focus-ring`. |
 | Menu open | `raised-pressed`. |
 | Disabled | 40% opacity, `not-allowed`, no hover. A busy tool shows a spinner at full opacity. |
-| Tooltip | `ui/Tooltip`: the tool's name, then its shortcut (`Select  V`), on the side away from the board edge the bar sits on. |
+| Tooltip | `ui/Tooltip`: the tool's name, then its shortcut (`Select  V`), on the side away from the board edge the bar sits on: above the bottom bars and the context bars, below the panel toggle. |
 | Separator | 1px × 16px in `divider-strong`, centred, between groups only ([rules.md](../rules.md#lines-that-carry-meaning)). |
-| Motion | Fills change over `duration-quick`. The selection bar and frame toolbar open with the popover reveal. |
+| Motion | Fills change over `duration-quick`. The context bars open with the popover reveal. |
 
 **Today**, where the code differs from the table:
 
-- The zoom bar pads 2px; the frame toolbar rounds at 10px with 28px tools at 6px.
-- Context-bar tools are a fixed 28px, not `control-sm`, so they do not follow the UI size.
-- Hover is a raw `text` mix at 8%; fills change over 120ms.
-- Pressed is `selection` at 16% in the rail and at 14% with `selection` text in the frame toolbar.
-- An open menu reads as pressed in the rail and as hover in the frame toolbar.
-- Tooltips are CSS `data-tip` pseudo-elements, not `ui/Tooltip`.
-- Separators are `text` at 10% in the rail and context bars (the rail's runs across with 6px insets) and 12% in the frame toolbar.
-- The version chip in the frame toolbar keeps its `success-soft` tint, and the board alert is `danger` text in a bar of its own at `radius-md`.
+- The version chip in the frame toolbar keeps its `success-soft` tint.
