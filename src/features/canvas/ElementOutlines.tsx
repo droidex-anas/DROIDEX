@@ -10,7 +10,7 @@
 // layer and not the board.
 
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import type { PlacedFrame } from './canvasGeometry';
+import { frameSizeLabel, type PlacedFrame } from './canvasGeometry';
 import { onBoard, type Box, type PickedOnBoard } from './elementOnBoard';
 import { OutlineGlide, type GlideAnchor } from './outlineGlide';
 import type { OverlayStore } from './overlayStore';
@@ -107,8 +107,7 @@ export function ElementOutlines({
               data-glide-anchor={'bottom-centre' satisfies GlideAnchor}
             >
               <span ref={size} className="canvas-size-pill">
-                {Math.round(selected.selection.shown.rect.width)} ×{' '}
-                {Math.round(selected.selection.shown.rect.height)}
+                {frameSizeLabel(selected.selection.shown.rect)}
               </span>
             </div>
           </Outline>

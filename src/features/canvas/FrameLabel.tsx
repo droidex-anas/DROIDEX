@@ -76,7 +76,7 @@ export function FrameLabel({
         onInteract(frame);
       }}
     >
-      <Tooltip label={`${frame.name}\n${keysHint}`} className="min-w-0">
+      <Tooltip label={`${frame.name}\n${keysHint}`} placement="bottom" className="min-w-0">
         <div
           ref={ref}
           data-frame-header

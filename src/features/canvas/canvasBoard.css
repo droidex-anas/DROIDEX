@@ -283,8 +283,7 @@
 }
 
 .canvas-sheet-detail strong {
-  font-weight: 500;
-  color: var(--text-secondary);
+  color: var(--text);
 }
 
 /* A preview's notice across the sheet's bottom edge: full width, screen-size

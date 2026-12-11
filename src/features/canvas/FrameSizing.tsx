@@ -65,7 +65,7 @@ export function FrameSizing({
         >
           {resizable ? (
             <>
-              <Tooltip label="Set size" placement="bottom">
+              <Tooltip label="Set size" placement="right">
                 <button
                   ref={trigger}
                   type="button"
