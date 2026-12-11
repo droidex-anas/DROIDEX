@@ -314,6 +314,7 @@ function pastedSvgDataUrl(svg) {
 
 module.exports = {
   CanvasImageImportError,
+  MAX_IMAGE_BYTES,
   createCanvasImageImporter,
   canvasImageImportResult,
   createProjectImageRequests,

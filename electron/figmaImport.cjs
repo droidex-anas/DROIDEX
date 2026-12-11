@@ -3,6 +3,7 @@
 // Vector shapes and icons are rendered by Figma as SVGs, and image fills are
 // downloaded; both become this canvas's own images through the image importer.
 
+const { MAX_IMAGE_BYTES } = require('./canvasImageImport.cjs');
 const { imageMediaType } = require('./canvasPreviewAssets.cjs');
 
 const API = 'https://api.figma.com/v1';
@@ -14,8 +15,6 @@ const MAX_DEPTH = 48;
 const MAX_PICTURES = 200;
 const MAX_IMAGES = 50;
 const RENDER_BATCH = 50;
-// canvasImageImport.cjs's MAX_IMAGE_BYTES.
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 const FRAME_TYPES = new Set([
   'FRAME',
