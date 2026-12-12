@@ -26,6 +26,7 @@ const recordSchema = z
         .object({
           id: z.string().regex(/^T[1-9]\d*$/),
           workerAppSessionId: text.optional(),
+          queuedAt: time.optional(),
           state: z.enum(PROJECT_TASK_STATES),
         })
         .strict(),
@@ -35,9 +36,28 @@ const recordSchema = z
       z.discriminatedUnion('kind', [
         z.object({ id: text, kind: z.literal('time'), at: time, note: z.string() }).strict(),
         z
-          .object({ id: text, kind: z.literal('pull-request'), url: text, note: z.string() })
+          .object({
+            id: text,
+            kind: z.literal('pull-request'),
+            url: text,
+            note: z.string(),
+            seen: z
+              .object({ checks: z.enum(['pending', 'passed', 'failed']), review: z.string() })
+              .strict()
+              .optional(),
+          })
           .strict(),
       ]),
+    ),
+    inbox: z.array(
+      z
+        .object({
+          id: text,
+          kind: z.enum(['message', 'report', 'time', 'pull-request']),
+          text,
+          at: time,
+        })
+        .strict(),
     ),
     waiting: z.array(
       z

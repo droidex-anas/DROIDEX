@@ -103,9 +103,11 @@ worker's report; `projects/projectFolder.ts` holds the path whitelist and the
 version check every edit passes. The service opens lazily on the first Projects
 command, runs its changes one at a time, and publishes `projects.snapshot` after
 each record change. `projects/bridge.ts` validates the commands and replays the
-first reply to a resent request id. `ProjectWakeQueue` keeps its wake admission
-and two-turn concurrency logic for the lead runtime a later step adds; nothing
-starts it yet.
+first reply to a resent request id. `ProjectWakeQueue` delivers every lead wake
+(messages, reports, time and pull request wakes) as one turn at a time through a
+`LeadPort` and holds the lead at ten wakes per goal; see
+[Projects](projects.md#waking-the-lead). A later step implements the port and
+starts the queue.
 
 A chat's own tools for
 starting and steering other chats arrive the way the browser's and automations'

@@ -7,7 +7,7 @@ import type { NormalizedEvent } from '../../normalize.js';
 import type { PermissionOutcome, ServerEvent } from '@droidex/protocol';
 import { SessionInteractions, type InteractionLiveSession } from '../../SessionInteractions.js';
 import type { ProviderApprovalRequest } from '../interactions.js';
-import { deferred } from '../../testing/projectServiceHarness.js';
+import { deferred } from '../../testing/deferred.js';
 import { sessionSummary } from '../../testing/sessionSummaryFixture.js';
 import { tolerantCommandRunner } from '../../processes/processTree.js';
 import { DevinProvider } from './DevinProvider.js';

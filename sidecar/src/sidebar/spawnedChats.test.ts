@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import type { ProviderStatus, SessionSummary } from '@droidex/protocol';
 
 import type { ChatLaunch, ProjectPort } from '../projects/sessions.js';
-import { deferred } from '../testing/projectServiceHarness.js';
+import { deferred } from '../testing/deferred.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { CHAT_BRIEF, SpawnedChats } from './spawnedChats.js';
 

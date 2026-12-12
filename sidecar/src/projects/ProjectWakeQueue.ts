@@ -1,496 +1,310 @@
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import type { ProjectPort } from './sessions.js';
-import type { Project, ProjectThreadRecord, ThreadMessage, ThreadWait } from './wakeLedger.js';
-import { wakePrompt, isAsked, isOwnerUpdate, batch } from './projectMessages.js';
+import { wakePrompt } from './projectMessages.js';
+import type { ProjectService } from './ProjectService.js';
+import type { PullRequestPort, PullRequestReading } from './pullRequests.js';
+import type { ProjectWake, PullRequestSeen } from './types.js';
 
-const MAX_ACTIVE = 2;
+/** Wakes that arrive within this time of each other go to the lead in one turn. */
+const COALESCE_MS = 500;
+const PULL_REQUEST_POLL_MS = 3 * 60_000;
+/** How long to wait before trying again when a due wake could not be saved. */
+const FIRE_RETRY_MS = 30_000;
 
-// Hold delivery bursts that suggest threads are looping instead of making progress.
-// These marks are transient; a restart resets them.
-const LOOP_WINDOW_MS = 5 * 60_000;
-const LOOP_LIMIT = 60;
+/** The lead's chat, which step 3 implements: DROIDEX's one way to start a lead turn. */
+export interface LeadPort {
+  /**
+   * Starts a turn that reads `prompt`. `busy` means the lead is mid-turn and
+   * the caller must try again; the lead's chat calls `kick` when it frees up.
+   */
+  deliver(
+    projectId: string,
+    prompt: string,
+    isCurrent: () => boolean,
+  ): Promise<AutomationDeliveryReceipt>;
+}
 
+type Projects = Pick<
+  ProjectService,
+  | 'list'
+  | 'find'
+  | 'onChange'
+  | 'fireDueWakes'
+  | 'firePullRequestWake'
+  | 'notePullRequest'
+  | 'claimLeadWake'
+  | 'settleLeadWake'
+>;
+
+/** What the queue keeps for one Project: nothing runs here while the Project has nothing to wait for. */
+interface Watch {
+  /** Steps run one at a time, so a claimed wake is delivered or released before the next claim. */
+  steps: Promise<void>;
+  coalescing?: NodeJS.Timeout;
+  /** The lead's running turn; no wake is delivered until it settles. */
+  turn?: Promise<void>;
+  /** Delivery stopped (the lead was busy, or unavailable) until `kick`. */
+  stalled: boolean;
+  /** Counts kicks, so one that lands while a delivery is awaiting its receipt is not undone by it. */
+  kicks: number;
+  timer?: { handle: NodeJS.Timeout; at: number };
+  poll?: NodeJS.Timeout;
+  polling: boolean;
+  /** The last problem reported for each pull request wake, so a poll that keeps failing says so once. */
+  problems: Map<string, string>;
+}
+
+/**
+ * Runs every wake of every Project's lead: the committed state in
+ * ProjectService says what is due, and this class only schedules and delivers it.
+ */
 export class ProjectWakeQueue {
-  private readonly projects = new Set<Project>();
-  private starting?: { project: Project; work: Promise<void> };
-  private startCapacityBlocked = false;
-  private readonly acceptedMessages = new WeakSet<ThreadMessage>();
-  private readonly recent = new Map<string, number[]>();
-  private readonly generations = new Map<string, number>();
-  private readonly targetGenerations = new Map<string, number>();
-  private readonly pumping = new Map<
-    string,
-    {
-      work: Promise<void>;
-      resuming: boolean;
-      wakingLead: boolean;
-      target: string;
-      project: Project;
-    }
-  >();
-  private readonly active = new Map<string, { project: Project; settled: Promise<void> }>();
-  /** Recipients a delivery found busy, skipped until they settle. */
-  private readonly busyTargets = new Set<string>();
-  private readonly capacityWaiting = new Set<string>();
-  private readonly revisions = new Map<string, number>();
-  private capacityRevision = 0;
-  private scheduled?: NodeJS.Immediate;
-  private started = false;
+  private readonly watches = new Map<string, Watch>();
+  private unsubscribe?: () => void;
   private closed = false;
 
   constructor(
-    private readonly sessions: Pick<
-      ProjectPort,
-      'deliver' | 'steer' | 'get' | 'isLive' | 'awaitingApproval' | 'pendingApproval'
-    >,
-    private readonly save: () => Promise<void>,
-    private readonly fail: (project: Project, error: unknown) => void,
-    /** Room opened in a project's inbox, so reports that found it full can queue. */
-    private readonly refill: (project: Project) => void,
-    private readonly refusalRecovery: (
-      project: Project,
-      target: string,
-    ) => (messages: ThreadMessage[]) => boolean,
-    private readonly launch?: (project: Project, thread: ProjectThreadRecord) => Promise<boolean>,
+    private readonly projects: Projects,
+    private readonly lead: LeadPort,
+    private readonly pullRequests: PullRequestPort,
+    /** A problem the user should hear about: the lead cannot be woken, or a pull request cannot be read. */
+    private readonly failed: (projectId: string, message: string) => void,
   ) {}
 
-  waitReason(appSessionId: string): ThreadWait | undefined {
-    const starts = this.waitingStarts();
-    const start = starts.findIndex(({ thread }) => thread.appSessionId === appSessionId);
-    if (start >= 0) return { kind: 'start', position: start + 1 };
-    const waiting = [...this.capacityWaiting];
-    const slot = waiting.indexOf(appSessionId);
-    if (slot >= 0) return { kind: 'slot', position: slot + 1 };
-    if (this.busyTargets.has(appSessionId)) return { kind: 'turn' };
-    return undefined;
-  }
-
-  hasWaitingStarts(): boolean {
-    return this.waitingStarts().length > 0 || this.hasWaitingResume();
-  }
-
-  private waitingStarts(): { project: Project; thread: ProjectThreadRecord }[] {
-    return [...this.projects]
-      .flatMap((project) =>
-        project.threads
-          .filter((thread) => thread.queuedSpawn?.phase === 'queued')
-          .map((thread) => ({ project, thread })),
-      )
-      .sort((a, b) => (a.thread.queuedSpawn?.order ?? 0) - (b.thread.queuedSpawn?.order ?? 0));
-  }
-
-  private hasWaitingResume(): boolean {
-    return [...this.projects].some((project) => this.nextDelivery(project)?.mode === 'resume');
-  }
-
-  private hasPendingResume(project: Project): boolean {
-    return project.pending.some(
-      (message) =>
-        !(isLead(project, message.to) && (project.leadStopped ?? project.leadFailed)) &&
-        !this.sessions.isLive(message.to) &&
-        !project.threads.some((thread) => thread.appSessionId === message.to && thread.queuedSpawn),
-    );
-  }
-
-  private nextDelivery(project: Project) {
-    if (project.paused || project.delivery || this.pumping.has(project.id)) return;
-    const hasSlot = this.running() < MAX_ACTIVE;
-    let waiting: { target: string; mode: 'steer' | 'resume' | 'live' } | undefined;
-    const candidates = new Map<string, { target: string; ownerUpdate: boolean }>();
-    for (const message of project.pending) {
-      const candidate = candidates.get(message.to);
-      const ownerUpdate = isOwnerUpdate(project, message);
-      if (candidate) candidate.ownerUpdate ||= ownerUpdate;
-      else candidates.set(message.to, { target: message.to, ownerUpdate });
-    }
-    const threads = new Map(project.threads.map((thread) => [thread.appSessionId, thread]));
-    const eligible = [...candidates.values()]
-      .flatMap(({ target, ownerUpdate }) => {
-        const thread = threads.get(target);
-        const lead = thread !== undefined && !thread.ownerAppSessionId;
-        if (
-          (lead && (project.leadStopped ?? project.leadFailed)) ||
-          thread?.queuedSpawn ||
-          this.busyTargets.has(target) ||
-          this.capacityWaiting.has(target)
-        )
-          return [];
-        const live = this.sessions.isLive(target);
-        const streaming = this.sessions.get(target)?.streaming === true;
-        let mode: 'steer' | 'live' | 'resume' = live ? 'live' : 'resume';
-        if (live && streaming && ownerUpdate) mode = 'steer';
-        if (mode !== 'steer' && this.active.has(target)) return [];
-        return [{ target, mode, lead, sleepingLead: lead && !streaming }];
-      })
-      .sort((a, b) => Number(b.sleepingLead) - Number(a.sleepingLead));
-    for (const candidate of eligible) {
-      if (candidate.mode === 'steer' || hasSlot || candidate.lead) return candidate;
-      if (!waiting || (waiting.mode !== 'resume' && candidate.mode === 'resume'))
-        waiting = candidate;
-    }
-    return waiting;
-  }
-
-  targetGuard(appSessionId: string): () => boolean {
-    const generation = this.targetGenerations.get(appSessionId);
-    return () => !this.closed && this.targetGenerations.get(appSessionId) === generation;
-  }
-
-  guard(project: Project, target?: string): () => boolean {
-    const generation = this.generations.get(project.id);
-    const targetCurrent = target ? this.targetGuard(target) : undefined;
-    return () =>
-      !this.closed &&
-      !project.paused &&
-      this.generations.get(project.id) === generation &&
-      (!targetCurrent || targetCurrent());
-  }
-
-  invalidate(project: Project): void {
-    this.recent.delete(project.id);
-    this.generations.set(project.id, (this.generations.get(project.id) ?? 0) + 1);
-    for (const thread of project.threads) {
-      this.busyTargets.delete(thread.appSessionId);
-      this.capacityWaiting.delete(thread.appSessionId);
-    }
-  }
-
-  invalidateTarget(appSessionId: string): void {
-    this.targetGenerations.set(appSessionId, (this.targetGenerations.get(appSessionId) ?? 0) + 1);
-    this.busyTargets.delete(appSessionId);
-    this.capacityWaiting.delete(appSessionId);
-  }
-
-  /** History must be ready to resolve recipients before deliveries start. */
-  start(projects: Iterable<Project>): void {
-    this.started = true;
-    for (const project of projects) this.kick(project);
-  }
-
-  kick(project: Project): void {
-    if (this.closed) return;
-    this.projects.add(project);
-    this.refill(project);
-    if (project.paused) return;
-    this.schedule();
-  }
-
-  available(project: Project, appSessionId: string): void {
-    if (this.closed) return;
-    this.revisions.set(appSessionId, (this.revisions.get(appSessionId) ?? 0) + 1);
-    this.busyTargets.delete(appSessionId);
-    this.capacityWaiting.delete(appSessionId);
-    this.kick(project);
-  }
-
-  capacityChanged(projects: Iterable<Project>): void {
-    if (this.closed) return;
-    this.capacityRevision += 1;
-    this.startCapacityBlocked = false;
-    this.capacityWaiting.clear();
-    for (const project of projects) this.kick(project);
-  }
-
-  // An idle session may free capacity, including for a refusal still being recorded.
-  sessionIdle(projects: Iterable<Project>): void {
-    if (this.closed) return;
-    this.capacityRevision += 1;
-    if (this.capacityWaiting.size || this.waitingStarts().length) this.capacityChanged(projects);
-  }
-
-  /** A delivered turn stopped on, or resumed from, a request only the user can answer. */
-  waitingChanged(): void {
-    if (!this.closed) this.schedule();
-  }
-
-  async settle(project: Project): Promise<void> {
-    // Steered handoffs are admissions too; neither waits for consumption.
-    await Promise.all([
-      this.pumping.get(project.id)?.work,
-      this.starting?.project === project ? this.starting.work : undefined,
-    ]);
-  }
-
-  /** Waits for admission only, never for the resulting provider turn. */
-  async dispatch(project: Project, message: ThreadMessage): Promise<boolean> {
-    if (!this.started || this.closed || project.paused) return false;
-    this.schedule();
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    await this.settle(project);
-    return this.acceptedMessages.has(message);
+  /** Picks up what a restart left behind: stored wakes now due, and wakes waiting for the lead. */
+  start(): void {
+    this.unsubscribe = this.projects.onChange((projectId) => {
+      this.react(projectId);
+    });
+    for (const { id } of this.projects.list()) this.react(id);
   }
 
   close(): void {
     this.closed = true;
-    this.recent.clear();
-    if (this.scheduled) clearImmediate(this.scheduled);
-    this.scheduled = undefined;
-    this.projects.clear();
-    this.busyTargets.clear();
-    this.capacityWaiting.clear();
+    this.unsubscribe?.();
+    for (const id of [...this.watches.keys()]) this.drop(id);
   }
 
-  async flush(): Promise<void> {
-    while (this.pumping.size || this.active.size || this.starting) {
-      const turns = [...this.active.values()].map((turn) => turn.settled);
-      await Promise.allSettled([
-        ...[...this.pumping.values()].map((admission) => admission.work),
-        ...turns,
-        ...(this.starting ? [this.starting.work] : []),
-      ]);
+  /** The lead can take a wake again: it finished a turn, or the user continued it. */
+  kick(projectId: string): void {
+    const watch = this.watches.get(projectId);
+    if (watch) {
+      watch.stalled = false;
+      watch.kicks += 1;
     }
+    this.react(projectId);
   }
 
-  private schedule(): void {
-    if (this.closed || !this.started || this.scheduled) return;
-    this.scheduled = setImmediate(() => {
-      this.scheduled = undefined;
-      const deliveries = [...this.projects]
-        .map((project) => ({ project, next: this.nextDelivery(project) }))
-        .sort(
-          (a, b) =>
-            Number(Boolean(b.next && isLead(b.project, b.next.target))) -
-            Number(Boolean(a.next && isLead(a.project, a.next.target))),
-        );
-      for (const { project, next } of deliveries) {
-        if (
-          !next ||
-          (next.mode !== 'steer' && !isLead(project, next.target) && this.running() >= MAX_ACTIVE)
-        )
-          continue;
-        this.projects.delete(project);
-        this.projects.add(project);
-        const work = this.deliver(project, next.target, next.mode === 'steer')
-          .catch((error: unknown) => {
-            this.fail(project, error);
-          })
-          .finally(() => {
-            this.pumping.delete(project.id);
-            this.kick(project);
-            this.schedule();
-          });
-        this.pumping.set(project.id, {
-          work,
-          resuming: next.mode === 'resume',
-          wakingLead: next.mode !== 'steer' && isLead(project, next.target),
-          target: next.target,
-          project,
-        });
-      }
-      this.startNext();
-    });
-  }
-
-  private startNext(): void {
-    if (
-      !this.launch ||
-      this.starting ||
-      this.startCapacityBlocked ||
-      [...this.pumping.values()].some((admission) => admission.wakingLead) ||
-      [...this.projects].some((project) => {
-        const next = this.nextDelivery(project);
-        return next && next.mode !== 'steer' && isLead(project, next.target);
-      }) ||
-      [...this.pumping.values()].some((admission) => admission.resuming) ||
-      this.hasWaitingResume()
-    )
+  private react(projectId: string): void {
+    if (this.closed) return;
+    const record = this.projects.find(projectId);
+    if (!record || record.archivedAt !== undefined) {
+      this.drop(projectId);
       return;
-    const next = this.waitingStarts().find(
-      ({ project }) => !project.paused && !project.delivery && !this.hasPendingResume(project),
-    );
-    if (!next) return;
-    const isCurrent = this.guard(next.project);
-    const capacityRevision = this.capacityRevision;
-    const work = this.launch(next.project, next.thread)
-      .then(
-        (started) => {
-          this.startCapacityBlocked =
-            !started && isCurrent() && this.capacityRevision === capacityRevision;
+    }
+    const watch = this.watch(projectId);
+    this.armTimer(projectId, watch, record.wakes);
+    this.armPoll(projectId, watch, record.wakes);
+    if (record.inbox.length && !watch.turn && !watch.stalled && !watch.coalescing)
+      watch.coalescing = setTimeout(() => {
+        watch.coalescing = undefined;
+        watch.steps = watch.steps
+          .then(() => this.deliver(projectId, watch))
+          .catch((error: unknown) => {
+            this.failed(projectId, describe(error));
+          });
+      }, COALESCE_MS);
+  }
+
+  private watch(projectId: string): Watch {
+    let watch = this.watches.get(projectId);
+    if (!watch) {
+      watch = {
+        steps: Promise.resolve(),
+        stalled: false,
+        kicks: 0,
+        polling: false,
+        problems: new Map(),
+      };
+      this.watches.set(projectId, watch);
+    }
+    return watch;
+  }
+
+  private drop(projectId: string): void {
+    const watch = this.watches.get(projectId);
+    if (!watch) return;
+    this.watches.delete(projectId);
+    clearTimeout(watch.coalescing);
+    clearTimeout(watch.timer?.handle);
+    clearInterval(watch.poll);
+  }
+
+  /** One timer, for the earliest stored time wake. */
+  private armTimer(projectId: string, watch: Watch, wakes: readonly ProjectWake[]): void {
+    const times = wakes.flatMap((wake) => (wake.kind === 'time' ? [wake.at] : []));
+    const next = times.length ? Math.min(...times) : undefined;
+    if (watch.timer?.at === next) return;
+    clearTimeout(watch.timer?.handle);
+    watch.timer = undefined;
+    if (next === undefined) return;
+    this.setTimer(projectId, watch, next, Math.max(0, next - Date.now()));
+  }
+
+  private setTimer(projectId: string, watch: Watch, at: number, delay: number): void {
+    const handle = setTimeout(() => {
+      watch.timer = undefined;
+      this.projects.fireDueWakes(projectId).then(
+        // Nothing may have been due yet; this arms the timer again.
+        () => {
+          this.react(projectId);
         },
         (error: unknown) => {
-          if (isCurrent()) this.fail(next.project, error);
+          this.failed(projectId, describe(error));
+          // The wake is still due, so waiting avoids retrying in a tight loop.
+          if (!this.closed && this.watches.get(projectId) === watch)
+            this.setTimer(projectId, watch, at, FIRE_RETRY_MS);
         },
-      )
-      .finally(() => {
-        this.starting = undefined;
-        this.schedule();
-      });
-    this.starting = { project: next.project, work };
-  }
-
-  private running(): number {
-    let count = [...this.pumping.values()].filter(
-      (admission) => !isLead(admission.project, admission.target),
-    ).length;
-    // Questions and approvals release delivery slots until answered.
-    // Continuing those turns can briefly exceed the limit.
-    for (const [target, turn] of this.active)
-      if (
-        !isLead(turn.project, target) &&
-        !isAskingOwner(turn.project, target) &&
-        !this.sessions.awaitingApproval(target)
-      )
-        count += 1;
-    return count;
-  }
-
-  /** False when this project has woken far more often than work could explain. */
-  private admit(project: Project): boolean {
-    const now = Date.now();
-    const marks = (this.recent.get(project.id) ?? []).filter((at) => now - at < LOOP_WINDOW_MS);
-    marks.push(now);
-    this.recent.set(project.id, marks);
-    return marks.length <= loopLimit(project);
-  }
-
-  private async deliver(project: Project, target: string, steering: boolean): Promise<void> {
-    const projectCurrent = this.guard(project, target);
-    const isCurrent = () =>
-      projectCurrent() && !(isLead(project, target) && (project.leadStopped ?? project.leadFailed));
-    if (!isCurrent()) return;
-    if (!this.admit(project)) {
-      this.fail(
-        project,
-        new Error(
-          `DROIDEX held this project because its delivery loop exceeded ${String(loopLimit(project))} deliveries in 5 minutes for ${String(project.threads.length)} threads. Review repeated instructions and reports, then resume.`,
-        ),
       );
-      await this.save();
-      return;
+    }, delay);
+    watch.timer = { handle, at };
+  }
+
+  /** The poll runs only while the Project has a pull request wake. */
+  private armPoll(projectId: string, watch: Watch, wakes: readonly ProjectWake[]): void {
+    const watching = wakes.some((wake) => wake.kind === 'pull-request');
+    let readNow = false;
+    if (watching && !watch.poll) {
+      watch.poll = setInterval(() => void this.pollPullRequests(projectId), PULL_REQUEST_POLL_MS);
+      // Whatever changed while DROIDEX was closed is found at once.
+      readNow = true;
+    } else if (!watching && watch.poll) {
+      clearInterval(watch.poll);
+      watch.poll = undefined;
+      watch.problems.clear();
     }
-    const targetRevision = this.revisions.get(target);
-    const capacityRevision = this.capacityRevision;
-    const messages = batch(project, target, steering);
-    const restore = this.refusalRecovery(project, target);
-    const ids = new Set(messages.map((message) => message.id));
-    project.pending = project.pending.filter((message) => !ids.has(message.id));
-    const claim: NonNullable<Project['delivery']> = { state: 'sending', messages };
-    project.delivery = claim;
-    const clearUnread = () => {
-      // A late acknowledgement cannot mark a newer reply as read.
-      for (const message of messages) {
-        if (message.kind !== 'result' || !message.replyId) continue;
-        const thread = project.threads.find((thread) => thread.appSessionId === message.from);
-        if (thread?.replyId === message.replyId) delete thread.unread;
-      }
-    };
-    // Withdraw owner updates that are no longer needed before delivery or retry.
-    const relevant = (message: ThreadMessage) =>
-      isAsked(project, message) &&
-      (!steering || message.kind !== 'message' || isOwnerUpdate(project, message)) &&
-      (message.kind !== 'approval' ||
-        this.sessions.pendingApproval(message.from, message.approvalId)?.requestId ===
-          message.approvalId);
-    // A to-do finished meanwhile leaves the claimed batch; the prompt built from
-    // the whole batch must not go out then.
-    const batchSize = messages.length;
-    const stillAsked = () => messages.length === batchSize && messages.every(relevant);
+    // A pull request watched for the first time is read at once too, so a
+    // change before the next poll is not taken for how it started.
+    if (readNow || wakes.some((wake) => wake.kind === 'pull-request' && !wake.seen))
+      void this.pollPullRequests(projectId);
+  }
+
+  private async deliver(projectId: string, watch: Watch): Promise<void> {
+    if (this.closed || this.watches.get(projectId) !== watch || watch.turn || watch.stalled) return;
+    const kicks = watch.kicks;
+    const wakes = await this.projects.claimLeadWake(projectId);
+    const record = this.projects.find(projectId);
+    if (!wakes.length || !record) return;
+    // A stop or an archive empties the inbox while the delivery waits.
+    const isCurrent = () =>
+      !this.closed &&
+      this.watches.get(projectId) === watch &&
+      wakes.every((wake) =>
+        this.projects.find(projectId)?.inbox.some((held) => held.id === wake.id),
+      );
     let receipt: AutomationDeliveryReceipt;
-    let handedOff = false;
     try {
-      await this.save();
-      const prompt = wakePrompt(project, target, messages);
-      const current = () => isCurrent() && stillAsked();
-      if (steering) {
-        await this.sessions.steer(target, prompt, current, false, {
-          accepted: () => {
-            if (handedOff) return;
-            handedOff = true;
-            for (const message of messages) this.acceptedMessages.add(message);
-            delete project.delivery;
-          },
-          acknowledged: () => {
-            if (!isCurrent()) return;
-            clearUnread();
-            // save already holds projects and publishes persistence failures.
-            void this.save().catch(() => undefined);
-          },
-          declined: (reason) => {
-            if (reason !== 'refused' || !handedOff || this.closed) return;
-            handedOff = false;
-            for (const message of messages) this.acceptedMessages.delete(message);
-            const restored = restore(messages.filter(relevant));
-            this.recent.get(project.id)?.pop();
-            if (restored) this.park(target, 'target', capacityRevision, targetRevision);
-            void this.save()
-              .then(() => {
-                this.kick(project);
-              })
-              .catch(() => undefined);
-          },
-        });
-        receipt = current() ? { status: 'busy', retryOn: 'target' } : { status: 'cancelled' };
-      } else
-        receipt = await this.sessions.deliver(target, prompt, current, isLead(project, target));
+      receipt = await this.lead.deliver(projectId, wakePrompt(record, wakes), isCurrent);
     } catch (error) {
-      receipt = {
-        status: 'unavailable',
-        error: error instanceof Error ? error.message : String(error),
+      receipt = { status: 'unavailable', error: describe(error) };
+    }
+    if (receipt.status === 'busy' || receipt.status === 'unavailable') {
+      if (receipt.status === 'unavailable' && isCurrent()) this.failed(projectId, receipt.error);
+      // A kick that arrived during the delivery already says the lead can take it.
+      if (watch.kicks === kicks) watch.stalled = true;
+      else this.react(projectId);
+    } else if (receipt.status === 'accepted') {
+      const release = () => {
+        watch.turn = undefined;
+        this.react(projectId);
       };
+      watch.turn = receipt.settled.then(release, release);
+      await this.projects.settleLeadWake(
+        projectId,
+        wakes.map((wake) => wake.id),
+      );
     }
-    // The handoff callbacks own settlement, including definitive refusal recovery.
-    if (project.delivery !== claim) {
-      await this.save();
-      return;
-    }
-    // Only scheduled turns can have an unknown outcome.
-    if (receipt.status === 'unavailable' && !steering) {
-      claim.state = 'uncertain';
-      this.fail(project, new Error(receipt.error));
-      await this.save();
-      return;
-    }
-    // Only this claim is settled. Messages that arrived during admission remain queued.
-    delete project.delivery;
-    if (receipt.status !== 'accepted') {
-      project.pending.unshift(...messages.filter(relevant));
-      if (receipt.status === 'unavailable') this.fail(project, new Error(receipt.error));
-      // A recipient that never woke does not count as a lap.
-      this.recent.get(project.id)?.pop();
-      // A cancelled generation or a dropped question cannot park its recipient.
-      if (receipt.status === 'busy' && isCurrent() && stillAsked())
-        this.park(target, receipt.retryOn, capacityRevision, targetRevision);
-      await this.save();
-      return;
-    }
+  }
 
-    for (const message of messages) this.acceptedMessages.add(message);
-    clearUnread();
-    const release = () => {
-      this.active.delete(target);
-      this.available(project, target);
-      this.schedule();
+  private async pollPullRequests(projectId: string): Promise<void> {
+    const watch = this.watches.get(projectId);
+    if (!watch || watch.polling) return;
+    watch.polling = true;
+    try {
+      for (const wake of this.projects.find(projectId)?.wakes ?? [])
+        if (wake.kind === 'pull-request') await this.pollPullRequest(projectId, watch, wake.id);
+    } finally {
+      watch.polling = false;
+    }
+  }
+
+  private async pollPullRequest(projectId: string, watch: Watch, wakeId: string): Promise<void> {
+    const find = () => {
+      const wake = this.projects.find(projectId)?.wakes.find((known) => known.id === wakeId);
+      return wake?.kind === 'pull-request' ? wake : undefined;
     };
-    // Acceptance and turn completion are different. Hold the slot until settlement.
-    const settled = receipt.settled.then(release, release);
-    this.active.set(target, { project, settled });
-    await this.save();
+    const url = find()?.url;
+    if (url === undefined) return;
+    try {
+      const reading = await this.pullRequests.view(url);
+      const wake = find();
+      if (this.closed || wake?.url !== url) return;
+      if (reading.status !== 'ok') {
+        this.report(projectId, watch, wakeId, problemText(reading.status, url));
+        return;
+      }
+      watch.problems.delete(wakeId);
+      const reasons = changes(wake.seen, reading);
+      if (reasons.length)
+        await this.projects.firePullRequestWake(
+          projectId,
+          wakeId,
+          url,
+          `${url}: ${reasons.join('; ')}.`,
+        );
+      else if (wake.seen?.checks !== reading.checks || wake.seen.review !== reading.review)
+        await this.projects.notePullRequest(projectId, wakeId, url, {
+          checks: reading.checks,
+          review: reading.review,
+        });
+    } catch (error) {
+      this.report(projectId, watch, wakeId, `Reading ${url} failed: ${describe(error)}`);
+    }
   }
 
-  /** Where a refused delivery waits: for room to run its recipient, or for the recipient to settle. */
-  private park(
-    target: string,
-    retryOn: 'target' | 'capacity',
-    capacityRevision: number,
-    targetRevision: number | undefined,
-  ): void {
-    // A recipient that became available meanwhile has nothing left to wait for.
-    if (this.revisions.get(target) !== targetRevision) return;
-    if (retryOn === 'target') this.busyTargets.add(target);
-    else if (this.capacityRevision === capacityRevision) this.capacityWaiting.add(target);
+  private report(projectId: string, watch: Watch, wakeId: string, problem: string): void {
+    if (watch.problems.get(wakeId) === problem) return;
+    watch.problems.set(wakeId, problem);
+    this.failed(projectId, problem);
   }
 }
 
-function isLead(project: Project, target: string): boolean {
-  return project.threads.some(
-    (thread) => thread.appSessionId === target && !thread.ownerAppSessionId,
-  );
+/**
+ * What a poll shows that the lead asked to hear about. The first poll only
+ * records the pull request's state, so a wake never fires for what was
+ * already true when it was set.
+ */
+function changes(
+  before: PullRequestSeen | undefined,
+  reading: Extract<PullRequestReading, { status: 'ok' }>,
+): string[] {
+  if (reading.state !== 'OPEN') return [reading.state === 'MERGED' ? 'merged' : 'closed'];
+  if (!before) return [];
+  const reasons: string[] = [];
+  if (reading.checks === 'failed' && before.checks !== 'failed') reasons.push('checks failed');
+  else if (before.checks !== 'passed' && reading.checks === 'passed') reasons.push('checks passed');
+  if (reading.review !== before.review)
+    reasons.push(`review decision is now ${reading.review || 'none'}`);
+  return reasons;
 }
 
-function loopLimit(project: Project): number {
-  return Math.max(LOOP_LIMIT, 3 * project.threads.length);
+function problemText(status: 'no-gh' | 'signed-out' | 'no-pr', url: string): string {
+  if (status === 'no-gh')
+    return 'The GitHub CLI (gh) is not installed, so DROIDEX cannot check pull requests for the lead.';
+  if (status === 'signed-out')
+    return 'The GitHub CLI (gh) is not signed in, so DROIDEX cannot check pull requests for the lead.';
+  return `No pull request was found at ${url}.`;
 }
 
-function isAskingOwner(project: Project, appSessionId: string): boolean {
-  return project.threads.some((thread) => thread.appSessionId === appSessionId && thread.ask);
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

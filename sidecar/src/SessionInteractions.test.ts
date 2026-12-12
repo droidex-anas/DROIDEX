@@ -13,7 +13,7 @@ import { claudeCanUseTool } from './providers/claude/claudePermissions.js';
 import type { ServerEvent } from '@droidex/protocol';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import { createSessionManagerTestContext } from './testing/sessionManagerTestContext.js';
-import { deferred } from './testing/projectServiceHarness.js';
+import { deferred } from './testing/deferred.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import {
   approvalRequests,

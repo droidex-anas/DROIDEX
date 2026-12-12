@@ -103,6 +103,40 @@ task id and one of `done`, `blocked`, `needs input` or `stopped`, such as
 naming another task, or longer than six lines, is refused with what to change,
 and detail belongs in the task's `HANDOFF.md`.
 
+## Waking the lead
+
+Everything that wakes a Project's lead goes through one `ProjectWakeQueue`: the
+user's message, a worker's report, a time wake, a limit reset (stored as a time
+wake) and a pull request wake. The record holds them: `wakes` are the ones the
+lead set (at most five, none more than 24 hours ahead, one per pull request) and
+`inbox` is what waits for a lead turn. The queue only schedules and delivers
+what `ProjectService` has saved, so a restart picks up where it stopped.
+
+- Wakes that arrive within half a second, or while the lead is mid-turn, reach
+  it in one turn. A wake is never delivered into a running turn.
+- One timer, for the earliest time wake, runs while a Project has one. A wake
+  that came due while DROIDEX was closed fires when it opens.
+- A pull request wake polls `gh pr view` every three minutes while it exists.
+  The first poll of a pull request only records the checks and review decision
+  it sees. The wake then fires once, and clears, when checks that had not passed
+  pass, when one fails, when the review decision changes, or when the pull
+  request is merged or closed. A missing or signed-out `gh` is reported once instead of on every poll.
+- A Project with nothing to wait for has no timer, no poll and makes no model
+  call.
+
+The lead is woken ten times per goal (`goalWakes` in the record, which survives
+a restart). From then on the lead is not woken again, and the Project shows one
+"Waiting on you" item with Continue and Stop. Held reports and time wakes stay
+held. A message from the user still goes out, and counts. Continue grants ten
+more wakes and sends what was held; Stop drops held reports and every stored
+wake, and keeps the user's messages. A wake is delivered at least once: if
+DROIDEX stops after the lead took a wake and before that was recorded, the wake
+is delivered again.
+
+At most three tasks have a worker at once. A fourth is `queued`, in the order
+it asked, and takes the first slot that frees. A plan edit cannot take out a
+task that still has a worker.
+
 ## Bridge commands
 
 `projects.list` answers with a `projects.snapshot`. `project.create`,
