@@ -23,6 +23,17 @@ export const SECRET_SERVICE_NAME: Record<SecretService, string> = {
   other: 'Other',
 };
 
+/** Where the user makes a secret of this service, opened from the paste card. */
+export const SECRET_SERVICE_TOKEN_PAGE: Partial<Record<SecretService, string>> = {
+  github: 'https://github.com/settings/personal-access-tokens/new',
+  openai: 'https://platform.openai.com/api-keys',
+  anthropic: 'https://platform.claude.com/settings/keys',
+  npm: 'https://docs.npmjs.com/creating-and-viewing-access-tokens',
+  factory: 'https://app.factory.ai/settings/api-keys',
+  // Personal access tokens are under Settings › Security.
+  figma: 'https://www.figma.com/settings',
+};
+
 export const SECRET_STATUS: Record<
   SecretStatus,
   { label: string; tone: 'success' | 'danger' | 'neutral' }
