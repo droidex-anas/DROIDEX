@@ -306,3 +306,34 @@ test('a render asks the live preview for its scale, or for its root svg', async 
     desktop.close();
   }
 });
+
+test('two captures of a frame the board was not showing each hold it until they settle', async () => {
+  const desktop = desktopCapture();
+  const request = (captureId: string) =>
+    ({
+      type: 'canvas.captureRequest',
+      captureId,
+      canvasId: 'cv_01',
+      ...ref,
+      image: { format: 'png', scale: null },
+    }) as const;
+  let release = () => {};
+  try {
+    const first = answerCaptureRequest(request('capture-a'));
+    release = mount(41);
+    await new Promise((resolve) => setImmediate(resolve));
+    const second = answerCaptureRequest(request('capture-b'));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(demandedPreviews('cv_01'), [ref.designId, ref.designId]);
+    desktop.pending[0].answer({ ok: true, mediaType: 'image/png', bytes: new Uint8Array([1]) });
+    assert.equal((await first).capture.ok, true);
+    // The first capture's release leaves the second's hold in place.
+    assert.deepEqual(demandedPreviews('cv_01'), [ref.designId]);
+    desktop.pending[1].answer({ ok: true, mediaType: 'image/png', bytes: new Uint8Array([2]) });
+    assert.equal((await second).capture.ok, true);
+    assert.deepEqual(demandedPreviews('cv_01'), []);
+  } finally {
+    release();
+    desktop.close();
+  }
+});
