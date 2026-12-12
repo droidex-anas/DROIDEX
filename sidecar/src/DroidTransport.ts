@@ -243,7 +243,9 @@ function formatExitError(
 }
 
 function terminateChild(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve();
+  }
   return new Promise<void>((resolve) => {
     let settled = false;
     const finish = () => {
@@ -251,7 +253,6 @@ function terminateChild(child: ChildProcess): Promise<void> {
       settled = true;
       clearTimeout(killTimer);
       child.off('exit', finish);
-      child.off('error', finish);
       resolve();
     };
     const killTimer = setTimeout(() => {
@@ -265,14 +266,17 @@ function terminateChild(child: ChildProcess): Promise<void> {
     killTimer.unref();
 
     child.once('exit', finish);
-    child.once('error', finish);
-    try {
-      child.disconnect();
-    } catch {
-      // IPC channel may already be closed.
+    if (child.connected) {
+      try {
+        child.disconnect();
+      } catch {
+        // IPC channel may already be closed.
+      }
     }
     try {
-      child.kill('SIGTERM');
+      if (!child.kill('SIGTERM') && (child.exitCode !== null || child.signalCode !== null)) {
+        finish();
+      }
     } catch {
       finish();
     }

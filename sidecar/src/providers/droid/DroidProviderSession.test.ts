@@ -463,10 +463,11 @@ async function droidOverMemory() {
     token: 'test-key',
   });
   const entry = {
+    interactive: true,
     session: undefined as RuntimeDroidSession | undefined,
     exitListeners: new Set<(error: Error) => void>(),
   };
-  const sessions = new Map([[init.sessionId, entry]]);
+  const sessions = new Map([[init.sessionId, { handles: new Set([entry]), opened: true }]]);
   const host = {
     closed: false,
     retired: false,
@@ -474,17 +475,24 @@ async function droidOverMemory() {
     sessions,
     controller,
     daemon: { isAlive: () => connected },
+    hasEntry: (id: string, candidate: typeof entry) =>
+      sessions.get(id)?.handles.has(candidate) === true,
     unregister: (id: string, candidate: typeof entry) => {
-      if (sessions.get(id) !== candidate) return false;
+      const slot = sessions.get(id);
+      if (!slot?.handles.delete(candidate) || slot.handles.size > 0) return false;
       sessions.delete(id);
-      return true;
+      return slot.opened;
     },
   };
   const droid = new RuntimeDroidSession(
     controller,
     init.sessionId,
     init,
-    () => host.unregister(init.sessionId, entry) && !host.closed,
+    async () => {
+      if (host.unregister(init.sessionId, entry) && !host.closed) {
+        await controller.closeSession(init.sessionId);
+      }
+    },
     () => controller.destroy(),
   );
   controller.on('sessionNotification', ({ sessionId, notification, observed }) => {

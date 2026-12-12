@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DroidTurn } from './DroidTurn.js';
+import { AgentTurnCompletionReason, StreamStateTracker } from '@factory/droid-sdk/node';
+import { completeTurnFromNotification, DroidTurn } from './DroidTurn.js';
 import { parseSessionLineEvents } from './sessionTranscriptParser.js';
 
 test('steering accepts paths inside reports and refuses only a leading slash command', async () => {
@@ -123,5 +124,68 @@ test('scoped hand-back and drainedRequestIds settle only the named steer', async
     },
   });
   assert.equal(await second, true);
+  turn.stop();
+});
+
+test('completeTurnFromNotification accepts every SDK AgentTurnCompletionReason value', () => {
+  for (const reason of Object.values(AgentTurnCompletionReason)) {
+    const tracker = new StreamStateTracker({ sessionId: 's', startedAt: 0 });
+    const result = completeTurnFromNotification(
+      tracker,
+      { type: 'agent_turn_completed', turnId: 't1', reason, turnAssistantMessageCount: 1 },
+      't1',
+    );
+    assert.ok(result, `expected completion result for reason ${reason}`);
+    assert.equal(result.type, 'result');
+  }
+  const tracker = new StreamStateTracker({ sessionId: 's', startedAt: 0 });
+  assert.equal(
+    completeTurnFromNotification(
+      tracker,
+      { type: 'agent_turn_completed', turnId: 't1', reason: 'not_a_real_reason' },
+      't1',
+    ),
+    undefined,
+  );
+});
+
+test('discard or hand-back while withdrawSteer is in flight reports false rather than withdrawn', async () => {
+  const turn = new DroidTurn('provider');
+  const steerA = turn.steer(async () => undefined, 'drained', 'a');
+  let finishDeleteA: ((removed: boolean) => void) | undefined;
+  const withdrawA = turn.withdrawSteer(
+    'a',
+    () =>
+      new Promise<boolean>((resolve) => {
+        finishDeleteA = resolve;
+      }),
+  );
+  turn.observe({
+    type: 'queued_messages_discarded',
+    drainedRequestIds: ['droidex-steer-a'],
+    text: 'drained',
+  });
+  finishDeleteA?.(false);
+  assert.equal(await steerA, false);
+  assert.equal(await withdrawA, false);
+
+  const steerB = turn.steer(async () => undefined, 'handed back', 'b');
+  let finishDeleteB: ((removed: boolean) => void) | undefined;
+  const withdrawB = turn.withdrawSteer(
+    'b',
+    () =>
+      new Promise<boolean>((resolve) => {
+        finishDeleteB = resolve;
+      }),
+  );
+  turn.observe({
+    type: 'queued_message_handed_back',
+    requestId: 'droidex-steer-b',
+    text: 'handed back',
+  });
+  finishDeleteB?.(false);
+  assert.equal(await steerB, false);
+  assert.equal(await withdrawB, false);
+
   turn.stop();
 });

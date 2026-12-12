@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
+  AgentTurnCompletionReason,
   convertNotificationToStreamMessage,
+  DroidErrorType,
   DroidInteractionMode,
+  DroidMessageType,
   QueuePlacement,
   REWIND_TIMEOUT,
   StreamStateTracker,
@@ -15,10 +18,11 @@ import {
   type LoadResult,
   type MessageOptions,
   type MissionFeature,
+  type TokenUsage,
   type UpdateSessionSettingsOptions,
   type UpdateSessionSettingsResult,
 } from '@factory/droid-sdk/node';
-import { completeTurnFromNotification } from './DroidTurn.js';
+import { completeTurnFromParsed, discardedRequestIds, parseTurnCompleted } from './DroidTurn.js';
 
 // The part of a Droid session's init result DROIDEX reads back.
 export interface SessionInitResult {
@@ -136,7 +140,7 @@ export class RuntimeDroidSession implements FactorySession {
     private readonly controller: DaemonSessionController,
     readonly sessionId: string,
     readonly initResult: RuntimeSessionInit,
-    private readonly onClose?: () => boolean,
+    private readonly onClose?: () => Promise<void>,
     private readonly onAfterClose?: () => void,
   ) {}
 
@@ -191,13 +195,76 @@ export class RuntimeDroidSession implements FactorySession {
       signalWake();
     };
 
+    let otherTurnCompletion:
+      | { reason: AgentTurnCompletionReason; tokenUsage?: TokenUsage }
+      | undefined;
+    const finishWithResult = (result: DroidStreamEvent) => {
+      queue.push(result);
+      state.done = true;
+      signalWake();
+    };
+    const withdrawPrompt = (refusal?: string) => {
+      const freshTracker = new StreamStateTracker({
+        sessionId: this.sessionId,
+        startedAt: Date.now(),
+      });
+      if (refusal !== undefined) {
+        const errorEvent: DroidStreamEvent = {
+          type: DroidMessageType.Error,
+          message: refusal,
+          errorType: DroidErrorType.ERROR,
+          timestamp: new Date().toISOString(),
+          turnId,
+        };
+        freshTracker.processMessage(errorEvent);
+        queue.push(errorEvent);
+      }
+      finishWithResult(
+        freshTracker.completeTurn({
+          reason:
+            refusal === undefined
+              ? AgentTurnCompletionReason.Cancelled
+              : AgentTurnCompletionReason.PromptRejected,
+          turnCount: 0,
+        }),
+      );
+    };
+
     const unsubscribe = this.onNotification((raw) => {
       if (state.done) return;
-      const completed = completeTurnFromNotification(tracker, raw, turnId);
+      const completed = parseTurnCompleted(raw);
       if (completed) {
-        queue.push(completed);
-        state.done = true;
-        signalWake();
+        if (completed.turnId === undefined || completed.turnId === turnId) {
+          finishWithResult(completeTurnFromParsed(tracker, completed));
+        } else {
+          otherTurnCompletion = {
+            reason: completed.reason,
+            ...(completed.tokenUsage === undefined ? {} : { tokenUsage: completed.tokenUsage }),
+          };
+        }
+        return;
+      }
+      if (raw.type === 'queued_message_handed_back' && raw.requestId === turnId) {
+        withdrawPrompt(typeof raw.message === 'string' && raw.message ? raw.message : undefined);
+        return;
+      }
+      if (raw.type === 'queued_messages_discarded') {
+        const ids = discardedRequestIds(raw);
+        if (ids?.includes(turnId)) {
+          withdrawPrompt();
+          return;
+        }
+      }
+      if (
+        raw.type === 'user_message_settled' &&
+        (raw.turnId === turnId || raw.requestId === turnId)
+      ) {
+        const takenIn = raw.cause === undefined || raw.cause === 'taken_in';
+        if (takenIn && !options.outputFormat && otherTurnCompletion) {
+          finishWithResult(tracker.completeTurn(otherTurnCompletion));
+        } else {
+          withdrawPrompt();
+        }
         return;
       }
       if (enqueueConvertedEvents(tracker, raw, queue)) state.done = true;
@@ -256,10 +323,10 @@ export class RuntimeDroidSession implements FactorySession {
     this.closed = true;
     for (const endStream of [...this.activeStreams]) endStream();
     this.activeStreams.clear();
-    const shouldCloseRemote = this.onClose ? this.onClose() : true;
     this.subscriptions.clear();
     try {
-      if (shouldCloseRemote) await this.controller.closeSession(this.sessionId);
+      if (this.onClose) await this.onClose();
+      else await this.controller.closeSession(this.sessionId);
     } finally {
       this.onAfterClose?.();
     }
