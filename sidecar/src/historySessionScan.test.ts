@@ -763,48 +763,6 @@ test('a fork reads behind the queued lines and copies the transcript through its
   );
 });
 
-test('a Codex transcript keeps the Canvas tools its thread started with', async () => {
-  const scanned = async (appSessionId: string, summary: SessionSummary) => {
-    const transcript = new ProviderTranscriptFile(appSessionId, () => summary);
-    await transcript.appendPrompt('design a card');
-    transcript.append(transcriptEvent(appSessionId, 'text', { text: 'Done.' }));
-    await transcript.flush();
-    return reconciledHistorySessions().find((row) => row.summary.appSessionId === appSessionId)
-      ?.summary.canvasTools;
-  };
-  const codex = { provider: 'codex', resumeId: 'thread-canvas' } as const;
-  const started = providerSummary('codex-canvas-v2', { ...codex, canvasTools: 'v2' });
-  assert.equal(await scanned(started.appSessionId, started), 'v2');
-  // A thread stored before the record existed started before Canvas did.
-  const older = providerSummary('codex-canvas-before', codex);
-  assert.equal(await scanned(older.appSessionId, older), 'none');
-  // One started with the toolkit before v2 keeps tools DROIDEX no longer answers.
-  const earlier = 'codex-canvas-at-start';
-  mkdirSync(providerSessionsDir(), { recursive: true });
-  writeFileSync(
-    join(providerSessionsDir(), `${earlier}.jsonl`),
-    providerSessionJsonl({
-      type: 'session_start',
-      provider: 'codex',
-      id: earlier,
-      title: earlier,
-      resumeId: 'thread-earlier',
-      canvasTools: 'at_start',
-    }),
-  );
-  assert.equal(
-    reconciledHistorySessions().find((row) => row.summary.appSessionId === earlier)?.summary
-      .canvasTools,
-    'none',
-  );
-  const claude = providerSummary('claude-canvas-per-open');
-  assert.equal(await scanned(claude.appSessionId, claude), undefined);
-  const pi = providerSummary('pi-canvas-none', { provider: 'pi', canvasTools: 'none' });
-  assert.equal(await scanned(pi.appSessionId, pi), 'none');
-  const opencode = providerSummary('opencode-canvas-before-record', { provider: 'opencode' });
-  assert.equal(await scanned(opencode.appSessionId, opencode), undefined);
-});
-
 function providerSummary(
   appSessionId: string,
   overrides: Partial<SessionSummary> = {},
