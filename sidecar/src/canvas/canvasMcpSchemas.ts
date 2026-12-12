@@ -265,4 +265,11 @@ export const designSystemApplySchema = z
   })
   .strict();
 
-export const designSystemCheckSchema = z.object(scopeShape).strict();
+export const designSystemCheckSchema = z
+  .object({
+    ...scopeShape,
+    offset: pageSchema
+      .default(0)
+      .describe('The first file to check, in name order; a stopped check gives the next one.'),
+  })
+  .strict();
