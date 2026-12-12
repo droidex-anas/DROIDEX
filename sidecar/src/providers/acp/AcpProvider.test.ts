@@ -674,7 +674,7 @@ test('grok hides only its agent-host control plane and supervisor helpers', () =
   assert.equal(ignored('/bin/sh -c helper grok-agent-host-supervisor /tmp/daemon.sock'), 'self');
   assert.equal(
     ignored(
-      '/Users/anas/.grok/runtime/host-dist/bin/xai-grok-agent-host.cjs --listen unix:///tmp/daemon.sock',
+      '/home/user/.grok/runtime/host-dist/bin/xai-grok-agent-host.cjs --listen unix:///tmp/daemon.sock',
     ),
     'self',
   );

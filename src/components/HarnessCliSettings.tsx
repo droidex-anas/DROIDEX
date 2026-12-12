@@ -1,8 +1,7 @@
-import { useEffect } from 'react';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerIdentity';
 import { useHarnessClis } from '../hooks/useHarnessClis';
 import { useStoreSelector } from '../hooks/useStore';
-import { refreshProviders, updateHarnessCli } from '../lib/commands';
+import { updateHarnessCli } from '../lib/commands';
 import type { HarnessCliState, HarnessInstallSource } from '@droidex/protocol';
 import { ModelIcon } from './ModelIcon';
 import { SettingRow } from './settingsKit';
@@ -33,10 +32,6 @@ export function HarnessCliSettings({
   const clis = useHarnessClis();
   const statuses = useStoreSelector((state) => state.providerStatuses);
 
-  // Opening these settings is explicit refresh intent after external CLI setup.
-  useEffect(() => {
-    refreshProviders();
-  }, []);
   const rows =
     clis?.filter(
       (cli): cli is InstalledHarnessCli =>

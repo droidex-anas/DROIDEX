@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import { bridge } from '../lib/bridge';
-import { checkHarnessClis, updateHarnessCli } from '../lib/commands';
+import { checkHarnessClis, refreshProviders, updateHarnessCli } from '../lib/commands';
 import { toast } from '../lib/toast';
 import { HARNESS_CLI_PROVIDER_KINDS, type HarnessCliState } from '@droidex/protocol';
 
@@ -16,6 +16,7 @@ export function useHarnessClis(): HarnessCliState[] | null {
       if (event.type === 'harness.cli.report') setClis(event.clis);
     });
     checkHarnessClis();
+    refreshProviders();
     return unsubscribe;
   }, []);
 
