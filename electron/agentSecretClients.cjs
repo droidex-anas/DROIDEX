@@ -131,13 +131,14 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
    * A harness has one connection: connecting again replaces it. The token
    * never leaves main except into that config.
    */
-  async function connect({ harness }) {
+  async function connect({ harness }, movedTo) {
     const token = crypto.randomBytes(32).toString('base64url');
     const current = await file.loaded();
     const others = current.clients.filter((client) => client.harness !== harness);
     // A port nobody listened on while no agent was connected may have been
-    // taken since, so the first agent gets a fresh one.
-    const port = others.length > 0 && current.port ? current.port : await reservePort();
+    // taken since, so the first agent gets a fresh one. A move names its own.
+    const port =
+      movedTo ?? (others.length > 0 && current.port ? current.port : await reservePort());
     // The old token stops working first, since the harness config is about to lose it.
     dropped(current.clients.filter((client) => client.harness === harness));
     const client = {
@@ -187,8 +188,10 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     for (const { harness } of clients) {
       await disconnect({ harness }).catch(() => failed.push(HARNESS_NAMES[harness]));
     }
+    // One fresh port for every agent, even one whose old record outlived a failed disconnect.
+    const port = await reservePort();
     for (const { harness } of clients) {
-      await connect({ harness }).catch(() => {
+      await connect({ harness }, port).catch(() => {
         if (!failed.includes(HARNESS_NAMES[harness])) failed.push(HARNESS_NAMES[harness]);
       });
     }
@@ -222,7 +225,8 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     sidecarOperation,
     exists,
     list,
-    connect: oneAtATime(connect),
+    // Only a move picks the port; a caller outside names just the harness.
+    connect: oneAtATime((input) => connect(input)),
     disconnect: oneAtATime(disconnect),
     movePort: oneAtATime(movePort),
     REVOKED,

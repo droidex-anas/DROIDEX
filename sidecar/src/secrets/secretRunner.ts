@@ -352,12 +352,12 @@ export async function runSecretCommand(
   const ghConfig = await mkdtemp(path.join(tmpdir(), 'droidex-gh-'));
   env.GH_CONFIG_DIR = ghConfig;
   try {
-    // Checked last: nothing else awaits between these checks and the spawn.
-    if ((await fileIdentity(plan.resolvedPath).catch(() => '')) !== plan.identity)
-      throw new Error(`${plan.resolvedPath} changed after it was approved, so it did not run.`);
     // A folder swapped for a link while the card waited would move the run outside the chat.
     if ((await realpath(plan.cwd).catch(() => '')) !== plan.cwd)
       throw new Error(`${plan.cwd} changed after it was approved, so the command did not run.`);
+    // The program is checked last: nothing else awaits between this check and the spawn.
+    if ((await fileIdentity(plan.resolvedPath).catch(() => '')) !== plan.identity)
+      throw new Error(`${plan.resolvedPath} changed after it was approved, so it did not run.`);
     if (signal.aborted) throw abortError(signal);
     return await spawnScrubbed(plan, values, env, scrubber, signal);
   } finally {

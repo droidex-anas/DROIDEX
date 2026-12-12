@@ -104,10 +104,15 @@ export function canvasMcpFrameTools(context: CanvasToolContext): DroidTool[] {
         context.run(raw, 'mutation', async (scope) => {
           const input = arrangeSchema.parse(raw);
           const place = placement(input);
+          const owner = await context.workspace();
+          // Align and distribute are recorded by the ask, not by the rects worked out
+          // from it, and a retry finds its receipt before any frame is placed again.
+          const designIds = input.frames.map(({ designId }) => designId);
+          const recorded =
+            place && owner.recordedArrange(scope, designIds, input.mutationId, input);
+          if (recorded) return { change: recorded };
           const frames = place ? await placed(context, scope, input.frames, place) : input.frames;
           const arrange = arrangeFramesInputSchema.parse({ mutationId: input.mutationId, frames });
-          // Align and distribute are recorded by the ask, not by the rects worked out from it.
-          const owner = await context.workspace();
           return { change: await owner.arrange(scope, arrange, place ? input : arrange) };
         }),
     ),

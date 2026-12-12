@@ -438,10 +438,28 @@
   --field: var(--field-raised);
 }
 
-/* In a narrow window the board keeps room for its wrapped toolbar, and the
-   Source drawer beside it gives way down to its own controls. */
+/* The board keeps room for its wrapped toolbar. Where the pane cannot hold
+   that and the Source drawer's 20rem side by side, the drawer covers the
+   board instead, so its Copy, Save and Close stay in reach. */
 .canvas-pane-column {
   min-width: min(theme('spacing.56'), 100%);
+}
+
+.canvas-workspace {
+  position: relative;
+  container-type: inline-size;
+}
+
+@container (max-width: 34rem) {
+  .canvas-source-slot {
+    position: absolute;
+    z-index: 40; /* above the board's own popovers and column tabs */
+    inset: 0;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding-left: theme('spacing.2');
+  }
 }
 
 .canvas-pane-column:has(> .canvas-pane-corner) .canvas-element-panel {

@@ -21,8 +21,10 @@ export function demandPreview(canvasId: string, designId: string): () => void {
   return () => {
     if (withdrawn) return;
     withdrawn = true;
+    // The latest ask goes, so the frame keeps its place in the queue, which
+    // decides who gets the extra slots, until its last capture settles.
     const held = [...(demands.get(canvasId) ?? NO_DEMANDS)];
-    held.splice(held.indexOf(designId), 1);
+    held.splice(held.lastIndexOf(designId), 1);
     publish(canvasId, held);
   };
 }
