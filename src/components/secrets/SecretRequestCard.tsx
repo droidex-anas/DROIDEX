@@ -12,13 +12,10 @@ import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { useVaultAction } from './useVaultAction';
 
-// The shortest value the vault accepts: shorter ones would make the output
-// scrubber blank out ordinary words.
-
 /**
  * The paste card for a secret an agent asked for. The value lives only in the
  * input element: it never enters React state or the store, goes straight to
- * the desktop app, and the field is emptied as soon as it has gone.
+ * the desktop app, and the field is emptied once the vault has taken it.
  */
 export function SecretRequestCard({
   request,

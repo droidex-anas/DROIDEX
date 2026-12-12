@@ -135,13 +135,11 @@ export function secretToolsFor(
     throw error;
   }
 
-  // An outside agent's call that closes ends its wait and its run too.
-  function signalFor(scope: SecretScope, card: SecretCard): AbortSignal {
-    return scope.callSignal ? AbortSignal.any([card.signal, scope.callSignal]) : card.signal;
-  }
-
   function waitFor(scope: SecretScope, card: SecretCard) {
-    return channel.waitForDecision(card.requestId, DECISION_WAIT_MS, signalFor(scope, card));
+    const signal = scope.callSignal
+      ? AbortSignal.any([card.signal, scope.callSignal])
+      : card.signal;
+    return channel.waitForDecision(card.requestId, DECISION_WAIT_MS, signal);
   }
 
   return [
@@ -237,7 +235,7 @@ export function secretToolsFor(
           if (!card.isCurrent()) throw new Error('The turn was stopped before this finished.');
           return jsonResult({
             status: 'ran',
-            ...(await runSecretCommand(plan, values, signalFor(scope, card))),
+            ...(await runSecretCommand(plan, values, card.signal)),
           });
         } finally {
           card.close();

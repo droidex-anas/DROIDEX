@@ -77,8 +77,9 @@ export function secretVault() {
   return desktopApi()?.secrets;
 }
 
-/** The notification target that opens the cards of agents outside DROIDEX instead of a chat. */
-/** The shortest value the vault takes, so a stray keystroke is never saved. */
+// The shortest value the vault accepts: shorter ones would make the output
+// scrubber blank out ordinary words.
 export const SECRET_MIN_LENGTH = 8;
 
+/** The notification target that opens the cards of agents outside DROIDEX instead of a chat. */
 export const OUTSIDE_SECRETS_NOTIFICATION = 'droidex:outside-secrets';
