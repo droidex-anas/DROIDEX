@@ -139,7 +139,8 @@ export const ACP_HARNESSES = {
     acpArgs: [],
     installHint: 'Install Pi coding agent and pi-acp, then configure pi.',
     controlsHarnessProcess: piHarnessProcess,
-    scanModelEfforts: true,
+    // Pi saves each selected model as its CLI default, so probing efforts would
+    // mutate user configuration.
     versionArgs: [],
   },
   amp: {

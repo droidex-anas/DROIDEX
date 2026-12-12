@@ -168,14 +168,18 @@ test('copilot probe scans per-model reasoning efforts', async (t) => {
   );
 });
 
-test('pi probe scans per-model reasoning efforts instead of copying them', async (t) => {
-  await acpFixture(t, 'PI_ACP_PATH');
+test('pi probe does not mutate its saved default model to discover efforts', async (t) => {
+  const cwd = await acpFixture(t, 'PI_ACP_PATH');
   const status = await new AcpProvider(ACP_HARNESSES.pi).probe(new AbortController().signal);
 
   assert.equal(status.readiness, 'ready', status.message);
   assert.deepEqual(
     status.models.map((model) => model.supportedReasoningEfforts),
-    [undefined, ['low', 'medium', 'high', 'xhigh', 'max']],
+    [undefined, undefined],
+  );
+  assert.equal(
+    (await acpRequests(cwd)).some((request) => request.method === 'session/set_config_option'),
+    false,
   );
 });
 
