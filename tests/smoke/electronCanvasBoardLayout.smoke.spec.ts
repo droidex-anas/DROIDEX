@@ -417,7 +417,8 @@ test('the size menu sets a typed size or a screen, each in one arrange from the 
   await expect(width).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Size 320 × 240' }).click();
-  await page.getByRole('menuitem', { name: /^Desktop/ }).click();
+  await page.getByRole('option', { name: /^Desktop/ }).click();
+  await page.clock.runFor(200);
   await page.evaluate(() => window.boardHarness.answer(0));
   await expect.poll(() => arrangeCount(page)).toBe(2);
   expect((await arranged(page, 1)).a).toEqual({ x: 100, y: 50, width: 1440, height: 900 });
