@@ -107,15 +107,20 @@ export class SessionInteractions {
   }
 
   interactionsFor(ref: { id: string }): ProviderInteractions {
+    let generation = 0;
     return {
-      requestApproval: (approval) => this.decideApproval(ref.id, approval),
+      requestApproval: (approval) => {
+        const current = generation;
+        return this.decideApproval(ref.id, approval, () => current === generation);
+      },
       requestQuestion: (questions) => this.askQuestion(ref.id, questions),
       isActive: () => {
         const live = this.dependencies.getLiveSession(ref.id);
         return live !== undefined && live.closePromise === undefined;
       },
-      cancelPending: () => {
-        this.cancelPending(ref.id);
+      cancelPending: (owner) => {
+        generation += 1;
+        this.cancelPending(ref.id, owner);
       },
     };
   }
@@ -123,11 +128,12 @@ export class SessionInteractions {
   // A turn settles whatever it was waiting on. Without this the provider's own
   // callback gives up on an interrupt while the resolver and its card stay
   // behind, so the next turn starts under a prompt nobody can answer.
-  cancelPending(sessionId: string): void {
+  cancelPending(sessionId: string, owner?: ProviderSession): void {
     const liveSession = this.dependencies.getLiveSession(sessionId);
-    const scope = liveSession ? this.scopes.get(liveSession.summary.appSessionId) : undefined;
+    if (!liveSession || (owner && liveSession.session !== owner)) return;
+    const appSessionId = liveSession.summary.appSessionId;
+    const scope = this.scopes.get(appSessionId);
     if (!scope) return;
-    const appSessionId = liveSession?.summary.appSessionId ?? sessionId;
     for (const [requestId, pending] of [...scope.pendingPermissions]) {
       scope.pendingPermissions.delete(requestId);
       pending.resolve('cancel');
@@ -138,7 +144,8 @@ export class SessionInteractions {
       resolve({ cancelled: true, answers: [] });
       this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
     }
-    this.cancelSecrets(appSessionId);
+    // Provider-owned requests end with the turn. Sidecar secret cards can outlive it.
+    if (!owner) this.cancelSecrets(appSessionId);
   }
 
   /**
@@ -207,6 +214,7 @@ export class SessionInteractions {
   private async decideApproval(
     sessionId: string,
     approval: ProviderApprovalRequest,
+    isCurrentRequest: () => boolean,
   ): Promise<PermissionOutcome> {
     const liveSession = this.dependencies.getLiveSession(sessionId);
     if (!liveSession) return 'cancel';
@@ -215,6 +223,7 @@ export class SessionInteractions {
     const autoApproved = (unattended: boolean) => {
       const current = this.dependencies.getLiveSession(sessionId);
       if (
+        !isCurrentRequest() ||
         approval.signal?.aborted ||
         !current ||
         current !== liveSession ||
@@ -244,6 +253,7 @@ export class SessionInteractions {
       return 'proceed_once';
     }
     if (
+      !isCurrentRequest() ||
       approval.signal?.aborted ||
       this.dependencies.getLiveSession(sessionId) !== liveSession ||
       liveSession.session !== providerSession

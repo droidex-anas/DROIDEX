@@ -511,6 +511,7 @@ test('an approved Spec plan leaves Spec on the provider before the callback sett
       interactionMode: 'spec',
       autonomy: 'low',
     });
+    await h.waitForIdle();
     const provider = h.provider.session('provider-1');
     const handler = provider.handlers.permissionHandler;
     assert.ok(handler);

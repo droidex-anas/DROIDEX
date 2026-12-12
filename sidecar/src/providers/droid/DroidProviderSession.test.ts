@@ -16,6 +16,8 @@ import { DroidRuntime, type FactorySession } from '../../DroidRuntime.js';
 import { wrapDroidTransport } from '../../DroidTransport.js';
 import type { NormalizedEvent } from '../../normalize.js';
 import { successfulResultEvent } from '../../testing/fakeFactoryRuntime.js';
+import { createInteractionsHarness } from '../../testing/sessionInteractionsSupport.js';
+import type { ProviderInteractions } from '../interactions.js';
 import { UsageLimitError } from '../usageLimit.js';
 import { RuntimeDroidSession } from '../../DroidRuntimeSession.js';
 import { DroidProviderSession } from './DroidProviderSession.js';
@@ -25,7 +27,7 @@ type RawListener = (note: Record<string, unknown>) => void;
 
 // The Droid CLI as the session sees it: a turn's raw notifications reach the
 // listeners before the stream yields, and every turn ends in a successful result.
-function droidOn(modelId: string) {
+function droidOn(modelId: string, interactions?: ProviderInteractions) {
   const listeners = new Set<RawListener>();
   const cli = {
     turn: (): unknown => undefined,
@@ -77,7 +79,10 @@ function droidOn(modelId: string) {
     interruptTurn: (session: FactorySession) => session.interrupt(),
     stopTurn: () => undefined,
   };
-  return { cli, session: new DroidProviderSession('app-1', droid, runtime) };
+  return {
+    cli,
+    session: new DroidProviderSession('app-1', droid, runtime, 'off', { interactions }),
+  };
 }
 
 const settingsUpdated = (modelId: string) => ({ type: 'settings_updated', settings: { modelId } });
@@ -94,6 +99,56 @@ async function turnEvents(turn: AsyncGenerator<NormalizedEvent>): Promise<Normal
 
 const switches = (events: NormalizedEvent[]) =>
   events.flatMap((event) => (event.harnessModelSwitch ? [event.harnessModelSwitch] : []));
+
+test('Droid settles an unanswered question when its turn ends or is stopped', async () => {
+  for (const ending of ['completion', 'interrupt']) {
+    const h = createInteractionsHarness();
+    const ref = { id: 'app-1' };
+    const { cli, session } = droidOn('model', h.interactions.interactionsFor(ref));
+    h.addLiveSession(ref.id).session = session;
+    const secret =
+      ending === 'completion' ? h.interactions.openSecretCard(ref.id, 'secret-card') : undefined;
+    const ask = h.askUserHandler(ref);
+    let answer: unknown;
+    cli.turn = async () => {
+      void Promise.resolve(
+        ask({
+          toolCallId: 'question-tool',
+          questions: [
+            { index: 0, topic: 'Scope', question: 'What should change?', options: ['A', 'B'] },
+          ],
+        }),
+      ).then((value) => {
+        answer = value;
+      });
+      if (ending === 'interrupt') {
+        await session.interrupt();
+        assert.equal(h.interactions.hasPending(ref.id), false, ending);
+      }
+    };
+
+    try {
+      await turnEvents(session.stream('go'));
+      const question = h.emitted.find((event) => event.type === 'question.requested');
+      assert.ok(question);
+      assert.deepEqual(answer, { cancelled: true, answers: [] }, ending);
+      if (secret) assert.equal(secret.isCurrent(), true, 'a secret card can outlive its turn');
+      assert.deepEqual(
+        h.emitted.filter((event) => event.type === 'interaction.cancelled'),
+        [
+          {
+            type: 'interaction.cancelled',
+            appSessionId: ref.id,
+            requestId: question.question.requestId,
+          },
+        ],
+      );
+    } finally {
+      secret?.close();
+      await session.close();
+    }
+  }
+});
 
 test('Droid coalesces queued High into Off and waits for the native revocation before a turn', async () => {
   const { cli, session } = droidOn('model');

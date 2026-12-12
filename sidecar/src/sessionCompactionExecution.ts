@@ -173,10 +173,11 @@ export class SessionCompactionExecution {
         return provider?.autonomy ?? liveSession.summary.autonomy;
       },
     };
+    const interactions = this.dependencies.interactionsFor(ref);
     const oldSession = liveSession.session;
     const target = this.effects.primaryTarget(liveSession);
     const replacement = await this.dependencies.runtime.loadSession(providerSessionId, {
-      ...droidInteractionHandlers(ref, this.dependencies.interactionsFor(ref)),
+      ...droidInteractionHandlers(ref, interactions),
       cwd: liveSession.summary.cwd,
       mcpServers: liveSession.mcpConfigs,
       ...(liveSession.summary.sessionPurpose === 'design'
@@ -202,7 +203,7 @@ export class SessionCompactionExecution {
         replacement,
         this.dependencies.runtime,
         liveSession.summary.autonomy,
-        liveSession.summary.droidProfile,
+        { droidProfile: liveSession.summary.droidProfile, interactions },
       );
       const autonomy = liveSession.summary.autonomy;
       await provider.setAutonomy(autonomy);
