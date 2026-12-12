@@ -83,7 +83,7 @@ export interface LeadToolPort {
     )
   >;
   worker(taskId: string, appSessionId?: string): Worker | undefined;
-  /** Reserve only this task's workspace. Bind before the first turn or queue admission;
+  /** Reuse the task's workspace on restart or refuse. Bind before the first turn or queue admission;
    * a rejected bind withdraws the reservation. The returned text is the first message. */
   startWorker(
     input: {
@@ -331,10 +331,6 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
     const { plan, task, spec } = target;
     const provider = spec.harness;
     checkAdmission(record, target);
-    if (task.state === 'paused' && !target.worker)
-      throw new Error(
-        `${id}'s previous workspace is unavailable. Check the worker before restarting it.`,
-      );
     checkReview(record, plan, spec);
     const words = briefWords(input, record, port);
     if (input.profile && provider !== 'droid') throw new Error('profile: only Droid has profiles.');
@@ -342,14 +338,13 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
     if (profile && !enabledDroidProfiles().includes(profile))
       throw new Error('profile: choose main or an enabled Droid profile.');
     const info = await port.harness(provider, profile);
-    current(record);
+    current();
     const model = workerModel(provider, info, input.model);
     const path = `tasks/${id}/BRIEF.md`;
     const baseVersion = await projects.briefVersion(projectId, id);
-    current(record);
-    const queue = runningCount(record, port) >= LIMIT;
+    const queue = runningCount(current(), port) >= LIMIT;
     const restart = task.state === 'paused';
-    let withdraw: (() => Promise<void>) | undefined;
+    let settle: ((admitted: boolean) => Promise<void>) | undefined;
     let result: Assignment | null | undefined;
     try {
       result = await port.startWorker(
@@ -363,10 +358,10 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
           effort: provider === 'droid' || provider === 'opencode' ? undefined : effort,
         },
         async (assignment) => {
-          current(record);
+          const latest = current();
           if (queue && assignment.state !== 'queued')
             throw new Error('Three workers are already running.');
-          checkWorkspace(record, port, task, assignment);
+          checkWorkspace(latest, port, task, assignment);
           const brief = renderBrief({
             taskId: id,
             title: spec.title,
@@ -383,12 +378,12 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
               'when done': 'Write HANDOFF.md and report to the lead.',
             },
           });
-          withdraw = await projects.bindWorker(
-            record,
+          settle = await projects.bindWorker(
+            projectId,
             id,
             assignment.state === 'working' ? assignment.appSessionId : undefined,
             { content: brief, baseVersion, planVersion: plan.version },
-            () => current(record),
+            current,
           );
           current();
           return restart
@@ -396,10 +391,9 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
             : brief;
         },
       );
-      if (!result || !withdraw) throw new Error(`${id} was not admitted. Try starting it again.`);
-    } catch (error) {
-      await withdraw?.();
-      throw error;
+      if (!result || !settle) throw new Error(`${id} was not admitted. Try starting it again.`);
+    } finally {
+      await settle?.(Boolean(result));
     }
     return {
       task: id,
@@ -441,7 +435,7 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
   async function pullRequest(record: RecordSnapshot, id: string, worker: Worker | undefined) {
     if (!worker) throw new Error(`${id} has no branch yet. Start it with start_agent.`);
     const pr = await port.viewPullRequest(record.cwd, worker.branch);
-    current(record);
+    current();
     if (pr === 'no-gh')
       throw new Error(
         'GitHub CLI (gh) was not found on this computer. Ask the user to install it and sign in.',
@@ -558,15 +552,25 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
       z.object({ task, mode: z.enum(['turn', 'end']), reason: text(300) }),
       async ({ task: id, mode, reason }, record) => {
         const { task, worker } = await taskFor(record, id);
-        if (!task.workerAppSessionId || !isRunning(task, worker))
+        const stopped = !worker || worker.activity === 'stopped';
+        if (
+          !task.workerAppSessionId ||
+          (task.resumeState ?? task.state) !== 'working' ||
+          (stopped && mode === 'turn')
+        )
           throw new Error(`${id} has no running worker.`);
         if (mode === 'turn' && worker?.activity === 'idle')
           throw new Error(
             `${id} is idle; there is no turn to stop. Send it a message, or use mode "end".`,
           );
-        await port.interruptWorker(task.workerAppSessionId, mode, reason);
+        if (!stopped) await port.interruptWorker(task.workerAppSessionId, mode, reason);
         if (mode === 'end') await projects.workerEnded(projectId, task);
-        return { task: id, mode, state: mode === 'end' ? 'paused' : task.state };
+        return {
+          task: id,
+          mode,
+          state: mode === 'end' ? 'paused' : task.state,
+          ...(stopped && { message: `${id}'s worker was already stopped.` }),
+        };
       },
     ),
     define(
@@ -599,7 +603,7 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
     ),
     define(
       'update_plan',
-      'Replace PLAN.md with two to six tasks. After the first plan, use base_version from list_agents.',
+      'Replace PLAN.md with two to six tasks. After the first plan, use base_version from list_agents. If the saved plan cannot be read, the change is checked against the Project record only.',
       planInput,
       async (input) => {
         const result = await projects.updatePlan(
@@ -642,7 +646,7 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
         const { task, worker, plan } = await taskFor(record, id);
         const pr = await pullRequest(record, id, worker);
         if (task.pullRequestUrl !== pr.url)
-          await projects.recordPullRequest(record, id, plan.version, pr.url, () => current(record));
+          await projects.recordPullRequest(projectId, id, plan.version, pr.url, current);
         return status(id, pr);
       },
     ),

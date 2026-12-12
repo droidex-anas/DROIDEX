@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { existsSync, type PathLike } from 'node:fs';
+import fs, { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -156,6 +157,86 @@ test('a failed record save restores the previous plan or its absence', async (t)
   assert.equal((await p.read(id, 'PLAN.md')).content, PLAN);
   const saved = await p.ok({ type: 'project.read', projectId: id });
   assert.ok(saved.type === 'project.result' && saved.project?.tasks[1].id === 'T2');
+});
+
+test('a replacement lead never sees a question appear after taking over', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const root = join(p.root, 'projects');
+  const records = join(root, 'records.json');
+  const store = new ProjectStore(records);
+  let atHandoff: ReturnType<typeof store.load> | undefined;
+  const replace = () => (atHandoff ??= store.load());
+  const service = await ProjectService.open(root, replace);
+  const rename = fs.rename;
+  const pending = t.mock.method(fs, 'rename', async (from: PathLike, to: PathLike) => {
+    if (to === records) await replace();
+    await rename(from, to);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    pending.mock.restore();
+    syncBuiltinESMExports();
+  });
+  await service.askQuestion(id, 'Ship?', ['Yes', 'No'], undefined, () => {
+    if (atHandoff !== undefined) throw new Error('Lead replaced');
+  });
+  assert.equal((await atHandoff)?.[0].waiting[0]?.text, 'Ship?');
+});
+
+test('saving a pull request keeps a rename and question queued ahead of it', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const service = await ProjectService.open(join(p.root, 'projects'), () => {});
+  const version = await service.writeFile(id, 'PLAN.md', PLAN);
+  const url = 'https://example.org/repo/pull/42';
+  const current = () => {};
+  await Promise.all([
+    service.rename(id, 'Launch'),
+    service.askQuestion(id, 'Ship?', ['Yes', 'No'], 'T1', current),
+    service.recordPullRequest(id, 'T1', version, url, current),
+  ]);
+  const saved = service.leadRecord(id);
+  assert.equal(saved.name, 'Launch');
+  assert.equal(saved.waiting[0].text, 'Ship?');
+  assert.equal(saved.tasks[0].state, 'waiting on you');
+  assert.equal(saved.tasks[0].pullRequestUrl, url);
+});
+
+test('reopening recovers a first or changed plan and keeps the worker through an answer', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const root = join(p.root, 'projects');
+  const path = join(root, id, 'PLAN.md');
+  const open = () => ProjectService.open(root, () => {});
+  await writeFile(path, PLAN);
+  const first = await open();
+  assert.deepEqual(
+    first.read(id).tasks.map((task) => task.id),
+    ['T1', 'T2'],
+  );
+  assert.match((await first.readFile(id, 'LEAD.md')).content, /T2 Review, codex, planned/);
+
+  const store = new ProjectStore(join(root, 'records.json'));
+  const [record] = await store.load();
+  record.tasks[0] = {
+    id: 'T1',
+    state: 'working',
+    workerAppSessionId: 'writer',
+    assignmentId: 'draft',
+  };
+  await store.save([record]);
+  const working = await open();
+  const { waitingId } = await working.askQuestion(id, 'Ship?', ['Yes', 'No'], 'T1', () => {});
+  await writeFile(path, PLAN.replace('T2', 'T3'));
+  const changed = await open();
+  assert.deepEqual(changed.read(id).tasks, [
+    { id: 'T1', state: 'waiting on you', workerAppSessionId: 'writer' },
+    { id: 'T3', state: 'planned' },
+  ]);
+  assert.match((await changed.readFile(id, 'LEAD.md')).content, /T3 Review, codex, planned/);
+  assert.equal((await changed.answerQuestion(id, waitingId))?.text, 'Ship?');
+  assert.equal(changed.read(id).tasks[0].state, 'working');
 });
 
 test('a derived LEAD refresh failure does not refuse a committed plan', async (t) => {

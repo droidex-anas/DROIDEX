@@ -44,6 +44,7 @@ export interface NewProject {
 export class ProjectService {
   private changing: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<(projectId: string) => void>();
+  private readonly starting = new Set<string>();
 
   private constructor(
     private readonly store: ProjectStore,
@@ -60,7 +61,29 @@ export class ProjectService {
     now: () => number = Date.now,
   ): Promise<ProjectService> {
     const store = new ProjectStore(join(root, 'records.json'));
-    return new ProjectService(store, new ProjectFolder(root), await store.load(), published, now);
+    const records = await store.load();
+    const service = new ProjectService(store, new ProjectFolder(root), records, published, now);
+    let changed = false;
+    for (const record of records) {
+      // PLAN.md may have committed just before a crash, ahead of records.json.
+      try {
+        const plan = await service.savedPlan(record.id);
+        if (plan) {
+          const tasks = reconcileTasks(record, plan);
+          changed ||=
+            tasks.length !== record.tasks.length ||
+            tasks.some((task, i) => task !== record.tasks[i]);
+          record.tasks = tasks;
+        }
+        const lead = renderLead(record, plan);
+        if ((await service.folder.readIfPresent(record.id, 'LEAD.md'))?.content !== lead)
+          await service.folder.put(record.id, 'LEAD.md', lead);
+      } catch (error) {
+        console.warn('Could not refresh Project from PLAN.md:', error);
+      }
+    }
+    if (changed) await store.save(records);
+    return service;
   }
 
   list(): ProjectView[] {
@@ -246,7 +269,7 @@ export class ProjectService {
       await this.folder.restore(record.id, 'PLAN.md', previous);
       throw error;
     }
-    await this.writeLead(this.record(record.id));
+    await this.writeLead(this.record(record.id), plan.value);
     return { version, tasks };
   }
 
@@ -284,7 +307,7 @@ export class ProjectService {
   }
 
   bindWorker(
-    record: Readonly<ProjectRecord>,
+    projectId: string,
     taskId: string,
     appSessionId: string | undefined,
     brief: { content: string; baseVersion?: string; planVersion: string },
@@ -292,9 +315,12 @@ export class ProjectService {
   ) {
     return this.change(async () => {
       checkCurrent();
+      const record = this.leadRecord(projectId);
       const tasks = await this.tasksAt(record, brief.planVersion);
       const previous = tasks.find((task) => task.id === taskId);
       if (!previous) throw new Error(`${taskId} is not in PLAN.md.`);
+      if (previous.assignmentId && this.starting.has(previous.assignmentId))
+        throw new Error(`${taskId} is still starting.`);
       const previousState = previous.state;
       if (previousState !== 'paused' && previousState !== 'planned')
         throw new Error(`${taskId} is not ready to start.`);
@@ -324,25 +350,26 @@ export class ProjectService {
       }
       await this.writeLead(this.record(record.id));
 
-      // Admission can still close after the pre-turn bind, even on a reused session.
-      return () =>
+      this.starting.add(assignmentId);
+      return (admitted: boolean) =>
         this.change(async () => {
-          const latest = this.records.find((entry) => entry.id === record.id);
+          if (!this.starting.delete(assignmentId) || admitted) return;
+          const latest = this.records.find((entry) => entry.id === projectId);
           const task = latest?.tasks.find((entry) => entry.id === taskId);
-          if (!latest || task?.assignmentId !== assignmentId) return;
+          if (!latest || !task) return;
           const restored = { ...previous };
           if (task.pullRequestUrl) restored.pullRequestUrl = task.pullRequestUrl;
           if (task.resumeState) {
             restored.resumeState = previousState;
             restored.state = 'waiting on you';
           }
-          await this.replace({
+          const next = await this.replace({
             ...latest,
             tasks: latest.tasks.map((entry) => (entry === task ? restored : entry)),
           });
-          if ((await this.folder.readIfPresent(record.id, path))?.version === version)
-            await this.folder.restore(record.id, path, oldBrief?.content);
-          await this.writeLead(this.record(record.id));
+          if ((await this.folder.readIfPresent(projectId, path))?.version === version)
+            await this.folder.restore(projectId, path, oldBrief?.content);
+          await this.writeLead(next);
         });
     });
   }
@@ -368,7 +395,7 @@ export class ProjectService {
   }
 
   recordPullRequest(
-    record: Readonly<ProjectRecord>,
+    projectId: string,
     taskId: string,
     planVersion: string,
     url: string,
@@ -376,6 +403,7 @@ export class ProjectService {
   ) {
     return this.change(async () => {
       checkCurrent();
+      const record = this.leadRecord(projectId);
       const tasks = await this.tasksAt(record, planVersion);
       await this.replace(
         {
@@ -716,7 +744,7 @@ export class ProjectService {
   }
 
   private change<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.changing.then(work, work);
+    const result = this.changing.then(work);
     this.changing = result.catch(() => undefined);
     return result;
   }
@@ -748,15 +776,16 @@ export class ProjectService {
     }
   }
 
-  private async writeLead(record: ProjectRecord): Promise<void> {
+  private async savedPlan(projectId: string) {
+    const file = await this.folder.readIfPresent(projectId, 'PLAN.md');
+    const plan = file && parsePlan(file.content);
+    return plan?.ok ? plan.value : undefined;
+  }
+
+  private async writeLead(record: ProjectRecord, plan?: Plan): Promise<void> {
     try {
-      const file = await this.folder.readIfPresent(record.id, 'PLAN.md');
-      const plan = file && parsePlan(file.content);
-      await this.folder.put(
-        record.id,
-        'LEAD.md',
-        renderLead(record, plan?.ok ? plan.value : undefined),
-      );
+      const content = renderLead(record, plan ?? (await this.savedPlan(record.id)));
+      await this.folder.put(record.id, 'LEAD.md', content);
     } catch (error) {
       console.warn('Project saved but LEAD.md could not be refreshed:', error);
     }

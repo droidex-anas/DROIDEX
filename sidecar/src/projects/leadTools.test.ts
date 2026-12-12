@@ -567,23 +567,29 @@ test('a record failure during binding leaves no brief', async (t) => {
   assert.ok(!(await service.files(id)).some(({ path }) => path === briefPath));
 });
 
-test('withdrawn admission cannot unbind a newer assignment reusing the same session', async (t) => {
+test('a replacement lead can restart a task only after the first start settles', async (t) => {
   const { service, id, call, port, read } = await project(t);
   await call('update_plan', plan);
   const launch = port.startWorker;
   const replacement = createProjectMcpServer({ projectId: id, role: 'lead' }, service, { ...port });
   const retry = replacement.tools.find((tool) => tool.name === 'start_agent');
   assert.ok(retry);
+  let attempt: ProjectTask | undefined;
   port.startWorker = async (input, bind) => {
     await launch(input, bind);
-    const attempt = service.leadRecord(id).tasks[0];
+    attempt = service.leadRecord(id).tasks[0];
     await service.workerEnded(id, attempt);
-    const admitted = await retry.handler({ ...start, task_text: 'Replacement' });
-    assert.ok(typeof admitted !== 'string' && !admitted.isError);
-    await service.workerEnded(id, attempt);
+    const refused = await retry.handler(start);
+    assert.ok(typeof refused !== 'string' && refused.isError);
+    assert.deepEqual(refused.content, [{ type: 'text', text: 'T1 is still starting.' }]);
     return undefined;
   };
   await call('start_agent', start, /not admitted/);
+  assert.deepEqual(service.read(id).tasks[0], { id: 'T1', state: 'planned' });
+  await assert.rejects(read(briefPath), /does not exist/);
+  const admitted = await retry.handler({ ...start, task_text: 'Replacement' });
+  assert.ok(attempt && typeof admitted !== 'string' && !admitted.isError);
+  await service.workerEnded(id, attempt);
   assert.equal(service.read(id).tasks[0].state, 'working');
   assert.match((await read(briefPath)).content, /Replacement/);
 });
@@ -613,6 +619,24 @@ test('a stop settles the ended assignment across a rename', async (t) => {
   const saved = (await open()).read(id);
   assert.equal(saved.name, 'Renamed');
   assert.equal(saved.tasks[0].state, 'paused');
+});
+
+test('retrying an end after a failed save lets the lead restart the stopped worker', async (t) => {
+  const { service, id, call, port, workers } = await project(t);
+  await call('update_plan', plan);
+  await call('start_agent', start);
+  port.interruptWorker = async () => {
+    if (!workers.delete('T1')) throw new Error('Worker already closed');
+  };
+  const failure = t.mock.method(ProjectStore.prototype, 'save', async () => {
+    throw new Error('Disk full');
+  });
+  await call('interrupt_agent', end, /Disk full/);
+  failure.mock.restore();
+  assert.match(await call('interrupt_agent', end), /already stopped/);
+  assert.equal(service.read(id).tasks[0].state, 'paused');
+  await call('start_agent', start);
+  assert.equal(service.read(id).tasks[0].state, 'working');
 });
 
 test('a replacement lead invalidates a TEAM edit queued behind another write', async (t) => {
@@ -712,16 +736,13 @@ test('overlapping questions restore the latest worker state only after the last 
   await call('ask_user', question);
   await call('ask_user', { ...question, question: 'Second?' });
   const saved = (await open()).leadRecord(id);
-  assert.equal(saved.tasks[0].resumeState, 'working');
   await call('interrupt_agent', end);
   const restarted = await open();
-  assert.equal(restarted.leadRecord(id).tasks[0].resumeState, 'paused');
   await restarted.answerQuestion(id, saved.waiting[1].id);
   assert.equal(restarted.read(id).tasks[0].state, 'waiting on you');
   await restarted.answerQuestion(id, saved.waiting[0].id);
   const final = (await open()).leadRecord(id);
   assert.equal(final.tasks[0].state, 'paused');
-  assert.ok(!('resumeState' in final.tasks[0]));
   assert.deepEqual(final.waiting, []);
 });
 
