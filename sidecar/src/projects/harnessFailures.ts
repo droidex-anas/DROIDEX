@@ -38,7 +38,7 @@ const names: Record<ProviderKind, string> = {
   devin: 'Devin',
 };
 
-function classifyText(message: string): HarnessFailureKind {
+function classifyText(message: string, cleanExit: boolean): HarnessFailureKind {
   const text = message.replace(/[_-]+/g, ' ');
   const statuses = Array.from(
     text.matchAll(/(?:^|\b(?:http(?:\/[\d.]+)?|status(?: code)?|error)[: ]+)(\d{3})\b/gi),
@@ -49,7 +49,7 @@ function classifyText(message: string): HarnessFailureKind {
     /\b(payment required|out of credits|credit balance (?:is )?too low|billing quota|insufficient quota)\b/i.test(
       text,
     ) ||
-    /\b(exceeded (?:\w+ )*quota|check your (?:plan and )?billing)\b/i.test(text) ||
+    /\b(exceeded (?:your )?current quota|check your (?:plan and )?billing)\b/i.test(text) ||
     /\b((plan|subscription|trial) (?:has |is )?(expired|ended)|expired (plan|subscription|trial))\b/i.test(
       text,
     )
@@ -58,7 +58,7 @@ function classifyText(message: string): HarnessFailureKind {
   }
   if (
     statuses.includes('401') ||
-    /\b(unauthorized|authentication (failed|required)|not (signed|logged) in|(sign|log) in again|check your api key)\b/i.test(
+    /\b(unauthorized|authentication (failed|required)|not (signed|logged) in|(sign|log) in again|check your api key(?! permissions\b)|(?:bad|invalid) credentials)\b/i.test(
       text,
     ) ||
     /\b(invalid|expired) (api key|(?:api |access |refresh )?token|oauth|login)\b/i.test(text) ||
@@ -68,14 +68,15 @@ function classifyText(message: string): HarnessFailureKind {
   }
   if (
     statuses.includes('429') ||
-    /\b((rate|usage) limit(?:ed)?|(weekly|monthly) limit exhausted|too many requests)\b/i.test(text)
+    /\b(too many requests|(?:rate|usage) (?:limited|limit (?:exceeded|reached|hit|exhausted))|(?:weekly|monthly) limit exhausted|(?:hit|reached|exceeded) (?:.* )?(?:rate|usage) limit)\b/i.test(
+      text,
+    )
   ) {
     return 'usage-limit';
   }
   if (
-    /\b(ENOENT|EPIPE|ECONNRESET|unexpected EOF|process exited(?! with (?:exit )?code[: ]+0+\b)|daemon disconnected|crashed|killed)\b/i.test(
-      text,
-    )
+    /\b(ENOENT|EPIPE|ECONNRESET|unexpected EOF|daemon disconnected|crashed|killed)\b/i.test(text) ||
+    (!cleanExit && /\bprocess exited\b(?! with (?:exit )?code[: ]+0+\b)/i.test(text))
   ) {
     return 'crash';
   }
@@ -108,19 +109,22 @@ function resetTiming(resetsAt: number | undefined, now: number) {
 function singleLine(value: unknown): string {
   if (typeof value !== 'string') return '';
   return value
-    .split(/\n\s*at\s+/, 1)[0]
+    .split(/[\r\n\u0085\u2028\u2029]\s*at\s+/, 1)[0]
     .replace(/[\s\u0085]+/g, ' ')
     .trim();
 }
 
 function safeDetail(message: string): string {
   return message
+    .replace(
+      /(\b(?:\w*_)?(?:api[ _-]?key|(?:(?:access|refresh|auth)[ _-]?)?token|password)["']?\s*[:=]\s*|--(?:api-key|token|password)\s+(?![:=]))("[^"]*(?:"|$)|'[^']*(?:'|$)|bearer\s+[^\s,;]+|[^\s"',;]+)/gi,
+      (_match, prefix: string, value: string) => {
+        const quote = value.startsWith('"') || value.startsWith("'") ? value[0] : '';
+        return `${prefix}${quote}[redacted]${quote}`;
+      },
+    )
     .replace(/\bbearer\s+[^\s,;]+/gi, '[redacted]')
     .replace(/\b(?:sk|fk)-[^\s"',;]+/gi, '[redacted]')
-    .replace(
-      /(\b(?:\w*_)?(?:api[ _-]?key|(?:(?:access|refresh|auth)[ _-]?)?token|password)["']?\s*[:=]\s*["']?|--(?:api-key|token|password)\s+(?![:=])["']?)[^\s"',;]+/gi,
-      '$1[redacted]',
-    )
     .slice(0, 240)
     .trim();
 }
@@ -138,7 +142,9 @@ function failureText(input: HarnessFailureInput, error: unknown) {
   const http = typeof status === 'number' ? `HTTP ${String(status)}` : '';
   const reason = singleLine(errorField(error, 'message') ?? error);
   const message = singleLine(input.message);
-  const evidence = [reason, message, singleLine(errorField(error, 'code')), http]
+  const evidence = [reason, message]
+    .map((line) => line.replace(/^\d{3}$/, 'HTTP $&'))
+    .concat(singleLine(errorField(error, 'code')), http)
     .filter(Boolean)
     .join(' ');
   const exit = input.exitCode ? `Exit code ${String(input.exitCode)}` : '';
@@ -150,7 +156,8 @@ function failureText(input: HarnessFailureInput, error: unknown) {
 export function classifyHarnessFailure(input: HarnessFailureInput): HarnessFailure | null {
   if (input.cancelled) return null;
   const error = input.error;
-  if (errorField(error, 'name') === 'AbortError') return null;
+  const errorName = errorField(error, 'name');
+  if (errorName === 'AbortError') return null;
 
   const { harness, now = Date.now() } = input;
   const { evidence, detail, terminated } = failureText(input, error);
@@ -158,10 +165,17 @@ export function classifyHarnessFailure(input: HarnessFailureInput): HarnessFailu
   try {
     limit = usageLimitDetails(error);
   } catch {
-    // Unreadable provider errors can still be classified from the turn fields.
+    // The refusal marker can still be readable when its reset is not.
   }
-  const typedLimit = input.errorKind === 'usage_limit' || limit.errorKind === 'usage_limit';
-  let kind = typedLimit ? 'usage-limit' : classifyText(evidence);
+  const typedLimit =
+    input.errorKind === 'usage_limit' ||
+    limit.errorKind === 'usage_limit' ||
+    errorField(error, 'errorKind') === 'usage_limit' ||
+    errorName === 'UsageLimitError' ||
+    errorField(error, 'code') === 'usage_limit';
+  let kind = typedLimit
+    ? 'usage-limit'
+    : classifyText(evidence, input.exitCode === 0 && !input.signal);
   if (kind === 'unknown' && terminated) kind = 'crash';
 
   const name = names[harness];

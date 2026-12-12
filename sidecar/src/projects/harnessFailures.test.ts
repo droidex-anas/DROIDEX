@@ -37,7 +37,7 @@ test('cancellation does not read the error', () => {
 
 test('throwing error fields do not hide usable evidence', () => {
   const error = new UsageLimitError('HTTP 429: resets in 7 minutes');
-  for (const field of ['name', 'code', 'status', 'statusCode', 'limit']) {
+  for (const field of ['name', 'code', 'status', 'statusCode', 'limit', 'errorKind']) {
     Object.defineProperty(error, field, {
       get() {
         throw new Error(`cannot read ${field}`);
@@ -87,6 +87,18 @@ test('a typed refusal overrides billing text and wakes a minute after the one-ho
   });
 });
 
+test('an unreadable typed reset falls back to the message without losing the refusal', () => {
+  const error = new UsageLimitError('Payment required; resets in 7 minutes', {
+    get resetsAt(): never {
+      throw new Error('cannot read reset');
+    },
+  });
+  const failure = classifyHarnessFailure({ harness: 'codex', error, now });
+  assert.equal(failure?.kind, 'usage-limit');
+  assert.equal(failure.resetsAt, now + 420_000);
+  assert.equal(failure.wakeAt, now + 480_000);
+});
+
 test('typed turn fields work without the original error', () => {
   const failure = classifyHarnessFailure({
     harness: 'droid',
@@ -129,7 +141,9 @@ test('billing takes precedence over auth, rate limits and a failed exit', () => 
     'Billing quota exceeded',
     'insufficient_quota',
     'You exceeded your current quota, please check your plan and billing details',
-    'You exceeded your quota',
+    'You exceeded your current quota',
+    'Exceeded current quota',
+    'Please check your plan and billing details',
     'Please check your billing details',
   ]) {
     const failure = classifyHarnessFailure({
@@ -145,11 +159,29 @@ test('billing takes precedence over auth, rate limits and a failed exit', () => 
   }
 });
 
+test('rolling and unspecified 429 quotas schedule a wake rather than expiring the plan', () => {
+  for (const quota of [
+    'hourly quota',
+    'daily quota',
+    'minute quota',
+    'per-minute quota',
+    'quota',
+  ]) {
+    const message = `HTTP 429: You exceeded your ${quota}; resets in 7 minutes`;
+    const failure = classifyHarnessFailure({ harness: 'droid', message, now });
+    assert.equal(failure?.kind, 'usage-limit', message);
+    assert.equal(failure.resetsAt, now + 420_000);
+    assert.equal(failure.wakeAt, now + 480_000);
+  }
+});
+
 test('auth refusals beat rate limits, including a wrapped provider error', () => {
   for (const message of [
     'HTTP 401',
     'HTTP 401: credentials required',
     'HTTP 403: check your API key',
+    'HTTP 403: Bad credentials',
+    'HTTP 403: invalid credentials',
     'Invalid API key',
     'API key has expired',
     'invalid_token',
@@ -171,9 +203,21 @@ test('auth refusals beat rate limits, including a wrapped provider error', () =>
   }
 });
 
+test('a standalone HTTP status is recognized even after another message', () => {
+  for (const [reason, message] of [
+    ['Upstream request failed', '401'],
+    ['401', 'Upstream request failed'],
+  ]) {
+    const failure = classifyHarnessFailure({ harness: 'droid', error: new Error(reason), message });
+    assert.equal(failure?.kind, 'auth-error');
+    assert.equal(failure.detail, reason);
+  }
+});
+
 test('retry advice does not establish a usage limit', () => {
   for (const message of [
     'HTTP 503: maintenance; try again at 2026-05-12T12:07:00Z',
+    'HTTP 503: could not load rate-limit status; try again at 2026-05-12T12:07:00Z',
     'Try again at 5:30 PM',
   ]) {
     const failure = classifyHarnessFailure({ harness: 'droid', message, now });
@@ -186,12 +230,14 @@ test('textual refusals beat crashes without guessing a reset from a clock time o
   for (const message of [
     'HTTP 429',
     'Rate limit reached',
+    'Usage limited',
+    'Hit your rate limit',
     'Weekly Limit Exhausted',
     'Monthly Limit Exhausted',
     'Too many requests',
     'HTTP 429: try again at 5:30 PM',
     'HTTP 429: resets in 1 minute 30 seconds',
-    'Usage limit resets at 2026-05-12T12:15:00',
+    'Usage limit hit; resets at 2026-05-12T12:15:00',
     '2026-05-12T12:10:00Z: usage limit reached',
     'HTTP 429: try again at 2026-05-12T11:59:59Z',
   ]) {
@@ -205,8 +251,8 @@ test('textual refusals beat crashes without guessing a reset from a clock time o
 test('only clear reset times schedule a wake, with explicit fields taking precedence', () => {
   for (const message of [
     'HTTP 429: try again at 2026-05-12T12:07:00Z',
-    'Rate limit resets at 2026-05-12T14:07:00+02:00',
-    'Usage limit resets in 7 minutes',
+    'Rate limit exceeded; resets at 2026-05-12T14:07:00+02:00',
+    'Usage limit reached; resets in 7 minutes',
     'HTTP 429: resets in 420 seconds',
   ]) {
     const failure = classifyHarnessFailure({ harness: 'opencode', message, now });
@@ -216,13 +262,13 @@ test('only clear reset times schedule a wake, with explicit fields taking preced
   }
   const seconds = classifyHarnessFailure({
     harness: 'codex',
-    message: 'Usage limit resets in 402 seconds',
+    message: 'Usage limit reached; resets in 402 seconds',
     now,
   });
   assert.equal(seconds?.resetsAt, now + 402_000);
   const failure = classifyHarnessFailure({
     harness: 'codex',
-    message: 'Usage limit resets in 1 minute',
+    message: 'Usage limit reached; resets in 1 minute',
     resetsAt: now + 5000,
     now,
   });
@@ -275,19 +321,20 @@ test('process exits, signals and IPC failures identify a crashed harness', () =>
 });
 
 test('a successful process exit does not count as a crash', () => {
-  const failure = classifyHarnessFailure({
-    harness: 'opencode',
-    exitCode: 0,
-    message: 'Process exited with code 0',
-  });
-  assert.equal(failure?.kind, 'unknown');
+  for (const input of [
+    { exitCode: 0, message: 'Process exited with code 0' },
+    { message: 'Process exited with code 0' },
+    { exitCode: 0, message: 'Process exited' },
+  ]) {
+    assert.equal(classifyHarnessFailure({ harness: 'opencode', ...input })?.kind, 'unknown');
+  }
 });
 
 test('detail removes credentials and stack frames before truncation', () => {
   const failure = classifyHarnessFailure({
     harness: 'devin',
     error:
-      '  Invalid API key: sk-test-example\nAuthorization: Bearer private.value\nfk-example token=abc123 API key = hidden\n    at run (/local/path:1:2)',
+      '  Invalid API key: sk-test-example\nAuthorization: Bearer private.value\nfk-example token=abc123 API key = hidden access_token=Bearer another.private\n    at run (/local/path:1:2)',
   });
   assert.ok(failure);
   assert.match(failure.detail, /^Invalid API key:/);
@@ -312,18 +359,24 @@ test('detail redacts opaque values in environment assignments and spaced flags',
     '--token = ',
     '--password ',
   ]) {
-    const failure = classifyHarnessFailure({
-      harness: 'devin',
-      message: `Launch failed: ${assignment}demo-opaque-key; retry later`,
-    });
-    assert.equal(failure?.detail, `Launch failed: ${assignment}[redacted]; retry later`);
+    for (const quote of ['', '"', "'"]) {
+      const value = quote ? 'demo phrase' : 'demo-opaque-key';
+      const failure = classifyHarnessFailure({
+        harness: 'devin',
+        message: `Launch failed: ${assignment}${quote}${value}${quote}; retry later`,
+      });
+      assert.equal(
+        failure?.detail,
+        `Launch failed: ${assignment}${quote}[redacted]${quote}; retry later`,
+      );
+    }
   }
 });
 
-test('detail collapses next-line characters as whitespace', () => {
+test('detail collapses next-line whitespace and removes next-line stack frames', () => {
   const failure = classifyHarnessFailure({
     harness: 'devin',
-    message: 'Request\u0085 \u0085failed',
+    message: 'Request\u0085 \u0085failed\u0085    at run (/local/path:1:2)',
   });
   assert.equal(failure?.detail, 'Request failed');
 });
@@ -345,6 +398,7 @@ test('unrelated errors and a 403 without an auth refusal stay paused on the same
     'Request failed',
     'Invalid key in settings',
     'HTTP 4290',
+    'HTTP 403: Check your API key permissions for this project',
     'HTTP 403: Resource not accessible by personal access token',
   ]) {
     assert.equal(
