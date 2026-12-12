@@ -98,6 +98,8 @@ const GENERATED_FRAME_REPORTER = `(() => {
     let clippedText = 0;
     let spillRight = 0;
     let spillBottom = 0;
+    // Past the page's own scroll height, a box below the frame can never be scrolled to.
+    const pageBottom = Math.max(viewportHeight, scroller.scrollHeight);
     const elements = root.getElementsByTagName('*');
     for (let index = 0; index < elements.length && index < 2000; index += 1) {
       const node = elements[index];
@@ -108,8 +110,6 @@ const GENERATED_FRAME_REPORTER = `(() => {
       contentHeight = Math.max(contentHeight, box.bottom + scrollY);
       if (box.right + scrollX > viewportWidth + spillRight + 1 && !leavesOnPurpose(node, 'x', viewportWidth))
         spillRight = box.right + scrollX - viewportWidth;
-      // Past the page's own scroll height, a box below the frame can never be scrolled to.
-      const pageBottom = Math.max(viewportHeight, scroller.scrollHeight);
       if (box.bottom + scrollY > pageBottom + spillBottom + 1 && !leavesOnPurpose(node, 'y', pageBottom - scrollY))
         spillBottom = box.bottom + scrollY - pageBottom;
       if (node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1) continue;
