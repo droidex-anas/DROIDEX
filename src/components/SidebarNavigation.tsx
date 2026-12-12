@@ -11,6 +11,7 @@ import { Row } from './ui/Row';
 import { projectsNavSignal } from '../lib/projectThreads';
 import { ProjectsIntro } from '../features/projects/ProjectsIntro';
 import { useViewportLayout } from '../hooks/useViewportLayout';
+import { OutsideSecretsRow } from './secrets/OutsideSecrets';
 import { sessionAttention } from '../lib/sessionAttention';
 import type { SessionSummary } from '@droidex/protocol';
 
@@ -31,7 +32,12 @@ export function SidebarNavigation({
       return projectsNavSignal(current.projects, {
         streaming: (id) => Boolean(sessions[id]?.streaming),
         blocked: (id) =>
-          sessionAttention(id, current.pendingPermissions, current.pendingQuestions) !== null,
+          sessionAttention(
+            id,
+            current.pendingPermissions,
+            current.pendingQuestions,
+            current.pendingSecrets,
+          ) !== null,
       });
     },
     (a, b) => a.attention === b.attention && a.live === b.live,
@@ -119,6 +125,7 @@ export function SidebarNavigation({
         onAuxClick={openAutomations}
         onMouseDown={preventAutoscroll}
       />
+      <OutsideSecretsRow onMouseDown={preventAutoscroll} />
     </>
   );
 }

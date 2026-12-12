@@ -9,9 +9,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import process from 'node:process';
 import { extractFile, listPackage } from '@electron/asar';
+import { flipFuses, FuseV1Options, FuseVersion, getCurrentFuseWire } from '@electron/fuses';
 import { parse as parseYaml } from 'yaml';
 import { readBridgeProtocolVersion } from './readBridgeProtocolVersion.mjs';
 import { probeCanvasCompiler, verifyCanvasRuntime } from './verifyCanvasRuntime.mjs';
@@ -26,6 +27,16 @@ const appName = 'DROIDEX.app';
 const sparklePublicKey = 'czgsBI/YO7amJbwhZidZSO0j7LU5A4NsU0No9fDemWU=';
 const packagedRuntimeStartupTimeoutMs = 120_000;
 const bridgeProtocolVersion = readBridgeProtocolVersion();
+
+// Saved secrets depend on no other program being able to run code as this
+// app. The fuse wire stores each switch as the character '0' (off) or '1' (on).
+const lockedFuses = [
+  [FuseV1Options.RunAsNode, '0'],
+  [FuseV1Options.EnableNodeOptionsEnvironmentVariable, '0'],
+  [FuseV1Options.EnableNodeCliInspectArguments, '0'],
+  [FuseV1Options.EnableEmbeddedAsarIntegrityValidation, '1'],
+  [FuseV1Options.OnlyLoadAppFromAsar, '1'],
+];
 
 const architectures = [
   { name: 'x64', appPath: join(releaseDirectory, 'mac', appName), executableArch: 'x86_64' },
@@ -279,13 +290,48 @@ function verifyFreeReleaseApp(appPath, label) {
   }
 }
 
-function verifyDistributedApp(appPath, architecture, label) {
+async function verifyLockedRuntime(appPath, label) {
+  const wire = await getCurrentFuseWire(appPath);
+  for (const [option, state] of lockedFuses) {
+    assert(
+      String.fromCharCode(wire[option]) === state,
+      `${label} leaves the Electron ${FuseV1Options[option]} switch in the wrong state`,
+    );
+  }
+  assert(
+    runWithDiagnostics('/usr/bin/codesign', ['-dv', appPath]).includes('(runtime)'),
+    `${label} is not signed with the hardened runtime`,
+  );
+}
+
+// Releases turn off ELECTRON_RUN_AS_NODE, which the runtime smokes need. They
+// run on a copy of the app with only that switch turned back on: the same
+// asar, sidecar, Canvas runtime and native modules, started as plain Node.
+async function nodeRunnableCopy(appPath, name) {
+  const folder = mkdtempSync(join(tmpdir(), `droidex-${name}-node-`));
+  const copyPath = join(folder, appName);
+  try {
+    run('/usr/bin/ditto', [appPath, copyPath]);
+    await flipFuses(copyPath, {
+      version: FuseVersion.V1,
+      resetAdHocDarwinSignature: true,
+      [FuseV1Options.RunAsNode]: true,
+    });
+  } catch (error) {
+    rmSync(folder, { recursive: true, force: true });
+    throw error;
+  }
+  return copyPath;
+}
+
+async function verifyDistributedApp(appPath, architecture, label) {
   const executablePath = join(appPath, 'Contents', 'MacOS', 'DROIDEX');
   const asarPath = join(appPath, 'Contents', 'Resources', 'app.asar');
   const stagedAsarPath = join(architecture.appPath, 'Contents', 'Resources', 'app.asar');
 
   if (requireSignedArtifacts) verifyDeveloperIdApp(appPath, label);
   else verifyFreeReleaseApp(appPath, label);
+  await verifyLockedRuntime(appPath, label);
   assert(
     run('/usr/bin/file', [executablePath]).includes(architecture.executableArch),
     `${label} has the wrong executable architecture`,
@@ -583,12 +629,17 @@ for (const architecture of architectures) {
 
   if (requireSignedArtifacts) verifyDeveloperIdApp(appPath, `${name} staged app`);
   else verifyFreeReleaseApp(appPath, `${name} staged app`);
+  await verifyLockedRuntime(appPath, `${name} staged app`);
 }
 
-for (const architecture of architectures) await smokePackagedRuntime(architecture);
-
-for (const { appPath, name } of architectures) {
-  process.stdout.write(probeCanvasCompiler(appPath, name));
+for (const architecture of architectures) {
+  const copyPath = await nodeRunnableCopy(architecture.appPath, architecture.name);
+  try {
+    await smokePackagedRuntime({ ...architecture, appPath: copyPath });
+    process.stdout.write(probeCanvasCompiler(copyPath, architecture.name));
+  } finally {
+    rmSync(dirname(copyPath), { recursive: true, force: true });
+  }
 }
 
 for (const architecture of architectures) {
@@ -604,7 +655,7 @@ for (const architecture of architectures) {
       join(releaseDirectory, `droidex-${architecture.name}.zip`),
       extractionDirectory,
     ]);
-    verifyDistributedApp(
+    await verifyDistributedApp(
       join(extractionDirectory, appName),
       architecture,
       `${architecture.name} updater ZIP app`,
@@ -619,7 +670,7 @@ for (const architecture of architectures) {
       dmgPath,
     ]);
     try {
-      verifyDistributedApp(
+      await verifyDistributedApp(
         join(mountDirectory, appName),
         architecture,
         `${architecture.name} DMG app`,

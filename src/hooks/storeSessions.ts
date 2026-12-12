@@ -126,6 +126,9 @@ function reduceSessionClosed(
     pendingQuestions: Object.fromEntries(
       Object.entries(state.pendingQuestions).filter(([id]) => id !== action.appSessionId),
     ),
+    pendingSecrets: Object.fromEntries(
+      Object.entries(state.pendingSecrets).filter(([id]) => id !== action.appSessionId),
+    ),
     contextStats: { ...state.contextStats, child: childContext },
     pendingAutonomy: Object.fromEntries(
       Object.entries(state.pendingAutonomy).filter(([id]) => id !== action.appSessionId),

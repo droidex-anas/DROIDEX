@@ -171,11 +171,11 @@ async function installedVersion(
   provider: HarnessCliProvider,
   path: string,
 ): Promise<string | undefined> {
-  const executableInvocation =
-    provider === 'codex'
-      ? wrapCodexInvocation(path, ['--version'])
-      : { execPath: path, execArgs: ['--version'], env: childEnv() };
   try {
+    const executableInvocation =
+      provider === 'codex'
+        ? wrapCodexInvocation(path, ['--version'])
+        : { execPath: path, execArgs: ['--version'], env: childEnv() };
     const invocation = streamingInvocation({
       command: executableInvocation.execPath,
       args: executableInvocation.execArgs,

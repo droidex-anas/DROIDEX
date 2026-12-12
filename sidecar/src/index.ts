@@ -1,3 +1,4 @@
+import './utilityParent.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { CanvasStorageLoader, type CanvasStorage } from './canvas/canvasStorage.js';
@@ -17,6 +18,8 @@ import { registerTerminalAdmission } from './terminalAdmission.js';
 import { SessionManager } from './SessionManager.js';
 import { startBridgeServer } from './bridgeServer.js';
 import { createDesktopBrowserChannel } from './browser/desktopBrowserChannel.js';
+import { startOutsideEndpoint } from './secrets/outsideEndpoint.js';
+import { createSecretsChannel } from './secrets/secretsChannel.js';
 import { createDesktopImageChannel } from './canvas/desktopImageChannel.js';
 import { canvasDir, droidexUserDataDir } from './droidexPaths.js';
 import { readRemovalIntents } from './worktreeRemovalIntents.js';
@@ -160,6 +163,7 @@ const canvasTurns = new CanvasTurns(
   (appSessionId) => canvasStorage.workspace?.attachedCanvasId(appSessionId) ?? null,
 );
 
+const secretsChannel = createSecretsChannel();
 manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
@@ -184,6 +188,7 @@ manager = new SessionManager(
       void lazyProjects.current?.userContinued(appSessionId).catch(reportProjectError);
     },
     requestBrowser: createDesktopBrowserChannel(),
+    secretsChannel,
     beforeFirstTurn: (session, clientRef, canvas, admission): Promise<void> =>
       prepareSessionFirstTurn(
         session,
@@ -415,10 +420,16 @@ server.ready
     process.exit(1);
   });
 
+// Agents outside DROIDEX reach the secret tools here, once main says one is connected.
+const outsideSecrets = startOutsideEndpoint(secretsChannel, (event) => {
+  server.broadcast(event);
+});
+
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   stopReconciliationTimer();
+  void outsideSecrets.close();
   lazyProjects.current?.close();
   // Committed git removal settles within its six-second SIGKILL deadline, and
   // shutdown awaits it before anything else. Force-exit must outlast that or

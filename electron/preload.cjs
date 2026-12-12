@@ -190,4 +190,26 @@ contextBridge.exposeInMainWorld('droidex', {
     ipcRenderer.invoke('canvas-export-source-cancel', { requestId }),
   canvasExportDesignSystem: (ref) => ipcRenderer.invoke('canvas-export-design-system', { ref }),
   terminalSubscribe: (id) => subscribeTerminalPort(id),
+  // Values go straight to main; they never enter the renderer's store or the bridge.
+  secrets: {
+    submit: ({ requestId, value, label }) =>
+      ipcRenderer.invoke('secrets-submit', { requestId, value, label }),
+    useSaved: ({ requestId, secretId }) =>
+      ipcRenderer.invoke('secrets-use-saved', { requestId, secretId }),
+    decline: ({ requestId }) => ipcRenderer.invoke('secrets-decline', { requestId }),
+    approveRun: ({ requestId }) => ipcRenderer.invoke('secrets-approve-run', { requestId }),
+    list: () => ipcRenderer.invoke('secrets-list'),
+    replace: ({ id, value }) => ipcRenderer.invoke('secrets-replace', { id, value }),
+    rename: ({ id, label }) => ipcRenderer.invoke('secrets-rename', { id, label }),
+    check: ({ id }) => ipcRenderer.invoke('secrets-check', { id }),
+    remove: ({ id }) => ipcRenderer.invoke('secrets-remove', { id }),
+    onChanged: (listener) => on('secrets-changed', () => listener()),
+    available: () => ipcRenderer.invoke('secrets-available'),
+    clients: {
+      list: () => ipcRenderer.invoke('secrets-clients-list'),
+      connect: ({ harness }) => ipcRenderer.invoke('secrets-clients-connect', { harness }),
+      disconnect: ({ harness }) => ipcRenderer.invoke('secrets-clients-disconnect', { harness }),
+      movePort: () => ipcRenderer.invoke('secrets-clients-move-port', {}),
+    },
+  },
 });

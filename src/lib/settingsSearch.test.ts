@@ -57,9 +57,9 @@ test('settings search ranks only the tabs that are shown', () => {
   assert.equal(bestTabForQuery('tokens'), 'Profile');
   assert.deepEqual(
     searchSettings('tokens', remoteHidden).map((hit) => hit.tab),
-    ['General'],
+    ['Secrets', 'General'],
   );
-  assert.equal(bestTabForQuery('tokens', remoteHidden), 'General');
+  assert.equal(bestTabForQuery('tokens', remoteHidden), 'Secrets');
 
   assert.equal(bestTabForQuery('username'), 'Profile');
   assert.deepEqual(searchSettings('username', remoteHidden), []);

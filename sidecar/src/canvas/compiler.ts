@@ -1,18 +1,17 @@
-// The sidecar's half of the design compiler: one child process, one request per
+// The sidecar's half of the design compiler: one worker thread, one request per
 // message, nothing else. Slots, per-design coalescing and build deadlines
 // belong to `CanvasBuilds` (Task 3b), which owns this client.
 //
-// The compiler runs as a forked process rather than a worker thread because it
-// starts esbuild's service process. libuv reaps a child only through the loop
-// that spawned it, and `esbuild.stop()` kills that child without exposing it,
-// so a terminated worker thread left the service `<defunct>` for the sidecar's
-// whole life. A forked compiler is owned by the sidecar's own loop, and the
-// service it leaves behind is reparented and reaped by init.
+// A thread is enough isolation because the compiler never executes design
+// source. Its one hazard is esbuild's service process: only the thread's own
+// loop can reap it, so a graceful shutdown waits for the service to exit
+// (compilerWorker.ts). A thread that crashed or outlived its grace is ended by
+// force, and the service it leaves exits on its closed stdin but stays
+// <defunct> until the sidecar exits.
 
-import { fork, type ChildProcess } from 'node:child_process';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyBackgroundPriority, backgroundInvocation } from '../processes/subprocessPriority.js';
+import { Worker } from 'node:worker_threads';
 import { ownedEsbuildBinary } from './canvasRuntime.js';
 import { canvasError, storageFailure } from './canvasError.js';
 import type { ModuleDeclarations } from './compilerModules.js';
@@ -173,21 +172,12 @@ export const COMPILER_UNAVAILABLE = 'The Canvas compiler is unavailable; restart
 export const RUNTIME_UNAVAILABLE =
   'The design compiler is not installed correctly. Reinstall DROIDEX.';
 
-export interface CompilerWorkerOptions {
-  background?: boolean;
-}
-
 export class CompilerWorker {
-  private compiler: ChildProcess | null = null;
+  private compiler: Worker | null = null;
   private readonly pending = new Map<number, PendingRequest>();
   private retiring: Promise<void> | null = null;
   private termination: Promise<void> | null = null;
   private nextRequestId = 1;
-  private readonly background: boolean;
-
-  constructor(options: CompilerWorkerOptions = {}) {
-    this.background = options.background ?? false;
-  }
 
   /**
    * Compiles one revision. Rejects with `CompileFailedError` when the source is
@@ -206,7 +196,7 @@ export class CompilerWorker {
     );
   }
 
-  /** Applies one direct edit in the parser-owning process. */
+  /** Applies one direct edit in the parser-owning thread. */
   edit(
     files: SourceFiles,
     elements: SourceElement[],
@@ -225,7 +215,7 @@ export class CompilerWorker {
     );
   }
 
-  /** What each of `sources` imports and exports, read by the parser-owning process. */
+  /** What each of `sources` imports and exports, read by the parser-owning thread. */
   readModules(sources: string[], signal: AbortSignal): Promise<ModuleDeclarations[]> {
     return this.request(
       signal,
@@ -234,7 +224,7 @@ export class CompilerWorker {
     );
   }
 
-  /** The entry's JSX with `picks` written on it, by the parser-owning process; refused as invalid input. */
+  /** The entry's JSX with `picks` written on it, by the parser-owning thread; refused as invalid input. */
   writePicks(
     entry: CatalogEntry,
     picks: readonly PropPick[],
@@ -261,16 +251,14 @@ export class CompilerWorker {
     );
   }
 
-  /** Final: rejects all requests, refuses new ones, and awaits the owned child's exit. */
+  /** Final: rejects all requests, refuses new ones, and awaits the owned thread's exit. */
   terminate(): Promise<void> {
     if (this.termination !== null) return this.termination;
     const compiler = this.compiler;
     this.compiler = null;
     this.termination =
       this.retiring ??
-      (compiler === null
-        ? Promise.resolve()
-        : terminateCompilerProcess(compiler, this.nextRequestId++));
+      (compiler === null ? Promise.resolve() : stopCompilerThread(compiler, this.nextRequestId++));
     this.failAll(new CompilerUnavailableError('lost-compiler', COMPILER_UNAVAILABLE));
     return this.termination;
   }
@@ -295,7 +283,7 @@ export class CompilerWorker {
         this.settle(requestId, () => {
           reject(new CompileCancelledError());
         });
-        compiler.send({ type: 'cancel', requestId } satisfies CompilerRequest);
+        compiler.postMessage({ type: 'cancel', requestId } satisfies CompilerRequest);
       };
       signal.addEventListener('abort', onAbort, { once: true });
       this.pending.set(requestId, {
@@ -310,7 +298,7 @@ export class CompilerWorker {
           signal.removeEventListener('abort', onAbort);
         },
       });
-      compiler.send(message(requestId));
+      compiler.postMessage(message(requestId));
     });
   }
 
@@ -318,26 +306,16 @@ export class CompilerWorker {
    * The running compiler, started on first use and replaced after a crash so
    * one bad revision cannot disable the compiler for the session.
    */
-  private liveCompiler(): ChildProcess {
+  private liveCompiler(): Worker {
     if (this.compiler) return this.compiler;
-    const env = compilerEnv();
-    const launch = this.background
-      ? backgroundInvocation(process.execPath, [], { env })
-      : { command: process.execPath, args: [] };
-    const compiler = fork(compilerEntryPath(), [], {
-      // The parent may run under a loader; the compiler picks its own below.
-      execArgv: [...launch.args],
-      execPath: launch.command,
-      serialization: 'advanced',
-      env,
-    });
-    if (this.background) applyBackgroundPriority(compiler);
+    // The parent may run under a loader; the compiler entry picks its own.
+    const compiler = new Worker(compilerEntryPath(), { env: compilerEnv(), execArgv: [] });
     compiler.on('message', (message: unknown) => {
       const response = compilerResponse(message);
-      // A forked process is a boundary. A reply that is not one of its own
-      // answers is the compiler failing, not a result to pass on, so it is
-      // treated exactly like a crash: this job and every other in flight fail,
-      // the process is ended, and the next build forks a replacement.
+      // A reply that is not one of the compiler's own answers is the compiler
+      // failing, not a result to pass on, so it is treated exactly like a
+      // crash: this job and every other in flight fail, the thread is ended,
+      // and the next build starts a replacement.
       if (response === null) {
         this.loseCompiler(compiler, new Error('The compiler sent a reply it does not define.'));
         return;
@@ -346,6 +324,9 @@ export class CompilerWorker {
       this.settle(response.requestId, (call) => {
         call.answer(response);
       });
+    });
+    compiler.on('messageerror', (error: Error) => {
+      this.loseCompiler(compiler, error);
     });
     compiler.on('error', (error: Error) => {
       this.loseCompiler(compiler, error);
@@ -364,10 +345,10 @@ export class CompilerWorker {
   }
 
   /** The cause goes to the sidecar log; the caller learns only what to do. */
-  private loseCompiler(compiler: ChildProcess, cause: Error): void {
+  private loseCompiler(compiler: Worker, cause: Error): void {
     if (this.compiler !== compiler || this.retiring !== null) return;
     console.error('Canvas compiler lost:', cause);
-    const ending = terminateCompilerProcess(compiler, this.nextRequestId++);
+    const ending = stopCompilerThread(compiler, this.nextRequestId++);
     this.retiring = ending;
     this.failAll(new CompilerUnavailableError('lost-compiler', COMPILER_UNAVAILABLE));
     void ending.then(() => {
@@ -394,7 +375,7 @@ export class CompilerWorker {
   }
 }
 
-/** What each of `sources` imports and exports, read in a compiler process that ends with the read. */
+/** What each of `sources` imports and exports, read in a compiler thread that ends with the read. */
 export async function readModules(
   sources: string[],
   signal?: AbortSignal,
@@ -411,7 +392,7 @@ export async function readModules(
   }
 }
 
-/** The entry's JSX with `picks` written on it, by a compiler process that ends with the write. */
+/** The entry's JSX with `picks` written on it, by a compiler thread that ends with the write. */
 export async function entryWithPicks(
   entry: CatalogEntry,
   picks: readonly PropPick[],
@@ -439,20 +420,19 @@ function sharedOutcome(response: CompilerResponse): Error {
 }
 
 /**
- * `process.execPath` is Electron's own binary in a packaged app, so the
- * compiler is told to run as Node rather than as a second Electron. A packaged
- * app also owns its esbuild binary; a checkout lets esbuild find its own.
+ * The compiler thread's own copy of the environment, which esbuild's service
+ * inherits. A packaged app owns its esbuild binary; a checkout lets esbuild
+ * find its own.
  */
 function compilerEnv(): NodeJS.ProcessEnv {
   const binary = ownedEsbuildBinary();
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    ELECTRON_RUN_AS_NODE: '1',
     ...(binary === null ? {} : { ESBUILD_BINARY_PATH: binary }),
   };
-  // Either would let a module or a loader from outside the owned runtime into
-  // the compiler, and nothing DROIDEX sets needs them: the compiler picks its
-  // own loader through `execArgv`.
+  // NODE_PATH would let a module from outside the owned runtime resolve in the
+  // compiler, a worker reads NODE_OPTIONS from its env and would preload what it
+  // names, and the export token is nothing the compiler needs.
   delete env.NODE_PATH;
   delete env.NODE_OPTIONS;
   delete env.CANVAS_EXPORT_TOKEN;
@@ -461,32 +441,25 @@ function compilerEnv(): NodeJS.ProcessEnv {
 
 const SHUTDOWN_GRACE_MS = 2_000;
 
-/** IPC loss and kill delivery do not release ownership of a living compiler. */
-function terminateCompilerProcess(compiler: ChildProcess, requestId: number): Promise<void> {
+/**
+ * Asks the compiler to stop its service and end, and ends it by force once the
+ * grace runs out. Settles only on the thread's exit: a shutdown request or a
+ * `terminate()` call does not end ownership of a running compiler.
+ */
+function stopCompilerThread(compiler: Worker, requestId: number): Promise<void> {
   return new Promise<void>((resolve) => {
-    const grace = setTimeout(() => compiler.kill('SIGKILL'), SHUTDOWN_GRACE_MS);
+    const grace = setTimeout(() => void compiler.terminate(), SHUTDOWN_GRACE_MS);
     grace.unref();
-    const onExit = (): void => {
+    compiler.once('exit', () => {
       clearTimeout(grace);
-      compiler.off('exit', onExit);
-      compiler.off('close', onClose);
       resolve();
-    };
-    const onClose = (): void => {
-      // A failed fork has no PID and emits close without ever emitting exit.
-      if (compiler.pid === undefined) onExit();
-    };
-    compiler.once('exit', onExit);
-    compiler.once('close', onClose);
-    if (compiler.connected)
-      compiler.send({ type: 'shutdown', requestId } satisfies CompilerRequest, () => {
-        // A broken IPC channel still reaches the grace-kill and physical-exit boundary.
-      });
+    });
+    compiler.postMessage({ type: 'shutdown', requestId } satisfies CompilerRequest);
   });
 }
 
 // The loader registers tsx and imports the TypeScript entry in development; the
-// built sidecar forks the bundled worker at `dist/compilerWorker.mjs` even when
+// built sidecar starts the bundled worker at `dist/compilerWorker.mjs` even when
 // esbuild code-splitting places this module inside `dist/chunks/`.
 function compilerEntryPath(): string {
   if (import.meta.url.endsWith('.ts')) {

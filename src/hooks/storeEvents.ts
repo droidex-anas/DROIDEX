@@ -101,6 +101,14 @@ export function adaptEvent(ev: ServerEvent): Action | null {
       return { type: 'SESSION_PERMISSION', request: ev.request };
     case 'question.requested':
       return { type: 'SESSION_QUESTION', question: ev.question };
+    case 'secret.requested':
+      return { type: 'SESSION_SECRET', secret: { ...ev.request, kind: 'request' } };
+    case 'secret.run_requested':
+      return { type: 'SESSION_SECRET', secret: { ...ev.run, kind: 'run' } };
+    case 'secret.outside_opened':
+      return { type: 'OUTSIDE_SECRET_OPENED', card: ev.card };
+    case 'secret.outside_closed':
+      return { type: 'OUTSIDE_SECRET_CLOSED', requestId: ev.requestId };
     case 'interaction.cancelled':
     case 'question.answered':
       return {

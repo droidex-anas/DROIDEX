@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { EffortLevel, Options } from '@anthropic-ai/claude-agent-sdk';
 
-import type { Autonomy, ReasoningEffort } from '@droidex/protocol';
+import { OUTSIDE_SECRETS_SERVER, type Autonomy, type ReasoningEffort } from '@droidex/protocol';
 import type { ClaudeSessionInput } from './claudeSession.js';
 import { childEnv } from '../../childEnv.js';
 import { claudeContextEnv } from './claudeContextWindow.js';
@@ -55,7 +55,10 @@ export function sessionOptions(
     // at high autonomy bypassPermissions skips canUseTool altogether and a
     // refusal there would never run. ExitPlanMode stays available because it is
     // how the model hands its plan over, and plan mode always asks the callback.
-    disallowedTools: ['EnterPlanMode'],
+    // A chat has its own secret tools. The server the user added for Claude
+    // Code in the terminal sits in the same user config, and through it a chat
+    // could pass as that terminal agent.
+    disallowedTools: ['EnterPlanMode', `mcp__${OUTSIDE_SECRETS_SERVER}`],
     permissionMode:
       input.interactionMode === 'spec'
         ? 'plan'

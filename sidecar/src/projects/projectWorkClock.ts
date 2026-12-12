@@ -57,6 +57,10 @@ export function workChangeSession(event: ServerEvent): string | undefined {
       return event.request.appSessionId;
     case 'question.requested':
       return event.question.appSessionId;
+    case 'secret.requested':
+      return event.request.appSessionId;
+    case 'secret.run_requested':
+      return event.run.appSessionId;
     case 'session.closed':
     case 'interaction.cancelled':
     case 'question.answered':

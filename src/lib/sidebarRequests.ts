@@ -42,6 +42,7 @@ type SidebarState = Pick<
   | 'knownThreadIds'
   | 'pendingPermissions'
   | 'pendingQuestions'
+  | 'pendingSecrets'
   | 'activeAppSessionId'
   | 'mainView'
   | 'sessionLastSeen'

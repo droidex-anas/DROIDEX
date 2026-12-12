@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 
@@ -42,11 +42,37 @@ process.stdout.write(JSON.stringify({
 }
 
 test(
-  'the embedded runtime fallback works without node on PATH and does not leak its switch',
+  'without node on PATH, an npm install runs its native binary',
   { skip: process.platform === 'win32' },
   async (t) => {
-    const { directory, shim } = await writeLauncher(t);
-    const emptyPath = join(directory, 'empty-path');
+    const root = await mkdtemp(join(tmpdir(), 'codex-npm-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const codexPackage = join(root, 'node_modules', '@openai', 'codex');
+    const platformPackage = join(
+      codexPackage,
+      'node_modules',
+      '@openai',
+      `codex-${process.platform}-${process.arch}`,
+    );
+    const targets: Record<string, string | undefined> = {
+      'darwin-arm64': 'aarch64-apple-darwin',
+      'darwin-x64': 'x86_64-apple-darwin',
+      'linux-arm64': 'aarch64-unknown-linux-musl',
+      'linux-x64': 'x86_64-unknown-linux-musl',
+    };
+    const target = targets[`${process.platform}-${process.arch}`];
+    if (!target) return t.skip('no Codex build for this platform');
+    const binary = join(platformPackage, 'vendor', target, 'bin', 'codex');
+    await mkdir(join(codexPackage, 'bin'), { recursive: true });
+    await mkdir(dirname(binary), { recursive: true });
+    await writeFile(join(codexPackage, 'bin', 'codex.js'), '#!/usr/bin/env node\n', {
+      mode: 0o755,
+    });
+    await writeFile(join(platformPackage, 'package.json'), '{}');
+    await writeFile(binary, '#!/bin/sh\nprintf native:%s "$*"\n', { mode: 0o755 });
+    const shim = join(root, 'codex');
+    await symlink(join(codexPackage, 'bin', 'codex.js'), shim);
+    const emptyPath = join(root, 'empty-path');
     await mkdir(emptyPath);
 
     await withPath(emptyPath, async () => {
@@ -54,13 +80,7 @@ test(
       const { stdout } = await execFileAsync(invocation.execPath, invocation.execArgs, {
         env: invocation.env,
       });
-
-      assert.deepEqual(JSON.parse(stdout), {
-        args: ['--version'],
-        electron: null,
-        entrypoint: shim,
-        runtimeMarker: null,
-      });
+      assert.equal(stdout, 'native:--version');
     });
   },
 );

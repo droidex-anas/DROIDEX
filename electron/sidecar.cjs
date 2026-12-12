@@ -1,6 +1,6 @@
 const crypto = require('node:crypto');
 const { createTerminalAdmissionChannel } = require('./terminalAdmission.cjs');
-const { spawn } = require('node:child_process');
+const { forkUtilitySidecar } = require('./utilitySidecar.cjs');
 
 const READY_PATTERN = /(?:^|\n)SIDECAR_READY (\d+)(?:\n|$)/;
 const DEFAULT_READY_TIMEOUT_MS = 15_000;
@@ -24,7 +24,7 @@ const FACTORY_API_KEY_READ_WARNING =
 
 function createSidecarSupervisor(options) {
   const canvasAssetSecret = crypto.randomBytes(32).toString('hex');
-  const spawnProcess = options.spawnProcess || spawn;
+  const spawnProcess = options.spawnProcess || forkUtilitySidecar;
   const output = options.stdout || process.stdout;
   const errorOutput = options.stderr || process.stderr;
   const readyTimeoutMs = options.readyTimeoutMs || DEFAULT_READY_TIMEOUT_MS;
@@ -192,13 +192,13 @@ function createSidecarSupervisor(options) {
     canvasExportToken = crypto.randomBytes(32).toString('hex');
     const env = {
       ...process.env,
-      ELECTRON_RUN_AS_NODE: '1',
       BRIDGE_PORT: process.env.BRIDGE_PORT || '0',
       BRIDGE_TOKEN: token,
       CANVAS_ASSET_SECRET: canvasAssetSecret,
       CANVAS_EXPORT_TOKEN: canvasExportToken,
       DROIDEX_USER_DATA_DIR: options.userData(),
-      BRIDGE_EXIT_ON_STDIN_CLOSE: '1',
+      // A utility process has no stdin to close; main stops the sidecar itself.
+      BRIDGE_EXIT_ON_STDIN_CLOSE: '0',
     };
     // An isolated history state dir is only handed down when the launcher
     // provided one (a dev instance beside the main app); otherwise the sidecar
@@ -213,12 +213,8 @@ function createSidecarSupervisor(options) {
     const canvasRuntimeDir = options.canvasRuntimeDir?.();
     if (canvasRuntimeDir) env.DROIDEX_CANVAS_RUNTIME_DIR = canvasRuntimeDir;
     else delete env.DROIDEX_CANVAS_RUNTIME_DIR;
-    // The 'ipc' channel is main's private line to this run of the sidecar.
-    const nextChild = spawnProcess(process.execPath, [options.entryPath()], {
-      cwd: options.cwd(),
-      stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
-      env,
-    });
+    // Its message port is main's private line to this run of the sidecar.
+    const nextChild = spawnProcess(options.entryPath(), { cwd: options.cwd(), env });
     const run = {
       child: nextChild,
       intentionalStop: false,
@@ -473,7 +469,6 @@ function createSidecarSupervisor(options) {
     rejectWaiters(new Error('Sidecar is stopped.'));
     // A child killed for a failed startup can still be running, so it is waited for too.
     if (!current) return stopping ?? Promise.resolve();
-    current.stdin?.end();
     current.kill('SIGTERM');
     let timeout;
     const forcedExit = new Promise((resolve) => {

@@ -27,10 +27,10 @@ function makeQuestion(appSessionId: string): SessionQuestion {
 test('sessionAttention reports the session own approval first, then its question', () => {
   const permissions = { 'app-1': [makePermission('app-1')] };
   const questions = { 'app-1': [makeQuestion('app-1')] };
-  assert.equal(sessionAttention('app-1', permissions, {}), 'approval');
-  assert.equal(sessionAttention('app-1', {}, questions), 'question');
+  assert.equal(sessionAttention('app-1', permissions, {}, {}), 'approval');
+  assert.equal(sessionAttention('app-1', {}, questions, {}), 'question');
   // Approval wins when both are pending.
-  assert.equal(sessionAttention('app-1', permissions, questions), 'approval');
+  assert.equal(sessionAttention('app-1', permissions, questions, {}), 'approval');
   // A pending request from another session does not leak over.
-  assert.equal(sessionAttention('app-2', permissions, questions), null);
+  assert.equal(sessionAttention('app-2', permissions, questions, {}), null);
 });

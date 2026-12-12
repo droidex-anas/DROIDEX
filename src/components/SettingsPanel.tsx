@@ -19,6 +19,7 @@ import { DiagnosticsSettings } from './DiagnosticsSettings';
 import { DroidProxySettings } from './DroidProxySettings';
 import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
 import { McpServersSettings } from './McpServersSettings';
+import { SecretsSettings } from './secrets/SecretsSettings';
 import { NotificationsSettings } from './NotificationsSettings';
 import { WorktreesSettings } from './WorktreesSettings';
 import { SettingRow } from './settingsKit';
@@ -61,7 +62,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   },
   {
     group: 'Integrations',
-    items: [{ label: 'MCP servers' }, { label: 'DroidProxy' }],
+    items: [{ label: 'MCP servers' }, { label: 'Secrets' }, { label: 'DroidProxy' }],
   },
   {
     group: 'Coding',
@@ -74,8 +75,9 @@ const NAV: { group: string; items: NavItem[] }[] = [
 ];
 // The public profile is published with the laptop's Remote identity, which a
 // paired browser cannot use. Notifications are the laptop's desktop banners; a
-// paired browser turns on its own alerts under Remote.
-const LAPTOP_ONLY_TABS: ReadonlySet<SettingsTab> = new Set(['Profile', 'Notifications']);
+// paired browser turns on its own alerts under Remote. Secrets are typed and
+// managed only where the Keychain holding them is.
+const LAPTOP_ONLY_TABS: ReadonlySet<SettingsTab> = new Set(['Profile', 'Notifications', 'Secrets']);
 // A touch screen has no keyboard to rebind.
 const TOUCH_HIDDEN_TABS: ReadonlySet<SettingsTab> = new Set(['Keyboard shortcuts']);
 
@@ -290,6 +292,9 @@ export default function SettingsPanel() {
       break;
     case 'MCP servers':
       content = <McpServersSettings cwd={mcpCwd} />;
+      break;
+    case 'Secrets':
+      content = <SecretsSettings />;
       break;
     case 'DroidProxy':
       content = <DroidProxySettings />;

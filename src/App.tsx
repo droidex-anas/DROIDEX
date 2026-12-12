@@ -44,6 +44,7 @@ import { PublicProfileKeeper } from './features/profile/PublicProfileKeeper';
 import { Sheet } from './components/ui/Sheet';
 import { useViewportLayout } from './hooks/useViewportLayout';
 import Toaster from './components/ui/Toaster';
+import { OutsideSecrets } from './components/secrets/OutsideSecrets';
 import { Button } from './components/ui/Button';
 import { Tooltip } from './components/ui/Tooltip';
 import { useRepoStatus } from './hooks/useRepoStatus';
@@ -1381,6 +1382,7 @@ export default function App() {
             <LazyThreadAttentionNotifier />
           </Suspense>
         )}
+        {!embedded && <OutsideSecrets />}
         <Toaster />
 
         <Suspense fallback={null}>

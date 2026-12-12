@@ -1,5 +1,14 @@
-import type { PermissionRequest, SessionQuestion, SessionSummary } from '@droidex/protocol';
+import type {
+  PermissionRequest,
+  SecretRequest,
+  SecretRun,
+  SessionQuestion,
+  SessionSummary,
+} from '@droidex/protocol';
 import type { AppState } from './useStore';
+
+/** A secret request or secret run waiting on the user, in the order they arrived. */
+export type PendingSecret = (SecretRequest & { kind: 'request' }) | (SecretRun & { kind: 'run' });
 
 export type SessionInteractionsAction =
   | { type: 'SPEC_SET'; appSessionId: string; path?: string; title: string; content: string }
@@ -7,6 +16,8 @@ export type SessionInteractionsAction =
   | { type: 'SPEC_CLOSE_WIKI' }
   | { type: 'SESSION_PERMISSION'; request: PermissionRequest }
   | { type: 'SESSION_QUESTION'; question: SessionQuestion }
+  | { type: 'SESSION_SECRET'; secret: PendingSecret }
+  | { type: 'CLEAR_SECRETS' }
   | { type: 'CLEAR_PERMISSION'; appSessionId: string; requestId: string }
   | { type: 'CLEAR_QUESTION'; appSessionId: string; requestId: string }
   | { type: 'CLEAR_INTERACTION'; appSessionId: string; requestId: string }
@@ -137,6 +148,20 @@ export function reduceSessionInteractions(
         action.appSessionId,
       );
 
+    case 'SESSION_SECRET': {
+      const { secret } = action;
+      const waiting = state.pendingSecrets[secret.appSessionId] ?? [];
+      if (waiting.some((pending) => pending.requestId === secret.requestId)) return state;
+      return {
+        ...state,
+        pendingSecrets: { ...state.pendingSecrets, [secret.appSessionId]: [...waiting, secret] },
+      };
+    }
+
+    // A new sidecar holds none of the old one's cards, and main refuses them.
+    case 'CLEAR_SECRETS':
+      return { ...state, pendingSecrets: {} };
+
     case 'CLEAR_QUESTION':
       return {
         ...state,
@@ -162,11 +187,16 @@ export function reduceSessionInteractions(
         appSessionId,
         requestId,
       );
+      const pendingSecrets = withoutPendingRequest(state.pendingSecrets, appSessionId, requestId);
       const cleared =
         pendingPermissions !== state.pendingPermissions ||
-        pendingQuestions !== state.pendingQuestions;
+        pendingQuestions !== state.pendingQuestions ||
+        pendingSecrets !== state.pendingSecrets;
       return cleared
-        ? withShownPlan({ ...state, pendingPermissions, pendingQuestions }, appSessionId)
+        ? withShownPlan(
+            { ...state, pendingPermissions, pendingQuestions, pendingSecrets },
+            appSessionId,
+          )
         : state;
     }
 
