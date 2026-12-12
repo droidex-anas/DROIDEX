@@ -76,11 +76,14 @@ export function AgentsStep({
 }) {
   const [looked, setLooked] = useState(scanned ? AGENTS.length : 0);
   const [showMissing, setShowMissing] = useState(false);
+  const [focusedAgent, setFocusedAgent] = useState<ProviderKind | null>(null);
   const missingAgents = scanned
     ? AGENTS.filter((agent) => statuses[agent].state === 'missing' && !chosen.includes(agent))
     : [];
   const visibleAgents =
-    scanned && !showMissing ? AGENTS.filter((agent) => !missingAgents.includes(agent)) : AGENTS;
+    scanned && !showMissing
+      ? AGENTS.filter((agent) => agent === focusedAgent || !missingAgents.includes(agent))
+      : AGENTS;
   const revealing = looked < AGENTS.length;
   const scanning = revealing || AGENTS.some((agent) => statuses[agent].state === 'checking');
   const missingLabel = missingAgents.length === 1 ? 'agent that is' : 'agents that are';
@@ -127,29 +130,18 @@ export function AgentsStep({
               role="checkbox"
               aria-checked={chosen.includes(agent)}
               className="ob-option"
-              onClick={(event) => {
-                const keepKeyboardFocus =
-                  event.detail === 0 &&
-                  scanned &&
-                  !showMissing &&
-                  chosen.includes(agent) &&
-                  status.state === 'missing';
-                const focusTarget = keepKeyboardFocus
-                  ? (event.currentTarget.nextElementSibling ??
-                    event.currentTarget.previousElementSibling)
-                  : null;
+              onClick={() => {
                 onToggle(agent);
-                if (focusTarget instanceof HTMLElement) {
-                  requestAnimationFrame(() => {
-                    focusTarget.focus();
-                  });
-                }
               }}
               onPointerEnter={() => {
                 onSpotlight(agent);
               }}
               onFocus={() => {
+                setFocusedAgent(agent);
                 onSpotlight(agent);
+              }}
+              onBlur={() => {
+                setFocusedAgent((current) => (current === agent ? null : current));
               }}
             >
               <AgentTile agent={agent} />
