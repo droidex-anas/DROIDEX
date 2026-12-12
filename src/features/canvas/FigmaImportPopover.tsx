@@ -155,11 +155,16 @@ export function FigmaImportPopover({
     const vault = secretVault();
     let live = true;
     let opened: string | null = null;
-    void vault?.askFigma().then((card) => {
-      opened = card.requestId;
-      if (live) setAsk(card);
-      else void vault.decline({ requestId: opened });
-    });
+    void vault?.askFigma().then(
+      (card) => {
+        opened = card.requestId;
+        if (live) setAsk(card);
+        else void vault.decline({ requestId: opened });
+      },
+      () => {
+        if (live) toast.error('The Figma token form could not open. Close this and try again.');
+      },
+    );
     return () => {
       live = false;
       if (opened !== null) void vault?.decline({ requestId: opened });
