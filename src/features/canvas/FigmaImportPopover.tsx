@@ -39,6 +39,8 @@ type Phase = 'idle' | 'importing';
 export interface FigmaImportRequest {
   /** A pasted link, imported as soon as Figma is connected; empty otherwise. */
   link: string;
+  /** Figma just refused the saved token, or none is saved: ask for one first. */
+  refused?: boolean;
   /** What the card hangs from, and hands focus back to. */
   anchor: HTMLElement | null;
   /** Where to open when there is no anchor to hang from. */
@@ -120,19 +122,25 @@ export function FigmaImportPopover({
     }
   };
 
-  // The first step waits on the vault's answer; a pasted link starts
-  // importing straight away when Figma is already connected.
+  // The first step waits on the vault's answer, unless the token was just
+  // refused; a pasted link starts importing straight away when Figma is
+  // connected. Only the latest run of this effect acts, as StrictMode runs it twice.
   useEffect(() => {
-    void figmaConnected().then(
-      (connected) => {
-        if (!shown.current) return;
-        setStep(connected ? 'link' : 'connect');
-        if (connected && request.link !== '') void runImport(request.link);
+    let live = true;
+    const connected = request.refused ? Promise.resolve(false) : figmaConnected();
+    void connected.then(
+      (yes) => {
+        if (!live) return;
+        setStep(yes ? 'link' : 'connect');
+        if (yes && request.link !== '') void runImport(request.link);
       },
       () => {
-        if (shown.current) setStep('connect');
+        if (live) setStep('connect');
       },
     );
+    return () => {
+      live = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- asks once, when the card opens
   }, []);
 

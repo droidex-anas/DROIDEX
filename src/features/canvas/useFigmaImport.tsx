@@ -31,7 +31,7 @@ export function useFigmaImport(
 
   // The card hangs from the toolbar's tool or the empty canvas's card; failing
   // both, it opens near the board's top left.
-  const open = (link: string) => {
+  const open = (link: string, refused = false) => {
     const area = boardArea.current;
     const anchor = area?.querySelector<HTMLElement>(
       '[data-figma-import], button[aria-label="Import from Figma"]',
@@ -39,6 +39,7 @@ export function useFigmaImport(
     const corner = area?.getBoundingClientRect();
     setRequest({
       link,
+      refused,
       anchor: anchor ?? null,
       point: corner ? { x: corner.left + 56, y: corner.top + 16 } : undefined,
     });
@@ -46,10 +47,11 @@ export function useFigmaImport(
 
   const board = () => boardTarget(target, () => liveCanvas.current === target.canvasId);
 
+  // With no token, or one Figma refuses, the card opens on its connect step.
   const paste = async (link: string) => {
     const imported =
       (await figmaConnected().catch(() => false)) && (await importPastedLink(link, board()));
-    if (!imported) open(link);
+    if (!imported) open(link, true);
   };
 
   const popover = request && (

@@ -247,7 +247,11 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
 
   /** The saved value of the service's secret, for main's own use, or null. */
   async function valueFor(service) {
-    const saved = (await loaded()).filter((secret) => secret.service === service);
+    // Refused tokens are skipped, as the renderer's connected check skips them.
+    const saved = (await loaded()).filter(
+      (secret) =>
+        secret.service === service && !['invalid', 'expired'].includes(summary(secret).status),
+    );
     // The newest wins: the app's own card replaces its value on every save.
     const newest = saved.reduce(
       (best, secret) => (secret.updatedAt > best.updatedAt ? secret : best),
@@ -268,7 +272,14 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
       if (index >= 0 && entry.fromApp) {
         checked = current[index].id;
         const next = current.slice();
-        next[index] = { ...current[index], value, updatedAt: at, status: 'unchecked' };
+        next[index] = {
+          ...current[index],
+          value,
+          updatedAt: at,
+          status: 'unchecked',
+          checkedAt: undefined,
+          expiresAt: undefined,
+        };
         return next;
       }
       if (index >= 0) {
