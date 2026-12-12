@@ -92,7 +92,7 @@ export class SpawnedChats {
         },
         (created) => {
           // The chat that asked may have been stopped, or lowered its autonomy,
-          // while this one started; this is the last point before its first turn.
+          // while this one started; past this point the new chat is a chat of its own.
           if (isStopped()) throw new Error('Chat launch was cancelled.');
           checkWithinAutonomy(this.requireSession(source), input.autonomy);
           this.startedBy.set(created.appSessionId, source);

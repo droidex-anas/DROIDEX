@@ -42,7 +42,8 @@ type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
 /**
  * Answers Projects commands from the window and Remote browsers. A request id
  * sent twice with the same command gets the first reply again instead of
- * running twice, so a client may resend after a reconnect.
+ * running twice, so a client may resend after a reconnect. Only the last 128
+ * requests are remembered.
  */
 export function createProjectCommandHandler(
   ready: () => Promise<ProjectService>,

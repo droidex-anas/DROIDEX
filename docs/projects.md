@@ -23,7 +23,7 @@ user. The folder holds what the agents read and write:
 | --- | --- | --- |
 | `TEAM.md` | the user and the lead | Rules, decisions and routing that carry across tasks |
 | `PLAN.md` | the lead | The goal and two to six tasks |
-| `LEAD.md` | DROIDEX only | The lead's view of the record, rewritten on every change |
+| `LEAD.md` | DROIDEX only | The lead's view of the record, rewritten whenever what it shows changes |
 | `tasks/T<n>/BRIEF.md` | the lead | Everything a worker needs to start its task |
 | `tasks/T<n>/HANDOFF.md` | the worker | Where the task stands, for whoever picks it up |
 | `notes/<name>.md` | anyone | Free text; names use lowercase letters, digits and dashes |
@@ -48,8 +48,8 @@ task list (a task already known keeps its state) and rewrites `LEAD.md`.
 
 Each file opens with a fixed heading, then `key: value` lines. A value may run
 over the following lines; a continuation line that could be read as a key is
-indented by two spaces. Lists are `- ` lines, or the word `none` for an empty
-list. Unknown keys and text outside a field are refused.
+indented by two spaces. A list field is `- ` lines, or the word `none` when it
+is empty. Unknown keys and text outside a field are refused.
 
 `PLAN.md` has a `goal:` line and two to six task sections. Each task names its
 owner role, its harness, an order (tasks with the same order may run at once),
@@ -78,7 +78,7 @@ assumptions: none
 ```
 
 `TEAM.md` has exactly the sections `## Rules`, `## Decisions` and `## Routing`,
-each a list. A routing entry reads `- <kind of task>: <harness>, <harness>`,
+each a list of `- ` lines with nothing under it when empty. A routing entry reads `- <kind of task>: <harness>, <harness>`,
 preferred first, each harness once. A new Project starts with the three
 sections empty.
 
