@@ -80,7 +80,7 @@ Hardening on the endpoint:
   header, or a `Host` other than `127.0.0.1:<port>`, are refused (blocks a web
   page and DNS rebinding).
 - Request bodies are capped (64 KB); each client may hold at most 3 open cards.
-- Errors to an unauthenticated caller say only `401`.
+- A missing or wrong token gets a bare `401`, with nothing about why.
 
 ### 2. How an outside caller is identified and named
 
@@ -152,8 +152,9 @@ use. **Disconnect**:
    open cards and any run in progress;
 4. if no client is left, the sidecar closes the listener.
 
-"Connect Claude Code" again creates a new client with a new token. Removing
-the entry from the harness's own config is the user's step; the page says so.
+Connect again creates a new client with a new token. Disconnect also removes
+the entry from the harness's own config, best effort: if that fails, the
+leftover entry holds a dead token and only fails to connect.
 
 ## What does not change
 
@@ -183,8 +184,9 @@ the entry from the harness's own config is the user's step; the page says so.
 ## Verification
 
 - Focused tests: token check (good, wrong, revoked), Host/Origin refusal,
-  revoke during a wait and during a run, `take-values` refused for a revoked
-  client, idle expiry.
+  disconnect during a wait, `take-values` refused for a disconnected client's
+  approved run, and Codex connect and disconnect leaving the user's own
+  config as it was.
 - Live check: a real `claude` CLI in a terminal, connected from Settings, asks
   for `GH_TOKEN`, runs `gh api user` after approval from a notification, and
   sees only scrubbed output; then disconnect and confirm the next call fails.

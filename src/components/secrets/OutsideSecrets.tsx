@@ -68,6 +68,8 @@ function useOutsideSecretNotifications() {
   useEffect(() => {
     const review = () => {
       const { outsideSecrets, outsideSecretsShown } = store.getState();
+      const open = new Set(outsideSecrets.map((card) => card.requestId));
+      for (const id of notified.current) if (!open.has(id)) notified.current.delete(id);
       for (const card of outsideSecrets) {
         if (notified.current.has(card.requestId)) continue;
         notified.current.add(card.requestId);

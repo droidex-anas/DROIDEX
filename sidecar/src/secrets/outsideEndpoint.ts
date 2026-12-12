@@ -95,6 +95,14 @@ export function startOutsideEndpoint(
       return;
     }
 
+    // The caller hanging up ends its wait, not the card: the next identical
+    // call takes the card up again. Watched from here, so a caller gone
+    // before its call starts never opens one.
+    const call = new AbortController();
+    response.on('close', () => {
+      call.abort(new Error('The agent stopped waiting.'));
+    });
+
     let agent: OutsideAgent | null;
     try {
       const token = bearer(request.headers.authorization);
@@ -116,16 +124,13 @@ export function startOutsideEndpoint(
       return;
     }
 
-    // The caller hanging up ends its wait, not the card: the next identical
-    // call takes the card up again.
-    const call = new AbortController();
+    if (call.signal.aborted) return;
     const mcp = toolServer(agent, call.signal);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
     });
-    response.on('close', () => {
-      call.abort(new Error('The agent stopped waiting.'));
+    call.signal.addEventListener('abort', () => {
       void transport.close();
       void mcp.close();
     });
@@ -167,15 +172,17 @@ export function startOutsideEndpoint(
     return mcp;
   }
 
+  let closed = false;
   channel.onOutsideChange((change) => {
     if (change.type === 'revoked') cards.revoke(change.clientId);
-    else listen(change.port);
+    else if (!closed) listen(change.port);
   });
   // Main answers with a push of the port to listen on.
   channel.request({ kind: 'outside-watch' }).catch(() => undefined);
 
   return {
     close: () => {
+      closed = true;
       listen(null);
       return changes;
     },
