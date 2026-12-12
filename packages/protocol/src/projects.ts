@@ -3,6 +3,7 @@ import type { ProviderKind } from './providers.js';
 /** Where a task stands, as the Project's Plan shows it. */
 export const PROJECT_TASK_STATES = [
   'planned',
+  'queued',
   'working',
   'waiting on you',
   'paused',

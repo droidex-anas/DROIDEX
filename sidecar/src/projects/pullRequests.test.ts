@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+
+import { ghPullRequests, readPullRequest } from './pullRequests.js';
+
+const URL = 'https://github.com/o/r/pull/1';
+
+const view = (checks: unknown[], reviewDecision: string | null = null, state = 'OPEN') =>
+  JSON.stringify({ state, reviewDecision, statusCheckRollup: checks });
+const run = (status: string, conclusion: string | null = null) => ({ status, conclusion });
+
+test('checks are pending until every one finished, and neutral or skipped ones count as passed', () => {
+  const checks = (rollup: unknown[]) => {
+    const reading = readPullRequest(view(rollup));
+    assert.equal(reading.status, 'ok');
+    return reading.status === 'ok' ? reading.checks : undefined;
+  };
+  assert.equal(checks([]), 'passed');
+  assert.equal(
+    checks([run('COMPLETED', 'SUCCESS'), run('COMPLETED', 'SKIPPED'), run('COMPLETED', 'NEUTRAL')]),
+    'passed',
+  );
+  assert.equal(checks([run('COMPLETED', 'SUCCESS'), run('IN_PROGRESS')]), 'pending');
+  assert.equal(checks([{ state: 'PENDING' }]), 'pending');
+  // One failure is enough to wake the lead; the others need not have finished.
+  assert.equal(checks([run('IN_PROGRESS'), run('COMPLETED', 'FAILURE')]), 'failed');
+  assert.equal(checks([{ state: 'ERROR' }]), 'failed');
+  assert.equal(checks([run('COMPLETED', 'TIMED_OUT')]), 'failed');
+});
+
+test('the review decision and the state come through as GitHub names them', () => {
+  assert.deepEqual(readPullRequest(view([], 'APPROVED', 'MERGED')), {
+    status: 'ok',
+    state: 'MERGED',
+    checks: 'passed',
+    review: 'APPROVED',
+  });
+  assert.deepEqual(readPullRequest(view([])), {
+    status: 'ok',
+    state: 'OPEN',
+    checks: 'passed',
+    review: '',
+  });
+});
+
+async function fakeGh(t: TestContext, script: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'droidex-gh-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'gh');
+  await writeFile(path, `#!/bin/sh\n${script}\n`);
+  await chmod(path, 0o755);
+  return path;
+}
+
+test('gh is asked for the pull request by URL and its answer is read', async (t) => {
+  const gh = await fakeGh(
+    t,
+    `[ "$1 $2 $3" = "pr view ${URL}" ] || exit 2\necho '${view([run('COMPLETED', 'SUCCESS')], 'APPROVED')}'`,
+  );
+  assert.deepEqual(await ghPullRequests(gh).view(URL), {
+    status: 'ok',
+    state: 'OPEN',
+    checks: 'passed',
+    review: 'APPROVED',
+  });
+});
+
+test('a missing gh, a signed-out gh and an unknown pull request are told apart', async (t) => {
+  assert.deepEqual(await ghPullRequests('/nonexistent/gh').view(URL), { status: 'no-gh' });
+  const signedOut = await fakeGh(
+    t,
+    'echo "To get started with GitHub CLI, please run:  gh auth login" >&2\nexit 4',
+  );
+  assert.deepEqual(await ghPullRequests(signedOut).view(URL), { status: 'signed-out' });
+  const unknown = await fakeGh(
+    t,
+    'echo "GraphQL: Could not resolve to a PullRequest with the number of 999." >&2\nexit 1',
+  );
+  assert.deepEqual(await ghPullRequests(unknown).view(URL), { status: 'no-pr' });
+});
+
+test('any other gh failure is thrown, not mistaken for a pull request state', async (t) => {
+  const broken = await fakeGh(t, 'echo "HTTP 502" >&2\nexit 1');
+  await assert.rejects(ghPullRequests(broken).view(URL));
+});

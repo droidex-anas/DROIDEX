@@ -3,10 +3,11 @@
    Neither is something the user said, so neither wears the user's bubble;
    each reads as a quiet notice. */
 
-// Written by the sidecar's chat-start brief and SidebarSessions' messagePrompt;
-// each pair must stay in step.
+// Written by the sidecar's chat-start brief, SidebarSessions' messagePrompt and
+// the Project wake prompt (projectMessages.ts); each must stay in step.
 const CHAT_BRIEF_PREFIX = 'Another DROIDEX chat started this conversation';
 const MESSAGE_PREFIX = 'From DROIDEX, not the user: another chat sent you a message.';
+const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
 
 // Chats saved by the Projects beta still carry its wake prompts and open with
 // its thread brief. Remove with the archive migration (legacyProjectThreads).
@@ -22,7 +23,7 @@ const BRIEF_TASK = '\nTask:\n';
 /* Each message opens with its own head line, "Message from <chat> (chat <id>):",
    and runs to the next one. Splitting on blank lines instead would lose every
    paragraph after the first and merge two messages into one. */
-const MESSAGE_HEAD = /^(.+?)\s*\((?:thread|chat) [^)]+\):\s*$/;
+const MESSAGE_HEAD = /^(.+?)\s*\((?:thread|chat|wake) [^)]+\):\s*$/;
 
 export interface ChatNotice {
   /** Who spoke, or who set this conversation going. */
@@ -33,7 +34,11 @@ export interface ChatNotice {
 /** What a prompt DROIDEX wrote says, one notice per message; null for the user's own words. */
 export function chatNotices(text: string | undefined): ChatNotice[] | null {
   if (!text) return null;
-  if (text.startsWith(MESSAGE_PREFIX) || LEGACY_WAKE_PREFIXES.some((p) => text.startsWith(p)))
+  if (
+    text.startsWith(MESSAGE_PREFIX) ||
+    text.startsWith(PROJECT_WAKE_PREFIX) ||
+    LEGACY_WAKE_PREFIXES.some((p) => text.startsWith(p))
+  )
     return messages(text);
   const brief = chatBrief(text);
   return brief ? [brief] : null;

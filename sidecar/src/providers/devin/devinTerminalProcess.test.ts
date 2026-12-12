@@ -3,7 +3,7 @@ import test from 'node:test';
 import { constants as osConstants, getPriority, tmpdir } from 'node:os';
 import { childEnv } from '../../childEnv.js';
 import { DevinTerminalProcess } from './devinTerminalProcess.js';
-import { deferred } from '../../testing/projectServiceHarness.js';
+import { deferred } from '../../testing/deferred.js';
 import { tolerantCommandRunner } from '../../processes/processTree.js';
 
 test('a dead terminal owner never signals its recycled process group', async (t) => {

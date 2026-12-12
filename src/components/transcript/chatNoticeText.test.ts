@@ -46,6 +46,24 @@ test('a message from another chat renders as a notice naming that chat, not a us
   ]);
 });
 
+test('a Project wake renders one notice per wake, without the lead-only guidance', () => {
+  // Written exactly as the sidecar's Project wakePrompt writes it.
+  const wake = [
+    'From DROIDEX, not the user: your Project woke you.',
+    'This is wake 2 of 10 on the current goal.',
+    'LEAD.md shows the state of the Project. Act on what changed.',
+    '',
+    'A worker reported (wake a1):\nT1 done: the draft is in tasks/T1.',
+    '',
+    'The user sent a message (wake b2):\nShip it on Friday.',
+    '',
+  ].join('\n');
+  assert.deepEqual(chatNotices(wake), [
+    { lead: 'A worker reported', body: 'T1 done: the draft is in tasks/T1.' },
+    { lead: 'The user sent a message', body: 'Ship it on Friday.' },
+  ]);
+});
+
 test('a started chat opens with the task it was handed, named by the chat that started it', () => {
   const brief = (head: string) => `${head}\n\nTask:\nWrite the changelog entry.`;
   const started =

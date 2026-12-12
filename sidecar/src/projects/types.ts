@@ -4,13 +4,29 @@ import type { ProjectLead, ProjectTaskState } from '@droidex/protocol';
 interface ProjectTask {
   id: string;
   workerAppSessionId?: string;
+  /** When the task began waiting for one of the three worker slots; set while its state is `queued`. */
+  queuedAt?: number;
   state: ProjectTaskState;
+}
+
+/** What a polled pull request showed last, so a change while the app was closed still wakes the lead. */
+export interface PullRequestSeen {
+  checks: 'pending' | 'passed' | 'failed';
+  review: string;
 }
 
 /** A wake the lead set for itself. */
 export type ProjectWake =
   | { id: string; kind: 'time'; at: number; note: string }
-  | { id: string; kind: 'pull-request'; url: string; note: string };
+  | { id: string; kind: 'pull-request'; url: string; note: string; seen?: PullRequestSeen };
+
+/** A wake waiting for a lead turn. Only a `message` is the user's own words. */
+export interface LeadWake {
+  id: string;
+  kind: 'message' | 'report' | 'time' | 'pull-request';
+  text: string;
+  at: number;
+}
 
 /** Something the Project cannot move past without the user. */
 interface ProjectWaiting {
@@ -33,7 +49,10 @@ export interface ProjectRecord {
   tasks: ProjectTask[];
   /** Lead wakes spent on the current goal. */
   goalWakes: number;
+  /** Wakes the lead set, which fire into `inbox`. */
   wakes: ProjectWake[];
+  /** Wakes waiting for a lead turn, oldest first. */
+  inbox: LeadWake[];
   waiting: ProjectWaiting[];
   createdAt: number;
   updatedAt: number;
