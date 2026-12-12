@@ -46,8 +46,6 @@ function pageNavigation(page: FocusedPage): Action {
       return page.draft
         ? { type: 'START_CHAT', ...page.draft }
         : { type: 'SET_ACTIVE_SESSION', id: null };
-    case 'projects':
-      return { type: 'OPEN_PROJECTS' };
     case 'pull-requests':
       return { type: 'OPEN_PULL_REQUESTS' };
     case 'automations':

@@ -13,7 +13,7 @@ import { adoptedSessionFacts, retirableSessions } from './sessionRuntimeRetireme
 
 // Boot time is derived from uptime, which drifts by a little between reads.
 const SAME_BOOT_TOLERANCE_MS = 60_000;
-export const TURN_INTERRUPTED = 'The agent runtime restarted and this turn did not continue.';
+const TURN_INTERRUPTED = 'The agent runtime restarted and this turn did not continue.';
 // The provider stores this prompt; the notification frame keeps it out of the
 // chat when the history replays.
 export const RESTART_CONTINUE_PROMPT =

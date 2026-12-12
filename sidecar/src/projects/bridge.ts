@@ -1,34 +1,50 @@
 import { z } from 'zod';
-import type { ServerEvent, ProjectEvent } from '@droidex/protocol';
+import { PROVIDER_KINDS, type ProjectEvent, type ServerEvent } from '@droidex/protocol';
+
 import type { ProjectService } from './ProjectService.js';
-import { threadInputSchema } from './store.js';
 
 const id = z.string().min(1).max(200);
 const requestId = { requestId: id };
+const project = { ...requestId, projectId: id };
+const path = z.string().min(1).max(200);
 const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('projects.list') }).strict(),
   z
     .object({
       type: z.literal('project.create'),
       ...requestId,
-      input: threadInputSchema,
-      clientRef: id.optional(),
+      name: z.string().max(200),
+      goal: z.string().max(20_000),
+      cwd: z.string().min(1).max(4_096),
+      lead: z.object({ provider: z.enum(PROVIDER_KINDS), modelId: id.optional() }).strict(),
     })
     .strict(),
+  z.object({ type: z.literal('project.read'), ...project }).strict(),
+  z.object({ type: z.literal('project.rename'), ...project, name: z.string().max(200) }).strict(),
+  z.object({ type: z.literal('project.archive'), ...project, archived: z.boolean() }).strict(),
+  z.object({ type: z.literal('project.delete'), ...project }).strict(),
+  z.object({ type: z.literal('project.files.list'), ...project }).strict(),
+  z.object({ type: z.literal('project.file.read'), ...project, path }).strict(),
   z
     .object({
-      type: z.literal('project.pause'),
-      ...requestId,
-      projectId: id,
-      paused: z.boolean(),
-      acknowledgeDelivery: z.boolean().optional(),
+      type: z.literal('project.file.write'),
+      ...project,
+      path,
+      content: z.string().max(1_000_000),
+      baseVersion: id.optional(),
     })
     .strict(),
 ]);
 
-type Command = z.infer<typeof commandSchema>;
-type Reply = Extract<ProjectEvent, { type: 'project.result' }>;
+type Command = Exclude<z.infer<typeof commandSchema>, { type: 'projects.list' }>;
+type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
 
+/**
+ * Answers Projects commands from the window and Remote browsers. A request id
+ * sent twice with the same command gets the first reply again instead of
+ * running twice, so a client may resend after a reconnect. Only the last 128
+ * requests are remembered.
+ */
 export function createProjectCommandHandler(
   ready: () => Promise<ProjectService>,
   emit: (event: ServerEvent) => void,
@@ -39,26 +55,20 @@ export function createProjectCommandHandler(
     const parsed = commandSchema.safeParse(value);
     if (!parsed.success) {
       const parsedRequestId = id.safeParse(value.requestId);
-      if (parsedRequestId.success) {
-        emit({
-          type: 'project.result',
-          requestId: parsedRequestId.data,
-          ok: false,
-          error: 'Invalid Projects command.',
-        });
-      } else {
+      if (parsedRequestId.success)
+        emit(failure(value.type, parsedRequestId.data, 'Invalid Projects command.'));
+      else
         emit({
           type: 'error',
           code: 'project.invalid_command',
           message: 'Invalid Projects command.',
         });
-      }
       return true;
     }
     const command = parsed.data;
     if (command.type === 'projects.list') {
       try {
-        (await ready()).publish();
+        emit({ type: 'projects.snapshot', projects: (await ready()).list() });
       } catch (error) {
         emit({ type: 'error', code: 'project.load_failed', message: errorMessage(error) });
       }
@@ -67,12 +77,13 @@ export function createProjectCommandHandler(
     const serialized = JSON.stringify(command);
     let request = requests.get(command.requestId);
     if (request && request.input !== serialized) {
-      emit({
-        type: 'project.result',
-        requestId: command.requestId,
-        ok: false,
-        error: 'Request identity was reused with different arguments.',
-      });
+      emit(
+        failure(
+          command.type,
+          command.requestId,
+          'Request identity was reused with different arguments.',
+        ),
+      );
       return true;
     }
     if (!request) {
@@ -81,12 +92,7 @@ export function createProjectCommandHandler(
         if (entry.settled) requests.delete(key);
       }
       if (requests.size >= 128) {
-        emit({
-          type: 'project.result',
-          requestId: command.requestId,
-          ok: false,
-          error: 'Too many pending Projects requests.',
-        });
+        emit(failure(command.type, command.requestId, 'Too many pending Projects requests.'));
         return true;
       }
       const reply = runCommand(ready, command);
@@ -102,42 +108,67 @@ export function createProjectCommandHandler(
   };
 }
 
-async function runCommand(
-  ready: () => Promise<ProjectService>,
-  command: Exclude<Command, { type: 'projects.list' }>,
-): Promise<Reply> {
+async function runCommand(ready: () => Promise<ProjectService>, command: Command): Promise<Reply> {
+  const { requestId } = command;
   try {
     const projects = await ready();
-    let projectId: string | undefined;
-    let appSessionId: string | undefined;
     switch (command.type) {
-      case 'project.create':
-        ({ projectId, appSessionId } = await projects.create(
-          command.input,
-          command.requestId,
-          command.clientRef,
-        ));
-        break;
-      case 'project.pause':
-        await projects.setPaused(command.projectId, command.paused, command.acknowledgeDelivery);
-        projectId = command.projectId;
-        break;
+      case 'project.create': {
+        const { name, goal, cwd, lead } = command;
+        const { provider, modelId } = lead;
+        const project = await projects.create({
+          name,
+          goal,
+          cwd,
+          lead: modelId === undefined ? { provider } : { provider, modelId },
+        });
+        return { type: 'project.result', requestId, ok: true, project };
+      }
+      case 'project.read':
+        return {
+          type: 'project.result',
+          requestId,
+          ok: true,
+          project: projects.read(command.projectId),
+        };
+      case 'project.rename': {
+        const project = await projects.rename(command.projectId, command.name);
+        return { type: 'project.result', requestId, ok: true, project };
+      }
+      case 'project.archive': {
+        const project = await projects.archive(command.projectId, command.archived);
+        return { type: 'project.result', requestId, ok: true, project };
+      }
+      case 'project.delete':
+        await projects.delete(command.projectId);
+        return { type: 'project.result', requestId, ok: true };
+      case 'project.files.list': {
+        const files = await projects.files(command.projectId);
+        return { type: 'project.files.result', requestId, ok: true, files };
+      }
+      case 'project.file.read': {
+        const file = await projects.readFile(command.projectId, command.path);
+        return { type: 'project.file.result', requestId, ok: true, path: command.path, ...file };
+      }
+      case 'project.file.write': {
+        const { projectId, path, content, baseVersion } = command;
+        const version = await projects.writeFile(projectId, path, content, baseVersion);
+        return { type: 'project.file.result', requestId, ok: true, path, content, version };
+      }
     }
-    return {
-      type: 'project.result',
-      requestId: command.requestId,
-      ok: true,
-      ...(projectId ? { projectId } : {}),
-      ...(appSessionId ? { appSessionId } : {}),
-    };
   } catch (error) {
-    return {
-      type: 'project.result',
-      requestId: command.requestId,
-      ok: false,
-      error: errorMessage(error),
-    };
+    return failure(command.type, command.requestId, errorMessage(error));
   }
+}
+
+function failure(commandType: string, requestId: string, error: string): Reply {
+  const type =
+    commandType === 'project.files.list'
+      ? 'project.files.result'
+      : commandType === 'project.file.read' || commandType === 'project.file.write'
+        ? 'project.file.result'
+        : 'project.result';
+  return { type, requestId, ok: false, error };
 }
 
 function errorMessage(error: unknown): string {
@@ -145,7 +176,7 @@ function errorMessage(error: unknown): string {
   return message.slice(0, 8_192) || 'Projects command failed.';
 }
 
-function isProjectRequest(value: unknown): value is Record<string, unknown> {
+function isProjectRequest(value: unknown): value is { type: string } & Record<string, unknown> {
   if (!value || typeof value !== 'object' || !('type' in value) || typeof value.type !== 'string')
     return false;
   return value.type.startsWith('project.') || value.type.startsWith('projects.');

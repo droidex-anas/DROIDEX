@@ -49,7 +49,6 @@ function sanitizeDraft(value: unknown): NewChatDraft | null {
     cwd: value.cwd,
     executionMode: value.executionMode,
     ...(typeof value.branch === 'string' ? { branch: value.branch } : {}),
-    ...(value.project === true ? { project: true as const } : {}),
     ...(isRecord(value.canvas) && isCanvasId(value.canvas.canvasId)
       ? { canvas: { canvasId: value.canvas.canvasId } }
       : {}),
@@ -124,7 +123,7 @@ function pageChatIds(page: TabPage): string[] {
 }
 
 function isViewPage(page: TabPage): page is ViewPage {
-  return page.kind === 'projects' || page.kind === 'pull-requests' || page.kind === 'automations';
+  return page.kind === 'pull-requests' || page.kind === 'automations';
 }
 
 function sanitizePage(value: unknown): TabPage | null {
@@ -134,7 +133,6 @@ function sanitizePage(value: unknown): TabPage | null {
       const grid = sanitizeGrid(value.grid);
       return grid && { kind: 'tiles', grid };
     }
-    case 'projects':
     case 'pull-requests':
     case 'automations':
       return { kind: value.kind };

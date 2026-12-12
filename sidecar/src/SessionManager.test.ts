@@ -16,7 +16,6 @@ import type { HistoricalSummaryFilter } from './historySummaryFilter.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
 import { providerSessionsDir } from './droidexPaths.js';
 import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
-import { PROJECT_LEAD_INSTRUCTIONS } from './projects/projectLeadGuide.js';
 import {
   assistantTextDelta,
   fakeFactorySessionWithAuto,
@@ -159,33 +158,6 @@ test('create maps purpose and interaction mode independently onto provider optio
   }
 });
 
-test('only a project lead opens with the lead instructions in its session system prompt', async () => {
-  const h = createSessionManagerTestContext({
-    leadsProject: ({ clientRef }) => clientRef === 'lead',
-  });
-  try {
-    await h.create(chatCommand('lead'));
-    await h.create(chatCommand('ordinary'));
-    assert.equal(h.runtime.createCalls[0]?.systemPrompt, PROJECT_LEAD_INSTRUCTIONS);
-    assert.equal(h.runtime.createCalls[1]?.systemPrompt, undefined);
-  } finally {
-    await h.dispose();
-  }
-});
-
-test('only a project thread opens its Droid session marked as one', async () => {
-  const h = createSessionManagerTestContext({
-    startsProjectThread: (clientRef) => clientRef === 'thread',
-  });
-  try {
-    await h.create(chatCommand('thread'));
-    await h.create(chatCommand('ordinary'));
-    assert.equal(h.runtime.createCalls[0]?.projectThread, true);
-    assert.equal(h.runtime.createCalls[1]?.projectThread, undefined);
-  } finally {
-    await h.dispose();
-  }
-});
 test("a session's live model catalog replaces the help-text catalog and is cached", async () => {
   const h = createSessionManagerTestContext();
   const session = fakeFactorySessionWithAuto('live-catalog', h.calls);

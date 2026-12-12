@@ -267,8 +267,8 @@ function mcpTarget(toolName: string): { serverName: string; toolName: string } {
 
 // The key an "always allow" grant is stored under, scoped exactly the way Droid
 // scopes its own (normalize.ts): a command, a file path, or an MCP server and
-// tool. A DROIDEX automation mutation adds its arguments and thread_spawn the
-// kind of chat it starts, so one grant cannot authorize a later call that does
+// tool. A DROIDEX automation mutation adds its arguments and session_send the
+// chat it messages, so one grant cannot authorize a later call that does
 // something else. An empty result leaves the request ineligible for
 // always-allow.
 function permissionSignature(

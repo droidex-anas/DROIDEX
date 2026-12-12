@@ -245,7 +245,7 @@ export function permissionSignature(params: RequestPermissionRequestParams): str
 
 // An MCP grant covers the server and tool, narrowed for the tools whose one
 // call must not authorize a different later one: a DROIDEX automation mutation
-// by its arguments, thread_spawn by the kind of chat it starts.
+// by its arguments, session_send by the chat it messages.
 function mcpToolSignature(params: RequestPermissionRequestParams, c: ConfirmationDetail): string {
   const serverName = typeof c.serverName === 'string' ? c.serverName : '';
   const toolName = typeof c.toolName === 'string' ? c.toolName : '';

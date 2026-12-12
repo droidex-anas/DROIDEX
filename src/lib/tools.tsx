@@ -207,8 +207,9 @@ export function parseTodos(args: unknown): TodoItem[] {
   return items;
 }
 
-/* A tool that rewrites the agent's whole checklist. A project's `todo_add` and
-   `todo_done` each handle one reminder, so they read as their own rows. */
+/* A tool that rewrites the agent's whole checklist. The Projects beta's
+   `todo_add` and `todo_done`, still in saved chats, each handled one reminder,
+   so they read as their own rows. */
 export function isTodoTool(name = ''): boolean {
   return /todo/i.test(name) && !/todo_(add|done)$/.test(name);
 }

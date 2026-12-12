@@ -77,7 +77,6 @@ async function submitLiveCommand(
         start: noop,
         stop: noop,
         armTimeout: noop,
-        isWaitingFor: () => false,
         trackPending: noop,
       },
       commands: {

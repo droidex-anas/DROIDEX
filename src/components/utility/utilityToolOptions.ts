@@ -26,18 +26,11 @@ export const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
   { tool: 'files', label: 'Files', icon: Files, shortcut: '⌘⇧F' },
 ];
 
-// Opened from an agent row or a project thread, never from the picker: the tool
-// grid stays the four tools a session always has. Agents belongs to
-// Projects, so an ordinary chat is never offered one.
+// Opened from an agent row, never from the picker: the tool grid stays the
+// four tools a session always has.
 const AGENTS_TOOL_OPTION: UtilityToolOption = {
   tool: 'agents',
   label: 'Subagents',
-  shortcut: '',
-};
-
-const THREADS_TOOL_OPTION: UtilityToolOption = {
-  tool: 'threads',
-  label: 'Agents',
   shortcut: '',
 };
 
@@ -78,7 +71,6 @@ const PULL_REQUEST_TOOL_OPTION: UtilityToolOption = {
 
 export function utilityToolOption(tool: UtilityTool): UtilityToolOption {
   if (tool === 'agents') return AGENTS_TOOL_OPTION;
-  if (tool === 'threads') return THREADS_TOOL_OPTION;
   if (tool === 'background') return BACKGROUND_TOOL_OPTION;
   if (tool === 'side') return SIDE_TOOL_OPTION;
   if (tool === 'canvas') return CANVAS_TOOL_OPTION;

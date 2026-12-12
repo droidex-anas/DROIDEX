@@ -28,13 +28,9 @@ function shownDraft(current: AppState, tileId: string | null): AppState['draftCh
 }
 
 /** What a new chat starts, which its home shows around the composer. */
-export type NewChatStart =
-  | { kind: 'chat' }
-  | { kind: 'design'; canvasId: string | null }
-  | { kind: 'project' };
+export type NewChatStart = { kind: 'chat' } | { kind: 'design'; canvasId: string | null };
 
 export function newChatStart(draft: AppState['draftChat']): NewChatStart {
-  if (draft?.project) return { kind: 'project' };
   if (draft?.canvas) return { kind: 'design', canvasId: draft.canvas.canvasId };
   return { kind: 'chat' };
 }
@@ -125,7 +121,7 @@ export function equalVisibleChatState(previous: ChatViewState, next: ChatViewSta
   if (!Object.is(previous.transcriptMutation, next.transcriptMutation)) return false;
   if (!Object.is(previous.models, next.models)) return false;
   if (!equalChildSelection(previous.selectedChild, next.selectedChild)) return false;
-  // The draft decides what the empty screen offers, a chat or a project.
+  // The draft decides what the empty screen offers, a chat or a design.
   if (!Object.is(previous.draftChat, next.draftChat)) return false;
 
   const appSessionId = next.activeSession?.appSessionId;

@@ -786,9 +786,12 @@ function classifyStoredSession(
   };
 }
 
-// The tag DROIDEX puts on a Droid session a project starts as a thread. Droid
-// keeps a session's tags in its settings file and copies them to its forks.
-export const PROJECT_THREAD_TAG = 'droidex-project-thread';
+// The tag the Projects beta put on the Droid sessions it started as threads.
+// Droid keeps a session's tags in its settings file and copies them to its
+// forks, so another profile still sees those sessions in the shared store.
+// Nothing writes the tag now; remove this with the renderer's one-time thread
+// archive (src/lib/legacyProjectThreads.ts).
+const PROJECT_THREAD_TAG = 'droidex-project-thread';
 
 function hasProjectThreadTag(sidecarSettings: Record<string, unknown>): boolean {
   const { tags } = sidecarSettings;

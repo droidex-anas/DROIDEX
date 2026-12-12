@@ -78,7 +78,6 @@ async function openSidebar(page: Page, loseInitialResponse: boolean) {
           emit({ type: 'connection', status: 'connected' });
           emit({ type: 'session.updated', session: live });
         }
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
         if (command.type !== 'sessions.list') return;
         lists.push(command);
         if (loseInitialResponse && lists.length === 1) {

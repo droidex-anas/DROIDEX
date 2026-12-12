@@ -1,7 +1,6 @@
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type { ProjectPort } from './sessions.js';
-import type { ThreadWait } from '@droidex/protocol';
-import type { Project, ProjectThreadRecord, ThreadMessage } from './types.js';
+import type { Project, ProjectThreadRecord, ThreadMessage, ThreadWait } from './wakeLedger.js';
 import { wakePrompt, isAsked, isOwnerUpdate, batch } from './projectMessages.js';
 
 const MAX_ACTIVE = 2;

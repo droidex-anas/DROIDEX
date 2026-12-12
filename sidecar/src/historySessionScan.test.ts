@@ -31,7 +31,6 @@ delete process.env.DROIDEX_USER_DATA_DIR;
 
 const {
   HistoryIndex,
-  PROJECT_THREAD_TAG,
   SESSION_INDEX_FILENAME,
   createHistorySessionFileCache,
   loadSessionTranscriptWindow,
@@ -94,7 +93,7 @@ test('a Droid session tagged as a project thread is summarised as one', () => {
   writeSession(id, 'thread');
   writeFileSync(
     join(home, '.factory', 'sessions', `${id}.settings.json`),
-    JSON.stringify({ tags: [{ name: 'droid-control' }, { name: PROJECT_THREAD_TAG }] }),
+    JSON.stringify({ tags: [{ name: 'droid-control' }, { name: 'droidex-project-thread' }] }),
   );
   const scanned = reconciledHistorySessions().find((row) => row.summary.appSessionId === id);
   assert.equal(scanned?.summary.projectThread, true);

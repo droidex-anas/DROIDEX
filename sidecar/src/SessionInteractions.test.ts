@@ -13,12 +13,7 @@ import { claudeCanUseTool } from './providers/claude/claudePermissions.js';
 import type { ServerEvent } from '@droidex/protocol';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import { createSessionManagerTestContext } from './testing/sessionManagerTestContext.js';
-import {
-  harness as projectHarness,
-  input as projectInput,
-  drain,
-  deferred,
-} from './testing/projectServiceHarness.js';
+import { deferred } from './testing/projectServiceHarness.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import {
   approvalRequests,
@@ -731,66 +726,6 @@ test('an owner can decide a native permitted action once, but cannot approve a s
   assert.equal(await dangerous, ToolConfirmationOutcome.Cancel);
 });
 
-test("a project lead's approval targets the provider request and publishes its blocked state", async (t) => {
-  const h = await projectHarness(t);
-  const { main } = await h.root();
-  const child = await h.projects.spawn(main, projectInput);
-  const interactions = createInteractionsHarness();
-  const actor = interactions.addLiveSession(main);
-  actor.summary.autonomy = 'high';
-  interactions.addLiveSession(child.appSessionId);
-  h.port.pendingApproval = interactions.interactions.pendingApproval.bind(
-    interactions.interactions,
-  );
-  h.port.approveFor = interactions.interactions.approveFor.bind(interactions.interactions);
-  const pending = Promise.resolve(
-    interactions.permissionHandler({ id: child.appSessionId })(permissionInput('edit-request')),
-  );
-  const request = latestApprovalRequest(interactions.emitted);
-  await h.projects.observe({ type: 'approval.requested', request });
-  await drain();
-  const view = h.projects
-    .list()[0]
-    .threads.find((thread) => thread.appSessionId === child.appSessionId);
-  assert.equal(view?.state, 'approval');
-  assert.deepEqual(view?.approval, { requestId: request.requestId, summary: 'pwd' });
-  assert.equal(h.sent.length, 1);
-  assert.match(h.sent[0].prompt, /needs approval/);
-  await assert.rejects(
-    h.projects.approve(main, child.appSessionId, 'old-request', 'allow'),
-    /no longer waiting/,
-  );
-  assert.equal(
-    (await h.projects.approve(main, child.appSessionId, request.requestId, 'deny')).state,
-    'working',
-  );
-  assert.equal(await pending, ToolConfirmationOutcome.Cancel);
-  await drain();
-  assert.equal(h.sent.length, 1);
-  const gate = deferred();
-  h.state.gate = gate.promise;
-  const second = Promise.resolve(
-    interactions.permissionHandler({ id: child.appSessionId })(permissionInput('another')),
-  );
-  const nextRequest = latestApprovalRequest(interactions.emitted);
-  await h.projects.observe({ type: 'approval.requested', request: nextRequest });
-  await drain();
-  await interactions.interactions.respondToApproval(
-    child.appSessionId,
-    nextRequest.requestId,
-    'refuse',
-  );
-  gate.resolve();
-  assert.equal(await second, ToolConfirmationOutcome.Cancel);
-  await drain();
-  assert.equal(
-    h.steered.length,
-    0,
-    'a request answered during admission cannot wake the lead again',
-  );
-  assert.equal(h.state.saved[0].pending.length, 0);
-});
-
 test('lead approvals cannot disable a worker sandbox', async () => {
   const h = createInteractionsHarness();
   const lead = h.addLiveSession('lead');
@@ -821,30 +756,4 @@ test('lead approvals cannot disable a worker sandbox', async () => {
   const result = await pending;
   assert.ok(result);
   assert.equal(result.behavior, 'deny');
-});
-
-test('Stop on a lead discards an approval follow-up still awaiting its provider', async (t) => {
-  const h = await projectHarness(t);
-  const { main } = await h.root();
-  const child = await h.projects.spawn(main, projectInput);
-  const request = {
-    appSessionId: child.appSessionId,
-    requestId: 'request',
-    kind: 'exec' as const,
-    title: 'pwd',
-    detail: 'pwd',
-    canAlwaysAllow: false,
-    raw: {},
-  };
-  h.state.approvals.set(child.appSessionId, request);
-  const gate = deferred();
-  h.port.approveFor = async () => {
-    await gate.promise;
-    return true;
-  };
-  const deciding = h.projects.approve(main, child.appSessionId, 'request', 'deny', 'Do this next');
-  await h.projects.userStopped(main);
-  gate.resolve();
-  assert.deepEqual(await deciding, { state: 'stopped' });
-  assert.equal(h.state.saved[0].pending.length, 0);
 });

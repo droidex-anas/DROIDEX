@@ -54,14 +54,13 @@ test('the draft override resets at every draft lifecycle point', () => {
   assert.equal(newChat.draftAutonomy, null);
 });
 
-test('moving a project draft preserves explicit autonomy; a fresh project starts full', () => {
-  const project = reducer(initialState, {
+test('moving a draft to another folder keeps its explicit autonomy', () => {
+  const drafted = reducer(initialState, {
     type: 'START_CHAT',
     cwd: '/repo',
     executionMode: 'worktree',
-    project: true,
   });
-  const explicit = reducer(project, { type: 'SET_DRAFT_AUTONOMY', autonomy: 'off' });
+  const explicit = reducer(drafted, { type: 'SET_DRAFT_AUTONOMY', autonomy: 'off' });
   const moved = reducer(explicit, {
     type: 'SET_DRAFT_WORKSPACE',
     cwd: '/repo-copy',
@@ -69,33 +68,10 @@ test('moving a project draft preserves explicit autonomy; a fresh project starts
     branch: 'fix-branch',
   });
 
-  assert.equal(moved.draftChat?.project, true);
   assert.equal(moved.draftAutonomy, 'off');
   assert.equal(
-    draftSessionAutonomy({
-      design: false,
-      project: true,
-      override: moved.draftAutonomy,
-      appDefault: 'medium',
-    }),
+    draftSessionAutonomy({ design: false, override: moved.draftAutonomy, appDefault: 'medium' }),
     'off',
-  );
-
-  const fresh = reducer(moved, {
-    type: 'START_CHAT',
-    cwd: '/fresh',
-    executionMode: 'local',
-    project: true,
-  });
-  assert.equal(fresh.draftAutonomy, null);
-  assert.equal(
-    draftSessionAutonomy({
-      design: false,
-      project: true,
-      override: fresh.draftAutonomy,
-      appDefault: 'medium',
-    }),
-    'high',
   );
 });
 

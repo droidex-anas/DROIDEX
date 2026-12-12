@@ -15,8 +15,7 @@ import {
 } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { threadReports } from '../features/projects/threadNotices';
-import { isThreadSpawnCall } from '../features/projects/threadToolNames';
+import { chatNotices } from './transcript/chatNoticeText';
 
 function isTurnBoundary(item: FeedItem): boolean {
   return (item.type === 'message' || item.type === 'status') && startsTurn(item.event);
@@ -67,11 +66,11 @@ export function promptAnchorsFromItems(items: FeedItem[]): ConversationAnchor[] 
     }
     if (it.type !== 'message') continue;
     if (it.event.author === 'user') {
-      // What threads report arrives as a prompt; its tick names who spoke, not
-      // the notice the report was wrapped in.
-      const reports = threadReports(it.event.text);
-      const label = reports
-        ? reports.map((report) => report.lead).join(', ')
+      // A notice DROIDEX wrote arrives as a prompt; its tick names who spoke,
+      // not the wrapper around it.
+      const notices = chatNotices(it.event.text);
+      const label = notices
+        ? notices.map((notice) => notice.lead).join(', ')
         : turnLabel(it.event.text);
       out.push({ id: it.key, label });
       continue;
@@ -362,11 +361,8 @@ function staysTopLevel(it: FeedItem, turnIsLive: boolean): boolean {
   // A failed tool/result must stay visible after the turn completes instead of
   // being buried in a collapsed "Worked for …" group (classifier intent).
   if (it.type === 'error') return true;
-  // Proposals are review surfaces, and a spawned thread is work that keeps
-  // running after the turn: neither is hidden execution detail.
-  if (it.type === 'tools') {
-    return it.events.some(isAutomationProposalCall) || it.events.some(isThreadSpawnCall);
-  }
+  // Proposals are review surfaces, not hidden execution detail.
+  if (it.type === 'tools') return it.events.some(isAutomationProposalCall);
   // The user heard this. Folding it into "Worked for …" would hide half of the
   // conversation they just had.
   if (isSpokenLine(it)) return true;

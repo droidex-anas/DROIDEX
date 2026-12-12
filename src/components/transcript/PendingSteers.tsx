@@ -1,5 +1,4 @@
-import { Suspense, useEffect, useSyncExternalStore } from 'react';
-import { threadReports } from '../../features/projects/threadNotices';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import type { QueuedPrompt } from '../../lib/promptQueue';
 import { sendSteerNow, withdrawSteer } from '../../lib/commands';
@@ -16,7 +15,8 @@ import { getRuntimeHealth, subscribeRuntimeHealth } from '../../lib/runtimeHealt
 import { sessionIsLive } from '../../lib/sessions';
 import { toast } from '../../lib/toast';
 import type { ProviderMention, TranscriptEvent } from '@droidex/protocol';
-import { ThreadReportNotice } from '../chat';
+import { chatNotices } from './chatNoticeText';
+import { ChatNotices } from './ChatNotices';
 import { PromptActions } from './ResponseActions';
 import { UserBubble } from './UserBubble';
 
@@ -147,16 +147,14 @@ export function PendingSteers({ appSessionId }: { appSessionId: string }) {
           void withdraw();
         }
       : undefined;
-    const reports = threadReports(steer.text);
+    const notices = chatNotices(steer.text);
     return (
       <div key={steer.id} className="prompt-enter mx-auto min-w-0 max-w-2xl pb-2 pt-2">
-        {reports ? (
+        {notices ? (
           <div className="group/msg relative">
-            <Suspense fallback={null}>
-              <ThreadReportNotice reports={reports} to={appSessionId} />
-            </Suspense>
+            <ChatNotices notices={notices} />
             <PromptActions
-              text={reports.map((report) => report.body).join('\n\n')}
+              text={notices.map((notice) => notice.body).join('\n\n')}
               onSendNow={sendNow}
               onWithdraw={onWithdraw}
             />

@@ -8,33 +8,10 @@ import {
 } from './sessionsMcpPolicy.js';
 
 const LEVELS = ['off', 'low', 'medium', 'high'] as const;
-const FREE = [
-  'thread_answer',
-  'thread_approve',
-  'project_read',
-  'project_guide',
-  'project_pause',
-  'project_resume',
-  'thread_send',
-  'thread_read',
-  'thread_list',
-  'todo_add',
-  'todo_done',
-  'note_add',
-  'note_remove',
-  'memory_add',
-  'memory_remove',
-  'thread_configure',
-  'thread_stop',
-  'project_brief',
-  'project_done',
-  'factory_usage',
-  'session_list',
-  'session_read',
-];
-const ASKS_BELOW_HIGH = ['thread_spawn', 'session_send', 'session_stop', 'session_mark'];
+const FREE = ['factory_usage', 'session_list', 'session_read'];
+const ASKS_BELOW_HIGH = ['session_start', 'session_send', 'session_stop', 'session_mark'];
 
-test('steering its own threads and reading the sidebar never ask; acting on another chat asks below High', () => {
+test('reading the sidebar never asks; acting on another chat asks below High', () => {
   for (const autonomy of LEVELS) {
     for (const tool of FREE) {
       assert.equal(shouldAutoApproveSessionsTool(SESSIONS_MCP_SERVER_NAME, tool, autonomy), true);
@@ -56,32 +33,38 @@ test('steering its own threads and reading the sidebar never ask; acting on anot
     }
   }
   // Each harness namespaces the tool its own way.
-  assert.equal(shouldAutoApproveSessionsTool('', 'droidex_sessions___thread_read', 'off'), true);
+  assert.equal(shouldAutoApproveSessionsTool('', 'droidex_sessions___session_read', 'off'), true);
   assert.equal(
-    shouldAutoApproveSessionsTool('', 'mcp__droidex-sessions__thread_read', 'off'),
+    shouldAutoApproveSessionsTool('', 'mcp__droidex-sessions__session_read', 'off'),
     true,
   );
 });
 
 test('only the named session tools on the sessions server are ever approved', () => {
-  for (const tool of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'thread_delete']) {
+  // The Projects beta's tools are gone, and their names approve nothing.
+  for (const tool of [
+    'constructor',
+    '__proto__',
+    'toString',
+    'hasOwnProperty',
+    'thread_delete',
+    'thread_spawn',
+    'thread_read',
+    'project_brief',
+  ]) {
     assert.equal(shouldAutoApproveSessionsTool(SESSIONS_MCP_SERVER_NAME, tool, 'high'), false);
   }
   for (const server of ['droidex-automations', 'my-sessions', '']) {
-    assert.equal(shouldAutoApproveSessionsTool(server, 'thread_read', 'high'), false);
+    assert.equal(shouldAutoApproveSessionsTool(server, 'session_read', 'high'), false);
   }
 });
 
-test('one Always allow covers only the spawn kind, the one chat, or the exact mark it was given for', () => {
+test('one Always allow covers only the one chat, or the exact mark it was given for', () => {
   const scope = (tool: string, input: Record<string, unknown>) =>
     sessionsGrantScope(SESSIONS_MCP_SERVER_NAME, tool, input);
-  assert.equal(scope('thread_spawn', { reportBack: true }), 'thread');
-  assert.equal(scope('thread_spawn', { reportBack: false }), 'chat');
-  // Without a kind there is nothing a grant could be scoped to.
-  assert.equal(scope('thread_spawn', {}), '');
-  assert.equal(scope('thread_read', {}), undefined);
+  assert.equal(scope('session_start', { title: 'Writer', prompt: 'Write.' }), undefined);
   assert.equal(
-    sessionsGrantScope('droidex-automations', 'thread_spawn', { reportBack: true }),
+    sessionsGrantScope('droidex-automations', 'session_send', { sessionId: 'chat-a' }),
     undefined,
   );
   assert.equal(scope('session_send', { sessionId: 'chat-a', text: 'hi' }), 'chat-a');
@@ -105,28 +88,17 @@ test('one Always allow covers only the spawn kind, the one chat, or the exact ma
 test('session-tool approval cards show the task first line instead of the raw brief', () => {
   const input = {
     title: 'Writer',
-    reportBack: true,
     prompt: 'Write the report.\nPrivate task context and long brief.',
   };
   for (const name of [
-    'thread_spawn',
-    'droidex_sessions___thread_spawn',
-    'mcp__droidex-sessions__thread_spawn',
+    'session_start',
+    'droidex_sessions___session_start',
+    'mcp__droidex-sessions__session_start',
   ]) {
     assert.deepEqual(sessionsToolDisplay(SESSIONS_MCP_SERVER_NAME, name, input), {
-      title: 'Start thread "Writer"',
+      title: 'Start chat "Writer"',
       detail: 'Write the report.',
     });
   }
-  assert.deepEqual(
-    sessionsToolDisplay(SESSIONS_MCP_SERVER_NAME, 'project_brief', {
-      title: 'Launch',
-      brief: 'Raw brief',
-    }),
-    {
-      title: 'Set the DROIDEX project brief',
-      detail: 'Launch · Raw brief',
-    },
-  );
-  assert.equal(sessionsToolDisplay('external', 'thread_spawn', input), null);
+  assert.equal(sessionsToolDisplay('external', 'session_start', input), null);
 });

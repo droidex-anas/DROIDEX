@@ -28,9 +28,6 @@ export const LAZY_SURFACE_LOADERS = {
     const module = await import('../features/automations/AutomationsRoute');
     return { default: module.AutomationsRoute };
   },
-  projects: async () => ({
-    default: (await import('../features/projects/ProjectsRoute')).ProjectsRoute,
-  }),
   review: async () => {
     const module = await import('../components/environment/ReviewPanel');
     return { default: module.ReviewPanel };
@@ -84,21 +81,9 @@ export const LAZY_SURFACE_LOADERS = {
     const module = await import('../features/canvas/CanvasChatBootstrap');
     return { default: module.CanvasChatBootstrap };
   },
-  projectChatBar: async () => {
-    const module = await import('../features/projects/ProjectChatBar');
-    return { default: module.ProjectChatBar };
-  },
-  threads: async () => {
-    const module = await import('../features/projects/ProjectAgentsPanel');
-    return { default: module.ProjectAgentsPanel };
-  },
   background: async () => {
     const module = await import('../features/background/BackgroundWorkspace');
     return { default: module.BackgroundWorkspace };
-  },
-  threadNotifier: async () => {
-    const module = await import('../features/projects/ThreadAttentionNotifier');
-    return { default: module.ThreadAttentionNotifier };
   },
   sideChats: async () => {
     const module = await import('../components/sidechats/SideChatsWorkspace');
@@ -119,7 +104,6 @@ export const LazyMissionControl = lazy(LAZY_SURFACE_LOADERS.missionControl);
 export const LazyPullRequestsView = lazy(LAZY_SURFACE_LOADERS.pullRequests);
 export const LazyPullRequestPane = lazy(LAZY_SURFACE_LOADERS.pullRequestPane);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
-export const LazyProjectsRoute = lazy(LAZY_SURFACE_LOADERS.projects);
 export const LazyReviewPanel = lazy(LAZY_SURFACE_LOADERS.review);
 const LazyRightPanel = lazy(LAZY_SURFACE_LOADERS.rightPanel);
 
@@ -140,10 +124,7 @@ export const LazyAttachedChatsMenu = lazy(LAZY_SURFACE_LOADERS.attachedChatsMenu
 export const LazyDesignColumnHeader = lazy(LAZY_SURFACE_LOADERS.designColumnHeader);
 export const LazyCanvasChatBootstrap = lazy(LAZY_SURFACE_LOADERS.canvasChatBootstrap);
 export const LazyCanvasTabName = lazy(LAZY_SURFACE_LOADERS.canvasTabName);
-export const LazyProjectChatBar = lazy(LAZY_SURFACE_LOADERS.projectChatBar);
-export const LazyProjectAgentsPanel = lazy(LAZY_SURFACE_LOADERS.threads);
 export const LazyBackgroundWorkspace = lazy(LAZY_SURFACE_LOADERS.background);
-export const LazyThreadAttentionNotifier = lazy(LAZY_SURFACE_LOADERS.threadNotifier);
 export const LazySideChatsWorkspace = lazy(LAZY_SURFACE_LOADERS.sideChats);
 export const LazySideChatWindow = lazy(LAZY_SURFACE_LOADERS.sideChatWindow);
 
@@ -210,7 +191,6 @@ export function utilityToolFallback(tool: UtilityTool) {
     case 'canvas':
       return <PanelSkeleton title="canvas" />;
     case 'agents':
-    case 'threads':
     case 'background':
     case 'side':
     case 'pull-request':

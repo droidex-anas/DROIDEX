@@ -96,27 +96,18 @@ promise of delivered speed. Codex 0.157.1 accepts and echoes both tier values.
 
 ### Local Projects
 
-`projects/ProjectService` owns the project graph over ordinary sessions:
-membership, plans and holds. `ProjectTurns` reads each settled thread turn and
-writes one bounded report to the chat that started it. `ProjectWakeQueue` owns
-wake admission and a two-turn concurrency limit; it reuses the scheduled-delivery
-receipt rather than inventing another runtime queue. The session bridge binds
-membership durably before the first goal can execute. `SessionLifecycle`
-remains the sole runtime owner.
+`projects/ProjectService` owns the Project records (`projects/records.json` in
+the profile folder) and each Project's folder beside them, and is their only
+writer. `projects/formats.ts` holds the grammar of every Project file and of a
+worker's report; `projects/projectFolder.ts` holds the path whitelist and the
+version check every edit passes. The service opens lazily on the first Projects
+command, runs its changes one at a time, and publishes `projects.snapshot` after
+each record change. `projects/bridge.ts` validates the commands and replays the
+first reply to a resent request id. `ProjectWakeQueue` keeps its wake admission
+and two-turn concurrency logic for the lead runtime a later step adds; nothing
+starts it yet.
 
-Thinking and tool output are never forwarded in a report. Busy recipients wait
-for session availability or capacity events. A steered report settles at the
-provider call and never replays; unread replies survive lost pushes. Scheduled
-turns retain their provider acceptance receipt. On restart, sending claims made
-entirely of reports are dropped with their replies unread; other claims require
-review.
-Permission requests stay with the human. A thread's own question goes to the
-chat that started it, and the human can still answer it in the thread.
-
-The renderer keeps the projects snapshot once in its app store and opens
-conversations through the normal chat and composer. A tile targeting an existing
-session shows a composer only after its summary is known; missing summaries show
-a loading or unavailable state. A chat's own tools for
+A chat's own tools for
 starting and steering other chats arrive the way the browser's and automations'
 do: the `droidex-sessions` in-app MCP server for Droid, Claude Code, Devin and
 OpenCode, or deferred dynamic tools using the same handlers for Codex. Codex
@@ -125,8 +116,7 @@ neither set. The sidebar tools never keep a copy of the sidebar: each call sends
 the window a `sidebar.request` and waits up to three seconds for its
 `sidebar.result`, which the app root answers from one read of the store, so it
 works with the sidebar collapsed. See [Session tools](session-tools.md) for the
-tool contract, and [Projects](projects.md) for current capabilities and
-limitations.
+tool contract, and [Projects](projects.md) for the Project files.
 
 ### Child runtime residency
 

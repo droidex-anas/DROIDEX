@@ -1,6 +1,5 @@
 import { SECRET_SERVICES, SECRET_STATUSES } from '@droidex/protocol';
 import { isCanvasEvent } from '../features/canvas/wireValidation';
-import { isProjectView, isProjectResult } from '../features/projects/validation';
 import type {
   BridgeResetMessage,
   BridgeRuntimeSnapshot,
@@ -13,6 +12,7 @@ import type {
   StreamFidelity,
 } from '@droidex/protocol';
 import { isAutomationSnapshot } from '../features/automations/wireValidation';
+import { isProjectEvent } from './projectWireValidation';
 import {
   isDroidProfile,
   isModelInfo,
@@ -145,9 +145,10 @@ export function isServerEvent(value: unknown): value is ServerEvent {
   const type = value.type as ServerEvent['type'];
   switch (type) {
     case 'projects.snapshot':
-      return Array.isArray(value.projects) && value.projects.every(isProjectView);
     case 'project.result':
-      return isProjectResult(value);
+    case 'project.files.result':
+    case 'project.file.result':
+      return isProjectEvent(value);
     case 'canvas.summaries':
     case 'canvas.snapshot':
     case 'canvas.change':

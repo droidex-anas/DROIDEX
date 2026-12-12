@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import type { ProjectView, SessionSummary, SidebarRow } from '@droidex/protocol';
+import type { SessionSummary, SidebarRow } from '@droidex/protocol';
 
 import { SidebarSessions, type SidebarHost } from './SidebarSessions.js';
 import { SIDEBAR_REQUEST_TIMEOUT_MS, SidebarRequests } from './sidebarRequests.js';
@@ -30,27 +30,6 @@ function row(appSessionId: string, patch: Partial<SidebarRow> = {}): SidebarRow 
     ...patch,
   };
 }
-
-const PROJECT: ProjectView = {
-  id: 'project',
-  title: 'Payments v3',
-  paused: true,
-  launching: 0,
-  todos: [],
-  runtimeLoad: { live: 0, limit: 12 },
-  threads: [
-    { appSessionId: 'lead', title: 'Lead', waiting: false, state: 'idle' },
-    {
-      appSessionId: 'thread',
-      title: 'Thread',
-      waiting: false,
-      state: 'idle',
-      ownerAppSessionId: 'lead',
-    },
-  ],
-  queued: 0,
-  uncertain: 0,
-};
 
 /* A window that answers each request from its rows, the way App does, and a
    host that records what the tools asked of the rest of the sidecar. */
@@ -85,9 +64,8 @@ function harness(options: {
   });
   const host: SidebarHost = {
     summary: (id) => sessions.get(id),
-    projects: () => Promise.resolve([PROJECT]),
     isAutomationRun: () => Promise.resolve(false),
-    isBlocked: (id) => (options.blocked ?? ['thread']).includes(id),
+    isBlocked: (id) => (options.blocked ?? []).includes(id),
     transcriptTail: () => Promise.resolve([]),
     steerRunningTurn: (id, prompt, isCurrent) => {
       if (!options.runningTurns?.includes(id) || !isCurrent()) return Promise.resolve(false);
@@ -116,15 +94,14 @@ function harness(options: {
   return { sidebar: new SidebarSessions(requests, host), calls };
 }
 
-test('the list is what the window shows, less the caller and project threads, most urgent first', async () => {
+test('the list is what the window shows, less the caller, most urgent first', async () => {
   const { sidebar } = harness({
     rows: [
       row('caller'),
       row('recent'),
       row('settled', { status: 'settled', label: 'Settled' }),
       row('working', { status: 'working', label: 'Working' }),
-      row('thread', { status: 'approval', label: 'Needs approval' }),
-      row('lead', { status: 'working', label: 'Working' }),
+      row('asking', { status: 'approval', label: 'Needs approval' }),
       row('review', { status: 'review', label: 'Needs review' }),
       row('unknown'),
     ],
@@ -133,50 +110,39 @@ test('the list is what the window shows, less the caller and project threads, mo
       summary('recent', { updatedAt: 5_000 }),
       summary('settled', { updatedAt: 9_000 }),
       summary('working', { updatedAt: 4_000 }),
-      summary('thread'),
-      summary('lead', { updatedAt: 3_000 }),
+      summary('asking', { updatedAt: 3_000 }),
       summary('review', { updatedAt: 2_000 }),
     ],
   });
 
   const { sessions, note } = await sidebar.list('caller');
-  // The lead is working, but a thread of its project waits on the user.
   assert.deepEqual(
     sessions.map((item) => item.sessionId),
-    ['lead', 'review', 'working', 'recent', 'settled'],
-  );
-  assert.deepEqual(
-    {
-      project: sessions[0].project,
-      projectHeld: sessions[0].projectHeld,
-      blocked: sessions[0].blockedThreads,
-    },
-    { project: 'Payments v3', projectHeld: true, blocked: 1 },
+    ['asking', 'review', 'working', 'recent', 'settled'],
   );
   assert.match(note, /Awaiting your reply/);
 
   const needsYou = await sidebar.list('caller', 'needs_you', 1);
   assert.deepEqual(
     needsYou.sessions.map((item) => item.sessionId),
-    ['lead'],
+    ['asking'],
   );
   assert.equal(needsYou.more, 1);
-  await assert.rejects(sidebar.read('caller', 'thread'), /No sidebar chat has that id/);
+  await assert.rejects(sidebar.read('caller', 'unknown'), /No sidebar chat has that id/);
   await assert.rejects(sidebar.read('caller', 'caller'), /No sidebar chat has that id/);
 });
 
-test('a project thread cannot manage the sidebar, and a silent window refuses every tool', async (t) => {
+test('a silent window refuses every tool', async (t) => {
   const { sidebar } = harness({
     rows: [row('other')],
-    sessions: [summary('thread'), summary('caller'), summary('other')],
+    sessions: [summary('caller'), summary('other')],
     silentWindow: true,
   });
-  await assert.rejects(sidebar.list('thread'), /A project thread works on its task/);
 
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const listing = sidebar.list('caller');
   const stopping = sidebar.stop('caller', 'other');
-  // Projects resolve before the window is asked.
+  // Both calls reach the window before its timeout passes.
   await new Promise<void>((resolve) => {
     setImmediate(resolve);
   });
@@ -353,16 +319,14 @@ test('a stop is refused to a chat waiting on the user or with no turn, and inter
   assert.deepEqual(calls, ['interrupt working']);
 });
 
-test('a mark never reaches the caller, a project thread or, for archive, a main chat', async () => {
+test('a mark never reaches the caller', async () => {
   const { sidebar } = harness({
     rows: [],
-    sessions: [summary('caller'), summary('lead'), summary('thread'), summary('other')],
+    sessions: [summary('caller'), summary('other')],
   });
-  const result = await sidebar.mark('caller', ['lead', 'caller', 'thread', 'other'], 'archived');
+  const result = await sidebar.mark('caller', ['caller', 'other'], 'archived');
   assert.deepEqual(result.done, ['other']);
   assert.deepEqual(result.refused, [
-    { sessionId: 'lead', reason: 'It leads a project; manage it in Projects.' },
     { sessionId: 'caller', reason: 'No sidebar chat has that id. Use session_list.' },
-    { sessionId: 'thread', reason: 'No sidebar chat has that id. Use session_list.' },
   ]);
 });

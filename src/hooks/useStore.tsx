@@ -70,7 +70,6 @@ import {
 import type { ShortcutAction, ShortcutBindings } from '../lib/shortcuts';
 import type { DesignModes } from './designModeState';
 import type {
-  ProjectView,
   AgentProcess,
   Autonomy,
   ContextWindowTokens,
@@ -139,7 +138,7 @@ import {
   type ChatMetadataMap,
 } from '../lib/chatMetadata';
 import { createSnapshotScheduler, loadSessionSnapshot } from '../lib/sessionSnapshot';
-import { loadKnownThreadIds, projectThreadIds, saveKnownThreadIds } from '../lib/projectThreads';
+import { archiveLegacyProjectThreads } from '../lib/legacyProjectThreads';
 import { createComposerSeed, type ComposerSeed } from '../lib/composerReset';
 import { toast } from '../lib/toast';
 import { type DiffScope } from '../types/vcs';
@@ -235,16 +234,6 @@ export interface AppState {
   // Sessions domain
   sessions: Record<string, SessionSummary>;
   sessionOrder: string[];
-  // Every local project as the runtime last reported it. The chat list, the
-  // navigation and Projects itself all read this one copy.
-  projects: ProjectView[];
-  /** True once the runtime has answered with a snapshot, empty or not. */
-  projectsLoaded: boolean;
-  /** What projects last failed at; the next snapshot retires it. Empty when fine. */
-  projectsError: string;
-  /** The sessions the last project snapshot named as threads, kept across
-      launches so the chat list can leave them out without a fresh answer. */
-  knownThreadIds: ReadonlySet<string>;
   // Ids vouched for by the last authoritative listing: the boot snapshot
   // before the first SESSION_LIST, then the sessions of the most recent
   // SESSION_LIST. A SESSION_LIST prunes confirmed rows it no longer reports,
@@ -400,8 +389,6 @@ export interface AppState {
     cwd: string;
     executionMode: ChatExecutionMode;
     branch?: string;
-    /** The draft starts a project: its first message goes to the project's lead. */
-    project?: true;
     /**
      * A design draft: its chat attaches to this canvas, or to a new one when
      * `canvasId` is null. It travels with the draft's tab (spec §4).
@@ -554,8 +541,6 @@ export type Action =
   | { type: 'SESSION_CLOSED'; appSessionId: string }
   | { type: 'SESSION_PROCESSES'; appSessionId: string; processes: AgentProcess[] }
   | { type: 'SESSIONS_PROCESSES'; processes: Record<string, AgentProcess[]> }
-  | { type: 'PROJECTS_SNAPSHOT'; projects: ProjectView[] }
-  | { type: 'PROJECTS_UNAVAILABLE'; message: string }
   // App-level chat organization (rename/pin/archive/delete); see lib/chatMetadata.
   // A blank RENAME_CHAT title clears the override back to the generated title.
   | { type: 'LINK_CHATS_PR'; appSessionIds: readonly string[]; cwd: string; pr: ChatPullRequest }
@@ -653,8 +638,6 @@ export type Action =
   | { type: 'SET_SIDEBAR_WIDTH'; widthPx: number }
   | { type: 'TOGGLE_SETTINGS' }
   | { type: 'OPEN_SETTINGS'; request: SettingsRequest }
-  | { type: 'OPEN_PROJECTS' }
-  | { type: 'CLOSE_PROJECTS' }
   | { type: 'OPEN_AUTOMATIONS'; automationId?: string }
   | { type: 'CLOSE_AUTOMATIONS' }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
@@ -670,7 +653,6 @@ export type Action =
       cwd: string;
       executionMode: ChatExecutionMode;
       branch?: string;
-      project?: true;
       // Absent for an ordinary New chat, which starts with no canvas at all.
       canvas?: CanvasDraft;
     }
@@ -736,10 +718,6 @@ export const initialState: AppState = {
   connection: 'idle',
   sessions: sessionSnapshot?.sessions ?? {},
   sessionOrder: sessionSnapshot?.sessionOrder ?? [],
-  projects: [],
-  projectsLoaded: false,
-  projectsError: '',
-  knownThreadIds: loadKnownThreadIds(),
   listConfirmedSessionIds: sessionSnapshot?.listConfirmedSessionIds ?? null,
   earlierSessionsByCwd: {},
   revealEarlierCwds: persistedUiState.revealEarlierCwds ?? [],
@@ -1027,18 +1005,6 @@ function reduceAction(state: AppState, action: Action): AppState {
         ...state,
         heldComposeOrigins: withoutKey(state.heldComposeOrigins, action.holdId),
       };
-
-    case 'PROJECTS_SNAPSHOT':
-      return {
-        ...state,
-        projects: action.projects,
-        projectsLoaded: true,
-        projectsError: '',
-        knownThreadIds: projectThreadIds(action.projects, state.knownThreadIds),
-      };
-
-    case 'PROJECTS_UNAVAILABLE':
-      return { ...state, projectsLoaded: true, projectsError: action.message };
 
     case 'SESSIONS_PROCESSES':
       return { ...state, agentProcesses: action.processes };
@@ -1444,16 +1410,6 @@ function reduceAction(state: AppState, action: Action): AppState {
         : { ...next, automationEditorRequest: null };
     }
 
-    case 'OPEN_PROJECTS':
-      return {
-        ...state,
-        mainView: 'projects',
-        automationEditorRequest: null,
-        rightPanelOpen: false,
-        tabStrip: showView(state, { kind: 'projects' }),
-      };
-    case 'CLOSE_PROJECTS':
-      return state.mainView === 'projects' ? { ...state, mainView: 'session' } : state;
     case 'OPEN_AUTOMATIONS':
       return {
         ...state,
@@ -1716,6 +1672,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     persistedStateRef.current = state;
   }, [state]);
 
+  // Dispatched rather than folded into the initial state, so the archive is
+  // saved and shared with Remote browsers like any other chat organization.
+  useEffect(() => {
+    const chatMetadata = archiveLegacyProjectThreads(stateRef.current.chatMetadata, Date.now());
+    if (chatMetadata) dispatch({ type: 'SET_CHAT_METADATA', chatMetadata });
+  }, [dispatch]);
+
   useComposerDraftStoreEffects(stateRef, dispatch);
 
   // Keep the sidecar's compaction-limit snapshot in sync so live sessions,
@@ -1758,9 +1721,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     state.activeAppSessionId,
     activeTranscriptEvents,
   ]);
-  useEffect(() => {
-    saveKnownThreadIds(state.knownThreadIds);
-  }, [state.knownThreadIds]);
   useEffect(
     () => () => {
       snapshotScheduler.cancel();

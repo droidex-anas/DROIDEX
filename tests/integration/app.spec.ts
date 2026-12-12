@@ -51,9 +51,6 @@ async function sessionBridge(page: Page, sessions: SessionSummary[]): Promise<vo
         if (command.type === 'sessions.list') {
           emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
         }
-        // The chat list waits for the project graph before it draws, as it does
-        // against the real sidecar.
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
       });
     },
   );
@@ -77,14 +74,14 @@ test.describe('app keyboard shortcuts', () => {
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press(`${primary}+Shift+]`);
     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await page.getByRole('button', { name: 'Projects', exact: true }).click();
-    await expect(tabs.nth(1)).toContainText('Projects');
+    await page.getByRole('button', { name: 'Automations', exact: true }).click();
+    await expect(tabs.nth(1)).toContainText('Automations');
     await page.keyboard.press(`${primary}+w`);
     await expect(tabs).toHaveCount(0);
     await page.keyboard.press(`${primary}+Shift+t`);
     await expect(tabs).toHaveCount(2);
     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
-    await expect(tabs.nth(1)).toContainText('Projects');
+    await expect(tabs.nth(1)).toContainText('Automations');
   });
 });
 

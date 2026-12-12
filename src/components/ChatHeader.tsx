@@ -10,7 +10,6 @@ interface ChatHeaderSub {
   label: string;
   meta?: string;
   running: boolean;
-  backTitle?: string;
   onBack: () => void;
   onStop?: () => void;
 }
@@ -45,7 +44,7 @@ function HeaderTitle({
       <button
         type="button"
         onClick={sub.onBack}
-        title={sub.backTitle ?? 'Back to primary session'}
+        title="Back to primary session"
         className="truncate text-body-strong text-muted transition-colors hover:text-primary max-w-48"
       >
         {title}

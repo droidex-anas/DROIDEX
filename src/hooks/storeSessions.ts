@@ -359,7 +359,6 @@ function reduceStartChat(
     cwd: action.cwd,
     executionMode: action.executionMode,
     branch: action.branch,
-    ...(action.project ? { project: action.project } : {}),
     ...(action.canvas ? { canvas: action.canvas } : {}),
   };
   const tabStrip = showNewChat(state, draftChat);

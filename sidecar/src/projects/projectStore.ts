@@ -1,0 +1,82 @@
+import { readFile } from 'node:fs/promises';
+import { z } from 'zod';
+import { PROJECT_TASK_STATES, PROVIDER_KINDS } from '@droidex/protocol';
+
+import { writeFileAtomically } from './atomicWrite.js';
+import type { ProjectRecord } from './types.js';
+
+const text = z.string().min(1);
+const time = z.number().int().nonnegative();
+
+const recordSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: text,
+    goal: text,
+    cwd: text,
+    lead: z
+      .object({
+        provider: z.enum(PROVIDER_KINDS),
+        modelId: text.optional(),
+        appSessionId: text.optional(),
+      })
+      .strict(),
+    tasks: z.array(
+      z
+        .object({
+          id: z.string().regex(/^T[1-9]\d*$/),
+          workerAppSessionId: text.optional(),
+          state: z.enum(PROJECT_TASK_STATES),
+        })
+        .strict(),
+    ),
+    goalWakes: z.number().int().nonnegative(),
+    wakes: z.array(
+      z.discriminatedUnion('kind', [
+        z.object({ id: text, kind: z.literal('time'), at: time, note: z.string() }).strict(),
+        z
+          .object({ id: text, kind: z.literal('pull-request'), url: text, note: z.string() })
+          .strict(),
+      ]),
+    ),
+    waiting: z.array(
+      z
+        .object({
+          id: text,
+          kind: z.enum(['question', 'gate', 'failure']),
+          taskId: text.optional(),
+          text,
+          options: z.array(z.string()),
+          createdAt: time,
+        })
+        .strict(),
+    ),
+    createdAt: time,
+    updatedAt: time,
+    archivedAt: time.optional(),
+  })
+  .strict();
+
+const recordsSchema = z.array(recordSchema);
+
+/** `records.json`: every Project record in one file, replaced whole on each save. */
+export class ProjectStore {
+  constructor(private readonly path: string) {}
+
+  async load(): Promise<ProjectRecord[]> {
+    let json: string;
+    try {
+      json = await readFile(this.path, 'utf8');
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
+      throw error;
+    }
+    // A file that fails the schema stays on disk untouched for a person to look at.
+    const records: ProjectRecord[] = recordsSchema.parse(JSON.parse(json));
+    return records;
+  }
+
+  async save(records: ProjectRecord[]): Promise<void> {
+    await writeFileAtomically(this.path, JSON.stringify(records));
+  }
+}

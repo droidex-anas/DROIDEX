@@ -65,7 +65,7 @@ export class OpenCodeSession implements ProviderSession {
     this.pendingGuidance =
       input.sessionPurpose === 'design'
         ? undefined
-        : sessionGuidance(input.sessionPurpose, input.leadsProject, input.appDesignSystem);
+        : sessionGuidance(input.sessionPurpose, input.appDesignSystem);
     this.currentAutonomy = input.autonomy ?? 'low';
     this.interactionMode = input.interactionMode ?? 'auto';
     this.client = new OpenCodeClient(executable, input.cwd ?? homedir(), {

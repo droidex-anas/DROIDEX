@@ -65,24 +65,9 @@ function BranchGlyph({ className }: { className?: string }) {
   );
 }
 
-/** Where a conversation will start, as the bar reads and writes it. */
-export interface StartInSelection {
-  cwd: string;
-  executionMode: ChatExecutionMode;
-  branch?: string;
-}
-
 // The composer's "Start in" controls: pick the repository, choose an isolated
-// worktree or the local checkout, and select the starting ref. It drives the
-// composer's own draft by default; a caller with a draft of its own, such as the
-// new-project form, passes it in and gets the same controls over it.
-export function StartInBar({
-  value,
-  onChange,
-}: {
-  value?: StartInSelection;
-  onChange?: (next: StartInSelection) => void;
-} = {}) {
+// worktree or the local checkout, and select the starting ref.
+export function StartInBar() {
   const dispatch = useStoreDispatch();
   const state = useStoreSelector(
     (current) => ({
@@ -91,7 +76,7 @@ export function StartInBar({
     }),
     shallowEqual,
   );
-  const draft = value ?? state.draftChat;
+  const draft = state.draftChat;
   const cwd = draft?.cwd ?? '';
   // 'uncommitted' so the branch-switch warning counts only working-tree changes
   // that a checkout would carry over, not committed work, which stays put.
@@ -136,11 +121,6 @@ export function StartInBar({
     branch?: string,
     executionMode: ChatExecutionMode = 'worktree',
   ) => {
-    if (onChange) {
-      onChange({ cwd: path, executionMode, ...(branch ? { branch } : {}) });
-      return;
-    }
-    // Moving the draft keeps what it starts, a chat or a project.
     dispatch({
       type: 'SET_DRAFT_WORKSPACE',
       cwd: path,
@@ -158,8 +138,7 @@ export function StartInBar({
     }
   };
 
-  // A draft with no folder yet, such as a project started from nowhere in
-  // particular, offers only the way to choose one.
+  // A draft with no folder yet offers only the way to choose one.
   if (!cwd)
     return (
       <div className="flex min-w-0 items-center gap-4 overflow-hidden">

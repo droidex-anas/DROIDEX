@@ -364,13 +364,13 @@ test("an Always allow narrower than its tool never becomes the CLI's rule for th
     requestId: 'request',
   };
 
-  const spawn = await canUseTool(
-    'mcp__droidex-sessions__thread_spawn',
-    { reportBack: true },
+  const send = await canUseTool(
+    'mcp__droidex-sessions__session_send',
+    { sessionId: 'chat-two', text: 'hi' },
     options,
   );
-  assert.equal(approvals.at(-1)?.signature, 'mcp::droidex-sessions::thread_spawn::thread');
-  assert.deepEqual(spawn, { behavior: 'allow' });
+  assert.equal(approvals.at(-1)?.signature, 'mcp::droidex-sessions::session_send::chat-two');
+  assert.deepEqual(send, { behavior: 'allow' });
 
   const whole = await canUseTool('mcp__github__create_issue', { title: 'Bug' }, options);
   assert.equal(approvals.at(-1)?.signature, 'mcp::github::create_issue');
