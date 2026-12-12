@@ -136,6 +136,27 @@ test('stock grok is not mistaken for Grok Build', async (t) => {
   }
 });
 
+test('grok Build agent-host shims are not accepted as Cursor CLI', async (t) => {
+  if (process.platform === 'win32') return;
+  const cwd = await acpFixture(t, 'CURSOR_AGENT_PATH');
+  const cursor = {
+    ...ACP_HARNESSES.cursor,
+    executableName: 'droidex-test-cursor-agent',
+  };
+  const host = join(cwd, 'agent-host-2.0.15-macos-aarch64');
+  const shim = join(cwd, 'cursor-agent');
+  await writeFile(host, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  await symlink(host, shim);
+  process.env.CURSOR_AGENT_PATH = shim;
+
+  assert.equal(resolveAcpPath(cursor), undefined);
+
+  const realCursor = join(cwd, 'real-cursor-agent');
+  await writeFile(realCursor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  process.env.CURSOR_AGENT_PATH = realCursor;
+  assert.equal(resolveAcpPath(cursor), realCursor);
+});
+
 test('stock grok probes as missing Grok Build without opening ACP', async (t) => {
   const cwd = await acpFixture(t, 'GROK_PATH');
   await rm(join(cwd, grokInstallMarkerName()), { force: true });

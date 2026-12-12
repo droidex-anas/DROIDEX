@@ -28,6 +28,8 @@ export interface AcpHarness {
   versionArgs?: readonly string[];
   /** A binary name that distinguishes this product's install from another CLI with the same command name. */
   installMarkerExecutable?: string;
+  /** A resolved binary target owned by another product, which must not satisfy this command name. */
+  incompatibleTargetExecutable?: string;
   authenticationProbe?: {
     executableName: string;
     args: readonly string[];
@@ -132,6 +134,7 @@ export const ACP_HARNESSES = {
     windowsBinDirectory: 'AppData/Local/cursor-agent',
     acpArgs: ['acp'],
     installHint: 'Install Cursor CLI, then run cursor-agent login.',
+    incompatibleTargetExecutable: 'agent-host',
     catalogMethod: 'cursor/list_available_models',
     clientCapabilityMeta: { parameterizedModelPicker: true },
     environment: cursorEnvironment,

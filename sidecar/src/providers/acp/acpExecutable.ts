@@ -37,7 +37,9 @@ export function resolveAcpPath(agent: AcpHarness): string | undefined {
 }
 
 export function isRunnableAcpExecutable(agent: AcpHarness, path: string): boolean {
-  return isRunnableFile(path) && hasInstallMarker(agent, path);
+  return (
+    isRunnableFile(path) && !hasIncompatibleTarget(agent, path) && hasInstallMarker(agent, path)
+  );
 }
 
 export function parseAcpVersion(raw: string): string | undefined {
@@ -117,9 +119,29 @@ function isRunnableFile(path: string): boolean {
   return !hasMissingExecTarget(path, stat.size);
 }
 
+function hasIncompatibleTarget(agent: AcpHarness, path: string): boolean {
+  const marker = agent.incompatibleTargetExecutable;
+  return marker !== undefined && targetMatchesMarker(resolvedExecutableTarget(path), marker);
+}
+
 function hasInstallMarker(agent: AcpHarness, path: string): boolean {
   const marker = agent.installMarkerExecutable;
   if (!marker) return true;
+  const resolved = resolvedExecutableTarget(path);
+  if (targetMatchesMarker(resolved, marker)) return true;
+  const extensions =
+    process.platform === 'win32' ? windowsExecutableExtensions(process.env.PATHEXT) : [''];
+  return extensions.some((extension) =>
+    isExecutable(join(dirname(resolved), `${marker}${extension}`)),
+  );
+}
+
+function targetMatchesMarker(resolved: string, marker: string): boolean {
+  const target = basename(resolved).toLowerCase();
+  return target === marker || target.startsWith(`${marker}-`) || target.startsWith(`${marker}.`);
+}
+
+function resolvedExecutableTarget(path: string): string {
   let resolved = path;
   try {
     resolved = realpathSync(path);
@@ -129,21 +151,13 @@ function hasInstallMarker(agent: AcpHarness, path: string): boolean {
   }
   const stat = statSync(resolved, { throwIfNoEntry: false });
   const launchTarget = stat?.isFile() ? staticExecTarget(resolved, stat.size) : undefined;
-  if (launchTarget) {
-    try {
-      resolved = realpathSync(launchTarget);
-    } catch {
-      // isRunnableFile already rejected a missing launcher target.
-    }
+  if (!launchTarget) return resolved;
+  try {
+    return realpathSync(launchTarget);
+  } catch {
+    // isRunnableFile already rejected a missing launcher target.
+    return resolved;
   }
-  const target = basename(resolved).toLowerCase();
-  if (target === marker || target.startsWith(`${marker}-`) || target.startsWith(`${marker}.`))
-    return true;
-  const extensions =
-    process.platform === 'win32' ? windowsExecutableExtensions(process.env.PATHEXT) : [''];
-  return extensions.some((extension) =>
-    isExecutable(join(dirname(resolved), `${marker}${extension}`)),
-  );
 }
 
 // Some script installers use a tiny shell launcher that execs an absolute
