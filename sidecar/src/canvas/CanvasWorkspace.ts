@@ -314,8 +314,8 @@ export class CanvasWorkspace {
     });
   }
 
-  arrange(scope: CanvasScope, input: ArrangeFramesInput): Promise<CanvasChange> {
-    return this.frameEdits.arrange(scope, input);
+  arrange(scope: CanvasScope, input: ArrangeFramesInput, intent?: unknown): Promise<CanvasChange> {
+    return this.frameEdits.arrange(scope, input, intent);
   }
 
   removeFrames(

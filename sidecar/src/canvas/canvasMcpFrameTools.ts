@@ -106,7 +106,9 @@ export function canvasMcpFrameTools(context: CanvasToolContext): DroidTool[] {
           const place = placement(input);
           const frames = place ? await placed(context, scope, input.frames, place) : input.frames;
           const arrange = arrangeFramesInputSchema.parse({ mutationId: input.mutationId, frames });
-          return { change: await (await context.workspace()).arrange(scope, arrange) };
+          // Align and distribute are recorded by the ask, not by the rects worked out from it.
+          const owner = await context.workspace();
+          return { change: await owner.arrange(scope, arrange, place ? input : arrange) };
         }),
     ),
     tool(
