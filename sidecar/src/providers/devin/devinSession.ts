@@ -48,6 +48,7 @@ export class DevinSession implements ProviderSession {
   private readonly terminals: DevinTerminals;
   private sessionId?: string;
   private pendingSeed?: string;
+  private pendingGuidance?: string;
   private mapper?: DevinEvents;
   private subagents?: DevinSubagents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
@@ -89,6 +90,9 @@ export class DevinSession implements ProviderSession {
       },
     });
     this.interactionMode = input.interactionMode ?? 'auto';
+    const trimmedGuidance = input.systemPromptAppend?.trim();
+    this.pendingGuidance =
+      trimmedGuidance && trimmedGuidance.length > 0 ? trimmedGuidance : undefined;
     this.terminals = new DevinTerminals(
       input.cwd ?? homedir(),
       (sessionId) =>
@@ -97,26 +101,31 @@ export class DevinSession implements ProviderSession {
         this.update(notification);
       },
     );
-    this.client = new DevinClient(executable, input.cwd ?? homedir(), {
-      terminals: this.terminals,
-      update: (notification) => {
-        this.update(notification);
+    this.client = new DevinClient(
+      executable,
+      input.cwd ?? homedir(),
+      {
+        terminals: this.terminals,
+        update: (notification) => {
+          this.update(notification);
+        },
+        permission: (request) => {
+          const childId = devinChildId(request.toolCall);
+          let signal: AbortSignal | undefined;
+          if (childId) signal = this.subagents?.permissionSignal(childId);
+          else if (this.queue) signal = this.permissionAbort.signal;
+          if (this.isClosed || !signal || request.sessionId !== this.sessionId)
+            return Promise.resolve({ outcome: { outcome: 'cancelled' } });
+          return devinPermission(
+            input.appSessionId ?? this.providerSessionId,
+            request,
+            input.interactions,
+            signal,
+          );
+        },
       },
-      permission: (request) => {
-        const childId = devinChildId(request.toolCall);
-        let signal: AbortSignal | undefined;
-        if (childId) signal = this.subagents?.permissionSignal(childId);
-        else if (this.queue) signal = this.permissionAbort.signal;
-        if (this.isClosed || !signal || request.sessionId !== this.sessionId)
-          return Promise.resolve({ outcome: { outcome: 'cancelled' } });
-        return devinPermission(
-          input.appSessionId ?? this.providerSessionId,
-          request,
-          input.interactions,
-          signal,
-        );
-      },
-    });
+      input.extraEnv,
+    );
     this.closed = this.client.closed.then(async (error) => {
       this.permissionAbort.abort();
       this.subagents?.close();
@@ -248,14 +257,18 @@ export class DevinSession implements ProviderSession {
           queue.close();
           return;
         }
+        const effectivePrompt = this.pendingGuidance
+          ? `${this.pendingGuidance}\n\n${prompt}`
+          : prompt;
         const content = devinPromptContent(
-          prompt,
+          effectivePrompt,
           mentions,
           this.pendingSeed === undefined
             ? undefined
             : { sessionId: this.providerSessionId, seed: this.pendingSeed },
           this.capabilities?.promptCapabilities,
         );
+        this.pendingGuidance = undefined;
         if (this.pendingSeed !== undefined) {
           consumeDevinForkSeed(this.providerSessionId);
           this.pendingSeed = undefined;

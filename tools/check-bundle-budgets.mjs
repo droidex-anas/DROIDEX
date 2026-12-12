@@ -242,9 +242,17 @@ import { join } from 'node:path';
 // :root defaults in src/index.css plus ~1.3KB across Tailwind's compiled type,
 // control, and icon utilities. The production build measures 112_038 bytes,
 // leaving ~1KB of headroom, in line with past CSS raises.
+//
+// initialCssBytes raised from 113_000 to 118_500 for Library, Document/Sheet
+// studios, unified Memory, and Personalisation settings: their JavaScript
+// stays in lazy chunks (entry JS measures 1_521_310, under the 1_528_000 line
+// after keeping ChatArtifactCard lazy), while Tailwind emits their shared
+// layout, typography, spreadsheet, and gallery utilities into the one entry
+// stylesheet. The production build measures 117_117 bytes, leaving ~1.4KB of
+// headroom, in line with past CSS raises.
 const BUDGETS = {
   initialRendererJsBytes: 1_528_000,
-  initialCssBytes: 113_000,
+  initialCssBytes: 118_500,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
 };

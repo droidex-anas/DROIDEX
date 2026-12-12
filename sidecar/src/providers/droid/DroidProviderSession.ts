@@ -230,6 +230,10 @@ export class DroidProviderSession implements ProviderSession {
     return this.permissions.set(autonomy);
   }
 
+  async rename(title: string): Promise<void> {
+    await this.droid.renameSession({ title });
+  }
+
   get autonomy(): Autonomy {
     return this.permissions.selection;
   }

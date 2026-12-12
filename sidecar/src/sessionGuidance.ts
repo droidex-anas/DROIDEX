@@ -7,13 +7,18 @@ export function sessionGuidance(
   sessionPurpose: SessionPurpose | undefined,
   leadsProject: boolean | undefined,
   appDesignSystem: DesignSystemRef | undefined,
+  extraAppend?: string,
 ): string | undefined {
-  if (sessionPurpose === 'design') return DESIGN_SESSION_GUIDANCE;
-  const guidance = [
-    ...(leadsProject ? [PROJECT_LEAD_INSTRUCTIONS] : []),
-    ...(appDesignSystem ? [designSystemAppGuidance(appDesignSystem)] : []),
-  ];
-  return guidance.length > 0 ? guidance.join('\n\n') : undefined;
+  const parts =
+    sessionPurpose === 'design'
+      ? [DESIGN_SESSION_GUIDANCE]
+      : [
+          ...(leadsProject ? [PROJECT_LEAD_INSTRUCTIONS] : []),
+          ...(appDesignSystem ? [designSystemAppGuidance(appDesignSystem)] : []),
+        ];
+  const trimmed = extraAppend?.trim();
+  if (trimmed) parts.push(trimmed);
+  return parts.length > 0 ? parts.join('\n\n') : undefined;
 }
 
 // Not every harness reads AGENTS.md (Claude Code does not), so each is told where the rules are.

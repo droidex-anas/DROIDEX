@@ -85,10 +85,11 @@ export class SpawnedChats {
         ? await cutWorktree(owner.cwd, input.title, requested)
         : undefined;
     try {
+      const ownerTitle = owner.title || 'another chat';
       const session = await this.sessions.create(
         {
           ...input,
-          prompt: `${CHAT_BRIEF}\n\nStarted by: ${owner.title || 'another chat'}\n\nTask:\n${threadPrompt(input.prompt, workspace)}`,
+          prompt: threadPrompt(input.prompt, workspace),
           cwd: workspace?.cwd ?? owner.cwd,
         },
         (created) => {
@@ -98,6 +99,13 @@ export class SpawnedChats {
           checkWithinAutonomy(this.requireSession(source), input.autonomy);
           this.startedBy.set(created.appSessionId, source);
           return Promise.resolve();
+        },
+        undefined,
+        undefined,
+        'chat',
+        {
+          systemAppend: `${CHAT_BRIEF}\nStarted by: ${ownerTitle}`,
+          startedBy: { appSessionId: source, title: ownerTitle, kind: 'chat' },
         },
       );
       if (!session)

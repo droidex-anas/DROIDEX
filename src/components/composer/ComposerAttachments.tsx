@@ -4,13 +4,18 @@ import type {
   ComposerDraftPastedFile,
 } from '../../features/composer-drafts/composerDrafts';
 import { imageSrc, imageThumbSrc } from '../../lib/localImage';
+import type { StagedLibraryArtifact } from '../../features/library/stagedLibraryArtifacts';
 import { DesignMarkChip } from './DesignMarkChip';
 import { CanvasImageChip } from './CanvasImageChip';
 import { ImageChip } from './ImageChip';
 import { FileChip } from './FileChip';
+import { LibraryArtifactChip } from './LibraryArtifactChip';
 import type { CanvasImageReference } from './useCanvasImageReferences';
 
 interface ComposerAttachmentsProps {
+  libraryArtifacts?: readonly StagedLibraryArtifact[];
+  onOpenLibraryArtifact?: (item: StagedLibraryArtifact) => void;
+  onRemoveLibraryArtifact?: (artifactId: string) => void;
   designMarks: readonly DesignReference[];
   images: readonly ComposerDraftImage[];
   files: readonly ComposerDraftPastedFile[];
@@ -33,6 +38,9 @@ function basename(path: string): string {
 }
 
 export function ComposerAttachments({
+  libraryArtifacts = [],
+  onOpenLibraryArtifact,
+  onRemoveLibraryArtifact,
   designMarks,
   images,
   files,
@@ -50,6 +58,18 @@ export function ComposerAttachments({
 }: ComposerAttachmentsProps) {
   return (
     <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3">
+      {libraryArtifacts.map((item) => (
+        <LibraryArtifactChip
+          key={item.artifact.id}
+          item={item}
+          onOpen={() => {
+            onOpenLibraryArtifact?.(item);
+          }}
+          onRemove={() => {
+            onRemoveLibraryArtifact?.(item.artifact.id);
+          }}
+        />
+      ))}
       {designMarks.map((mark) => (
         <DesignMarkChip
           key={mark.id}

@@ -33,6 +33,7 @@ function lastCall(item: FeedItem): TranscriptEvent | undefined {
     );
     return item.events.findLast((e) => e.kind === 'tool_call' && !answered.has(e.toolUseId));
   }
+  if (item.type === 'generated_image') return item.result ? undefined : item.event;
   if (item.type === 'diffs') return item.changes.at(-1)?.event;
   return item.type === 'diff' ? item.event : undefined;
 }

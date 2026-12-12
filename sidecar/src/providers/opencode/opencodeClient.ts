@@ -53,12 +53,13 @@ export class OpenCodeClient {
       permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
       elicitation: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
     },
+    extraEnv?: Record<string, string>,
   ) {
     this.closed = new Promise((resolve) => {
       this.settle = resolve;
     });
     const invocation = wrapOpenCodeInvocation(executable, ['acp']);
-    const env = openCodeEnvironment();
+    const env = extraEnv ? { ...openCodeEnvironment(), ...extraEnv } : openCodeEnvironment();
     const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, { cwd, env });
     this.child = spawn(launch.command, launch.args, {
       cwd,

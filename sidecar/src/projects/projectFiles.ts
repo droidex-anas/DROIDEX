@@ -1,13 +1,7 @@
 import { createHash } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { repositoryHome } from '../repositoryHome.js';
 import { FactList } from './factList.js';
 import type { Project, ProjectThreadRecord } from './types.js';
 
@@ -111,24 +105,4 @@ function fileStem(thread: ProjectThreadRecord): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
   return `${words || 'thread'}-${thread.appSessionId.slice(0, 8)}`;
-}
-
-/* The checkout a folder belongs to, with every worktree resolved to the
-   repository it was cut from, so a project led from a worktree and its threads
-   in theirs all share one memory. Read from disk rather than asked of Git,
-   because it is needed while a project is read, which does not wait. */
-function repositoryHome(cwd: string): string {
-  const start = resolve(cwd);
-  for (let folder = start; ; folder = dirname(folder)) {
-    const dotGit = join(folder, '.git');
-    if (existsSync(dotGit)) {
-      if (statSync(dotGit).isDirectory()) return realpathSync(folder);
-      // A worktree's .git is a file naming its place inside the repository's .git.
-      const worktreeOf = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/]/.exec(
-        readFileSync(dotGit, 'utf8'),
-      );
-      return worktreeOf?.[1] ?? realpathSync(folder);
-    }
-    if (dirname(folder) === folder) return start;
-  }
 }

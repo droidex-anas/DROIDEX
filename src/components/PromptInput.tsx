@@ -55,6 +55,12 @@ import {
 } from '../lib/chatWorkspace';
 import type { QueuedPrompt } from '../lib/promptQueue';
 import { removeDesignMark, setDesignMarks, useDesignMarks } from './browser/designMarks';
+import {
+  claimPendingLibraryArtifacts,
+  clearStagedLibraryArtifacts,
+  removeStagedLibraryArtifact,
+  useStagedLibraryArtifacts,
+} from '../features/library/stagedLibraryArtifacts';
 import { draftEffortFor, resolveReasoningEffortDisplay } from '../lib/reasoningEffort';
 import { displayedModelSettings } from '../lib/pendingModelSettings';
 import { FAST_MODE_HINT, offersFastMode } from '../lib/fastMode';
@@ -514,6 +520,12 @@ export default function PromptInput({
   // Marks picked in this chat's browser, which go out with the next prompt.
   // Their chips lead the row, so Backspace takes them last.
   const designMarks = useDesignMarks(state.activeSession?.appSessionId);
+  const libraryArtifacts = useStagedLibraryArtifacts(draftKey);
+  useEffect(() => {
+    if (!appSessionId) {
+      claimPendingLibraryArtifacts(draftKey);
+    }
+  }, [appSessionId, draftKey]);
 
   const removeLastAttachment = () => {
     const { images, files: documents } = partitionImagePaths(attachedFiles);
@@ -524,9 +536,15 @@ export default function PromptInput({
       documentPaths: documents,
     });
     if (removal === null) {
-      const last = designMarks.at(-1);
-      if (last && state.activeSession)
-        removeDesignMark(state.activeSession.appSessionId, last.anchor.id);
+      const lastMark = designMarks.at(-1);
+      if (lastMark && state.activeSession) {
+        removeDesignMark(state.activeSession.appSessionId, lastMark.anchor.id);
+        return;
+      }
+      const lastArtifact = libraryArtifacts.at(-1);
+      if (lastArtifact) {
+        removeStagedLibraryArtifact(draftKey, lastArtifact.artifact.id);
+      }
       return;
     }
     switch (removal.chip) {
@@ -1191,6 +1209,12 @@ export default function PromptInput({
           images: imageAttachments,
           documents: fileAttachments,
           canvasImages,
+          libraryArtifacts: {
+            items: libraryArtifacts,
+            clear: () => {
+              clearStagedLibraryArtifacts(draftKey);
+            },
+          },
           closeViewers: () => {
             setViewerImageId(null);
             setViewerPath(null);
@@ -1540,7 +1564,9 @@ export default function PromptInput({
     }
     if (e.key === 'Backspace' && caretAtStart()) {
       const lastSelection = composerSelections.at(-1);
-      const attachments = input === '' && (hasAttachmentChips || designMarks.length > 0);
+      const attachments =
+        input === '' &&
+        (hasAttachmentChips || designMarks.length > 0 || libraryArtifacts.length > 0);
       if (lastSelection || attachments) {
         e.preventDefault();
         e.stopPropagation();
@@ -1636,6 +1662,7 @@ export default function PromptInput({
     attachedFiles.length > 0 ||
     fileAttachments.files.length > 0 ||
     imageAttachments.images.length > 0 ||
+    libraryArtifacts.length > 0 ||
     sideChatReplies.length > 0;
   // The app's one conversation, which may belong to another chat entirely. The
   // orb is offered only where this chat's harness can hold a conversation and
@@ -2184,30 +2211,42 @@ export default function PromptInput({
             questions={!voiceCoversComposer}
             questionSurface="composer"
           />
-          {!questionCoversField && (hasAttachmentChips || designMarks.length > 0) && (
-            <ComposerAttachments
-              designMarks={designMarks}
-              images={imageAttachments.images}
-              files={fileAttachments.files}
-              attachedImagePaths={attachedImagePaths}
-              attachedDocumentPaths={attachedDocumentPaths}
-              workspaceRoot={cwd}
-              canvasReferenceOf={canvasImages.referenceOf}
-              onInsertMark={(mark) => {
-                insertMarkReference(mark.anchor.mark);
-              }}
-              onRemoveMark={(mark) => {
-                if (activeSession) removeDesignMark(activeSession.appSessionId, mark.anchor.id);
-              }}
-              onOpenImage={(image) => {
-                setViewerImageId(image.id);
-              }}
-              onRemoveImage={removeImage}
-              onRemoveFile={fileAttachments.remove}
-              onOpenPath={setViewerPath}
-              onRemovePath={removeAttachedPath}
-            />
-          )}
+          {!questionCoversField &&
+            (hasAttachmentChips || designMarks.length > 0 || libraryArtifacts.length > 0) && (
+              <ComposerAttachments
+                libraryArtifacts={libraryArtifacts}
+                onOpenLibraryArtifact={(item) => {
+                  dispatch({
+                    type: 'OPEN_LIBRARY',
+                    tab: 'artifacts',
+                    artifactId: item.artifact.id,
+                  });
+                }}
+                onRemoveLibraryArtifact={(artifactId) => {
+                  removeStagedLibraryArtifact(draftKey, artifactId);
+                }}
+                designMarks={designMarks}
+                images={imageAttachments.images}
+                files={fileAttachments.files}
+                attachedImagePaths={attachedImagePaths}
+                attachedDocumentPaths={attachedDocumentPaths}
+                workspaceRoot={cwd}
+                canvasReferenceOf={canvasImages.referenceOf}
+                onInsertMark={(mark) => {
+                  insertMarkReference(mark.anchor.mark);
+                }}
+                onRemoveMark={(mark) => {
+                  if (activeSession) removeDesignMark(activeSession.appSessionId, mark.anchor.id);
+                }}
+                onOpenImage={(image) => {
+                  setViewerImageId(image.id);
+                }}
+                onRemoveImage={removeImage}
+                onRemoveFile={fileAttachments.remove}
+                onOpenPath={setViewerPath}
+                onRemovePath={removeAttachedPath}
+              />
+            )}
 
           {!questionCoversField && missionAutonomyGateOpen && missionPreview && !activeSession && (
             <div className="mx-3 mt-3 flex items-center gap-3 rounded-lg bg-bg/60 px-3 py-2.5">

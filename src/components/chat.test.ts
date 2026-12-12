@@ -9,7 +9,9 @@ import { UserBubble } from './transcript/UserBubble';
 import { MessageFeed } from './MessageFeed';
 import { DiffCard } from './DiffView';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
+import { liveStep } from './chatFeedLiveStep';
 import { groupTurns } from './chatFeedTurns';
+import { GeneratedImageCard } from './media/GeneratedImageCard';
 import { EarlierHistoryControl } from './ChatView';
 import {
   createDiffDisclosure,
@@ -585,4 +587,70 @@ test('live commands show an activity cue at every density until their result lan
     assert.match(render([call], true), density === 'compact' ? /shimmer-text/ : /Running/, density);
     assert.equal(render([call, result], false).includes('Running'), false, density);
   }
+});
+
+test('Droid GenerateImage stays top-level outside Worked and renders its generating grid and saved image card', () => {
+  const saved = '/Users/me/.factory/generated-images/hi.png';
+  const preview = '/tmp/provider-sessions/images/tool-1234.jpg';
+  const load = ev({
+    kind: 'tool_call',
+    toolName: 'ToolSearch',
+    toolUseId: 'load-1',
+    toolArgs: { query: 'select:GenerateImage' },
+  });
+  const loadResult = ev({
+    kind: 'tool_result',
+    toolUseId: 'load-1',
+    text: 'Loaded 1 tool(s): GenerateImage',
+  });
+  const genCall = ev({
+    kind: 'tool_call',
+    toolName: 'GenerateImage',
+    toolUseId: 'gen-1',
+    toolArgs: { prompt: 'HI in yellow on blue' },
+  });
+  const genResult = ev({
+    kind: 'tool_result',
+    toolUseId: 'gen-1',
+    text: `Generated image for: "HI in yellow on blue"\nSaved to: ${saved}`,
+    images: [preview],
+  });
+
+  const liveGrouped = groupTurns(
+    buildFeed([userMsg('generate HI'), load, loadResult, genCall]),
+    true,
+  );
+  const liveImage = liveGrouped.find((item) => item.type === 'generated_image');
+  assert.ok(liveImage && liveImage.type === 'generated_image');
+  assert.equal(liveImage.result, undefined);
+  assert.equal(liveStep(liveImage), 'Making an image');
+  const generatingHtml = renderToStaticMarkup(
+    createElement(GeneratedImageCard, {
+      event: liveImage.event,
+      result: liveImage.result,
+      running: true,
+    }),
+  );
+  assert.match(generatingHtml, /image-grid-dots/);
+  assert.match(generatingHtml, /role="status"/);
+
+  const settled = groupTurns(
+    buildFeed([userMsg('generate HI'), load, loadResult, genCall, genResult, asst('Here you go.')]),
+    false,
+  );
+  assert.deepEqual(
+    settled.map((item) => item.type),
+    ['message', 'worked', 'generated_image', 'message'],
+  );
+  const settledImage = settled[2];
+  assert.ok(settledImage && settledImage.type === 'generated_image');
+  const renderedHtml = renderToStaticMarkup(
+    createElement(GeneratedImageCard, {
+      event: settledImage.event,
+      result: settledImage.result,
+      running: false,
+    }),
+  );
+  assert.match(renderedHtml, /<img /);
+  assert.ok(renderedHtml.includes(encodeURIComponent(saved)));
 });

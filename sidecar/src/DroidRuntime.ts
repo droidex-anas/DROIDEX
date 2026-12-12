@@ -42,6 +42,7 @@ export interface RuntimeHandlers {
   cwd?: string;
   /** Process-native context, never part of a user message. */
   systemPromptAppend?: string;
+  extraEnv?: Record<string, string>;
   droidProfile?: DroidProfile;
 }
 
@@ -289,7 +290,7 @@ export class DroidRuntime implements FactoryRuntime {
       droidExecPath: execPath,
       droidExecExtraArgs: execArgs,
       cwd,
-      env: this.env(handlers.droidProfile),
+      env: this.env(handlers.droidProfile, handlers.extraEnv),
     });
     await transport.connect();
     const client = new DroidClient({ transport });
@@ -304,8 +305,11 @@ export class DroidRuntime implements FactoryRuntime {
     return { client, transport };
   }
 
-  private env(droidProfile?: DroidProfile): Record<string, string> {
-    const env = childEnv();
+  private env(
+    droidProfile?: DroidProfile,
+    extraEnv?: Record<string, string>,
+  ): Record<string, string> {
+    const env = { ...childEnv(), ...extraEnv };
 
     if (droidProfile) {
       env.HOME = droidHome(droidProfile);

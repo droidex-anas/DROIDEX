@@ -1,0 +1,1383 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import type {
+  ArtifactAuthorKind,
+  ArtifactChangeLink,
+  ArtifactContentResponse,
+  ArtifactDateFilter,
+  ArtifactDesignLink,
+  ArtifactKind,
+  ArtifactRecord,
+  ArtifactVersionRecord,
+  LibraryHarnessKey,
+  LibrarySnapshot,
+  LibraryUserProfile,
+  MemoryHeaderPreview,
+  ProviderKind,
+} from '@droidex/protocol';
+import { buildFtsQuery, LibraryDatabase, parseJson } from './libraryDatabase.js';
+import { LibraryMemory, workspaceKeyOf } from './LibraryMemory.js';
+import {
+  buildPreviewText,
+  inferArtifactKind,
+  inferMimeAndExt,
+  isTextReadableArtifact,
+  LibraryObjectStore,
+} from './libraryObjects.js';
+import { buildMemoryHeader } from './memoryHeader.js';
+import { MemoryTidy } from './memoryTidy.js';
+import {
+  discoverImportCandidates,
+  extractMemoryItemsFromSource,
+  scanMemoryImportSources,
+} from './libraryImport.js';
+import { runWorkspaceBackfill } from './libraryBackfill.js';
+import {
+  captureFile,
+  capturedTitle,
+  type SessionFiles,
+  filesUnder,
+  MAX_ARTIFACT_FILE_BYTES,
+  type ArtifactOrigin,
+} from './libraryCapture.js';
+
+const MAX_READ_TEXT_BYTES = 512 * 1024;
+const SNAPSHOT_ARTIFACT_LIMIT = 1000;
+const SNAPSHOT_MEMORY_LIMIT = 1500;
+const SNAPSHOT_PREVIEW_MAX_CHARS = 400;
+const SNAPSHOT_QUOTE_MAX_CHARS = 400;
+// Keep the whole LibrarySnapshot well below the 8 MiB bridge socket limit.
+const SNAPSHOT_TOTAL_BUDGET_BYTES = 3 * 1024 * 1024;
+const SNAPSHOT_ARTIFACT_BUDGET_BYTES = 1_500_000;
+const SNAPSHOT_MEMORY_BUDGET_BYTES = 1_500_000;
+
+const DEFAULT_LIBRARY_ONLY_HARNESSES: Record<LibraryHarnessKey, boolean> = {
+  claude: false,
+  codex: false,
+  droid: false,
+  opencode: false,
+};
+
+interface SessionContextRecord {
+  appSessionId: string;
+  systemAppend: string;
+  memoryHeader: string;
+  outputsDir: string;
+  startedBy?: { appSessionId?: string; title: string; kind: 'thread' | 'chat' };
+  projectId?: string;
+  workspaceKey?: string;
+  createdAt: number;
+}
+
+export interface SaveArtifactInput {
+  capturedAt?: number;
+  id?: string;
+  title: string;
+  kind?: ArtifactKind;
+  content?: string | Buffer;
+  sourcePath?: string;
+  mimeType?: string;
+  ext?: string;
+  authorKind?: ArtifactAuthorKind;
+  appSessionId?: string;
+  provider?: ProviderKind;
+  modelId?: string;
+  projectId?: string;
+  projectTitle?: string;
+  threadTitle?: string;
+  tags?: string[];
+  designLink?: ArtifactDesignLink;
+  changeLink?: ArtifactChangeLink;
+  note?: string;
+}
+
+interface SearchArtifactsInput {
+  query?: string;
+  kind?: ArtifactKind;
+  projectId?: string;
+  provider?: ProviderKind;
+  dateRange?: ArtifactDateFilter;
+  includeArchived?: boolean;
+  limit?: number;
+}
+
+interface ArtifactRow {
+  id: string;
+  kind: ArtifactKind;
+  title: string;
+  mime_type: string;
+  ext: string;
+  size_bytes: number;
+  content_hash: string | null;
+  source_path: string | null;
+  author_kind: ArtifactAuthorKind;
+  app_session_id: string | null;
+  provider: ProviderKind | null;
+  model_id: string | null;
+  project_id: string | null;
+  project_title: string | null;
+  thread_title: string | null;
+  tags_json: string;
+  preview_text: string;
+  design_link_json: string | null;
+  change_link_json: string | null;
+  version_count: number;
+  current_version: number;
+  pinned: number;
+  archived: number;
+  created_at: number;
+  updated_at: number;
+}
+
+interface ArtifactVersionRow {
+  id: string;
+  artifact_id: string;
+  version: number;
+  content_hash: string | null;
+  size_bytes: number;
+  mime_type: string;
+  ext?: string | null;
+  preview_text: string;
+  design_link_json: string | null;
+  change_link_json: string | null;
+  note: string | null;
+  author_kind: ArtifactAuthorKind;
+  app_session_id: string | null;
+  provider: ProviderKind | null;
+  model_id: string | null;
+  created_at: number;
+}
+
+interface UserProfileRow {
+  preferred_name: string;
+  how_to_address: string;
+  timezone: string;
+  role_title: string;
+  working_style: string;
+  library_only_harnesses_json: string;
+  import_completed_at: number | null;
+  updated_at: number;
+}
+
+interface SessionContextRow {
+  app_session_id: string;
+  system_append: string;
+  memory_header: string;
+  outputs_dir: string;
+  started_by_json: string | null;
+  project_id: string | null;
+  workspace_key: string | null;
+  created_at: number;
+}
+
+function normalizeTags(tags?: readonly string[]): string[] {
+  if (!tags?.length) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    const clean = raw.trim().replace(/^#/, '').slice(0, 40);
+    if (clean && !seen.has(clean.toLowerCase())) {
+      seen.add(clean.toLowerCase());
+      out.push(clean);
+    }
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+function rowToArtifact(row: ArtifactRow): ArtifactRecord {
+  const designLink = parseJson<ArtifactDesignLink | undefined>(row.design_link_json, undefined);
+  const changeLink = parseJson<ArtifactChangeLink | undefined>(row.change_link_json, undefined);
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    mimeType: row.mime_type,
+    ext: row.ext,
+    sizeBytes: row.size_bytes,
+    ...(row.content_hash ? { contentHash: row.content_hash } : {}),
+    ...(row.source_path ? { sourcePath: row.source_path } : {}),
+    authorKind: row.author_kind,
+    ...(row.app_session_id ? { appSessionId: row.app_session_id } : {}),
+    ...(row.provider ? { provider: row.provider } : {}),
+    ...(row.model_id ? { modelId: row.model_id } : {}),
+    ...(row.project_id ? { projectId: row.project_id } : {}),
+    ...(row.project_title ? { projectTitle: row.project_title } : {}),
+    ...(row.thread_title ? { threadTitle: row.thread_title } : {}),
+    tags: parseJson<string[]>(row.tags_json, []),
+    previewText: row.preview_text,
+    ...(designLink ? { designLink } : {}),
+    ...(changeLink ? { changeLink } : {}),
+    versionCount: row.version_count,
+    currentVersion: row.current_version,
+    pinned: row.pinned === 1,
+    archived: row.archived === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function versionExt(versionRow: ArtifactVersionRow | undefined, artifactRow: ArtifactRow): string {
+  if (typeof versionRow?.ext === 'string') {
+    return versionRow.ext.trim();
+  }
+  if (versionRow?.mime_type && versionRow.mime_type !== artifactRow.mime_type) {
+    return inferMimeAndExt(undefined, versionRow.mime_type, artifactRow.kind).ext;
+  }
+  return artifactRow.ext;
+}
+
+function versionExtCandidates(
+  versionRow: ArtifactVersionRow | undefined,
+  artifactRow: ArtifactRow,
+): string[] {
+  const primary = versionExt(versionRow, artifactRow);
+  const candidates = [primary];
+  if (!candidates.includes(artifactRow.ext)) candidates.push(artifactRow.ext);
+  if (!candidates.includes('')) candidates.push('');
+  return candidates;
+}
+
+function rowToVersion(row: ArtifactVersionRow): ArtifactVersionRecord {
+  return {
+    id: row.id,
+    artifactId: row.artifact_id,
+    version: row.version,
+    sizeBytes: row.size_bytes,
+    mimeType: row.mime_type,
+    previewText: row.preview_text,
+    ...(row.note ? { note: row.note } : {}),
+    authorKind: row.author_kind,
+    ...(row.app_session_id ? { appSessionId: row.app_session_id } : {}),
+    ...(row.provider ? { provider: row.provider } : {}),
+    ...(row.model_id ? { modelId: row.model_id } : {}),
+    createdAt: row.created_at,
+  };
+}
+
+export class LibraryService {
+  readonly rootDir: string;
+  readonly outputsRootDir: string;
+  readonly memory: LibraryMemory;
+  readonly tidy: MemoryTidy;
+  private readonly store: LibraryDatabase;
+  private readonly objects: LibraryObjectStore;
+  readonly userDataDir: string;
+  closed = false;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(userDataDir: string) {
+    this.userDataDir = resolve(userDataDir);
+    this.rootDir = join(this.userDataDir, 'library');
+    this.outputsRootDir = join(this.rootDir, 'outputs');
+    mkdirSync(this.outputsRootDir, { recursive: true, mode: 0o700 });
+    this.store = new LibraryDatabase(join(this.rootDir, 'library.db'));
+    this.memory = new LibraryMemory(this.store, () => {
+      this.notifyChanged();
+    });
+    this.tidy = new MemoryTidy(this.store, this.memory, () => {
+      this.notifyChanged();
+    });
+    this.objects = new LibraryObjectStore(join(this.rootDir, 'objects'));
+    try {
+      this.deduplicateDesignArtifacts();
+    } catch {
+      // Best-effort upgrade backfill must never block Library startup.
+    }
+  }
+
+  /**
+   * One-time upgrade: removes duplicate Canvas design artifacts that share the
+   * same (canvasId, frameId) pair (caused by earlier `canvas://` sourcePath resolution)
+   * and clears bogus `canvas:/` filesystem source_path values.
+   */
+  private deduplicateDesignArtifacts(): void {
+    const key = 'dedup_design_artifacts_v1';
+    if (this.hasMetaKey(key)) return;
+    const now = Date.now();
+    this.store.transaction(() => {
+      const rows = this.store.db
+        .prepare(
+          "SELECT * FROM artifacts WHERE kind = 'design' AND archived = 0 ORDER BY version_count DESC, updated_at DESC",
+        )
+        .all() as unknown as ArtifactRow[];
+      const seen = new Set<string>();
+      const delRow = this.store.db.prepare('DELETE FROM artifacts WHERE id = ?');
+      const delFts = this.store.hasFts5
+        ? this.store.db.prepare('DELETE FROM artifacts_fts WHERE artifact_id = ?')
+        : null;
+      const clearFakePath = this.store.db.prepare(
+        'UPDATE artifacts SET source_path = NULL WHERE id = ?',
+      );
+
+      for (const row of rows) {
+        const link = parseJson<ArtifactDesignLink | undefined>(row.design_link_json, undefined);
+        if (!link?.canvasId || !link.frameId) continue;
+        const pairKey = `${link.canvasId}:${link.frameId}`;
+        if (seen.has(pairKey)) {
+          delRow.run(row.id);
+          delFts?.run(row.id);
+          continue;
+        }
+        seen.add(pairKey);
+        if (row.source_path && /(?:^|\/)canvas:\//.test(row.source_path)) {
+          clearFakePath.run(row.id);
+        }
+      }
+      this.setMetaKey(key, String(now));
+    });
+  }
+
+  hasMetaKey(key: string): boolean {
+    return this.metaValue(key) !== undefined;
+  }
+
+  metaValue(key: string): string | undefined {
+    return this.store.getMeta(key);
+  }
+
+  setMetaKey(key: string, value: string): void {
+    this.store.setMeta(key, value);
+  }
+
+  runBackfill() {
+    return runWorkspaceBackfill(this, this.userDataDir);
+  }
+
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notifyChanged(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+        // Isolate listener failures from database writes.
+      }
+    }
+  }
+
+  // ── Session Context (prompt-cache-stable framing + DROIDEX_OUTPUTS) ──
+
+  private sessionOutputsDir(appSessionId: string): string {
+    const existing = this.getSessionContext(appSessionId);
+    if (existing) return existing.outputsDir;
+    const safeId = appSessionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 96);
+    const dir = join(this.outputsRootDir, safeId);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  }
+
+  bindSessionContext(contextId: string, appSessionId: string): void {
+    if (contextId !== appSessionId)
+      this.store.db
+        .prepare('UPDATE session_context SET app_session_id = ? WHERE app_session_id = ?')
+        .run(appSessionId, contextId);
+  }
+
+  prepareSessionContext(input: {
+    appSessionId: string;
+    systemAppend?: string;
+    provider?: ProviderKind;
+    projectId?: string;
+    workspaceKey?: string;
+    includeThreadFacts?: boolean;
+    startedBy?: { appSessionId?: string; title: string; kind: 'thread' | 'chat' };
+  }): SessionContextRecord {
+    const existing = this.getSessionContext(input.appSessionId);
+    if (existing) return existing;
+
+    const outputsDir = this.sessionOutputsDir(input.appSessionId);
+    const header = this.previewHeader({
+      provider: input.provider,
+      projectId: input.projectId,
+      workspaceKey: input.workspaceKey,
+      includeThreadFacts: input.includeThreadFacts,
+    });
+    const now = Date.now();
+    const record: SessionContextRecord = {
+      appSessionId: input.appSessionId,
+      systemAppend: input.systemAppend?.trim() ?? '',
+      memoryHeader: header.text,
+      outputsDir,
+      ...(input.startedBy ? { startedBy: input.startedBy } : {}),
+      ...(input.projectId ? { projectId: input.projectId } : {}),
+      ...(input.workspaceKey ? { workspaceKey: input.workspaceKey } : {}),
+      createdAt: now,
+    };
+
+    this.store.db
+      .prepare(
+        `INSERT OR REPLACE INTO session_context
+          (app_session_id, system_append, memory_header, outputs_dir, started_by_json, project_id, workspace_key, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        record.appSessionId,
+        record.systemAppend,
+        record.memoryHeader,
+        record.outputsDir,
+        record.startedBy ? JSON.stringify(record.startedBy) : null,
+        record.projectId ?? null,
+        record.workspaceKey ?? null,
+        record.createdAt,
+      );
+    return record;
+  }
+
+  getSessionContext(appSessionId: string): SessionContextRecord | undefined {
+    const row = this.store.db
+      .prepare('SELECT * FROM session_context WHERE app_session_id = ?')
+      .get(appSessionId) as SessionContextRow | undefined;
+    if (!row) return undefined;
+    const startedBy = parseJson<SessionContextRecord['startedBy']>(row.started_by_json, undefined);
+    return {
+      appSessionId: row.app_session_id,
+      systemAppend: row.system_append,
+      memoryHeader: row.memory_header,
+      outputsDir: row.outputs_dir,
+      ...(startedBy ? { startedBy } : {}),
+      ...(row.project_id ? { projectId: row.project_id } : {}),
+      ...(row.workspace_key ? { workspaceKey: row.workspace_key } : {}),
+      createdAt: row.created_at,
+    };
+  }
+
+  // ── Profile & Settings ──
+
+  getProfile(): LibraryUserProfile {
+    const row = this.store.db.prepare('SELECT * FROM user_profile WHERE id = 1').get() as
+      | UserProfileRow
+      | undefined;
+    if (!row) {
+      return {
+        preferredName: '',
+        howToAddress: '',
+        timezone: '',
+        roleTitle: '',
+        workingStyle: '',
+        libraryOnlyHarnesses: { ...DEFAULT_LIBRARY_ONLY_HARNESSES },
+        updatedAt: 0,
+      };
+    }
+    const parsedHarnesses = parseJson<Partial<Record<LibraryHarnessKey, boolean>>>(
+      row.library_only_harnesses_json,
+      {},
+    );
+    return {
+      preferredName: row.preferred_name,
+      howToAddress: row.how_to_address,
+      timezone: row.timezone,
+      roleTitle: row.role_title,
+      workingStyle: row.working_style,
+      libraryOnlyHarnesses: {
+        claude: parsedHarnesses.claude === true,
+        codex: parsedHarnesses.codex === true,
+        droid: parsedHarnesses.droid === true,
+        opencode: parsedHarnesses.opencode === true,
+      },
+      ...(row.import_completed_at ? { importCompletedAt: row.import_completed_at } : {}),
+      updatedAt: row.updated_at,
+    };
+  }
+
+  updateProfile(patch: Partial<Omit<LibraryUserProfile, 'updatedAt'>>): LibraryUserProfile {
+    const current = this.getProfile();
+    const next: LibraryUserProfile = {
+      preferredName:
+        patch.preferredName !== undefined
+          ? patch.preferredName.trim().slice(0, 80)
+          : current.preferredName,
+      howToAddress:
+        patch.howToAddress !== undefined
+          ? patch.howToAddress.trim().slice(0, 120)
+          : current.howToAddress,
+      timezone:
+        patch.timezone !== undefined ? patch.timezone.trim().slice(0, 80) : current.timezone,
+      roleTitle:
+        patch.roleTitle !== undefined ? patch.roleTitle.trim().slice(0, 120) : current.roleTitle,
+      workingStyle:
+        patch.workingStyle !== undefined
+          ? patch.workingStyle.trim().slice(0, 1000)
+          : current.workingStyle,
+      libraryOnlyHarnesses: patch.libraryOnlyHarnesses
+        ? {
+            claude: patch.libraryOnlyHarnesses.claude,
+            codex: patch.libraryOnlyHarnesses.codex,
+            droid: patch.libraryOnlyHarnesses.droid,
+            opencode: patch.libraryOnlyHarnesses.opencode,
+          }
+        : current.libraryOnlyHarnesses,
+      ...(patch.importCompletedAt !== undefined
+        ? { importCompletedAt: patch.importCompletedAt }
+        : current.importCompletedAt !== undefined
+          ? { importCompletedAt: current.importCompletedAt }
+          : {}),
+      updatedAt: Date.now(),
+    };
+    this.store.db
+      .prepare(
+        `INSERT INTO user_profile
+          (id, preferred_name, how_to_address, timezone, role_title, working_style, library_only_harnesses_json, import_completed_at, updated_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+          preferred_name = excluded.preferred_name,
+          how_to_address = excluded.how_to_address,
+          timezone = excluded.timezone,
+          role_title = excluded.role_title,
+          working_style = excluded.working_style,
+          library_only_harnesses_json = excluded.library_only_harnesses_json,
+          import_completed_at = excluded.import_completed_at,
+          updated_at = excluded.updated_at`,
+      )
+      .run(
+        next.preferredName,
+        next.howToAddress,
+        next.timezone,
+        next.roleTitle,
+        next.workingStyle,
+        JSON.stringify(next.libraryOnlyHarnesses),
+        next.importCompletedAt ?? null,
+        next.updatedAt,
+      );
+    this.notifyChanged();
+    return next;
+  }
+
+  isLibraryOnlyHarness(provider: ProviderKind): boolean {
+    if (provider === 'devin') return false;
+    return this.getProfile().libraryOnlyHarnesses[provider];
+  }
+
+  // ── Artifacts ──
+
+  saveArtifact(input: SaveArtifactInput, knownHash?: string): ArtifactRecord {
+    const now = input.capturedAt ?? Date.now();
+    let bytes: Buffer | null = null;
+    const rawSourcePath = input.sourcePath?.trim();
+    const normalizedSourcePath =
+      rawSourcePath && !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawSourcePath)
+        ? resolve(rawSourcePath)
+        : undefined;
+
+    if (input.content !== undefined) {
+      bytes = Buffer.isBuffer(input.content) ? input.content : Buffer.from(input.content, 'utf8');
+    } else if (normalizedSourcePath && existsSync(normalizedSourcePath)) {
+      const stat = statSync(normalizedSourcePath);
+      if (!stat.isFile()) throw new Error('Artifact source path must be a regular file.');
+      if (stat.size > MAX_ARTIFACT_FILE_BYTES) {
+        throw new Error(
+          `File exceeds the ${String(Math.round(MAX_ARTIFACT_FILE_BYTES / (1024 * 1024)))} MB Library artifact limit.`,
+        );
+      }
+      bytes = readFileSync(normalizedSourcePath);
+    }
+
+    const kind: ArtifactKind =
+      input.kind ??
+      (input.designLink
+        ? 'design'
+        : input.changeLink
+          ? 'change'
+          : inferArtifactKind(normalizedSourcePath ?? input.title, input.mimeType));
+
+    const inferred = inferMimeAndExt(
+      normalizedSourcePath ?? (input.ext !== undefined ? `file${input.ext}` : input.title),
+      input.mimeType,
+      kind,
+    );
+    const mimeType = inferred.mimeType;
+    const ext = input.ext ?? inferred.ext;
+
+    const stored = bytes ? this.objects.put(bytes, ext, knownHash) : null;
+    const previewText = bytes
+      ? buildPreviewText(bytes, mimeType, ext)
+      : input.designLink
+        ? `${input.designLink.frameName}${input.designLink.revision ? ` (${input.designLink.revision})` : ''}`
+        : (input.changeLink?.summary ?? input.changeLink?.branch ?? '');
+    const sizeBytes = stored?.sizeBytes ?? 0;
+
+    // Locate existing artifact to add a new version if saving to same id, same Canvas frame, or same sourcePath.
+    let existing: ArtifactRow | undefined;
+    if (input.id) {
+      existing = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(input.id) as
+        | ArtifactRow
+        | undefined;
+    }
+    if (!existing && input.designLink) {
+      existing = this.designRow(input.designLink);
+      if (existing?.archived) existing = undefined;
+    }
+    if (!existing && normalizedSourcePath) {
+      existing = this.store.db
+        .prepare(
+          'SELECT * FROM artifacts WHERE source_path = ? AND archived = 0 ORDER BY updated_at DESC LIMIT 1',
+        )
+        .get(normalizedSourcePath) as ArtifactRow | undefined;
+    }
+
+    const title = (
+      input.title || (normalizedSourcePath ? basename(normalizedSourcePath) : 'Untitled')
+    )
+      .trim()
+      .slice(0, 160);
+    const authorKind: ArtifactAuthorKind = input.authorKind ?? 'user';
+
+    const saved = this.store.transaction(() => {
+      if (existing) {
+        // Avoid redundant duplicate version when content hash & design revision are identical.
+        const existingDesign = parseJson<ArtifactDesignLink | undefined>(
+          existing.design_link_json,
+          undefined,
+        );
+        const nextExt = stored !== null ? ext : existing.ext;
+        const unchangedBytes =
+          stored !== null &&
+          existing.content_hash !== null &&
+          stored.contentHash === existing.content_hash &&
+          nextExt === existing.ext;
+        const unchangedDesign =
+          input.designLink !== undefined &&
+          existingDesign?.revision !== undefined &&
+          existingDesign.revision === input.designLink.revision;
+
+        const mergedTags =
+          input.tags !== undefined
+            ? normalizeTags(input.tags)
+            : parseJson<string[]>(existing.tags_json, []);
+
+        if (unchangedBytes || unchangedDesign) {
+          this.store.db
+            .prepare(`UPDATE artifacts SET title = ?, tags_json = ?, updated_at = ? WHERE id = ?`)
+            .run(title || existing.title, JSON.stringify(mergedTags), now, existing.id);
+          const refreshed = this.store.db
+            .prepare('SELECT * FROM artifacts WHERE id = ?')
+            .get(existing.id) as unknown as ArtifactRow;
+          this.syncArtifactFts(refreshed);
+          return rowToArtifact(refreshed);
+        }
+
+        const nextVersion = existing.version_count + 1;
+
+        this.store.db
+          .prepare(
+            `INSERT INTO artifact_versions
+              (id, artifact_id, version, content_hash, size_bytes, mime_type, ext, preview_text, design_link_json, change_link_json, note, author_kind, app_session_id, provider, model_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            randomUUID(),
+            existing.id,
+            nextVersion,
+            stored?.contentHash ?? null,
+            sizeBytes,
+            mimeType,
+            ext,
+            previewText,
+            input.designLink ? JSON.stringify(input.designLink) : existing.design_link_json,
+            input.changeLink ? JSON.stringify(input.changeLink) : existing.change_link_json,
+            input.note?.trim() ?? null,
+            authorKind,
+            input.appSessionId ?? existing.app_session_id,
+            input.provider ?? existing.provider,
+            input.modelId ?? existing.model_id,
+            now,
+          );
+
+        this.store.db
+          .prepare(
+            `UPDATE artifacts SET
+              title = ?, mime_type = ?, ext = ?, size_bytes = ?, content_hash = ?,
+              tags_json = ?, preview_text = ?,
+              design_link_json = ?, change_link_json = ?,
+              version_count = ?, current_version = ?, updated_at = ?,
+              app_session_id = ?, provider = ?, model_id = ?, thread_title = ?, project_id = ?, project_title = ?
+             WHERE id = ?`,
+          )
+          .run(
+            title || existing.title,
+            mimeType,
+            nextExt,
+            sizeBytes,
+            stored?.contentHash ?? existing.content_hash,
+            JSON.stringify(mergedTags),
+            previewText,
+            input.designLink ? JSON.stringify(input.designLink) : existing.design_link_json,
+            input.changeLink ? JSON.stringify(input.changeLink) : existing.change_link_json,
+            nextVersion,
+            nextVersion,
+            now,
+            input.appSessionId ?? existing.app_session_id,
+            input.provider ?? existing.provider,
+            input.modelId ?? existing.model_id,
+            input.threadTitle ?? existing.thread_title,
+            input.projectId ?? existing.project_id,
+            input.projectTitle ?? existing.project_title,
+            existing.id,
+          );
+
+        const refreshed = this.store.db
+          .prepare('SELECT * FROM artifacts WHERE id = ?')
+          .get(existing.id) as unknown as ArtifactRow;
+        this.syncArtifactFts(refreshed);
+        return rowToArtifact(refreshed);
+      }
+
+      const id = input.id ?? randomUUID();
+      const tags = normalizeTags(input.tags);
+      const designJson = input.designLink ? JSON.stringify(input.designLink) : null;
+      const changeJson = input.changeLink ? JSON.stringify(input.changeLink) : null;
+
+      this.store.db
+        .prepare(
+          `INSERT INTO artifacts
+            (id, kind, title, mime_type, ext, size_bytes, content_hash, source_path, author_kind, app_session_id, provider, model_id, project_id, project_title, thread_title, tags_json, preview_text, design_link_json, change_link_json, version_count, current_version, pinned, archived, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, ?, ?)`,
+        )
+        .run(
+          id,
+          kind,
+          title,
+          mimeType,
+          ext,
+          sizeBytes,
+          stored?.contentHash ?? null,
+          normalizedSourcePath ?? null,
+          authorKind,
+          input.appSessionId ?? null,
+          input.provider ?? null,
+          input.modelId ?? null,
+          input.projectId ?? null,
+          input.projectTitle ?? null,
+          input.threadTitle ?? null,
+          JSON.stringify(tags),
+          previewText,
+          designJson,
+          changeJson,
+          now,
+          now,
+        );
+
+      this.store.db
+        .prepare(
+          `INSERT INTO artifact_versions
+            (id, artifact_id, version, content_hash, size_bytes, mime_type, ext, preview_text, design_link_json, change_link_json, note, author_kind, app_session_id, provider, model_id, created_at)
+           VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          randomUUID(),
+          id,
+          stored?.contentHash ?? null,
+          sizeBytes,
+          mimeType,
+          ext,
+          previewText,
+          designJson,
+          changeJson,
+          input.note?.trim() ?? null,
+          authorKind,
+          input.appSessionId ?? null,
+          input.provider ?? null,
+          input.modelId ?? null,
+          now,
+        );
+
+      const created = this.store.db
+        .prepare('SELECT * FROM artifacts WHERE id = ?')
+        .get(id) as unknown as ArtifactRow;
+      this.syncArtifactFts(created);
+      return rowToArtifact(created);
+    });
+
+    this.notifyChanged();
+    return saved;
+  }
+
+  captureSource(path: string, signature: string, input: SaveArtifactInput) {
+    const key = `capture:file:${path}`;
+    const previous = this.metaValue(key);
+    if (previous === 'deleted') return;
+    const row = this.store.db
+      .prepare(
+        'SELECT * FROM artifacts WHERE source_path = ? ORDER BY archived, updated_at DESC LIMIT 1',
+      )
+      .get(path) as ArtifactRow | undefined;
+    if (row?.archived) return;
+    const titleKey = `capture:title:${path}`;
+    const automatic = !row || row.title === this.metaValue(titleKey);
+    if (row && previous?.startsWith(`${signature}:`)) {
+      // Profile discovery can precede the matching transcript at startup.
+      if (!row.app_session_id && input.appSessionId && row.author_kind === 'agent') {
+        if (automatic && (input.title !== basename(path) || input.tags?.includes('image'))) {
+          row.title = capturedTitle(path, Buffer.alloc(0), input).slice(0, 160);
+          this.setMetaKey(titleKey, row.title);
+        }
+        row.app_session_id = input.appSessionId;
+        row.provider = input.provider ?? null;
+        row.model_id = input.modelId ?? null;
+        row.thread_title = input.threadTitle ?? null;
+        row.project_id = input.projectId ?? row.project_id;
+        row.project_title = input.projectTitle ?? row.project_title;
+        this.store.transaction(() => {
+          this.store.db
+            .prepare(
+              'UPDATE artifacts SET app_session_id=?,provider=?,model_id=?,thread_title=?,project_id=?,project_title=?,title=? WHERE id=?',
+            )
+            .run(
+              row.app_session_id,
+              row.provider,
+              row.model_id,
+              row.thread_title,
+              row.project_id,
+              row.project_title,
+              row.title,
+              row.id,
+            );
+          this.store.db
+            .prepare(
+              'UPDATE artifact_versions SET app_session_id=?,provider=?,model_id=? WHERE artifact_id=? AND content_hash=? AND app_session_id IS NULL AND author_kind=?',
+            )
+            .run(row.app_session_id, row.provider, row.model_id, row.id, row.content_hash, 'agent');
+          this.syncArtifactFts(row);
+        });
+        this.notifyChanged();
+      }
+      return { artifact: rowToArtifact(row), changed: false };
+    }
+    const content = readFileSync(path);
+    // Compare with the last external bytes, not an edit or restore in Library.
+    const hash = createHash('sha256').update(content).digest('hex');
+    if (row && (row.content_hash === hash || previous?.endsWith(`:${hash}`))) {
+      this.setMetaKey(key, `${signature}:${hash}`);
+      return { artifact: rowToArtifact(row), changed: false };
+    }
+    const artifact = this.saveArtifact(
+      {
+        ...input,
+        id: row?.id,
+        content,
+        sourcePath: path,
+        title: row && !automatic ? row.title : capturedTitle(path, content, input),
+        tags: row ? undefined : input.tags,
+      },
+      hash,
+    );
+    this.setMetaKey(key, `${signature}:${hash}`);
+    if (automatic) this.setMetaKey(titleKey, artifact.title);
+    return { artifact, changed: true };
+  }
+
+  captureOutputsDir(
+    meta: ArtifactOrigin & { appSessionId: string },
+    files?: SessionFiles,
+  ): ArtifactRecord[] {
+    const dir = this.sessionOutputsDir(meta.appSessionId);
+    const captured: ArtifactRecord[] = [];
+    for (const path of filesUnder(dir)) {
+      const result = captureFile(
+        this,
+        { root: this.outputsRootDir, path, from: 'output', title: files?.titleFor(path, dir) },
+        meta,
+      );
+      if (result) captured.push(result.artifact);
+    }
+    return captured;
+  }
+
+  outputSessions(): Map<string, ArtifactOrigin> {
+    const rows = this.store.db
+      .prepare('SELECT outputs_dir, app_session_id, project_id FROM session_context')
+      .all();
+    return new Map(
+      rows.map((row) => [
+        String(row.outputs_dir),
+        {
+          appSessionId: String(row.app_session_id),
+          projectId: typeof row.project_id === 'string' ? row.project_id : undefined,
+        },
+      ]),
+    );
+  }
+
+  private designRow(input: ArtifactDesignLink) {
+    return this.store.db
+      .prepare(
+        `SELECT * FROM artifacts WHERE kind='design' AND json_extract(design_link_json,'$.canvasId')=? AND json_extract(design_link_json,'$.frameId')=? ORDER BY archived LIMIT 1`,
+      )
+      .get(input.canvasId, input.frameId) as ArtifactRow | undefined;
+  }
+
+  captureFrame(input: ArtifactDesignLink, capturedAt?: number): boolean {
+    if (!input.revision) return false;
+    const key = `backfill:canvas:${input.canvasId}:${input.frameId}`;
+    const previous = this.metaValue(key);
+    if (previous === 'deleted') return false;
+    const existing = this.designRow(input);
+    if (existing?.archived || (!existing && previous === '1')) return false;
+    const link = parseJson<ArtifactDesignLink | undefined>(
+      existing?.design_link_json ?? null,
+      undefined,
+    );
+    const renamed = existing && existing.title !== link?.frameName;
+    if (link?.revision === input.revision) {
+      if (!existing || renamed || existing.title === input.frameName) return false;
+      this.store.db
+        .prepare('UPDATE artifacts SET title=?,design_link_json=? WHERE id=?')
+        .run(input.frameName, JSON.stringify(input), existing.id);
+      this.syncArtifactFts({ ...existing, title: input.frameName });
+      this.notifyChanged();
+      return true;
+    }
+    this.linkDesignArtifact({
+      ...input,
+      capturedAt,
+      title: renamed ? existing.title : input.frameName,
+    });
+    return true;
+  }
+
+  private linkDesignArtifact(input: {
+    title?: string;
+    capturedAt?: number;
+    canvasId: string;
+    frameId: string;
+    frameName: string;
+    revision?: string;
+    appSessionId?: string;
+    provider?: ProviderKind;
+    modelId?: string;
+    projectId?: string;
+    projectTitle?: string;
+  }): ArtifactRecord {
+    return this.saveArtifact({
+      title: input.title ?? (input.frameName || 'Canvas frame'),
+      capturedAt: input.capturedAt,
+      kind: 'design',
+      authorKind: 'agent',
+      appSessionId: input.appSessionId,
+      provider: input.provider,
+      modelId: input.modelId,
+      projectId: input.projectId,
+      projectTitle: input.projectTitle,
+      designLink: {
+        canvasId: input.canvasId,
+        frameId: input.frameId,
+        frameName: input.frameName || 'Canvas frame',
+        ...(input.revision ? { revision: input.revision } : {}),
+      },
+      note: input.revision ? `Canvas revision ${input.revision}` : 'Linked Canvas frame',
+    });
+  }
+
+  updateArtifact(input: {
+    id: string;
+    title?: string;
+    content?: string;
+    tags?: string[];
+    pinned?: boolean;
+    archived?: boolean;
+    note?: string;
+    restoreVersion?: number;
+  }): ArtifactRecord {
+    const existing = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(input.id) as
+      | ArtifactRow
+      | undefined;
+    if (!existing) throw new Error('Artifact not found.');
+
+    if (input.restoreVersion !== undefined) {
+      const target = this.store.db
+        .prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version = ?')
+        .get(input.id, input.restoreVersion) as ArtifactVersionRow | undefined;
+      if (!target) throw new Error(`Version v${String(input.restoreVersion)} not found.`);
+      const targetExt = versionExt(target, existing);
+      const targetHash = target.content_hash;
+      const restoredBytes = targetHash
+        ? versionExtCandidates(target, existing).reduce<Buffer | null>(
+            (found, candidateExt) => found ?? this.objects.readBytes(targetHash, candidateExt),
+            null,
+          )
+        : null;
+      return this.saveArtifact({
+        id: existing.id,
+        title: input.title ?? existing.title,
+        kind: existing.kind,
+        content: restoredBytes ?? undefined,
+        mimeType: target.mime_type,
+        ext: targetExt,
+        authorKind: 'user',
+        note: `Restored from v${String(target.version)}`,
+        tags: input.tags,
+      });
+    }
+
+    if (input.content !== undefined) {
+      return this.saveArtifact({
+        id: existing.id,
+        title: input.title ?? existing.title,
+        kind: existing.kind,
+        content: input.content,
+        mimeType: existing.mime_type,
+        ext: existing.ext,
+        authorKind: 'user',
+        note: input.note ?? 'Edited in Library',
+        tags: input.tags,
+      });
+    }
+
+    const now = Date.now();
+    const nextTitle = input.title !== undefined ? input.title.trim().slice(0, 160) : existing.title;
+    const nextTags =
+      input.tags !== undefined ? JSON.stringify(normalizeTags(input.tags)) : existing.tags_json;
+    const nextPinned = input.pinned !== undefined ? (input.pinned ? 1 : 0) : existing.pinned;
+    const nextArchived =
+      input.archived !== undefined ? (input.archived ? 1 : 0) : existing.archived;
+
+    const updated = this.store.transaction(() => {
+      this.store.db
+        .prepare(
+          `UPDATE artifacts SET title = ?, tags_json = ?, pinned = ?, archived = ?, updated_at = ? WHERE id = ?`,
+        )
+        .run(nextTitle || existing.title, nextTags, nextPinned, nextArchived, now, existing.id);
+      const row = this.store.db
+        .prepare('SELECT * FROM artifacts WHERE id = ?')
+        .get(existing.id) as unknown as ArtifactRow;
+      this.syncArtifactFts(row);
+      return rowToArtifact(row);
+    });
+    this.notifyChanged();
+    return updated;
+  }
+
+  deleteArtifact(id: string): boolean {
+    const deleted = this.store.transaction(() => {
+      const row = this.store.db
+        .prepare('SELECT source_path, design_link_json FROM artifacts WHERE id = ?')
+        .get(id);
+      if (typeof row?.source_path === 'string')
+        this.setMetaKey(`capture:file:${row.source_path}`, 'deleted');
+      if (typeof row?.design_link_json === 'string') {
+        const link = parseJson<ArtifactDesignLink | undefined>(row.design_link_json, undefined);
+        if (link) this.setMetaKey(`backfill:canvas:${link.canvasId}:${link.frameId}`, 'deleted');
+      }
+      const info = this.store.db.prepare('DELETE FROM artifacts WHERE id = ?').run(id);
+      if (this.store.hasFts5) {
+        this.store.db.prepare('DELETE FROM artifacts_fts WHERE artifact_id = ?').run(id);
+      }
+      return Number(info.changes) > 0;
+    });
+    if (deleted) this.notifyChanged();
+    return deleted;
+  }
+
+  searchArtifacts(input: SearchArtifactsInput = {}): ArtifactRecord[] {
+    const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
+    const clauses: string[] = [];
+    const params: (string | number)[] = [];
+
+    if (!input.includeArchived) clauses.push('a.archived = 0');
+    if (input.kind) {
+      clauses.push('a.kind = ?');
+      params.push(input.kind);
+    }
+    if (input.projectId) {
+      clauses.push('a.project_id = ?');
+      params.push(input.projectId);
+    }
+    if (input.provider) {
+      clauses.push('a.provider = ?');
+      params.push(input.provider);
+    }
+    if (input.dateRange && input.dateRange !== 'all') {
+      const now = Date.now();
+      const cutoff =
+        input.dateRange === 'today'
+          ? now - 24 * 60 * 60 * 1000
+          : input.dateRange === 'week'
+            ? now - 7 * 24 * 60 * 60 * 1000
+            : now - 30 * 24 * 60 * 60 * 1000;
+      clauses.push('a.updated_at >= ?');
+      params.push(cutoff);
+    }
+
+    const queryText = input.query?.trim() ?? '';
+    const ftsExpr = queryText && this.store.hasFts5 ? buildFtsQuery(queryText) : null;
+
+    if (ftsExpr) {
+      const where = clauses.length ? `AND ${clauses.join(' AND ')}` : '';
+      const rows = this.store.db
+        .prepare(
+          `SELECT a.* FROM artifacts a
+           INNER JOIN artifacts_fts f ON f.artifact_id = a.id
+           WHERE artifacts_fts MATCH ? ${where}
+           ORDER BY a.pinned DESC, a.updated_at DESC
+           LIMIT ?`,
+        )
+        .all(ftsExpr, ...params, limit) as unknown as ArtifactRow[];
+      if (rows.length > 0) return rows.map(rowToArtifact);
+    }
+
+    if (queryText) {
+      const like = `%${queryText.toLowerCase()}%`;
+      clauses.push(
+        "(LOWER(a.title) LIKE ? OR LOWER(a.preview_text) LIKE ? OR LOWER(a.tags_json) LIKE ? OR LOWER(COALESCE(a.project_title, '')) LIKE ? OR LOWER(COALESCE(a.thread_title, '')) LIKE ? OR LOWER(COALESCE(a.model_id, '')) LIKE ?)",
+      );
+      params.push(like, like, like, like, like, like);
+    }
+
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = this.store.db
+      .prepare(
+        `SELECT a.* FROM artifacts a ${where}
+         ORDER BY a.pinned DESC, a.updated_at DESC
+         LIMIT ?`,
+      )
+      .all(...params, limit) as unknown as ArtifactRow[];
+    return rows.map(rowToArtifact);
+  }
+
+  readArtifact(id: string, version?: number): ArtifactContentResponse {
+    const row = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as
+      | ArtifactRow
+      | undefined;
+    if (!row) throw new Error('Artifact not found.');
+
+    const versionRows = this.store.db
+      .prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? ORDER BY version DESC')
+      .all(id) as unknown as ArtifactVersionRow[];
+    const versions = versionRows.map(rowToVersion);
+
+    const targetVersionNum = version ?? row.current_version;
+    const targetVersionRow = versionRows.find((v) => v.version === targetVersionNum);
+
+    const hash = targetVersionRow?.content_hash ?? row.content_hash;
+    const mimeType = targetVersionRow?.mime_type ?? row.mime_type;
+    const ext = versionExt(targetVersionRow, row);
+    const extCandidates = versionExtCandidates(targetVersionRow, row);
+    const objectPath = hash
+      ? (extCandidates.reduce<string | null>(
+          (found, candidateExt) => found ?? this.objects.resolvePath(hash, candidateExt),
+          null,
+        ) ?? undefined)
+      : undefined;
+
+    let content: string | undefined;
+    let truncated = false;
+    if (hash && isTextReadableArtifact(mimeType, ext)) {
+      const buf = extCandidates.reduce<Buffer | null>(
+        (found, candidateExt) => found ?? this.objects.readBytes(hash, candidateExt),
+        null,
+      );
+      if (buf) {
+        if (buf.byteLength > MAX_READ_TEXT_BYTES) {
+          content = buf.subarray(0, MAX_READ_TEXT_BYTES).toString('utf8');
+          truncated = true;
+        } else {
+          content = buf.toString('utf8');
+        }
+      }
+    }
+
+    return {
+      artifact: rowToArtifact(row),
+      version: targetVersionNum,
+      versions,
+      ...(content !== undefined ? { content } : {}),
+      ...(objectPath ? { objectPath } : {}),
+      ...(truncated ? { truncated } : {}),
+    };
+  }
+
+  resolveObjectFile(
+    id: string,
+    version?: number,
+  ): { path: string; mimeType: string; filename: string } | null {
+    const row = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as
+      | ArtifactRow
+      | undefined;
+    if (!row) return null;
+    const targetRow =
+      version !== undefined
+        ? (this.store.db
+            .prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version = ?')
+            .get(id, version) as ArtifactVersionRow | undefined)
+        : undefined;
+    const hash = targetRow?.content_hash ?? row.content_hash;
+    if (!hash) return null;
+    const ext = versionExt(targetRow, row);
+    const filePath = versionExtCandidates(targetRow, row).reduce<string | null>(
+      (found, candidateExt) => found ?? this.objects.resolvePath(hash, candidateExt),
+      null,
+    );
+    if (!filePath) return null;
+    return {
+      path: filePath,
+      mimeType: targetRow?.mime_type ?? row.mime_type,
+      filename:
+        row.title.replace(/[^a-zA-Z0-9._ -]/g, '_') +
+        (ext && !row.title.toLowerCase().endsWith(ext) ? ext : ''),
+    };
+  }
+
+  private syncArtifactFts(row: ArtifactRow): void {
+    if (!this.store.hasFts5) return;
+    this.store.db.prepare('DELETE FROM artifacts_fts WHERE artifact_id = ?').run(row.id);
+    const tags = parseJson<string[]>(row.tags_json, []).join(' ');
+    this.store.db
+      .prepare(
+        `INSERT INTO artifacts_fts (artifact_id, title, preview_text, tags_text, project_title, thread_title)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        row.id,
+        row.title,
+        row.preview_text,
+        tags,
+        row.project_title ?? '',
+        row.thread_title ?? '',
+      );
+  }
+
+  // ── Memory header & import ──
+
+  previewHeader(opts?: {
+    provider?: ProviderKind;
+    projectId?: string;
+    workspaceKey?: string;
+    includeThreadFacts?: boolean;
+  }): MemoryHeaderPreview {
+    return buildMemoryHeader({
+      profile: this.getProfile(),
+      memories: this.memory.list('active'),
+      provider: opts?.provider,
+      projectId: opts?.projectId,
+      workspaceKey: workspaceKeyOf(opts?.workspaceKey) ?? undefined,
+      includeThreadFacts: opts?.includeThreadFacts,
+    });
+  }
+
+  scanImportSources() {
+    return scanMemoryImportSources(this.userDataDir, this.memory.importedHashes());
+  }
+
+  runLocalImport(sourcePaths: readonly string[]): {
+    importedCount: number;
+    skippedDuplicateCount: number;
+    replacedCount: number;
+  } {
+    const byPath = new Map(
+      discoverImportCandidates(this.userDataDir).map((c) => [resolve(c.path), c]),
+    );
+    const items = [];
+    for (const rawPath of sourcePaths) {
+      const candidate = byPath.get(resolve(rawPath));
+      if (!candidate) continue;
+      let content: string;
+      let sizeBytes: number;
+      try {
+        const stat = statSync(candidate.path);
+        if (!stat.isFile() || stat.size === 0) continue;
+        sizeBytes = stat.size;
+        content = candidate.content ?? readFileSync(candidate.path, 'utf8');
+      } catch {
+        // The file went away between the scan and the import.
+        continue;
+      }
+      const extracted = extractMemoryItemsFromSource(
+        {
+          ...candidate,
+          id: candidate.path,
+          sizeBytes,
+          estimatedItems: 0,
+          alreadyImported: false,
+        },
+        content,
+      );
+      for (const item of extracted) items.push({ ...item, sourceKind: 'import' as const });
+    }
+
+    const result = this.memory.rememberMany(items);
+    if (result.importedCount > 0) this.updateProfile({ importCompletedAt: Date.now() });
+    return result;
+  }
+
+  // ── Snapshot ──
+
+  snapshot(opts?: {
+    provider?: ProviderKind;
+    projectId?: string;
+    workspaceKey?: string;
+  }): LibrarySnapshot {
+    const profile = this.getProfile();
+    const personalReads = this.memory.personalReads(50);
+    const memoryTidy = this.tidy.state();
+    // Compute header preview from all active memories before slicing snapshot lists.
+    const activeMemories = this.memory.list('active');
+    const headerPreview = buildMemoryHeader({
+      profile,
+      memories: activeMemories,
+      provider: opts?.provider,
+      projectId: opts?.projectId,
+      workspaceKey: workspaceKeyOf(opts?.workspaceKey) ?? undefined,
+    });
+
+    const fixedBytes = Buffer.byteLength(
+      JSON.stringify({ profile, personalReads, headerPreview, memoryTidy }),
+      'utf8',
+    );
+    const remainingBudget = Math.max(256 * 1024, SNAPSHOT_TOTAL_BUDGET_BYTES - fixedBytes);
+    const memoryBudget = Math.min(SNAPSHOT_MEMORY_BUDGET_BYTES, Math.floor(remainingBudget * 0.55));
+
+    const allMemories = this.memory.list(undefined, SNAPSHOT_MEMORY_LIMIT);
+    const memories = [];
+    let memoryBytes = 0;
+    for (const entry of allMemories) {
+      if (memories.length >= SNAPSHOT_MEMORY_LIMIT) break;
+      const bounded =
+        entry.sourceQuote && entry.sourceQuote.length > SNAPSHOT_QUOTE_MAX_CHARS
+          ? { ...entry, sourceQuote: entry.sourceQuote.slice(0, SNAPSHOT_QUOTE_MAX_CHARS) }
+          : entry;
+      const entryBytes = Buffer.byteLength(JSON.stringify(bounded), 'utf8') + 1;
+      if (memories.length > 0 && memoryBytes + entryBytes > memoryBudget) break;
+      memories.push(bounded);
+      memoryBytes += entryBytes;
+    }
+
+    const artifactBudget = Math.min(
+      SNAPSHOT_ARTIFACT_BUDGET_BYTES,
+      Math.max(128 * 1024, remainingBudget - memoryBytes),
+    );
+    const rows = this.store.db
+      .prepare('SELECT * FROM artifacts ORDER BY pinned DESC, updated_at DESC, id LIMIT ?')
+      .all(SNAPSHOT_ARTIFACT_LIMIT) as unknown as ArtifactRow[];
+    const artifacts: ArtifactRecord[] = [];
+    let artifactBytes = 0;
+    for (const row of rows) {
+      const record = rowToArtifact(row);
+      if (record.previewText.length > SNAPSHOT_PREVIEW_MAX_CHARS) {
+        record.previewText = record.previewText.slice(0, SNAPSHOT_PREVIEW_MAX_CHARS);
+      }
+      const entryBytes = Buffer.byteLength(JSON.stringify(record), 'utf8') + 1;
+      if (artifacts.length > 0 && artifactBytes + entryBytes > artifactBudget) break;
+      artifacts.push(record);
+      artifactBytes += entryBytes;
+    }
+    return {
+      artifacts,
+      memories,
+      personalReads,
+      profile,
+      headerPreview,
+      memoryTidy,
+    };
+  }
+
+  close(): void {
+    this.closed = true;
+    this.store.close();
+  }
+}

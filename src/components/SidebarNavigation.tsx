@@ -5,7 +5,7 @@ import { isEmbedded } from '../lib/embed';
 import { opensInNewTab } from '../lib/shortcuts';
 import type { ViewPage } from '../features/tabs/tabStrip';
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
-import { Automation, GitPullRequest, Project, Spinner } from '@droidex/icons';
+import { Automation, Books, GitPullRequest, Project, Spinner } from '@droidex/icons';
 import { Badge } from './ui/Badge';
 import { Row } from './ui/Row';
 import { projectsNavSignal } from '../lib/projectThreads';
@@ -47,8 +47,10 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
   }, shallowEqual);
   const automationsButtonRef = useRef<HTMLButtonElement>(null);
   const projectsButtonRef = useRef<HTMLButtonElement>(null);
+  const libraryButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => bindLazySurfaceIntent('automations', automationsButtonRef.current), []);
+  useEffect(() => bindLazySurfaceIntent('library', libraryButtonRef.current), []);
 
   if (isEmbedded()) return null;
 
@@ -74,6 +76,9 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
   };
   const openAutomations = (event: MouseEvent) => {
     navigate(event, { kind: 'automations' }, { type: 'OPEN_AUTOMATIONS' });
+  };
+  const openLibrary = (event: MouseEvent) => {
+    navigate(event, { kind: 'library' }, { type: 'OPEN_LIBRARY' });
   };
 
   return (
@@ -113,6 +118,17 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
         active={state.mainView === 'automations'}
         onClick={openAutomations}
         onAuxClick={openAutomations}
+        onMouseDown={preventAutoscroll}
+      />
+      <Row
+        ref={libraryButtonRef}
+        data-testid="library-nav"
+        aria-current={state.mainView === 'library' ? 'page' : undefined}
+        icon={<Books className="size-icon-md" />}
+        label="Library"
+        active={state.mainView === 'library'}
+        onClick={openLibrary}
+        onAuxClick={openLibrary}
         onMouseDown={preventAutoscroll}
       />
       <OutsideSecretsRow onMouseDown={preventAutoscroll} />

@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import type {
   AutomationBridgeCommand,
   CanvasCommand,
+  LibraryCommand,
   ProjectCommand,
   Autonomy,
   BridgeRuntimeSnapshot,
@@ -78,6 +79,14 @@ import type { SecretToolsHost } from './secrets/secretTools.js';
 import { SidebarRequests } from './sidebar/sidebarRequests.js';
 import { SidebarSessions } from './sidebar/SidebarSessions.js';
 import { requireProjectService } from './projects/service.js';
+import type { LaunchFraming } from './projects/sessions.js';
+import type { LibraryService } from './library/LibraryService.js';
+import {
+  captureFile,
+  profileFiles,
+  SessionFiles,
+  sessionOrigin,
+} from './library/libraryCapture.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
   startSessionFileWatcher,
@@ -252,6 +261,9 @@ export interface SessionManagerOptions {
   onScheduledCapacityChanged?: () => void;
   leadsProject?: SessionLifecycleDependencies['leadsProject'];
   startsProjectThread?: SessionLifecycleDependencies['startsProjectThread'];
+  launchFraming?: (clientRef: string) => LaunchFraming | undefined;
+  projectForSession?: (appSessionId: string) => { id: string; title: string } | undefined;
+  library?: LibraryService;
   dependencies?: SessionManagerDependencies;
   initialModels?: ModelInfo[];
   // Injectable because a real probe starts the provider's CLI, which keeps
@@ -449,6 +461,12 @@ export class SessionManager {
   private readonly autonomyMutationTails = new Map<string, Promise<boolean>>();
   private readonly onSessionAvailable: SessionManagerOptions['onSessionAvailable'];
   private readonly leadsProject: SessionManagerOptions['leadsProject'];
+  private readonly launchFraming?: (clientRef: string) => LaunchFraming | undefined;
+  private readonly projectForSession?: (
+    appSessionId: string,
+  ) => { id: string; title: string } | undefined;
+  private readonly library?: LibraryService;
+  private readonly turnFiles = new WeakMap<LiveSession, SessionFiles>();
   private readonly canvasTurns: CanvasTurns;
   private readonly projectExports = new ProjectExports();
   private readonly canvasWorkspace: () => Promise<CanvasWorkspace>;
@@ -592,6 +610,9 @@ export class SessionManager {
     );
     this.onSessionAvailable = options.onSessionAvailable;
     this.leadsProject = options.leadsProject;
+    this.launchFraming = options.launchFraming;
+    this.projectForSession = options.projectForSession;
+    this.library = options.library;
     this.canvasTurns = options.canvasTurns ?? new CanvasTurns(new CanvasScopes(), () => null);
     this.canvasWorkspace =
       options.canvasWorkspace ??
@@ -741,6 +762,16 @@ export class SessionManager {
       history: this.history,
       getChildSessions: (appSessionId) => this.childSessions.list(appSessionId),
       emit: (event) => {
+        if (
+          this.library &&
+          event.type === 'event.appended' &&
+          (event.event.kind === 'tool_call' ||
+            event.event.kind === 'tool_result' ||
+            event.event.kind === 'text')
+        ) {
+          const live = this.registry.getLive(event.event.appSessionId);
+          if (live) this.turnFiles.get(live)?.observe(event.event);
+        }
         this.emit(event);
       },
       emitError: (error) => {
@@ -962,6 +993,10 @@ export class SessionManager {
       providerDefaultModelId: (kind) => this.providerProbes.status(kind)?.defaultModelId,
       leadsProject: options.leadsProject,
       startsProjectThread: options.startsProjectThread,
+      prepareSessionLaunch: ({ appSessionId, clientRef, provider, cwd }) =>
+        this.prepareSessionLaunch(appSessionId, clientRef, provider, cwd),
+      restoreSessionLaunch: ({ appSessionId, provider, cwd }) =>
+        this.restoreSessionLaunch(appSessionId, provider, cwd),
       registry: this.registry,
       ensureConnected: () => {
         if (!this.ready) this.connect();
@@ -1642,6 +1677,7 @@ export class SessionManager {
         // These command families are dispatched upstream of the session manager.
         cmd satisfies
           | CanvasCommand
+          | LibraryCommand
           | ProjectCommand
           | AutomationBridgeCommand
           | Extract<ClientCommand, { type: 'child.watchHistory' }>;
@@ -2072,12 +2108,35 @@ export class SessionManager {
       { createAutomationMcpServer },
       { createSessionsMcpServer },
       { createBrowserMcpServer },
+      { createLibraryMcpServer },
     ] = await Promise.all([
       import('./canvas/canvasMcpServer.js'),
       import('./automations/automationMcpServer.js'),
       import('./sessionsMcpServer.js'),
       import('./browser/browserMcpServer.js'),
+      import('./library/libraryMcpServer.js'),
     ]);
+    const libraryServer = this.library
+      ? createLibraryMcpServer(
+          this.library,
+          () => ref.id,
+          (appSessionId) => {
+            const summary = this.sessionSummary(appSessionId);
+            const proj = this.projectForSession?.(appSessionId);
+            return summary
+              ? {
+                  cwd: this.projectFolder(appSessionId) ?? undefined,
+                  title: summary.title,
+                  provider: summary.provider,
+                  modelId: summary.modelId,
+                  projectId: proj?.id,
+                  projectTitle: proj?.title,
+                }
+              : undefined;
+          },
+          ref.clientRef,
+        )
+      : undefined;
     const attended = shouldAttachAutomationMcp(
       ref.clientRef,
       await isUnattendedAutomationSession(ref.id),
@@ -2109,12 +2168,17 @@ export class SessionManager {
             ]
           : []),
         ...(attended ? [createAutomationMcpServer(() => ref.id)] : []),
+        ...(libraryServer ? [libraryServer] : []),
         canvas,
       ];
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
       return { servers: [], configs: [], inAppServers };
     }
-    const servers = [this.browserMcpResource(createBrowserMcpServer, () => ref.id), canvas];
+    const servers = [
+      this.browserMcpResource(createBrowserMcpServer, () => ref.id),
+      canvas,
+      ...(libraryServer ? [libraryServer] : []),
+    ];
     if (attended) servers.push(this.automationMcpResource(createAutomationMcpServer, () => ref.id));
     if (managesChats) servers.push(this.sessionsMcpResource(createSessionsMcpServer, () => ref.id));
     // A folderless session has no project scope: user-level config only, the
@@ -2229,6 +2293,8 @@ export class SessionManager {
     liveSession: LiveSession,
     request: PrimaryTurnRequest,
   ): Promise<void> {
+    const turnStarted = Date.now();
+    if (this.library) this.turnFiles.set(liveSession, new SessionFiles());
     await runPrimaryTurn(
       {
         eventFlow: this.eventFlow,
@@ -2249,6 +2315,105 @@ export class SessionManager {
     );
     if (!liveSession.summary.droidProfile)
       this.accountUsage.afterTurn(liveSession.summary.provider);
+    if (this.library && this.isCurrentPrimarySession(liveSession)) {
+      try {
+        const { summary } = liveSession;
+        const project = this.projectForSession?.(summary.appSessionId);
+        const files = this.turnFiles.get(liveSession);
+        files?.capture(this.library, summary, project);
+        this.library.captureOutputsDir(sessionOrigin(summary, project), files);
+        const projects = new Map<string, string>();
+        if (project) projects.set(project.id, project.title);
+        for (const [file, origin] of profileFiles(
+          this.library,
+          turnStarted - 60_000,
+          projects,
+          summary,
+        ))
+          captureFile(this.library, file, origin);
+      } catch (error) {
+        console.warn('Library could not capture all turn files:', errMsg(error));
+      } finally {
+        this.turnFiles.delete(liveSession);
+      }
+    }
+  }
+
+  private prepareSessionLaunch(
+    appSessionId: string | undefined,
+    clientRef: string | undefined,
+    provider: ProviderKind,
+    cwd: string | undefined,
+  ) {
+    const framing = clientRef ? this.launchFraming?.(clientRef) : undefined;
+    if (!this.library) {
+      return framing
+        ? {
+            systemPromptAppend: framing.systemAppend,
+            ...(framing.startedBy ? { startedBy: framing.startedBy } : {}),
+          }
+        : {};
+    }
+    const contextId = appSessionId ?? randomUUID();
+    const trimmedCwd = cwd?.trim();
+    const ctx = this.library.prepareSessionContext({
+      appSessionId: contextId,
+      systemAppend: framing?.systemAppend,
+      provider,
+      projectId: framing?.projectId,
+      workspaceKey: trimmedCwd && trimmedCwd.length > 0 ? trimmedCwd : undefined,
+      includeThreadFacts: framing?.includeThreadFacts,
+      startedBy: framing?.startedBy,
+    });
+    // "No slot, no header": Devin/ACP has no native system prompt slot and must never receive memory headers in user messages.
+    const includeHeader = provider !== 'devin';
+    const combined = [ctx.systemAppend, includeHeader ? ctx.memoryHeader : '']
+      .filter(Boolean)
+      .join('\n\n');
+    const extraEnv: Record<string, string> = { DROIDEX_OUTPUTS: ctx.outputsDir };
+    if (provider === 'claude' && this.library.isLibraryOnlyHarness('claude')) {
+      extraEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
+    }
+    const disableNativeMemory = provider === 'codex' && this.library.isLibraryOnlyHarness('codex');
+    return {
+      bindSession: (id: string) => this.library?.bindSessionContext(contextId, id),
+      ...(combined ? { systemPromptAppend: combined } : {}),
+      extraEnv,
+      ...(disableNativeMemory ? { disableNativeMemory: true } : {}),
+      ...(ctx.startedBy ? { startedBy: ctx.startedBy } : {}),
+    };
+  }
+
+  private restoreSessionLaunch(
+    appSessionId: string,
+    provider: ProviderKind,
+    cwd: string | undefined,
+  ) {
+    if (!this.library) return {};
+    const trimmedCwd = cwd?.trim();
+    const ctx =
+      this.library.getSessionContext(appSessionId) ??
+      this.library.prepareSessionContext({
+        appSessionId,
+        provider,
+        workspaceKey: trimmedCwd && trimmedCwd.length > 0 ? trimmedCwd : undefined,
+      });
+    // "No slot, no header": Devin/ACP has no native system prompt slot and must never receive memory headers in user messages.
+    const includeHeader = provider !== 'devin';
+    const combined = [ctx.systemAppend, includeHeader ? ctx.memoryHeader : '']
+      .filter(Boolean)
+      .join('\n\n');
+    const extraEnv: Record<string, string> = { DROIDEX_OUTPUTS: ctx.outputsDir };
+    if (provider === 'claude' && this.library.isLibraryOnlyHarness('claude')) {
+      extraEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
+    }
+    const disableNativeMemory = provider === 'codex' && this.library.isLibraryOnlyHarness('codex');
+    return {
+      ...(combined ? { systemPromptAppend: combined } : {}),
+      extraEnv,
+      ...(disableNativeMemory ? { disableNativeMemory: true } : {}),
+      ...(ctx.startedBy ? { startedBy: ctx.startedBy } : {}),
+    };
   }
 
   private isCurrentPrimarySession(liveSession: LiveSession): boolean {
@@ -2665,10 +2830,17 @@ export class SessionManager {
     // Droid keeps the title in its own session file and has to be told; every
     // other provider's title is DROIDEX's alone, so only the daemon call is
     // skipped and the chat is still renamed.
-    if (this.sessionProvider(requestedAppSessionId) === DEFAULT_PROVIDER)
+    const provider = this.sessionProvider(requestedAppSessionId);
+    if (provider === DEFAULT_PROVIDER) {
       await this.withSession(requestedAppSessionId, (session) =>
         session.renameSession({ title: safeTitle }),
       );
+    } else {
+      const live = this.registry.getLive(requestedAppSessionId);
+      if (live?.session.rename) {
+        await live.session.rename(safeTitle).catch(() => undefined);
+      }
+    }
     const appSessionId =
       this.registry.getLive(requestedAppSessionId)?.summary.appSessionId ??
       this.registry.resolveSummary(requestedAppSessionId)?.appSessionId;

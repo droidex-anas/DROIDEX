@@ -9,7 +9,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { ProjectFiles } from '../projects/projectFiles.js';
 import { ProjectWakeQueue } from '../projects/ProjectWakeQueue.js';
 import { ProjectService } from '../projects/ProjectService.js';
-import type { ProjectPort } from '../projects/sessions.js';
+import type { LaunchFraming, ProjectPort } from '../projects/sessions.js';
 import type { ProjectPersistence } from '../projects/store.js';
 import type {
   ThreadInput,
@@ -113,7 +113,7 @@ export async function harness(t: TestContext, saved: Project[] = [], historyRead
   const sent: { id: string; prompt: string }[] = [];
   // What reached a running turn, as the lifecycle's steer would take it.
   const steered: { id: string; prompt: string; now: boolean }[] = [];
-  const launched: ThreadInput[] = [];
+  const launched: (ThreadInput & { framing?: LaunchFraming })[] = [];
   const events: ServerEvent[] = [];
   const transcripts = new Map<string, TranscriptEvent[]>();
   const state = {
@@ -176,7 +176,7 @@ export async function harness(t: TestContext, saved: Project[] = [], historyRead
         },
       ];
     },
-    create: async (selection, bind, _clientRef, appSessionId) => {
+    create: async (selection, bind, _clientRef, appSessionId, _role, framing) => {
       if (state.capacity === 'busy') return null;
       const session = summary(appSessionId ?? `session-${String(++next)}`, selection);
       sessions.set(session.appSessionId, session);
@@ -185,7 +185,7 @@ export async function harness(t: TestContext, saved: Project[] = [], historyRead
       await bind(session);
       if (state.createFailure === 'after-bind') throw new Error('The harness exited on start.');
       if (state.firstTurnGate) await state.firstTurnGate;
-      launched.push(selection);
+      launched.push({ ...selection, ...(framing ? { framing } : {}) });
       await streaming(session.appSessionId, true);
       return session;
     },

@@ -6,7 +6,7 @@ import type { FilePreviewPayload } from '../../lib/desktopContract';
 import { resolveFilePresentation } from '../../lib/filePresentation';
 import { parseDelimitedText } from '../../lib/filePreview';
 import { pathFileName } from '../../lib/pathDisplay';
-import { Markdown } from '../Markdown';
+import { DocumentViewer } from '../documents/DocumentViewer';
 import { downloadBlobImage } from '../media/downloadImage';
 import { ImageLightbox } from '../media/ImageLightbox';
 import { CODE_THEME, HIGHLIGHT_CHAR_LIMIT } from '../codeTheme';
@@ -284,6 +284,13 @@ function TextPreview({ text, fileName }: { text: string; fileName: string }) {
     );
   }
 
+  if (isMarkdown) {
+    const notice = truncated
+      ? `Showing first ${formatBytes(visibleText.length)} of ${formatBytes(text.length)} (truncated for performance).`
+      : null;
+    return <DocumentViewer markdown={visibleText} notice={notice} />;
+  }
+
   return (
     <div className="h-full overflow-auto">
       {truncated && (
@@ -292,13 +299,7 @@ function TextPreview({ text, fileName }: { text: string; fileName: string }) {
           for performance).
         </div>
       )}
-      {isMarkdown ? (
-        <div className="mx-auto min-w-0 max-w-2xl px-6 py-5">
-          <Markdown allowGeneratedContent={false}>{visibleText}</Markdown>
-        </div>
-      ) : (
-        <SyntaxCodePreview code={visibleText} fileName={fileName} />
-      )}
+      <SyntaxCodePreview code={visibleText} fileName={fileName} />
     </div>
   );
 }

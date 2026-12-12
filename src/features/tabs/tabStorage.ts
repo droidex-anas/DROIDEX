@@ -124,7 +124,12 @@ function pageChatIds(page: TabPage): string[] {
 }
 
 function isViewPage(page: TabPage): page is ViewPage {
-  return page.kind === 'projects' || page.kind === 'pull-requests' || page.kind === 'automations';
+  return (
+    page.kind === 'projects' ||
+    page.kind === 'pull-requests' ||
+    page.kind === 'automations' ||
+    page.kind === 'library'
+  );
 }
 
 function sanitizePage(value: unknown): TabPage | null {
@@ -137,6 +142,7 @@ function sanitizePage(value: unknown): TabPage | null {
     case 'projects':
     case 'pull-requests':
     case 'automations':
+    case 'library':
       return { kind: value.kind };
     default:
       return sanitizeTilePage(value);
