@@ -7,6 +7,7 @@ export { browserTranscriptReferencesFromDesignReferences } from './browser-trans
 export * from './commands.js';
 export * from './events.js';
 export * from './mcp.js';
+export * from './secrets.js';
 export * from './catalog.js';
 export * from './sidebar.js';
 export * from './automations.js';

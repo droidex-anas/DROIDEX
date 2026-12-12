@@ -16,10 +16,12 @@ import {
 } from '../lib/finishNotifications';
 import { useStoreApi, useStoreDispatch, type AppState } from './useStore';
 import { isChatInView } from '../features/tabs/tabStrip';
+import { OUTSIDE_SECRETS_NOTIFICATION } from '../lib/secrets';
 
 // Desktop finish banners: working→idle sessions raise a short OS notification.
 // Clicks open that chat via a main-process pending queue (push + focus pull);
-// a click for a chat the store has not loaded yet waits for that chat.
+// a click for a chat the store has not loaded yet waits for that chat. A click
+// on a banner from an agent outside DROIDEX opens that agent's cards instead.
 
 export function useFinishNotifications(enabled: boolean): void {
   const dispatch = useStoreDispatch();
@@ -37,6 +39,11 @@ export function useFinishNotifications(enabled: boolean): void {
     let heldAppSessionId: string | null = null;
 
     const openSession = (appSessionId: string) => {
+      if (appSessionId === OUTSIDE_SECRETS_NOTIFICATION) {
+        dispatch({ type: 'SHOW_OUTSIDE_SECRETS', shown: true });
+        void ackNotificationActivate(appSessionId);
+        return;
+      }
       const state = store.getState();
       if (!(appSessionId in state.sessions)) {
         // A reloaded renderer starts from a partial snapshot. Leave the click

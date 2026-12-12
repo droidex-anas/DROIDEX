@@ -233,6 +233,9 @@ export interface SessionLifecycleDependencies {
   openProviderTranscript: (summary: SessionSummary) => void;
   forgetProviderTranscript: (appSessionId: string) => void | Promise<void>;
   forgetInteractions: (appSessionId: string) => void;
+  // A stopped turn takes its secret cards and runs with it, whatever the
+  // provider does with its own pending prompts.
+  cancelSecrets: (appSessionId: string) => void;
   forgetEventFlow: (appSessionId: string) => void;
   forgetMissionControl: (appSessionId: string) => void;
   forgetPendingSettings: (appSessionId: string) => void;
@@ -1260,6 +1263,7 @@ export class SessionLifecycle {
     // As for a Stop: the turn's authority ends before the interrupt is awaited,
     // and one the provider refuses leaves the turn running without it.
     liveSession.canvasTurn?.revoke();
+    this.dependencies.cancelSecrets(appSessionId);
     this.dependencies.appendProgress(appSessionId, 'Stopping the turn to send now...');
     // A refusal is reported first, so the turn settling after it sees it.
     const interrupt = liveSession.session.interrupt().catch((error: unknown) => {
@@ -1331,6 +1335,8 @@ export class SessionLifecycle {
     const appSessionId = liveSession.summary.appSessionId;
     // The harness drops the steers it holds when the turn stops.
     liveSession.turn.clearQueue();
+    // A secret card can outlive its turn, so Stop ends it even mid-compaction.
+    this.dependencies.cancelSecrets(appSessionId);
     if (liveSession.compacting) {
       // Clearing the queue mid-compaction is bookkeeping, not activity.
       this.dependencies.registry.updateSummary(
@@ -1475,6 +1481,7 @@ export class SessionLifecycle {
     // Before any external cleanup await, and before a resume can mint again.
     liveSession.createAdmission?.cancel();
     this.dependencies.canvasTurns.endSession(liveSession.summary.appSessionId);
+    this.dependencies.cancelSecrets(liveSession.summary.appSessionId);
     liveSession.turn.beginClose(mode);
     const existing = this.deferredCloses.get(liveSession);
     if (existing) {
@@ -1647,6 +1654,7 @@ export class SessionLifecycle {
     for (const liveSession of snapshot) {
       liveSession.createAdmission?.cancel();
       this.dependencies.canvasTurns.endSession(liveSession.summary.appSessionId);
+      this.dependencies.cancelSecrets(liveSession.summary.appSessionId);
     }
     this.dependencies.projectExports.endAll();
     this.forkOpens.clear();

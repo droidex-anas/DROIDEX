@@ -1,10 +1,13 @@
-// The design compiler, in its own process. It turns one revision's source into a
-// self-contained preview document and never executes that source: esbuild
-// bundles text and Tailwind scans text (spec §6). A process rather than a
-// thread so that this loop owns and reaps esbuild's service child; see
-// compiler.ts.
+// The design compiler, on a worker thread of the sidecar. It turns one
+// revision's source into a self-contained preview document and never executes
+// that source: esbuild bundles text and Tailwind scans text (spec §6).
 
+import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { subscribe } from 'node:diagnostics_channel';
+import { once } from 'node:events';
+import { parentPort } from 'node:worker_threads';
+import { applyBackgroundPriority } from '../processes/subprocessPriority.js';
 import postcss from 'postcss';
 import { CanvasCommandError } from './canvasError.js';
 import { boundDiagnostics } from './canvasDiagnostics.js';
@@ -259,8 +262,8 @@ function escapeClosingTag(content: string, tag: 'style' | 'script'): string {
 // One message per request, correlated by `requestId`. Requests run
 // independently; `CanvasBuilds` (Task 3b) decides how many are in flight.
 
-if (!process.send) throw new Error('The design compiler must run as a forked process.');
-const send = process.send.bind(process);
+if (!parentPort) throw new Error('The design compiler must run as a worker thread.');
+const port = parentPort;
 const running = new Map<number, AbortController>();
 
 // The runtime is checked and loaded once, on the first request that needs it:
@@ -276,7 +279,27 @@ function ensureCanvasRuntime(): string | null {
   return runtimeFault;
 }
 
-process.on('message', (request: CompilerRequest) => {
+// Only the loop that spawned a child reaps it, and esbuild's `stop()` kills its
+// service child without waiting for it, so a thread that ended first would leave
+// the service <defunct> for the sidecar's whole life. The spawn channel names
+// each child this thread starts, and shutdown waits for their exits. The
+// service does the heavy work, so it runs at background priority.
+const children = new Set<ChildProcess>();
+subscribe('child_process', (message) => {
+  const { process: child } = message as { process: ChildProcess };
+  children.add(child);
+  child.once('spawn', () => applyBackgroundPriority(child));
+  // A child that failed to spawn reports an error and never exits.
+  const forget = () => children.delete(child);
+  child.once('exit', forget);
+  child.once('error', forget);
+});
+
+function send(response: CompilerResponse): void {
+  port.postMessage(response);
+}
+
+port.on('message', (request: CompilerRequest) => {
   if (request.type === 'cancel') {
     running.get(request.requestId)?.abort();
     return;
@@ -427,17 +450,17 @@ function kitTokens(kit: DesignSystem, mode: DesignSystemRef['mode']): Record<str
   return { ...tokens, ...kitModes(kit.sections)[mode] };
 }
 
-/** Releases the service process, flushes the acknowledgement, and exits. */
+/** Stops the service process, waits until this thread has reaped it, and ends the thread. */
 async function shutdown(requestId: number): Promise<void> {
   for (const controller of running.values()) controller.abort();
   try {
     await stopCanvasRuntime();
+    await Promise.all([...children].map((child) => once(child, 'exit')));
   } catch (error) {
     console.error('Canvas compiler shutdown failed:', error);
   }
-  send({ requestId, status: 'stopped' } satisfies CompilerResponse, () => {
-    process.exit(0);
-  });
+  send({ requestId, status: 'stopped' });
+  process.exit(0);
 }
 
 async function runCatalogCheck(

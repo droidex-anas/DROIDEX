@@ -65,7 +65,7 @@ export function shouldAutoApproveAutomationTool(
 
 export function isAutomationMutationTool(serverName: string, toolName: string): boolean {
   if (!isAutomationServer(serverName)) return false;
-  const tool = automationToolName(toolName);
+  const tool = automationToolName(toolName, serverName);
   return Boolean(tool) && !ALWAYS_SAFE.has(tool);
 }
 
@@ -115,7 +115,7 @@ function mcpToolTarget(toolUse: unknown): McpToolTarget | null {
   if (stringValue(details.type) !== 'mcp_tool') return null;
   const rawToolName = stringValue(details.toolName);
   const explicitServerName = stringValue(details.serverName);
-  const split = splitNamespacedTool(rawToolName);
+  const split = splitNamespacedTool(rawToolName, explicitServerName);
   if (
     explicitServerName &&
     split.serverName &&
@@ -132,8 +132,8 @@ function mcpToolTarget(toolUse: unknown): McpToolTarget | null {
  * The canonical automation tool name for a possibly namespaced tool name, or an
  * empty string when the value is not one of the automation tools.
  */
-function automationToolName(value: string): string {
-  const tool = splitNamespacedTool(value.trim()).toolName.trim().toLowerCase();
+function automationToolName(value: string, serverName = ''): string {
+  const tool = splitNamespacedTool(value.trim(), serverName).toolName.trim().toLowerCase();
   return AUTOMATION_TOOLS.has(tool) ? tool : '';
 }
 
@@ -141,8 +141,14 @@ function isAutomationServer(serverName: string): boolean {
   return normalizeMcpServerName(serverName) === AUTOMATION_MCP_SERVER_NAME;
 }
 
-/** Splits `mcp__server__tool` / `server___tool` into its two halves. */
-export function splitNamespacedTool(value: string): { serverName: string; toolName: string } {
+/**
+ * Splits `mcp__server__tool` / `server___tool` into its two halves, and Droid's
+ * `server__tool`, the name of a tool it loaded on demand, when the server is known.
+ */
+export function splitNamespacedTool(
+  value: string,
+  knownServer = '',
+): { serverName: string; toolName: string } {
   if (value.includes('___')) {
     const marker = value.indexOf('___');
     return { serverName: value.slice(0, marker), toolName: value.slice(marker + 3) };
@@ -152,6 +158,13 @@ export function splitNamespacedTool(value: string): { serverName: string; toolNa
     const [, serverName, toolName] = mcpMatch;
     return { serverName, toolName };
   }
+  const loaded = value.indexOf('__');
+  if (
+    knownServer &&
+    loaded > 0 &&
+    normalizeMcpServerName(value.slice(0, loaded)) === normalizeMcpServerName(knownServer)
+  )
+    return { serverName: value.slice(0, loaded), toolName: value.slice(loaded + 2) };
   return { serverName: '', toolName: value };
 }
 

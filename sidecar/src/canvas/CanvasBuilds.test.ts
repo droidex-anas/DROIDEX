@@ -31,7 +31,7 @@ import {
   savedManifest,
 } from '../testing/canvasBuildFixtures.js';
 import { CompilerWorker } from './compiler.js';
-import { mockCompilerProcesses } from '../testing/canvasCompilerSupport.js';
+import { mockCompilerThreads } from '../testing/canvasCompilerSupport.js';
 import { holdBuildManifest } from '../testing/canvasStorageSupport.js';
 
 test('an older build that finishes under a newer one publishes nothing', async (t) => {
@@ -497,7 +497,7 @@ test('cancelling a canvas releases its slots and reports its frames', async (t) 
 });
 
 test('abandoned compilers retain both slots until exit without receiving replacement work', async (t) => {
-  const children = mockCompilerProcesses(t);
+  const threads = mockCompilerThreads(t);
   const builds = new CanvasBuilds({
     compiler: () => new CompilerWorker(),
     deadline: fakeDeadlines().deadline,
@@ -509,8 +509,8 @@ test('abandoned compilers retain both slots until exit without receiving replace
     builds.enqueue('cv_01', 'dsg_hey', 'rev_01');
     builds.enqueue('cv_01', 'dsg_two', 'rev_02');
     await drained();
-    const abandoned = children[0];
-    const other = children[1];
+    const abandoned = threads[0];
+    const other = threads[1];
     assert.ok(abandoned && other);
     builds.cancelCanvas('cv_01');
     await drained();
@@ -523,19 +523,19 @@ test('abandoned compilers retain both slots until exit without receiving replace
     builds.enqueue('cv_01', 'dsg_hey', 'rev_01');
     builds.enqueue('cv_01', 'dsg_two', 'rev_02');
     await drained();
-    assert.equal(children.length, 2, 'abandoned children still consume both compiler slots');
+    assert.equal(threads.length, 2, 'abandoned threads still consume both compiler slots');
     assert.equal(builds.stateOf('cv_01', 'dsg_hey').status, 'pending');
     assert.equal(builds.stateOf('cv_01', 'dsg_two').status, 'pending');
     t.mock.timers.tick(2_000);
     await drained();
-    assert.deepEqual(abandoned.signals, ['SIGKILL']);
-    assert.deepEqual(other.signals, ['SIGKILL']);
-    assert.equal(children.length, 2, 'SIGKILL delivery does not release physical capacity');
+    assert.equal(abandoned.terminated, true);
+    assert.equal(other.terminated, true);
+    assert.equal(threads.length, 2, 'asking to terminate does not release a slot');
     abandoned.exit();
     await drained();
-    const replacement = children[2];
-    assert.ok(replacement, 'a reaped slot forks a different compiler');
-    assert.equal(children.length, 3, 'one exit admits exactly one replacement');
+    const replacement = threads[2];
+    assert.ok(replacement, 'an exited slot starts a different compiler');
+    assert.equal(threads.length, 3, 'one exit admits exactly one replacement');
     assert.deepEqual(
       replacement.requests.map((request) => request.type),
       ['compile'],
@@ -548,15 +548,15 @@ test('abandoned compilers retain both slots until exit without receiving replace
       other.requests.map((request) => request.type),
       ['compile', 'cancel', 'shutdown'],
     );
-    assert.deepEqual(replacement.signals, [], 'abandoned work cannot end its replacement');
+    assert.equal(replacement.terminated, false, 'abandoned work cannot end its replacement');
     other.exit();
     await drained();
-    assert.equal(children.length, 4, 'the second exit admits the remaining replacement');
-    assert.equal(children.filter((child) => child.exitCode === null).length, 2);
+    assert.equal(threads.length, 4, 'the second exit admits the remaining replacement');
+    assert.equal(threads.filter((thread) => !thread.exited).length, 2);
   } finally {
     const closing = builds.close();
     await drained();
-    for (const child of children) child.exit();
+    for (const thread of threads) thread.exit();
     await closing;
   }
 });

@@ -154,9 +154,11 @@ notarization, and stapling checks.
 
 The direct-download app is not App Sandbox–restricted. It asks macOS for access
 to Desktop, Documents, or Downloads only when the user selects a protected
-project location. Camera, microphone, Accessibility, Screen Recording, and
-Apple Events permissions are not requested because current DROIDEX features do
-not use those system capabilities.
+project location. Every build runs with the hardened runtime, so it declares
+Apple Events: a script an agent runs with `osascript` can ask to control
+another app, and macOS asks the user once for each app it names. Camera,
+microphone, Accessibility, and Screen Recording permissions are not requested
+because current DROIDEX features do not use those system capabilities.
 
 The sidecar uses Electron's bundled Node 22 runtime and its built-in
 `node:sqlite`; users do not install or download SQLite. The canonical session

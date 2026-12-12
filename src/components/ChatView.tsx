@@ -616,7 +616,12 @@ export default function ChatView({
   const blockedOnUser = useStoreSelector(
     (current) =>
       appSessionId !== null &&
-      sessionAttention(appSessionId, current.pendingPermissions, current.pendingQuestions) !== null,
+      sessionAttention(
+        appSessionId,
+        current.pendingPermissions,
+        current.pendingQuestions,
+        current.pendingSecrets,
+      ) !== null,
   );
   const working = live && !blockedOnUser;
   const chatHeaderSub = viewingChildSession

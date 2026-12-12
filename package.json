@@ -96,6 +96,7 @@
     "@codemirror/view": "^6.43.10",
     "@datadog/browser-rum-slim": "^7.12.0",
     "@electron/asar": "^3.4.1",
+    "@electron/fuses": "^1.8.0",
     "@electron/rebuild": "^4.2.0",
     "@eslint/js": "^9.39.4",
     "@floating-ui/react": "0.27.20",

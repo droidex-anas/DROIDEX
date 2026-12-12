@@ -428,6 +428,7 @@ export function pruneRemovedSessionState(
     designModes: pruneSessionRecord(state.designModes, retainedSessionIds),
     pendingPermissions: pruneSessionRecord(state.pendingPermissions, retainedSessionIds),
     pendingQuestions: pruneSessionRecord(state.pendingQuestions, retainedSessionIds),
+    pendingSecrets: pruneSessionRecord(state.pendingSecrets, retainedSessionIds),
   };
 }
 

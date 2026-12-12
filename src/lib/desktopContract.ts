@@ -21,6 +21,9 @@ import type {
   FigmaImport,
   OwnedAsset,
   RevisionRef,
+  SecretSummary,
+  OutsideAgentHarness,
+  OutsideAgentSummary,
 } from '@droidex/protocol';
 import type { EditorId, EditorTarget } from './editorOpen';
 import type { RepoStatus } from './repoEnvironment';
@@ -62,6 +65,16 @@ import type {
   PullRequestViewResult,
   PushOptions,
 } from '../types/vcs';
+
+/** Errors are sentences to show the user. */
+export type SecretResult = { ok: true } | { ok: false; error: string };
+
+/** The agents outside DROIDEX that may use saved secrets. */
+export interface OutsideAgentsListing {
+  agents: OutsideAgentSummary[];
+  /** Why the endpoint is not listening, when it should be. */
+  listenError: string | null;
+}
 
 export interface BridgeInfo {
   port: number;
@@ -458,6 +471,29 @@ export interface DroidexApi {
   terminalHasChildren: (id: string) => Promise<boolean>;
   terminalList: (appSessionId: string) => Promise<TerminalSessionInfo[]>;
   terminalSubscribe: (id: string) => TerminalDataChannel;
+  /**
+   * Agent secrets. Values go to main only; nothing here ever returns one.
+   * Absent in a paired browser: secrets are handled only in the laptop's own window.
+   */
+  secrets?: {
+    submit: (args: { requestId: string; value: string; label?: string }) => Promise<SecretResult>;
+    useSaved: (args: { requestId: string; secretId: string }) => Promise<SecretResult>;
+    decline: (args: { requestId: string }) => Promise<SecretResult>;
+    approveRun: (args: { requestId: string }) => Promise<SecretResult>;
+    list: () => Promise<SecretSummary[]>;
+    replace: (args: { id: string; value: string }) => Promise<SecretResult>;
+    rename: (args: { id: string; label: string }) => Promise<SecretResult>;
+    check: (args: { id: string }) => Promise<SecretResult>;
+    remove: (args: { id: string }) => Promise<SecretResult>;
+    onChanged: (listener: () => void) => () => void;
+    available: () => Promise<SecretResult>;
+    clients: {
+      list: () => Promise<OutsideAgentsListing>;
+      connect: (args: { harness: OutsideAgentHarness }) => Promise<SecretResult>;
+      disconnect: (args: { harness: OutsideAgentHarness }) => Promise<SecretResult>;
+      movePort: () => Promise<SecretResult>;
+    };
+  };
   terminalUnsubscribe: (id: string) => Promise<void>;
   filesAuthorizeRoot: (root: string) => Promise<string>;
   filesList: (accessToken: string, relative: string) => Promise<FilesListing>;

@@ -96,6 +96,17 @@ module.exports = {
     output: 'release',
     buildResources: 'assets/brand',
   },
+  // An agent with a shell must not be able to start this app as anything but
+  // itself: no plain-Node mode, no Node options or inspector, and no code but
+  // the validated app.asar. Each would run the agent's code under the app's
+  // Keychain identity, which unlocks every saved secret.
+  electronFuses: {
+    runAsNode: false,
+    enableNodeOptionsEnvironmentVariable: false,
+    enableNodeCliInspectArguments: false,
+    enableEmbeddedAsarIntegrityValidation: true,
+    onlyLoadAppFromAsar: true,
+  },
   files: ['package.json', 'NOTICE', 'dist/**', 'electron/**', '!**/*.test.*', '!**/*.map'],
   asarUnpack: [
     'node_modules/node-pty/**',
@@ -142,6 +153,8 @@ module.exports = {
         'DROIDEX accesses Documents projects only when you choose them for an agent session.',
       NSDownloadsFolderUsageDescription:
         'DROIDEX accesses downloaded project files only when you choose them for an agent session.',
+      NSAppleEventsUsageDescription:
+        'An agent in DROIDEX wants to control another app for the task you gave it.',
       NSMicrophoneUsageDescription:
         'DROIDEX uses the microphone only while you hold a voice conversation with an agent.',
       SUFeedURL: sparkleFeedUrl,
@@ -156,8 +169,9 @@ module.exports = {
     },
     // electron-builder accepts trusted non-Apple certificates by explicit name.
     identity,
-    // Free releases do not notarize; retain their existing Electron runtime policy.
-    hardenedRuntime: !isUnsignedReleaseBuild && hasSigningCredentials,
+    // Every build runs hardened, so no other program can inject code into the
+    // app or attach a debugger to it and act under its Keychain identity.
+    hardenedRuntime: true,
     timestamp: isUnsignedReleaseBuild ? 'none' : undefined,
     entitlements: 'assets/brand/entitlements.mac.plist',
     entitlementsInherit: 'assets/brand/entitlements.mac.plist',
