@@ -271,12 +271,16 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     await update((current) => {
       const index = current.findIndex((secret) => secret.name === entry.name);
       if (index >= 0 && entry.fromApp) {
+        // A secret an agent saved under this name for something else stays as it is.
+        if (current[index].service !== entry.service) {
+          throw new SecretsRefusal(
+            `${entry.name} is already saved for another use. Delete it in Settings › Secrets, then connect again.`,
+          );
+        }
         checked = current[index].id;
         const next = current.slice();
         next[index] = {
           ...current[index],
-          // An agent may have saved this name under another service; the app's card names it.
-          service: entry.service,
           value,
           updatedAt: at,
           status: 'unchecked',

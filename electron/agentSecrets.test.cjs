@@ -169,6 +169,20 @@ test('a name is saved once, and a run may only name saved secrets', async (t) =>
   assert.equal(unknown.ok, false);
 });
 
+test('the Figma card leaves a FIGMA_TOKEN an agent saved for another use alone', async (t) => {
+  const env = setup(t);
+  await saveSecret(env, 'FIGMA_TOKEN');
+  const card = await env.renderer('secrets-ask-figma');
+  const answer = await env.renderer('secrets-submit', {
+    requestId: card.requestId,
+    value: 'figd_new-token',
+  });
+  assert.equal(answer.ok, false);
+  assert.match(answer.error, /another use/);
+  assert.equal(await env.agentSecrets.valueFor('figma'), null);
+  assert.equal(await env.agentSecrets.valueFor('other'), CANARY);
+});
+
 test('the Figma card the app opens saves a token main reads, and replaces a refused one', async (t) => {
   const env = setup(t);
   assert.equal(await env.agentSecrets.valueFor('figma'), null);
