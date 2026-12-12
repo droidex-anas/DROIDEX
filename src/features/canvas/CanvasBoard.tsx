@@ -275,9 +275,10 @@ export function CanvasBoard({
 
   const selected = useMemo(() => pickedOnBoard(drawn, editor.selection), [drawn, editor.selection]);
   const measured = useHoverMeasurements(board, drawn, interaction, selected, editor.hover);
+  // The frames under Edit's panel stay loaded, so entering Edit unloads none.
   const visible = useMemo(
-    () => visibleDesignIds(drawn, view.viewport, view.size),
-    [drawn, view.viewport, view.size],
+    () => visibleDesignIds(drawn, view.viewport, view.box),
+    [drawn, view.viewport, view.box],
   );
   const demanded = useDemandedPreviews(snapshot.canvasId);
   const previews = useBoardPreviews(frames, visible, interaction, renderPreview, {

@@ -269,13 +269,25 @@ test('a click on empty board leaves Edit or Design for Select and lets go of the
   await expect(board).toHaveAttribute('data-board-mode', 'edit');
   await expect(panel).toBeVisible();
 
-  // A press and release in one place is a click, and backs out of Edit at once.
-  await page.mouse.click(empty.x + 40, empty.y + 10);
+  // A press released within 4px is a click: the view holds still, and it
+  // backs out of Edit at once.
+  const panned = await box(frame(page, 'A'));
+  await page.mouse.down();
+  await page.mouse.move(empty.x + 42, empty.y + 11);
+  await page.clock.runFor(32);
+  await page.mouse.up();
+  expect(await box(frame(page, 'A'))).toEqual(panned);
   await expect(board).toHaveAttribute('data-board-mode', 'select');
   await expect(panel).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Element styles' })).toHaveCount(0);
 
   await page.keyboard.press('d');
+  await expect(board).toHaveAttribute('data-board-mode', 'design');
+  // Space taken mid-press makes the press the hand's, never a click.
+  await page.mouse.down();
+  await page.keyboard.down(' ');
+  await page.mouse.up();
+  await page.keyboard.up(' ');
   await expect(board).toHaveAttribute('data-board-mode', 'design');
   await page.mouse.click(empty.x + 40, empty.y + 10);
   await expect(board).toHaveAttribute('data-board-mode', 'select');

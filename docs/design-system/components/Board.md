@@ -102,9 +102,9 @@ The board has no Layers or Components panel of its own. While a chat's canvas is
 
 Edit's inspector floats over the board's right edge instead of taking a column beside it, so nothing on the board moves as it opens or closes: not a frame, the toolbar, the zoom bar, the pane's corner controls or the chat column.
 
-- A `raised` panel, `w-sidebar` wide, at `radius-lg` with `shadow-sm`, its right edge `space-2` in from the board's. It hangs `space-2` below the pane's corner controls, or `space-2` from the top where they are absent, and stands `space-2` above the toolbar's row. Its fields take `field-raised`, as a popover's do.
+- A `raised` panel, `w-sidebar` wide, at `radius-lg` with `shadow-sm`, its right edge `space-2` in from the board's. It hangs `space-2` below the pane's corner controls, or `space-2` from the top where they are absent, and stands `space-2` above the bars along the board's bottom, however high they reach when that row wraps on a narrow board. Its fields take `field-raised`, as a popover's do.
 - It shows from entering Edit to leaving it: how to pick while nothing is picked, then the picked element's styles.
-- Fit, zoom, focus and the toast stack keep to the part of the board it leaves. A frame under it is reached by panning.
+- Fit, zoom, focus and the toast stack keep to the part of the board it leaves; on a board too narrow for the stack beside it, the stack lies over it rather than past the board's left edge. A frame under it is reached by panning, and its preview stays loaded.
 - It keeps its own wheel, presses and keys. Escape on a field with nothing to take back hands the keyboard to the board.
 
 ## Floating bars

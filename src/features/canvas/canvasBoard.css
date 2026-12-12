@@ -441,16 +441,15 @@
 
 /* Edit's element panel floats over the board's right edge, so nothing on the
    board moves as it opens. Its right edge lines up with the docked pane's
-   corner controls, it hangs below them, and it stands clear of the bottom
-   row: the row's inset, the toolbar's height and the gap between bars. Its
-   fields take the fill tuned for a raised layer, as a popover's do. */
+   corner controls, it hangs below them, and it stands clear of the bars along
+   the board's bottom, as high as they reach once the row wraps on a narrow
+   board (measured by useBoardToastPlacement). Its fields take the fill tuned
+   for a raised layer, as a popover's do. */
 .canvas-element-panel {
   position: absolute;
   top: theme('spacing.2');
   right: theme('spacing.2');
-  bottom: calc(
-    theme('spacing.4') + theme('height.control-md') + 2 * theme('spacing.1') + theme('spacing.2')
-  );
+  bottom: calc(var(--board-bottom-row-top) + theme('spacing.2'));
   --field: var(--field-raised);
 }
 

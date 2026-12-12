@@ -154,9 +154,15 @@ export function useBoardGestures({
       const active = gesture.current;
       if (active === null) return;
       if (active.kind === 'pan') {
+        // A press on empty board holds the view still until it drags, then
+        // pans from where it went down, which `last` still is.
+        if (active.click) {
+          if (!dragged(active.click, pointer)) return;
+          active.click = null;
+          setPanning(true);
+        }
         latest.current.onPan({ x: pointer.x - active.last.x, y: pointer.y - active.last.y });
         active.last = pointer;
-        if (active.click && dragged(active.click, pointer)) active.click = null;
         return;
       }
       if (active.kind === 'band') {
@@ -233,7 +239,7 @@ export function useBoardGestures({
     root.setPointerCapture(pointerId);
     gesture.current = { kind: 'pan', pointerId, last: pointer, click };
     onStart();
-    setPanning(true);
+    if (click === null) setPanning(true);
   };
 
   const onBackgroundPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -380,7 +386,7 @@ export function useBoardGestures({
     setBanding(false);
     if (takesView(active)) latest.current.onEnd();
     if (active.kind === 'pan') {
-      if (active.click) latest.current.onEmptyClick();
+      if (active.click && !spaceHeld) latest.current.onEmptyClick();
       return;
     }
     if (active.kind === 'band') {
