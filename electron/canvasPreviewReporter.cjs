@@ -74,11 +74,13 @@ const GENERATED_FRAME_REPORTER = `(() => {
     }
     return false;
   };
-  // A box past the frame's right edge is cut off unless a row that scrolls sideways holds it.
-  const scrollsSideways = (node) => {
-    for (let parent = node.parentElement; parent && parent !== root; parent = parent.parentElement) {
-      const overflow = getComputedStyle(parent).overflowX;
-      if (overflow === 'auto' || overflow === 'scroll') return true;
+  // A box in the flow past the frame's right edge is cut off. One that is placed
+  // (a parked drawer, a decorative blob) or held by a row that scrolls sideways is meant to be.
+  const leavesOnPurpose = (node) => {
+    for (let box = node; box && box !== root; box = box.parentElement) {
+      const style = getComputedStyle(box);
+      if (style.position === 'absolute' || style.position === 'fixed') return true;
+      if (box !== node && (style.overflowX === 'auto' || style.overflowX === 'scroll')) return true;
     }
     return false;
   };
@@ -99,7 +101,7 @@ const GENERATED_FRAME_REPORTER = `(() => {
       contentLeft = Math.min(contentLeft, box.left + scrollX);
       contentWidth = Math.max(contentWidth, box.right + scrollX);
       contentHeight = Math.max(contentHeight, box.bottom + scrollY);
-      if (box.right + scrollX > viewportWidth + spillRight + 1 && !scrollsSideways(node))
+      if (box.right + scrollX > viewportWidth + spillRight + 1 && !leavesOnPurpose(node))
         spillRight = box.right + scrollX - viewportWidth;
       if (node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1) continue;
       const style = getComputedStyle(node);

@@ -300,7 +300,7 @@ function fixedSizes(scripts: readonly ts.SourceFile[], files: SourceFiles): Canv
     const places = [...pinned].map(([utility, line]) => `${utility} (line ${String(line)})`);
     findings.push({
       code: CODE_QUALITY_CODES.fixedSize,
-      message: `Fixed screen sizes: ${listed(places)}. The user resizes frames, so a pinned width or height leaves blank space or clips. Let the root fill the frame (w-full min-h-screen), lay out with flex or grid, and cap a reading column with max-w-*.`,
+      message: `Fixed screen sizes: ${listed(places)}. The user resizes frames, so a pinned width or height, or grid columns with fixed minimums, leaves blank space or clips. Let the root fill the frame (w-full min-h-screen), lay out with flex or grid, and cap a reading column with max-w-*.`,
       file,
       line: Math.min(...pinned.values()),
     });
