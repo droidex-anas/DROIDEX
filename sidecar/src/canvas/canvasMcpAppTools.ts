@@ -67,12 +67,13 @@ async function checkAppCode(folder: string | null, offset: number) {
   const entry = checked.includes(APP_ENTRY) ? APP_ENTRY : checked[0];
   // In the compiler's process, the only one that loads the TypeScript parser.
   const diagnostics = await checkAdherence(files, system);
-  // Code past this page may import the kit, so code that ignores it is
-  // reported once, on the first page, after a look through the whole app.
+  // Code past this page may use the kit, so code that ignores it is reported
+  // once, on the first page, after the same check has read the whole app.
   const ignored =
     offset === 0 &&
-    diagnostics.some((diagnostic) => diagnostic.code === ADHERENCE_CODES.unused) &&
-    (unread.length > 0 || limited ? !(await importsKit(root)) : true);
+    unread.length === 0 &&
+    ignoresKit(diagnostics) &&
+    !(limited && (await usesKitFrom(root, next, system)));
   return {
     designSystem: { id: system.id, version: system.version, name: system.name },
     filesChecked: checked.length,
@@ -141,13 +142,19 @@ async function readSources(root: string, offset: number) {
   return { files, unread, limited: false, next: offset + count };
 }
 
-/** Whether any source file names the kit; one it cannot read counts, as it might. */
-async function importsKit(root: string): Promise<boolean> {
-  for await (const file of folderSources(root, SOURCE_FOLDER)) {
-    const read = await readProjectText(root, file);
-    if ('problem' in read || read.text.includes('@droidex/design-system')) return true;
+function ignoresKit(diagnostics: readonly { code: string }[]) {
+  return diagnostics.some((diagnostic) => diagnostic.code === ADHERENCE_CODES.unused);
+}
+
+/** Whether the app's code from `offset` on uses the kit; a file it cannot read might. */
+async function usesKitFrom(root: string, offset: number, system: DesignSystem): Promise<boolean> {
+  for (let from = offset; ; ) {
+    const page = await readSources(root, from);
+    if (page.unread.length > 0) return true;
+    if (!ignoresKit(await checkAdherence(page.files, system))) return true;
+    if (!page.limited) return false;
+    from = page.next;
   }
-  return false;
 }
 
 async function* folderSources(root: string, folder: string): AsyncGenerator<string> {

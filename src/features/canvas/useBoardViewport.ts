@@ -334,8 +334,12 @@ export function useBoardViewport(
 }
 
 /** Edit's panel, floating over the board's right edge, hides that strip of it. */
+const MIN_VISIBLE_PX = 160;
+
 function visiblePart(box: Point, rightInset: number): Point {
-  return { x: Math.max(0, box.x - rightInset), y: box.y };
+  // A board too narrow to keep a useful part beside the panel fits under it.
+  const beside = box.x - rightInset;
+  return { x: beside < MIN_VISIBLE_PX ? box.x : beside, y: box.y };
 }
 
 interface ScrollGesture {

@@ -435,6 +435,7 @@
   top: theme('spacing.2');
   right: theme('spacing.2');
   bottom: calc(var(--board-bottom-row-top) + theme('spacing.2'));
+  max-width: calc(100% - 2 * theme('spacing.2'));
   --field: var(--field-raised);
 }
 

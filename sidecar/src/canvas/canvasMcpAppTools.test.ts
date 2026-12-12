@@ -79,4 +79,12 @@ test('design_system_check holds a chat’s app code to the kit its design-system
     rest.findings?.map(({ file, code }) => [file, code]),
     [['src/screens/Home.tsx', 'design_system_color']],
   );
+
+  // Only code that uses the kit counts across pages, not a mention of it.
+  await rm(join(project, 'src', 'Legacy.tsx'));
+  await writeFile(
+    join(project, 'src', 'screens', 'Note.tsx'),
+    '// Built on @droidex/design-system.\nexport const note = 1;\n',
+  );
+  assert.equal((await check()).findings?.[0]?.code, 'design_system_unused');
 });
