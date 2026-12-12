@@ -86,6 +86,7 @@ import type { ProjectRole } from './projects/projectMcpPolicy.js';
 import {
   projectToolRole,
   type ProjectMcpServerResource,
+  type ProjectSessionRef,
   type ProjectSessionTools,
 } from './projects/projectSessionTools.js';
 import type { ProjectService } from './projects/ProjectService.js';
@@ -2275,7 +2276,7 @@ export class SessionManager {
   }
 
   private async startLocalMcpServers(
-    ref: { id: string; clientRef?: string; purpose?: SessionPurpose },
+    ref: ProjectSessionRef & { purpose?: SessionPurpose },
     kind: ProviderKind,
     cwd?: string,
   ): Promise<StartedLocalMcpResources> {

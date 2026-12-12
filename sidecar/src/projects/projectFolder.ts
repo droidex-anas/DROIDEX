@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstat, readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
+import { lstat, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { ProjectFileEntry } from '@droidex/protocol';
 
@@ -110,11 +110,8 @@ export class ProjectFolder {
   ): Promise<void> {
     const file = join(this.folder(projectId), checkedPath(path));
     if (previous === undefined) await rm(file, { force: true });
-    else {
-      await writeFileAtomically(file, previous);
-      // Rolling back a report must not make an old handoff look fresh.
-      if (modifiedAt !== undefined) await utimes(file, new Date(), new Date(modifiedAt));
-    }
+    // Rolling back a report must not make an old handoff look fresh.
+    else await writeFileAtomically(file, previous, undefined, modifiedAt);
   }
 
   /** Writes a file DROIDEX renders itself, such as LEAD.md. */

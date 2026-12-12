@@ -43,6 +43,9 @@ interface Worker {
   ports?: string;
   activity: 'busy' | 'idle' | 'stopped';
   pending: readonly Pending[];
+}
+
+interface WorktreeChanges {
   lastCommitAt?: number;
   lastUncommittedChangeAt?: number;
 }
@@ -77,6 +80,7 @@ export interface LeadToolPort {
     )
   >;
   worker(taskId: string, appSessionId?: string): Worker | undefined;
+  workerChanges(worktree: string): Promise<WorktreeChanges | undefined>;
   /** Bind before the first turn, without a session id for a queued workspace.
    * Reuse the task's workspace on restart. A refusal or throw must not leave
    * a worker able to start or run; 'unknown' means one may be running. */
@@ -204,6 +208,25 @@ export function leadTools(
       state: 'planned',
     };
     return { plan, spec, task, worker: port.worker(id, task.workerAppSessionId) };
+  }
+
+  async function handoffStaleness(
+    record: RecordSnapshot,
+    worker: Worker | undefined,
+    updatedAt: number | undefined,
+  ) {
+    if (updatedAt === undefined) return 'HANDOFF.md is missing.';
+    const changes = worker && (await port.workerChanges(worker.worktree));
+    current(record);
+    if (!changes) return 'Worktree could not be checked against HANDOFF.md.';
+    if (changes.lastCommitAt !== undefined && changes.lastCommitAt > updatedAt)
+      return 'The last commit is newer than HANDOFF.md.';
+    if (
+      changes.lastUncommittedChangeAt !== undefined &&
+      changes.lastUncommittedChangeAt > updatedAt
+    )
+      return 'An uncommitted change is newer than HANDOFF.md.';
+    return null;
   }
 
   function checkAdmission(record: RecordSnapshot, target: Awaited<ReturnType<typeof taskFor>>) {
@@ -530,11 +553,13 @@ export function leadTools(
             const updatedAt = await projects.handoffTime(projectId, id);
             current(record);
             const worker = port.worker(id, task?.workerAppSessionId);
+            const stale = (await handoffStaleness(record, worker, updatedAt)) !== null;
+            current(record);
             return {
               task: id,
               title,
               harness,
-              ...workerDetails(worker, task, updatedAt),
+              ...workerDetails(worker, task, updatedAt, stale),
               state: task?.state ?? 'planned',
               queue_position: queued.indexOf(id) + 1 || null,
               app_session_id: task?.workerAppSessionId ?? null,
@@ -558,9 +583,10 @@ export function leadTools(
         const { worker } = await taskFor(record, id);
         const file = await projects.readHandoff(projectId, id);
         current(record);
-        const reason = staleReason(worker, file?.updatedAt);
         if (!file)
           throw new Error(`${id} has no HANDOFF.md yet. Its worker writes it with report.`);
+        const reason = await handoffStaleness(record, worker, file.updatedAt);
+        current(record);
         return {
           task: id,
           path: file.path,
@@ -791,20 +817,11 @@ function pendingRequests(
     : pending;
 }
 
-function staleReason(worker: Worker | undefined, updatedAt: number | undefined) {
-  if (updatedAt === undefined) return 'HANDOFF.md is missing.';
-  if (!worker) return 'Worktree could not be checked against HANDOFF.md.';
-  if (worker.lastCommitAt !== undefined && worker.lastCommitAt > updatedAt)
-    return 'The last commit is newer than HANDOFF.md.';
-  if (worker.lastUncommittedChangeAt !== undefined && worker.lastUncommittedChangeAt > updatedAt)
-    return 'An uncommitted change is newer than HANDOFF.md.';
-  return null;
-}
-
 function workerDetails(
   worker: Worker | undefined,
   task: ProjectTask | undefined,
   updatedAt: number | undefined,
+  stale: boolean,
 ) {
   return {
     model: worker?.model ?? null,
@@ -818,7 +835,7 @@ function workerDetails(
       })),
     last_report: task?.lastReport ?? null,
     handoff_updated_at: isoTime(updatedAt),
-    handoff_stale: staleReason(worker, updatedAt) !== null,
+    handoff_stale: stale,
     ports: worker?.ports ?? null,
   };
 }

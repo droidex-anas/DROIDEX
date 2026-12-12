@@ -23,17 +23,22 @@ export function createProjectMcpServer(
   port: WorkerToolPort,
 ): ProjectMcpServer;
 export function createProjectMcpServer(
+  caller: ProjectRole & { role: 'rescue' },
+  projects: ProjectService,
+): ProjectMcpServer;
+export function createProjectMcpServer(
   caller: ProjectRole,
   projects: ProjectService,
-  port: LeadToolPort | WorkerToolPort,
+  port?: LeadToolPort | WorkerToolPort,
   pullRequests?: PullRequestPort,
 ) {
-  if (caller.role === 'worker' && 'currentAttempt' in port)
+  if (caller.role === 'rescue') return new ProjectMcpServer(caller, []);
+  if (caller.role === 'worker' && port && 'currentAttempt' in port)
     return new ProjectMcpServer(
       caller,
       workerTools(caller.projectId, caller.taskId, projects, port),
     );
-  if (caller.role === 'lead' && 'worker' in port && pullRequests)
+  if (caller.role === 'lead' && port && 'worker' in port && pullRequests)
     return new ProjectMcpServer(caller, leadTools(caller.projectId, projects, port, pullRequests));
   throw new Error('The Project tool port must match the session role.');
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { rename, symlink, utimes, writeFile } from 'node:fs/promises';
+import fs, { rename, symlink, utimes, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
@@ -281,6 +282,48 @@ test('reopening finishes an interrupted rollback without making an old handoff l
   assert.equal(reopened.read(id).tasks[0].state, 'working');
 });
 
+test('a failed rollback timestamp leaves the failed handoff in place for recovery', async (t) => {
+  const { root, id, first, read, open } = await workers(t);
+  await first('report', { status: 'working', summary: 'Before' });
+  const before = await read(handoff);
+  await utimes(join(root, id, handoff), 10, 10);
+  const save = t.mock.method(ProjectStore.prototype, 'save', async () => {
+    throw new Error('Disk full');
+  });
+  const timestamp = t.mock.method(fs, 'utimes', async () => {
+    throw new Error('Cannot set timestamp');
+  });
+  syncBuiltinESMExports();
+  try {
+    await first('report', done, /Cannot set timestamp/);
+    assert.match((await read(handoff)).content, /^status: done$/m);
+  } finally {
+    timestamp.mock.restore();
+    syncBuiltinESMExports();
+    save.mock.restore();
+  }
+  const reopened = await open();
+  assert.deepEqual(await reopened.readFile(id, handoff), before);
+  assert.equal(await reopened.handoffTime(id, 'T1'), 10000);
+});
+
+test('the first report retry uses the restored handoff as its base', async (t) => {
+  const { first, read } = await workers(t);
+  await first('report', { status: 'working', summary: 'Before' });
+  const save = t.mock.method(ProjectStore.prototype, 'save', async () => {
+    throw new Error('Disk full');
+  });
+  const restore = t.mock.method(ProjectFolder.prototype, 'restore', async () => {
+    throw new Error('Rollback interrupted');
+  });
+  await first('report', { ...done, summary: 'Abandoned' }, /Rollback interrupted/);
+  assert.match((await read(handoff)).content, /summary: Abandoned/);
+  save.mock.restore();
+  restore.mock.restore();
+  await first('report', { ...done, left: 'Review' });
+  assert.match((await read(handoff)).content, /summary: Before/);
+});
+
 test('a second report cannot replace an unresolved handoff rollback', async (t) => {
   const { first, second, id, service, read } = await workers(t);
   const save = t.mock.method(ProjectStore.prototype, 'save', async () => {
@@ -293,7 +336,8 @@ test('a second report cannot replace an unresolved handoff rollback', async (t) 
   save.mock.restore();
   const report = { status: 'done', message: 'T2 done' };
   await second('report', report, /Rollback interrupted/);
-  assert.equal(await service.readHandoff(id, 'T2'), undefined);
+  await assert.rejects(service.readHandoff(id, 'T2'), /Rollback interrupted/);
+  await assert.rejects(read('tasks/T2/HANDOFF.md'), /does not exist/);
   assert.deepEqual(service.leadRecord(id).inbox, []);
   restore.mock.restore();
   await second('report', report);
@@ -341,6 +385,79 @@ test('Stop cancels only worker questions whose wakes were still held', async (t)
   assert.deepEqual(record.tasks[0].pendingQuestion, delivered);
   assert.equal(record.tasks[1].pendingQuestion, undefined);
   await bind('T2', resumed).call('ask', ask);
+});
+
+test('Stop keeps a claimed worker question answerable before wake settlement', async (t) => {
+  const { first, call, service, id, messages } = await workers(t);
+  await first('ask', ask);
+  const request = service.leadRecord(id).tasks[0].pendingQuestion;
+  assert.ok(request);
+  const claimed = await service.claimLeadWake(id);
+  assert.deepEqual(
+    claimed.map((wake) => wake.id),
+    [request.requestId],
+  );
+  await service.stopGoal(id);
+  await call('answer_agent', { task: 'T1', request_id: request.requestId, option: 'MySQL' });
+  await service.settleLeadWake(id, [request.requestId]);
+  assert.deepEqual(messages, ['From the lead:\n\nMySQL']);
+  assert.deepEqual(service.leadRecord(id).inbox, []);
+
+  await first('ask', ask);
+  const declined = await service.claimLeadWake(id);
+  assert.equal(declined.length, 1);
+  await service.settleLeadWake(id, [declined[0].id], false);
+  await service.stopGoal(id);
+  assert.equal(service.leadRecord(id).tasks[0].pendingQuestion, undefined);
+});
+
+test('archiving drops queued questions so workers can ask again after unarchiving', async (t) => {
+  const { first, second, service, id } = await workers(t);
+  await first('ask', ask);
+  await second('ask', ask);
+  await service.archive(id, true);
+  await service.archive(id, false);
+  assert.deepEqual(service.leadRecord(id).inbox, []);
+  await first('ask', ask);
+  await second('ask', ask);
+  assert.equal(service.leadRecord(id).inbox.length, 2);
+});
+
+test('retrying an answer after a record save failure does not send it twice', async (t) => {
+  const { first, call, service, id, open, messages } = await workers(t);
+  await first('ask', ask);
+  const request = service.leadRecord(id).tasks[0].pendingQuestion;
+  assert.ok(request);
+  const answer = { task: 'T1', request_id: request.requestId, option: 'MySQL' };
+  const save = t.mock.method(ProjectStore.prototype, 'save', async () => {
+    throw new Error('Disk full');
+  });
+  await call('answer_agent', answer, /Disk full/);
+  assert.deepEqual(service.leadRecord(id).tasks[0].pendingQuestion, request);
+  assert.deepEqual(messages, ['From the lead:\n\nMySQL']);
+  save.mock.restore();
+  await call('answer_agent', answer);
+  assert.deepEqual(messages, ['From the lead:\n\nMySQL']);
+  assert.equal((await open()).leadRecord(id).tasks[0].pendingQuestion, undefined);
+});
+
+test('answering through list_agents removes only the matching unclaimed wake', async (t) => {
+  const { first, second, call, service, id } = await workers(t);
+  await first('ask', ask);
+  await second('ask', ask);
+  const [early, claimed] = service.leadRecord(id).tasks.map((task) => task.pendingQuestion);
+  assert.ok(early && claimed);
+  assert.match(await call('list_agents', {}), new RegExp(early.requestId));
+  await call('answer_agent', { task: 'T1', request_id: early.requestId, option: 'MySQL' });
+  const wakes = await service.claimLeadWake(id);
+  assert.deepEqual(
+    wakes.map((wake) => wake.id),
+    [claimed.requestId],
+  );
+  await call('answer_agent', { task: 'T2', request_id: claimed.requestId, option: 'MySQL' });
+  assert.deepEqual(service.leadRecord(id).inbox, wakes);
+  await service.settleLeadWake(id, [claimed.requestId]);
+  assert.deepEqual(service.leadRecord(id).inbox, []);
 });
 
 test('a worker question survives restart, stays off the user strip and takes one answer as a lead message', async (t) => {

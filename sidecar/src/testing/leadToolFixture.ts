@@ -45,7 +45,9 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
     ]);
     service = await open(published);
   }
-  const workers = new Map<string, NonNullable<ReturnType<LeadToolPort['worker']>>>();
+  type Worker = NonNullable<ReturnType<LeadToolPort['worker']>>;
+  type WorktreeChanges = NonNullable<Awaited<ReturnType<LeadToolPort['workerChanges']>>>;
+  const workers = new Map<string, Worker & WorktreeChanges>();
   const messages: string[] = [];
   const updates: string[] = [];
   const pullRequests: PullRequestPort = { view: () => Promise.resolve({ status: 'no-pr' }) };
@@ -60,6 +62,8 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
         defaultModel: 'test',
       }),
     worker: (taskId) => workers.get(taskId),
+    workerChanges: (worktree) =>
+      Promise.resolve([...workers.values()].find((worker) => worker.worktree === worktree)),
     async startWorker({ taskId, harness, model, queue }, bind) {
       const branch = `projects/${taskId}`;
       const workspace = { worktree: join(root, taskId), branch, ports: '5010-5019' };

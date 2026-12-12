@@ -28,7 +28,7 @@ import type {
 import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.js';
 import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
-import { projectToolSet } from './projects/projectSessionTools.js';
+import { projectToolSet, type ProjectSessionRef } from './projects/projectSessionTools.js';
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
@@ -228,7 +228,7 @@ export interface SessionLifecycleDependencies {
   getFactoryDefaults: () => Promise<FactoryDefaultSettings>;
   maxContextTokensForModel: (modelId?: string) => number | undefined;
   startLocalMcpServers: (
-    ref: { id: string; clientRef?: string; purpose?: SessionPurpose },
+    ref: ProjectSessionRef & { purpose?: SessionPurpose },
     kind: ProviderKind,
     cwd?: string,
   ) => Promise<StartedLocalMcpResources>;
@@ -444,14 +444,15 @@ export class SessionLifecycle {
     const d = this.dependencies;
     d.ensureConnected();
     const appCwd = command.cwd ?? '';
+    let pendingLiveSession: LiveSession | undefined;
     const ref = {
       id: requestedAppSessionId ?? '',
       clientRef: command.clientRef,
       purpose: command.sessionPurpose,
+      isCurrent: () => this.isCurrentToolSession(ref.id, pendingLiveSession),
     };
     let pendingMcpServers: LocalMcpResource[] = [];
     let pendingSession: ProviderSession | undefined;
-    let pendingLiveSession: LiveSession | undefined;
 
     try {
       // Validate the required autonomy snapshot and the provider binding before
@@ -672,6 +673,17 @@ export class SessionLifecycle {
     }
   }
 
+  private isCurrentToolSession(appSessionId: string, live: LiveSession | undefined): boolean {
+    const d = this.dependencies;
+    return (
+      live !== undefined &&
+      !d.isShutdownStarted() &&
+      d.registry.getLive(appSessionId) === live &&
+      !live.turn.closeMode &&
+      !live.session.isClosed
+    );
+  }
+
   // Checking cleanup yields to user intent. Only the Git removal itself owns
   // exclusive admission; an unknown cwd conservatively overlaps every checkout.
   private admitWorktreeOpen(cwd: string | undefined): boolean {
@@ -840,10 +852,14 @@ export class SessionLifecycle {
         throw new Error('The target session changed while it was being resumed.');
       }
     };
-    const ref = { id: appSessionId, purpose: historical?.sessionPurpose };
     let pendingMcpServers: LocalMcpResource[] = [];
     let pendingSession: ProviderSession | undefined;
     let pendingLiveSession: LiveSession | undefined;
+    const ref = {
+      id: appSessionId,
+      purpose: historical?.sessionPurpose,
+      isCurrent: () => this.isCurrentToolSession(appSessionId, pendingLiveSession),
+    };
     try {
       if (!historical && d.registry.hasPersistedSession(requestedAppSessionId)) {
         throw new Error(

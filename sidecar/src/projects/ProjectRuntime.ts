@@ -1,3 +1,5 @@
+import { lstat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { ProviderKind, ServerEvent, SessionQuestion } from '@droidex/protocol';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
@@ -5,8 +7,13 @@ import { git, sanitizeSegment } from '../gitWorktrees.js';
 import { PROJECT_LEAD_GUIDE } from '../sessionGuidance.js';
 import type { SessionManager } from '../SessionManager.js';
 import type { LeadToolPort } from './leadTools.js';
+import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
-import { roleByMembership, type ProjectSessionTools } from './projectSessionTools.js';
+import {
+  roleByMembership,
+  type ProjectSessionRef,
+  type ProjectSessionTools,
+} from './projectSessionTools.js';
 import type { ProjectService } from './ProjectService.js';
 import { ProjectWakeQueue, type LeadPort } from './ProjectWakeQueue.js';
 import type { PullRequestPort } from './pullRequests.js';
@@ -17,6 +24,7 @@ import {
   type ThreadWorkspace,
 } from './threadWorkspace.js';
 import type { ProjectTask } from './types.js';
+import type { WorkerToolPort } from './workerTools.js';
 
 type Manager = Pick<
   SessionManager,
@@ -128,7 +136,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     for (const { id } of this.projects.list()) this.queue.kick(id);
   }
 
-  serve(session: { readonly id: string; readonly clientRef?: string }) {
+  serve(session: ProjectSessionRef) {
     const caller =
       (session.clientRef ? this.sessions.launchRole(session.clientRef) : undefined) ??
       roleByMembership(
@@ -136,13 +144,52 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         session.id,
       );
     if (!caller) return Promise.resolve(undefined);
-    const server = createProjectMcpServer(
-      caller,
-      this.projects,
-      this.leadToolPort(caller.projectId, session),
-      this.pullRequests,
-    );
+    let server;
+    switch (caller.role) {
+      case 'lead':
+        server = createProjectMcpServer(
+          caller,
+          this.projects,
+          this.leadToolPort(caller.projectId, session),
+          this.pullRequests,
+        );
+        break;
+      case 'worker':
+        server = createProjectMcpServer(
+          caller,
+          this.projects,
+          this.workerToolPort(caller, session),
+        );
+        break;
+      case 'rescue':
+        server = createProjectMcpServer(caller, this.projects);
+        break;
+    }
     return Promise.resolve({ caller, server });
+  }
+
+  private workerToolPort(
+    { projectId, taskId }: Extract<ProjectRole, { role: 'worker' }>,
+    session: ProjectSessionRef,
+  ): WorkerToolPort {
+    const readAttempt = () => {
+      const appSessionId = session.id;
+      const task = this.projects.find(projectId)?.tasks.find((entry) => entry.id === taskId);
+      const harness = this.sessions.get(appSessionId)?.provider;
+      if (task?.workerAppSessionId === appSessionId && task.assignmentId && harness)
+        return { appSessionId, assignmentId: task.assignmentId, harness };
+      return undefined;
+    };
+    // A new chat gets its assignment before its first turn, after its server is built.
+    const opening = !session.id;
+    let attempt = opening ? undefined : readAttempt();
+    return {
+      currentAttempt() {
+        if (!session.isCurrent()) return undefined;
+        if (opening) attempt ??= readAttempt();
+        return attempt;
+      },
+    };
   }
 
   /** A worker whose start was never settled waits for the user, not for its turn to resume. */
@@ -224,6 +271,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       userMessages: () => this.wakes.get(projectId)?.messages ?? [],
       harness: (provider) => this.harness(provider),
       worker: (taskId, appSessionId) => this.worker(projectId, taskId, appSessionId),
+      workerChanges: readWorktreeChanges,
       startWorker: (input, bind) => this.startWorker(projectId, input, bind, isCurrent),
       messageWorker: (appSessionId, message) =>
         this.messageWorker(appSessionId, message, isCurrent),
@@ -279,7 +327,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       worktree: workspace.worktree,
       activity,
       pending: live ? this.pending(appSessionId) : [],
-      handoffStale: true,
     };
   }
 
@@ -500,6 +547,59 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     }
   }
 }
+
+const readWorktreeChanges: LeadToolPort['workerChanges'] = async (worktree) => {
+  try {
+    const [committedAt, listing] = await Promise.all([
+      git(worktree, ['log', '-1', '--format=%ct'], 5_000),
+      git(
+        worktree,
+        [
+          '--no-optional-locks',
+          'status',
+          '--porcelain=v1',
+          '-z',
+          '--branch',
+          '--no-renames',
+          '-uall',
+        ],
+        5_000,
+      ),
+    ]);
+    const lastCommitAt = Number(committedAt) * 1_000;
+    if (!committedAt || !Number.isFinite(lastCommitAt)) return undefined;
+    const entries = listing.split('\0').slice(1).filter(Boolean);
+    let lastUncommittedChangeAt: number | undefined;
+    for (let i = 0; i < entries.length; i += 32) {
+      const times = await Promise.all(
+        entries.slice(i, i + 32).map(async (entry) => {
+          let path = join(worktree, entry.slice(3));
+          for (;;) {
+            try {
+              return (await lstat(path)).mtimeMs;
+            } catch (error) {
+              if (
+                path === worktree ||
+                !(
+                  error instanceof Error &&
+                  'code' in error &&
+                  (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+                )
+              )
+                throw error;
+              // A deleted path has no timestamp. Its nearest remaining directory records the change.
+              path = dirname(path);
+            }
+          }
+        }),
+      );
+      lastUncommittedChangeAt = Math.max(lastUncommittedChangeAt ?? 0, ...times);
+    }
+    return { lastCommitAt, lastUncommittedChangeAt };
+  } catch {
+    return undefined;
+  }
+};
 
 function workspaceKey(projectId: string, taskId: string): string {
   return `${projectId}/${taskId}`;

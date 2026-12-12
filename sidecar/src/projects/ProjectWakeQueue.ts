@@ -210,22 +210,20 @@ export class ProjectWakeQueue {
     if (receipt.status === 'busy' || receipt.status === 'unavailable') {
       if (receipt.status === 'unavailable' && isCurrent()) this.failed(projectId, receipt.error);
       this.stall(projectId, watch, kicks);
-      return;
-    }
-    if (receipt.status === 'cancelled') return;
-    if (receipt.status === 'accepted') {
+    } else if (receipt.status === 'accepted') {
       const release = () => {
         watch.turn = undefined;
         this.react(projectId);
       };
       watch.turn = receipt.settled.then(release, release);
-    } else if (isCurrent()) {
+    } else if (receipt.status === 'unknown' && isCurrent()) {
       // The lead may have taken these wakes, so they are settled and never sent again.
       this.failed(projectId, receipt.error);
     }
     await this.projects.settleLeadWake(
       projectId,
       wakes.map((wake) => wake.id),
+      receipt.status === 'accepted' || receipt.status === 'unknown',
     );
   }
 

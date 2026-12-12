@@ -88,6 +88,8 @@ export class ProjectService {
   private readonly starting = new Map<string, 'starting' | 'accepted' | 'refused'>();
   /** Wakes the lead was sent. One whose removal failed to save stays here, so it is never sent again. */
   private readonly sentWakes = new Set<string>();
+  private readonly claimedWakeIds = new Map<string, Set<string>>();
+  private readonly deliveredQuestions = new Set<string>();
 
   private constructor(
     private readonly store: ProjectStore,
@@ -238,9 +240,15 @@ export class ProjectService {
         // An archived Project wakes no one.
         next.wakes = [];
         next.inbox = [];
+        next.tasks = next.tasks.map((task) => {
+          const { pendingQuestion, ...rest } = task;
+          return pendingQuestion ? rest : task;
+        });
         next.waiting = withoutCapItem(next);
       } else delete next.archivedAt;
-      return view(await this.writeLeadAfter(await this.replace(next)));
+      const saved = await this.replace(next);
+      if (archived) this.claimedWakeIds.delete(projectId);
+      return view(await this.writeLeadAfter(saved));
     });
   }
 
@@ -256,6 +264,7 @@ export class ProjectService {
         this.records.filter((record) => record.id !== projectId),
         projectId,
       );
+      this.claimedWakeIds.delete(projectId);
       await this.folder.remove(projectId);
     });
   }
@@ -765,6 +774,7 @@ export class ProjectService {
   readHandoff(projectId: string, taskId: string) {
     return this.change(async () => {
       this.leadRecord(projectId);
+      await this.recoverHandoff();
       const path = `tasks/${taskId}/HANDOFF.md`;
       const file = await this.folder.readIfPresent(projectId, path);
       if (!file) return undefined;
@@ -826,13 +836,22 @@ export class ProjectService {
       const record = this.leadRecord(projectId);
       if (!task.pendingQuestion || !record.tasks.includes(task))
         throw new Error(`${task.id}'s question changed. Check list_agents and try again.`);
-      await deliver();
+      const { requestId } = task.pendingQuestion;
+      const key = `${projectId}:${task.id}:${requestId}`;
+      if (!this.deliveredQuestions.has(key)) {
+        await deliver();
+        this.deliveredQuestions.add(key);
+      }
       const answered = { ...task };
       delete answered.pendingQuestion;
       await this.replace({
         ...record,
         tasks: record.tasks.map((t) => (t === task ? answered : t)),
+        inbox: this.claimedWakeIds.get(projectId)?.has(requestId)
+          ? record.inbox
+          : record.inbox.filter((wake) => wake.id !== requestId),
       });
+      this.deliveredQuestions.delete(key);
     });
   }
 
@@ -1056,9 +1075,9 @@ export class ProjectService {
       const record = this.find(projectId);
       if (!record || record.archivedAt !== undefined) return [];
       const inbox = record.inbox.filter((wake) => !this.sentWakes.has(wake.id));
-      if (record.goalWakes < WAKE_CAP) return inbox;
-      const messages = inbox.filter((wake) => wake.kind === 'message');
-      const heldBack = inbox.length > messages.length;
+      const wakes =
+        record.goalWakes < WAKE_CAP ? inbox : inbox.filter((wake) => wake.kind === 'message');
+      const heldBack = inbox.length > wakes.length;
       if (heldBack && !record.waiting.some((item) => item.id === WAKE_CAP_ITEM_ID)) {
         const item = {
           id: WAKE_CAP_ITEM_ID,
@@ -1071,23 +1090,38 @@ export class ProjectService {
           await this.replace({ ...record, waiting: [...record.waiting, item] }),
         );
       }
-      return messages;
+      if (wakes.length) {
+        const claimed = this.claimedWakeIds.get(projectId) ?? new Set<string>();
+        for (const wake of wakes) claimed.add(wake.id);
+        this.claimedWakeIds.set(projectId, claimed);
+      }
+      return wakes;
     });
   }
 
   /**
-   * The lead took these wakes: they leave the inbox and count once against the
-   * goal. Wakes that were cleared meanwhile (Stop, archive) do not count.
+   * Wakes the lead took or may have taken leave the inbox and count once against the goal.
+   * Wakes that were cleared meanwhile (Stop, archive) do not count.
    */
-  settleLeadWake(projectId: string, wakeIds: readonly string[]): Promise<void> {
-    for (const id of wakeIds) this.sentWakes.add(id);
+  settleLeadWake(projectId: string, wakeIds: readonly string[], sent = true): Promise<void> {
+    if (sent) for (const id of wakeIds) this.sentWakes.add(id);
     return this.change(async () => {
       const record = this.find(projectId);
-      if (!record?.inbox.some((wake) => wakeIds.includes(wake.id))) return;
-      const sent = record.inbox.filter((wake) => this.sentWakes.has(wake.id));
-      const inbox = record.inbox.filter((wake) => !this.sentWakes.has(wake.id));
-      await this.replace({ ...record, inbox, goalWakes: record.goalWakes + 1 });
-      for (const wake of sent) this.sentWakes.delete(wake.id);
+      const claimed = this.claimedWakeIds.get(projectId);
+      if (sent && record?.inbox.some((wake) => wakeIds.includes(wake.id))) {
+        const delivered = record.inbox.filter((wake) => this.sentWakes.has(wake.id));
+        const inbox = record.inbox.filter((wake) => !this.sentWakes.has(wake.id));
+        await this.replace({ ...record, inbox, goalWakes: record.goalWakes + 1 });
+        for (const wake of delivered) {
+          this.sentWakes.delete(wake.id);
+          claimed?.delete(wake.id);
+        }
+      }
+      for (const id of wakeIds) {
+        claimed?.delete(id);
+        if (sent) this.sentWakes.delete(id);
+      }
+      if (claimed?.size === 0) this.claimedWakeIds.delete(projectId);
     });
   }
 
@@ -1105,8 +1139,11 @@ export class ProjectService {
   stopGoal(projectId: string): Promise<void> {
     return this.change(async () => {
       const record = this.leadRecord(projectId);
+      const claimed = this.claimedWakeIds.get(projectId);
       const dropped = new Set(
-        record.inbox.filter((wake) => wake.kind === 'report').map((wake) => wake.id),
+        record.inbox
+          .filter((wake) => wake.kind === 'report' && !claimed?.has(wake.id))
+          .map((wake) => wake.id),
       );
       const tasks = record.tasks.map((task) => {
         const { pendingQuestion, ...rest } = task;

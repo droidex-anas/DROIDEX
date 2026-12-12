@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
+import { utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
+import { git } from '../gitWorktrees.js';
 import { deferred } from '../testing/deferred.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
+import { plan, start, toolCaller } from '../testing/leadToolFixture.js';
 import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
 import { ProjectRuntime } from './ProjectRuntime.js';
 import { ProjectService } from './ProjectService.js';
@@ -20,13 +23,21 @@ import type { ProjectTask } from './types.js';
  */
 async function projectRuntime(tasks: ProjectTask[] = []) {
   const observer: { runtime?: ProjectRuntime } = {};
+  type Served = NonNullable<Awaited<ReturnType<ProjectRuntime['serve']>>>;
+  const served = new Map<Served['caller']['role'], Served>();
   const h = createSessionManagerTestContext({
-    projectTools: {
-      serve: async (session) => observer.runtime?.serve(session),
-      mayContinue: async (id) => (await observer.runtime?.mayContinue(id)) ?? false,
-    },
     beforeFirstTurn: (session, clientRef) =>
       h.manager.chatLaunches.beforeFirstTurn(session, clientRef),
+    projectTools: {
+      async serve(session) {
+        const entry = await observer.runtime?.serve(session);
+        if (entry) served.set(entry.caller.role, entry);
+        return entry;
+      },
+      async mayContinue(appSessionId) {
+        return (await observer.runtime?.mayContinue(appSessionId)) ?? false;
+      },
+    },
     onEvent: (event) => {
       h.manager.chatLaunches.observe(event);
       observer.runtime?.observe(event);
@@ -60,11 +71,11 @@ async function projectRuntime(tasks: ProjectTask[] = []) {
     (_projectId, message) => problems.push(message),
   );
   observer.runtime = runtime;
-  return { h, runtime, projects, id, historyLoaded, problems };
+  return { h, runtime, projects, id, historyLoaded, problems, served };
 }
 
 test('the first wake starts the lead with it as its first prompt, and later wakes reuse the chat', async (t) => {
-  const { h, runtime, projects, id, historyLoaded, problems } = await projectRuntime();
+  const { h, runtime, projects, id, historyLoaded, problems, served } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     // Changes run in order, so this lands after any save the queue began.
@@ -88,7 +99,7 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   assert.ok(leadId);
   assert.equal(h.manager.sessionSummary(leadId)?.autonomy, 'high');
   assert.equal(h.manager.sessionSummary(leadId)?.projectTools, 'lead-1');
-  assert.deepEqual((await runtime.serve({ id: leadId }))?.caller, { projectId: id, role: 'lead' });
+  assert.deepEqual(served.get('lead')?.caller, { projectId: id, role: 'lead' });
 
   const [project] = h.runtime.createCalls[0]?.mcpServers ?? [];
   assert.ok(project && 'type' in project && project.type === 'http');
@@ -113,7 +124,7 @@ test('the first wake starts the lead with it as its first prompt, and later wake
 });
 
 test("a closed lead's tools stop working, even once the chat reopens", async (t) => {
-  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
+  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     await projects.rename(id, 'Release');
@@ -127,8 +138,7 @@ test("a closed lead's tools stop working, even once the chat reopens", async (t)
   await lead.waitForPrompts(1);
   const leadId = projects.find(id)?.lead.appSessionId;
   assert.ok(leadId);
-  const served = await runtime.serve({ id: leadId });
-  const list = served?.server.tools.find((tool) => tool.name === 'list_agents');
+  const list = served.get('lead')?.server.tools.find((tool) => tool.name === 'list_agents');
   assert.ok(list);
   const listed = async () => {
     const reply = await list.handler({});
@@ -147,6 +157,75 @@ test("a closed lead's tools stop working, even once the chat reopens", async (t)
   assert.ok(h.manager.liveRuntime(leadId));
   assert.match(await listed(), /no longer active/);
 });
+
+test(
+  'a Project worker can report after launch and resume, but the closed server cannot write',
+  { timeout: 15_000 },
+  async (t) => {
+    const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
+    t.after(async () => {
+      runtime.close();
+      await projects.rename(id, 'Release');
+      await h.dispose();
+    });
+    await git(h.home, ['init', '-q']);
+    const source = join(h.home, '.git', 'project-test-object');
+    await writeFile(source, '');
+    const tree = await git(h.home, ['hash-object', '-w', '-t', 'tree', source]);
+    const author = 'Project Fixture <test@example.invalid> 1600000000 +0000';
+    await writeFile(
+      source,
+      `tree ${tree}\nauthor ${author}\ncommitter ${author}\n\nInitial tree\n`,
+    );
+    const commit = await git(h.home, ['hash-object', '-w', '-t', 'commit', source]);
+    await git(h.home, ['update-ref', 'HEAD', commit]);
+
+    const lead = new FakeFactorySession('lead', {}, h.calls);
+    const worker = new FakeFactorySession('worker', {}, h.calls);
+    h.runtime.createQueue.push(lead, worker);
+    historyLoaded.resolve();
+    await runtime.start();
+    await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
+    await lead.waitForPrompts(1);
+    const leadServer = served.get('lead')?.server;
+    assert.ok(leadServer);
+    const callLead = toolCaller(leadServer);
+    await callLead('update_plan', {
+      ...plan,
+      tasks: plan.tasks.slice(0, 2).map((task) => ({ ...task, harness: 'droid' })),
+    });
+    const { app_session_id: workerId, worktree }: { app_session_id: string; worktree: string } =
+      JSON.parse(await callLead('start_agent', start));
+    assert.equal(h.manager.sessionSummary(workerId)?.projectTools, 'worker-1');
+    const workerServer = served.get('worker')?.server;
+    assert.ok(workerServer);
+    const callWorker = toolCaller(workerServer);
+    await callWorker('report', { status: 'working', summary: 'First handoff' });
+    const handoff = () => callLead('read_handoff', { task: 'T1' });
+    assert.match(await handoff(), /"stale":false/);
+    const changed = join(worktree, 'a dirty file.txt');
+    await writeFile(changed, 'dirty');
+    const newest = Date.now() / 1_000 + 1;
+    await utimes(changed, newest, newest);
+    assert.match(await handoff(), /An uncommitted change is newer/);
+
+    await h.handle({ type: 'session.close', appSessionId: workerId });
+    writeProviderConversation(h.home, worker.sessionId, 'Implement the change');
+    h.runtime.loadQueue.set(worker.sessionId, [
+      new FakeFactorySession(worker.sessionId, {}, h.calls),
+    ]);
+    await h.handle({ type: 'session.resume', appSessionId: workerId });
+    const resumedServer = served.get('worker')?.server;
+    assert.ok(resumedServer && resumedServer !== workerServer);
+    await callWorker(
+      'report',
+      { status: 'working', summary: 'Stale write' },
+      /no longer the worker/,
+    );
+    await toolCaller(resumedServer)('report', { status: 'working', summary: 'Resumed handoff' });
+    assert.match(await handoff(), /Resumed handoff/);
+  },
+);
 
 test('a started worker missing from history after a restart keeps its start for the user to check', async (t) => {
   const { h, runtime, projects, id, historyLoaded } = await projectRuntime([
