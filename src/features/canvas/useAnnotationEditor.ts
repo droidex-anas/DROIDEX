@@ -461,7 +461,7 @@ export function useAnnotationEditor({
     tool,
     error,
     pickTool,
-    /** A press on the board's background lets go of the mark and the frames. */
+    /** A click on empty board lets go of the mark and the frames, and of Interact, Edit or Design. */
     clearSelection: () => {
       setSelectedId(null);
       dispatch({ type: 'clear' });

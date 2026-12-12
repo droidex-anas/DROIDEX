@@ -412,7 +412,7 @@ button.canvas-size-pill:is(:hover, :focus-visible, [aria-expanded='true']) {
 }
 
 .canvas-path-grip[aria-disabled] {
-  cursor: default;
+  cursor: var(--board-cursor-arrow);
 }
 
 .canvas-path-grip:hover::before {
@@ -425,7 +425,7 @@ button.canvas-size-pill:is(:hover, :focus-visible, [aria-expanded='true']) {
 
 .canvas-path-grips[data-dragging],
 .canvas-path-grips[data-dragging] .canvas-path-grip {
-  cursor: grabbing;
+  cursor: var(--board-cursor-grabbing);
 }
 
 /* A path the board cannot write shows its points, quieter, and lets presses through. */

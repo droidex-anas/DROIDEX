@@ -205,9 +205,6 @@ applyTheme({
   contrast: 100,
 });
 
-// `?inset=n` docks a stand-in panel n pixels wide over the board's right edge.
-const RIGHT_INSET = Number(params.get('inset') ?? 0);
-
 // Two frames by default, which is what the geometry cases are measured against.
 // `?frames=n` adds more in a row below them for the preview-slot budget.
 // `?layers=1` gives the board its Layers and Components tools, with the chat
@@ -1042,7 +1039,6 @@ function Harness() {
                   }
                 : undefined
             }
-            rightInset={RIGHT_INSET}
             snapshot={snapshot}
             interaction={interaction}
             presence={presence}
@@ -1090,13 +1086,6 @@ function Harness() {
             <aside data-harness-source={sourceOpen} style={{ width: 280, flexShrink: 0 }}>
               Source of {sourceOpen}
             </aside>
-          )}
-          {RIGHT_INSET > 0 && (
-            <aside
-              data-harness-inset
-              className="bg-raised"
-              style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: RIGHT_INSET }}
-            />
           )}
         </div>
         {/* The chat column beside the board, as ChatView lays it out: the row

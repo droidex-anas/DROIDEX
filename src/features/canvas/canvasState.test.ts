@@ -344,10 +344,20 @@ test('Edit stays on while frames are picked, and Escape leaves it before it clea
     { type: 'pick', designId: 'b', additive: false },
   );
   assert.deepEqual(editing, { mode: 'edit', selectedFrameIds: ['b'], interactedFrameId: null });
-  assert.equal(reduceBoardInteraction(editing, { type: 'clear' }).mode, 'edit');
 
   const selected = reduceBoardInteraction(editing, { type: 'escape' });
   assert.deepEqual(selected, { mode: 'select', selectedFrameIds: ['b'], interactedFrameId: null });
+});
+
+test('a click on empty board takes Edit or Design back to Select with nothing selected', () => {
+  for (const mode of ['edit', 'design'] as const) {
+    const picked = pick(
+      SELECT_MODE,
+      { type: 'pick', designId: 'a', additive: false },
+      { type: mode },
+    );
+    assert.deepEqual(reduceBoardInteraction(picked, { type: 'clear' }), SELECT_MODE);
+  }
 });
 
 test('nothing points at a frame the canvas has lost', () => {

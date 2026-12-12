@@ -41,7 +41,9 @@ export interface BoardViewport {
   stage: BoardStage;
   /** Hands the live view to React, as a pointer gesture does once it is over. */
   settle: () => void;
-  /** The part of the board's box no panel is docked over, in board-local pixels. */
+  /** The board's whole box, in board-local pixels, Edit's panel included. */
+  box: Point;
+  /** The part of the board's box Edit's panel leaves, in board-local pixels. */
   size: Point;
   panByScreen: (screenDelta: Point) => void;
   /** Fit and focus are the same operation; focus just passes one rect. */
@@ -69,7 +71,7 @@ export function useBoardViewport(
   motion: CanvasMotion,
   /** Where a board returning from a document was left; it opens there instead of fitting. */
   restored: Viewport | undefined,
-  /** Screen pixels along the board's right edge that a docked panel covers. */
+  /** Screen pixels along the board's right edge that Edit's panel covers. */
   rightInset: number,
 ): BoardViewport {
   const [stage] = useState(() => new BoardStage(restored ?? IDENTITY));
@@ -319,6 +321,7 @@ export function useBoardViewport(
     viewport,
     stage,
     settle,
+    box,
     size,
     panByScreen,
     fitTo,
@@ -330,7 +333,7 @@ export function useBoardViewport(
   };
 }
 
-/** A panel docked over the board's right edge hides that strip of it. */
+/** Edit's panel, floating over the board's right edge, hides that strip of it. */
 function visiblePart(box: Point, rightInset: number): Point {
   return { x: Math.max(0, box.x - rightInset), y: box.y };
 }

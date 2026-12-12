@@ -44,7 +44,7 @@ import { DesignPickPrompt } from './DesignPickPrompt';
 import type { PreviewSelections } from './DesignPreview';
 import { useDemandedPreviews } from './previewDemand';
 import { pickedOnBoard } from './elementOnBoard';
-import { ElementColumn } from './ElementColumn';
+import { ELEMENT_PANEL_COVER_PX, ElementColumn } from './ElementColumn';
 import type { FrameActions } from './FrameToolbar';
 import type { PreviewRuns } from './previewRuns';
 import { useCanvasMotion } from './useCanvasMotion';
@@ -126,12 +126,6 @@ export interface CanvasBoardProps {
   restoredViewport?: Viewport;
   /** Hands the viewport over as the board unmounts, so Back from a document can restore it. */
   onLeave?: (viewport: Viewport) => void;
-  /**
-   * Screen pixels along the board's right edge that a panel docked over it
-   * covers. Fit, zoom, focus and the frame toolbar keep to the rest; a panel
-   * laid out beside the board needs none, since the board measures without it.
-   */
-  rightInset?: number;
   /** The Layers toggle and the toolbar's Components tool; absent where no chat column shows those tabs. */
   column?: ColumnToggle;
   /** Opens Import from Figma; absent where the board cannot take new frames. */
@@ -160,7 +154,6 @@ export function CanvasBoard({
   frameActions,
   restoredViewport,
   onLeave,
-  rightInset = 0,
   column,
   onImportFigma,
 }: CanvasBoardProps) {
@@ -170,7 +163,10 @@ export function CanvasBoard({
   // The frames the board opened with are simply there; later ones arrive.
   const [openedWith] = useState(() => new Set(frames.map((frame) => frame.designId)));
 
-  const view = useBoardViewport(board, frames, motion, restoredViewport, rightInset);
+  // Edit's element panel floats over the board's right edge, so fit, zoom,
+  // focus and the toasts keep to the part it leaves.
+  const panelInset = interaction.mode === 'edit' ? ELEMENT_PANEL_COVER_PX : 0;
+  const view = useBoardViewport(board, frames, motion, restoredViewport, panelInset);
   const { fitTo, stage } = view;
   // What the callbacks the gesture machine holds read, since they cannot close
   // over the render that registered them. Filled in below, once the rects the
@@ -220,10 +216,7 @@ export function CanvasBoard({
     },
     onEnd: view.settle,
     onPan: view.panByScreen,
-    onClear: () => {
-      annotation.clearSelection();
-      editor.clear();
-    },
+    onEmptyClick: annotation.clearSelection,
     onBand: pickBand,
     onArrangeFrames,
   });
@@ -282,9 +275,10 @@ export function CanvasBoard({
 
   const selected = useMemo(() => pickedOnBoard(drawn, editor.selection), [drawn, editor.selection]);
   const measured = useHoverMeasurements(board, drawn, interaction, selected, editor.hover);
+  // The frames under Edit's panel stay loaded, so entering Edit unloads none.
   const visible = useMemo(
-    () => visibleDesignIds(drawn, view.viewport, view.size),
-    [drawn, view.viewport, view.size],
+    () => visibleDesignIds(drawn, view.viewport, view.box),
+    [drawn, view.viewport, view.box],
   );
   const demanded = useDemandedPreviews(snapshot.canvasId);
   const previews = useBoardPreviews(frames, visible, interaction, renderPreview, {
@@ -338,7 +332,7 @@ export function CanvasBoard({
     [],
   );
   const { toolbar } = annotation;
-  useBoardToastPlacement(board, rightInset, toolbar.showColors);
+  useBoardToastPlacement(board, panelInset, toolbar.showColors);
   const annotationTools = useMemo(
     () => (
       <AnnotationTools
@@ -364,18 +358,19 @@ export function CanvasBoard({
   }, []);
 
   return (
-    // Edit's element panel is a full-height column beside the board, not a
-    // layer over it, so it takes its own wheel and the board only gives up
-    // width; the board's view keeps its top-left, so no frame moves as it opens.
-    <div className="flex h-full min-h-0 w-full bg-bg">
+    // Edit's element panel lies over the board as its sibling rather than its
+    // child, so its wheel, presses and keys stay its own and the board keeps
+    // its whole width: nothing on the board moves as the panel comes and goes.
+    <div className="relative h-full min-h-0 w-full">
       <div
         ref={board}
         data-testid="canvas-board"
         data-board-mode={interaction.mode}
+        data-cursor={gestures.cursor}
         tabIndex={0}
         aria-label="Design board"
-        className="relative h-full min-h-0 min-w-0 flex-1 overflow-clip bg-bg outline-none focus-visible:ring-1.5 focus-visible:ring-inset focus-visible:ring-focus-ring"
-        style={{ cursor: gestures.cursor, touchAction: 'none' }}
+        className="canvas-board relative isolate h-full min-h-0 w-full overflow-clip bg-bg outline-none focus-visible:ring-1.5 focus-visible:ring-inset focus-visible:ring-focus-ring"
+        style={{ touchAction: 'none' }}
         onPointerDown={gestures.onBackgroundPointerDown}
         onPointerUp={(event) => {
           gestures.endGesture(event, true);
