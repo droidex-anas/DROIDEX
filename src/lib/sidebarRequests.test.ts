@@ -29,6 +29,7 @@ function sidebarState(sessions: SessionSummary[]): SidebarState {
     knownThreadIds: new Set(),
     pendingPermissions: {},
     pendingQuestions: {},
+    pendingSecrets: {},
     mainView: 'session',
     activeAppSessionId: null,
     sessionLastSeen: {},

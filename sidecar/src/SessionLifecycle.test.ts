@@ -1898,6 +1898,7 @@ test('an old typed turn cannot close the replacement runtime event source', asyn
   const h = createHarness([summary('replaced')], undefined, {
     eventFlow: flow,
     forgetEventFlow: (id) => flow.forgetSession(id),
+    cancelSecrets: () => undefined,
     runPrimaryTurn: (live) => {
       flow.beginTurn(live.summary.appSessionId, live.summary.appSessionId);
       return waiting;

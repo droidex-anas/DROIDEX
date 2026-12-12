@@ -6,11 +6,14 @@ import type {
 } from '@droidex/protocol';
 import type { GitDiffStat } from '../types/vcs';
 import type { ActivityDigest } from './activityDigest';
+import type { PendingSecret } from '../hooks/storeSessionInteractions';
+import { secretAsk } from './secrets';
 
 export interface ActivityContext {
   session: SessionSummary;
   permission?: PermissionRequest;
   question?: SessionQuestion;
+  secret?: PendingSecret;
   digest?: ActivityDigest;
   diff?: GitDiffStat;
 }
@@ -21,9 +24,10 @@ export interface ActivityContext {
 export function activityReason(status: SessionActivityStatus, ctx: ActivityContext): string {
   switch (status) {
     case 'approval':
-      return ctx.permission ? join('Approve', ctx.permission.detail || ctx.permission.title) : '';
+      if (ctx.permission) return join('Approve', ctx.permission.detail || ctx.permission.title);
+      return ctx.secret ? secretAsk(ctx.secret) : '';
     case 'input':
-      return ctx.question?.questions[0]?.question ?? '';
+      return ctx.question?.questions[0]?.question ?? (ctx.secret ? secretAsk(ctx.secret) : '');
     case 'plan':
       return ctx.session.phase === 'awaiting_plan_approval'
         ? 'Plan is ready for your approval'

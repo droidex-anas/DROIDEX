@@ -86,7 +86,7 @@ async function readFigmaFrame({ token, link, importImage, fetch: request, signal
       'Link to a frame: in Figma, right-click the frame and choose Copy link to selection.',
     );
   if (!token)
-    throw new FigmaImportError('missing_token', 'Add your Figma token in Settings first.');
+    throw new FigmaImportError('missing_token', 'Connect Figma first: paste your Figma token.');
   const { fileKey, nodeId } = parsed;
 
   const api = async (path) => {
@@ -97,7 +97,7 @@ async function readFigmaFrame({ token, link, importImage, fetch: request, signal
     if (response.status === 403)
       throw new FigmaImportError(
         'unauthorized',
-        'Figma refused the token. Check it in Settings, and that it can read file content.',
+        'Figma refused the saved token. Paste a new one that can read file content.',
       );
     if (response.status === 404)
       throw invalid('Figma can’t find that file, or your token’s account can’t open it.');

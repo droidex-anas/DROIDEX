@@ -73,6 +73,8 @@ import { droidexUserDataDir } from './droidexPaths.js';
 import type { SessionFileChange } from './sessionFileCache.js';
 import { SessionBrowser, type SessionBrowsers } from './SessionBrowser.js';
 import type { RequestBrowser } from './browser/desktopBrowserChannel.js';
+import type { SecretsChannel } from './secrets/secretsChannel.js';
+import type { SecretToolsHost } from './secrets/secretTools.js';
 import { SidebarRequests } from './sidebar/sidebarRequests.js';
 import { SidebarSessions } from './sidebar/SidebarSessions.js';
 import { requireProjectService } from './projects/service.js';
@@ -258,6 +260,8 @@ export interface SessionManagerOptions {
   providerProbes?: ProviderProbeMap;
   /** The desktop app's browser channel; without one, browser actions fail. */
   requestBrowser?: RequestBrowser;
+  /** The desktop app's secrets channel; without one, secret tools fail. */
+  secretsChannel?: SecretsChannel;
 }
 
 // The renderer caps chat titles the same way (MAX_CHAT_TITLE_LENGTH).
@@ -410,6 +414,7 @@ export class SessionManager {
   private readonly agentProcesses: AgentProcessMonitor;
   private readonly sessionFiles: SessionFileServing;
   private readonly sessionBrowser: SessionBrowser;
+  private readonly secretTools: SecretToolsHost;
   private readonly sidebarRequests = new SidebarRequests((event) => {
     this.emit(event);
   });
@@ -1004,6 +1009,9 @@ export class SessionManager {
       forgetInteractions: (appSessionId) => {
         this.interactions.forgetSession(appSessionId);
       },
+      cancelSecrets: (appSessionId) => {
+        this.interactions.cancelSecrets(appSessionId);
+      },
       forgetEventFlow: (appSessionId) => {
         this.eventFlow.forgetSession(appSessionId);
       },
@@ -1156,6 +1164,15 @@ export class SessionManager {
         (() =>
           Promise.reject(new Error('The browser is only available in the DROIDEX desktop app.'))),
     });
+    const noSecrets = () => Promise.reject(new Error('Secrets need the DROIDEX desktop app.'));
+    this.secretTools = {
+      channel: options.secretsChannel ?? { request: noSecrets, waitForDecision: noSecrets },
+      interactions: this.interactions,
+      projectFolder: (appSessionId) => this.projectFolder(appSessionId),
+      emit: (event) => {
+        this.emit(event);
+      },
+    };
   }
 
   startSessionFileServing(): void {
@@ -2030,11 +2047,17 @@ export class SessionManager {
       appSessionId: () => string,
       sidebarSessions: SidebarSessions,
       factoryApiKey: () => string | undefined,
+      secrets: SecretToolsHost,
     ) => StartableLocalMcpResource,
     appSessionId: () => string,
   ): StartableLocalMcpResource {
     if (this.createSessionsMcpResource) return this.createSessionsMcpResource(appSessionId);
-    return createServer(appSessionId, this.sidebarSessions, () => this.runtime.factoryApiKey());
+    return createServer(
+      appSessionId,
+      this.sidebarSessions,
+      () => this.runtime.factoryApiKey(),
+      this.secretTools,
+    );
   }
 
   private async startLocalMcpServers(
@@ -2081,6 +2104,7 @@ export class SessionManager {
                 () => ref.id,
                 this.sidebarSessions,
                 () => this.runtime.factoryApiKey(),
+                this.secretTools,
               ),
             ]
           : []),

@@ -1,3 +1,4 @@
+import { SECRET_SERVICES, SECRET_STATUSES } from '@droidex/protocol';
 import { isCanvasEvent } from '../features/canvas/wireValidation';
 import { isProjectView, isProjectResult } from '../features/projects/validation';
 import type {
@@ -300,6 +301,14 @@ export function isServerEvent(value: unknown): value is ServerEvent {
       return isPermissionRequest(value.request);
     case 'question.requested':
       return isSessionQuestion(value.question);
+    case 'secret.requested':
+      return isSecretRequest(value.request);
+    case 'secret.run_requested':
+      return isSecretRun(value.run);
+    case 'secret.outside_opened':
+      return isOutsideSecretCard(value.card);
+    case 'secret.outside_closed':
+      return hasStrings(value, ['requestId']);
     case 'interaction.cancelled':
     case 'question.answered':
       return hasStrings(value, ['appSessionId', 'requestId']);
@@ -644,6 +653,46 @@ function isSessionQuestion(value: unknown): boolean {
         ),
     )
   );
+}
+
+// The cards look up a service's and a status's wording, so an unknown one is malformed.
+const isSecretService = (value: unknown) => SECRET_SERVICES.some((known) => known === value);
+
+// A chat's card names its chat; an outside agent's names the agent instead.
+function isSecretRequest(value: unknown, inChat = true): boolean {
+  return (
+    isRecord(value) &&
+    (!inChat || typeof value.appSessionId === 'string') &&
+    hasStrings(value, ['requestId', 'name', 'label', 'service', 'reason']) &&
+    isSecretService(value.service) &&
+    Array.isArray(value.saved) &&
+    value.saved.every(
+      (saved) =>
+        isRecord(saved) &&
+        hasStrings(saved, ['id', 'name', 'label']) &&
+        isSecretService(saved.service) &&
+        SECRET_STATUSES.some((known) => known === saved.status),
+    )
+  );
+}
+
+function isSecretRun(value: unknown, inChat = true): boolean {
+  return (
+    isRecord(value) &&
+    (!inChat || typeof value.appSessionId === 'string') &&
+    hasStrings(value, ['requestId', 'resolvedPath', 'cwd']) &&
+    stringArray(value.argv) &&
+    stringArray(value.secrets) &&
+    stringArray(value.warnings) &&
+    isOptionalString(value.stdin)
+  );
+}
+
+function isOutsideSecretCard(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.agent) || !hasStrings(value.agent, ['id', 'name']))
+    return false;
+  if (value.kind === 'request') return isSecretRequest(value, false);
+  return value.kind === 'run' && isSecretRun(value, false);
 }
 
 function isContextStats(value: unknown): boolean {

@@ -33,7 +33,7 @@ import { CANVAS_LIMITS } from './schema.js';
 export type BuildDeadline = (onOverdue: () => void) => () => void;
 
 export interface CanvasBuildsDeps {
-  /** One slot's compiler, forked on its first build and after one is ended. */
+  /** One slot's compiler, started on its first build and after one is ended. */
   compiler?: () => DesignCompiler;
   deadline?: BuildDeadline;
 }
@@ -69,8 +69,8 @@ interface RunningBuild extends BuildPin {
 }
 
 /**
- * One build slot: the compiler process it owns and the build on it. A slot's
- * process is forked on its first build, so the second one exists only once two
+ * One build slot: the compiler thread it owns and the build on it. A slot's
+ * thread is started on its first build, so the second one exists only once two
  * builds overlap, and ending it reaches no other slot's work.
  */
 interface BuildSlot {

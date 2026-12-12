@@ -35,6 +35,7 @@ export function useThreadAttentionNotifications(): void {
         state.projects,
         state.pendingPermissions,
         state.pendingQuestions,
+        state.pendingSecrets,
         state.tabStrip,
         state.activeAppSessionId,
         state.mainView,
@@ -48,6 +49,7 @@ export function useThreadAttentionNotifications(): void {
             thread.appSessionId,
             state.pendingPermissions,
             state.pendingQuestions,
+            state.pendingSecrets,
           );
           const key = `${thread.appSessionId}:${kind ?? ''}`;
           if (!kind) {

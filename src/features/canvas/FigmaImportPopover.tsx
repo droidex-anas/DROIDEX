@@ -1,21 +1,23 @@
 // Import from Figma: one small card for the whole flow, opened from the
-// board's toolbar, the empty canvas, or a frame link pasted on the board. With no
-// token saved it asks for one right there; then it takes the frame link, shows
+// board's toolbar or the empty canvas. With no Figma token in the secrets vault
+// it shows the vault's paste card right there; then it takes the frame link, shows
 // the import running, and says plainly what to change when Figma or the link
 // says no. The frame lands on the board, focused, and the card closes. Closed
 // early, the import still finishes and reports in a toast.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, Lock, Spinner } from '@droidex/icons';
+import type { SecretRequest } from '@droidex/protocol';
+import { Link, Spinner } from '@droidex/icons';
 import { FigmaLogo } from '../../components/FigmaLogo';
-import { FigmaTokenGuideButton } from '../../components/FigmaTokenSetting';
-import { useFigmaToken } from '../../hooks/useFigmaToken';
+import { SecretRequestCard } from '../../components/secrets/SecretRequestCard';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Field';
 import { Popover } from '../../components/ui/Popover';
 import type { AnchorPoint } from '../../components/ui/usePopoverPosition';
+import { secretVault } from '../../lib/secrets';
 import { PRIMARY_MODIFIER_LABEL } from '../../lib/shortcuts';
-import { dismissToast, pushToast, toast } from '../../lib/toast';
+import { toast } from '../../lib/toast';
+import { endInBackground, figmaConnected, reportPlaced, sendToBackground } from './figmaImportRun';
 import {
   errorCode,
   failureMessage,
@@ -29,41 +31,16 @@ type Step = 'connect' | 'link';
 const TOKEN_STEPS = [
   'In Figma, open Settings › Security.',
   'Generate a personal access token with read access to file content.',
-  'Paste it below.',
+  'Paste it below. It is saved in Settings › Secrets.',
 ];
 const PASTE_KEYS = PRIMARY_MODIFIER_LABEL === '⌘' ? '⌘V' : 'Ctrl+V';
-type Phase = 'idle' | 'connecting' | 'importing';
-
-// Imports whose card closed early share one progress toast, which goes when the last ends.
-let backgroundImports = 0;
-let backgroundToast = 0;
-
-function sendToBackground() {
-  if (backgroundImports === 0) backgroundToast = pushToast('Importing from Figma…', 'info', 0);
-  backgroundImports += 1;
-}
-
-function endInBackground() {
-  backgroundImports -= 1;
-  if (backgroundImports === 0) dismissToast(backgroundToast);
-}
-
-/** Whether this computer has the family: a sample set in it measures unlike both generic fonts. */
-function installedFont(family: string): boolean {
-  const context = document.createElement('canvas').getContext('2d');
-  if (!context) return false;
-  const width = (font: string) => {
-    context.font = `40px ${font}`;
-    return context.measureText('mmmmmmmmmmlli10WQ').width;
-  };
-  return ['monospace', 'serif'].some(
-    (generic) => width(`"${family}", ${generic}`) !== width(generic),
-  );
-}
+type Phase = 'idle' | 'importing';
 
 export interface FigmaImportRequest {
-  /** A link pasted on the board, imported as soon as Figma is connected; empty otherwise. */
+  /** A pasted link, imported as soon as Figma is connected; empty otherwise. */
   link: string;
+  /** Figma just refused the saved token, or none is saved: ask for one first. */
+  refused?: boolean;
   /** What the card hangs from, and hands focus back to. */
   anchor: HTMLElement | null;
   /** Where to open when there is no anchor to hang from. */
@@ -80,11 +57,10 @@ export function FigmaImportPopover({
   board: () => PasteBoard;
   onClose: () => void;
 }) {
-  const token = useFigmaToken();
   const [step, setStep] = useState<Step | null>(null);
+  const [ask, setAsk] = useState<Omit<SecretRequest, 'appSessionId'> | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
   const [link, setLink] = useState(request.link);
-  const [draft, setDraft] = useState('');
   const [linkError, setLinkError] = useState<string | undefined>();
   const [tokenError, setTokenError] = useState<string | undefined>();
   const [failure, setFailure] = useState('');
@@ -94,7 +70,6 @@ export function FigmaImportPopover({
   // Only a pasted link imports on its own, and only until the user takes over.
   const autoImport = useRef(request.link !== '');
   const linkRef = useRef<HTMLInputElement>(null);
-  const tokenRef = useRef<HTMLInputElement>(null);
 
   // Set again on mount, as StrictMode replays this effect on a card that stays.
   useEffect(() => {
@@ -120,14 +95,7 @@ export function FigmaImportPopover({
       const placed = await placeFigmaFrame(target.trim(), board());
       running.current = false;
       if (!shown.current) endInBackground();
-      if (placed) {
-        toast.success(`Imported “${placed.frame.name}” from Figma.`);
-        const missing = placed.missingFonts.filter((family) => !installedFont(family));
-        if (missing.length > 0)
-          toast.info(
-            `Couldn’t get these fonts from Google Fonts or this computer, so they’re set in a fallback font: ${missing.join(', ')}.`,
-          );
-      }
+      reportPlaced(placed);
       if (shown.current) onClose();
     } catch (error) {
       running.current = false;
@@ -154,30 +122,58 @@ export function FigmaImportPopover({
     }
   };
 
-  // The first step waits on main's answer about the token; a pasted link
-  // starts importing straight away when Figma is already connected.
-  const started = useRef(false);
+  // The first step waits on the vault's answer, unless the token was just
+  // refused; a pasted link starts importing straight away when Figma is
+  // connected. Only the latest run of this effect acts, as StrictMode runs it twice.
   useEffect(() => {
-    if (token.saved === null || started.current) return;
-    started.current = true;
-    setStep(token.saved ? 'link' : 'connect');
-    if (token.saved && request.link !== '') void runImport(request.link);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, on main's first answer
-  }, [token.saved]);
+    let live = true;
+    const connected = request.refused ? Promise.resolve(false) : figmaConnected();
+    void connected.then(
+      (yes) => {
+        if (!live) return;
+        setStep(yes ? 'link' : 'connect');
+        if (yes && request.link !== '') void runImport(request.link);
+      },
+      () => {
+        if (live) setStep('connect');
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- asks once, when the card opens
+  }, []);
 
   useEffect(() => {
-    if (step === 'connect') tokenRef.current?.focus();
-    else if (step === 'link' && phase === 'idle') linkRef.current?.focus();
+    if (step === 'link' && phase === 'idle') linkRef.current?.focus();
   }, [step, phase]);
 
-  const connect = async () => {
-    if (draft.trim() === '') return;
-    setPhase('connecting');
-    const saved = await token.save(draft);
+  // The connect step shows the vault's paste card. One the user leaves
+  // unanswered is declined when the card closes, so it does not linger in main.
+  useEffect(() => {
+    if (step !== 'connect') return;
+    const vault = secretVault();
+    let live = true;
+    let opened: string | null = null;
+    void vault?.askFigma().then((card) => {
+      opened = card.requestId;
+      if (live) setAsk(card);
+      else void vault.decline({ requestId: opened });
+    });
+    return () => {
+      live = false;
+      if (opened !== null) void vault?.decline({ requestId: opened });
+      setAsk(null);
+    };
+  }, [step]);
+
+  const settled = async () => {
+    const connected = await figmaConnected().catch(() => false);
     if (!shown.current) return;
-    setPhase('idle');
-    if (!saved) return;
-    setDraft('');
+    if (!connected) {
+      onClose();
+      return;
+    }
     setTokenError(undefined);
     setStep('link');
     // A pasted link that brought the user here imports once Figma is connected.
@@ -185,7 +181,6 @@ export function FigmaImportPopover({
   };
 
   const importing = phase === 'importing';
-  const busy = phase !== 'idle';
   // The toolbar's tool opens it above the toolbar; the empty canvas's card, or a point, beside it.
   const aboveToolbar = request.anchor !== null && request.anchor.dataset.figmaImport === undefined;
 
@@ -228,60 +223,29 @@ export function FigmaImportPopover({
       )}
 
       {step === 'connect' && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void connect();
-          }}
-        >
-          <div className="flex flex-col gap-4 px-5">
-            <ol className="flex flex-col gap-2 rounded-lg bg-text/[0.04] p-3">
-              {TOKEN_STEPS.map((text, index) => (
-                <li
-                  key={text}
-                  className="flex items-start gap-2.5 text-label font-normal text-secondary"
-                >
-                  <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-text/10 text-caption tabular-nums text-primary">
-                    {index + 1}
-                  </span>
-                  <span className="pt-0.5">{text}</span>
-                </li>
-              ))}
-            </ol>
-            <Field label="Personal access token" error={tokenError}>
-              <Input
-                ref={tokenRef}
-                variant="compact"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="figd_…"
-                value={draft}
-                disabled={busy}
-                leading={<Lock className="mr-1.5 size-icon-sm" />}
-                onChange={(event) => {
-                  setDraft(event.target.value);
-                }}
-              />
-            </Field>
-            <p className="text-caption text-muted">
-              Encrypted with your system keychain and kept on this computer through restarts and
-              updates. DROIDEX only reads files.
+        <div className="flex flex-col gap-3 pb-1">
+          <ol className="mx-5 flex flex-col gap-2 rounded-lg bg-text/[0.04] p-3">
+            {TOKEN_STEPS.map((text, index) => (
+              <li
+                key={text}
+                className="flex items-start gap-2.5 text-label font-normal text-secondary"
+              >
+                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-text/10 text-caption tabular-nums text-primary">
+                  {index + 1}
+                </span>
+                <span className="pt-0.5">{text}</span>
+              </li>
+            ))}
+          </ol>
+          {tokenError && (
+            <p role="alert" className="mx-5 text-label font-normal text-danger">
+              {tokenError}
             </p>
-          </div>
-          <Footer>
-            <FigmaTokenGuideButton />
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              loading={phase === 'connecting'}
-              disabled={draft.trim() === '' || busy}
-            >
-              Connect
-            </Button>
-          </Footer>
-        </form>
+          )}
+          {ask && (
+            <SecretRequestCard request={ask} agent="Canvas" onSettled={() => void settled()} />
+          )}
+        </div>
       )}
 
       {step === 'link' && (
@@ -319,22 +283,9 @@ export function FigmaImportPopover({
             <LinkStatus importing={importing} failure={failure} />
           </div>
           <Footer>
-            <span className="flex items-center gap-1">
-              <span className="flex items-center gap-1.5 pl-1 text-caption text-muted">
-                <span aria-hidden className="size-1.5 rounded-full bg-success" />
-                Connected
-              </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={importing}
-                onClick={() => {
-                  setTokenError(undefined);
-                  setStep('connect');
-                }}
-              >
-                Change token
-              </Button>
+            <span className="flex items-center gap-1.5 pl-1 text-caption text-muted">
+              <span aria-hidden className="size-1.5 rounded-full bg-success" />
+              Connected
             </span>
             <Button
               type="submit"

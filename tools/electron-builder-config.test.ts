@@ -34,7 +34,8 @@ test('free releases use a stable identity and require explicit ad-hoc publicatio
   assert.equal(stable.mac.identity, 'DROIDEX Self-Signed');
   assert.equal(stable.forceCodeSigning, true);
   assert.equal(stable.mac.notarize, false);
-  assert.equal(stable.mac.hardenedRuntime, false);
+  assert.equal(stable.mac.hardenedRuntime, true);
+  assert.equal(stable.electronFuses.runAsNode, false);
   assert.equal(stable.mac.timestamp, 'none');
   assert.equal(stable.mac.entitlements, 'assets/brand/entitlements.mac.plist');
   assert.equal(stable.mac.entitlementsInherit, 'assets/brand/entitlements.mac.plist');

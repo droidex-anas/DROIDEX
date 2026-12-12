@@ -47,6 +47,7 @@ export function useSidebarActivity(
     AppState,
     | 'pendingPermissions'
     | 'pendingQuestions'
+    | 'pendingSecrets'
     | 'activeAppSessionId'
     | 'sessionLastSeen'
     | 'sessions'
@@ -112,6 +113,7 @@ export function useSidebarActivity(
   const {
     pendingPermissions,
     pendingQuestions,
+    pendingSecrets,
     activeAppSessionId,
     sessionLastSeen,
     chatMetadata,
@@ -124,7 +126,14 @@ export function useSidebarActivity(
         shipOwners.get(session.cwd) === session.appSessionId ? owned[session.cwd] : undefined;
       const signals = chatActivitySignals(
         session,
-        { pendingPermissions, pendingQuestions, activeAppSessionId, sessionLastSeen, chatMetadata },
+        {
+          pendingPermissions,
+          pendingQuestions,
+          pendingSecrets,
+          activeAppSessionId,
+          sessionLastSeen,
+          chatMetadata,
+        },
         { settled: preferences.settled, reopened: preferences.reopened },
       );
       return sessionActivityStatus(session, {
@@ -139,6 +148,7 @@ export function useSidebarActivity(
       shipOwners,
       pendingPermissions,
       pendingQuestions,
+      pendingSecrets,
       activeAppSessionId,
       sessionLastSeen,
       chatMetadata,
@@ -153,10 +163,11 @@ export function useSidebarActivity(
         session,
         permission: state.pendingPermissions[session.appSessionId]?.[0],
         question: state.pendingQuestions[session.appSessionId]?.[0],
+        secret: state.pendingSecrets[session.appSessionId]?.[0],
         digest: freshDigest(digests, session),
         diff: diffs[session.cwd],
       }),
-    [digests, diffs, state.pendingPermissions, state.pendingQuestions],
+    [digests, diffs, state.pendingPermissions, state.pendingQuestions, state.pendingSecrets],
   );
 
   const inScope = useCallback(

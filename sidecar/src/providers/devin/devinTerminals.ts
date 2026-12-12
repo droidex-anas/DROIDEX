@@ -99,6 +99,11 @@ export class DevinTerminals {
     void process.closed.then(() => {
       this.publishProcesses();
     });
+    // The work root moves from the command to the watcher the moment the
+    // command exits, not after its output has drained.
+    process.child.once('exit', () => {
+      this.publishProcesses();
+    });
     void process.exited.then((status) => {
       terminal.exitStatus = status;
     });
@@ -154,7 +159,7 @@ export class DevinTerminals {
 
   private processRoots(): ProviderProcess[] {
     return [...this.terminals.values()].flatMap(({ process }) => {
-      const pid = process.child.pid;
+      const pid = process.ownerPid;
       return pid !== undefined && process.isAlive()
         ? [{ pid, displayCommand: process.displayCommand, isAlive: () => process.isAlive() }]
         : [];

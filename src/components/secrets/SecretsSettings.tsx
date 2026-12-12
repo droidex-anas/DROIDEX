@@ -1,0 +1,274 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { CircleAlert, Ellipsis, KeyRound } from '@droidex/icons';
+import type { SecretSummary } from '@droidex/protocol';
+import { SECRET_SERVICE_NAME, SECRET_STATUS, secretVault } from '../../lib/secrets';
+import { formatRelativeTime } from '../../lib/time';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { EmptyState } from '../ui/EmptyState';
+import { Menu } from '../ui/Menu';
+import { PageHeader } from '../ui/Page';
+import { DeleteSecretDialog, RenameSecretDialog, ReplaceSecretDialog } from './SecretDialogs';
+import { OutsideAgentsSettings } from './OutsideAgentsSettings';
+import { useVaultAction } from './useVaultAction';
+
+// Services DROIDEX can ask whether a token still works; the rest stay "Not checked".
+const CHECKABLE = new Set<SecretSummary['service']>(['github', 'openai', 'anthropic', 'npm']);
+
+type Editing = { kind: 'replace' | 'rename' | 'delete'; secret: SecretSummary } | null;
+
+/** Settings › Secrets: what the vault holds and whether it still works. Values never reach this page. */
+export function SecretsSettings() {
+  const [vault] = useState(secretVault);
+  const [secrets, setSecrets] = useState<SecretSummary[] | null>(null);
+  const [unavailable, setUnavailable] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Editing>(null);
+  const checkAction = useVaultAction<string>();
+  const [lastChecked, setLastChecked] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!vault) return;
+    const [available, listed] = await Promise.all([
+      vault.available(),
+      vault.list().catch(() => null),
+    ]);
+    if (!available.ok) setUnavailable(available.error);
+    else setUnavailable(listed ? null : 'DROIDEX could not read your saved secrets.');
+    setSecrets(listed ?? []);
+  }, [vault]);
+
+  useEffect(() => {
+    void refresh();
+    return vault?.onChanged(() => void refresh());
+  }, [vault, refresh]);
+
+  // Opening the page refreshes, once, any status more than an hour old.
+  const checkedOnOpen = useRef(false);
+  useEffect(() => {
+    if (!vault || !secrets || checkedOnOpen.current) return;
+    checkedOnOpen.current = true;
+    const hourAgo = Date.now() - 60 * 60 * 1000;
+    for (const secret of secrets) {
+      if (CHECKABLE.has(secret.service) && (secret.checkedAt ?? 0) < hourAgo)
+        void vault.check({ id: secret.id });
+    }
+  }, [vault, secrets]);
+
+  const check = (secret: SecretSummary) => {
+    void checkAction.run(secret.id, () => {
+      setLastChecked(secret.id);
+      return vault?.check({ id: secret.id });
+    });
+  };
+
+  const failing = secrets?.filter(
+    (secret) => secret.status === 'expired' || secret.status === 'invalid',
+  ).length;
+  const close = () => {
+    setEditing(null);
+  };
+
+  let content: ReactNode;
+  if (secrets === null) {
+    content = (
+      <Card role="status" aria-label="Loading secrets" className="skeleton-delayed">
+        {(['34%', '42%'] as const).map((width) => (
+          <div key={width} className="flex items-center gap-2.5 px-4 py-3.5">
+            <div className="skeleton-block size-4 shrink-0 rounded-sm" aria-hidden />
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="skeleton-block h-3.5" style={{ width }} aria-hidden />
+              <div className="skeleton-block h-2.5 w-40" aria-hidden />
+            </div>
+          </div>
+        ))}
+      </Card>
+    );
+  } else if (secrets.length === 0) {
+    content = unavailable ? null : (
+      <EmptyState
+        icon={KeyRound}
+        title="No secrets yet"
+        description="When an agent needs a token, it asks in the chat. What you paste is kept here, encrypted in your Keychain."
+      />
+    );
+  } else {
+    content = (
+      <Card>
+        {secrets.map((secret) => (
+          <SecretRow
+            key={secret.id}
+            secret={secret}
+            checking={checkAction.busy === secret.id}
+            checkError={lastChecked === secret.id ? checkAction.error : null}
+            onCheck={
+              CHECKABLE.has(secret.service)
+                ? () => {
+                    check(secret);
+                  }
+                : undefined
+            }
+            onEdit={(kind) => {
+              setEditing({ kind, secret });
+            }}
+          />
+        ))}
+      </Card>
+    );
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="Secrets"
+        description="Tokens and keys agents use without ever seeing them. Every command that uses one waits for your OK in the chat."
+      />
+
+      {secrets !== null && secrets.length > 0 && (
+        <div className="mb-5 flex items-center gap-2 text-caption tabular-nums text-muted">
+          <span>{secrets.length} saved</span>
+          {failing ? (
+            <>
+              <span>·</span>
+              <span className="text-danger">{failing} not working</span>
+            </>
+          ) : null}
+        </div>
+      )}
+
+      {unavailable && (
+        <div className="mb-4 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2.5 text-body text-primary">
+          <CircleAlert className="mt-0.5 size-icon-md shrink-0 text-warning" aria-hidden />
+          <span className="text-pretty">{unavailable}</span>
+        </div>
+      )}
+
+      {content}
+
+      <OutsideAgentsSettings />
+
+      <AnimatePresence>
+        {editing?.kind === 'replace' && (
+          <ReplaceSecretDialog
+            secret={editing.secret}
+            onClose={close}
+            onReplace={(value) => vault?.replace({ id: editing.secret.id, value })}
+          />
+        )}
+        {editing?.kind === 'rename' && (
+          <RenameSecretDialog
+            secret={editing.secret}
+            onClose={close}
+            onRename={(label) => vault?.rename({ id: editing.secret.id, label })}
+          />
+        )}
+        {editing?.kind === 'delete' && (
+          <DeleteSecretDialog
+            secret={editing.secret}
+            onClose={close}
+            onDelete={() => vault?.remove({ id: editing.secret.id })}
+          />
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function SecretRow({
+  secret,
+  checking,
+  checkError,
+  onCheck,
+  onEdit,
+}: {
+  secret: SecretSummary;
+  checking: boolean;
+  checkError: string | null;
+  onCheck: (() => void) | undefined;
+  onEdit: (kind: 'replace' | 'rename' | 'delete') => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const status = SECRET_STATUS[secret.status];
+  const now = Date.now();
+  const details = [
+    secret.name,
+    SECRET_SERVICE_NAME[secret.service],
+    secret.lastUsedAt ? usedAgo(formatRelativeTime(secret.lastUsedAt, now)) : 'never used',
+    secret.expiresAt && secret.status !== 'expired'
+      ? `expires ${new Date(secret.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
+      : undefined,
+  ].filter(Boolean);
+
+  return (
+    <div className="flex items-center gap-2.5 px-4 py-3.5">
+      <KeyRound className="size-icon-md shrink-0 text-secondary" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-body-strong text-primary">{secret.label}</div>
+        <div className="mt-0.5 truncate text-caption tabular-nums text-muted">
+          {details.join(' · ')}
+        </div>
+        {checkError && (
+          <div role="alert" className="mt-0.5 text-caption text-danger">
+            {checkError}
+          </div>
+        )}
+      </div>
+      <Badge tone={status.tone}>{checking ? 'Checking…' : status.label}</Badge>
+      <Button
+        ref={moreRef}
+        variant="ghost"
+        size="sm"
+        icon={Ellipsis}
+        aria-label={`More for ${secret.label}`}
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((current) => !current);
+        }}
+      />
+      <Menu
+        open={open}
+        onClose={() => {
+          setOpen(false);
+        }}
+        anchorRef={moreRef}
+        label={secret.label}
+        placement="bottom-end"
+      >
+        {onCheck && (
+          <Menu.Item disabled={checking} onSelect={onCheck}>
+            Check now
+          </Menu.Item>
+        )}
+        <Menu.Item
+          onSelect={() => {
+            onEdit('replace');
+          }}
+        >
+          Replace value
+        </Menu.Item>
+        <Menu.Item
+          onSelect={() => {
+            onEdit('rename');
+          }}
+        >
+          Rename
+        </Menu.Item>
+        <Menu.Divider />
+        <Menu.Item
+          danger
+          onSelect={() => {
+            onEdit('delete');
+          }}
+        >
+          Delete
+        </Menu.Item>
+      </Menu>
+    </div>
+  );
+}
+
+function usedAgo(relative: string): string {
+  return relative === 'now' ? 'used just now' : `used ${relative} ago`;
+}

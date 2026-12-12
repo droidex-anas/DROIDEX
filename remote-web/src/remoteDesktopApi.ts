@@ -176,8 +176,6 @@ export function createRemoteDesktopApi(
     canvasDropImage: laptopOnly('Adding Canvas images'),
     canvasPasteSvg: laptopOnly('Pasting SVGs'),
     canvasImportFigma: laptopOnly('Importing from Figma'),
-    figmaTokenStatus: laptopOnly('Figma access'),
-    setFigmaToken: laptopOnly('Figma access'),
     canvasPickKitImage: laptopOnly('Adding design system images'),
     canvasDropKitImage: laptopOnly('Adding design system images'),
     canvasReadKitImage: laptopOnly('Showing design system images'),

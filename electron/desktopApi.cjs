@@ -33,8 +33,6 @@ function createDesktopApi({ invoke, on }) {
     ackNotificationActivate: (appSessionId) =>
       invoke('notification-activate-ack', { appSessionId }),
     setApiKey: (key) => invoke('set-api-key', { key }),
-    figmaTokenStatus: () => invoke('figma-token-status'),
-    setFigmaToken: (token) => invoke('figma-token-set', { token }),
     listFiles: (dir) => invoke('list-files', { dir }),
     getPerformanceMetrics: () => invoke('get-performance-metrics'),
     systemIdleTime: () => invoke('system-idle-time'),

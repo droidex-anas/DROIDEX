@@ -1,9 +1,11 @@
 // The board's Import from Figma card: where it opens, the board a frame lands
-// on, and the card itself while it is open. A pasted link opens it as well.
+// on, and the card itself while it is open. A frame link pasted on the board
+// imports straight away when Figma is connected, and opens the card when not.
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { CanvasFrame } from '@droidex/protocol';
 import { FigmaImportPopover, type FigmaImportRequest } from './FigmaImportPopover';
+import { figmaConnected, importPastedLink } from './figmaImportRun';
 import { boardTarget } from './useBoardPaste';
 
 export function useFigmaImport(
@@ -29,7 +31,7 @@ export function useFigmaImport(
 
   // The card hangs from the toolbar's tool or the empty canvas's card; failing
   // both, it opens near the board's top left.
-  const open = (link: string) => {
+  const open = (link: string, refused = false) => {
     const area = boardArea.current;
     const anchor = area?.querySelector<HTMLElement>(
       '[data-figma-import], button[aria-label="Import from Figma"]',
@@ -37,15 +39,25 @@ export function useFigmaImport(
     const corner = area?.getBoundingClientRect();
     setRequest({
       link,
+      refused,
       anchor: anchor ?? null,
       point: corner ? { x: corner.left + 56, y: corner.top + 16 } : undefined,
     });
   };
 
+  const board = () => boardTarget(target, () => liveCanvas.current === target.canvasId);
+
+  // With no token, or one Figma refuses, the card opens on its connect step.
+  const paste = async (link: string) => {
+    const imported =
+      (await figmaConnected().catch(() => false)) && (await importPastedLink(link, board()));
+    if (!imported) open(link, true);
+  };
+
   const popover = request && (
     <FigmaImportPopover
       request={request}
-      board={() => boardTarget(target, () => liveCanvas.current === target.canvasId)}
+      board={board}
       onClose={() => {
         setRequest(null);
       }}
@@ -58,5 +70,5 @@ export function useFigmaImport(
     openRef.current('');
   }, []);
   const start = offered ? startImport : undefined;
-  return { target, open, start, popover };
+  return { target, paste, start, popover };
 }
