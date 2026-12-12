@@ -8,9 +8,10 @@
 const crypto = require('node:crypto');
 const net = require('node:net');
 const path = require('node:path');
-const { createSecretsFile } = require('./secretsFile.cjs');
+const { createSecretsFile, SecretsRefusal } = require('./secretsFile.cjs');
 const setup = require('./outsideAgentSetup.cjs');
 
+// Same list as OUTSIDE_AGENT_HARNESSES in packages/protocol/src/secrets.ts.
 const HARNESS_NAMES = { claude: 'Claude Code', codex: 'Codex' };
 const REVOKED = 'This agent was disconnected from DROIDEX.';
 // When a client was last used is for the Settings list. Writing it on every
@@ -38,6 +39,13 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
   // The current sidecar run, told when the listener or a client changes.
   let watcher = null;
   let listenError = null;
+  // Clients removed in memory before their removal is written, so a failed
+  // write cannot leave a disconnected token working.
+  const revoked = new Set();
+
+  async function liveClients() {
+    return (await file.loaded()).clients.filter((client) => !revoked.has(client.id));
+  }
 
   async function update(change) {
     if (await file.update(change)) notifyChanged();
@@ -79,7 +87,7 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
   async function identify(token) {
     if (typeof token !== 'string') return { client: null };
     const presented = digest(token);
-    const { clients } = await file.loaded();
+    const clients = await liveClients();
     const client = clients.find((candidate) =>
       crypto.timingSafeEqual(Buffer.from(candidate.tokenHash, 'hex'), presented),
     );
@@ -96,7 +104,7 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
   }
 
   async function exists(id) {
-    return (await file.loaded()).clients.some((client) => client.id === id);
+    return (await liveClients()).some((client) => client.id === id);
   }
 
   // ---- Settings ----
@@ -145,16 +153,14 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
   }
 
   async function disconnect({ harness }) {
-    let removed = [];
+    dropped((await file.loaded()).clients.filter((client) => client.harness === harness));
     await update((current) => {
-      removed = current.clients.filter((client) => client.harness === harness);
-      if (removed.length === 0) return current;
+      if (!current.clients.some((client) => client.harness === harness)) return current;
       return {
         ...current,
         clients: current.clients.filter((client) => client.harness !== harness),
       };
     });
-    dropped(removed);
     await pushPort();
     await setup.uninstall(harness);
   }
@@ -168,11 +174,20 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     const { clients } = await file.loaded();
     listenError = null;
     for (const { harness } of clients) await disconnect({ harness });
-    for (const { harness } of clients) await connect({ harness });
+    const failed = [];
+    for (const { harness } of clients) {
+      await connect({ harness }).catch(() => failed.push(HARNESS_NAMES[harness]));
+    }
+    if (failed.length > 0) {
+      throw new SecretsRefusal(
+        `${failed.join(' and ')} could not be set up on the new port. Connect again here.`,
+      );
+    }
   }
 
   function dropped(clients) {
     for (const client of clients) {
+      revoked.add(client.id);
       onRevoked(client.id);
       push({ type: 'secrets.client-revoked', clientId: client.id });
     }

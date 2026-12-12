@@ -295,6 +295,7 @@ function outsideSecretsOff(): string[] {
   } catch {
     return [];
   }
+  // The same header match is in electron/outsideAgentSetup.cjs.
   const table = new RegExp(
     String.raw`^\s*\[\s*mcp_servers\s*\.\s*["']?${OUTSIDE_SECRETS_SERVER}["']?\s*[.\]]`,
     'm',

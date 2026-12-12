@@ -31,6 +31,7 @@ function codexConfig() {
 }
 
 // Every line of the droidex-secrets table and its subtables, up to the next table.
+// The same header match is in sidecar/src/providers/codex/appServer.ts.
 function withoutServer(toml) {
   const ours = new RegExp(String.raw`^\s*\[\s*mcp_servers\s*\.\s*["']?${SERVER}["']?\s*[.\]]`);
   let skipping = false;
@@ -45,7 +46,8 @@ function withoutServer(toml) {
 }
 
 async function editCodexConfig(change) {
-  const file = codexConfig();
+  // Written through a symlink, so a linked dotfile stays linked.
+  const file = await fs.realpath(codexConfig()).catch(() => codexConfig());
   let current = '';
   try {
     current = await fs.readFile(file, 'utf8');
@@ -54,7 +56,8 @@ async function editCodexConfig(change) {
   }
   await fs.mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.droidex-tmp`;
-  await fs.writeFile(temporary, change(withoutServer(current)), { mode: 0o600 });
+  await fs.rm(temporary, { force: true });
+  await fs.writeFile(temporary, change(withoutServer(current)), { mode: 0o600, flag: 'wx' });
   await fs.rename(temporary, file);
 }
 
