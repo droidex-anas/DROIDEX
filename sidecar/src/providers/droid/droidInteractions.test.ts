@@ -9,7 +9,6 @@ import {
   type RequestPermissionRequestParams,
 } from '@factory/droid-sdk';
 
-import { normalizeDroidTransportMessage } from '../../DroidTransport.js';
 import {
   approvalRequests,
   createInteractionsHarness,
@@ -30,7 +29,8 @@ test('Droid edits-only approves a pure edit batch and asks for commands or mixed
     isActive: () => true,
     cancelPending: () => undefined,
   });
-  const edit: RequestPermissionRequestParams = {
+  const edit: RequestPermissionRequestParams & { sessionId: string } = {
+    sessionId: 'test-session',
     toolUses: [
       {
         toolUse: ToolUseBlockSchema.parse({
@@ -79,7 +79,8 @@ function canvasWriteUse(toolUseId: string): RequestPermissionRequestParams['tool
 test('a Droid bundle of only Canvas tools proceeds without a card at autonomy off', async () => {
   const harness = createInteractionsHarness();
   harness.addLiveSession('design').summary.autonomy = 'off';
-  const bundle: RequestPermissionRequestParams = {
+  const bundle: RequestPermissionRequestParams & { sessionId: string } = {
+    sessionId: 'test-session',
     toolUses: ['write-light', 'write-dark', 'write-hero', 'write-footer'].map(canvasWriteUse),
     options: [],
   };
@@ -93,7 +94,8 @@ test('a Droid bundle of only Canvas tools proceeds without a card at autonomy of
 test('a Droid bundle led by a Canvas tool still asks for the whole request', async () => {
   const harness = createInteractionsHarness();
   harness.addLiveSession('design').summary.autonomy = 'off';
-  const bundle: RequestPermissionRequestParams = {
+  const bundle: RequestPermissionRequestParams & { sessionId: string } = {
+    sessionId: 'test-session',
     toolUses: [canvasWriteUse('write-light'), ...permissionInput('exec-1').toolUses],
     options: [],
   };
@@ -126,7 +128,8 @@ function foreignMcpUse(toolUseId: string): RequestPermissionRequestParams['toolU
 test('a Droid bundle of Canvas and a foreign MCP tool asks for the whole request', async () => {
   const harness = createInteractionsHarness();
   harness.addLiveSession('design').summary.autonomy = 'off';
-  const bundle: RequestPermissionRequestParams = {
+  const bundle: RequestPermissionRequestParams & { sessionId: string } = {
+    sessionId: 'test-session',
     toolUses: [canvasWriteUse('write-light'), foreignMcpUse('read-1')],
     options: [],
   };
@@ -139,8 +142,10 @@ test('a Droid bundle of Canvas and a foreign MCP tool asks for the whole request
   assert.equal(approvalRequests(harness.emitted).length, 1);
 });
 
-function droidScriptPermission(calls: unknown[]): RequestPermissionRequestParams {
-  const message = normalizeDroidTransportMessage({
+function droidScriptPermission(
+  calls: unknown[],
+): RequestPermissionRequestParams & { sessionId: string } {
+  const message = {
     jsonrpc: '2.0',
     factoryApiVersion: '1.0.0',
     type: 'request',
@@ -156,8 +161,8 @@ function droidScriptPermission(calls: unknown[]): RequestPermissionRequestParams
       ],
       options: [],
     },
-  });
-  return RequestPermissionRequestSchema.parse(message).params;
+  };
+  return { sessionId: 'test-session', ...RequestPermissionRequestSchema.parse(message).params };
 }
 
 function scriptCall(toolName: string, confirmation: Record<string, unknown>) {

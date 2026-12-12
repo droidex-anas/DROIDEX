@@ -65,7 +65,9 @@ export interface ChildRuntimeState {
   session: FactorySession;
   generation: number;
   lastUsedAt: number;
+  exited?: boolean;
   unsubscribe?: () => void;
+  releaseProcesses?: () => void;
 }
 interface ChildTurnState {
   generation: number;
@@ -107,6 +109,7 @@ export interface ChildSessionState {
   // Live-only. Absent until a token/tool stream is opened; summaries publish `state`.
   streamFidelity?: StreamFidelity;
   runtimeGeneration: number;
+  closeGeneration: number;
   configurationGeneration: number;
   retiredProviderSessionIds: Set<string>;
   runtime?: ChildRuntimeState;
@@ -179,6 +182,7 @@ export function childStateFromRecord(record: PersistedChildSession): ChildSessio
     ...persisted,
     status: restoredChildStatus(persisted.status),
     runtimeGeneration: 1,
+    closeGeneration: 0,
     configurationGeneration: 1,
     retiredProviderSessionIds: new Set(previousProviderSessionIds),
     turn: {

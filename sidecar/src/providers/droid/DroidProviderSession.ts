@@ -23,9 +23,18 @@ import { SessionAutonomy } from '../sessionAutonomy.js';
 import { errMsg } from '../../errors.js';
 import { hotPathMetrics } from '../../telemetry/hotPathMetrics.js';
 
-import type { ProviderModelSettings, ProviderSession, SteerOutcome } from '../session.js';
+import type {
+  ProviderModelSettings,
+  ProviderProcess,
+  ProviderSession,
+  SteerOutcome,
+} from '../session.js';
 import { UsageLimitError } from '../usageLimit.js';
 import { droidErrorDetails, droidSessionNotice } from './droidErrors.js';
+import {
+  DroidBackgroundProcesses,
+  killDroidBackgroundProcess,
+} from './droidBackgroundProcesses.js';
 import { factoryRefusalLimit, readFactoryUsage } from './factoryUsage.js';
 import { requireAltDroidModel } from './droidModels.js';
 
@@ -36,6 +45,7 @@ type DroidProcessRuntime = Pick<
   | 'onProcessExit'
   | 'factoryApiKey'
   | 'steer'
+  | 'withdrawSteer'
   | 'streamTurn'
   | 'observeNotification'
   | 'interruptTurn'
@@ -60,6 +70,7 @@ export class DroidProviderSession implements ProviderSession {
   private limitDetail: string | undefined;
   private readonly stopListening: () => void;
   private readonly permissions: SessionAutonomy;
+  private readonly backgroundProcesses: DroidBackgroundProcesses;
   private retired = false;
   private closePromise?: Promise<void>;
   private resolveClosed: (error?: Error) => void = () => undefined;
@@ -110,10 +121,15 @@ export class DroidProviderSession implements ProviderSession {
     if (this.nativeAutonomy !== mapAutonomy(autonomy))
       this.permissions.confirm(normalizeAutonomy(this.nativeAutonomy) ?? 'off');
     this.modelId = droid.initResult.settings.modelId;
+    this.backgroundProcesses = new DroidBackgroundProcesses(
+      droid.initResult.backgroundProcesses,
+      killDroidBackgroundProcess(droid),
+    );
     // Listened to for the session's life: a switch Droid reports between turns
     // is still the model the next turn runs on.
     this.stopListening = droid.onNotification((note) => {
       this.runtime.observeNotification(droid, note);
+      if (this.backgroundProcesses.observeNotification(note)) return;
       const notice = droidSessionNotice(extractNotification(note));
       switch (notice?.kind) {
         case 'model': {
@@ -147,6 +163,13 @@ export class DroidProviderSession implements ProviderSession {
     const pid = this.runtime.processIdOf(this.droid);
     if (pid === undefined) return undefined;
     return { pid, isAlive: () => this.runtime.isProcessAlive(this.droid) };
+  }
+
+  // Shared-daemon Droid sessions cannot expose the daemon PID itself as a
+  // session root without risking killing other chats; expose each session's
+  // daemon-tracked background work processes instead.
+  onProcessRootsChanged(listener: (roots: readonly ProviderProcess[]) => void): () => void {
+    return this.backgroundProcesses.onRootsChanged(listener);
   }
 
   async *stream(prompt: string): AsyncGenerator<NormalizedEvent, void, undefined> {
@@ -299,15 +322,24 @@ export class DroidProviderSession implements ProviderSession {
     return this.runtime.steer(this.droid, text, steerId);
   }
 
+  withdrawSteer(steerId: string): Promise<boolean> {
+    return this.runtime.withdrawSteer(this.droid, steerId);
+  }
+
   close(): Promise<void> {
     if (this.closePromise) return this.closePromise;
     this.permissions.stop();
     this.runtime.stopTurn(this.droid);
     this.stopListening();
-    this.closePromise = this.droid.close().catch((error: unknown) => {
-      this.closePromise = undefined;
-      throw error;
-    });
+    this.closePromise = this.droid
+      .close()
+      .then(() => {
+        this.backgroundProcesses.close();
+      })
+      .catch((error: unknown) => {
+        this.closePromise = undefined;
+        throw error;
+      });
     return this.closePromise;
   }
 }

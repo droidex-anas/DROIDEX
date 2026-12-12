@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { uptime } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -77,7 +77,8 @@ export class LiveRuntimeJournal {
 
   write(identities: LiveRuntimeIdentities): void {
     mkdirSync(dirname(this.filePath), { recursive: true });
-    writeFileSync(this.filePath, JSON.stringify(sanitizeIdentities(identities)));
+    writeFileSync(this.filePath, JSON.stringify(sanitizeIdentities(identities)), { mode: 0o600 });
+    if (process.platform !== 'win32') chmodSync(this.filePath, 0o600);
   }
 }
 

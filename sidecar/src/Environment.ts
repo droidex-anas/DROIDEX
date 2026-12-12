@@ -32,9 +32,9 @@ export function resolveDroidPath(): string {
   return resolveOnPathSync('droid') ?? 'droid';
 }
 
-// Builds the spawn target for the daemon transport. The SDK's ProcessTransport
-// spawns without a shell, and on Windows the npm-installed `droid` is a `.cmd`
-// shim that can't be spawned directly, so route it through cmd.exe.
+// Builds the spawn target for `spawnDroidDaemon`, which spawns without a shell.
+// On Windows the npm-installed `droid` is a `.cmd` shim that can't be spawned
+// directly, so route it through cmd.exe.
 export function wrapDroidInvocation(
   droidPath: string,
   args: string[],

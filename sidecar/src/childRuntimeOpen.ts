@@ -3,6 +3,7 @@ import { CANVAS_MCP_SERVER_NAME } from './canvas/canvasMcpNames.js';
 import { normalizeMcpServerName } from './automations/permissionPolicy.js';
 import type { PersistedChildSession } from './history.js';
 import type { ServerEvent } from '@droidex/protocol';
+import { subscribeDroidBackgroundProcesses } from './providers/droid/droidBackgroundProcesses.js';
 import { droidInteractionHandlers } from './providers/droid/droidInteractions.js';
 import { errMsg } from './errors.js';
 import type { ChildAutomaticCompactionTarget } from './SessionCompaction.js';
@@ -56,6 +57,7 @@ export interface ChildRuntimeInstallHost {
     child: ChildSessionState,
     publish: boolean,
   ): Promise<void>;
+  recoverExitedRuntime(parent: ParentChildSessions, child: ChildSessionState): Promise<void>;
   admitNextQueued(parent: ParentChildSessions): void;
   automaticTarget(
     parent: ParentChildSessions,
@@ -115,16 +117,25 @@ function finishOpenAttempt(
   onFinished();
 }
 
+export async function cancelOpenAttempt(
+  parent: ParentChildSessions,
+  childSessionId: string,
+): Promise<void> {
+  const attempt = parent.openAttempts.get(childSessionId);
+  if (!attempt) return;
+  parent.openAttempts.delete(childSessionId);
+  attempt.isCancelled = true;
+  attempt.cancel();
+  attempt.settle();
+  if (attempt.provisionalSession) await closeProvisional(attempt);
+}
+
 export async function cancelOpenAttempts(parent: ParentChildSessions): Promise<void> {
-  const closes: Promise<void>[] = [];
-  for (const attempt of parent.openAttempts.values()) {
-    attempt.isCancelled = true;
-    attempt.cancel();
-    attempt.settle();
-    if (attempt.provisionalSession) closes.push(closeProvisional(attempt));
-  }
-  parent.openAttempts.clear();
-  await Promise.all(closes);
+  await Promise.all(
+    [...parent.openAttempts.keys()].map((childSessionId) =>
+      cancelOpenAttempt(parent, childSessionId),
+    ),
+  );
 }
 
 function closeProvisional(attempt: ChildOpenAttempt): Promise<void> {
@@ -183,17 +194,45 @@ export function openChildHistory(
 }
 
 // Child runtimes are tracked under their parent, so closing the parent takes
-// whatever they spawned with it.
+// whatever they spawned with it. Shared-daemon children have no per-session
+// provider PID and instead report their background work roots via notifications.
 function trackChildProcess(
   host: ChildRuntimeInstallHost,
   parentAppSessionId: string,
   loaded: FactorySession,
-): void {
+): () => void {
   const childPid = host.d.runtime.processIdOf(loaded);
   if (childPid !== undefined)
     host.d.agentProcesses.track(parentAppSessionId, childPid, () =>
       host.d.runtime.isProcessAlive(loaded),
     );
+  const trackedPids = new Set<number>();
+  const stopRoots = subscribeDroidBackgroundProcesses(loaded, (roots) => {
+    const live = roots.filter((root) => root.isAlive());
+    const next = new Set(live.map((root) => root.pid));
+    for (const pid of trackedPids) {
+      if (next.has(pid)) continue;
+      host.d.agentProcesses.untrack(pid, parentAppSessionId);
+      trackedPids.delete(pid);
+    }
+    for (const root of live) {
+      trackedPids.add(root.pid);
+      host.d.agentProcesses.track(parentAppSessionId, root.pid, () => root.isAlive(), {
+        kind: 'work',
+        displayCommand: root.displayCommand,
+        startedAt: root.startedAt,
+        terminate: root.terminate,
+      });
+    }
+  });
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    stopRoots();
+    for (const pid of trackedPids) host.d.agentProcesses.untrack(pid, parentAppSessionId);
+    trackedPids.clear();
+  };
 }
 
 export async function installChildRuntime(input: {
@@ -209,9 +248,12 @@ export async function installChildRuntime(input: {
   if (!providerSessionId) return;
   const childSessionId = identity.childSessionId;
   const attempt = beginOpenAttempt(parent, childSessionId);
-  // The load below targets the provider session captured now; a replacement
-  // mid-open makes the loaded runtime stale even when the child itself is current.
+  const expectedCloseGeneration = child.closeGeneration;
+  // The load below targets the provider session captured now; a replacement or
+  // explicit close mid-open makes the loaded runtime stale even when the child
+  // itself is still tracked under the parent.
   const isCurrentAttempt = () =>
+    child.closeGeneration === expectedCloseGeneration &&
     child.providerSessionId === providerSessionId &&
     isCurrentOpenAttempt(parent, child, attempt, (candidateParent, candidateChild) =>
       host.isCurrentChild(candidateParent, candidateChild),
@@ -327,7 +369,7 @@ async function bindLoadedChildRuntime(input: {
   // without an untrack, so a root tracked earlier would never be released.
   // `closeRuntime` is the one owner of the untrack, and it only sees runtimes
   // that reached here.
-  trackChildProcess(host, identity.parentAppSessionId, loaded);
+  runtime.releaseProcesses = trackChildProcess(host, identity.parentAppSessionId, loaded);
   child.queued = false;
   child.queuedRequestId = undefined;
   child.modelId = settings.modelId;
@@ -340,8 +382,20 @@ async function bindLoadedChildRuntime(input: {
   if (child.status !== 'running') setChildStatus(child, 'paused', host.d.now());
   child.transcriptAvailable = true;
   attachOpenedChildNotifications({ parent, child, runtime, loaded, identity, host });
+  // Release dead child handles (inactivity timeout, remote close, or daemon
+  // crash) so the next send reloads a fresh live session instead of reusing a
+  // detached handle.
+  host.d.runtime.onProcessExit(loaded, () => {
+    runtime.exited = true;
+    if (!host.isCurrentRuntime(parent, child, runtime)) return;
+    // While streaming, let drive() report child.send_failed and recover in settleTurn().
+    if (child.turn.phase !== 'streaming') {
+      void host.recoverExitedRuntime(parent, child);
+    }
+  });
   host.persist(child);
   host.publish(child);
+  if (runtime.exited || !host.isCurrentRuntime(parent, child, runtime)) return;
   // Seed child context telemetry immediately so compaction policy can learn
   // a provider-reported model window before the first turn settles.
   void host.d.context.refresh(host.contextTarget(parent, child, runtime));

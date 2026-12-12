@@ -41,6 +41,7 @@ export interface SessionCompactionExecutionDependencies {
     | 'onProcessExit'
     | 'factoryApiKey'
     | 'steer'
+    | 'withdrawSteer'
     | 'streamTurn'
     | 'observeNotification'
     | 'interruptTurn'
@@ -52,6 +53,7 @@ export interface SessionCompactionExecutionDependencies {
   emitError(error: Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>): void;
   // The replacement provider's runtime can die like the one it replaced.
   observeProviderClosure(liveSession: LiveSession): void;
+  rebindProviderProcesses?(liveSession: LiveSession, previous: LiveSession['session']): void;
 }
 
 interface SessionCompactionExecutionEffects {
@@ -232,6 +234,7 @@ export class SessionCompactionExecution {
       liveSession.droid = replacement;
       installed = true;
       this.dependencies.observeProviderClosure(liveSession);
+      this.dependencies.rebindProviderProcesses?.(liveSession, oldSession);
       if (replacementPid !== undefined)
         this.dependencies.agentProcesses.track(appSessionId, replacementPid, () =>
           this.dependencies.runtime.isProcessAlive(replacement),

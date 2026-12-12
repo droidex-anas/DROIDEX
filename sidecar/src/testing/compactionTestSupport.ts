@@ -15,6 +15,7 @@ export function createCompactionTestLiveSession(
     | 'onProcessExit'
     | 'factoryApiKey'
     | 'steer'
+    | 'withdrawSteer'
     | 'streamTurn'
     | 'observeNotification'
     | 'interruptTurn'

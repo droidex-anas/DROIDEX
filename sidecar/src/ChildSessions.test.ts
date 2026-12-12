@@ -2241,3 +2241,168 @@ test('a terminal observation preserves its result preview across deferred delive
     ],
   );
 });
+
+test('shared-daemon child runtimes track and release background processes under their parent', async () => {
+  const worker = childRecord('worker-bg', 'provider-worker-bg');
+  const h = createHarness([worker]);
+  const session = await h.open(worker);
+  // Shared-daemon children have no per-session provider PID; background work
+  // arrives via daemon notifications instead.
+  session.emitNotification({
+    type: 'background_processes_changed',
+    capturedAtMs: 100_000,
+    processes: [{ id: 'bg-1', pid: 61001, command: 'npm test -- --watch', startedAtMs: 100_000 }],
+  });
+  assert.deepEqual(
+    h.calls
+      .filter((call) => call.method.startsWith('processes.'))
+      .map((call) => [call.method, ...call.args]),
+    [['processes.track', 'parent', 61001]],
+  );
+
+  await h.owner.close(worker);
+  assert.deepEqual(
+    h.calls
+      .filter((call) => call.method.startsWith('processes.'))
+      .map((call) => [call.method, ...call.args]),
+    [
+      ['processes.track', 'parent', 61001],
+      ['processes.untrack', 61001],
+    ],
+  );
+});
+
+test('inactivity exit preserves queued child messages and delivers them after automatic reopen', async () => {
+  const providerId = 'provider-worker-inactivity-queue';
+  const worker = childRecord('worker-inactivity-queue', providerId);
+  const h = createHarness([worker]);
+  const first = await h.open(worker);
+  const firstTurnGate = first.deferNextStream();
+
+  // Queue the reopened session that automatic recovery will load after the first exits.
+  const reopened = new FakeFactorySession(providerId, { cwd: '/workspace' }, h.calls);
+  reopened.queueStreamEvents([assistantTextDelta('reply-2')]);
+  reopened.queueStreamEvents([assistantTextDelta('reply-3')]);
+  const secondLoaded = h.runtime.waitForLoad(providerId);
+  h.runtime.loadQueue.set(providerId, [reopened]);
+
+  const identity = { parentAppSessionId: h.parentId, childSessionId: worker.childSessionId };
+  const firstSend = h.owner.send(identity, 'turn-1');
+  // Flush microtasks so turn-1 is streaming before queueing follow-ups.
+  await Promise.resolve();
+  await Promise.resolve();
+
+  await h.owner.send(identity, 'queued-2');
+  await h.owner.send(identity, 'queued-3');
+
+  // Simulate daemon session_inactivity mid-turn: mark exited, then fail the stream.
+  const timeoutError = new Error('Child timed out after 300s');
+  h.runtime.emitProcessExit(first, timeoutError);
+  first.nextStreamError = timeoutError;
+  firstTurnGate.resolve();
+  await firstSend;
+
+  // Automatic recovery reopens the child and drains both queued sends in order.
+  await secondLoaded;
+  for (let i = 0; i < 40; i += 1) {
+    if (reopened.prompts.length === 2 && h.owner.counts().live === 1) break;
+    await Promise.resolve();
+  }
+  assert.deepEqual(first.prompts, ['turn-1']);
+  assert.deepEqual(reopened.prompts, ['queued-2', 'queued-3']);
+  assert.equal(h.owner.counts().live, 1);
+  await h.owner.shutdown();
+});
+
+test('explicit close during exited-runtime recovery clears queued sends and prevents reopen', async () => {
+  const providerId = 'provider-worker-close-during-recovery';
+  const worker = childRecord('worker-close-recovery', providerId);
+  const h = createHarness([worker]);
+  const first = await h.open(worker);
+  const firstTurnGate = first.deferNextStream();
+
+  // Queue an unused replacement session so any erroneous reopen would be immediately visible.
+  const reopened = new FakeFactorySession(providerId, { cwd: '/workspace' }, h.calls);
+  h.runtime.loadQueue.set(providerId, [reopened]);
+
+  const identity = { parentAppSessionId: h.parentId, childSessionId: worker.childSessionId };
+  const firstSend = h.owner.send(identity, 'turn-1');
+  await Promise.resolve();
+  await Promise.resolve();
+  await h.owner.send(identity, 'queued-before-close');
+
+  // Block child.mutationTail on an in-flight settings update so recoverExitedRuntime
+  // detaches child.runtime before awaiting cleanup.
+  const settingsGate = first.deferNextUpdateSettings();
+  const settingsUpdate = h.owner.updateSettings({
+    type: 'child.updateSettings',
+    ...identity,
+    modelId: 'next-model',
+  });
+  await Promise.resolve();
+
+  const timeoutError = new Error('Child timed out after 300s');
+  h.runtime.emitProcessExit(first, timeoutError);
+  first.nextStreamError = timeoutError;
+  firstTurnGate.resolve();
+  for (let i = 0; i < 6; i += 1) await Promise.resolve();
+
+  // Close arrives after recoverExitedRuntime detached child.runtime but before settingsUpdate finishes.
+  const closing = h.owner.close(identity);
+  settingsGate.resolve();
+  await Promise.all([firstSend, settingsUpdate, closing]);
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+
+  assert.equal(h.owner.counts().live, 0, 'explicitly closed child must not reopen');
+  assert.deepEqual(reopened.prompts, [], 'pre-close queued prompt must not run');
+  assert.equal(h.runtime.loadQueue.get(providerId)?.length, 1, 'loadSession must not be called');
+  await h.owner.shutdown();
+});
+
+test('explicit close while recovery awaits loadSession cancels late install and pre-close send', async () => {
+  const providerId = 'provider-worker-close-during-load';
+  const worker = childRecord('worker-close-load', providerId);
+  const h = createHarness([worker]);
+  const first = await h.open(worker);
+  const firstTurnGate = first.deferNextStream();
+
+  const lateCalls: RecordedCall[] = [];
+  const lateSession = new FakeFactorySession(providerId, { cwd: '/workspace' }, lateCalls);
+  h.runtime.loadQueue.set(providerId, [lateSession]);
+
+  const identity = { parentAppSessionId: h.parentId, childSessionId: worker.childSessionId };
+  const firstSend = h.owner.send(identity, 'turn-1');
+  await Promise.resolve();
+  await Promise.resolve();
+  await h.owner.send(identity, 'queued-before-exit');
+
+  // Hold the recovery reopen inside loadSession.
+  const loadGate = h.runtime.deferNextLoad();
+  const timeoutError = new Error('Child timed out after 300s');
+  h.runtime.emitProcessExit(first, timeoutError);
+  first.nextStreamError = timeoutError;
+  firstTurnGate.resolve();
+  await firstSend;
+  await h.runtime.waitForLoad(providerId);
+
+  // Another send arrives before close and waits on the in-flight open attempt.
+  const preCloseSend = h.owner.send(identity, 'waiting-before-close');
+  await Promise.resolve();
+
+  // Explicit close runs while loadSession is still pending.
+  await h.owner.close(identity);
+
+  // Late loadSession resolves after close returned.
+  loadGate.resolve();
+  await preCloseSend;
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+
+  assert.equal(h.owner.counts().live, 0, 'late loadSession must not install a replacement runtime');
+  assert.equal(
+    lateCalls.some((call) => call.method === 'session.close'),
+    true,
+    'late loadSession must be closed when cancelled',
+  );
+  assert.deepEqual(lateSession.prompts, [], 'pre-close send must not run after explicit close');
+  await h.owner.shutdown();
+});

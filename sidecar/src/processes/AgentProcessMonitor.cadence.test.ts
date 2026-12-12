@@ -7,6 +7,7 @@ import {
   QUIET_TICK_MS,
   TICK_MS,
 } from './AgentProcessMonitor.js';
+import { killDroidBackgroundProcess } from '../providers/droid/droidBackgroundProcesses.js';
 import type { ProcessRecord } from './processTree.js';
 
 const providerRow: ProcessRecord = {
@@ -169,6 +170,179 @@ test('active turns keep TICK_MS, retryable delivery stays at IDLE_TICK_MS, and f
     rows = [...rows, { pid: 700, ppid: 600, startedAt: now, command: 'node server.js' }];
     assert.equal(await monitor.hasOwnedProcesses('app-1'), true);
     assert.equal(delays.at(-1), TICK_MS);
+  } finally {
+    monitor.dispose();
+  }
+});
+
+test('processes that rewrite argv or carry Unicode args stay tracked and never store commands in snapshotPids', async () => {
+  let table: ProcessRecord[] = [
+    { pid: 600, ppid: 1, startedAt: 0, command: '/usr/local/bin/droid exec --token=secret-value' },
+    { pid: 800, ppid: 600, startedAt: 0, command: 'npm run dev --label café-🚀' },
+  ];
+  const killed: Array<[number, 'SIGTERM' | 'SIGKILL']> = [];
+  const monitor = new AgentProcessMonitor({
+    listProcesses: () => Promise.resolve(table),
+    listWorkingDirectories: () => Promise.resolve(new Map()),
+    listListeningPorts: () => Promise.resolve(new Map()),
+    kill: (pid, signal) => {
+      killed.push([pid, signal]);
+      table = table.filter((row) => row.pid !== pid);
+    },
+    emit: () => undefined,
+    schedule: () => ({ cancel: () => undefined }),
+    scheduleKillPoll: (cb) => {
+      queueMicrotask(cb);
+      return { cancel: () => undefined };
+    },
+    now: () => 10_000,
+  });
+  try {
+    monitor.track('s1', 600, () => true);
+    await monitor.scan();
+    assert.equal(monitor.processesFor('s1')[0]?.pid, 800);
+
+    // Simulate npm rewriting its own argv in place on macOS without changing PID.
+    table = [table[0], { pid: 800, ppid: 600, startedAt: 0, command: 'npm' }];
+    await monitor.scan();
+    assert.equal(monitor.processesFor('s1')[0]?.pid, 800);
+    assert.equal(await monitor.hasOwnedProcesses('s1'), true);
+    for (const entry of monitor.snapshotPids()) {
+      assert.equal('command' in entry, false);
+      assert.equal(JSON.stringify(entry).includes('secret-value'), false);
+    }
+
+    await monitor.killSession('s1');
+    assert.deepEqual(killed, [[800, 'SIGTERM']]);
+  } finally {
+    monitor.dispose();
+  }
+});
+
+test('managed descendants stop via daemon callback and untracking one managed root never leaks rows to raw-PID cleanup or journal', async () => {
+  let table: ProcessRecord[] = [
+    { pid: 100, ppid: 1, startedAt: 0, command: '/bin/sh -c "node server.js"' },
+    { pid: 101, ppid: 100, startedAt: 0, command: 'node server.js' },
+    { pid: 200, ppid: 1, startedAt: 0, command: 'node other-bg.js' },
+  ];
+  const killed: Array<[number, 'SIGTERM' | 'SIGKILL']> = [];
+  const terminated: string[] = [];
+  let root1Alive = true;
+  let root2Alive = true;
+  const monitor = new AgentProcessMonitor({
+    listProcesses: () => Promise.resolve(table),
+    listWorkingDirectories: () => Promise.resolve(new Map()),
+    listListeningPorts: () => Promise.resolve(new Map()),
+    kill: (pid, signal) => {
+      killed.push([pid, signal]);
+      table = table.filter((row) => row.pid !== pid);
+    },
+    emit: () => undefined,
+    schedule: () => ({ cancel: () => undefined }),
+    scheduleKillPoll: (cb) => {
+      queueMicrotask(cb);
+      return { cancel: () => undefined };
+    },
+    now: () => 10_000,
+  });
+  try {
+    monitor.track('s1', 100, () => root1Alive, {
+      kind: 'work',
+      startedAt: 0,
+      terminate: () => {
+        terminated.push('bg-1');
+        return Promise.resolve(true);
+      },
+    });
+    monitor.track('s1', 200, () => root2Alive, {
+      kind: 'work',
+      startedAt: 0,
+      terminate: () => {
+        terminated.push('bg-2');
+        root2Alive = false;
+        table = table.filter((row) => row.pid !== 200);
+        return Promise.resolve(true);
+      },
+    });
+    await monitor.scan();
+    // Shell wrapper 100 is hidden in presentation; displayed row is descendant 101.
+    assert.deepEqual(
+      monitor.processesFor('s1').map((p) => p.pid),
+      [101, 200],
+    );
+
+    // Mock PID 101 reused by an unrelated process within the start-time window, then Stop it.
+    table = [
+      table[0],
+      { pid: 101, ppid: 1, startedAt: 500, command: 'unrelated-reused-descendant' },
+      table[2],
+    ];
+    assert.equal(await monitor.stop('s1', 101), true);
+    assert.deepEqual(terminated, ['bg-1']);
+    assert.deepEqual(killed, []);
+
+    // Untrack root 100 while root 200 remains tracked, then mock PID 100/101 reuse.
+    root1Alive = false;
+    monitor.untrack(100, 's1');
+    table = [
+      { pid: 100, ppid: 1, startedAt: 500, command: 'unrelated-reused-root' },
+      { pid: 101, ppid: 100, startedAt: 500, command: 'unrelated-reused-child' },
+      { pid: 200, ppid: 1, startedAt: 0, command: 'node other-bg.js' },
+    ];
+    assert.deepEqual(monitor.snapshotPids(), []);
+    assert.equal(await monitor.stop('s1', 101), false);
+    await monitor.killSession('s1');
+    assert.deepEqual(terminated, ['bg-1', 'bg-2']);
+    assert.deepEqual(killed, []);
+  } finally {
+    monitor.dispose();
+  }
+});
+
+test('killSession rejects and retains ownership when daemon background termination fails or returns false while alive', async () => {
+  const table: ProcessRecord[] = [
+    { pid: 300, ppid: 1, startedAt: 0, command: 'node stubborn-server.js' },
+  ];
+  const killed: Array<[number, 'SIGTERM' | 'SIGKILL']> = [];
+  const monitor = new AgentProcessMonitor({
+    listProcesses: () => Promise.resolve(table),
+    listWorkingDirectories: () => Promise.resolve(new Map()),
+    listListeningPorts: () => Promise.resolve(new Map()),
+    kill: (pid, signal) => {
+      killed.push([pid, signal]);
+    },
+    emit: () => undefined,
+    schedule: () => ({ cancel: () => undefined }),
+    scheduleKillPoll: (cb) => {
+      queueMicrotask(cb);
+      return { cancel: () => undefined };
+    },
+    now: () => 10_000,
+  });
+  try {
+    // Case 1: daemon RPC rejects through killDroidBackgroundProcess.
+    const rejectingSession = {
+      killBackgroundProcess: () => Promise.reject(new Error('daemon busy')),
+    } as unknown as Parameters<typeof killDroidBackgroundProcess>[0];
+    const killViaDaemon = killDroidBackgroundProcess(rejectingSession);
+    monitor.track('s-reject', 300, () => true, {
+      kind: 'work',
+      startedAt: 0,
+      terminate: () => killViaDaemon('bg-300'),
+    });
+    await assert.rejects(monitor.killSession('s-reject'), /daemon busy/);
+    assert.equal(await monitor.hasOwnedProcesses('s-reject'), true);
+    assert.deepEqual(killed, []);
+
+    // Case 2: terminate returns false while the tracked root is still alive.
+    monitor.track('s-false', 300, () => true, {
+      kind: 'work',
+      startedAt: 0,
+      terminate: () => Promise.resolve(false),
+    });
+    await assert.rejects(monitor.killSession('s-false'), /did not terminate/);
+    assert.equal(await monitor.hasOwnedProcesses('s-false'), true);
+    assert.deepEqual(killed, []);
   } finally {
     monitor.dispose();
   }

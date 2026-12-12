@@ -191,6 +191,11 @@ export interface ProviderProcess {
   readonly pid: number;
   // The command line a wrapper process represents in user-facing process lists.
   readonly displayCommand?: string;
+  // Spawn timestamp (Unix ms) when known, used to guard against PID reuse.
+  readonly startedAt?: number;
+  // Provider-owned termination handle (e.g. Droid daemon background process ID),
+  // preferred over raw PID signaling so recycled PIDs cannot be signaled.
+  readonly terminate?: () => Promise<boolean>;
   isAlive(): boolean;
 }
 

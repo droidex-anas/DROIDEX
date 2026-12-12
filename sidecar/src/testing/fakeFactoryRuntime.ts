@@ -472,6 +472,7 @@ export class FakeFactoryRuntime implements FactoryRuntime {
   readonly processIds = new Map<string, number>();
   private readonly loadGates: DeferredStream[] = [];
   private readonly loadWaiters: { sessionId: string; resolve(): void }[] = [];
+  private readonly exitListeners = new Map<FactorySession, ((error: Error) => void)[]>();
   private apiKey = '';
 
   constructor(private readonly calls: RecordedCall[]) {}
@@ -492,6 +493,10 @@ export class FakeFactoryRuntime implements FactoryRuntime {
 
   steer(session: FactorySession, text: string): Promise<boolean> {
     this.calls.push({ target: 'runtime', method: 'steer', args: [session.sessionId, text] });
+    return Promise.resolve(false);
+  }
+
+  withdrawSteer(): Promise<boolean> {
     return Promise.resolve(false);
   }
 
@@ -529,8 +534,16 @@ export class FakeFactoryRuntime implements FactoryRuntime {
     return this.processIdOf(session) !== undefined;
   }
 
-  onProcessExit(): void {
-    // Scripted sessions have no process to lose.
+  onProcessExit(session: FactorySession, listener: (error: Error) => void): void {
+    const list = this.exitListeners.get(session) ?? [];
+    list.push(listener);
+    this.exitListeners.set(session, list);
+  }
+
+  emitProcessExit(session: FactorySession, error = new Error('process exited')): void {
+    const list = this.exitListeners.get(session) ?? [];
+    this.exitListeners.delete(session);
+    for (const listener of list) listener(error);
   }
 
   createSession(options: CreateRuntimeSessionOptions): Promise<FakeFactorySession> {
@@ -672,6 +685,7 @@ export function fakeProviderSession(
     onProcessExit: () => undefined,
     factoryApiKey: () => undefined,
     steer: () => Promise.resolve(false),
+    withdrawSteer: () => Promise.resolve(false),
     streamTurn: (droid, prompt, options) => droid.stream(prompt, options),
     observeNotification: () => undefined,
     interruptTurn: (droid) => droid.interrupt(),

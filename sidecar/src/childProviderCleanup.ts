@@ -10,6 +10,7 @@ interface PendingClose {
   parent: ParentChildSessions;
   session: FactorySession;
   pid: number | undefined;
+  releaseProcesses?: (() => void) | undefined;
   ready: Promise<void>;
   closing?: Promise<boolean>;
   retryAt?: number;
@@ -42,10 +43,17 @@ export class ChildProviderCleanup {
     parent: ParentChildSessions,
     session: FactorySession,
     ready: Promise<void>,
+    releaseProcesses?: () => void,
   ): Promise<void> {
     let entry = this.pending.get(session);
     if (!entry) {
-      entry = { parent, session, pid: this.d.runtime.processIdOf(session), ready };
+      entry = {
+        parent,
+        session,
+        pid: this.d.runtime.processIdOf(session),
+        releaseProcesses,
+        ready,
+      };
       this.pending.set(session, entry);
     }
     await this.attempt(entry);
@@ -99,6 +107,7 @@ export class ChildProviderCleanup {
       await entry.session.close();
       if (entry.pid !== undefined)
         this.d.agentProcesses.untrack(entry.pid, entry.parent.parentAppSessionId);
+      entry.releaseProcesses?.();
       this.pending.delete(entry.session);
       return true;
     } catch (error) {
