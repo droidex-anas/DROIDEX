@@ -89,9 +89,10 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
         const chat = appSessionId();
         let card = interactions.findSecretCard(chat, `request:${input.name}`);
         if (!card) {
+          const label = plainText(input.label);
+          if (!label) throw new Error('Give the secret a label the user can read.');
           card = openCard(chat, `request:${input.name}`);
           const service = serviceOf(input.service);
-          const label = plainText(input.label);
           const reason = plainText(input.reason);
           let opened;
           try {
