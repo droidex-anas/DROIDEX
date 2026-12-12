@@ -11,42 +11,17 @@ import {
   SquarePen,
   X,
 } from '@droidex/icons';
-import { useStoreDispatch, useStoreSelector, type AppState } from '../../hooks/useStore';
-import { chatDisplayTitle, isDesignChat } from '../../lib/chatMetadata';
+import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { isRemoteClient } from '../../lib/desktop';
 import { LazyCanvasTabName } from '../../lib/lazySurfaces';
-import { sessionIsLive } from '../../lib/sessions';
 import { PRIMARY_MODIFIER_LABEL, formatChord, hasPrimaryModifier } from '../../lib/shortcuts';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { ModelIcon } from '../../components/ModelIcon';
 import { PROVIDER_MARKS } from '../providers/providerIdentity';
-import type { ProviderKind, SessionSummary } from '@droidex/protocol';
-import {
-  activeProduct,
-  livePage,
-  tabPage,
-  type FocusedPage,
-  type ProductMode,
-  type TabPage,
-} from './tabStrip';
-import { focusedTile, gridTiles } from './tileGrid';
+import { activeProduct, type ProductMode } from './tabStrip';
+import { useTabItems, type TabItem } from './tabItems';
 import { TRANSITION } from '../../lib/motion';
-
-interface TabItem {
-  id: string;
-  kind: FocusedPage['kind'];
-  label: string;
-  // Chat tabs only: the harness mark, and whether a turn is running.
-  provider: ProviderKind | null;
-  live: boolean;
-  design: boolean;
-  // The canvas a design tab is named after, once it is known.
-  canvasId: string | null;
-  // A split tab names every tile in its tooltip and shows its tile count.
-  title: string;
-  tileCount: number;
-}
 
 // The width .scroll-fade-x fades at an edge the strip continues past.
 const EDGE_FADE_PX = 28;
@@ -77,88 +52,6 @@ function tabIndexForKey(key: string, index: number, count: number): number | nul
     default:
       return null;
   }
-}
-
-const VIEW_LABELS = {
-  projects: 'Projects',
-  'pull-requests': 'Pull requests',
-  automations: 'Automations',
-} as const;
-
-function pageItem(state: AppState, id: string, page: FocusedPage): TabItem {
-  const item = { id, provider: null, live: false, design: false, canvasId: null, tileCount: 1 };
-  if (page.kind === 'new-chat') {
-    const canvas = page.draft?.canvas;
-    const label = canvas ? 'New design' : 'New chat';
-    return {
-      ...item,
-      kind: 'new-chat',
-      label,
-      title: label,
-      design: canvas !== undefined,
-      canvasId: canvas?.canvasId ?? null,
-    };
-  }
-  if (page.kind !== 'chat') {
-    const label = VIEW_LABELS[page.kind];
-    return { ...item, kind: page.kind, label, title: label };
-  }
-  // A restored tab can name a chat the first session list has not reported yet.
-  const sessions: Partial<Record<string, SessionSummary>> = state.sessions;
-  const session = sessions[page.appSessionId];
-  if (!session) return { ...item, kind: 'chat', label: 'Chat', title: 'Chat' };
-  const meta = state.chatMetadata[page.appSessionId];
-  const label = chatDisplayTitle(session, meta);
-  const design = isDesignChat(meta);
-  return {
-    ...item,
-    kind: 'chat',
-    label,
-    title: label,
-    provider: session.provider,
-    live: sessionIsLive(session),
-    design,
-    canvasId: design ? (state.canvasAttachments[page.appSessionId] ?? null) : null,
-  };
-}
-
-// A split tab reads as its focused tile, and is live while any tile is.
-function tabItem(state: AppState, id: string, page: TabPage): TabItem {
-  if (page.kind !== 'tiles') return pageItem(state, id, page);
-  const items = gridTiles(page.grid).map((tile) => pageItem(state, id, tile.page));
-  return {
-    ...pageItem(state, id, focusedTile(page.grid).page),
-    live: items.some((item) => item.live),
-    title: items.map((item) => item.label).join(', '),
-    tileCount: items.length,
-  };
-}
-
-function selectTabItems(state: AppState): TabItem[] {
-  const live = livePage(state);
-  return state.tabStrip.tabs.map((tab) =>
-    tabItem(state, tab.id, tabPage(state.tabStrip, tab, live)),
-  );
-}
-
-function equalTabItems(previous: TabItem[], next: TabItem[]): boolean {
-  return (
-    previous.length === next.length &&
-    previous.every((item, index) => {
-      const other = next[index];
-      return (
-        item.id === other.id &&
-        item.kind === other.kind &&
-        item.label === other.label &&
-        item.provider === other.provider &&
-        item.live === other.live &&
-        item.design === other.design &&
-        item.canvasId === other.canvasId &&
-        item.title === other.title &&
-        item.tileCount === other.tileCount
-      );
-    })
-  );
 }
 
 function TabGlyph({ item }: { item: TabItem }) {
@@ -202,7 +95,7 @@ export function HeaderTabs({ leadPx, controls }: { leadPx: number; controls: Rea
 
 const TabList = memo(function TabList() {
   const dispatch = useStoreDispatch();
-  const items = useStoreSelector(selectTabItems, equalTabItems);
+  const items = useTabItems();
   const activeTabId = useStoreSelector((state) => state.tabStrip.activeTabId);
   const closeTabChord = useStoreSelector((state) => state.shortcutBindings.closeTab);
   const stripRef = useRef<HTMLDivElement>(null);
@@ -320,9 +213,11 @@ const TabList = memo(function TabList() {
                     if (event.button === 1) close(item.id);
                   }}
                   // A background tab's label takes the close button's room
-                  // until the button shows.
+                  // until the button shows, which is always without hover.
                   className={`flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pl-2.5 text-left ${
-                    active ? 'pr-7' : 'pr-2.5 group-focus-within:pr-7 group-hover:pr-7'
+                    active
+                      ? 'pr-7'
+                      : 'pr-7 can-hover:pr-2.5 group-focus-within:pr-7 group-hover:pr-7'
                   }`}
                 >
                   <span className="flex size-icon-sm shrink-0 items-center justify-center">
@@ -365,7 +260,7 @@ const TabList = memo(function TabList() {
                     close(item.id);
                   }}
                   className={`flex size-5 items-center justify-center rounded-sm text-muted transition hover:bg-active hover:text-primary focus-visible:opacity-100 ${
-                    active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                    active ? 'opacity-100' : 'can-hover:opacity-0 group-hover:opacity-100'
                   }`}
                 >
                   <X className="size-3" />

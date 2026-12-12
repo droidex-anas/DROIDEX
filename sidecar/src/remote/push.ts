@@ -165,18 +165,22 @@ async function sendRemotePush(
   return 'sent';
 }
 
+/** An agent needs the user, or a new device waits for approval. */
+export type PushKind = 'attention' | 'pairing';
+
 export function createPushNotifications(
   getState: () => Stored,
   save: () => Promise<void>,
   failed: (message: string) => void,
-): { notify(): void } {
-  let lastPushAt = 0;
+): { notify(kind: PushKind): void } {
+  // Separate throttles, so a burst of agent alerts never holds back a pairing request.
+  const lastPushAt: Record<PushKind, number> = { attention: 0, pairing: 0 };
   return {
-    notify() {
+    notify(kind) {
       const state = getState();
       const now = Date.now();
-      if (!state.settings.enabled || !state.pushIdentity || now - lastPushAt < 30_000) return;
-      lastPushAt = now;
+      if (!state.settings.enabled || !state.pushIdentity || now - lastPushAt[kind] < 30_000) return;
+      lastPushAt[kind] = now;
       const url = `${state.settings.clientUrl.replace(/\/$/, '')}/${state.settings.profile.username}`;
       for (const device of state.devices) {
         if (device.expiresAt <= now || !Object.hasOwn(state.subscriptions, device.id)) continue;

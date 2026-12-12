@@ -55,7 +55,8 @@ function Slider({
   suffix?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-3">
+    // A phone gives the track the row's full width under the text (settingsKit SettingRow).
+    <div className="flex items-center justify-between gap-3 py-3 phone:flex-col phone:items-stretch phone:gap-2">
       <div>
         <div className="text-body text-primary">{label}</div>
         {sub && <div className="text-caption text-pretty text-muted">{sub}</div>}
@@ -70,7 +71,7 @@ function Slider({
           onChange={(e) => {
             onChange(Number(e.target.value));
           }}
-          className="w-32 h-1 rounded-full cursor-pointer"
+          className="w-32 h-1 rounded-full cursor-pointer phone:w-auto phone:min-w-0 phone:flex-1"
           style={{ accentColor: 'var(--accent)' }}
         />
         <span className="w-8 text-right text-caption tabular-nums text-muted">
@@ -167,7 +168,7 @@ export function AppearanceSection() {
       {/* Typography + behavior */}
       <SectionHeader title="Typography & behavior" />
       <Card className="px-4">
-        <div className="flex items-center justify-between py-3">
+        <div className="flex items-center justify-between py-3 phone:flex-col phone:items-start phone:gap-2">
           <div>
             <div className="text-body text-primary">UI font</div>
             <div className="text-caption text-pretty text-muted">

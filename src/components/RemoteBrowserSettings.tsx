@@ -2,7 +2,7 @@ import { AnimatePresence } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { ShieldCheck } from '@droidex/icons';
 import { remoteBrowser } from '../lib/desktop';
-import type { RemoteNotificationState } from '../lib/desktopContract';
+import type { RemoteHomeScreen, RemoteNotificationState } from '../lib/desktopContract';
 import { SettingRow } from './settingsKit';
 import { Switch } from './Switch';
 import { Button } from './ui/Button';
@@ -36,6 +36,10 @@ export function RemoteBrowserSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmingForget, setConfirmingForget] = useState(false);
+  const [homeScreen, setHomeScreen] = useState<RemoteHomeScreen>(
+    () => controls?.homeScreen() ?? 'unavailable',
+  );
+  const [linkCopied, setLinkCopied] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -89,7 +93,43 @@ export function RemoteBrowserSettings() {
       </Card>
 
       <Card as="section">
+        {homeScreen === 'prompt' && (
+          <SettingRow
+            label="Install on Home Screen"
+            description="Open DROIDEX full screen from your Home Screen, like an app."
+          >
+            <Button
+              disabled={busy}
+              onClick={() => {
+                void run(async () => {
+                  setHomeScreen(await controls.installHomeScreen());
+                });
+              }}
+            >
+              Install
+            </Button>
+          </SettingRow>
+        )}
+        {homeScreen === 'share-sheet' && (
+          <SettingRow
+            label="Add to Home Screen"
+            description="In Safari, tap Share, then Add to Home Screen. The app pairs once on its own: copy this link, open the app and paste it there."
+          >
+            <Button
+              disabled={busy}
+              onClick={() => {
+                void run(async () => {
+                  await controls.copyPairingLink();
+                  setLinkCopied(true);
+                });
+              }}
+            >
+              {linkCopied ? 'Copied' : 'Copy pairing link'}
+            </Button>
+          </SettingRow>
+        )}
         <SettingRow
+          switchControl
           label="Notifications"
           description={notifications ? NOTIFICATION_HINT[notifications] : 'Checking…'}
         >

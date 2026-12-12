@@ -59,17 +59,28 @@
   transform: translate(var(--tw-translate-x, 0), var(--tw-translate-y, 0))
     scale(var(--icon-swap-start-scale));
 }
-.group:hover .inbox-mark,
 .group:focus-within .inbox-mark {
   opacity: 0;
   filter: blur(var(--icon-swap-blur));
   transform: scale(var(--icon-swap-start-scale));
 }
-.group:hover .inbox-mark-control,
+@media (hover: hover) {
+  .group:hover .inbox-mark {
+    opacity: 0;
+    filter: blur(var(--icon-swap-blur));
+    transform: scale(var(--icon-swap-start-scale));
+  }
+}
 .group:focus-within .inbox-mark-control,
 .inbox-mark-control:focus-visible {
   filter: blur(0);
   transform: translate(var(--tw-translate-x, 0), var(--tw-translate-y, 0)) scale(1);
+}
+@media (hover: hover) {
+  .group:hover .inbox-mark-control {
+    filter: blur(0);
+    transform: translate(var(--tw-translate-x, 0), var(--tw-translate-y, 0)) scale(1);
+  }
 }
 /* ModelIcon paints its own text colour; sidebar marks follow the row's tone. */
 .harness-mark > svg {
@@ -93,6 +104,7 @@
     --sidebar-blur: none;
     --divider: rgba(237, 237, 237, 0.07);
     --divider-strong: rgba(237, 237, 237, 0.12);
+    --scrim: rgba(10, 10, 10, 0.6);
     --text: #ededed;
     --text-secondary: #cfcfcf;
     --text-muted: #bbbbbb;
@@ -173,6 +185,8 @@
     --brand-ink: #141310;
     --brand-paper: #f2efe9;
     --brand-orange: #ff4d00;
+    /* A finger's target does not scale with the UI size (rules.md "Phone"). */
+    --size-control-touch: 44px;
   }
 
   html[data-theme='dark'] {
@@ -183,11 +197,94 @@
     color-scheme: light;
   }
 
+  /* 100dvh follows a phone's collapsing browser bars; 100% is the fallback.
+     In the phone layout, --app-height is the visible height above the
+     on-screen keyboard (src/lib/visibleViewport.ts). */
   html,
   body,
   #root {
     height: 100%;
+    height: var(--app-height, 100dvh);
     overflow: hidden;
+  }
+
+  /* Phone keyboard: body follows however far iOS still pans the visual
+     viewport, and as a transformed element it also contains every fixed layer
+     (sheets, drawer, gate screens), so they size to the visible area rather
+     than reaching under the keyboard. visibleViewport.ts sets both attributes
+     in the phone layout only, so the desktop layout's anchored popovers keep
+     the viewport as their containing block, touch tablets included. */
+  html[data-visible-viewport] body {
+    transform: translateY(var(--app-offset-top, 0px));
+  }
+
+  /* An open keyboard covers the home indicator, so nothing pads for it. */
+  html[data-keyboard] {
+    --safe-bottom: 0px;
+  }
+
+  /* iOS enlarges text it judges too small when a phone turns sideways; the
+     type scale already fits, so text keeps its size. */
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /* No double-tap zoom delay on controls. */
+  :where(a, button, [role='button']) {
+    touch-action: manipulation;
+  }
+
+  /* Touch: a long press on a control opens its menu, never a text selection
+     or the system callout, which stay for content. */
+  @media (hover: none) {
+    :where(
+      button,
+      [role='button'],
+      [role='menuitem'],
+      [role='menuitemradio'],
+      [role='menuitemcheckbox'],
+      [role='option'],
+      [role='tab'],
+      [role='switch']
+    ) {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+  }
+
+  /* Phone: the document never scrolls, so a drag on a sheet's scrim, the
+     drawer or a list's end never rubber-bands the whole app. */
+  html[data-visible-viewport],
+  html[data-visible-viewport] body {
+    overscroll-behavior: none;
+  }
+
+  /* Phones zoom into any field under 16px when it takes focus. :root lifts the
+     rule over type utilities and CodeMirror's scoped theme. */
+  @media (pointer: coarse) {
+    :root
+      :is(
+        input:not(
+          [type='checkbox'],
+          [type='radio'],
+          [type='range'],
+          [type='color'],
+          [type='file'],
+          [type='button'],
+          [type='submit'],
+          [type='reset'],
+          [type='image']
+        ),
+        textarea,
+        select,
+        [contenteditable]:not([contenteditable='false']),
+        .cm-content
+      ) {
+      font-size: 16px;
+    }
   }
 
   body {
@@ -401,6 +498,15 @@
     animation-timeline: scroll(self block);
     animation-range: calc(100% - 1.5rem) 100%;
     scroll-padding-bottom: 1.5rem;
+  }
+
+  /* Its mirror on the top edge, for a column that scrolls up under fixed
+     chrome with no hairline, such as the phone transcript under its top bar. */
+  .scroll-fade-y-start {
+    mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-start));
+    animation: scroll-fade-y-start linear both;
+    animation-timeline: scroll(self block);
+    animation-range: 0 1.5rem;
   }
 
   ::selection {
@@ -813,11 +919,25 @@
     right: var(--board-toasts-right, theme('spacing.4'));
     bottom: max(
       var(--board-toasts-bottom, theme('spacing.11')),
-      calc(var(--approval-panel-offset, 0px) + theme('spacing.4'))
+      calc(var(--approval-panel-offset, 0px) + theme('spacing.4')),
+      calc(var(--safe-bottom, env(safe-area-inset-bottom)) + theme('spacing.4'))
     );
     transition:
       right 240ms var(--ease-smooth-out),
       bottom 240ms var(--ease-smooth-out);
+  }
+
+  /* Phone: toasts drop from the top, under the top bar and inside the 16px
+     gutters, so they never cover the composer. They sit below sheets and the
+     drawer (z-dialog), which win while open. */
+  @media (max-width: 639px), (hover: none) and (max-height: 500px) {
+    .toast-stack {
+      top: calc(var(--safe-top, env(safe-area-inset-top)) + theme('spacing.12'));
+      right: calc(var(--safe-right, env(safe-area-inset-right)) + theme('spacing.4'));
+      bottom: auto;
+      left: calc(var(--safe-left, env(safe-area-inset-left)) + theme('spacing.4'));
+      z-index: theme('zIndex.popover');
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -885,6 +1005,25 @@
   .text-swap-enter {
     display: inline-block;
     animation: text-swap-enter 0.18s ease-in-out backwards;
+  }
+
+  /* Phone: the same swap without the blur, which repaints every frame. */
+  @keyframes text-swap-enter-phone {
+    from {
+      opacity: 0;
+      transform: translateY(0.25em);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (max-width: 639px), (hover: none) and (max-height: 500px) {
+    .count-digit-enter,
+    .text-swap-enter {
+      animation-name: text-swap-enter-phone;
+    }
   }
 
   /* A prompt the user just sent rises a little out of the composer beneath it
@@ -1582,15 +1721,25 @@
     border-left: 2px solid transparent;
   }
 
-  :is(.review-diff-row, .review-split-cell):is(:hover, :focus-within) .review-diff-annotate,
+  :is(.review-diff-row, .review-split-cell):focus-within .review-diff-annotate,
   .review-diff-annotate:focus-visible {
     opacity: 1;
     transform: translateY(-50%) scale(1);
     pointer-events: auto;
   }
 
-  .review-diff-annotate:hover {
-    background: color-mix(in srgb, var(--text) 88%, var(--bg));
+  @media (hover: hover) {
+    :is(.review-diff-row, .review-split-cell):hover .review-diff-annotate {
+      opacity: 1;
+      transform: translateY(-50%) scale(1);
+      pointer-events: auto;
+    }
+  }
+
+  @media (hover: hover) {
+    .review-diff-annotate:hover {
+      background: color-mix(in srgb, var(--text) 88%, var(--bg));
+    }
   }
 
   .review-diff-annotate:focus-visible {
@@ -1632,10 +1781,16 @@
       color 120ms ease;
   }
 
-  .review-diff-fold:hover,
   .review-diff-fold:focus-visible {
     background: var(--elevated);
     color: var(--text-secondary);
+  }
+
+  @media (hover: hover) {
+    .review-diff-fold:hover {
+      background: var(--elevated);
+      color: var(--text-secondary);
+    }
   }
 
   /* Content anchored below a diff line: inset past the gutters so cards align
@@ -1768,6 +1923,13 @@
   .expand-rows[data-open] {
     grid-template-rows: 1fr;
   }
+  /* Phone: the row snaps to its height and only the opacity eases, since
+     animating grid rows lays the transcript out again on every frame. */
+  @media (max-width: 639px), (hover: none) and (max-height: 500px) {
+    .expand-rows {
+      transition: opacity 240ms var(--ease-smooth-out);
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .expand-rows {
       transition: none;
@@ -1790,33 +1952,49 @@
     }
   }
 
+  /* Remote's full-screen gate. Short (a phone's keyboard is up: it sizes to
+     --app-height), it drops the picture and footer and tightens, so the code
+     field and its action stay on screen. */
+  .remote-gate {
+    container-type: size;
+  }
+  /* Scoped under .remote-gate to outrank the elements' own utilities. A
+     small phone (iPhone SE under Safari's bars) keeps a smaller picture so the
+     form and its error line stay above the fold. */
+  @container (max-height: 680px) {
+    .remote-gate .remote-gate-art {
+      max-width: theme('spacing.32');
+    }
+    .remote-gate .remote-gate-body {
+      gap: theme('spacing.6');
+      padding-block: theme('spacing.6');
+    }
+  }
+  @container (max-height: 560px) {
+    .remote-gate .remote-gate-art,
+    .remote-gate .remote-gate-footer {
+      display: none;
+    }
+    .remote-gate .remote-gate-body {
+      gap: theme('spacing.4');
+      padding-block: theme('spacing.4');
+    }
+  }
+
   /* Remote's full-screen gate clears the phone's notch and home indicator. */
   .remote-gate-top {
     padding-top: max(1.5rem, env(safe-area-inset-top));
   }
   .remote-gate-bottom {
-    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+    padding-bottom: max(1.5rem, var(--safe-bottom, env(safe-area-inset-bottom)));
   }
-  /* Phones zoom into any field under 16px when it takes focus. */
-  @media (pointer: coarse) {
-    .remote-gate input {
-      font-size: 16px;
-    }
-  }
-
-  /* Remote's folder picker: a phone sheet clears the home indicator, and its
-     filter stays at 16px there so the phone doesn't zoom in on focus. */
+  /* Remote's folder picker: a phone sheet clears the home indicator. */
   .folder-picker-sheet {
     height: min(88dvh, 720px);
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom));
   }
   .folder-picker-dialog {
     height: min(600px, calc(100dvh - 48px));
-  }
-  @media (max-width: 639px) {
-    .folder-picker-filter input {
-      font-size: 16px;
-    }
   }
   /* Long listings skip layout for rows out of view. */
   .folder-picker-row {
@@ -1861,6 +2039,23 @@
 
   .scrollbar-gutter-auto {
     scrollbar-gutter: auto;
+  }
+
+  /* A 44px touch target around a smaller control (rules.md "Phone"): an
+     invisible ::before grows the hit area to control-touch on each axis while
+     the visible shape keeps its size. It positions the element, so use it only
+     on a static or relative one, and one that does not clip (`truncate`,
+     `overflow-hidden`): truncate a child instead. */
+  @media (hover: none) {
+    .touch-target {
+      position: relative;
+    }
+
+    .touch-target::before {
+      content: '';
+      position: absolute;
+      inset: min(0px, calc((100% - var(--size-control-touch)) / 2));
+    }
   }
 }
 
@@ -1912,5 +2107,14 @@
   }
   to {
     --fade-end: 0px;
+  }
+}
+
+@keyframes scroll-fade-y-start {
+  from {
+    --fade-start: 0px;
+  }
+  to {
+    --fade-start: 0.75rem;
   }
 }

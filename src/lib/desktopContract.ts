@@ -255,12 +255,18 @@ export type RemoteNotificationState =
   | 'unsupported'
   | 'needs-home-screen'
   | 'not-remembered';
+/** How this browser can put DROIDEX on the Home Screen: the browser's own prompt, or Safari's Share sheet. */
+export type RemoteHomeScreen = 'installed' | 'prompt' | 'share-sheet' | 'unavailable';
 /** A Remote browser's own pairing with the laptop. */
 export interface RemoteBrowserControls {
   handle: string;
   trustedUntil: () => number;
   notifications: () => Promise<RemoteNotificationState>;
   setNotifications: (enabled: boolean) => Promise<RemoteNotificationState>;
+  homeScreen: () => RemoteHomeScreen;
+  installHomeScreen: () => Promise<RemoteHomeScreen>;
+  /** A Home Screen app on iPhone keeps its own storage, so it pairs from this link. */
+  copyPairingLink: () => Promise<void>;
   forget: () => Promise<void>;
 }
 /** The part of a WebSocket the bridge uses; a Remote browser tunnels it to the laptop. */
@@ -285,7 +291,11 @@ export interface DroidexApi {
   revokeRemoteDevice: (id: string) => Promise<RemoteState>;
   resetRemotePairing: () => Promise<RemoteState>;
   getPublishedProfile: () => Promise<PublishedProfile | null>;
-  publishPublicProfile: (payload: string) => Promise<PublishedProfile>;
+  /** Refused with "public profile changed" unless `currentPayload` is still the published one. */
+  publishPublicProfile: (
+    currentPayload: string | null,
+    payload: string,
+  ) => Promise<PublishedProfile>;
   revokePublicProfile: (payload: string) => Promise<void>;
   remoteQr: (text: string) => Promise<string>;
   onRemoteState: (handler: (state: RemoteState) => void) => () => void;
@@ -324,7 +334,8 @@ export interface DroidexApi {
   saveImageAs: (url: string, name: string) => Promise<SaveImageResult>;
   pathForFile: (file: File) => string;
   notify: (title: string, body: string, options?: NotifyOptions) => Promise<NotifyResult>;
-  onNotificationActivate: (handler: (payload: { appSessionId: string }) => void) => () => void;
+  /** A notification may have been opened; the handler reads it with `readPendingNotificationSession`. */
+  onNotificationActivate: (handler: () => void) => () => void;
   readPendingNotificationSession: () => Promise<{ appSessionId: string } | null>;
   ackNotificationActivate: (appSessionId: string) => Promise<{ ok: boolean }>;
   setApiKey: (key: string) => Promise<void>;

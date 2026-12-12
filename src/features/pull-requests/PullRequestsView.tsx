@@ -60,7 +60,8 @@ function buildQueueNav(
 function PrWorkspace({ children }: { children: ReactNode }) {
   return (
     <div data-testid="pull-requests-workspace" className="flex h-full min-h-0 flex-col">
-      <div data-electron-drag-region className="h-9 shrink-0" />
+      {/* A phone has no window to drag. */}
+      <div data-electron-drag-region className="h-9 shrink-0 phone:hidden" />
       <div className="relative flex min-h-0 flex-1 overflow-hidden">{children}</div>
     </div>
   );

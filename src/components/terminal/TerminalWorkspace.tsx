@@ -176,7 +176,7 @@ function TerminalHeader({
         </Tooltip>
       }
     >
-      <div className="flex items-center gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100">
+      <div className="flex items-center gap-1 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100 can-hover:opacity-0">
         {children}
       </div>
     </PanelHeader>

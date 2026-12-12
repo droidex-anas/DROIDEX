@@ -19,12 +19,14 @@ export function SidebarFooter({
   onDismissWelcome,
   remoteLaunchVisible,
   onRetireRemoteLaunch,
+  onNavigate,
 }: {
   welcomeVisible: boolean;
   onStartChat: () => void;
   onDismissWelcome: () => void;
   remoteLaunchVisible: boolean;
   onRetireRemoteLaunch: () => void;
+  onNavigate?: () => void;
 }) {
   const dispatch = useStoreDispatch();
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -51,6 +53,7 @@ export function SidebarFooter({
                   type: 'OPEN_SETTINGS',
                   request: { tab: 'Remote', step: 'claim-username' },
                 });
+                onNavigate?.();
               }}
               onDismiss={onRetireRemoteLaunch}
             />
@@ -64,6 +67,7 @@ export function SidebarFooter({
           label="Settings"
           onClick={() => {
             dispatch({ type: 'TOGGLE_SETTINGS' });
+            onNavigate?.();
           }}
           className="min-w-0 flex-1"
         />

@@ -192,7 +192,9 @@ export function UserBubble({
       )}
       {hasPrompt && (
         <div className="relative min-w-0 max-w-bubble">
-          <div className="min-w-0 rounded-xl rounded-br-xs bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
+          {/* Fitted and right-aligned, so the actions row that sits under it on touch
+              never stretches a short prompt's bubble. */}
+          <div className="ml-auto w-fit min-w-0 rounded-xl rounded-br-xs bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
             {display.text ? <ClampedPrompt source={display.text} chips={chips} /> : chips}
           </div>
           {/* The pending preview of a first message has no ts, and no actions yet;

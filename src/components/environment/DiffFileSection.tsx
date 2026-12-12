@@ -279,7 +279,7 @@ export const DiffFileSection = memo(function DiffFileSection({
               event.stopPropagation();
               onPreview(path);
             }}
-            className="pointer-events-none mr-2 shrink-0 rounded-sm p-2 text-muted opacity-0 transition-opacity hover:bg-active hover:text-primary group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+            className="mr-2 shrink-0 rounded-sm p-2 text-muted transition-opacity can-hover:pointer-events-none can-hover:opacity-0 hover:bg-active hover:text-primary group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
           >
             <Eye className="size-icon-sm" />
           </button>

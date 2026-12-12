@@ -27,7 +27,9 @@ export function GateHeader({ label, children }: { label: string; children?: Reac
 
 /**
  * The full-screen frame for every Remote screen shown before, or instead of,
- * the app. The picture and the steps stay put while the words change.
+ * the app. The picture and the steps stay put while the words change. When the
+ * visible height is short, as with the keyboard up, the picture and footer
+ * step aside so the field and its action stay in view (index.css).
  */
 export function GateLayout({
   label = 'Remote',
@@ -61,14 +63,14 @@ export function GateLayout({
             </p>
           )}
         </GateHeader>
-        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-8 px-6 py-10">
-          <RemoteArt scene={scene} className="mx-auto max-w-64" />
+        <div className="remote-gate-body mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-8 px-6 py-10">
+          <RemoteArt scene={scene} className="remote-gate-art mx-auto max-w-64" />
           {step !== undefined && (
             <JourneySteps label="Connecting this browser" steps={JOURNEY} current={step} />
           )}
           {children}
         </div>
-        <footer className="remote-gate-bottom flex shrink-0 items-center justify-center gap-1.5 px-6 text-caption text-muted">
+        <footer className="remote-gate-bottom remote-gate-footer flex shrink-0 items-center justify-center gap-1.5 px-6 text-caption text-muted">
           {footer ?? (
             <>
               <Lock className="size-icon-sm" aria-hidden="true" />
@@ -100,6 +102,8 @@ export function GateScreen({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
       transition={{ duration: 0.24, ease: EASE_OUT }}
+      // Its field and action rise above the phone's keyboard as it comes up.
+      data-keyboard-motion="avoid"
       className="flex flex-col gap-6"
     >
       <div className="flex flex-col gap-2">

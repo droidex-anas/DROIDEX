@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  ChevronLeft,
   ChevronRight,
   ExternalLink,
   FolderOpen,
@@ -9,7 +10,14 @@ import {
   Spinner,
   X,
 } from '@droidex/icons';
-import { authorizeFilesRoot, listDirectory, openFileDefault, revealFile } from '../../lib/desktop';
+import {
+  authorizeFilesRoot,
+  isRemoteClient,
+  listDirectory,
+  openFileDefault,
+  revealFile,
+} from '../../lib/desktop';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import type { FilesEntry, FilesListing } from '../../lib/desktopContract';
 import { pathFileName } from '../../lib/pathDisplay';
 import { toast } from '../../lib/toast';
@@ -60,6 +68,11 @@ export function FilesWorkspace({
   const [authorizationAttempt, setAuthorizationAttempt] = useState(0);
   const [previewRefresh, setPreviewRefresh] = useState(0);
   const [treeCollapsed, setTreeCollapsed] = useState(false);
+  // On a phone the tree and the preview are two screens: a file pushes its
+  // preview, and Back returns to the tree.
+  const { phone } = useViewportLayout();
+  // The laptop's Finder and editor are out of reach from a Remote client.
+  const opensLocally = !isRemoteClient();
   const [focusedPath, setFocusedPath] = useState<string>();
   const treeRef = useRef<HTMLDivElement>(null);
   const treeToggleRef = useRef<HTMLButtonElement>(null);
@@ -240,24 +253,36 @@ export function FilesWorkspace({
   }, [accessToken, relative]);
 
   const rootListing = listings[''];
+  const phonePreview = phone && relative !== '';
+  const closePreview = () => {
+    focusTreeAfterPreviewClose();
+    onSelectPath('');
+  };
 
   return (
     <div className="files-workspace flex h-full min-h-0 bg-bg">
       {/* Always mounted so the collapse animation can run: while collapsed the
           tree is inert and hidden from assistive technology immediately, not
-          only after the exit finishes. */}
+          only after the exit finishes. A phone shows it full width, or not at
+          all while a preview is open. */}
       <motion.section
         id={FILE_TREE_ID}
         initial={false}
         animate={
-          treeCollapsed
-            ? { width: 0, minWidth: 0, opacity: 0 }
-            : { width: '34%', minWidth: 150, opacity: 1 }
+          phone
+            ? undefined
+            : {
+                width: treeCollapsed ? 0 : '34%',
+                minWidth: treeCollapsed ? 0 : 150,
+                opacity: treeCollapsed ? 0 : 1,
+              }
         }
         transition={TRANSITION.move}
-        inert={treeCollapsed}
-        aria-hidden={treeCollapsed}
-        className="flex h-full shrink-0 flex-col overflow-hidden bg-surface"
+        inert={!phone && treeCollapsed}
+        aria-hidden={!phone && treeCollapsed}
+        className={`flex h-full shrink-0 flex-col overflow-hidden bg-surface ${
+          phone ? `flex-1 ${phonePreview ? 'hidden' : ''}` : ''
+        }`}
       >
         <PanelHeader
           leading={<FileTypeIcon filename={root} isDirectory expanded className="size-icon-sm" />}
@@ -344,30 +369,42 @@ export function FilesWorkspace({
         )}
       </motion.section>
 
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section className={`flex min-w-0 flex-1 flex-col ${phone && !phonePreview ? 'hidden' : ''}`}>
         <PanelHeader
           leading={
-            relative && (
-              <div className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-md bg-elevated pl-2 pr-1">
-                <FileTypeIcon filename={fileName} className="size-icon-sm" />
+            phone ? (
+              <div className="flex min-w-0 items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="md"
+                  icon={ChevronLeft}
+                  aria-label="Back to files"
+                  onClick={closePreview}
+                  className="relative before:absolute before:-inset-1.5"
+                />
+                <FileTypeIcon filename={fileName} className="size-icon-sm shrink-0" />
                 <span className="min-w-0 truncate text-label text-primary">{fileName}</span>
-                <button
-                  type="button"
-                  aria-label="Close file"
-                  title="Close file"
-                  onClick={() => {
-                    focusTreeAfterPreviewClose();
-                    onSelectPath('');
-                  }}
-                  className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted transition-colors hover:bg-active hover:text-primary"
-                >
-                  <X className="h-3 w-3" />
-                </button>
               </div>
+            ) : (
+              relative && (
+                <div className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-md bg-elevated pl-2 pr-1">
+                  <FileTypeIcon filename={fileName} className="size-icon-sm" />
+                  <span className="min-w-0 truncate text-label text-primary">{fileName}</span>
+                  <button
+                    type="button"
+                    aria-label="Close file"
+                    title="Close file"
+                    onClick={closePreview}
+                    className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted transition-colors hover:bg-active hover:text-primary"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )
             )
           }
         >
-          {relative && (
+          {relative && opensLocally && (
             <>
               <WorkspaceHeaderButton
                 label="Open externally"
@@ -403,27 +440,28 @@ export function FilesWorkspace({
               );
             })}
           </nav>
-          <Tooltip label={treeCollapsed ? 'Show file tree' : 'Hide file tree'} placement="bottom">
-            <Button
-              ref={treeToggleRef}
-              variant="ghost"
-              size="sm"
-              icon={PanelLeft}
-              aria-label={treeCollapsed ? 'Show file tree' : 'Hide file tree'}
-              aria-expanded={!treeCollapsed}
-              aria-controls={FILE_TREE_ID}
-              onClick={() => {
-                setTreeCollapsed((current) => !current);
-              }}
-            />
-          </Tooltip>
+          {!phone && (
+            <Tooltip label={treeCollapsed ? 'Show file tree' : 'Hide file tree'} placement="bottom">
+              <Button
+                ref={treeToggleRef}
+                variant="ghost"
+                size="sm"
+                icon={PanelLeft}
+                aria-label={treeCollapsed ? 'Show file tree' : 'Hide file tree'}
+                aria-expanded={!treeCollapsed}
+                aria-controls={FILE_TREE_ID}
+                onClick={() => {
+                  setTreeCollapsed((current) => !current);
+                }}
+              />
+            </Tooltip>
+          )}
         </div>
         <FilePreviewPane
           accessToken={accessToken}
           relative={relative}
           refreshGeneration={previewRefresh}
-          onOpenExternal={handleOpenExternal}
-          onReveal={handleReveal}
+          {...(opensLocally ? { onOpenExternal: handleOpenExternal, onReveal: handleReveal } : {})}
         />
       </section>
     </div>

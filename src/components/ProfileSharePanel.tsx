@@ -152,7 +152,7 @@ export function ProfileSharePanel({
             </h3>
             <p className="mt-1 text-caption text-muted">
               {published
-                ? 'Update it when you want to publish your latest local totals.'
+                ? 'It stays current while DROIDEX runs. Update publishes it now.'
                 : 'Preview the aggregate usage that will appear on your public page.'}
             </p>
           </div>

@@ -17,14 +17,63 @@ export interface UtilityToolOption {
   // Left out where no icon says it clearly: the word alone names the tool.
   icon?: IconComponent;
   shortcut: string;
+  /** One line under the label in the phone's tool list; picker tools only. */
+  description?: string;
 }
 
 export const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
-  { tool: 'review', label: 'Review', icon: Changes, shortcut: '⌘⇧R' },
-  { tool: 'terminal', label: 'Terminal', icon: SquareTerminal, shortcut: '⌃`' },
-  { tool: 'browser', label: 'Browser', icon: Browser, shortcut: '⌘⇧B' },
-  { tool: 'files', label: 'Files', icon: Files, shortcut: '⌘⇧F' },
+  {
+    tool: 'review',
+    label: 'Review',
+    icon: Changes,
+    shortcut: '⌘⇧R',
+    description: 'See what changed in the workspace',
+  },
+  {
+    tool: 'terminal',
+    label: 'Terminal',
+    icon: SquareTerminal,
+    shortcut: '⌃`',
+    description: 'Run commands in the workspace',
+  },
+  {
+    tool: 'browser',
+    label: 'Browser',
+    icon: Browser,
+    shortcut: '⌘⇧B',
+    description: 'Preview a page beside the chat',
+  },
+  {
+    tool: 'files',
+    label: 'Files',
+    icon: Files,
+    shortcut: '⌘⇧F',
+    description: 'Browse and read the workspace files',
+  },
 ];
+
+/** Where the pane runs: a phone-width layout, and a Remote client rather than the laptop. */
+export interface ToolHost {
+  phone: boolean;
+  remote: boolean;
+}
+
+// A phone has no terminal and no Canvas, by product decision, and neither a
+// phone nor a Remote browser has the laptop window's native webview.
+const NOT_ON_PHONE: ReadonlySet<UtilityTool> = new Set(['terminal', 'browser', 'canvas']);
+
+/** Whether the tool can open, or show an open tab, on this host. */
+export function toolAvailable(tool: UtilityTool, host: ToolHost): boolean {
+  if (host.phone && NOT_ON_PHONE.has(tool)) return false;
+  return !(host.remote && tool === 'browser');
+}
+
+/** The tools the picker offers on this host. */
+export function pickerTools(host: ToolHost): UtilityTool[] {
+  return UTILITY_TOOL_OPTIONS.map((option) => option.tool).filter((tool) =>
+    toolAvailable(tool, host),
+  );
+}
 
 // Opened from an agent row or a project thread, never from the picker: the tool
 // grid stays the four tools a session always has. Agents belongs to

@@ -6,6 +6,7 @@ import { respondQuestion } from '../lib/commands';
 import type { QuestionAnswer, SessionQuestion } from '@droidex/protocol';
 import { ActivityStatusGlyph } from './ActivityStatusGlyph';
 import { inlineCardMotion, type InlineCardMotion } from './inlineCardMotion';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { Button } from './ui/Button';
 import { cn } from './ui/cn';
 import {
@@ -168,6 +169,9 @@ export function QuestionCard({
   onCancel: () => void;
 }) {
   const reduceMotion = useReducedMotion();
+  const { phone, touch } = useViewportLayout();
+  // A phone's finger needs the taller buttons.
+  const actionSize = phone ? 'md' : 'sm';
   const total = question.questions.length;
   const [stepper, dispatchStep] = useReducer(stepperReducer, total, createStepper);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -278,14 +282,17 @@ export function QuestionCard({
               }}
               className={rowClass(selected)}
             >
-              <kbd
-                className={cn(
-                  'flex size-5 shrink-0 items-center justify-center font-sans text-caption tabular-nums',
-                  selected ? 'text-primary' : 'text-muted',
-                )}
-              >
-                {i + 1}
-              </kbd>
+              {/* The number is a key to press; touch has none. */}
+              {!touch && (
+                <kbd
+                  className={cn(
+                    'flex size-5 shrink-0 items-center justify-center font-sans text-caption tabular-nums',
+                    selected ? 'text-primary' : 'text-muted',
+                  )}
+                >
+                  {i + 1}
+                </kbd>
+              )}
               <span className="min-w-0 flex-1 pt-px">
                 <span
                   className={cn(
@@ -307,9 +314,12 @@ export function QuestionCard({
         })}
 
         <label className={cn(rowClass(held.typing), 'cursor-text')}>
-          <span className="flex size-5 shrink-0 items-center justify-center text-muted">
-            <PenLine className="size-icon-sm" />
-          </span>
+          {/* The pen sits in the options' number column, so it goes with the numbers. */}
+          {!touch && (
+            <span className="flex size-5 shrink-0 items-center justify-center text-muted">
+              <PenLine className="size-icon-sm" />
+            </span>
+          )}
           <input
             type="text"
             value={held.custom}
@@ -336,7 +346,7 @@ export function QuestionCard({
         {step > 0 && (
           <Button
             variant="ghost"
-            size="sm"
+            size={actionSize}
             onClick={() => {
               dispatchStep({ type: 'back' });
             }}
@@ -345,10 +355,10 @@ export function QuestionCard({
           </Button>
         )}
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={onCancel}>
+          <Button variant="ghost" size={actionSize} onClick={onCancel}>
             Dismiss
           </Button>
-          <Button variant="primary" size="sm" onClick={next} disabled={!advanceEnabled}>
+          <Button variant="primary" size={actionSize} onClick={next} disabled={!advanceEnabled}>
             {isLast ? 'Submit' : 'Next'}
           </Button>
         </div>

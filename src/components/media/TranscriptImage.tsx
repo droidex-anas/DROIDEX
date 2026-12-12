@@ -70,7 +70,7 @@ export function TranscriptImage({
             }}
           />
         </button>
-        <span className="absolute right-2 top-2 opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100">
+        <span className="absolute right-2 top-2 can-hover:opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100">
           <CopyImageButton src={src} label={label} />
         </span>
       </span>

@@ -64,14 +64,16 @@ export function StarterTiles({
             }}
             className="group flex w-full cursor-pointer flex-col gap-1 rounded-xl bg-raised p-1.5 text-left shadow-sm transition duration-200 ease-out hover:shadow-lg active:scale-97 active:duration-75"
           >
-            <span className="flex h-20 items-center justify-center rounded-lg bg-text/5 transition-colors duration-200 group-hover:bg-text/10">
+            <span className="flex h-20 items-center justify-center rounded-lg bg-text/5 phone:h-14 transition-colors duration-200 group-hover:bg-text/10">
               <span className="transition-transform duration-200 motion-safe:group-hover:-translate-y-0.5">
                 {starter.sketch}
               </span>
             </span>
             <span className="flex min-w-0 flex-col px-1.5 pb-1">
               <span className="truncate text-body-strong text-primary">{starter.label}</span>
-              <span className="truncate text-caption text-muted">{starter.hint}</span>
+              <span className="truncate text-caption text-muted phone:line-clamp-2 phone:whitespace-normal">
+                {starter.hint}
+              </span>
             </span>
           </button>
         </li>

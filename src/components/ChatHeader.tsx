@@ -46,9 +46,10 @@ function HeaderTitle({
         type="button"
         onClick={sub.onBack}
         title={sub.backTitle ?? 'Back to primary session'}
-        className="truncate text-body-strong text-muted transition-colors hover:text-primary max-w-48"
+        className="touch-target min-w-0 max-w-48 text-body-strong text-muted transition-colors hover:text-primary"
       >
-        {title}
+        {/* Truncated inside, so the clip does not cut the touch area too. */}
+        <span className="block truncate">{title}</span>
       </button>
     );
   if (canvas)

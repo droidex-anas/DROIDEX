@@ -60,9 +60,12 @@ code served by the web host has access to the decrypted browser view.
 4. Use DROIDEX as on the laptop. A trusted browser has the same control as the laptop
    window. Keep the laptop awake with its DROIDEX window open.
 
-On iPhone, use Share → Add to Home Screen to enable Web Push. After pairing a trusted
-device, select **Enable approval notifications**. Notifications contain generic text;
-opening one reconnects to the laptop before showing any request. Browser storage can be
+On iPhone, use Share → Add to Home Screen to enable Web Push. The Home Screen app has its
+own storage: paste the pairing link (Settings → Remote → **Copy pairing link** in Safari)
+into its welcome screen and approve it once. On a remembered device, turn on
+**Notifications**. They contain generic text; opening one reconnects to the laptop before
+showing anything, then opens the chat the laptop notified about. A remembered device can
+also approve other new devices. Browser storage can be
 cleared by the browser or the user; scan the laptop QR code again to recover.
 
 **Forget browser** deletes this browser's device key. To revoke remote access immediately,

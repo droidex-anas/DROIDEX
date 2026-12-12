@@ -102,7 +102,7 @@ export function WorkedGroup({
         onClick={() => {
           setOpen((o) => !o);
         }}
-        className="flex h-control-sm min-w-0 max-w-full items-center gap-1 text-left text-body-lg text-quiet transition-colors duration-150 hover:text-secondary focus-visible:text-secondary"
+        className="touch-target flex h-control-sm min-w-0 max-w-full items-center gap-1 text-left text-body-lg text-quiet transition-colors duration-150 hover:text-secondary focus-visible:text-secondary"
       >
         {item.runningSince != null ? (
           <WorkingLabel startTs={item.runningSince} step={item.step} />
@@ -125,7 +125,7 @@ export function WorkedGroup({
         />
       </button>
       <Expand open={open}>
-        <div className="mt-3 space-y-2.5 pl-5">{children}</div>
+        <div className="mt-3 space-y-2.5 pl-5 phone:pl-3">{children}</div>
       </Expand>
     </div>
   );
@@ -255,6 +255,7 @@ export function DiffGroup({
               onClick={() => {
                 setDisclosure((current) => revealNextDiffCards(current, changes.length));
               }}
+              className="touch-target"
               labelClassName="tabular-nums"
             >
               Show next {revealCount} {revealCount === 1 ? 'edit' : 'edits'} ({hiddenCount}{' '}

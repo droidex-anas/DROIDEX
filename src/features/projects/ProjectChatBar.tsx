@@ -287,7 +287,7 @@ function ConversationTab({
             onClose(row.appSessionId);
           }}
           className={`absolute right-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted transition hover:bg-active hover:text-primary focus-visible:opacity-100 ${
-            selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+            selected ? 'opacity-100' : 'can-hover:opacity-0 group-hover:opacity-100'
           }`}
         >
           <X className="size-3" />

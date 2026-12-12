@@ -59,13 +59,18 @@ export function ChildSessionLine({
   return (
     <div>
       <RowLine>
-        <button type="button" onClick={toggle} aria-expanded={open} className={muted}>
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={open}
+          className={`touch-target ${muted}`}
+        >
           {verb}
         </button>
         <button
           type="button"
           onClick={navigate}
-          className="inline-link font-semibold"
+          className="inline-link touch-target font-semibold"
           style={{ color }}
           title="Open child session"
         >
@@ -78,7 +83,7 @@ export function ChildSessionLine({
           tabIndex={-1}
           aria-hidden="true"
           onClick={toggle}
-          className="-m-0.5 flex items-center rounded-xs p-0.5"
+          className="touch-target -m-0.5 flex items-center rounded-xs p-0.5"
         >
           <Caret open={open} />
         </button>
@@ -101,7 +106,7 @@ export function ChildSessionLine({
         <button
           type="button"
           onClick={navigate}
-          className="mt-2 inline-flex items-center gap-1 text-label text-muted transition-colors hover:text-primary"
+          className="touch-target mt-2 inline-flex items-center gap-1 text-label text-muted transition-colors hover:text-primary"
         >
           Open session
           <ChevronRight className="size-icon-sm" />

@@ -45,9 +45,9 @@ export function httpHref(url: string): string | undefined {
 }
 
 /* ── Disclosure chevron. It trails the row's label and shows while the row is
-   hovered, focused or open; its box is always laid out, so revealing it never
-   moves the row. The label itself is the toggle, so a hidden chevron hides no
-   action. ── */
+   hovered, focused or open, and always on touch, where nothing hovers; its box
+   is always laid out, so revealing it never moves the row. The label itself is
+   the toggle, so a hidden chevron hides no action. ── */
 export function Caret({ open }: { open: boolean }) {
   return (
     <ChevronRight
@@ -55,7 +55,7 @@ export function Caret({ open }: { open: boolean }) {
       className={`size-icon-sm shrink-0 text-muted transition duration-150 ease-out motion-reduce:transition-none ${
         open
           ? 'rotate-90 opacity-100'
-          : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+          : 'can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
       }`}
     />
   );

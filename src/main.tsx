@@ -9,6 +9,7 @@ import {
   startRendererPerfObservers,
 } from './lib/rendererPerf';
 import { applyTheme } from './lib/theme';
+import { trackVisibleViewport } from './lib/visibleViewport';
 import { VoiceProvider } from './features/voice/VoiceProvider';
 import App from './App';
 import '@fontsource/jetbrains-mono/latin-400.css';
@@ -30,6 +31,7 @@ window.__droidexPerf = { getSnapshot: getRendererPerfSnapshot };
 // lands (a flash for light/custom themes). Applying synchronously here means
 // the first painted frame already carries the persisted colors.
 applyTheme(initialState.theme);
+trackVisibleViewport();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('DROIDEX root element is missing.');

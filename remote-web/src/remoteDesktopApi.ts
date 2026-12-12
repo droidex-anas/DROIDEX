@@ -4,6 +4,7 @@ import {
   type RemoteDesktopEvent,
   type RemoteDesktopMethod,
 } from '../../packages/remote/src/application';
+import type { RemoteState } from '../../packages/remote/src/desktop';
 import type {
   DesktopPowerTierSnapshot,
   DirectoryListing,
@@ -15,6 +16,8 @@ import type {
 import { copyImageInBrowser } from './copyImage';
 import { forgetDevice } from './deviceStore';
 import { pickRemoteDirectory } from './FolderPicker';
+import { homeScreen, installHomeScreen } from './homeScreen';
+import { pairingLink } from './pairingLink';
 import type { RemoteConnection } from './remoteConnection';
 import { pushState, setPush } from './remotePush';
 
@@ -34,6 +37,12 @@ export function createRemoteBrowserControls(connection: RemoteConnection): Remot
     trustedUntil: () => connection.device?.expiresAt ?? 0,
     notifications: () => pushState(connection),
     setNotifications: (enabled) => setPush(connection, enabled),
+    homeScreen,
+    installHomeScreen,
+    copyPairingLink: () =>
+      navigator.clipboard.writeText(
+        pairingLink(window.location.origin, connection.handle, connection.pin),
+      ),
     forget: async () => {
       if (connection.status.kind === 'ready') await setPush(connection, false);
       connection.dispose();
@@ -85,9 +94,24 @@ export function createRemoteDesktopApi(
 
     // The laptop pushes agent alerts to this browser, so the renderer's own alerts would double them.
     notify: () => Promise.resolve({ shown: false, reason: 'unsupported' }),
-    onNotificationActivate: noSubscription,
-    readPendingNotificationSession: () => Promise.resolve(null),
-    ackNotificationActivate: () => Promise.resolve({ ok: true }),
+    // A tapped notification usually opens this page while it reconnects, so the
+    // renderer asks the laptop again as soon as it is reachable.
+    onNotificationActivate: (handler) =>
+      connection.onStatus((status) => {
+        if (status.kind === 'ready') handler();
+      }),
+    // A disconnected or older laptop has nothing to open yet; the renderer asks
+    // again on reconnect and whenever this page returns to the foreground.
+    readPendingNotificationSession: () =>
+      connection.call('readPendingNotificationSession', []).then(
+        (pending) => pending as { appSessionId: string } | null,
+        () => null,
+      ),
+    ackNotificationActivate: (appSessionId) =>
+      connection.call('ackNotificationActivate', [appSessionId]).then(
+        () => ({ ok: true }),
+        () => ({ ok: false }),
+      ),
 
     systemIdleTime: () => Promise.resolve(0),
     powerTier: () => Promise.resolve(powerTier()),
@@ -102,15 +126,20 @@ export function createRemoteDesktopApi(
     },
     onMemoryPressure: noSubscription,
 
-    getRemoteState: laptopOnly('Remote setup'),
+    // A remembered browser approves other new devices; the laptop enforces who may.
+    getRemoteState: () => connection.call('getRemoteState', []) as Promise<RemoteState>,
     configureRemote: laptopOnly('Remote setup'),
     setupRemoteAuthenticator: laptopOnly('Remote setup'),
     confirmRemoteAuthenticator: laptopOnly('Remote setup'),
-    decideRemoteRequest: laptopOnly('Approving devices'),
+    decideRemoteRequest: (id, approved) =>
+      connection.call('decideRemoteRequest', [id, approved]) as Promise<RemoteState>,
     revokeRemoteDevice: laptopOnly('Managing devices'),
     resetRemotePairing: laptopOnly('Remote setup'),
     remoteQr: laptopOnly('Remote setup'),
-    onRemoteState: noSubscription,
+    onRemoteState: (handler) =>
+      connection.listen('onRemoteState', (state) => {
+        handler(state as RemoteState);
+      }),
     getPublishedProfile: laptopOnly('Your profile'),
     publishPublicProfile: laptopOnly('Your profile'),
     revokePublicProfile: laptopOnly('Your profile'),

@@ -45,7 +45,7 @@ self.addEventListener('push', (event) => {
   } catch { /* Invalid payloads still show a generic notification. */ }
   event.waitUntil(self.registration.showNotification('DROIDEX needs your attention', {
     body: 'Open DROIDEX Remote to view your laptop.',
-    icon: '/__droidex_remote/icon.svg',
+    icon: '/__droidex_remote/icon-192.png',
     tag: 'droidex-attention',
     data: { url },
   }));

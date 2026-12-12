@@ -16,7 +16,8 @@ account, VPN or inbound laptop port is required.
    its current code. The laptop claims the username before showing the QR.
 4. When Remote is live, scan the pairing code with your other device, or open
    the pairing link there. Enter a fresh authenticator code in the browser,
-   then choose **Approve** in the card at the bottom right of the laptop window.
+   then choose **Approve** in the card at the bottom right of the laptop window,
+   or in the same card on a phone or browser you paired earlier.
 
 The pairing link's fragment pins the laptop identity. A username alone shows a
 locked screen and asks for the laptop's pairing link. QR generation happens
@@ -35,6 +36,18 @@ and reconnect by themselves. Errors that a reconnect cannot fix, such as a
 changed laptop identity, stay on screen until you choose **Try again**.
 Signing keys are non-extractable and stored in the browser's IndexedDB. If the
 browser clears its storage, scan the pairing link and approve it again.
+
+### Approve from a trusted device
+
+When a new browser asks to pair, the approval card also appears on every
+browser the laptop remembers, at the bottom of the screen on a phone. Only a
+remembered device (1, 7 or 30 days) can approve or decline; a browser approved
+with **Ask every time** never sees the card, and the laptop refuses its
+decision. A waiting browser can never approve itself: until it is approved, the
+laptop accepts nothing from it but its code. Trust is transitive: a device you
+approve from your phone with a remembered trust duration can approve others in
+turn, so keep trust durations short if you lend a device out, and revoke from
+the laptop.
 
 ## Use DROIDEX in a browser
 
@@ -58,10 +71,21 @@ features drive the laptop's own screen and stay there: built-in browser panes,
 Design and its live previews, native file dialogs, app updates and relaunch,
 and Remote pairing settings.
 
-On iPhone, add the web client to the home screen, pair a trusted device, then
-choose **Enable approval notifications**. Web Push carries a generic notice;
-the app reconnects to the laptop before displaying any details. Push services
-belong to the browser platform and do not execute agents or store app history.
+## Home Screen and notifications
+
+In a paired browser, **Settings → Remote** offers **Install on Home Screen**
+where the browser supports it (Chrome and Android). On iPhone and iPad, use
+Safari's Share → Add to Home Screen. A Home Screen app on iOS keeps its own
+storage, so it pairs once on its own: choose **Copy pairing link** in Safari,
+open the app, paste the link, enter an authenticator code and approve it from
+the laptop or from Safari.
+
+Once a remembered device turns on **Notifications**, the laptop pings it
+whenever it would show a notification itself. Web Push carries only a generic
+notice; the app reconnects to the laptop before displaying any details. When
+the notification was about a chat, opening DROIDEX within ten minutes takes
+you to that chat. Push services belong to the browser platform and do not
+execute agents or store app history.
 
 The laptop must remain on, awake and running DROIDEX with its window open, since
 the browser starts from the window's projects and settings. **Keep laptop awake**
@@ -98,9 +122,10 @@ contains no prompts, workspace paths,
 source paths, raw session identifiers, costs, device data or private keys.
 The laptop signs it with the registered username key. The relay stores the
 signed public aggregate so the link works while the laptop is offline, and the
-web client verifies the signature before rendering it. Publishing, updating
-and revoking are explicit owner-signed actions tied to the exact current
-snapshot. Revocation stops future views but cannot erase copies or screenshots.
+web client verifies the signature before rendering it. Publishing and revoking
+are explicit owner-signed actions tied to the exact current snapshot. While the
+profile is published, the laptop keeps it current, republishing at most every
+10 minutes while DROIDEX runs. Revocation stops future views but cannot erase copies or screenshots.
 Because the short URL carries no key pin, public-profile authenticity trusts the
 relay's username-to-owner-key registry. A compromised relay could substitute a
 different public profile, but it still cannot reach the laptop or decrypt Remote

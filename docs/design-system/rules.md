@@ -230,6 +230,24 @@ If a screen has more than three colours besides the neutrals, something is decor
 - **A design system is whole.** Every colour has light and dark values, type sizes come with weights and line heights in fonts that load, the key tokens and each primitive carry a usage note, a cover poster carries its feel and a few demos show it applied. Every scale reads in order, smallest first, and the kit has one rules note.
 - **Documents name no author.** A design system document, its notes and an agent proposal never say who wrote or proposed them.
 
+## Phone
+
+DROIDEX also runs in a phone's browser through Remote. Below 640px, or on a phone turned to landscape, the same app takes its phone arrangement; a desktop window 640px and up stays exactly as it was.
+
+- **One phone condition.** Phone is `(max-width: 639px), (hover: none) and (max-height: 500px)`: narrow, or a short touch screen (a phone in landscape). It is the `phone:` variant in classes and `useViewportLayout().phone` in code (`src/hooks/useViewportLayout.ts`). No other viewport query, no other viewport hook.
+- **Touch is separate from width.** A narrow desktop window is a phone layout with a mouse. Touch behaviour keys off `(hover: none)` (`useViewportLayout().touch`), never off the width.
+- **Hover is never the only way in.** A hover-revealed control hides at rest only where hovering exists: `can-hover:opacity-0 group-hover:opacity-100`, so on touch it shows at rest. Hover fills stay; they simply never trigger.
+- **Desktop sizes, touch hit areas.** A phone keeps the desktop visual sizes: 28, 32 and 36px controls, desktop type styles, no 44px rows, headers or buttons. A control smaller than a finger gets the `touch-target` utility (`src/index.css`), an invisible `::before` that grows its hit area to `control-touch` (44px) on touch screens. It needs an element that does not clip, so truncate an inner span. Full-width rows and dense lists keep their height and need none.
+- **Long press is the right-click.** Every menu that opens from a right-click also opens from a 450ms press (`useLongPress`), and it opens as a sheet.
+- **16px inputs.** Phones zoom into a field under 16px when it takes focus, so every text field, textarea and editor is 16px on a coarse pointer. `src/index.css` does it once for all of them; don't size fields per screen.
+- **Sheets, not floating layers.** Dialogs, menus, pickers and selects open as a bottom [Sheet](components/Sheet.md): `surface`, `radius-2xl` top corners, a grab handle, `heading` title, up to `max-h-sheet`, over the `scrim` backdrop (the canvas at 60% on dark, a dark wash on light). Tooltips stay as they are; touch never shows them.
+- **Safe areas.** Whatever touches a screen edge clears the notch, rounded corners and home indicator with `pt-safe`, `pb-safe`, `pl-safe` and `pr-safe`. Content scrolls under them; controls never sit in them.
+- **Dynamic height.** Full-height layouts use `dvh` (`h-dvh`), which follows the browser's collapsing bars. `100vh` hides the bottom of the screen behind them.
+- **The keyboard has one owner.** In the phone layout only, `src/lib/visibleViewport.ts` sets `--app-height` on the root to the visible area above the on-screen keyboard, `data-keyboard` while it is open, which zeroes the bottom safe area, and `data-visible-viewport`, which makes body, moved back by however far iOS pans the page, the containing block of every fixed layer, so sheets fit above the keyboard. The desktop layout, touch tablets included, is never transformed, so anchored popovers keep their place. Components never add their own keyboard padding or listen to the visual viewport.
+- **Contain scrolling.** Each scroller on a phone sets `overscroll-behavior: contain`, so reaching the end of a list or a sheet never drags the page behind it. Keep the native bounce.
+- **Motion stays on the compositor.** Animate only `transform` and `opacity`. On a phone, expand and collapse cross-fades instead of animating height, text swaps drop the blur, and layout morphs are skipped. Sheets and the drawer slide on `SPRING.panel` and close with a 90ms fade. Reduced motion is a cross-fade or nothing.
+- **No drag strip.** A phone has no window to drag: no drag regions, no traffic-light inset, no resize handles.
+
 ## Before shipping a screen
 
 - [ ] Only tokens, and only the type styles above.
@@ -242,5 +260,6 @@ If a screen has more than three colours besides the neutrals, something is decor
 - [ ] No visible scrollbars at rest, and nothing shifts when one appears.
 - [ ] Both themes checked, and every text pair reads (4.5:1).
 - [ ] Works at the smallest window size, with long names truncated rather than wrapping.
+- [ ] Works on a phone (390 × 844) by touch: 44px targets, nothing hover-only, sheets for layers.
 - [ ] Works with reduced motion on.
 - [ ] Usable with the keyboard alone.

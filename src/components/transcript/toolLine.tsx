@@ -43,9 +43,10 @@ function ToolTarget({
         onOpenReviewFile(call.object);
       }}
       title={`Open ${call.object} in Review`}
-      className="group/path min-w-0 truncate text-left"
+      className="group/path touch-target min-w-0 text-left"
     >
-      {parts}
+      {/* Truncated inside, so the clip does not cut the touch area too. */}
+      <span className="block truncate">{parts}</span>
     </button>
   );
 }
@@ -124,7 +125,7 @@ export function ToolLine({
             type="button"
             onClick={toggle}
             aria-expanded={expanded}
-            className="flex shrink-0 items-center text-left"
+            className="touch-target flex shrink-0 items-center text-left"
           >
             {verb}
           </button>
@@ -135,7 +136,13 @@ export function ToolLine({
         {call.source && !mark && <span className="shrink-0 text-muted/60">· {call.source}</span>}
         {collapsible && (
           // The verb is the accessible toggle; the chevron repeats it for the pointer.
-          <button type="button" tabIndex={-1} aria-hidden="true" onClick={toggle}>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={toggle}
+            className="touch-target"
+          >
             <Caret open={expanded} />
           </button>
         )}

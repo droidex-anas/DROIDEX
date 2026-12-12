@@ -12,9 +12,12 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useMergeRefs, type Placement } from '@floating-ui/react';
-import { FOCUSABLE_SELECTOR, wrapTabFocus } from '../../lib/focusTrap';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
+import { wrapTabFocus } from '../../lib/focusTrap';
 import { cn } from './cn';
 import { FloatingLayerRoot } from './floatingLayerRoot';
+import { focusOpenedLayer } from './openingFocus';
+import { Sheet } from './Sheet';
 import { useDismiss } from './useDismiss';
 import { useLayerPresence } from './useLayerPresence';
 import { usePopoverPosition, type AnchorPoint } from './usePopoverPosition';
@@ -43,7 +46,9 @@ export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
 // its anchor, portaled to <body> (or above the Dialog it opens from) so no
 // ancestor clips it, closed by Escape, a press outside or the anchor scrolling
 // away, with focus kept inside while open and handed back to the anchor on
-// close, before it fades out. The caller's trigger opens it.
+// close, before it fades out. The caller's trigger opens it. On a phone the
+// same content opens in a bottom Sheet instead, which owns dismissal and the
+// exit; the content keeps its keys and focus handling.
 export function Popover({
   ref,
   open,
@@ -64,17 +69,23 @@ export function Popover({
   // React routes a press inside a nested layer (a menu opened from this panel,
   // portaled beside it) through this panel too, so it does not dismiss it.
   const insidePressRef = useRef<Event | null>(null);
+  const { phone } = useViewportLayout();
   // A pointer-opened layer has no trigger that toggles it, so any press
   // outside it, the right-clicked anchor included, dismisses it.
-  const panelRef = useDismiss(open, onClose, anchorPoint ? undefined : anchorRef, insidePressRef);
+  const panelRef = useDismiss(
+    open && !phone,
+    onClose,
+    anchorPoint ? undefined : anchorRef,
+    insidePressRef,
+  );
   const mergedRef = useMergeRefs([panelRef, ref]);
-  const presence = useLayerPresence(open, panelRef, { children, anchorPoint });
+  const presence = useLayerPresence(open, panelRef, { children, anchorPoint }, !phone);
   // Reopened while the last opening still fades, the content starts afresh,
   // as it does from closed: no search, highlight or pending choice carries over.
   const [opening, setOpening] = useState({ open, count: 0 });
   if (opening.open !== open) setOpening({ open, count: opening.count + (open ? 1 : 0) });
   const { setFloating, floatingStyles, side, isPositioned, anchorHidden } = usePopoverPosition({
-    open: presence.state !== 'closed',
+    open: presence.state !== 'closed' && !phone,
     anchorRef: alignRef ?? anchorRef,
     anchorPoint: presence.content.anchorPoint,
     placement,
@@ -106,13 +117,8 @@ export function Popover({
     // Nothing inside took focus (an autoFocus input, a menu): move it in so
     // the first Tab is trapped rather than walking out of the portal. Items
     // out of the tab order are skipped; Menu focuses its own.
-    if (!focusInsideRef.current) {
-      const first = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).find(
-        (element) => element.tabIndex >= 0,
-      );
-      (first ?? panel).focus({ preventScroll: true });
-      track();
-    }
+    focusOpenedLayer(panel);
+    track();
     document.addEventListener('focusin', track);
     const anchor = anchorRef.current;
     return () => {
@@ -132,6 +138,26 @@ export function Popover({
 
   const layerRoot = useContext(FloatingLayerRoot);
 
+  if (phone) {
+    return (
+      <Sheet open={open} onClose={onClose} aria-label={label}>
+        <div
+          ref={mergedRef}
+          // The sheet carries the name; content with a role of its own (a
+          // menu) needs it too.
+          aria-label={rest.role ? label : undefined}
+          tabIndex={-1}
+          {...rest}
+          onKeyDown={handleKeyDown}
+          onMouseDown={onMouseDown}
+          style={style}
+          className={cn('flex min-h-0 flex-col outline-none', className)}
+        >
+          <Fragment key={opening.count}>{children}</Fragment>
+        </div>
+      </Sheet>
+    );
+  }
   // A static render (renderToStaticMarkup) has no <body> to portal into.
   if (presence.state === 'closed' || typeof document === 'undefined') return null;
   return createPortal(

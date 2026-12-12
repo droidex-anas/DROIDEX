@@ -11,6 +11,7 @@ import {
   createContext,
   isValidElement,
   useContext,
+  useRef,
   memo,
   type ReactElement,
   type ComponentPropsWithoutRef,
@@ -22,6 +23,7 @@ import { CodeCard, highlightFence } from './MarkdownCode';
 import { markdownTableComponents } from './MarkdownTable';
 import { LinkBadge } from './transcript/LinkBadge';
 import { interceptLinkClick, LinkActionsContext } from './linkActions';
+import { useLongPress } from '../hooks/useLongPress';
 import { describeLink, linkTextIsUrl } from '../lib/linkPresentation';
 import { remarkInlineCodeRuns } from '../lib/remarkInlineCodeRuns';
 import { TranscriptImage } from './media/TranscriptImage';
@@ -185,6 +187,12 @@ function MarkdownAnchor({
   const linkActions = useContext(LinkActionsContext);
   const onOpenReviewFile = useProseFileOpen();
   const workspaceRoot = useProseWorkspaceRoot();
+  const anchorRef = useRef<HTMLAnchorElement>(null);
+  // The link menu opens from a right-click and, on touch, from a long press.
+  const linkMenuPress = useLongPress((point) => {
+    if (href === undefined || !linkActions || !anchorRef.current) return;
+    linkActions.openMenu(anchorRef.current, { x: point.clientX, y: point.clientY }, href);
+  });
   // Agent file citations are links whose target is a local path or file URL.
   // They are workspace files, not browser pages, so the click uses the same
   // Review opening path as an inline file mention.
@@ -208,6 +216,7 @@ function MarkdownAnchor({
   const named = textIsUrl && link?.label != null;
   return (
     <a
+      ref={anchorRef}
       href={href}
       target="_blank"
       rel="noreferrer"
@@ -221,11 +230,7 @@ function MarkdownAnchor({
         }
         if (href !== undefined) interceptLinkClick(event, href, linkActions);
       }}
-      onContextMenu={(event) => {
-        if (href === undefined || !linkActions) return;
-        event.preventDefault();
-        linkActions.openMenu(event.currentTarget, { x: event.clientX, y: event.clientY }, href);
-      }}
+      {...(href !== undefined && linkActions ? linkMenuPress : {})}
     >
       {link ? <LinkBadge key={link.host} link={link} /> : null}
       <span

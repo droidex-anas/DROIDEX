@@ -233,9 +233,7 @@ export async function notify(
 }
 
 /** Subscribe to notification clicks that should open a specific chat. */
-export function onNotificationActivate(
-  handler: (payload: { appSessionId: string }) => void,
-): () => void {
+export function onNotificationActivate(handler: () => void): () => void {
   const api = desktopApi();
   if (!api) return () => undefined;
   return api.onNotificationActivate(handler);

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { Check, ChevronDown, Copy, WrapText } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { Tooltip } from './ui/Tooltip';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 
 const LANGUAGE_LABELS: Record<string, string> = {
   sh: 'Bash',
@@ -66,6 +67,7 @@ export function CodeCopyButton({ text }: { text: string }) {
       size="sm"
       icon={copied ? Check : Copy}
       aria-live="polite"
+      className="touch-target"
       onClick={() => {
         void copyMarkdownCode(navigator.clipboard, text).then((didCopy) => {
           if (!didCopy) return;
@@ -203,7 +205,13 @@ function CodeCardControls({
   return (
     <>
       {collapsible && (
-        <Button variant="ghost" size="sm" onClick={onToggleCollapse} aria-expanded={!collapsed}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onToggleCollapse}
+          aria-expanded={!collapsed}
+          className="touch-target"
+        >
           {collapsed ? 'Show all' : 'Collapse'}
         </Button>
       )}
@@ -215,6 +223,7 @@ function CodeCardControls({
           onClick={onToggleWrap}
           aria-label="Soft wrap long lines"
           aria-pressed={wrapped}
+          className="touch-target"
         />
       </Tooltip>
       <CodeCopyButton text={code} />
@@ -233,7 +242,9 @@ export function CodeCard({
   specMode?: boolean;
   highlighted?: ReactNode;
 }) {
-  const [wrapped, setWrapped] = useState(false);
+  // A phone column is too narrow to scroll code sideways, so it starts wrapped.
+  const { phone } = useViewportLayout();
+  const [wrapped, setWrapped] = useState(phone);
   const lines = useMemo(() => code.split('\n'), [code]);
   const collapsible = lines.length > COLLAPSE_LINE_THRESHOLD;
   // Decided at mount only: a fence that streams past the threshold keeps the
@@ -289,6 +300,7 @@ export function CodeCard({
                 setCollapsed(false);
               }}
               aria-expanded={false}
+              className="touch-target"
               labelClassName="tabular-nums"
             >
               Show all {String(lines.length)} lines

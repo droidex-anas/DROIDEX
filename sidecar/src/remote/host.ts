@@ -15,8 +15,10 @@ import {
   type SecureChannel,
 } from '../../../packages/remote/src/index.js';
 import {
+  isRemoteHostMethod,
   REMOTE_PROTOCOL_VERSION,
   remoteRequest,
+  type RemoteHostMethod,
   type RemoteMessage,
   type RemoteRequest,
 } from '../../../packages/remote/src/application.js';
@@ -57,6 +59,8 @@ const MAX_PENDING_AUTHS = 8;
 // where a newcomer evicts the oldest instead of locking the owner out.
 const MAX_WAITING_PEERS = 16;
 const DISMISS_FLUSH_MS = 2_000;
+// A phone may take a while to unlock and open the notification.
+const ATTENTION_MS = 10 * 60_000;
 
 export async function createRemoteHost(options: {
   load: () => Promise<string | null>;
@@ -77,6 +81,9 @@ export async function createRemoteHost(options: {
   const authenticating = new Set<Peer>();
   const peers = new Map<string, Peer>();
   const pending = new Map<string, Pending>();
+  // The session the laptop's latest notification was about. Push only reaches
+  // remembered devices, so only they read it and follow it to that session.
+  let attention: { appSessionId: string; expiresAt: number } | null = null;
   // One relay socket carries every browser, so they share its send rate.
   const budget = new SendBudget(HOST_SEND_LIMITS);
   const relay = new RelayConnection(
@@ -167,8 +174,36 @@ export async function createRemoteHost(options: {
         connected.set(device.id, device);
     return [...connected.values()];
   }
+  // A browser only renders the approval card, so it gets the requests it may
+  // decide (none unless the laptop remembers it) and nothing else: devices,
+  // the pairing link and laptop settings stay on the laptop. A waiting browser
+  // never sees its own request; until approved it may only authenticate.
+  function browserState(peer: Peer): RemoteState {
+    const { profile, enabled, relayUrl, clientUrl, trustDays } = state.settings;
+    return {
+      profile,
+      enabled,
+      relayUrl,
+      clientUrl,
+      trustDays,
+      keepAwake: false,
+      workspace: '',
+      status,
+      devices: [],
+      temporaryDevices: [],
+      pending: remembered(peer) ? [...pending.values()].map((item) => item.view) : [],
+      authenticatorReady: state.authenticatorReady,
+    };
+  }
+  function remembered(peer: Peer): boolean {
+    const id = peer.device?.id;
+    return state.devices.some((device) => device.id === id && device.expiresAt > Date.now());
+  }
   function changed(): void {
     options.changed(snapshot());
+    for (const peer of peers.values())
+      if (peer.session && !peer.dismissed)
+        send(peer, { type: 'event', event: 'onRemoteState', payload: browserState(peer) });
   }
   function persist(): Promise<void> {
     return options.save(JSON.stringify(state));
@@ -256,21 +291,7 @@ export async function createRemoteHost(options: {
   function dispatch(peer: Peer, request: RemoteRequest): void {
     if (!active(peer) || peer.dismissed) return;
     if (!peer.device) {
-      if (request.type !== 'auth') throw new Error('Authenticate before sending requests');
-      if (authenticating.has(peer)) return;
-      if (authenticating.size >= MAX_PENDING_AUTHS) {
-        drop(peer);
-        return;
-      }
-      authenticating.add(peer);
-      authQueue = authQueue
-        .then(() => authenticate(peer, request))
-        .catch(() => {
-          drop(peer);
-        })
-        .finally(() => {
-          authenticating.delete(peer);
-        });
+      queueAuthentication(peer, request);
       return;
     }
     if (peer.device.expiresAt <= Date.now()) {
@@ -287,9 +308,34 @@ export async function createRemoteHost(options: {
       case 'push.unsubscribe':
         void updatePush(peer, request);
         return;
+      case 'call':
+        if (isRemoteHostMethod(request.method)) {
+          void answerHostCall(peer, request, request.method);
+          return;
+        }
+        peer.session?.handle(request);
+        return;
       default:
         peer.session?.handle(request satisfies PeerSessionRequest);
     }
+  }
+  // Until the laptop approves it, a browser may only authenticate; anything else disconnects it.
+  function queueAuthentication(peer: Peer, request: RemoteRequest): void {
+    if (request.type !== 'auth') throw new Error('Authenticate before sending requests');
+    if (authenticating.has(peer)) return;
+    if (authenticating.size >= MAX_PENDING_AUTHS) {
+      drop(peer);
+      return;
+    }
+    authenticating.add(peer);
+    authQueue = authQueue
+      .then(() => authenticate(peer, request))
+      .catch(() => {
+        drop(peer);
+      })
+      .finally(() => {
+        authenticating.delete(peer);
+      });
   }
   async function updatePush(
     peer: Peer,
@@ -297,8 +343,7 @@ export async function createRemoteHost(options: {
   ): Promise<void> {
     const deviceId = peer.device?.id;
     try {
-      if (!deviceId || !state.devices.some((device) => device.id === deviceId))
-        throw new Error('Notifications need a trusted device');
+      if (!deviceId || !remembered(peer)) throw new Error('Notifications need a trusted device');
       if (request.type === 'push.subscribe')
         state.subscriptions[deviceId] = validatePushSubscription(request.subscription);
       else Reflect.deleteProperty(state.subscriptions, deviceId);
@@ -308,6 +353,66 @@ export async function createRemoteHost(options: {
       const message = cause instanceof Error ? cause.message : 'Notifications failed';
       send(peer, { type: 'result', id: request.id, ok: false, error: message });
     }
+  }
+  async function answerHostCall(
+    peer: Peer,
+    request: Extract<RemoteRequest, { type: 'call' }>,
+    method: RemoteHostMethod,
+  ): Promise<void> {
+    try {
+      const value = await hostCall(peer, method, request.args);
+      send(peer, { type: 'result', id: request.id, ok: true, value });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'The laptop could not do that';
+      send(peer, { type: 'result', id: request.id, ok: false, error: message });
+    }
+  }
+  async function hostCall(peer: Peer, method: RemoteHostMethod, args: unknown[]): Promise<unknown> {
+    switch (method) {
+      case 'getRemoteState':
+        return browserState(peer);
+      case 'decideRemoteRequest':
+        await decide(args[0], args[1], peer);
+        return browserState(peer);
+      case 'readPendingNotificationSession':
+        if (attention && attention.expiresAt <= Date.now()) attention = null;
+        return attention && remembered(peer) ? { appSessionId: attention.appSessionId } : null;
+      case 'ackNotificationActivate':
+        if (remembered(peer) && attention?.appSessionId === args[0]) attention = null;
+        return { ok: true };
+    }
+  }
+  /** Approves or declines a waiting browser, for the laptop window or a remembered browser. */
+  function decide(id: unknown, approved: unknown, decider?: Peer): Promise<RemoteState> {
+    return mutate(async () => {
+      if (typeof id !== 'string' || typeof approved !== 'boolean')
+        throw new Error('Invalid approval');
+      if (decider && (!active(decider) || decider.dismissed || !remembered(decider)))
+        throw new Error('Approve new devices from a trusted device or your laptop.');
+      const item = pending.get(id);
+      const live =
+        item && item.view.expiresAt > Date.now() && active(item.peer) && !item.peer.dismissed;
+      if (!live || !approved) {
+        pending.delete(id);
+        changed();
+        if (!live) throw new Error('This request expired');
+        void dismiss(item.peer, { type: 'denied' });
+        return snapshot();
+      }
+      const approvedDevice = item.device;
+      const others = state.devices.filter(
+        (device) => device.expiresAt > Date.now() && device.id !== approvedDevice.id,
+      );
+      // A refusal here leaves the request waiting, so it can be approved after a revoke.
+      if (item.rememberDevice && others.length >= 20)
+        throw new Error('Revoke a device before pairing another');
+      pending.delete(id);
+      state.devices = item.rememberDevice ? [...others, approvedDevice] : others;
+      if (item.rememberDevice) await persist();
+      if (active(item.peer) && !item.peer.dismissed) authorize(item.peer, approvedDevice);
+      changed();
+      return snapshot();
+    });
   }
   async function authenticate(peer: Peer, value: unknown): Promise<void> {
     if (!active(peer) || !peer.channel || peer.device || isPending(peer)) return;
@@ -350,7 +455,7 @@ export async function createRemoteHost(options: {
       rememberDevice: state.settings.trustDays > 0,
     });
     changed();
-    push.notify();
+    push.notify('pairing');
     send(peer, { type: 'pairing', deviceId: id });
   }
   function authorize(peer: Peer, device: RemoteDevice): void {
@@ -401,20 +506,23 @@ export async function createRemoteHost(options: {
 
   return {
     snapshot,
-    notifyDevices() {
-      push.notify();
+    notifyDevices(appSessionId: string | null) {
+      // A notice about no particular chat supersedes the last one's deep link.
+      attention = appSessionId ? { appSessionId, expiresAt: Date.now() + ATTENTION_MS } : null;
+      push.notify('attention');
     },
     getPublishedProfile() {
       const credentials = profileCredentials();
       return readPublishedProfile(credentials.relayUrl, credentials.username, credentials.identity);
     },
-    publishPublicProfile(payload: unknown) {
+    publishPublicProfile(currentPayload: unknown, payload: unknown) {
       return mutate(async () => {
         const credentials = profileCredentials();
         return publishProfile(
           credentials.relayUrl,
           credentials.username,
           credentials.identity,
+          currentPayload,
           payload,
         );
       });
@@ -495,31 +603,7 @@ export async function createRemoteHost(options: {
       });
     },
     decide(id: unknown, approved: unknown) {
-      return mutate(async () => {
-        if (typeof id !== 'string' || typeof approved !== 'boolean')
-          throw new Error('Invalid approval');
-        const item = pending.get(id);
-        pending.delete(id);
-        changed();
-        if (!item || item.view.expiresAt <= Date.now() || !active(item.peer))
-          throw new Error('This request expired');
-        if (!approved) {
-          void dismiss(item.peer, { type: 'denied' });
-          return snapshot();
-        }
-        const approvedDevice = item.device;
-        state.devices = state.devices.filter(
-          (device) => device.expiresAt > Date.now() && device.id !== approvedDevice.id,
-        );
-        if (item.rememberDevice) {
-          if (state.devices.length >= 20) throw new Error('Revoke a device before pairing another');
-          state.devices.push(approvedDevice);
-          await persist();
-        }
-        if (active(item.peer)) authorize(item.peer, approvedDevice);
-        changed();
-        return snapshot();
-      });
+      return decide(id, approved);
     },
     revoke(id: unknown) {
       return mutate(async () => {

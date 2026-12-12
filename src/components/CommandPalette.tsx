@@ -9,6 +9,7 @@ import type { UtilityTool } from '../lib/utilityPanel';
 import PaletteShell from './PaletteShell';
 import { Kbd } from './ui/Kbd';
 import { usePaletteNavigation } from './usePaletteNavigation';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 
 interface Command {
   id: 'new-tab' | 'new-terminal' | 'pull-requests' | 'settings';
@@ -38,10 +39,13 @@ export default function CommandPalette({ onOpenTool }: CommandPaletteProps) {
   const shortcutBindings = useStoreSelector((current) => current.shortcutBindings);
   const store = useStoreApi();
   const [query, setQuery] = useState('');
+  // A touch device has no keyboard to press the shortcuts with.
+  const { touch, phone } = useViewportLayout();
 
-  // An embedded app has no tabs, and a terminal needs a session.
+  // An embedded app has no tabs, and a terminal needs a session. A phone
+  // shows one tab and has no terminal.
   const commands: Command[] = [];
-  if (!isEmbedded()) {
+  if (!isEmbedded() && !phone) {
     commands.push({
       id: 'new-tab',
       label: 'New Tab',
@@ -49,7 +53,7 @@ export default function CommandPalette({ onOpenTool }: CommandPaletteProps) {
       shortcut: formatChord(shortcutBindings.newTab),
     });
   }
-  if (hasActiveSession) {
+  if (hasActiveSession && !phone) {
     commands.push({
       id: 'new-terminal',
       label: 'New Terminal',
@@ -133,7 +137,7 @@ export default function CommandPalette({ onOpenTool }: CommandPaletteProps) {
               <Icon className="size-icon-md" />
             </span>
             <span className="flex-1 text-body text-primary">{cmd.label}</span>
-            {cmd.shortcut && <Kbd>{cmd.shortcut}</Kbd>}
+            {cmd.shortcut && !touch && <Kbd>{cmd.shortcut}</Kbd>}
             {i === selected && <ArrowRight className="size-icon-sm text-accent" />}
           </button>
         );
