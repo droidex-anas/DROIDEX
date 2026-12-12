@@ -793,9 +793,10 @@ function pendingRequests(
 
 function staleReason(worker: Worker | undefined, updatedAt: number | undefined) {
   if (updatedAt === undefined) return 'HANDOFF.md is missing.';
-  if (worker?.lastCommitAt !== undefined && worker.lastCommitAt > updatedAt)
+  if (!worker) return 'Worktree could not be checked against HANDOFF.md.';
+  if (worker.lastCommitAt !== undefined && worker.lastCommitAt > updatedAt)
     return 'The last commit is newer than HANDOFF.md.';
-  if (worker?.lastUncommittedChangeAt !== undefined && worker.lastUncommittedChangeAt > updatedAt)
+  if (worker.lastUncommittedChangeAt !== undefined && worker.lastUncommittedChangeAt > updatedAt)
     return 'An uncommitted change is newer than HANDOFF.md.';
   return null;
 }

@@ -76,6 +76,7 @@ export function workerTools(
       task.workerAppSessionId !== attempt.appSessionId
     )
       throw new Error(`You are no longer the worker on ${taskId}. Nothing was changed.`);
+    projects.assertWorkerSettled(task);
     return { task, harness: attempt.harness };
   }
 
@@ -117,15 +118,15 @@ export function workerTools(
           updated: `${localTime(Date.now())}, by the ${owner} (${names[harness]})`,
         });
         const update = { ...context, previous, content, status: input.status };
-        if (message === undefined) await projects.updateHandoff(projectId, update);
-        else await projects.queueWake(projectId, { kind: 'report', text: message, update });
+        const { sent, terminal } = await projects.report(projectId, update, message);
         return {
           handoff_path: `tasks/${taskId}/HANDOFF.md`,
           handoff_version: fileVersion(content),
-          sent: message !== undefined,
-          next:
-            message === undefined
-              ? 'Keep working.'
+          sent,
+          next: !sent
+            ? 'Keep working.'
+            : terminal
+              ? 'Stop here; the lead has your report.'
               : "Stop here; the lead's reply arrives as your next message.",
         };
       },
@@ -150,14 +151,12 @@ export function workerTools(
           `${taskId} ${kind} (request ${requestId}): ${question}`,
           ...options.map((option) => `- ${option}`),
         ].join('\n');
-        await projects.queueWake(projectId, {
-          kind: 'report',
-          text: message,
-          update: {
-            ...context,
-            question: { requestId, summary: question, options, createdAt: Date.now() },
-          },
-        });
+        await projects.askLead(
+          projectId,
+          context,
+          { requestId, summary: question, options, createdAt: Date.now() },
+          message,
+        );
         return {
           request_id: requestId,
           next: "Stop here; the lead's answer arrives as your next message.",

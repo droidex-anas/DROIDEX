@@ -3,8 +3,9 @@ import { rename, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { project, toolCaller } from '../testing/leadToolFixture.js';
+import { project, tasks, toolCaller } from '../testing/leadToolFixture.js';
 import { parseHandoff } from './formats.js';
+import { WAKE_CAP } from './ProjectService.js';
 import { ProjectFolder } from './projectFolder.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
 import { ProjectStore } from './projectStore.js';
@@ -15,18 +16,9 @@ const done = { status: 'done', message: 'T1 done\nAll tests pass.' };
 const ask = { kind: 'choice', question: 'Which database?', options: ['Postgres', 'MySQL'] };
 const start = { task: 'T1', task_text: 'First brief', may_touch: [] };
 
-async function workers(t: TestContext) {
+async function workers(t: TestContext, taskCount = 2) {
   const p = await project(t);
-  const tasks = ['T1', 'T2'].map((id) => ({
-    id,
-    title: `Build ${id}`,
-    owner: 'builder',
-    harness: 'codex',
-    order: 1,
-    done_when: 'Tests pass',
-    assumptions: [],
-  }));
-  await p.call('update_plan', { reason: 'Divide the work', tasks });
+  await p.call('update_plan', { reason: 'Divide the work', tasks: tasks.slice(0, taskCount) });
   await p.call('start_agent', start);
   await p.call('start_agent', { ...start, task: 'T2', task_text: 'Private second brief' });
   function bind(taskId: string, service = p.service) {
@@ -149,7 +141,8 @@ test('report validates the sending task, message, required question, summary and
 
 test('only sent reports update state, with one wake each and no slot for done or stopped', async (t) => {
   const { first, second, call, id, open, read } = await workers(t);
-  await first('report', { status: 'blocked', message: 'T1 blocked' });
+  const blocked = await first('report', { status: 'blocked', message: 'T1 blocked' });
+  assert.match(blocked, /the lead's reply arrives as your next message/);
   await second('report', {
     status: 'needs input',
     question: 'What now?',
@@ -160,9 +153,11 @@ test('only sent reports update state, with one wake each and no slot for done or
     handoff_path: handoff,
     handoff_version: (await read(handoff)).version,
     sent: true,
-    next: "Stop here; the lead's reply arrives as your next message.",
+    next: 'Stop here; the lead has your report.',
   });
-  await second('report', { status: 'stopped', message: 'T2 stopped' });
+  const stopped = await second('report', { status: 'stopped', message: 'T2 stopped' });
+  assert.match(stopped, /"next":"Stop here; the lead has your report\."/);
+  assert.match((await read('LEAD.md')).content, /T2 Build T2, codex, paused,/);
   const saved = (await open()).leadRecord(id);
   assert.deepEqual(
     saved.tasks.map((task) => task.state),
@@ -183,6 +178,36 @@ test('only sent reports update state, with one wake each and no slot for done or
   await first('report', done, /no longer the worker/);
 });
 
+test('a terminal report refreshes LEAD.md and signals the next queued worker', async (t) => {
+  const { first, call, id, service, read } = await workers(t, 4);
+  await call('start_agent', { ...start, task: 'T3' });
+  await call('start_agent', { ...start, task: 'T4' });
+  assert.deepEqual(service.readyQueuedWorkers(id), []);
+  const ready: string[] = [];
+  service.onChange((projectId) => ready.push(...service.readyQueuedWorkers(projectId)));
+  await first('report', done);
+  assert.deepEqual(ready, ['T4']);
+  assert.match((await read('LEAD.md')).content, /T1 Build T1, codex, done,/);
+});
+
+test('a provisional worker cannot use tools before its launch is confirmed', async (t) => {
+  const { port, call, bind, service, id } = await workers(t, 3);
+  const launch = port.startWorker;
+  port.startWorker = async (input, reserve) => {
+    await launch(input, reserve);
+    const worker = bind('T3').call;
+    await worker('read_team', { file: 'brief' }, /still starting/);
+    await worker('write_note', { title: 'Note', text: 'Draft' }, /still starting/);
+    await worker('ask', ask, /still starting/);
+    await worker('report', { status: 'done', message: 'T3 done' }, /still starting/);
+    throw new Error('Launch cancelled');
+  };
+  await call('start_agent', { ...start, task: 'T3' }, /Launch cancelled/);
+  assert.deepEqual(service.leadRecord(id).inbox, []);
+  assert.equal(await service.readHandoff(id, 'T3'), undefined);
+  assert.deepEqual(service.leadRecord(id).tasks[2], { id: 'T3', state: 'planned' });
+});
+
 test('an end, a same-session restart, a moved plan or a removed task invalidates the old tools', async (t) => {
   const { id, service, read, first, call, bind, root } = await workers(t);
   await call('interrupt_agent', { task: 'T1', mode: 'end', reason: 'Reassign' });
@@ -192,12 +217,12 @@ test('an end, a same-session restart, a moved plan or a removed task invalidates
   await first('ask', ask, /no longer the worker/);
   const next = bind('T1').call;
   const plan = await read('PLAN.md');
-  await service.writeFile(
-    id,
-    'PLAN.md',
-    plan.content.replace('harness: codex', 'harness: droid'),
-    plan.version,
+  const moved = plan.content.replace('harness: codex', 'harness: droid');
+  await assert.rejects(
+    service.writeFile(id, 'PLAN.md', moved, plan.version),
+    /Changing its harness needs the user's tap/,
   );
+  await writeFile(join(root, id, 'PLAN.md'), moved);
   await next('report', done, /no longer assigns/);
   await writeFile(join(root, id, 'PLAN.md'), plan.content.replaceAll('T1', 'T3'));
   await next('report', done, /no longer assigns/);
@@ -254,6 +279,68 @@ test('reopening finishes an interrupted rollback without making an old handoff l
   assert.equal(await reopened.handoffTime(id, 'T1'), 10000);
   assert.deepEqual(reopened.leadRecord(id).inbox, []);
   assert.equal(reopened.read(id).tasks[0].state, 'working');
+});
+
+test('a second report cannot replace an unresolved handoff rollback', async (t) => {
+  const { first, second, id, service, read } = await workers(t);
+  const save = t.mock.method(ProjectStore.prototype, 'save', async () => {
+    throw new Error('Disk full');
+  });
+  const restore = t.mock.method(ProjectFolder.prototype, 'restore', async () => {
+    throw new Error('Rollback interrupted');
+  });
+  await first('report', done, /Rollback interrupted/);
+  save.mock.restore();
+  const report = { status: 'done', message: 'T2 done' };
+  await second('report', report, /Rollback interrupted/);
+  assert.equal(await service.readHandoff(id, 'T2'), undefined);
+  assert.deepEqual(service.leadRecord(id).inbox, []);
+  restore.mock.restore();
+  await second('report', report);
+  await assert.rejects(read(handoff), /does not exist/);
+  const { inbox } = service.leadRecord(id);
+  assert.deepEqual(
+    inbox.map((wake) => wake.text),
+    ['T2 done'],
+  );
+});
+
+test('a full inbox refuses reports and questions without committing either edit', async (t) => {
+  const { first, service, id } = await workers(t);
+  for (let i = 0; i < 100; i++) await service.queueWake(id, { kind: 'report', text: 'Update' });
+  await first('report', done, /100 wakes waiting/);
+  await first('ask', ask, /100 wakes waiting/);
+  assert.equal(await service.readHandoff(id, 'T1'), undefined);
+  const { tasks } = service.leadRecord(id);
+  assert.equal(tasks[0].state, 'working');
+  assert.equal(tasks[0].pendingQuestion, undefined);
+  await first('report', { status: 'working' });
+  await service.queueWake(id, { kind: 'message', text: 'From the user' });
+  assert.equal(service.leadRecord(id).inbox.length, 101);
+});
+
+test('Stop cancels only worker questions whose wakes were still held', async (t) => {
+  const { first, second, service, id, open, bind } = await workers(t);
+  await first('ask', ask);
+  const delivered = service.leadRecord(id).tasks[0].pendingQuestion;
+  assert.ok(delivered);
+  for (let i = 0; i < WAKE_CAP; i++) {
+    if (i > 0) await service.queueWake(id, { kind: 'report', text: 'Update' });
+    const wakes = await service.claimLeadWake(id);
+    await service.settleLeadWake(
+      id,
+      wakes.map((wake) => wake.id),
+    );
+  }
+  await second('ask', ask);
+  assert.deepEqual(await service.claimLeadWake(id), []);
+  await service.stopGoal(id);
+  const resumed = await open();
+  const record = resumed.leadRecord(id);
+  assert.deepEqual(record.inbox, []);
+  assert.deepEqual(record.tasks[0].pendingQuestion, delivered);
+  assert.equal(record.tasks[1].pendingQuestion, undefined);
+  await bind('T2', resumed).call('ask', ask);
 });
 
 test('a worker question survives restart, stays off the user strip and takes one answer as a lead message', async (t) => {
@@ -320,6 +407,13 @@ test('read_handoff reports newer commits and dirty work, clips content, and trea
   const result: { content: string } = JSON.parse(await inspect());
   assert.equal(result.content.length, 16000);
   assert.match(result.content, /\n\[Content cut to fit the limit\.\]$/);
+  active.delete('T1');
+  const unchecked: { stale: boolean; stale_reason: string } = JSON.parse(await inspect());
+  assert.equal(unchecked.stale, true);
+  assert.equal(unchecked.stale_reason, 'Worktree could not be checked against HANDOFF.md.');
+  const agents = await call('list_agents', {});
+  const list: { workers: { handoff_stale: boolean }[] } = JSON.parse(agents);
+  assert.equal(list.workers[0].handoff_stale, true);
 });
 
 test('notes stay under notes/, suffix collisions, count per task and return the newest twenty within both limits', async (t) => {
