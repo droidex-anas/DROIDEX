@@ -127,8 +127,23 @@ export function AgentsStep({
               role="checkbox"
               aria-checked={chosen.includes(agent)}
               className="ob-option"
-              onClick={() => {
+              onClick={(event) => {
+                const keepKeyboardFocus =
+                  event.detail === 0 &&
+                  scanned &&
+                  !showMissing &&
+                  chosen.includes(agent) &&
+                  status.state === 'missing';
+                const focusTarget = keepKeyboardFocus
+                  ? (event.currentTarget.nextElementSibling ??
+                    event.currentTarget.previousElementSibling)
+                  : null;
                 onToggle(agent);
+                if (focusTarget instanceof HTMLElement) {
+                  requestAnimationFrame(() => {
+                    focusTarget.focus();
+                  });
+                }
               }}
               onPointerEnter={() => {
                 onSpotlight(agent);
