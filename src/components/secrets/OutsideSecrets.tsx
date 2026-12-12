@@ -3,7 +3,7 @@ import { AnimatePresence } from 'framer-motion';
 import { SquareTerminal } from '@droidex/icons';
 import type { OutsideSecretCard } from '@droidex/protocol';
 import { useStoreApi, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
-import { notify } from '../../lib/desktop';
+import { isRemoteClient, notify } from '../../lib/desktop';
 import { OUTSIDE_SECRETS_NOTIFICATION } from '../../lib/secrets';
 import { Badge } from '../ui/Badge';
 import { Row } from '../ui/Row';
@@ -17,7 +17,8 @@ const OutsideSecretsSheet = lazy(() => import('./OutsideSecretsSheet'));
 /** Raises the banners, and loads the sheet only once a card is open in it. */
 export function OutsideSecrets() {
   const shown = useStoreSelector(
-    (state) => state.outsideSecretsShown && state.outsideSecrets.length > 0,
+    // A paired browser has no vault, so its cards could never be answered there.
+    (state) => state.outsideSecretsShown && state.outsideSecrets.length > 0 && !isRemoteClient(),
   );
   useOutsideSecretNotifications();
   return (
@@ -41,7 +42,8 @@ export function OutsideSecretsRow({ onMouseDown }: { onMouseDown?: (event: Mouse
     }),
     (a, b) => a.name === b.name && a.waiting === b.waiting,
   );
-  if (!name) return null;
+  // A paired browser has no vault, so its cards could never be answered there.
+  if (!name || isRemoteClient()) return null;
   return (
     <Row
       icon={<SquareTerminal className="size-icon-md" />}
