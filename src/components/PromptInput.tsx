@@ -570,8 +570,8 @@ export default function PromptInput({
   const primaryIsLive = useSessionLive(appSessionId);
   const usageLimit = useActiveUsageLimit(activeSession?.usageLimit, primaryIsLive);
 
-  // A stored pick this build cannot run falls back to Droid, and the chip shows
-  // the fallback rather than a selection the picker would render as disabled.
+  // A stored pick this build cannot run falls back to a chosen runnable harness,
+  // and the chip shows that fallback rather than a hidden selection.
   const draftProvider = effectiveProvider(
     state.draftProvider,
     state.providerStatuses,

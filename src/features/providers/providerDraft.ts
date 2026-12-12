@@ -27,10 +27,11 @@ export function effectiveProvider(
   statuses: ProviderStatus[],
   enabledAgents?: readonly ProviderKind[],
 ): ProviderKind {
+  const fallback = enabledAgents?.[0] ?? FALLBACK_PROVIDER;
   const status = statuses.find((entry) => entry.provider === draft);
-  if (!status) return draft;
+  if (!status) return providerEnabled(draft, enabledAgents) ? draft : fallback;
   if (status.readiness === 'ready' && providerEnabled(draft, enabledAgents)) return draft;
-  return runnableProviders(statuses, enabledAgents)[0] ?? FALLBACK_PROVIDER;
+  return runnableProviders(statuses, enabledAgents)[0] ?? fallback;
 }
 
 export function saveDraftProvider(provider: ProviderKind): void {

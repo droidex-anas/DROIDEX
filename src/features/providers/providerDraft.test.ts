@@ -33,3 +33,15 @@ test('a ready but unchosen draft falls back to a chosen runnable harness', () =>
     'grok',
   );
 });
+
+test('an excluded Droid is not the fallback when a chosen harness still needs setup', () => {
+  assert.equal(
+    effectiveProvider(
+      'opencode',
+      [status('ready', 'opencode'), status('ready', 'droid'), status('unauthenticated', 'grok')],
+      ['grok'],
+    ),
+    'grok',
+  );
+  assert.equal(effectiveProvider('opencode', [], ['grok']), 'grok');
+});
