@@ -2,9 +2,10 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-const utf8Encoder = new TextEncoder();
+let utf8Encoder: TextEncoder | undefined;
 
 export function utf8ByteLength(value: string): number {
+  utf8Encoder ??= new TextEncoder();
   return utf8Encoder.encode(value).byteLength;
 }
 
@@ -25,8 +26,8 @@ export const CANVAS_LIMITS = {
   maxFramesPerArrange: 256,
   maxFramesPerRemoval: 256,
   maxSourceFilesPerDesign: 64,
-  maxDesignSourceBytes: 1024 * 1024,
-  maxFileBytes: 256 * 1024,
+  maxDesignSourceBytes: 1_048_576,
+  maxFileBytes: 262_144,
   maxSourceElements: 8192,
   maxOutlineLabelCodePoints: 64,
   maxFrameDimensionPx: 8192,
@@ -38,7 +39,7 @@ export const CANVAS_LIMITS = {
   maxPinnedImages: 8,
   maxInstancePathLength: 512,
   maxRevisionPageSize: 50,
-  maxRevisionDiffBytes: 256 * 1024,
+  maxRevisionDiffBytes: 262_144,
   maxStylesPerEdit: 64,
   buildSlots: 2,
   buildDeadlineMs: 15_000,
@@ -62,18 +63,18 @@ export const DOCUMENT_LIMITS = {
   maxTokens: 256,
   maxTokenValueLength: 160,
   maxTokenNoteBytes: 400,
-  maxNoteBytes: 8 * 1024,
-  maxItemNoteBytes: 1024,
+  maxNoteBytes: 8_192,
+  maxItemNoteBytes: 1_024,
   maxPreviews: 24,
   maxAssets: 48,
   previewWidthPx: { min: 240, max: 1440 },
   previewHeightPx: { min: 120, max: 1200 },
-  maxDocumentBytes: 256 * 1024,
+  maxDocumentBytes: 262_144,
 } as const;
 
 export const CATALOG_LIMITS = {
   maxEntries: 128,
-  maxJsxBytes: 4 * 1024,
+  maxJsxBytes: 4_096,
   maxNameLength: 80,
   maxNoteLength: 200,
   maxNamesPerEntry: 64,
@@ -93,7 +94,20 @@ export const TOKEN_KINDS = [
   'tokens',
 ] as const;
 
-export const CANONICAL_SECTION_ORDER = ['notes', ...TOKEN_KINDS, 'components', 'assets'] as const;
+export const CANONICAL_SECTION_ORDER = [
+  'notes',
+  'colors',
+  'typography',
+  'spacing',
+  'radius',
+  'shadows',
+  'size',
+  'z-index',
+  'motion',
+  'tokens',
+  'components',
+  'assets',
+] as const;
 
 export const LIBRARY_SKIP_REASONS = [
   'over_limit',
@@ -106,14 +120,14 @@ export const LIBRARY_SKIP_REASONS = [
   'demo_left_out',
 ] as const;
 
-export const DETAILED_SKIP_REASONS: ReadonlySet<string> = new Set([
+export const DETAILED_SKIP_REASONS: ReadonlySet<string> = /* @__PURE__ */ new Set([
   'unsupported_import',
   'needs_left_out',
   'duplicate_export',
   'demo_left_out',
 ]);
 
-export const KEPT_SKIP_REASONS: ReadonlySet<string> = new Set([
+export const KEPT_SKIP_REASONS: ReadonlySet<string> = /* @__PURE__ */ new Set([
   'no_exports',
   'duplicate_export',
   'demo_left_out',
@@ -122,18 +136,18 @@ export const KEPT_SKIP_REASONS: ReadonlySet<string> = new Set([
 export const HOST_PATH = /^(?:[\\/]|[a-z]:[\\/]|file:)/i;
 
 export const MAX_KIT_NAME_LENGTH = 120;
-export const MAX_ASSETS = DOCUMENT_LIMITS.maxAssets;
-export const MAX_REVISION_PAGE_SIZE = CANVAS_LIMITS.maxRevisionPageSize;
-export const MAX_FRAME_NAME_LENGTH = CANVAS_LIMITS.maxFrameNameLength;
-export const MAX_SOURCE_FILE_BYTES = CANVAS_LIMITS.maxFileBytes;
+export const MAX_ASSETS = 48;
+export const MAX_REVISION_PAGE_SIZE = 50;
+export const MAX_FRAME_NAME_LENGTH = 120;
+export const MAX_SOURCE_FILE_BYTES = 262_144;
 export const MAX_BUILD_DIAGNOSTICS = 64;
-export const MAX_TILE_BASE64_LENGTH = Math.ceil((512 * 1024) / 3) * 4;
-export const MAX_KIT_CAPTURE_BASE64_LENGTH = Math.ceil((2 * 1024 * 1024) / 3) * 4;
+export const MAX_TILE_BASE64_LENGTH = 699_052;
+export const MAX_KIT_CAPTURE_BASE64_LENGTH = 2_796_204;
 export const MAX_PROJECT_PATH_LENGTH = 1024;
 export const MAX_PROJECT_FILES = 8;
 export const MAX_LIBRARY_EXPORTS = 1024;
 export const MAX_LIBRARY_SKIPS = 128;
-export const MAX_PATH_DATA_LENGTH = 32 * 1024;
+export const MAX_PATH_DATA_LENGTH = 32_768;
 
 const TOKEN_NAME_RE = /^--[a-z0-9]+(-[a-z0-9]+)*$/;
 const UNSAFE_TOKEN_VALUE_RE = /[;{}<>\n\r\t]|\/\*/;
@@ -152,7 +166,7 @@ export function isTokenValue(value: unknown): boolean {
   );
 }
 
-const PATH_COMMAND_NUMBERS = new Map<string, number>([
+const PATH_COMMAND_NUMBERS = /* @__PURE__ */ new Map<string, number>([
   ['M', 2],
   ['L', 2],
   ['H', 1],
