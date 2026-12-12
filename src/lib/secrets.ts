@@ -38,10 +38,9 @@ export const SECRET_STATUS: Record<
 // the ones around it.
 export function quoted(arg: string): string {
   if (arg !== '' && /^[\w@%+=:,./-]+$/u.test(arg)) return arg;
-  const visible = arg.replace(
-    /(?! )[\p{C}\p{Z}]/gu,
-    (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`,
-  );
+  const visible = arg
+    .replaceAll('\\', '\\\\')
+    .replace(/(?! )[\p{C}\p{Z}]/gu, (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`);
   return `'${visible.replaceAll("'", `'\\''`)}'`;
 }
 

@@ -42,12 +42,10 @@ function forkUtilitySidecar(entryPath, { cwd, env }) {
   };
 
   child.on('message', (message) => sidecar.emit('message', message));
-  // Electron's report is the crash's own diagnostics; it goes with the error.
-  child.on('error', (type, location, report) => {
-    sidecar.emit(
-      'error',
-      new Error(report ? `${type} at ${location}\n${report}` : `${type} at ${location}`),
-    );
+  // Electron's full report is left out: it lists the sidecar's environment,
+  // bridge token included, and this error reaches logs and diagnostics.
+  child.on('error', (type, location) => {
+    sidecar.emit('error', new Error(`${type} at ${location}`));
   });
   child.once('exit', (code) => {
     sidecar.exitCode = code;
