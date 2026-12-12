@@ -29,6 +29,7 @@ import { acpAuthRequiredError } from './acpClient.js';
 import { saveAcpForkSeed } from './acpForkSeed.js';
 import { AcpProvider } from './AcpProvider.js';
 import { acpFixture, acpRequests, grokInstallMarkerName } from './acpTestFixture.js';
+import { fakeAcpCli } from './fakeAcpCli.js';
 
 const isolatedGrok = {
   ...ACP_HARNESSES.grok,
@@ -165,6 +166,46 @@ test('copilot probe scans per-model reasoning efforts', async (t) => {
       ['model', 'openai/gpt-6.1-sol'],
     ],
   );
+});
+
+test('pi probe scans per-model reasoning efforts instead of copying them', async (t) => {
+  await acpFixture(t, 'PI_ACP_PATH');
+  const status = await new AcpProvider(ACP_HARNESSES.pi).probe(new AbortController().signal);
+
+  assert.equal(status.readiness, 'ready', status.message);
+  assert.deepEqual(
+    status.models.map((model) => model.supportedReasoningEfforts),
+    [undefined, ['low', 'medium', 'high', 'xhigh', 'max']],
+  );
+});
+
+test('a JavaScript launcher without Node falls back to the next executable', async (t) => {
+  const cwd = await acpFixture(t, 'OPENCODE_PATH');
+  const badDir = join(cwd, 'bad');
+  const goodDir = join(cwd, 'good');
+  await Promise.all([mkdir(badDir), mkdir(goodDir)]);
+  const badTarget = join(badDir, 'opencode.cjs');
+  await writeFile(badTarget, 'console.log("bad");\n', { mode: 0o755 });
+  const badExecutable = join(badDir, 'opencode');
+  await symlink(badTarget, badExecutable);
+  const fake = join(goodDir, 'fake.cjs');
+  await writeFile(fake, fakeAcpCli);
+  const goodExecutable = join(goodDir, 'opencode');
+  await writeFile(goodExecutable, `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`, {
+    mode: 0o755,
+  });
+  process.env.OPENCODE_PATH = badExecutable;
+  const previousPath = process.env.PATH;
+  process.env.PATH = goodDir;
+  t.after(() => {
+    if (previousPath === undefined) Reflect.deleteProperty(process.env, 'PATH');
+    else process.env.PATH = previousPath;
+  });
+
+  const status = await new AcpProvider(ACP_HARNESSES.opencode).probe(new AbortController().signal);
+
+  assert.equal(status.readiness, 'ready', status.message);
+  assert.ok((await acpRequests(cwd)).some((request) => request.method === 'initialize'));
 });
 
 test('composes an enforcing agent permission policy without raw env overrides', () => {

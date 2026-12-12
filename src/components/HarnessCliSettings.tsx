@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerIdentity';
 import { useHarnessClis } from '../hooks/useHarnessClis';
 import { useStoreSelector } from '../hooks/useStore';
@@ -19,8 +20,8 @@ const SOURCE_LABELS: Record<HarnessInstallSource, string> = {
 type InstalledHarnessCli = Extract<HarnessCliState, { installed: true }>;
 
 /**
- * Agent CLIs ready on this machine. Each updates through whichever installer
- * owns its binary, detected from where the binary lives.
+ * Installed agent CLIs, with setup and repair rows collapsed until requested.
+ * Each updates through whichever installer owns its binary.
  */
 export function HarnessCliSettings({
   autoUpdate,
@@ -31,13 +32,14 @@ export function HarnessCliSettings({
 }) {
   const clis = useHarnessClis();
   const statuses = useStoreSelector((state) => state.providerStatuses);
+  const [showNotReady, setShowNotReady] = useState(false);
 
-  const rows =
-    clis?.filter(
-      (cli): cli is InstalledHarnessCli =>
-        cli.installed &&
-        statuses.find((status) => status.provider === cli.provider)?.readiness === 'ready',
-    ) ?? [];
+  const installed = clis?.filter((cli): cli is InstalledHarnessCli => cli.installed) ?? [];
+  const readyRows = installed.filter(
+    (cli) => statuses.find((status) => status.provider === cli.provider)?.readiness === 'ready',
+  );
+  const hiddenCount = installed.length - readyRows.length;
+  const rows = showNotReady ? installed : readyRows;
 
   return (
     <Card className="mb-8">
@@ -47,6 +49,23 @@ export function HarnessCliSettings({
         </SettingRow>
       ) : (
         rows.map((cli) => <HarnessCliRow key={cli.provider} cli={cli} />)
+      )}
+      {clis !== null && hiddenCount > 0 && (
+        <SettingRow
+          label="CLIs that are not ready"
+          description="Installed CLIs that still need setup, repair, or an update."
+        >
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={showNotReady}
+            onClick={() => {
+              setShowNotReady((value) => !value);
+            }}
+          >
+            {showNotReady ? 'Hide' : `Show ${String(hiddenCount)}`}
+          </Button>
+        </SettingRow>
       )}
       <SettingRow
         label="Keep agent CLIs up to date"
@@ -87,7 +106,7 @@ function HarnessCliRow({ cli }: { cli: InstalledHarnessCli }) {
     >
       <div className="flex shrink-0 items-center gap-2">
         <span className="text-body tabular-nums text-muted">{cli.version ?? 'installed'}</span>
-        {cli.updatable !== false && (
+        {cli.updatable && (
           <Button
             size="sm"
             onClick={() => {

@@ -93,7 +93,12 @@ export class AcpClient {
       this.settle = resolve;
     });
     const baseEnv = agent.environment?.(processEnv) ?? childEnv(processEnv);
-    const invocation = wrapAcpInvocation(executable, [...agent.acpArgs], baseEnv);
+    let invocation: ReturnType<typeof wrapAcpInvocation>;
+    try {
+      invocation = wrapAcpInvocation(executable, [...agent.acpArgs], baseEnv);
+    } catch (error) {
+      throw new AcpLaunchError(error instanceof Error ? error : new Error(String(error)));
+    }
     const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, {
       cwd,
       env: invocation.env,

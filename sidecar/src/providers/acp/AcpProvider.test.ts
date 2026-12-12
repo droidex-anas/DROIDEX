@@ -685,6 +685,14 @@ test('grok hides only its agent-host control plane and supervisor helpers', () =
   assert.equal(ignored('/bin/zsh -c sleep 60'), false);
 });
 
+test('pi hides only its provider runtime row', () => {
+  const ignored = ACP_HARNESSES.pi.controlsHarnessProcess;
+  assert.ok(ignored);
+  assert.equal(ignored('pi'), 'self');
+  assert.equal(ignored('pi serve'), false);
+  assert.equal(ignored('/bin/zsh -c sleep 60'), false);
+});
+
 test('abandoned streams interrupt, while close lets session close cancel an active turn', async (t) => {
   const cwd = await fixture(t);
   const provider = new AcpProvider(ACP_HARNESSES.opencode);

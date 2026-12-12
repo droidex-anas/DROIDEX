@@ -74,6 +74,12 @@ function grokHarnessProcess(command: string): boolean | 'self' {
   return line.includes('command -p cat || exit\\012command -p sleep "$stop_bound"');
 }
 
+// pi-acp's persistent `pi` child is the provider runtime. Its own children are
+// user-visible work, so hide only that row.
+function piHarnessProcess(command: string): 'self' | false {
+  return command.trim() === 'pi' ? 'self' : false;
+}
+
 export const ACP_HARNESSES = {
   opencode: {
     kind: 'opencode',
@@ -132,7 +138,8 @@ export const ACP_HARNESSES = {
     windowsBinDirectory: 'AppData/Roaming/npm',
     acpArgs: [],
     installHint: 'Install Pi coding agent and pi-acp, then configure pi.',
-    uniformEfforts: true,
+    controlsHarnessProcess: piHarnessProcess,
+    scanModelEfforts: true,
     versionArgs: [],
   },
   amp: {

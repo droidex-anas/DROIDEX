@@ -244,8 +244,8 @@ async function execAcp(
   args: string[],
   options: AcpCommandOptions,
 ): Promise<{ stdout: string; stderr: string }> {
-  const invocation = wrapAcpInvocation(executable, args, options.env);
   try {
+    const invocation = wrapAcpInvocation(executable, args, options.env);
     return await exec(invocation.execPath, invocation.execArgs, {
       ...options,
       env: invocation.env,

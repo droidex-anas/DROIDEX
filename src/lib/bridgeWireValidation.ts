@@ -748,7 +748,7 @@ function isHarnessCliState(value: unknown): boolean {
       value.source === 'chatgpt') &&
     isOptionalString(value.version) &&
     typeof value.updating === 'boolean' &&
-    (value.updatable === undefined || typeof value.updatable === 'boolean') &&
+    typeof value.updatable === 'boolean' &&
     isOptionalString(value.updateError)
   );
 }
