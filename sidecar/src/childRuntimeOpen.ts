@@ -40,6 +40,7 @@ export interface ChildRuntimeInstallHost {
     child: ChildSessionState,
     operation: Exclude<ChildOperation, 'settings'>,
     requestId: string | null,
+    isCurrentAttempt: () => boolean,
   ): Promise<boolean | 'queued'>;
   emitReady(runtime: ChildRuntimeState, child: ChildSessionState, requestId: string): void;
   emitError(
@@ -124,6 +125,7 @@ export async function cancelOpenAttempt(
   const attempt = parent.openAttempts.get(childSessionId);
   if (!attempt) return;
   parent.openAttempts.delete(childSessionId);
+  parent.reservedOpenSlots.delete(childSessionId);
   attempt.isCancelled = true;
   attempt.cancel();
   attempt.settle();
@@ -271,7 +273,7 @@ export async function installChildRuntime(input: {
     });
     const admitted = await awaitOpenStep(
       attempt,
-      host.reserveCapacity(parent, child, operation, requestId),
+      host.reserveCapacity(parent, child, operation, requestId, isCurrentAttempt),
     );
     if (admitted === CHILD_OPEN_CANCELLED || admitted === 'queued' || !admitted) return;
     if (!isCurrentAttempt()) return;
@@ -308,10 +310,11 @@ export async function installChildRuntime(input: {
     if (reportFailure && host.isCurrentParent(parent))
       host.emitError(identity, operation, requestId, 'child.open_failed', errMsg(error));
   } finally {
+    const ownsAttempt = parent.openAttempts.get(childSessionId) === attempt;
     finishOpenAttempt(parent, childSessionId, attempt, () => {
       host.onOpenAttemptFinished();
     });
-    parent.reservedOpenSlots.delete(childSessionId);
+    if (ownsAttempt) parent.reservedOpenSlots.delete(childSessionId);
     if (loaded) await closeProvisional(attempt);
     host.admitNextQueued(parent);
   }
@@ -387,6 +390,7 @@ async function bindLoadedChildRuntime(input: {
   // detached handle.
   host.d.runtime.onProcessExit(loaded, () => {
     runtime.exited = true;
+    runtime.releaseProcesses?.();
     if (!host.isCurrentRuntime(parent, child, runtime)) return;
     // While streaming, let drive() report child.send_failed and recover in settleTurn().
     if (child.turn.phase !== 'streaming') {

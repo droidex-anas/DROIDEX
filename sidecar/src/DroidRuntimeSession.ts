@@ -423,7 +423,7 @@ export class RuntimeDroidSession implements FactorySession {
   }
 
   killBackgroundProcess(processId: string): Promise<{ killed: boolean }> {
-    if (this.exitError || this.detached || this.closed) {
+    if (this.exitError || this.closed) {
       return Promise.resolve({ killed: false });
     }
     return this.controller.killBackgroundProcess(this.sessionId, processId);

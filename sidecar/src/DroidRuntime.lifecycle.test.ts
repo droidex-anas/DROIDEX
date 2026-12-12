@@ -7,6 +7,7 @@ import type { DroidStreamEvent } from '@factory/droid-sdk';
 import { ToolConfirmationOutcome } from '@factory/droid-sdk/node';
 import { DroidRuntime } from './DroidRuntime.js';
 import { DroidProviderSession } from './providers/droid/DroidProviderSession.js';
+import { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
 
 function writeFakeDroid(dir: string, scriptBody: string): string {
   const fakeDroid = join(dir, 'fake-droid.mjs');
@@ -705,6 +706,128 @@ process.on('message', (raw) => {
     await runtime.shutdown();
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
+    if (previousDroidPath === undefined) delete process.env.DROID_PATH;
+    else process.env.DROID_PATH = previousDroidPath;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('background process outliving an exited daemon session untracks on exit and detached close retries still dispatch kill RPCs', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'droid-bg-exit-recover-'));
+  const killLog = join(dir, 'kills.jsonl');
+  const fakeDroid = writeFakeDroid(
+    dir,
+    `
+import { appendFileSync } from 'node:fs';
+let closeCount = 0;
+const write = (v) => process.send(JSON.stringify(v));
+const notify = (sessionId, notification) => write({
+  jsonrpc: '2.0', factoryApiVersion: '1.0.0', type: 'notification',
+  method: 'daemon.session_notification', params: { sessionId, notification },
+});
+process.send({ type: 'factory.daemon.ready' });
+process.on('message', (raw) => {
+  if (typeof raw !== 'string') return;
+  const req = JSON.parse(raw);
+  const reply = (result) => write({ jsonrpc: req.jsonrpc, factoryApiVersion: req.factoryApiVersion, type: 'response', id: req.id, result });
+  if (req.method === 'daemon.authenticate') { reply({ userId: 'u', orgId: 'o' }); return; }
+  if (req.method === 'daemon.load_session_page') {
+    write({ jsonrpc: req.jsonrpc, factoryApiVersion: req.factoryApiVersion, type: 'response', id: req.id, error: { code: -32601, message: 'Method not found' } });
+    return;
+  }
+  if (req.method === 'daemon.list_terminals') { reply({ terminals: [] }); return; }
+  if (req.method === 'daemon.load_session') {
+    const pid = req.params.sessionId === 'exit-bg-sess' ? 45001 : 45002;
+    const id = req.params.sessionId === 'exit-bg-sess' ? 'bg-outlive' : 'bg-retry';
+    reply({
+      sessionId: req.params.sessionId,
+      session: { messages: [] },
+      settings: { modelId: 'm', reasoningEffort: 'medium' },
+      backgroundProcesses: { capturedAtMs: 100_000, processes: [{ id, pid, command: 'node dev.js', startedAtMs: 100_000 }] },
+    });
+    if (req.params.sessionId === 'exit-bg-sess') {
+      setTimeout(() => notify('exit-bg-sess', { type: 'session_inactivity', message: 'Session timed out after 300s', timestamp: Date.now(), timeoutSeconds: 300 }), 20);
+    }
+    return;
+  }
+  if (req.method === 'daemon.close_session') {
+    closeCount += 1;
+    if (closeCount === 1) {
+      write({ jsonrpc: req.jsonrpc, factoryApiVersion: req.factoryApiVersion, type: 'response', id: req.id, error: { code: -32000, message: 'Worker busy' } });
+      return;
+    }
+    reply({});
+    return;
+  }
+  if (req.method === 'daemon.kill_background_process') {
+    appendFileSync(${JSON.stringify(killLog)}, JSON.stringify(req.params) + '\\n');
+    reply({ killed: true });
+    return;
+  }
+  reply({});
+});
+`,
+  );
+
+  const previousDroidPath = process.env.DROID_PATH;
+  process.env.DROID_PATH = fakeDroid;
+  const runtime = new DroidRuntime('test-api-key');
+  const killed: Array<[number, 'SIGTERM' | 'SIGKILL']> = [];
+  const monitor = new AgentProcessMonitor({
+    listProcesses: () =>
+      Promise.resolve([{ pid: 45001, ppid: 1, startedAt: 100_000, command: 'node dev.js' }]),
+    listWorkingDirectories: () => Promise.resolve(new Map()),
+    listListeningPorts: () => Promise.resolve(new Map()),
+    kill: (pid, signal) => {
+      killed.push([pid, signal]);
+    },
+    emit: () => undefined,
+    schedule: () => ({ cancel: () => undefined }),
+    scheduleKillPoll: (cb) => {
+      queueMicrotask(cb);
+      return { cancel: () => undefined };
+    },
+    now: () => 100_500,
+  });
+  try {
+    // 1. Daemon exits via session_inactivity while PID 45001 still runs in the OS table.
+    const exited = await runtime.loadSession('exit-bg-sess');
+    const provider = new DroidProviderSession('app-outlive', exited, runtime, 'off');
+    const tracked = new Set<number>();
+    const stopRoots = provider.onProcessRootsChanged((roots) => {
+      const next = new Set(roots.map((r) => r.pid));
+      for (const pid of tracked) {
+        if (!next.has(pid)) {
+          monitor.untrack(pid, 'app-outlive');
+          tracked.delete(pid);
+        }
+      }
+      for (const r of roots) {
+        tracked.add(r.pid);
+        monitor.track('app-outlive', r.pid, () => r.isAlive(), {
+          kind: 'work',
+          displayCommand: r.displayCommand,
+          startedAt: r.startedAt,
+          terminate: r.terminate,
+        });
+      }
+    });
+    await monitor.scan();
+    assert.ok((await provider.closed) instanceof Error);
+    await monitor.scan();
+    await monitor.killSession('app-outlive');
+    assert.deepEqual(killed, []);
+    stopRoots();
+
+    // 2. Failed close_session leaves handle detached but not closed; killBackgroundProcess still sends RPC.
+    const retrySess = await runtime.loadSession('retry-bg-sess');
+    await assert.rejects(retrySess.close(), /Worker busy/);
+    assert.deepEqual(await retrySess.killBackgroundProcess?.('bg-retry'), { killed: true });
+    assert.match(readFileSync(killLog, 'utf8'), /"processId":"bg-retry"/);
+    await retrySess.close();
+  } finally {
+    monitor.dispose();
+    await runtime.shutdown();
     if (previousDroidPath === undefined) delete process.env.DROID_PATH;
     else process.env.DROID_PATH = previousDroidPath;
     rmSync(dir, { recursive: true, force: true });

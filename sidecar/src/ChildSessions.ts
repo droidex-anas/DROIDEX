@@ -852,8 +852,8 @@ export class ChildSessions {
       isCurrentParent: (parent) => this.isCurrentParent(parent),
       isCurrentChild: (parent, child) => this.isCurrentChild(parent, child),
       isCurrentRuntime: (parent, child, runtime) => this.isCurrentRuntime(parent, child, runtime),
-      reserveCapacity: (parent, child, operation, requestId) =>
-        this.reserveCapacity(parent, child, operation, requestId),
+      reserveCapacity: (parent, child, operation, requestId, isCurrentAttempt) =>
+        this.reserveCapacity(parent, child, operation, requestId, isCurrentAttempt),
       emitReady: (runtime, child, requestId) => {
         this.emitReady(runtime, child, requestId);
       },
@@ -1135,9 +1135,10 @@ export class ChildSessions {
     requested: ChildSessionState,
     operation: Exclude<ChildOperation, 'settings'>,
     requestId: string | null,
+    isCurrentAttempt: () => boolean,
   ): Promise<boolean | 'queued'> {
     const limits = childRuntimeLimits(this.d);
-    while (this.isCurrentChild(parent, requested)) {
+    while (isCurrentAttempt()) {
       const decision = decideChildRuntimeCapacity(parent, requested, {
         ...limits,
         maxLive: limits.maxLive - this.providerCleanup.count(parent.parentAppSessionId),
@@ -1148,9 +1149,16 @@ export class ChildSessions {
       }
       if (decision.action === 'evict') {
         parent.reservedOpenSlots.add(requested.identity.childSessionId);
-        await this.closeRuntime(parent, decision.victim, true);
-        parent.reservedOpenSlots.delete(requested.identity.childSessionId);
-        if (!this.isCurrentChild(parent, requested)) return false;
+        try {
+          await this.closeRuntime(parent, decision.victim, true);
+        } finally {
+          if (isCurrentAttempt())
+            parent.reservedOpenSlots.delete(requested.identity.childSessionId);
+        }
+        if (!isCurrentAttempt()) {
+          this.admitNextQueued(parent);
+          return false;
+        }
         continue;
       }
       if (decision.action === 'queue') {
@@ -1160,6 +1168,7 @@ export class ChildSessions {
       }
       break;
     }
+    if (!isCurrentAttempt()) return false;
     this.emitError(
       requested.identity,
       operation,

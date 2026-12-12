@@ -2406,3 +2406,58 @@ test('explicit close while recovery awaits loadSession cancels late install and 
   assert.deepEqual(lateSession.prompts, [], 'pre-close send must not run after explicit close');
   await h.owner.shutdown();
 });
+
+test('explicit close while capacity admission awaits eviction neither reopens closed child nor leaks its slot', async () => {
+  const childA = childRecord('worker-cap-a', 'provider-cap-a');
+  const childB = childRecord('worker-cap-b', 'provider-cap-b');
+  const childC = childRecord('worker-cap-c', 'provider-cap-c');
+  const h = createHarness([childA, childB, childC], { maxOpenSessions: 1, maxLiveRuntimes: 1 });
+  const sessionA = await h.open(childA);
+  const closeAGate = sessionA.deferNextClose();
+
+  const idB = { parentAppSessionId: h.parentId, childSessionId: childB.childSessionId };
+  const idC = { parentAppSessionId: h.parentId, childSessionId: childC.childSessionId };
+
+  // Opening B starts evicting A and waits inside A.close().
+  const openingB = h.owner.open({ type: 'child.open', ...idB, requestId: 'req-open-b' });
+  await closeAGate.entered;
+
+  // Opening C queues while capacity is held by eviction.
+  const openingC = h.owner.open({ type: 'child.open', ...idC, requestId: 'req-open-c' });
+  await Promise.resolve();
+
+  // Explicitly close B while its admission is still awaiting A.close().
+  await h.owner.close(idB);
+  closeAGate.resolve();
+  await Promise.all([openingB, openingC]);
+  for (let i = 0; i < 25; i += 1) await Promise.resolve();
+
+  // B must not have reopened or leaked a reserved slot; C must have been admitted.
+  assert.equal(h.owner.counts().live, 1, 'unrelated queued child C must be admitted');
+  assert.equal(h.owner.counts().queued, 0, 'no child may stay queued with a leaked slot');
+  assert.equal(
+    h.events.some(
+      (ev) =>
+        ev.type === 'child.updated' &&
+        ev.access === 'ready' &&
+        ev.childSessionId === childC.childSessionId,
+    ),
+    true,
+    'child C should become ready once A finishes closing',
+  );
+  assert.equal(
+    h.events.some(
+      (ev) =>
+        ((ev.type === 'child.updated' && ev.access === 'ready') || ev.type === 'child.error') &&
+        ev.childSessionId === childB.childSessionId,
+    ),
+    false,
+    'closed child B must neither reopen nor emit an error',
+  );
+
+  // Closing C must not resurrect B from the queue either.
+  await h.owner.close(idC);
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+  assert.equal(h.owner.counts().live, 0, 'closed child B must not reopen when C closes');
+  await h.owner.shutdown();
+});

@@ -347,3 +347,67 @@ test('killSession rejects and retains ownership when daemon background terminati
     monitor.dispose();
   }
 });
+
+test('stop on cached managed descendant or root never terminates a replacement daemon job reusing its PID before next scan', async () => {
+  const terminated: string[] = [];
+  const killed: Array<[number, 'SIGTERM' | 'SIGKILL']> = [];
+  let table: ProcessRecord[] = [
+    { pid: 100, ppid: 1, startedAt: 0, command: 'sh -c "node app.js"' },
+    { pid: 101, ppid: 100, startedAt: 0, command: 'node app.js' },
+  ];
+  const monitor = new AgentProcessMonitor({
+    listProcesses: () => Promise.resolve(table),
+    listWorkingDirectories: () => Promise.resolve(new Map()),
+    listListeningPorts: () => Promise.resolve(new Map()),
+    kill: (pid, signal) => {
+      killed.push([pid, signal]);
+    },
+    emit: () => undefined,
+    schedule: () => ({ cancel: () => undefined }),
+    scheduleKillPoll: (cb) => {
+      queueMicrotask(cb);
+      return { cancel: () => undefined };
+    },
+    now: () => 10_000,
+  });
+  try {
+    let job1Alive = true;
+    monitor.track('s1', 100, () => job1Alive, {
+      kind: 'work',
+      startedAt: 0,
+      terminate: () => {
+        terminated.push('bg-old');
+        return Promise.resolve(true);
+      },
+    });
+    await monitor.scan();
+    assert.deepEqual(
+      monitor.processesFor('s1').map((p) => p.pid),
+      [101],
+    );
+
+    // Job 1 exits and replacement job 2 reuses PID 100 before the next scan.
+    job1Alive = false;
+    monitor.track('s1', 100, () => true, {
+      kind: 'work',
+      startedAt: 500,
+      terminate: () => {
+        terminated.push('bg-replacement');
+        return Promise.resolve(true);
+      },
+    });
+    assert.equal(await monitor.stop('s1', 101), false);
+    assert.equal(await monitor.stop('s1', 100), false);
+    assert.deepEqual(terminated, []);
+    assert.deepEqual(killed, []);
+
+    // Once the next scan observes job 2, stopping its scanned row terminates job 2.
+    table = [{ pid: 100, ppid: 1, startedAt: 500, command: 'node replacement.js' }];
+    await monitor.scan();
+    assert.equal(await monitor.stop('s1', 100), true);
+    assert.deepEqual(terminated, ['bg-replacement']);
+    assert.deepEqual(killed, []);
+  } finally {
+    monitor.dispose();
+  }
+});

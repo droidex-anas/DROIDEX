@@ -139,7 +139,10 @@ export class DroidBackgroundProcesses {
         startedAt: expectedStart,
         ...(entry.command ? { displayCommand: entry.command } : {}),
         ...(kill ? { terminate: () => kill(processId) } : {}),
-        isAlive: () => !this.closed && this.entries.get(pid)?.startedAt === expectedStart,
+        isAlive: () =>
+          !this.closed &&
+          this.entries.get(pid)?.id === processId &&
+          this.entries.get(pid)?.startedAt === expectedStart,
       });
     }
     return roots;
