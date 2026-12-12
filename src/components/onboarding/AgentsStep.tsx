@@ -83,6 +83,7 @@ export function AgentsStep({
     scanned && !showMissing ? AGENTS.filter((agent) => !missingAgents.includes(agent)) : AGENTS;
   const revealing = looked < AGENTS.length;
   const scanning = revealing || AGENTS.some((agent) => statuses[agent].state === 'checking');
+  const missingLabel = missingAgents.length === 1 ? 'agent that is' : 'agents that are';
 
   useEffect(() => {
     if (!revealing) return;
@@ -179,7 +180,7 @@ export function AgentsStep({
           />
           {showMissing
             ? 'Hide agents that are not installed'
-            : `Show ${String(missingAgents.length)} agents that are not installed`}
+            : `Show ${String(missingAgents.length)} ${missingLabel} not installed`}
         </button>
       )}
       <div

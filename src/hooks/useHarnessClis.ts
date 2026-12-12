@@ -7,8 +7,9 @@ import { HARNESS_CLI_PROVIDER_KINDS, type HarnessCliState } from '@droidex/proto
 
 const HARNESS_CLI_PROVIDERS = HARNESS_CLI_PROVIDER_KINDS;
 
-// The detected harness binaries, re-checked on mount.
-export function useHarnessClis(): HarnessCliState[] | null {
+// The detected harness binaries, re-checked on mount. Readiness refresh is opt-in:
+// onboarding starts its own probe round when the wizard enters the agents step.
+export function useHarnessClis({ refreshReadiness = false } = {}): HarnessCliState[] | null {
   const [clis, setClis] = useState<HarnessCliState[] | null>(null);
 
   useEffect(() => {
@@ -16,9 +17,9 @@ export function useHarnessClis(): HarnessCliState[] | null {
       if (event.type === 'harness.cli.report') setClis(event.clis);
     });
     checkHarnessClis();
-    refreshProviders();
+    if (refreshReadiness) refreshProviders();
     return unsubscribe;
-  }, []);
+  }, [refreshReadiness]);
 
   return clis;
 }

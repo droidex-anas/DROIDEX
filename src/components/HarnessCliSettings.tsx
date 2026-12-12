@@ -30,7 +30,7 @@ export function HarnessCliSettings({
   autoUpdate: boolean;
   onAutoUpdateChange: (enabled: boolean) => void;
 }) {
-  const clis = useHarnessClis();
+  const clis = useHarnessClis({ refreshReadiness: true });
   const statuses = useStoreSelector((state) => state.providerStatuses);
   const [showNotReady, setShowNotReady] = useState(false);
 

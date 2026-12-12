@@ -15,13 +15,13 @@ import {
   providerModelCatalog,
   providerModelSelection,
   providerUnavailableReason,
+  runnableProviders,
 } from '../features/providers/providerIdentity';
 import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
 import { ModelIcon, resolveModelProvider } from './ModelIcon';
 import { Dropdown } from './settingsKit';
 import { Card } from './ui/Card';
 
-const HARNESSES = Object.keys(PROVIDER_LABELS) as ProviderKind[];
 const DEFAULT_VALUE = '';
 
 function capitalize(text: string): string {
@@ -52,11 +52,7 @@ export function HarnessModelSettings() {
 
   return (
     <Card className="mb-8">
-      {HARNESSES.filter(
-        (provider) =>
-          state.providerStatuses.find((status) => status.provider === provider)?.readiness ===
-          'ready',
-      ).map((provider) => (
+      {runnableProviders(state.providerStatuses).map((provider) => (
         <HarnessModelRow
           key={provider}
           provider={provider}
