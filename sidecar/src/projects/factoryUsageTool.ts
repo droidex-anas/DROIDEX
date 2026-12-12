@@ -33,7 +33,7 @@ type AccountProfile = 'main' | DroidProfile;
 export function factoryUsageTool(mainApiKey: () => string | undefined) {
   return tool(
     'factory_usage',
-    "Read each Factory account Droid threads can run on (thread_spawn's profile): Standard and Droid Core usage per window with reset times, and what happens when Standard runs out. Read it before spreading Droid work across profiles, after a thread reports a model switch or usage limit, or when the user asks.",
+    "Read each Factory account Droid chats can run on (session_start's profile): Standard and Droid Core usage per window with reset times, and what happens when Standard runs out. Read it before spreading Droid work across profiles, after a chat hits a usage limit, or when the user asks.",
     {},
     safeTool(async () => {
       const profiles: AccountProfile[] = ['main', ...enabledDroidProfiles()];
