@@ -188,13 +188,14 @@ export class AcpSession implements ProviderSession {
         );
       if (!resumeId) this.startedCanvasTools = declaresCanvas ? 'v2' : 'none';
       // A Design chat's guidance reaches ACP harnesses as the canvas server's MCP
-      // instructions. Design-system guidance names that same tool, so it only
-      // belongs in a prompt when Canvas was actually attached.
+      // instructions. Coding chats still need the design system's file and token
+      // rules without it, but not instructions to call a tool they do not have.
       if (this.input.sessionPurpose !== 'design')
         this.pendingGuidance = sessionGuidance(
           this.input.sessionPurpose,
           this.input.leadsProject,
-          declaresCanvas ? this.input.appDesignSystem : undefined,
+          this.input.appDesignSystem,
+          { canvasTools: declaresCanvas },
         );
       this.requireOpen();
       const cwd = this.input.cwd ?? homedir();

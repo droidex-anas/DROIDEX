@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
+import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import type { DroidProfile, Autonomy } from '@droidex/protocol';
 
@@ -47,7 +48,9 @@ export class DroidProvider implements Provider {
     projectThread,
     droidProfile,
   }: ProviderOpenInput): Promise<ProviderSession> {
-    const guidance = sessionGuidance(sessionPurpose, leadsProject, appDesignSystem);
+    const guidance = sessionGuidance(sessionPurpose, leadsProject, appDesignSystem, {
+      canvasTools: mcpServers.some((server) => server.name === CANVAS_MCP_SERVER_NAME),
+    });
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
     // can ask for permission before the session exists, so the handlers read its
     // autonomy lazily from this holder.

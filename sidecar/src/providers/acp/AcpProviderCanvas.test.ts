@@ -88,12 +88,14 @@ async function promptWithDesignSystem(
   return promptContext(cwd);
 }
 
-test('design-system guidance is prompt context only when Canvas MCP is attached', async (t) => {
+test('design-system guidance omits the Canvas check only when Canvas MCP is absent', async (t) => {
   const unsupported = await promptWithDesignSystem(t, ACP_HARNESSES.pi, 'PI_ACP_PATH');
   assert.match(unsupported, /# You lead a DROIDEX project/);
+  assert.match(unsupported, /read AGENTS\.md and DESIGN\.md/);
   assert.equal(unsupported.includes('design_system_check'), false);
 
   const attached = await promptWithDesignSystem(t, ACP_HARNESSES.opencode, 'OPENCODE_PATH');
   assert.match(attached, /# You lead a DROIDEX project/);
+  assert.match(attached, /read AGENTS\.md and DESIGN\.md/);
   assert.equal(attached.includes('design_system_check'), true);
 });
