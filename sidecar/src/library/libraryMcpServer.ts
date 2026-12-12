@@ -1,3 +1,5 @@
+import { realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createSdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import type { ProviderKind } from '@droidex/protocol';
@@ -22,6 +24,65 @@ function jsonReply(value: unknown) {
   return {
     content: [{ type: 'text' as const, text: JSON.stringify(value) }],
   };
+}
+
+function realOrResolved(path: string): string {
+  const abs = resolve(path);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
+function isWithinRoot(target: string, root: string): boolean {
+  const rel = relative(root, target);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+function assertAllowedArtifactPath(
+  rawPath: string,
+  allowedRoots: readonly string[],
+  requireExistingFile: boolean,
+): string {
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawPath)) {
+    throw new Error('artifact_save path must be a local file path.');
+  }
+  const normalizedRoots = allowedRoots
+    .map((root) => root.trim())
+    .filter(Boolean)
+    .map((root) => realOrResolved(root));
+  if (normalizedRoots.length === 0) {
+    throw new Error(
+      'Cannot access files by path without a session workspace or DROIDEX_OUTPUTS folder. Pass content directly instead.',
+    );
+  }
+
+  const absTarget = resolve(rawPath);
+  let resolvedTarget: string;
+  if (requireExistingFile) {
+    try {
+      resolvedTarget = realpathSync(absTarget);
+    } catch {
+      throw new Error('Artifact source path does not exist or cannot be accessed.');
+    }
+    if (!statSync(resolvedTarget).isFile()) {
+      throw new Error('Artifact source path must be a regular file.');
+    }
+  } else {
+    try {
+      resolvedTarget = realpathSync(absTarget);
+    } catch {
+      resolvedTarget = join(realOrResolved(dirname(absTarget)), basename(absTarget));
+    }
+  }
+
+  if (!normalizedRoots.some((root) => isWithinRoot(resolvedTarget, root))) {
+    throw new Error(
+      'Access denied: artifact_save path must stay inside the session workspace or DROIDEX_OUTPUTS folder.',
+    );
+  }
+  return resolvedTarget;
 }
 
 const memorySearchShape = {
@@ -286,7 +347,11 @@ export function createLibraryMcpServer(
               saved: true,
               id: entry.id,
               duplicate,
-              replaced: replaced ? { id: replaced.id, text: replaced.text } : null,
+              replaced: replaced
+                ? replaced.personal
+                  ? { id: replaced.id, personal: true }
+                  : { id: replaced.id, text: replaced.text }
+                : null,
             }),
           );
         },
@@ -335,16 +400,26 @@ export function createLibraryMcpServer(
         inputSchema: artifactSaveShape,
         handler: (raw) => {
           const args = artifactSaveSchema.parse(raw);
-          if (args.content === undefined && !args.path?.trim()) {
+          const rawPath = args.path?.trim();
+          if (args.content === undefined && !rawPath) {
             throw new Error('Provide either content or path to save an artifact.');
           }
           const info = ctx();
+          const sessionOutputsDir = info.appSessionId
+            ? library.getSessionContext(info.appSessionId)?.outputsDir
+            : undefined;
+          const allowedRoots = [info.workspaceKey, sessionOutputsDir].filter(
+            (root): root is string => Boolean(root?.trim()),
+          );
+          const validatedSourcePath = rawPath
+            ? assertAllowedArtifactPath(rawPath, allowedRoots, args.content === undefined)
+            : undefined;
           const artifact = library.saveArtifact({
             id: args.artifactId,
             title: args.title,
             kind: args.kind,
             content: args.content,
-            sourcePath: args.path,
+            sourcePath: validatedSourcePath,
             authorKind: 'agent',
             appSessionId: info.appSessionId,
             provider: info.provider,

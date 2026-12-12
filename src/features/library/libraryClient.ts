@@ -49,7 +49,8 @@ export function buildLibraryObjectUrl(
   info: BridgeHttpInfo,
   artifactId: string,
   options?: { version?: number; download?: boolean },
-): string {
+): string | null {
+  if (!Number.isFinite(info.port) || info.port <= 0) return null;
   const params = new URLSearchParams();
   if (info.token) params.set('token', info.token);
   if (options?.version !== undefined) params.set('version', String(options.version));

@@ -63,9 +63,14 @@ export function SheetStudioView({
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const isTsv =
+    artifact.ext.toLowerCase() === '.tsv' || artifact.mimeType === 'text/tab-separated-values';
+  const delimiter: ',' | '\t' = isTsv ? '\t' : ',';
+
   const [title, setTitle] = useState(artifact.title);
   const [grid, setGrid] = useState<string[][]>(() => parseCsvToGrid(detail.content ?? ''));
-  const [gridDirty, setGridDirty] = useState(false);
+  const [gridEditVersion, setGridEditVersion] = useState(0);
+  const [savedGridEditVersion, setSavedGridEditVersion] = useState(0);
   const [selected, setSelected] = useState<{ row: number; col: number }>({ row: 0, col: 0 });
   const [editing, setEditing] = useState(false);
   const [formats, setFormats] = useState<Record<string, CellFormat>>({});
@@ -75,45 +80,105 @@ export function SheetStudioView({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
 
+  const hydratedArtifactId = useRef(artifact.id);
   const hydratedVersion = useRef(detail.version);
-  const baselineRef = useRef({
+  const [baseline, setBaseline] = useState(() => ({
     title: artifact.title,
-    csv: detail.content ?? '',
-  });
+    serialized: detail.content ?? '',
+  }));
+  const baselineRef = useRef(baseline);
+  baselineRef.current = baseline;
+  const latestTitleRef = useRef(title);
+  latestTitleRef.current = title;
+  const gridEditVersionRef = useRef(gridEditVersion);
+  gridEditVersionRef.current = gridEditVersion;
+  const savedGridEditVersionRef = useRef(savedGridEditVersion);
+  savedGridEditVersionRef.current = savedGridEditVersion;
+
+  const markGridEdited = useCallback(() => {
+    gridEditVersionRef.current += 1;
+    setGridEditVersion(gridEditVersionRef.current);
+  }, []);
 
   useEffect(() => {
-    setTitle(artifact.title);
-    baselineRef.current.title = artifact.title;
-  }, [artifact.id, artifact.title]);
+    if (hydratedArtifactId.current !== artifact.id) {
+      hydratedArtifactId.current = artifact.id;
+      hydratedVersion.current = detail.version;
+      const loaded = detail.artifact.id === artifact.id ? (detail.content ?? '') : '';
+      const nextBaseline = { title: artifact.title, serialized: loaded };
+      baselineRef.current = nextBaseline;
+      setBaseline(nextBaseline);
+      setTitle(artifact.title);
+      setGrid(parseCsvToGrid(loaded));
+      gridEditVersionRef.current = 0;
+      savedGridEditVersionRef.current = 0;
+      setGridEditVersion(0);
+      setSavedGridEditVersion(0);
+      return;
+    }
+    const titleWasClean = latestTitleRef.current.trim() === baselineRef.current.title.trim();
+    if (titleWasClean && latestTitleRef.current !== artifact.title) {
+      setTitle(artifact.title);
+    }
+    if (baselineRef.current.title !== artifact.title) {
+      const nextBaseline = { ...baselineRef.current, title: artifact.title };
+      baselineRef.current = nextBaseline;
+      setBaseline(nextBaseline);
+    }
+  }, [artifact.id, artifact.title, detail]);
 
   useEffect(() => {
     if (detail.artifact.id !== artifact.id || hydratedVersion.current === detail.version) return;
     hydratedVersion.current = detail.version;
-    const csv = detail.content ?? '';
-    setGrid(parseCsvToGrid(csv));
-    setGridDirty(false);
-    baselineRef.current = { title: artifact.title, csv };
-  }, [artifact.id, artifact.title, detail]);
+    const loaded = detail.content ?? '';
+    const hasUnsavedGridEdits = gridEditVersionRef.current !== savedGridEditVersionRef.current;
+    if (!hasUnsavedGridEdits && loaded !== baselineRef.current.serialized) {
+      setGrid(parseCsvToGrid(loaded));
+    }
+    const nextBaseline = { ...baselineRef.current, serialized: loaded };
+    baselineRef.current = nextBaseline;
+    setBaseline(nextBaseline);
+  }, [artifact.id, detail]);
 
-  const dirty = gridDirty || title.trim() !== baselineRef.current.title.trim();
+  const gridDirty = gridEditVersion !== savedGridEditVersion;
+  const dirty = gridDirty || title.trim() !== baseline.title.trim();
 
   const commitSave = useCallback(async () => {
     const cleanTitle = title.trim() || 'Untitled sheet';
-    const nextCsv = serializeGridToCsv(grid);
-    if (cleanTitle === baselineRef.current.title.trim() && nextCsv === baselineRef.current.csv) {
-      setGridDirty(false);
+    const editVersionAtStart = gridEditVersionRef.current;
+    const gridChanged = editVersionAtStart !== savedGridEditVersionRef.current;
+    const titleChanged = cleanTitle !== baselineRef.current.title.trim();
+    if (!gridChanged && !titleChanged) return;
+
+    const nextSerialized = gridChanged ? serializeGridToCsv(grid, delimiter) : undefined;
+    const contentChanged =
+      nextSerialized !== undefined && nextSerialized !== baselineRef.current.serialized;
+    if (!titleChanged && !contentChanged) {
+      savedGridEditVersionRef.current = editVersionAtStart;
+      setSavedGridEditVersion(editVersionAtStart);
       return;
     }
+
     setSaving(true);
     try {
-      await onSave({ id: artifact.id, title: cleanTitle, content: nextCsv });
-      baselineRef.current = { title: cleanTitle, csv: nextCsv };
-      setGridDirty(false);
+      await onSave({
+        id: artifact.id,
+        title: cleanTitle,
+        ...(contentChanged ? { content: nextSerialized } : {}),
+      });
+      const nextBaseline = {
+        title: cleanTitle,
+        serialized: contentChanged ? nextSerialized : baselineRef.current.serialized,
+      };
+      baselineRef.current = nextBaseline;
+      setBaseline(nextBaseline);
+      savedGridEditVersionRef.current = editVersionAtStart;
+      setSavedGridEditVersion(editVersionAtStart);
       setLastSavedAt(Date.now());
     } finally {
       setSaving(false);
     }
-  }, [artifact.id, grid, onSave, title]);
+  }, [artifact.id, delimiter, grid, onSave, title]);
 
   const saveActionRef = useRef(() => {
     if (dirty && !saving) void commitSave();
@@ -140,7 +205,7 @@ export function SheetStudioView({
   const activeFormat = formats[activeKey] ?? {};
 
   const setCellValue = (row: number, col: number, value: string) => {
-    setGridDirty(true);
+    markGridEdited();
     setGrid((prev) =>
       prev.map((r, rIdx) =>
         rIdx === row ? r.map((cell, cIdx) => (cIdx === col ? value : cell)) : r,
@@ -162,12 +227,12 @@ export function SheetStudioView({
   };
 
   const addRow = () => {
-    setGridDirty(true);
+    markGridEdited();
     setGrid((prev) => [...prev, new Array<string>(colCount).fill('')]);
   };
 
   const addCol = () => {
-    setGridDirty(true);
+    markGridEdited();
     setGrid((prev) => prev.map((row) => [...row, '']));
   };
 
@@ -176,7 +241,7 @@ export function SheetStudioView({
     event.target.value = '';
     if (!file) return;
     const text = await file.text();
-    setGridDirty(true);
+    markGridEdited();
     setGrid(parseCsvToGrid(text));
     if (title === 'Untitled' || title === 'Untitled sheet') {
       setTitle(file.name.replace(/\.(csv|tsv)$/i, ''));
@@ -258,7 +323,7 @@ export function SheetStudioView({
               size="sm"
               icon={ChatPlus}
               onClick={() => {
-                onAddToChat(artifact, serializeGridToCsv(grid));
+                onAddToChat(artifact, serializeGridToCsv(grid, delimiter));
               }}
             >
               Add to chat
@@ -311,11 +376,11 @@ export function SheetStudioView({
                 onSelect={() => {
                   triggerDownload(
                     downloadUrl,
-                    `${(title.trim() || 'sheet').replace(/\s+/g, '-')}.csv`,
+                    `${(title.trim() || 'sheet').replace(/\s+/g, '-')}${isTsv ? '.tsv' : '.csv'}`,
                   );
                 }}
               >
-                Export CSV
+                {isTsv ? 'Export TSV' : 'Export CSV'}
               </Menu.Item>
             )}
             <Menu.Item

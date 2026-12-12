@@ -19,7 +19,7 @@ import { ProjectReads, acknowledgeReply, type ThreadReadout } from './projectRea
 import { ProjectInbox, requireMessageText } from './projectInbox.js';
 import { ThreadLaunches } from './threadLaunches.js';
 import type { ProjectFiles } from './projectFiles.js';
-import type { Fact, FactList } from './factList.js';
+import { factStatement, type Fact, type FactList } from './factList.js';
 import { ProjectTodos } from './projectTodos.js';
 import { ProjectHolds } from './projectHolds.js';
 import { ProjectWorkClock, workChangeSession } from './projectWorkClock.js';
@@ -770,7 +770,20 @@ export class ProjectService {
   }
 
   removeNote(source: string, id: string): void {
-    this.files.notes(this.requireLeadProject(source)).remove(id);
+    const project = this.requireLeadProject(source);
+    const removed = this.files.notes(project).remove(id);
+    try {
+      const thread = requireThread(project, source);
+      this.library?.memory.retireMatching({
+        scope: 'team',
+        text: factStatement(removed.text),
+        projectId: project.id,
+        label: `Agent in "${thread.title}"`,
+        reason: 'Removed from project notes',
+      });
+    } catch {
+      // Keep note_remove resilient.
+    }
   }
 
   /** What the lead keeps about its workspace for the projects that come after this one. */
@@ -797,7 +810,21 @@ export class ProjectService {
   }
 
   forget(source: string, id: string): void {
-    this.leadMemory(source).remove(id);
+    const removed = this.leadMemory(source).remove(id);
+    try {
+      const session = this.requireSession(source);
+      if (session.cwd.trim()) {
+        this.library?.memory.retireMatching({
+          scope: 'workspace',
+          text: factStatement(removed.text),
+          workspaceKey: session.cwd,
+          label: `Agent in "${session.title}"`,
+          reason: 'Removed from workspace memory',
+        });
+      }
+    } catch {
+      // Keep memory_remove resilient.
+    }
   }
 
   private leadMemory(source: string): FactList {

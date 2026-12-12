@@ -11,7 +11,9 @@ import {
 } from '@droidex/icons';
 import type { ArtifactRecord } from '@droidex/protocol';
 import type { ParsedLibraryArtifactRef } from './libraryArtifactTags';
-import { useStoreDispatch } from '../../hooks/useStore';
+import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { composerDraftKey } from '../composer-drafts/composerDrafts';
+import { activeDraftTileId } from '../tabs/tabNavigation';
 import { useCanvasCover } from '../canvas/canvasCovers';
 import { toast } from '../../lib/toast';
 import {
@@ -22,7 +24,7 @@ import {
   updateLibraryArtifact,
 } from './libraryClient';
 import { ARTIFACT_KIND_META } from './libraryFormat';
-import { stageLibraryArtifactForNextDraft } from './stagedLibraryArtifacts';
+import { stageLibraryArtifact, stageLibraryArtifactForNextDraft } from './stagedLibraryArtifacts';
 
 const LazyArtifactViewerDialog = lazy(async () => {
   const mod = await import('./ArtifactViewerDialog');
@@ -36,6 +38,9 @@ const LazyArtifactViewerDialog = lazy(async () => {
  */
 export function ChatArtifactCard({ item }: { item: ParsedLibraryArtifactRef }) {
   const dispatch = useStoreDispatch();
+  const activeDraftKey = useStoreSelector((state) =>
+    composerDraftKey(state.activeAppSessionId, activeDraftTileId(state)),
+  );
   const [viewerArtifact, setViewerArtifact] = useState<ArtifactRecord | null>(null);
   const [opening, setOpening] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -180,7 +185,11 @@ export function ChatArtifactCard({ item }: { item: ParsedLibraryArtifactRef }) {
               setViewerArtifact(null);
             }}
             onAddToChat={(artifact, content) => {
-              stageLibraryArtifactForNextDraft({ artifact, content });
+              if (activeDraftKey) {
+                stageLibraryArtifact(activeDraftKey, { artifact, content });
+              } else {
+                stageLibraryArtifactForNextDraft({ artifact, content });
+              }
               setViewerArtifact(null);
               toast.success(`Attached "${artifact.title}"`);
             }}

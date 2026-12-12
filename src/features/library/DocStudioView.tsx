@@ -111,24 +111,66 @@ export function DocStudioView({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
 
+  const hydratedArtifactId = useRef(artifact.id);
   const hydratedVersion = useRef(detail.version);
-  const baselineRef = useRef({ title: artifact.title, content: detail.content ?? '' });
+  const pendingRestoreRef = useRef(false);
+  const [baseline, setBaseline] = useState(() => ({
+    title: artifact.title,
+    content: detail.content ?? '',
+  }));
+  const baselineRef = useRef(baseline);
+  baselineRef.current = baseline;
+  const latestTitleRef = useRef(title);
+  latestTitleRef.current = title;
+  const latestContentRef = useRef(content);
+  latestContentRef.current = content;
 
   useEffect(() => {
-    setTitle(artifact.title);
-    baselineRef.current.title = artifact.title;
-  }, [artifact.id, artifact.title]);
+    if (hydratedArtifactId.current !== artifact.id) {
+      hydratedArtifactId.current = artifact.id;
+      hydratedVersion.current = detail.version;
+      pendingRestoreRef.current = false;
+      const loaded = detail.artifact.id === artifact.id ? (detail.content ?? '') : '';
+      const nextBaseline = { title: artifact.title, content: loaded };
+      baselineRef.current = nextBaseline;
+      setBaseline(nextBaseline);
+      setTitle(artifact.title);
+      setContent(loaded);
+      return;
+    }
+    const titleWasClean = latestTitleRef.current.trim() === baselineRef.current.title.trim();
+    if (titleWasClean && latestTitleRef.current !== artifact.title) {
+      setTitle(artifact.title);
+    }
+    if (baselineRef.current.title !== artifact.title) {
+      const nextBaseline = { ...baselineRef.current, title: artifact.title };
+      baselineRef.current = nextBaseline;
+      setBaseline(nextBaseline);
+    }
+  }, [artifact.id, artifact.title, detail]);
 
   useEffect(() => {
     if (detail.artifact.id !== artifact.id || hydratedVersion.current === detail.version) return;
     hydratedVersion.current = detail.version;
     const loaded = detail.content ?? '';
-    setContent(loaded);
-    baselineRef.current = { title: artifact.title, content: loaded };
+    const forceReplace = pendingRestoreRef.current;
+    pendingRestoreRef.current = false;
+    const contentWasClean = latestContentRef.current === baselineRef.current.content;
+    if (forceReplace || contentWasClean) {
+      setContent(loaded);
+    }
+    if (forceReplace) {
+      setTitle(artifact.title);
+    }
+    const nextBaseline = {
+      title: forceReplace ? artifact.title : baselineRef.current.title,
+      content: loaded,
+    };
+    baselineRef.current = nextBaseline;
+    setBaseline(nextBaseline);
   }, [artifact.id, artifact.title, detail]);
 
-  const dirty =
-    title.trim() !== baselineRef.current.title.trim() || content !== baselineRef.current.content;
+  const dirty = title.trim() !== baseline.title.trim() || content !== baseline.content;
 
   const commitSave = async (nextTitle = title, nextContent = content) => {
     const cleanTitle = nextTitle.trim() || 'Untitled';
@@ -145,7 +187,9 @@ export function DocStudioView({
         title: cleanTitle,
         content: nextContent,
       });
-      baselineRef.current = { title: cleanTitle, content: nextContent };
+      const nextBaseline = { title: cleanTitle, content: nextContent };
+      baselineRef.current = nextBaseline;
+      setBaseline(nextBaseline);
       setLastSavedAt(Date.now());
     } finally {
       setSaving(false);
@@ -566,7 +610,10 @@ export function DocStudioView({
                       variant="ghost"
                       size="sm"
                       onClick={() => {
-                        void onSave({ id: artifact.id, restoreVersion: ver.version });
+                        pendingRestoreRef.current = true;
+                        void onSave({ id: artifact.id, restoreVersion: ver.version }).catch(() => {
+                          pendingRestoreRef.current = false;
+                        });
                       }}
                     >
                       Restore

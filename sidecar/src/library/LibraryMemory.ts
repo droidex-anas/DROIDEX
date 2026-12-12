@@ -276,9 +276,10 @@ export class LibraryMemory {
     const projectId = trimOrNull(input.projectId);
     const topics = normalizeTopics(input.topics);
 
+    const isPersonal = input.personal === true || input.scope === 'profile';
     const superseded = input.replacesId ? this.requireRow(input.replacesId) : undefined;
     const place = { scope: input.scope, workspace: workspaceKey ?? workspaceLabel, projectId };
-    const duplicate = this.findDuplicate(text, place, input.sourceHash, superseded?.id);
+    const duplicate = this.findDuplicate(text, place, isPersonal, input.sourceHash, superseded?.id);
     if (duplicate) return { entry: rowToMemory(duplicate), duplicate: true };
 
     const replaced =
@@ -300,7 +301,7 @@ export class LibraryMemory {
         text,
         trimOrNull(input.whenCondition),
         JSON.stringify(topics),
-        input.personal === true || input.scope === 'profile' ? 1 : 0,
+        isPersonal ? 1 : 0,
         workspaceKey,
         workspaceLabel,
         projectId,
@@ -375,6 +376,44 @@ export class LibraryMemory {
     });
     this.changed();
     return retired;
+  }
+
+  /** Retires active facts matching scope, place, and normalized statement text. */
+  retireMatching(input: {
+    scope: MemoryScope;
+    text: string;
+    projectId?: string;
+    workspaceKey?: string;
+    label: string;
+    reason: string;
+  }): number {
+    const text = cleanMemoryText(input.text);
+    if (!text) return 0;
+    const workspaceKey = workspaceKeyOf(input.workspaceKey) ?? '';
+    const projectId = trimOrNull(input.projectId) ?? '';
+    const rows = this.store.db
+      .prepare(
+        `SELECT * FROM memories
+         WHERE status = 'active' AND scope = ? AND kind = 'fact' AND LOWER(text) = LOWER(?)
+           AND COALESCE(project_id, '') = ?
+           AND COALESCE(workspace_key, '') = ?`,
+      )
+      .all(input.scope, text, projectId, workspaceKey) as unknown as MemoryRow[];
+    if (rows.length === 0) return 0;
+    const now = Date.now();
+    const label = input.label.trim();
+    const reason = input.reason.trim().slice(0, 300);
+    this.store.transaction(() => {
+      const stmt = this.store.db.prepare(
+        "UPDATE memories SET status = 'retired', retired_by = ?, retired_reason = ?, updated_at = ? WHERE id = ?",
+      );
+      for (const row of rows) {
+        stmt.run(label, reason, now, row.id);
+        this.syncFts(this.rowById(row.id));
+      }
+    });
+    this.changed();
+    return rows.length;
   }
 
   /**
@@ -623,6 +662,7 @@ export class LibraryMemory {
   private findDuplicate(
     text: string,
     place: { scope: MemoryScope; workspace: string | null; projectId: string | null },
+    personal: boolean,
     sourceHash: string | undefined,
     supersededId: string | undefined,
   ): MemoryRow | undefined {
@@ -635,20 +675,24 @@ export class LibraryMemory {
     return this.store.db
       .prepare(
         `SELECT * FROM memories
-         WHERE status = 'active' AND scope = ? AND LOWER(text) = LOWER(?)
+         WHERE status = 'active' AND scope = ? AND personal = ? AND LOWER(text) = LOWER(?)
            AND COALESCE(workspace_key, workspace_label, '') = ?
            AND COALESCE(project_id, '') = ?
            AND id != ?
          LIMIT 1`,
       )
-      .get(place.scope, text, place.workspace ?? '', place.projectId ?? '', supersededId ?? '') as
-      | MemoryRow
-      | undefined;
+      .get(
+        place.scope,
+        personal ? 1 : 0,
+        text,
+        place.workspace ?? '',
+        place.projectId ?? '',
+        supersededId ?? '',
+      ) as MemoryRow | undefined;
   }
 
-  /* A coarse test, kept to the rule's own scope and place so it can only
-     retire a rule the new one could actually contradict. Agents that know
-     which entry they are replacing name it instead. */
+  /* A coarse test, kept to non-personal rules of the same scope and place so
+     automatic retirement never touches or discloses a personal memory. */
   private findOpposingRule(
     text: string,
     place: { scope: MemoryScope; workspace: string | null; projectId: string | null },
@@ -658,7 +702,7 @@ export class LibraryMemory {
     const rules = this.store.db
       .prepare(
         `SELECT * FROM memories
-         WHERE status = 'active' AND kind = 'rule' AND scope = ?
+         WHERE status = 'active' AND kind = 'rule' AND personal = 0 AND scope = ?
            AND COALESCE(workspace_key, workspace_label, '') = ?
            AND COALESCE(project_id, '') = ?`,
       )
