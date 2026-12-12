@@ -13,6 +13,8 @@ interface CheckReply {
   code?: string;
   findings?: { file?: string; line?: number; code: string }[];
   notChecked?: string[];
+  filesChecked?: number;
+  nextOffset?: number;
 }
 
 test('design_system_check holds a chat’s app code to the kit its design-system.json names', async (t) => {
@@ -58,5 +60,23 @@ test('design_system_check holds a chat’s app code to the kit its design-system
   assert.deepEqual(
     partial.findings?.map(({ code }) => code),
     ['design_system_color'],
+  );
+
+  // An app past what one check reads is checked in turns, from the offset it gives.
+  await mkdir(join(project, 'src', 'many'));
+  for (let index = 0; index < 200; index += 1)
+    await writeFile(
+      join(project, 'src', 'many', `Part${String(index).padStart(3, '0')}.tsx`),
+      'export const part = 1;\n',
+    );
+  const first = await check();
+  assert.equal(first.filesChecked, 199); // and Legacy.tsx, which it could not read
+  assert.equal(first.nextOffset, 200);
+  const rest = (await h.call('design_system_check', { offset: 200 })) as unknown as CheckReply;
+  assert.equal(rest.filesChecked, 3);
+  assert.equal(rest.nextOffset, undefined);
+  assert.deepEqual(
+    rest.findings?.map(({ file, code }) => [file, code]),
+    [['src/screens/Home.tsx', 'design_system_color']],
   );
 });

@@ -38,7 +38,9 @@ export function CanvasSourceSlot({
   );
   if (!frame || canvasId === null || history === null) return null;
   return (
-    <div className="flex min-h-0 w-2/5 min-w-80 max-w-2xl shrink-0 py-2 pr-2">
+    // In a narrow window the board and this column each keep room for their
+    // controls: the board's wrapped toolbar, and Copy, Save and Close here.
+    <div className="flex min-h-0 w-2/5 min-w-40 max-w-2xl py-2 pr-2">
       <Suspense fallback={<div aria-hidden className="h-full w-full rounded-xl bg-surface" />}>
         <LazySourcePanel
           canvasId={canvasId}

@@ -147,16 +147,25 @@ test('canvas_arrange aligns and distributes frames from where they stand', async
   });
   assert.equal(staggered.ok, true);
 
-  const aligned = await h.call('canvas_arrange', {
-    mutationId: 'align',
-    frames: listed(),
-    align: 'top',
-  });
+  const align = { mutationId: 'align', frames: listed(), align: 'top' };
+  const aligned = await h.call('canvas_arrange', align);
   assert.equal(aligned.ok, true);
   assert.deepEqual(
     placed().map(({ rect }) => rect.y),
     [0, 0, 0],
   );
+  // A retry of the same ask, its reply lost and a frame moved since, gets the same receipt.
+  await h.call('canvas_arrange', {
+    mutationId: 'nudge',
+    frames: [{ ...listed()[0], rect: { x: 0, y: -40, width: 720, height: 520 } }],
+  });
+  const retried = await h.call('canvas_arrange', align);
+  assert.equal(retried.ok, true);
+  assert.equal(retried.change?.sequence, aligned.change?.sequence);
+  await h.call('canvas_arrange', {
+    mutationId: 'unnudge',
+    frames: [{ ...listed()[0], rect: { x: 0, y: 0, width: 720, height: 520 } }],
+  });
   await h.call('canvas_arrange', {
     mutationId: 'spread',
     frames: listed().map((entry, index) =>

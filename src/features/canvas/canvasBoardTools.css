@@ -39,8 +39,13 @@
   pointer-events: auto;
 }
 
+/* On a board narrower than the toolbar its groups wrap onto more lines, so
+   every tool stays in reach. */
 .canvas-toolbar {
   position: relative;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
 }
 
 .canvas-layers-toggle {
@@ -166,6 +171,14 @@
   bottom: calc(100% + theme('spacing.2'));
   left: 50%;
   transform: translateX(-50%);
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: 100%;
+}
+
+.canvas-tool-options-group {
+  flex-wrap: wrap;
 }
 
 .canvas-swatch {

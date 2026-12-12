@@ -29,18 +29,18 @@ export function canvasMcpAppTools(context: CanvasToolContext): DroidTool[] {
   return [
     tool(
       'design_system_check',
-      'Check this chat’s app code against the design system its project’s design-system.json names, the way DROIDEX checks a canvas frame against its kit: colours, fonts, type sizes, radii, spacing and shadows the kit does not define, Tailwind’s default palette and scale classes, and code that imports nothing from @droidex/design-system. Reads the .tsx, .ts, .jsx, .js and .css files under src/. Returns each finding with its file, line, code and message; no findings means the code follows the kit. Findings come a bounded number at a time, so check again after fixing them.',
+      'Check this chat’s app code against the design system its project’s design-system.json names, the way DROIDEX checks a canvas frame against its kit: colours, fonts, type sizes, radii, spacing and shadows the kit does not define, Tailwind’s default palette and scale classes, and code that imports nothing from @droidex/design-system. Reads the .tsx, .ts, .jsx, .js and .css files under src/. Returns each finding with its file, line, code and message; no findings means the code follows the kit. Findings come a bounded number at a time, so check again after fixing them. A large app is read a bounded number of files at a time: when the check stops early, call again with the offset it returns to check the rest.',
       designSystemCheckSchema.shape,
       (raw) =>
         context.run(raw, 'read', async (scope) => {
-          designSystemCheckSchema.parse(raw);
-          return checkAppCode(context.projectFolder(scope.appSessionId));
+          const { offset } = designSystemCheckSchema.parse(raw);
+          return checkAppCode(context.projectFolder(scope.appSessionId), offset);
         }),
     ),
   ];
 }
 
-async function checkAppCode(folder: string | null) {
+async function checkAppCode(folder: string | null, offset: number) {
   if (folder === null)
     throw canvasError('invalid_input', 'This chat has no project folder to check.', {
       next: 'Tell the user the check runs in a chat started in the app’s folder.',
@@ -55,7 +55,7 @@ async function checkAppCode(folder: string | null) {
       },
     );
   const system = await manifestKit(ref);
-  const { files, unread, limited } = await readSources(await realpath(folder));
+  const { files, unread, limited, next } = await readSources(await realpath(folder), offset);
   const checked = Object.keys(files);
   if (checked.length === 0)
     throw canvasError(
@@ -65,7 +65,7 @@ async function checkAppCode(folder: string | null) {
     );
   const entry = checked.includes(APP_ENTRY) ? APP_ENTRY : checked[0];
   // Code the check did not read may be what imports the kit.
-  const partial = limited || unread.length > 0;
+  const partial = limited || offset > 0 || unread.length > 0;
   // In the compiler's process, the only one that loads the TypeScript parser.
   const diagnostics = await checkAdherence(files, system);
   return {
@@ -78,7 +78,8 @@ async function checkAppCode(folder: string | null) {
     }),
     ...(limited
       ? {
-          note: `The check stopped after ${String(checked.length)} files, as much as it reads at once; files after them in name order were not checked.`,
+          note: `The check stopped after ${String(checked.length)} files, as much as it reads at once. Call it again with offset ${String(next)} to check the files after them.`,
+          nextOffset: next,
         }
       : {}),
     ...(unread.length > 0 ? { notChecked: unread } : {}),
@@ -99,11 +100,12 @@ async function manifestKit(ref: DesignSystemRef): Promise<DesignSystem> {
 }
 
 /**
- * The source files under src/, by project path, in name order up to the
- * bounds; `unread` names files too large or not UTF-8 to check, which count
- * toward the bound too.
+ * The source files under src/, by project path, in name order from `offset`
+ * up to the bounds; `unread` names files too large or not UTF-8 to check,
+ * which count toward the bound too. `next` is the offset a stopped read
+ * continues from.
  */
-async function readSources(root: string) {
+async function readSources(root: string, offset: number) {
   const files: SourceFiles = {};
   const unread: string[] = [];
   // A link is never followed, so src/ must be a folder itself.
@@ -111,22 +113,26 @@ async function readSources(root: string) {
     if (isFileSystemError(error) && error.code === 'ENOENT') return undefined;
     throw error;
   });
-  if (!source?.isDirectory()) return { files, unread, limited: false };
+  if (!source?.isDirectory()) return { files, unread, limited: false, next: offset };
+  let seen = 0;
   let count = 0;
   let bytes = 0;
   for await (const file of folderSources(root, SOURCE_FOLDER)) {
+    seen += 1;
+    if (seen <= offset) continue;
     const read = await readProjectText(root, file);
     if ('problem' in read) {
       unread.push(file);
     } else {
       bytes += Buffer.byteLength(read.text);
-      if (bytes > MAX_BYTES) return { files, unread, limited: true };
+      // This file did not fit, so the next read starts with it.
+      if (bytes > MAX_BYTES) return { files, unread, limited: true, next: offset + count };
       files[file] = read.text;
     }
     count += 1;
-    if (count === MAX_FILES) return { files, unread, limited: true };
+    if (count === MAX_FILES) return { files, unread, limited: true, next: offset + count };
   }
-  return { files, unread, limited: false };
+  return { files, unread, limited: false, next: offset + count };
 }
 
 async function* folderSources(root: string, folder: string): AsyncGenerator<string> {

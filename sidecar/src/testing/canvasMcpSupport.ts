@@ -40,6 +40,7 @@ export interface Reply {
   chatAttached?: true;
   created?: { canvasId: string; frames: { designId: string; revisionId: string | null }[] };
   receipt?: { revisionId: string };
+  change?: { sequence: number };
   element?: { elementId: string; line: number; endLine: number; source: string };
   frames?: { designId: string; build?: { status: string } }[];
   files?: Record<string, string>;

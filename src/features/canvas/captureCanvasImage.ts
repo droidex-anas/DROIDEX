@@ -267,15 +267,16 @@ export async function answerCaptureRequest(
 ): Promise<ReportCapture> {
   const { canvasId, designId, revisionId } = request;
   const ref = { designId, revisionId };
-  const withdraw = livePreviews.has(captureKey(canvasId, ref))
-    ? null
-    : demandPreview(canvasId, designId);
+  // Every capture holds the preview until it settles, even one already shown:
+  // another capture that mounted it may finish and release it first.
+  const shown = livePreviews.has(captureKey(canvasId, ref));
+  const withdraw = demandPreview(canvasId, designId);
   try {
-    if (withdraw && !(await previewShown(canvasId, ref, DEMAND_WAIT_MS)))
+    if (!shown && !(await previewShown(canvasId, ref, DEMAND_WAIT_MS)))
       return reportCapture(request, { ok: false, message: NOT_SHOWN });
     return await captureShown(request);
   } finally {
-    withdraw?.();
+    withdraw();
   }
 }
 

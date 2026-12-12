@@ -102,24 +102,12 @@ async function faceSubsets({ family, weight, italic, characters }, request, sign
     url: WOFF2_SOURCE.exec(rule)?.[1],
     unicodeRange: UNICODE_RANGE.exec(rule)?.[1].trim() ?? 'U+0-10FFFF',
   }));
-  const subsets = rules
+  // Subsets are picked here from the ranges Google lists, so the design's own
+  // text never leaves this computer. A character no listed subset holds (Google
+  // leaves out some, such as →) falls back to the next font in the stack.
+  return rules
     .filter(({ url, unicodeRange }) => url && covers(unicodeRange, needed))
     .map(({ url, unicodeRange }) => ({ url, italic, weight, unicodeRange }));
-  // Google's subsets leave out some characters the family draws, such as →.
-  // Those come in one more file cut to just them.
-  const unlisted = [...new Set(needed)].filter(
-    (point) => point > 0x20 && !rules.some(({ unicodeRange }) => covers(unicodeRange, [point])),
-  );
-  if (unlisted.length === 0) return subsets;
-  const text = encodeURIComponent(String.fromCodePoint(...unlisted));
-  const extra = await request(`${CSS_API}?family=${query}&text=${text}`, {
-    headers: { 'User-Agent': USER_AGENT },
-    signal,
-  });
-  const url = extra.ok ? WOFF2_SOURCE.exec(await extra.text())?.[1] : undefined;
-  if (!url) return subsets;
-  const unicodeRange = unlisted.map((point) => `U+${point.toString(16).toUpperCase()}`).join(', ');
-  return [...subsets, { url, italic, weight, unicodeRange }];
 }
 
 function covers(unicodeRange, codePoints) {
