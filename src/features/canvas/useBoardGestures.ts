@@ -1,6 +1,8 @@
 // The board's hand: which of the three gestures is running, the pointer capture
 // that keeps it, the one transform per animation frame it coalesces into, and
 // the ways it ends — released, cancelled, or the capture lost out from under it.
+// A press on empty board pans once it drags; released before then, it is a
+// click on empty board.
 //
 // A frame under the hand carries the rest of the selection with it when it is
 // part of one, and snaps to the other frames (frameSnap.ts) unless ⌘ or Ctrl is
@@ -28,8 +30,11 @@ import { OverlayStore } from './overlayStore';
 import type { ArrangeFramesInput, CanvasFrame, FrameRect } from '@droidex/protocol';
 import { useLayoutWrites } from './useLayoutWrites';
 
-/** Movement in board pixels before a frame press becomes a captured drag. */
-const FRAME_DRAG_THRESHOLD_PX = 4;
+/**
+ * Movement in board pixels before a press is a drag: a frame press becomes a
+ * captured drag, and a press on empty board stops being a click.
+ */
+const DRAG_THRESHOLD_PX = 4;
 
 interface GestureInputs {
   board: RefObject<HTMLDivElement | null>;
@@ -44,8 +49,8 @@ interface GestureInputs {
   /** A gesture that called `onStart` is over, released or cancelled, so the view it moved settles. */
   onEnd: () => void;
   onPan: (delta: Point) => void;
-  /** A background pan begins by clearing the selection, as a plain click does. */
-  onClear: () => void;
+  /** A press on empty board released without dragging, and without Space held. */
+  onEmptyClick: () => void;
   /** The two board-local points a finished rubber band was drawn between. */
   onBand: (origin: Point, current: Point, additive: boolean) => void;
   onArrangeFrames: (input: ArrangeFramesInput) => Promise<unknown>;
@@ -61,7 +66,7 @@ export function useBoardGestures({
   onStart,
   onEnd,
   onPan,
-  onClear,
+  onEmptyClick,
   onBand,
   onArrangeFrames,
 }: GestureInputs) {
@@ -78,8 +83,8 @@ export function useBoardGestures({
     snapping: true,
     frame: null,
   });
-  const latest = useRef({ onEnd, onPan, onBand });
-  latest.current = { onEnd, onPan, onBand };
+  const latest = useRef({ onEnd, onPan, onBand, onEmptyClick });
+  latest.current = { onEnd, onPan, onBand, onEmptyClick };
   // Where the last commit drew each frame, which a hold hands its frames back to.
   const drawnAt = useRef<DrawnAt>(() => undefined);
 
@@ -151,6 +156,7 @@ export function useBoardGestures({
       if (active.kind === 'pan') {
         latest.current.onPan({ x: pointer.x - active.last.x, y: pointer.y - active.last.y });
         active.last = pointer;
+        if (active.click && dragged(active.click, pointer)) active.click = null;
         return;
       }
       if (active.kind === 'band') {
@@ -221,11 +227,11 @@ export function useBoardGestures({
     return root;
   };
 
-  const startPan = (pointerId: number, pointer: Point) => {
+  const startPan = (pointerId: number, pointer: Point, click: Point | null) => {
     const root = takePointer();
     if (!root) return;
     root.setPointerCapture(pointerId);
-    gesture.current = { kind: 'pan', pointerId, last: pointer };
+    gesture.current = { kind: 'pan', pointerId, last: pointer, click };
     onStart();
     setPanning(true);
   };
@@ -249,8 +255,8 @@ export function useBoardGestures({
       setBanding(true);
       return;
     }
-    onClear();
-    startPan(event.pointerId, pointer);
+    // Space held is the hand alone: its press pans and is never a click.
+    startPan(event.pointerId, pointer, spaceHeld ? null : pointer);
   };
 
   const onFramePointerDown = (
@@ -264,7 +270,7 @@ export function useBoardGestures({
     if (!root) return;
     const pointer = boardPoint(root, { x: event.clientX, y: event.clientY });
     if (spaceHeld) {
-      startPan(event.pointerId, pointer);
+      startPan(event.pointerId, pointer, null);
       return;
     }
     if (!takePointer()) return;
@@ -317,9 +323,7 @@ export function useBoardGestures({
       if (!root) return;
       const pointer = boardPoint(root, { x: event.clientX, y: event.clientY });
       if (active.kind === 'frame' && !root.hasPointerCapture(event.pointerId)) {
-        const { origin } = active.drag;
-        if (Math.hypot(pointer.x - origin.x, pointer.y - origin.y) < FRAME_DRAG_THRESHOLD_PX)
-          return;
+        if (!dragged(active.drag.origin, pointer)) return;
         // Leave clicks on their header/overlay; only a drag belongs to the root.
         root.setPointerCapture(event.pointerId);
       }
@@ -375,7 +379,10 @@ export function useBoardGestures({
     band.set(null);
     setBanding(false);
     if (takesView(active)) latest.current.onEnd();
-    if (active.kind === 'pan') return;
+    if (active.kind === 'pan') {
+      if (active.click) latest.current.onEmptyClick();
+      return;
+    }
     if (active.kind === 'band') {
       latest.current.onBand(active.origin, active.current, event.shiftKey);
       return;
@@ -441,6 +448,10 @@ export function useBoardGestures({
   };
 }
 
+function dragged(from: Point, to: Point): boolean {
+  return Math.hypot(to.x - from.x, to.y - from.y) >= DRAG_THRESHOLD_PX;
+}
+
 /** ⌘ or Ctrl held suspends snapping, so a frame can sit a pixel off its neighbours. */
 function snapsWith(event: { metaKey: boolean; ctrlKey: boolean }): boolean {
   return !event.metaKey && !event.ctrlKey;
@@ -453,7 +464,13 @@ export interface Band {
 }
 
 type Gesture =
-  | { kind: 'pan'; pointerId: number; last: Point }
+  | {
+      kind: 'pan';
+      pointerId: number;
+      last: Point;
+      /** Where a press on empty board went down while it is still a click; null once it drags, or under Space. */
+      click: Point | null;
+    }
   | { kind: 'band'; pointerId: number; origin: Point; current: Point }
   | FrameGesture;
 
@@ -493,8 +510,17 @@ function takesView(gesture: Gesture): boolean {
   return gesture.kind !== 'band';
 }
 
-function boardCursor(panning: boolean, banding: boolean, spaceHeld: boolean): string {
+/**
+ * The cursor a running gesture or a held Space shows over the whole board, by
+ * its name in canvasBoard.css; undefined at rest, where what is under the
+ * pointer chooses.
+ */
+function boardCursor(
+  panning: boolean,
+  banding: boolean,
+  spaceHeld: boolean,
+): 'grab' | 'grabbing' | 'crosshair' | undefined {
   if (panning) return 'grabbing';
   if (banding) return 'crosshair';
-  return spaceHeld ? 'grab' : 'default';
+  return spaceHeld ? 'grab' : undefined;
 }

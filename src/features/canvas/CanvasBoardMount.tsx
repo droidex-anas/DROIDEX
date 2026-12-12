@@ -311,8 +311,6 @@ export function CanvasBoardMount({
     onFigmaLink: figma.open,
   });
   const showingDocument = shownDocument !== null;
-  const elementPanelOpen = frames.length > 0 && interaction.mode === 'edit';
-  const sideColumns = !showingDocument && elementPanelOpen ? 1 : 0;
   useEffect(() => {
     const byId = new Map(frames.map((frame) => [frame.designId, frame]));
     return showBoard({
@@ -323,7 +321,6 @@ export function CanvasBoardMount({
       selected: selectedFrameIds
         .map((designId) => byId.get(designId))
         .filter((frame): frame is CanvasFrame => frame !== undefined),
-      sideColumns,
       focusFrame: (designId) => {
         // A frame asked for over the document brings the board back, focused on it.
         if (showingDocument)
@@ -340,7 +337,6 @@ export function CanvasBoardMount({
     pinnable,
     selectedFrameIds,
     showingDocument,
-    sideColumns,
   ]);
 
   if (shownDocument)

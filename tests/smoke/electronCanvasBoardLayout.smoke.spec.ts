@@ -5,7 +5,7 @@
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { FrameRect } from '@droidex/protocol';
-import { box, boardUrl, frame, openBoard, serveBoard, zoomField } from './board/boardPage';
+import { box, frame, openBoard, serveBoard, zoomField } from './board/boardPage';
 
 serveBoard();
 
@@ -549,31 +549,54 @@ test('a released move is one step: ⌘Z puts the frame back and ⇧⌘Z moves it
   await expect.poll(() => drawnAt(page, 'A')).toEqual({ x: moved.x, y: moved.y });
 });
 
-test('a panel docked over the board keeps fit, ⌘0 and ⌘1 to the part it leaves visible', async ({
+test('Edit’s panel floats over the board, moving nothing, and fit, ⌘0 and ⌘1 keep to the part it leaves', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1300, height: 1100 });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto(boardUrl('font=14&inset=300'));
-  const board = await box(page.getByTestId('canvas-board'));
-  const panel = await box(page.locator('[data-harness-inset]'));
+  await openBoard(page);
+  const board = page.getByTestId('canvas-board');
+  const frames = async () => [
+    await box(page.locator('[data-design-frame="a"]')),
+    await box(page.locator('[data-design-frame="b"]')),
+  ];
+  const bars = async () => [
+    await box(page.locator('.canvas-toolbar')),
+    await box(page.getByRole('group', { name: 'Zoom' })),
+  ];
+  const before = { board: await box(board), frames: await frames(), bars: await bars() };
+
+  // The panel takes no width from the board: the toolbar stays centred where
+  // it was, and neither the zoom bar nor a frame moves as it opens or closes.
+  await board.focus();
+  await page.keyboard.press('e');
+  const panel = await box(page.getByRole('region', { name: 'Element styles' }));
+  expect(await box(board)).toEqual(before.board);
+  expect(await bars()).toEqual(before.bars);
+  expect(await frames()).toEqual(before.frames);
+  expect(Math.round(panel.x + panel.width)).toBe(
+    Math.round(before.board.x + before.board.width - 8),
+  );
+
   // Both frames together sit centred between the board's left edge and the panel.
   const offCentre = async () => {
-    const a = await box(page.locator('[data-design-frame="a"]'));
-    const b = await box(page.locator('[data-design-frame="b"]'));
+    const [a, b] = await frames();
     const left = Math.min(a.x, b.x);
     const right = Math.max(a.x + a.width, b.x + b.width);
-    return Math.round((left + right) / 2 - (board.x + panel.x) / 2);
+    return Math.round((left + right) / 2 - (before.board.x + panel.x) / 2);
   };
-  await expect.poll(offCentre).toBe(0);
-  // 950 px of frames in the 700 px left visible, less the fit's padding.
-  await expect(zoomField(page)).toHaveValue('59%');
-
-  await page.getByTestId('canvas-board').focus();
+  await page.keyboard.press('Shift+Digit1');
+  // 950 px of frames in the 712 px the panel leaves, less the fit's padding.
+  await expect(zoomField(page)).toHaveValue('60%');
+  expect(await offCentre()).toBe(0);
   await page.keyboard.press('ControlOrMeta+0');
   await expect(zoomField(page)).toHaveValue('100%');
   expect(await offCentre()).toBe(0);
   await page.keyboard.press('ControlOrMeta+1');
-  await expect(zoomField(page)).toHaveValue('59%');
+  await expect(zoomField(page)).toHaveValue('60%');
   expect(await offCentre()).toBe(0);
+
+  const fitted = await frames();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Element styles' })).toHaveCount(0);
+  expect(await bars()).toEqual(before.bars);
+  expect(await frames()).toEqual(fitted);
 });

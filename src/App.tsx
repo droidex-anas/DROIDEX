@@ -79,7 +79,6 @@ import { listProjects, restoreBrowsersCommand } from './lib/commands';
 import { useFinishNotifications } from './hooks/useFinishNotifications';
 import { useAutomaticWorktreeCleanup } from './hooks/useAutomaticWorktreeCleanup';
 import { useThreadsPaneAutoOpen } from './features/projects/useThreadsPaneAutoOpen';
-import { useSideColumns } from './features/canvas/boardOnScreen';
 import { useBoardShare, useDesignChatColumn } from './features/canvas/designChatColumn';
 import { useFirstArtifactPane } from './features/canvas/useFirstArtifactPane';
 import { useSharedStorage } from './hooks/useSharedStorage';
@@ -429,8 +428,7 @@ export default function App() {
     setWidth: setUtilityPaneWidth,
     persistWidth: persistUtilityPaneWidth,
   } = useUtilityPaneWidth(contentRowRef, utilityPaneSize(activeUtilityTab?.tool));
-  const boardSideColumns = useSideColumns(activeSession?.appSessionId ?? null);
-  const chatBesideBoard = useDesignChatColumn(contentRowWidth, boardSideColumns);
+  const chatBesideBoard = useDesignChatColumn(contentRowWidth);
   // Design's board takes the row beside its chat column, and the column keeps
   // the rest; the board's share eases that in as it opens.
   const boardShare = useBoardShare(designCanvasTab !== null);

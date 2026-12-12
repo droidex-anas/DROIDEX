@@ -44,6 +44,8 @@ test('Edit picks an element in the guest, previews a style, and commits it once'
   await expect(page.locator('[data-preview-phase="ready"]')).toHaveCount(2);
 
   const board = page.getByTestId('canvas-board');
+  const toolbar = page.locator('.canvas-toolbar');
+  const before = { frame: await box(frame(page, 'A')), toolbar: await box(toolbar) };
   await board.focus();
   await page.keyboard.press('e');
   await expect(board).toHaveAttribute('data-board-mode', 'edit');
@@ -51,7 +53,6 @@ test('Edit picks an element in the guest, previews a style, and commits it once'
   // A press over the title picks it at the design's own pixels, not the screen's.
   const sheet = await box(frame(page, 'A').locator('.canvas-sheet'));
   const scale = sheet.width / 400;
-  const before = await box(frame(page, 'A'));
   await page.mouse.click(sheet.x + 20 * scale, sheet.y + 20 * scale);
   await page.clock.runFor(100);
   const [picked] = await page.evaluate(() => window.guestCommands);
@@ -63,16 +64,18 @@ test('Edit picks an element in the guest, previews a style, and commits it once'
   const panel = page.getByRole('region', { name: 'Styles of the selected h1' });
   const fontSize = panel.getByLabel('Font size', { exact: true });
   await expect(fontSize).toHaveValue('24px');
-  // The panel opens beside the board and nothing on the board moves for it.
-  expect(await box(frame(page, 'A'))).toEqual(before);
+  // The panel floats over the board and nothing on the board moves for it:
+  // not a frame, and not the toolbar centred along its bottom.
+  expect(await box(frame(page, 'A'))).toEqual(before.frame);
+  expect(await box(toolbar)).toEqual(before.toolbar);
   // A focused field reads as it does at rest.
   const colour = panel.getByLabel('Text colour', { exact: true });
   const atRest = await colour.inputValue();
   await colour.focus();
   await expect(colour).toHaveValue(atRest);
 
-  // The panel is a column beside the board: a wheel over it scrolls its fields
-  // and leaves the board where it was.
+  // The panel keeps its own wheel: a wheel over it scrolls its fields and
+  // leaves the board where it was.
   const placed = await box(frame(page, 'A'));
   const column = await box(panel);
   await page.mouse.move(column.x + column.width / 2, column.y + column.height / 2);
