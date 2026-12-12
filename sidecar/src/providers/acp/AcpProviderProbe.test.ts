@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import {
   RequestError,
   type AvailableCommand,
@@ -36,6 +36,15 @@ const isolatedGrok = {
   executableName: 'droidex-test-grok',
   userBinDirectory: '.droidex-test-grok/bin',
 };
+
+function fakeAcpFlag(t: TestContext, name: 'ACP_FAKE_START_REASONING') {
+  const previous = process.env[name];
+  process.env[name] = '1';
+  t.after(() => {
+    if (previous === undefined) Reflect.deleteProperty(process.env, name);
+    else process.env[name] = previous;
+  });
+}
 
 test('maps a browser-blocked Cursor login to its sign-in command', () => {
   const error = new RequestError(-32602, 'Invalid params', {
@@ -184,6 +193,25 @@ test('pi probe scans efforts without keeping the last model selected', async (t)
     [
       ['model', 'openai/gpt-6.1-sol'],
       ['model', 'opencode/big-pickle'],
+    ],
+  );
+});
+
+test('pi probe restores the original reasoning effort after scanning', async (t) => {
+  const cwd = await acpFixture(t, 'PI_ACP_PATH');
+  fakeAcpFlag(t, 'ACP_FAKE_START_REASONING');
+  const status = await new AcpProvider(ACP_HARNESSES.pi).probe(new AbortController().signal);
+
+  assert.equal(status.readiness, 'ready', status.message);
+  assert.equal(status.models[1]?.defaultReasoningEffort, 'high');
+  assert.deepEqual(
+    (await acpRequests(cwd))
+      .filter((request) => request.method === 'session/set_config_option')
+      .map((request) => [request.params?.configId, request.params?.value]),
+    [
+      ['model', 'opencode/big-pickle'],
+      ['model', 'openai/gpt-6.1-sol'],
+      ['effort', 'high'],
     ],
   );
 });

@@ -271,9 +271,12 @@ async function scanEffortMetadata(
   signal.addEventListener('abort', closeOnAbort, { once: true });
   let firstFailure: Error | undefined;
   const originalModelId = typeof model?.currentValue === 'string' ? model.currentValue : undefined;
+  const originalEffort = effortMetadata(
+    acpConfigOption(session.configOptions, 'effort'),
+  ).defaultReasoningEffort;
   const values = selectValues(model);
-  // Agents such as Pi persist model selection outside the probe session. Ending
-  // on the current model leaves that user-owned preference unchanged.
+  // Agents such as Pi can persist selections outside the probe session. Ending
+  // on the current model and effort leaves those user-owned preferences unchanged.
   const scanOrder =
     originalModelId && values.includes(originalModelId)
       ? [...values.filter((modelId) => modelId !== originalModelId), originalModelId]
@@ -288,6 +291,20 @@ async function scanEffortMetadata(
         if (signal.aborted || session.isClosed || modelId === originalModelId) throw error;
         // A row that refuses selection remains in the ACP catalog without reasoning metadata.
         firstFailure ??= error instanceof Error ? error : new Error(String(error));
+      }
+    }
+    if (
+      originalModelId &&
+      originalEffort &&
+      scanned.get(originalModelId)?.supportedReasoningEfforts.includes(originalEffort)
+    ) {
+      const effort = acpConfigOption(session.configOptions, 'effort');
+      if (effort?.currentValue !== originalEffort) {
+        await session.setModel({ reasoningEffort: originalEffort });
+        scanned.set(
+          originalModelId,
+          effortMetadata(acpConfigOption(session.configOptions, 'effort')),
+        );
       }
     }
   } finally {

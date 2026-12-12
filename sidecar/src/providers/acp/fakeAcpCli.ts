@@ -56,6 +56,7 @@ const mixedLegacy=()=>Boolean(process.env['CURSOR_AGENT_PATH']);
 const grok=()=>Boolean(process.env['GROK_PATH']);
 const copilot=()=>Boolean(process.env['COPILOT_PATH']);
 const pi=()=>Boolean(process.env['PI_ACP_PATH']);
+const startReasoning=()=>process.env['ACP_FAKE_START_REASONING']==='1';
 const copilotAgentMode='https://agentclientprotocol.com/protocol/session-modes#agent';
 const copilotPlanMode='https://agentclientprotocol.com/protocol/session-modes#plan';
 const extensionEffort=(value)=>({id:'reasoning',name:'Reasoning',category:'thought_level',type:'select',currentValue:value,options:effortValues.map((effort)=>({value:effort,name:effort}))});
@@ -80,7 +81,7 @@ const sessionConfig=(sessionId,state)=>{
   modes:{currentModeId:state.mode==='build'?'default':state.mode,availableModes:[{id:'default',name:'Default'},{id:'plan',name:'Plan'}]},
  };
 };
-const newState=()=>({model:'opencode/big-pickle',effort:copilot()?'low':null,mode:fs.existsSync(path.join(process.cwd(),'custom-mode-only'))?'custom':copilot()?copilotAgentMode:'build'});
+const newState=()=>({model:startReasoning()?reasoningModel:'opencode/big-pickle',effort:copilot()?'low':startReasoning()?'high':null,mode:fs.existsSync(path.join(process.cwd(),'custom-mode-only'))?'custom':copilot()?copilotAgentMode:'build'});
 const update=(sessionId,update)=>notify('session/update',{sessionId,update});
 const cancelPrompt=(sessionId)=>{
  const held=heldPrompts.get(sessionId);
