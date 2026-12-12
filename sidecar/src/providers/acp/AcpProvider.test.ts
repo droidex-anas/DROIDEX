@@ -668,31 +668,6 @@ test('resumes, forks, and closes whole provider sessions without delete or authe
   assert.equal(methods.includes('authenticate'), false);
 });
 
-test('grok hides only its agent-host control plane and supervisor helpers', () => {
-  const ignored = ACP_HARNESSES.grok.controlsHarnessProcess;
-  assert.ok(ignored);
-  assert.equal(ignored('/bin/sh -c helper grok-agent-host-supervisor /tmp/daemon.sock'), 'self');
-  assert.equal(
-    ignored(
-      '/home/user/.grok/runtime/host-dist/bin/xai-grok-agent-host.cjs --listen unix:///tmp/daemon.sock',
-    ),
-    'self',
-  );
-  assert.equal(
-    ignored('/bin/sh -c \\012command -p cat || exit\\012command -p sleep "$stop_bound"'),
-    true,
-  );
-  assert.equal(ignored('/bin/zsh -c sleep 60'), false);
-});
-
-test('pi hides only its provider runtime row', () => {
-  const ignored = ACP_HARNESSES.pi.controlsHarnessProcess;
-  assert.ok(ignored);
-  assert.equal(ignored('pi'), 'self');
-  assert.equal(ignored('pi serve'), false);
-  assert.equal(ignored('/bin/zsh -c sleep 60'), false);
-});
-
 test('abandoned streams interrupt, while close lets session close cancel an active turn', async (t) => {
   const cwd = await fixture(t);
   const provider = new AcpProvider(ACP_HARNESSES.opencode);

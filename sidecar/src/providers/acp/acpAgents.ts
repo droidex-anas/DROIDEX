@@ -70,9 +70,15 @@ function grokAccountLabel(methodId: string, response: AuthenticateResponse): str
 
 function grokHarnessProcess(command: string): boolean | 'self' {
   const line = command.trim();
-  if (line.includes('grok-agent-host-supervisor')) return 'self';
-  if (line.includes('/host-dist/bin/xai-grok-agent-host.cjs')) return 'self';
-  return line.includes('command -p cat || exit\\012command -p sleep "$stop_bound"');
+  if (line.startsWith('/bin/sh -c ') && /(?:^|\s)grok-agent-host-supervisor(?:\s|$)/.test(line)) {
+    return 'self';
+  }
+  if (/(?:^|\s)\S*\/host-dist\/bin\/xai-grok-agent-host\.cjs\s+--listen(?:\s|$)/.test(line)) {
+    return 'self';
+  }
+  return line.startsWith(
+    '/bin/sh -c \\012command -p cat || exit\\012command -p sleep "$stop_bound"',
+  );
 }
 
 // pi-acp's persistent `pi` child is the provider runtime. Its own children are
