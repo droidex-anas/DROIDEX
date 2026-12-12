@@ -57,12 +57,7 @@ import {
 } from './DroidRuntime.js';
 import { detectEnvironment } from './Environment.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
-import {
-  type HistoryIndex,
-  type PersistedChildSession,
-  readFactoryDefaults,
-  wasStartedByDroidex,
-} from './history.js';
+import { type HistoryIndex, type PersistedChildSession, readFactoryDefaults } from './history.js';
 import { loadMissionControlSessions } from './historyMissions.js';
 import { HistoryPersistence } from './HistoryPersistence.js';
 import { serverEventForHistoryStatus } from './historyStatusEvents.js';
@@ -103,7 +98,7 @@ import {
   normalizeMcpServerName,
   shouldAttachAutomationMcp,
 } from './automations/permissionPolicy.js';
-import { SessionRegistry } from './SessionRegistry.js';
+import { canOpenSessionInBackground, SessionRegistry } from './SessionRegistry.js';
 import { SessionEventFlow, type NormalizedSideEffects } from './SessionEventFlow.js';
 import { SessionInteractions } from './SessionInteractions.js';
 import { SessionTimeline } from './SessionTimeline.js';
@@ -184,7 +179,6 @@ type SessionHistoryBase = Pick<
   | 'listHistoricalSessions'
   | 'sessionFileCacheSize'
   | 'appSessionIds'
-  | 'hasLocalTurn'
   | 'sessionLaunchSettings'
   | 'childSessions'
   | 'childSession'
@@ -1087,25 +1081,14 @@ export class SessionManager {
       idleMs: limits.sessionRuntimeIdleMs,
       now: Date.now,
     });
+    const canOpenInBackground = (summary: SessionSummary): boolean =>
+      canOpenSessionInBackground(summary, this.registry, this.lineage);
     this.runtimeWarmUp = new SessionRuntimeWarmUp({
       ready: () => this.sessionFiles.whenBootReconciled(),
       waitForPendingClose: (id) => this.lifecycle.waitForPendingClose(id),
       isResumable: (id) => {
         const summary = this.registry.getCanonicalSummary(id);
-        if (!summary) return false;
-        if (summary.provider !== 'droid') return true;
-        const { appSessionId, providerSessionId, compactedFromProviderSessionIds } = summary;
-        // An app history row alone can come from an earlier warm-up or a settings edit.
-        return (
-          this.registry.hasPersistedSession(appSessionId) &&
-          (this.lineage.project(summary).lineage !== undefined ||
-            [providerSessionId ?? appSessionId, ...(compactedFromProviderSessionIds ?? [])].some(
-              wasStartedByDroidex,
-            ) ||
-            summary.tokensIn > 0 ||
-            summary.tokensOut > 0 ||
-            this.history.hasLocalTurn(appSessionId))
-        );
+        return summary !== undefined && canOpenInBackground(summary);
       },
       isLive: (id) => this.registry.getLive(id) !== undefined,
       resume: (id) => this.lifecycle.resume(id),
@@ -1115,6 +1098,7 @@ export class SessionManager {
       historyReady: () => this.sessionFiles.whenBootReconciled(),
       isShutdownStarted: () => this.shutdownPromise !== undefined,
       registry: this.registry,
+      canOpenInBackground,
       lifecycle: {
         resume: (id) => this.lifecycle.resume(id, true),
         continueTurn: (id, prompt) => {

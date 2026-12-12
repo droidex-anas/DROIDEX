@@ -149,10 +149,6 @@ export function wasStartedByDroidex(providerSessionId: string): boolean {
   );
 }
 
-export function localDroidTurnId(appSessionId: string): string {
-  return `droid-turn:${appSessionId}`;
-}
-
 export function sessionOrganizationId(providerSessionId: string): string | undefined {
   const path = sessionPathIndex().get(providerSessionId);
   if (!path) return undefined;
@@ -257,20 +253,6 @@ export class HistoryIndex {
       if (!id) throw new Error('Canonical history contains an invalid app session ID.');
       return id;
     });
-  }
-
-  hasLocalTurn(appSessionId: string): boolean {
-    if (this.db.prepare('SELECT 1 FROM events WHERE id = ?').get(localDroidTurnId(appSessionId)))
-      return true;
-    // Older runs only left live assistant events; replay uses a synthetic source ID.
-    return (
-      this.db
-        .prepare(
-          `SELECT 1 FROM events WHERE app_session_id = ? AND source_session_id = app_session_id
-             AND kind IN ('text', 'thinking', 'tool_call', 'tool_result') LIMIT 1`,
-        )
-        .get(appSessionId) !== undefined
-    );
   }
 
   private summaryPatches(): Map<string, Partial<SessionSummary>> {

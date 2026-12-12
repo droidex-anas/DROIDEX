@@ -33,7 +33,6 @@ function turnUnderTest() {
     },
     timeline: {
       recordPrompt: storing,
-      recordDroidTurn: () => undefined,
       announcePrompt: storing,
       settleStreaming: () => Promise.resolve(),
       appendStatus: () => undefined,

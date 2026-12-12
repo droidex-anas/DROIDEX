@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import test from 'node:test';
 
 import type * as Protocol from '@droidex/protocol';
+import { droidexUserDataDir } from './droidexPaths.js';
+import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
 import type { ProcessRecord } from './processes/processTree.js';
+import { SessionLineageStore, sessionLineagePath } from './sessionLineage.js';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import {
@@ -12,16 +13,9 @@ import {
   createSessionManagerTestContext,
   pauseRetirementClose,
   providerCloses,
+  writeStartedDroidConversation,
 } from './testing/sessionManagerTestContext.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
-
-function writeStartedDroidConversation(home: string, id: string): void {
-  writeProviderConversation(home, id, id);
-  writeFileSync(
-    join(home, '.factory', 'sessions', `${id}.settings.json`),
-    JSON.stringify({ tags: [{ name: 'droid-control' }] }),
-  );
-}
 
 test('a warm-up queued behind another is skipped once its chat is no longer selected', async () => {
   // Chat A is still resuming when the user settles on B, so B waits behind A.
@@ -116,7 +110,7 @@ test('selection abandoned while readiness is pending never begins resuming', asy
   assert.deepEqual(resumed, ['B']);
 });
 
-test('a discovered Droid chat stays in history until sent to, then can warm after retirement', async () => {
+test('selecting a discovered Droid chat never opens it, even after sending to it', async () => {
   const h = createSessionManagerTestContext({ sessionRuntimeIdleMs: 0 });
   const appSessionId = 'discovered-droid';
   try {
@@ -154,7 +148,7 @@ test('a discovered Droid chat stays in history until sent to, then can warm afte
     await h.handle({ type: 'app.backgroundWork', tier: 'hidden', ...focus });
     await h.handle({ type: 'app.backgroundWork', tier: 'interactive', ...focus });
     await h.warmSelectedSessionRuntime();
-    assert.equal(h.runtime.loadCalls.length, 0, 'a saved summary is not evidence of a local turn');
+    assert.equal(h.runtime.loadCalls.length, 0, 'a saved summary does not prove creation');
 
     await h.handle({ type: 'session.send', appSessionId, text: 'Continue this conversation' });
     assert.deepEqual(
@@ -170,33 +164,96 @@ test('a discovered Droid chat stays in history until sent to, then can warm afte
     await h.warmSelectedSessionRuntime();
     assert.deepEqual(
       h.runtime.loadCalls.map((call) => call.sessionId),
-      [appSessionId, appSessionId],
+      [appSessionId],
+      'sending to a discovered chat does not make it eligible for warm-up',
     );
   } finally {
     await h.dispose();
   }
 });
 
-test('a stored Droid chat started by DROIDEX still warms on selection', async () => {
+test('Droid chats DROIDEX created, forked, or compacted still warm on selection', async () => {
   const h = createSessionManagerTestContext();
-  const appSessionId = 'started-droid';
   try {
-    writeStartedDroidConversation(h.home, appSessionId);
-    h.fixture.seedHistorySummaries([
-      sessionSummary({ appSessionId, providerSessionId: appSessionId }),
-    ]);
-    await h.handle({
-      type: 'app.backgroundWork',
-      tier: 'interactive',
-      focusedAppSessionId: appSessionId,
-      visibleAppSessionIds: [appSessionId],
+    writeStartedDroidConversation(h.home, 'created-droid');
+    writeProviderConversation(h.home, 'forked-droid', 'Local fork');
+    writeStartedDroidConversation(h.home, 'before-compaction');
+    writeProviderConversation(h.home, 'compacted-droid', 'After compaction');
+    new SessionLineageStore(sessionLineagePath(droidexUserDataDir())).record('forked-droid', {
+      kind: 'fork',
+      sourceAppSessionId: 'created-droid',
+      forkedAt: Date.now(),
     });
-    await h.warmSelectedSessionRuntime();
+    h.fixture.seedHistorySummaries([
+      sessionSummary({ appSessionId: 'created-droid' }),
+      sessionSummary({ appSessionId: 'forked-droid' }),
+      sessionSummary({
+        appSessionId: 'before-compaction',
+        providerSessionId: 'compacted-droid',
+        compactedFromProviderSessionIds: ['before-compaction'],
+      }),
+    ]);
+    for (const appSessionId of ['created-droid', 'forked-droid', 'before-compaction']) {
+      await h.handle({
+        type: 'app.backgroundWork',
+        tier: 'interactive',
+        focusedAppSessionId: appSessionId,
+        visibleAppSessionIds: [appSessionId],
+      });
+      await h.warmSelectedSessionRuntime();
+    }
+    const opened = h.runtime.loadCalls.map((call) => call.sessionId);
+    assert.deepEqual(opened, ['created-droid', 'forked-droid', 'compacted-droid']);
+    for (const id of opened) assert.deepEqual(h.provider.session(id).prompts, []);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('startup leaves a discovered Droid chat in history and recovers a chat DROIDEX created', async () => {
+  const h = createSessionManagerTestContext();
+  const discovered = 'discovered-droid';
+  const created = 'created-droid';
+  try {
+    writeProviderConversation(h.home, discovered, 'External conversation');
+    writeStartedDroidConversation(h.home, created);
+    h.fixture.seedHistorySummaries([
+      sessionSummary({ appSessionId: discovered }),
+      sessionSummary({ appSessionId: created }),
+    ]);
+    const journal = new LiveRuntimeJournal(liveRuntimeJournalPath(droidexUserDataDir()));
+    const now = Date.now();
+    journal.write({
+      sessions: [discovered, created].map((id, index) => ({
+        appSessionId: id,
+        providerSessionId: id,
+        phase: 'paused',
+        streaming: false,
+        lastActiveAt: now - index,
+      })),
+      children: [],
+      processes: [],
+    });
+
+    await h.whenSessionHistoryReady();
     assert.deepEqual(
       h.runtime.loadCalls.map((call) => call.sessionId),
-      [appSessionId],
+      [created],
     );
-    assert.deepEqual(h.provider.session(appSessionId).prompts, []);
+    assert.deepEqual(
+      journal.read().sessions.map((session) => session.appSessionId),
+      [created],
+    );
+
+    await h.handle({ type: 'session.loadHistory', appSessionId: discovered });
+    assert.ok(
+      h.events.some(
+        (event) =>
+          event.type === 'session.history' &&
+          event.appSessionId === discovered &&
+          event.transcripts.length > 0,
+      ),
+    );
   } finally {
     await h.dispose();
   }
@@ -215,8 +272,8 @@ test('hiding the window pauses warm-up, retires idle visible runtimes, and unhid
     );
     const [focused, beside] = created.map((event) => event.session.appSessionId);
     assert.ok(focused && beside);
-    writeProviderConversation(h.home, focused, 'focused');
-    writeProviderConversation(h.home, beside, 'beside');
+    writeStartedDroidConversation(h.home, focused);
+    writeStartedDroidConversation(h.home, beside);
 
     await h.handle({
       type: 'app.backgroundWork',
@@ -272,7 +329,7 @@ test('refocusing a session while retirement is still closing waits for close and
     );
     const focused = created?.session.appSessionId;
     assert.ok(focused);
-    writeProviderConversation(h.home, focused, 'focused');
+    writeStartedDroidConversation(h.home, focused);
 
     await h.handle({
       type: 'app.backgroundWork',

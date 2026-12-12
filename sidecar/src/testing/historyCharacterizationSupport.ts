@@ -10,7 +10,6 @@ import {
   applyCachedSummary,
   createHistorySessionFileCache,
   HistoryIndex,
-  localDroidTurnId,
   SESSION_INDEX_FILENAME,
   type HistoricalSession,
   type PersistedChildSession,
@@ -75,7 +74,6 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
   nextSyncError?: Error;
   recordEventErrorForText?: { text: string; error: Error };
   private readonly summariesByAppId = new Map<string, PersistedSummaryPatch>();
-  private readonly localTurns = new Set<string>();
   private readonly childrenByParent = new Map<string, Map<string, PersistedChildSession>>();
   private readonly launchSettingsByProvider = new Map<
     string,
@@ -137,10 +135,6 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
 
   appSessionIds(): string[] {
     return [...this.summariesByAppId.keys()].sort();
-  }
-
-  hasLocalTurn(appSessionId: string): boolean {
-    return this.localTurns.has(appSessionId);
   }
 
   // Apply the fake's in-memory patches before workspace filtering, just as
@@ -238,13 +232,18 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
     return child ? structuredClone(child) : undefined;
   }
 
-  recordEvent(event: Protocol.TranscriptEvent): void {
+  recordEvent(event: unknown): void {
     const failure = this.recordEventErrorForText;
-    if (failure && event.text === failure.text) {
+    if (
+      failure &&
+      typeof event === 'object' &&
+      event !== null &&
+      'text' in event &&
+      event.text === failure.text
+    ) {
       delete this.recordEventErrorForText;
       throw failure.error;
     }
-    if (event.id === localDroidTurnId(event.appSessionId)) this.localTurns.add(event.appSessionId);
     this.calls.push({ target: 'history', method: 'recordEvent', args: [event] });
   }
 

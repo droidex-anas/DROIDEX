@@ -14,12 +14,7 @@ export interface PrimaryTurnDependencies {
   context: Pick<SessionContext, 'beginTurn' | 'startPolling' | 'stopPolling' | 'refresh'>;
   timeline: Pick<
     SessionTimeline,
-    | 'recordPrompt'
-    | 'recordDroidTurn'
-    | 'announcePrompt'
-    | 'settleStreaming'
-    | 'appendStatus'
-    | 'appendError'
+    'recordPrompt' | 'announcePrompt' | 'settleStreaming' | 'appendStatus' | 'appendError'
   >;
   // Absent for a provider without Droid's context accounting.
   contextTarget: (liveSession: LiveSession) => LiveOperationTarget | undefined;
@@ -143,16 +138,11 @@ export async function runPrimaryTurn(
         phase: liveSession.summary.sessionPurpose === 'mission-control' ? 'planning' : 'running',
       });
     delegatedTurn = liveSession.turn.delegatedTurn;
-    let recordDroidTurn = providerSession.provider === 'droid';
     for await (const normalized of providerSession.stream(prompt, mentions)) {
       // The runtime answered, so the prompt is accepted even if this turn stops
       // applying events; acknowledgement must never depend on the turn's outcome.
       delivery?.accepted();
       if (!isCurrent()) break;
-      if (recordDroidTurn) {
-        d.timeline.recordDroidTurn(appSessionId);
-        recordDroidTurn = false;
-      }
       // Codex can end this turn and start one of its own in the same batch.
       // Once any turn has begun since this one, this turn's end is stale: the
       // source is that turn's, and whoever finishes last closes it.
@@ -165,7 +155,6 @@ export async function runPrimaryTurn(
     }
     // A stream that ends without a single event still ran to completion.
     delivery?.accepted();
-    if (recordDroidTurn && isCurrent()) d.timeline.recordDroidTurn(appSessionId);
   } catch (err) {
     turnError = err;
   }

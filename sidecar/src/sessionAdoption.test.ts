@@ -52,6 +52,7 @@ function createAdoption(
     },
     lifecycle: { resume: async () => undefined, continueTurn: () => undefined },
     historyReady: () => Promise.resolve(),
+    canOpenInBackground: () => true,
     isShutdownStarted: () => false,
     liveChildren: () => [],
     recordedProcesses: () => [],

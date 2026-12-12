@@ -33,6 +33,7 @@ export interface SessionAdoptionDependencies {
     continueTurn(id: string, prompt: string): void;
   };
   historyReady: () => Promise<void>;
+  canOpenInBackground: (summary: SessionSummary) => boolean;
   isShutdownStarted: () => boolean;
   liveChildren: () => readonly LiveChildIdentity[];
   recordedProcesses: () => LiveProcessIdentity[];
@@ -131,9 +132,14 @@ export class SessionAdoption {
     if (d.isShutdownStarted()) return { interrupted: [] };
     await d.historyReady();
     if (d.isShutdownStarted()) return { interrupted: [] };
+    // A chat we won't open must not claim a slot in the boot retirement budget.
+    const sessions = identities.sessions.filter(({ appSessionId }) => {
+      const summary = d.registry.getCanonicalSummary(appSessionId);
+      return !summary || d.canOpenInBackground(summary);
+    });
     // Retirement owns the idle budget and count cap, so boot never spawns
     // runtimes the first sweep would immediately release.
-    const facts = identities.sessions.map((session) =>
+    const facts = sessions.map((session) =>
       adoptedSessionFacts({
         appSessionId: session.appSessionId,
         phase: session.phase,
@@ -146,7 +152,7 @@ export class SessionAdoption {
         ),
       }),
     );
-    for (const session of identities.sessions) {
+    for (const session of sessions) {
       if (retirableSessions(facts, d.now(), d.sessionRuntimeIdleMs).includes(session.appSessionId))
         continue;
       await this.adoptSession(session);
@@ -171,6 +177,7 @@ export class SessionAdoption {
       );
       return;
     }
+    if (!this.dependencies.canOpenInBackground(historical)) return;
     try {
       const resumed = await this.dependencies.lifecycle.resume(identity.appSessionId);
       if (this.dependencies.isShutdownStarted()) return;

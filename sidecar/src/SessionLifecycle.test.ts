@@ -1962,7 +1962,6 @@ test('typed preparation waits for delegated flush without losing its prompt or d
           },
           timeline: {
             recordPrompt,
-            recordDroidTurn: () => undefined,
             announcePrompt: recordPrompt,
             settleStreaming: () => Promise.resolve(),
             appendStatus: () => undefined,
