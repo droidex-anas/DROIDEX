@@ -75,18 +75,19 @@ export function AgentsStep({
   onRescan: () => void;
 }) {
   const [looked, setLooked] = useState(scanned ? AGENTS.length : 0);
-  const [showMissing, setShowMissing] = useState(false);
+  const [showNotReady, setShowNotReady] = useState(false);
   const [focusedAgent, setFocusedAgent] = useState<ProviderKind | null>(null);
-  const missingAgents = scanned
-    ? AGENTS.filter((agent) => statuses[agent].state === 'missing' && !chosen.includes(agent))
+  const collapsedAgents = scanned
+    ? AGENTS.filter((agent) => !canStartChats(statuses[agent]) && !chosen.includes(agent))
     : [];
   const visibleAgents =
-    scanned && !showMissing
-      ? AGENTS.filter((agent) => agent === focusedAgent || !missingAgents.includes(agent))
+    scanned && !showNotReady
+      ? AGENTS.filter((agent) => agent === focusedAgent || !collapsedAgents.includes(agent))
       : AGENTS;
   const revealing = looked < AGENTS.length;
   const scanning = revealing || AGENTS.some((agent) => statuses[agent].state === 'checking');
-  const missingLabel = missingAgents.length === 1 ? 'agent that is' : 'agents that are';
+  const collapsedLabel =
+    collapsedAgents.length === 1 ? 'agent that is not ready' : 'agents that are not ready';
 
   useEffect(() => {
     if (!revealing) return;
@@ -173,21 +174,21 @@ export function AgentsStep({
           );
         })}
       </div>
-      {missingAgents.length > 0 && (
+      {collapsedAgents.length > 0 && (
         <button
           type="button"
-          aria-expanded={showMissing}
+          aria-expanded={showNotReady}
           className="mt-1.5 flex items-center gap-1.5 self-start rounded px-1.5 py-1 text-caption text-muted transition-colors hover:text-secondary"
           onClick={() => {
-            setShowMissing((value) => !value);
+            setShowNotReady((value) => !value);
           }}
         >
           <ChevronRight
-            className={`size-icon-sm transition-transform ${showMissing ? 'rotate-90' : ''}`}
+            className={`size-icon-sm transition-transform ${showNotReady ? 'rotate-90' : ''}`}
           />
-          {showMissing
-            ? 'Hide agents that are not installed'
-            : `Show ${String(missingAgents.length)} ${missingLabel} not installed`}
+          {showNotReady
+            ? 'Hide agents that are not ready'
+            : `Show ${String(collapsedAgents.length)} ${collapsedLabel}`}
         </button>
       )}
       <div
