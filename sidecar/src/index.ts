@@ -130,12 +130,12 @@ const server = startBridgeServer({
   canvasExportToken: CANVAS_EXPORT_TOKEN,
   library,
   admitProjectExport: (appSessionId) => manager.admitProjectExport(appSessionId),
-  onCommand: async (command, pageId) => {
+  onCommand: async (command, pageId, reply) => {
     if (command.type === 'session.interrupt' || command.type === 'session.close') {
       // Invalidate automatic work immediately; never delay the user's Stop for disk IO.
       void lazyProjects.current?.userStopped(command.appSessionId).catch(reportProjectError);
     }
-    if (await handleLibraryCommand(command)) return;
+    if (await handleLibraryCommand(command, reply)) return;
     if (await handleProjectCommand(command)) return;
     if (await handleCanvasCommand(command, pageId)) return;
     if (

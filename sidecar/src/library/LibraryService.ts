@@ -44,8 +44,13 @@ import {
 
 const MAX_READ_TEXT_BYTES = 512 * 1024;
 const SNAPSHOT_ARTIFACT_LIMIT = 1000;
+const SNAPSHOT_MEMORY_LIMIT = 1500;
 const SNAPSHOT_PREVIEW_MAX_CHARS = 400;
-const SNAPSHOT_ARTIFACT_BUDGET_BYTES = 2 * 1024 * 1024;
+const SNAPSHOT_QUOTE_MAX_CHARS = 400;
+// Keep the whole LibrarySnapshot well below the 8 MiB bridge socket limit.
+const SNAPSHOT_TOTAL_BUDGET_BYTES = 3 * 1024 * 1024;
+const SNAPSHOT_ARTIFACT_BUDGET_BYTES = 1_500_000;
+const SNAPSHOT_MEMORY_BUDGET_BYTES = 1_500_000;
 
 const DEFAULT_LIBRARY_ONLY_HARNESSES: Record<LibraryHarnessKey, boolean> = {
   claude: false,
@@ -214,12 +219,24 @@ function rowToArtifact(row: ArtifactRow): ArtifactRecord {
 }
 
 function versionExt(versionRow: ArtifactVersionRow | undefined, artifactRow: ArtifactRow): string {
-  const stored = versionRow?.ext?.trim();
-  if (stored) return stored;
+  if (typeof versionRow?.ext === 'string') {
+    return versionRow.ext.trim();
+  }
   if (versionRow?.mime_type && versionRow.mime_type !== artifactRow.mime_type) {
     return inferMimeAndExt(undefined, versionRow.mime_type, artifactRow.kind).ext;
   }
   return artifactRow.ext;
+}
+
+function versionExtCandidates(
+  versionRow: ArtifactVersionRow | undefined,
+  artifactRow: ArtifactRow,
+): string[] {
+  const primary = versionExt(versionRow, artifactRow);
+  const candidates = [primary];
+  if (!candidates.includes(artifactRow.ext)) candidates.push(artifactRow.ext);
+  if (!candidates.includes('')) candidates.push('');
+  return candidates;
 }
 
 function rowToVersion(row: ArtifactVersionRow): ArtifactVersionRecord {
@@ -569,11 +586,13 @@ export class LibraryService {
           ? 'change'
           : inferArtifactKind(normalizedSourcePath ?? input.title, input.mimeType));
 
-    const { mimeType, ext } = inferMimeAndExt(
-      normalizedSourcePath ?? (input.ext ? `file${input.ext}` : input.title),
+    const inferred = inferMimeAndExt(
+      normalizedSourcePath ?? (input.ext !== undefined ? `file${input.ext}` : input.title),
       input.mimeType,
       kind,
     );
+    const mimeType = inferred.mimeType;
+    const ext = input.ext ?? inferred.ext;
 
     const stored = bytes ? this.objects.put(bytes, ext, knownHash) : null;
     const previewText = bytes
@@ -616,7 +635,7 @@ export class LibraryService {
           existing.design_link_json,
           undefined,
         );
-        const nextExt = ext || existing.ext;
+        const nextExt = stored !== null ? ext : existing.ext;
         const unchangedBytes =
           stored !== null &&
           existing.content_hash !== null &&
@@ -683,7 +702,7 @@ export class LibraryService {
           .run(
             title || existing.title,
             mimeType,
-            ext || existing.ext,
+            nextExt,
             sizeBytes,
             stored?.contentHash ?? existing.content_hash,
             JSON.stringify(mergedTags),
@@ -976,9 +995,12 @@ export class LibraryService {
         .get(input.id, input.restoreVersion) as ArtifactVersionRow | undefined;
       if (!target) throw new Error(`Version v${String(input.restoreVersion)} not found.`);
       const targetExt = versionExt(target, existing);
-      const restoredBytes = target.content_hash
-        ? (this.objects.readBytes(target.content_hash, targetExt) ??
-          this.objects.readBytes(target.content_hash, existing.ext))
+      const targetHash = target.content_hash;
+      const restoredBytes = targetHash
+        ? versionExtCandidates(target, existing).reduce<Buffer | null>(
+            (found, candidateExt) => found ?? this.objects.readBytes(targetHash, candidateExt),
+            null,
+          )
         : null;
       return this.saveArtifact({
         id: existing.id,
@@ -1096,15 +1118,15 @@ export class LibraryService {
            LIMIT ?`,
         )
         .all(ftsExpr, ...params, limit) as unknown as ArtifactRow[];
-      return rows.map(rowToArtifact);
+      if (rows.length > 0) return rows.map(rowToArtifact);
     }
 
     if (queryText) {
       const like = `%${queryText.toLowerCase()}%`;
       clauses.push(
-        "(LOWER(a.title) LIKE ? OR LOWER(a.preview_text) LIKE ? OR LOWER(a.tags_json) LIKE ? OR LOWER(COALESCE(a.project_title, '')) LIKE ?)",
+        "(LOWER(a.title) LIKE ? OR LOWER(a.preview_text) LIKE ? OR LOWER(a.tags_json) LIKE ? OR LOWER(COALESCE(a.project_title, '')) LIKE ? OR LOWER(COALESCE(a.thread_title, '')) LIKE ? OR LOWER(COALESCE(a.model_id, '')) LIKE ?)",
       );
-      params.push(like, like, like, like);
+      params.push(like, like, like, like, like, like);
     }
 
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
@@ -1135,16 +1157,21 @@ export class LibraryService {
     const hash = targetVersionRow?.content_hash ?? row.content_hash;
     const mimeType = targetVersionRow?.mime_type ?? row.mime_type;
     const ext = versionExt(targetVersionRow, row);
+    const extCandidates = versionExtCandidates(targetVersionRow, row);
     const objectPath = hash
-      ? (this.objects.resolvePath(hash, ext) ??
-        this.objects.resolvePath(hash, row.ext) ??
-        undefined)
+      ? (extCandidates.reduce<string | null>(
+          (found, candidateExt) => found ?? this.objects.resolvePath(hash, candidateExt),
+          null,
+        ) ?? undefined)
       : undefined;
 
     let content: string | undefined;
     let truncated = false;
     if (hash && isTextReadableArtifact(mimeType, ext)) {
-      const buf = this.objects.readBytes(hash, ext) ?? this.objects.readBytes(hash, row.ext);
+      const buf = extCandidates.reduce<Buffer | null>(
+        (found, candidateExt) => found ?? this.objects.readBytes(hash, candidateExt),
+        null,
+      );
       if (buf) {
         if (buf.byteLength > MAX_READ_TEXT_BYTES) {
           content = buf.subarray(0, MAX_READ_TEXT_BYTES).toString('utf8');
@@ -1182,7 +1209,10 @@ export class LibraryService {
     const hash = targetRow?.content_hash ?? row.content_hash;
     if (!hash) return null;
     const ext = versionExt(targetRow, row);
-    const filePath = this.objects.resolvePath(hash, ext) ?? this.objects.resolvePath(hash, row.ext);
+    const filePath = versionExtCandidates(targetRow, row).reduce<string | null>(
+      (found, candidateExt) => found ?? this.objects.resolvePath(hash, candidateExt),
+      null,
+    );
     if (!filePath) return null;
     return {
       path: filePath,
@@ -1282,38 +1312,67 @@ export class LibraryService {
     projectId?: string;
     workspaceKey?: string;
   }): LibrarySnapshot {
-    const memories = this.memory.list();
     const profile = this.getProfile();
+    const personalReads = this.memory.personalReads(50);
+    const memoryTidy = this.tidy.state();
+    // Compute header preview from all active memories before slicing snapshot lists.
+    const activeMemories = this.memory.list('active');
+    const headerPreview = buildMemoryHeader({
+      profile,
+      memories: activeMemories,
+      provider: opts?.provider,
+      projectId: opts?.projectId,
+      workspaceKey: workspaceKeyOf(opts?.workspaceKey) ?? undefined,
+    });
+
+    const fixedBytes = Buffer.byteLength(
+      JSON.stringify({ profile, personalReads, headerPreview, memoryTidy }),
+      'utf8',
+    );
+    const remainingBudget = Math.max(256 * 1024, SNAPSHOT_TOTAL_BUDGET_BYTES - fixedBytes);
+    const memoryBudget = Math.min(SNAPSHOT_MEMORY_BUDGET_BYTES, Math.floor(remainingBudget * 0.55));
+
+    const allMemories = this.memory.list(undefined, SNAPSHOT_MEMORY_LIMIT);
+    const memories = [];
+    let memoryBytes = 0;
+    for (const entry of allMemories) {
+      if (memories.length >= SNAPSHOT_MEMORY_LIMIT) break;
+      const bounded =
+        entry.sourceQuote && entry.sourceQuote.length > SNAPSHOT_QUOTE_MAX_CHARS
+          ? { ...entry, sourceQuote: entry.sourceQuote.slice(0, SNAPSHOT_QUOTE_MAX_CHARS) }
+          : entry;
+      const entryBytes = Buffer.byteLength(JSON.stringify(bounded), 'utf8') + 1;
+      if (memories.length > 0 && memoryBytes + entryBytes > memoryBudget) break;
+      memories.push(bounded);
+      memoryBytes += entryBytes;
+    }
+
+    const artifactBudget = Math.min(
+      SNAPSHOT_ARTIFACT_BUDGET_BYTES,
+      Math.max(128 * 1024, remainingBudget - memoryBytes),
+    );
     const rows = this.store.db
       .prepare('SELECT * FROM artifacts ORDER BY pinned DESC, updated_at DESC, id LIMIT ?')
       .all(SNAPSHOT_ARTIFACT_LIMIT) as unknown as ArtifactRow[];
     const artifacts: ArtifactRecord[] = [];
-    let approxBytes = 0;
+    let artifactBytes = 0;
     for (const row of rows) {
       const record = rowToArtifact(row);
       if (record.previewText.length > SNAPSHOT_PREVIEW_MAX_CHARS) {
         record.previewText = record.previewText.slice(0, SNAPSHOT_PREVIEW_MAX_CHARS);
       }
-      const entryBytes = Buffer.byteLength(JSON.stringify(record), 'utf8');
-      if (artifacts.length > 0 && approxBytes + entryBytes > SNAPSHOT_ARTIFACT_BUDGET_BYTES) {
-        break;
-      }
+      const entryBytes = Buffer.byteLength(JSON.stringify(record), 'utf8') + 1;
+      if (artifacts.length > 0 && artifactBytes + entryBytes > artifactBudget) break;
       artifacts.push(record);
-      approxBytes += entryBytes;
+      artifactBytes += entryBytes;
     }
     return {
       artifacts,
       memories,
-      personalReads: this.memory.personalReads(50),
+      personalReads,
       profile,
-      headerPreview: buildMemoryHeader({
-        profile,
-        memories,
-        provider: opts?.provider,
-        projectId: opts?.projectId,
-        workspaceKey: workspaceKeyOf(opts?.workspaceKey) ?? undefined,
-      }),
-      memoryTidy: this.tidy.state(),
+      headerPreview,
+      memoryTidy,
     };
   }
 

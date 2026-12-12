@@ -29,6 +29,7 @@ import { toast } from '../../lib/toast';
 import {
   createLibraryArtifact,
   deleteLibraryArtifact,
+  readLibraryArtifact,
   runLibraryBackfill,
   updateLibraryArtifact,
 } from './libraryClient';
@@ -134,10 +135,32 @@ export function LibraryView({
     onInitialRequestHandled,
   ]);
 
-  const openArtifact = useMemo(
+  const [resolvedArtifact, setResolvedArtifact] = useState<ArtifactRecord | null>(null);
+  const snapshotArtifact = useMemo(
     () => snapshot?.artifacts.find((item) => item.id === openArtifactId) ?? null,
     [snapshot?.artifacts, openArtifactId],
   );
+
+  useEffect(() => {
+    if (!openArtifactId || snapshotArtifact) {
+      setResolvedArtifact(null);
+      return;
+    }
+    let cancelled = false;
+    void readLibraryArtifact(openArtifactId)
+      .then((res) => {
+        if (!cancelled) setResolvedArtifact(res.artifact);
+      })
+      .catch(() => {
+        if (!cancelled) setResolvedArtifact(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [openArtifactId, snapshotArtifact]);
+
+  const openArtifact =
+    snapshotArtifact ?? (resolvedArtifact?.id === openArtifactId ? resolvedArtifact : null);
 
   const { files, changes, activeFilesCount, activeChangesCount } = useMemo(() => {
     const files: ArtifactRecord[] = [];
@@ -226,6 +249,10 @@ export function LibraryView({
   }) => {
     const next = await updateLibraryArtifact(patch);
     setSnapshot(next);
+    if (patch.id === openArtifactId && !next.artifacts.some((item) => item.id === patch.id)) {
+      const refreshed = await readLibraryArtifact(patch.id).catch(() => null);
+      if (refreshed) setResolvedArtifact(refreshed.artifact);
+    }
   };
 
   const handleDeleteArtifact = async (id: string) => {

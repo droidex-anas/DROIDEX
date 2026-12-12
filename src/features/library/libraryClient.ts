@@ -2,6 +2,7 @@ import { bridge } from '../../lib/bridge';
 import { getBridgeInfo } from '../../lib/desktop';
 import type {
   ArtifactContentResponse,
+  ArtifactDateFilter,
   ArtifactKind,
   ArtifactRecord,
   LibraryCommand,
@@ -120,6 +121,24 @@ export function fetchLibrarySnapshot(options?: {
         ? { matched: true, value: event.snapshot }
         : null,
     'Timed out loading Library.',
+  );
+}
+
+export function searchLibraryArtifacts(input: {
+  query?: string;
+  kind?: ArtifactKind;
+  projectId?: string;
+  provider?: ProviderKind;
+  dateRange?: ArtifactDateFilter;
+  includeArchived?: boolean;
+}): Promise<ArtifactRecord[]> {
+  return requestLibrary(
+    (requestId) => ({ type: 'library.artifact.search', requestId, ...input }),
+    (event, requestId) =>
+      event.type === 'library.artifact.search.result' && event.requestId === requestId
+        ? { matched: true, value: event.artifacts }
+        : null,
+    'Timed out searching Library.',
   );
 }
 

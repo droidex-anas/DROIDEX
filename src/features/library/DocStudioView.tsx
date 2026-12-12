@@ -113,7 +113,9 @@ export function DocStudioView({
 
   const hydratedArtifactId = useRef(artifact.id);
   const hydratedVersion = useRef(detail.version);
-  const pendingRestoreRef = useRef(false);
+  const contentEditSeqRef = useRef(0);
+  const titleEditSeqRef = useRef(0);
+  const pendingRestoreRef = useRef<{ contentSeq: number; titleSeq: number } | null>(null);
   const [baseline, setBaseline] = useState(() => ({
     title: artifact.title,
     content: detail.content ?? '',
@@ -125,11 +127,23 @@ export function DocStudioView({
   const latestContentRef = useRef(content);
   latestContentRef.current = content;
 
+  const handleTitleChange = (nextTitle: string) => {
+    titleEditSeqRef.current += 1;
+    setTitle(nextTitle);
+  };
+
+  const handleContentChange = (nextContent: string) => {
+    contentEditSeqRef.current += 1;
+    setContent(nextContent);
+  };
+
   useEffect(() => {
     if (hydratedArtifactId.current !== artifact.id) {
       hydratedArtifactId.current = artifact.id;
       hydratedVersion.current = detail.version;
-      pendingRestoreRef.current = false;
+      pendingRestoreRef.current = null;
+      contentEditSeqRef.current = 0;
+      titleEditSeqRef.current = 0;
       const loaded = detail.artifact.id === artifact.id ? (detail.content ?? '') : '';
       const nextBaseline = { title: artifact.title, content: loaded };
       baselineRef.current = nextBaseline;
@@ -153,17 +167,21 @@ export function DocStudioView({
     if (detail.artifact.id !== artifact.id || hydratedVersion.current === detail.version) return;
     hydratedVersion.current = detail.version;
     const loaded = detail.content ?? '';
-    const forceReplace = pendingRestoreRef.current;
-    pendingRestoreRef.current = false;
+    const pendingRestore = pendingRestoreRef.current;
+    pendingRestoreRef.current = null;
+    const canRestoreContent =
+      pendingRestore !== null && contentEditSeqRef.current === pendingRestore.contentSeq;
+    const canRestoreTitle =
+      pendingRestore !== null && titleEditSeqRef.current === pendingRestore.titleSeq;
     const contentWasClean = latestContentRef.current === baselineRef.current.content;
-    if (forceReplace || contentWasClean) {
+    if (canRestoreContent || contentWasClean) {
       setContent(loaded);
     }
-    if (forceReplace) {
+    if (canRestoreTitle) {
       setTitle(artifact.title);
     }
     const nextBaseline = {
-      title: forceReplace ? artifact.title : baselineRef.current.title,
+      title: canRestoreTitle ? artifact.title : baselineRef.current.title,
       content: loaded,
     };
     baselineRef.current = nextBaseline;
@@ -544,7 +562,7 @@ export function DocStudioView({
               value={title}
               placeholder="Title"
               onChange={(event) => {
-                setTitle(event.target.value);
+                handleTitleChange(event.target.value);
               }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
@@ -560,7 +578,7 @@ export function DocStudioView({
               ref={editorRef}
               label="Document content"
               value={content}
-              onChange={setContent}
+              onChange={handleContentChange}
               placeholder="Start typing…"
               variant="editorial"
               toolbar="none"
@@ -610,9 +628,15 @@ export function DocStudioView({
                       variant="ghost"
                       size="sm"
                       onClick={() => {
-                        pendingRestoreRef.current = true;
+                        const marker = {
+                          contentSeq: contentEditSeqRef.current,
+                          titleSeq: titleEditSeqRef.current,
+                        };
+                        pendingRestoreRef.current = marker;
                         void onSave({ id: artifact.id, restoreVersion: ver.version }).catch(() => {
-                          pendingRestoreRef.current = false;
+                          if (pendingRestoreRef.current === marker) {
+                            pendingRestoreRef.current = null;
+                          }
                         });
                       }}
                     >

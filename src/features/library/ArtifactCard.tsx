@@ -233,7 +233,12 @@ function ArtifactThumbnailStage({
       const { headers, rows } = parseDelimitedTable(artifact.previewText, {
         maxRows: 6,
         maxCols: 4,
-        delimiter: artifact.ext === '.tsv' ? '\t' : undefined,
+        delimiter:
+          artifact.ext.toLowerCase() === '.tsv' || artifact.mimeType === 'text/tab-separated-values'
+            ? '\t'
+            : artifact.ext.toLowerCase() === '.csv'
+              ? ','
+              : undefined,
       });
       return <SheetThumbnail rows={headers.length ? [headers, ...rows] : []} />;
     }

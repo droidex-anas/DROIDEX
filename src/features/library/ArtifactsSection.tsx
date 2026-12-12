@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Books, Search, X } from '@droidex/icons';
 import type {
@@ -17,6 +17,7 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Select } from '../../components/ui/Select';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { ArtifactCard } from './ArtifactCard';
+import { searchLibraryArtifacts } from './libraryClient';
 import { ARTIFACT_KIND_META } from './libraryFormat';
 
 interface ArtifactsSectionProps {
@@ -103,11 +104,69 @@ export function ArtifactsSection({
     return index;
   }, [artifacts, projectNames]);
 
+  const hasFilters =
+    query.trim() !== '' ||
+    kindFilter !== 'all' ||
+    projectFilter !== '' ||
+    harnessFilter !== '' ||
+    dateFilter !== 'all';
+
+  // Query SQLite directly whenever filters or search are active so artifacts beyond
+  // the bounded snapshot window remain discoverable.
+  const [remoteResults, setRemoteResults] = useState<ArtifactRecord[] | null>(null);
+  const searchSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!hasFilters && !showArchived) {
+      searchSeqRef.current += 1;
+      setRemoteResults(null);
+      return;
+    }
+    const seq = ++searchSeqRef.current;
+    const delayMs = query.trim() ? 150 : 0;
+    const timer = window.setTimeout(() => {
+      const targetKind: ArtifactKind | undefined = changesOnly
+        ? 'change'
+        : kindFilter === 'all'
+          ? undefined
+          : kindFilter;
+      const targetProvider =
+        harnessFilter && harnessFilter !== 'user' ? (harnessFilter as ProviderKind) : undefined;
+      void searchLibraryArtifacts({
+        ...(query.trim() ? { query: query.trim() } : {}),
+        ...(targetKind ? { kind: targetKind } : {}),
+        ...(projectFilter ? { projectId: projectFilter } : {}),
+        ...(targetProvider ? { provider: targetProvider } : {}),
+        ...(dateFilter !== 'all' ? { dateRange: dateFilter } : {}),
+        ...(showArchived ? { includeArchived: true } : {}),
+      })
+        .then((rows) => {
+          if (searchSeqRef.current === seq) setRemoteResults(rows);
+        })
+        .catch(() => {
+          if (searchSeqRef.current === seq) setRemoteResults(null);
+        });
+    }, delayMs);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    artifacts,
+    changesOnly,
+    dateFilter,
+    harnessFilter,
+    hasFilters,
+    kindFilter,
+    projectFilter,
+    query,
+    showArchived,
+  ]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const now = dateFilter === 'all' ? 0 : Date.now();
     const todayStart = dateFilter === 'today' ? startOfDay(now) : 0;
-    return artifacts.filter((item) => {
+    const localFiltered = artifacts.filter((item) => {
       if (!showArchived && item.archived) return false;
       if (kindFilter !== 'all' && item.kind !== kindFilter) return false;
       if (projectFilter && item.projectId !== projectFilter) return false;
@@ -123,8 +182,33 @@ export function ArtifactsSection({
       if (!q) return true;
       return searchHaystacks.get(item.id)?.includes(q) ?? false;
     });
+
+    if (!remoteResults || (!hasFilters && !showArchived)) return localFiltered;
+
+    const merged = new Map<string, ArtifactRecord>();
+    for (const item of remoteResults) {
+      if (changesOnly ? item.kind !== 'change' : item.kind === 'change') continue;
+      if (!showArchived && item.archived) continue;
+      if (harnessFilter === 'user' && item.authorKind !== 'user') continue;
+      if (
+        harnessFilter &&
+        harnessFilter !== 'user' &&
+        (item.authorKind !== 'agent' || item.provider !== harnessFilter)
+      ) {
+        continue;
+      }
+      if (!withinDateFilter(item.updatedAt, dateFilter, now, todayStart)) continue;
+      merged.set(item.id, item);
+    }
+    for (const item of localFiltered) {
+      if (!merged.has(item.id)) merged.set(item.id, item);
+    }
+    return [...merged.values()].sort(
+      (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt,
+    );
   }, [
     artifacts,
+    changesOnly,
     showArchived,
     kindFilter,
     projectFilter,
@@ -132,14 +216,9 @@ export function ArtifactsSection({
     harnessFilter,
     dateFilter,
     query,
+    remoteResults,
+    hasFilters,
   ]);
-
-  const hasFilters =
-    query.trim() !== '' ||
-    kindFilter !== 'all' ||
-    projectFilter !== '' ||
-    harnessFilter !== '' ||
-    dateFilter !== 'all';
 
   const clearFilters = () => {
     setQuery('');

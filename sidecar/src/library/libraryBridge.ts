@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { ClientCommand, LibraryCommand, ProviderKind, ServerEvent } from '@droidex/protocol';
+import type {
+  ClientCommand,
+  LibraryCommand,
+  LibraryEvent,
+  ProviderKind,
+  ServerEvent,
+} from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import type { LibraryService } from './LibraryService.js';
 import {
@@ -29,20 +35,27 @@ function isLibraryCommand(command: ClientCommand): command is LibraryCommand {
 }
 
 export function createLibraryCommandHandler(deps: LibraryBridgeDeps) {
-  const { library, emit } = deps;
-  const emitSnapshot = (
-    requestId?: string,
-    opts?: { provider?: ProviderKind; projectId?: string; workspaceKey?: string },
-  ) => {
-    emit({
-      type: 'library.snapshot',
-      ...(requestId ? { requestId } : {}),
-      snapshot: library.snapshot(opts),
-    });
-  };
+  const { library } = deps;
 
-  return async (command: ClientCommand): Promise<boolean> => {
+  return async (
+    command: ClientCommand,
+    reply?: (event: LibraryEvent) => void,
+  ): Promise<boolean> => {
     if (!isLibraryCommand(command)) return false;
+    const emit = (event: LibraryEvent) => {
+      if (reply) reply(event);
+      else deps.emit(event);
+    };
+    const emitSnapshot = (
+      requestId?: string,
+      opts?: { provider?: ProviderKind; projectId?: string; workspaceKey?: string },
+    ) => {
+      emit({
+        type: 'library.snapshot',
+        ...(requestId ? { requestId } : {}),
+        snapshot: library.snapshot(opts),
+      });
+    };
     const requestId = 'requestId' in command ? command.requestId : undefined;
     try {
       switch (command.type) {
@@ -193,7 +206,6 @@ export function createLibraryCommandHandler(deps: LibraryBridgeDeps) {
             artifactsAdded: outcome.artifactsAdded,
             memoriesAdded: outcome.memoriesAdded,
           });
-          emitSnapshot();
           return true;
         }
         case 'library.memory.headerPreview': {

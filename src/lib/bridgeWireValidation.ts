@@ -27,6 +27,9 @@ export function serverWireMessage(value: unknown): ServerWireMessage | null {
   if (value.type === 'events.batch') return eventBatch(value);
   if (value.type === 'bridge.reset') return bridgeReset(value);
   if (value.type === 'bridge.snapshot') return bridgeSnapshot(value);
+  if (value.type.startsWith('library.') && isServerEvent(value)) {
+    return value as Extract<ServerWireMessage, { type: `library.${string}` }>;
+  }
   return directError(value);
 }
 

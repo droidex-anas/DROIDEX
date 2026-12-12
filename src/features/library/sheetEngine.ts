@@ -45,8 +45,9 @@ export function parseCsvToGrid(
   raw: string,
   minRows = DEFAULT_SHEET_ROWS,
   minCols = DEFAULT_SHEET_COLS,
+  delimiter?: ',' | '\t',
 ): string[][] {
-  const parsed = parseDelimitedRows(raw).rows;
+  const parsed = parseDelimitedRows(raw, delimiter ? { delimiter } : undefined).rows;
 
   const colCount = Math.max(
     minCols,

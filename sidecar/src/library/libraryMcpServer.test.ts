@@ -3,6 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
+import type { ServerEvent } from '@droidex/protocol';
+import { createLibraryCommandHandler } from './libraryBridge.js';
+import { LibraryDatabase } from './libraryDatabase.js';
+import { extractMemoryItemsFromSource } from './libraryImport.js';
 import { LibraryService } from './LibraryService.js';
 import { createLibraryMcpServer } from './libraryMcpServer.js';
 import { ProjectFiles } from '../projects/projectFiles.js';
@@ -197,71 +201,161 @@ describe('Library MCP boundaries and data integrity', () => {
     }
   });
 
-  it('bounds LibraryService.snapshot() payload size for large Libraries', () => {
-    const userDataDir = createTempDir('droidex-large-snapshot-');
+  it('bounds LibraryService.snapshot() payload with 8,000 memories and replies only to requesting client', async () => {
+    const userDataDir = createTempDir('droidex-large-memories-');
+    const seedDb = new LibraryDatabase(join(userDataDir, 'library', 'library.db'));
+    const now = Date.now();
+    const longQuote = 'quote '.repeat(120);
+    seedDb.transaction(() => {
+      const stmt = seedDb.db.prepare(
+        `INSERT INTO memories
+          (id, scope, kind, text, topics_json, personal, status, workspace_key, workspace_label, source_kind, source_quote, created_at, updated_at)
+         VALUES (?, 'workspace', 'fact', ?, '[]', 0, 'active', '/tmp/ws-large', 'ws-large', 'import', ?, ?, ?)`,
+      );
+      for (let i = 0; i < 8000; i += 1) {
+        stmt.run(
+          `mem-${String(i)}`,
+          `Imported rule ${String(i)}: verify subsystem ${String(i)} before merging into main.`,
+          longQuote,
+          now + i,
+          now + i,
+        );
+      }
+    });
+    seedDb.close();
+
     const service = new LibraryService(userDataDir);
     try {
-      const longBody = `${'alpha beta gamma '.repeat(120)}`;
-      for (let i = 0; i < 1020; i += 1) {
-        service.saveArtifact({
-          title: `Doc ${String(i)}`,
-          kind: 'doc',
-          content: `# Doc ${String(i)}\n\n${longBody}`,
-          authorKind: 'agent',
-        });
-      }
-      const snap = service.snapshot();
-      assert.equal(snap.artifacts.length, 1000);
-      assert.ok(snap.artifacts.every((a) => a.previewText.length <= 400));
+      const snap = service.snapshot({ workspaceKey: '/tmp/ws-large' });
       const payloadBytes = Buffer.byteLength(JSON.stringify(snap), 'utf8');
-      assert.ok(payloadBytes < 2_500_000, `Snapshot too large: ${String(payloadBytes)} bytes`);
+      assert.ok(
+        payloadBytes < 3_500_000,
+        `Snapshot with 8,000 memories exceeded 3.5 MiB: ${String(payloadBytes)} bytes`,
+      );
+      assert.ok(snap.memories.length > 0 && snap.memories.length <= 1500);
+      assert.ok(snap.memories.every((m) => (m.sourceQuote?.length ?? 0) <= 400));
 
-      // Full content remains readable on demand.
-      const full = service.readArtifact(snap.artifacts[0].id);
-      assert.ok((full.content?.length ?? 0) > 1200);
+      // Verify libraryBridge sends library.snapshot only to the requesting client, never broadcast.
+      const broadcastEvents: ServerEvent[] = [];
+      const directReplies: ServerEvent[] = [];
+      const handle = createLibraryCommandHandler({
+        library: service,
+        syncLibrary: () => Promise.resolve({ artifactsAdded: 0, memoriesAdded: 0 }),
+        emit: (event) => {
+          broadcastEvents.push(event);
+        },
+      });
+      await handle(
+        { type: 'library.snapshot', requestId: 'req-snap-1', workspaceKey: '/tmp/ws-large' },
+        (event) => {
+          directReplies.push(event);
+        },
+      );
+      assert.equal(broadcastEvents.length, 0);
+      assert.equal(directReplies.length, 1);
+      assert.equal(directReplies[0]?.type, 'library.snapshot');
     } finally {
       service.close();
     }
   });
 
-  it('preserves version history when an artifact changes extension across versions', () => {
+  it('keeps older artifacts beyond the snapshot cap searchable and openable by ID', () => {
+    const userDataDir = createTempDir('droidex-large-snapshot-');
+    const service = new LibraryService(userDataDir);
+    try {
+      const oldest = service.saveArtifact({
+        title: 'Ancient Architecture Blueprint',
+        kind: 'doc',
+        content: '# Ancient Architecture Blueprint\n\nunique-token-beyond-cap',
+        authorKind: 'user',
+        capturedAt: 1_700_000_000_000,
+      });
+      const longBody = `${'alpha beta gamma '.repeat(120)}`;
+      for (let i = 0; i < 1010; i += 1) {
+        service.saveArtifact({
+          title: `Doc ${String(i)}`,
+          kind: 'doc',
+          content: `# Doc ${String(i)}\n\n${longBody}`,
+          authorKind: 'agent',
+          capturedAt: 1_700_000_001_000 + i,
+        });
+      }
+      const snap = service.snapshot();
+      assert.ok(snap.artifacts.length <= 1000);
+      assert.ok(snap.artifacts.every((a) => a.previewText.length <= 400));
+      assert.equal(
+        snap.artifacts.some((a) => a.id === oldest.id),
+        false,
+      );
+      const payloadBytes = Buffer.byteLength(JSON.stringify(snap), 'utf8');
+      assert.ok(payloadBytes < 3_500_000, `Snapshot too large: ${String(payloadBytes)} bytes`);
+
+      // Older artifact remains discoverable via searchArtifacts and readable via readArtifact.
+      const found = service.searchArtifacts({ query: 'Ancient Architecture Blueprint' });
+      assert.ok(found.some((a) => a.id === oldest.id));
+      const full = service.readArtifact(oldest.id);
+      assert.equal(full.artifact.id, oldest.id);
+      assert.ok(full.content?.includes('unique-token-beyond-cap'));
+    } finally {
+      service.close();
+    }
+  });
+
+  it('preserves version history across extension changes including extensionless revisions', () => {
     const userDataDir = createTempDir('droidex-version-ext-');
+    const wsDir = createTempDir('droidex-version-ws-');
     const service = new LibraryService(userDataDir);
     try {
       const v1 = service.saveArtifact({
-        title: 'Spec',
-        kind: 'doc',
-        ext: '.md',
-        content: '# Version 1 Markdown',
-        authorKind: 'user',
-      });
-      assert.equal(v1.ext, '.md');
-
-      const v2 = service.saveArtifact({
-        id: v1.id,
-        title: 'Spec',
-        kind: 'doc',
+        title: 'Report.txt',
+        kind: 'file',
         ext: '.txt',
         mimeType: 'text/plain',
-        content: 'Version 2 plain text',
+        content: 'Version 1 plain text',
+        authorKind: 'user',
+      });
+      assert.equal(v1.ext, '.txt');
+
+      // Append an extensionless revision (e.g. from an extensionless file path).
+      const extensionlessPath = join(wsDir, 'Makefile');
+      writeFileSync(extensionlessPath, 'all:\n\techo built\n', 'utf8');
+      const v2 = service.saveArtifact({
+        id: v1.id,
+        title: 'Report.txt',
+        kind: 'file',
+        sourcePath: extensionlessPath,
+        mimeType: 'text/plain',
+        ext: '',
         authorKind: 'user',
       });
       assert.equal(v2.currentVersion, 2);
-      assert.equal(v2.ext, '.txt');
+      assert.equal(v2.ext, '');
 
-      // Reading and downloading v1 still resolves the .md object.
+      // Reading and downloading v2 resolves the extensionless blob (not .txt).
+      const readV2 = service.readArtifact(v1.id, 2);
+      assert.equal(readV2.content, 'all:\n\techo built\n');
+      assert.ok(readV2.objectPath);
+      const objV2 = service.resolveObjectFile(v1.id, 2);
+      assert.ok(objV2);
+      assert.equal(objV2.path, readV2.objectPath);
+
+      // Reading and downloading v1 still resolves the .txt object.
       const readV1 = service.readArtifact(v1.id, 1);
-      assert.equal(readV1.content, '# Version 1 Markdown');
+      assert.equal(readV1.content, 'Version 1 plain text');
       const objV1 = service.resolveObjectFile(v1.id, 1);
       assert.ok(objV1);
-      assert.equal(objV1.mimeType, 'text/markdown');
-      assert.ok(objV1.filename.endsWith('.md'));
+      assert.ok(objV1.path.endsWith('.txt'));
 
-      // Restoring v1 restores both its content and its .md extension.
+      // Restoring v1 restores .txt, and restoring v2 restores extensionless.
       const v3 = service.updateArtifact({ id: v1.id, restoreVersion: 1 });
       assert.equal(v3.currentVersion, 3);
-      assert.equal(v3.ext, '.md');
-      assert.equal(service.readArtifact(v1.id, 3).content, '# Version 1 Markdown');
+      assert.equal(v3.ext, '.txt');
+      assert.equal(service.readArtifact(v1.id, 3).content, 'Version 1 plain text');
+
+      const v4 = service.updateArtifact({ id: v1.id, restoreVersion: 2 });
+      assert.equal(v4.currentVersion, 4);
+      assert.equal(v4.ext, '');
+      assert.equal(service.readArtifact(v1.id, 4).content, 'all:\n\techo built\n');
     } finally {
       service.close();
     }
@@ -344,6 +438,44 @@ describe('Library MCP boundaries and data integrity', () => {
       );
       assert.equal(
         library.memory.search({ query: 'pnpm filter', workspaceKey: repoDir }).length,
+        0,
+      );
+      // Backfilled project notes (including rule-like verbs & legacy attribution-suffixed entries) also retire on removal.
+      const legacyNote = projects.addNote(
+        leadSession.appSessionId,
+        'Always freeze schema changes during release freeze.',
+      );
+      // Simulate a legacy pre-fix suffixed backfilled row with kind='rule'.
+      library.memory.remember({
+        scope: 'team',
+        kind: 'rule',
+        text: legacyNote.text,
+        projectId: created.projectId,
+        projectTitle: 'Platform',
+        sourceKind: 'import',
+        sourceLabel: 'Legacy backfill',
+      });
+      const extracted = extractMemoryItemsFromSource(
+        {
+          id: 'notes-test',
+          path: '/tmp/NOTES.md',
+          label: 'DROIDEX project notes · Platform',
+          category: 'droidex-notes',
+          projectId: created.projectId,
+          projectTitle: 'Platform',
+          sizeBytes: 100,
+          estimatedItems: 1,
+          alreadyImported: false,
+        },
+        `- ${legacyNote.text}\n`,
+      );
+      assert.equal(extracted.length, 1);
+      assert.equal(extracted[0]?.kind, 'fact');
+      assert.equal(extracted[0]?.text, 'Always freeze schema changes during release freeze.');
+
+      projects.removeNote(leadSession.appSessionId, legacyNote.id);
+      assert.equal(
+        library.memory.search({ query: 'release freeze', projectId: created.projectId }).length,
         0,
       );
       const header = library.previewHeader({

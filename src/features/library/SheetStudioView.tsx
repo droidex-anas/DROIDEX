@@ -68,7 +68,9 @@ export function SheetStudioView({
   const delimiter: ',' | '\t' = isTsv ? '\t' : ',';
 
   const [title, setTitle] = useState(artifact.title);
-  const [grid, setGrid] = useState<string[][]>(() => parseCsvToGrid(detail.content ?? ''));
+  const [grid, setGrid] = useState<string[][]>(() =>
+    parseCsvToGrid(detail.content ?? '', undefined, undefined, delimiter),
+  );
   const [gridEditVersion, setGridEditVersion] = useState(0);
   const [savedGridEditVersion, setSavedGridEditVersion] = useState(0);
   const [selected, setSelected] = useState<{ row: number; col: number }>({ row: 0, col: 0 });
@@ -109,7 +111,7 @@ export function SheetStudioView({
       baselineRef.current = nextBaseline;
       setBaseline(nextBaseline);
       setTitle(artifact.title);
-      setGrid(parseCsvToGrid(loaded));
+      setGrid(parseCsvToGrid(loaded, undefined, undefined, delimiter));
       gridEditVersionRef.current = 0;
       savedGridEditVersionRef.current = 0;
       setGridEditVersion(0);
@@ -133,12 +135,12 @@ export function SheetStudioView({
     const loaded = detail.content ?? '';
     const hasUnsavedGridEdits = gridEditVersionRef.current !== savedGridEditVersionRef.current;
     if (!hasUnsavedGridEdits && loaded !== baselineRef.current.serialized) {
-      setGrid(parseCsvToGrid(loaded));
+      setGrid(parseCsvToGrid(loaded, undefined, undefined, delimiter));
     }
     const nextBaseline = { ...baselineRef.current, serialized: loaded };
     baselineRef.current = nextBaseline;
     setBaseline(nextBaseline);
-  }, [artifact.id, detail]);
+  }, [artifact.id, delimiter, detail]);
 
   const gridDirty = gridEditVersion !== savedGridEditVersion;
   const dirty = gridDirty || title.trim() !== baseline.title.trim();
@@ -241,8 +243,13 @@ export function SheetStudioView({
     event.target.value = '';
     if (!file) return;
     const text = await file.text();
+    const importDelimiter: ',' | '\t' | undefined = /\.tsv$/i.test(file.name)
+      ? '\t'
+      : /\.csv$/i.test(file.name)
+        ? ','
+        : undefined;
     markGridEdited();
-    setGrid(parseCsvToGrid(text));
+    setGrid(parseCsvToGrid(text, undefined, undefined, importDelimiter));
     if (title === 'Untitled' || title === 'Untitled sheet') {
       setTitle(file.name.replace(/\.(csv|tsv)$/i, ''));
     }

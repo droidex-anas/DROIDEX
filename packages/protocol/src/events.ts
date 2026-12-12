@@ -376,6 +376,7 @@ export interface BridgeSnapshotMessage {
 
 export type ServerWireMessage =
   | Extract<ServerEvent, { type: 'error' }>
+  | LibraryEvent
   | ServerEventBatch
   | BridgeResetMessage
   | BridgeSnapshotMessage;
