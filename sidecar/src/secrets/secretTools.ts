@@ -60,6 +60,14 @@ const requestInput = {
   name: secretName.describe(
     'The environment variable name commands will read, such as GH_TOKEN or NPM_TOKEN.',
   ),
+  label: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .describe(
+      'A short name the user will recognize later in their saved secrets: what it is and what it is for, such as "GitHub token for release uploads". Not the variable name.',
+    ),
   service: z
     .string()
     .max(40)
@@ -143,9 +151,11 @@ export function secretToolsFor(
         const scope = currentScope();
         let card = scope.findCard(`request:${input.name}`);
         if (!card) {
+          const label = plainText(input.label);
+          if (!label) throw new Error('Give the secret a label the user can read.');
           card = openCard(scope, `request:${input.name}`);
           const service = serviceOf(input.service);
-          const reason = input.reason.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim();
+          const reason = plainText(input.reason);
           let opened;
           try {
             opened = await channel.request({
@@ -153,6 +163,7 @@ export function secretToolsFor(
               requestId: card.requestId,
               ...scope.owner,
               name: input.name,
+              label,
               service,
               reason,
             });
@@ -168,6 +179,7 @@ export function secretToolsFor(
           scope.showRequest({
             requestId: card.requestId,
             name: input.name,
+            label,
             service,
             reason,
             saved: opened.saved,
@@ -251,4 +263,10 @@ export function secretToolsFor(
 
 function serviceOf(value: string | undefined): SecretService {
   return SECRET_SERVICES.find((service) => service === value) ?? 'other';
+}
+
+// The agent's words go on a card as plain text: no control or format
+// characters that could break the line or reorder what the user reads.
+function plainText(value: string): string {
+  return value.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim();
 }

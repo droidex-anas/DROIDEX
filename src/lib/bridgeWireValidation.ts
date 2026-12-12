@@ -663,7 +663,7 @@ function isSecretRequest(value: unknown, inChat = true): boolean {
   return (
     isRecord(value) &&
     (!inChat || typeof value.appSessionId === 'string') &&
-    hasStrings(value, ['requestId', 'name', 'service', 'reason']) &&
+    hasStrings(value, ['requestId', 'name', 'label', 'service', 'reason']) &&
     isSecretService(value.service) &&
     Array.isArray(value.saved) &&
     value.saved.every(

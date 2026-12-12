@@ -171,7 +171,14 @@ export class DevinTerminalProcess {
       return;
     }
     this.watcher.end();
+    // A child that left the group (setsid, a daemon) survives the watcher and
+    // can hold the output open for good; after a second, stop reading it.
+    const dropOutput = setTimeout(() => {
+      this.child.stdout?.destroy();
+      this.child.stderr?.destroy();
+    }, 1000);
     await this.closed;
+    clearTimeout(dropOutput);
     if (this.child.pid !== undefined) await waitForGroupExit(this.child.pid);
   }
 }

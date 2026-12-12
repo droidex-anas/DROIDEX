@@ -64,6 +64,7 @@ async function saveSecret({ renderer, sidecar }, name, requestId = `paste-${name
     requestId,
     appSessionId: 'a',
     name,
+    label: 'A token',
     service: 'other',
     reason: 'r',
   });
@@ -117,6 +118,7 @@ test('nothing is stored when the keychain falls back to basic_text', async (t) =
     requestId: 'r',
     appSessionId: 'a',
     name: 'NPM_TOKEN',
+    label: 'A token',
     service: 'npm',
     reason: 'r',
   });
@@ -133,6 +135,7 @@ test('a name is saved once, and a run may only name saved secrets', async (t) =>
     requestId: 'second',
     appSessionId: 'b',
     name: 'API_KEY',
+    label: 'A token',
     service: 'other',
     reason: 'r',
   });
@@ -142,6 +145,7 @@ test('a name is saved once, and a run may only name saved secrets', async (t) =>
     requestId: 'third',
     appSessionId: 'c',
     name: 'API_KEY',
+    label: 'A token',
     service: 'other',
     reason: 'r',
   });
@@ -172,6 +176,7 @@ test('cancel is idempotent, and a request outlives neither a cancel nor its side
     requestId: 'r1',
     appSessionId: 'a',
     name: 'TOKEN_A',
+    label: 'A token',
     service: 'other',
     reason: 'r',
   });
@@ -187,6 +192,7 @@ test('cancel is idempotent, and a request outlives neither a cancel nor its side
     requestId: 'r2',
     appSessionId: 'a',
     name: 'TOKEN_B',
+    label: 'A token',
     service: 'other',
     reason: 'r',
   });

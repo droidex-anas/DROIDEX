@@ -19,6 +19,7 @@ export type SecretsOp =
       kind: 'open-request';
       requestId: string;
       name: string;
+      label: string;
       service: SecretService;
       reason: string;
     } & SecretOwner)

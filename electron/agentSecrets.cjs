@@ -12,13 +12,7 @@ const { createSecretsFile, keychainProblem, SecretsRefusal } = require('./secret
 
 const SERVICES = new Set(['github', 'openai', 'anthropic', 'npm', 'factory', 'other']);
 const NAME_PATTERN = /^[A-Z][A-Z0-9_]{1,63}$/;
-const DEFAULT_LABELS = {
-  github: 'GitHub token',
-  openai: 'OpenAI key',
-  anthropic: 'Anthropic key',
-  npm: 'npm token',
-  factory: 'Factory key',
-};
+const MAX_LABEL_LENGTH = 80;
 const NOT_WAITING = 'This request is no longer waiting.';
 
 /** Logs a failure nobody can act on, by its message only. */
@@ -52,7 +46,7 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     unreadable: 'Your saved secrets could not be read.',
   });
   const loaded = vault.loaded;
-  // requestId -> { kind: 'request', name, service, clientId?, reply, runEnded }
+  // requestId -> { kind: 'request', name, label, service, clientId?, reply, runEnded }
   //            | { kind: 'run', names, approved, clientId?, reply, runEnded }
   // clientId marks an entry opened by an agent outside DROIDEX.
   const pending = new Map();
@@ -166,11 +160,25 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
   }
 
   function openRequest(op, reply, runEnded) {
-    const { requestId, name, service } = op;
-    if (!NAME_PATTERN.test(name) || !SERVICES.has(service)) {
+    const { requestId, name, label, service } = op;
+    if (
+      !NAME_PATTERN.test(name) ||
+      !SERVICES.has(service) ||
+      typeof label !== 'string' ||
+      !label.trim() ||
+      label.length > MAX_LABEL_LENGTH
+    ) {
       throw new SecretsRefusal('Invalid secret request.');
     }
-    const entry = { kind: 'request', name, service, clientId: op.clientId, reply, runEnded };
+    const entry = {
+      kind: 'request',
+      name,
+      label: label.trim(),
+      service,
+      clientId: op.clientId,
+      reply,
+      runEnded,
+    };
     return opening(requestId, entry, (current) => {
       const saved = [
         ...current.filter((secret) => secret.service === service),
@@ -228,7 +236,7 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
       const secret = {
         id,
         name: entry.name,
-        label: label ?? DEFAULT_LABELS[entry.service] ?? entry.name,
+        label: label ?? entry.label,
         service: entry.service,
         value,
         createdAt: at,

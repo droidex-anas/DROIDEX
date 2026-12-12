@@ -57,8 +57,10 @@ export function SecretsSettings() {
   }, [vault, secrets]);
 
   const check = (secret: SecretSummary) => {
-    setLastChecked(secret.id);
-    void checkAction.run(secret.id, () => vault?.check({ id: secret.id }));
+    void checkAction.run(secret.id, () => {
+      setLastChecked(secret.id);
+      return vault?.check({ id: secret.id });
+    });
   };
 
   const failing = secrets?.filter(

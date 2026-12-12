@@ -62,8 +62,9 @@ export function SecretRequestCard({
           <div className="text-body-strong text-primary">
             {agent} needs {noun}
           </div>
-          <div className="mt-0.5 text-caption text-muted">
-            Saved as <span className="font-medium text-secondary">{request.name}</span>
+          <div className="mt-0.5 text-caption break-words text-muted">
+            Saved as <span className="font-medium text-secondary">{request.label}</span> ·{' '}
+            {request.name}
           </div>
         </div>
       </div>

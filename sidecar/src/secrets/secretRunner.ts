@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, readFile, realpath, stat } from 'node:fs/promises';
+import { access, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -331,8 +331,6 @@ export async function runSecretCommand(
   signal: AbortSignal,
   baseEnv: Record<string, string> = childEnv(),
 ): Promise<SecretRunResult> {
-  if ((await fileIdentity(plan.resolvedPath).catch(() => '')) !== plan.identity)
-    throw new Error(`${plan.resolvedPath} changed after it was approved, so it did not run.`);
   const used = [...plan.secrets, ...(plan.stdin ? [plan.stdin] : [])];
   const missing = used.find((name) => !(name in values));
   if (missing) throw new Error(`The desktop app did not provide ${missing}.`);
@@ -347,8 +345,29 @@ export async function runSecretCommand(
   env.GIT_CONFIG_KEY_1 = 'core.fsmonitor';
   env.GIT_CONFIG_VALUE_1 = 'false';
   env.npm_config_ignore_scripts = 'true';
-  if (signal.aborted) throw abortError(signal);
+  // gh reads its config from a folder agents can write, where a setting such
+  // as http_unix_socket would send the token somewhere else. Each run gets an
+  // empty one; gh then authenticates with the token it was given.
+  const ghConfig = await mkdtemp(path.join(tmpdir(), 'droidex-gh-'));
+  env.GH_CONFIG_DIR = ghConfig;
+  try {
+    // Checked last: nothing else awaits between these checks and the spawn.
+    if ((await fileIdentity(plan.resolvedPath).catch(() => '')) !== plan.identity)
+      throw new Error(`${plan.resolvedPath} changed after it was approved, so it did not run.`);
+    if (signal.aborted) throw abortError(signal);
+    return await spawnScrubbed(plan, values, env, scrubber, signal);
+  } finally {
+    await rm(ghConfig, { recursive: true, force: true });
+  }
+}
 
+function spawnScrubbed(
+  plan: SecretRunPlan,
+  values: Record<string, string>,
+  env: Record<string, string>,
+  scrubber: ReturnType<typeof secretScrubber>,
+  signal: AbortSignal,
+): Promise<SecretRunResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(plan.resolvedPath, plan.argv.slice(1), {
       cwd: plan.cwd,
