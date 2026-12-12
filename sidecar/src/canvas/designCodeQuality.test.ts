@@ -245,6 +245,7 @@ test('a grid whose fixed column minimums reach a screen width is noted, since it
     <main className="grid grid-cols-[repeat(3,minmax(360px,1fr))] gap-6">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))]" />
       <div className="grid grid-cols-[240px_minmax(0,1fr)_minmax(200px,600px)]" />
+      <div className="grid grid-cols-[repeat(3,200px)_200px]" />
     </main>
   );
 }
@@ -253,6 +254,7 @@ test('a grid whose fixed column minimums reach a screen width is noted, since it
   const fixed = findings.filter((finding) => finding.code === 'code_quality_fixed_size');
   assert.deepEqual(places(fixed), ['code_quality_fixed_size main.tsx:3']);
   assert.match(fixed[0].message, /grid-cols-\[repeat\(3,minmax\(360px,1fr\)\)\] \(line 3\)/);
+  assert.match(fixed[0].message, /grid-cols-\[repeat\(3,200px\)_200px\] \(line 6\)/);
   assert.doesNotMatch(fixed[0].message, /auto-fit|240px/);
 });
 

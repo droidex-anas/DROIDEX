@@ -356,12 +356,22 @@ function pinsScreenSize(utility: string): boolean {
  * repeat(3,minmax(360px,1fr)) or 320px_1fr_1fr: past the frame's width it is cut off.
  */
 function gridMinimumWidth(template: string): number {
+  // repeat(count, tracks) counts its tracks count times; one level of nesting holds minmax().
   let total = 0;
-  const columns = template.replace(/repeat\((\d+),\s*(.+)\)$/, (_, count: string, column: string) =>
-    Array.from({ length: Number(count) }, () => column).join(' '),
+  const rest = template.replace(
+    /repeat\(\s*(\d+)\s*,((?:[^()]|\([^()]*\))*)\)/g,
+    (_, count: string, tracks: string) => {
+      total += Number(count) * trackMinimums(tracks);
+      return ' ';
+    },
   );
-  // A minmax column needs its minimum; a bare length needs all of itself.
-  for (const [, minimum = '', length = ''] of columns.matchAll(
+  return total + trackMinimums(rest);
+}
+
+/** A minmax track needs its minimum; a bare length needs all of itself. */
+function trackMinimums(tracks: string): number {
+  let total = 0;
+  for (const [, minimum = '', length = ''] of tracks.matchAll(
     /minmax\(\s*(\d+(?:\.\d+)?)px|(?<![\w(.,-])(\d+(?:\.\d+)?)px/g,
   ))
     total += Number(minimum || length);
