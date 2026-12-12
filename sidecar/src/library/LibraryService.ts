@@ -43,6 +43,9 @@ import {
 } from './libraryCapture.js';
 
 const MAX_READ_TEXT_BYTES = 512 * 1024;
+const SNAPSHOT_ARTIFACT_LIMIT = 1000;
+const SNAPSHOT_PREVIEW_MAX_CHARS = 400;
+const SNAPSHOT_ARTIFACT_BUDGET_BYTES = 2 * 1024 * 1024;
 
 const DEFAULT_LIBRARY_ONLY_HARNESSES: Record<LibraryHarnessKey, boolean> = {
   claude: false,
@@ -129,6 +132,7 @@ interface ArtifactVersionRow {
   content_hash: string | null;
   size_bytes: number;
   mime_type: string;
+  ext?: string | null;
   preview_text: string;
   design_link_json: string | null;
   change_link_json: string | null;
@@ -207,6 +211,15 @@ function rowToArtifact(row: ArtifactRow): ArtifactRecord {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function versionExt(versionRow: ArtifactVersionRow | undefined, artifactRow: ArtifactRow): string {
+  const stored = versionRow?.ext?.trim();
+  if (stored) return stored;
+  if (versionRow?.mime_type && versionRow.mime_type !== artifactRow.mime_type) {
+    return inferMimeAndExt(undefined, versionRow.mime_type, artifactRow.kind).ext;
+  }
+  return artifactRow.ext;
 }
 
 function rowToVersion(row: ArtifactVersionRow): ArtifactVersionRecord {
@@ -603,10 +616,12 @@ export class LibraryService {
           existing.design_link_json,
           undefined,
         );
+        const nextExt = ext || existing.ext;
         const unchangedBytes =
           stored !== null &&
           existing.content_hash !== null &&
-          stored.contentHash === existing.content_hash;
+          stored.contentHash === existing.content_hash &&
+          nextExt === existing.ext;
         const unchangedDesign =
           input.designLink !== undefined &&
           existingDesign?.revision !== undefined &&
@@ -633,8 +648,8 @@ export class LibraryService {
         this.store.db
           .prepare(
             `INSERT INTO artifact_versions
-              (id, artifact_id, version, content_hash, size_bytes, mime_type, preview_text, design_link_json, change_link_json, note, author_kind, app_session_id, provider, model_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              (id, artifact_id, version, content_hash, size_bytes, mime_type, ext, preview_text, design_link_json, change_link_json, note, author_kind, app_session_id, provider, model_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             randomUUID(),
@@ -643,6 +658,7 @@ export class LibraryService {
             stored?.contentHash ?? null,
             sizeBytes,
             mimeType,
+            ext,
             previewText,
             input.designLink ? JSON.stringify(input.designLink) : existing.design_link_json,
             input.changeLink ? JSON.stringify(input.changeLink) : existing.change_link_json,
@@ -731,8 +747,8 @@ export class LibraryService {
       this.store.db
         .prepare(
           `INSERT INTO artifact_versions
-            (id, artifact_id, version, content_hash, size_bytes, mime_type, preview_text, design_link_json, change_link_json, note, author_kind, app_session_id, provider, model_id, created_at)
-           VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (id, artifact_id, version, content_hash, size_bytes, mime_type, ext, preview_text, design_link_json, change_link_json, note, author_kind, app_session_id, provider, model_id, created_at)
+           VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           randomUUID(),
@@ -740,6 +756,7 @@ export class LibraryService {
           stored?.contentHash ?? null,
           sizeBytes,
           mimeType,
+          ext,
           previewText,
           designJson,
           changeJson,
@@ -958,8 +975,10 @@ export class LibraryService {
         .prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version = ?')
         .get(input.id, input.restoreVersion) as ArtifactVersionRow | undefined;
       if (!target) throw new Error(`Version v${String(input.restoreVersion)} not found.`);
+      const targetExt = versionExt(target, existing);
       const restoredBytes = target.content_hash
-        ? this.objects.readBytes(target.content_hash, existing.ext)
+        ? (this.objects.readBytes(target.content_hash, targetExt) ??
+          this.objects.readBytes(target.content_hash, existing.ext))
         : null;
       return this.saveArtifact({
         id: existing.id,
@@ -967,7 +986,7 @@ export class LibraryService {
         kind: existing.kind,
         content: restoredBytes ?? undefined,
         mimeType: target.mime_type,
-        ext: existing.ext,
+        ext: targetExt,
         authorKind: 'user',
         note: `Restored from v${String(target.version)}`,
         tags: input.tags,
@@ -1115,12 +1134,17 @@ export class LibraryService {
 
     const hash = targetVersionRow?.content_hash ?? row.content_hash;
     const mimeType = targetVersionRow?.mime_type ?? row.mime_type;
-    const objectPath = hash ? (this.objects.resolvePath(hash, row.ext) ?? undefined) : undefined;
+    const ext = versionExt(targetVersionRow, row);
+    const objectPath = hash
+      ? (this.objects.resolvePath(hash, ext) ??
+        this.objects.resolvePath(hash, row.ext) ??
+        undefined)
+      : undefined;
 
     let content: string | undefined;
     let truncated = false;
-    if (hash && isTextReadableArtifact(mimeType, row.ext)) {
-      const buf = this.objects.readBytes(hash, row.ext);
+    if (hash && isTextReadableArtifact(mimeType, ext)) {
+      const buf = this.objects.readBytes(hash, ext) ?? this.objects.readBytes(hash, row.ext);
       if (buf) {
         if (buf.byteLength > MAX_READ_TEXT_BYTES) {
           content = buf.subarray(0, MAX_READ_TEXT_BYTES).toString('utf8');
@@ -1157,14 +1181,15 @@ export class LibraryService {
         : undefined;
     const hash = targetRow?.content_hash ?? row.content_hash;
     if (!hash) return null;
-    const filePath = this.objects.resolvePath(hash, row.ext);
+    const ext = versionExt(targetRow, row);
+    const filePath = this.objects.resolvePath(hash, ext) ?? this.objects.resolvePath(hash, row.ext);
     if (!filePath) return null;
     return {
       path: filePath,
       mimeType: targetRow?.mime_type ?? row.mime_type,
       filename:
         row.title.replace(/[^a-zA-Z0-9._ -]/g, '_') +
-        (row.title.toLowerCase().endsWith(row.ext) ? '' : row.ext),
+        (ext && !row.title.toLowerCase().endsWith(ext) ? ext : ''),
     };
   }
 
@@ -1259,12 +1284,25 @@ export class LibraryService {
   }): LibrarySnapshot {
     const memories = this.memory.list();
     const profile = this.getProfile();
+    const rows = this.store.db
+      .prepare('SELECT * FROM artifacts ORDER BY pinned DESC, updated_at DESC, id LIMIT ?')
+      .all(SNAPSHOT_ARTIFACT_LIMIT) as unknown as ArtifactRow[];
+    const artifacts: ArtifactRecord[] = [];
+    let approxBytes = 0;
+    for (const row of rows) {
+      const record = rowToArtifact(row);
+      if (record.previewText.length > SNAPSHOT_PREVIEW_MAX_CHARS) {
+        record.previewText = record.previewText.slice(0, SNAPSHOT_PREVIEW_MAX_CHARS);
+      }
+      const entryBytes = Buffer.byteLength(JSON.stringify(record), 'utf8');
+      if (artifacts.length > 0 && approxBytes + entryBytes > SNAPSHOT_ARTIFACT_BUDGET_BYTES) {
+        break;
+      }
+      artifacts.push(record);
+      approxBytes += entryBytes;
+    }
     return {
-      artifacts: (
-        this.store.db
-          .prepare('SELECT * FROM artifacts ORDER BY pinned DESC, updated_at DESC, id')
-          .all() as unknown as ArtifactRow[]
-      ).map(rowToArtifact),
+      artifacts,
       memories,
       personalReads: this.memory.personalReads(50),
       profile,

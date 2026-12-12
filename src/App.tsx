@@ -615,7 +615,6 @@ export default function App() {
     // their answers. Sessions use the same onReconnected owner pattern.
     const refreshStartupData = () => {
       listProjects();
-      bridge.send({ type: 'library.snapshot' });
       listFactoryDefaults();
       // The session panel and composer badge name the model from this catalog;
       // without it a custom model shows as its raw id until the selector opens.

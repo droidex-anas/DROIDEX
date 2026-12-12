@@ -52,6 +52,13 @@ export function useStagedLibraryArtifacts(
   );
 }
 
+/** Stages an artifact directly onto an active composer target (e.g. `chat:<appSessionId>`). */
+export function stageLibraryArtifact(targetKey: string, item: StagedLibraryArtifact): void {
+  const existing = byTarget[targetKey] ?? NONE;
+  byTarget = { ...byTarget, [targetKey]: mergeUnique(existing, [item]) };
+  notify();
+}
+
 /** Queues an artifact for the next draft composer that activates (e.g. after START_CHAT). */
 export function stageLibraryArtifactForNextDraft(item: StagedLibraryArtifact): void {
   pendingForNextDraft = [...mergeUnique(pendingForNextDraft, [item])];

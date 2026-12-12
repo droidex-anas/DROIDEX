@@ -65,8 +65,11 @@ export function parseCsvToGrid(
   return grid;
 }
 
-/** Serialize only the non-empty bounding box of a 2D grid to clean RFC-4180 CSV. */
-export function serializeGridToCsv(grid: readonly (readonly string[])[]): string {
+/** Serialize only the non-empty bounding box of a 2D grid to RFC-4180 CSV or TSV. */
+export function serializeGridToCsv(
+  grid: readonly (readonly string[])[],
+  delimiter: ',' | '\t' = ',',
+): string {
   let maxRow = -1;
   let maxCol = -1;
   for (let r = 0; r < grid.length; r++) {
@@ -80,18 +83,19 @@ export function serializeGridToCsv(grid: readonly (readonly string[])[]): string
   }
   if (maxRow < 0 || maxCol < 0) return '';
 
+  const needsQuote = delimiter === '\t' ? /[\t"\r\n]/ : /[",\r\n]/;
   const lines: string[] = [];
   for (let r = 0; r <= maxRow; r++) {
     const cells: string[] = [];
     for (let c = 0; c <= maxCol; c++) {
       const value = grid[r]?.[c] ?? '';
-      if (/[",\r\n]/.test(value)) {
+      if (needsQuote.test(value)) {
         cells.push(`"${value.replaceAll('"', '""')}"`);
       } else {
         cells.push(value);
       }
     }
-    lines.push(cells.join(','));
+    lines.push(cells.join(delimiter));
   }
   return lines.join('\n');
 }

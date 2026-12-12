@@ -145,12 +145,20 @@ export function SpreadsheetGrid({
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       moveSelection(-1, 0);
-    } else if (event.key === 'ArrowRight' || (event.key === 'Tab' && !event.shiftKey)) {
+    } else if (event.key === 'ArrowRight') {
       event.preventDefault();
       moveSelection(0, 1);
-    } else if (event.key === 'ArrowLeft' || (event.key === 'Tab' && event.shiftKey)) {
+    } else if (event.key === 'ArrowLeft') {
       event.preventDefault();
       moveSelection(0, -1);
+    } else if (!readOnly && event.key === 'Tab') {
+      if (!event.shiftKey && safeCol < colCount - 1) {
+        event.preventDefault();
+        moveSelection(0, 1);
+      } else if (event.shiftKey && safeCol > 0) {
+        event.preventDefault();
+        moveSelection(0, -1);
+      }
     } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'c') {
       const domSel = window.getSelection();
       if (!domSel || domSel.isCollapsed) {
@@ -349,8 +357,15 @@ export function SpreadsheetGrid({
                               event.preventDefault();
                               moveSelection(1, 0);
                             } else if (event.key === 'Tab') {
-                              event.preventDefault();
-                              moveSelection(0, event.shiftKey ? -1 : 1);
+                              if (!event.shiftKey && colIndex < colCount - 1) {
+                                event.preventDefault();
+                                moveSelection(0, 1);
+                              } else if (event.shiftKey && colIndex > 0) {
+                                event.preventDefault();
+                                moveSelection(0, -1);
+                              } else {
+                                setEditing(false);
+                              }
                             } else if (event.key === 'Escape') {
                               event.preventDefault();
                               setEditing(false);

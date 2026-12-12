@@ -2125,7 +2125,7 @@ export class SessionManager {
             const proj = this.projectForSession?.(appSessionId);
             return summary
               ? {
-                  cwd: summary.cwd,
+                  cwd: this.projectFolder(appSessionId) ?? undefined,
                   title: summary.title,
                   provider: summary.provider,
                   modelId: summary.modelId,

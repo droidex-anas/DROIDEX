@@ -49,11 +49,12 @@ export class FactList {
     return { id: factId(`- ${text}`), text };
   }
 
-  remove(id: string): void {
+  remove(id: string): Fact {
     const facts = this.read();
-    const kept = facts.filter((known) => known.id !== id);
-    if (kept.length === facts.length) throw new Error(`No entry has the id "${id}".`);
-    this.write(kept.map((known) => known.text));
+    const removed = facts.find((known) => known.id === id);
+    if (!removed) throw new Error(`No entry has the id "${id}".`);
+    this.write(facts.filter((known) => known.id !== id).map((known) => known.text));
+    return removed;
   }
 
   private write(facts: readonly string[]): void {
@@ -67,6 +68,29 @@ export class FactList {
    and a person can edit the file without maintaining ids. */
 function factId(line: string): string {
   return createHash('sha1').update(line).digest('hex').slice(0, 6);
+}
+
+/** Strips the trailing `(source, YYYY-MM-DD)` metadata added by `FactList.add`. */
+export function factStatement(factText: string): string {
+  const trimmed = factText.trim();
+  if (!trimmed.endsWith(')')) return trimmed;
+  let depth = 0;
+  let openIndex = -1;
+  for (let i = trimmed.length - 1; i >= 0; i -= 1) {
+    const ch = trimmed[i];
+    if (ch === ')') depth += 1;
+    else if (ch === '(') {
+      depth -= 1;
+      if (depth === 0) {
+        openIndex = i;
+        break;
+      }
+    }
+  }
+  if (openIndex <= 0 || !/\s/.test(trimmed[openIndex - 1] ?? '')) return trimmed;
+  const inside = trimmed.slice(openIndex + 1, -1);
+  if (!/,\s*\d{4}-\d{2}-\d{2}$/.test(inside)) return trimmed;
+  return trimmed.slice(0, openIndex).trim();
 }
 
 function oneLine(text: string): string {
