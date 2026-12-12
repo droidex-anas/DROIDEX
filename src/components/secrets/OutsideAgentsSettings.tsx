@@ -35,7 +35,9 @@ export function OutsideAgentsSettings() {
       setListing(await vault.clients.list());
       setUnreadable(false);
     } catch {
+      // A list that can no longer be read is not shown as if it were current.
       setUnreadable(true);
+      setListing(null);
     }
   }, [vault]);
 
@@ -76,6 +78,7 @@ export function OutsideAgentsSettings() {
           <Button
             size="sm"
             loading={busy === 'port'}
+            disabled={busy !== null && busy !== 'port'}
             onClick={() => void run('port', () => clients.movePort())}
           >
             Use another port
@@ -91,6 +94,8 @@ export function OutsideAgentsSettings() {
             agent={listing.agents.find((agent) => agent.harness === harness)}
             installed={clis?.some((cli) => cli.provider === harness && cli.installed)}
             busy={busy === harness}
+            // One change at a time: another row waits instead of dropping its click.
+            locked={busy !== null && busy !== harness}
             onConnect={() => void run(harness, () => clients.connect({ harness }))}
             onDisconnect={() => void run(harness, () => clients.disconnect({ harness }))}
           />
@@ -110,6 +115,7 @@ function HarnessRow({
   agent,
   installed,
   busy,
+  locked,
   onConnect,
   onDisconnect,
 }: {
@@ -118,6 +124,7 @@ function HarnessRow({
   /** Undefined while DROIDEX is still looking for the CLI. */
   installed?: boolean;
   busy: boolean;
+  locked: boolean;
   onConnect: () => void;
   onDisconnect: () => void;
 }) {
@@ -138,11 +145,16 @@ function HarnessRow({
   return (
     <SettingRow label={label} description={agent ? connectedLine(agent) : 'Not connected'}>
       {agent ? (
-        <Button variant="ghost" size="sm" loading={busy} onClick={onDisconnect}>
+        <Button variant="ghost" size="sm" loading={busy} disabled={locked} onClick={onDisconnect}>
           Disconnect
         </Button>
       ) : (
-        <Button size="sm" loading={busy} disabled={installed === undefined} onClick={onConnect}>
+        <Button
+          size="sm"
+          loading={busy}
+          disabled={locked || installed === undefined}
+          onClick={onConnect}
+        >
           Connect
         </Button>
       )}

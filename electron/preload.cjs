@@ -197,7 +197,7 @@ contextBridge.exposeInMainWorld('droidex', {
   canvasCreateDesignSystemApp: (ref) =>
     ipcRenderer.invoke('canvas-create-design-system-app', { ref }),
   terminalSubscribe: (id) => subscribeTerminalPort(id),
-  // Values go straight to main; they never enter the renderer's store or the bridge.
+  // Values go straight to main: the bridge forwards them without keeping them, and they never enter the renderer's store.
   secrets: {
     submit: ({ requestId, value, label }) =>
       ipcRenderer.invoke('secrets-submit', { requestId, value, label }),

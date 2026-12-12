@@ -5,6 +5,7 @@ import { Button } from '../ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../ui/Dialog';
 import { Field, Input } from '../ui/Field';
 import type { SecretResult } from '../../lib/desktopContract';
+import { SECRET_MIN_LENGTH } from '../../lib/secrets';
 import { useVaultAction } from './useVaultAction';
 
 // Every dialog here stays open on a refusal and says why, and closes once the
@@ -43,10 +44,13 @@ export function ReplaceSecretDialog({
     run(() => {
       const input = inputRef.current;
       const value = input?.value.trim() ?? '';
-      if (value.length < 8) return undefined;
-      if (input) input.value = '';
-      setLength(0);
-      return onReplace(value);
+      if (value.length < SECRET_MIN_LENGTH) return undefined;
+      // Cleared once the vault takes it, so a refused paste can be fixed and sent again.
+      return onReplace(value)?.then((result) => {
+        if (result.ok && input) input.value = '';
+        if (result.ok) setLength(0);
+        return result;
+      });
     });
 
   return (
@@ -104,7 +108,7 @@ export function ReplaceSecretDialog({
           variant="primary"
           loading={busy}
           busy={busy}
-          disabled={length < 8}
+          disabled={length < SECRET_MIN_LENGTH}
           onClick={() => void save()}
         >
           Replace
@@ -126,7 +130,8 @@ export function RenameSecretDialog({
   const [label, setLabel] = useState(secret.label);
   const { busy, error, setError, run } = useDialogAction(onClose);
   const trimmed = label.trim();
-  const save = () => run(() => (trimmed ? onRename(trimmed) : undefined));
+  const save = () =>
+    run(() => (trimmed && trimmed !== secret.label ? onRename(trimmed) : undefined));
 
   return (
     <Dialog onClose={onClose} dismissible={!busy}>

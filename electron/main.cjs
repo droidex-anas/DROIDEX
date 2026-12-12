@@ -31,6 +31,7 @@ if (
   app.isPackaged &&
   ['remote-debugging-port', 'remote-debugging-pipe'].some((name) => app.commandLine.hasSwitch(name))
 ) {
+  logExit('remote debugging is disabled in packaged builds');
   app.exit(1);
   return;
 }

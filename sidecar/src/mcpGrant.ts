@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
-import { isAutomationMutationTool, splitNamespacedTool } from './automations/permissionPolicy.js';
+import {
+  AUTOMATION_MCP_SERVER_NAME,
+  isAutomationMutationTool,
+  splitNamespacedTool,
+} from './automations/permissionPolicy.js';
 import { sessionsGrantScope } from './sessionsMcpPolicy.js';
 
 // Keep the names as the provider supplied them: existing grants use that exact
@@ -12,7 +16,8 @@ export function mcpGrantSignature(
   const key = `mcp::${serverName}::${toolName}`;
   const scope = sessionsGrantScope(serverName, toolName, input);
   if (scope !== undefined) return scope ? `${key}::${scope}` : '';
-  const split = splitNamespacedTool(toolName, serverName);
+  // With no server named, a bare `droidex-automations__tool` is still read as an automation tool.
+  const split = splitNamespacedTool(toolName, serverName || AUTOMATION_MCP_SERVER_NAME);
   if (!isAutomationMutationTool(serverName || split.serverName, split.toolName)) return key;
   const args = toolArgumentDigest(input);
   return args ? `${key}::${args}` : '';

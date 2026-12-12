@@ -98,7 +98,12 @@ export class DevinTerminalProcess {
     this.started = new Promise((resolve, reject) => {
       child.once('error', reject);
       child.once('exit', () => {
-        reject(new Error(`${command} exited before it started.`));
+        const fail = () => {
+          reject(new Error(`${command} exited before it started.`));
+        };
+        // A fast command can exit before its report on fd 3 arrives; the report wins.
+        if (this.watcher) setTimeout(fail, 1000).unref();
+        else fail();
       });
       if (!this.watcher) child.once('spawn', resolve);
       else

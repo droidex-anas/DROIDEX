@@ -43,7 +43,8 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     safeStorage,
     empty: () => [],
     isValid: (records) => Array.isArray(records) && records.every(isSavedRecord),
-    unreadable: 'Your saved secrets could not be read.',
+    unreadable:
+      'Your saved secrets could not be read. To start over, quit DROIDEX and delete agent-secrets.bin from its app data folder.',
   });
   const loaded = vault.loaded;
   // requestId -> { kind: 'request', name, label, service, clientId?, fromApp?, reply, runEnded }
@@ -274,6 +275,8 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
         const next = current.slice();
         next[index] = {
           ...current[index],
+          // An agent may have saved this name under another service; the app's card names it.
+          service: entry.service,
           value,
           updatedAt: at,
           status: 'unchecked',
@@ -338,7 +341,8 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
   }
 
   function rename({ id, label }) {
-    return updateSecret(id, (secret) => ({ ...secret, label, updatedAt: Date.now() }));
+    // Not a new value, so updatedAt (which picks the newest token) stays.
+    return updateSecret(id, (secret) => ({ ...secret, label }));
   }
 
   function remove({ id }) {

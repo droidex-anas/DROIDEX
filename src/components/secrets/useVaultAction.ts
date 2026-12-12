@@ -22,7 +22,8 @@ export function useVaultAction<Action extends string = 'save'>() {
         const result = await call();
         if (result && !result.ok) setError(result.error);
         return result?.ok === true;
-      } catch {
+      } catch (error) {
+        console.error('A vault action failed:', error);
         setError('DROIDEX could not reach the vault. Try again.');
         return false;
       } finally {

@@ -2980,7 +2980,8 @@ test('a retired project lead wakes at the runtime cap when all twenty workers ne
   assert.equal(await h.lifecycle.makeAutomaticRuntimeRoom('main'), false);
 
   project.projects.historyReady();
-  await drain();
+  // Waits for the prompt instead of a fixed number of ticks, which a loaded CI runner can outlast.
+  await lead.waitForPrompts(1);
   assert.equal(lead.prompts.length, 1, 'the lead resumes to answer its blocked workers');
   assert.match(lead.prompts[0], /Which format/);
   assert.deepEqual(h.lifecycle.runtimeLoad(), { live: 21, limit: 20 });
