@@ -300,7 +300,7 @@ function fixedSizes(scripts: readonly ts.SourceFile[], files: SourceFiles): Canv
     const places = [...pinned].map(([utility, line]) => `${utility} (line ${String(line)})`);
     findings.push({
       code: CODE_QUALITY_CODES.fixedSize,
-      message: `Fixed screen sizes: ${listed(places)}. The user resizes frames, so a pinned width or height leaves blank space or clips. Let the root fill the frame (w-full min-h-screen), lay out with flex or grid, and cap a reading column with max-w-*.`,
+      message: `Fixed screen sizes: ${listed(places)}. The user resizes frames, so a pinned width or height, or grid columns with fixed minimums, can leave blank space or clip. Let the root fill the frame (w-full min-h-screen), lay out with flex or grid, and cap a reading column with max-w-*.`,
       file,
       line: Math.min(...pinned.values()),
     });
@@ -340,6 +340,8 @@ function readPinnedSizes(pinned: Map<string, number>, classList: string, line: n
 
 function pinsScreenSize(utility: string): boolean {
   const arbitrary = arbitraryUtility(utility);
+  if (arbitrary?.prefix === 'grid-cols')
+    return gridMinimumWidth(arbitrary.value) >= SCREEN_WIDTH_PX;
   const pixels = arbitrary && /^(\d+(?:\.\d+)?)px$/.exec(arbitrary.value.trim());
   if (!arbitrary || !pixels) return false;
   const size = Number(pixels[1]);
@@ -347,6 +349,33 @@ function pinsScreenSize(utility: string): boolean {
   if (arbitrary.prefix === 'w' || arbitrary.prefix === 'min-w') return size >= SCREEN_WIDTH_PX;
   if (arbitrary.prefix === 'h' || arbitrary.prefix === 'min-h') return size >= SCREEN_HEIGHT_PX;
   return false;
+}
+
+/**
+ * The pixels a column template needs before it can shrink, as in
+ * repeat(3,minmax(360px,1fr)) or 320px_1fr_1fr: past the frame's width it is cut off.
+ */
+function gridMinimumWidth(template: string): number {
+  // repeat(count, tracks) counts its tracks count times; one level of nesting holds minmax().
+  let total = 0;
+  const rest = template.replace(
+    /repeat\(\s*(\d+)\s*,((?:[^()]|\([^()]*\))*)\)/g,
+    (_, count: string, tracks: string) => {
+      total += Number(count) * trackMinimums(tracks);
+      return ' ';
+    },
+  );
+  return total + trackMinimums(rest);
+}
+
+/** A minmax track needs its minimum; a bare length needs all of itself. */
+function trackMinimums(tracks: string): number {
+  let total = 0;
+  for (const [, minimum = '', length = ''] of tracks.matchAll(
+    /minmax\(\s*(\d+(?:\.\d+)?)px|(?<![\w(.,-])(\d+(?:\.\d+)?)px/g,
+  ))
+    total += Number(minimum || length);
+  return total;
 }
 
 /** `[..]` classes holding a raw colour or scale value rather than a token reference. */

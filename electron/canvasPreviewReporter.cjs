@@ -74,6 +74,18 @@ const GENERATED_FRAME_REPORTER = `(() => {
     }
     return false;
   };
+  // A box in the flow past the frame's right edge is cut off. One that is placed
+  // (a parked drawer, a decorative blob) or held by a row that scrolls sideways is meant to be.
+  const leavesOnPurpose = (node, viewportWidth) => {
+    for (let box = node; box && box !== root; box = box.parentElement) {
+      const style = getComputedStyle(box);
+      // A placed wrapper that fills the frame still holds its content in it.
+      const placed = style.position === 'absolute' || style.position === 'fixed';
+      if (placed && (box === node || box.getBoundingClientRect().right > viewportWidth + 1)) return true;
+      if (box !== node && (style.overflowX === 'auto' || style.overflowX === 'scroll')) return true;
+    }
+    return false;
+  };
   const measureLayout = () => {
     const viewportWidth = innerWidth;
     const viewportHeight = innerHeight;
@@ -82,6 +94,7 @@ const GENERATED_FRAME_REPORTER = `(() => {
     let contentWidth = 0;
     let contentHeight = 0;
     let clippedText = 0;
+    let spillRight = 0;
     const elements = root.getElementsByTagName('*');
     for (let index = 0; index < elements.length && index < 2000; index += 1) {
       const node = elements[index];
@@ -90,6 +103,8 @@ const GENERATED_FRAME_REPORTER = `(() => {
       contentLeft = Math.min(contentLeft, box.left + scrollX);
       contentWidth = Math.max(contentWidth, box.right + scrollX);
       contentHeight = Math.max(contentHeight, box.bottom + scrollY);
+      if (box.right + scrollX > viewportWidth + spillRight + 1 && !leavesOnPurpose(node, viewportWidth))
+        spillRight = box.right + scrollX - viewportWidth;
       if (node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1) continue;
       const style = getComputedStyle(node);
       if ((style.overflowX !== 'visible' || style.overflowY !== 'visible') && clipsOwnText(node, box)) clippedText += 1;
@@ -105,7 +120,8 @@ const GENERATED_FRAME_REPORTER = `(() => {
       contentLeft: contentLeft === Infinity ? 0 : Math.max(0, Math.floor(contentLeft)),
       contentWidth: Math.ceil(contentWidth),
       contentHeight: Math.ceil(contentHeight),
-      overflowX: Math.max(0, scroller.scrollWidth - viewportWidth),
+      // Content an overflow-hidden box cuts off spills as much as content the page scrolls to.
+      overflowX: Math.max(0, scroller.scrollWidth - viewportWidth, Math.ceil(spillRight)),
       overflowY: Math.max(0, scroller.scrollHeight - viewportHeight),
       clippedText: clippedText,
     };
