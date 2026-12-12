@@ -1328,6 +1328,8 @@ export class SessionLifecycle {
     const appSessionId = liveSession.summary.appSessionId;
     // The harness drops the steers it holds when the turn stops.
     liveSession.turn.clearQueue();
+    // A secret card can outlive its turn, so Stop ends it even mid-compaction.
+    this.dependencies.cancelSecrets(appSessionId);
     if (liveSession.compacting) {
       // Clearing the queue mid-compaction is bookkeeping, not activity.
       this.dependencies.registry.updateSummary(
@@ -1353,7 +1355,6 @@ export class SessionLifecycle {
     // once, even while the provider is still unwinding it. A Stop the provider
     // refuses leaves the turn running without one, which is the safe direction.
     liveSession.canvasTurn?.revoke();
-    this.dependencies.cancelSecrets(appSessionId);
     try {
       await liveSession.session.interrupt();
     } catch (error) {
