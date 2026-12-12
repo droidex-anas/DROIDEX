@@ -66,10 +66,12 @@ async function editCodexConfig(change) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
+  const next = change(withoutServer(current));
+  if (next === current) return;
   await fs.mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.droidex-tmp`;
   await fs.rm(temporary, { force: true });
-  await fs.writeFile(temporary, change(withoutServer(current)), { mode: 0o600, flag: 'wx' });
+  await fs.writeFile(temporary, next, { mode: 0o600, flag: 'wx' });
   await fs.rename(temporary, file);
 }
 
@@ -114,8 +116,9 @@ async function uninstall(harness) {
   try {
     if (harness === 'claude') await claude(['mcp', 'remove', '--scope', 'user', SERVER]);
     else await editCodexConfig((rest) => (rest ? `${rest}\n` : ''));
-  } catch {
+  } catch (error) {
     // Left for the user to remove; nothing it holds still works.
+    console.error(`The ${harness} setting was not removed:`, error.message);
   }
 }
 

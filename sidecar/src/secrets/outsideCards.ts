@@ -34,7 +34,9 @@ export class OutsideCards {
   open(agent: OutsideAgent, key: string): SecretCard {
     const open = [...this.cards.values()].filter((card) => card.agentId === agent.id);
     if (open.length >= MAX_OPEN_PER_AGENT)
-      throw new Error('Too many requests are already waiting on the user. Wait for those first.');
+      throw new Error(
+        'Too many of your requests are still open, waiting on the user or running. Wait for those first.',
+      );
     const requestId = randomUUID();
     const card: OpenCard = {
       agentId: agent.id,

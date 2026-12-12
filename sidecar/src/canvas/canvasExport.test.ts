@@ -156,6 +156,7 @@ test('exports the exact revision, referenced image, and complete pinned kit', as
     'canvas-export/tailwind-config.json',
     ...Object.keys(system.examples).map((path) => `canvas-export/examples/${path}`),
     ...Object.keys(system.files).map((path) => `design-system/${path}`),
+    'design-system.json',
     ...embeddedFontIds(system.files['fonts.css'] + system.files['tokens.css']).map(
       (id) => `fonts/${id}.woff2`,
     ),
@@ -721,6 +722,8 @@ export default function Hey() { return <Card className="dark:bg-black"><img src=
     fetch(`${address}/assets/${kitAssetId}`),
   ]);
   assert.match(document, /canvas-root/);
+  // The root has a definite height, as on the canvas, so an h-full design keeps its height.
+  assert.ok(document.includes('html, body, #canvas-root { height: 100%; }'));
   assert.match(script, /Hey/);
   assert.ok(script.includes(`/assets/${kitAssetId}`) && !script.includes('kit-asset:'));
   assert.equal(asset.headers.get('content-type'), 'image/png');

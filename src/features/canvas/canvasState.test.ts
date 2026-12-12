@@ -88,7 +88,7 @@ test('only a Codex thread started without the Canvas tools gets the new-chat rec
   assert.equal(lacksCanvasTools(sessionSummary('claude', { provider: 'claude' })), false);
   const codex = { provider: 'codex', resumeId: 'thread' } as const;
   assert.equal(
-    lacksCanvasTools(sessionSummary('codex-new', { ...codex, canvasTools: 'at_start' })),
+    lacksCanvasTools(sessionSummary('codex-new', { ...codex, canvasTools: 'v2' })),
     false,
   );
   assert.equal(
@@ -146,7 +146,6 @@ test('snapshots move the projection forward only', () => {
     canvasId: 'canvas-1',
     snapshot: snapshot(4, ['Pricing']),
     sourceDesignId: null,
-    layersOpen: false,
   });
 
   // A resync answers with a snapshot taken before the changes already applied.
@@ -239,30 +238,6 @@ test('the source drawer follows its frame and closes when the frame is gone', ()
   // A pane with no board has no drawer to open.
   assert.equal(
     reduceCanvasPane({ status: 'opening' }, openSourcePanel('design-1')).status,
-    'opening',
-  );
-});
-
-test('the layers panel stays as it was put while the canvas changes', () => {
-  const ready = apply(initialCanvasPaneState('canvas-1'), {
-    type: 'snapshot',
-    snapshot: snapshot(4, ['Pricing']),
-  });
-  const open = reduceCanvasPane(ready, { type: 'show-layers', shown: true });
-  assert.equal(open.status === 'ready' && open.layersOpen, true);
-  // Showing what is already shown changes nothing, so the pane does not render again.
-  assert.equal(reduceCanvasPane(open, { type: 'show-layers', shown: true }), open);
-
-  const changed = reduceCanvasPane(open, {
-    type: 'snapshot',
-    snapshot: snapshot(5, ['Pricing', 'Checkout']),
-  });
-  assert.equal(changed.status === 'ready' && changed.layersOpen, true);
-  const closed = reduceCanvasPane(changed, { type: 'show-layers', shown: false });
-  assert.equal(closed.status === 'ready' && closed.layersOpen, false);
-  // A pane with no board has no panel to open.
-  assert.equal(
-    reduceCanvasPane({ status: 'opening' }, { type: 'show-layers', shown: true }).status,
     'opening',
   );
 });
@@ -369,10 +344,20 @@ test('Edit stays on while frames are picked, and Escape leaves it before it clea
     { type: 'pick', designId: 'b', additive: false },
   );
   assert.deepEqual(editing, { mode: 'edit', selectedFrameIds: ['b'], interactedFrameId: null });
-  assert.equal(reduceBoardInteraction(editing, { type: 'clear' }).mode, 'edit');
 
   const selected = reduceBoardInteraction(editing, { type: 'escape' });
   assert.deepEqual(selected, { mode: 'select', selectedFrameIds: ['b'], interactedFrameId: null });
+});
+
+test('a click on empty board takes Edit or Design back to Select with nothing selected', () => {
+  for (const mode of ['edit', 'design'] as const) {
+    const picked = pick(
+      SELECT_MODE,
+      { type: 'pick', designId: 'a', additive: false },
+      { type: mode },
+    );
+    assert.deepEqual(reduceBoardInteraction(picked, { type: 'clear' }), SELECT_MODE);
+  }
 });
 
 test('nothing points at a frame the canvas has lost', () => {

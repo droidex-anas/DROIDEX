@@ -5,7 +5,7 @@ import { Dialog, DialogTitle } from '../ui/Dialog';
 import { SecretRequestCard } from './SecretRequestCard';
 import { SecretRunCard } from './SecretRunCard';
 
-/* The cards of agents outside DROIDEX, oldest first: the same cards a chat
+/* The cards of agents outside DROIDEX, in arrival order: the same cards a chat
    shows, so answering one goes to the desktop app exactly as in a chat. The
    sheet holds one card and closes once it is answered: a card that slid into
    its place could otherwise take a second click meant for the first. */

@@ -4,7 +4,9 @@
 // scale values in [..] classes, repeated markup mapped from data, and files and
 // components small enough to read. The findings are advice on a frame that
 // built: they never fail a build under any rule, and `off` turns them off with
-// the kit check. Each check reports once per file, naming every place.
+// the kit check. Each check reports once per file, naming every place. A frame
+// is a viewport the user resizes, so a screen-sized pixel width or height that
+// pins the layout is noted too.
 
 import postcss from 'postcss';
 import ts from 'typescript';
@@ -35,6 +37,9 @@ const SCRIPT_KINDS: ReadonlyMap<string, ts.ScriptKind> = new Map([
 /** Arbitrary utilities whose value belongs on a scale: font size, radius, spacing, shadow. */
 const SCALE_UTILITY =
   /^(?:text|rounded(?:-[a-z]{1,2})?|[pm][xytrblse]?|gap(?:-[xy])?|space-[xy]|shadow)$/;
+/** A pixel width or height this large is a screen's size, not a component's. */
+const SCREEN_WIDTH_PX = 768;
+const SCREEN_HEIGHT_PX = 600;
 // Only the unused-name checks are read, so no library, types or imports are loaded.
 const UNUSED_NAME_CHECK: ts.CompilerOptions = {
   noLib: true,
@@ -65,6 +70,7 @@ export function checkCodeQuality(
   const findings = unusedNames(scripts);
   for (const source of scripts)
     findings.push(...staticStyles(source), ...repeatedMarkup(source), ...oversized(source));
+  findings.push(...fixedSizes(scripts, files));
   // Under a kit, the kit check names each raw value with the token to use instead.
   if (!holdsToKit(system, rule)) findings.push(...rawClassValues(scripts, files));
   return findings.slice(0, MAX_FINDINGS);
@@ -284,6 +290,92 @@ function topLevelFunctions(source: ts.SourceFile): { name: string; node: ts.Node
     }
   }
   return functions;
+}
+
+/** `w-[1440px]` and the like: a layout pinned to one frame size leaves blank space when the frame grows. */
+function fixedSizes(scripts: readonly ts.SourceFile[], files: SourceFiles): CanvasDiagnostic[] {
+  const findings: CanvasDiagnostic[] = [];
+  const report = (file: string, pinned: ReadonlyMap<string, number>): void => {
+    if (pinned.size === 0) return;
+    const places = [...pinned].map(([utility, line]) => `${utility} (line ${String(line)})`);
+    findings.push({
+      code: CODE_QUALITY_CODES.fixedSize,
+      message: `Fixed screen sizes: ${listed(places)}. The user resizes frames, so a pinned width or height, or grid columns with fixed minimums, can leave blank space or clip. Let the root fill the frame (w-full min-h-screen), lay out with flex or grid, and cap a reading column with max-w-*.`,
+      file,
+      line: Math.min(...pinned.values()),
+    });
+  };
+  for (const source of scripts) {
+    const pinned = new Map<string, number>();
+    const visit = (node: ts.Node): void => {
+      if (isTextLiteral(node))
+        readPinnedSizes(pinned, node.text, lineOf(source, node.getStart(source)));
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    report(source.fileName, pinned);
+  }
+  for (const [file, text] of Object.entries(files)) {
+    if (!file.endsWith('.css')) continue;
+    const pinned = new Map<string, number>();
+    try {
+      postcss.parse(text).walkAtRules('apply', (rule) => {
+        readPinnedSizes(pinned, rule.params, rule.source?.start?.line ?? 1);
+      });
+    } catch {
+      // The stylesheet build reports the syntax error itself.
+      continue;
+    }
+    report(file, pinned);
+  }
+  return findings;
+}
+
+function readPinnedSizes(pinned: Map<string, number>, classList: string, line: number): void {
+  for (const token of classList.split(/\s+/)) {
+    const utility = withoutVariants(token);
+    if (!pinned.has(utility) && pinsScreenSize(utility)) pinned.set(utility, line);
+  }
+}
+
+function pinsScreenSize(utility: string): boolean {
+  const arbitrary = arbitraryUtility(utility);
+  if (arbitrary?.prefix === 'grid-cols')
+    return gridMinimumWidth(arbitrary.value) >= SCREEN_WIDTH_PX;
+  const pixels = arbitrary && /^(\d+(?:\.\d+)?)px$/.exec(arbitrary.value.trim());
+  if (!arbitrary || !pixels) return false;
+  const size = Number(pixels[1]);
+  if (arbitrary.prefix === 'size') return size >= SCREEN_HEIGHT_PX;
+  if (arbitrary.prefix === 'w' || arbitrary.prefix === 'min-w') return size >= SCREEN_WIDTH_PX;
+  if (arbitrary.prefix === 'h' || arbitrary.prefix === 'min-h') return size >= SCREEN_HEIGHT_PX;
+  return false;
+}
+
+/**
+ * The pixels a column template needs before it can shrink, as in
+ * repeat(3,minmax(360px,1fr)) or 320px_1fr_1fr: past the frame's width it is cut off.
+ */
+function gridMinimumWidth(template: string): number {
+  // repeat(count, tracks) counts its tracks count times; one level of nesting holds minmax().
+  let total = 0;
+  const rest = template.replace(
+    /repeat\(\s*(\d+)\s*,((?:[^()]|\([^()]*\))*)\)/g,
+    (_, count: string, tracks: string) => {
+      total += Number(count) * trackMinimums(tracks);
+      return ' ';
+    },
+  );
+  return total + trackMinimums(rest);
+}
+
+/** A minmax track needs its minimum; a bare length needs all of itself. */
+function trackMinimums(tracks: string): number {
+  let total = 0;
+  for (const [, minimum = '', length = ''] of tracks.matchAll(
+    /minmax\(\s*(\d+(?:\.\d+)?)px|(?<![\w(.,-])(\d+(?:\.\d+)?)px/g,
+  ))
+    total += Number(minimum || length);
+  return total;
 }
 
 /** `[..]` classes holding a raw colour or scale value rather than a token reference. */

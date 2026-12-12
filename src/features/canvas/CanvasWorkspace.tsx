@@ -208,9 +208,6 @@ export function CanvasWorkspace({
   const handleOpenSource = useCallback((designId: string) => {
     dispatch(openSourcePanel(designId));
   }, []);
-  const handleShowLayers = useCallback((shown: boolean) => {
-    dispatch({ type: 'show-layers', shown });
-  }, []);
   const shownDocument = useMemo(
     () =>
       designSystemId === undefined
@@ -258,8 +255,11 @@ export function CanvasWorkspace({
   return (
     // The source panel takes a column at the right, so the board beside it
     // narrows instead of losing half its height.
-    <div data-testid="canvas-workspace" className="flex h-full min-h-0 bg-bg">
-      <div className="canvas-pane-column relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <div
+      data-testid="canvas-workspace"
+      className="canvas-workspace flex h-full min-h-0 w-full bg-bg"
+    >
+      <div className="canvas-pane-column relative flex min-h-0 flex-1 flex-col">
         {/* Expanded, the window's top row carries the canvas name and the
             Chat | Canvas control instead (`CanvasHeader`). */}
         {!isExpanded && (
@@ -290,7 +290,6 @@ export function CanvasWorkspace({
               setReopenCount((count) => count + 1);
             }}
             onOpenSource={handleOpenSource}
-            onShowLayers={handleShowLayers}
           />
         </div>
       </div>
@@ -330,7 +329,6 @@ function CanvasBody({
   onChoose,
   onRetry,
   onOpenSource,
-  onShowLayers,
 }: {
   state: CanvasPaneState;
   appSessionId: string;
@@ -344,7 +342,6 @@ function CanvasBody({
   onChoose: (canvasId: string) => Promise<void>;
   onRetry: () => void;
   onOpenSource: (designId: string) => void;
-  onShowLayers: (shown: boolean) => void;
 }) {
   const toolsMissing = useStoreSelector((current) =>
     lacksCanvasTools(current.sessions[appSessionId]),
@@ -402,8 +399,6 @@ function CanvasBody({
           onInteractionChange={onInteractionChange}
           boardRef={boardRef}
           onOpenSource={onOpenSource}
-          layersOpen={state.layersOpen}
-          onShowLayers={onShowLayers}
         />
       );
   }

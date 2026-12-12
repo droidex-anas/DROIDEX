@@ -43,8 +43,9 @@ const TOOL_TITLES = new Map([
 // changes nothing.
 // Starting a chat spends real work under its own autonomy, and messaging,
 // stopping or moving a chat the user follows acts on their work, so those ask
-// unless this chat runs at High. The secret tools raise DROIDEX's own card,
-// which no autonomy level skips, so a second prompt in front of it adds nothing.
+// unless this chat runs at High. secret_run and secret_request raise DROIDEX's
+// own card when they need the user, which no autonomy level skips, so a second
+// prompt in front of it adds nothing; secret_list returns names, never values.
 const ALWAYS_ALLOWED = new Set([
   'thread_answer',
   'thread_approve',

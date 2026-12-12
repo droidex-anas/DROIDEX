@@ -103,11 +103,11 @@
   font-size: var(--font-size-label);
   font-weight: 500;
   color: var(--text);
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+  background: var(--raised-hover);
   transition: background 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .canvas-artifact:hover:not(:disabled) .canvas-artifact-open,
 .canvas-artifact:focus-visible .canvas-artifact-open {
-  background: color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--raised-pressed);
 }

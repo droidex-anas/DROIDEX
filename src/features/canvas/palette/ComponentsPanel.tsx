@@ -1,11 +1,11 @@
-// The Components tab beside the board: the entries of the kit catalog the
-// selected frame pins, each with its thumbnail, searchable. A click or Enter
-// opens an entry's detail, where its variants are picked and it is added to
-// the board as a new frame or tagged in the chat; ⌘Enter adds the row the
-// keyboard is on and ⌘L tags it without opening it. The search
-// keeps the keyboard and the arrows walk the matches through
-// aria-activedescendant, as the frame navigator does; a catalog holds at most
-// 128 entries, so every row mounts and each thumbnail loads once it is seen.
+// The chat column's Components tab beside the board: the entries of the kit
+// catalog the selected frame pins, each with its thumbnail, searchable. A click
+// or Enter opens an entry's detail, where its variants are picked and it is
+// added to the board as a new frame or tagged in the chat; ⌘Enter adds the row
+// the keyboard is on and ⌘L tags it without opening it. The search keeps the
+// keyboard and the arrows walk the matches through aria-activedescendant; a
+// catalog holds at most 128 entries, so every row mounts and each thumbnail
+// loads once it is seen.
 
 import {
   useId,

@@ -132,7 +132,7 @@ export interface QuestionAnswer {
 
 export interface CanvasActivity {
   toolUseId: string;
-  action: 'create' | 'write' | 'inspect' | 'arrange' | 'annotate' | 'theme' | 'image';
+  action: 'create' | 'write' | 'inspect' | 'arrange' | 'remove' | 'annotate' | 'theme' | 'image';
   designIds: string[];
   state: 'running' | 'completed' | 'failed';
   message: string;

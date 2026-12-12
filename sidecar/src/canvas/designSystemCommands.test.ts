@@ -224,7 +224,11 @@ test('a pasted DESIGN.md becomes a kit whose starter compiles on the shared prim
       },
       new AbortController().signal,
     );
-    assert.deepEqual(design.diagnostics, []);
+    // The fixture is a fixed-size sample screen; only its kit adherence is under test here.
+    const findings = design.diagnostics.filter(
+      (diagnostic) => diagnostic.code !== 'code_quality_fixed_size',
+    );
+    assert.deepEqual(findings, []);
     assert.ok(design.html.includes(mode === 'light' ? '#8a5a1f' : '#e3a857'));
   }
 });
@@ -513,7 +517,7 @@ test('the document saves on its latest version, restores an older one and is ann
     4,
   );
 
-  // canvas_theme saves through the same owner, so an agent's save is announced too.
+  // design_system_save saves through the same owner, so an agent's save is announced too.
   await canvas.handle({ ...deleteStudio, requestId: 'undo', mutationId: 'undo', deleted: false });
   const before = canvas.events.length;
   await saveDesignSystem(await readDesignSystem({ id: 'studio', version: 3 }), {

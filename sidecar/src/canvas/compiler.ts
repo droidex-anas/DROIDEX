@@ -122,6 +122,7 @@ export type CompilerRequest =
   | { type: 'readModules'; requestId: number; sources: string[] }
   | { type: 'writePicks'; requestId: number; entry: CatalogEntry; picks: readonly PropPick[] }
   | { type: 'checkCatalog'; requestId: number; kit: KitPreviewCompileInput['kit'] }
+  | { type: 'checkAdherence'; requestId: number; files: SourceFiles; kit: DesignSystem }
   | { type: 'cancel'; requestId: number }
   | { type: 'shutdown'; requestId: number };
 
@@ -145,6 +146,7 @@ export type CompilerResponse =
   | { requestId: number; status: 'modules'; modules: ModuleDeclarations[] }
   | { requestId: number; status: 'picked'; jsx: string }
   | { requestId: number; status: 'catalogChecked'; failures: KitFailure[] }
+  | { requestId: number; status: 'adherenceChecked'; diagnostics: CanvasDiagnostic[] }
   | { requestId: number; status: 'failed'; diagnostics: CanvasDiagnostic[] }
   | { requestId: number; status: 'cancelled' }
   | {
@@ -248,6 +250,19 @@ export class CompilerWorker {
       signal,
       (requestId) => ({ type: 'checkCatalog', requestId, kit }),
       (response) => (response.status === 'catalogChecked' ? response.failures : undefined),
+    );
+  }
+
+  /** What holding `files` to `kit` under the guide rule finds. */
+  checkAdherence(
+    files: SourceFiles,
+    kit: DesignSystem,
+    signal: AbortSignal,
+  ): Promise<CanvasDiagnostic[]> {
+    return this.request(
+      signal,
+      (requestId) => ({ type: 'checkAdherence', requestId, files, kit }),
+      (response) => (response.status === 'adherenceChecked' ? response.diagnostics : undefined),
     );
   }
 
@@ -401,6 +416,22 @@ export async function entryWithPicks(
   const compiler = new CompilerWorker();
   try {
     return await compiler.writePicks(entry, picks, new AbortController().signal);
+  } catch (error) {
+    if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
+    throw error;
+  } finally {
+    await compiler.terminate();
+  }
+}
+
+/** What holding `files` to `kit` under the guide rule finds, checked by a compiler process that ends with the check. */
+export async function checkAdherence(
+  files: SourceFiles,
+  kit: DesignSystem,
+): Promise<CanvasDiagnostic[]> {
+  const compiler = new CompilerWorker();
+  try {
+    return await compiler.checkAdherence(files, kit, new AbortController().signal);
   } catch (error) {
     if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
     throw error;

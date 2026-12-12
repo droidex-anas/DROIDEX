@@ -1,6 +1,7 @@
 import { Button } from '../../components/ui/Button';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { respondQuestion } from '../../lib/commands';
+import { sessionAttention } from '../../lib/sessionAttention';
 import type { SessionQuestion } from '@droidex/protocol';
 import type { ThreadRow } from './threadBoard';
 
@@ -22,7 +23,17 @@ export function ProjectAsk({
 }) {
   const dispatch = useStoreDispatch();
   const request = useStoreSelector((state) => state.pendingQuestions[asking.appSessionId]?.[0]);
-  const choice = request ? singleChoice(request) : undefined;
+  // An approval waiting in the same chat comes first, so it is not answered around.
+  const approval = useStoreSelector(
+    (state) =>
+      sessionAttention(
+        asking.appSessionId,
+        state.pendingPermissions,
+        state.pendingQuestions,
+        state.pendingSecrets,
+      ) === 'approval',
+  );
+  const choice = request && !approval ? singleChoice(request) : undefined;
   const answer = (label: string) => {
     if (!request || !choice) return;
     respondQuestion(request.appSessionId, request.requestId, false, [

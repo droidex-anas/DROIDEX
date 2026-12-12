@@ -117,9 +117,11 @@ export function useThreadSignals(threadIds: readonly string[]): ThreadSignals {
       asking: (id) => {
         const permission = live.pendingPermissions[id]?.[0];
         const secret = live.pendingSecrets[id]?.[0];
+        // In sessionAttention's order: an approval, then a question.
         const asked = [
           permission?.detail,
           permission?.title,
+          secret?.kind === 'run' ? secretAsk(secret) : undefined,
           live.pendingQuestions[id]?.[0]?.questions[0]?.question,
           secret && secretAsk(secret),
         ].find((text) => text?.trim());

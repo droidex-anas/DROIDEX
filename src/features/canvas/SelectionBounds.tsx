@@ -1,4 +1,5 @@
-import { boundsOf, type PlacedFrame } from './canvasGeometry';
+import { boundsOf } from '@droidex/protocol';
+import { frameSizeLabel, type PlacedFrame } from './canvasGeometry';
 
 /**
  * The box around a selection of several frames and their combined size under
@@ -25,9 +26,7 @@ export function SelectionBounds({
       style={{ left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height }}
     >
       <div className="canvas-frame-size canvas-chrome">
-        <span>
-          {Math.round(bounds.width)} × {Math.round(bounds.height)}
-        </span>
+        <span className="canvas-size-pill">{frameSizeLabel(bounds)}</span>
       </div>
     </div>
   );

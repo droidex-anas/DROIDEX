@@ -3,7 +3,7 @@
 // toast stands on the board.
 
 import { expect, test, type Page } from '@playwright/test';
-import { box, boardUrl, frame, openBoard, serveBoard, zoomField } from './board/boardPage';
+import { box, frame, openBoard, serveBoard } from './board/boardPage';
 
 serveBoard();
 
@@ -72,40 +72,47 @@ test('⌘Z undoes the latest deletion once, and an occupied place is said plainl
   await expect(frame(page, 'B')).toHaveCount(0);
 });
 
-test('the undo toast keeps to the corner a docked panel leaves, above the zoom bar where they would meet', async ({
+test('the undo toast keeps to the corner Edit’s panel leaves, above the bottom bars where they would meet', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1300, height: 1100 });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.clock.install({ time: new Date('2026-10-07T12:00:00Z') });
-  await page.clock.pauseAt(new Date('2026-10-07T12:01:00Z'));
-  await page.goto(boardUrl('font=14&inset=300'));
-  await expect(zoomField(page)).toHaveValue('59%');
-  await page.clock.runFor(32);
+  await openBoard(page);
   await page.evaluate(() => window.boardHarness.select(['a']));
   await page.getByTestId('canvas-board').focus();
   await page.keyboard.press('Delete');
   await page.evaluate(() => window.boardHarness.answerRemove(0));
   const toast = page.getByRole('status').filter({ hasText: 'Deleted Design A' });
   await expect(toast).toBeVisible();
-  // Lets its rise in finish.
-  await page.clock.runFor(1000);
+  // Where the toast stands once its rise in, or its glide to a new place, is over.
+  const settled = async () => {
+    await page.clock.runFor(1000);
+    return box(toast);
+  };
 
+  // Wide enough for the toast beside the toolbar centred on the board, and
+  // beside the element panel floating over the board's right edge.
+  await page.keyboard.press('e');
+  await page.evaluate(() => window.boardHarness.resize(1800));
   const board = await box(page.getByTestId('canvas-board'));
-  const panel = await box(page.locator('[data-harness-inset]'));
-  const placed = await box(toast);
+  const panel = await box(page.getByRole('region', { name: 'Element styles' }));
+  const placed = await settled();
   expect(Math.round(placed.x + placed.width)).toBe(Math.round(panel.x - 16));
   expect(Math.round(placed.y + placed.height)).toBe(Math.round(board.y + board.height - 16));
   const remaining = await box(frame(page, 'B'));
   expect(placed.y).toBeGreaterThan(remaining.y + remaining.height);
 
-  // Too narrow to sit beside the zoom bar, the toast stands above it.
+  // An armed tool's options over the toolbar lift it as well.
+  await page.evaluate(() => window.boardHarness.resize(900));
+  await page.getByTestId('canvas-board').focus();
+  await page.keyboard.press('r');
+  const options = await box(page.locator('.canvas-tool-options'));
+  const lifted = await settled();
+  expect(Math.round(lifted.y + lifted.height)).toBe(Math.round(options.y - 8));
+  await page.keyboard.press('Escape');
+
+  // Too narrow to sit beside the zoom bar and the toolbar, the toast stands above both.
   await page.evaluate(() => window.boardHarness.resize(600));
   const zoom = await box(page.getByRole('group', { name: 'Zoom' }));
-  await expect
-    .poll(async () => {
-      const moved = await box(toast);
-      return Math.round(moved.y + moved.height);
-    })
-    .toBe(Math.round(zoom.y - 8));
+  const toolbar = await box(page.locator('.canvas-toolbar'));
+  const narrow = await settled();
+  expect(Math.round(narrow.y + narrow.height)).toBe(Math.round(Math.min(zoom.y, toolbar.y) - 8));
 });

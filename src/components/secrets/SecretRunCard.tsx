@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Lock, AlertTriangle } from '@droidex/icons';
 import type { SecretRun } from '@droidex/protocol';
 import { quoted, secretVault } from '../../lib/secrets';
@@ -28,12 +29,16 @@ export function SecretRunCard({
     ...(run.stdin && !run.secrets.includes(run.stdin) ? [run.stdin] : []),
   ];
 
-  const settle = (action: 'run' | 'decline') =>
-    act(action, () =>
+  // Answered: the card waits for the sidecar to retire it, with nothing left to press.
+  const [answered, setAnswered] = useState(false);
+  const settle = async (action: 'run' | 'decline') => {
+    const done = await act(action, () =>
       action === 'run'
         ? vault?.approveRun({ requestId: run.requestId })
         : vault?.decline({ requestId: run.requestId }),
     );
+    if (done) setAnswered(true);
+  };
 
   return (
     <div className="px-4 pt-3.5 pb-3.5">
@@ -92,7 +97,7 @@ export function SecretRunCard({
           <Button
             variant="ghost"
             loading={busy === 'decline'}
-            busy={busy !== null}
+            busy={busy !== null || answered}
             onClick={() => void settle('decline')}
           >
             Decline
@@ -100,7 +105,7 @@ export function SecretRunCard({
           <Button
             variant="primary"
             loading={busy === 'run'}
-            busy={busy !== null}
+            busy={busy !== null || answered}
             onClick={() => void settle('run')}
           >
             Run once

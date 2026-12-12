@@ -301,3 +301,15 @@ export const ImageDown = createIcon(
     <path d="M17.5 13.5v7m-2.75-2.75 2.75 2.75 2.75-2.75" />
   </>,
 );
+
+/** Figma's five-part mark, drawn in outline to sit with the rest of the set. */
+export const Figma = createIcon(
+  'figma',
+  <>
+    <path d="M12 3H9a3 3 0 0 0 0 6h3Z" />
+    <path d="M12 3h3a3 3 0 0 1 0 6h-3Z" />
+    <path d="M12 9H9a3 3 0 0 0 0 6h3Z" />
+    <circle cx="15" cy="12" r="3" />
+    <path d="M12 15H9a3 3 0 1 0 3 3Z" />
+  </>,
+);

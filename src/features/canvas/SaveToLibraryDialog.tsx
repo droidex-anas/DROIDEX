@@ -2,15 +2,12 @@
 // a name of the user's choosing. The item outlives the canvas it came from, and
 // any canvas can start a frame from it.
 
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { Button } from '../../components/ui/Button';
+import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
+import { Field, Input } from '../../components/ui/Field';
 import { toast } from '../../lib/toast';
 import { canvasClient } from './canvasClient';
-import {
-  CanvasDialog,
-  FIELD_CLASS,
-  PRIMARY_BUTTON_CLASS,
-  QUIET_BUTTON_CLASS,
-} from './CanvasDialog';
 import { canvasMessage, CanvasRequestError } from './client';
 import { frameTile, LIBRARY_THUMBNAIL_WIDTH_PX } from './frameTile';
 import type { RevisionRef } from '@droidex/protocol';
@@ -34,8 +31,6 @@ export function SaveToLibraryDialog({
   // the item that save made; a new name is a new item.
   const mutationId = useRef(crypto.randomUUID());
   const nameRef = useRef<HTMLInputElement>(null);
-  const titleId = useId();
-  const nameId = useId();
   const trimmed = name.trim();
 
   const save = async () => {
@@ -62,63 +57,49 @@ export function SaveToLibraryDialog({
   };
 
   return (
-    <CanvasDialog
-      labelledBy={titleId}
-      onClose={pending ? null : onClose}
-      initialFocus={nameRef}
-      className="w-full max-w-sm"
-    >
+    <Dialog onClose={onClose} dismissible={!pending} initialFocusRef={nameRef} aria-busy={pending}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
           void save();
         }}
-        className="flex flex-col gap-3 p-5"
+        className="flex min-h-0 flex-col"
       >
-        <div>
-          <h2 id={titleId} className="text-heading text-primary">
-            Save to library
-          </h2>
-          <p className="mt-1 text-label font-normal leading-5 text-muted">
-            Any canvas can start a frame from it, and it stays if this canvas is deleted.
-          </p>
-        </div>
-        <label htmlFor={nameId} className="text-label text-primary">
-          Name
-        </label>
-        <input
-          ref={nameRef}
-          id={nameId}
-          value={name}
-          maxLength={MAX_FRAME_NAME_LENGTH}
-          disabled={pending}
-          onChange={(event) => {
-            setName(event.target.value);
-            mutationId.current = crypto.randomUUID();
-          }}
-          onFocus={(event) => {
-            event.target.select();
-          }}
-          className={`h-8 ${FIELD_CLASS}`}
-        />
-        {error && (
-          <p role="alert" className="text-label font-normal text-danger">
-            {error}
-          </p>
-        )}
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" disabled={pending} onClick={onClose} className={QUIET_BUTTON_CLASS}>
+        <DialogTitle>Save to library</DialogTitle>
+        <p className="mt-1 text-body text-secondary">
+          Any canvas can start a frame from it, and it stays if this canvas is deleted.
+        </p>
+        <DialogBody className="flex flex-col gap-4">
+          <Field label="Name">
+            <Input
+              ref={nameRef}
+              value={name}
+              maxLength={MAX_FRAME_NAME_LENGTH}
+              disabled={pending}
+              onChange={(event) => {
+                setName(event.target.value);
+                mutationId.current = crypto.randomUUID();
+              }}
+              onFocus={(event) => {
+                event.target.select();
+              }}
+            />
+          </Field>
+          {error && (
+            <p role="alert" className="text-body text-danger">
+              {error}
+            </p>
+          )}
+        </DialogBody>
+        <DialogActions>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={pending || trimmed === ''}
-            className={PRIMARY_BUTTON_CLASS}
-          >
+          </Button>
+          <Button type="submit" variant="primary" busy={pending} disabled={trimmed === ''}>
             {pending ? 'Saving…' : 'Save'}
-          </button>
-        </div>
+          </Button>
+        </DialogActions>
       </form>
-    </CanvasDialog>
+    </Dialog>
   );
 }

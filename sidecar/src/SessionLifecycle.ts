@@ -25,6 +25,7 @@ import type {
   ProviderKind,
 } from '@droidex/protocol';
 import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.js';
+import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
@@ -461,6 +462,7 @@ export class SessionLifecycle {
         defaults,
       });
       const runtimeCwd = await sessionRuntimeCwd(appCwd);
+      const appDesignSystem = appCwd ? await readDesignSystemManifest(appCwd) : undefined;
       this.requireOpenAdmission();
       const mcp = await d.startLocalMcpServers(ref, kind, appCwd);
       pendingMcpServers = mcp.servers;
@@ -471,6 +473,7 @@ export class SessionLifecycle {
         cwd: runtimeCwd,
         sessionPurpose: command.sessionPurpose,
         leadsProject: d.leadsProject?.({ clientRef: command.clientRef }),
+        appDesignSystem,
         projectThread: d.startsProjectThread?.(command.clientRef),
         interactionMode,
         autonomy,
@@ -482,7 +485,7 @@ export class SessionLifecycle {
         mcpServers: mcp.configs,
         ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
         ...(kind === 'claude'
-          ? { canvasScopeForRead: () => d.canvasTurns.activeScope(ref.id)?.scopeId }
+          ? { canvasActiveScope: () => d.canvasTurns.activeScope(ref.id)?.scopeId }
           : {}),
         interactions: d.interactionsFor(ref),
         ...(kind === 'droid'
@@ -787,17 +790,21 @@ export class SessionLifecycle {
       const mcp = await d.startLocalMcpServers(ref, kind, historical?.cwd);
       pendingMcpServers = mcp.servers;
       const runtimeCwd = await sessionRuntimeCwd(historical?.cwd ?? '');
+      const appDesignSystem = historical?.cwd
+        ? await readDesignSystemManifest(historical.cwd)
+        : undefined;
       requireCurrentResume();
       const providerSession = await provider.resume(providerSessionId, {
         appSessionId,
         sessionPurpose: historical?.sessionPurpose,
         leadsProject: d.leadsProject?.({ appSessionId }),
+        appDesignSystem,
         ...resumeHandle(historical),
         ...(historical?.droidProfile ? { droidProfile: historical.droidProfile } : {}),
         interactions: d.interactionsFor(ref),
         ...(mcp.inAppServers ? { inAppMcpServers: mcp.inAppServers } : {}),
         ...(kind === 'claude'
-          ? { canvasScopeForRead: () => d.canvasTurns.activeScope(appSessionId)?.scopeId }
+          ? { canvasActiveScope: () => d.canvasTurns.activeScope(appSessionId)?.scopeId }
           : {}),
         cwd: runtimeCwd,
         modelId: historical?.modelId,

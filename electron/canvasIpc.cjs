@@ -1,8 +1,21 @@
 const { app, dialog, ipcMain } = require('electron');
+const { randomUUID } = require('node:crypto');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
 const attachments = require('./attachments.cjs');
-const { canvasImageImportResult, pastedSvgDataUrl } = require('./canvasImageImport.cjs');
+const {
+  CanvasImageImportError,
+  canvasImageImportResult,
+  pastedSvgDataUrl,
+} = require('./canvasImageImport.cjs');
+const { FigmaImportError, readFigmaFrame } = require('./figmaImport.cjs');
+const { SecretsRefusal } = require('./secretsFile.cjs');
 const { readKitImage } = require('./canvasPreviewAssets.cjs');
-const { createCanvasSourceExport, createDesignSystemExport } = require('./canvasSourceExport.cjs');
+const {
+  createCanvasSourceExport,
+  createDesignSystemApp,
+  createDesignSystemExport,
+} = require('./canvasSourceExport.cjs');
 const { kitStoreRoot } = require('./appProtocols.cjs');
 const { getMainWindow, assertMainRenderer } = require('./mainWindow.cjs');
 
@@ -11,6 +24,7 @@ function registerCanvasIpc({
   importCanvasImage,
   canvasPreviewHosts,
   saveCanvasImage,
+  agentSecrets,
 }) {
   const exportHost = (chooserOptions) => ({
     chooseDirectory: () =>
@@ -24,6 +38,13 @@ function registerCanvasIpc({
   );
   const exportDesignSystem = createDesignSystemExport(
     exportHost({ title: 'Export design system', properties: ['openDirectory', 'createDirectory'] }),
+  );
+  const createApp = createDesignSystemApp(
+    exportHost({
+      title: 'New app from design system',
+      buttonLabel: 'Create app here',
+      properties: ['openDirectory', 'createDirectory'],
+    }),
   );
   const pickImage = async (owner) => {
     const result = await dialog.showOpenDialog(getMainWindow(), {
@@ -70,6 +91,43 @@ function registerCanvasIpc({
     };
     return canvasImageImportResult(importPasted, { kind: 'canvas', canvasId }, null);
   });
+  // Main holds the Figma token in the secrets vault, so it reads the frame and imports its pictures
+  // into the canvas; the renderer gets the reduced frame to seed a frame with.
+  ipcMain.handle('canvas-import-figma', async (event, { canvasId, link }) => {
+    assertMainRenderer(event);
+    let folder = null;
+    try {
+      folder = await fsp.mkdtemp(path.join(app.getPath('temp'), 'droidex-figma-'));
+      const importImage = async (name, bytes) => {
+        const filePath = path.join(folder, `${randomUUID()}-${name}`);
+        await fsp.writeFile(filePath, bytes);
+        return importCanvasImage({ kind: 'canvas', canvasId }, filePath);
+      };
+      const figma = await readFigmaFrame({
+        token: await agentSecrets.valueFor('figma'),
+        link,
+        importImage,
+        fetch,
+        signal: AbortSignal.timeout(120_000),
+      });
+      return { ok: true, figma };
+    } catch (error) {
+      if (error instanceof FigmaImportError || error instanceof CanvasImageImportError)
+        return { ok: false, error: { code: error.code, message: error.message } };
+      // A locked or unreadable vault says how to recover.
+      if (error instanceof SecretsRefusal)
+        return { ok: false, error: { code: 'storage_failed', message: error.message } };
+      return {
+        ok: false,
+        error: {
+          code: 'storage_failed',
+          message: 'The Figma frame could not be imported. Try again.',
+        },
+      };
+    } finally {
+      if (folder) await fsp.rm(folder, { recursive: true, force: true }).catch(() => {});
+    }
+  });
   // The board asks main to end one preview guest. Main ends it through the
   // `webContents` it attached and refuses an ID it never attached; it never asks
   // the guest for anything (spec §6).
@@ -112,6 +170,10 @@ function registerCanvasIpc({
   ipcMain.handle('canvas-export-design-system', (event, input) => {
     assertMainRenderer(event);
     return exportDesignSystem(input);
+  });
+  ipcMain.handle('canvas-create-design-system-app', (event, input) => {
+    assertMainRenderer(event);
+    return createApp(input);
   });
 }
 

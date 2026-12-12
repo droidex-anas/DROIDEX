@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { LayoutTemplate, Spinner } from '@droidex/icons';
+import { ChevronRight, LayoutTemplate, Spinner } from '@droidex/icons';
+import { FigmaLogo } from '../../components/FigmaLogo';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { canvasClient as canvas } from './canvasClient';
 import { canvasMessage } from './client';
@@ -13,7 +14,14 @@ import { DESIGN_STARTERS, StarterSketch } from './designStarters';
  * points lead and anything the user can do by hand follows them. Each one
  * seeds the chat's composer; nothing is sent, so the user can keep typing.
  */
-export function CanvasInvitation({ children }: { children?: ReactNode }) {
+export function CanvasInvitation({
+  more,
+  children,
+}: {
+  /** Another starting point, as wide as the starters, such as importing from Figma. */
+  more?: ReactNode;
+  children?: ReactNode;
+}) {
   const dispatch = useStoreDispatch();
   return (
     <div className="scrollbar-gutter-both flex h-full min-h-0 overflow-y-auto px-6">
@@ -50,9 +58,33 @@ export function CanvasInvitation({ children }: { children?: ReactNode }) {
             </li>
           ))}
         </ul>
+        {more}
         {children && <div className="flex w-full max-w-xs flex-col gap-3">{children}</div>}
       </div>
     </div>
+  );
+}
+
+/** The invitation's way in for a design that already exists in Figma. */
+export function FigmaInvitation({ onImport }: { onImport: () => void }) {
+  return (
+    <button
+      type="button"
+      data-figma-import
+      onClick={onImport}
+      className="group flex w-full cursor-pointer items-center gap-3 rounded-xl bg-raised p-2 pr-3 text-left shadow-sm transition-shadow duration-200 hover:shadow-lg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring"
+    >
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-text/5 transition-colors duration-200 group-hover:bg-text/10">
+        <FigmaLogo size={20} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-body-strong text-primary">Import from Figma</span>
+        <span className="truncate text-caption text-muted">
+          Bring in a frame with its layers and auto layout
+        </span>
+      </span>
+      <ChevronRight className="size-icon-sm shrink-0 text-muted" aria-hidden />
+    </button>
   );
 }
 

@@ -17,6 +17,8 @@ export * from './projects.js';
 export * from './canvas.js';
 export * from './canvas-state.js';
 export * from './canvas-mutations.js';
+export * from './frame-layout.js';
+export * from './figma.js';
 export * from './annotations.js';
 export * from './element-edits.js';
 export * from './design-systems.js';

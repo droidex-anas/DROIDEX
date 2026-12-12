@@ -10,7 +10,7 @@ The source of truth for how DROIDEX looks, feels and is built. New UI follows it
 | [engineering.md](engineering.md) | How to build it: primitives, popover positioning, dialogs, interaction details, and how the code enforces the tokens |
 | [tokens.json](tokens.json) | Every token, both themes: colour, type, spacing, size, radius, shadow, z-index |
 | [primitives.css](primitives.css) | Reference CSS for the primitives, written only with tokens |
-| [components/](components/) | Guidelines per component: Button, Chip, Badge, Input, Select, SegmentedControl, Kbd, Card, Page, EmptyState, SectionHeader, PanelHeader, TranscriptRow, ToolPanel, PanelRow, Popover, Picker, Toast, Alignment |
+| [components/](components/) | Guidelines per component: Button, Chip, Badge, Input, Select, SegmentedControl, Kbd, Card, Page, EmptyState, SectionHeader, PanelHeader, TranscriptRow, ToolPanel, PanelRow, Popover, Picker, Toast, Alignment, Board |
 | [icons/](icons/) | The icon guideline: drawing, naming, one meaning per icon, colour, file kinds |
 | [showcase.html](showcase.html) | Open in a browser: the app rebuilt with the system, plus live demos of every rule in both themes |
 
@@ -55,7 +55,7 @@ Text colours use `text-primary` rather than `text-text`; the colour itself is al
 - **Actions with consequences get colour.** `success`, `warning` and `danger` each come with a `-soft` fill. A destructive menu item or button shows `danger` text at rest and a `danger-soft` fill on hover; a danger button fills solid `danger` on hover so the click confirms itself. Approve, merge and accept work the same way in `success`. Status badges pair the soft fill with the text colour. Always pair a status hue with a word or an icon.
 - **Diffs** use the `diff-*` tokens (the default "soft" style): `diff-add-fg` / `diff-add-bg` / `diff-add-gutter`, the same for `diff-del-*`, and `diff-hunk-*` for hunk headers.
 - **Updates** use `update` with an `on-update` label (white, 6.0:1) in both themes. Outside design work, it is the one solid blue fill in the UI.
-- **Design selection** uses `selection` with an `on-selection` label: a selected frame's outline and size badge on the board, and the Beta tag on the Design switch.
+- **Design selection** uses `selection` with an `on-selection` label: a selected frame's outline and size badge on the board, and the Beta tag on the Design switch. Selection written as text, such as a selected frame's name, is `selection-label`. [components/Board.md](components/Board.md) specifies the board's chrome.
 - **Brand colours** `brand-ink`, `brand-paper`, `brand-orange` belong to the mark, the app icon, and marketing surfaces. Don't use them for app chrome or state.
 
 Muted and status text are tuned in code against `active`, the surface they read worst on: light `text-muted` #5f5c59, light `success` #1b6943, light `warning` #884f0d, light `danger` #ab2f28, dark `danger` #d6766e. Each keeps its hue and reaches 4.5:1 on `active`.

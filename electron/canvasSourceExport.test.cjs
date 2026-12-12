@@ -1,6 +1,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createCanvasSourceExport, createDesignSystemExport } = require('./canvasSourceExport.cjs');
+const {
+  createCanvasSourceExport,
+  createDesignSystemApp,
+  createDesignSystemExport,
+} = require('./canvasSourceExport.cjs');
 
 const validRequest = {
   canvasId: 'canvas_1',
@@ -33,7 +37,11 @@ test('refuses malformed Canvas source export requests before opening the chooser
     });
   }
   assert.equal(chooserCalls, 0);
-  assert.deepEqual(await exportSource(validRequest), { ok: true, filesWritten: 1 });
+  assert.deepEqual(await exportSource(validRequest), {
+    ok: true,
+    filesWritten: 1,
+    directory: '/tmp/export',
+  });
   assert.equal(chooserCalls, 1);
 });
 
@@ -153,11 +161,41 @@ test('a design system export names only a kit version, and posts to its own rout
   assert.deepEqual(await exportKit({ ref: { id: 'droidex', version: 1 } }), {
     ok: true,
     filesWritten: 7,
+    directory: '/tmp/kit',
   });
   assert.deepEqual(posted, [
     {
       url: 'http://127.0.0.1:1234/canvas/design-system-export',
       body: { ref: { id: 'droidex', version: 1 }, destinationDirectory: '/tmp/kit' },
+    },
+  ]);
+});
+
+test('a new app names a kit version and its mode, and answers the folder chosen for it', async () => {
+  const posted = [];
+  const createApp = createDesignSystemApp({
+    chooseDirectory: async () => ({ canceled: false, filePaths: ['/tmp/app'] }),
+    getBridgeInfo: async () => ({ port: 1234 }),
+    exportToken: () => 'host-token',
+    fetchRequest: async (url, init) => {
+      posted.push({ url, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ filesWritten: 9 }));
+    },
+  });
+  const ref = { id: 'droidex', version: 1, mode: 'dark' };
+
+  for (const input of [{ ref: { id: 'droidex', version: 1 } }, { ref: { ...ref, mode: 'dim' } }]) {
+    assert.deepEqual(await createApp(input), {
+      ok: false,
+      code: 'invalid_input',
+      message: 'Choose a design system to make an app from.',
+    });
+  }
+  assert.deepEqual(await createApp({ ref }), { ok: true, filesWritten: 9, directory: '/tmp/app' });
+  assert.deepEqual(posted, [
+    {
+      url: 'http://127.0.0.1:1234/canvas/design-system-app',
+      body: { ref, destinationDirectory: '/tmp/app' },
     },
   ]);
 });

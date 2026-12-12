@@ -1,5 +1,6 @@
 import type { DesignSystemRef, PropPick } from './design-systems.js';
 import type { Annotation, AnnotationChange } from './annotations.js';
+import type { FigmaBox, FigmaFont } from './figma.js';
 
 /** How a canvas holds its designs to their pinned kit; `guide` is the default. */
 export type DesignSystemAdherence = 'off' | 'guide' | 'strict';
@@ -38,6 +39,8 @@ export type CanvasSeed =
   | { kind: 'revision'; canvasId: string; revision: RevisionRef }
   | { kind: 'library'; itemId: string }
   | { kind: 'svg'; assetId: string }
+  /** A Figma frame main read, drawn as JSX with Tailwind classes. */
+  | { kind: 'figma'; link: string; root: FigmaBox; fonts: FigmaFont[] }
   /** The frame's kit catalog entry alone on its page, with the picked props written on it. */
   | { kind: 'component'; entry: string; props: PropPick[] };
 
@@ -95,6 +98,26 @@ export interface PreviewReport {
   revisionId: string;
   outcome: 'loading' | 'rendered' | 'failed';
   errors: string[];
+  /** How the rendered design sits in its frame, once it has painted. */
+  layout?: PreviewLayout;
+}
+
+/**
+ * The rendered design measured against its frame, in CSS pixels: the frame's
+ * size, where its boxes start from the left and how far they reach, how far
+ * the page scrolls past each edge, and how many boxes cut their own text off.
+ */
+export interface PreviewLayout {
+  viewportWidth: number;
+  viewportHeight: number;
+  contentLeft: number;
+  contentWidth: number;
+  contentHeight: number;
+  overflowX: number;
+  overflowY: number;
+  /** Pixels of content cut off below the page's bottom edge, which no scroll reaches. */
+  clippedBottom: number;
+  clippedText: number;
 }
 
 export interface OwnedAsset {

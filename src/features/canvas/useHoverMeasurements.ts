@@ -7,13 +7,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { pushEscapeLayer } from '../../components/ui/escapeStack';
 import { boardPoint } from './boardCoordinates';
-import { boundsOf, type PlacedFrame, type Point } from './canvasGeometry';
+import type { PlacedFrame, Point } from './canvasGeometry';
 import type { BoardInteraction } from './canvasState';
 import type { PickedOnBoard } from './elementOnBoard';
 import { measureBetween } from './measureDistances';
 import { isDesignRoot } from './previewDocument';
 import type { OverlayStore } from './overlayStore';
-import type { FrameRect } from '@droidex/protocol';
+import { boundsOf, type FrameRect } from '@droidex/protocol';
 import type { GuideMarks } from './snapGuideLayout';
 import { isPicked, type HoveredElement } from './useElementHover';
 

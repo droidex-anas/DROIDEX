@@ -1,32 +1,41 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Eye, EyeOff, KeyRound, Lock } from '@droidex/icons';
+import { ExternalLink, Eye, EyeOff, KeyRound, Lock } from '@droidex/icons';
 import type { SecretRequest } from '@droidex/protocol';
-import { SECRET_SERVICE_NOUN, secretVault } from '../../lib/secrets';
+import { openExternal } from '../../lib/onboarding';
+import {
+  SECRET_MIN_LENGTH,
+  SECRET_SERVICE_NOUN,
+  SECRET_SERVICE_TOKEN_PAGE,
+  secretVault,
+} from '../../lib/secrets';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { useVaultAction } from './useVaultAction';
 
-// The shortest value the vault accepts: shorter ones would make the output
-// scrubber blank out ordinary words.
-const MIN_LENGTH = 8;
-
 /**
  * The paste card for a secret an agent asked for. The value lives only in the
  * input element: it never enters React state or the store, goes straight to
- * the desktop app, and the field is emptied as soon as it has gone.
+ * the desktop app, and the field is emptied once the vault has taken it.
  */
 export function SecretRequestCard({
   request,
   agent,
+  onSettled,
 }: {
   request: Omit<SecretRequest, 'appSessionId'>;
   agent: string;
+  /** Called once the vault has applied a save, a pick or a decline, with which one. */
+  onSettled?: (action: string) => void;
 }) {
   const vault = secretVault();
   const inputRef = useRef<HTMLInputElement>(null);
   const [length, setLength] = useState(0);
   const [revealed, setRevealed] = useState(false);
-  const { busy, error, setError, run: settle } = useVaultAction<string>();
+  const action = useVaultAction<string>();
+  const { busy, error, setError } = action;
+  const settle = async (...args: Parameters<typeof action.run>) => {
+    if (await action.run(...args)) onSettled?.(args[0]);
+  };
 
   useEffect(() => {
     const input = inputRef.current;
@@ -39,10 +48,13 @@ export function SecretRequestCard({
     settle('save', () => {
       const input = inputRef.current;
       const value = input?.value.trim() ?? '';
-      if (value.length < MIN_LENGTH) return undefined;
-      if (input) input.value = '';
-      setLength(0);
-      return vault?.submit({ requestId: request.requestId, value });
+      if (value.length < SECRET_MIN_LENGTH) return undefined;
+      // Cleared once the vault takes it, so a refused paste can be fixed and sent again.
+      return vault?.submit({ requestId: request.requestId, value }).then((result) => {
+        if (result.ok && input) input.value = '';
+        if (result.ok) setLength(0);
+        return result;
+      });
     });
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -53,6 +65,7 @@ export function SecretRequestCard({
 
   const offered = request.saved.slice(0, 3);
   const noun = SECRET_SERVICE_NOUN[request.service];
+  const tokenPage = SECRET_SERVICE_TOKEN_PAGE[request.service];
 
   return (
     <div className="px-4 pt-3.5 pb-3.5">
@@ -149,7 +162,17 @@ export function SecretRequestCard({
             </div>
           )}
 
-          <div className="mt-4 flex items-center justify-end gap-2">
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+            {tokenPage && (
+              <Button
+                variant="ghost"
+                icon={ExternalLink}
+                className="mr-auto"
+                onClick={() => void openExternal(tokenPage)}
+              >
+                Get {noun.replace(/^an? /, '')}
+              </Button>
+            )}
             <Button
               variant="ghost"
               loading={busy === 'decline'}
@@ -164,7 +187,7 @@ export function SecretRequestCard({
               variant="primary"
               loading={busy === 'save'}
               busy={busy !== null}
-              disabled={length < MIN_LENGTH}
+              disabled={length < SECRET_MIN_LENGTH}
               onClick={() => void save()}
             >
               Save

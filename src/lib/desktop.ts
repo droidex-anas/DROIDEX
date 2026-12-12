@@ -1,4 +1,10 @@
-import type { DesignSystemVersionRef, OwnedAsset, RevisionRef } from '@droidex/protocol';
+import type {
+  DesignSystemRef,
+  DesignSystemVersionRef,
+  FigmaImport,
+  OwnedAsset,
+  RevisionRef,
+} from '@droidex/protocol';
 import type { EditorId, EditorTarget } from './editorOpen';
 import type { RepoStatus } from './repoEnvironment';
 import type { AppIconMode } from './appIcon';
@@ -9,6 +15,7 @@ import type {
   CanvasPreviewCaptureRequest,
   CanvasPreviewCaptureResult,
   CanvasExportResult,
+  DesignSystemAppResult,
   ProjectExportTarget,
   CanvasImageSaveResult,
   TerminalSessionInfo,
@@ -168,6 +175,11 @@ export async function importCanvasImage(canvasId: string, file: File): Promise<O
 // Imports pasted SVG markup into the canvas as an owned asset, rejecting like importCanvasImage.
 export async function importPastedSvg(canvasId: string, svg: string): Promise<OwnedAsset> {
   return requireDesktopApi('Pasting SVGs needs the desktop app.').canvasPasteSvg(canvasId, svg);
+}
+
+// Reads a Figma frame through main, which holds the token; rejects like importCanvasImage.
+export async function importFigmaFrame(canvasId: string, link: string): Promise<FigmaImport> {
+  return requireDesktopApi('Figma import needs the desktop app.').canvasImportFigma(canvasId, link);
 }
 
 // Kit images (design system documents spec §8) enter the kit store only through
@@ -537,4 +549,16 @@ export async function exportDesignSystem(ref: DesignSystemVersionRef): Promise<C
       message: 'Open DROIDEX to export a design system.',
     };
   return api.canvasExportDesignSystem(ref);
+}
+
+/** Opens the host's folder chooser, then writes a new app built on one kit version there. */
+export async function createDesignSystemApp(ref: DesignSystemRef): Promise<DesignSystemAppResult> {
+  const api = desktopApi();
+  if (!api)
+    return {
+      ok: false,
+      code: 'storage_failed',
+      message: 'Open DROIDEX to make an app from a design system.',
+    };
+  return api.canvasCreateDesignSystemApp(ref);
 }

@@ -39,9 +39,16 @@ export function serveLazyCanvasRoutes(
     })
   )
     return true;
-  return serveLazyRoute(request, response, ['/canvas/design-system-export'], async () => {
-    const { serveDesignSystemExport } = await import('./designSystemExport.js');
-    return serveDesignSystemExport(request, response, options.canvasExportToken);
+  if (
+    serveLazyRoute(request, response, ['/canvas/design-system-export'], async () => {
+      const { serveDesignSystemExport } = await import('./designSystemExport.js');
+      return serveDesignSystemExport(request, response, options.canvasExportToken);
+    })
+  )
+    return true;
+  return serveLazyRoute(request, response, ['/canvas/design-system-app'], async () => {
+    const { serveDesignSystemApp } = await import('./designSystemApp.js');
+    return serveDesignSystemApp(request, response, options.canvasExportToken);
   });
 }
 

@@ -217,3 +217,63 @@ test('a file past 300 lines, or a component past 150, is asked to split', () => 
   assert.match(findings[0].message, /App is 158 lines/);
   assert.match(findings[1].message, /data\.ts is 302 lines/);
 });
+
+test('a screen-sized pixel width or height is noted, since the user resizes frames', () => {
+  const findings = check({
+    'main.tsx': `export default function Home() {
+  return (
+    <main className="h-[900px] w-[1440px]">
+      <aside className="w-[240px] lg:min-w-[800px]" />
+    </main>
+  );
+}
+`,
+  });
+  const fixed = findings.filter((finding) => finding.code === 'code_quality_fixed_size');
+  assert.deepEqual(places(fixed), ['code_quality_fixed_size main.tsx:3']);
+  assert.match(
+    fixed[0].message,
+    /h-\[900px\] \(line 3\), w-\[1440px\] \(line 3\), min-w-\[800px\] \(line 4\)/,
+  );
+  assert.doesNotMatch(fixed[0].message, /w-\[240px\]/);
+});
+
+test('a grid whose fixed column minimums reach a screen width is noted, since it cannot reflow', () => {
+  const findings = check({
+    'main.tsx': `export default function Plans() {
+  return (
+    <main className="grid grid-cols-[repeat(3,minmax(360px,1fr))] gap-6">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))]" />
+      <div className="grid grid-cols-[240px_minmax(0,1fr)_minmax(200px,600px)]" />
+      <div className="grid grid-cols-[repeat(3,200px)_200px]" />
+    </main>
+  );
+}
+`,
+  });
+  const fixed = findings.filter((finding) => finding.code === 'code_quality_fixed_size');
+  assert.deepEqual(places(fixed), ['code_quality_fixed_size main.tsx:3']);
+  assert.match(fixed[0].message, /grid-cols-\[repeat\(3,minmax\(360px,1fr\)\)\] \(line 3\)/);
+  assert.match(fixed[0].message, /grid-cols-\[repeat\(3,200px\)_200px\] \(line 6\)/);
+  assert.doesNotMatch(fixed[0].message, /auto-fit|240px/);
+});
+
+test('a pinned size in a size-[..] class or a stylesheet @apply is noted too', () => {
+  const findings = check({
+    'main.tsx': `import './styles.css';
+
+export default function Home() {
+  return <main className="size-[900px] shell" />;
+}
+`,
+    'styles.css': `.shell {
+  @apply w-[1440px];
+}
+`,
+  });
+  const fixed = findings.filter((finding) => finding.code === 'code_quality_fixed_size');
+  assert.deepEqual(places(fixed), [
+    'code_quality_fixed_size main.tsx:4',
+    'code_quality_fixed_size styles.css:2',
+  ]);
+});

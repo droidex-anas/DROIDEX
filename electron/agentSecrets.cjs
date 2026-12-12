@@ -10,7 +10,7 @@ const { checkSecret, isCheckable } = require('./agentSecretChecks.cjs');
 const { createAgentSecretClients } = require('./agentSecretClients.cjs');
 const { createSecretsFile, keychainProblem, SecretsRefusal } = require('./secretsFile.cjs');
 
-const SERVICES = new Set(['github', 'openai', 'anthropic', 'npm', 'factory', 'other']);
+const SERVICES = new Set(['github', 'openai', 'anthropic', 'npm', 'factory', 'figma', 'other']);
 const NAME_PATTERN = /^[A-Z][A-Z0-9_]{1,63}$/;
 const MAX_LABEL_LENGTH = 80;
 const NOT_WAITING = 'This request is no longer waiting.';
@@ -43,12 +43,14 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     safeStorage,
     empty: () => [],
     isValid: (records) => Array.isArray(records) && records.every(isSavedRecord),
-    unreadable: 'Your saved secrets could not be read.',
+    unreadable:
+      'Your saved secrets could not be read. To start over, quit DROIDEX and delete agent-secrets.bin from its app data folder.',
   });
   const loaded = vault.loaded;
-  // requestId -> { kind: 'request', name, label, service, clientId?, reply, runEnded }
+  // requestId -> { kind: 'request', name, label, service, clientId?, fromApp?, reply, runEnded }
   //            | { kind: 'run', names, approved, clientId?, reply, runEnded }
-  // clientId marks an entry opened by an agent outside DROIDEX.
+  // clientId marks an entry opened by an agent outside DROIDEX; fromApp, one
+  // DROIDEX opened for itself, whose saved value it reads in main.
   const pending = new Map();
   const clients = createAgentSecretClients({
     app,
@@ -223,14 +225,71 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     return { values };
   }
 
+  // ---- Secrets DROIDEX itself uses ----
+
+  /**
+   * A paste card DROIDEX opens for a secret it needs itself, such as the
+   * Figma token the canvas imports with. Saving it replaces a value already
+   * saved under the name, since the app asks again only when that one failed.
+   */
+  function askFromApp({ name, label, service }) {
+    const requestId = crypto.randomUUID();
+    pending.set(requestId, {
+      kind: 'request',
+      name,
+      label,
+      service,
+      fromApp: true,
+      reply: () => {},
+      runEnded: () => false,
+    });
+    return { requestId, name, label, service, reason: '', saved: [] };
+  }
+
+  /** The saved value of the service's secret, for main's own use, or null. */
+  async function valueFor(service) {
+    // Refused tokens are skipped, as the renderer's connected check skips them.
+    const saved = (await loaded()).filter(
+      (secret) =>
+        secret.service === service && !['invalid', 'expired'].includes(summary(secret).status),
+    );
+    // The newest wins: the app's own card replaces its value on every save.
+    const newest = saved.reduce(
+      (best, secret) => (secret.updatedAt > best.updatedAt ? secret : best),
+      saved[0],
+    );
+    return newest?.value ?? null;
+  }
+
   // ---- The user's answers and the Settings page ----
 
   async function submit({ requestId, value, label }) {
     const entry = waiting(requestId, 'request');
     const id = crypto.randomUUID();
     const at = Date.now();
+    let checked = id;
     await update((current) => {
-      if (current.some((secret) => secret.name === entry.name)) {
+      const index = current.findIndex((secret) => secret.name === entry.name);
+      if (index >= 0 && entry.fromApp) {
+        // A secret an agent saved under this name for something else stays as it is.
+        if (current[index].service !== entry.service) {
+          throw new SecretsRefusal(
+            `${entry.name} is already saved for another use. Delete it in Settings › Secrets, then connect again.`,
+          );
+        }
+        checked = current[index].id;
+        const next = current.slice();
+        next[index] = {
+          ...current[index],
+          value,
+          updatedAt: at,
+          status: 'unchecked',
+          checkedAt: undefined,
+          expiresAt: undefined,
+        };
+        return next;
+      }
+      if (index >= 0) {
         throw new SecretsRefusal(`A secret named ${entry.name} is already saved. Use it instead.`);
       }
       const secret = {
@@ -248,7 +307,7 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     // Cancelled while it was written: the secret stays saved, nobody is told.
     if (pendingEntry(requestId) === entry)
       decide(requestId, entry, { kind: 'granted', name: entry.name });
-    checkInBackground(id);
+    checkInBackground(checked);
   }
 
   async function useSaved({ requestId, secretId }) {
@@ -286,7 +345,8 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
   }
 
   function rename({ id, label }) {
-    return updateSecret(id, (secret) => ({ ...secret, label, updatedAt: Date.now() }));
+    // Not a new value, so updatedAt (which picks the newest token) stays.
+    return updateSecret(id, (secret) => ({ ...secret, label }));
   }
 
   function remove({ id }) {
@@ -348,6 +408,8 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     remove,
     check,
     available,
+    askFromApp,
+    valueFor,
     clients,
   };
 }

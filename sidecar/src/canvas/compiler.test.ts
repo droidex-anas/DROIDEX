@@ -175,7 +175,11 @@ test('every built-in kit preview builds strictly, with its cover in both pinned 
         };
         const design = await shared.compile(input, new AbortController().signal);
         const where = `${kit.id} ${example} ${mode}`;
-        assert.deepEqual(design.diagnostics, [], where);
+        // A kit example is fixed at its preview's size by design; frames are the ones that flex.
+        const findings = design.diagnostics.filter(
+          (diagnostic) => diagnostic.code !== 'code_quality_fixed_size',
+        );
+        assert.deepEqual(findings, [], where);
         assert.ok(design.html.includes('data-mode="' + mode + '"'), where);
         assert.doesNotMatch(design.html, /data:font\/woff2;base64,|url\(\s*['"]?https?:/, where);
         assert.equal(offlineFont.test(design.html), kit !== AUTO_DESIGN_SYSTEM, where);

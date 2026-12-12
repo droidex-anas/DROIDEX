@@ -1,142 +1,190 @@
-/* The tools that float on the board: the rail, the zoom bar, the selection
-   bar and the selected frame's toolbar. Imported by the lazy Canvas surface,
-   so they load with the board rather than on every app start. */
+/* The bars that float on the board (Board.md, Floating bars): the toolbar
+   centred along its bottom with the zoom bar at its left, the Layers toggle
+   at its top left, the armed annotation tool's options above the toolbar,
+   and the context bars that stand over a selection: the selected frame's
+   toolbar, or the selection's over several.
+   Imported by the lazy Canvas surface, so they load with the board rather
+   than on every app start. */
 
-/* The tool rail floats at the board's top left, the zoom at its bottom left,
-   and the selection bar at its bottom centre while it has work. The zoom keeps
-   the rail's left edge, so the board's tools stand in one column, and leaves
-   the bottom right to the toast stack and Edit's panel. */
-.canvas-rail,
-.canvas-zoom,
-.canvas-selection-bar {
+/* The bottom row: the zoom bar at its left and the toolbar centred on the
+   board. The zoom bar's side and an empty side of the same weight hold the
+   toolbar between them, and the zoom side is never narrower than the zoom
+   bar, so on a narrow board the toolbar moves right of it, then onto a line
+   of its own under it. The row lets presses through to the board. */
+.canvas-bottom-row {
   position: absolute;
   z-index: 2;
+  right: theme('spacing.4');
+  bottom: theme('spacing.4');
+  left: theme('spacing.4');
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: theme('spacing.2');
+  pointer-events: none;
+}
+
+.canvas-bottom-start,
+.canvas-bottom-row::after {
+  display: flex;
+  flex: 1 1 0;
+}
+
+.canvas-bottom-row::after {
+  content: '';
+}
+
+.canvas-zoom,
+.canvas-toolbar {
+  pointer-events: auto;
+}
+
+/* On a board narrower than the toolbar its groups wrap onto more lines, so
+   every tool stays in reach. */
+.canvas-toolbar {
+  position: relative;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
+}
+
+.canvas-layers-toggle {
+  position: absolute;
+  z-index: 2;
+  top: theme('spacing.4');
+  left: theme('spacing.4');
+}
+
+/* Every bar is one shape. */
+.canvas-toolbar,
+.canvas-zoom,
+.canvas-layers-toggle,
+.canvas-tool-options,
+.canvas-frame-toolbar {
+  display: flex;
+  align-items: center;
+  gap: theme('spacing[0.5]');
+  padding: theme('spacing.1');
+  border-radius: theme('borderRadius.lg');
   background: var(--raised);
   box-shadow: var(--shadow-sm);
   font-family: var(--ui-font-family, system-ui, sans-serif);
 }
 
-.canvas-rail {
-  top: 12px;
-  left: 12px;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 12px;
-}
-
-.canvas-rail-divider {
-  height: 1px;
-  margin: 3px 6px;
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-}
-
-.canvas-tool {
-  position: relative;
+.canvas-toolbar-group,
+.canvas-tool-options-group {
   display: flex;
+  gap: theme('spacing[0.5]');
+}
+
+/* Every tool is one shape: a control-sm square, or control-md in the toolbar's
+   own groups. A text tool sizes to its label. */
+.canvas-tool {
+  display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: theme('width.control-sm');
+  height: theme('height.control-sm');
+  border-radius: theme('borderRadius.md');
   color: var(--text-secondary);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  font-weight: 500;
   transition:
-    background 120ms,
-    color 120ms;
+    background var(--duration-quick),
+    color var(--duration-quick);
 }
 
-.canvas-tool:hover:not(:disabled),
-.canvas-tool:focus-visible,
-.canvas-zoom-value:focus-within,
-.canvas-zoom-value:has([aria-expanded='true']) {
+.canvas-toolbar-group .canvas-tool {
+  width: theme('width.control-md');
+  height: theme('height.control-md');
+}
+
+.canvas-tool-text {
+  width: auto;
+  padding-inline: theme('spacing[2.5]');
+}
+
+/* Opens the Variants options: narrower than a tool, so it reads as one split button with Variants. */
+.canvas-tool-chevron {
+  width: theme('spacing.6');
+}
+
+/* Hover and keyboard focus, at the lowest weight so every state below keeps its own fill. */
+.canvas-tool:where(:hover:not(:disabled, [aria-disabled='true']), :focus-visible) {
   outline: none;
-  background: color-mix(in srgb, var(--text) 8%, transparent);
+  background: var(--raised-hover);
   color: var(--text);
 }
 
+/* An armed tool, an option that is on, or a panel shown. */
 .canvas-tool[aria-pressed='true'],
-.canvas-tool[aria-expanded='true'] {
-  background: color-mix(in srgb, var(--selection) 16%, transparent);
+.canvas-tool[aria-expanded='true']:not([aria-haspopup]) {
+  background: color-mix(in srgb, var(--selection) 14%, transparent);
   color: var(--selection-label);
 }
 
-.canvas-tool:disabled {
+/* Its fill already says it is on, so keyboard focus rings it. */
+.canvas-tool:is([aria-pressed='true'], [aria-expanded='true']):focus-visible {
+  outline: 1.5px solid var(--focus-ring);
+}
+
+.canvas-tool[aria-haspopup][aria-expanded='true'] {
+  background: var(--raised-pressed);
+  color: var(--text);
+}
+
+/* A held tool stays focusable; the busy one shows a spinner instead of dimming. */
+.canvas-tool:disabled,
+.canvas-tool[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+.canvas-tool:disabled,
+.canvas-tool[aria-disabled='true']:not([aria-busy='true']) {
   opacity: 0.4;
 }
 
-/* A tool names itself and its key beside the rail, the way a design tool's do. */
-.canvas-tool[data-tip]::after {
-  content: attr(data-tip);
-  position: absolute;
-  left: calc(100% + 10px);
-  top: 50%;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: var(--raised);
-  box-shadow: var(--shadow-sm);
+.canvas-tool-divider {
+  flex-shrink: 0;
+  width: 1px;
+  height: theme('spacing.4');
+  margin-inline: theme('spacing.1');
+  background: var(--divider-strong);
+}
+
+/* What a context bar is about, ahead of its tools. */
+.canvas-bar-label {
+  padding-inline: theme('spacing[2.5]');
   color: var(--text);
-  font: 500 12px / 18px var(--ui-font-family, system-ui, sans-serif);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-  transform: translate(-4px, -50%);
-  transition:
-    opacity 120ms,
-    transform 120ms;
 }
 
-.canvas-tool[data-tip]:hover::after,
-.canvas-tool[data-tip]:focus-visible::after {
-  opacity: 1;
-  transform: translate(0, -50%);
-  transition-delay: 300ms;
-}
-
-.canvas-tool[data-tip]:focus-visible::after {
-  transition-delay: 0ms;
-}
-
-.canvas-rail-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-/* An armed tool's shape and colour, beside the rail at its top. */
+/* An armed tool's shape and colour, above the toolbar and centred on it. */
 .canvas-tool-options {
   position: absolute;
-  top: 0;
-  left: calc(100% + 8px);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--raised);
-  box-shadow: var(--shadow-sm);
+  bottom: calc(100% + theme('spacing.2'));
+  left: 50%;
+  transform: translateX(-50%);
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: 100%;
 }
 
 .canvas-tool-options-group {
-  display: flex;
-  gap: 2px;
-}
-
-.canvas-tool-options .canvas-tool {
-  width: 28px;
-  height: 28px;
-}
-
-.canvas-tool-options .canvas-rail-divider {
-  width: 1px;
-  height: 16px;
-  margin: 0 4px;
+  flex-wrap: wrap;
 }
 
 .canvas-swatch {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
+  width: theme('width.icon-sm');
+  height: theme('height.icon-sm');
+  border-radius: theme('borderRadius.full');
 }
 
 /* Takes the board's presses while a drawing tool is armed: above the frames,
@@ -149,27 +197,21 @@
   touch-action: none;
 }
 
-/* A compact bar of control-sm tools, one control-md tall. */
-.canvas-zoom {
-  left: 12px;
-  bottom: 12px;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: theme('borderRadius.lg');
-}
-
-.canvas-zoom .canvas-tool {
-  width: theme('width.control-sm');
-  height: theme('height.control-sm');
-  border-radius: theme('borderRadius.md');
-}
-
 /* The zoom typed over and the chevron to its presets: one tool, quiet until
    the pointer, the keyboard or the open menu is on it. Both parts fill it top
    to bottom, so each is at least a control-sm target. */
-.canvas-zoom .canvas-zoom-value {
+.canvas-zoom-value {
   width: auto;
+}
+
+.canvas-zoom-value:focus-within {
+  background: var(--raised-hover);
+  color: var(--text);
+}
+
+.canvas-zoom-value:has([aria-expanded='true']) {
+  background: var(--raised-pressed);
+  color: var(--text);
 }
 
 /* Wide enough for 400% in tabular figures; its colour is the tool's. */
@@ -190,74 +232,11 @@
   outline: none;
 }
 
-/* The zoom bar is a row along the board's bottom, so its tips stand above it. */
-.canvas-zoom .canvas-tool[data-tip]::after {
-  top: auto;
-  left: 50%;
-  bottom: calc(100% + 10px);
-  transform: translate(-50%, 4px);
-}
-
-.canvas-zoom .canvas-tool[data-tip]:hover::after,
-.canvas-zoom .canvas-tool[data-tip]:focus-visible::after {
-  transform: translate(-50%, 0);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .canvas-zoom .canvas-tool[data-tip]::after {
-    transform: translate(-50%, 0);
-  }
-}
-
-.canvas-selection-bar {
-  left: 0;
-  right: 0;
-  bottom: 12px;
-  width: max-content;
-  margin-inline: auto;
-  align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 12px;
-  transform-origin: 50% 100%;
-}
-
-.canvas-selection-bar .canvas-tool {
-  width: 28px;
-  height: 28px;
-}
-
-.canvas-selection-bar .canvas-rail-divider {
-  width: 1px;
-  height: 16px;
-  margin: 0 4px;
-}
-
-.canvas-board-alert {
-  position: absolute;
-  z-index: 2;
-  left: 0;
-  right: 0;
-  bottom: 60px;
-  width: max-content;
-  max-width: 60%;
-  margin-inline: auto;
-  padding: 4px 10px;
-  border-radius: 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: var(--raised);
-  box-shadow: var(--shadow-sm);
-  color: var(--danger);
-  font: 500 12px / 18px var(--ui-font-family, system-ui, sans-serif);
-}
-
-/* The selected frame's toolbar, above its label row or below its size,
-   starting or ending where the frame does (toolbarPlacement.ts chooses). The
-   wrapper is what scales, so the gap beside the bar is in screen pixels. When
-   no place is clear of the other frames it still paints over them, and over
-   the states a sheet raises to 1. */
+/* A context bar above its frames' label row or below their size, starting or
+   ending where they do (toolbarPlacement.ts chooses). The wrapper is what
+   scales, so the gap beside the bar is in screen pixels. When no place is
+   clear of the other frames it still paints over them, and over the states a
+   sheet raises to 1. */
 .canvas-frame-tools {
   position: absolute;
   z-index: 2;
@@ -274,13 +253,6 @@
 }
 
 .canvas-frame-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--raised);
-  box-shadow: var(--shadow-sm);
   transform-origin: 0 100%;
 }
 
@@ -310,74 +282,29 @@
   animation-name: canvas-popover-drop;
 }
 
-.canvas-frame-tool {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  font: 500 12px / 18px var(--canvas-chrome-font);
-  color: var(--text-secondary);
-  transition:
-    background 120ms,
-    color 120ms;
+/* The selection's box, which its toolbar stands over; the box lets presses
+   through to the frames in it. */
+.canvas-selection-tools {
+  position: absolute;
+  pointer-events: none;
 }
 
-.canvas-frame-tool:hover:not([aria-disabled='true']),
-.canvas-frame-tool:focus-visible,
-.canvas-frame-tool[aria-expanded='true'] {
-  outline: none;
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text);
-}
-
-/* A held tool stays focusable; the busy one shows a spinner instead of dimming. */
-.canvas-frame-tool[aria-disabled='true'] {
-  cursor: not-allowed;
-}
-
-.canvas-frame-tool[aria-disabled='true']:not([aria-busy='true']) {
-  opacity: 0.4;
-}
-
-.canvas-frame-tool[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--selection) 14%, transparent);
-  color: var(--selection);
-}
-
-.canvas-frame-tool-text {
-  width: auto;
-  padding: 0 10px;
-}
-
-/* Opens the Variants options: narrower than a tool, so it reads as one split button with Variants. */
-.canvas-frame-tool-chevron {
-  width: 24px;
+.canvas-selection-tools > * {
+  pointer-events: auto;
 }
 
 /* The version on show, as a tinted chip that opens the list of versions. */
 .canvas-frame-version {
   width: auto;
-  min-width: 32px;
-  padding: 0 8px;
+  min-width: theme('width.control-md');
+  padding-inline: theme('spacing.2');
   background: var(--success-soft);
   color: var(--success);
   font-variant-numeric: tabular-nums;
 }
 
-.canvas-frame-version:hover,
-.canvas-frame-version:focus-visible,
-.canvas-frame-version[aria-expanded='true'] {
+/* Its tint deepens under the pointer, the keyboard and its open list, as no other tool's fill does. */
+.canvas-tool.canvas-frame-version:is(:hover, :focus-visible, [aria-expanded='true']) {
   background: color-mix(in srgb, var(--success) 20%, transparent);
   color: var(--success);
-}
-
-.canvas-frame-divider {
-  flex-shrink: 0;
-  width: 1px;
-  height: 16px;
-  margin: 0 4px;
-  background: color-mix(in srgb, var(--text) 12%, transparent);
 }

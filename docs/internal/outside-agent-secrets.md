@@ -28,8 +28,9 @@ main: vault, client records, pending entries ◄── app window IPC: approve /
 
 Loopback MCP over streamable HTTP, served by the sidecar
 (`sidecar/src/secrets/outsideEndpoint.ts`). It listens on `127.0.0.1` only, on
-one port picked the first time the user connects an agent and saved, so the
-harness config keeps working across restarts. It serves exactly
+a port saved with the agents, so the harness config keeps working across
+restarts. The port is kept while any agent is connected and picked again when
+the first agent connects after all were disconnected. It serves exactly
 `secret_request`, `secret_run` and `secret_list`.
 
 - Listens only while at least one agent is connected.

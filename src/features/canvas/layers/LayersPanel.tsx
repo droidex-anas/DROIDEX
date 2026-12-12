@@ -1,4 +1,4 @@
-// The side panel's Layers tab: a row per frame, front to back, saying how its
+// The chat column's Layers tab: a row per frame, front to back, saying how its
 // build stands. A click picks the frame (Shift or ⌘ adds it), a double-click renames it,
 // a row under the pointer lights its frame, and its eye and handle hide and restack it.
 // A frame that has built opens on its layers as its source writes them; a click picks a
@@ -9,7 +9,15 @@
 // tree is one tab stop whose rows the keyboard walks through aria-activedescendant, so a
 // canvas of any size mounts only its visible rows.
 
-import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 import type { AnchorPoint } from '../../../components/ui/usePopoverPosition';
 import type { HistoryStep } from '../boardHistory';
 import { historyStep, isLayersKey } from '../boardKeys';
@@ -39,6 +47,8 @@ const ROW_PX = 34;
 type FrameEntry = Extract<LayerEntry, { kind: 'frame' }>;
 
 export interface LayersPanelProps {
+  /** The board whose frames the rows light. */
+  board: RefObject<HTMLElement | null>;
   /** Back to front, as the board stacks them. */
   frames: readonly CanvasFrame[];
   selectedFrameIds: readonly string[];
@@ -61,6 +71,7 @@ export interface LayersPanelProps {
 }
 
 export function LayersPanel({
+  board,
   frames,
   selectedFrameIds,
   agentWorking,
@@ -83,7 +94,7 @@ export function LayersPanel({
   const keys = rows.map((row) => row.key);
   const { movedTo, activeIndex, moveTo, typeTo } = useKeyboardRow(rows, selectedFrameIds);
   const elementRows = useElementRows(elements, rowOf, reveal, moveTo);
-  const boardLight = useBoardLight(tree, elements.hover);
+  const boardLight = useBoardLight(board, elements.hover);
   const stack = useRestack(
     list,
     rows.map((row) => (row.kind === 'frame' ? row.key : null)),

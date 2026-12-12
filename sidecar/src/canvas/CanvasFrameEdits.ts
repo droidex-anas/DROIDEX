@@ -46,11 +46,20 @@ export class CanvasFrameEdits {
     private readonly commits: CanvasCommits,
   ) {}
 
-  arrange(scope: CanvasScope, input: ArrangeFramesInput): Promise<CanvasChange> {
+  /**
+   * `intent` is what the caller asked for, when it is not the rects themselves
+   * (align or distribute): a retry of the same ask finds its receipt even after
+   * a frame moved and the same ask places it elsewhere.
+   */
+  arrange(
+    scope: CanvasScope,
+    input: ArrangeFramesInput,
+    intent: unknown = input,
+  ): Promise<CanvasChange> {
     return this.commits.admit(async () => {
       this.commits.requireOpen();
       const designIds = input.frames.map((frame) => frame.designId);
-      const fingerprint = mutationFingerprint(input);
+      const fingerprint = mutationFingerprint(intent);
       const manifest = this.leases.requireDesigns(scope, designIds);
       const recorded = recordedArrange(manifest, input.mutationId, fingerprint);
       if (recorded) return recorded;
@@ -199,7 +208,7 @@ export class CanvasFrameEdits {
             throw canvasError(
               'layout_conflict',
               'Another frame now occupies that location. Move it, then try Undo again.',
-              changed.rect,
+              { currentRect: changed.rect },
             );
         }
         for (const design of pending.designs) {

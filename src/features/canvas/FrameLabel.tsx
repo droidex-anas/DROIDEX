@@ -76,39 +76,40 @@ export function FrameLabel({
         onInteract(frame);
       }}
     >
-      <div
-        ref={ref}
-        data-frame-header
-        role="button"
-        tabIndex={tabStop ? 0 : -1}
-        aria-pressed={selected}
-        aria-keyshortcuts="ArrowLeft ArrowRight Home End Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
-        title={`${frame.name}\n${keysHint}`}
-        className="canvas-frame-header"
-        onFocus={() => {
-          onFocusLabel(frame);
-        }}
-        // The keyboard's route to spec §4's click: Enter does what the board's
-        // mode makes of one, while Space toggles the frame in a multiple selection.
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter' && event.key !== ' ') return;
-          event.preventDefault();
-          event.stopPropagation();
-          if (event.key === ' ') onPick(frame, true);
-          else onEnter(frame);
-        }}
-      >
-        {suffix ? (
-          <span className="canvas-frame-name canvas-frame-name-split">
-            <span className="canvas-frame-name-base">{base}</span>
-            <span className="canvas-frame-name-suffix">{suffix}</span>
-          </span>
-        ) : (
-          <span className="canvas-frame-name">{frame.name}</span>
-        )}
-        {interacted && <span className="canvas-frame-note">Interacting</span>}
-        {tagged && <span className="sr-only">, tagged in chat</span>}
-      </div>
+      <Tooltip label={`${frame.name}\n${keysHint}`} placement="bottom" className="min-w-0">
+        <div
+          ref={ref}
+          data-frame-header
+          role="button"
+          tabIndex={tabStop ? 0 : -1}
+          aria-pressed={selected}
+          aria-keyshortcuts="ArrowLeft ArrowRight Home End Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
+          className="canvas-frame-header"
+          onFocus={() => {
+            onFocusLabel(frame);
+          }}
+          // The keyboard's route to spec §4's click: Enter does what the board's
+          // mode makes of one, while Space toggles the frame in a multiple selection.
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.key === ' ') onPick(frame, true);
+            else onEnter(frame);
+          }}
+        >
+          {suffix ? (
+            <span className="canvas-frame-name canvas-frame-name-split">
+              <span className="canvas-frame-name-base">{base}</span>
+              <span className="canvas-frame-name-suffix">{suffix}</span>
+            </span>
+          ) : (
+            <span className="canvas-frame-name">{frame.name}</span>
+          )}
+          {interacted && <span className="canvas-frame-note">Interacting</span>}
+          {tagged && <span className="sr-only">, tagged in chat</span>}
+        </div>
+      </Tooltip>
       {notes.length > 0 && (
         <KitNotesBadge
           notes={notes}

@@ -85,7 +85,7 @@ test('a capture fails at its deadline, and ends with its turn even when the page
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const silent = capture();
   await captureRequest(canvas.events, 0);
-  t.mock.timers.tick(7_000);
+  t.mock.timers.tick(15_000);
   await assert.rejects(silent, {
     code: 'capture_unavailable',
     message: /did not capture this design in time/,

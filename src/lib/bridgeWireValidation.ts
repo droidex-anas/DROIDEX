@@ -569,7 +569,7 @@ function isCanvasActivity(value: unknown): boolean {
   return (
     isRecord(value) &&
     hasStrings(value, ['toolUseId', 'message']) &&
-    ['create', 'write', 'inspect', 'arrange', 'annotate', 'theme', 'image'].includes(
+    ['create', 'write', 'inspect', 'arrange', 'remove', 'annotate', 'theme', 'image'].includes(
       value.action as string,
     ) &&
     ['running', 'completed', 'failed'].includes(value.state as string) &&
@@ -893,7 +893,7 @@ function isOptionalContextWindow(value: unknown): boolean {
 }
 
 function isOptionalCanvasTools(value: unknown): boolean {
-  return value === undefined || value === 'at_start' || value === 'none';
+  return value === undefined || value === 'v2' || value === 'none';
 }
 
 function isOptionalBoolean(value: unknown): boolean {

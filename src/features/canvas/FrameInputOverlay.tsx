@@ -77,7 +77,8 @@ export function FrameInputOverlay({
   /** Where the pointer is in the design's own pixels, which the sheet's layout is in. */
   const designPoint = (event: PointerEvent<HTMLElement>): Point =>
     boardPoint(event.currentTarget, { x: event.clientX, y: event.clientY });
-  let cursor = 'default';
+  // At rest the board's arrow shows through.
+  let cursor: string | undefined;
   if (held) cursor = 'grabbing';
   else if (onElements && elementHovered) cursor = 'pointer';
   return (

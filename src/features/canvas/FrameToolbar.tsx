@@ -18,7 +18,8 @@ import {
 import { Chat, Check, Ellipsis, Pencil, Play } from '@droidex/icons';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
-import { TAG_KEY_LABEL } from './boardKeys';
+import { nextTool, TAG_KEY_LABEL } from './boardKeys';
+import { ToolDivider } from './BoardTool';
 import type { Point } from './canvasGeometry';
 import { revealStyle, type CanvasMotion } from './canvasMotion';
 import { revisionNumber, useFrameHistory, type HistoryClient } from './frameHistory';
@@ -108,7 +109,7 @@ export function FrameToolbar(props: FrameToolbarProps) {
         <button
           type="button"
           aria-label="Return to Select"
-          className="canvas-frame-tool canvas-frame-tool-text"
+          className="canvas-tool canvas-tool-text"
           onClick={props.onExitInteract}
         >
           Done
@@ -146,7 +147,7 @@ function SelectToolbar({
   const tool = (id: ToolId): ToolButtonProps => ({
     'data-tool': id,
     tabIndex: id === tabStop ? 0 : -1,
-    className: 'canvas-frame-tool',
+    className: 'canvas-tool',
     onFocus: () => {
       setFocusedTool(id);
     },
@@ -178,7 +179,7 @@ function SelectToolbar({
               ref={historyAnchor}
               type="button"
               {...tool('history')}
-              className="canvas-frame-tool canvas-frame-version"
+              className="canvas-tool canvas-frame-version"
               aria-haspopup="menu"
               aria-expanded={open === 'history'}
               aria-label={`Versions of ${frame.name}${version === null ? '' : `, version ${String(version)} on show`}`}
@@ -366,8 +367,11 @@ function MoreItems({
   );
 }
 
-/** The bar where `placeToolbar` finds it room, once it knows its own size. */
-function ToolbarShell({
+/**
+ * A context bar where `placeToolbar` finds it room, once it knows its own size:
+ * this frame's, or the selection's (SelectionToolbar.tsx) over several.
+ */
+export function ToolbarShell({
   room,
   motion,
   label,
@@ -440,21 +444,6 @@ function toolsShown({
   tools.push('more');
   return tools;
 }
-function nextTool(tools: readonly ToolId[], current: ToolId, key: string): ToolId | null {
-  const at = tools.indexOf(current);
-  switch (key) {
-    case 'ArrowRight':
-      return tools[(at + 1) % tools.length];
-    case 'ArrowLeft':
-      return tools[(at - 1 + tools.length) % tools.length];
-    case 'Home':
-      return tools[0];
-    case 'End':
-      return tools[tools.length - 1];
-    default:
-      return null;
-  }
-}
 
 function CodeGlyph() {
   return (
@@ -468,8 +457,4 @@ function CodeGlyph() {
       />
     </svg>
   );
-}
-
-function ToolDivider() {
-  return <span aria-hidden className="canvas-frame-divider" />;
 }

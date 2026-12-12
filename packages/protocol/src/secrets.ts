@@ -12,6 +12,7 @@ export const SECRET_SERVICES = [
   'anthropic',
   'npm',
   'factory',
+  'figma',
   'other',
 ] as const;
 export type SecretService = (typeof SECRET_SERVICES)[number];

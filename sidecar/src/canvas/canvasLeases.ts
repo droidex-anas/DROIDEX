@@ -2,7 +2,7 @@
 // bootstrapped. `CanvasTurns` owns the leases behind these two callbacks; this
 // module owns what the workspace is allowed to conclude from them.
 
-import { canvasError, EXPIRED_TURN } from './canvasError.js';
+import { canvasError, EXPIRED_TURN, outsidePinnedFrames } from './canvasError.js';
 import { UNREADABLE_CANVAS, type CanvasHeads } from './canvasHeads.js';
 import type { CanvasManifest } from './canvasManifest.js';
 import type { CanvasScope } from './canvasScopes.js';
@@ -61,8 +61,7 @@ export class CanvasLeases {
     const allowed = scope.allowedDesignIds;
     if (allowed === 'canvas') return manifest;
     for (const designId of designIds) {
-      if (!allowed.includes(designId))
-        throw canvasError('scope_expired', 'That frame is outside this turn’s assigned frames.');
+      if (!allowed.includes(designId)) throw outsidePinnedFrames();
     }
     return manifest;
   }

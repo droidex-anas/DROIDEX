@@ -148,6 +148,7 @@ export interface SecretRunResult {
 // another program they wrap.
 const RUNS_ANY_CODE = new Set([
   'sh',
+  'pwsh',
   'bash',
   'zsh',
   'fish',
@@ -351,7 +352,10 @@ export async function runSecretCommand(
   const ghConfig = await mkdtemp(path.join(tmpdir(), 'droidex-gh-'));
   env.GH_CONFIG_DIR = ghConfig;
   try {
-    // Checked last: nothing else awaits between these checks and the spawn.
+    // A folder swapped for a link while the card waited would move the run outside the chat.
+    if ((await realpath(plan.cwd).catch(() => '')) !== plan.cwd)
+      throw new Error(`${plan.cwd} changed after it was approved, so the command did not run.`);
+    // The program is checked last: nothing else awaits between this check and the spawn.
     if ((await fileIdentity(plan.resolvedPath).catch(() => '')) !== plan.identity)
       throw new Error(`${plan.resolvedPath} changed after it was approved, so it did not run.`);
     if (signal.aborted) throw abortError(signal);
@@ -389,8 +393,8 @@ function spawnScrubbed(
 
     let ended: 'timeout' | 'aborted' | undefined;
     // A child that left the group (setsid, a daemon) can hold the pipes open
-    // after the program exits; a stopped run gives what is already written a
-    // moment to arrive, then stops waiting for it.
+    // after the program exits; once it exits, what is already written gets a
+    // moment to arrive, then the run stops waiting for it.
     const dropOutput = () => {
       setTimeout(() => {
         child.stdout.destroy();
@@ -402,9 +406,7 @@ function spawnScrubbed(
       killGroup();
       if (child.exitCode !== null || child.signalCode !== null) dropOutput();
     };
-    child.on('exit', () => {
-      if (ended) dropOutput();
-    });
+    child.on('exit', dropOutput);
     const killGroup = () => {
       if (child.pid === undefined) return;
       try {
@@ -470,9 +472,10 @@ function capture(keep: number) {
     text(scrubber: ReturnType<typeof secretScrubber>) {
       // Bounded after scrubbing too, since a replacement can be longer than what it hides.
       const scrubbed = scrubber.scrub(Buffer.concat(chunks).toString('utf8'));
-      if (!truncated && scrubbed.length <= OUTPUT_CAP_BYTES) return { text: scrubbed, truncated };
-      const bounded = truncated ? scrubber.trimPartialTail(scrubbed) : scrubbed;
-      return { text: bounded.slice(0, OUTPUT_CAP_BYTES), truncated: true };
+      if (!truncated && Buffer.byteLength(scrubbed) <= OUTPUT_CAP_BYTES)
+        return { text: scrubbed, truncated };
+      const bounded = Buffer.from(truncated ? scrubber.trimPartialTail(scrubbed) : scrubbed);
+      return { text: bounded.subarray(0, OUTPUT_CAP_BYTES).toString('utf8'), truncated: true };
     },
   };
 }

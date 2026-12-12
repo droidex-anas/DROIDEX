@@ -25,7 +25,7 @@ export function sessionOptions(
   getAutonomy: () => Autonomy,
 ): Options {
   const effort = claudeEffort(input.reasoningEffort);
-  const guidance = sessionGuidance(input.sessionPurpose, input.leadsProject);
+  const guidance = sessionGuidance(input.sessionPurpose, input.leadsProject, input.appDesignSystem);
   return {
     abortController,
     cwd: input.cwd,
@@ -72,7 +72,7 @@ export function sessionOptions(
     hooks: {
       PreToolUse: [
         ...(CLAUDE_SESSIONS_TOOL_HOOKS?.PreToolUse ?? []),
-        ...(input.canvasScopeForRead ? [claudeCanvasHook(input.canvasScopeForRead)] : []),
+        ...(input.canvasActiveScope ? [claudeCanvasHook(input.canvasActiveScope)] : []),
       ],
     },
     // The SDK would otherwise own the subprocess privately; spawning it here is

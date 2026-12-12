@@ -461,7 +461,7 @@ export function useAnnotationEditor({
     tool,
     error,
     pickTool,
-    /** A press on the board's background lets go of the mark and the frames. */
+    /** A click on empty board lets go of the mark and the frames, and of Interact, Edit or Design. */
     clearSelection: () => {
       setSelectedId(null);
       dispatch({ type: 'clear' });
@@ -481,8 +481,8 @@ export function useAnnotationEditor({
       onCommitText: commitText,
       onCancelText: cancelText,
     },
-    /** The rail's annotation group. */
-    rail: {
+    /** The toolbar's annotation group. */
+    toolbar: {
       tool,
       color: selected?.draft.color ?? color,
       showColors: tool !== null || selected !== null,
