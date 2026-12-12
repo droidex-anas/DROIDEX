@@ -9,7 +9,6 @@ import {
   startRendererPerfObservers,
 } from './lib/rendererPerf';
 import { applyTheme } from './lib/theme';
-import { trackVisibleViewport } from './lib/visibleViewport';
 import { VoiceProvider } from './features/voice/VoiceProvider';
 import App from './App';
 import '@fontsource/jetbrains-mono/latin-400.css';
@@ -31,7 +30,10 @@ window.__droidexPerf = { getSnapshot: getRendererPerfSnapshot };
 // lands (a flash for light/custom themes). Applying synchronously here means
 // the first painted frame already carries the persisted colors.
 applyTheme(initialState.theme);
-trackVisibleViewport();
+// The visible-viewport tracker only does work in the phone layout, so App
+// loads its chunk with the other phone chunks instead of the desktop entry.
+// `--app-height` falls back to 100dvh until it lands (index.css), the same
+// size it would set then.
 
 const root = document.getElementById('root');
 if (!root) throw new Error('DROIDEX root element is missing.');

@@ -20,7 +20,7 @@ const VIEW_TITLES = {
  * one overflow menu for everything else. The buttons keep their desktop size;
  * only their touch targets grow (rules.md "Phone").
  */
-export function PhoneTopBar({
+export default function PhoneTopBar({
   navOpen,
   onOpenNav,
   onOpenContext,

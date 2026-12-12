@@ -20,7 +20,7 @@ import { cn } from './cn';
 import { pushEscapeLayer } from './escapeStack';
 import { FloatingLayerRoot } from './floatingLayerRoot';
 import { openingFocusTarget } from './openingFocus';
-import { Sheet } from './Sheet';
+import { LazySheet } from './LazySheet';
 import { useExitFade } from './useExitFade';
 
 type DialogSize = 'confirm' | 'form' | 'content' | 'expanded';
@@ -68,9 +68,9 @@ export function Dialog({ size = 'confirm', ...props }: DialogProps) {
 function DialogSheet({ className, children, ...rest }: Omit<DialogProps, 'size'>) {
   const titleId = useId();
   return (
-    <Sheet open labelledBy={titleId} {...rest} className={cn('px-6 pb-6', className)}>
+    <LazySheet open labelledBy={titleId} {...rest} className={cn('px-6 pb-6', className)}>
       <TitleIdContext.Provider value={titleId}>{children}</TitleIdContext.Provider>
-    </Sheet>
+    </LazySheet>
   );
 }
 

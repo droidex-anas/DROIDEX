@@ -32,7 +32,7 @@ const CLOSED_SLIDE = { transform: 'translateX(-100%)' };
  * up the slide's first frames. The slide runs as a browser animation of a
  * transform, off the main thread, from wherever a finger left it.
  */
-export function PhoneNavDrawer({
+export default function PhoneNavDrawer({
   open,
   onOpen,
   onClose,

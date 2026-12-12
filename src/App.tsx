@@ -38,11 +38,9 @@ import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import { ContextListIcon } from './components/ContextListIcon';
-import { PhoneNavDrawer } from './components/PhoneNavDrawer';
-import { PhoneTopBar } from './components/PhoneTopBar';
-import { PublicProfileKeeper } from './features/profile/PublicProfileKeeper';
-import { Sheet } from './components/ui/Sheet';
-import { useViewportLayout } from './hooks/useViewportLayout';
+
+import { LazySheet, loadSheet } from './components/ui/LazySheet';
+import { PHONE_QUERY, useViewportLayout } from './hooks/useViewportLayout';
 import Toaster from './components/ui/Toaster';
 import { OutsideSecrets } from './components/secrets/OutsideSecrets';
 import { Button } from './components/ui/Button';
@@ -150,6 +148,23 @@ const LazyRemoteApprovalPanel = lazy(() =>
 const LazyComputerUsePictureInPicture = lazy(() =>
   import('./components/computer-use/ComputerUsePictureInPicture').then((module) => ({
     default: module.ComputerUsePictureInPicture,
+  })),
+);
+const LazyPhoneTopBar = lazy(() => import('./components/PhoneTopBar'));
+// Phones get their sheet chunk with the first paint, so the first tap never
+// waits on it; the drawer and top bar render with that paint and load with it.
+// A window that narrows into the phone arrangement never grows an on-screen
+// keyboard, so only startup phones preload.
+if (window.matchMedia(PHONE_QUERY).matches) {
+  void loadSheet();
+  void import('./lib/visibleViewport').then((module) => {
+    module.trackVisibleViewport();
+  });
+}
+const LazyPhoneNavDrawer = lazy(() => import('./components/PhoneNavDrawer'));
+const LazyPublicProfileKeeper = lazy(() =>
+  import('./features/profile/PublicProfileKeeper').then((module) => ({
+    default: module.PublicProfileKeeper,
   })),
 );
 
@@ -1073,30 +1088,38 @@ export default function App() {
             className="relative flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden bg-bg"
           >
             {phone ? (
-              <PhoneTopBar
-                navOpen={navShown}
-                onOpenNav={() => {
-                  setNavOpen(true);
-                }}
-                {...(canToggleContext &&
-                !focused &&
-                !fullContentRoute &&
-                state.productMode === 'chat'
-                  ? {
-                      onOpenContext: () => {
-                        preloadLazySurface('rightPanel');
-                        setPhoneContextOpen(true);
-                      },
-                    }
-                  : {})}
-                {...(activeSession && !fullContentRoute && !showWizard
-                  ? {
-                      onOpenUtility: () => {
-                        dispatch({ type: 'SET_UTILITY_PANEL_OPEN', open: true });
-                      },
-                    }
-                  : {})}
-              />
+              <Suspense
+                fallback={
+                  <header className="flex shrink-0 items-center pt-safe">
+                    <div className="h-9" />
+                  </header>
+                }
+              >
+                <LazyPhoneTopBar
+                  navOpen={navShown}
+                  onOpenNav={() => {
+                    setNavOpen(true);
+                  }}
+                  {...(canToggleContext &&
+                  !focused &&
+                  !fullContentRoute &&
+                  state.productMode === 'chat'
+                    ? {
+                        onOpenContext: () => {
+                          preloadLazySurface('rightPanel');
+                          setPhoneContextOpen(true);
+                        },
+                      }
+                    : {})}
+                  {...(activeSession && !fullContentRoute && !showWizard
+                    ? {
+                        onOpenUtility: () => {
+                          dispatch({ type: 'SET_UTILITY_PANEL_OPEN', open: true });
+                        },
+                      }
+                    : {})}
+                />
+              </Suspense>
             ) : (
               tabStripShown && (
                 <HeaderTabs leadPx={mainRowLeadPx(state) ?? 16} controls={sessionControls} />
@@ -1317,8 +1340,8 @@ export default function App() {
         )}
 
         {phone && (
-          <>
-            <PhoneNavDrawer
+          <Suspense fallback={null}>
+            <LazyPhoneNavDrawer
               open={navShown}
               onOpen={() => {
                 setNavOpen(true);
@@ -1330,9 +1353,9 @@ export default function App() {
                 onShowEarlierSessions={showEarlierSessions}
                 onNavigate={closeNav}
               />
-            </PhoneNavDrawer>
+            </LazyPhoneNavDrawer>
             {/* The tools sit in reach of a thumb, with the chat in view above them. */}
-            <Sheet
+            <LazySheet
               open={utilityPane !== null}
               onClose={closeUtilityPane}
               // A tool holds its height as tabs change; the bare tool list fits its rows.
@@ -1347,11 +1370,11 @@ export default function App() {
               className="overflow-hidden"
             >
               {utilityPane}
-            </Sheet>
-            <Sheet open={rightPanelVisible} onClose={closePhoneContext} title="Context">
+            </LazySheet>
+            <LazySheet open={rightPanelVisible} onClose={closePhoneContext} title="Context">
               <RightPanelLazySurface onError={recoverRightPanel} inSheet />
-            </Sheet>
-          </>
+            </LazySheet>
+          </Suspense>
         )}
 
         {state.commandPaletteOpen && (
@@ -1388,7 +1411,11 @@ export default function App() {
         <Suspense fallback={null}>
           <LazyRemoteApprovalPanel />
         </Suspense>
-        {!isRemoteClient() && !embedded && <PublicProfileKeeper />}
+        {!isRemoteClient() && !embedded && (
+          <Suspense fallback={null}>
+            <LazyPublicProfileKeeper />
+          </Suspense>
+        )}
         {!embedded && !phone && (
           <Suspense fallback={null}>
             <LazyComputerUsePictureInPicture

@@ -17,7 +17,7 @@ import { wrapTabFocus } from '../../lib/focusTrap';
 import { cn } from './cn';
 import { FloatingLayerRoot } from './floatingLayerRoot';
 import { focusOpenedLayer } from './openingFocus';
-import { Sheet } from './Sheet';
+import { LazySheet } from './LazySheet';
 import { useDismiss } from './useDismiss';
 import { useLayerPresence } from './useLayerPresence';
 import { usePopoverPosition, type AnchorPoint } from './usePopoverPosition';
@@ -140,7 +140,7 @@ export function Popover({
 
   if (phone) {
     return (
-      <Sheet open={open} onClose={onClose} aria-label={label}>
+      <LazySheet open={open} onClose={onClose} aria-label={label}>
         <div
           ref={mergedRef}
           // The sheet carries the name; content with a role of its own (a
@@ -155,7 +155,7 @@ export function Popover({
         >
           <Fragment key={opening.count}>{children}</Fragment>
         </div>
-      </Sheet>
+      </LazySheet>
     );
   }
   // A static render (renderToStaticMarkup) has no <body> to portal into.
