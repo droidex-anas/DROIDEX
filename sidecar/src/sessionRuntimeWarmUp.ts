@@ -19,8 +19,7 @@ export interface SessionRuntimeWarmUpDependencies {
   // Waits for an in-flight retirement or provider close before checking
   // liveness, so returning focus mid-close still re-warms once close settles.
   waitForPendingClose?: (appSessionId: string) => Promise<void> | undefined;
-  // False for a session this build cannot reopen: no stored summary, or one
-  // bound to a provider that is not routable here.
+  // A selection is only allowed to reopen sessions eligible for warm-up.
   isResumable: (appSessionId: string) => boolean;
   isLive: (appSessionId: string) => boolean;
   resume: (appSessionId: string) => Promise<unknown>;

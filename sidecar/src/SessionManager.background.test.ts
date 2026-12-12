@@ -19,6 +19,7 @@ import {
   pauseRetirementClose,
   providerCloses,
   sessionUpdates,
+  writeStartedDroidConversation,
   type SessionManagerTestContext,
 } from './testing/sessionManagerTestContext.js';
 
@@ -833,7 +834,7 @@ test('selecting a retired chat starts its runtime again before any prompt', asyn
   const h = createSessionManagerTestContext({ sessionRuntimeIdleMs: 0 });
   try {
     const session = await openIdleSession(h, 'reselected');
-    writeProviderConversation(h.home, session, 'reselected');
+    writeStartedDroidConversation(h.home, session);
     await focusElsewhere(h);
     await h.retireIdleSessionRuntimes();
     assert.deepEqual(providerCloses(h), [session]);
