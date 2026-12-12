@@ -453,7 +453,7 @@
 @container (max-width: 34rem) {
   .canvas-source-slot {
     position: absolute;
-    z-index: 10;
+    z-index: 40; /* above the board's own popovers and column tabs */
     inset: 0;
     width: auto;
     min-width: 0;
