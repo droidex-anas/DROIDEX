@@ -15,6 +15,7 @@ export type SecretsOp =
       requestId: string;
       appSessionId: string;
       name: string;
+      label: string;
       service: SecretService;
       reason: string;
     }

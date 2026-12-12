@@ -657,7 +657,7 @@ const isSecretService = (value: unknown) => SECRET_SERVICES.some((known) => know
 function isSecretRequest(value: unknown): boolean {
   return (
     isRecord(value) &&
-    hasStrings(value, ['appSessionId', 'requestId', 'name', 'service', 'reason']) &&
+    hasStrings(value, ['appSessionId', 'requestId', 'name', 'label', 'service', 'reason']) &&
     isSecretService(value.service) &&
     Array.isArray(value.saved) &&
     value.saved.every(

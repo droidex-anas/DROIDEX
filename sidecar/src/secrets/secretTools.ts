@@ -31,6 +31,14 @@ const requestInput = {
   name: secretName.describe(
     'The environment variable name commands will read, such as GH_TOKEN or NPM_TOKEN.',
   ),
+  label: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .describe(
+      'A short name the user will recognize later in their saved secrets: what it is and what it is for, such as "GitHub token for release uploads". Not the variable name.',
+    ),
   service: z
     .string()
     .max(40)
@@ -83,7 +91,8 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
         if (!card) {
           card = openCard(chat, `request:${input.name}`);
           const service = serviceOf(input.service);
-          const reason = input.reason.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim();
+          const label = plainText(input.label);
+          const reason = plainText(input.reason);
           let opened;
           try {
             opened = await channel.request({
@@ -91,6 +100,7 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
               requestId: card.requestId,
               appSessionId: chat,
               name: input.name,
+              label,
               service,
               reason,
             });
@@ -109,6 +119,7 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
               appSessionId: chat,
               requestId: card.requestId,
               name: input.name,
+              label,
               service,
               reason,
               saved: opened.saved,
@@ -204,4 +215,10 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
 
 function serviceOf(value: string | undefined): SecretService {
   return SECRET_SERVICES.find((service) => service === value) ?? 'other';
+}
+
+// The agent's words go on a card as plain text: no control or format
+// characters that could break the line or reorder what the user reads.
+function plainText(value: string): string {
+  return value.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim();
 }

@@ -11,13 +11,7 @@ const { checkSecret, isCheckable } = require('./agentSecretChecks.cjs');
 
 const SERVICES = new Set(['github', 'openai', 'anthropic', 'npm', 'factory', 'other']);
 const NAME_PATTERN = /^[A-Z][A-Z0-9_]{1,63}$/;
-const DEFAULT_LABELS = {
-  github: 'GitHub token',
-  openai: 'OpenAI key',
-  anthropic: 'Anthropic key',
-  npm: 'npm token',
-  factory: 'Factory key',
-};
+const MAX_LABEL_LENGTH = 80;
 const NOT_WAITING = 'This request is no longer waiting.';
 
 /** A failure the user or agent can act on; its message is shown as is and never holds a value. */
@@ -50,7 +44,7 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
   let records = null;
   let reading = null;
   let writes = Promise.resolve();
-  // requestId -> { kind: 'request', name, service, reply, runEnded }
+  // requestId -> { kind: 'request', name, label, service, reply, runEnded }
   //            | { kind: 'run', names, approved, reply, runEnded }
   const pending = new Map();
 
@@ -203,11 +197,17 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
   }
 
   function openRequest(op, reply, runEnded) {
-    const { requestId, name, service } = op;
-    if (!NAME_PATTERN.test(name) || !SERVICES.has(service)) {
+    const { requestId, name, label, service } = op;
+    if (
+      !NAME_PATTERN.test(name) ||
+      !SERVICES.has(service) ||
+      typeof label !== 'string' ||
+      !label.trim() ||
+      label.length > MAX_LABEL_LENGTH
+    ) {
       throw new SecretsRefusal('Invalid secret request.');
     }
-    const entry = { kind: 'request', name, service, reply, runEnded };
+    const entry = { kind: 'request', name, label: label.trim(), service, reply, runEnded };
     return opening(requestId, entry, (current) => {
       const saved = [
         ...current.filter((secret) => secret.service === service),
@@ -265,7 +265,7 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
       const secret = {
         id,
         name: entry.name,
-        label: label ?? DEFAULT_LABELS[entry.service] ?? entry.name,
+        label: label ?? entry.label,
         service: entry.service,
         value,
         createdAt: at,

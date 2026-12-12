@@ -39,6 +39,8 @@ export interface SecretRequest {
   requestId: string;
   /** The environment variable name the agent will use. */
   name: string;
+  /** The agent's short name for it, saved as its label: "GitHub token for releases". */
+  label: string;
   service: SecretService;
   /** The agent's own words, shown quoted and attributed to it. */
   reason: string;
