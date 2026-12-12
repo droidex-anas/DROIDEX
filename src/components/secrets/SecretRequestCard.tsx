@@ -162,7 +162,7 @@ export function SecretRequestCard({
             </div>
           )}
 
-          <div className="mt-4 flex items-center justify-end gap-2">
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
             {tokenPage && (
               <Button
                 variant="ghost"
