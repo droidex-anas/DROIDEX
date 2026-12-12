@@ -79,11 +79,6 @@ export class AcpSession implements ProviderSession {
     this.provider = agent.kind;
     this.label = PROVIDER_LABELS[agent.kind];
     this.catalog = new AcpCatalog(agent);
-    // A Design chat's guidance reaches ACP harnesses as the canvas server's MCP instructions.
-    this.pendingGuidance =
-      input.sessionPurpose === 'design'
-        ? undefined
-        : sessionGuidance(input.sessionPurpose, input.leadsProject, input.appDesignSystem);
     this.currentAutonomy = input.autonomy ?? 'low';
     this.interactionMode = input.interactionMode ?? 'auto';
     this.client = new AcpClient(
@@ -186,12 +181,21 @@ export class AcpSession implements ProviderSession {
       const startedMcp = await this.mcpStart;
       this.ownedServerAliases = startedMcp.ownedServerAliases;
       const mcpServers = startedMcp.servers;
-      if (!resumeId) {
-        const declaresCanvas = [...this.ownedServerAliases.values()].includes(
-          CANVAS_MCP_SERVER_NAME,
+      const declaresCanvas = [...this.ownedServerAliases.values()].includes(CANVAS_MCP_SERVER_NAME);
+      if (this.input.sessionPurpose === 'design' && !declaresCanvas)
+        throw new Error(
+          `${this.label} cannot open a Design chat because DROIDEX Canvas MCP tools are unavailable.`,
         );
-        this.startedCanvasTools = declaresCanvas ? 'v2' : 'none';
-      }
+      if (!resumeId) this.startedCanvasTools = declaresCanvas ? 'v2' : 'none';
+      // A Design chat's guidance reaches ACP harnesses as the canvas server's MCP
+      // instructions. Design-system guidance names that same tool, so it only
+      // belongs in a prompt when Canvas was actually attached.
+      if (this.input.sessionPurpose !== 'design')
+        this.pendingGuidance = sessionGuidance(
+          this.input.sessionPurpose,
+          this.input.leadsProject,
+          declaresCanvas ? this.input.appDesignSystem : undefined,
+        );
       this.requireOpen();
       const cwd = this.input.cwd ?? homedir();
       if (resumeId) {
