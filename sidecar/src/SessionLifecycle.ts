@@ -1746,6 +1746,7 @@ export class SessionLifecycle {
         d.agentProcesses.track(appSessionId, root.pid, () => root.isAlive(), {
           kind: 'work',
           displayCommand: root.displayCommand,
+          command: root.command,
           startedAt: root.startedAt,
         });
       }

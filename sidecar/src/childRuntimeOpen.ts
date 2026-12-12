@@ -57,6 +57,7 @@ export interface ChildRuntimeInstallHost {
     child: ChildSessionState,
     publish: boolean,
   ): Promise<void>;
+  recoverExitedRuntime(parent: ParentChildSessions, child: ChildSessionState): Promise<void>;
   admitNextQueued(parent: ParentChildSessions): void;
   automaticTarget(
     parent: ParentChildSessions,
@@ -210,6 +211,7 @@ function trackChildProcess(
       host.d.agentProcesses.track(parentAppSessionId, root.pid, () => root.isAlive(), {
         kind: 'work',
         displayCommand: root.displayCommand,
+        command: root.command,
         startedAt: root.startedAt,
       });
     }
@@ -374,9 +376,9 @@ async function bindLoadedChildRuntime(input: {
   host.d.runtime.onProcessExit(loaded, () => {
     runtime.exited = true;
     if (!host.isCurrentRuntime(parent, child, runtime)) return;
-    // While streaming, let drive() report child.send_failed and close in settleTurn().
+    // While streaming, let drive() report child.send_failed and recover in settleTurn().
     if (child.turn.phase !== 'streaming') {
-      void host.closeRuntime(parent, child, true);
+      void host.recoverExitedRuntime(parent, child);
     }
   });
   host.persist(child);

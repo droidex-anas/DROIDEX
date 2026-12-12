@@ -25,7 +25,7 @@ import {
 import { completeTurnFromParsed, discardedRequestIds, parseTurnCompleted } from './DroidTurn.js';
 import { extractNotification } from './normalize.js';
 
-export interface BackgroundProcessSnapshotItem {
+interface BackgroundProcessSnapshotItem {
   id: string;
   pid: number;
   command: string;

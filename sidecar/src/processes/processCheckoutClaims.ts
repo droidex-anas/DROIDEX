@@ -13,6 +13,7 @@ export class ProcessCheckoutClaims {
     number,
     {
       startedAt: number;
+      command: string;
       cwds: Set<string>;
     }
   >();
@@ -43,6 +44,7 @@ export class ProcessCheckoutClaims {
       }
       const claim = this.claims.get(row.pid) ?? {
         startedAt: row.startedAt,
+        command: row.command,
         cwds: new Set<string>(),
       };
       claim.cwds.add(canonicalPath(directory));

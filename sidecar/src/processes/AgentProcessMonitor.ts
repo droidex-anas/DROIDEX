@@ -37,20 +37,32 @@ type TrackedRoot = {
   appSessionId: string;
   displayCommand?: string | undefined;
 } & (
-  | { kind: 'provider' | 'provisional' | 'work'; isAlive: () => boolean; startedAt?: number }
-  | { kind: 'adopted'; startedAt: number }
+  | {
+      kind: 'provider' | 'provisional' | 'work';
+      isAlive: () => boolean;
+      startedAt?: number;
+      command?: string;
+    }
+  | { kind: 'adopted'; startedAt: number; command: string }
 );
 
 interface TrackRootOptions {
   kind?: 'provider' | 'provisional' | 'work';
   displayCommand?: string | undefined;
+  command?: string | undefined;
   startedAt?: number | undefined;
 }
 
 function matchesRoot(root: TrackedRoot, row: ProcessRecord | undefined): boolean {
   if (!row || (root.kind !== 'adopted' && !root.isAlive())) return false;
   // Only the exact live provider can establish its first start-time identity.
-  return root.startedAt === undefined || sameProcess({ startedAt: root.startedAt }, row);
+  if (root.startedAt === undefined) {
+    return (
+      root.command === undefined ||
+      sameProcess({ startedAt: row.startedAt, command: root.command }, row)
+    );
+  }
+  return sameProcess({ startedAt: root.startedAt, command: root.command }, row);
 }
 
 function dedupeByPid(rows: readonly ProcessRecord[]): ProcessRecord[] {
@@ -75,8 +87,8 @@ export class AgentProcessMonitor {
   private readonly current = new Map<string, AgentProcess[]>();
   private readonly published = new Map<string, AgentProcess[]>();
   private readonly descendants = new Map<string, ProcessRecord[]>();
-  // pid -> the start time first seen for it, held steady against `ps` jitter.
-  private readonly startedAtByPid = new Map<number, number>();
+  // pid -> the first observed identity for it, held steady against `ps` jitter.
+  private readonly identityByPid = new Map<number, { startedAt: number; command: string }>();
   private ports = new Map<number, number[]>();
   private ticks = 0;
   private lastActivityAt = 0;
@@ -110,9 +122,18 @@ export class AgentProcessMonitor {
     const kind = options.kind ?? 'provider';
     const previous = this.roots.get(rootPid);
     const sameIdentity =
-      options.startedAt === undefined ||
-      previous?.startedAt === undefined ||
-      sameProcess({ startedAt: options.startedAt }, { startedAt: previous.startedAt });
+      previous === undefined ||
+      (options.startedAt !== undefined && previous.startedAt !== undefined
+        ? sameProcess(
+            { startedAt: options.startedAt, command: options.command },
+            { startedAt: previous.startedAt, command: previous.command },
+          )
+        : options.command === undefined ||
+          previous.command === undefined ||
+          sameProcess(
+            { startedAt: 0, command: options.command },
+            { startedAt: 0, command: previous.command },
+          ));
     if (
       previous?.appSessionId === appSessionId &&
       previous.kind !== 'adopted' &&
@@ -123,6 +144,9 @@ export class AgentProcessMonitor {
       if (previous.startedAt === undefined && options.startedAt !== undefined) {
         previous.startedAt = options.startedAt;
       }
+      if (previous.command === undefined && options.command !== undefined) {
+        previous.command = options.command;
+      }
       if (options.displayCommand !== undefined) previous.displayCommand = options.displayCommand;
       return;
     }
@@ -132,6 +156,7 @@ export class AgentProcessMonitor {
       isAlive,
       displayCommand: options.displayCommand,
       ...(options.startedAt !== undefined ? { startedAt: options.startedAt } : {}),
+      ...(options.command !== undefined ? { command: options.command } : {}),
     });
     this.noteActivity();
     this.arm();
@@ -170,6 +195,7 @@ export class AgentProcessMonitor {
     const parent = table.find((row) => row.pid === rootPid);
     if (!parent || !matchesRoot(root, parent)) return false;
     root.startedAt = parent.startedAt;
+    root.command ??= parent.command;
     // Direct children only, the walk from each of them is transitive, and a
     // grandchild tracked as well would be listed twice.
     for (const row of table) {
@@ -178,6 +204,7 @@ export class AgentProcessMonitor {
         appSessionId,
         kind: 'adopted',
         startedAt: row.startedAt,
+        command: row.command,
       });
     }
     this.persistSnapshot();
@@ -261,6 +288,7 @@ export class AgentProcessMonitor {
       const row = byPid.get(pid);
       if (!row || !matchesRoot(root, row)) continue;
       root.startedAt ??= row.startedAt;
+      root.command ??= row.command;
       const owned = root.kind === 'adopted' || root.kind === 'work' ? [row] : [];
       for (const child of this.withoutIgnored(
         root.appSessionId,
@@ -273,22 +301,27 @@ export class AgentProcessMonitor {
     return { work, table };
   }
 
-  snapshotPids(): { appSessionId: string; pid: number; startedAt: number }[] {
-    const out: { appSessionId: string; pid: number; startedAt: number }[] = [];
+  snapshotPids(): { appSessionId: string; pid: number; startedAt: number; command?: string }[] {
+    const out: { appSessionId: string; pid: number; startedAt: number; command?: string }[] = [];
     const seen = new Set<number>();
     // Roots first, so `killRecorded` (which signals deepest-last) reaps a
     // parent only after the children it owns. Without them a sidecar that was
     // killed outright leaves the previous run's `droid` processes forever.
-    for (const [pid, { appSessionId, startedAt }] of this.roots) {
+    for (const [pid, { appSessionId, startedAt, command }] of this.roots) {
       if (startedAt === undefined) continue;
       seen.add(pid);
-      out.push({ appSessionId, pid, startedAt });
+      out.push({ appSessionId, pid, startedAt, ...(command ? { command } : {}) });
     }
     for (const [appSessionId, rows] of this.descendants) {
       for (const row of rows) {
         if (seen.has(row.pid)) continue;
         seen.add(row.pid);
-        out.push({ appSessionId, pid: row.pid, startedAt: row.startedAt });
+        out.push({
+          appSessionId,
+          pid: row.pid,
+          startedAt: row.startedAt,
+          ...(row.command ? { command: row.command } : {}),
+        });
       }
     }
     return out;
@@ -339,6 +372,7 @@ export class AgentProcessMonitor {
             const row = byPid.get(pid);
             if (!row || !matchesRoot(root, row)) return [];
             root.startedAt ??= row.startedAt;
+            root.command ??= row.command;
             return [{ row, root }];
           });
           return this.withoutIgnored(
@@ -393,7 +427,9 @@ export class AgentProcessMonitor {
     return closing;
   }
 
-  async killRecorded(entries: readonly { pid: number; startedAt: number }[]): Promise<void> {
+  async killRecorded(
+    entries: readonly { pid: number; startedAt: number; command?: string }[],
+  ): Promise<void> {
     if (entries.length === 0) return;
     let table: ProcessRecord[];
     try {
@@ -421,7 +457,7 @@ export class AgentProcessMonitor {
     this.current.clear();
     this.published.clear();
     this.descendants.clear();
-    this.startedAtByPid.clear();
+    this.identityByPid.clear();
     this.snapshotDirty = false;
   }
 
@@ -493,17 +529,26 @@ export class AgentProcessMonitor {
     const byPid = new Map(table.map((row) => [row.pid, row]));
     const computed = new Map<string, ProcessRecord[]>();
     for (const [appSessionId, rootPids] of bySession) {
-      const workRoots = rootPids.flatMap((pid) => {
-        const kind = this.roots.get(pid)?.kind;
-        const row = kind === 'adopted' || kind === 'work' ? byPid.get(pid) : undefined;
-        return row ? [row] : [];
+      const verifiedRoots = rootPids.flatMap((pid) => {
+        const root = this.roots.get(pid);
+        const row = root ? byPid.get(pid) : undefined;
+        return root && row && matchesRoot(root, row) ? [{ pid, root, row }] : [];
       });
+      const workRoots = verifiedRoots
+        .filter(({ root }) => root.kind === 'adopted' || root.kind === 'work')
+        .map(({ row }) => row);
       // During the compaction adopt window the retiring provider is still a
       // root while its children are roots too, so the walk reaches each of
       // them from both — first occurrence wins.
       const rows = this.withoutIgnored(
         appSessionId,
-        dedupeByPid([...workRoots, ...descendantsOf(table, rootPids)]),
+        dedupeByPid([
+          ...workRoots,
+          ...descendantsOf(
+            table,
+            verifiedRoots.map(({ pid }) => pid),
+          ),
+        ]),
         table,
       );
       const known = new Set((this.descendants.get(appSessionId) ?? []).map((row) => row.pid));
@@ -547,16 +592,18 @@ export class AgentProcessMonitor {
     const seen = new Set<number>();
     const stable = table.map((row) => {
       seen.add(row.pid);
-      const remembered = this.startedAtByPid.get(row.pid);
-      if (remembered === row.startedAt) return row;
-      if (remembered !== undefined && sameProcess({ startedAt: remembered }, row)) {
-        return { ...row, startedAt: remembered };
+      const remembered = this.identityByPid.get(row.pid);
+      if (remembered?.startedAt === row.startedAt && remembered.command === row.command) {
+        return row;
       }
-      this.startedAtByPid.set(row.pid, row.startedAt);
+      if (remembered !== undefined && sameProcess(remembered, row)) {
+        return { ...row, startedAt: remembered.startedAt };
+      }
+      this.identityByPid.set(row.pid, { startedAt: row.startedAt, command: row.command });
       return row;
     });
-    for (const pid of this.startedAtByPid.keys()) {
-      if (!seen.has(pid)) this.startedAtByPid.delete(pid);
+    for (const pid of this.identityByPid.keys()) {
+      if (!seen.has(pid)) this.identityByPid.delete(pid);
     }
     return stable;
   }
@@ -675,6 +722,7 @@ export class AgentProcessMonitor {
       const live = byPid.get(pid);
       if (live !== undefined && matchesRoot(root, live)) {
         root.startedAt ??= live.startedAt;
+        root.command ??= live.command;
         continue;
       }
       this.roots.delete(pid);

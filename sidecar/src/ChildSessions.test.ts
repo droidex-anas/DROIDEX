@@ -2271,3 +2271,45 @@ test('shared-daemon child runtimes track and release background processes under 
     ],
   );
 });
+
+test('inactivity exit preserves queued child messages and delivers them after automatic reopen', async () => {
+  const providerId = 'provider-worker-inactivity-queue';
+  const worker = childRecord('worker-inactivity-queue', providerId);
+  const h = createHarness([worker]);
+  const first = await h.open(worker);
+  const firstTurnGate = first.deferNextStream();
+
+  // Queue the reopened session that automatic recovery will load after the first exits.
+  const reopened = new FakeFactorySession(providerId, { cwd: '/workspace' }, h.calls);
+  reopened.queueStreamEvents([assistantTextDelta('reply-2')]);
+  reopened.queueStreamEvents([assistantTextDelta('reply-3')]);
+  const secondLoaded = h.runtime.waitForLoad(providerId);
+  h.runtime.loadQueue.set(providerId, [reopened]);
+
+  const identity = { parentAppSessionId: h.parentId, childSessionId: worker.childSessionId };
+  const firstSend = h.owner.send(identity, 'turn-1');
+  // Flush microtasks so turn-1 is streaming before queueing follow-ups.
+  await Promise.resolve();
+  await Promise.resolve();
+
+  await h.owner.send(identity, 'queued-2');
+  await h.owner.send(identity, 'queued-3');
+
+  // Simulate daemon session_inactivity mid-turn: mark exited, then fail the stream.
+  const timeoutError = new Error('Child timed out after 300s');
+  h.runtime.emitProcessExit(first, timeoutError);
+  first.nextStreamError = timeoutError;
+  firstTurnGate.resolve();
+  await firstSend;
+
+  // Automatic recovery reopens the child and drains both queued sends in order.
+  await secondLoaded;
+  for (let i = 0; i < 40; i += 1) {
+    if (reopened.prompts.length === 2 && h.owner.counts().live === 1) break;
+    await Promise.resolve();
+  }
+  assert.deepEqual(first.prompts, ['turn-1']);
+  assert.deepEqual(reopened.prompts, ['queued-2', 'queued-3']);
+  assert.equal(h.owner.counts().live, 1);
+  await h.owner.shutdown();
+});

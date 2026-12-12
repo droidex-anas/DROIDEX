@@ -100,15 +100,16 @@ process.on('message', (raw) => {
     const factorySession = await runtime.loadSession('pid-reuse-sess');
     const provider = new DroidProviderSession('app-reuse', factorySession, runtime, 'off');
 
-    // Case 1: PID 41001 was reused by an unrelated process just 1.5s later.
+    // Case 1: PID 41001 was reused by an unrelated process just 900ms later.
     const reused = createTestMonitor(() => [
-      { pid: 41001, ppid: 1, startedAt: 101_500, command: 'unrelated-process' },
+      { pid: 41001, ppid: 1, startedAt: 100_900, command: 'unrelated-process' },
     ]);
     const stopA = provider.onProcessRootsChanged((roots) => {
       for (const root of roots) {
         reused.monitor.track('app-reuse', root.pid, () => root.isAlive(), {
           kind: 'work',
           displayCommand: root.displayCommand,
+          command: root.command,
           startedAt: root.startedAt,
         });
       }
@@ -117,11 +118,13 @@ process.on('message', (raw) => {
     assert.deepEqual(reused.killed, [], 'must not signal an unrelated process that reused the PID');
     stopA();
 
-    // Case 2: PID 41001 is still the original process (matching start time).
+    // Case 2: PID 41001 is still the original process with 1.1s ps rounding/sampling drift.
     let originalAlive = true;
     const matched = createTestMonitor(
       () =>
-        originalAlive ? [{ pid: 41001, ppid: 1, startedAt: 100_400, command: 'npm run dev' }] : [],
+        originalAlive
+          ? [{ pid: 41001, ppid: 1, startedAt: 101_100, command: '/bin/zsh -c npm run dev' }]
+          : [],
       {
         onKill: (pid) => {
           if (pid === 41001) originalAlive = false;
@@ -133,6 +136,7 @@ process.on('message', (raw) => {
         matched.monitor.track('app-match', root.pid, () => root.isAlive(), {
           kind: 'work',
           displayCommand: root.displayCommand,
+          command: root.command,
           startedAt: root.startedAt,
         });
       }

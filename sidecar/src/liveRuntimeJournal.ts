@@ -35,6 +35,7 @@ export interface LiveProcessIdentity {
   appSessionId: string;
   pid: number;
   startedAt: number;
+  command?: string | undefined;
 }
 
 // The sidecar that wrote the journal. The boot time keeps a pid recycled after
@@ -122,7 +123,16 @@ function processIdentity(value: unknown): LiveProcessIdentity | null {
   if (typeof record.appSessionId !== 'string' || record.appSessionId.length === 0) return null;
   // A non-positive or non-finite pid would signal a process group on `kill`.
   if (!isPositiveNumber(record.pid) || !isPositiveNumber(record.startedAt)) return null;
-  return { appSessionId: record.appSessionId, pid: record.pid, startedAt: record.startedAt };
+  const command =
+    typeof record.command === 'string' && record.command.trim().length > 0
+      ? record.command.trim()
+      : undefined;
+  return {
+    appSessionId: record.appSessionId,
+    pid: record.pid,
+    startedAt: record.startedAt,
+    ...(command ? { command } : {}),
+  };
 }
 
 export function systemBootedAt(): number {

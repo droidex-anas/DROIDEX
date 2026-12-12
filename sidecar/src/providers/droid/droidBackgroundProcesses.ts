@@ -108,7 +108,7 @@ export class DroidBackgroundProcesses {
       roots.push({
         pid,
         startedAt: expectedStart,
-        ...(entry.command ? { displayCommand: entry.command } : {}),
+        ...(entry.command ? { command: entry.command, displayCommand: entry.command } : {}),
         isAlive: () => !this.closed && this.entries.get(pid)?.startedAt === expectedStart,
       });
     }
