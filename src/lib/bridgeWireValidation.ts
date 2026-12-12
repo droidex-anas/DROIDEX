@@ -305,6 +305,10 @@ export function isServerEvent(value: unknown): value is ServerEvent {
       return isSecretRequest(value.request);
     case 'secret.run_requested':
       return isSecretRun(value.run);
+    case 'secret.outside_opened':
+      return isOutsideSecretCard(value.card);
+    case 'secret.outside_closed':
+      return hasStrings(value, ['requestId']);
     case 'interaction.cancelled':
     case 'question.answered':
       return hasStrings(value, ['appSessionId', 'requestId']);
@@ -654,10 +658,12 @@ function isSessionQuestion(value: unknown): boolean {
 // The cards look up a service's and a status's wording, so an unknown one is malformed.
 const isSecretService = (value: unknown) => SECRET_SERVICES.some((known) => known === value);
 
-function isSecretRequest(value: unknown): boolean {
+// A chat's card names its chat; an outside agent's names the agent instead.
+function isSecretRequest(value: unknown, inChat = true): boolean {
   return (
     isRecord(value) &&
-    hasStrings(value, ['appSessionId', 'requestId', 'name', 'label', 'service', 'reason']) &&
+    (!inChat || typeof value.appSessionId === 'string') &&
+    hasStrings(value, ['requestId', 'name', 'label', 'service', 'reason']) &&
     isSecretService(value.service) &&
     Array.isArray(value.saved) &&
     value.saved.every(
@@ -670,15 +676,23 @@ function isSecretRequest(value: unknown): boolean {
   );
 }
 
-function isSecretRun(value: unknown): boolean {
+function isSecretRun(value: unknown, inChat = true): boolean {
   return (
     isRecord(value) &&
-    hasStrings(value, ['appSessionId', 'requestId', 'resolvedPath', 'cwd']) &&
+    (!inChat || typeof value.appSessionId === 'string') &&
+    hasStrings(value, ['requestId', 'resolvedPath', 'cwd']) &&
     stringArray(value.argv) &&
     stringArray(value.secrets) &&
     stringArray(value.warnings) &&
     isOptionalString(value.stdin)
   );
+}
+
+function isOutsideSecretCard(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.agent) || !hasStrings(value.agent, ['id', 'name']))
+    return false;
+  if (value.kind === 'request') return isSecretRequest(value, false);
+  return value.kind === 'run' && isSecretRun(value, false);
 }
 
 function isContextStats(value: unknown): boolean {

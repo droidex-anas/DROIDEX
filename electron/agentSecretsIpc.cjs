@@ -3,6 +3,7 @@
 // browser can never reach these handlers; only the main window's top frame can.
 
 const { SecretsRefusal, failureMessage } = require('./agentSecrets.cjs');
+const { HARNESS_NAMES } = require('./agentSecretClients.cjs');
 
 const MIN_VALUE_LENGTH = 8;
 const MAX_VALUE_LENGTH = 16_384;
@@ -59,6 +60,21 @@ function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
   );
   handleAction('secrets-check', (payload) => ({ id: id(payload, 'id') }), agentSecrets.check);
   handleAction('secrets-remove', (payload) => ({ id: id(payload, 'id') }), agentSecrets.remove);
+
+  // Agents outside DROIDEX. Main puts the token straight into the harness's
+  // own settings, so no answer here ever carries one.
+  const { clients } = agentSecrets;
+  const harness = (payload) => {
+    if (!Object.hasOwn(HARNESS_NAMES, payload.harness)) throw new SecretsRefusal('Invalid agent.');
+    return { harness: payload.harness };
+  };
+  handleAction('secrets-clients-connect', harness, clients.connect);
+  handleAction('secrets-clients-disconnect', harness, clients.disconnect);
+  handleAction('secrets-clients-move-port', () => ({}), clients.movePort);
+  ipcMain.handle('secrets-clients-list', async (event) => {
+    assertRenderer(event);
+    return clients.list();
+  });
 
   ipcMain.handle('secrets-list', async (event) => {
     assertRenderer(event);

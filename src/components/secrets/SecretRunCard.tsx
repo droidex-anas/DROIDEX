@@ -14,7 +14,13 @@ function listed(names: string[]): string {
  * that will really run (resolved through PATH), every argument, and where;
  * nothing about it can be remembered or approved by anyone but this window.
  */
-export function SecretRunCard({ run, agent }: { run: SecretRun; agent: string }) {
+export function SecretRunCard({
+  run,
+  agent,
+}: {
+  run: Omit<SecretRun, 'appSessionId'>;
+  agent: string;
+}) {
   const vault = secretVault();
   const { busy, error, run: act } = useVaultAction<'run' | 'decline'>();
   const names = [

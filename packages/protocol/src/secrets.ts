@@ -69,3 +69,33 @@ export type SecretDecision =
   | { kind: 'granted'; name: string }
   | { kind: 'declined' }
   | { kind: 'approved' };
+
+// ---- Agents outside DROIDEX ----
+// A Claude Code or Codex CLI in the user's own terminal, connected in
+// Settings → Secrets, uses the same tools on a loopback endpoint. Its cards
+// belong to no chat: they are drawn in their own sheet, named by the client
+// the user created.
+
+// Same list as HARNESS_NAMES in electron/agentSecretClients.cjs.
+export const OUTSIDE_AGENT_HARNESSES = ['claude', 'codex'] as const;
+/** The MCP server name the setup puts in the harness's own config. */
+export const OUTSIDE_SECRETS_SERVER = 'droidex-secrets';
+export type OutsideAgentHarness = (typeof OUTSIDE_AGENT_HARNESSES)[number];
+
+/** Who asked: the connection, and the harness's name. */
+export interface OutsideAgent {
+  id: string;
+  name: string;
+}
+
+/** A connected harness, as Settings lists it. */
+export interface OutsideAgentSummary {
+  harness: OutsideAgentHarness;
+  connectedAt: number;
+  lastUsedAt?: number;
+}
+
+/** A request or run an outside agent is waiting on. */
+export type OutsideSecretCard =
+  | ({ kind: 'request'; agent: OutsideAgent } & Omit<SecretRequest, 'appSessionId'>)
+  | ({ kind: 'run'; agent: OutsideAgent } & Omit<SecretRun, 'appSessionId'>);

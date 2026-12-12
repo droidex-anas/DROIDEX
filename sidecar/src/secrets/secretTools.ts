@@ -1,11 +1,24 @@
 import { tool } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 
-import { SECRET_SERVICES, type SecretService, type ServerEvent } from '@droidex/protocol';
+import {
+  SECRET_SERVICES,
+  type SecretRequest,
+  type SecretRun,
+  type SecretService,
+  type ServerEvent,
+} from '@droidex/protocol';
 import { jsonResult, safeTool } from '../mcpToolUtils.js';
 import type { SecretCard, SessionInteractions } from '../SessionInteractions.js';
-import { planSecretRun, runSecretCommand, secretName, secretRunInput } from './secretRunner.js';
-import type { SecretsChannel } from './secretsChannel.js';
+import type { outsideRunInput } from './secretRunner.js';
+import {
+  planSecretRun,
+  runSecretCommand,
+  secretName,
+  secretRunInput,
+  type SecretRunInput,
+} from './secretRunner.js';
+import type { SecretOwner, SecretsChannel } from './secretsChannel.js';
 
 // The agent never holds a secret's value. It asks for one by name, and runs
 // commands that DROIDEX starts with the value injected. The user approves each
@@ -25,6 +38,22 @@ export interface SecretToolsHost {
   interactions: Pick<SessionInteractions, 'openSecretCard' | 'findSecretCard'>;
   projectFolder: (appSessionId: string) => string | null;
   emit: (event: ServerEvent) => void;
+}
+
+/**
+ * Who is calling: a chat in DROIDEX, or an agent outside it. The tools work
+ * the same for both; the scope says where cards live and where runs happen.
+ */
+export interface SecretScope {
+  owner: SecretOwner;
+  openCard(key: string): SecretCard;
+  findCard(key: string): SecretCard | undefined;
+  /** The folder this run happens in. Its cwd must stay inside it. */
+  runFolder(input: SecretRunInput): string;
+  showRequest(request: Omit<SecretRequest, 'appSessionId'>): void;
+  showRun(run: Omit<SecretRun, 'appSessionId'>): void;
+  /** Ends this call's wait without ending the card, when the caller hangs up. */
+  callSignal?: AbortSignal;
 }
 
 const requestInput = {
@@ -52,17 +81,43 @@ const requestInput = {
     .describe('One sentence the user sees: what you will do with it and why.'),
 };
 
+/** The tools for a chat in DROIDEX. */
 export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
-  const { channel, interactions } = host;
+  return secretToolsFor(() => chatScope(appSessionId(), host), host.channel, secretRunInput);
+}
 
+function chatScope(chat: string, host: SecretToolsHost): SecretScope {
+  return {
+    owner: { appSessionId: chat },
+    openCard: (key) => host.interactions.openSecretCard(chat, key),
+    findCard: (key) => host.interactions.findSecretCard(chat, key),
+    runFolder: () => {
+      const folder = host.projectFolder(chat);
+      if (folder === null) throw new Error('Secret runs need a chat that has a project folder.');
+      return folder;
+    },
+    showRequest: (request) => {
+      host.emit({ type: 'secret.requested', request: { appSessionId: chat, ...request } });
+    },
+    showRun: (run) => {
+      host.emit({ type: 'secret.run_requested', run: { appSessionId: chat, ...run } });
+    },
+  };
+}
+
+export function secretToolsFor(
+  currentScope: () => SecretScope,
+  channel: SecretsChannel,
+  runInput: typeof secretRunInput | typeof outsideRunInput,
+) {
   // Main's pending entry goes with the card, whoever ends it. A cancel that
   // fails means the desktop app is gone, and its entries with it.
   const cancel = (card: SecretCard): void => {
     void channel.request({ kind: 'cancel', requestId: card.requestId }).catch(() => undefined);
   };
 
-  function openCard(chat: string, key: string): SecretCard {
-    const card = interactions.openSecretCard(chat, key);
+  function openCard(scope: SecretScope, key: string): SecretCard {
+    const card = scope.openCard(key);
     card.signal.addEventListener(
       'abort',
       () => {
@@ -80,18 +135,25 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
     throw error;
   }
 
+  function waitFor(scope: SecretScope, card: SecretCard) {
+    const signal = scope.callSignal
+      ? AbortSignal.any([card.signal, scope.callSignal])
+      : card.signal;
+    return channel.waitForDecision(card.requestId, DECISION_WAIT_MS, signal);
+  }
+
   return [
     tool(
       'secret_request',
       'Ask the user for a token, API key or password. Never ask the user to paste a secret into the chat, and never read one from a file. The user pastes it into a DROIDEX card or picks a saved one; you get only its name, never the value. Use it with secret_run. Returns granted (with the name to use), declined, or waiting: then call again with the same name to keep waiting.',
       requestInput,
       safeTool(async (input: z.infer<z.ZodObject<typeof requestInput>>) => {
-        const chat = appSessionId();
-        let card = interactions.findSecretCard(chat, `request:${input.name}`);
+        const scope = currentScope();
+        let card = scope.findCard(`request:${input.name}`);
         if (!card) {
           const label = plainText(input.label);
           if (!label) throw new Error('Give the secret a label the user can read.');
-          card = openCard(chat, `request:${input.name}`);
+          card = openCard(scope, `request:${input.name}`);
           const service = serviceOf(input.service);
           const reason = plainText(input.reason);
           let opened;
@@ -99,7 +161,7 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
             opened = await channel.request({
               kind: 'open-request',
               requestId: card.requestId,
-              appSessionId: chat,
+              ...scope.owner,
               name: input.name,
               label,
               service,
@@ -114,24 +176,16 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
             return jsonResult({ status: 'granted', name: input.name });
           }
           if (!card.isCurrent()) throw new Error('The turn was stopped before this finished.');
-          host.emit({
-            type: 'secret.requested',
-            request: {
-              appSessionId: chat,
-              requestId: card.requestId,
-              name: input.name,
-              label,
-              service,
-              reason,
-              saved: opened.saved,
-            },
+          scope.showRequest({
+            requestId: card.requestId,
+            name: input.name,
+            label,
+            service,
+            reason,
+            saved: opened.saved,
           });
         }
-        const decision = await channel.waitForDecision(
-          card.requestId,
-          DECISION_WAIT_MS,
-          card.signal,
-        );
+        const decision = await waitFor(scope, card);
         if (decision === 'timeout') return jsonResult(STILL_WAITING);
         card.close();
         return jsonResult(
@@ -144,18 +198,15 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
     tool(
       'secret_run',
       'Run one command with saved secrets, without a shell. Each name in secrets becomes an environment variable of the same name, so name the variable the program reads: GH_TOKEN for gh, NODE_AUTH_TOKEN for npm, and so on. stdin writes one secret to the command’s input (gh secret set, wrangler secret put). The user approves every run on a card showing the exact command; logins that store a token on this computer are refused. Output comes back with any secret replaced by [secret NAME]. Returns waiting while the user decides: call again with the same arguments to keep waiting.',
-      secretRunInput,
-      safeTool(async (input: z.infer<z.ZodObject<typeof secretRunInput>>) => {
-        const chat = appSessionId();
-        const folder = host.projectFolder(chat);
-        if (folder === null) throw new Error('Secret runs need a chat that has a project folder.');
-        const plan = await planSecretRun(input, folder);
+      runInput,
+      safeTool(async (input: SecretRunInput) => {
+        const scope = currentScope();
+        const plan = await planSecretRun(input, scope.runFolder(input));
         const key = `run:${JSON.stringify([plan.argv, plan.resolvedPath, plan.identity, plan.secrets, plan.stdin, plan.cwd, plan.timeoutMs])}`;
-        let card = interactions.findSecretCard(chat, key);
+        let card = scope.findCard(key);
         if (!card) {
-          card = openCard(chat, key);
+          card = openCard(scope, key);
           const run = {
-            appSessionId: chat,
             requestId: card.requestId,
             argv: plan.argv,
             resolvedPath: plan.resolvedPath,
@@ -164,18 +215,14 @@ export function secretTools(appSessionId: () => string, host: SecretToolsHost) {
             cwd: plan.cwd,
           };
           try {
-            await channel.request({ kind: 'open-run', ...run });
+            await channel.request({ kind: 'open-run', ...scope.owner, ...run });
           } catch (error) {
             dropFailedOpen(card, error);
           }
           if (!card.isCurrent()) throw new Error('The turn was stopped before this finished.');
-          host.emit({ type: 'secret.run_requested', run: { ...run, warnings: plan.warnings } });
+          scope.showRun({ ...run, warnings: plan.warnings });
         }
-        const decision = await channel.waitForDecision(
-          card.requestId,
-          DECISION_WAIT_MS,
-          card.signal,
-        );
+        const decision = await waitFor(scope, card);
         if (decision === 'timeout') return jsonResult(STILL_WAITING);
         try {
           if (decision.kind !== 'approved')

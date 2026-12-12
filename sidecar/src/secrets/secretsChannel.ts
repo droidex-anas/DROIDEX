@@ -1,37 +1,43 @@
-import type { SecretDecision, SecretService, SecretSummary } from '@droidex/protocol';
+import type { OutsideAgent, SecretDecision, SecretService, SecretSummary } from '@droidex/protocol';
 
 // The desktop app's main process owns the secret vault and every decision the
 // user makes about it. This is the sidecar's end of their private process
 // channel: a `secrets.request` goes out under its own id and is answered by a
 // `secrets.result` with that id, and main announces each decision it applied
-// with an unsolicited `secrets.decision`. Nothing here ever reaches the bridge.
+// with an unsolicited `secrets.decision`. It also tells the sidecar when the
+// endpoint for agents outside DROIDEX should listen, and when one of them was
+// disconnected. Nothing here ever reaches the bridge.
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const UNAVAILABLE = 'Secrets need the DROIDEX desktop app.';
 
+/** Who opened a card: a chat in DROIDEX, or a connected agent outside it. */
+export type SecretOwner = { appSessionId: string } | { clientId: string };
+
 export type SecretsOp =
-  | {
+  | ({
       kind: 'open-request';
       requestId: string;
-      appSessionId: string;
       name: string;
       label: string;
       service: SecretService;
       reason: string;
-    }
-  | {
+    } & SecretOwner)
+  | ({
       kind: 'open-run';
       requestId: string;
-      appSessionId: string;
       argv: string[];
       resolvedPath: string;
       secrets: string[];
       stdin?: string;
       cwd: string;
-    }
+    } & SecretOwner)
   | { kind: 'take-values'; requestId: string }
   | { kind: 'cancel'; requestId: string }
-  | { kind: 'list' };
+  | { kind: 'list' }
+  | { kind: 'identify-client'; token: string }
+  | { kind: 'outside-watch' }
+  | { kind: 'outside-status'; error?: string };
 
 interface SecretsResults {
   'open-request': { exists: boolean; saved: SecretSummary[] };
@@ -39,7 +45,15 @@ interface SecretsResults {
   'take-values': { values: Record<string, string> };
   cancel: Record<string, never>;
   list: { secrets: SecretSummary[] };
+  'identify-client': { client: OutsideAgent | null };
+  'outside-watch': Record<string, never>;
+  'outside-status': Record<string, never>;
 }
+
+/** What main tells the sidecar about agents outside DROIDEX, unasked. */
+export type OutsideChange =
+  | { type: 'listen'; port: number | null }
+  | { type: 'revoked'; clientId: string };
 
 type OpKind = SecretsOp['kind'];
 
@@ -57,6 +71,11 @@ export interface SecretsChannel {
   ): Promise<SecretDecision | 'timeout'>;
 }
 
+/** The real channel to main, which also tells the endpoint for outside agents what changed. */
+export interface DesktopSecretsChannel extends SecretsChannel {
+  onOutsideChange(listener: (change: OutsideChange) => void): void;
+}
+
 export type SecretsChannelProcess = Pick<NodeJS.Process, 'on' | 'send' | 'connected'>;
 
 interface PendingRequest {
@@ -72,11 +91,12 @@ type DecisionSlot =
 export function createSecretsChannel(
   channel: SecretsChannelProcess = process,
   timeoutMs = REQUEST_TIMEOUT_MS,
-): SecretsChannel {
+): DesktopSecretsChannel {
   const pending = new Map<string, PendingRequest>();
   // Only open requests and runs get a slot, so a stray decision for an
   // id nobody opened is dropped rather than kept forever.
   const decisions = new Map<string, DecisionSlot>();
+  const outsideListeners: ((change: OutsideChange) => void)[] = [];
   let nextId = 0;
 
   function settle(id: string): PendingRequest | undefined {
@@ -103,7 +123,10 @@ export function createSecretsChannel(
       if (!decision || slot?.state !== 'open') return;
       if (slot.wake) slot.wake(decision);
       else decisions.set(record.requestId, { state: 'decided', decision });
+      return;
     }
+    const change = parseOutsideChange(record);
+    if (change) for (const listener of outsideListeners) listener(change);
   });
   channel.on('disconnect', () => {
     for (const id of [...pending.keys()]) {
@@ -179,7 +202,23 @@ export function createSecretsChannel(
         else signal.addEventListener('abort', onAbort, { once: true });
       });
     },
+
+    onOutsideChange(listener) {
+      outsideListeners.push(listener);
+    },
   };
+}
+
+function parseOutsideChange(record: Record<string, unknown>): OutsideChange | undefined {
+  if (record.type === 'secrets.outside' && (record.port === null || isPort(record.port)))
+    return { type: 'listen', port: record.port };
+  if (record.type === 'secrets.client-revoked' && typeof record.clientId === 'string')
+    return { type: 'revoked', clientId: record.clientId };
+  return undefined;
+}
+
+function isPort(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 65536;
 }
 
 function parseDecision(value: unknown): SecretDecision | undefined {

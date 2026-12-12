@@ -109,6 +109,18 @@ export const secretRunInput = {
   timeoutSeconds: z.number().int().min(1).max(MAX_TIMEOUT_SECONDS).optional(),
 };
 
+/** For agents outside DROIDEX, which have no chat folder: they name the folder in full. */
+export const outsideRunInput = {
+  ...secretRunInput,
+  cwd: z
+    .string()
+    .max(4096)
+    .refine((cwd) => path.isAbsolute(cwd), 'Give the full path of the folder.')
+    .describe(
+      'The full path of the folder to run in, usually the project you are working on. The user sees it on the card.',
+    ),
+};
+
 export type SecretRunInput = z.infer<z.ZodObject<typeof secretRunInput>>;
 
 /** A run that passed every check, as the card shows it and main registers it. */

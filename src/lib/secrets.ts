@@ -60,3 +60,6 @@ export function secretVault() {
   if (isRemoteClient()) return undefined;
   return desktopApi()?.secrets;
 }
+
+/** The notification target that opens the cards of agents outside DROIDEX instead of a chat. */
+export const OUTSIDE_SECRETS_NOTIFICATION = 'droidex:outside-secrets';
