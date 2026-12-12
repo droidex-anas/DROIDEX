@@ -8,9 +8,14 @@ import { writeProviderConversation } from '../testing/historyCharacterizationSup
 import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
 import { ProjectRuntime } from './ProjectRuntime.js';
 import { ProjectService } from './ProjectService.js';
+import { ProjectStore } from './projectStore.js';
+import type { ProjectTask } from './types.js';
 
-/** A Project runtime over a real SessionManager, whose history loads when `historyLoaded` resolves. */
-async function projectRuntime() {
+/**
+ * A Project runtime over a real SessionManager, whose history loads when
+ * `historyLoaded` resolves. `tasks` is what an earlier run left in the record.
+ */
+async function projectRuntime(tasks: ProjectTask[] = []) {
   const observer: { runtime?: ProjectRuntime } = {};
   const h = createSessionManagerTestContext({
     beforeFirstTurn: (session, clientRef) =>
@@ -22,7 +27,19 @@ async function projectRuntime() {
   });
   const historyLoaded = deferred();
   const problems: string[] = [];
-  const projects = await ProjectService.open(join(h.home, 'projects'), () => undefined);
+  const root = join(h.home, 'projects');
+  const created = await ProjectService.open(root, () => undefined);
+  const { id } = await created.create({
+    name: 'Release',
+    goal: 'Ship it',
+    cwd: h.home,
+    lead: { provider: 'droid' },
+  });
+  const store = new ProjectStore(join(root, 'records.json'));
+  const [record] = await store.load();
+  assert.ok(record);
+  await store.save([{ ...record, tasks }]);
+  const projects = await ProjectService.open(root, () => undefined);
   const runtime = new ProjectRuntime(
     projects,
     {
@@ -36,12 +53,6 @@ async function projectRuntime() {
     (_projectId, message) => problems.push(message),
   );
   observer.runtime = runtime;
-  const { id } = await projects.create({
-    name: 'Release',
-    goal: 'Ship it',
-    cwd: h.home,
-    lead: { provider: 'droid' },
-  });
   return { h, runtime, projects, id, historyLoaded, problems };
 }
 
@@ -112,4 +123,30 @@ test("a closed lead's tools stop working, even once the chat reopens", async (t)
   await h.handle({ type: 'session.resume', appSessionId: leadId });
   assert.ok(h.manager.liveRuntime(leadId));
   assert.match(await listed(), /no longer active/);
+});
+
+test('a started worker missing from history after a restart keeps its start for the user to check', async (t) => {
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime([
+    {
+      id: 'T1',
+      state: 'working',
+      workerAppSessionId: 'worker-T1',
+      assignmentId: 'assignment-1',
+      pendingStart: { previous: { state: 'planned' }, briefVersion: 'v1' },
+    },
+  ]);
+  t.after(async () => {
+    runtime.close();
+    await projects.rename(id, 'Release');
+    await h.dispose();
+  });
+  historyLoaded.resolve();
+  await runtime.start();
+  const record = projects.find(id);
+  assert.equal(record?.tasks[0]?.workerAppSessionId, 'worker-T1');
+  assert.ok(record?.tasks[0]?.pendingStart);
+  assert.deepEqual(
+    record.waiting.map(({ kind, taskId }) => ({ kind, taskId })),
+    [{ kind: 'failure', taskId: 'T1' }],
+  );
 });

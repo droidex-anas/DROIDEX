@@ -6,6 +6,7 @@ import { classifyEvent } from './transcript';
 import { sessionIsLive } from './sessions';
 import { resetLabel } from './usageLimit';
 import { getLocalStorage } from './localStorage';
+import { isListedChat } from './listedChats';
 
 export interface FinishNotificationSettings {
   enabled: boolean;
@@ -161,8 +162,8 @@ export function collectFinishedSessions(input: {
   const stillWorking = new Set<string>();
   const finished: SessionSummary[] = [];
   for (const session of Object.values(input.sessions)) {
-    // A side chat is read where it was asked; a banner would open it as a chat.
-    if (!session.appSessionId || session.lineage?.kind === 'side') continue;
+    // A banner opens its chat as a tab, so it is only for chats the sidebar lists.
+    if (!session.appSessionId || !isListedChat(session)) continue;
     // Same generating rule as the rest of the app (streaming + phase).
     if (sessionIsLive(session)) {
       stillWorking.add(session.appSessionId);

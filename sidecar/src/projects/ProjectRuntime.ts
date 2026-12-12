@@ -168,7 +168,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         : prompt;
     const previous = record.lead.appSessionId;
     const receipt = await this.wakeLead(projectId, previous, text, isCurrent);
-    if (receipt.status === 'accepted')
+    // A lead that may have taken the wake may quote its messages.
+    if (receipt.status === 'accepted' || receipt.status === 'unknown')
       this.wakes.set(projectId, {
         messages: messages.map(({ id, text: words }) => ({ id, text: words })),
         posted: 0,
@@ -230,7 +231,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         this.answered.get(`${appSessionId}/${requestId}`),
       answerWorker: (appSessionId, requestId, answer) =>
         this.answerWorker(session.id, appSessionId, requestId, answer, isCurrent),
-      interruptWorker: (appSessionId, mode) => this.interruptWorker(appSessionId, mode),
+      interruptWorker: (appSessionId, mode) => this.interruptWorker(appSessionId, mode, isCurrent),
       // The waiting item is already saved on the record; the Project view shows it in step 5.
       showQuestion: () => undefined,
       updatesThisWake: () => this.wakes.get(projectId)?.posted ?? 0,
@@ -356,7 +357,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
 
   /**
    * Opens the worker's chat with its brief as the first prompt. Null once a
-   * refused start cannot run; 'unknown' when the worker could not be stopped.
+   * refused start cannot run; 'unknown' when the worker may have taken the
+   * brief, or could not be stopped.
    */
   private async openWorker(
     projectId: string,
@@ -385,6 +387,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (!opened) return opened;
     const { appSessionId } = opened.session;
     if (opened.receipt.status === 'accepted') return { ...assignment, appSessionId };
+    if (opened.receipt.status === 'unknown') return 'unknown';
     try {
       await this.manager.handle({ type: 'session.close', appSessionId });
     } catch (error) {
@@ -408,7 +411,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const receipt = await this.sessions.deliver(appSessionId, message, isCurrent);
     if (receipt.status === 'accepted') return 'next-turn';
     throw new Error(
-      receipt.status === 'unavailable'
+      'error' in receipt
         ? receipt.error
         : 'The worker could not take the message now. Try again after its turn.',
     );
@@ -440,10 +443,17 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.noteAnswer(appSessionId, requestId, 'lead');
   }
 
-  private async interruptWorker(appSessionId: string, mode: 'turn' | 'end'): Promise<void> {
+  private async interruptWorker(
+    appSessionId: string,
+    mode: 'turn' | 'end',
+    isCurrent: () => boolean,
+  ): Promise<void> {
+    if (!isCurrent()) throw new Error('This lead was replaced. Nothing was stopped.');
     await this.manager.handle({ type: 'session.interrupt', appSessionId });
+    if (mode === 'turn') return;
+    if (!isCurrent()) throw new Error('This lead was replaced. The worker was not ended.');
     // The session ends but its transcript and worktree stay for a restart.
-    if (mode === 'end') await this.manager.handle({ type: 'session.close', appSessionId });
+    await this.manager.handle({ type: 'session.close', appSessionId });
   }
 
   private noteAnswer(appSessionId: string, requestId: string, by: 'user' | 'lead'): void {
@@ -451,15 +461,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /**
-   * A queued start runs nothing, and a session that never saved a summary never
-   * ran. One that used tokens took its brief. Anything else (a harness that
-   * reports no usage, a stop between opening and the first turn) is unknown.
+   * A queued start opened no session, so it ran nothing. A session that used
+   * tokens took its brief. Anything else is unknown: history leaves out a
+   * Droid chat that took its prompt but has not answered, and some harnesses
+   * report no usage.
    */
   private startEvidence(task: ProjectTask): 'accepted' | 'refused' | 'unknown' {
     if (!task.workerAppSessionId) return 'refused';
     const summary = this.sessions.get(task.workerAppSessionId);
-    if (!summary) return 'refused';
-    return summary.tokensIn > 0 || summary.tokensOut > 0 ? 'accepted' : 'unknown';
+    return summary && (summary.tokensIn > 0 || summary.tokensOut > 0) ? 'accepted' : 'unknown';
   }
 
   /** Reads back the worktrees this Project's workers were given, from git, after a restart. */

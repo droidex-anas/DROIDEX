@@ -262,6 +262,14 @@ test('a worker that could not be stopped after a failed start keeps its slot and
     /could not be stopped/,
   );
   assert.deepEqual(await read(briefPath), brief);
+
+  await call('interrupt_agent', end);
+  const ended = service.leadRecord(id);
+  assert.equal(ended.tasks[0].state, 'paused');
+  assert.equal(ended.tasks[0].pendingStart, undefined);
+  assert.deepEqual(ended.waiting, []);
+  assert.deepEqual(await read(briefPath), brief);
+  await call('start_agent', { ...start, task_text: 'Pick it up again' });
 });
 test("a queued restart left unconfirmed is not confirmed by the last worker's session", async (t) => {
   const { id, read, call, port, open } = await project(t);
@@ -396,6 +404,17 @@ test('a stop settles the ended assignment across a rename', async (t) => {
   const saved = (await open()).read(id);
   assert.equal(saved.name, 'Renamed');
   assert.equal(saved.tasks[0].state, 'paused');
+});
+
+test('a lead replaced while its worker stops releases nothing', async (t) => {
+  const { service, id, call, port } = await project(t);
+  await call('update_plan', plan);
+  await call('start_agent', start);
+  port.interruptWorker = async () => {
+    port.isCurrent = () => false;
+  };
+  await call('interrupt_agent', end, /no longer active/);
+  assert.equal(service.read(id).tasks[0].state, 'working');
 });
 
 test('retrying an end after a failed save lets the lead restart the stopped worker', async (t) => {

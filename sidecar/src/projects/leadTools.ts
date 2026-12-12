@@ -545,7 +545,7 @@ export function leadTools(
       async ({ task: id, mode, reason }, record) => {
         const { task, worker } = await taskFor(record, id);
         current(record);
-        if (mode === 'end') projects.assertWorkerSettled(task);
+        if (mode === 'end') projects.assertWorkerMayEnd(task);
         const stopped = !worker || worker.activity === 'stopped';
         if (
           !task.workerAppSessionId ||
@@ -557,7 +557,10 @@ export function leadTools(
           throw new Error(
             `${id} is idle; there is no turn to stop. Send it a message, or use mode "end".`,
           );
-        if (!stopped) await port.interruptWorker(task.workerAppSessionId, mode, reason);
+        if (!stopped) {
+          await port.interruptWorker(task.workerAppSessionId, mode, reason);
+          current();
+        }
         if (mode === 'end') await projects.releaseWorker(projectId, id, 'paused', task);
         return {
           task: id,

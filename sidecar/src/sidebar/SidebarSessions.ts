@@ -312,7 +312,7 @@ export class SidebarSessions {
     if (await this.host.steerRunningTurn(target, prompt, isAllowed)) return 'steered';
     const receipt = await this.host.deliver(target, prompt, isAllowed);
     if (receipt.status === 'accepted') return 'started';
-    if (receipt.status === 'unavailable')
+    if (receipt.status === 'unavailable' || receipt.status === 'unknown')
       throw new Error(`${title} could not be reached: ${receipt.error}`);
     // The autonomy rule is the only thing that withdraws this delivery.
     if (receipt.status === 'cancelled')

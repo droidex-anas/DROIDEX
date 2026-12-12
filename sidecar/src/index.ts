@@ -85,6 +85,15 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
   return projectRuntime;
 }
 const loadProjects = () => loadProjectRuntime().then(({ projects }) => projects);
+/** Runs `use` once Projects are open. A failed open is logged where it began. */
+function whenProjectsOpen(use: (runtime: ProjectRuntime) => void): void {
+  void projectRuntime?.then(
+    ({ runtime }) => {
+      use(runtime);
+    },
+    () => undefined,
+  );
+}
 
 const canvasStorage = new CanvasStorageLoader({
   directory: canvasDir(),
@@ -160,7 +169,7 @@ manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
     manager.chatLaunches.observe(event);
-    void projectRuntime?.then(({ runtime }) => {
+    whenProjectsOpen((runtime) => {
       runtime.observe(event);
     });
     if (automationManager) {
@@ -206,7 +215,7 @@ manager = new SessionManager(
         false,
     },
     onScheduledCapacityChanged: () => {
-      void projectRuntime?.then(({ runtime }) => {
+      whenProjectsOpen((runtime) => {
         runtime.capacityChanged();
       });
       void automationManager?.observeSchedulingCapacity().catch((error: unknown) => {
@@ -404,7 +413,7 @@ async function shutdown(): Promise<void> {
   shuttingDown = true;
   stopReconciliationTimer();
   void outsideSecrets.close();
-  void projectRuntime?.then(({ runtime }) => {
+  whenProjectsOpen((runtime) => {
     runtime.close();
   });
   // Committed git removal settles within its six-second SIGKILL deadline, and

@@ -478,6 +478,11 @@ export class ProjectService {
     if (task.pendingStart) throw new Error(`${task.id} is still starting.`);
   }
 
+  /** A start running in this run must settle first; one nothing can confirm ends with its worker. */
+  assertWorkerMayEnd(task: ProjectTask): void {
+    if (!this.isInterruptedStart(task)) this.assertWorkerSettled(task);
+  }
+
   retryWorkerStartSettlement(projectId: string, taskId: string, checkCurrent: () => void) {
     return this.change(async () => {
       checkCurrent();
@@ -609,13 +614,16 @@ export class ProjectService {
       )
         return [];
       if (!record || !task) throw new Error(`${taskId} is not in this Project's plan.`);
-      this.assertWorkerSettled(task);
+      this.assertWorkerMayEnd(task);
       const released = { ...task };
+      // A stopped worker settles a start nothing could confirm; it keeps its brief.
+      delete released.pendingStart;
       delete released.queuedAt;
       if (task.resumeState) released.resumeState = state;
       else released.state = state;
       const tasks = record.tasks.map((entry) => (entry === task ? released : entry));
-      await this.writeLeadAfter(await this.replace({ ...record, tasks }));
+      const waiting = record.waiting.filter((item) => item.id !== startItemId(task));
+      await this.writeLeadAfter(await this.replace({ ...record, tasks, waiting }));
       return this.readyQueuedWorkers(projectId);
     });
   }
@@ -973,7 +981,7 @@ function interruptedStartText(taskId: string): string {
 }
 
 export function unsettledStartText(taskId: string): string {
-  return `${taskId}'s worker could not be stopped after its start failed, so DROIDEX cannot tell whether it is running. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
+  return `${taskId}'s worker did not confirm its start, or could not be stopped after its start failed, so DROIDEX cannot tell whether it is running. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
 }
 
 function startItemId(task: ProjectTask): string {

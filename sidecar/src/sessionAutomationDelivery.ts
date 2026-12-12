@@ -117,7 +117,7 @@ export async function dispatchTurn(
       error: 'The chat could not be prepared for this delivery, so nothing was sent to it.',
     };
   return {
-    status: 'unavailable',
+    status: 'unknown',
     error: 'Delivery was not acknowledged; outcome unknown. Inspect conversation before retrying.',
   };
 }

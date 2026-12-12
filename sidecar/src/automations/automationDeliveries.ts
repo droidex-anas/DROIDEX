@@ -152,7 +152,7 @@ export class AutomationDeliveries {
     } catch {
       // A thrown adapter error provides no acceptance guarantee. Never replay it.
       receipt = {
-        status: 'unavailable',
+        status: 'unknown',
         error: 'Delivery outcome unknown; inspect conversation before retrying.',
       };
     }
@@ -191,7 +191,7 @@ export class AutomationDeliveries {
       }
       current.status = receipt.status === 'accepted' ? 'completed' : 'failed';
       current.finishedAt = this.options.now();
-      current.error = receipt.status === 'unavailable' ? receipt.error : null;
+      current.error = 'error' in receipt ? receipt.error : null;
       const automation = this.options
         .store()
         .automations.find((item) => item.id === current.automationId);
