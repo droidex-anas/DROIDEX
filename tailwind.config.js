@@ -15,7 +15,10 @@ const sizes = {
   'icon-lg': 'var(--size-icon-lg)',
 };
 
+const sheetHeight = 'min(88dvh, 720px, calc(var(--app-height, 100dvh) - 32px))';
+
 export default {
+  future: { hoverOnlyWhenSupported: true },
   content: [
     './index.html',
     './src/**/*.{js,ts,jsx,tsx}',
@@ -40,8 +43,13 @@ export default {
     extend: {
       // Windows too short for the sidebar's announcement art and a readable
       // chat list at once (the Electron minimum is 600px tall).
+      // `phone` and `can-hover` repeat PHONE_QUERY and the inverse of
+      // TOUCH_QUERY (src/hooks/useViewportLayout.ts): the phone arrangement,
+      // and a hover-only rest state such as `can-hover:opacity-0`.
       screens: {
         short: { raw: '(max-height: 720px)' },
+        phone: { raw: '(max-width: 639px), (hover: none) and (max-height: 500px)' },
+        'can-hover': { raw: '(hover: hover)' },
       },
       // Names follow docs/design-system (README "Naming"). Text colours read
       // `text-primary`/`text-secondary`/`text-muted`; `text` is the same colour
@@ -58,6 +66,7 @@ export default {
         sidebar: v('--sidebar'),
         divider: v('--divider'),
         'divider-strong': v('--divider-strong'),
+        scrim: v('--scrim'),
         text: v('--text'),
         primary: v('--text'),
         secondary: v('--text-secondary'),
@@ -203,13 +212,19 @@ export default {
         // Optically centres spec-list bullets on their first line.
         bullet: '7px',
       },
-      height: { ...sizes, 'dialog-expanded': '82vh' },
-      // The fixed shell columns (rules.md "Sizes"): `w-sidebar`, the floating
-      // context panel the chat insets its content for and the pull-request
-      // inbox, plus the transcript's media and browser cards.
+      // A bottom sheet's tallest (ui/Sheet): a strip of page stays visible above
+      // it, and above the on-screen keyboard (--app-height, visibleViewport.ts).
+      // A `tall` sheet holds that height (h-sheet).
+      height: { ...sizes, 'dialog-expanded': '82vh', sheet: sheetHeight },
+      maxHeight: { sheet: sheetHeight },
+      // The fixed shell columns (rules.md "Sizes"): `w-sidebar`, the phone's
+      // navigation drawer, the floating context panel the chat insets its
+      // content for and the pull-request inbox, plus the transcript's media and
+      // browser cards.
       width: {
         ...sizes,
         sidebar: '280px',
+        drawer: 'min(320px, 85vw)',
         'context-panel': '312px',
         'chat-card': '360px',
         'pr-inbox': '360px',
@@ -294,7 +309,16 @@ export default {
   corePlugins: { container: false },
   plugins: [
     ({ addUtilities }) => {
-      addUtilities({ '.vertical-rl': { writingMode: 'vertical-rl' } });
+      addUtilities({
+        '.vertical-rl': { writingMode: 'vertical-rl' },
+        // Clear a phone's notch, rounded corners and home indicator. index.css
+        // overrides an edge through its --safe-* variable (the keyboard zeroes
+        // the bottom one).
+        '.pt-safe': { paddingTop: 'var(--safe-top, env(safe-area-inset-top))' },
+        '.pb-safe': { paddingBottom: 'var(--safe-bottom, env(safe-area-inset-bottom))' },
+        '.pl-safe': { paddingLeft: 'var(--safe-left, env(safe-area-inset-left))' },
+        '.pr-safe': { paddingRight: 'var(--safe-right, env(safe-area-inset-right))' },
+      });
     },
   ],
 };

@@ -10,6 +10,7 @@ import { ProductSwitch } from './composer/ProductSwitch';
 import { SKETCH_INK as INK, SKETCH_MARK as MARK, StarterTiles, type Starter } from './StarterTile';
 import type { NewChatStart } from './chatViewState';
 import { useStoreApi, useStoreDispatch } from '../hooks/useStore';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { preloadLazySurface } from '../lib/chunkPreloader';
 import { LazyCanvasTabName, LazyRecentCanvases } from '../lib/lazySurfaces';
 import { DESIGN_STARTERS, StarterSketch } from '../features/canvas/designStarters';
@@ -206,6 +207,8 @@ export function NewChatStarters({
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const product = start.kind === 'design' ? 'design' : 'chat';
+  // Design is a desktop surface; a phone offers chat alone.
+  const { phone } = useViewportLayout();
   useEffect(() => {
     if (product === 'design') warmDesign();
   }, [product]);
@@ -230,7 +233,7 @@ export function NewChatStarters({
         className="droid-rise mx-auto flex w-full flex-col items-center gap-6 pb-10 pt-2"
         style={{ maxWidth: 'calc(42rem + 44px)', animationDelay: '160ms' }}
       >
-        {switchable && (
+        {switchable && !phone && (
           // Reaching for the switch starts Design's load before the press.
           <div onPointerEnter={warmDesign} onFocus={warmDesign}>
             <ProductSwitch

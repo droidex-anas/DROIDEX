@@ -34,6 +34,7 @@ export function SideChatBackButton({ onClick }: { onClick: () => void }) {
       icon={ArrowLeft}
       onClick={onClick}
       aria-label="Back to side chat"
+      className="touch-target"
     />
   );
 }
@@ -60,6 +61,7 @@ export function SideChatHeaderButton({
         aria-label={label}
         aria-pressed={pressed}
         disabled={disabled}
+        className="touch-target"
         onClick={onClick}
       />
     </Tooltip>

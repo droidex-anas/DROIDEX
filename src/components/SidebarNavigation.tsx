@@ -10,12 +10,20 @@ import { Badge } from './ui/Badge';
 import { Row } from './ui/Row';
 import { projectsNavSignal } from '../lib/projectThreads';
 import { ProjectsIntro } from '../features/projects/ProjectsIntro';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { OutsideSecretsRow } from './secrets/OutsideSecrets';
 import { sessionAttention } from '../lib/sessionAttention';
 import type { SessionSummary } from '@droidex/protocol';
 
-export function SidebarNavigation({ announcementShown = false }: { announcementShown?: boolean }) {
+export function SidebarNavigation({
+  announcementShown = false,
+  onNavigate,
+}: {
+  announcementShown?: boolean;
+  onNavigate?: () => void;
+}) {
   const dispatch = useStoreDispatch();
+  const { phone } = useViewportLayout();
   const projectsSignal = useStoreSelector(
     (current) => {
       // A project outlives the window's session map, so a thread it names may
@@ -59,6 +67,7 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
     if (event.button !== 0 && !newTab) return;
     if (newTab) dispatch({ type: 'OPEN_TAB', page });
     dispatch(navigation);
+    onNavigate?.();
   };
   const openPullRequests = (event: MouseEvent) => {
     const cwd = resolvePrWorkspaceCwd({
@@ -103,7 +112,8 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
         onAuxClick={openProjects}
         onMouseDown={preventAutoscroll}
       />
-      <ProjectsIntro anchorRef={projectsButtonRef} held={announcementShown} />
+      {/* A phone shows no feature announcements. */}
+      {!phone && <ProjectsIntro anchorRef={projectsButtonRef} held={announcementShown} />}
       <Row
         ref={automationsButtonRef}
         data-testid="automations-nav"

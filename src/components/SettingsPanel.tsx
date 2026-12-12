@@ -3,8 +3,13 @@ import { RemoteBrowserSettings } from './RemoteBrowserSettings';
 import { ProfileSettings } from './ProfileSettings';
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
-import { ChevronLeft, Search, X } from '@droidex/icons';
-import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, Search, X } from '@droidex/icons';
+import { useEffect, useState, type ReactNode } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useViewportLayout } from '../hooks/useViewportLayout';
+import { pushEscapeLayer } from './ui/escapeStack';
+import { INLINE_CARD_DURATION_S } from './inlineCardMotion';
+import { EASE_SMOOTH_OUT } from '../lib/motion';
 import AutonomySelector from './AutonomySelector';
 import { isRemoteClient } from '../lib/desktop';
 import { GeneralSettingsSection } from './GeneralSettingsSection';
@@ -69,9 +74,12 @@ const NAV: { group: string; items: NavItem[] }[] = [
   },
 ];
 // The public profile is published with the laptop's Remote identity, which a
-// paired browser cannot use.
-// Secrets are typed and managed only where the Keychain holding them is.
-const LAPTOP_ONLY_TABS: ReadonlySet<SettingsTab> = new Set(['Profile', 'Secrets']);
+// paired browser cannot use. Notifications are the laptop's desktop banners; a
+// paired browser turns on its own alerts under Remote. Secrets are typed and
+// managed only where the Keychain holding them is.
+const LAPTOP_ONLY_TABS: ReadonlySet<SettingsTab> = new Set(['Profile', 'Notifications', 'Secrets']);
+// A touch screen has no keyboard to rebind.
+const TOUCH_HIDDEN_TABS: ReadonlySet<SettingsTab> = new Set(['Keyboard shortcuts']);
 
 /* ── configuration content ── */
 function ConfigurationSection() {
@@ -143,7 +151,7 @@ function SettingsSearchResults({
   onOpen,
 }: {
   hits: SettingsSearchHit[];
-  activeTab: SettingsTab;
+  activeTab: SettingsTab | null;
   onOpen: (hit: SettingsSearchHit) => void;
 }) {
   return (
@@ -197,8 +205,26 @@ export default function SettingsPanel() {
   }, shallowEqual);
   const request = useStoreSelector((state) => state.settingsRequest);
   const sidebarWidth = useStoreSelector((state) => state.sidebarWidth);
-  const [active, setActive] = useState<SettingsTab>(request?.tab ?? 'General');
+  const { phone, touch } = useViewportLayout();
+  const reduceMotion = useReducedMotion() === true;
+  // On a phone the list is its own screen, so no section is open until one is
+  // tapped; null means the list. The desktop always shows a section, so there
+  // null (left over from the phone layout) means General.
+  const [active, setActive] = useState<SettingsTab | null>(
+    () => request?.tab ?? (phone ? null : 'General'),
+  );
+  const shownTab = active ?? 'General';
+  const selectedTab = phone ? active : shownTab;
   const [query, setQuery] = useState('');
+  const phoneDetailOpen = phone && active !== null;
+
+  // Escape on a phone's open section goes back to the list before it closes settings.
+  useEffect(() => {
+    if (!phoneDetailOpen) return;
+    return pushEscapeLayer(() => {
+      setActive(null);
+    });
+  }, [phoneDetailOpen]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -215,7 +241,7 @@ export default function SettingsPanel() {
   };
   const q = query.trim();
   const remote = isRemoteClient();
-  const hiddenTabs = remote ? LAPTOP_ONLY_TABS : NO_HIDDEN_TABS;
+  const hiddenTabs = hiddenSettingsTabs(remote, touch);
   const showsTab = (label: SettingsTab) => !hiddenTabs.has(label);
   const hits = searchSettings(q, hiddenTabs);
 
@@ -223,13 +249,15 @@ export default function SettingsPanel() {
   // matching controls are on screen (nav filter alone only matched tab titles).
   const changeQuery = (next: string) => {
     setQuery(next);
+    // A phone shows the list while searching, so it lists the matches instead of jumping.
+    if (phone) return;
     const bestTab = bestTabForQuery(next, hiddenTabs);
     if (bestTab) setActive(bestTab);
   };
-  let content: React.ReactNode;
-  switch (showsTab(active) ? active : 'Laptop only') {
+  let content: ReactNode;
+  switch (showsTab(shownTab) ? shownTab : 'Laptop only') {
     case 'Laptop only':
-      content = <LaptopOnlySection title={active} />;
+      content = <LaptopOnlySection title={shownTab} />;
       break;
     case 'Profile':
       content = <ProfileSection />;
@@ -283,86 +311,187 @@ export default function SettingsPanel() {
     setActive(hit.tab);
   };
 
+  const backToApp = (
+    <button
+      onClick={close}
+      className="flex h-10 shrink-0 select-none items-center gap-1.5 px-4 text-label text-secondary transition-colors hover:text-primary"
+    >
+      <ChevronLeft aria-hidden="true" className="size-icon-md" /> Back to app
+    </button>
+  );
+
+  const search = (
+    <div className="px-2 pb-3">
+      <div className="relative">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3 top-1/2 size-icon-sm -translate-y-1/2 text-muted"
+        />
+        <Input
+          aria-label="Search settings"
+          value={query}
+          onChange={(e) => {
+            changeQuery(e.target.value);
+          }}
+          placeholder="Search settings…"
+          className="pl-8 pr-9"
+        />
+        {q ? (
+          <span className="absolute inset-y-0 right-1 flex items-center">
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={X}
+              aria-label="Clear search"
+              onClick={() => {
+                setQuery('');
+              }}
+            />
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+
+  const nav = (
+    <nav className="flex-1 space-y-4 overflow-y-auto px-2 pb-3 phone:overscroll-contain phone:pb-safe">
+      {phone && q && hits.length > 0 && (
+        <SettingsSearchResults hits={hits} activeTab={null} onOpen={openHit} />
+      )}
+      {NAV.map(({ group, items }) => {
+        const filtered = items.filter((it) => showsTab(it.label) && tabMatchesQuery(it.label, q));
+        if (filtered.length === 0) return null;
+        return (
+          <div key={group}>
+            <div className="mb-1 select-none px-3 text-label text-muted">{group}</div>
+            <div className="flex flex-col">
+              {filtered.map(({ label }) => (
+                <Row
+                  key={label}
+                  label={label}
+                  active={selectedTab === label}
+                  aria-current={selectedTab === label ? 'page' : undefined}
+                  onClick={() => {
+                    setActive(label);
+                  }}
+                  trailing={
+                    phone ? (
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="size-icon-sm shrink-0 text-muted"
+                      />
+                    ) : undefined
+                  }
+                />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      {q && hits.length === 0 && (
+        <div className="px-3 py-4 text-body text-muted">No matching settings.</div>
+      )}
+    </nav>
+  );
+
+  if (phone) {
+    // List and section push like the pull-request inbox: the section slides in
+    // from the right and the list returns from the left.
+    const travel = reduceMotion ? 0 : 16;
+    const transition = {
+      duration: reduceMotion ? 0 : INLINE_CARD_DURATION_S,
+      ...(reduceMotion ? {} : { ease: EASE_SMOOTH_OUT }),
+    };
+    return (
+      <AnimatePresence initial={false} mode="wait">
+        {active === null ? (
+          <motion.div
+            key="list"
+            initial={{ opacity: 0, x: -travel }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -travel }}
+            transition={transition}
+            className="flex min-h-0 min-w-0 flex-1 flex-col pt-safe"
+          >
+            <PhoneSettingsHeader title="Settings" backLabel="Back to app" onBack={close} />
+            {search}
+            {nav}
+          </motion.div>
+        ) : (
+          <motion.div
+            key="detail"
+            initial={{ opacity: 0, x: travel }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: travel }}
+            transition={transition}
+            className="flex min-h-0 min-w-0 flex-1 flex-col pt-safe"
+          >
+            <PhoneSettingsHeader
+              title={shownTab}
+              backLabel="Back to settings"
+              onBack={() => {
+                setActive(null);
+              }}
+            />
+            <Page measure="reading" className="pb-safe">
+              {content}
+            </Page>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    );
+  }
+
   return (
     <>
       {/* Left nav, as wide as the app's sidebar so the content edge stays put. */}
       <aside style={{ width: sidebarWidth }} className="flex shrink-0 flex-col bg-surface/40">
         {/* Traffic-light clearance */}
         <div data-electron-drag-region className="h-9 shrink-0" />
-        <button
-          onClick={close}
-          className="flex h-10 shrink-0 select-none items-center gap-1.5 px-4 text-label text-secondary transition-colors hover:text-primary"
-        >
-          <ChevronLeft aria-hidden="true" className="size-icon-md" /> Back to app
-        </button>
-        <div className="px-2 pb-3">
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 size-icon-sm -translate-y-1/2 text-muted"
-            />
-            <Input
-              aria-label="Search settings"
-              value={query}
-              onChange={(e) => {
-                changeQuery(e.target.value);
-              }}
-              placeholder="Search settings…"
-              className="pl-8 pr-9"
-            />
-            {q ? (
-              <span className="absolute inset-y-0 right-1 flex items-center">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={X}
-                  aria-label="Clear search"
-                  onClick={() => {
-                    setQuery('');
-                  }}
-                />
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <nav className="flex-1 space-y-4 overflow-y-auto px-2 pb-3">
-          {NAV.map(({ group, items }) => {
-            const filtered = items.filter(
-              (it) => showsTab(it.label) && tabMatchesQuery(it.label, q),
-            );
-            if (filtered.length === 0) return null;
-            return (
-              <div key={group}>
-                <div className="mb-1 select-none px-3 text-label text-muted">{group}</div>
-                <div className="flex flex-col">
-                  {filtered.map(({ label }) => (
-                    <Row
-                      key={label}
-                      label={label}
-                      active={active === label}
-                      aria-current={active === label ? 'page' : undefined}
-                      onClick={() => {
-                        setActive(label);
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-          {q && hits.length === 0 && (
-            <div className="px-3 py-4 text-body text-muted">No matching settings.</div>
-          )}
-        </nav>
+        {backToApp}
+        {search}
+        {nav}
       </aside>
 
       <Page measure="reading">
         {q && hits.length > 0 && (
-          <SettingsSearchResults hits={hits} activeTab={active} onOpen={openHit} />
+          <SettingsSearchResults hits={hits} activeTab={selectedTab} onOpen={openHit} />
         )}
         {content}
       </Page>
     </>
+  );
+}
+
+function hiddenSettingsTabs(remote: boolean, touch: boolean): ReadonlySet<SettingsTab> {
+  if (!remote && !touch) return NO_HIDDEN_TABS;
+  return new Set([...(remote ? LAPTOP_ONLY_TABS : []), ...(touch ? TOUCH_HIDDEN_TABS : [])]);
+}
+
+/** The phone's top row in settings, drawn like the app's PhoneTopBar. */
+function PhoneSettingsHeader({
+  title,
+  backLabel,
+  onBack,
+}: {
+  title: string;
+  backLabel: string;
+  onBack: () => void;
+}) {
+  return (
+    <header className="flex shrink-0 items-center px-2">
+      <div className="flex h-9 min-w-0 flex-1 items-center gap-2">
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={ChevronLeft}
+          aria-label={backLabel}
+          onClick={onBack}
+          className="touch-target"
+        />
+        <h1 className="min-w-0 flex-1 truncate text-body-strong text-primary">{title}</h1>
+      </div>
+    </header>
   );
 }
 

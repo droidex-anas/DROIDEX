@@ -35,22 +35,29 @@ export async function readPublishedProfile(
   );
 }
 
+/**
+ * Publishes over exactly the publication the caller last saw (null for none),
+ * so a revoke or update it has not seen makes the relay refuse instead of
+ * being silently overwritten.
+ */
 export async function publishProfile(
   relayUrl: string,
   username: string,
   identity: Identity,
+  currentPayload: unknown,
   payload: unknown,
 ): Promise<PublishedProfile> {
   const encodedPayload = typeof payload === 'string' ? payload : '';
   const profile = decodeProfilePayload(encodedPayload);
   if (profile?.username !== username) throw new Error('Invalid public profile payload');
-  const current = await readPublishedProfile(relayUrl, username, identity);
+  if (currentPayload !== null && typeof currentPayload !== 'string')
+    throw new Error('Invalid public profile payload');
   const challenge = await requestProfileChallenge(relayUrl, username, identity);
   const [signature, authorization] = await Promise.all([
     signIdentity(identity.privateKey, profileShareProof(username, encodedPayload)),
     signIdentity(
       identity.privateKey,
-      profilePublishProof(username, challenge, current?.payload ?? null, encodedPayload),
+      profilePublishProof(username, challenge, currentPayload, encodedPayload),
     ),
   ]);
   const response = await fetch(profileUrl(relayUrl, username), {
@@ -58,7 +65,7 @@ export async function publishProfile(
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       challenge,
-      currentPayload: current?.payload ?? null,
+      currentPayload,
       payload: encodedPayload,
       signature,
       authorization,

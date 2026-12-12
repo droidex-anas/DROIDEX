@@ -14,6 +14,8 @@ import { childSessionIsLive, childSessionLabel, childSessionMeta } from '../lib/
 import { environmentLabels } from '../lib/repoEnvironment';
 import AutonomySelector from './AutonomySelector';
 import EditorOpenMenu, { openCodebase, openCurrentDiff } from './EditorOpenMenu';
+import { useViewportLayout } from '../hooks/useViewportLayout';
+import { isRemoteClient } from '../lib/desktop';
 import { ModelIcon, providerOf } from './ModelIcon';
 
 const accentMix = (pct: number) => `color-mix(in srgb, var(--accent) ${String(pct)}%, transparent)`;
@@ -80,16 +82,19 @@ export default function ContextColumn({
   const skills = Array.from(new Set(mission.features.map((f) => f.skillName).filter(Boolean)));
   const repoStatus = useRepoStatus(mission.cwd);
   const env = environmentLabels(mission.cwd, repoStatus);
+  // The editor picker opens apps on the laptop's desktop (SPEC: hidden on phone and remote).
+  const { phone } = useViewportLayout();
+  const offersEditor = !phone && !isRemoteClient();
 
   return (
     <div
-      className={`flex-1 min-h-0 overflow-y-auto space-y-5 ${big ? '-mx-6 -mb-6 px-4 pb-4' : 'px-3 py-3'}`}
+      className={`flex-1 min-h-0 overflow-y-auto space-y-5 ${big ? '-mx-6 -mb-6 px-4 pb-4' : 'px-3 py-3 phone:px-2'}`}
     >
       {/* Environment */}
       <section>
         <div className="flex items-center justify-between px-2 mb-1">
           <SectionLabel>Environment</SectionLabel>
-          <EditorOpenMenu cwd={mission.cwd} hasRepo={!!repoStatus} />
+          {offersEditor && <EditorOpenMenu cwd={mission.cwd} hasRepo={!!repoStatus} />}
         </div>
         <EnvRow
           icon={<FileDiff className="size-icon-md" />}

@@ -3,7 +3,10 @@ import type { UsageWorkerClient } from './UsageWorkerClient.js';
 const BATCH_SIZE = 1_000;
 const FLUSH_THRESHOLD = 10_000;
 
-type UsageSessionRecorder = Pick<UsageWorkerClient, 'recordDroidexSessions' | 'hasFailed'>;
+type UsageSessionRecorder = Pick<
+  UsageWorkerClient,
+  'recordDroidexSessions' | 'hasFailed' | 'started'
+>;
 
 /** Best-effort analytics session ids: idle-cheap before first use, flushed once the backlog is large. */
 export class UsageSessionQueue {
@@ -48,6 +51,11 @@ export class UsageSessionQueue {
       this.pending.clear();
       this.onError(error);
     });
+  }
+
+  /** Shutdown writes the backlog only into a running ledger; it never boots one for it. */
+  flushIfStarted(): Promise<void> {
+    return this.usage.started ? this.queue([], true) : Promise.resolve();
   }
 
   private add(id: string): void {

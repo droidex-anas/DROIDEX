@@ -10,6 +10,7 @@ function ExpandButton({ expanded, onClick }: { expanded: boolean; onClick: () =>
       icon={expanded ? ChevronUp : ChevronDown}
       onClick={onClick}
       aria-expanded={expanded}
+      className="touch-target"
     >
       {expanded ? 'Show less' : 'Show more'}
     </Button>

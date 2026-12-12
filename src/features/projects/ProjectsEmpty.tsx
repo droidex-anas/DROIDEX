@@ -4,6 +4,7 @@ import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { ModelIcon, type Provider } from '../../components/ModelIcon';
 import { StarterTiles } from '../../components/StarterTile';
 import { Button } from '../../components/ui/Button';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PROJECT_STARTERS } from './projectStarters';
 import { SectionHeader } from '../../components/ui/SectionHeader';
@@ -42,6 +43,7 @@ export function ProjectsEmpty({
   offerStart: boolean;
   onStart: (prompt?: string) => void;
 }) {
+  const { phone } = useViewportLayout();
   if (error) {
     return (
       <EmptyState icon={CircleAlert} title="Projects could not be loaded" description={error} />
@@ -52,8 +54,9 @@ export function ProjectsEmpty({
   }
   return (
     <>
+      {/* The diagram is drawn for 440px and clips on a phone; the icon takes its place. */}
       <EmptyState
-        illustration={<ProjectCrew />}
+        {...(phone ? { icon: Project } : { illustration: <ProjectCrew /> })}
         title="One chat, one goal"
         description="A project is a chat that leads the work. Give it a goal once, and it writes the plan, hands out the parts and keeps you posted until it is done."
       >
@@ -69,14 +72,21 @@ export function ProjectsEmpty({
           </Button>
         )}
       </EmptyState>
-      <ul className="mt-2 grid grid-cols-3 gap-6 text-center">
+      <ul className="mt-2 grid grid-cols-3 gap-6 text-center phone:grid-cols-1 phone:gap-4 phone:text-left">
         {STEPS.map((step) => (
-          <li key={step.title} className="flex flex-col items-center">
-            <span className="flex size-10 items-center justify-center rounded-full bg-surface text-secondary">
+          <li
+            key={step.title}
+            className="flex flex-col items-center phone:flex-row phone:items-start phone:gap-3"
+          >
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface text-secondary">
               <step.icon className="size-icon-md" />
             </span>
-            <span className="mt-3 text-body-strong text-primary">{step.title}</span>
-            <span className="mt-1 max-w-56 text-pretty text-body text-muted">{step.body}</span>
+            <span className="flex flex-col items-center phone:items-start">
+              <span className="mt-3 text-body-strong text-primary phone:mt-0">{step.title}</span>
+              <span className="mt-1 max-w-56 text-pretty text-body text-muted phone:max-w-none">
+                {step.body}
+              </span>
+            </span>
           </li>
         ))}
       </ul>

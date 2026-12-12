@@ -4,6 +4,7 @@ import { Folder, FolderOpen, GripVertical, Minus, Plus, Spinner } from '@droidex
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
 import { TRANSITION } from '../lib/motion';
+import { useLongPress } from '../hooks/useLongPress';
 
 const MENU_WIDTH = 200;
 
@@ -70,6 +71,9 @@ export function SidebarWorkspaceRow({
     setMenuPoint(null);
   }, []);
   const reorderable = dragControls !== undefined && onMove !== undefined;
+  const longPress = useLongPress((point) => {
+    setMenuPoint({ x: point.clientX, y: point.clientY });
+  });
 
   return (
     <div>
@@ -78,12 +82,9 @@ export function SidebarWorkspaceRow({
           ref={rowButtonRef}
           type="button"
           onClick={onToggle}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            setMenuPoint({ x: event.clientX, y: event.clientY });
-          }}
+          {...longPress}
           aria-expanded={open}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-left"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-left active:bg-elevated"
         >
           <WorkspaceFolderIcon open={open} reorderable={reorderable} />
           <span
@@ -134,7 +135,7 @@ export function SidebarWorkspaceRow({
           onClick={onNewChat}
           title="New chat here"
           aria-label={`New chat in ${name}`}
-          className="shrink-0 cursor-pointer rounded-sm p-0.5 text-muted/0 transition-colors focus-visible:text-primary group-hover:text-muted hover:text-primary"
+          className="relative shrink-0 cursor-pointer rounded-sm p-0.5 text-muted transition-colors can-hover:text-muted/0 focus-visible:text-primary group-hover:text-muted hover:text-primary phone:before:absolute phone:before:-inset-3.5"
         >
           <Plus className="size-icon-sm" />
         </button>

@@ -56,6 +56,7 @@ export function HarnessCliSettings({
         ))
       )}
       <SettingRow
+        switchControl
         label="Keep agent CLIs up to date"
         description="Updates installed CLIs on launch."
       >

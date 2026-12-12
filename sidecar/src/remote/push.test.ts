@@ -106,7 +106,7 @@ test('a subscription recipient decrypts the notification and verifies its VAPID 
       errors.push(message);
     },
   );
-  push.notify();
+  push.notify('attention');
   await new Promise<void>((resolve) => {
     setImmediate(resolve);
   });
@@ -207,8 +207,8 @@ test('notification delivery is throttled and an expired response cannot delete a
       errors.push(message);
     },
   );
-  push.notify();
-  push.notify();
+  push.notify('attention');
+  push.notify('attention');
   assert.equal(deliveries.length, 1);
   const renewed = { ...subscription, endpoint: `${subscription.endpoint}-renewed` };
   state.subscriptions.phone = renewed;
@@ -219,7 +219,7 @@ test('notification delivery is throttled and an expired response cannot delete a
   assert.equal(state.subscriptions.phone, renewed);
   assert.equal(saves, 0);
   now += 30_000;
-  push.notify();
+  push.notify('attention');
   assert.equal(deliveries.length, 2);
   deliveries[1](new Response(null, { status: 410 }));
   await new Promise<void>((resolve) => {

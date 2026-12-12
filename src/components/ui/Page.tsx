@@ -25,10 +25,11 @@ export function Page({ measure, className, children, ...rest }: PageProps) {
   useScrolling(scrollRef);
   return (
     <div {...rest} className={cn('flex h-full min-h-0 min-w-0 flex-1 flex-col', className)}>
-      <div data-electron-drag-region className="h-9 shrink-0" />
+      {/* A phone has no window to drag. */}
+      <div data-electron-drag-region className="h-9 shrink-0 phone:hidden" />
       <div
         ref={scrollRef}
-        className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-3"
+        className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-3 can-hover:scrollbar-gutter-both phone:overscroll-contain phone:px-4"
       >
         <div className={cn('mx-auto w-full', MEASURE[measure])}>{children}</div>
       </div>
@@ -46,19 +47,32 @@ interface PageHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> 
 }
 
 // The title block every page opens with. It carries the `space-6` gap to the
-// page body below it (rules.md "Spacing between things").
+// page body below it (rules.md "Spacing between things"). On a phone the top
+// bar already names the page, so the title hides and the actions wrap under
+// the description.
 export function PageHeader({ title, description, actions, className, ...rest }: PageHeaderProps) {
   return (
-    <div {...rest} className={cn('flex items-start gap-6 pb-6', className)}>
-      <div className="min-w-0 flex-1">
-        <h1 className="flex items-baseline gap-2.5 text-balance text-title text-primary">
+    <div
+      {...rest}
+      className={cn(
+        'flex items-start gap-6 pb-6 phone:flex-col phone:gap-3',
+        !description && !actions && 'phone:hidden',
+        className,
+      )}
+    >
+      <div className={cn('min-w-0 flex-1', !description && 'phone:hidden')}>
+        <h1 className="flex items-baseline gap-2.5 text-balance text-title text-primary phone:hidden">
           {title}
         </h1>
         {description ? (
-          <div className="mt-1 text-pretty text-body text-muted">{description}</div>
+          <div className="mt-1 text-pretty text-body text-muted phone:mt-0">{description}</div>
         ) : null}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        <div className="flex shrink-0 items-center gap-2 phone:w-full phone:flex-wrap">
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }

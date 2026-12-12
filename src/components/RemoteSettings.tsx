@@ -94,6 +94,7 @@ function RemoteManagement({
     <>
       <Card className="mb-8">
         <SettingRow
+          switchControl
           label={
             <span className="flex items-center gap-2">
               Remote access
@@ -169,6 +170,7 @@ function RemoteManagement({
           />
         </SettingRow>
         <SettingRow
+          switchControl
           label="Keep laptop awake"
           description="While Remote is on. Closing the lid may still sleep it."
         >

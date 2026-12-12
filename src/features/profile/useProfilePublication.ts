@@ -13,6 +13,15 @@ interface Lookup {
   state: 'unknown' | 'checking' | 'known';
 }
 
+// Manual publish and revoke calls in this window. A background refresh that
+// overlaps one stands down rather than republish over the owner's choice.
+const manualMutations = { inFlight: 0, revision: 0 };
+
+/** The settled manual-mutation revision, or null while one is in flight. */
+export function manualPublicationRevision(): number | null {
+  return manualMutations.inFlight > 0 ? null : manualMutations.revision;
+}
+
 function errorMessage(cause: unknown, message: string) {
   return cause instanceof Error ? cause.message : message;
 }
@@ -87,6 +96,7 @@ export function useProfilePublication(username: string, publishingReady: boolean
   const mutate = async (next: Mutation, action: () => Promise<void>, failure: string) => {
     setMutation(next);
     setError('');
+    manualMutations.inFlight += 1;
     try {
       await action();
       return true;
@@ -96,6 +106,8 @@ export function useProfilePublication(username: string, publishingReady: boolean
       if (/public profile changed/i.test(message)) await refetch();
       return false;
     } finally {
+      manualMutations.inFlight -= 1;
+      manualMutations.revision += 1;
       setMutation(null);
     }
   };
@@ -105,7 +117,10 @@ export function useProfilePublication(username: string, publishingReady: boolean
     return mutate(
       current ? 'update' : 'publish',
       async () => {
-        const next = await desktopApi().publishPublicProfile(encodeProfilePayload(snapshot));
+        const next = await desktopApi().publishPublicProfile(
+          current?.payload ?? null,
+          encodeProfilePayload(snapshot),
+        );
         const verified = await verifyPublishedProfile(next, username);
         if (!verified) throw new Error('The published profile could not be verified.');
         setPublication(verified);

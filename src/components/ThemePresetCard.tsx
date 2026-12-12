@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, Pencil, Plus, Trash, Upload } from '@droidex/icons';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { persistCustomThemes, type ThemeConfig } from '../hooks/persistedThemePreferences';
 import {
   applyTheme,
@@ -116,6 +117,28 @@ function ThemeColorRow({
         </ColorPopover>
       )}
     </div>
+  );
+}
+
+// A phone keeps the card's header to one line, so Import shows only its icon.
+function ImportThemeButton({ onClick }: { onClick: () => void }) {
+  const { phone } = useViewportLayout();
+  if (phone) {
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        icon={Upload}
+        aria-label="Import theme"
+        onClick={onClick}
+        className="touch-target"
+      />
+    );
+  }
+  return (
+    <Button variant="ghost" size="sm" icon={Upload} onClick={onClick}>
+      Import
+    </Button>
   );
 }
 
@@ -328,24 +351,19 @@ export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 
   return (
     <Card className="mb-8">
       <div className="flex items-center justify-between gap-3 px-4 py-3">
-        <div className="text-body-strong text-primary">
+        <div className="shrink-0 whitespace-nowrap text-body-strong text-primary">
           {resolvedScheme === 'dark' ? 'Dark' : 'Light'} theme
         </div>
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={Upload}
+        <div className="flex min-w-0 items-center gap-1">
+          <ImportThemeButton
             onClick={() => {
               importInputRef.current?.click();
             }}
-          >
-            Import
-          </Button>
+          />
           <Select
             label="Theme preset"
             value={theme.presetId}
-            className="w-48"
+            className="w-48 phone:w-40 phone:shrink"
             options={themeOptions}
             onChange={(id) => {
               if (id === CUSTOM_THEME_ID) return;
@@ -373,12 +391,12 @@ export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 
             }}
           />
         ))}
-        <div className="flex items-center justify-between gap-3 py-3">
+        <div className="flex items-center justify-between gap-3 py-3 phone:flex-col phone:items-start">
           <div>
             <div className="text-body text-primary">Quick accents</div>
             <div className="text-caption text-muted">One-tap accent colors</div>
           </div>
-          <div className="flex flex-wrap justify-end gap-1.5">
+          <div className="flex flex-wrap justify-end gap-1.5 phone:justify-start">
             {QUICK_ACCENTS.map((c) => {
               const selected = theme.accent.toLowerCase() === c.toLowerCase();
               // The check sits on the swatch itself (a white check vanishes on

@@ -9,6 +9,7 @@ import {
   AUTONOMY_LABELS,
   AUTONOMY_LEVELS,
 } from '../lib/autonomy';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { Chip } from './ui/Chip';
 import { Menu } from './ui/Menu';
 
@@ -23,6 +24,14 @@ const AUTONOMY_GLYPHS = {
 const GLYPH_STROKE = 2.29;
 
 export type AutonomyScope = 'draft' | 'session' | 'settings';
+
+// The phone composer's row has room for a word, not a phrase.
+export const SHORT_LABELS: Record<Autonomy, string> = {
+  off: 'Ask',
+  low: 'Edits',
+  medium: 'Auto',
+  high: 'Full',
+};
 
 // In the composer the pill already says which chat it belongs to; only the
 // settings copy needs to say what its choice applies to.
@@ -43,6 +52,7 @@ export default function AutonomySelector({
   disabled = false,
   onSelect,
   placement = 'top-end',
+  compact = false,
 }: {
   scope: AutonomyScope;
   value: Autonomy;
@@ -52,8 +62,13 @@ export default function AutonomySelector({
   disabled?: boolean;
   onSelect: (level: Autonomy) => void;
   placement?: Placement;
+  /** The phone composer's chip: a one-word label, dropped to the glyph alone
+   * when its field (an inline-size container) is under 330px, and a touch-sized
+   * hit area. */
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const { touch } = useViewportLayout();
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   const choose = (level: Autonomy) => {
@@ -98,8 +113,15 @@ export default function AutonomySelector({
         aria-busy={pending}
         aria-label={`Autonomy: ${AUTONOMY_LABELS[value]}`}
         title={title}
+        className={compact ? 'touch-target shrink-0' : undefined}
       >
-        <span className="truncate">{AUTONOMY_LABELS[value]}</span>
+        {compact ? (
+          <span className="truncate [@container(max-width:329px)]:hidden">
+            {SHORT_LABELS[value]}
+          </span>
+        ) : (
+          <span className="truncate">{AUTONOMY_LABELS[value]}</span>
+        )}
       </Chip>
 
       <Menu
@@ -130,7 +152,8 @@ export default function AutonomySelector({
           >
             <AutonomyRow
               level={level}
-              number={i + 1}
+              // The number is a key to press; touch has none.
+              number={touch ? undefined : i + 1}
               selected={level === value}
               provider={provider}
             />
@@ -142,7 +165,8 @@ export default function AutonomySelector({
 }
 
 // One level with its description; the chosen one also says what it means on
-// this harness. A check marks it, and the number is the row's shortcut.
+// this harness. A check marks it, and the number, where keys exist, is the
+// row's shortcut.
 function AutonomyRow({
   level,
   number,
@@ -150,7 +174,7 @@ function AutonomyRow({
   provider,
 }: {
   level: Autonomy;
-  number: number;
+  number?: number;
   selected: boolean;
   provider?: ProviderKind;
 }) {
@@ -174,9 +198,11 @@ function AutonomyRow({
         )}
       </span>
       {selected && <Check className="mt-0.5 size-icon-sm shrink-0 text-accent" />}
-      <span className="mt-0.5 w-3 shrink-0 text-right text-overline tabular-nums text-muted">
-        {number}
-      </span>
+      {number !== undefined && (
+        <span className="mt-0.5 w-3 shrink-0 text-right text-overline tabular-nums text-muted">
+          {number}
+        </span>
+      )}
     </span>
   );
 }

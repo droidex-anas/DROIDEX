@@ -100,7 +100,17 @@ export function PanelSkeleton({ title }: { title: string }) {
   );
 }
 
-export function ContextPanelSkeleton() {
+const CONTEXT_LINE_WIDTHS = ['68%', '86%', '52%', '74%'] as const;
+
+/** `inSheet`: the body of a phone's Context sheet, which already names and frames it. */
+export function ContextPanelSkeleton({ inSheet = false }: { inSheet?: boolean }) {
+  if (inSheet) {
+    return (
+      <div role="status" aria-label="Loading context" className="space-y-3 px-5 pb-4 pt-2">
+        <SkeletonLines widths={CONTEXT_LINE_WIDTHS} />
+      </div>
+    );
+  }
   return (
     <div
       role="status"
@@ -113,10 +123,7 @@ export function ContextPanelSkeleton() {
       >
         <PanelHeader leading={<SkeletonLine width="4rem" height="h-3.5" />} />
         <div className="space-y-3 overflow-hidden px-3 pb-4 pt-1">
-          <SkeletonLine width="68%" />
-          <SkeletonLine width="86%" />
-          <SkeletonLine width="52%" />
-          <SkeletonLine width="74%" />
+          <SkeletonLines widths={CONTEXT_LINE_WIDTHS} />
         </div>
       </Card>
     </div>
@@ -147,13 +154,14 @@ export function SettingsPanelSkeleton({ navWidth }: { navWidth: number }) {
       aria-label="Loading settings"
       className="skeleton-delayed flex min-h-0 flex-1 bg-bg"
     >
+      {/* A phone's settings open on the list alone, full width. */}
       <aside
         style={{ width: navWidth }}
-        className="flex shrink-0 flex-col space-y-3 bg-surface/40 p-4"
+        className="flex shrink-0 flex-col space-y-3 bg-surface/40 p-4 phone:flex-1 phone:pt-safe"
       >
         <SkeletonLines widths={['60%', '80%', '70%', '75%']} />
       </aside>
-      <main className="flex-1 space-y-4 p-6">
+      <main className="flex-1 space-y-4 p-6 phone:hidden">
         <SkeletonLine width="40%" height="h-4" />
         <SkeletonLines widths={['92%', '86%', '78%']} />
       </main>
@@ -207,10 +215,10 @@ export function MissionControlSkeleton() {
     <div
       role="status"
       aria-label="Loading mission control"
-      className="skeleton-delayed flex h-full flex-col p-6"
+      className="skeleton-delayed flex h-full flex-col p-6 phone:p-4"
     >
       <SkeletonLine width="36%" height="h-5" />
-      <div className="mt-6 grid flex-1 grid-cols-2 gap-4">
+      <div className="mt-6 grid flex-1 grid-cols-2 gap-4 phone:grid-cols-1">
         {(
           [
             ['54%', '88%', '72%'],

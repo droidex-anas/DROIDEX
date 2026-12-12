@@ -1,3 +1,4 @@
+import { isRemoteClient } from './desktop';
 import { deriveThemeTokens, isDarkCanvas } from './themeTokens';
 
 // The five colors every theme is built from; deriveThemeTokens builds the
@@ -502,7 +503,10 @@ export function deriveUiScaleTokens(
 }
 
 /* ── apply CSS variables to document ── */
-export function applyTheme(theme: ThemeSettings) {
+export function applyTheme(settings: ThemeSettings) {
+  // A browser has no window vibrancy to frost the sidebar over, so a paired
+  // browser paints the theme's solid surfaces instead.
+  const theme = isRemoteClient() ? { ...settings, translucentSidebar: false } : settings;
   const root = document.documentElement;
   for (const [name, value] of Object.entries(deriveThemeTokens(theme))) {
     root.style.setProperty(name, value);

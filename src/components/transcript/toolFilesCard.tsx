@@ -68,7 +68,7 @@ function ToolFileChip({
         e.stopPropagation();
         onOpen(path);
       }}
-      className={`${look} hover:bg-elevated hover:text-primary`}
+      className={`${look} touch-target hover:bg-elevated hover:text-primary`}
     >
       {body}
     </button>
@@ -93,7 +93,7 @@ function FoldChip({
         e.stopPropagation();
         onToggle();
       }}
-      className={`${CHIP_LOOK} tabular-nums text-muted hover:bg-elevated hover:text-secondary`}
+      className={`${CHIP_LOOK} touch-target tabular-nums text-muted hover:bg-elevated hover:text-secondary`}
     >
       {children}
     </button>

@@ -8,6 +8,7 @@ import { agentDisclosureMotion, AgentRowList, foldedAgentRows } from './AgentRow
 import { agentMonitorMeta, agentMonitorTitle } from './agentMonitorModel';
 import { useAgentWave } from './useAgentWave';
 import { Card } from '../ui/Card';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 
 /* The agent monitor: one card for a turn's agents, whichever harness ran them.
    Collapsed it is a header strip over a summary line; expanding glides the
@@ -42,7 +43,10 @@ export function AgentMonitorCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [showAllRows, setShowAllRows] = useState(false);
-  const reduceMotion = useReducedMotion() === true;
+  // A phone skips the height travel and the pill morph as reduced motion does:
+  // both lay the transcript out again on every frame.
+  const { phone } = useViewportLayout();
+  const reduceMotion = useReducedMotion() === true || phone;
   const bodyId = useId();
   const morphId = useId();
   const wave = useAgentWave({

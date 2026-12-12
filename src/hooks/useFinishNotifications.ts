@@ -67,12 +67,18 @@ export function useFinishNotifications(enabled: boolean): void {
     const readPending = () => {
       const readGeneration = ++generation;
       readInFlight = true;
-      void readPendingNotificationSession().then((pending) => {
-        if (readGeneration !== generation) return;
-        readInFlight = false;
-        if (pending) openSession(pending.appSessionId);
-        else heldAppSessionId = null;
-      });
+      void readPendingNotificationSession().then(
+        (pending) => {
+          if (readGeneration !== generation) return;
+          readInFlight = false;
+          if (pending) openSession(pending.appSessionId);
+          else heldAppSessionId = null;
+        },
+        () => {
+          // Keep any held click; the next push, focus or loaded chat asks again.
+          if (readGeneration === generation) readInFlight = false;
+        },
+      );
     };
 
     const onVisibility = () => {

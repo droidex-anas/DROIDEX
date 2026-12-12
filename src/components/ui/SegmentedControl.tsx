@@ -319,7 +319,7 @@ function segmentClass(chosen: boolean, disabled: boolean, inset: string): string
     'after:absolute after:-inset-x-px after:-inset-y-0.5',
     inset,
     chosen ? 'text-primary' : 'text-muted',
-    !disabled && 'cursor-pointer hover:text-primary',
+    !disabled && 'cursor-pointer hover:text-primary active:text-primary',
   );
 }
 

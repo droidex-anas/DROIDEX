@@ -21,7 +21,7 @@ const VARIANT: Record<ButtonVariant, string> = {
   secondary:
     'bg-elevated text-secondary enabled:hover:bg-active enabled:hover:text-primary aria-pressed:bg-active aria-pressed:text-primary',
   ghost:
-    'text-muted enabled:hover:bg-elevated enabled:hover:text-secondary enabled:aria-pressed:text-primary enabled:aria-expanded:text-primary enabled:data-[selected]:text-primary enabled:aria-selected:bg-elevated enabled:aria-selected:text-primary',
+    'text-muted enabled:hover:bg-elevated enabled:hover:text-secondary enabled:active:bg-elevated enabled:active:text-secondary enabled:aria-pressed:text-primary enabled:aria-expanded:text-primary enabled:data-[selected]:text-primary enabled:aria-selected:bg-elevated enabled:aria-selected:text-primary',
   danger: 'bg-danger-soft text-danger enabled:hover:bg-danger enabled:hover:text-bg',
   success: 'bg-success-soft text-success enabled:hover:bg-success enabled:hover:text-bg',
 };

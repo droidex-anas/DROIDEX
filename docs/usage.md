@@ -19,7 +19,10 @@ renderer never reads a harness log or sends usage counters back to the sidecar.
 The database is `usage.sqlite` inside the DROIDEX profile directory. An
 isolated development profile gets an isolated ledger. Only one worker writes
 it; readers use aggregate snapshots returned through the authenticated local
-bridge.
+bridge. The sidecar starts the worker in the background about 15 seconds after
+launch and keeps it running, so its watchers ingest new usage live instead of
+waiting for Profile to open. Shutdown never starts a worker that was not
+already running.
 
 ## Ingestion
 
@@ -38,7 +41,8 @@ without retaining prompt bytes; file identity, size and modification metadata co
 rotation, truncation and same-size replacement.
 
 Factory Droid is read from the mutable `~/.factory/sessions/**/*.settings.json`
-metadata files. The adapter uses each file's own `tokenUsage`, never
+metadata files, plus the same directory under each Alt profile home detected
+at launch. The adapter uses each file's own `tokenUsage`, never
 `inclusiveTokenUsage`, so parent sessions do not count child-agent usage twice.
 It persists the last cumulative totals and emits only monotonic deltas. A
 decrease in any raw counter starts a new generation. Atomic file replacement
@@ -195,8 +199,8 @@ token-coverage flags, and up to five harness and model rankings. Those flags let
 the viewer label partial counts as measured minimums. Cost, internal coverage
 diagnostics, event counts, time zone, projects, sessions, paths, and source
 status are removed. The laptop signs the compact payload with the username owner
-key only after Remote identity and authenticator setup are complete. Explicit
-publish and update operations send that signed public aggregate to the handle's
+key only after Remote identity and authenticator setup are complete. Publish and
+update operations send that signed public aggregate to the handle's
 relay object, which stores only the current payload and signature beside the
 existing public owner key. The encoded payload is capped at 20 KiB.
 
@@ -206,8 +210,10 @@ gives the viewer no route into the laptop. The page remains viewable while the
 laptop is offline. The same verified, allowlisted data drives the client-side
 PNG share-card renderer without reading the ledger or contacting the laptop.
 
-Publishing is opt-in, updating is explicit, and an owner-signed exact-current
-delete removes the relay copy. Revocation prevents future views but cannot erase
+Publishing is opt-in, and an owner-signed exact-current delete removes the relay
+copy. While a profile is published, the laptop republishes it when its lifetime
+totals changed, at most every 10 minutes while DROIDEX runs and once shortly
+after launch. Revocation prevents future views but cannot erase
 downloaded cards or screenshots. Rich per-user social previews still require a
 separate dynamic image or metadata endpoint; they must consume only this same
 verified public allowlist.

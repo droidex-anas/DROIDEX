@@ -78,7 +78,11 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
             </Button>
           </div>
         </SettingRow>
-        <SettingRow label="Keep the CLI up to date" description="Updates silently on launch.">
+        <SettingRow
+          switchControl
+          label="Keep the CLI up to date"
+          description="Updates silently on launch."
+        >
           <Switch
             label="Keep the CLI up to date"
             checked={cliAuto}
@@ -143,6 +147,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
           </div>
         </SettingRow>
         <SettingRow
+          switchControl
           label="Check for DROIDEX updates"
           description="Checks automatically. Installation always requires your approval."
         >

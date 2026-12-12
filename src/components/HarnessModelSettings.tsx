@@ -17,6 +17,7 @@ import {
   providerUnavailableReason,
 } from '../features/providers/providerIdentity';
 import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { ModelIcon, resolveModelProvider } from './ModelIcon';
 import { Dropdown } from './settingsKit';
 import { Card } from './ui/Card';
@@ -91,6 +92,8 @@ function HarnessModelRow({
   const reasoning = efforts.length > 0 ? draftEffortFor(model, saved.reasoning) : undefined;
 
   const unavailable = providerUnavailableReason(status);
+  // A phone has no room beside the label: both pickers drop under it, full width.
+  const { phone } = useViewportLayout();
 
   const modelOptions = [
     {
@@ -133,7 +136,7 @@ function HarnessModelRow({
   };
 
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+    <div className="flex items-center justify-between gap-4 px-4 py-3.5 phone:flex-col phone:items-stretch phone:gap-2.5">
       <div className="flex min-w-0 items-center gap-2.5">
         <ModelIcon provider={PROVIDER_MARKS[provider]} size={16} />
         <div className="min-w-0">
@@ -144,13 +147,13 @@ function HarnessModelRow({
         </div>
       </div>
       {unavailable === null && (
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 phone:flex-col phone:items-stretch">
           <Dropdown
             ariaLabel={`${label} default model`}
             value={modelId ?? DEFAULT_VALUE}
             options={modelOptions}
             placeholder={saved.modelId ?? 'Default'}
-            width="w-56"
+            width={phone ? 'w-full' : 'w-56'}
             onChange={selectModel}
           />
           {efforts.length > 0 ? (
@@ -158,12 +161,12 @@ function HarnessModelRow({
               ariaLabel={`${label} default reasoning effort`}
               value={reasoning ?? DEFAULT_VALUE}
               options={effortOptions}
-              width="w-36"
+              width={phone ? 'w-full' : 'w-36'}
               onChange={selectEffort}
             />
           ) : (
             // Keeps the model column aligned across harnesses.
-            <div className="w-36" aria-hidden />
+            <div className="w-36 phone:hidden" aria-hidden />
           )}
         </div>
       )}

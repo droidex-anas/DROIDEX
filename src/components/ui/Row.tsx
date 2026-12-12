@@ -80,7 +80,7 @@ export function Row({
       className={cn(
         layout,
         'group select-none transition-colors duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-40',
-        active ? 'bg-active' : 'enabled:hover:bg-elevated',
+        active ? 'bg-active' : 'enabled:hover:bg-elevated enabled:active:bg-elevated',
         className,
       )}
     >

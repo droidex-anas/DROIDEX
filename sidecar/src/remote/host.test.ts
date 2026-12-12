@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import {
   acceptHostHello,
@@ -11,6 +11,7 @@ import {
   publicKey,
   SendBudget,
   signIdentity,
+  totpCode,
   Tunnel,
   type Identity,
   type SecureChannel,
@@ -45,6 +46,7 @@ async function relayWithBrowser(laptopKey: JsonWebKey, browser: Identity, autoAu
   const peers = new Map<string, ReturnType<typeof addBrowser>>();
   function addBrowser(id: string, identity: Identity, authenticate = true) {
     const received: RemoteMessage['type'][] = [];
+    const messages: RemoteMessage[] = [];
     let acknowledging = true;
     let unsentAck: TunnelFrame | undefined;
     let channel: SecureChannel | undefined;
@@ -77,7 +79,9 @@ async function relayWithBrowser(laptopKey: JsonWebKey, browser: Identity, autoAu
           else toLaptop(await secure.encrypt(frame));
         },
         deliver: (value) => {
-          received.push(remoteMessage(value).type);
+          const message = remoteMessage(value);
+          messages.push(message);
+          received.push(message.type);
           settle();
         },
         fail: (error) => {
@@ -89,7 +93,7 @@ async function relayWithBrowser(laptopKey: JsonWebKey, browser: Identity, autoAu
       if (authenticate) void auth();
       settle();
     }
-    async function auth(count = 1) {
+    async function auth(count = 1, code?: string) {
       await until(() => channel !== undefined);
       assert.ok(channel && tunnel);
       const request = {
@@ -97,6 +101,7 @@ async function relayWithBrowser(laptopKey: JsonWebKey, browser: Identity, autoAu
         publicKey: identity.publicKey,
         signature: await signIdentity(identity.privateKey, channel.challenge),
         deviceName: 'Phone',
+        ...(code ? { code } : {}),
       };
       for (let index = 0; index < count; index++) tunnel.send(request);
       await tunnel.flush();
@@ -104,6 +109,7 @@ async function relayWithBrowser(laptopKey: JsonWebKey, browser: Identity, autoAu
     }
     const peer = {
       received,
+      messages,
       disconnected: false,
       auth,
       deliver(payload: unknown) {
@@ -341,5 +347,159 @@ test(
     await relay.until(() => owner.received.includes('authorized'));
     assert.equal(verified.length, 8);
     assert.equal(new Set(verified).size, 8);
+  },
+);
+
+/** A running host whose relay's first browser is a device the laptop remembers. */
+async function hostWithRememberedBrowser(t: TestContext) {
+  const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+    'sign',
+    'verify',
+  ]);
+  const remembered = await createIdentity();
+  const relay = await relayWithBrowser(
+    publicKey(await crypto.subtle.exportKey('jwk', keys.publicKey)),
+    remembered,
+  );
+  t.after(relay.close);
+  const secret = createTotpSecret();
+  const state = await loadHostState(async () => null, {
+    relayUrl: relay.url,
+    clientUrl: 'https://client.test',
+  });
+  state.settings.profile.username = 'anas';
+  state.settings.enabled = true;
+  state.settings.trustDays = 0;
+  state.privateKey = await crypto.subtle.exportKey('jwk', keys.privateKey);
+  state.secret = secret;
+  state.authenticatorReady = true;
+  state.devices.push({
+    id: await fingerprint(remembered.publicKey),
+    name: 'Phone',
+    publicKey: remembered.publicKey,
+    expiresAt: Date.now() + 86_400_000,
+    lastSeenAt: 0,
+  });
+  const host = await createRemoteHost({
+    load: async () => JSON.stringify(state),
+    save: async () => undefined,
+    bridgeInfo: async () => ({ port: 1, token: 'unused' }),
+    desktop: {
+      open() {},
+      close() {},
+      call() {},
+      listen: () => () => {},
+      openTerminal: () => ({ post() {}, close() {} }),
+    },
+    changed() {},
+    keepAwake() {},
+    defaults: { relayUrl: '', clientUrl: '' },
+  });
+  t.after(() => host.close());
+  host.resume();
+  await relay.until(() => relay.received.includes('authorized'));
+  let nextCallId = 1;
+  type Browser = Pick<typeof relay, 'messages' | 'send'>;
+  async function call(browser: Browser, method: string, args: unknown[] = []) {
+    const id = nextCallId++;
+    browser.send({ type: 'call', id, method, args });
+    let result: RemoteMessage | undefined;
+    await relay.until(() => {
+      result = browser.messages.find((message) => message.type === 'result' && message.id === id);
+      return result !== undefined;
+    });
+    assert.ok(result?.type === 'result');
+    return result;
+  }
+  // Frozen time keeps each pairing on its own authenticator step.
+  const step = Math.floor(Date.now() / 30_000);
+  let nextStep = step - 1;
+  async function pair(peerId: string) {
+    const browser = relay.addBrowser(peerId, await createIdentity(), false);
+    const before = host.snapshot().pending.length;
+    await browser.auth(1, await totpCode(secret, nextStep++));
+    await relay.until(() => browser.received.includes('pairing'));
+    const request = host.snapshot().pending.at(before);
+    assert.ok(request);
+    return { browser, requestId: request.id };
+  }
+  return { host, relay, call, pair };
+}
+
+test(
+  'only a remembered browser can decide a waiting device, never the waiting one itself',
+  { timeout: 10_000 },
+  async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const { host, relay, call, pair } = await hostWithRememberedBrowser(t);
+
+    // Ask every time: approved for this connection only, so the laptop does not remember it.
+    const ephemeral = await pair('ephemeral');
+    await host.decide(ephemeral.requestId, true);
+    await relay.until(() => ephemeral.browser.received.includes('authorized'));
+
+    const newcomer = await pair('newcomer');
+    const ephemeralView = await call(ephemeral.browser, 'getRemoteState');
+    assert.ok(ephemeralView.ok && isRecord(ephemeralView.value));
+    assert.deepEqual(ephemeralView.value.pending, []);
+    // Devices and the pairing link stay on the laptop, even for a remembered browser.
+    const rememberedView = await call(relay, 'getRemoteState');
+    assert.ok(rememberedView.ok && isRecord(rememberedView.value));
+    assert.ok(Array.isArray(rememberedView.value.pending));
+    assert.equal(rememberedView.value.pending.length, 1);
+    for (const view of [ephemeralView.value, rememberedView.value]) {
+      assert.deepEqual(view.devices, []);
+      assert.deepEqual(view.temporaryDevices, []);
+      assert.equal(view.pairingUrl, undefined);
+    }
+    const refused = await call(ephemeral.browser, 'decideRemoteRequest', [
+      newcomer.requestId,
+      true,
+    ]);
+    assert.ok(!refused.ok);
+    assert.equal(refused.error, 'Approve new devices from a trusted device or your laptop.');
+    assert.equal(host.snapshot().pending.length, 1);
+
+    const approved = await call(relay, 'decideRemoteRequest', [newcomer.requestId, true]);
+    assert.ok(approved.ok);
+    await relay.until(() => newcomer.browser.received.includes('authorized'));
+
+    // Until it is approved, a browser that asks for anything but auth is cut off.
+    const waiting = await pair('waiting');
+    waiting.browser.send({
+      type: 'call',
+      id: 1,
+      method: 'decideRemoteRequest',
+      args: [waiting.requestId, true],
+    });
+    await relay.until(() => waiting.browser.disconnected);
+    assert.equal(waiting.browser.received.includes('authorized'), false);
+    assert.deepEqual(host.snapshot().pending, []);
+  },
+);
+
+test(
+  'a remembered browser opens the session the laptop last notified about, once',
+  { timeout: 10_000 },
+  async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const { host, relay, call } = await hostWithRememberedBrowser(t);
+    const read = async () => {
+      const result = await call(relay, 'readPendingNotificationSession');
+      assert.ok(result.ok);
+      return result.value;
+    };
+
+    assert.equal(await read(), null);
+    host.notifyDevices('session-1');
+    assert.deepEqual(await read(), { appSessionId: 'session-1' });
+    await call(relay, 'ackNotificationActivate', ['session-2']);
+    assert.deepEqual(await read(), { appSessionId: 'session-1' });
+    await call(relay, 'ackNotificationActivate', ['session-1']);
+    assert.equal(await read(), null);
+
+    host.notifyDevices('session-3');
+    t.mock.timers.setTime(Date.now() + 10 * 60_000);
+    assert.equal(await read(), null);
   },
 );

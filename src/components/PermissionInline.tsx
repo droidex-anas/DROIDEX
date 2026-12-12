@@ -132,7 +132,8 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-2 px-4 pb-3.5">
+        {/* Thumb-first on a phone: full-width actions, the primary at the bottom. */}
+        <div className="flex flex-wrap items-center justify-end gap-2 px-4 pb-3.5 phone:flex-col phone:items-stretch">
           <Button
             variant="ghost"
             onClick={() => {

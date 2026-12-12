@@ -84,6 +84,21 @@ export const REMOTE_DESKTOP_EVENTS = [
 ] as const;
 export type RemoteDesktopEvent = (typeof REMOTE_DESKTOP_EVENTS)[number];
 
+// Answered by the Remote host itself rather than the laptop's desktop API,
+// because the answer depends on which browser asks: only a remembered device
+// sees and decides waiting devices. (A waiting browser cannot reach these at
+// all: until approved it may only authenticate.)
+export const REMOTE_HOST_METHODS = [
+  'getRemoteState',
+  'decideRemoteRequest',
+  'readPendingNotificationSession',
+  'ackNotificationActivate',
+] as const;
+export type RemoteHostMethod = (typeof REMOTE_HOST_METHODS)[number];
+
+export const REMOTE_HOST_EVENTS = ['onRemoteState'] as const;
+export type RemoteHostEvent = (typeof REMOTE_HOST_EVENTS)[number];
+
 // The web client deploys at once while laptops update later; both sides must
 // speak the same tunnel protocol, so a browser stops at a mismatch.
 export const REMOTE_PROTOCOL_VERSION = 1;
@@ -124,7 +139,7 @@ export type RemoteMessage =
   | { type: 'pong' }
   | { type: 'result'; id: number; ok: true; value: unknown }
   | { type: 'result'; id: number; ok: false; error: string }
-  | { type: 'event'; event: RemoteDesktopEvent; payload: unknown }
+  | { type: 'event'; event: RemoteDesktopEvent | RemoteHostEvent; payload: unknown }
   | { type: 'bridge.opened'; socketId: number }
   | { type: 'bridge.message'; socketId: number; data: string }
   | { type: 'bridge.closed'; socketId: number; code: number; reason: string }
@@ -227,7 +242,7 @@ export function remoteMessage(value: unknown): RemoteMessage {
         return { type: 'result', id: requestId(value.id), ok: false, error: value.error };
       break;
     case 'event':
-      if (isRemoteDesktopEvent(value.event))
+      if (isRemoteEvent(value.event))
         return { type: 'event', event: value.event, payload: value.payload };
       break;
     case 'bridge.opened':
@@ -279,8 +294,12 @@ export function isRemoteDesktopMethod(value: unknown): value is RemoteDesktopMet
   return REMOTE_DESKTOP_METHODS.some((method) => method === value);
 }
 
-function isRemoteDesktopEvent(value: unknown): value is RemoteDesktopEvent {
-  return REMOTE_DESKTOP_EVENTS.some((event) => event === value);
+export function isRemoteHostMethod(value: unknown): value is RemoteHostMethod {
+  return REMOTE_HOST_METHODS.some((method) => method === value);
+}
+
+function isRemoteEvent(value: unknown): value is RemoteDesktopEvent | RemoteHostEvent {
+  return [...REMOTE_DESKTOP_EVENTS, ...REMOTE_HOST_EVENTS].some((event) => event === value);
 }
 
 function requestId(value: unknown): number {
