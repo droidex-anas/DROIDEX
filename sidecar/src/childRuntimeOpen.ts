@@ -117,16 +117,25 @@ function finishOpenAttempt(
   onFinished();
 }
 
+export async function cancelOpenAttempt(
+  parent: ParentChildSessions,
+  childSessionId: string,
+): Promise<void> {
+  const attempt = parent.openAttempts.get(childSessionId);
+  if (!attempt) return;
+  parent.openAttempts.delete(childSessionId);
+  attempt.isCancelled = true;
+  attempt.cancel();
+  attempt.settle();
+  if (attempt.provisionalSession) await closeProvisional(attempt);
+}
+
 export async function cancelOpenAttempts(parent: ParentChildSessions): Promise<void> {
-  const closes: Promise<void>[] = [];
-  for (const attempt of parent.openAttempts.values()) {
-    attempt.isCancelled = true;
-    attempt.cancel();
-    attempt.settle();
-    if (attempt.provisionalSession) closes.push(closeProvisional(attempt));
-  }
-  parent.openAttempts.clear();
-  await Promise.all(closes);
+  await Promise.all(
+    [...parent.openAttempts.keys()].map((childSessionId) =>
+      cancelOpenAttempt(parent, childSessionId),
+    ),
+  );
 }
 
 function closeProvisional(attempt: ChildOpenAttempt): Promise<void> {
@@ -239,9 +248,12 @@ export async function installChildRuntime(input: {
   if (!providerSessionId) return;
   const childSessionId = identity.childSessionId;
   const attempt = beginOpenAttempt(parent, childSessionId);
-  // The load below targets the provider session captured now; a replacement
-  // mid-open makes the loaded runtime stale even when the child itself is current.
+  const expectedCloseGeneration = child.closeGeneration;
+  // The load below targets the provider session captured now; a replacement or
+  // explicit close mid-open makes the loaded runtime stale even when the child
+  // itself is still tracked under the parent.
   const isCurrentAttempt = () =>
+    child.closeGeneration === expectedCloseGeneration &&
     child.providerSessionId === providerSessionId &&
     isCurrentOpenAttempt(parent, child, attempt, (candidateParent, candidateChild) =>
       host.isCurrentChild(candidateParent, candidateChild),

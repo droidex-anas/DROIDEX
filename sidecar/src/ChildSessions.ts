@@ -66,6 +66,7 @@ import {
   retirableChildRuntimes,
 } from './childRuntimeRetirement.js';
 import {
+  cancelOpenAttempt,
   cancelOpenAttempts,
   installChildRuntime,
   openChildHistory,
@@ -644,8 +645,11 @@ export class ChildSessions {
     if (parent && child) {
       dequeueQueuedChild(parent, child);
       child.turn.pendingSends = [];
+      child.closeGeneration += 1;
       if (!child.runtime) child.runtimeGeneration += 1;
+      const cancellingOpen = cancelOpenAttempt(parent, identity.childSessionId);
       await this.closeRuntime(parent, child, true);
+      await cancellingOpen;
     }
   }
 
@@ -667,6 +671,7 @@ export class ChildSessions {
     const parent = this.parents.get(parentAppSessionId);
     if (!parent) return;
     parent.closing = true;
+    for (const child of parent.children.values()) child.closeGeneration += 1;
     await cancelOpenAttempts(parent);
     for (const child of parent.children.values()) await this.closeRuntime(parent, child, false);
     parent.pendingSpawns.clear();
@@ -766,16 +771,27 @@ export class ChildSessions {
       addChild(parent, child);
     }
     if (!this.isCurrentParent(parent)) return;
+    const expectedCloseGeneration = child.closeGeneration;
     // Mutations chain by replacing the tail, so one await can finish behind:
     // drain until no newer mutation has been queued.
     while (child.mutationTail) {
       await child.mutationTail;
-      if (!this.isCurrentParent(parent)) return;
+      if (
+        !this.isCurrentChild(parent, child) ||
+        child.closeGeneration !== expectedCloseGeneration
+      ) {
+        return;
+      }
     }
     if (child.runtime) {
       if (child.runtime.exited) {
         await this.closeRuntime(parent, child, false, { preservePendingSends: true });
-        if (!this.isCurrentParent(parent)) return;
+        if (
+          !this.isCurrentChild(parent, child) ||
+          child.closeGeneration !== expectedCloseGeneration
+        ) {
+          return;
+        }
       } else {
         child.runtime.lastUsedAt = this.d.now();
         if (requestId) this.emitReady(child.runtime, child, requestId);
@@ -790,7 +806,13 @@ export class ChildSessions {
     const existing = parent.openAttempts.get(childSessionId);
     if (existing) {
       await existing.settled;
-      if (!this.isCurrentParent(parent)) return;
+      if (
+        !this.isCurrentChild(parent, child) ||
+        existing.isCancelled ||
+        child.closeGeneration !== expectedCloseGeneration
+      ) {
+        return;
+      }
       const opened = parent.children.get(childSessionId)?.runtime;
       if (opened && requestId) this.emitReady(opened, child, requestId);
       else if (!opened)
@@ -872,11 +894,25 @@ export class ChildSessions {
       );
       return undefined;
     }
+    const expectedCloseGeneration = child.closeGeneration;
     if (child.runtime?.exited) {
       await this.closeRuntime(parent, child, false, { preservePendingSends: true });
+      if (
+        !this.isCurrentChild(parent, child) ||
+        child.closeGeneration !== expectedCloseGeneration
+      ) {
+        return undefined;
+      }
     }
-    if (!child.runtime)
+    if (!child.runtime) {
       await this.openFor(identity.parentAppSessionId, identity.childSessionId, null, operation);
+      if (
+        !this.isCurrentChild(parent, child) ||
+        child.closeGeneration !== expectedCloseGeneration
+      ) {
+        return undefined;
+      }
+    }
     const runtime = child.runtime;
     if (!childAcceptsWork(child)) return undefined;
     return this.isCurrentChild(parent, child) && runtime ? { parent, child, runtime } : undefined;
@@ -1154,14 +1190,11 @@ export class ChildSessions {
     parent: ParentChildSessions,
     child: ChildSessionState,
   ): Promise<void> {
-    const runtime = child.runtime;
-    const expectedGeneration = runtime
-      ? Math.max(child.runtimeGeneration, runtime.generation) + 1
-      : child.runtimeGeneration;
+    const expectedCloseGeneration = child.closeGeneration;
     await this.closeRuntime(parent, child, true, { preservePendingSends: true });
     if (
       child.turn.pendingSends.length === 0 ||
-      child.runtimeGeneration !== expectedGeneration ||
+      child.closeGeneration !== expectedCloseGeneration ||
       !this.isCurrentChild(parent, child) ||
       parent.closing ||
       child.closeWhenIdle ||

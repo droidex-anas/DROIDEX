@@ -2358,3 +2358,51 @@ test('explicit close during exited-runtime recovery clears queued sends and prev
   assert.equal(h.runtime.loadQueue.get(providerId)?.length, 1, 'loadSession must not be called');
   await h.owner.shutdown();
 });
+
+test('explicit close while recovery awaits loadSession cancels late install and pre-close send', async () => {
+  const providerId = 'provider-worker-close-during-load';
+  const worker = childRecord('worker-close-load', providerId);
+  const h = createHarness([worker]);
+  const first = await h.open(worker);
+  const firstTurnGate = first.deferNextStream();
+
+  const lateCalls: RecordedCall[] = [];
+  const lateSession = new FakeFactorySession(providerId, { cwd: '/workspace' }, lateCalls);
+  h.runtime.loadQueue.set(providerId, [lateSession]);
+
+  const identity = { parentAppSessionId: h.parentId, childSessionId: worker.childSessionId };
+  const firstSend = h.owner.send(identity, 'turn-1');
+  await Promise.resolve();
+  await Promise.resolve();
+  await h.owner.send(identity, 'queued-before-exit');
+
+  // Hold the recovery reopen inside loadSession.
+  const loadGate = h.runtime.deferNextLoad();
+  const timeoutError = new Error('Child timed out after 300s');
+  h.runtime.emitProcessExit(first, timeoutError);
+  first.nextStreamError = timeoutError;
+  firstTurnGate.resolve();
+  await firstSend;
+  await h.runtime.waitForLoad(providerId);
+
+  // Another send arrives before close and waits on the in-flight open attempt.
+  const preCloseSend = h.owner.send(identity, 'waiting-before-close');
+  await Promise.resolve();
+
+  // Explicit close runs while loadSession is still pending.
+  await h.owner.close(identity);
+
+  // Late loadSession resolves after close returned.
+  loadGate.resolve();
+  await preCloseSend;
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+
+  assert.equal(h.owner.counts().live, 0, 'late loadSession must not install a replacement runtime');
+  assert.equal(
+    lateCalls.some((call) => call.method === 'session.close'),
+    true,
+    'late loadSession must be closed when cancelled',
+  );
+  assert.deepEqual(lateSession.prompts, [], 'pre-close send must not run after explicit close');
+  await h.owner.shutdown();
+});

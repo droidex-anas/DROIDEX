@@ -129,17 +129,11 @@ process.on('message', (raw) => {
       }
     });
     await reused.monitor.scan();
-    assert.deepEqual(
-      reused.monitor.snapshotPids(),
-      [],
-      'daemon-owned background processes must not be written to the crash-recovery PID snapshot',
-    );
-    await reused.monitor.killSession('app-reuse');
-    assert.deepEqual(
-      reused.killed,
-      [],
-      'must not send raw OS signals to a same-command replacement process that reused the PID',
-    );
+    assert.deepEqual(reused.monitor.snapshotPids(), []);
+    assert.equal(await reused.monitor.stop('app-reuse', 41001), false);
+    assert.deepEqual(reused.killed, []);
+    await assert.rejects(reused.monitor.killSession('app-reuse'), /did not terminate/);
+    assert.deepEqual(reused.killed, []);
     stopA();
     await reuseProvider.close();
 
@@ -173,6 +167,7 @@ process.on('message', (raw) => {
       .split('\n')
       .map((line) => JSON.parse(line) as { sessionId: string; processId: string; killed: boolean });
     assert.deepEqual(daemonKills, [
+      { sessionId: 'pid-reuse-sess', processId: 'bg-exited', killed: false },
       { sessionId: 'pid-reuse-sess', processId: 'bg-exited', killed: false },
       { sessionId: 'pid-live-sess', processId: 'bg-live', killed: true },
     ]);

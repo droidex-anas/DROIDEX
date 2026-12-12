@@ -93,7 +93,13 @@ export class AgentProcessMonitor {
   private readonly ignoredCommands = new Map<string, (command: string) => boolean | 'self'>();
   private readonly current = new Map<string, AgentProcess[]>();
   private readonly published = new Map<string, AgentProcess[]>();
+  // OS-owned descendants only; daemon-managed roots and their subtrees stay in
+  // managedDescendants so they never enter raw-PID cleanup or the crash journal.
   private readonly descendants = new Map<string, ProcessRecord[]>();
+  private readonly managedDescendants = new Map<
+    string,
+    { rows: ProcessRecord[]; rootByPid: Map<number, number> }
+  >();
   // pid -> the first observed start time for it, held steady against `ps` jitter.
   private readonly startTimeByPid = new Map<number, number>();
   private ports = new Map<number, number[]>();
@@ -207,11 +213,23 @@ export class AgentProcessMonitor {
   }
 
   untrack(rootPid: number, appSessionId: string): void {
-    if (this.roots.get(rootPid)?.appSessionId !== appSessionId) return;
+    const removed = this.roots.get(rootPid);
+    if (removed?.appSessionId !== appSessionId) return;
     this.roots.delete(rootPid);
+    if (isManagedRoot(removed)) this.pruneManagedRoot(appSessionId, rootPid);
     this.dropIfRootless(appSessionId);
     this.persistSnapshot();
     if (!this.hasWork()) this.disarm();
+  }
+
+  private pruneManagedRoot(appSessionId: string, rootPid: number): void {
+    const managed = this.managedDescendants.get(appSessionId);
+    if (!managed) return;
+    for (const [pid, ownerPid] of managed.rootByPid) {
+      if (ownerPid === rootPid) managed.rootByPid.delete(pid);
+    }
+    managed.rows = managed.rows.filter((row) => managed.rootByPid.has(row.pid));
+    if (managed.rows.length === 0) this.managedDescendants.delete(appSessionId);
   }
 
   // Called once a root is gone: if it was the session's last one, drop its
@@ -221,6 +239,7 @@ export class AgentProcessMonitor {
     if ([...this.roots.values()].some((root) => root.appSessionId === appSessionId)) return;
     this.ignoredCommands.delete(appSessionId);
     this.descendants.delete(appSessionId);
+    this.managedDescendants.delete(appSessionId);
     this.publish(appSessionId, []);
   }
 
@@ -298,28 +317,17 @@ export class AgentProcessMonitor {
   snapshotPids(): { appSessionId: string; pid: number; startedAt: number }[] {
     const out: { appSessionId: string; pid: number; startedAt: number }[] = [];
     const seen = new Set<number>();
-    const managedBySession = new Map<string, number[]>();
     // Roots first, so `killRecorded` (which signals deepest-last) reaps a
-    // parent only after the children it owns. Without them a sidecar that was
-    // killed outright leaves the previous run's `droid` processes forever.
+    // parent only after the children it owns. Managed roots are excluded so
+    // daemon-owned background processes are never reaped by raw PID.
     for (const [pid, root] of this.roots) {
-      if (isManagedRoot(root)) {
-        const list = managedBySession.get(root.appSessionId) ?? [];
-        list.push(pid);
-        managedBySession.set(root.appSessionId, list);
-        continue;
-      }
-      if (root.startedAt === undefined) continue;
+      if (isManagedRoot(root) || root.startedAt === undefined) continue;
       seen.add(pid);
       out.push({ appSessionId: root.appSessionId, pid, startedAt: root.startedAt });
     }
     for (const [appSessionId, rows] of this.descendants) {
-      const managed = managedBySession.get(appSessionId);
-      const excluded = managed
-        ? new Set<number>([...managed, ...descendantsOf(rows, managed).map((row) => row.pid)])
-        : undefined;
       for (const row of rows) {
-        if (seen.has(row.pid) || excluded?.has(row.pid)) continue;
+        if (seen.has(row.pid)) continue;
         seen.add(row.pid);
         out.push({ appSessionId, pid: row.pid, startedAt: row.startedAt });
       }
@@ -336,10 +344,21 @@ export class AgentProcessMonitor {
   }
 
   async stop(appSessionId: string, pid: number): Promise<boolean> {
-    const root = this.roots.get(pid);
-    if (root?.appSessionId === appSessionId && root.kind === 'work' && root.terminate) {
-      if (!root.isAlive()) return false;
-      const stopped = await root.terminate();
+    const directRoot = this.roots.get(pid);
+    const managedRootPid =
+      directRoot?.appSessionId === appSessionId && isManagedRoot(directRoot)
+        ? pid
+        : this.managedDescendants.get(appSessionId)?.rootByPid.get(pid);
+    if (managedRootPid !== undefined) {
+      const managedRoot = this.roots.get(managedRootPid);
+      if (
+        managedRoot?.appSessionId !== appSessionId ||
+        !isManagedRoot(managedRoot) ||
+        !managedRoot.isAlive()
+      ) {
+        return false;
+      }
+      const stopped = await managedRoot.terminate();
       await this.scan();
       return stopped;
     }
@@ -393,26 +412,32 @@ export class AgentProcessMonitor {
             if (hasLiveManaged && shouldAbortIfOwned()) throw new OwnedProcessesFoundError();
             if (shouldAbortIfOwned()) return;
           }
-          await Promise.all(
+          const results = await Promise.allSettled(
             managed.map(async ([pid, root]) => {
               if (this.roots.get(pid) !== root || !root.isAlive()) return;
-              await root.terminate();
+              const terminated = await root.terminate();
+              if (!terminated && this.roots.get(pid) === root && root.isAlive()) {
+                throw new Error(`Daemon did not terminate background process ${String(pid)}.`);
+              }
             }),
           );
-        };
-        const initialOsRows = (managedPids: readonly number[]) => {
-          const existing = this.descendants.get(appSessionId) ?? [];
-          if (managedPids.length === 0) return existing;
-          const excluded = new Set<number>([
-            ...managedPids,
-            ...descendantsOf(existing, managedPids).map((row) => row.pid),
-          ]);
-          return existing.filter((row) => !excluded.has(row.pid));
+          const failed = results.find((result) => result.status === 'rejected');
+          if (failed) throw failed.reason;
         };
         // Do not wait for the UI/port scan during shutdown. Keep provider roots
         // available for discovery until the final identity-checked kill sweep.
         const discoverRoots = (table: ProcessRecord[], roots: Iterable<[number, TrackedRoot]>) => {
           const byPid = new Map(table.map((row) => [row.pid, row]));
+          const managedPids = rootsForSession()
+            .filter(([, root]) => isManagedRoot(root))
+            .map(([pid]) => pid);
+          const managedTree =
+            managedPids.length > 0
+              ? new Set<number>([
+                  ...managedPids,
+                  ...descendantsOf(table, managedPids).map((row) => row.pid),
+                ])
+              : undefined;
           const verified = [...roots].flatMap(([pid, root]) => {
             if (this.roots.get(pid) !== root || isManagedRoot(root)) return [];
             const row = byPid.get(pid);
@@ -430,7 +455,7 @@ export class AgentProcessMonitor {
               ),
             ]),
             table,
-          );
+          ).filter((row) => !managedTree?.has(row.pid));
         };
         const remember = (rows: ProcessRecord[]) => {
           this.descendants.set(appSessionId, rows);
@@ -439,7 +464,7 @@ export class AgentProcessMonitor {
         const initial = partitionRoots(snapshotRoots);
         await terminateManaged(initial.managed);
         await killProcessTree(
-          initialOsRows(initial.managed.map(([pid]) => pid)),
+          this.descendants.get(appSessionId) ?? [],
           this.d,
           initial.os.length > 0
             ? { discover: (table) => discoverRoots(table, initial.os), remember }
@@ -454,17 +479,10 @@ export class AgentProcessMonitor {
           const added = partitionRoots(addedRoots);
           await terminateManaged(added.managed);
           if (added.os.length > 0) {
-            await killProcessTree(
-              initialOsRows([
-                ...initial.managed.map(([pid]) => pid),
-                ...added.managed.map(([pid]) => pid),
-              ]),
-              this.d,
-              {
-                discover: (table) => discoverRoots(table, partitionRoots(rootsForSession()).os),
-                remember,
-              },
-            );
+            await killProcessTree(this.descendants.get(appSessionId) ?? [], this.d, {
+              discover: (table) => discoverRoots(table, partitionRoots(rootsForSession()).os),
+              remember,
+            });
           }
         }
         for (const [pid, root] of this.roots) {
@@ -513,6 +531,7 @@ export class AgentProcessMonitor {
     this.current.clear();
     this.published.clear();
     this.descendants.clear();
+    this.managedDescendants.clear();
     this.startTimeByPid.clear();
     this.snapshotDirty = false;
   }
@@ -545,6 +564,7 @@ export class AgentProcessMonitor {
       this.snapshotDirty ||
       this.hasUnpublishedChanges() ||
       [...this.descendants.values()].some((rows) => rows.length > 0) ||
+      [...this.managedDescendants.values()].some((entry) => entry.rows.length > 0) ||
       [...this.roots.values()].some((root) => root.kind === 'adopted' || root.kind === 'work');
     return hasTrackedWork ? IDLE_TICK_MS : QUIET_TICK_MS;
   }
@@ -572,7 +592,8 @@ export class AgentProcessMonitor {
   // list, carrying forward an empty list for any session `scanOnce` already
   // knows about but that has no live descendants this tick.
   private computeDescendants(table: ProcessRecord[]): {
-    computed: Map<string, ProcessRecord[]>;
+    os: Map<string, ProcessRecord[]>;
+    managed: Map<string, { rows: ProcessRecord[]; rootByPid: Map<number, number> }>;
     sawNew: boolean;
   } {
     const bySession = new Map<string, number[]>();
@@ -583,38 +604,63 @@ export class AgentProcessMonitor {
     }
     let sawNew = false;
     const byPid = new Map(table.map((row) => [row.pid, row]));
-    const computed = new Map<string, ProcessRecord[]>();
+    const os = new Map<string, ProcessRecord[]>();
+    const managed = new Map<string, { rows: ProcessRecord[]; rootByPid: Map<number, number> }>();
     for (const [appSessionId, rootPids] of bySession) {
       const verifiedRoots = rootPids.flatMap((pid) => {
         const root = this.roots.get(pid);
         const row = root ? byPid.get(pid) : undefined;
         return root && row && matchesRoot(root, row) ? [{ pid, root, row }] : [];
       });
-      const workRoots = verifiedRoots
+      const managedRootByPid = new Map<number, number>();
+      const managedRows: ProcessRecord[] = [];
+      for (const { pid, root, row } of verifiedRoots) {
+        if (!isManagedRoot(root)) continue;
+        const subtree = this.withoutIgnored(
+          appSessionId,
+          dedupeByPid([row, ...descendantsOf(table, [pid])]),
+          table,
+        );
+        for (const member of subtree) {
+          if (managedRootByPid.has(member.pid)) continue;
+          managedRootByPid.set(member.pid, pid);
+          managedRows.push(member);
+        }
+      }
+      const osRoots = verifiedRoots.filter(({ root }) => !isManagedRoot(root));
+      const osWorkRoots = osRoots
         .filter(({ root }) => root.kind === 'adopted' || root.kind === 'work')
         .map(({ row }) => row);
-      // During the compaction adopt window the retiring provider is still a
-      // root while its children are roots too, so the walk reaches each of
-      // them from both — first occurrence wins.
-      const rows = this.withoutIgnored(
+      const osRows = this.withoutIgnored(
         appSessionId,
         dedupeByPid([
-          ...workRoots,
+          ...osWorkRoots,
           ...descendantsOf(
             table,
-            verifiedRoots.map(({ pid }) => pid),
+            osRoots.map(({ pid }) => pid),
           ),
         ]),
         table,
-      );
-      const known = new Set((this.descendants.get(appSessionId) ?? []).map((row) => row.pid));
-      if (rows.some((row) => !known.has(row.pid))) sawNew = true;
-      computed.set(appSessionId, rows);
+      ).filter((row) => !managedRootByPid.has(row.pid));
+      const known = new Set<number>([
+        ...(this.descendants.get(appSessionId) ?? []).map((row) => row.pid),
+        ...(this.managedDescendants.get(appSessionId)?.rows ?? []).map((row) => row.pid),
+      ]);
+      if (
+        osRows.some((row) => !known.has(row.pid)) ||
+        managedRows.some((row) => !known.has(row.pid))
+      ) {
+        sawNew = true;
+      }
+      os.set(appSessionId, osRows);
+      if (managedRows.length > 0) {
+        managed.set(appSessionId, { rows: managedRows, rootByPid: managedRootByPid });
+      }
     }
     for (const appSessionId of this.current.keys()) {
-      if (!computed.has(appSessionId)) computed.set(appSessionId, []);
+      if (!os.has(appSessionId)) os.set(appSessionId, []);
     }
-    return { computed, sawNew };
+    return { os, managed, sawNew };
   }
 
   // An ignored process takes its whole subtree with it, except a 'self' match:
@@ -689,9 +735,9 @@ export class AgentProcessMonitor {
       const nextTick = this.ticks + 1;
       // Fetch ports before committing anything, so a rejection here leaves
       // the previous snapshot (descendants/ports/current) untouched.
-      const hasDescendants = [...firstComputation.computed.values()].some(
-        (rows) => rows.length > 0,
-      );
+      const hasDescendants =
+        [...firstComputation.os.values()].some((rows) => rows.length > 0) ||
+        [...firstComputation.managed.values()].some((entry) => entry.rows.length > 0);
       let nextPorts = this.ports;
       if (observedRoots.size === 0 || !hasDescendants) nextPorts = new Map();
       else if (sawNew || nextTick % PORT_SCAN_EVERY === 1)
@@ -700,13 +746,20 @@ export class AgentProcessMonitor {
       if (this.disposed || !rootsUnchanged()) return;
 
       const prunedRoots = this.pruneDeadRoots(table, observedRoots);
-      const { computed } = prunedRoots ? this.computeDescendants(table) : firstComputation;
+      const finalComputation = prunedRoots ? this.computeDescendants(table) : firstComputation;
       this.ticks = nextTick;
       this.ports = nextPorts;
       this.descendants.clear();
-      for (const [id, rows] of computed) this.descendants.set(id, rows);
+      for (const [id, rows] of finalComputation.os) this.descendants.set(id, rows);
+      this.managedDescendants.clear();
+      for (const [id, entry] of finalComputation.managed) this.managedDescendants.set(id, entry);
       this.lastScanFailed = false;
-      toPublish = computed;
+      toPublish = new Map(
+        [...finalComputation.os].map(([id, rows]) => [
+          id,
+          [...rows, ...(finalComputation.managed.get(id)?.rows ?? [])],
+        ]),
+      );
     } catch (error) {
       // Keep the previous snapshot untouched; warn once per outage instead
       // of spamming a log line on every 2s tick.

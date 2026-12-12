@@ -65,13 +65,11 @@ export function killDroidBackgroundProcess(
   session: FactorySession,
 ): (processId: string) => Promise<boolean> {
   return async (processId: string): Promise<boolean> => {
-    if (!session.killBackgroundProcess) return false;
-    try {
-      const result = await session.killBackgroundProcess(processId);
-      return result.killed;
-    } catch {
-      return false;
+    if (!session.killBackgroundProcess) {
+      throw new Error('Session does not support terminating daemon background processes.');
     }
+    const result = await session.killBackgroundProcess(processId);
+    return result.killed;
   };
 }
 
