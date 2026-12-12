@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import { classifyGatePrompt, type GateClassification, type GatePrompt } from './gateNet.js';
@@ -68,7 +70,7 @@ test('pushes use destination refs, including multiple refs, not the source or a 
     'git -C /tmp/wt push --force origin +task/T1:refs/heads/trunk',
     'git push --set-upstream origin refs/heads/main',
     'git push origin task/T1 HEAD:main',
-    'gh api repos/o/r/merges',
+    'gh api repos/o/r/merges -f head=topic',
     'gh api --method PUT /repos/o/r/pulls/123/merge',
   ]);
   for (const branch of ['main', 'master', 'trunk']) {
@@ -99,6 +101,10 @@ test('deploys include platform releases, infrastructure changes and package publ
     'vercel',
     'vercel --prod',
     'vercel deploy .',
+    'vercel promote deployment',
+    'vercel redeploy deployment',
+    'vercel rollback deployment',
+    'vercel rolling-release approve',
     'netlify deploy',
     'fly deploy',
     'flyctl deploy',
@@ -195,6 +201,8 @@ test('cloud provisioning and creating Stripe payments require spending approval'
   commands('spend', [
     'aws ec2 run-instances',
     'aws --region us-west-2 s3api create-bucket',
+    'aws --no-cli-auto-prompt ec2 run-instances',
+    'aws --cli-auto-prompt s3api create-bucket',
     'gcloud compute instances create vm',
     'gcloud run deploy service',
     'az vm create',
@@ -228,6 +236,9 @@ test('MCP matches tool tokens, not server names or substrings', () => {
     'newMessage',
     'email',
     'tweet',
+    'github__create_issue',
+    'issue_comment',
+    'pr_comment',
   ]) {
     check('send-outside', { toolKind: 'mcp', mcpTool });
   }
@@ -296,6 +307,8 @@ test('GitHub writes exclude PR creation but not edits or comments', () => {
     'gh api -f title=x /repos/o/r/pulls',
     'gh api -X GET repos/o/r/issues',
     'gh api repos/o/r/pulls/12',
+    'gh api repos/o/r/merges',
+    'gh api repos/o/r/pulls/1/merge',
   ]);
 });
 
@@ -305,12 +318,18 @@ test('email and outbound transfers gate, but local copies and downloads do not',
     'sendmail team',
     'scp file user@host:path',
     'rsync -a dir/ host:/tmp/',
+    'rsync -a dir/ host::module/ --password-file credentials',
   ]);
   commands('none', ['scp host:file .', 'rsync -a dir/ backup/']);
 });
 
 test('bulk pushes can update the default branch from a task branch', () => {
-  commands('merge-to-main', ['git push --all origin', 'git push --mirror origin']);
+  commands('merge-to-main', [
+    'git push --all origin',
+    'git push --mirror origin',
+    'git push --branches origin',
+    'git push origin :',
+  ]);
 });
 
 test('shell bodies survive an option terminator and balanced substitution groups', () => {
@@ -321,8 +340,21 @@ test('shell bodies survive an option terminator and balanced substitution groups
   ]);
 });
 
+test('shell control keywords do not hide the command that follows', () => {
+  commands('deploy', [
+    'if npm publish; then true; fi',
+    'if true; then npm publish; fi',
+    'if true; then true; elif npm publish; then true; fi',
+    'if true; then true; else npm publish; fi',
+    'while true; do npm publish; done',
+    '{ npm publish; }',
+    '! npm publish',
+  ]);
+});
+
 test('deletion paths use the current directory of each shell or pipeline branch', () => {
   commands('delete', [
+    'cd && rm artifact.tmp',
     'cd ../other && rm artifact.tmp',
     'cd ../other; rm artifact.tmp',
     'cd ../other\nrm artifact.tmp',
@@ -335,6 +367,7 @@ test('deletion paths use the current directory of each shell or pipeline branch'
     'cd ../other; echo x | rm artifact.tmp',
   ]);
   commands('none', [
+    'cd | rm artifact.tmp',
     'cd ../other | rm artifact.tmp',
     'echo x | cd ../other; rm artifact.tmp',
     'cd ../other & rm artifact.tmp',
@@ -344,6 +377,13 @@ test('deletion paths use the current directory of each shell or pipeline branch'
     'cd ../other && cd ../wt && rm artifact.tmp',
     'cd ~/other; git -C /tmp/wt clean -fd',
   ]);
+  assert.equal(
+    classifyGatePrompt(
+      { command: 'cd; rm artifact.tmp' },
+      { worktree: join(homedir(), 'worktree') },
+    ).kind,
+    'delete',
+  );
 });
 
 test('curl reads grouped short options and uses the last explicit method', () => {
@@ -358,11 +398,23 @@ test('curl reads grouped short options and uses the last explicit method', () =>
   ]);
 });
 
+test('curl classifies each transfer with its own method, body and URLs', () => {
+  commands('send-outside', [
+    'curl -X POST https://example.invalid --next -X GET http://localhost',
+    'curl https://example.invalid -: -X POST https://example.org',
+  ]);
+  commands('none', [
+    'curl -d x=1 http://localhost -: https://example.invalid',
+    'curl https://example.invalid --next -d x=1 http://localhost',
+  ]);
+});
+
 test('wrapped deploys and positional Vercel targets require approval', () => {
   commands('deploy', [
     'command npm publish',
     'exec npm publish',
     'npx -y vercel@latest --prod',
+    'npm exec -- vercel@latest --prod',
     'pnpm dlx vercel@latest .',
     'bunx vercel@latest .',
     'uvx vercel@latest .',
@@ -390,6 +442,7 @@ test('destination detection ignores option values and trailing transfer flags', 
   ]);
   commands('none', [
     'curl --max-time 5 -d x=1 http://localhost:3000',
+    'curl -E client.pem -d x=1 https://localhost:3000',
     'curl --connect-timeout 5 -m 5 -H "A: B" -A agent -u user:pass -o out -b cookies -e referer -x proxy --resolve localhost:80:127.0.0.1 -d x=1 localhost',
     'wget --timeout 5 --header "A: B" --user-agent agent --post-data x=1 http://localhost:3000',
     'xh --timeout 5 POST http://localhost:3000',
@@ -409,6 +462,8 @@ test('explicit read-only GitHub methods, cloud subcommands and MCP prefixes stay
   ]);
   for (const mcpTool of [
     'get_message',
+    'slack__get_message',
+    'mcp__slack__get_message',
     'read_message',
     'list_orders',
     'fetch_message',
@@ -422,20 +477,24 @@ test('explicit read-only GitHub methods, cloud subcommands and MCP prefixes stay
   ]) {
     check('none', { mcpTool });
   }
+  check('none', { mcpTool: 'github__create_pull_request' });
   check('spend', { mcpTool: 'create_order' });
   for (const mcpTool of ['send_message', 'post_reply', 'message_user']) {
     check('send-outside', { mcpTool });
   }
 });
 
-test('single-quoted SQL literals are not destructive statements', () => {
+test('SQL string literals are not destructive statements', () => {
   commands('none', [
     `psql -c "SELECT 'DROP' AS label"`,
     `mysql -e "SELECT 'Don''t TRUNCATE'"`,
+    `mysql -e 'SELECT "DROP"'`,
+    String.raw`mysql -e 'SELECT "escaped \" TRUNCATE", "doubled "" DROP"'`,
     `sqlite3 db "SELECT 'TRUNCATE', 'DROP'"`,
   ]);
   commands('delete', [
     `psql -c "SELECT 'safe'; DROP TABLE jobs"`,
     `mysql -e "SELECT 'safe'; TRUNCATE TABLE jobs"`,
+    `mysql -e 'SELECT "safe"; DROP TABLE jobs'`,
   ]);
 });

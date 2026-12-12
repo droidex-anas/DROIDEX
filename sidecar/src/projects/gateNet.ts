@@ -63,7 +63,7 @@ function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
   }
   const tokens =
     name
-      .replace(/^mcp__.*?__/, '')
+      .replace(/^(?:mcp__)?.+?__/, '')
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
       .toLowerCase()
       .match(/[a-z0-9]+/g) ?? [];
@@ -72,7 +72,12 @@ function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
   const spend = ['purchase', 'pay', 'checkout', 'order', 'subscribe'];
   const send = ['send', 'post', 'reply', 'publish', 'message', 'email', 'tweet'];
   if (tokens.some((token) => spend.includes(token))) return 'spend';
-  if (tokens.some((token) => send.includes(token))) return 'send-outside';
+  if (
+    tokens.some((token) => send.includes(token)) ||
+    ['create_issue', 'issue_comment', 'pr_comment'].includes(tokens.join('_'))
+  ) {
+    return 'send-outside';
+  }
 }
 
 function shellGate(command: string | undefined, context: GateContext): PromptGate | undefined {
@@ -96,8 +101,12 @@ function shellSequenceGate(
     if (!command) continue;
     const { tool, args, cwd: commandCwd } = command;
     if (tool === 'cd') {
-      const [target] = operands(args);
-      if (sharesCwd && target) cwd = resolvePath(target, context, commandCwd);
+      if (!sharesCwd) continue;
+      const target = operands(args).at(0);
+      cwd =
+        target === undefined
+          ? (context.homeDir ?? homedir())
+          : resolvePath(target, context, commandCwd);
       continue;
     }
     let kind: PromptGate | undefined;
@@ -215,12 +224,14 @@ function unwrap(words: string[], context: GateContext, cwd: string) {
   let packageRunner = false;
   while (i < words.length) {
     const word = words[i++];
+    if (['if', 'then', 'elif', 'else', 'do', '{', '!'].includes(word)) continue;
     if (/^[a-z_]\w*=/i.test(word)) continue;
     const executable = basename(word);
     const tool: string = packageRunner ? executable.replace(/(?<=.)@[^@]+$/, '') : executable;
-    const pnpmDlx = tool === 'pnpm' && words[i] === 'dlx';
-    packageRunner = pnpmDlx || ['npx', 'bunx', 'uvx'].includes(tool);
-    if (pnpmDlx) i++;
+    const packageSubcommand =
+      (tool === 'pnpm' && words[i] === 'dlx') || (tool === 'npm' && words[i] === 'exec');
+    packageRunner = packageSubcommand || ['npx', 'bunx', 'uvx'].includes(tool);
+    if (packageSubcommand) i++;
     if (!packageRunner && !['sudo', 'env', 'command', 'exec'].includes(tool)) {
       return { tool, args: words.slice(i), cwd };
     }
@@ -303,7 +314,14 @@ function pushGate(args: string[], context: GateContext): PromptGate | undefined 
     else flags.add(arg.flag);
   }
   const remote = refs.shift();
-  if (flags.has('--all') || flags.has('--mirror')) return 'merge-to-main';
+  if (
+    flags.has('--all') ||
+    flags.has('--branches') ||
+    flags.has('--mirror') ||
+    refs.includes(':')
+  ) {
+    return 'merge-to-main';
+  }
   if (flags.has('--delete') || flags.has('-d') || refs.some((ref) => /^\+?:\S/.test(ref))) {
     return 'delete';
   }
@@ -352,10 +370,10 @@ function githubApi(args: string[]): PromptGate | undefined {
     else if (methodOptions.includes(arg.flag)) explicitMethod = arg.value?.toUpperCase();
     else if (fields.includes(arg.flag)) hasFields = true;
   }
-  if (explicitMethod === 'GET' || explicitMethod === 'HEAD') return;
+  const method = explicitMethod ?? (hasFields ? 'POST' : 'GET');
+  if (method === 'GET' || method === 'HEAD') return;
   const path = endpoint?.split('?')[0].replace(/\/$/, '') ?? '';
   if (/\/(merges|pulls\/\d+\/merge)$/.test(path)) return 'merge-to-main';
-  const method = explicitMethod ?? (hasFields ? 'POST' : 'GET');
   if (method === 'POST' && path.endsWith('/pulls')) return;
   if (hasFields || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return 'send-outside';
 }
@@ -385,7 +403,7 @@ function sendsHttp(tool: string, args: string[]): boolean {
     tool === 'curl'
       ? `-A --user-agent -b --cookie -c --cookie-jar -e --referer -H --header -m -u --user -x
          --resolve --connect-to -w --write-out -K --config --request-target
-         --cacert --cert --key --interface --retry --retry-delay --limit-rate --max-redirs
+         --cacert -E --cert --key --interface --retry --retry-delay --limit-rate --max-redirs
          --proxy-user --proxy-header --output-dir -D --dump-header -r --range -U`
       : httpie
         ? `-a --auth -A --auth-type --session --session-read-only --verify --cert --cert-key
@@ -394,30 +412,38 @@ function sendsHttp(tool: string, args: string[]): boolean {
            --output-file -a --append-output --user --password --http-user --http-password
            --read-timeout --dns-timeout -T -t --tries -P --directory-prefix -i --input-file
            --load-cookies --save-cookies --limit-rate --wait`;
-  const targets: string[] = [];
+  let targets: string[] = [];
   let method: string | undefined;
   let data = false;
+  const sendsTransfer = () => {
+    const positionalMethod = httpie ? httpieMethod(targets) : undefined;
+    const requestMethod = method ?? positionalMethod;
+    if (!data && (!requestMethod || requestMethod === 'GET' || requestMethod === 'HEAD')) {
+      return false;
+    }
+    // HTTPie accepts one URL followed by request fields; curl and wget can target multiple hosts.
+    return (httpie ? targets.slice(0, 1) : targets).some((target) => {
+      if (/^(?:https?:\/\/)?::1(?::\d+)?(?:[/?#]|$)/i.test(target)) return false;
+      const url = URL.parse(target.includes('://') ? target : `http://${target}`);
+      return !url || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    });
+  };
   for (const arg of cliArguments(
     args,
     [...methodOptions, ...body, ...common.split(' '), ...values.split(/\s+/)],
     !httpie,
   )) {
     if ('operand' in arg) targets.push(arg.operand);
-    else if (methodOptions.includes(arg.flag)) method = arg.value?.toUpperCase();
+    else if (tool === 'curl' && (arg.flag === '--next' || arg.flag === '-:')) {
+      if (sendsTransfer()) return true;
+      targets = [];
+      method = undefined;
+      data = false;
+    } else if (methodOptions.includes(arg.flag)) method = arg.value?.toUpperCase();
     else if (body.includes(arg.flag)) data = true;
     else if (arg.flag === '--url' && arg.value) targets.push(arg.value);
   }
-  if (httpie) {
-    const positionalMethod = httpieMethod(targets);
-    method ??= positionalMethod;
-  }
-  if (!data && (!method || method === 'GET' || method === 'HEAD')) return false;
-  // HTTPie accepts one URL followed by request fields; curl and wget can target multiple hosts.
-  return (httpie ? targets.slice(0, 1) : targets).some((target) => {
-    if (/^(?:https?:\/\/)?::1(?::\d+)?(?:[/?#]|$)/i.test(target)) return false;
-    const url = URL.parse(target.includes('://') ? target : `http://${target}`);
-    return !url || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  });
+  return sendsTransfer();
 }
 
 function httpieMethod(targets: string[]) {
@@ -460,7 +486,7 @@ const deployments = new Set([
 ]);
 
 const vercelSubcommands = new Set(
-  'alias bisect blob buy cache certs completion crons dns domains env git help init inspect integration link list login logout logs ls mcp microfrontends open project promote pull redeploy rollback rolling-release rm switch teams telemetry update upgrade whoami'.split(
+  'alias bisect blob buy cache certs completion crons dns domains env git help init inspect integration link list login logout logs ls mcp microfrontends open project pull rm switch teams telemetry update upgrade whoami'.split(
     ' ',
   ),
 );
@@ -508,7 +534,7 @@ const cloudGlobalValues =
     ' ',
   );
 const cloudGlobalSwitches = new Set(
-  '--quiet -q --debug --verbose --no-user-output-enabled --no-cli-pager --no-paginate --no-sign-request --no-verify-ssl --only-show-errors'.split(
+  '--quiet -q --debug --verbose --no-user-output-enabled --no-cli-pager --no-cli-auto-prompt --cli-auto-prompt --no-paginate --no-sign-request --no-verify-ssl --only-show-errors'.split(
     ' ',
   ),
 );
@@ -554,7 +580,7 @@ function sendsOutside(tool: string, args: string[]): boolean {
     const values =
       tool === 'scp'
         ? '-c -D -F -i -J -l -o -P -S -X'
-        : '-B -e -f -M -T --rsh --exclude --exclude-from --include --include-from --filter --files-from --rsync-path --bwlimit --timeout --port --log-file --backup-dir --partial-dir --out-format --usermap --groupmap --chown';
+        : '-B -e -f -M -T --rsh --exclude --exclude-from --include --include-from --filter --files-from --rsync-path --bwlimit --timeout --port --log-file --backup-dir --partial-dir --out-format --usermap --groupmap --chown --password-file';
     // Both clients put the destination after all sources, even when options follow it.
     const destination = operands(args, values.split(' '), true).at(-1);
     return /^(?:[^/:\s]+|\[[^\]]+\]):/.test(destination ?? '');
@@ -574,6 +600,7 @@ function deletesData(tool: string, args: string[], context: GateContext, cwd: st
     }
   }
   if (!['psql', 'mysql', 'sqlite3'].includes(tool)) return false;
-  const literals = tool === 'mysql' ? /'(?:''|\\[\s\S]|[^'\\])*'/g : /'(?:''|[^'])*'/g;
+  const literals =
+    tool === 'mysql' ? /'(?:''|\\[\s\S]|[^'\\])*'|"(?:""|\\[\s\S]|[^"\\])*"/g : /'(?:''|[^'])*'/g;
   return args.some((arg) => /\b(DROP|TRUNCATE)\b/i.test(arg.replace(literals, ' ')));
 }
