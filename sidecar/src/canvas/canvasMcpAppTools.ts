@@ -55,7 +55,8 @@ async function checkAppCode(folder: string | null, offset: number) {
       },
     );
   const system = await manifestKit(ref);
-  const { files, unread, limited, next } = await readSources(await realpath(folder), offset);
+  const root = await realpath(folder);
+  const { files, unread, limited, next } = await readSources(root, offset);
   const checked = Object.keys(files);
   if (checked.length === 0)
     throw canvasError(
@@ -64,17 +65,21 @@ async function checkAppCode(folder: string | null, offset: number) {
       { next: `Tell the user the check reads the app’s code under ${SOURCE_FOLDER}/.` },
     );
   const entry = checked.includes(APP_ENTRY) ? APP_ENTRY : checked[0];
-  // Code the check did not read may be what imports the kit.
-  const partial = limited || offset > 0 || unread.length > 0;
   // In the compiler's process, the only one that loads the TypeScript parser.
   const diagnostics = await checkAdherence(files, system);
+  // Code past this page may import the kit, so code that ignores it is
+  // reported once, on the first page, after a look through the whole app.
+  const ignored =
+    offset === 0 &&
+    diagnostics.some((diagnostic) => diagnostic.code === ADHERENCE_CODES.unused) &&
+    (unread.length > 0 || limited ? !(await importsKit(root)) : true);
   return {
     designSystem: { id: system.id, version: system.version, name: system.name },
     filesChecked: checked.length,
     // The check names a frame's entry for code that ignores the kit; an app's is its own.
     findings: diagnostics.flatMap((diagnostic) => {
       if (diagnostic.code !== ADHERENCE_CODES.unused) return [diagnostic];
-      return partial ? [] : [{ ...diagnostic, file: entry }];
+      return ignored ? [{ ...diagnostic, file: entry }] : [];
     }),
     ...(limited
       ? {
@@ -120,6 +125,8 @@ async function readSources(root: string, offset: number) {
   for await (const file of folderSources(root, SOURCE_FOLDER)) {
     seen += 1;
     if (seen <= offset) continue;
+    // Stopped only once another file is known to be left.
+    if (count === MAX_FILES) return { files, unread, limited: true, next: offset + count };
     const read = await readProjectText(root, file);
     if ('problem' in read) {
       unread.push(file);
@@ -130,9 +137,17 @@ async function readSources(root: string, offset: number) {
       files[file] = read.text;
     }
     count += 1;
-    if (count === MAX_FILES) return { files, unread, limited: true, next: offset + count };
   }
   return { files, unread, limited: false, next: offset + count };
+}
+
+/** Whether any source file names the kit; one it cannot read counts, as it might. */
+async function importsKit(root: string): Promise<boolean> {
+  for await (const file of folderSources(root, SOURCE_FOLDER)) {
+    const read = await readProjectText(root, file);
+    if ('problem' in read || read.text.includes('@droidex/design-system')) return true;
+  }
+  return false;
 }
 
 async function* folderSources(root: string, folder: string): AsyncGenerator<string> {
