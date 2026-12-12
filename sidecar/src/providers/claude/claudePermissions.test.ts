@@ -376,3 +376,35 @@ test("an Always allow narrower than its tool never becomes the CLI's rule for th
   assert.equal(approvals.at(-1)?.signature, 'mcp::github::create_issue');
   assert.deepEqual(whole, { behavior: 'allow', updatedPermissions: suggestions });
 });
+
+test('Full access falls back to acceptEdits with one notice when settings disable bypassPermissions', async () => {
+  const calls: PermissionMode[] = [];
+  const query = {
+    setPermissionMode: async (mode: PermissionMode) => {
+      calls.push(mode);
+      if (mode === 'bypassPermissions')
+        throw new Error(
+          'Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration',
+        );
+    },
+  };
+  const modes = new ClaudePermissionModes(
+    'high',
+    false,
+    () => undefined,
+    async () => undefined,
+    async () => undefined,
+  );
+  await modes.initialize(query);
+  assert.deepEqual(calls, ['auto', 'bypassPermissions', 'acceptEdits']);
+  assert.equal(modes.selection(), 'high');
+  assert.equal(modes.approvalAutonomy(), 'low');
+  assert.match(modes.takeNotice() ?? '', /Full access is turned off/);
+  assert.equal(modes.takeNotice(), undefined);
+
+  // Leaving and coming back to Full access never asks the CLI for bypass again.
+  await modes.change(Promise.resolve(), { autonomy: 'off', planning: false });
+  await modes.change(Promise.resolve(), { autonomy: 'high', planning: false });
+  assert.deepEqual(calls, ['auto', 'bypassPermissions', 'acceptEdits', 'default', 'acceptEdits']);
+  assert.equal(modes.takeNotice(), undefined);
+});

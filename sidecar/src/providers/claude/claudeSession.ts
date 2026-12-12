@@ -182,7 +182,7 @@ export class ClaudeSession implements ProviderSession {
           process.once('exit', onExit);
           process.once('close', onExit);
         },
-        () => this.permissions.selection(),
+        () => this.permissions.approvalAutonomy(),
       ),
     }) as SteeringQuery;
     this.initialized = this.query.initializationResult().then(
