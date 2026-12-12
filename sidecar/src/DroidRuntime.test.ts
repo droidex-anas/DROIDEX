@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createCipheriv, randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,34 +11,68 @@ import { DroidProviderSession } from './providers/droid/DroidProviderSession.js'
 import type { DroidStreamEvent } from '@factory/droid-sdk';
 import { ReasoningEffort } from '@factory/droid-sdk/node';
 
-// Answers every request the way Droid answers load_session for a session it
-// will not open.
+// Writes a valid AES-256-GCM sealed CLI login under `home/.factory/` so tests
+// exercising CLI-login auth do not depend on the host machine's keychain.
+function writeTestDroidLogin(home: string, accessToken = 'test-cli-token', orgId = 'test-org') {
+  const factoryDir = join(home, '.factory');
+  mkdirSync(factoryDir, { recursive: true });
+  const key = randomBytes(32);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const payload = JSON.stringify({
+    access_token: accessToken,
+    active_organization_id: orgId,
+  });
+  const ciphertext = Buffer.concat([cipher.update(payload, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  writeFileSync(join(factoryDir, 'auth.v2.key'), key.toString('base64'));
+  writeFileSync(
+    join(factoryDir, 'auth.v2.file'),
+    `${iv.toString('base64')}:${tag.toString('base64')}:${ciphertext.toString('base64')}`,
+  );
+}
+
+// Answers daemon.authenticate and rejects load_session the way Droid answers
+// load_session for a session it will not open.
 const SESSION_NOT_FOUND_DAEMON = `
-require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
-  const request = JSON.parse(line);
-  process.stdout.write(JSON.stringify({
+process.send({ type: 'factory.daemon.ready' });
+process.on('message', (raw) => {
+  if (typeof raw !== 'string') return;
+  const request = JSON.parse(raw);
+  if (request.method === 'daemon.authenticate') {
+    process.send(JSON.stringify({
+      jsonrpc: request.jsonrpc,
+      factoryApiVersion: request.factoryApiVersion,
+      type: 'response',
+      id: request.id,
+      result: { userId: 'test-user', orgId: 'test-org' },
+    }));
+    return;
+  }
+  process.send(JSON.stringify({
     jsonrpc: request.jsonrpc,
     factoryApiVersion: request.factoryApiVersion,
     type: 'response',
     id: request.id,
     error: { code: -32004, message: 'Session not found' },
-  }) + '\\n');
+  }));
 });
 `;
 
 // Settings writes release the late loop; interrupts deliberately emit no idle
 // notice, as Droid does when it is already idle with an undelivered command.
 const STEER_DAEMON = `
-const write = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
+const write = (value) => process.send(JSON.stringify(value));
+let activeSessionId = 'steer-session';
 const notify = (notification) => write({
   jsonrpc: '2.0', factoryApiVersion: '1.0.0', type: 'notification',
-  method: 'droid.session_notification', params: { notification },
+  method: 'daemon.session_notification', params: { sessionId: activeSessionId, notification },
 });
 const state = (newState) => notify({ type: 'droid_working_state_changed', newState });
 const text = (textDelta) => notify({ type: 'assistant_text_delta', messageId: 'answer', blockIndex: 0, textDelta });
 const usage = (inputTokens, outputTokens) => {
   latestUsage = { inputTokens, outputTokens, cacheReadTokens: 0, cacheCreationTokens: 0, thinkingTokens: 0 };
-  notify({ type: 'session_token_usage_changed', sessionId: 'steer-session', tokenUsage: latestUsage });
+  notify({ type: 'session_token_usage_changed', sessionId: activeSessionId, tokenUsage: latestUsage });
 };
 let heldMessage;
 let heldReply;
@@ -46,7 +81,7 @@ let holdCompletionForReply = false;
 let latestUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, thinkingTokens: 0 };
 const completeTurn = (reason = 'completed') => {
   if (!mainTurnId || (reason === 'completed' && holdCompletionForReply)) return;
-  notify({ type: 'agent_turn_completed', reason, turnId: mainTurnId, tokenUsage: latestUsage, durationMs: 1 });
+  notify({ type: 'agent_turn_completed', reason, turnId: mainTurnId, tokenUsage: latestUsage, durationMs: 1, turnAssistantMessageCount: 1 });
 };
 const deliver = ({ messageId, prompt }) => {
   const message = () => notify({
@@ -74,22 +109,27 @@ const deliver = ({ messageId, prompt }) => {
     completeTurn();
   }
 };
-require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
-  const request = JSON.parse(line);
+process.send({ type: 'factory.daemon.ready' });
+process.on('message', (raw) => {
+  if (typeof raw !== 'string') return;
+  const request = JSON.parse(raw);
   const envelope = {
     jsonrpc: request.jsonrpc, factoryApiVersion: request.factoryApiVersion,
     type: 'response', id: request.id,
   };
   const reply = (result) => write({ ...envelope, result });
-  if (request.method === 'droid.initialize_session') {
-    reply({ sessionId: 'steer-session', session: { messages: [] }, settings: { modelId: 'test-model', reasoningEffort: 'medium' } });
-  } else if (request.method === 'droid.add_user_message') {
+  if (request.method === 'daemon.authenticate') {
+    reply({ userId: 'test-user', orgId: 'test-org' });
+  } else if (request.method === 'daemon.initialize_session') {
+    activeSessionId = request.params.sessionId || 'steer-session';
+    reply({ sessionId: activeSessionId, session: { messages: [] }, settings: { modelId: 'test-model', reasoningEffort: 'medium' } });
+  } else if (request.method === 'daemon.add_user_message') {
     const { text: prompt, messageId } = request.params;
     if (request.params.queuePlacement !== 'end_of_turn') throw new Error('steer must use the SDK end-of-turn default');
     if (prompt === 'reject') {
       state('idle');
-      write({ ...envelope, error: { code: -32603, message: 'steer rejected' } });
       completeTurn();
+      write({ ...envelope, error: { code: -32603, message: 'steer rejected' } });
       return;
     }
     if (!messageId?.startsWith('droidex-steer-')) {
@@ -115,18 +155,18 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     }
     reply({});
     if (prompt === 'discard') {
-      notify({ type: 'queued_messages_discarded', text: prompt });
       completeTurn();
+      notify({ type: 'queued_messages_discarded', text: prompt });
       return;
     }
     deliver({ messageId, prompt });
-  } else if (request.method === 'droid.update_session_settings') {
+  } else if (request.method === 'daemon.update_session_settings') {
     if (request.params.modelId === 'deliver-held') {
       deliver(heldMessage);
       heldMessage = undefined;
     } else {
-      state('idle');
       if (request.params.reasoningEffort === 'low') completeTurn();
+      state('idle');
     }
     if (request.params.modelId === 'release-rpc') {
       heldReply?.({});
@@ -134,38 +174,58 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     }
     reply({});
   } else {
-    if (request.method === 'droid.interrupt_session' || request.method === 'droid.close_session')
+    if (request.method === 'daemon.interrupt_session' || request.method === 'daemon.close_session')
       completeTurn('cancelled');
-    reply({});
+    reply(request.method === 'daemon.close_session' ? { accepted: true } : {});
   }
 });
 `;
 
-test('isolates concurrent Alt launches and resumes without charging the Main API key', async (t) => {
+test('isolates concurrent Alt launches and resumes without charging the Main API key, sharing one daemon per profile', async (t) => {
   if (process.platform === 'win32') return t.skip('the fake daemon is a shebang script');
   const dir = mkdtempSync(join(tmpdir(), 'droid-runtime-profiles-'));
   const altHome = join(dir, 'alt');
-  mkdirSync(join(altHome, '.factory'), { recursive: true });
-  writeFileSync(join(altHome, '.factory', 'auth.v2.key'), 'test-login-marker');
+  writeTestDroidLogin(altHome, 'alt-cli-token', 'alt-org');
+  const logPath = join(dir, 'launches.jsonl');
   const daemon = join(dir, 'droid');
   writeFileSync(
     daemon,
     `#!${process.execPath}\n
 const fs = require('node:fs');
-require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
-  const request = JSON.parse(line);
-  const launch = request.method === 'droid.initialize_session' || request.method === 'droid.load_session';
-  if (launch) fs.appendFileSync('launches.jsonl', JSON.stringify({
-    home: process.env.HOME, method: request.method,
+process.send({ type: 'factory.daemon.ready' });
+process.on('message', (raw) => {
+  if (typeof raw !== 'string') return;
+  const request = JSON.parse(raw);
+  if (request.method === 'daemon.authenticate') {
+    process.send(JSON.stringify({
+      jsonrpc: request.jsonrpc, factoryApiVersion: request.factoryApiVersion,
+      type: 'response', id: request.id,
+      result: { userId: 'test-user', orgId: 'test-org' },
+    }));
+    return;
+  }
+  if (request.method === 'daemon.load_session_page') {
+    process.send(JSON.stringify({
+      jsonrpc: request.jsonrpc, factoryApiVersion: request.factoryApiVersion,
+      type: 'response', id: request.id,
+      error: { code: -32601, message: 'Method not found' },
+    }));
+    return;
+  }
+  const launch = request.method === 'daemon.initialize_session' || request.method === 'daemon.load_session';
+  if (launch) fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({
+    pid: process.pid,
+    home: process.env.HOME,
+    method: request.method,
     hasMainKey: process.env.FACTORY_API_KEY === 'test-main-key',
     leakedOptIn: process.env.DROIDEX_ALT_HOME !== undefined,
   }) + '\\n');
   const result = launch ? {
     sessionId: request.params.sessionId ?? 'profile-' + process.pid,
     session: { messages: [] }, settings: { modelId: 'test-model', reasoningEffort: 'medium' },
-  } : {};
-  process.stdout.write(JSON.stringify({ jsonrpc: request.jsonrpc,
-    factoryApiVersion: request.factoryApiVersion, type: 'response', id: request.id, result }) + '\\n');
+  } : request.method === 'daemon.list_terminals' ? { terminals: [] } : { accepted: true };
+  process.send(JSON.stringify({ jsonrpc: request.jsonrpc,
+    factoryApiVersion: request.factoryApiVersion, type: 'response', id: request.id, result }));
 });
 `,
   );
@@ -182,35 +242,63 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   const runtime = new DroidRuntime('test-main-key');
   const sessions: Awaited<ReturnType<DroidRuntime['createSession']>>[] = [];
   try {
-    const [main, alt] = await Promise.all([
+    const [main, mainTwo, alt] = await Promise.all([
+      runtime.createSession({ cwd: dir, interactionMode: 'auto' }),
       runtime.createSession({ cwd: dir, interactionMode: 'auto' }),
       runtime.createSession({ cwd: dir, interactionMode: 'auto', droidProfile: 'alt' }),
     ]);
-    sessions.push(main, alt);
+    sessions.push(main, mainTwo, alt);
     assert.equal(runtime.factoryApiKey(main), 'test-main-key');
     assert.equal(runtime.factoryApiKey(alt), undefined);
     sessions.push(await runtime.loadSession(alt.sessionId, { cwd: dir, droidProfile: 'alt' }));
-    const launches = readFileSync(join(dir, 'launches.jsonl'), 'utf8')
+    const launches = readFileSync(logPath, 'utf8')
       .trim()
       .split('\n')
-      .map((line) => JSON.parse(line));
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            pid: number;
+            home: string;
+            method: string;
+            hasMainKey: boolean;
+            leakedOptIn: boolean;
+          },
+      );
+    const altLaunches = launches.filter((launch) => launch.home === altHome);
+    assert.equal(altLaunches.length, 2);
+    assert.equal(altLaunches[0]?.pid, altLaunches[1]?.pid, 'Alt sessions must share one daemon');
     assert.deepEqual(
-      launches.filter((launch) => launch.home === altHome),
+      altLaunches.map(({ home, method, hasMainKey, leakedOptIn }) => ({
+        home,
+        method,
+        hasMainKey,
+        leakedOptIn,
+      })),
       [
         {
           home: altHome,
-          method: 'droid.initialize_session',
+          method: 'daemon.initialize_session',
           hasMainKey: false,
           leakedOptIn: false,
         },
-        { home: altHome, method: 'droid.load_session', hasMainKey: false, leakedOptIn: false },
+        {
+          home: altHome,
+          method: 'daemon.load_session',
+          hasMainKey: false,
+          leakedOptIn: false,
+        },
       ],
     );
-    assert.equal(launches.find((launch) => launch.home === mainHome)?.hasMainKey, true);
+    const mainLaunches = launches.filter((launch) => launch.home === mainHome);
+    assert.equal(mainLaunches.length, 2);
+    assert.equal(mainLaunches[0]?.pid, mainLaunches[1]?.pid, 'Main sessions must share one daemon');
+    assert.notEqual(mainLaunches[0]?.pid, altLaunches[0]?.pid, 'Main and Alt must stay isolated');
+    assert.equal(mainLaunches[0]?.hasMainKey, true);
     assert.equal(process.env.HOME, mainHome);
     assert.equal(process.env.FACTORY_API_KEY, 'test-inherited-key');
   } finally {
     await Promise.all(sessions.map((session) => session.close()));
+    await runtime.shutdown();
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -222,43 +310,65 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
 test('an empty connect clears the initial key before later main sessions spawn', async (t) => {
   if (process.platform === 'win32') return t.skip('the fake daemon is a shebang script');
   const dir = mkdtempSync(join(tmpdir(), 'droid-runtime-clear-key-'));
+  const fakeHome = join(dir, 'home');
+  writeTestDroidLogin(fakeHome);
+  const logPath = join(dir, 'launches.jsonl');
   const daemon = join(dir, 'droid');
   writeFileSync(
     daemon,
     `#!${process.execPath}
 
 const fs = require('node:fs');
-require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
-  const request = JSON.parse(line);
-  if (request.method === 'droid.initialize_session') fs.appendFileSync('launches.jsonl',
-    JSON.stringify({ hasMainKey: process.env.FACTORY_API_KEY === 'test-main-key' }) + '\\n');
-  process.stdout.write(JSON.stringify({ jsonrpc: request.jsonrpc,
+process.send({ type: 'factory.daemon.ready' });
+process.on('message', (raw) => {
+  if (typeof raw !== 'string') return;
+  const request = JSON.parse(raw);
+  if (request.method === 'daemon.authenticate') {
+    process.send(JSON.stringify({
+      jsonrpc: request.jsonrpc, factoryApiVersion: request.factoryApiVersion,
+      type: 'response', id: request.id,
+      result: { userId: 'test-user', orgId: 'test-org' },
+    }));
+    return;
+  }
+  if (request.method === 'daemon.initialize_session') fs.appendFileSync(${JSON.stringify(logPath)},
+    JSON.stringify({ pid: process.pid, hasMainKey: process.env.FACTORY_API_KEY === 'test-main-key' }) + '\\n');
+  process.send(JSON.stringify({ jsonrpc: request.jsonrpc,
     factoryApiVersion: request.factoryApiVersion, type: 'response', id: request.id,
-    result: request.method === 'droid.initialize_session' ? {
-      sessionId: 'clear-' + process.pid,
+    result: request.method === 'daemon.initialize_session' ? {
+      sessionId: request.params.sessionId ?? 'clear-' + process.pid,
       session: { messages: [] }, settings: { modelId: 'test-model', reasoningEffort: 'medium' },
-    } : {} }) + '\\n');
+    } : request.method === 'daemon.close_session' ? { accepted: true } : {} }));
 });
 `,
   );
   chmodSync(daemon, 0o755);
   const previousPath = process.env.DROID_PATH;
+  const previousHome = process.env.HOME;
   process.env.DROID_PATH = daemon;
+  process.env.HOME = fakeHome;
   const runtime = new DroidRuntime('test-main-key');
   const sessions: Awaited<ReturnType<DroidRuntime['createSession']>>[] = [];
   try {
     sessions.push(await runtime.createSession({ cwd: dir, interactionMode: 'auto' }));
     runtime.connect('');
     sessions.push(await runtime.createSession({ cwd: dir, interactionMode: 'auto' }));
-    const launches = readFileSync(join(dir, 'launches.jsonl'), 'utf8')
+    const launches = readFileSync(logPath, 'utf8')
       .trim()
       .split('\n')
-      .map((line) => JSON.parse(line));
-    assert.deepEqual(launches, [{ hasMainKey: true }, { hasMainKey: false }]);
+      .map((line) => JSON.parse(line) as { pid: number; hasMainKey: boolean });
+    assert.deepEqual(
+      launches.map(({ hasMainKey }) => ({ hasMainKey })),
+      [{ hasMainKey: true }, { hasMainKey: false }],
+    );
+    assert.notEqual(launches[0]?.pid, launches[1]?.pid);
   } finally {
     await Promise.all(sessions.map((session) => session.close()));
+    await runtime.shutdown();
     if (previousPath === undefined) delete process.env.DROID_PATH;
     else process.env.DROID_PATH = previousPath;
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -271,7 +381,7 @@ test('Droid steer preserves delivery, tail completion, and interrupt ordering', 
   writeFileSync(daemon, `#!${process.execPath}\n${STEER_DAEMON}`);
   chmodSync(daemon, 0o755);
   process.env.DROID_PATH = daemon;
-  const runtime = new DroidRuntime();
+  const runtime = new DroidRuntime('test-steer-key');
   const droid = await runtime.createSession({ cwd: dir, interactionMode: 'auto' });
   const provider = new DroidProviderSession('app-session', droid, runtime);
   const events: DroidStreamEvent[] = [];
@@ -418,6 +528,7 @@ test('Droid steer preserves delivery, tail completion, and interrupt ordering', 
     );
   } finally {
     await provider.close();
+    await runtime.shutdown();
     if (previousPath === undefined) delete process.env.DROID_PATH;
     else process.env.DROID_PATH = previousPath;
     rmSync(dir, { recursive: true, force: true });
@@ -442,6 +553,7 @@ test('names the owning organization when Droid refuses a session file it has on 
     `${JSON.stringify({ type: 'session_start', id: 'other-org', organizationId: 'org-before' })}\n`,
   );
   const index = new HistoryIndex();
+  const runtime = new DroidRuntime('test-org-key');
   try {
     index.applySessionFileReconciliation({
       previousRevision: 0,
@@ -461,11 +573,10 @@ test('names the owning organization when Droid refuses a session file it has on 
       removedProviderSessionIds: [],
     });
 
-    await assert.rejects(new DroidRuntime().loadSession('other-org'), /organization org-before/);
-    await assert.rejects(new DroidRuntime().loadSession('not-on-disk'), {
-      message: 'Session not found: not-on-disk',
-    });
+    await assert.rejects(runtime.loadSession('other-org'), /organization org-before/);
+    await assert.rejects(runtime.loadSession('not-on-disk'), /Session not found/i);
   } finally {
+    await runtime.shutdown();
     index.close();
     for (const [key, value] of [
       ['DROID_PATH', previous.droidPath],
@@ -474,57 +585,6 @@ test('names the owning organization when Droid refuses a session file it has on 
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('native guidance belongs to exec launch arguments on create and resume, never session requests', async (t) => {
-  if (process.platform === 'win32') return t.skip('the fake daemon is a shebang script');
-  const dir = mkdtempSync(join(tmpdir(), 'droid-runtime-guidance-'));
-  const daemon = join(dir, 'droid');
-  const capture = join(dir, 'requests.jsonl');
-  const previousDroidPath = process.env.DROID_PATH;
-  const guidance = 'Internal Design context for this process only.';
-  writeFileSync(
-    daemon,
-    `#!${process.execPath}\n` +
-      SESSION_NOT_FOUND_DAEMON.replace(
-        'const request = JSON.parse(line);',
-        `const request = JSON.parse(line);
-require('node:fs').appendFileSync(${JSON.stringify(capture)}, JSON.stringify({
-  args: process.argv.slice(2), request,
-}) + '\\n');`,
-      ),
-  );
-  chmodSync(daemon, 0o755);
-  process.env.DROID_PATH = daemon;
-  try {
-    const runtime = new DroidRuntime();
-    await assert.rejects(
-      runtime.createSession({
-        cwd: dir,
-        interactionMode: 'auto',
-        systemPromptAppend: guidance,
-      }),
-      /Initialize session request failed/,
-    );
-    await assert.rejects(
-      runtime.loadSession('design-session', { cwd: dir, systemPromptAppend: guidance }),
-      /Session not found/,
-    );
-    const captured = readFileSync(capture, 'utf8').trim().split('\n');
-    assert.equal(captured.length, 2);
-    for (const raw of captured) {
-      const entry = JSON.parse(raw) as { args: string[]; request: Record<string, unknown> };
-      assert.equal(entry.args[0], 'exec');
-      const appendAt = entry.args.indexOf('--append-system-prompt');
-      assert.notEqual(appendAt, -1);
-      assert.equal(entry.args[appendAt + 1], guidance);
-      assert.equal(JSON.stringify(entry.request).includes(guidance), false);
-    }
-  } finally {
-    if (previousDroidPath === undefined) delete process.env.DROID_PATH;
-    else process.env.DROID_PATH = previousDroidPath;
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -550,7 +610,7 @@ test('passes compaction settings, including the current-model sentinel, when ini
   assert.equal(sentinel.compactionModel, 'current-model');
 });
 
-test('a session system prompt is appended to the Droid preset, never replacing it', () => {
+test('session systemPrompt and systemPromptAppend are appended to the Droid preset, never replacing it', () => {
   const params = createInitializeSessionParams({
     cwd: '/tmp/project',
     interactionMode: 'auto',
@@ -560,6 +620,17 @@ test('a session system prompt is appended to the Droid preset, never replacing i
     type: 'preset',
     preset: 'droid',
     append: 'Lead the project.',
+  });
+  const combined = createInitializeSessionParams({
+    cwd: '/tmp/project',
+    interactionMode: 'auto',
+    systemPrompt: 'Lead the project.',
+    systemPromptAppend: 'Internal Design context.',
+  });
+  assert.deepEqual(combined.systemPrompt, {
+    type: 'preset',
+    preset: 'droid',
+    append: 'Lead the project.\n\nInternal Design context.',
   });
   assert.equal(
     'systemPrompt' in

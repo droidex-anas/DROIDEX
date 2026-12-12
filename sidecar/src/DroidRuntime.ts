@@ -1,17 +1,34 @@
+import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
 import {
   AutonomyLevel,
-  DroidClient,
+  DaemonAuthenticationMode,
+  DaemonClient,
+  DaemonSessionController,
+  DEFAULT_REQUEST_TIMEOUT,
   DroidInteractionMode,
+  IPC_DAEMON_URL,
+  JsonRpcRequestError,
+  LOCAL_MACHINE_ID,
+  MachineType,
+  MultiSessionStateManager,
+  QueuePlacement,
   ReasoningEffort as SdkReasoningEffort,
-  SessionNotFoundError,
+  SessionPlatform,
+  ToolConfirmationOutcome,
+  type AskUserResult,
   type ClientAskUserHandler,
   type ClientPermissionHandler,
+  type DaemonAuthenticationCredential,
   type DecompSessionType,
   type DroidStreamEvent,
   type InitializeSessionRequestParams,
-  type LoadSessionRequestParams,
   type McpServerConfig,
   type MessageOptions,
+  type PendingAskUserRequest,
+  type PendingPermission,
+  type RequestPermissionHandlerResult,
+  type RequestPermissionRequestParams,
 } from '@factory/droid-sdk/node';
 import { childEnv } from './childEnv.js';
 import type {
@@ -21,13 +38,13 @@ import type {
   SessionInteractionMode,
 } from '@droidex/protocol';
 import { droidHome } from './droidProfiles.js';
-import { createDroidTransport, type ConnectableDroidTransport } from './DroidTransport.js';
+import { spawnDroidDaemon, type SpawnedDroidDaemon } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
 import { PROJECT_THREAD_TAG, sessionOrganizationId } from './history.js';
+import { readDroidLogin } from './providers/droid/droidLogin.js';
 import { DroidTurn } from './DroidTurn.js';
 import {
   RuntimeDroidSession,
-  successResult,
   type FactorySession,
   type RuntimeSessionInit,
 } from './DroidRuntimeSession.js';
@@ -86,7 +103,7 @@ export interface FactoryRuntime {
   readContextBreakdown(session: FactorySession): Promise<unknown>;
   processIdOf(session: FactorySession): number | undefined;
   isProcessAlive(session: FactorySession): boolean;
-  // Hears the process end outside close(), after which every request fails.
+  // Hears the daemon end outside close(), after which every request fails.
   onProcessExit(session: FactorySession, listener: (error: Error) => void): void;
   steer(session: FactorySession, text: string, steerId: string): Promise<SteerOutcome>;
   streamTurn(
@@ -97,17 +114,242 @@ export interface FactoryRuntime {
   observeNotification(session: FactorySession, notification: Record<string, unknown>): void;
   interruptTurn(session: FactorySession): Promise<void>;
   stopTurn(session: FactorySession): void;
+  shutdown?(): Promise<void>;
+}
+
+interface RegisteredSession {
+  session?: RuntimeDroidSession;
+  permissionHandler?: ClientPermissionHandler;
+  askUserHandler?: ClientAskUserHandler;
+  readonly exitListeners: Set<(error: Error) => void>;
+}
+
+// One shared `droid daemon --listen ipc` process per (profile, apiKey) scope.
+// Multiple Droid sessions multiplex over a single daemon instead of spawning a
+// heavy process per session.
+interface DaemonHostOptions {
+  key: string;
+  home: string;
+  apiKey: string | undefined;
+  daemon: SpawnedDroidDaemon;
+  controller: DaemonSessionController;
+  sessionStateManager: MultiSessionStateManager;
+  onUnexpectedExit: (host: DaemonHost, error: Error) => void;
+}
+
+class DaemonHost {
+  readonly key: string;
+  readonly home: string;
+  readonly apiKey: string | undefined;
+  readonly daemon: SpawnedDroidDaemon;
+  readonly controller: DaemonSessionController;
+  readonly sessionStateManager: MultiSessionStateManager;
+  private readonly onUnexpectedExit: (host: DaemonHost, error: Error) => void;
+  readonly sessions = new Map<string, RegisteredSession>();
+  retired = false;
+  closed = false;
+  crashError: Error | undefined;
+  private readonly openPermissionIds = new Set<string>();
+  private readonly openAskUserIds = new Set<string>();
+  private readonly stopExitWatch: () => void;
+
+  constructor(options: DaemonHostOptions) {
+    this.key = options.key;
+    this.home = options.home;
+    this.apiKey = options.apiKey;
+    this.daemon = options.daemon;
+    this.controller = options.controller;
+    this.sessionStateManager = options.sessionStateManager;
+    this.onUnexpectedExit = options.onUnexpectedExit;
+    this.controller.on('sessionNotification', this.handleNotification);
+    this.controller.on('permissionRequested', this.handlePermission);
+    this.controller.on('askUserRequested', this.handleAskUser);
+    this.controller.on('disconnected', this.handleDisconnected);
+    this.stopExitWatch = this.daemon.onExit((error) => {
+      this.handleCrash(error);
+    });
+  }
+
+  async sessionToken(): Promise<string> {
+    if (this.apiKey) return this.apiKey;
+    return (await readDroidLogin(this.home)).accessToken;
+  }
+
+  unregister(sessionId: string, entry: RegisteredSession): boolean {
+    if (this.sessions.get(sessionId) !== entry) return false;
+    this.sessions.delete(sessionId);
+    return true;
+  }
+
+  closeIfRetiredEmpty(): void {
+    if (this.retired && this.sessions.size === 0) void this.close();
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.stopExitWatch();
+    this.controller.off('sessionNotification', this.handleNotification);
+    this.controller.off('permissionRequested', this.handlePermission);
+    this.controller.off('askUserRequested', this.handleAskUser);
+    this.controller.off('disconnected', this.handleDisconnected);
+    this.sessions.clear();
+    this.controller.destroy();
+    this.sessionStateManager.clear();
+    await this.daemon.close().catch(ignoreError);
+  }
+
+  private handleCrash(error: Error): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.crashError = error;
+    this.stopExitWatch();
+    this.controller.off('sessionNotification', this.handleNotification);
+    this.controller.off('permissionRequested', this.handlePermission);
+    this.controller.off('askUserRequested', this.handleAskUser);
+    this.controller.off('disconnected', this.handleDisconnected);
+    const affected = [...this.sessions.values()];
+    this.sessions.clear();
+    this.controller.destroy();
+    this.sessionStateManager.clear();
+    this.onUnexpectedExit(this, error);
+    for (const entry of affected) {
+      for (const listener of entry.exitListeners) listener(error);
+    }
+  }
+
+  private readonly handleDisconnected = (code: number, reason: string, final: boolean) => {
+    if (!final || this.closed) return;
+    this.handleCrash(
+      new Error(`Droid daemon disconnected (${String(code)}): ${reason || 'closed'}`),
+    );
+  };
+
+  private readonly handleNotification = ({
+    sessionId,
+    notification,
+    observed,
+  }: {
+    sessionId: string;
+    notification: Record<string, unknown>;
+    observed?: boolean;
+  }) => {
+    if (observed) return;
+    this.sessions.get(sessionId)?.session?.deliverNotification(notification);
+  };
+
+  private readonly handlePermission = (permission: PendingPermission) => {
+    if (this.openPermissionIds.has(permission.requestId)) return;
+    const entry = this.findPermissionOwner(permission);
+    if (!entry) return;
+    this.openPermissionIds.add(permission.requestId);
+    void this.respondToPermission(entry, permission).finally(() => {
+      this.openPermissionIds.delete(permission.requestId);
+    });
+  };
+
+  private readonly handleAskUser = (request: PendingAskUserRequest) => {
+    if (request.blocking === false) return;
+    if (this.openAskUserIds.has(request.requestId)) return;
+    const entry = this.sessions.get(request.sessionId);
+    if (!entry) return;
+    this.openAskUserIds.add(request.requestId);
+    void this.respondToAskUser(entry, request).finally(() => {
+      this.openAskUserIds.delete(request.requestId);
+    });
+  };
+
+  private findPermissionOwner(permission: PendingPermission): RegisteredSession | undefined {
+    const direct = this.sessions.get(permission.sessionId);
+    if (direct) return direct;
+    for (const associatedId of permission.associatedSessionIds) {
+      const associated = this.sessions.get(associatedId);
+      if (associated) return associated;
+    }
+    return undefined;
+  }
+
+  private async respondToPermission(
+    entry: RegisteredSession,
+    permission: PendingPermission,
+  ): Promise<void> {
+    let response: RequestPermissionHandlerResult | undefined;
+    if (entry.permissionHandler) {
+      try {
+        response = await entry.permissionHandler({
+          sessionId: permission.sessionId,
+          toolUses: permission.toolUses,
+          options: publicPermissionOptions(permission.options),
+          associatedSessionIds: permission.associatedSessionIds,
+          ...(permission.workerSessionId && permission.workerSessionId !== permission.sessionId
+            ? { workerSessionId: permission.workerSessionId }
+            : {}),
+        });
+      } catch {
+        response = undefined;
+      }
+    }
+    let payload: { selectedOption: ToolConfirmationOutcome } & Record<string, unknown>;
+    if (response === undefined) {
+      payload = { selectedOption: ToolConfirmationOutcome.Cancel };
+    } else if (typeof response === 'string') {
+      payload = { selectedOption: response as ToolConfirmationOutcome };
+    } else {
+      payload = {
+        ...response,
+        selectedOption: response.selectedOption as ToolConfirmationOutcome,
+      };
+    }
+    try {
+      await this.controller.respondToPermission({
+        permissionId: permission.requestId,
+        sessionId: permission.sessionId,
+        ...payload,
+      });
+    } catch {
+      // Prompt may already have been cancelled or resolved by session close/interrupt.
+    }
+  }
+
+  private async respondToAskUser(
+    entry: RegisteredSession,
+    request: PendingAskUserRequest,
+  ): Promise<void> {
+    let result: AskUserResult = { cancelled: true, answers: [] };
+    if (entry.askUserHandler) {
+      try {
+        result = await entry.askUserHandler({
+          sessionId: request.sessionId,
+          toolCallId: request.toolCallId,
+          questions: request.questions,
+        });
+      } catch {
+        // Fall through with cancelled answer so the daemon does not hang.
+      }
+    }
+    try {
+      await this.controller.respondToAskUser({
+        requestId: request.requestId,
+        sessionId: request.sessionId,
+        result,
+      });
+    } catch {
+      // Prompt may already have been cancelled or resolved by session close/interrupt.
+    }
+  }
 }
 
 export class DroidRuntime implements FactoryRuntime {
   private explicitApiKey: string;
-  private readonly processes = new WeakMap<
+  private readonly daemons = new Map<string, Promise<DaemonHost>>();
+  private readonly retiredHosts = new Set<DaemonHost>();
+  private readonly sessionHosts = new WeakMap<
     object,
-    { pid: number; transport: ConnectableDroidTransport; client: DroidClient }
+    { host: DaemonHost; entry: RegisteredSession }
   >();
   private readonly turns = new WeakMap<object, DroidTurn>();
   private readonly altSessions = new WeakSet<object>();
-  // Aborted when the running turn's process dies: the SDK would otherwise wait
+  // Aborted when the running turn's daemon dies: the stream would otherwise wait
   // for notices that can no longer come.
   private readonly turnExits = new WeakMap<object, AbortController>();
 
@@ -116,9 +358,23 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   steer(session: FactorySession, text: string, steerId: string): Promise<SteerOutcome> {
-    const client = this.processes.get(session)?.client;
+    const owned = this.sessionHosts.get(session);
     const turn = this.turns.get(session);
-    return client && turn ? turn.steer(client, text, steerId) : Promise.resolve(false);
+    if (!owned || !turn || owned.host.closed) return Promise.resolve(false);
+    return turn.steer(
+      ({ text: promptText, messageId }) =>
+        owned.host.controller.addUserMessage(
+          session.sessionId,
+          {
+            text: promptText,
+            messageId,
+            queuePlacement: QueuePlacement.EndOfTurn,
+          },
+          messageId,
+        ),
+      text,
+      steerId,
+    );
   }
 
   observeNotification(session: FactorySession, notification: Record<string, unknown>): void {
@@ -147,9 +403,12 @@ export class DroidRuntime implements FactoryRuntime {
     let result: DroidStreamEvent | undefined;
     try {
       try {
+        const abortSignal = options.abortSignal
+          ? AbortSignal.any([options.abortSignal, exit.signal])
+          : exit.signal;
         for await (const event of session.stream(prompt, {
           ...options,
-          abortSignal: exit.signal,
+          abortSignal,
         })) {
           turn.observeMainEvent(event);
           if (event.type === 'result') result = event;
@@ -176,7 +435,23 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   connect(apiKey?: string): void {
-    if (apiKey !== undefined) this.explicitApiKey = apiKey;
+    if (apiKey === undefined || apiKey === this.explicitApiKey) return;
+    const previousKey = this.daemonKey(undefined);
+    this.explicitApiKey = apiKey;
+    const existing = this.daemons.get(previousKey);
+    if (!existing) return;
+    this.daemons.delete(previousKey);
+    void existing
+      .then((host) => {
+        host.retired = true;
+        this.retiredHosts.add(host);
+        if (host.sessions.size === 0) {
+          this.retiredHosts.delete(host);
+          return host.close();
+        }
+        return undefined;
+      })
+      .catch(ignoreError);
   }
 
   status(): RuntimeStatus {
@@ -194,114 +469,255 @@ export class DroidRuntime implements FactoryRuntime {
 
   async readContextBreakdown(session: FactorySession): Promise<unknown> {
     try {
-      const client = this.processes.get(session)?.client;
-      if (!client) return undefined;
-      return successResult(await client.getContextBreakdown());
+      const owned = this.sessionHosts.get(session);
+      if (!owned || owned.host.closed) return undefined;
+      return await owned.host.controller.getContextBreakdown(session.sessionId);
     } catch {
       return undefined;
     }
   }
 
-  processIdOf(session: FactorySession): number | undefined {
-    return this.processes.get(session)?.pid;
+  // Sessions multiplex on a shared daemon process; returning undefined prevents
+  // per-session process monitors from killing other sessions on close.
+  processIdOf(): number | undefined {
+    return undefined;
   }
 
   isProcessAlive(session: FactorySession): boolean {
-    const owned = this.processes.get(session);
-    return owned !== undefined && owned.transport.processId === owned.pid;
+    const owned = this.sessionHosts.get(session);
+    return (
+      owned !== undefined &&
+      !owned.host.closed &&
+      owned.host.daemon.isAlive() &&
+      owned.host.sessions.get(session.sessionId) === owned.entry
+    );
   }
 
   onProcessExit(session: FactorySession, listener: (error: Error) => void): void {
-    this.processes.get(session)?.transport.onError(listener);
+    const owned = this.sessionHosts.get(session);
+    if (!owned) return;
+    if (owned.host.crashError) {
+      listener(owned.host.crashError);
+      return;
+    }
+    owned.entry.exitListeners.add(listener);
+  }
+
+  async shutdown(): Promise<void> {
+    const active = [...this.daemons.values()];
+    this.daemons.clear();
+    const retired = [...this.retiredHosts];
+    this.retiredHosts.clear();
+    const hosts = await Promise.all(active.map((promise) => promise.catch(() => undefined)));
+    await Promise.all([
+      ...hosts.map((host) => host?.close().catch(ignoreError)),
+      ...retired.map((host) => host.close().catch(ignoreError)),
+    ]);
   }
 
   async createSession(options: CreateRuntimeSessionOptions): Promise<FactorySession> {
-    const { client, transport } = await this.createClient(options.cwd, options);
+    // Validate reasoning effort before touching the daemon so invalid options
+    // reject cleanly without starting a process.
+    const params = createInitializeSessionParams(options);
+    const host = await this.getDaemon(options.droidProfile);
+    const sessionId = randomUUID();
+    const entry: RegisteredSession = {
+      permissionHandler: options.permissionHandler,
+      askUserHandler: options.askUserHandler,
+      exitListeners: new Set(),
+    };
+    host.sessions.set(sessionId, entry);
 
-    // Built inside the try: a level the SDK cannot represent throws here, and
-    // the process that just started must go with it.
     try {
-      const params = createInitializeSessionParams(options);
-      const init = successResult<RuntimeSessionInit & { sessionId: string }>(
-        await client.initializeSession(params),
-      );
-      const session = new RuntimeDroidSession(
-        client,
-        init.sessionId,
-        init,
-        { sessionId: init.sessionId },
-        options.cwd,
-        () => {
-          this.stopTurn(session);
+      const token = await host.sessionToken();
+      host.sessionStateManager.markSessionLoading(sessionId, LOCAL_MACHINE_ID);
+      const init = (await host.controller.initializeSession({
+        ...params,
+        sessionId,
+        machineId: LOCAL_MACHINE_ID,
+        token,
+        sessionSource: {
+          platform: SessionPlatform.Api,
+          delegationSessionId: sessionId,
         },
-      );
-      this.own(session, transport, client, options.droidProfile);
-      return session;
+      })) as unknown as RuntimeSessionInit & { sessionId: string };
+
+      const actualSessionId = init.sessionId || sessionId;
+      if (actualSessionId !== sessionId) {
+        host.sessions.delete(sessionId);
+        host.sessions.set(actualSessionId, entry);
+      }
+
+      return this.attachSession(host, entry, actualSessionId, init, options.droidProfile);
     } catch (err) {
-      await transport.close().catch(ignoreError);
+      host.unregister(sessionId, entry);
+      this.retireHostIfEmpty(host);
       throw explainInitFailure(err);
     }
   }
 
   async loadSession(sessionId: string, handlers: RuntimeHandlers = {}): Promise<FactorySession> {
-    const { client, transport } = await this.createClient(handlers.cwd, handlers);
-    const params: LoadSessionRequestParams = { sessionId };
-    if (handlers.mcpServers?.length) params.mcpServers = handlers.mcpServers;
+    const host = await this.getDaemon(handlers.droidProfile);
+    const entry: RegisteredSession = {
+      permissionHandler: handlers.permissionHandler,
+      askUserHandler: handlers.askUserHandler,
+      exitListeners: new Set(),
+    };
+    host.sessions.set(sessionId, entry);
+
     try {
-      const init = successResult<RuntimeSessionInit>(await client.loadSession(params));
-      const session = new RuntimeDroidSession(client, sessionId, init, params, handlers.cwd, () => {
-        this.stopTurn(session);
-      });
-      this.own(session, transport, client, handlers.droidProfile);
-      return session;
+      host.sessionStateManager.markSessionLoading(sessionId, LOCAL_MACHINE_ID);
+      const init = (await host.controller.loadSession({
+        sessionId,
+        ...(handlers.mcpServers?.length ? { mcpServers: handlers.mcpServers } : {}),
+        sessionSource: {
+          platform: SessionPlatform.Api,
+          delegationSessionId: sessionId,
+        },
+      })) as unknown as RuntimeSessionInit;
+
+      return this.attachSession(host, entry, sessionId, init, handlers.droidProfile);
     } catch (err) {
-      await transport.close().catch(ignoreError);
+      host.unregister(sessionId, entry);
+      this.retireHostIfEmpty(host);
       throw explainInitFailure(explainLoadFailure(sessionId, err));
     }
   }
 
+  private attachSession(
+    host: DaemonHost,
+    entry: RegisteredSession,
+    sessionId: string,
+    init: RuntimeSessionInit,
+    droidProfile?: DroidProfile,
+  ): RuntimeDroidSession {
+    const session = new RuntimeDroidSession(
+      host.controller,
+      sessionId,
+      init,
+      () => {
+        this.stopTurn(session);
+        return host.unregister(sessionId, entry) && !host.closed;
+      },
+      () => {
+        this.retireHostIfEmpty(host);
+      },
+    );
+    this.own(session, host, entry, droidProfile);
+    return session;
+  }
+
+  private retireHostIfEmpty(host: DaemonHost): void {
+    if (host.retired && host.sessions.size === 0) this.retiredHosts.delete(host);
+    host.closeIfRetiredEmpty();
+  }
+
   private own(
-    session: FactorySession,
-    transport: ConnectableDroidTransport,
-    client: DroidClient,
+    session: RuntimeDroidSession,
+    host: DaemonHost,
+    entry: RegisteredSession,
     droidProfile?: DroidProfile,
   ) {
+    entry.session = session;
     if (droidProfile) this.altSessions.add(session);
-    const pid = transport.processId;
-    if (pid !== undefined) this.processes.set(session, { pid, transport, client });
-    transport.onError((error) => {
+    this.sessionHosts.set(session, { host, entry });
+    entry.exitListeners.add((error) => {
       this.turnExits.get(session)?.abort(error);
       this.stopTurn(session);
     });
   }
 
-  private async createClient(
-    cwd?: string,
-    handlers: RuntimeHandlers = {},
-  ): Promise<{ client: DroidClient; transport: ConnectableDroidTransport }> {
-    // Droid's exec subcommand owns this option; its top-level equivalent is
-    // not applied to sessions initialized through stream-jsonrpc.
-    const args = handlers.systemPromptAppend
-      ? ['--append-system-prompt', handlers.systemPromptAppend]
-      : [];
-    const { execPath, execArgs } = buildDroidInvocation(args);
-    const transport = createDroidTransport({
+  private daemonKey(droidProfile?: DroidProfile): string {
+    if (droidProfile) return droidProfile;
+    return `main:${this.explicitApiKey}`;
+  }
+
+  private getDaemon(droidProfile?: DroidProfile): Promise<DaemonHost> {
+    const key = this.daemonKey(droidProfile);
+    const existing = this.daemons.get(key);
+    if (existing) return existing;
+
+    const starting = this.startDaemonHost(key, droidProfile).catch((error: unknown) => {
+      if (this.daemons.get(key) === starting) this.daemons.delete(key);
+      throw error;
+    });
+    this.daemons.set(key, starting);
+    return starting;
+  }
+
+  private async startDaemonHost(key: string, droidProfile?: DroidProfile): Promise<DaemonHost> {
+    const home = droidProfile ? droidHome(droidProfile) : homedir();
+    const apiKey = droidProfile ? undefined : this.explicitApiKey || undefined;
+    const { execPath, execArgs } = buildDroidInvocation([]);
+
+    const daemon = await spawnDroidDaemon({
       droidExecPath: execPath,
       droidExecExtraArgs: execArgs,
-      cwd,
-      env: this.env(handlers.droidProfile),
+      env: this.env(droidProfile),
     });
-    await transport.connect();
-    const client = new DroidClient({ transport });
-    if (handlers.permissionHandler) {
-      const handler = handlers.permissionHandler;
-      client.setPermissionHandler((event) => handler(event.params));
+
+    const getCredential = async (): Promise<DaemonAuthenticationCredential> => {
+      if (apiKey) return { apiKey };
+      const login = await readDroidLogin(home);
+      return {
+        token: login.accessToken,
+        activeOrganizationId: login.organizationId,
+      };
+    };
+
+    const daemonClient = new DaemonClient({
+      machineType: MachineType.Local,
+      transport: daemon.transport,
+    });
+    const sessionStateManager = new MultiSessionStateManager();
+    const controller = new DaemonSessionController({
+      sessionStateManager,
+      daemonClient,
+      config: {
+        machineId: LOCAL_MACHINE_ID,
+        machineType: MachineType.Local,
+        url: IPC_DAEMON_URL,
+        authenticationMode: DaemonAuthenticationMode.Token,
+        getCredential,
+        connectionTimeoutMs: 5_000,
+        requestTimeout: DEFAULT_REQUEST_TIMEOUT,
+        maxPollAttempts: 15,
+        maxReconnectAttempts: 0,
+        reconnectInterval: 1_000,
+        maxReconnectDelay: 10_000,
+        reconnectBackoffFactor: 1.5,
+      },
+    });
+
+    try {
+      await controller.attemptInitialConnection();
+    } catch (error) {
+      controller.destroy();
+      sessionStateManager.clear();
+      await daemon.close().catch(ignoreError);
+      throw error;
     }
-    if (handlers.askUserHandler) {
-      const handler = handlers.askUserHandler;
-      client.setAskUserHandler((event) => handler(event.params));
-    }
-    return { client, transport };
+
+    return new DaemonHost({
+      key,
+      home,
+      apiKey,
+      daemon,
+      controller,
+      sessionStateManager,
+      onUnexpectedExit: (deadHost) => {
+        this.retiredHosts.delete(deadHost);
+        const current = this.daemons.get(key);
+        if (!current) return;
+        void current
+          .then((resolved) => {
+            if (resolved === deadHost && this.daemons.get(key) === current) {
+              this.daemons.delete(key);
+            }
+          })
+          .catch(ignoreError);
+      },
+    });
   }
 
   private env(droidProfile?: DroidProfile): Record<string, string> {
@@ -318,10 +734,17 @@ export class DroidRuntime implements FactoryRuntime {
   }
 }
 
+function isSessionNotFoundError(error: unknown): boolean {
+  if (error instanceof JsonRpcRequestError && error.error.code === -32004) return true;
+  if (error && typeof error === 'object' && 'code' in error && error.code === 'SESSION_NOT_FOUND')
+    return true;
+  return error instanceof Error && /session not found/i.test(error.message);
+}
+
 // Droid answers "Session not found" for a session created in another Factory
 // organization even though its file is on disk, which reads like lost history.
 function explainLoadFailure(sessionId: string, error: unknown): unknown {
-  if (!(error instanceof SessionNotFoundError)) return error;
+  if (!isSessionNotFoundError(error)) return error;
   const organizationId = sessionOrganizationId(sessionId);
   if (!organizationId) return error;
   return new Error(
@@ -336,15 +759,18 @@ export function createInitializeSessionParams(
   options: CreateRuntimeSessionOptions,
 ): InitializeSessionRequestParams & Record<string, unknown> {
   const params: InitializeSessionRequestParams & Record<string, unknown> = {
-    machineId: 'default',
+    machineId: LOCAL_MACHINE_ID,
     cwd: options.cwd,
     interactionMode: mapInteractionMode(options.interactionMode),
     sessionLocation: 'droid-control',
     tags: tagsFor(options),
   };
 
-  if (options.systemPrompt)
-    params.systemPrompt = { type: 'preset', preset: 'droid', append: options.systemPrompt };
+  const systemPromptAppend = [options.systemPrompt, options.systemPromptAppend]
+    .filter((value): value is string => Boolean(value))
+    .join('\n\n');
+  if (systemPromptAppend)
+    params.systemPrompt = { type: 'preset', preset: 'droid', append: systemPromptAppend };
   if (options.modelId) params.modelId = options.modelId;
   if (options.reasoningEffort)
     params.reasoningEffort = factoryReasoningEffort(options.reasoningEffort);
@@ -443,6 +869,15 @@ function missionSettingsFor(
         }
       : {}),
   };
+}
+
+function publicPermissionOptions(
+  options: PendingPermission['options'],
+): RequestPermissionRequestParams['options'] {
+  return options.filter(
+    (option): option is RequestPermissionRequestParams['options'][number] =>
+      option.value !== ToolConfirmationOutcome.ProceedForSession,
+  );
 }
 
 function explainInitFailure(error: unknown): unknown {

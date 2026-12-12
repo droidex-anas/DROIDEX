@@ -22,7 +22,12 @@ import type {
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { objectValue } from '../../values.js';
 
-const DROID_OUTCOMES: Record<PermissionOutcome, ToolConfirmationOutcome> = {
+type PublicDroidOutcome = Exclude<
+  ToolConfirmationOutcome,
+  ToolConfirmationOutcome.ProceedForSession
+>;
+
+const DROID_OUTCOMES: Record<PermissionOutcome, PublicDroidOutcome> = {
   proceed_once: ToolConfirmationOutcome.ProceedOnce,
   proceed_always: ToolConfirmationOutcome.ProceedAlways,
   proceed_auto_run: ToolConfirmationOutcome.ProceedAutoRun,
@@ -69,7 +74,7 @@ export function droidInteractionHandlers(
   };
 }
 
-function permissionResult(outcome: ToolConfirmationOutcome): RequestPermissionHandlerResult {
+function permissionResult(outcome: PublicDroidOutcome): RequestPermissionHandlerResult {
   if (outcome === ToolConfirmationOutcome.ProceedEdit)
     return { selectedOption: outcome, editedSpecContent: '' };
   return outcome;

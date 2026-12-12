@@ -2844,6 +2844,7 @@ export class SessionManager {
     await run(() => this.sessionFiles.close());
     await closingSessions;
     await run(() => this.childSessions.shutdown());
+    await run(() => this.runtime.shutdown?.());
     // After closeAll: every session's close is what kills its processes.
     await run(() => {
       this.agentProcesses.dispose();

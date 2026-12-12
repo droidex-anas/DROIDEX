@@ -3,7 +3,6 @@ import {
   DroidWorkingState,
   StreamStateTracker,
   TokenUsageSchema,
-  type DroidClient,
   type DroidStreamEvent,
 } from '@factory/droid-sdk/node';
 import { z } from 'zod';
@@ -29,13 +28,38 @@ const completionReasons = new Set<string>([
 ]);
 const turnCompletedSchema = z.object({
   type: z.literal('agent_turn_completed'),
+  turnId: z.string().optional(),
   reason: z.custom<TurnCompletionReason>(
     (value): value is TurnCompletionReason =>
       typeof value === 'string' && completionReasons.has(value),
   ),
-  tokenUsage: TokenUsageSchema,
+  tokenUsage: TokenUsageSchema.optional(),
   durationMs: z.number().nonnegative().optional(),
+  turnCount: z.number().int().nonnegative().optional(),
+  turnAssistantMessageCount: z.number().int().nonnegative().optional(),
 });
+
+export function completeTurnFromNotification(
+  tracker: StreamStateTracker,
+  raw: unknown,
+  expectedTurnId?: string,
+): Extract<DroidStreamEvent, { type: 'result' }> | undefined {
+  const completed = turnCompletedSchema.safeParse(raw);
+  if (!completed.success) return undefined;
+  if (
+    expectedTurnId !== undefined &&
+    completed.data.turnId !== undefined &&
+    completed.data.turnId !== expectedTurnId
+  )
+    return undefined;
+  const turnCount = completed.data.turnAssistantMessageCount ?? completed.data.turnCount;
+  return tracker.completeTurn({
+    reason: completed.data.reason,
+    ...(completed.data.tokenUsage === undefined ? {} : { tokenUsage: completed.data.tokenUsage }),
+    ...(completed.data.durationMs === undefined ? {} : { durationMs: completed.data.durationMs }),
+    ...(turnCount === undefined ? {} : { turnCount }),
+  });
+}
 
 // Notices of Droid working on its loop. A busy working state counts too; an
 // error does not, since a loop can fail before it takes up a steer.
@@ -58,7 +82,7 @@ export class DroidTurn {
   private wake: (() => void) | undefined;
   private mainEnded = false;
   private busy = false;
-  // 0.10 completes every real turn explicitly and does not emit idle between
+  // Droid completes every real turn explicitly and does not emit idle between
   // loops. An idle that arrives without that completion is therefore only the
   // fallback end of a stream Droid left open; the numbered idle lets the SDK
   // event stream reach the same boundary before the tail takes over.
@@ -80,7 +104,7 @@ export class DroidTurn {
   }
 
   steer(
-    client: Pick<DroidClient, 'addUserMessage'>,
+    sendSteer: (params: { text: string; messageId: string }) => Promise<unknown>,
     text: string,
     steerId: string,
   ): Promise<SteerOutcome> {
@@ -91,7 +115,7 @@ export class DroidTurn {
     const delivered = new Promise<SteerOutcome>((resolve) =>
       this.deliveries.set(messageId, { resolve, received: false }),
     );
-    void client.addUserMessage({ text, messageId }).catch(() => {
+    void sendSteer({ text, messageId }).catch(() => {
       this.settle(messageId, false);
     });
     return delivered;
@@ -230,15 +254,9 @@ export class DroidTurn {
   }
 
   private *trackTailNotification(raw: unknown): Generator<DroidStreamEvent> {
-    const completed = turnCompletedSchema.safeParse(raw);
-    if (completed.success) {
-      this.result = this.tracker.completeTurn({
-        reason: completed.data.reason,
-        tokenUsage: completed.data.tokenUsage,
-        ...(completed.data.durationMs === undefined
-          ? {}
-          : { durationMs: completed.data.durationMs }),
-      });
+    const completed = completeTurnFromNotification(this.tracker, raw);
+    if (completed) {
+      this.result = completed;
       return;
     }
     const converted = convertNotificationToStreamMessage(raw);
@@ -266,7 +284,7 @@ export class DroidTurn {
     if (this.result && mainResult?.type === 'result')
       return {
         ...this.result,
-        turnCount: mainResult.turnCount + this.result.turnCount,
+        turnCount: (mainResult.turnCount ?? 0) + (this.result.turnCount ?? 0),
       };
     return this.result ?? mainResult;
   }
