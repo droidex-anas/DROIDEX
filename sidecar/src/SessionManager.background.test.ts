@@ -277,8 +277,8 @@ test('a failure before the runtime acknowledges a scheduled prompt is never repo
     const provider = transport.provider.session('provider-1');
     provider.nextStreamError = new Error('Transport failed before first response');
     const receipt = await transport.deliverScheduledMessage('provider-1', 'Follow-up', () => true);
-    assert.equal(receipt.status, 'unavailable');
-    if (receipt.status === 'unavailable') assert.match(receipt.error, /outcome unknown/);
+    assert.equal(receipt.status, 'unknown');
+    if (receipt.status === 'unknown') assert.match(receipt.error, /outcome unknown/);
     assert.deepEqual(provider.prompts, ['Initial user prompt', 'Follow-up']);
   } finally {
     await transport.dispose();

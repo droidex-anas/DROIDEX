@@ -16,6 +16,8 @@ import {
   type TranscriptTurnOutline,
   type TranscriptTurnRange,
   DROID_PROFILES,
+  PROJECT_TOOL_SETS,
+  isProjectToolSet,
 } from '@droidex/protocol';
 import {
   normalizeCompactionTokenLimit,
@@ -57,13 +59,19 @@ import { migrateHistoryPermissions, migrateTranscriptPermissions } from './permi
 import { readSessionFileHead, readSessionStart } from './sessionFileHead.js';
 import { droidexHistoryDir } from './droidexPaths.js';
 import { altSessionRoots, DROID_PROFILE_SCOPE_PREFIX } from './droidProfiles.js';
+import { PROJECT_TOOLS_SCOPE_PREFIX } from './historyWriteStatements.js';
 import { HistoryTranscriptWindow } from './historyTranscriptWindow.js';
 
 const SUMMARY_ROWS_SQL = `
-  SELECT app_sessions.*, settings.value_json AS droid_profile_json
+  SELECT app_sessions.*, droid_profile.value_json AS droid_profile_json,
+         project_tools.value_json AS project_tools_json
   FROM app_sessions
-  LEFT JOIN settings ON settings.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings AS droid_profile
+    ON droid_profile.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings AS project_tools
+    ON project_tools.scope = ? || app_sessions.app_session_id
 `;
+const SESSION_SETTING_SCOPES = [DROID_PROFILE_SCOPE_PREFIX, PROJECT_TOOLS_SCOPE_PREFIX];
 
 export interface HistoricalSession {
   summary: SessionSummary;
@@ -235,7 +243,7 @@ export class HistoryIndex {
   }
 
   summaryPatchesAndHidden(): SummaryPatchesAndHidden {
-    const rows = this.db.prepare(SUMMARY_ROWS_SQL).all(DROID_PROFILE_SCOPE_PREFIX) as Record<
+    const rows = this.db.prepare(SUMMARY_ROWS_SQL).all(...SESSION_SETTING_SCOPES) as Record<
       string,
       unknown
     >[];
@@ -256,7 +264,7 @@ export class HistoryIndex {
   }
 
   private summaryPatches(): Map<string, Partial<SessionSummary>> {
-    const rows = this.db.prepare(SUMMARY_ROWS_SQL).all(DROID_PROFILE_SCOPE_PREFIX) as Record<
+    const rows = this.db.prepare(SUMMARY_ROWS_SQL).all(...SESSION_SETTING_SCOPES) as Record<
       string,
       unknown
     >[];
@@ -340,7 +348,7 @@ function storedChainPatchRows(db: DatabaseSync, key: string): Map<string, Partia
        WHERE app_sessions.app_session_id = ? OR app_sessions.provider_session_id = ?
        ORDER BY app_sessions.rowid`,
     )
-    .all(DROID_PROFILE_SCOPE_PREFIX, key, key) as Record<string, unknown>[];
+    .all(...SESSION_SETTING_SCOPES, key, key) as Record<string, unknown>[];
   return summaryPatchesFromRows(rows);
 }
 
@@ -404,6 +412,7 @@ function summaryPatchesFromRows(
       appSessionId,
       providerSessionId,
       ...storedDroidProfile(row.droid_profile_json),
+      projectTools: PROJECT_TOOL_SETS.find((set) => JSON.stringify(set) === row.project_tools_json),
       compactedFromProviderSessionIds: decodeProviderSessionIdList(
         row.compacted_from_provider_session_ids,
         historySchemaRecovery(),
@@ -728,6 +737,7 @@ function summarizeSessionFile(
       // and one stored as 'at_start' started with the toolkit before v2, whose
       // tools DROIDEX no longer answers: neither can design.
       ...(provider === 'codex' ? { canvasTools: start.canvasTools === 'v2' ? 'v2' : 'none' } : {}),
+      ...(isProjectToolSet(start.projectTools) ? { projectTools: start.projectTools } : {}),
       ...(hasSessionTag(sidecarSettings, PROJECT_THREAD_TAG) ? { projectThread: true } : {}),
       sessionPurpose: classification.sessionPurpose,
       interactionMode: classification.interactionMode,

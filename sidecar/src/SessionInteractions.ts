@@ -4,6 +4,8 @@ import { isUnattendedAutomationSession } from './automations/automationSessionLo
 import { shouldAutoApproveAutomationTool } from './automations/permissionPolicy.js';
 import { shouldAutoApproveCanvasTool } from './canvas/canvasMcpNames.js';
 import { shouldAutoApproveSessionsTool } from './sessionsMcpPolicy.js';
+import { shouldAutoApproveProjectTool } from './projects/projectMcpPolicy.js';
+import { projectToolRole } from './projects/projectSessionTools.js';
 import {
   isAlwaysOutcome,
   isApprovalOutcome,
@@ -223,13 +225,15 @@ export class SessionInteractions {
       )
         return false;
       const autonomy = current.session.autonomy;
+      const projectRole = projectToolRole(current.summary);
       return (
         tools.length > 0 &&
         tools.every(
           (tool) =>
             shouldAutoApproveAutomationTool(tool.serverName, tool.toolName, autonomy, unattended) ||
             shouldAutoApproveSessionsTool(tool.serverName, tool.toolName, autonomy, unattended) ||
-            shouldAutoApproveCanvasTool(tool.serverName, tool.toolName),
+            shouldAutoApproveCanvasTool(tool.serverName, tool.toolName) ||
+            shouldAutoApproveProjectTool(tool.serverName, tool.toolName, projectRole),
         )
       );
     };

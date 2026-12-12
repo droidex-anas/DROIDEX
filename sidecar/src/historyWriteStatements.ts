@@ -5,13 +5,16 @@ import type { PersistedEventMetadata } from './historyPersistenceProtocol.js';
 import type { SessionSummary } from '@droidex/protocol';
 import { DROID_PROFILE_SCOPE_PREFIX } from './droidProfiles.js';
 
+// A Droid chat has no app transcript to record its first Project tool set.
+export const PROJECT_TOOLS_SCOPE_PREFIX = 'session.project-tools:';
+
 export class HistoryWriteStatements {
   private readonly insertEvent: StatementSync;
   private readonly readSearchIdentity: StatementSync;
   private readonly upsertSummary: StatementSync;
   private readonly upsertChild: StatementSync;
   private readonly advanceSearchIdentityRevision: StatementSync;
-  private readonly insertDroidProfile: StatementSync;
+  private readonly insertSessionSetting: StatementSync;
 
   constructor(db: DatabaseSync) {
     this.insertEvent = db.prepare(`
@@ -25,7 +28,7 @@ export class HistoryWriteStatements {
       LEFT JOIN settings ON settings.scope = ? || app_sessions.app_session_id
       WHERE app_session_id = ?
     `);
-    this.insertDroidProfile = db.prepare(`
+    this.insertSessionSetting = db.prepare(`
       INSERT OR IGNORE INTO settings (scope, value_json, updated_at)
       VALUES (?, ?, ?)
     `);
@@ -204,9 +207,15 @@ export class HistoryWriteStatements {
       sqlValue(summary.autoCompactions),
     );
     if (summary.droidProfile)
-      this.insertDroidProfile.run(
+      this.insertSessionSetting.run(
         `${DROID_PROFILE_SCOPE_PREFIX}${summary.appSessionId}`,
         JSON.stringify(summary.droidProfile),
+        summary.updatedAt,
+      );
+    if (summary.projectTools)
+      this.insertSessionSetting.run(
+        `${PROJECT_TOOLS_SCOPE_PREFIX}${summary.appSessionId}`,
+        JSON.stringify(summary.projectTools),
         summary.updatedAt,
       );
     return searchIdentityChanged;

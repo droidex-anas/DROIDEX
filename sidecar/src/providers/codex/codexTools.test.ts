@@ -339,6 +339,46 @@ test('a known tool runs through approval; unknown tools, other threads, and deni
   state.close();
 });
 
+test('a Project call may leave its arguments out but never sends a list or a scalar', async () => {
+  const inputs: unknown[] = [];
+  const interactions = {
+    requestApproval: async () => 'proceed_once' as const,
+    requestQuestion: async () => ({ cancelled: true, answers: [] }),
+    isActive: () => true,
+    cancelPending: () => {},
+  };
+  const bridge = new CodexToolBridge(
+    [
+      createSdkMcpServer({
+        name: 'droidex-project',
+        tools: [
+          tool('list_agents', 'List workers.', {}, (input) => {
+            inputs.push(input);
+            return 'No workers.';
+          }),
+        ],
+      }),
+    ],
+    {
+      appSessionId: 'chat-one',
+      interactions,
+      threadId: () => 'thread-one',
+      turnId: () => 'turn-one',
+      isLive: () => true,
+      prompts: new OpenPrompts('chat-one', interactions),
+    },
+  );
+  const list = { threadId: 'thread-one', turnId: 'turn-one', namespace: 'droidex_project' };
+  assert.equal((await bridge.call({ ...list, tool: 'list_agents' })).success, true);
+  for (const value of [[], 'all', 3, null]) {
+    const refused = await bridge.call({ ...list, tool: 'list_agents', arguments: value });
+    assert.deepEqual(refused, {
+      contentItems: [{ type: 'inputText', text: 'Invalid tool arguments: expected an object.' }],
+      success: false,
+    });
+  }
+  assert.deepEqual(inputs, [{}]);
+});
 test('an image a tool returns reaches Codex as an input image beside its text', async () => {
   const state = harness();
   assert.deepEqual(

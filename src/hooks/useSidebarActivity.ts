@@ -4,7 +4,7 @@ import type { SessionSummary, SessionActivityStatus } from '@droidex/protocol';
 import type { GitDiffStat } from '../types/vcs';
 import { linkedPrsDone } from '../lib/chatMetadata';
 import { sessionIsLive } from '../lib/sessions';
-import { isSideChat } from '../lib/sideChats';
+import { isListedChat } from '../lib/listedChats';
 import { toast } from '../lib/toast';
 import { activityReason } from '../lib/activityReason';
 import {
@@ -93,7 +93,7 @@ export function useSidebarActivity(
       .map((id) => known[id])
       .filter(
         (session): session is SessionSummary =>
-          session !== undefined && Boolean(session.cwd) && !isSideChat(session),
+          session !== undefined && Boolean(session.cwd) && isListedChat(session),
       )
       .sort((a, b) => b.updatedAt - a.updatedAt || a.appSessionId.localeCompare(b.appSessionId));
     for (const session of sessions) {

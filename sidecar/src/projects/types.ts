@@ -1,12 +1,23 @@
 import type { ProjectLead, ProjectTaskState } from '@droidex/protocol';
 
 /** A PLAN.md task's runtime state. PLAN.md owns its title, harness and order. */
-interface ProjectTask {
+export interface ProjectTask {
   id: string;
   workerAppSessionId?: string;
   /** When the task began waiting for one of the three worker slots; set while its state is `queued`. */
   queuedAt?: number;
+  /** A restart may reuse the same session. */
+  assignmentId?: string;
+  pendingStart?: {
+    previous: Pick<ProjectTask, 'assignmentId' | 'workerAppSessionId' | 'queuedAt'> & {
+      state: 'planned' | 'paused' | 'queued';
+    };
+    previousBrief?: string;
+    briefVersion: string;
+  };
+  pullRequestUrl?: string;
   state: ProjectTaskState;
+  resumeState?: Exclude<ProjectTaskState, 'waiting on you'>;
 }
 
 /** What a polled pull request showed last, so a change while the app was closed still wakes the lead. */
@@ -15,10 +26,11 @@ export interface PullRequestSeen {
   review: string;
 }
 
-/** A wake the lead set for itself. */
-export type ProjectWake =
-  | { id: string; kind: 'time'; at: number; note: string }
-  | { id: string; kind: 'pull-request'; url: string; note: string; seen?: PullRequestSeen };
+export type WakeRequest =
+  | { kind: 'time'; at: number; note: string }
+  | { kind: 'pull-request'; url: string; note: string; seen?: PullRequestSeen };
+
+export type ProjectWake = WakeRequest & { id: string };
 
 /** A wake waiting for a lead turn. Only a `message` is the user's own words. */
 export interface LeadWake {
@@ -29,7 +41,7 @@ export interface LeadWake {
 }
 
 /** Something the Project cannot move past without the user. */
-interface ProjectWaiting {
+export interface ProjectWaiting {
   id: string;
   kind: 'question' | 'gate' | 'failure';
   taskId?: string;

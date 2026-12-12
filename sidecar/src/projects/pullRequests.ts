@@ -6,31 +6,32 @@ import type { PullRequestSeen } from './types.js';
 
 const execFileAsync = promisify(execFile);
 
-/** What a pull request shows, reduced to what a wake decides on. */
-export type PullRequestReading =
-  | {
-      status: 'ok';
-      state: 'OPEN' | 'MERGED' | 'CLOSED';
-      checks: PullRequestSeen['checks'];
-      review: string;
-    }
-  | { status: 'no-gh' | 'signed-out' | 'no-pr' };
-
-/** The one read-only GitHub call a Project makes: polling a pull request. */
-export interface PullRequestPort {
-  view(url: string): Promise<PullRequestReading>;
-}
-
 const reading = z.object({
+  number: z.number().int().optional(),
+  url: z.string().min(1).optional(),
   state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
+  isDraft: z.boolean().optional(),
+  mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']).optional(),
   reviewDecision: z.string().nullable(),
   statusCheckRollup: z.array(
     z.union([
-      z.object({ status: z.string(), conclusion: z.string().nullable() }),
-      z.object({ state: z.string() }),
+      z.object({
+        name: z.string().optional(),
+        status: z.string(),
+        conclusion: z.string().nullable(),
+      }),
+      z.object({ context: z.string().optional(), state: z.string() }),
     ]),
   ),
 });
+
+export type PullRequestReading =
+  | ReturnType<typeof readPullRequest>
+  | { status: 'no-gh' | 'signed-out' | 'no-pr' };
+
+export interface PullRequestPort {
+  view(target: string, cwd?: string): Promise<PullRequestReading>;
+}
 
 const FAILED = new Set([
   'FAILURE',
@@ -42,14 +43,26 @@ const FAILED = new Set([
 ]);
 const PENDING = new Set(['PENDING', 'EXPECTED']);
 
-/** Reads `gh pr view --json state,reviewDecision,statusCheckRollup`. Neutral and skipped checks count as passed. */
-export function readPullRequest(json: string): PullRequestReading {
-  const { state, reviewDecision, statusCheckRollup } = reading.parse(JSON.parse(json));
-  const outcomes = statusCheckRollup.map(outcome);
+export function readPullRequest(json: string) {
+  const { state, reviewDecision, statusCheckRollup, number, url, isDraft, mergeable } =
+    reading.parse(JSON.parse(json));
+  const counts = { passed: 0, failed: 0, pending: 0, failing: new Array<string>() };
+  for (const check of statusCheckRollup) {
+    const result = outcome(check);
+    if (FAILED.has(result)) {
+      counts.failed++;
+      const name = 'state' in check ? check.context : check.name;
+      if (name && counts.failing.length < 10) counts.failing.push(name);
+    } else if (PENDING.has(result)) counts.pending++;
+    else counts.passed++;
+  }
   let checks: PullRequestSeen['checks'] = 'passed';
-  if (outcomes.some((known) => FAILED.has(known))) checks = 'failed';
-  else if (outcomes.some((known) => PENDING.has(known))) checks = 'pending';
-  return { status: 'ok', state, checks, review: reviewDecision ?? '' };
+  if (counts.failed) checks = 'failed';
+  else if (counts.pending) checks = 'pending';
+  const summary = { status: 'ok' as const, state, checks, review: reviewDecision ?? '' };
+  if (number === undefined || url === undefined || isDraft === undefined || mergeable === undefined)
+    return summary;
+  return { ...summary, number, url, isDraft, mergeable, counts };
 }
 
 /** A check run reports a conclusion once completed; a status context reports its state directly. */
@@ -61,12 +74,18 @@ function outcome(check: z.infer<typeof reading>['statusCheckRollup'][number]): s
 /** The GitHub CLI at `gh`, or the first one on PATH. */
 export function ghPullRequests(gh = 'gh'): PullRequestPort {
   return {
-    async view(url) {
+    async view(target, cwd) {
       try {
         const { stdout } = await execFileAsync(
           gh,
-          ['pr', 'view', url, '--json', 'state,reviewDecision,statusCheckRollup'],
-          { timeout: 30_000 },
+          [
+            'pr',
+            'view',
+            target,
+            '--json',
+            'number,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup',
+          ],
+          { cwd, timeout: 30_000 },
         );
         return readPullRequest(stdout);
       } catch (error) {

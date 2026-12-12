@@ -66,30 +66,30 @@ export async function deliverScheduledMessage(
   if (!settingsApplied)
     return { status: 'unavailable', error: 'Could not apply the target session settings.' };
   if (isBusy(live, d)) return { status: 'busy', retryOn: 'target' };
-  return await dispatch(context, appSessionId, prompt, isCurrent, {
-    isCurrent: () =>
+  return await dispatchTurn(
+    (delivery) => context.start(appSessionId, prompt, delivery),
+    isCurrent,
+    () =>
       current() &&
       !captured.turn.interrupting &&
       !captured.turn.interruptingToSend &&
       !d.hasActiveSettingsChanges(appSessionId),
-  });
+  );
 }
 
 /** Starts the turn and waits for the runtime to take the prompt, or for the turn to end without it. */
-async function dispatch(
-  context: DeliveryContext,
-  appSessionId: string,
-  prompt: string,
+export async function dispatchTurn(
+  start: (delivery: ScheduledTurnDelivery) => Promise<void>,
   isCurrent: () => boolean,
-  turn: Pick<ScheduledTurnDelivery, 'isCurrent'>,
+  turnIsCurrent: () => boolean,
 ): Promise<AutomationDeliveryReceipt> {
   let acknowledge: (outcome: 'accepted' | 'stale' | 'failed' | 'unknown') => void = () => undefined;
   const acknowledgement = new Promise<'accepted' | 'stale' | 'failed' | 'unknown'>((resolve) => {
     acknowledge = resolve;
   });
   // Reserve synchronously, then wait for the runtime, not async provider setup.
-  const settled = context.start(appSessionId, prompt, {
-    isCurrent: turn.isCurrent,
+  const settled = start({
+    isCurrent: turnIsCurrent,
     accepted: () => {
       acknowledge('accepted');
     },
@@ -117,7 +117,7 @@ async function dispatch(
       error: 'The chat could not be prepared for this delivery, so nothing was sent to it.',
     };
   return {
-    status: 'unavailable',
+    status: 'unknown',
     error: 'Delivery was not acknowledged; outcome unknown. Inspect conversation before retrying.',
   };
 }

@@ -12,6 +12,15 @@ export const PROJECT_TASK_STATES = [
 
 export type ProjectTaskState = (typeof PROJECT_TASK_STATES)[number];
 
+/** A Project role's tool set and its version; the number goes up when a role's tools or schemas change. */
+export const PROJECT_TOOL_SETS = ['lead-1', 'worker-1', 'rescue-1'] as const;
+
+export type ProjectToolSet = (typeof PROJECT_TOOL_SETS)[number];
+
+export function isProjectToolSet(value: unknown): value is ProjectToolSet {
+  return PROJECT_TOOL_SETS.some((set) => set === value);
+}
+
 export interface ProjectTaskView {
   /** `T1`, `T2`, ... as PLAN.md names it. */
   id: string;

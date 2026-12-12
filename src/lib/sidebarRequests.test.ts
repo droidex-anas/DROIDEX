@@ -71,6 +71,7 @@ test('rows are the chats the sidebar shows, with what each waits on', () => {
     const state = sidebarState([
       chat('lead'),
       { ...chat('side'), lineage: { kind: 'side', sourceAppSessionId: 'lead', forkedAt: 2 } },
+      { ...chat('worker'), projectTools: 'worker-1' },
       chat('archived'),
       chat('deleted'),
       chat('asking'),

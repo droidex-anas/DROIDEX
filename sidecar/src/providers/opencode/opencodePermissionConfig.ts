@@ -1,4 +1,5 @@
 import { childEnv } from '../../childEnv.js';
+import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 
 const READ_PERMISSION = {
   '*': 'allow',
@@ -76,16 +77,38 @@ const PERMISSION_CONFIG = {
   },
 } as const;
 
+// A Project lead works only through its Project server. OpenCode names that
+// server's tools `<alias>_<tool>`, and the alias is the server name plus a suffix.
+const LEAD_PERMISSION = { '*': 'deny', [`${PROJECT_MCP_SERVER_NAME}-*`]: 'allow' };
+
+const LEAD_PERMISSION_CONFIG = {
+  default_agent: 'build',
+  permission: LEAD_PERMISSION,
+  agent: {
+    build: { disable: false, hidden: false, permission: LEAD_PERMISSION },
+    plan: { permission: LEAD_PERMISSION },
+    general: { permission: LEAD_PERMISSION },
+  },
+};
+
 type JsonObject = Record<string, unknown>;
 
+export type OpenCodePolicy = 'session' | 'projectLead';
+
 /** The environment to hand an OpenCode ACP process. */
-export function openCodeEnvironment(base: NodeJS.ProcessEnv = process.env): Record<string, string> {
+export function openCodeEnvironment(
+  base: NodeJS.ProcessEnv = process.env,
+  policy: OpenCodePolicy = 'session',
+): Record<string, string> {
   const env = childEnv(base);
   const existingContent = parseJsonObject(env.OPENCODE_CONFIG_CONTENT);
   const existingPermission = parsePermission(env.OPENCODE_PERMISSION);
   delete env.OPENCODE_PERMISSION;
 
-  const config = mergeJson(existingContent ?? {}, PERMISSION_CONFIG);
+  const config = mergeJson(
+    existingContent ?? {},
+    policy === 'projectLead' ? LEAD_PERMISSION_CONFIG : PERMISSION_CONFIG,
+  );
   if (existingPermission)
     config.permission = mergeJson(
       isJsonObject(config.permission) ? config.permission : {},

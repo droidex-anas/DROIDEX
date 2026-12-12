@@ -74,6 +74,7 @@ export class CodexProvider implements Provider {
     sessionPurpose,
     appDesignSystem,
     inAppMcpServers,
+    projectRole,
   }: ProviderOpenInput): Promise<ProviderSession> {
     // Codex's thread id is the separate resume handle, never the application identity.
     return this.openSession({
@@ -82,6 +83,7 @@ export class CodexProvider implements Provider {
       autonomy,
       sessionPurpose,
       appDesignSystem,
+      projectRole,
       model: {
         ...(modelId ? { modelId } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
@@ -106,6 +108,7 @@ export class CodexProvider implements Provider {
       appDesignSystem,
       resumeId,
       inAppMcpServers,
+      projectRole,
     }: ProviderResumeInput,
   ): Promise<ProviderSession> {
     if (!resumeId)
@@ -120,6 +123,7 @@ export class CodexProvider implements Provider {
         autonomy: autonomy ?? 'off',
         sessionPurpose,
         appDesignSystem,
+        projectRole,
         model: {
           ...(modelId ? { modelId } : {}),
           ...(reasoningEffort ? { reasoningEffort } : {}),

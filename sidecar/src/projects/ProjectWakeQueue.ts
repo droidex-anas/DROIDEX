@@ -209,20 +209,30 @@ export class ProjectWakeQueue {
     }
     if (receipt.status === 'busy' || receipt.status === 'unavailable') {
       if (receipt.status === 'unavailable' && isCurrent()) this.failed(projectId, receipt.error);
-      // A kick that arrived during the delivery already says the lead can take it.
-      if (watch.kicks === kicks) watch.stalled = true;
-      else this.react(projectId);
-    } else if (receipt.status === 'accepted') {
+      this.stall(projectId, watch, kicks);
+      return;
+    }
+    if (receipt.status === 'cancelled') return;
+    if (receipt.status === 'accepted') {
       const release = () => {
         watch.turn = undefined;
         this.react(projectId);
       };
       watch.turn = receipt.settled.then(release, release);
-      await this.projects.settleLeadWake(
-        projectId,
-        wakes.map((wake) => wake.id),
-      );
+    } else if (isCurrent()) {
+      // The lead may have taken these wakes, so they are settled and never sent again.
+      this.failed(projectId, receipt.error);
     }
+    await this.projects.settleLeadWake(
+      projectId,
+      wakes.map((wake) => wake.id),
+    );
+  }
+
+  private stall(projectId: string, watch: Watch, kicks: number): void {
+    // A kick that arrived during the delivery already says the lead can take it.
+    if (watch.kicks === kicks) watch.stalled = true;
+    else this.react(projectId);
   }
 
   private async pollPullRequests(projectId: string): Promise<void> {

@@ -79,6 +79,12 @@ import { SidebarRequests } from './sidebar/sidebarRequests.js';
 import { SidebarSessions } from './sidebar/SidebarSessions.js';
 import { SpawnedChats } from './sidebar/spawnedChats.js';
 import { ProjectSessions } from './projects/sessions.js';
+import type { ProjectRole } from './projects/projectMcpPolicy.js';
+import {
+  projectToolRole,
+  type ProjectMcpServerResource,
+  type ProjectSessionTools,
+} from './projects/projectSessionTools.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
   startSessionFileWatcher,
@@ -115,6 +121,7 @@ import {
 } from './SessionCompaction.js';
 import {
   SessionLifecycle,
+  type FirstTurn,
   type SessionLifecycleDependencies,
   type LiveSession,
   type StartedLocalMcpResources,
@@ -261,6 +268,8 @@ export interface SessionManagerOptions {
   requestBrowser?: RequestBrowser;
   /** The desktop app's secrets channel; without one, secret tools fail. */
   secretsChannel?: SecretsChannel;
+  /** Finds a session's Project role; without it every session opens as an ordinary chat. */
+  projectTools?: ProjectSessionTools;
 }
 
 // The renderer caps chat titles the same way (MAX_CHAT_TITLE_LENGTH).
@@ -455,6 +464,7 @@ export class SessionManager {
   private readonly canvasWorkspace: () => Promise<CanvasWorkspace>;
   private readonly canvasCapture: CanvasCapture;
   private readonly importProjectImage: ImportProjectImage;
+  private readonly projectTools: ProjectSessionTools | undefined;
   private readonly kitPreviews: Pick<KitPreviews, 'check'>;
   private readonly browsers: SessionBrowsers;
   private readonly createLocalMcpResource:
@@ -611,6 +621,7 @@ export class SessionManager {
         Promise.reject(
           canvasError('storage_failed', 'Importing project images needs the DROIDEX desktop app.'),
         ));
+    this.projectTools = options.projectTools;
     const limits = runtimeLimits(options.dependencies);
     let startWatcher: (
       options: SessionFileWatcherOptions,
@@ -1097,6 +1108,9 @@ export class SessionManager {
       isShutdownStarted: () => this.shutdownPromise !== undefined,
       registry: this.registry,
       canOpenInBackground,
+      mayContinue: async (summary) =>
+        !summary.projectTools ||
+        (await this.projectTools?.mayContinue(summary.appSessionId)) !== false,
       lifecycle: {
         resume: (id) => this.lifecycle.resume(id, true),
         continueTurn: (id, prompt) => {
@@ -1202,6 +1216,11 @@ export class SessionManager {
   async whenSessionHistoryReady(): Promise<void> {
     await this.sessionFiles.whenBootReconciled();
     await this.adoption.adopt();
+  }
+
+  /** Resolves once every stored conversation is known, without waiting for boot adoption. */
+  whenSessionsKnown(): Promise<void> {
+    return this.sessionFiles.whenBootReconciled();
   }
 
   connect(apiKey?: string): void {
@@ -1680,8 +1699,9 @@ export class SessionManager {
   createAutomaticSession(
     command: Extract<ClientCommand, { type: 'session.create' }>,
     appSessionId?: string,
+    firstTurn?: FirstTurn,
   ): Promise<boolean> {
-    return this.lifecycle.createAutomatic(command, appSessionId);
+    return this.lifecycle.createAutomatic(command, appSessionId, firstTurn);
   }
 
   deliverScheduledMessage(
@@ -1776,6 +1796,12 @@ export class SessionManager {
   /** Whether this conversation is open right now, rather than merely known. */
   isSessionLive(appSessionId: string): boolean {
     return this.registry.getLive(appSessionId) !== undefined;
+  }
+
+  /** The conversation's open runtime, compared by identity: it changes when the chat closes or reopens. */
+  liveRuntime(appSessionId: string): object | undefined {
+    const live = this.registry.getLive(appSessionId);
+    return live?.turn.closeMode === undefined ? live : undefined;
   }
 
   /**
@@ -2071,19 +2097,17 @@ export class SessionManager {
     kind: ProviderKind,
     cwd?: string,
   ): Promise<StartedLocalMcpResources> {
+    const project = await this.projectTools?.serve(ref);
+    if (project)
+      return this.startProjectMcpServers(project.server, project.caller.role, kind, ref, cwd);
     // In-app MCP server modules pull in the provider SDKs and the canvas kit
     // chain; they load with the first session that needs them, not at boot.
-    const [
-      { createCanvasMcpServer, canvasMcpInstructions },
-      { createAutomationMcpServer },
-      { createSessionsMcpServer },
-      { createBrowserMcpServer },
-    ] = await Promise.all([
-      import('./canvas/canvasMcpServer.js'),
-      import('./automations/automationMcpServer.js'),
-      import('./sessionsMcpServer.js'),
-      import('./browser/browserMcpServer.js'),
-    ]);
+    const [{ createAutomationMcpServer }, { createSessionsMcpServer }, { createBrowserMcpServer }] =
+      await Promise.all([
+        import('./automations/automationMcpServer.js'),
+        import('./sessionsMcpServer.js'),
+        import('./browser/browserMcpServer.js'),
+      ]);
     const attended = shouldAttachAutomationMcp(
       ref.clientRef,
       await isUnattendedAutomationSession(ref.id),
@@ -2092,16 +2116,7 @@ export class SessionManager {
     // run has nobody watching, and only an ordinary chat may call them, so no
     // other session carries their schemas.
     const managesChats = attended && (ref.purpose === undefined || ref.purpose === 'chat');
-    const canvas = createCanvasMcpServer(
-      this.canvasWorkspace,
-      this.canvasTurns,
-      this.canvasCapture,
-      this.kitPreviews,
-      () => ref.id,
-      (appSessionId) => this.projectFolder(appSessionId),
-      this.importProjectImage,
-      canvasMcpInstructions(kind, ref.purpose),
-    );
+    const canvas = await this.canvasMcpServer(kind, ref);
     if (kind === 'codex') {
       const inAppServers = [
         ...(managesChats
@@ -2124,12 +2139,69 @@ export class SessionManager {
     const servers = [this.browserMcpResource(createBrowserMcpServer, () => ref.id), canvas];
     if (attended) servers.push(this.automationMcpResource(createAutomationMcpServer, () => ref.id));
     if (managesChats) servers.push(this.sessionsMcpResource(createSessionsMcpServer, () => ref.id));
-    // A folderless session has no project scope: user-level config only, the
-    // same rule the MCP settings flows follow.
+    return this.startListeners(servers, this.configuredMcpServers(cwd));
+  }
+
+  /**
+   * A Project session gets only what its role allows: the lead and a rescue
+   * the droidex-project server alone, a worker also the browser, Canvas and the
+   * user's own servers. None of them gets the session or automation tools.
+   */
+  private async startProjectMcpServers(
+    project: ProjectMcpServerResource,
+    role: ProjectRole['role'],
+    kind: ProviderKind,
+    ref: { id: string; purpose?: SessionPurpose },
+    cwd?: string,
+  ): Promise<StartedLocalMcpResources> {
+    if (role !== 'worker') {
+      if (kind === 'codex')
+        return { servers: [], configs: [], inAppServers: [project], projectRole: role };
+      return { ...(await this.startListeners([project], [])), projectRole: role };
+    }
+    const canvas = await this.canvasMcpServer(kind, ref);
+    if (kind === 'codex')
+      return { servers: [], configs: [], inAppServers: [project, canvas], projectRole: role };
+    const { createBrowserMcpServer } = await import('./browser/browserMcpServer.js');
+    const servers = [
+      project,
+      this.browserMcpResource(createBrowserMcpServer, () => ref.id),
+      canvas,
+    ];
+    return {
+      ...(await this.startListeners(servers, this.configuredMcpServers(cwd))),
+      projectRole: role,
+    };
+  }
+
+  private async canvasMcpServer(kind: ProviderKind, ref: { id: string; purpose?: SessionPurpose }) {
+    const { createCanvasMcpServer, canvasMcpInstructions } =
+      await import('./canvas/canvasMcpServer.js');
+    return createCanvasMcpServer(
+      this.canvasWorkspace,
+      this.canvasTurns,
+      this.canvasCapture,
+      this.kitPreviews,
+      () => ref.id,
+      (appSessionId) => this.projectFolder(appSessionId),
+      this.importProjectImage,
+      canvasMcpInstructions(kind, ref.purpose),
+    );
+  }
+
+  // A folderless session has no project scope: user-level config only, the
+  // same rule the MCP settings flows follow.
+  private configuredMcpServers(cwd: string | undefined) {
     const workspace = cwd?.trim();
-    const configured = this.loadConfiguredMcpServers(
+    return this.loadConfiguredMcpServers(
       workspace !== undefined && workspace.length > 0 ? workspace : undefined,
     );
+  }
+
+  private async startListeners(
+    servers: StartableLocalMcpResource[],
+    configured: readonly McpServerConfig[],
+  ): Promise<StartedLocalMcpResources> {
     const configs: StartedLocalMcpResources['configs'] = [...configured];
     const ownedMcpServerNames: string[] = [];
     try {
@@ -2319,6 +2391,8 @@ export class SessionManager {
     // The design tool policy is a Droid setting; other providers run design
     // turns with their own tool set, so there is nothing to apply.
     if (!droid) return true;
+    // A lead's built-in tools stay removed; this policy would restore them.
+    if (projectToolRole(liveSession.summary) === 'lead') return true;
     const todoDisabled = design;
     if (liveSession.todoDisabled === todoDisabled) return true;
     if (!this.isCurrentPrimarySession(liveSession)) return false;

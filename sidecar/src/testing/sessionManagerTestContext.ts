@@ -61,6 +61,7 @@ const CLI_MCP_CONFIG = McpServerConfigSchema.parse({
 });
 
 export interface SessionManagerTestContext {
+  readonly manager: SessionManager;
   readonly events: Protocol.ServerEvent[];
   readonly calls: RecordedCall[];
   readonly runtime: FakeFactoryRuntime;
@@ -240,6 +241,7 @@ export function createSessionManagerTestContext(
   };
 
   return {
+    manager,
     events,
     calls,
     runtime,

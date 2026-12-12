@@ -26,6 +26,7 @@ import { errMsg } from '../../errors.js';
 import { UsageLimitError } from '../usageLimit.js';
 
 import type { ProviderInteractions } from '../interactions.js';
+import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import type {
   DelegatedTurnEnd,
   ProviderChildSession,
@@ -57,6 +58,7 @@ export interface ClaudeSessionInput {
   interactionMode: SessionInteractionMode;
   sessionPurpose?: SessionPurpose;
   appDesignSystem?: DesignSystemRef;
+  projectRole?: ProjectRole['role'];
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
   fastMode?: boolean;

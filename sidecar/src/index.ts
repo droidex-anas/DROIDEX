@@ -9,6 +9,7 @@ import { CanvasTurns } from './canvas/canvasTurnContext.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import { prepareSessionFirstTurn } from './canvas/canvasSessionCreate.js';
 import { createProjectCommandHandler } from './projects/bridge.js';
+import type { ProjectRuntime } from './projects/ProjectRuntime.js';
 import type { ProjectService } from './projects/ProjectService.js';
 import { configureAutomationSessionLookup } from './automations/automationSessionLookup.js';
 import type { AutomationManager } from './automations/AutomationManager.js';
@@ -54,20 +55,44 @@ const usageSessions = new UsageSessionQueue(usage, (error) => {
   console.error('DROIDEX session ledger failed:', error);
 });
 
-// Projects open on the first Projects command; a failed open is tried again on the next.
-let projectService: Promise<ProjectService> | undefined;
-function loadProjects(): Promise<ProjectService> {
-  projectService ??= import('./projects/ProjectService.js')
-    .then(({ ProjectService }) =>
-      ProjectService.open(join(droidexUserDataDir(), 'projects'), (projects) => {
-        server.broadcast({ type: 'projects.snapshot', projects });
-      }),
-    )
-    .catch((error: unknown) => {
-      projectService = undefined;
-      throw error;
+// Projects open at startup, so due wakes run; a failed open is tried again on the next use.
+let projectRuntime: Promise<{ projects: ProjectService; runtime: ProjectRuntime }> | undefined;
+function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: ProjectRuntime }> {
+  projectRuntime ??= (async () => {
+    const [{ ProjectService }, { ProjectRuntime }, { ghPullRequests }] = await Promise.all([
+      import('./projects/ProjectService.js'),
+      import('./projects/ProjectRuntime.js'),
+      import('./projects/pullRequests.js'),
+    ]);
+    const projects = await ProjectService.open(join(droidexUserDataDir(), 'projects'), (views) => {
+      server.broadcast({ type: 'projects.snapshot', projects: views });
     });
-  return projectService;
+    // The Project view that shows these is step 5's.
+    const runtime = new ProjectRuntime(
+      projects,
+      manager,
+      ghPullRequests(),
+      (projectId, message) => {
+        console.error(`Project ${projectId}: ${message}`);
+      },
+    );
+    await runtime.start();
+    return { projects, runtime };
+  })().catch((error: unknown) => {
+    projectRuntime = undefined;
+    throw error;
+  });
+  return projectRuntime;
+}
+const loadProjects = () => loadProjectRuntime().then(({ projects }) => projects);
+/** Runs `use` once Projects are open. A failed open is logged where it began. */
+function whenProjectsOpen(use: (runtime: ProjectRuntime) => void): void {
+  void projectRuntime?.then(
+    ({ runtime }) => {
+      use(runtime);
+    },
+    () => undefined,
+  );
 }
 
 const canvasStorage = new CanvasStorageLoader({
@@ -144,6 +169,9 @@ manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
     manager.chatLaunches.observe(event);
+    whenProjectsOpen((runtime) => {
+      runtime.observe(event);
+    });
     if (automationManager) {
       void automationManager.observeSessionEvent(event).catch((error: unknown) => {
         console.error('Automation lifecycle observer failed', error);
@@ -177,7 +205,19 @@ manager = new SessionManager(
         console.error('Automation availability observer failed', error);
       });
     },
+    projectTools: {
+      // Projects that cannot open have no members, so every chat opens as an ordinary one.
+      serve: async (session) =>
+        (await loadProjectRuntime().catch(() => undefined))?.runtime.serve(session),
+      // A Project chat waits when Projects cannot open to say whether it may run.
+      mayContinue: async (appSessionId) =>
+        (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(appSessionId) ??
+        false,
+    },
     onScheduledCapacityChanged: () => {
+      whenProjectsOpen((runtime) => {
+        runtime.capacityChanged();
+      });
       void automationManager?.observeSchedulingCapacity().catch((error: unknown) => {
         console.error('Automation scheduling capacity observer failed', error);
       });
@@ -223,6 +263,9 @@ if (interruptedRemovals.size > 0) {
   void reconcileInterruptedRemovals();
 }
 registerTerminalAdmission((cwd) => manager.acquireTerminalAdmission(cwd), process);
+void loadProjectRuntime().catch((error: unknown) => {
+  console.error('Projects did not open during startup:', error);
+});
 void usageSessions.queue(manager.appSessionIds());
 
 const handleProjectCommand = createProjectCommandHandler(loadProjects, (event) => {
@@ -370,6 +413,9 @@ async function shutdown(): Promise<void> {
   shuttingDown = true;
   stopReconciliationTimer();
   void outsideSecrets.close();
+  whenProjectsOpen((runtime) => {
+    runtime.close();
+  });
   // Committed git removal settles within its six-second SIGKILL deadline, and
   // shutdown awaits it before anything else. Force-exit must outlast that or
   // the orphaned removal loses both its kill timer and its admission fence.

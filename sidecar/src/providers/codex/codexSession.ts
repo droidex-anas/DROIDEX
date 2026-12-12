@@ -27,6 +27,7 @@ import { codexAutonomy, codexSandboxPolicy, OpenPrompts } from './codexApprovals
 import { CodexCatalog } from './codexCatalog.js';
 import { isCodexHarnessProcess } from './codexHarnessProcesses.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
+import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { CodexRateLimits } from './codexRateLimits.js';
 import { canApproveWorkspaceEdits } from './codexEditPermissions.js';
 import {
@@ -61,6 +62,7 @@ export interface CodexSessionInput {
   autonomy: Autonomy;
   sessionPurpose?: SessionPurpose;
   appDesignSystem?: DesignSystemRef;
+  projectRole?: ProjectRole['role'];
   model: ProviderModelSettings;
   interactions: ProviderInteractions;
   inAppMcpServers?: SdkMcpServer[];
@@ -155,7 +157,7 @@ export class CodexSession implements ProviderSession {
     this.client = input.client;
     this.usage = new CodexRateLimits(this.client, input.onUsage);
     this.cwd = input.cwd;
-    this.guidance = sessionGuidance(input.sessionPurpose, input.appDesignSystem);
+    this.guidance = sessionGuidance(input.sessionPurpose, input.appDesignSystem, input.projectRole);
     this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
       (server) => server.name === CANVAS_MCP_SERVER_NAME,
     );

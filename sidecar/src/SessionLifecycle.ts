@@ -1,5 +1,6 @@
 import {
   deliverScheduledMessage,
+  dispatchTurn,
   type ScheduledTurnDelivery,
 } from './sessionAutomationDelivery.js';
 import { readFactoryDefaults } from './history.js';
@@ -26,6 +27,8 @@ import type {
 } from '@droidex/protocol';
 import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.js';
 import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
+import type { ProjectRole } from './projects/projectMcpPolicy.js';
+import { projectToolSet } from './projects/projectSessionTools.js';
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
@@ -117,6 +120,17 @@ export interface StartedLocalMcpResources {
   configs: McpServerConfig[];
   inAppServers?: SdkMcpServer[];
   ownedMcpServerNames?: readonly string[];
+  /** Set for a Project session: the role its servers were chosen for. */
+  projectRole?: ProjectRole['role'];
+}
+/**
+ * The prompt the app opens a chat with, when only the launch's own
+ * beforeFirstTurn work decides it. Its receipt says whether the runtime took it.
+ */
+export interface FirstTurn {
+  prompt: () => string | undefined;
+  isCurrent: () => boolean;
+  dispatched: (receipt: Promise<AutomationDeliveryReceipt>) => void;
 }
 export interface SessionPrompt {
   text: string;
@@ -340,7 +354,11 @@ export class SessionLifecycle {
     return this.runtimeLoad().live < MAX_AUTOMATIC_SESSION_RUNTIMES;
   }
 
-  async createAutomatic(command: SessionCreateCommand, appSessionId?: string): Promise<boolean> {
+  async createAutomatic(
+    command: SessionCreateCommand,
+    appSessionId?: string,
+    firstTurn?: FirstTurn,
+  ): Promise<boolean> {
     if (!this.canStartAutomaticRuntime()) return false;
     this.automaticCreates += 1;
     let reserved = true;
@@ -350,7 +368,7 @@ export class SessionLifecycle {
       this.automaticCreates -= 1;
     };
     try {
-      await this.create(command, undefined, appSessionId, release);
+      await this.create(command, undefined, appSessionId, release, firstTurn);
       return true;
     } finally {
       release();
@@ -370,6 +388,7 @@ export class SessionLifecycle {
     branch?: SessionBranch,
     requestedAppSessionId?: string,
     releaseCreateReservation?: () => void,
+    firstTurn?: FirstTurn,
   ): Promise<void> {
     if (!this.admitWorktreeOpen(command.cwd)) {
       this.dependencies.emitError({
@@ -384,6 +403,7 @@ export class SessionLifecycle {
       branch,
       requestedAppSessionId,
       releaseCreateReservation,
+      firstTurn,
     );
     this.pendingOpenOperations.set(operation, { cwd: command.cwd });
     try {
@@ -398,6 +418,7 @@ export class SessionLifecycle {
     branch?: SessionBranch,
     requestedAppSessionId?: string,
     releaseCreateReservation?: () => void,
+    firstTurn?: FirstTurn,
   ): Promise<void> {
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;
@@ -478,6 +499,7 @@ export class SessionLifecycle {
         contextWindowTokens: command.contextWindowTokens,
         mcpServers: mcp.configs,
         ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
+        ...(mcp.projectRole ? { projectRole: mcp.projectRole } : {}),
         ...(kind === 'claude'
           ? { canvasActiveScope: () => d.canvasTurns.activeScope(ref.id)?.scopeId }
           : {}),
@@ -527,6 +549,7 @@ export class SessionLifecycle {
         provider: kind,
         ...(providerSession.resumeId ? { resumeId: providerSession.resumeId } : {}),
         ...(providerSession.canvasTools ? { canvasTools: providerSession.canvasTools } : {}),
+        ...(mcp.projectRole ? { projectTools: projectToolSet(mcp.projectRole) } : {}),
         ...(maxContextTokens !== undefined ? { maxContextTokens } : {}),
         ...(autoCompactionArmed ? { compactionTokenLimit } : {}),
         now: Date.now(),
@@ -561,11 +584,35 @@ export class SessionLifecycle {
       this.subscribeBackgroundEvents(liveSession);
       // Commit dependent ownership before the provider can execute its first task.
       await d.beforeFirstTurn?.(summary, command.clientRef, command.canvas, admission);
+      const firstPrompt = firstTurn?.prompt();
+      if (firstTurn && !firstPrompt?.trim())
+        throw new Error('This chat opened without its first prompt.');
       this.requireOpenAdmission();
       admission.requireCurrent();
       d.emit({ type: 'session.created', clientRef: command.clientRef, session: summary });
       admission.admit();
       liveSession.createAdmission = undefined;
+      if (firstTurn && firstPrompt) {
+        firstTurn.dispatched(
+          dispatchTurn(
+            (delivery) =>
+              this.driveInBackground(
+                appSessionId,
+                { ...sessionPrompt(firstPrompt), announce: true },
+                delivery,
+              ),
+            firstTurn.isCurrent,
+            () =>
+              firstTurn.isCurrent() &&
+              !d.isShutdownStarted() &&
+              d.registry.getLive(appSessionId) === liveSession &&
+              liveSession.session === providerSession &&
+              !liveSession.turn.closeMode &&
+              !liveSession.turn.interrupting,
+          ),
+        );
+        return;
+      }
       // A chat can open with nothing to say: voice mode creates the session so
       // the conversation has a thread to attach to, and the first request
       // arrives spoken. Driving an empty prompt would run a turn about nothing.
@@ -783,6 +830,16 @@ export class SessionLifecycle {
       const provider = d.provider(kind);
       const mcp = await d.startLocalMcpServers(ref, kind, historical?.cwd);
       pendingMcpServers = mcp.servers;
+      const projectTools = mcp.projectRole && projectToolSet(mcp.projectRole);
+      // A Codex thread keeps the tools it started with, even after its Project
+      // is archived or deleted; with another set it would act on the Project
+      // through tools DROIDEX no longer answers.
+      if (kind === 'codex' && historical?.projectTools !== projectTools)
+        throw new Error(
+          historical?.projectTools
+            ? "This Codex thread holds Project tools its Project no longer gives it, so it can't be resumed."
+            : "This chat's Codex thread has no Project tools, so it can't be resumed as a Project chat.",
+        );
       const runtimeCwd = await sessionRuntimeCwd(historical?.cwd ?? '');
       const appDesignSystem = historical?.cwd
         ? await readDesignSystemManifest(historical.cwd)
@@ -811,6 +868,7 @@ export class SessionLifecycle {
           : {}),
         mcpServers: mcp.configs,
         ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
+        ...(mcp.projectRole ? { projectRole: mcp.projectRole } : {}),
       });
       pendingSession = providerSession;
       requireCurrentResume();
@@ -827,8 +885,12 @@ export class SessionLifecycle {
       requireCurrentResume();
       // A relaunching chat is still held on the limit its last turn was refused on.
       const usageLimit = this.relaunches.get(appSessionId)?.usageLimit;
+      // The tools are the ones given now, not the ones the session last had.
+      const current = { ...summary };
+      delete current.projectTools;
       const projectedSummary = d.applyPendingSettingsToSummary({
-        ...summary,
+        ...current,
+        ...(projectTools ? { projectTools } : {}),
         ...(usageLimit ? { usageLimit } : {}),
       });
       const liveSession = createLiveSession(projectedSummary, providerSession, session, mcp);

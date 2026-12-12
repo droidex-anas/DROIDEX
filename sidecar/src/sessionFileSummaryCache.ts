@@ -3,6 +3,7 @@ import {
   type SessionSummary,
   type ReasoningEffort,
   DROID_PROFILES,
+  PROJECT_TOOL_SETS,
   PROVIDER_KINDS,
 } from '@droidex/protocol';
 
@@ -109,6 +110,7 @@ function hasOptionalSummaryFields(summary: Record<string, unknown>): boolean {
     optionalRecordOneOf(summary, 'contextAccuracy', ['exact', 'estimated']) &&
     optionalRecordOneOf(summary, 'workspaceKind', ['folder', 'none']) &&
     optionalRecordOneOf(summary, 'canvasTools', ['v2', 'none']) &&
+    optionalRecordOneOf(summary, 'projectTools', PROJECT_TOOL_SETS) &&
     optionalRecordOneOf(summary, 'droidProfile', DROID_PROFILES) &&
     optionalFiniteNumber(summary, [
       'queuedSends',

@@ -14,7 +14,7 @@ import { isChatInView } from '../features/tabs/tabStrip';
 
 import { chatDisplayTitle, isChatHidden, isChatPinned, type ChatMetadataMap } from './chatMetadata';
 
-import { isSideChat } from './sideChats';
+import { isListedChat } from './listedChats';
 import {
   ACTIVITY_LABELS,
   canSettleSession,
@@ -168,11 +168,10 @@ function applyMark(
   );
 }
 
-// A chat the sidebar shows: known, not archived or deleted, and not a side
-// chat, which lives beside the chat it branched from.
+// A chat the sidebar shows: known, listed, and not archived or deleted.
 function sidebarChat(state: SidebarState, appSessionId: string): SessionSummary | undefined {
   if (!Object.hasOwn(state.sessions, appSessionId)) return undefined;
-  if (isSideChat(state.sessions[appSessionId])) return undefined;
+  if (!isListedChat(state.sessions[appSessionId])) return undefined;
   const metadata: Partial<ChatMetadataMap> = state.chatMetadata;
   return isChatHidden(metadata[appSessionId]) ? undefined : state.sessions[appSessionId];
 }

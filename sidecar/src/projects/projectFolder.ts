@@ -37,9 +37,14 @@ export class ProjectFolder {
   }
 
   async read(projectId: string, path: string): Promise<{ content: string; version: string }> {
+    const file = await this.readIfPresent(projectId, path);
+    if (!file) throw new Error(`${path} does not exist yet.`);
+    return file;
+  }
+
+  async readIfPresent(projectId: string, path: string) {
     const content = await this.current(projectId, checkedPath(path));
-    if (content === undefined) throw new Error(`${path} does not exist yet.`);
-    return { content, version: fileVersion(content) };
+    return content === undefined ? undefined : { content, version: fileVersion(content) };
   }
 
   /**
@@ -52,6 +57,7 @@ export class ProjectFolder {
     path: string,
     content: string,
     baseVersion?: string,
+    checkCurrent?: () => void,
   ): Promise<string> {
     if (checkedPath(path) === 'LEAD.md')
       throw new Error('LEAD.md is written by DROIDEX from the Project record.');
@@ -65,8 +71,15 @@ export class ProjectFolder {
       throw new Error(`${path} changed since you read it; read it again and redo the edit.`);
     const problems = fileProblems(path, content);
     if (problems.length) throw new Error(problems.join('\n'));
-    await writeFileAtomically(join(this.folder(projectId), path), content);
+    await writeFileAtomically(join(this.folder(projectId), path), content, checkCurrent);
     return fileVersion(content);
+  }
+
+  /** A failed record save must be able to put back even an unfinished hand edit. */
+  async restore(projectId: string, path: string, previous: string | undefined): Promise<void> {
+    const file = join(this.folder(projectId), checkedPath(path));
+    if (previous === undefined) await rm(file, { force: true });
+    else await writeFileAtomically(file, previous);
   }
 
   /** Writes a file DROIDEX renders itself, such as LEAD.md. */

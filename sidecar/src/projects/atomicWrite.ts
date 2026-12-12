@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, rename, unlink } from 'node:fs/promises';
+import { renameSync } from 'node:fs';
+import { mkdir, open, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /** Replaces `path` so a crash leaves the old content or the new, never a torn file. */
-export async function writeFileAtomically(path: string, content: string): Promise<void> {
+export async function writeFileAtomically(
+  path: string,
+  content: string,
+  checkCurrent?: () => void,
+): Promise<void> {
   const directory = dirname(path);
   await mkdir(directory, { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
@@ -15,18 +20,27 @@ export async function writeFileAtomically(path: string, content: string): Promis
     } finally {
       await file.close();
     }
-    await rename(temporary, path);
-    if (process.platform !== 'win32') {
+    // Lead replacement must not get a turn between the authority check and commit.
+    checkCurrent?.();
+    renameSync(temporary, path);
+  } catch (error) {
+    await unlink(temporary).catch((cleanup: unknown) => {
+      if (!(cleanup instanceof Error && 'code' in cleanup && cleanup.code === 'ENOENT'))
+        console.warn('Could not remove an uncommitted Project file:', cleanup);
+    });
+    throw error;
+  }
+  if (process.platform !== 'win32') {
+    try {
       const folder = await open(directory, 'r');
       try {
         await folder.sync();
       } finally {
         await folder.close();
       }
+    } catch (error) {
+      // The rename already committed. Rolling back its companion file would split the pair.
+      console.warn('Could not sync the Project directory after replacement:', error);
     }
-  } finally {
-    await unlink(temporary).catch((error: unknown) => {
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
-    });
   }
 }

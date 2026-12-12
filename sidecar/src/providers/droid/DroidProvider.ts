@@ -44,8 +44,9 @@ export class DroidProvider implements Provider {
     sessionPurpose,
     appDesignSystem,
     droidProfile,
+    projectRole,
   }: ProviderOpenInput): Promise<ProviderSession> {
-    const guidance = sessionGuidance(sessionPurpose, appDesignSystem);
+    const guidance = sessionGuidance(sessionPurpose, appDesignSystem, projectRole);
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
     // can ask for permission before the session exists, so the handlers read its
     // autonomy lazily from this holder.
@@ -84,6 +85,7 @@ export class DroidProvider implements Provider {
         ])
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
+      if (projectRole === 'lead') await removeBuiltInTools(session);
       ref.id = appSessionId ?? session.sessionId;
       providerSession = new DroidProviderSession(
         ref.id,
@@ -109,6 +111,7 @@ export class DroidProvider implements Provider {
       autonomy,
       sessionPurpose,
       droidProfile,
+      projectRole,
     }: ProviderResumeInput,
   ): Promise<ProviderSession> {
     // Droid resumes by session id, so the generic resume handle is not needed.
@@ -141,6 +144,7 @@ export class DroidProvider implements Provider {
       await providerSession.setAutonomy(
         autonomy ?? normalizeAutonomy(session.initResult.settings.autonomyLevel) ?? 'off',
       );
+      if (projectRole === 'lead') await removeBuiltInTools(session);
       return providerSession;
     } catch (error) {
       await (providerSession?.close() ?? session.close());
@@ -256,4 +260,14 @@ function storedMessageId(line: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+// A Project lead works only through its Project tools. The built-in set differs
+// by Droid version and model, so it is read from the session. ToolSearch cannot
+// be disabled; with nothing else left it finds nothing.
+async function removeBuiltInTools(session: FactorySession): Promise<void> {
+  const tools = await session.listTools();
+  await session.updateSettings({
+    disabledToolIds: tools.filter((tool) => tool.source !== 'mcp').map((tool) => tool.id),
+  });
 }

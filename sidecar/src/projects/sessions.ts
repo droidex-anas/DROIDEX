@@ -1,7 +1,8 @@
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import type { SteeredReportDelivery } from '../SessionLifecycle.js';
+import type { FirstTurn, SteeredReportDelivery } from '../SessionLifecycle.js';
 import { randomUUID } from 'node:crypto';
 import type { SessionManager } from '../SessionManager.js';
+import type { ProjectRole } from './projectMcpPolicy.js';
 import type {
   Autonomy,
   ContextWindowTokens,
@@ -28,6 +29,12 @@ export interface ChatLaunch {
   cwd?: string;
 }
 
+/**
+ * A chat with the Project tools for its role. Its first prompt is what its
+ * bind returns, once the chat has an id.
+ */
+export type ProjectLaunch = Omit<ChatLaunch, 'prompt'> & { project: ProjectRole };
+
 export interface ProjectPort {
   get(appSessionId: string): SessionSummary | undefined;
   /** What each provider can run right now, so a start cannot name a model that is not there. */
@@ -37,6 +44,12 @@ export interface ProjectPort {
     input: ChatLaunch,
     bind: (session: SessionSummary) => Promise<void>,
   ): Promise<SessionSummary | null | undefined>;
+  /** As `create`, and the first turn's receipt says whether the runtime took the bind's prompt. */
+  open(
+    input: ProjectLaunch,
+    bind: (session: SessionSummary) => Promise<string>,
+    isCurrent: () => boolean,
+  ): Promise<{ session: SessionSummary; receipt: AutomationDeliveryReceipt } | null | undefined>;
   deliver(
     appSessionId: string,
     prompt: string,
@@ -48,6 +61,8 @@ export interface ProjectPort {
   pendingApproval(appSessionId: string, requestId?: string): PermissionRequest | undefined;
   /** Whether its runtime is open; an idle one is released to save memory. */
   isLive(appSessionId: string): boolean;
+  /** Its open runtime, compared by identity: another one means the chat closed or reopened. */
+  liveRuntime(appSessionId: string): object | undefined;
   /** Hands a prompt to the turn a chat is running, as the user's Steer does, or,
       when `now`, stops that turn so the prompt runs next. False when no turn took it. */
   steer(
@@ -61,6 +76,7 @@ export interface ProjectPort {
 
 interface Launch {
   bind: (session: SessionSummary) => Promise<void>;
+  project?: ProjectRole;
   session?: SessionSummary;
   error?: string;
 }
@@ -70,6 +86,7 @@ type Host = Pick<
   | 'createAutomaticSession'
   | 'sessionSummary'
   | 'isSessionLive'
+  | 'liveRuntime'
   | 'isApprovalPending'
   | 'pendingApproval'
   | 'deliverScheduledMessage'
@@ -95,31 +112,75 @@ export class ProjectSessions implements ProjectPort {
     input: ChatLaunch,
     bind: Launch['bind'],
   ): Promise<SessionSummary | null | undefined> {
+    const { prompt, ...settings } = input;
+    const launch: Launch = { bind };
+    const created = await this.launch(settings, prompt, launch);
+    if (!created) return created;
+    // Admission can close after the bind (a shutdown, a cancelled resume),
+    // and that path reports no error at all. Its cleanup can leave a
+    // historical row behind, so the question is whether the conversation is
+    // open, not whether the manager has heard of it.
+    if (launch.session && !this.host.isSessionLive(launch.session.appSessionId)) return undefined;
+    return launch.session;
+  }
+
+  async open(
+    input: ProjectLaunch,
+    bind: (session: SessionSummary) => Promise<string>,
+    isCurrent: () => boolean,
+  ): Promise<{ session: SessionSummary; receipt: AutomationDeliveryReceipt } | null | undefined> {
+    const { project, ...settings } = input;
+    let prompt: string | undefined;
+    let receipt: Promise<AutomationDeliveryReceipt> | undefined;
+    const launch: Launch = {
+      bind: async (session) => {
+        prompt = await bind(session);
+      },
+      project,
+    };
+    const created = await this.launch(settings, '', launch, {
+      prompt: () => prompt,
+      isCurrent,
+      dispatched: (dispatched) => {
+        receipt = dispatched;
+      },
+    });
+    if (!created) return created;
+    // Admission closed between the bind and the first turn; the chat never ran.
+    if (!launch.session || !receipt) return undefined;
+    return { session: launch.session, receipt: await receipt };
+  }
+
+  /** Null when capacity refused the start. */
+  private async launch(
+    settings: Omit<ChatLaunch, 'prompt'>,
+    goal: string,
+    launch: Launch,
+    firstTurn?: FirstTurn,
+  ): Promise<true | null> {
     // A launch is found again by its clientRef, so each one gets its own.
     const clientRef = `project:${randomUUID()}`;
-    const launch: Launch = { bind };
     this.launching.set(clientRef, launch);
     try {
-      const { prompt, ...settings } = input;
       const command = {
         ...settings,
         type: 'session.create' as const,
         clientRef,
-        goal: prompt,
+        goal,
         sessionPurpose: 'chat' as const,
         interactionMode: 'auto' as const,
       };
-      if (!(await this.host.createAutomaticSession(command))) return null;
+      if (!(await this.host.createAutomaticSession(command, undefined, firstTurn))) return null;
       if (launch.error) throw new Error(launch.error);
-      // Admission can close after the bind (a shutdown, a cancelled resume),
-      // and that path reports no error at all. Its cleanup can leave a
-      // historical row behind, so the question is whether the conversation is
-      // open, not whether the manager has heard of it.
-      if (launch.session && !this.host.isSessionLive(launch.session.appSessionId)) return undefined;
-      return launch.session;
+      return true;
     } finally {
       this.launching.delete(clientRef);
     }
+  }
+
+  /** The Project role a chat still opening was launched with. */
+  launchRole(clientRef: string): ProjectRole | undefined {
+    return this.launching.get(clientRef)?.project;
   }
 
   async beforeFirstTurn(session: SessionSummary, clientRef: string): Promise<void> {
@@ -146,6 +207,10 @@ export class ProjectSessions implements ProjectPort {
 
   isLive(appSessionId: string): boolean {
     return this.host.isSessionLive(appSessionId);
+  }
+
+  liveRuntime(appSessionId: string): object | undefined {
+    return this.host.liveRuntime(appSessionId);
   }
 
   awaitingApproval(appSessionId: string): boolean {

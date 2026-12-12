@@ -146,3 +146,24 @@ test('an Alt 2 binding survives restart and cannot move to Alt', () => {
     reopened.close();
   }
 });
+
+test('a Project tool set survives restart for a chat with no app transcript', () => {
+  const stored: SessionSummary = {
+    ...summary('droid-worker', join(home, 'workspace-worker')),
+    projectTools: 'worker-1',
+  };
+  const first = new HistoryIndex();
+  persistTestSummaries([stored, summary('droid-plain', join(home, 'workspace-plain'))]);
+  first.close();
+
+  const reopened = new HistoryIndex();
+  try {
+    // A resume without the tools leaves the tool set the chat was given.
+    persistTestSummaries([{ ...stored, projectTools: undefined }]);
+    const { patches } = reopened.summaryPatchesAndHidden();
+    assert.equal(patches.get('droid-worker')?.projectTools, 'worker-1');
+    assert.equal(patches.get('droid-plain')?.projectTools, undefined);
+  } finally {
+    reopened.close();
+  }
+});

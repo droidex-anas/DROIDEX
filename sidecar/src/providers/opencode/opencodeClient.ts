@@ -17,7 +17,7 @@ import {
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
 import { wrapOpenCodeInvocation } from './opencodeExecutable.js';
-import { openCodeEnvironment } from './opencodePermissionConfig.js';
+import { openCodeEnvironment, type OpenCodePolicy } from './opencodePermissionConfig.js';
 
 export class OpenCodeLaunchError extends Error {
   constructor(cause: Error) {
@@ -53,12 +53,13 @@ export class OpenCodeClient {
       permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
       elicitation: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
     },
+    policy: OpenCodePolicy = 'session',
   ) {
     this.closed = new Promise((resolve) => {
       this.settle = resolve;
     });
     const invocation = wrapOpenCodeInvocation(executable, ['acp']);
-    const env = openCodeEnvironment();
+    const env = openCodeEnvironment(process.env, policy);
     const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, { cwd, env });
     this.child = spawn(launch.command, launch.args, {
       cwd,

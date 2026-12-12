@@ -133,6 +133,7 @@ export class ReplayFactorySession implements FactorySession {
       summary: { total: 0, connected: 0, connecting: 0, failed: 0, disabled: 0 },
     });
   readonly listMcpTools: FactorySession['listMcpTools'] = () => Promise.resolve({ tools: [] });
+  readonly listTools: FactorySession['listTools'] = () => Promise.resolve([]);
   readonly addMcpServer: FactorySession['addMcpServer'] = () => Promise.resolve({ success: true });
   readonly removeMcpServer: FactorySession['removeMcpServer'] = () =>
     Promise.resolve({ success: true });

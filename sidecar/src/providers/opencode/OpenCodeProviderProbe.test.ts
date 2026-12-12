@@ -60,6 +60,30 @@ test('composes an enforcing agent permission policy without raw env overrides', 
   assert.ok(Object.keys(planPermission).indexOf('edit') > Object.keys(planPermission).indexOf('*'));
 });
 
+test('a Project lead keeps only its Project tools over a permissive user config', () => {
+  const env = openCodeEnvironment(
+    {
+      PATH: '/bin',
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        permission: { bash: 'allow' },
+        agent: { build: { permission: { edit: 'allow', '*': 'allow' } } },
+      }),
+    },
+    'projectLead',
+  );
+  const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+    agent: Record<string, { permission: Record<string, unknown> }>;
+  };
+  for (const agent of ['build', 'plan', 'general']) {
+    // OpenCode applies the last matching rule, so the lead's rules must close the list.
+    const rules = Object.entries(config.agent[agent]?.permission ?? {});
+    assert.deepEqual(rules.slice(-2), [
+      ['*', 'deny'],
+      ['droidex-project-*', 'allow'],
+    ]);
+  }
+});
+
 test('parses bare and prefixed OpenCode versions', () => {
   assert.equal(parseOpenCodeVersion('1.18.30\n'), '1.18.30');
   assert.equal(parseOpenCodeVersion('opencode v1.18.30'), '1.18.30');

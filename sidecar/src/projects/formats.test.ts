@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  editTeamLine,
   parseBrief,
   parseHandoff,
   parsePlan,
@@ -95,6 +96,17 @@ test('a team written by DROIDEX reads back the same', () => {
     routing: [{ kind: 'reviews', harnesses: ['codex' as const, 'claude' as const] }],
   };
   assert.deepEqual(value(parseTeam(renderTeam(team))), team);
+});
+
+test('replacing a rule with an existing one removes only the superseded line', () => {
+  const content =
+    '# TEAM\r\n## Decisions  \r\n- Keep   \r\n  this\r\n\r\n## Rules\r\n- Old\r\n- New\r\n## Routing';
+  assert.equal(editTeamLine(content, 'rules', 'New', 'Old'), content.replace('- Old\r\n', ''));
+  assert.equal(editTeamLine(content, 'rules', 'Other', 'Old'), content.replace('Old', 'Other'));
+  assert.equal(
+    editTeamLine(content, 'rules', 'Extra'),
+    content.replace('## Routing', '- Extra\r\n## Routing'),
+  );
 });
 
 test('a team route names known harnesses, each once', () => {
