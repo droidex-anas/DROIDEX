@@ -144,17 +144,19 @@ const NO_MODELS: ModelInfo[] = [];
 
 // The models a composer offers for a provider. Droid's are the CLI catalog the
 // sidecar publishes; every other provider carries its own on its status. A
-// provider that cannot run offers none, however fresh the cache is — the rule
-// providerStatus.ts already applies to a missing CLI. A provider with no status
-// yet has not been judged, so its catalog still shows.
+// non-Droid provider that cannot run offers none, however fresh the cache is.
+// Droid's catalog is shared by its Main and Alt profiles, whose sign-ins are
+// checked when their sessions open, so the Main profile's readiness must not
+// erase it. A provider with no status yet has not been judged, so its catalog
+// still shows.
 export function providerModelCatalog(
   provider: ProviderKind,
   droidModels: ModelInfo[],
   statuses: ProviderStatus[],
 ): ModelInfo[] {
   const status = statuses.find((entry) => entry.provider === provider);
-  if (status && status.readiness !== 'ready') return NO_MODELS;
   if (provider === 'droid') return droidModels;
+  if (status && status.readiness !== 'ready') return NO_MODELS;
   return status?.models ?? NO_MODELS;
 }
 
@@ -168,9 +170,9 @@ export function providerDefaultModel(
   statuses: ProviderStatus[],
 ): ModelInfo | undefined {
   const status = statuses.find((entry) => entry.provider === provider);
-  // A provider that cannot run offers no models, so it offers no default to
-  // start on either — the same rule its catalog follows.
-  if (status && status.readiness !== 'ready') return undefined;
+  // A non-Droid provider that cannot run offers no models, so it offers no
+  // default to start on either — the same rule its catalog follows.
+  if (provider !== 'droid' && status && status.readiness !== 'ready') return undefined;
   const id = status?.defaultModelId;
   if (id)
     return catalog.find((model) => model.id === id) ?? { id, displayName: id, isCustom: false };

@@ -8,6 +8,7 @@ import {
   PROVIDER_SIGN_IN_COMMANDS,
   harnessChoice,
   providerDefaultModel,
+  providerModelCatalog,
   runnableProviders,
   providerModelSelection,
   sessionResumeCommand,
@@ -48,6 +49,28 @@ test("a provider default can come from the catalog's default row", () => {
   assert.equal(
     providerDefaultModel('opencode', catalog, [{ ...ready, readiness: 'unauthenticated' }]),
     undefined,
+  );
+});
+
+test('Droid profile sign-in state does not erase the shared CLI catalog', () => {
+  const catalog = [
+    { id: 'auto', displayName: 'Auto', isCustom: false, isDefault: true },
+    { id: 'factory/custom-model', displayName: 'Custom', isCustom: true },
+  ];
+  const signedOutMain: ProviderStatus = {
+    provider: 'droid',
+    readiness: 'unauthenticated',
+    models: [],
+  };
+  assert.deepEqual(providerModelCatalog('droid', catalog, [signedOutMain]), catalog);
+  assert.equal(providerDefaultModel('droid', catalog, [signedOutMain])?.id, 'auto');
+  assert.deepEqual(
+    providerModelCatalog(
+      'opencode',
+      [],
+      [{ provider: 'opencode', readiness: 'unauthenticated', models: catalog }],
+    ),
+    [],
   );
 });
 
