@@ -1,4 +1,4 @@
-import { SECRET_SERVICES, SECRET_STATUSES } from '@droidex/protocol';
+import { SECRET_SERVICES, SECRET_STATUSES, isProjectToolSet } from '@droidex/protocol';
 import { isCanvasEvent } from '../features/canvas/wireValidation';
 import type {
   BridgeResetMessage,
@@ -461,6 +461,7 @@ function isSessionSummary(value: unknown): boolean {
     isOptionalString(value.interruptReason) &&
     isOptionalString(value.resumeId) &&
     isOptionalCanvasTools(value.canvasTools) &&
+    (value.projectTools === undefined || isProjectToolSet(value.projectTools)) &&
     (value.projectThread === undefined || value.projectThread === true) &&
     (value.droidProfile === undefined ||
       (value.provider === 'droid' && isDroidProfile(value.droidProfile))) &&

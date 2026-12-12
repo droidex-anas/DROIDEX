@@ -62,6 +62,7 @@ export interface StoredSessionStart {
   provider?: string;
   resumeId?: string;
   canvasTools?: string;
+  projectTools?: string;
   // Droid only loads a session from the Factory organization it was created in.
   organizationId?: string;
   decompSessionType?: string;

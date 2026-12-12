@@ -206,6 +206,7 @@ export function buildCreatedSessionSummary(input: {
   // The provider's own handle for reopening the conversation, when it keeps one.
   resumeId?: string;
   canvasTools?: SessionSummary['canvasTools'];
+  projectTools?: SessionSummary['projectTools'];
   maxContextTokens?: number;
   compactionTokenLimit?: number;
   now: number;
@@ -221,6 +222,7 @@ export function buildCreatedSessionSummary(input: {
     ...(input.provider !== DEFAULT_PROVIDER ? { fastMode: command.fastMode ?? false } : {}),
     ...(input.resumeId ? { resumeId: input.resumeId } : {}),
     ...(input.canvasTools ? { canvasTools: input.canvasTools } : {}),
+    ...(input.projectTools ? { projectTools: input.projectTools } : {}),
     sessionPurpose: command.sessionPurpose,
     interactionMode: input.interactionMode,
     role: 'primary',

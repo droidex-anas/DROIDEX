@@ -16,6 +16,7 @@ import {
   type TranscriptTurnOutline,
   type TranscriptTurnRange,
   DROID_PROFILES,
+  isProjectToolSet,
 } from '@droidex/protocol';
 import {
   normalizeCompactionTokenLimit,
@@ -728,6 +729,7 @@ function summarizeSessionFile(
       // and one stored as 'at_start' started with the toolkit before v2, whose
       // tools DROIDEX no longer answers: neither can design.
       ...(provider === 'codex' ? { canvasTools: start.canvasTools === 'v2' ? 'v2' : 'none' } : {}),
+      ...(isProjectToolSet(start.projectTools) ? { projectTools: start.projectTools } : {}),
       ...(hasSessionTag(sidecarSettings, PROJECT_THREAD_TAG) ? { projectThread: true } : {}),
       sessionPurpose: classification.sessionPurpose,
       interactionMode: classification.interactionMode,

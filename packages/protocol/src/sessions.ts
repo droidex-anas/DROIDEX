@@ -1,3 +1,4 @@
+import type { ProjectToolSet } from './projects.js';
 import type { DroidProfile, ProviderKind } from './providers.js';
 
 export type SessionPhase =
@@ -198,6 +199,10 @@ export interface SessionSummary {
   // with the current toolkit (the droidex-canvas server's version 2), and 'none'
   // one started without it or with an earlier toolkit, which no resume can fix.
   canvasTools?: 'v2' | 'none';
+  // The Project tool set the session was given as a lead, worker or rescue
+  // session, and its version. A Codex thread keeps the dynamic tools it
+  // declared on `thread/start`, so one with an older set is never resumed.
+  projectTools?: ProjectToolSet;
   // A project started this Droid session as one of its threads, which the
   // session's own tags record. Droid keeps every DROIDEX profile's sessions in
   // one place, so history lists a thread only in the profile that started it.
