@@ -505,8 +505,8 @@ test('probe scans each ACP model for its own reasoning efforts', async (t) => {
       .filter((request) => request.method === 'session/set_config_option')
       .map((request) => [request.params?.configId, request.params?.value]),
     [
-      ['model', 'opencode/big-pickle'],
       ['model', 'openai/gpt-6.1-sol'],
+      ['model', 'opencode/big-pickle'],
     ],
   );
   assert.equal(

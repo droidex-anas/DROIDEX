@@ -162,24 +162,29 @@ test('copilot probe scans per-model reasoning efforts', async (t) => {
       .filter((request) => request.method === 'session/set_config_option')
       .map((request) => [request.params?.configId, request.params?.value]),
     [
-      ['model', 'opencode/big-pickle'],
       ['model', 'openai/gpt-6.1-sol'],
+      ['model', 'opencode/big-pickle'],
     ],
   );
 });
 
-test('pi probe does not mutate its saved default model to discover efforts', async (t) => {
+test('pi probe scans efforts without keeping the last model selected', async (t) => {
   const cwd = await acpFixture(t, 'PI_ACP_PATH');
   const status = await new AcpProvider(ACP_HARNESSES.pi).probe(new AbortController().signal);
 
   assert.equal(status.readiness, 'ready', status.message);
   assert.deepEqual(
     status.models.map((model) => model.supportedReasoningEfforts),
-    [undefined, undefined],
+    [undefined, ['low', 'medium', 'high', 'xhigh', 'max']],
   );
-  assert.equal(
-    (await acpRequests(cwd)).some((request) => request.method === 'session/set_config_option'),
-    false,
+  assert.deepEqual(
+    (await acpRequests(cwd))
+      .filter((request) => request.method === 'session/set_config_option')
+      .map((request) => [request.params?.configId, request.params?.value]),
+    [
+      ['model', 'openai/gpt-6.1-sol'],
+      ['model', 'opencode/big-pickle'],
+    ],
   );
 });
 

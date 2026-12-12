@@ -270,14 +270,22 @@ async function scanEffortMetadata(
   };
   signal.addEventListener('abort', closeOnAbort, { once: true });
   let firstFailure: Error | undefined;
+  const originalModelId = typeof model?.currentValue === 'string' ? model.currentValue : undefined;
+  const values = selectValues(model);
+  // Agents such as Pi persist model selection outside the probe session. Ending
+  // on the current model leaves that user-owned preference unchanged.
+  const scanOrder =
+    originalModelId && values.includes(originalModelId)
+      ? [...values.filter((modelId) => modelId !== originalModelId), originalModelId]
+      : values;
   try {
-    for (const modelId of selectValues(model)) {
+    for (const modelId of scanOrder) {
       signal.throwIfAborted();
       try {
         await session.setModel({ modelId });
         scanned.set(modelId, effortMetadata(acpConfigOption(session.configOptions, 'effort')));
       } catch (error) {
-        if (signal.aborted || session.isClosed) throw error;
+        if (signal.aborted || session.isClosed || modelId === originalModelId) throw error;
         // A row that refuses selection remains in the ACP catalog without reasoning metadata.
         firstFailure ??= error instanceof Error ? error : new Error(String(error));
       }
