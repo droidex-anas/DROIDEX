@@ -22,8 +22,17 @@ function resolveProfile(provider: ProviderKind, profile: string) {
   return enabled;
 }
 
-async function chatFolder(owner: SessionSummary, requested: ChatStartInput) {
-  const cwd = requested.folder ?? (owner.workspaceKind === 'none' ? '' : owner.cwd);
+/** What a started chat takes from whoever started it when the input leaves it out. */
+export interface StarterDefaults {
+  autonomy: Autonomy;
+  /** '' when the starter has no folder to give. */
+  folder: string;
+  /** The starter's own harness settings. An agent outside DROIDEX has none. */
+  harness?: Pick<SessionSummary, 'provider' | 'droidProfile' | 'modelId' | 'reasoningEffort'>;
+}
+
+async function chatFolder(starter: StarterDefaults, requested: ChatStartInput) {
+  const cwd = requested.folder ?? starter.folder;
   if (
     cwd &&
     (!isAbsolute(cwd) ||
@@ -39,32 +48,34 @@ async function chatFolder(owner: SessionSummary, requested: ChatStartInput) {
 }
 
 export async function chatSettings(
-  owner: SessionSummary,
+  starter: StarterDefaults,
   requested: ChatStartInput,
   catalog: () => Promise<readonly ProviderStatus[]>,
 ) {
-  const provider = requested.harness ?? owner.provider;
-  const sameHarness = provider === owner.provider;
-  const profile = requested.profile ?? (sameHarness ? owner.droidProfile : undefined);
+  const own = starter.harness;
+  const provider = requested.harness ?? own?.provider;
+  if (!provider) throw new Error('harness is required: name the harness the chat runs on.');
+  const sameHarness = provider === own?.provider;
+  const profile = requested.profile ?? (sameHarness ? own.droidProfile : undefined);
   const droidProfile = profile ? resolveProfile(provider, profile) : undefined;
-  const cwd = await chatFolder(owner, requested);
+  const cwd = await chatFolder(starter, requested);
   const status = (await catalog()).find((item) => item.provider === provider);
   if (status?.readiness !== 'ready' && !(droidProfile && status?.readiness === 'unauthenticated'))
     throw new Error(`${harnessNames[provider]} is not installed or not signed in here.`);
   // Alt accounts validate exact ids against their own catalog when Droid opens.
-  const inherited = sameHarness ? owner.modelId : undefined;
+  const inherited = sameHarness ? own.modelId : undefined;
   let modelId = requested.model ?? inherited;
   if (requested.model && !droidProfile)
     modelId = resolveModelId(status, inherited, requested.model);
   modelId ??= droidProfile
     ? readFactoryDefaults(droidHome(droidProfile)).modelId
     : status.defaultModelId;
-  const reasoningEffort = requested.effort ?? (sameHarness ? owner.reasoningEffort : undefined);
+  const reasoningEffort = requested.effort ?? (sameHarness ? own.reasoningEffort : undefined);
   return {
     title: requested.title,
     provider,
     cwd,
-    autonomy: owner.autonomy,
+    autonomy: starter.autonomy,
     ...(modelId ? { modelId } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
     ...(droidProfile ? { droidProfile } : {}),

@@ -15,6 +15,7 @@ export const ACTIVITY_LABELS: Record<SessionActivityStatus, string> = {
   approval: 'Needs approval',
   input: 'Needs input',
   plan: 'Plan waiting',
+  reports: 'Reports waiting',
   failed: 'Failed',
   interrupted: 'Interrupted',
   reply: 'Awaiting your reply',
@@ -82,6 +83,8 @@ export function sessionActivityStatus(
   if (sessionIsLive(session)) return 'working';
   if (session.phase === 'awaiting_plan_approval' || session.phase === 'awaiting_run_start')
     return 'plan';
+  // Reports from the chats it started wait for the user's next message here.
+  if (session.reportsHeld) return 'reports';
   if (signals.settledAt !== undefined && session.updatedAt <= signals.settledAt) return 'settled';
   if (session.phase === 'failed') return 'failed';
   if (session.interruptReason) return 'interrupted';
@@ -100,7 +103,7 @@ export const ACTIVITY_GROUPS: readonly {
   {
     key: 'attention',
     label: 'Needs you',
-    statuses: ['approval', 'input', 'plan', 'failed', 'interrupted', 'reply', 'review'],
+    statuses: ['approval', 'input', 'plan', 'reports', 'failed', 'interrupted', 'reply', 'review'],
   },
   { key: 'working', label: 'Working', statuses: ['working'] },
   { key: 'ship', label: 'To ship', statuses: ['ship'] },
@@ -124,6 +127,7 @@ export function inActivityScope(
     case 'approval':
     case 'input':
     case 'plan':
+    case 'reports':
       return true;
     case 'failed':
     case 'interrupted':
@@ -256,7 +260,7 @@ export function matchesActivityFilter(
 }
 
 export function canSettleSession(status: SessionActivityStatus): boolean {
-  return !['working', 'approval', 'input', 'plan'].includes(status);
+  return !['working', 'approval', 'input', 'plan', 'reports'].includes(status);
 }
 
 // Keep unloaded history markers, but discard known hidden or superseded entries.

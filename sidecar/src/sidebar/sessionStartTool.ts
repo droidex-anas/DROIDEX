@@ -1,6 +1,7 @@
 import { PROVIDER_KINDS } from '@droidex/protocol';
 import { z } from 'zod';
 import { reasoningSchema, sessionTool } from '../mcpToolUtils.js';
+import type { OutsideCaller } from './sessionCaller.js';
 import type { SpawnedChats } from './spawnedChats.js';
 
 const startInput = z.object({
@@ -46,11 +47,32 @@ const startInput = z.object({
 
 export type ChatStartInput = z.infer<typeof startInput>;
 
+// The same input, described for an agent outside DROIDEX. harness and folder
+// stay optional here so that leaving one out gets its own refusal.
+const outsideStartInput = startInput.extend({
+  harness: startInput.shape.harness.describe('Required: the harness the chat runs on.'),
+  folder: startInput.shape.folder.describe(
+    'Required: absolute path of the folder the chat works in.',
+  ),
+  report_back: startInput.shape.report_back.describe(
+    'Not for agents outside DROIDEX: use session_read with wait_seconds.',
+  ),
+});
+
 export function sessionStartTool(appSessionId: () => string, chats: SpawnedChats) {
   return sessionTool(
     'session_start',
     "Start a separate sidebar chat for a decided task at this chat's autonomy. Ask it to report_back or use session_read. Pending reports may be lost on restart; use session_read to catch up.",
     startInput,
     (input) => chats.start(appSessionId(), input),
+  );
+}
+
+export function outsideSessionStartTool(caller: OutsideCaller, chats: SpawnedChats) {
+  return sessionTool(
+    'session_start',
+    'Start a chat in the DROIDEX sidebar for a decided task, at the autonomy the user allows you. Use session_read with wait_seconds to hear back.',
+    outsideStartInput,
+    (input) => chats.start(caller, input),
   );
 }

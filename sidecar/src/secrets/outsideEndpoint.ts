@@ -3,7 +3,16 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
-import { OUTSIDE_SECRETS_SERVER, type OutsideAgent, type ServerEvent } from '@droidex/protocol';
+import type { DroidTool } from '@factory/droid-sdk/node';
+import {
+  OUTSIDE_CHATS_SERVER,
+  OUTSIDE_SECRETS_SERVER,
+  type OutsideAgent,
+  type OutsideClient,
+  type ServerEvent,
+} from '@droidex/protocol';
+import { rawArgsServer } from '../mcpToolUtils.js';
+import type { OutsideCaller } from '../sidebar/sessionCaller.js';
 import { OutsideCards } from './outsideCards.js';
 import { outsideRunInput } from './secretRunner.js';
 import type { DesktopSecretsChannel } from './secretsChannel.js';
@@ -11,8 +20,9 @@ import { secretToolsFor, type SecretScope } from './secretTools.js';
 
 // The secret tools for agents outside DROIDEX: a Claude Code or Codex CLI in
 // the user's own terminal, connected in Settings → Secrets. It listens on
-// loopback, on the port main saved, only while main says a client exists, and
-// serves nothing but secret_request, secret_run and secret_list.
+// loopback, on the port main saved, only while main says a client exists.
+// /mcp serves secret_request, secret_run and secret_list; /sessions serves the
+// ordinary session tools, acting as that agent, and nothing else.
 //
 // Every request must carry a client's token, which main checks. A web page
 // cannot call it: any request with an Origin header is refused, and so is a
@@ -23,6 +33,7 @@ const MAX_BODY_BYTES = 64 * 1024;
 export function startOutsideEndpoint(
   channel: DesktopSecretsChannel,
   emit: (event: ServerEvent) => void,
+  sessionTools: (caller: OutsideCaller) => Promise<DroidTool[]>,
 ) {
   const cards = new OutsideCards(emit);
   let server: Server | null = null;
@@ -86,7 +97,7 @@ export function startOutsideEndpoint(
       refuse(response, 403);
       return;
     }
-    if (request.url !== '/mcp') {
+    if (request.url !== '/mcp' && request.url !== '/sessions') {
       refuse(response, 404);
       return;
     }
@@ -103,7 +114,7 @@ export function startOutsideEndpoint(
       call.abort(new Error('The agent stopped waiting.'));
     });
 
-    let agent: OutsideAgent | null;
+    let agent: OutsideClient | null;
     try {
       const token = bearer(request.headers.authorization);
       agent = token ? (await channel.request({ kind: 'identify-client', token })).client : null;
@@ -124,8 +135,17 @@ export function startOutsideEndpoint(
       return;
     }
 
+    let mcp: McpServer;
+    try {
+      mcp =
+        request.url === '/sessions'
+          ? await chatServer(agent)
+          : toolServer({ id: agent.id, name: agent.name }, call.signal);
+    } catch {
+      refuse(response, 503);
+      return;
+    }
     if (call.signal.aborted) return;
-    const mcp = toolServer(agent, call.signal);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -140,6 +160,33 @@ export function startOutsideEndpoint(
     } catch {
       refuse(response, 500);
     }
+  }
+
+  // Chat access is read with the token on every request, so a change in
+  // Settings applies to the next call. Without it every tool is listed, so the
+  // agent can learn why, and every call is refused.
+  async function chatServer(client: OutsideClient) {
+    const caller = {
+      clientId: client.id,
+      name: client.name,
+      cap: client.chatAccess === 'none' ? ('off' as const) : client.chatAccess,
+    };
+    const refusal = `The user hasn't let ${client.name} use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.`;
+    const tools = (await sessionTools(caller)).map(
+      (tool): DroidTool =>
+        client.chatAccess === 'none'
+          ? {
+              ...tool,
+              handler: () =>
+                Promise.resolve({ isError: true, content: [{ type: 'text', text: refusal }] }),
+            }
+          : tool,
+    );
+    return rawArgsServer(
+      { name: OUTSIDE_CHATS_SERVER, version: '1.0.0' },
+      tools,
+      (toolName) => `No DROIDEX chat tool is named ${toolName}.`,
+    );
   }
 
   function toolServer(agent: OutsideAgent, callSignal: AbortSignal) {

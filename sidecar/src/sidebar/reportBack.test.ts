@@ -201,9 +201,12 @@ test('a silent window waits for authenticated bridge admission before a report c
 
 test('reconnecting before a lost row request times out retries the report without another reconnect', async (t) => {
   const queries: Extract<ServerEvent, { type: 'sidebar.request' }>[] = [];
-  const requests = new SidebarRequests((event) => {
-    if (event.type === 'sidebar.request') queries.push(event);
-  });
+  const requests = new SidebarRequests(
+    (event) => {
+      if (event.type === 'sidebar.request') queries.push(event);
+    },
+    () => true,
+  );
   t.after(() => requests.close());
   const { finish, advance, reports, messages } = harness(t, requests);
   finish('a', 'reply');

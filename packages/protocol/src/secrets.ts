@@ -6,6 +6,8 @@
 // main and cross to the sidecar on its private process channel for one
 // approved run.
 
+import type { Autonomy } from './sessions.js';
+
 export const SECRET_SERVICES = [
   'github',
   'openai',
@@ -79,8 +81,9 @@ export type SecretDecision =
 
 // Same list as HARNESS_NAMES in electron/agentSecretClients.cjs.
 export const OUTSIDE_AGENT_HARNESSES = ['claude', 'codex'] as const;
-/** The MCP server name the setup puts in the harness's own config. */
+/** The MCP server names the setup puts in the harness's own config. */
 export const OUTSIDE_SECRETS_SERVER = 'droidex-secrets';
+export const OUTSIDE_CHATS_SERVER = 'droidex-chats';
 export type OutsideAgentHarness = (typeof OUTSIDE_AGENT_HARNESSES)[number];
 
 /** Who asked: the connection, and the harness's name. */
@@ -89,11 +92,23 @@ export interface OutsideAgent {
   name: string;
 }
 
+/**
+ * Whether a connected agent may use DROIDEX chats, and if so the highest
+ * autonomy it may start or reach one at.
+ */
+export type OutsideChatAccess = 'none' | Autonomy;
+
+/** An agent as main identifies it from its token, with what it may do with chats. */
+export interface OutsideClient extends OutsideAgent {
+  chatAccess: OutsideChatAccess;
+}
+
 /** A connected harness, as Settings lists it. */
 export interface OutsideAgentSummary {
   harness: OutsideAgentHarness;
   connectedAt: number;
   lastUsedAt?: number;
+  chatAccess: OutsideChatAccess;
 }
 
 /** A request or run an outside agent is waiting on. */

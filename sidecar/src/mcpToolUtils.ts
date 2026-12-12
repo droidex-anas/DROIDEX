@@ -91,6 +91,38 @@ export function sessionTool<S extends z.ZodRawShape>(
   };
 }
 /**
+ * An MCP server for one request that lists these tools and hands each call's
+ * raw arguments to its handler, which owns their validation.
+ */
+export function rawArgsServer(
+  info: { name: string; version: string },
+  tools: readonly DroidTool[],
+  refuseUnknown: (toolName: string) => string,
+): McpServer {
+  const server = new McpServer(info, { capabilities: { tools: {} } });
+  server.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: tools.map(({ name, description, inputSchema }) => ({
+      name,
+      description,
+      inputSchema: zodToJsonSchema(z.object(inputSchema ?? {}).strict(), {
+        $refStrategy: 'none',
+      }),
+    })),
+  }));
+  server.server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+    const entry = tools.find((tool) => tool.name === params.name);
+    if (!entry)
+      return {
+        isError: true,
+        content: [{ type: 'text', text: refuseUnknown(params.name) }],
+      };
+    const result = await entry.handler(params.arguments ?? {});
+    return typeof result === 'string' ? { content: [{ type: 'text', text: result }] } : result;
+  });
+  return server;
+}
+
+/**
  * The SDK server's dispatch parses each call with z.object(shape), which strips
  * unknown fields instead of refusing them, so a strict-parsing handler never
  * sees what the caller sent. This server keeps the same tool definitions and
@@ -162,29 +194,11 @@ export class RawArgsMcpServer extends SdkMcpServer {
     if (request.method !== 'POST') return response.writeHead(405).end();
     if (request.headers.authorization !== this.authorization)
       return response.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end();
-    const server = new McpServer(
+    const server = rawArgsServer(
       { name: this.name, version: this.version },
-      { capabilities: { tools: {} } },
+      this.tools,
+      this.refuseUnknown,
     );
-    server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-      tools: this.tools.map(({ name, description, inputSchema }) => ({
-        name,
-        description,
-        inputSchema: zodToJsonSchema(z.object(inputSchema ?? {}).strict(), {
-          $refStrategy: 'none',
-        }),
-      })),
-    }));
-    server.server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-      const entry = this.tools.find((tool) => tool.name === params.name);
-      if (!entry)
-        return {
-          isError: true,
-          content: [{ type: 'text', text: this.refuseUnknown(params.name) }],
-        };
-      const result = await entry.handler(params.arguments ?? {});
-      return typeof result === 'string' ? { content: [{ type: 'text', text: result }] } : result;
-    });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     response.once('close', () => void server.close());
     try {

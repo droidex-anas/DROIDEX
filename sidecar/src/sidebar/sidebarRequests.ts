@@ -7,6 +7,8 @@ export const SIDEBAR_REQUEST_TIMEOUT_MS = 3_000;
 const MAX_WAITING = 16;
 
 const UNREADABLE = 'The DROIDEX window sent an answer this build cannot read.';
+const WINDOW_CLOSED =
+  "DROIDEX's window is closed, so its chats can't be listed or reached. Ask the user to open it.";
 
 const appSessionId = z.string().min(1).max(200);
 const epochMs = z.number().finite().nonnegative();
@@ -63,7 +65,10 @@ export class SidebarRequests {
   private readonly waiting = new Map<string, WaitingRequest>();
   private closed = false;
 
-  constructor(private readonly emit: (event: ServerEvent) => void) {}
+  constructor(
+    private readonly emit: (event: ServerEvent) => void,
+    private readonly windowOpen: () => boolean,
+  ) {}
 
   /** The chats the sidebar shows, or those of these ids that it shows. */
   async rows(appSessionIds?: string[]): Promise<SidebarRow[]> {
@@ -97,6 +102,7 @@ export class SidebarRequests {
 
   private ask(query: SidebarRequest['query'], silence: string): Promise<SidebarResult> {
     if (this.closed) return Promise.reject(new Error('DROIDEX is shutting down.'));
+    if (!this.windowOpen()) return Promise.reject(new Error(WINDOW_CLOSED));
     if (this.waiting.size >= MAX_WAITING)
       return Promise.reject(
         new Error('Too many sidebar requests are waiting; try again in a moment.'),

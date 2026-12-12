@@ -13,6 +13,9 @@ const setup = require('./outsideAgentSetup.cjs');
 
 // Same list as OUTSIDE_AGENT_HARNESSES in packages/protocol/src/secrets.ts.
 const HARNESS_NAMES = { claude: 'Claude Code', codex: 'Codex' };
+// Same values as OutsideChatAccess there. A client starts with 'none'; a
+// record saved before chats could be reached has no field and means the same.
+const CHAT_ACCESS = ['none', 'off', 'low', 'medium', 'high'];
 const REVOKED = 'This agent was disconnected from DROIDEX.';
 // When a client was last used is for the Settings list. Writing it on every
 // call would be a disk write per request.
@@ -32,7 +35,8 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
         (client) =>
           typeof client?.id === 'string' &&
           typeof client.harness === 'string' &&
-          /^[0-9a-f]{64}$/.test(client.tokenHash),
+          /^[0-9a-f]{64}$/.test(client.tokenHash) &&
+          (client.chatAccess === undefined || CHAT_ACCESS.includes(client.chatAccess)),
       ),
     unreadable: 'The agents connected from outside DROIDEX could not be read.',
   });
@@ -105,7 +109,13 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
         };
       }).catch((error) => console.error('An agent’s last use was not saved:', error.message));
     }
-    return { client: { id: client.id, name: HARNESS_NAMES[client.harness] } };
+    return {
+      client: {
+        id: client.id,
+        name: HARNESS_NAMES[client.harness],
+        chatAccess: client.chatAccess ?? 'none',
+      },
+    };
   }
 
   async function exists(id) {
@@ -117,10 +127,11 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
   async function list() {
     const { clients } = await file.loaded();
     return {
-      agents: clients.map(({ harness, createdAt, lastUsedAt }) => ({
+      agents: clients.map(({ harness, createdAt, lastUsedAt, chatAccess }) => ({
         harness,
         connectedAt: createdAt,
         lastUsedAt,
+        chatAccess: chatAccess ?? 'none',
       })),
       listenError: clients.length > 0 ? listenError : null,
     };
@@ -128,17 +139,19 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
 
   /**
    * Gives the harness a new token and puts it in the harness's own settings.
-   * A harness has one connection: connecting again replaces it. The token
-   * never leaves main except into that config.
+   * A harness has one connection: connecting again replaces it, keeping what
+   * the user allowed it to do with chats. The token never leaves main except
+   * into that config.
    */
-  async function connect({ harness }, movedTo) {
+  async function connect({ harness }, moved) {
     const token = crypto.randomBytes(32).toString('base64url');
     const current = await file.loaded();
     const others = current.clients.filter((client) => client.harness !== harness);
+    const previous = current.clients.find((client) => client.harness === harness);
     // A port nobody listened on while no agent was connected may have been
     // taken since, so the first agent gets a fresh one. A move names its own.
     const port =
-      movedTo ?? (others.length > 0 && current.port ? current.port : await reservePort());
+      moved?.port ?? (others.length > 0 && current.port ? current.port : await reservePort());
     // The old token stops working first, since the harness config is about to lose it.
     dropped(current.clients.filter((client) => client.harness === harness));
     const client = {
@@ -146,9 +159,10 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
       harness,
       tokenHash: digest(token).toString('hex'),
       createdAt: Date.now(),
+      chatAccess: moved?.chatAccess ?? previous?.chatAccess ?? 'none',
     };
     try {
-      await setup.install(harness, { url: urlFor(port), token });
+      await setup.install(harness, { origin: originFor(port), token });
       await update((latest) => ({
         port,
         clients: [...latest.clients.filter((record) => record.harness !== harness), client],
@@ -176,6 +190,21 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     await pushPort();
   }
 
+  /** Read again on every call to /sessions, so the next call already gets it. */
+  async function setChatAccess({ harness, chatAccess }) {
+    await update((current) => {
+      const record = current.clients.find((client) => client.harness === harness);
+      if (!record) throw new SecretsRefusal(`${HARNESS_NAMES[harness]} is not connected.`);
+      if ((record.chatAccess ?? 'none') === chatAccess) return current;
+      return {
+        ...current,
+        clients: current.clients.map((client) =>
+          client === record ? { ...record, chatAccess } : client,
+        ),
+      };
+    });
+  }
+
   /**
    * For a port another program took. Every harness is set up again on a new
    * port with a new token: the old one may have gone to whatever holds the
@@ -190,8 +219,8 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     }
     // One fresh port for every agent, even one whose old record outlived a failed disconnect.
     const port = await reservePort();
-    for (const { harness } of clients) {
-      await connect({ harness }, port).catch(() => {
+    for (const { harness, chatAccess } of clients) {
+      await connect({ harness }, { port, chatAccess }).catch(() => {
         if (!failed.includes(HARNESS_NAMES[harness])) failed.push(HARNESS_NAMES[harness]);
       });
     }
@@ -228,6 +257,7 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     // Only a move picks the port; a caller outside names just the harness.
     connect: oneAtATime((input) => connect(input)),
     disconnect: oneAtATime(disconnect),
+    setChatAccess: oneAtATime(setChatAccess),
     movePort: oneAtATime(movePort),
     REVOKED,
   };
@@ -237,8 +267,8 @@ function digest(token) {
   return crypto.createHash('sha256').update(token).digest();
 }
 
-function urlFor(port) {
-  return `http://127.0.0.1:${String(port)}/mcp`;
+function originFor(port) {
+  return `http://127.0.0.1:${String(port)}`;
 }
 
 // A port nothing listens on now. The sidecar binds it a moment later; if
@@ -254,4 +284,4 @@ function reservePort() {
   });
 }
 
-module.exports = { createAgentSecretClients, HARNESS_NAMES };
+module.exports = { createAgentSecretClients, HARNESS_NAMES, CHAT_ACCESS };

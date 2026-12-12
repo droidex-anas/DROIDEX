@@ -189,6 +189,7 @@ manager = new SessionManager(
     importProjectImage: projectImages.importImage,
     requestBrowser: createDesktopBrowserChannel(),
     secretsChannel,
+    windowOpen: () => server.windowOpen(),
     beforeFirstTurn: (session, clientRef, canvas, admission): Promise<void> =>
       prepareSessionFirstTurn(
         session,
@@ -403,10 +404,14 @@ server.ready
     process.exit(1);
   });
 
-// Agents outside DROIDEX reach the secret tools here, once main says one is connected.
-const outsideSecrets = startOutsideEndpoint(secretsChannel, (event) => {
-  server.broadcast(event);
-});
+// Agents outside DROIDEX reach the secret and session tools here, once main says one is connected.
+const outsideSecrets = startOutsideEndpoint(
+  secretsChannel,
+  (event) => {
+    server.broadcast(event);
+  },
+  (caller) => manager.outsideSessionTools(caller),
+);
 
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;

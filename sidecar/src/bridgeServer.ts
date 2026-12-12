@@ -51,6 +51,8 @@ export interface BridgeServer {
    * is never reported, because nothing could have been held for it.
    */
   onPageGone(listener: (pageId: string) => void): () => void;
+  /** Whether a window is connected, so the sidebar's questions can be answered. */
+  windowOpen(): boolean;
   close(): Promise<void>;
 }
 
@@ -471,6 +473,7 @@ export function startBridgeServer(options: {
     ready,
     broadcast,
     onPageGone,
+    windowOpen: () => clients.size > 0,
     close,
   };
 }

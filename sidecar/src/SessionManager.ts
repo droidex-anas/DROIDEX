@@ -17,6 +17,7 @@ import type { ImportProjectImage } from './canvas/desktopImageChannel.js';
 import { canvasError } from './canvas/canvasError.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import { type McpServerConfig } from '@factory/droid-sdk';
+import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -77,6 +78,7 @@ import type { SecretsChannel } from './secrets/secretsChannel.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import { SidebarRequests } from './sidebar/sidebarRequests.js';
 import { SidebarSessions } from './sidebar/SidebarSessions.js';
+import type { OutsideCaller } from './sidebar/sessionCaller.js';
 import { SpawnedChats } from './sidebar/spawnedChats.js';
 import { ProjectSessions } from './projects/sessions.js';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
@@ -274,6 +276,8 @@ export interface SessionManagerOptions {
   secretsChannel?: SecretsChannel;
   /** Finds a session's Project role; without it every session opens as an ordinary chat. */
   projectTools?: ProjectSessionTools;
+  /** Whether a window is connected to answer the sidebar's questions; without it each question waits for an answer. */
+  windowOpen?: () => boolean;
 }
 
 // The renderer caps chat titles the same way (MAX_CHAT_TITLE_LENGTH).
@@ -427,9 +431,13 @@ export class SessionManager {
   private readonly sessionFiles: SessionFileServing;
   private readonly sessionBrowser: SessionBrowser;
   private readonly secretTools: SecretToolsHost;
-  private readonly sidebarRequests = new SidebarRequests((event) => {
-    this.emit(event);
-  });
+  private readonly sidebarRequests = new SidebarRequests(
+    (event) => {
+      this.emit(event);
+    },
+    () => this.windowOpen?.() ?? true,
+  );
+  private readonly windowOpen: SessionManagerOptions['windowOpen'];
   /** Opens the chats DROIDEX starts on its own; the sidecar entry feeds it events and first turns. */
   readonly chatLaunches = new ProjectSessions(this);
   private readonly loadProjects: SessionManagerOptions['loadProjects'];
@@ -641,6 +649,7 @@ export class SessionManager {
 
   constructor(emit: Emit, options: SessionManagerOptions = {}) {
     this.loadProjects = options.loadProjects;
+    this.windowOpen = options.windowOpen;
     this.emit = (event) => {
       emit(event);
       switch (event.type) {
@@ -2204,6 +2213,33 @@ export class SessionManager {
     return (this.createAutomationMcpResource ?? createServer)(appSessionId);
   }
 
+  /**
+   * The session tools tell Project sessions apart from ordinary chats, so they
+   * serve nobody until Projects have loaded. False when they could not.
+   */
+  private async projectsKnown(): Promise<boolean> {
+    if (this.loadProjects && !this.projects) {
+      try {
+        this.projects = await this.loadProjects();
+        this.projectLoadFailed = false;
+      } catch (error) {
+        if (!this.projectLoadFailed) {
+          this.projectLoadFailed = true;
+          this.emitError({ message: `Session tools unavailable: ${errMsg(error)}` });
+        }
+      }
+    }
+    return !this.projectLoadFailed;
+  }
+
+  /** The session tools an agent outside DROIDEX uses, acting as that agent. */
+  async outsideSessionTools(caller: OutsideCaller): Promise<DroidTool[]> {
+    const { outsideSessionTools } = await import('./sessionsMcpServer.js');
+    if (!(await this.projectsKnown()))
+      throw new Error('DROIDEX could not load Projects, so its chats cannot be told apart.');
+    return outsideSessionTools(caller, this.sidebarSessions, this.spawnedChats, this.harnessLimits);
+  }
+
   private sessionsMcpResource(
     createServer: (
       appSessionId: () => string,
@@ -2248,18 +2284,8 @@ export class SessionManager {
     // run has nobody watching, and only an ordinary chat may call them, so no
     // other session carries their schemas.
     const ordinary = attended && (ref.purpose === undefined || ref.purpose === 'chat');
-    if (ordinary && this.loadProjects && !this.projects) {
-      try {
-        this.projects = await this.loadProjects();
-        this.projectLoadFailed = false;
-      } catch (error) {
-        if (!this.projectLoadFailed) {
-          this.projectLoadFailed = true;
-          this.emitError({ message: `Session tools unavailable: ${errMsg(error)}` });
-        }
-      }
-    }
-    const managesChats = ordinary && !this.projectLoadFailed && !this.projects?.hasSession(ref.id);
+    const managesChats =
+      ordinary && (await this.projectsKnown()) && !this.projects?.hasSession(ref.id);
     const canvas = await this.canvasMcpServer(kind, ref);
     if (kind === 'codex') {
       const inAppServers = [

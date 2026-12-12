@@ -1,8 +1,9 @@
-import type {
-  PermissionRequest,
-  SessionQuestion,
-  SessionSummary,
-  SessionActivityStatus,
+import {
+  REPORT_WAKE_LIMIT,
+  type PermissionRequest,
+  type SessionQuestion,
+  type SessionSummary,
+  type SessionActivityStatus,
 } from '@droidex/protocol';
 import type { GitDiffStat } from '../types/vcs';
 import type { ActivityDigest } from './activityDigest';
@@ -32,6 +33,8 @@ export function activityReason(status: SessionActivityStatus, ctx: ActivityConte
       return ctx.session.phase === 'awaiting_plan_approval'
         ? 'Plan is ready for your approval'
         : 'Ready to start';
+    case 'reports':
+      return `${String(REPORT_WAKE_LIMIT)} reports since your last message`;
     case 'failed':
       if (ctx.session.usageLimit) return 'Usage limit reached';
       return join('Failed', ctx.session.interruptReason ?? ctx.digest?.snippet);

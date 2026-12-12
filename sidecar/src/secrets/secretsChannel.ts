@@ -1,4 +1,9 @@
-import type { OutsideAgent, SecretDecision, SecretService, SecretSummary } from '@droidex/protocol';
+import type {
+  OutsideClient,
+  SecretDecision,
+  SecretService,
+  SecretSummary,
+} from '@droidex/protocol';
 
 // The desktop app's main process owns the secret vault and every decision the
 // user makes about it. This is the sidecar's end of their private process
@@ -45,7 +50,7 @@ interface SecretsResults {
   'take-values': { values: Record<string, string> };
   cancel: Record<string, never>;
   list: { secrets: SecretSummary[] };
-  'identify-client': { client: OutsideAgent | null };
+  'identify-client': { client: OutsideClient | null };
   'outside-watch': Record<string, never>;
   'outside-status': Record<string, never>;
 }

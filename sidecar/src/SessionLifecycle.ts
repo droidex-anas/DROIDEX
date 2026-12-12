@@ -132,7 +132,7 @@ export interface StartedLocalMcpResources {
  * The prompt the app opens a chat with, when only the launch's own
  * beforeFirstTurn work decides it. Its receipt says whether the runtime took it.
  */
-export interface FirstTurn {
+interface FirstTurn {
   prompt: () => string | undefined;
   isCurrent: () => boolean;
   dispatched: (receipt: Promise<AutomationDeliveryReceipt>) => void;

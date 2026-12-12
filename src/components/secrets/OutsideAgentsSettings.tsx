@@ -4,6 +4,7 @@ import {
   OUTSIDE_AGENT_HARNESSES,
   type OutsideAgentHarness,
   type OutsideAgentSummary,
+  type OutsideChatAccess,
 } from '@droidex/protocol';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../features/providers/providerIdentity';
 import { useHarnessClis } from '../../hooks/useHarnessClis';
@@ -15,6 +16,7 @@ import { SettingRow } from '../settingsKit';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { SectionHeader } from '../ui/SectionHeader';
+import { Select, type SelectOption } from '../ui/Select';
 import { useVaultAction } from './useVaultAction';
 
 /**
@@ -27,7 +29,7 @@ export function OutsideAgentsSettings() {
   const [listing, setListing] = useState<OutsideAgentsListing | null>(null);
   const [unreadable, setUnreadable] = useState(false);
   const clis = useHarnessClis();
-  const { busy, error, run } = useVaultAction<OutsideAgentHarness | 'port'>();
+  const { busy, error, run } = useVaultAction<OutsideAgentHarness | 'port' | 'chats'>();
 
   const refresh = useCallback(async () => {
     if (!vault) return;
@@ -98,6 +100,9 @@ export function OutsideAgentsSettings() {
             locked={busy !== null && busy !== harness}
             onConnect={() => void run(harness, () => clients.connect({ harness }))}
             onDisconnect={() => void run(harness, () => clients.disconnect({ harness }))}
+            onChatAccess={(chatAccess) =>
+              void run('chats', () => clients.setChatAccess({ harness, chatAccess }))
+            }
           />
         ))}
       </Card>
@@ -118,6 +123,7 @@ function HarnessRow({
   locked,
   onConnect,
   onDisconnect,
+  onChatAccess,
 }: {
   harness: OutsideAgentHarness;
   agent?: OutsideAgentSummary;
@@ -127,6 +133,7 @@ function HarnessRow({
   locked: boolean;
   onConnect: () => void;
   onDisconnect: () => void;
+  onChatAccess: (chatAccess: OutsideChatAccess) => void;
 }) {
   const label = (
     <span className="inline-flex items-center gap-2">
@@ -142,13 +149,9 @@ function HarnessRow({
     );
   }
 
-  return (
-    <SettingRow label={label} description={agent ? connectedLine(agent) : 'Not connected'}>
-      {agent ? (
-        <Button variant="ghost" size="sm" loading={busy} disabled={locked} onClick={onDisconnect}>
-          Disconnect
-        </Button>
-      ) : (
+  if (!agent) {
+    return (
+      <SettingRow label={label} description="Not connected">
         <Button
           size="sm"
           loading={busy}
@@ -157,10 +160,40 @@ function HarnessRow({
         >
           Connect
         </Button>
-      )}
-    </SettingRow>
+      </SettingRow>
+    );
+  }
+
+  return (
+    <>
+      <SettingRow label={label} description={connectedLine(agent)}>
+        <Button variant="ghost" size="sm" loading={busy} disabled={locked} onClick={onDisconnect}>
+          Disconnect
+        </Button>
+      </SettingRow>
+      <SettingRow
+        label="Chats"
+        description={`Lets ${PROVIDER_LABELS[harness]} list, read, start and message your sidebar chats, up to this autonomy.`}
+      >
+        <Select
+          label={`${PROVIDER_LABELS[harness]} chats`}
+          value={agent.chatAccess}
+          className="w-36"
+          options={CHAT_ACCESS_OPTIONS}
+          onChange={onChatAccess}
+        />
+      </SettingRow>
+    </>
   );
 }
+
+const CHAT_ACCESS_OPTIONS: readonly SelectOption<OutsideChatAccess>[] = [
+  { value: 'none', label: 'Not allowed' },
+  { value: 'off', label: 'Off' },
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+];
 
 function connectedLine(agent: OutsideAgentSummary): string {
   const relative = agent.lastUsedAt && formatRelativeTime(agent.lastUsedAt, Date.now());

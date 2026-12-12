@@ -10,7 +10,7 @@ import {
   applyBackgroundPriority,
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
-import { OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
+import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import { wrapCodexInvocation } from './codexExecutable.js';
 import { codexHome } from './codexHarnessProcesses.js';
 
@@ -59,7 +59,7 @@ export class AppServerClient {
   // variables: Codex reads its home, login and config from it, and a relocated
   // home would report the user as signed out.
   constructor(executable: string, cwd: string) {
-    const invocation = wrapCodexInvocation(executable, [...outsideSecretsOff(), 'app-server']);
+    const invocation = wrapCodexInvocation(executable, [...outsideServersOff(), 'app-server']);
     const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, {
       cwd,
       env: invocation.env,
@@ -284,21 +284,24 @@ function wireMessage(line: string): WireMessage | undefined {
   return 'result' in message !== 'error' in message ? message : undefined;
 }
 
-// A chat has its own secret tools. The server the user added for Codex in the
-// terminal sits in the same config.toml, and through it a chat could pass as
-// that terminal agent. Turned off only where it is defined: an override for a
-// server Codex does not know would leave an entry with no url or command.
-function outsideSecretsOff(): string[] {
+// A chat has its own secret and chat tools. The servers the user added for
+// Codex in the terminal sit in the same config.toml, and through them a chat
+// could pass as that terminal agent. Each is turned off only where it is
+// defined: an override for a server Codex does not know would leave an entry
+// with no url or command.
+function outsideServersOff(): string[] {
   let config: string;
   try {
     config = readFileSync(join(codexHome(), 'config.toml'), 'utf8');
   } catch {
     return [];
   }
-  // The same header match is in electron/outsideAgentSetup.cjs.
-  const table = new RegExp(
-    String.raw`^\s*\[\s*mcp_servers\s*\.\s*["']?${OUTSIDE_SECRETS_SERVER}["']?\s*[.\]]`,
-    'm',
-  );
-  return table.test(config) ? ['-c', `mcp_servers.${OUTSIDE_SECRETS_SERVER}.enabled=false`] : [];
+  return [OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].flatMap((name) => {
+    // The same header match is in electron/outsideAgentSetup.cjs.
+    const table = new RegExp(
+      String.raw`^\s*\[\s*mcp_servers\s*\.\s*["']?${name}["']?\s*[.\]]`,
+      'm',
+    );
+    return table.test(config) ? ['-c', `mcp_servers.${name}.enabled=false`] : [];
+  });
 }

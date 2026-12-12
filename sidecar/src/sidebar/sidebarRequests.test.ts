@@ -7,10 +7,14 @@ import { SIDEBAR_REQUEST_TIMEOUT_MS, SidebarRequests } from './sidebarRequests.j
 
 function harness() {
   const requests: SidebarRequest[] = [];
-  const sidebar = new SidebarRequests((event: ServerEvent) => {
-    if (event.type === 'sidebar.request') requests.push(event.request);
-  });
-  return { sidebar, requests };
+  const window = { open: true };
+  const sidebar = new SidebarRequests(
+    (event: ServerEvent) => {
+      if (event.type === 'sidebar.request') requests.push(event.request);
+    },
+    () => window.open,
+  );
+  return { sidebar, requests, window };
 }
 
 const row: SidebarRow = {
@@ -62,6 +66,16 @@ test('a silent window fails the request at the timeout, and its late answer is i
       rows: [row],
     });
   });
+});
+
+test('with the window closed a request fails at once, without asking', async () => {
+  const { sidebar, requests, window } = harness();
+  window.open = false;
+  await assert.rejects(sidebar.rows(), {
+    message:
+      "DROIDEX's window is closed, so its chats can't be listed or reached. Ask the user to open it.",
+  });
+  assert.equal(requests.length, 0);
 });
 
 test('waiting requests are bounded, and close rejects them and every later one', async (t) => {

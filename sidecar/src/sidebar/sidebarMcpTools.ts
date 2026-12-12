@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { sessionTool } from '../mcpToolUtils.js';
+import type { SessionCaller } from './sessionCaller.js';
 import type { SidebarSessions } from './SidebarSessions.js';
 
 const sessionId = z.string().min(1).max(200).describe('Id from session_list.');
@@ -53,7 +54,7 @@ const sendInput = z.object({
 
 const stopInput = z.object({ sessionId });
 
-export function sidebarTools(appSessionId: () => string, sidebar: SidebarSessions) {
+export function sidebarTools(caller: () => SessionCaller, sidebar: SidebarSessions) {
   return [
     sessionTool(
       'session_list',
@@ -61,7 +62,7 @@ export function sidebarTools(appSessionId: () => string, sidebar: SidebarSession
       listInput,
       async (input) => ({
         ok: true,
-        ...(await sidebar.list(appSessionId(), input.show, input.limit)),
+        ...(await sidebar.list(caller(), input.show, input.limit)),
       }),
     ),
     sessionTool(
@@ -70,7 +71,7 @@ export function sidebarTools(appSessionId: () => string, sidebar: SidebarSession
       readInput,
       async (input) => ({
         ok: true,
-        ...(await sidebar.read(appSessionId(), input.sessionId, input.wait_seconds)),
+        ...(await sidebar.read(caller(), input.sessionId, input.wait_seconds)),
       }),
     ),
     sessionTool(
@@ -80,7 +81,7 @@ export function sidebarTools(appSessionId: () => string, sidebar: SidebarSession
       async (input) => ({
         ok: true,
         ...(await sidebar.send(
-          appSessionId(),
+          caller(),
           input.sessionId,
           input.text,
           input.answers,
@@ -92,7 +93,7 @@ export function sidebarTools(appSessionId: () => string, sidebar: SidebarSession
       'session_stop',
       'Stop a running turn and drop queued messages. A chat waiting on the user is left for the user.',
       stopInput,
-      async (input) => ({ ok: true, ...(await sidebar.stop(appSessionId(), input.sessionId)) }),
+      async (input) => ({ ok: true, ...(await sidebar.stop(caller(), input.sessionId)) }),
     ),
   ];
 }

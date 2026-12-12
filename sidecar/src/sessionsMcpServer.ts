@@ -1,13 +1,38 @@
+import type { DroidTool } from '@factory/droid-sdk/node';
 import { PROVIDER_KINDS } from '@droidex/protocol';
 import { z } from 'zod';
 import { RawArgsMcpServer, sessionTool } from './mcpToolUtils.js';
 import type { HarnessLimits } from './providers/harnessLimits.js';
 import { secretTools, type SecretToolsHost } from './secrets/secretTools.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
-import { sessionStartTool } from './sidebar/sessionStartTool.js';
+import type { OutsideCaller } from './sidebar/sessionCaller.js';
+import { outsideSessionStartTool, sessionStartTool } from './sidebar/sessionStartTool.js';
 import { sidebarTools } from './sidebar/sidebarMcpTools.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
+
+function checkLimitsTool(limits: HarnessLimits) {
+  return sessionTool(
+    'check_limits',
+    'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login.',
+    z.object({ harness: z.enum(PROVIDER_KINDS).optional() }),
+    ({ harness }) => limits.read(harness),
+  );
+}
+
+/** What an agent outside DROIDEX gets on /sessions, acting as that agent: no secret tools. */
+export function outsideSessionTools(
+  caller: OutsideCaller,
+  sidebar: SidebarSessions,
+  chats: SpawnedChats,
+  limits: HarnessLimits,
+): DroidTool[] {
+  return [
+    outsideSessionStartTool(caller, chats),
+    checkLimitsTool(limits),
+    ...sidebarTools(() => caller, sidebar),
+  ];
+}
 
 // One server carries every tool that manages other chats: each in-app server
 // opens a listener of its own for every session, so a second server would cost
@@ -31,12 +56,7 @@ export function createSessionsMcpServer(
       version: '1.0.0',
       tools: [
         sessionStartTool(appSessionId, chats),
-        sessionTool(
-          'check_limits',
-          'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login.',
-          z.object({ harness: z.enum(PROVIDER_KINDS).optional() }),
-          ({ harness }) => limits.read(harness),
-        ),
+        checkLimitsTool(limits),
         ...sidebarTools(appSessionId, sidebar),
         ...secretTools(appSessionId, secrets),
       ],

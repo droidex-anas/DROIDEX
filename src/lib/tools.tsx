@@ -36,6 +36,7 @@ function toolCategory(
   args: unknown,
   { file, pattern, query }: { file?: string; pattern?: string; query?: string },
 ): ToolCat {
+  if (chatTool(name)) return 'other';
   const { server, tool } = splitToolName(name ?? '');
   const n = tool.toLowerCase();
   if (/create|write|new/.test(n)) return 'create';
@@ -154,9 +155,21 @@ function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
   };
 }
 
-export function describeToolCall(name?: string, args?: unknown): ToolCallLabel {
+/** What a finished call came back with, for the labels that name what it acted on. */
+interface ToolCallOutcome {
+  output?: string;
+  failed?: boolean;
+}
+
+export function describeToolCall(
+  name?: string,
+  args?: unknown,
+  outcome: ToolCallOutcome = {},
+): ToolCallLabel {
   const { cat, detail } = toolMeta(name, args);
   const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
+  const chat = chatTool(name);
+  if (chat) return chatToolLabel(chat, a, outcome);
   const loaded = loadedTools(a);
   if (loaded) return loaded;
   const objectKind = toolObjectKind(detail, a);
@@ -183,6 +196,79 @@ export function describeToolCall(name?: string, args?: unknown): ToolCallLabel {
   }
   const [verb, liveVerb] = CAT_VERBS[cat];
   return { verb, liveVerb, object: detail, objectKind, source };
+}
+
+// The sidebar chat tools, under whatever prefix the harness gives DROIDEX's
+// droidex-sessions server (`droidex-sessions___`, `mcp__droidex-sessions__`,
+// OpenCode's `droidex-sessions-<id>_`).
+const CHAT_TOOL = /droidex-sessions.*?(session_(?:start|list|read|send|stop)|check_limits)$/;
+const STARTED_TITLE_CHARS = 24;
+
+function chatTool(name?: string): string | undefined {
+  return CHAT_TOOL.exec(name ?? '')?.[1];
+}
+
+/* A row says which chat a call acted on by the title the tool answered with;
+   in flight, or refused, the call has none to give. */
+function chatToolLabel(
+  tool: string,
+  args: Record<string, unknown>,
+  { output, failed }: ToolCallOutcome,
+): ToolCallLabel {
+  const title = answeredTitle(output) ?? 'a chat';
+  const said = (
+    verb: string,
+    liveVerb: string,
+    object: string,
+    refused: string,
+  ): ToolCallLabel => ({
+    verb: failed ? refused : verb,
+    liveVerb,
+    object,
+    objectKind: object ? 'text' : 'none',
+  });
+  switch (tool) {
+    case 'session_start':
+      return said('Started a chat', 'Starting a chat', startedChat(args), "Didn't start a chat");
+    case 'session_list':
+      return said('Listed chats', 'Listing chats', '', "Didn't list chats");
+    case 'session_read':
+      return typeof args.wait_seconds === 'number' && args.wait_seconds > 0
+        ? said('Waited on', 'Waiting on', title, "Didn't wait on")
+        : said('Read', 'Reading', title, "Didn't read");
+    case 'session_send':
+      return Array.isArray(args.answers) && args.answers.length > 0
+        ? said('Answered', 'Answering', `${title}'s question`, "Didn't answer")
+        : said('Messaged', 'Messaging', title, "Didn't message");
+    case 'session_stop':
+      return said('Stopped', 'Stopping', title, "Didn't stop");
+    default:
+      return said('Checked usage limits', 'Checking usage limits', '', "Didn't check usage limits");
+  }
+}
+
+function startedChat(args: Record<string, unknown>): string {
+  const named = typeof args.title === 'string' ? args.title.trim() : '';
+  const cut =
+    named.length > STARTED_TITLE_CHARS ? `${named.slice(0, STARTED_TITLE_CHARS - 1)}\u2026` : named;
+  return args.report_back === true && cut ? `${cut} · reports here` : cut;
+}
+
+function answeredTitle(output?: string): string | undefined {
+  if (!output) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(output);
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'title' in parsed &&
+      typeof parsed.title === 'string'
+    )
+      return parsed.title || undefined;
+  } catch {
+    // A refusal answers in words, not JSON.
+  }
+  return undefined;
 }
 
 export type TodoStatus = 'completed' | 'in_progress' | 'pending';
