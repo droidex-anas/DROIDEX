@@ -154,6 +154,9 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
 
   async function disconnect({ harness }) {
     dropped((await file.loaded()).clients.filter((client) => client.harness === harness));
+    // Out of the harness config before the record is written: if that write
+    // fails, the record outlives a restart, but no agent holds its token.
+    await setup.uninstall(harness);
     await update((current) => {
       if (!current.clients.some((client) => client.harness === harness)) return current;
       return {
@@ -162,7 +165,6 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
       };
     });
     await pushPort();
-    await setup.uninstall(harness);
   }
 
   /**

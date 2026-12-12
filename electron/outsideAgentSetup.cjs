@@ -45,9 +45,21 @@ function withoutServer(toml) {
     .trimEnd();
 }
 
+// Written through a symlink, even one whose target does not exist yet, so a
+// linked dotfile stays linked.
+async function linkTarget(file) {
+  try {
+    return await fs.realpath(file);
+  } catch {
+    return fs.readlink(file).then(
+      (target) => path.resolve(path.dirname(file), target),
+      () => file,
+    );
+  }
+}
+
 async function editCodexConfig(change) {
-  // Written through a symlink, so a linked dotfile stays linked.
-  const file = await fs.realpath(codexConfig()).catch(() => codexConfig());
+  const file = await linkTarget(codexConfig());
   let current = '';
   try {
     current = await fs.readFile(file, 'utf8');

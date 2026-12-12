@@ -39,7 +39,7 @@ harness config keeps working across restarts. It serves exactly
 - Bodies are capped at 64 KB, connections at 32, open cards at 3 per agent.
 
 The endpoint lives in the sidecar, not main, so that main never parses
-untrusted MCP traffic or spawns commands. A Unix socket was rejected: neither
+untrusted MCP traffic or starts the programs a run asks for. A Unix socket was rejected: neither
 CLI speaks HTTP over one, and the launcher it would need cannot be the app's
 own binary (the `RunAsNode` fuse is off).
 
@@ -67,10 +67,10 @@ For each request the sidecar sends the presented token to main
 from main's record ("Claude Code" or "Codex"), never from anything the agent
 sends.
 
-**Disconnect** voids the token in memory first, then writes the record file,
-drops that agent's pending entries (so an approved run can no longer take
-values), tells the sidecar to close its cards and stop any run, and removes the
-entry from the harness config, best effort.
+**Disconnect** voids the token in memory first and drops that agent's pending
+entries, so an approved run that has not yet taken its values never can. It
+tells the sidecar to close the agent's cards and stop any run, removes the entry
+from the harness config (best effort), and then writes the record file.
 
 ## Cards
 
