@@ -25,19 +25,27 @@ export function classifyModelCost(
 ): {
   cost: Cost;
   inputMicrousdPerMtok: number | null;
+  outputMicrousdPerMtok: number | null;
 } {
-  const rate = freeModel ? 0 : latestModelPrice(model)?.inputMicrousdPerMtok;
-  if (rate == null) return { cost: 'unknown', inputMicrousdPerMtok: null };
+  const price = freeModel
+    ? { inputMicrousdPerMtok: 0, outputMicrousdPerMtok: 0 }
+    : latestModelPrice(model.replace(/\[[^\]]*\]$/u, '').replace(/^[^/]+\//u, ''));
+  const inputMicrousdPerMtok = price?.inputMicrousdPerMtok ?? null;
   let cost: Cost;
-  if (rate === 0) cost = 'free';
-  else if (rate <= 1_000_000) cost = 'low';
-  else if (rate <= 3_000_000) cost = 'medium';
+  if (inputMicrousdPerMtok === null) cost = 'unknown';
+  else if (inputMicrousdPerMtok === 0) cost = 'free';
+  else if (inputMicrousdPerMtok <= 1_000_000) cost = 'low';
+  else if (inputMicrousdPerMtok <= 3_000_000) cost = 'medium';
   else cost = 'high';
-  return { cost, inputMicrousdPerMtok: rate };
+  return {
+    cost,
+    inputMicrousdPerMtok,
+    outputMicrousdPerMtok: price?.outputMicrousdPerMtok ?? null,
+  };
 }
 
 function words(text: string) {
-  return text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  return text.toLowerCase().match(/[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}+#]*/gu) ?? [];
 }
 
 function preferences(task: Plan['tasks'][number], team: Team) {
@@ -55,21 +63,19 @@ function resetOrder(iso: string | null) {
   return iso === null ? Number.MAX_SAFE_INTEGER : Date.parse(iso);
 }
 
-function bindingWindow(row: Limit) {
+function usageWindows(row: Limit) {
   const windows = [];
   const { five_hour_used_pct: five, weekly_used_pct: week } = row;
   if (five !== null)
     windows.push({ used: five, reset: row.five_hour_resets_at, blocked: five > 80 });
   if (week !== null) windows.push({ used: week, reset: row.weekly_resets_at, blocked: week >= 90 });
   // An 81% five-hour window blocks work even with a higher, still usable weekly reading.
-  return windows
-    .sort(
-      (a, b) =>
-        Number(b.blocked) - Number(a.blocked) ||
-        b.used - a.used ||
-        resetOrder(a.reset) - resetOrder(b.reset),
-    )
-    .at(0);
+  return windows.sort(
+    (a, b) =>
+      Number(b.blocked) - Number(a.blocked) ||
+      b.used - a.used ||
+      resetOrder(a.reset) - resetOrder(b.reset),
+  );
 }
 
 function localTime(iso: string) {
@@ -109,7 +115,8 @@ export function routeTask({
         ? `Droid ${row.label}`
         : harnessNames[harness];
     const { installed, defaultModel: model, freeModel } = availability[harness];
-    const window = bindingWindow(row);
+    const windows = usageWindows(row);
+    const binding = windows.at(0);
     const conflict = plan.tasks.find(
       (other) =>
         other.harness === harness && (other.id === task.reviews || other.reviews === taskId),
@@ -122,9 +129,9 @@ export function routeTask({
         conflict.id === task.reviews
           ? `builds ${conflict.id}, which this reviews`
           : `reviews this task in ${conflict.id}`;
-    else if (window?.blocked) {
-      const reset = window.reset ? `, resets ${formatResetTime(window.reset)}` : '';
-      skip = `${String(window.used)}% used${reset}`;
+    else if (binding?.blocked) {
+      const reset = binding.reset ? `, resets ${formatResetTime(binding.reset)}` : '';
+      skip = `${String(binding.used)}% used${reset}`;
     }
     if (skip) {
       skipped.push({ harness, reason: `${name} (${skip})` });
@@ -132,12 +139,20 @@ export function routeTask({
     }
 
     const index = preferred.indexOf(harness);
-    const left = window ? 100 - window.used : null;
-    const { cost, inputMicrousdPerMtok } = classifyModelCost(model, freeModel);
-    const usage: 'known' | 'unknown' = window ? 'known' : 'unknown';
+    const left = binding ? 100 - binding.used : null;
+    const resetsAt = windows.reduce<string | null>(
+      (soonest, { reset }) => (resetOrder(reset) < resetOrder(soonest) ? reset : soonest),
+      null,
+    );
+    const { cost, inputMicrousdPerMtok, outputMicrousdPerMtok } = classifyModelCost(
+      model,
+      freeModel,
+    );
+    const usage: 'known' | 'unknown' = binding ? 'known' : 'unknown';
     candidates.push({
       preference: index < 0 ? preferred.length : index,
-      rate: inputMicrousdPerMtok ?? Number.MAX_SAFE_INTEGER,
+      inputRate: inputMicrousdPerMtok ?? Number.MAX_SAFE_INTEGER,
+      outputRate: outputMicrousdPerMtok ?? Number.MAX_SAFE_INTEGER,
       option: {
         harness,
         profile,
@@ -145,7 +160,7 @@ export function routeTask({
         reason: choiceText(name, left, index >= 0, cost === 'free'),
         usage,
         left_pct: left,
-        resets_at: window?.reset ?? null,
+        resets_at: resetsAt,
         cost,
       },
     });
@@ -156,8 +171,10 @@ export function routeTask({
       a.preference - b.preference ||
       Number(a.option.usage === 'unknown') - Number(b.option.usage === 'unknown') ||
       resetOrder(a.option.resets_at) - resetOrder(b.option.resets_at) ||
-      (b.option.left_pct ?? 0) - (a.option.left_pct ?? 0) ||
-      a.rate - b.rate,
+      // The cost buckets are ordered by input rate, with unpriced models last.
+      a.inputRate - b.inputRate ||
+      a.outputRate - b.outputRate ||
+      (b.option.left_pct ?? 0) - (a.option.left_pct ?? 0),
   );
   const options = candidates.slice(0, 5).map(({ option }, i) => ({ rank: i + 1, ...option }));
   return { task: taskId, kind: task.owner, options, skipped };

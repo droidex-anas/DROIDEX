@@ -8,6 +8,7 @@ import { classifyModelCost, routeTask } from './routing.js';
 type Input = Parameters<typeof routeTask>[0];
 type Limit = Input['limits'][number];
 const early = '2026-11-12T05:10:00.000Z';
+const next = '2026-11-12T06:10:00.000Z';
 const late = '2026-11-13T09:00:00.000Z';
 
 function parsed<T>(result: Parsed<T>) {
@@ -121,6 +122,27 @@ test('matches owner or all title words, keeping the first mention across applica
   });
 });
 
+test('matches C++ and C# as distinct title words', () => {
+  for (const [language, expected] of [
+    ['C#', ['claude', 'codex', 'opencode']],
+    ['C++', ['opencode', 'codex', 'claude']],
+  ] as const) {
+    const result = route([row('opencode'), row('claude'), room('codex', 10)], {
+      plan: {
+        ...plan,
+        tasks: plan.tasks.map((task) =>
+          task.id === 'T3' ? { ...task, title: `Fix the ${language} parser` } : task,
+        ),
+      },
+      team: team('- C++: opencode\n- C#: claude'),
+    });
+    assert.deepEqual(
+      result.options.map(({ harness }) => harness),
+      expected,
+    );
+  }
+});
+
 test('allows 80% over five hours and 89% weekly, including a weekly-only account', () => {
   const result = route([
     room('codex', 80, late),
@@ -155,31 +177,77 @@ test('skips above 80% over five hours or at 90% weekly even when preferred, citi
   ]);
 });
 
-test('orders by the most used window’s reset, then room, then undated room, then unknown usage', () => {
+test('orders by the soonest known reset regardless of which window has least room', () => {
   const result = route([
     row('opencode'),
     row('devin'),
     room('droid', 0),
     { ...room('codex', 10, early), weekly_used_pct: 70, weekly_resets_at: late },
-    { ...room('claude', 20, late), weekly_used_pct: 20, weekly_resets_at: early },
+    { ...room('claude', 30, late), weekly_used_pct: 20, weekly_resets_at: next },
   ]);
   assert.deepEqual(
-    result.options.map(({ reason }) => reason),
+    result.options.map(({ reason, resets_at }) => [reason, resets_at]),
     [
-      'Claude Code (80% left)',
-      'Codex (30% left)',
-      'Droid (100% left)',
-      'Devin (usage unknown, free model)',
-      'OpenCode (usage unknown)',
+      ['Codex (30% left)', early],
+      ['Claude Code (70% left)', next],
+      ['Droid (100% left)', null],
+      ['Devin (usage unknown, free model)', null],
+      ['OpenCode (usage unknown)', null],
     ],
   );
   assert.equal(result.options[4].usage, 'unknown');
-  assert.equal(result.options[4].left_pct, null);
-  assert.equal(result.options[4].resets_at, null);
-  const tied = route([room('droid', 30, early), room('claude', 20, early)]);
   assert.deepEqual(
-    tied.options.map(({ harness }) => harness),
-    ['claude', 'droid'],
+    result.options.map(({ left_pct }) => left_pct),
+    [30, 70, 100, null, null],
+  );
+});
+
+test('on reset ties, prefers cheaper models before considering room', () => {
+  const tied = route([
+    room('claude', 20, early),
+    room('droid', 30, early),
+    { ...room('droid', 25, early), profile: 'alt', label: 'Alt' },
+  ]);
+  assert.deepEqual(
+    tied.options.map(({ harness, profile }) => [harness, profile]),
+    [
+      ['droid', 'alt'],
+      ['droid', 'main'],
+      ['claude', null],
+    ],
+  );
+});
+
+test('on reset and input rate ties, prefers cheaper output before considering room', () => {
+  const result = route([room('codex', 10, early), room('claude', 20, early)], {
+    availability: {
+      ...availability,
+      codex: { installed: true, defaultModel: 'gpt-5.6-terra' },
+      claude: { installed: true, defaultModel: 'claude-sonnet-5' },
+    },
+  });
+  assert.deepEqual(
+    result.options.map(({ harness }) => harness),
+    ['claude', 'codex'],
+  );
+});
+
+test('prices provider prefixes and bracket suffixes without changing launch IDs', () => {
+  const result = route([row('opencode'), row('claude'), row('codex')], {
+    availability: {
+      ...availability,
+      opencode: { installed: true, defaultModel: 'openai/gpt-6.1-sol' },
+      claude: { installed: true, defaultModel: 'claude-sonnet-5[1m]' },
+      codex: { installed: true, defaultModel: 'openai/gpt-6.1-sol[preview]' },
+    },
+  });
+  assert.deepEqual(
+    result.options.map(({ model, cost }) => [model, cost]),
+    [
+      ['openai/gpt-6.1-sol', 'medium'],
+      ['claude-sonnet-5[1m]', 'medium'],
+      ['openai/gpt-6.1-sol[preview]', 'medium'],
+    ],
   );
 });
 
@@ -187,14 +255,24 @@ test('uses the latest catalog rate inside a cost bucket and ranks explicit free 
   assert.deepEqual(classifyModelCost('gpt-5.6-luna'), {
     cost: 'low',
     inputMicrousdPerMtok: 200_000,
+    outputMicrousdPerMtok: 1_200_000,
   });
-  const result = route([row('opencode'), row('claude'), row('codex'), row('droid'), row('devin')], {
-    availability: {
-      ...availability,
-      codex: { installed: true, defaultModel: 'gpt-5.6-luna' },
-      devin: { installed: true, defaultModel: 'gpt-6-astra', freeModel: true },
+  const result = route(
+    [
+      room('opencode', 10),
+      room('claude', 10),
+      room('codex', 10),
+      room('droid', 20),
+      room('devin', 30),
+    ],
+    {
+      availability: {
+        ...availability,
+        codex: { installed: true, defaultModel: 'gpt-5.6-luna' },
+        devin: { installed: true, defaultModel: 'gpt-6-astra', freeModel: true },
+      },
     },
-  });
+  );
   assert.deepEqual(
     result.options.map(({ harness, cost }) => [harness, cost]),
     [
