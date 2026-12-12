@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Eye, EyeOff, KeyRound, Lock } from '@droidex/icons';
+import { ExternalLink, Eye, EyeOff, KeyRound, Lock } from '@droidex/icons';
 import type { SecretRequest } from '@droidex/protocol';
-import { SECRET_SERVICE_NOUN, secretVault } from '../../lib/secrets';
+import { openExternal } from '../../lib/onboarding';
+import { SECRET_SERVICE_NOUN, SECRET_SERVICE_TOKEN_PAGE, secretVault } from '../../lib/secrets';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { useVaultAction } from './useVaultAction';
@@ -60,6 +61,7 @@ export function SecretRequestCard({
 
   const offered = request.saved.slice(0, 3);
   const noun = SECRET_SERVICE_NOUN[request.service];
+  const tokenPage = SECRET_SERVICE_TOKEN_PAGE[request.service];
 
   return (
     <div className="px-4 pt-3.5 pb-3.5">
@@ -157,6 +159,16 @@ export function SecretRequestCard({
           )}
 
           <div className="mt-4 flex items-center justify-end gap-2">
+            {tokenPage && (
+              <Button
+                variant="ghost"
+                icon={ExternalLink}
+                className="mr-auto"
+                onClick={() => void openExternal(tokenPage)}
+              >
+                Get {noun.replace(/^an? /, '')}
+              </Button>
+            )}
             <Button
               variant="ghost"
               loading={busy === 'decline'}
