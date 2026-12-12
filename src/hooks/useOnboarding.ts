@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { bridge } from '../lib/bridge';
-import { connect, detectEnv, installCli, updateCli } from '../lib/commands';
+import { connect, detectEnv, installCli, refreshProviders, updateCli } from '../lib/commands';
 import { setApiKey as persistApiKey } from '../lib/desktop';
 import {
   getOnboarding,
@@ -215,6 +215,7 @@ function initializeController(): void {
 
 function refreshEnv(): void {
   detectEnv();
+  refreshProviders();
 }
 
 function install(channel: InstallChannel): void {
