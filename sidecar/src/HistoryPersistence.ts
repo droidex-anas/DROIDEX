@@ -190,6 +190,10 @@ export class HistoryPersistence {
     return this.core.appSessionIds();
   }
 
+  hasLocalTurn(appSessionId: string): boolean {
+    return this.core.hasLocalTurn(appSessionId);
+  }
+
   async searchSessions(query: string, isStale?: () => boolean): Promise<HistorySearchReply> {
     this.pauseBackgroundIndexing();
     if (isStale?.()) return { results: [], indexingIncomplete: false };

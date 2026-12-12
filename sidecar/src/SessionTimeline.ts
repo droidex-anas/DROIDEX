@@ -7,6 +7,7 @@ import {
   loadOpenTranscriptTail,
   loadSessionTranscriptWindow,
   loadSessionTurnSlice,
+  localDroidTurnId,
   resolveSessionChain,
 } from './history.js';
 import type {
@@ -429,6 +430,19 @@ export class SessionTimeline {
   // The renderer already showed the prompt; only persist it here.
   recordPrompt(appSessionId: string, prompt: string, steered = false): void | Promise<void> {
     return this.transcripts.recordPrompt(appSessionId, prompt, steered);
+  }
+
+  // Droid owns the transcript, including the prompt text. The local index only
+  // needs the fact that this app ran a turn, even when there was no output.
+  recordDroidTurn(appSessionId: string): void {
+    this.dependencies.history.recordEvent({
+      id: localDroidTurnId(appSessionId),
+      appSessionId,
+      sourceSessionId: 'user',
+      role: 'primary',
+      kind: 'text',
+      ts: this.clock(),
+    });
   }
 
   append(event: TranscriptEvent): void {

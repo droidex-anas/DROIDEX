@@ -142,6 +142,17 @@ export function sessionFilePath(providerSessionId: string): string | undefined {
   return sessionPathIndex().get(providerSessionId);
 }
 
+export function wasStartedByDroidex(providerSessionId: string): boolean {
+  const path = sessionFilePath(providerSessionId);
+  return (
+    path !== undefined && hasSessionTag(readAdjacentSessionSettings(path), DROIDEX_SESSION_TAG)
+  );
+}
+
+export function localDroidTurnId(appSessionId: string): string {
+  return `droid-turn:${appSessionId}`;
+}
+
 export function sessionOrganizationId(providerSessionId: string): string | undefined {
   const path = sessionPathIndex().get(providerSessionId);
   if (!path) return undefined;
@@ -246,6 +257,20 @@ export class HistoryIndex {
       if (!id) throw new Error('Canonical history contains an invalid app session ID.');
       return id;
     });
+  }
+
+  hasLocalTurn(appSessionId: string): boolean {
+    if (this.db.prepare('SELECT 1 FROM events WHERE id = ?').get(localDroidTurnId(appSessionId)))
+      return true;
+    // Older runs only left live assistant events; replay uses a synthetic source ID.
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM events WHERE app_session_id = ? AND source_session_id = app_session_id
+             AND kind IN ('text', 'thinking', 'tool_call', 'tool_result') LIMIT 1`,
+        )
+        .get(appSessionId) !== undefined
+    );
   }
 
   private summaryPatches(): Map<string, Partial<SessionSummary>> {
@@ -721,7 +746,7 @@ function summarizeSessionFile(
       // and one stored as 'at_start' started with the toolkit before v2, whose
       // tools DROIDEX no longer answers: neither can design.
       ...(provider === 'codex' ? { canvasTools: start.canvasTools === 'v2' ? 'v2' : 'none' } : {}),
-      ...(hasProjectThreadTag(sidecarSettings) ? { projectThread: true } : {}),
+      ...(hasSessionTag(sidecarSettings, PROJECT_THREAD_TAG) ? { projectThread: true } : {}),
       sessionPurpose: classification.sessionPurpose,
       interactionMode: classification.interactionMode,
       role: classification.role,
@@ -789,10 +814,11 @@ function classifyStoredSession(
 // The tag DROIDEX puts on a Droid session a project starts as a thread. Droid
 // keeps a session's tags in its settings file and copies them to its forks.
 export const PROJECT_THREAD_TAG = 'droidex-project-thread';
+export const DROIDEX_SESSION_TAG = 'droid-control';
 
-function hasProjectThreadTag(sidecarSettings: Record<string, unknown>): boolean {
+function hasSessionTag(sidecarSettings: Record<string, unknown>, name: string): boolean {
   const { tags } = sidecarSettings;
-  return Array.isArray(tags) && tags.some((tag) => objectValue(tag)?.name === PROJECT_THREAD_TAG);
+  return Array.isArray(tags) && tags.some((tag) => objectValue(tag)?.name === name);
 }
 
 function sessionInteractionMode(start: StoredSessionStart): string | undefined {

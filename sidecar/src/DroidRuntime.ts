@@ -23,7 +23,7 @@ import type {
 import { droidHome } from './droidProfiles.js';
 import { createDroidTransport, type ConnectableDroidTransport } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
-import { PROJECT_THREAD_TAG, sessionOrganizationId } from './history.js';
+import { DROIDEX_SESSION_TAG, PROJECT_THREAD_TAG, sessionOrganizationId } from './history.js';
 import { DroidTurn } from './DroidTurn.js';
 import {
   RuntimeDroidSession,
@@ -412,7 +412,7 @@ function tagsFor(options: CreateRuntimeSessionOptions): InitializeSessionRequest
   if (options.interactionMode === 'agi') kind = 'mission_orchestrator';
   else if (options.interactionMode === 'spec') kind = 'spec';
   return [
-    { name: 'droid-control', metadata: { source: 'droid-control' } },
+    { name: DROIDEX_SESSION_TAG, metadata: { source: DROIDEX_SESSION_TAG } },
     { name: 'kind', metadata: { kind } },
     ...(options.projectThread ? [{ name: PROJECT_THREAD_TAG }] : []),
     ...(options.missionId

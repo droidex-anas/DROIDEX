@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import type * as Protocol from '@droidex/protocol';
@@ -12,6 +14,14 @@ import {
   providerCloses,
 } from './testing/sessionManagerTestContext.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
+
+function writeStartedDroidConversation(home: string, id: string): void {
+  writeProviderConversation(home, id, id);
+  writeFileSync(
+    join(home, '.factory', 'sessions', `${id}.settings.json`),
+    JSON.stringify({ tags: [{ name: 'droid-control' }] }),
+  );
+}
 
 test('a warm-up queued behind another is skipped once its chat is no longer selected', async () => {
   // Chat A is still resuming when the user settles on B, so B waits behind A.
@@ -104,6 +114,92 @@ test('selection abandoned while readiness is pending never begins resuming', asy
   reconcile();
   await Promise.all([first, second]);
   assert.deepEqual(resumed, ['B']);
+});
+
+test('a discovered Droid chat stays in history until sent to, then can warm after retirement', async () => {
+  const h = createSessionManagerTestContext({ sessionRuntimeIdleMs: 0 });
+  const appSessionId = 'discovered-droid';
+  try {
+    writeProviderConversation(h.home, appSessionId, 'External conversation');
+    await h.handle({ type: 'sessions.list' });
+    assert.ok(
+      h.events.some(
+        (event) =>
+          event.type === 'sessions.list' &&
+          event.sessions.some((session) => session.appSessionId === appSessionId),
+      ),
+    );
+    const focus = {
+      focusedAppSessionId: appSessionId,
+      visibleAppSessionIds: [appSessionId],
+    };
+
+    await h.handle({ type: 'app.backgroundWork', tier: 'interactive', ...focus });
+    await h.warmSelectedSessionRuntime();
+    assert.equal(h.runtime.loadCalls.length, 0, 'selection must not load a foreign chat');
+
+    // Past warm-ups and closed-chat settings edits could write this row without sending.
+    h.fixture.seedHistorySummaries([
+      sessionSummary({ appSessionId, providerSessionId: appSessionId }),
+    ]);
+    await h.handle({ type: 'session.loadHistory', appSessionId });
+    assert.ok(
+      h.events.some(
+        (event) =>
+          event.type === 'session.history' &&
+          event.appSessionId === appSessionId &&
+          event.transcripts.length > 0,
+      ),
+    );
+    await h.handle({ type: 'app.backgroundWork', tier: 'hidden', ...focus });
+    await h.handle({ type: 'app.backgroundWork', tier: 'interactive', ...focus });
+    await h.warmSelectedSessionRuntime();
+    assert.equal(h.runtime.loadCalls.length, 0, 'a saved summary is not evidence of a local turn');
+
+    await h.handle({ type: 'session.send', appSessionId, text: 'Continue this conversation' });
+    assert.deepEqual(
+      h.runtime.loadCalls.map((call) => call.sessionId),
+      [appSessionId],
+    );
+    assert.deepEqual(h.provider.session(appSessionId).prompts, ['Continue this conversation']);
+
+    await h.handle({ type: 'app.backgroundWork', tier: 'hidden', ...focus });
+    await h.retireIdleSessionRuntimes();
+    assert.deepEqual(providerCloses(h), [appSessionId]);
+    await h.handle({ type: 'app.backgroundWork', tier: 'interactive', ...focus });
+    await h.warmSelectedSessionRuntime();
+    assert.deepEqual(
+      h.runtime.loadCalls.map((call) => call.sessionId),
+      [appSessionId, appSessionId],
+    );
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('a stored Droid chat started by DROIDEX still warms on selection', async () => {
+  const h = createSessionManagerTestContext();
+  const appSessionId = 'started-droid';
+  try {
+    writeStartedDroidConversation(h.home, appSessionId);
+    h.fixture.seedHistorySummaries([
+      sessionSummary({ appSessionId, providerSessionId: appSessionId }),
+    ]);
+    await h.handle({
+      type: 'app.backgroundWork',
+      tier: 'interactive',
+      focusedAppSessionId: appSessionId,
+      visibleAppSessionIds: [appSessionId],
+    });
+    await h.warmSelectedSessionRuntime();
+    assert.deepEqual(
+      h.runtime.loadCalls.map((call) => call.sessionId),
+      [appSessionId],
+    );
+    assert.deepEqual(h.provider.session(appSessionId).prompts, []);
+  } finally {
+    await h.dispose();
+  }
 });
 
 test('hiding the window pauses warm-up, retires idle visible runtimes, and unhiding re-warms focus', async () => {
