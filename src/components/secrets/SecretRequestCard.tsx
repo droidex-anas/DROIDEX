@@ -18,15 +18,22 @@ const MIN_LENGTH = 8;
 export function SecretRequestCard({
   request,
   agent,
+  onSettled,
 }: {
   request: Omit<SecretRequest, 'appSessionId'>;
   agent: string;
+  /** Called once the vault has applied a save, a pick or a decline. */
+  onSettled?: () => void;
 }) {
   const vault = secretVault();
   const inputRef = useRef<HTMLInputElement>(null);
   const [length, setLength] = useState(0);
   const [revealed, setRevealed] = useState(false);
-  const { busy, error, setError, run: settle } = useVaultAction<string>();
+  const action = useVaultAction<string>();
+  const { busy, error, setError } = action;
+  const settle = async (...args: Parameters<typeof action.run>) => {
+    if (await action.run(...args)) onSettled?.();
+  };
 
   useEffect(() => {
     const input = inputRef.current;

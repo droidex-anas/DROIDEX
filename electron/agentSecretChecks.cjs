@@ -29,6 +29,14 @@ const ENDPOINTS = {
     url: 'https://api.anthropic.com/v1/models',
     headers: (value) => ({ 'x-api-key': value, 'anthropic-version': '2023-06-01' }),
   },
+  figma: {
+    looksLike: /^figd_/,
+    name: 'Figma',
+    url: 'https://api.figma.com/v1/me',
+    headers: (value) => ({ 'x-figma-token': value }),
+    // Figma answers a token it does not accept with 403, not 401.
+    refused: 403,
+  },
   npm: {
     looksLike: /^npm_/,
     name: 'npm',
@@ -65,7 +73,7 @@ async function checkSecret({ service, value }) {
   }
   await response.body?.cancel();
   const expiresAt = service === 'github' ? githubExpiry(response.headers) : undefined;
-  if (response.status === 401) return { status: 'invalid', expiresAt };
+  if (response.status === (endpoint.refused ?? 401)) return { status: 'invalid', expiresAt };
   if (!response.ok) return { error: `${endpoint.name} could not check this secret right now.` };
   return { status: 'working', expiresAt };
 }

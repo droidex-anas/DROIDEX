@@ -853,8 +853,12 @@ default session. Kit WOFF2 data is stored once under the profile and referenced
 from generated CSS through the same preview scheme.
 
 A Figma frame link pasted on the board is read by main, which alone holds the
-Figma personal access token (`figmaTokenStore.cjs`, encrypted with
-`safeStorage`). `figmaImport.cjs` reads the node through Figma's REST API, asks
+Figma personal access token: the newest `figma` secret in the agent secrets
+vault (`agentSecrets.cjs` `valueFor`). With none saved, the import card opens
+the vault's own paste card through `secrets-ask-figma`, a request main opens
+for itself; saving it replaces a refused `FIGMA_TOKEN`, and the token then
+shows in Settings › Secrets like any other. A link pasted while a token is
+saved imports with no card. `figmaImport.cjs` reads the node through Figma's REST API, asks
 Figma to render vector layers and vector-only frames (icons) as SVGs, downloads
 image fills, imports both through the image importer above, and reduces the rest
 to the protocol's `FigmaBox`. It also fetches the faces the frame's text is set

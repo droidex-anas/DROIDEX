@@ -9,6 +9,7 @@ export const SECRET_SERVICE_NOUN: Record<SecretService, string> = {
   anthropic: 'an Anthropic API key',
   npm: 'an npm token',
   factory: 'a Factory API key',
+  figma: 'a Figma token',
   other: 'a secret',
 };
 
@@ -18,6 +19,7 @@ export const SECRET_SERVICE_NAME: Record<SecretService, string> = {
   anthropic: 'Anthropic',
   npm: 'npm',
   factory: 'Factory',
+  figma: 'Figma',
   other: 'Other',
 };
 

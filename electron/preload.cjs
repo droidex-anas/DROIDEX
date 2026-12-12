@@ -205,6 +205,7 @@ contextBridge.exposeInMainWorld('droidex', {
       ipcRenderer.invoke('secrets-use-saved', { requestId, secretId }),
     decline: ({ requestId }) => ipcRenderer.invoke('secrets-decline', { requestId }),
     approveRun: ({ requestId }) => ipcRenderer.invoke('secrets-approve-run', { requestId }),
+    askFigma: () => ipcRenderer.invoke('secrets-ask-figma'),
     list: () => ipcRenderer.invoke('secrets-list'),
     replace: ({ id, value }) => ipcRenderer.invoke('secrets-replace', { id, value }),
     rename: ({ id, label }) => ipcRenderer.invoke('secrets-rename', { id, label }),

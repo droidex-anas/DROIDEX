@@ -1,9 +1,11 @@
 // The board's Import from Figma card: where it opens, the board a frame lands
-// on, and the card itself while it is open. A pasted link opens it as well.
+// on, and the card itself while it is open. A frame link pasted on the board
+// imports straight away when Figma is connected, and opens the card when not.
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { CanvasFrame } from '@droidex/protocol';
 import { FigmaImportPopover, type FigmaImportRequest } from './FigmaImportPopover';
+import { figmaConnected, importPastedLink } from './figmaImportRun';
 import { boardTarget } from './useBoardPaste';
 
 export function useFigmaImport(
@@ -42,10 +44,18 @@ export function useFigmaImport(
     });
   };
 
+  const board = () => boardTarget(target, () => liveCanvas.current === target.canvasId);
+
+  const paste = async (link: string) => {
+    const imported =
+      (await figmaConnected().catch(() => false)) && (await importPastedLink(link, board()));
+    if (!imported) open(link);
+  };
+
   const popover = request && (
     <FigmaImportPopover
       request={request}
-      board={() => boardTarget(target, () => liveCanvas.current === target.canvasId)}
+      board={board}
       onClose={() => {
         setRequest(null);
       }}
@@ -58,5 +68,5 @@ export function useFigmaImport(
     openRef.current('');
   }, []);
   const start = offered ? startImport : undefined;
-  return { target, open, start, popover };
+  return { target, paste, start, popover };
 }

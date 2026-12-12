@@ -308,7 +308,7 @@ export function CanvasBoardMount({
   useBoardPaste(boardArea, {
     ...figma.target,
     attached: pinnable,
-    onFigmaLink: figma.open,
+    onFigmaLink: (link) => void figma.paste(link),
   });
   const showingDocument = shownDocument !== null;
   const elementPanelOpen = frames.length > 0 && interaction.mode === 'edit';

@@ -282,14 +282,6 @@ export async function setApiKey(key: string): Promise<void> {
   await api.setApiKey(key);
 }
 
-export async function figmaTokenSaved(): Promise<boolean> {
-  return requireDesktopApi('Figma import needs the desktop app.').figmaTokenStatus();
-}
-
-export async function setFigmaToken(token: string): Promise<void> {
-  await requireDesktopApi('Figma import needs the desktop app.').setFigmaToken(token);
-}
-
 export async function setAppIcon(mode: AppIconMode): Promise<void> {
   const api = desktopApi();
   if (!api) return;

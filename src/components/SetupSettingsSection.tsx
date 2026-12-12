@@ -5,7 +5,6 @@ import { getAppVersion, type AppUpdateInfo } from '../lib/onboarding';
 import { refreshAppUpdate, requestAppUpdate } from '../lib/appUpdate';
 import { hasActiveSessionWork } from '../lib/sessions';
 import { Switch } from './Switch';
-import { FigmaTokenSetting } from './FigmaTokenSetting';
 import { HarnessCliSettings } from './HarnessCliSettings';
 import { SettingRow } from './settingsKit';
 import { Badge } from './ui/Badge';
@@ -55,7 +54,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
     <div>
       <PageHeader
         title="Setup & updates"
-        description="Manage the Droid, Claude Code, and Codex CLIs, your sign-in, Figma access, and app updates."
+        description="Manage the Droid, Claude Code, and Codex CLIs, your sign-in, and app updates."
       />
 
       <SectionHeader title="Droid CLI" />
@@ -116,11 +115,6 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
         autoUpdate={onboarding?.harnessCliAutoUpdate ?? true}
         onAutoUpdateChange={(enabled) => void onboard.patch({ harnessCliAutoUpdate: enabled })}
       />
-
-      <SectionHeader title="Figma" />
-      <Card className="mb-8">
-        <FigmaTokenSetting />
-      </Card>
 
       <SectionHeader title="DROIDEX app" />
       <Card className="mb-8">

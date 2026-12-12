@@ -21,6 +21,7 @@ import type {
   FigmaImport,
   OwnedAsset,
   RevisionRef,
+  SecretRequest,
   SecretSummary,
   OutsideAgentHarness,
   OutsideAgentSummary,
@@ -351,9 +352,6 @@ export interface DroidexApi {
   readPendingNotificationSession: () => Promise<{ appSessionId: string } | null>;
   ackNotificationActivate: (appSessionId: string) => Promise<{ ok: boolean }>;
   setApiKey: (key: string) => Promise<void>;
-  figmaTokenStatus: () => Promise<boolean>;
-  /** Saves the Figma personal access token, or removes it when empty. */
-  setFigmaToken: (token: string) => Promise<void>;
   listFiles: (dir: string) => Promise<string[]>;
   getPerformanceMetrics: () => Promise<DesktopPerformanceMetrics>;
   /** Null where previews cannot run, such as a Remote browser. */
@@ -480,6 +478,8 @@ export interface DroidexApi {
     useSaved: (args: { requestId: string; secretId: string }) => Promise<SecretResult>;
     decline: (args: { requestId: string }) => Promise<SecretResult>;
     approveRun: (args: { requestId: string }) => Promise<SecretResult>;
+    /** Opens the paste card for the Figma token the canvas imports with. */
+    askFigma: () => Promise<Omit<SecretRequest, 'appSessionId'>>;
     list: () => Promise<SecretSummary[]>;
     replace: (args: { id: string; value: string }) => Promise<SecretResult>;
     rename: (args: { id: string; label: string }) => Promise<SecretResult>;

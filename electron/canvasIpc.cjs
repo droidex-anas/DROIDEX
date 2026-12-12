@@ -9,7 +9,6 @@ const {
   pastedSvgDataUrl,
 } = require('./canvasImageImport.cjs');
 const { FigmaImportError, readFigmaFrame } = require('./figmaImport.cjs');
-const { getFigmaToken } = require('./figmaTokenStore.cjs');
 const { readKitImage } = require('./canvasPreviewAssets.cjs');
 const {
   createCanvasSourceExport,
@@ -24,6 +23,7 @@ function registerCanvasIpc({
   importCanvasImage,
   canvasPreviewHosts,
   saveCanvasImage,
+  agentSecrets,
 }) {
   const exportHost = (chooserOptions) => ({
     chooseDirectory: () =>
@@ -90,7 +90,7 @@ function registerCanvasIpc({
     };
     return canvasImageImportResult(importPasted, { kind: 'canvas', canvasId }, null);
   });
-  // Main holds the Figma token, so it reads the frame and imports its pictures
+  // Main holds the Figma token in the secrets vault, so it reads the frame and imports its pictures
   // into the canvas; the renderer gets the reduced frame to seed a frame with.
   ipcMain.handle('canvas-import-figma', async (event, { canvasId, link }) => {
     assertMainRenderer(event);
@@ -103,7 +103,7 @@ function registerCanvasIpc({
         return importCanvasImage({ kind: 'canvas', canvasId }, filePath);
       };
       const figma = await readFigmaFrame({
-        token: await getFigmaToken(),
+        token: await agentSecrets.valueFor('figma'),
         link,
         importImage,
         fetch,

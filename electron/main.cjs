@@ -394,7 +394,13 @@ app.whenReady().then(async () => {
   usageAnalytics.registerIpc(desktopIpc);
   registerAppPreferencesIpc({ desktopIpc, hardwareAccelerationPreferencePath, relaunchApp });
   registerFilesIpc({ desktopIpc, filesRootAccess });
-  registerCanvasIpc({ sidecarSupervisor, importCanvasImage, canvasPreviewHosts, saveCanvasImage });
+  registerCanvasIpc({
+    sidecarSupervisor,
+    importCanvasImage,
+    canvasPreviewHosts,
+    saveCanvasImage,
+    agentSecrets,
+  });
   registerSourceControlIpc({ desktopIpc });
   registerTerminalIpc({ desktopIpc, terminalManager, terminalSubscriptions });
   registerBrowserIpc({

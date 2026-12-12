@@ -149,12 +149,6 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   ]),
 
   // ── Setup & updates ──────────────────────────────────────────────────────
-  e('Setup & updates', 'Figma access', [
-    'figma',
-    'figma token',
-    'import figma',
-    'personal access token',
-  ]),
   e('Setup & updates', 'CLI status', ['droid cli', 'install', 'cli path', 'cli version']),
   e('Setup & updates', 'Keep the CLI up to date', [
     'auto update cli',
@@ -287,6 +281,9 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'credentials',
     'keychain',
     'github tokens',
+    'figma',
+    'figma token',
+    'personal access token',
   ]),
   e('DroidProxy', 'DroidProxy', ['droidproxy', 'proxy', 'localhost:8317']),
   e('DroidProxy', 'Subscriptions', [

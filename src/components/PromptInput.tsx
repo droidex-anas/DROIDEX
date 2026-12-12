@@ -98,7 +98,6 @@ import { useActiveUsageLimit } from './composer/useActiveUsageLimit';
 import { useQueuedPromptDelivery } from './composer/useQueuedPromptDelivery';
 import { restoreQueuedPromptAttachments } from './composer/restoreQueuedPromptAttachments';
 import AddMenu from './composer/AddMenu';
-import { FigmaComposerNudge } from './composer/FigmaComposerNudge';
 import { submitComposerPrompt, type SubmitMode } from './composer/submitComposerPrompt';
 import type { DraftMode } from './composer/submitDraftPrompt';
 import { useDraftEditing } from './composer/useDraftEditing';
@@ -2209,8 +2208,6 @@ export default function PromptInput({
               onRemovePath={removeAttachedPath}
             />
           )}
-
-          {!questionCoversField && <FigmaComposerNudge draft={input} />}
 
           {!questionCoversField && missionAutonomyGateOpen && missionPreview && !activeSession && (
             <div className="mx-3 mt-3 flex items-center gap-3 rounded-lg bg-bg/60 px-3 py-2.5">

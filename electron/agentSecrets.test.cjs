@@ -55,7 +55,7 @@ function setup(t, { backend = 'keychain' } = {}) {
         () => run.ended,
       );
     });
-  return { userData, renderer, sidecar, toRenderer, toSidecar, run };
+  return { userData, agentSecrets, renderer, sidecar, toRenderer, toSidecar, run };
 }
 
 async function saveSecret({ renderer, sidecar }, name, requestId = `paste-${name}`) {
@@ -167,6 +167,56 @@ test('a name is saved once, and a run may only name saved secrets', async (t) =>
     cwd: '/tmp',
   });
   assert.equal(unknown.ok, false);
+});
+
+test('the Figma card the app opens saves a token main reads, and replaces a refused one', async (t) => {
+  const env = setup(t);
+  assert.equal(await env.agentSecrets.valueFor('figma'), null);
+  const card = await env.renderer('secrets-ask-figma');
+  assert.deepEqual(
+    { ...card, requestId: undefined },
+    {
+      requestId: undefined,
+      name: 'FIGMA_TOKEN',
+      label: 'Figma token',
+      service: 'figma',
+      reason: '',
+      saved: [],
+    },
+  );
+  // The card answers what the renderer asked for, and holds no value.
+  assert.equal(JSON.stringify(card).includes(CANARY), false);
+  assert.deepEqual(
+    await env.renderer('secrets-submit', { requestId: card.requestId, value: 'figd_first-token' }),
+    { ok: true },
+  );
+  assert.equal(await env.agentSecrets.valueFor('figma'), 'figd_first-token');
+
+  const again = await env.renderer('secrets-ask-figma');
+  assert.deepEqual(
+    await env.renderer('secrets-submit', {
+      requestId: again.requestId,
+      value: 'figd_second-token',
+    }),
+    { ok: true },
+  );
+  assert.equal(await env.agentSecrets.valueFor('figma'), 'figd_second-token');
+  const saved = await env.renderer('secrets-list');
+  assert.deepEqual(
+    saved.map((secret) => [secret.name, secret.service]),
+    [['FIGMA_TOKEN', 'figma']],
+  );
+
+  // A card closed unanswered is gone from main.
+  const left = await env.renderer('secrets-ask-figma');
+  assert.deepEqual(await env.renderer('secrets-decline', { requestId: left.requestId }), {
+    ok: true,
+  });
+  assert.equal(
+    (await env.renderer('secrets-submit', { requestId: left.requestId, value: 'figd_third-token' }))
+      .ok,
+    false,
+  );
 });
 
 test('cancel is idempotent, and a request outlives neither a cancel nor its sidecar run', async (t) => {
