@@ -561,7 +561,10 @@ export function leadTools(
           await port.interruptWorker(task.workerAppSessionId, mode, reason);
           current();
         }
-        if (mode === 'end') await projects.releaseWorker(projectId, id, 'paused', task);
+        if (mode === 'end')
+          await projects.releaseWorker(projectId, id, 'paused', task, () => {
+            current();
+          });
         return {
           task: id,
           mode,

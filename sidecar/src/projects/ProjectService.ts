@@ -73,6 +73,8 @@ export class ProjectService {
   private readonly listeners = new Set<(projectId: string) => void>();
   /** This process's worker starts by assignment; a pending start missing here was left by an earlier run. */
   private readonly starting = new Map<string, 'starting' | 'accepted' | 'refused'>();
+  /** Wakes the lead was sent. One whose removal failed to save stays here, so it is never sent again. */
+  private readonly sentWakes = new Set<string>();
 
   private constructor(
     private readonly store: ProjectStore,
@@ -220,7 +222,11 @@ export class ProjectService {
     });
   }
 
-  /** Removes the record and its folder. The lead's and workers' chats stay as ordinary chats. */
+  /**
+   * Removes the record and its folder. Its chats start as ordinary chats from
+   * then on, but on every harness a chat keeps the tool set it started with,
+   * so a worker chat stays out of the Chats list.
+   */
   delete(projectId: string): Promise<void> {
     return this.change(async () => {
       this.record(projectId);
@@ -601,8 +607,10 @@ export class ProjectService {
     taskId: string,
     state: Exclude<ProjectTaskState, 'queued' | 'working' | 'waiting on you'>,
     ended?: ProjectTask,
+    checkCurrent?: () => void,
   ): Promise<string[]> {
     return this.change(async () => {
+      checkCurrent?.();
       const record = ended ? this.find(projectId) : this.leadRecord(projectId);
       const task = record?.tasks.find((entry) => entry.id === taskId);
       if (
@@ -623,7 +631,7 @@ export class ProjectService {
       else released.state = state;
       const tasks = record.tasks.map((entry) => (entry === task ? released : entry));
       const waiting = record.waiting.filter((item) => item.id !== startItemId(task));
-      await this.writeLeadAfter(await this.replace({ ...record, tasks, waiting }));
+      await this.writeLeadAfter(await this.replace({ ...record, tasks, waiting }, checkCurrent));
       return this.readyQueuedWorkers(projectId);
     });
   }
@@ -837,9 +845,10 @@ export class ProjectService {
     return this.change(async () => {
       const record = this.find(projectId);
       if (!record || record.archivedAt !== undefined) return [];
-      if (record.goalWakes < WAKE_CAP) return record.inbox;
-      const messages = record.inbox.filter((wake) => wake.kind === 'message');
-      const heldBack = record.inbox.length > messages.length;
+      const inbox = record.inbox.filter((wake) => !this.sentWakes.has(wake.id));
+      if (record.goalWakes < WAKE_CAP) return inbox;
+      const messages = inbox.filter((wake) => wake.kind === 'message');
+      const heldBack = inbox.length > messages.length;
       if (heldBack && !record.waiting.some((item) => item.id === WAKE_CAP_ITEM_ID)) {
         const item = {
           id: WAKE_CAP_ITEM_ID,
@@ -861,11 +870,14 @@ export class ProjectService {
    * goal. Wakes that were cleared meanwhile (Stop, archive) do not count.
    */
   settleLeadWake(projectId: string, wakeIds: readonly string[]): Promise<void> {
+    for (const id of wakeIds) this.sentWakes.add(id);
     return this.change(async () => {
       const record = this.find(projectId);
       if (!record?.inbox.some((wake) => wakeIds.includes(wake.id))) return;
-      const inbox = record.inbox.filter((wake) => !wakeIds.includes(wake.id));
+      const sent = record.inbox.filter((wake) => this.sentWakes.has(wake.id));
+      const inbox = record.inbox.filter((wake) => !this.sentWakes.has(wake.id));
       await this.replace({ ...record, inbox, goalWakes: record.goalWakes + 1 });
+      for (const wake of sent) this.sentWakes.delete(wake.id);
     });
   }
 

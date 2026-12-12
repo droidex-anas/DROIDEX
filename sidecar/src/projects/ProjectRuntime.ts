@@ -449,7 +449,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     isCurrent: () => boolean,
   ): Promise<void> {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was stopped.');
-    await this.manager.handle({ type: 'session.interrupt', appSessionId });
+    try {
+      await this.manager.handle({ type: 'session.interrupt', appSessionId });
+    } catch (error) {
+      // Closing ends the turn as well, so a refused Stop must not keep the worker open.
+      if (mode === 'turn') throw error;
+    }
     if (mode === 'turn') return;
     if (!isCurrent()) throw new Error('This lead was replaced. The worker was not ended.');
     // The session ends but its transcript and worktree stay for a restart.

@@ -8,6 +8,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { deferred } from '../testing/deferred.js';
 import { ProjectService, WAKE_CAP, WAKE_CAP_ITEM_ID } from './ProjectService.js';
 import { ProjectWakeQueue } from './ProjectWakeQueue.js';
+import { ProjectStore } from './projectStore.js';
 import type { PullRequestReading } from './pullRequests.js';
 
 const realSetTimeout = globalThis.setTimeout;
@@ -203,6 +204,29 @@ test('a wake the lead may have taken without saying so is reported and never sen
   await p.until(() => p.prompts.length === 2);
   assert.doesNotMatch(p.prompts[1] ?? '', /ship it on Friday/);
 });
+test('a wake the lead may have taken is not sent again when its removal fails to save', async (t) => {
+  const p = await wakeQueue(t);
+  p.lead.receipt = () => {
+    const failing = t.mock.method(ProjectStore.prototype, 'save', () => {
+      failing.mock.restore();
+      return Promise.reject(new Error('Disk full'));
+    });
+    return Promise.resolve({ status: 'unknown', error: 'Delivery was not acknowledged.' });
+  };
+  await p.service.queueWake(p.id, { kind: 'message', text: 'ship it on Friday' });
+  p.advance(COALESCE_MS);
+  await p.until(() => p.problems.length === 2);
+  assert.deepEqual(p.problems, ['Delivery was not acknowledged.', 'Disk full']);
+
+  p.lead.receipt = () => Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
+  p.queue.kick(p.id);
+  await p.report('T1 done');
+  p.advance(COALESCE_MS);
+  await p.until(() => p.prompts.length === 2);
+  assert.doesNotMatch(p.prompts[1] ?? '', /ship it on Friday/);
+  await p.until(() => p.service.find(p.id)?.inbox.length === 0);
+});
+
 test('at the cap the lead is held, one item asks the user, and Continue sends what was held', async (t) => {
   const p = await wakeQueue(t);
   for (let wake = 0; wake < WAKE_CAP; wake += 1) {

@@ -417,6 +417,20 @@ test('a lead replaced while its worker stops releases nothing', async (t) => {
   assert.equal(service.read(id).tasks[0].state, 'working');
 });
 
+test('a lead replaced while its worker end waits to save releases nothing', async (t) => {
+  const { service, id, call, port } = await project(t);
+  await call('update_plan', plan);
+  await call('start_agent', start);
+  const release = service.releaseWorker.bind(service);
+  t.mock.method(service, 'releaseWorker', (...args: Parameters<typeof release>) => {
+    const queued = release(...args);
+    port.isCurrent = () => false;
+    return queued;
+  });
+  await call('interrupt_agent', end, /no longer active/);
+  assert.equal(service.read(id).tasks[0].state, 'working');
+});
+
 test('retrying an end after a failed save lets the lead restart the stopped worker', async (t) => {
   const { service, id, call, port, workers } = await project(t);
   await call('update_plan', plan);
