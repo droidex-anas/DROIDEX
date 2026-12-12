@@ -71,7 +71,8 @@ export interface NewProject {
 export class ProjectService {
   private changing: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<(projectId: string) => void>();
-  private readonly starting = new Map<string, 'starting' | 'accepted'>();
+  /** This process's worker starts by assignment; a pending start missing here was left by an earlier run. */
+  private readonly starting = new Map<string, 'starting' | 'accepted' | 'refused'>();
 
   private constructor(
     private readonly store: ProjectStore,
@@ -92,13 +93,6 @@ export class ProjectService {
     const service = new ProjectService(store, new ProjectFolder(root), records, published, now);
     let changed = false;
     for (const record of records) {
-      // Unconditional rollback is only safe before live worker launches are wired.
-      if (record.tasks.some((task) => task.pendingStart)) {
-        record.tasks = await Promise.all(
-          record.tasks.map((task) => service.restoreWorkerStart(record.id, task)),
-        );
-        changed = true;
-      }
       // PLAN.md may have committed just before a crash, ahead of records.json.
       try {
         const plan = await service.savedPlan(record.id);
@@ -145,6 +139,18 @@ export class ProjectService {
     if (record.archivedAt !== undefined)
       throw new Error('This Project was archived. Nothing was changed.');
     return record;
+  }
+
+  /** Records the lead's session. `previous` is the lead it replaces, so two starts cannot both bind. */
+  bindLead(projectId: string, appSessionId: string, previous: string | undefined): Promise<void> {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      if (record.lead.appSessionId !== previous)
+        throw new Error("This Project's lead changed while its chat was starting.");
+      await this.writeLeadAfter(
+        await this.replace({ ...record, lead: { ...record.lead, appSessionId } }),
+      );
+    });
   }
 
   readPlan(projectId: string) {
@@ -442,7 +448,7 @@ export class ProjectService {
         launch.checkCurrent,
       );
     } catch (error) {
-      this.starting.delete(assignmentId);
+      this.starting.set(assignmentId, 'refused');
       await this.finishWorkerStart(this.record(projectId), bound, false);
       throw error;
     }
@@ -457,8 +463,7 @@ export class ProjectService {
           return;
         }
         const accepted = admitted || this.starting.get(assignmentId) === 'accepted';
-        if (accepted) this.starting.set(assignmentId, 'accepted');
-        else this.starting.delete(assignmentId);
+        this.starting.set(assignmentId, accepted ? 'accepted' : 'refused');
         await this.finishWorkerStart(latest, task, accepted);
       });
   }
@@ -475,7 +480,51 @@ export class ProjectService {
       if (!task?.pendingStart) return;
       const status = task.assignmentId && this.starting.get(task.assignmentId);
       if (status === 'starting') this.assertWorkerSettled(task);
+      if (!status) throw new Error(interruptedStartText(task.id));
       await this.finishWorkerStart(record, task, status === 'accepted');
+    });
+  }
+
+  /** Whether the task's worker start was left unsettled by an earlier run of DROIDEX. */
+  isInterruptedStart(task: ProjectTask): boolean {
+    return task.pendingStart !== undefined && !this.starting.has(task.assignmentId ?? '');
+  }
+
+  /**
+   * Settles the worker starts an earlier run left unconfirmed, from what the
+   * runtime that ran them can prove. An unknown one keeps its binding, brief
+   * and slot and waits on the user; nothing resumes or retries it.
+   */
+  reconcileStarts(
+    evidence: (task: ProjectTask) => 'accepted' | 'refused' | 'unknown',
+  ): Promise<void> {
+    return this.change(async () => {
+      for (const { id: projectId } of this.records) {
+        for (const { id: taskId } of this.record(projectId).tasks) {
+          const record = this.record(projectId);
+          const task = record.tasks.find((entry) => entry.id === taskId);
+          if (!task || !this.isInterruptedStart(task)) continue;
+          const found = evidence(task);
+          const itemId = `start-${task.assignmentId ?? task.id}`;
+          const waiting = record.waiting.filter((item) => item.id !== itemId);
+          if (found !== 'unknown') {
+            await this.finishWorkerStart({ ...record, waiting }, task, found === 'accepted');
+            continue;
+          }
+          if (waiting.length !== record.waiting.length) continue;
+          const item: ProjectWaiting = {
+            id: itemId,
+            kind: 'failure',
+            taskId: task.id,
+            text: interruptedStartText(task.id),
+            options: [],
+            createdAt: this.now(),
+          };
+          await this.writeLeadAfter(
+            await this.replace({ ...record, waiting: [...record.waiting, item] }),
+          );
+        }
+      }
     });
   }
 
@@ -897,6 +946,10 @@ export class ProjectService {
       console.warn('Project saved but LEAD.md could not be refreshed:', error);
     }
   }
+}
+
+function interruptedStartText(taskId: string): string {
+  return `DROIDEX stopped while ${taskId}'s worker was starting, so it cannot tell whether the worker began. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
 }
 
 function withoutCapItem(record: Readonly<ProjectRecord>): ProjectRecord['waiting'] {

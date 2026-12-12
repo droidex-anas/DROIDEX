@@ -120,7 +120,7 @@ test('a record failure during binding leaves no brief', async (t) => {
 });
 
 for (const blockedWrite of ['record', 'brief']) {
-  test(`a refused restart with a failed ${blockedWrite} withdrawal recovers on reopen`, async (t) => {
+  test(`a refused restart with a failed ${blockedWrite} withdrawal is withdrawn once the runtime confirms the refusal`, async (t) => {
     const { id, read, call, port, workers, open, service } = await project(t);
     await call('update_plan', plan);
     await call('start_agent', start);
@@ -154,7 +154,8 @@ for (const blockedWrite of ['record', 'brief']) {
       workerAppSessionId: 'refused-start',
     });
     await call('interrupt_agent', end, /still starting/);
-    await assert.rejects(open(), /Disk full/);
+    const refused = () => 'refused' as const;
+    await assert.rejects((await open()).reconcileStarts(refused), /Disk full/);
     recoverStorage();
     await service.rename(id, 'Newer name');
     let expected = previous.content;
@@ -167,6 +168,8 @@ for (const blockedWrite of ['record', 'brief']) {
       assert.deepEqual(await read(briefPath), previous);
     }
     const reopened = await open();
+    assert.equal(reopened.read(id).tasks[0].workerAppSessionId, 'refused-start');
+    await reopened.reconcileStarts(refused);
     assert.equal(reopened.read(id).name, 'Newer name');
     assert.deepEqual(reopened.read(id).tasks[0], prior);
     assert.equal((await reopened.readFile(id, briefPath)).content, expected);
@@ -196,6 +199,44 @@ test('a failed confirmation keeps the accepted worker and its brief until settle
   assert.deepEqual(await read(briefPath), brief);
   await call('interrupt_agent', end);
   assert.equal(service.read(id).tasks[0].state, 'paused');
+});
+
+test('a start left unconfirmed by a stopped run keeps its slot until the runtime proves acceptance', async (t) => {
+  const { id, read, call, port, open } = await project(t);
+  await call('update_plan', plan);
+  const launch = port.startWorker;
+  port.startWorker = async (input, bind) => {
+    const assignment = await launch(input, bind);
+    t.mock.method(ProjectStore.prototype, 'save', async () => {
+      throw new Error('Disk full');
+    });
+    return assignment;
+  };
+  await call('start_agent', start, /was accepted.*Disk full/);
+  t.mock.restoreAll();
+  const brief = await read(briefPath);
+
+  const reopened = await open();
+  await reopened.reconcileStarts(() => 'unknown');
+  await reopened.reconcileStarts(() => 'unknown');
+  const held = reopened.leadRecord(id);
+  assert.equal(held.tasks[0].state, 'working');
+  assert.ok(reopened.isInterruptedStart(held.tasks[0]));
+  assert.deepEqual(
+    held.waiting.map(({ kind, taskId }) => ({ kind, taskId })),
+    [{ kind: 'failure', taskId: 'T1' }],
+  );
+  await assert.rejects(
+    reopened.retryWorkerStartSettlement(id, 'T1', () => {}),
+    /cannot tell whether the worker began/,
+  );
+  assert.deepEqual(await reopened.readFile(id, briefPath), brief);
+
+  await reopened.reconcileStarts(() => 'accepted');
+  const settled = reopened.leadRecord(id);
+  assert.equal(settled.tasks[0].pendingStart, undefined);
+  assert.equal(settled.tasks[0].state, 'working');
+  assert.deepEqual(settled.waiting, []);
 });
 
 test('a replacement lead can restart a task only after the first start settles', async (t) => {
