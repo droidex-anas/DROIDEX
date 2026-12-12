@@ -41,6 +41,8 @@ export interface ProjectSessionTools {
     readonly id: string;
     readonly clientRef?: string;
   }): Promise<{ caller: ProjectRole; server: ProjectMcpServerResource } | undefined>;
+  /** Whether a turn the chat was running when DROIDEX stopped may continue on its own. */
+  mayContinue(appSessionId: string): Promise<boolean>;
 }
 
 /** An archived Project gives no role: its sessions open as ordinary chats. */

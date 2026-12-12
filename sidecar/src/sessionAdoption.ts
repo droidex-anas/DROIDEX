@@ -20,6 +20,8 @@ export const RESTART_CONTINUE_PROMPT =
   '<system-notification>DROIDEX restarted while you were working. Continue from where you stopped; your worktree and history are intact.</system-notification>';
 const SESSION_UNAVAILABLE = 'This session could not reconnect. Reopen it to continue.';
 const CHILD_INTERRUPTED = 'The agent runtime restarted and this child agent did not continue.';
+const UNSETTLED_PROJECT_START =
+  'Its Project never confirmed this worker started, so it waits for you to check it.';
 
 export interface SessionAdoptionDependencies {
   journal: LiveRuntimeJournal;
@@ -34,6 +36,8 @@ export interface SessionAdoptionDependencies {
   };
   historyReady: () => Promise<void>;
   canOpenInBackground: (summary: SessionSummary) => boolean;
+  /** False for a Project worker whose start is unsettled: nothing may run it until the user checks. */
+  mayContinue: (summary: SessionSummary) => Promise<boolean>;
   isShutdownStarted: () => boolean;
   liveChildren: () => readonly LiveChildIdentity[];
   recordedProcesses: () => LiveProcessIdentity[];
@@ -178,6 +182,16 @@ export class SessionAdoption {
       return;
     }
     if (!this.dependencies.canOpenInBackground(historical)) return;
+    if (wasStreaming && !(await this.dependencies.mayContinue(historical))) {
+      if (this.dependencies.isShutdownStarted()) return;
+      await this.markSessionInterrupted(
+        identity,
+        historical,
+        wasStreaming,
+        UNSETTLED_PROJECT_START,
+      );
+      return;
+    }
     try {
       const resumed = await this.dependencies.lifecycle.resume(identity.appSessionId);
       if (this.dependencies.isShutdownStarted()) return;

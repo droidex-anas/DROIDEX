@@ -51,6 +51,7 @@ function createAdoption(
     lifecycle: { resume: async () => undefined, continueTurn: () => undefined },
     historyReady: () => Promise.resolve(),
     canOpenInBackground: () => true,
+    mayContinue: () => Promise.resolve(true),
     isShutdownStarted: () => false,
     liveChildren: () => [],
     recordedProcesses: () => [],
@@ -650,4 +651,34 @@ test('an owner pid recorded before the machine restarted does not hold the journ
   await adoption.adopt();
   assert.equal(reaped, true);
   assert.equal(journal.read().owner?.pid, process.pid);
+});
+
+test('a Project worker with an unsettled start is reopened but never continued on its own', async (t) => {
+  const { journal } = scratchJournal(t);
+  journal.write({ sessions: [runningIdentity('worker')], children: [], processes: [] });
+  const resumed: string[] = [];
+  const continued: string[] = [];
+  const persisted: SessionSummary[] = [];
+  const adoption = createAdoption(journal, {
+    registry: {
+      liveSessionsSnapshot: () => [],
+      getCanonicalSummary: (id) => ({ ...summary(id), projectTools: 'worker-1' }),
+      getLive: () => undefined,
+    },
+    lifecycle: {
+      resume: async (id) => {
+        resumed.push(id);
+        return undefined;
+      },
+      continueTurn: (id) => continued.push(id),
+    },
+    mayContinue: async ({ appSessionId }) => appSessionId !== 'worker',
+    persistSummaries: (summaries) => {
+      persisted.push(...summaries);
+    },
+  });
+  await adoption.adopt();
+  assert.deepEqual(continued, []);
+  assert.deepEqual(resumed, []);
+  assert.match(persisted[0]?.interruptReason ?? '', /never confirmed this worker started/);
 });

@@ -3079,3 +3079,40 @@ test('a report refused during a context relaunch never joins the typed prompt qu
   assert.deepEqual(replacement.prompts, []);
   await h.lifecycle.closeAll();
 });
+
+test('a Codex thread resumes only with the Project tools it was started with', async () => {
+  const codex: Provider = {
+    kind: 'codex',
+    create: () => Promise.reject(new Error('unexpected create')),
+    fork: () => Promise.reject(new Error('unexpected fork')),
+    resume: () => Promise.reject(new Error('unexpected resume')),
+    readUsage: () => Promise.reject(new Error('unexpected usage read')),
+  };
+  const cases = [
+    // Its Project was archived or deleted, so the chat now opens with no role.
+    {
+      stored: 'lead-1',
+      role: undefined,
+      refusal: /holds Project tools its Project no longer gives/,
+    },
+    { stored: undefined, role: 'lead', refusal: /has no Project tools/ },
+  ] as const;
+  for (const { stored, role, refusal } of cases) {
+    const h = createHarness(
+      [summary('lead', 'lead', { provider: 'codex', ...(stored ? { projectTools: stored } : {}) })],
+      undefined,
+      {
+        startLocalMcpServers: () =>
+          Promise.resolve({ servers: [], configs: [], ...(role ? { projectRole: role } : {}) }),
+      },
+    );
+    h.setProvider(codex);
+    assert.equal(await h.lifecycle.resume('lead'), undefined);
+    const messages = h.events.flatMap((event) => (event.type === 'error' ? [event.message] : []));
+    assert.ok(
+      messages.some((message) => refusal.test(message)),
+      messages.join('\n'),
+    );
+    assert.ok(!messages.some((message) => /unexpected resume/.test(message)));
+  }
+});

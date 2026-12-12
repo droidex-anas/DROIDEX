@@ -163,13 +163,13 @@ export class CodexToolBridge {
         ? this.tools.get(`${call.namespace}/${call.tool}`)
         : undefined;
     if (!entry) return reply('Unknown DROIDEX tool.', false);
-    // Project handlers check their raw input and answer in the Project's own words.
-    if (entry.serverName === PROJECT_MCP_SERVER_NAME)
-      return {
-        serverName: entry.serverName,
-        tool: entry.tool,
-        input: objectValue(call.arguments) ?? {},
-      };
+    // Project handlers check their fields and answer in the Project's own words;
+    // a zero-argument call may leave arguments out, but never send a non-object.
+    if (entry.serverName === PROJECT_MCP_SERVER_NAME) {
+      const input = call.arguments === undefined ? {} : objectValue(call.arguments);
+      if (!input) return reply('Invalid tool arguments: expected an object.', false);
+      return { serverName: entry.serverName, tool: entry.tool, input };
+    }
     try {
       return {
         serverName: entry.serverName,

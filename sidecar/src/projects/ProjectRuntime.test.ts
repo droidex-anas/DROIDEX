@@ -1,85 +1,115 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { deferred } from '../testing/deferred.js';
-import { sessionSummary } from '../testing/sessionSummaryFixture.js';
+import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
+import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
+import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
 import { ProjectRuntime } from './ProjectRuntime.js';
 import { ProjectService } from './ProjectService.js';
-import { ProjectSessions } from './sessions.js';
 
-test('the first wake opens the lead chat with its Project tools, and later wakes reuse it', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'droidex-runtime-'));
-  const opened: { autonomy: string }[] = [];
-  const problems: string[] = [];
-  let arrived = deferred();
-  const delivered: { appSessionId: string; prompt: string }[] = [];
-  const lead = sessionSummary({ appSessionId: 'lead-1', provider: 'droid' });
-  const chatLaunches: ProjectSessions = new ProjectSessions({
-    createAutomaticSession: async (command) => {
-      opened.push(command);
-      await chatLaunches.beforeFirstTurn(lead, command.clientRef ?? '');
-      return true;
+/** A Project runtime over a real SessionManager, whose history loads when `historyLoaded` resolves. */
+async function projectRuntime() {
+  const observer: { runtime?: ProjectRuntime } = {};
+  const h = createSessionManagerTestContext({
+    beforeFirstTurn: (session, clientRef) =>
+      h.manager.chatLaunches.beforeFirstTurn(session, clientRef),
+    onEvent: (event) => {
+      h.manager.chatLaunches.observe(event);
+      observer.runtime?.observe(event);
     },
-    sessionSummary: (appSessionId) => (appSessionId === lead.appSessionId ? lead : undefined),
-    isSessionLive: (appSessionId) => appSessionId === lead.appSessionId,
-    isApprovalPending: () => false,
-    pendingApproval: () => undefined,
-    deliverScheduledMessage: (appSessionId, prompt) => {
-      delivered.push({ appSessionId, prompt });
-      arrived.resolve();
-      return Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
-    },
-    providerCatalog: () => Promise.resolve([]),
-    steerRunningTurn: () => Promise.resolve(false),
   });
-  const projects = await ProjectService.open(join(root, 'projects'), () => undefined);
+  const historyLoaded = deferred();
+  const problems: string[] = [];
+  const projects = await ProjectService.open(join(h.home, 'projects'), () => undefined);
   const runtime = new ProjectRuntime(
     projects,
     {
-      chatLaunches,
-      handle: () => Promise.resolve(),
+      chatLaunches: h.manager.chatLaunches,
+      handle: (command) => h.handle(command),
       approveFor: () => Promise.resolve(false),
       answerQuestion: () => false,
+      whenSessionsKnown: () => historyLoaded.promise.then(() => h.manager.whenSessionsKnown()),
     },
     { view: () => Promise.reject(new Error('no pull requests here')) },
     (_projectId, message) => problems.push(message),
   );
-  await runtime.start();
+  observer.runtime = runtime;
   const { id } = await projects.create({
     name: 'Release',
     goal: 'Ship it',
-    cwd: root,
+    cwd: h.home,
     lead: { provider: 'droid' },
   });
+  return { h, runtime, projects, id, historyLoaded, problems };
+}
+
+test('the first wake starts the lead with it as its first prompt, and later wakes reuse the chat', async (t) => {
+  const { h, runtime, projects, id, historyLoaded, problems } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     // Changes run in order, so this lands after any save the queue began.
     await projects.rename(id, 'Release');
-    await rm(root, { recursive: true, force: true });
+    await h.dispose();
   });
+  const lead = new FakeFactorySession('lead', {}, h.calls);
+  h.runtime.createQueue.push(lead);
 
   await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
-  await arrived.promise;
-  assert.equal(opened.length, 1);
-  assert.equal(opened[0]?.autonomy, 'high');
-  assert.equal(projects.find(id)?.lead.appSessionId, 'lead-1');
-  assert.deepEqual((await runtime.serve({ id: 'lead-1' }))?.caller, {
-    projectId: id,
-    role: 'lead',
-  });
+  const starting = runtime.start();
+  // A due wake waits for history: before it loads, a lead that exists looks missing.
+  await h.waitForIdle();
+  assert.equal(h.runtime.createCalls.length, 0);
+  historyLoaded.resolve();
+  await starting;
 
-  arrived = deferred();
-  runtime.observe({ type: 'session.updated', session: lead });
+  await lead.waitForPrompts(1);
+  assert.match(lead.prompts[0] ?? '', /Ship it/);
+  const leadId = projects.find(id)?.lead.appSessionId;
+  assert.ok(leadId);
+  assert.equal(h.manager.sessionSummary(leadId)?.autonomy, 'high');
+  assert.deepEqual((await runtime.serve({ id: leadId }))?.caller, { projectId: id, role: 'lead' });
+
   await projects.queueWake(id, { kind: 'message', text: 'Also the changelog' });
-  await arrived.promise;
-  assert.equal(opened.length, 1);
-  assert.deepEqual(
-    delivered.map(({ appSessionId }) => appSessionId),
-    ['lead-1', 'lead-1'],
-  );
-  assert.match(delivered[1]?.prompt ?? '', /Also the changelog/);
+  await lead.waitForPrompts(2);
+  assert.match(lead.prompts[1] ?? '', /Also the changelog/);
+  assert.equal(h.runtime.createCalls.length, 1);
   assert.deepEqual(problems, []);
+});
+
+test("a closed lead's tools stop working, even once the chat reopens", async (t) => {
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
+  t.after(async () => {
+    runtime.close();
+    await projects.rename(id, 'Release');
+    await h.dispose();
+  });
+  const lead = new FakeFactorySession('lead', {}, h.calls);
+  h.runtime.createQueue.push(lead);
+  historyLoaded.resolve();
+  await runtime.start();
+  await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
+  await lead.waitForPrompts(1);
+  const leadId = projects.find(id)?.lead.appSessionId;
+  assert.ok(leadId);
+  const served = await runtime.serve({ id: leadId });
+  const list = served?.server.tools.find((tool) => tool.name === 'list_agents');
+  assert.ok(list);
+  const listed = async () => {
+    const reply = await list.handler({});
+    assert.ok(typeof reply !== 'string');
+    const [block] = reply.content;
+    assert.ok(block?.type === 'text');
+    return block.text;
+  };
+  assert.doesNotMatch(await listed(), /no longer active/);
+
+  await h.handle({ type: 'session.close', appSessionId: leadId });
+  assert.match(await listed(), /no longer active/);
+  writeProviderConversation(h.home, lead.sessionId, 'Ship it');
+  h.runtime.loadQueue.set(lead.sessionId, [new FakeFactorySession(lead.sessionId, {}, h.calls)]);
+  await h.handle({ type: 'session.resume', appSessionId: leadId });
+  assert.ok(h.manager.liveRuntime(leadId));
+  assert.match(await listed(), /no longer active/);
 });

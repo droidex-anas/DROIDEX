@@ -286,7 +286,7 @@ test('a queued reservation becomes launchable only when its bind settles', async
     assert.ok(first.status === 'fulfilled' && first.value.state === 'working');
     assert.ok('settle' in first.value);
     assert.ok(second.status === 'rejected' && /still starting/.test(String(second.reason)));
-    await first.value.settle(true);
+    await first.value.settle('accepted');
     assert.deepEqual(service.readyQueuedWorkers(id), []);
   } finally {
     resume.resolve();
@@ -315,7 +315,7 @@ test('a refused promotion keeps its FIFO place ahead of a same-clock arrival', a
   });
   assert.ok(promoted.state === 'working' && 'settle' in promoted);
   assert.match(await call('start_agent', { ...start, task: 'T4' }), /"state":"queued"/);
-  await promoted.settle(false);
+  await promoted.settle('refused');
 
   assert.deepEqual(service.readyQueuedWorkers(id), ['T5']);
 });

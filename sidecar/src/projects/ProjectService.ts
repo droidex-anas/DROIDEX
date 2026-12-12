@@ -454,7 +454,7 @@ export class ProjectService {
     }
 
     // The harness must not finish a refused launch later or withdraw an accepted one.
-    return (admitted: boolean) =>
+    return (outcome: 'accepted' | 'refused' | 'unknown') =>
       this.change(async () => {
         const latest = this.find(projectId);
         const task = latest?.tasks.find((entry) => entry.id === taskId);
@@ -462,7 +462,13 @@ export class ProjectService {
           this.starting.delete(assignmentId);
           return;
         }
-        const accepted = admitted || this.starting.get(assignmentId) === 'accepted';
+        if (outcome === 'unknown') {
+          // Left unsettled, as a start an earlier run left open is.
+          this.starting.delete(assignmentId);
+          await this.holdUnsettledStart(latest, task, unsettledStartText(taskId));
+          return;
+        }
+        const accepted = outcome === 'accepted' || this.starting.get(assignmentId) === 'accepted';
         this.starting.set(assignmentId, accepted ? 'accepted' : 'refused');
         await this.finishWorkerStart(latest, task, accepted);
       });
@@ -480,7 +486,11 @@ export class ProjectService {
       if (!task?.pendingStart) return;
       const status = task.assignmentId && this.starting.get(task.assignmentId);
       if (status === 'starting') this.assertWorkerSettled(task);
-      if (!status) throw new Error(interruptedStartText(task.id));
+      if (!status)
+        throw new Error(
+          record.waiting.find((item) => item.id === startItemId(task))?.text ??
+            interruptedStartText(task.id),
+        );
       await this.finishWorkerStart(record, task, status === 'accepted');
     });
   }
@@ -503,29 +513,39 @@ export class ProjectService {
         for (const { id: taskId } of this.record(projectId).tasks) {
           const record = this.record(projectId);
           const task = record.tasks.find((entry) => entry.id === taskId);
-          if (!task || !this.isInterruptedStart(task)) continue;
-          const found = evidence(task);
-          const itemId = `start-${task.assignmentId ?? task.id}`;
-          const waiting = record.waiting.filter((item) => item.id !== itemId);
-          if (found !== 'unknown') {
-            await this.finishWorkerStart({ ...record, waiting }, task, found === 'accepted');
+          if (!task?.pendingStart || !this.isInterruptedStart(task)) continue;
+          // Only a session this start opened is evidence. A queued start keeps
+          // the last worker's, whose tokens say nothing about this brief.
+          const found =
+            task.workerAppSessionId === task.pendingStart.previous.workerAppSessionId
+              ? 'refused'
+              : evidence(task);
+          if (found === 'unknown') {
+            await this.holdUnsettledStart(record, task, interruptedStartText(task.id));
             continue;
           }
-          if (waiting.length !== record.waiting.length) continue;
-          const item: ProjectWaiting = {
-            id: itemId,
-            kind: 'failure',
-            taskId: task.id,
-            text: interruptedStartText(task.id),
-            options: [],
-            createdAt: this.now(),
-          };
-          await this.writeLeadAfter(
-            await this.replace({ ...record, waiting: [...record.waiting, item] }),
-          );
+          const waiting = record.waiting.filter((item) => item.id !== startItemId(task));
+          await this.finishWorkerStart({ ...record, waiting }, task, found === 'accepted');
         }
       }
     });
+  }
+
+  /** Keeps the start's binding, brief and slot, and asks the user to check the worker. */
+  private async holdUnsettledStart(record: ProjectRecord, task: ProjectTask, text: string) {
+    const id = startItemId(task);
+    if (record.waiting.some((item) => item.id === id)) return;
+    const item: ProjectWaiting = {
+      id,
+      kind: 'failure',
+      taskId: task.id,
+      text,
+      options: [],
+      createdAt: this.now(),
+    };
+    await this.writeLeadAfter(
+      await this.replace({ ...record, waiting: [...record.waiting, item] }),
+    );
   }
 
   private async finishWorkerStart(record: ProjectRecord, task: ProjectTask, admitted: boolean) {
@@ -950,6 +970,14 @@ export class ProjectService {
 
 function interruptedStartText(taskId: string): string {
   return `DROIDEX stopped while ${taskId}'s worker was starting, so it cannot tell whether the worker began. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
+}
+
+export function unsettledStartText(taskId: string): string {
+  return `${taskId}'s worker could not be stopped after its start failed, so DROIDEX cannot tell whether it is running. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
+}
+
+function startItemId(task: ProjectTask): string {
+  return `start-${task.assignmentId ?? task.id}`;
 }
 
 function withoutCapItem(record: Readonly<ProjectRecord>): ProjectRecord['waiting'] {

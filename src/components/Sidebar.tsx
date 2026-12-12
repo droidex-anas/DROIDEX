@@ -36,7 +36,7 @@ import { useForkChat } from '../hooks/useForkChat';
 import { SessionContextMenu } from './SessionContextMenu';
 import { SessionRow } from './SidebarSessionRow';
 import { sameSessionsExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
-import { isSideChat } from '../lib/sideChats';
+import { isListedChat } from '../lib/listedChats';
 import { prKind } from '../lib/github';
 import { sessionAttention } from '../lib/sessionAttention';
 import type { SessionSummary } from '@droidex/protocol';
@@ -140,7 +140,7 @@ export default function Sidebar({
       state.sessionOrder
         .map((id) => state.sessions[id])
         .filter(Boolean)
-        .filter((m) => !isSideChat(m) && !isChatHidden(chatMetadata[m.appSessionId]))
+        .filter((m) => isListedChat(m) && !isChatHidden(chatMetadata[m.appSessionId]))
         .filter(isUnread).length,
     [state.sessionOrder, state.sessions, chatMetadata, isUnread],
   );
@@ -191,7 +191,7 @@ export default function Sidebar({
     const listed = state.sessionOrder
       .map((id) => state.sessions[id])
       .filter(Boolean)
-      .filter((m) => !isSideChat(m))
+      .filter(isListedChat)
       .filter((m) => !isChatHidden(chatMetadata[m.appSessionId]) && (!unreadOnly || isUnread(m)))
       .filter((m) => matchesActivityFilter(statusFor(m), preferences.filter));
     const inScope = view === 'activity' ? listed.filter((m) => activity.inScope(m, now)) : listed;

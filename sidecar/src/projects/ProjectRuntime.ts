@@ -18,7 +18,10 @@ import {
 } from './threadWorkspace.js';
 import type { ProjectTask } from './types.js';
 
-type Manager = Pick<SessionManager, 'handle' | 'approveFor' | 'answerQuestion'> & {
+type Manager = Pick<
+  SessionManager,
+  'handle' | 'approveFor' | 'answerQuestion' | 'whenSessionsKnown'
+> & {
   readonly chatLaunches: ProjectSessions;
 };
 
@@ -77,6 +80,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
 
   /** Before any wake runs: finds the workers' worktrees and settles starts an earlier run left open. */
   async start(): Promise<void> {
+    // Until history has loaded, a chat that ran looks like one that never existed.
+    await this.manager.whenSessionsKnown();
     for (const { id } of this.projects.list()) await this.findWorkspaces(id);
     await this.projects.reconcileStarts((task) => this.startEvidence(task));
     this.queue.start();
@@ -140,6 +145,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return Promise.resolve({ caller, server });
   }
 
+  /** A worker whose start was never settled waits for the user, not for its turn to resume. */
+  mayContinue(appSessionId: string): Promise<boolean> {
+    const unsettled = this.projects
+      .list()
+      .flatMap(({ id }) => this.projects.find(id)?.tasks ?? [])
+      .some((task) => task.pendingStart && task.workerAppSessionId === appSessionId);
+    return Promise.resolve(!unsettled);
+  }
+
   async deliver(
     projectId: string,
     prompt: string,
@@ -153,28 +167,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         ? `${PROJECT_LEAD_GUIDE}\n\n${prompt}`
         : prompt;
     const previous = record.lead.appSessionId;
-    let lead = previous && this.sessions.get(previous) ? previous : undefined;
-    if (!lead) {
-      const opened = await this.sessions.create(
-        {
-          title: record.name,
-          prompt: '',
-          provider: record.lead.provider,
-          ...(record.lead.modelId ? { modelId: record.lead.modelId } : {}),
-          autonomy: 'high',
-          cwd: record.cwd,
-          project: { projectId, role: 'lead' },
-        },
-        async (session) => {
-          if (!isCurrent()) throw new Error('This wake was withdrawn before the lead started.');
-          await this.projects.bindLead(projectId, session.appSessionId, previous);
-        },
-      );
-      if (opened === null) return { status: 'busy', retryOn: 'capacity' };
-      if (!opened) return { status: 'cancelled' };
-      lead = opened.appSessionId;
-    }
-    const receipt = await this.sessions.deliver(lead, text, isCurrent, true);
+    const receipt = await this.wakeLead(projectId, previous, text, isCurrent);
     if (receipt.status === 'accepted')
       this.wakes.set(projectId, {
         messages: messages.map(({ id, text: words }) => ({ id, text: words })),
@@ -183,10 +176,47 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return receipt;
   }
 
+  /** Opens the lead with the wake as its first prompt when it has no chat yet. */
+  private async wakeLead(
+    projectId: string,
+    previous: string | undefined,
+    text: string,
+    isCurrent: () => boolean,
+  ): Promise<AutomationDeliveryReceipt> {
+    if (previous && this.sessions.get(previous))
+      return this.sessions.deliver(previous, text, isCurrent, true);
+    const record = this.projects.leadRecord(projectId);
+    const opened = await this.sessions.open(
+      {
+        title: record.name,
+        provider: record.lead.provider,
+        ...(record.lead.modelId ? { modelId: record.lead.modelId } : {}),
+        autonomy: 'high',
+        cwd: record.cwd,
+        project: { projectId, role: 'lead' },
+      },
+      async (session) => {
+        if (!isCurrent()) throw new Error('This wake was withdrawn before the lead started.');
+        await this.projects.bindLead(projectId, session.appSessionId, previous);
+        return text;
+      },
+      isCurrent,
+    );
+    if (opened === null) return { status: 'busy', retryOn: 'capacity' };
+    return opened?.receipt ?? { status: 'cancelled' };
+  }
+
   private leadToolPort(projectId: string, session: { readonly id: string }): LeadToolPort {
+    // These tools serve one runtime of the lead. Its first call runs on that
+    // runtime, so a later call that finds another (closed, or reopened) is stale.
+    let runtime: object | undefined;
     const isCurrent = () => {
       const record = this.projects.find(projectId);
-      return record?.archivedAt === undefined && record?.lead.appSessionId === session.id;
+      if (!record || record.archivedAt !== undefined || record.lead.appSessionId !== session.id)
+        return false;
+      const live = this.sessions.liveRuntime(session.id);
+      runtime ??= live;
+      return live !== undefined && live === runtime;
     };
     return {
       isCurrent,
@@ -324,7 +354,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     }
   }
 
-  /** Opens the worker's chat and hands it its brief; null once a refused start cannot run. */
+  /**
+   * Opens the worker's chat with its brief as the first prompt. Null once a
+   * refused start cannot run; 'unknown' when the worker could not be stopped.
+   */
   private async openWorker(
     projectId: string,
     input: StartInput,
@@ -332,11 +365,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     bind: Bind,
     isCurrent: () => boolean,
   ) {
-    let prompt: string | undefined;
-    const session = await this.sessions.create(
+    const opened = await this.sessions.open(
       {
         title: `${this.projects.leadRecord(projectId).name}: ${input.taskId}`,
-        prompt: '',
         provider: input.harness,
         modelId: input.model,
         ...(input.effort ? { reasoningEffort: input.effort } : {}),
@@ -347,15 +378,20 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       },
       async ({ appSessionId }) => {
         if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
-        prompt = await bind({ ...assignment, appSessionId });
+        return bind({ ...assignment, appSessionId });
       },
+      isCurrent,
     );
-    if (!session) return session;
-    if (prompt === undefined) throw new Error(`${input.taskId}'s worker opened without its brief.`);
-    const { appSessionId } = session;
-    const receipt = await this.sessions.deliver(appSessionId, prompt, isCurrent);
-    if (receipt.status === 'accepted') return { ...assignment, appSessionId };
-    await this.manager.handle({ type: 'session.close', appSessionId });
+    if (!opened) return opened;
+    const { appSessionId } = opened.session;
+    if (opened.receipt.status === 'accepted') return { ...assignment, appSessionId };
+    try {
+      await this.manager.handle({ type: 'session.close', appSessionId });
+    } catch (error) {
+      // A worker that may still run keeps its slot, brief and worktree.
+      console.error(`Could not stop ${input.taskId}'s worker after its start failed:`, error);
+      return 'unknown';
+    }
     return null;
   }
 

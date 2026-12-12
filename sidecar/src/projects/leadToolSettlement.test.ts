@@ -239,6 +239,56 @@ test('a start left unconfirmed by a stopped run keeps its slot until the runtime
   assert.deepEqual(settled.waiting, []);
 });
 
+test('a worker that could not be stopped after a failed start keeps its slot and brief', async (t) => {
+  const { id, read, call, port, service } = await project(t);
+  await call('update_plan', plan);
+  const launch = port.startWorker;
+  port.startWorker = async (input, bind) => {
+    await launch(input, bind);
+    return 'unknown';
+  };
+  await call('start_agent', start, /could not be stopped/);
+  const brief = await read(briefPath);
+  const held = service.leadRecord(id);
+  assert.equal(held.tasks[0].state, 'working');
+  assert.ok(service.isInterruptedStart(held.tasks[0]));
+  assert.deepEqual(
+    held.waiting.map(({ kind, taskId }) => ({ kind, taskId })),
+    [{ kind: 'failure', taskId: 'T1' }],
+  );
+  port.startWorker = launch;
+  await assert.rejects(
+    service.retryWorkerStartSettlement(id, 'T1', () => {}),
+    /could not be stopped/,
+  );
+  assert.deepEqual(await read(briefPath), brief);
+});
+test("a queued restart left unconfirmed is not confirmed by the last worker's session", async (t) => {
+  const { id, read, call, port, open } = await project(t);
+  await call('update_plan', plan);
+  for (const task of ['T1', 'T2', 'T3']) await call('start_agent', { ...start, task });
+  await call('interrupt_agent', end);
+  await call('start_agent', { ...start, task: 'T4' });
+  const brief = await read(briefPath);
+  const launch = port.startWorker;
+  port.startWorker = async (input, bind) => {
+    const assignment = await launch(input, bind);
+    t.mock.method(ProjectStore.prototype, 'save', async () => {
+      throw new Error('Disk full');
+    });
+    return assignment;
+  };
+  await call('start_agent', { ...start, task_text: 'Pick it up again' }, /was accepted.*Disk full/);
+  t.mock.restoreAll();
+
+  const reopened = await open();
+  // The retained session ran the last brief, so it reads as accepted to the runtime.
+  await reopened.reconcileStarts(() => 'accepted');
+  const task = reopened.leadRecord(id).tasks[0];
+  assert.equal(task.state, 'paused');
+  assert.equal(task.pendingStart, undefined);
+  assert.deepEqual(await reopened.readFile(id, briefPath), brief);
+});
 test('a replacement lead can restart a task only after the first start settles', async (t) => {
   const { service, id, call, port, read, pullRequests, root } = await project(t);
   await call('update_plan', plan);

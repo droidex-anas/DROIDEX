@@ -121,6 +121,7 @@ import {
 } from './SessionCompaction.js';
 import {
   SessionLifecycle,
+  type FirstTurn,
   type SessionLifecycleDependencies,
   type LiveSession,
   type StartedLocalMcpResources,
@@ -1107,6 +1108,9 @@ export class SessionManager {
       isShutdownStarted: () => this.shutdownPromise !== undefined,
       registry: this.registry,
       canOpenInBackground,
+      mayContinue: async (summary) =>
+        !summary.projectTools ||
+        (await this.projectTools?.mayContinue(summary.appSessionId)) !== false,
       lifecycle: {
         resume: (id) => this.lifecycle.resume(id, true),
         continueTurn: (id, prompt) => {
@@ -1212,6 +1216,11 @@ export class SessionManager {
   async whenSessionHistoryReady(): Promise<void> {
     await this.sessionFiles.whenBootReconciled();
     await this.adoption.adopt();
+  }
+
+  /** Resolves once every stored conversation is known, without waiting for boot adoption. */
+  whenSessionsKnown(): Promise<void> {
+    return this.sessionFiles.whenBootReconciled();
   }
 
   connect(apiKey?: string): void {
@@ -1690,8 +1699,9 @@ export class SessionManager {
   createAutomaticSession(
     command: Extract<ClientCommand, { type: 'session.create' }>,
     appSessionId?: string,
+    firstTurn?: FirstTurn,
   ): Promise<boolean> {
-    return this.lifecycle.createAutomatic(command, appSessionId);
+    return this.lifecycle.createAutomatic(command, appSessionId, firstTurn);
   }
 
   deliverScheduledMessage(
@@ -1786,6 +1796,12 @@ export class SessionManager {
   /** Whether this conversation is open right now, rather than merely known. */
   isSessionLive(appSessionId: string): boolean {
     return this.registry.getLive(appSessionId) !== undefined;
+  }
+
+  /** The conversation's open runtime, compared by identity: it changes when the chat closes or reopens. */
+  liveRuntime(appSessionId: string): object | undefined {
+    const live = this.registry.getLive(appSessionId);
+    return live?.turn.closeMode === undefined ? live : undefined;
   }
 
   /**
