@@ -32,7 +32,7 @@ import {
   type CanvasManifest,
 } from './canvasManifest.js';
 import { canvasChange, canvasSnapshot, canvasSummary, toFrame } from './canvasProjection.js';
-import { recordedRevision } from './canvasReceipts.js';
+import { recordedArrange, recordedRevision } from './canvasReceipts.js';
 import type {
   ArrangeFramesInput,
   CanvasChange,
@@ -192,6 +192,13 @@ export class CanvasWorkspace {
 
   create(scope: CanvasScope, input: CreateFramesInput): Promise<CreateFramesResult> {
     return this.creation.create(scope, input);
+  }
+
+  /** An align or distribute already committed under this ask, read before any frame is placed. */
+  recordedArrange(scope: CanvasScope, designIds: string[], mutationId: string, intent: unknown) {
+    this.commits.requireOpen();
+    const manifest = this.leases.requireDesigns(scope, designIds);
+    return recordedArrange(manifest, mutationId, mutationFingerprint(intent));
   }
 
   recordedEdit(scope: CanvasScope, designId: string, input: EditElementInput): WriteReceipt | null {
