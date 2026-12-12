@@ -327,3 +327,36 @@ test('OpenCode status reads a bare dotted version', async (t) => {
   assert.equal(opencode.path, executable);
   assert.equal(opencode.version, '1.18.30');
 });
+
+test('a harness whose version cannot launch does not block the CLI report', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'gemini-versionless-'));
+  const launcher = join(dir, 'gemini.js');
+  const previousGemini = process.env.GEMINI_PATH;
+  const previousPath = process.env.PATH;
+  t.after(async () => {
+    if (previousGemini === undefined) delete process.env.GEMINI_PATH;
+    else process.env.GEMINI_PATH = previousGemini;
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+    await rm(dir, { recursive: true, force: true });
+  });
+  await writeFile(launcher, 'console.log("gemini");\n', { mode: 0o755 });
+  process.env.GEMINI_PATH = launcher;
+  process.env.PATH = '';
+  const events: ServerEvent[] = [];
+  const installer = new HarnessCliInstaller(
+    (event) => {
+      events.push(event);
+    },
+    () => Promise.resolve(),
+  );
+
+  await installer.handle({ type: 'harness.cli.check' });
+
+  const report = events.find((event) => event.type === 'harness.cli.report');
+  if (report?.type !== 'harness.cli.report') assert.fail('expected harness.cli.report');
+  const gemini = report.clis.find((cli) => cli.provider === 'gemini');
+  assert.equal(gemini?.installed, true);
+  if (gemini?.installed !== true) return;
+  assert.equal(gemini.version, undefined);
+});

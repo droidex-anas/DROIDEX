@@ -308,13 +308,13 @@ async function installedVersion(
     ? ACP_HARNESSES[provider]
     : undefined;
   if (acpHarness?.versionArgs?.length === 0) return undefined;
-  const executableInvocation =
-    provider === 'codex'
-      ? wrapCodexInvocation(path, ['--version'])
-      : acpHarness
-        ? wrapAcpInvocation(path, [...(acpHarness.versionArgs ?? ['--version'])])
-        : { execPath: path, execArgs: ['--version'], env: childEnv() };
   try {
+    const executableInvocation =
+      provider === 'codex'
+        ? wrapCodexInvocation(path, ['--version'])
+        : acpHarness
+          ? wrapAcpInvocation(path, [...(acpHarness.versionArgs ?? ['--version'])])
+          : { execPath: path, execArgs: ['--version'], env: childEnv() };
     const invocation = streamingInvocation({
       command: executableInvocation.execPath,
       args: executableInvocation.execArgs,
