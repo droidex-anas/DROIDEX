@@ -23,7 +23,12 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
       return projectsNavSignal(current.projects, {
         streaming: (id) => Boolean(sessions[id]?.streaming),
         blocked: (id) =>
-          sessionAttention(id, current.pendingPermissions, current.pendingQuestions) !== null,
+          sessionAttention(
+            id,
+            current.pendingPermissions,
+            current.pendingQuestions,
+            current.pendingSecrets,
+          ) !== null,
       });
     },
     (a, b) => a.attention === b.attention && a.live === b.live,

@@ -19,6 +19,7 @@ export type SettingsTab =
   | 'Keyboard shortcuts'
   | 'Privacy & diagnostics'
   | 'MCP servers'
+  | 'Secrets'
   | 'DroidProxy'
   | 'Worktrees'
   | 'Archived chats';
@@ -272,6 +273,15 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   // ── Tab names and common aliases ─────────────────────────────────────────
   e('Profile', 'Profile', ['account', 'user', 'avatar', 'identity']),
   e('MCP servers', 'MCP servers', ['mcp', 'tools server', 'model context protocol']),
+  e('Secrets', 'Secrets', [
+    'secrets',
+    'tokens',
+    'api keys',
+    'passwords',
+    'credentials',
+    'keychain',
+    'github tokens',
+  ]),
   e('DroidProxy', 'DroidProxy', ['droidproxy', 'proxy', 'localhost:8317']),
   e('DroidProxy', 'Subscriptions', [
     'oauth',

@@ -61,6 +61,7 @@ function selectSidebarState(current: AppState) {
     providerStatuses: current.providerStatuses,
     pendingPermissions: current.pendingPermissions,
     pendingQuestions: current.pendingQuestions,
+    pendingSecrets: current.pendingSecrets,
     sessionLastSeen: current.sessionLastSeen,
     sessionOrder: current.sessionOrder,
     sessions: current.sessions,
@@ -86,6 +87,7 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
     Object.is(previous.providerStatuses, next.providerStatuses) &&
     Object.is(previous.pendingPermissions, next.pendingPermissions) &&
     Object.is(previous.pendingQuestions, next.pendingQuestions) &&
+    Object.is(previous.pendingSecrets, next.pendingSecrets) &&
     Object.is(previous.sessionLastSeen, next.sessionLastSeen) &&
     Object.is(previous.sessionOrder, next.sessionOrder) &&
     sameSessionsExceptTelemetry(previous.sessions, next.sessions)
@@ -333,6 +335,7 @@ export default function Sidebar({
           m.appSessionId,
           state.pendingPermissions,
           state.pendingQuestions,
+          state.pendingSecrets,
         )}
         renaming={renamingId === m.appSessionId}
         now={now}

@@ -31,7 +31,12 @@ export function ThreadsWaiting({ appSessionId }: { appSessionId: string }) {
           return (
             session !== undefined &&
             sessionIsLive(session) &&
-            !sessionAttention(thread.appSessionId, state.pendingPermissions, state.pendingQuestions)
+            !sessionAttention(
+              thread.appSessionId,
+              state.pendingPermissions,
+              state.pendingQuestions,
+              state.pendingSecrets,
+            )
           );
         })
         .map((thread) => thread.title),

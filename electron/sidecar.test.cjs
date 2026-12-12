@@ -7,7 +7,6 @@ const { createSidecarSupervisor, defaultRequestHealth } = require('./sidecar.cjs
 
 function fakeChild() {
   const child = new EventEmitter();
-  child.stdin = new PassThrough();
   child.stdout = new PassThrough();
   child.stderr = new PassThrough();
   child.exitCode = null;
@@ -41,8 +40,8 @@ function harness(children, extras = {}) {
         item.cancelled = true;
       };
     },
-    spawnProcess: (command, args, options) => {
-      calls.push({ command, args, options });
+    spawnProcess: (entryPath, options) => {
+      calls.push({ entryPath, options });
       const child = children.shift();
       assert.ok(child);
       return child;
@@ -83,10 +82,10 @@ test('sidecar binds an OS-assigned port and shares one concurrent startup', asyn
   const second = supervisor.start();
 
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].command, process.execPath);
-  assert.deepEqual(calls[0].args, ['/app/sidecar.mjs']);
+  assert.equal(calls[0].entryPath, '/app/sidecar.mjs');
   assert.equal(calls[0].options.env.BRIDGE_PORT, '0');
-  assert.equal(calls[0].options.env.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(calls[0].options.env.ELECTRON_RUN_AS_NODE, undefined);
+  assert.equal(calls[0].options.env.BRIDGE_EXIT_ON_STDIN_CLOSE, '0');
   assert.match(calls[0].options.env.BRIDGE_TOKEN, /^[a-f0-9]{64}$/);
   assert.match(calls[0].options.env.CANVAS_EXPORT_TOKEN, /^[a-f0-9]{64}$/);
   assert.equal(supervisor.canvasExportToken(), calls[0].options.env.CANVAS_EXPORT_TOKEN);

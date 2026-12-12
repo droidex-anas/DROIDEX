@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { childEnv } from '../../childEnv.js';
 import { isExecutable, resolveOnPathSync } from '../../Environment.js';
@@ -29,10 +30,10 @@ export function resolveCodexPath(): string | undefined {
   );
 }
 
-// JavaScript shims need the Node runtime that owns their installation when one
-// is on PATH: the shim chooses a native dependency from process.arch. The
-// embedded runtime is the fallback for a desktop PATH with no node; its wrapper
-// removes the Electron-only switch before the shim hands off.
+// The npm package's JavaScript shim only picks the native binary for this
+// platform and hands off to it. The Node runtime on PATH, which owns the
+// installation, runs the shim when there is one; without it, DROIDEX picks the
+// binary itself, as the shim would.
 export function wrapCodexInvocation(
   executable: string,
   args: string[],
@@ -41,18 +42,46 @@ export function wrapCodexInvocation(
   if (!isJavaScriptLauncher(executable)) return { execPath: executable, execArgs: args, env };
   const node = resolveOnPathSync('node');
   if (node) return { execPath: resolve(node), execArgs: [executable, ...args], env };
-  return {
-    execPath: process.execPath,
-    execArgs: ['--input-type=module', '--eval', NODE_LAUNCHER, executable, ...args],
-    env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
-  };
+  const binary = nativeCodexBinary(executable);
+  if (!binary)
+    throw new Error(
+      `Codex at ${executable} needs Node.js, and there is no node on PATH. Install Node.js or the native Codex CLI.`,
+    );
+  return { execPath: binary, execArgs: args, env };
 }
 
-const NODE_LAUNCHER = `
-import { pathToFileURL } from 'node:url';
-delete process.env.ELECTRON_RUN_AS_NODE;
-await import(pathToFileURL(process.argv[1]).href);
-`;
+const NATIVE_TARGETS: Record<string, string> = {
+  'darwin-arm64': 'aarch64-apple-darwin',
+  'darwin-x64': 'x86_64-apple-darwin',
+  'linux-arm64': 'aarch64-unknown-linux-musl',
+  'linux-x64': 'x86_64-unknown-linux-musl',
+  'win32-arm64': 'aarch64-pc-windows-msvc',
+  'win32-x64': 'x86_64-pc-windows-msvc',
+};
+
+// The binary ships in the optional dependency @openai/codex-<platform>-<arch>,
+// resolved from the shim as the shim resolves it, or else in the package's own
+// vendor folder.
+function nativeCodexBinary(launcher: string): string | undefined {
+  const platform = `${process.platform}-${process.arch}`;
+  const target = NATIVE_TARGETS[platform];
+  if (!target) return undefined;
+  const shim = realpathSync(launcher);
+  let packageRoot: string;
+  try {
+    packageRoot = dirname(createRequire(shim).resolve(`@openai/codex-${platform}/package.json`));
+  } catch {
+    packageRoot = join(dirname(shim), '..');
+  }
+  const binary = join(
+    packageRoot,
+    'vendor',
+    target,
+    'bin',
+    process.platform === 'win32' ? 'codex.exe' : 'codex',
+  );
+  return isExecutable(binary) ? binary : undefined;
+}
 
 function isJavaScriptLauncher(executable: string): boolean {
   try {

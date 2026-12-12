@@ -10,7 +10,7 @@
     "regression/**/*.test.ts"
   ],
   "project": ["src/**/*.ts", "regression/**/*.ts"],
-  "ignoreBinaries": ["open"],
+  "ignoreBinaries": ["open", "pgrep"],
   "ignoreDependencies": [
     "@radix-ui/react-icons",
     "class-variance-authority",

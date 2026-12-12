@@ -6,6 +6,7 @@ import { projectForSession } from '../../lib/projectThreads';
 import { sessionAttention } from '../../lib/sessionAttention';
 import { useProjects } from './client';
 import { projectPulse, type ProjectPulse } from './projectBoard';
+import { secretAsk } from '../../lib/secrets';
 import {
   leadRow,
   projectLead,
@@ -103,6 +104,7 @@ export function useThreadSignals(threadIds: readonly string[]): ThreadSignals {
       sessions: state.sessions,
       pendingPermissions: state.pendingPermissions,
       pendingQuestions: state.pendingQuestions,
+      pendingSecrets: state.pendingSecrets,
     }),
     shallowEqual,
   );
@@ -110,13 +112,16 @@ export function useThreadSignals(threadIds: readonly string[]): ThreadSignals {
   return useMemo(
     () => ({
       sessions: live.sessions,
-      attention: (id) => sessionAttention(id, live.pendingPermissions, live.pendingQuestions),
+      attention: (id) =>
+        sessionAttention(id, live.pendingPermissions, live.pendingQuestions, live.pendingSecrets),
       asking: (id) => {
         const permission = live.pendingPermissions[id]?.[0];
+        const secret = live.pendingSecrets[id]?.[0];
         const asked = [
           permission?.detail,
           permission?.title,
           live.pendingQuestions[id]?.[0]?.questions[0]?.question,
+          secret && secretAsk(secret),
         ].find((text) => text?.trim());
         return asked?.trim().split('\n')[0];
       },

@@ -1,0 +1,62 @@
+import type { SecretService, SecretStatus } from '@droidex/protocol';
+import { desktopApi, isRemoteClient } from './desktop';
+import type { PendingSecret } from '../hooks/storeSessionInteractions';
+
+/** What a secret of this service is called in a sentence: "needs a GitHub token". */
+export const SECRET_SERVICE_NOUN: Record<SecretService, string> = {
+  github: 'a GitHub token',
+  openai: 'an OpenAI API key',
+  anthropic: 'an Anthropic API key',
+  npm: 'an npm token',
+  factory: 'a Factory API key',
+  other: 'a secret',
+};
+
+export const SECRET_SERVICE_NAME: Record<SecretService, string> = {
+  github: 'GitHub',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  npm: 'npm',
+  factory: 'Factory',
+  other: 'Other',
+};
+
+export const SECRET_STATUS: Record<
+  SecretStatus,
+  { label: string; tone: 'success' | 'danger' | 'neutral' }
+> = {
+  working: { label: 'Working', tone: 'success' },
+  expired: { label: 'Expired', tone: 'danger' },
+  invalid: { label: 'Not working', tone: 'danger' },
+  unchecked: { label: 'Not checked', tone: 'neutral' },
+};
+
+// Arguments are shown the way a shell would need them quoted, so what the
+// user reads is exactly what runs: one word per argument, nothing joined.
+// Invisible characters (newlines, right-to-left marks, zero-width and
+// non-breaking spaces) are spelled out, so no argument can hide or reorder
+// the ones around it.
+export function quoted(arg: string): string {
+  if (arg !== '' && /^[\w@%+=:,./-]+$/u.test(arg)) return arg;
+  const visible = arg
+    .replaceAll('\\', '\\\\')
+    .replace(/(?! )[\p{C}\p{Z}]/gu, (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`);
+  return `'${visible.replaceAll("'", `'\\''`)}'`;
+}
+
+/** One line naming what a waiting secret card asks of the user, for lists and inboxes. */
+export function secretAsk(secret: PendingSecret): string {
+  return secret.kind === 'request'
+    ? `Needs ${SECRET_SERVICE_NOUN[secret.service]} · ${secret.reason}`
+    : `Run ${secret.argv.map(quoted).join(' ')} with ${[...secret.secrets, ...(secret.stdin ? [secret.stdin] : [])].join(', ')}`;
+}
+
+/**
+ * The desktop app's secret vault. Only the DROIDEX window on the Mac has it: a
+ * remote browser, or the renderer outside Electron, can show a secret card but
+ * never answer one, so a value can only be typed where it is stored.
+ */
+export function secretVault() {
+  if (isRemoteClient()) return undefined;
+  return desktopApi()?.secrets;
+}

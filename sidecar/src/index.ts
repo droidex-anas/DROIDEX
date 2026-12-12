@@ -1,3 +1,4 @@
+import './utilityParent.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { CanvasStorageLoader, type CanvasStorage } from './canvas/canvasStorage.js';
@@ -17,6 +18,7 @@ import { registerTerminalAdmission } from './terminalAdmission.js';
 import { SessionManager } from './SessionManager.js';
 import { startBridgeServer } from './bridgeServer.js';
 import { createDesktopBrowserChannel } from './browser/desktopBrowserChannel.js';
+import { createSecretsChannel } from './secrets/secretsChannel.js';
 import { createDesktopImageChannel } from './canvas/desktopImageChannel.js';
 import { canvasDir, droidexUserDataDir } from './droidexPaths.js';
 import { readRemovalIntents } from './worktreeRemovalIntents.js';
@@ -177,6 +179,7 @@ manager = new SessionManager(
       void lazyProjects.current?.userContinued(appSessionId).catch(reportProjectError);
     },
     requestBrowser: createDesktopBrowserChannel(),
+    secretsChannel: createSecretsChannel(),
     beforeFirstTurn: (session, clientRef, canvas, admission): Promise<void> =>
       prepareSessionFirstTurn(
         session,

@@ -69,12 +69,12 @@ export class KitPreviews {
   private readonly pending = new Map<string, Promise<Answer>>();
   private readonly running = new Set<AbortController>();
   private readonly ending = new Set<Promise<void>>();
-  private readonly fork: () => KitCompiler;
+  private readonly startCompiler: () => KitCompiler;
   private readonly deadline: BuildDeadline;
   private closed = false;
 
   constructor(deps: KitPreviewsDeps = {}) {
-    this.fork = deps.compiler ?? (() => new CompilerWorker());
+    this.startCompiler = deps.compiler ?? (() => new CompilerWorker());
     this.deadline = deps.deadline ?? realDeadline;
   }
 
@@ -226,7 +226,7 @@ export class KitPreviews {
   private async attempt<T>(
     request: (compiler: KitCompiler, signal: AbortSignal) => Promise<T>,
   ): Promise<Attempt<T>> {
-    const compiler = (this.compiler ??= this.fork());
+    const compiler = (this.compiler ??= this.startCompiler());
     const abort = new AbortController();
     let overdue = false;
     // A compiler wedged inside the bundler reads no signal, so it is ended.
@@ -248,7 +248,7 @@ export class KitPreviews {
     }
   }
 
-  /** The next compile forks a fresh process; this one is ended once. */
+  /** The next compile starts a fresh compiler; this one is ended once. */
   private end(compiler: KitCompiler): void {
     if (this.compiler === compiler) this.compiler = null;
     const ended = compiler.terminate().catch((error: unknown) => {
