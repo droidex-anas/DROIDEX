@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, readFile, realpath, stat } from 'node:fs/promises';
+import { access, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -336,7 +336,25 @@ export async function runSecretCommand(
   env.GIT_CONFIG_VALUE_1 = 'false';
   env.npm_config_ignore_scripts = 'true';
   if (signal.aborted) throw abortError(signal);
+  // gh reads its config from a folder agents can write, where a setting such
+  // as http_unix_socket would send the token somewhere else. Each run gets an
+  // empty one; gh then authenticates with the token it was given.
+  const ghConfig = await mkdtemp(path.join(tmpdir(), 'droidex-gh-'));
+  env.GH_CONFIG_DIR = ghConfig;
+  try {
+    return await spawnScrubbed(plan, values, env, scrubber, signal);
+  } finally {
+    await rm(ghConfig, { recursive: true, force: true });
+  }
+}
 
+function spawnScrubbed(
+  plan: SecretRunPlan,
+  values: Record<string, string>,
+  env: Record<string, string>,
+  scrubber: ReturnType<typeof secretScrubber>,
+  signal: AbortSignal,
+): Promise<SecretRunResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(plan.resolvedPath, plan.argv.slice(1), {
       cwd: plan.cwd,
