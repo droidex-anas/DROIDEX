@@ -117,10 +117,10 @@ what `ProjectService` has saved, so a restart picks up where it stopped.
 - One timer, for the earliest time wake, runs while a Project has one. A wake
   that came due while DROIDEX was closed fires when it opens.
 - A pull request wake polls `gh pr view` every three minutes while it exists.
-  The first poll only records the checks and review decision it sees. The wake
-  then fires once, and clears, when the checks pass or one fails, when the
-  review decision changes, or when the pull request is merged or closed. A
-  missing or signed-out `gh` is reported once instead of on every poll.
+  The first poll of a pull request only records the checks and review decision
+  it sees. The wake then fires once, and clears, when checks that had not passed
+  pass, when one fails, when the review decision changes, or when the pull
+  request is merged or closed. A missing or signed-out `gh` is reported once instead of on every poll.
 - A Project with nothing to wait for has no timer, no poll and makes no model
   call.
 
@@ -128,11 +128,14 @@ The lead is woken ten times per goal (`goalWakes` in the record, which survives
 a restart). From then on the lead is not woken again, and the Project shows one
 "Waiting on you" item with Continue and Stop. Held reports and time wakes stay
 held. A message from the user still goes out, and counts. Continue grants ten
-more wakes and sends what was held; Stop drops what was held and every stored
-wake.
+more wakes and sends what was held; Stop drops held reports and every stored
+wake, and keeps the user's messages. A wake is delivered at least once: if
+DROIDEX stops after the lead took a wake and before that was recorded, the wake
+is delivered again.
 
 At most three tasks have a worker at once. A fourth is `queued`, in the order
-it asked, and takes the first slot that frees.
+it asked, and takes the first slot that frees. A plan edit cannot take out a
+task that still has a worker.
 
 ## Bridge commands
 

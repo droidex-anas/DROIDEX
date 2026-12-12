@@ -7,6 +7,8 @@ import type { ProjectWake, PullRequestSeen } from './types.js';
 /** Wakes that arrive within this time of each other go to the lead in one turn. */
 const COALESCE_MS = 500;
 const PULL_REQUEST_POLL_MS = 3 * 60_000;
+/** How long to wait before trying again when a due wake could not be saved. */
+const FIRE_RETRY_MS = 30_000;
 
 /** The lead's chat, which step 3 implements: DROIDEX's one way to start a lead turn. */
 export interface LeadPort {
@@ -42,6 +44,8 @@ interface Watch {
   turn?: Promise<void>;
   /** Delivery stopped (the lead was busy, or unavailable) until `kick`. */
   stalled: boolean;
+  /** Counts kicks, so one that lands while a delivery is awaiting its receipt is not undone by it. */
+  kicks: number;
   timer?: { handle: NodeJS.Timeout; at: number };
   poll?: NodeJS.Timeout;
   polling: boolean;
@@ -83,7 +87,10 @@ export class ProjectWakeQueue {
   /** The lead can take a wake again: it finished a turn, or the user continued it. */
   kick(projectId: string): void {
     const watch = this.watches.get(projectId);
-    if (watch) watch.stalled = false;
+    if (watch) {
+      watch.stalled = false;
+      watch.kicks += 1;
+    }
     this.react(projectId);
   }
 
@@ -111,7 +118,13 @@ export class ProjectWakeQueue {
   private watch(projectId: string): Watch {
     let watch = this.watches.get(projectId);
     if (!watch) {
-      watch = { steps: Promise.resolve(), stalled: false, polling: false, problems: new Map() };
+      watch = {
+        steps: Promise.resolve(),
+        stalled: false,
+        kicks: 0,
+        polling: false,
+        problems: new Map(),
+      };
       this.watches.set(projectId, watch);
     }
     return watch;
@@ -134,39 +147,50 @@ export class ProjectWakeQueue {
     clearTimeout(watch.timer?.handle);
     watch.timer = undefined;
     if (next === undefined) return;
-    const handle = setTimeout(
-      () => {
-        watch.timer = undefined;
-        void this.projects
-          .fireDueWakes(projectId)
-          .catch((error: unknown) => {
-            this.failed(projectId, describe(error));
-          })
-          // Nothing may have been due yet; this arms the timer again.
-          .finally(() => {
-            this.react(projectId);
-          });
-      },
-      Math.max(0, next - Date.now()),
-    );
-    watch.timer = { handle, at: next };
+    this.setTimer(projectId, watch, next, Math.max(0, next - Date.now()));
+  }
+
+  private setTimer(projectId: string, watch: Watch, at: number, delay: number): void {
+    const handle = setTimeout(() => {
+      watch.timer = undefined;
+      this.projects.fireDueWakes(projectId).then(
+        // Nothing may have been due yet; this arms the timer again.
+        () => {
+          this.react(projectId);
+        },
+        (error: unknown) => {
+          this.failed(projectId, describe(error));
+          // The wake is still due, so waiting avoids retrying in a tight loop.
+          if (!this.closed && this.watches.get(projectId) === watch)
+            this.setTimer(projectId, watch, at, FIRE_RETRY_MS);
+        },
+      );
+    }, delay);
+    watch.timer = { handle, at };
   }
 
   /** The poll runs only while the Project has a pull request wake. */
   private armPoll(projectId: string, watch: Watch, wakes: readonly ProjectWake[]): void {
     const watching = wakes.some((wake) => wake.kind === 'pull-request');
+    let readNow = false;
     if (watching && !watch.poll) {
       watch.poll = setInterval(() => void this.pollPullRequests(projectId), PULL_REQUEST_POLL_MS);
-      void this.pollPullRequests(projectId);
+      // Whatever changed while DROIDEX was closed is found at once.
+      readNow = true;
     } else if (!watching && watch.poll) {
       clearInterval(watch.poll);
       watch.poll = undefined;
       watch.problems.clear();
     }
+    // A pull request watched for the first time is read at once too, so a
+    // change before the next poll is not taken for how it started.
+    if (readNow || wakes.some((wake) => wake.kind === 'pull-request' && !wake.seen))
+      void this.pollPullRequests(projectId);
   }
 
   private async deliver(projectId: string, watch: Watch): Promise<void> {
     if (this.closed || this.watches.get(projectId) !== watch || watch.turn || watch.stalled) return;
+    const kicks = watch.kicks;
     const wakes = await this.projects.claimLeadWake(projectId);
     const record = this.projects.find(projectId);
     if (!wakes.length || !record) return;
@@ -183,10 +207,11 @@ export class ProjectWakeQueue {
     } catch (error) {
       receipt = { status: 'unavailable', error: describe(error) };
     }
-    if (receipt.status === 'busy') watch.stalled = true;
-    else if (receipt.status === 'unavailable') {
-      watch.stalled = true;
-      this.failed(projectId, receipt.error);
+    if (receipt.status === 'busy' || receipt.status === 'unavailable') {
+      if (receipt.status === 'unavailable' && isCurrent()) this.failed(projectId, receipt.error);
+      // A kick that arrived during the delivery already says the lead can take it.
+      if (watch.kicks === kicks) watch.stalled = true;
+      else this.react(projectId);
     } else if (receipt.status === 'accepted') {
       const release = () => {
         watch.turn = undefined;
@@ -233,10 +258,11 @@ export class ProjectWakeQueue {
         await this.projects.firePullRequestWake(
           projectId,
           wakeId,
+          url,
           `${url}: ${reasons.join('; ')}.`,
         );
       else if (wake.seen?.checks !== reading.checks || wake.seen.review !== reading.review)
-        await this.projects.notePullRequest(projectId, wakeId, {
+        await this.projects.notePullRequest(projectId, wakeId, url, {
           checks: reading.checks,
           review: reading.review,
         });
@@ -265,8 +291,7 @@ function changes(
   if (!before) return [];
   const reasons: string[] = [];
   if (reading.checks === 'failed' && before.checks !== 'failed') reasons.push('checks failed');
-  else if (before.checks === 'pending' && reading.checks === 'passed')
-    reasons.push('checks passed');
+  else if (before.checks !== 'passed' && reading.checks === 'passed') reasons.push('checks passed');
   if (reading.review !== before.review)
     reasons.push(`review decision is now ${reading.review || 'none'}`);
   return reasons;

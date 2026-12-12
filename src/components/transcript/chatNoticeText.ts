@@ -23,7 +23,7 @@ const BRIEF_TASK = '\nTask:\n';
 /* Each message opens with its own head line, "Message from <chat> (chat <id>):",
    and runs to the next one. Splitting on blank lines instead would lose every
    paragraph after the first and merge two messages into one. */
-const MESSAGE_HEAD = /^(.+?)\s*\((?:thread|chat|wake) [^)]+\):\s*$/;
+const MESSAGE_HEAD = /^(.+?)\s*\((?:(?:thread|chat) [^)]+|wake [0-9a-f]{8}-[0-9a-f-]{27})\):\s*$/;
 
 export interface ChatNotice {
   /** Who spoke, or who set this conversation going. */

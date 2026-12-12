@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { ProjectService, WAKE_CAP, WAKE_CAP_ITEM_ID } from './ProjectService.js';
+import { ProjectService, WAKE_CAP } from './ProjectService.js';
 
 const HOUR = 60 * 60_000;
+const PR = 'https://github.com/o/r/pull/1';
+const OTHER_PR = 'https://github.com/o/r/pull/2';
 
 function plan(count: number): string {
   const tasks = Array.from({ length: count }, (_, index) => [
@@ -79,7 +81,7 @@ test('after ten wakes on a goal the lead is held, and the count survives a resta
   assert.equal(record?.inbox.length, 2);
   assert.deepEqual(
     record?.waiting.map((item) => [item.id, item.options]),
-    [[WAKE_CAP_ITEM_ID, ['Continue', 'Stop']]],
+    [['wake-cap', ['Continue', 'Stop']]],
   );
 });
 
@@ -107,15 +109,20 @@ test('Continue grants ten more wakes and releases what was held', async (t) => {
   assert.deepEqual(await p.wakeLead(), ['held report']);
 });
 
-test('Stop drops what was held and the stored wakes, and clears the item', async (t) => {
+test('Stop drops held reports and the stored wakes, keeps messages from the user, and clears the item', async (t) => {
   const p = await projects(t);
   await reachCap(p);
   await p.service.setWake(p.id, { id: 'w1', kind: 'time', at: p.clock.now + HOUR, note: 'look' });
   await p.service.queueWake(p.id, { kind: 'report', text: 'held report' });
   await p.wakeLead();
+  await p.service.queueWake(p.id, { kind: 'message', text: 'and one more thing' });
   await p.service.stopGoal(p.id);
   const record = p.service.find(p.id);
-  assert.deepEqual([record?.inbox, record?.wakes, record?.waiting], [[], [], []]);
+  assert.deepEqual(
+    record?.inbox.map((wake) => wake.text),
+    ['and one more thing'],
+  );
+  assert.deepEqual([record?.wakes, record?.waiting], [[], []]);
 });
 
 test('a lead holds at most five wakes, none more than a day ahead, and one per pull request', async (t) => {
@@ -131,7 +138,10 @@ test('a lead holds at most five wakes, none more than a day ahead, and one per p
     url: 'https://github.com/o/r/pull/1',
     note: 'first',
   });
-  await p.service.notePullRequest(p.id, 'pr', { checks: 'pending', review: '' });
+  await p.service.notePullRequest(p.id, 'pr', 'https://github.com/o/r/pull/1', {
+    checks: 'pending',
+    review: '',
+  });
   // The same pull request under a new id replaces it and keeps what the poll saw.
   await p.service.setWake(p.id, {
     id: 'pr2',
@@ -204,26 +214,72 @@ test('a fourth worker waits its turn, and a freed slot goes to the one that wait
   assert.deepEqual(await admit('T1'), { state: 'working' });
   assert.deepEqual(await admit('T2'), { state: 'working' });
   assert.deepEqual(await admit('T3'), { state: 'working' });
-  p.clock.now += 1;
-  assert.deepEqual(await admit('T4'), { state: 'queued', position: 1 });
-  p.clock.now += 1;
-  assert.deepEqual(await admit('T5'), { state: 'queued', position: 2 });
+  // The clock does not move, so only the order of asking separates the two.
+  assert.deepEqual(await admit('T5'), { state: 'queued', position: 1 });
+  assert.deepEqual(await admit('T4'), { state: 'queued', position: 2 });
   // Asking again keeps the place in line.
-  assert.deepEqual(await admit('T4'), { state: 'queued', position: 1 });
+  assert.deepEqual(await admit('T5'), { state: 'queued', position: 1 });
 
-  assert.deepEqual(await p.service.releaseWorker(p.id, 'T2', 'done'), ['T4']);
-  // T6 cannot take the free slot ahead of T4 and T5.
+  assert.deepEqual(await p.service.releaseWorker(p.id, 'T2', 'done'), ['T5']);
+  // T6 cannot take the free slot ahead of T5 and T4.
   assert.deepEqual(await admit('T6'), { state: 'queued', position: 3 });
-  assert.deepEqual(await admit('T4'), { state: 'working' });
+  assert.deepEqual(await admit('T5'), { state: 'working' });
   assert.deepEqual(
     p.service.find(p.id)?.tasks.map((task) => [task.id, task.state]),
     [
       ['T1', 'working'],
       ['T2', 'done'],
       ['T3', 'working'],
-      ['T4', 'working'],
-      ['T5', 'queued'],
+      ['T4', 'queued'],
+      ['T5', 'working'],
       ['T6', 'queued'],
     ],
   );
+});
+
+test('a time wake with no note still reaches the inbox in a form the record can reload', async (t) => {
+  const p = await projects(t);
+  await p.service.setWake(p.id, { id: 'w1', kind: 'time', at: p.clock.now + 1, note: '' });
+  p.clock.now += HOUR;
+  await p.service.fireDueWakes(p.id);
+  await p.restart();
+  assert.equal(p.service.find(p.id)?.inbox.length, 1);
+  assert.notEqual(p.service.find(p.id)?.inbox[0]?.text, '');
+});
+
+test('a pull request wake replaced while a poll was reading it is not fired or noted by that poll', async (t) => {
+  const p = await projects(t);
+  await p.service.setWake(p.id, { id: 'pr', kind: 'pull-request', url: PR, note: 'one' });
+  await p.service.setWake(p.id, { id: 'pr', kind: 'pull-request', url: OTHER_PR, note: 'two' });
+  await p.service.firePullRequestWake(p.id, 'pr', PR, 'merged');
+  await p.service.notePullRequest(p.id, 'pr', PR, { checks: 'passed', review: '' });
+  const record = p.service.find(p.id);
+  assert.deepEqual(record?.inbox, []);
+  assert.deepEqual(record?.wakes, [{ id: 'pr', kind: 'pull-request', url: OTHER_PR, note: 'two' }]);
+});
+
+test('a plan edit cannot take out a task that still has a worker', async (t) => {
+  const p = await projects(t);
+  const version = await p.service.writeFile(p.id, 'PLAN.md', plan(3));
+  await p.service.admitWorker(p.id, 'T3');
+  await assert.rejects(
+    p.service.writeFile(p.id, 'PLAN.md', plan(2), version),
+    /T3 still has a worker/,
+  );
+  assert.equal(p.service.find(p.id)?.tasks.length, 3);
+  await p.service.releaseWorker(p.id, 'T3', 'done');
+  await p.service.writeFile(p.id, 'PLAN.md', plan(2), version);
+  assert.equal(p.service.find(p.id)?.tasks.length, 2);
+});
+
+test('wakes that Stop cleared while the lead was taking them do not count against the goal', async (t) => {
+  const p = await projects(t);
+  await p.service.queueWake(p.id, { kind: 'report', text: 'T1 done' });
+  const claimed = await p.service.claimLeadWake(p.id);
+  await p.service.stopGoal(p.id);
+  await p.service.settleLeadWake(
+    p.id,
+    claimed.map((wake) => wake.id),
+  );
+  assert.equal(p.service.find(p.id)?.goalWakes, 0);
 });

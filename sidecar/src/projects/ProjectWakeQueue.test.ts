@@ -325,3 +325,66 @@ test('archiving a Project stops its timers and its poll', async (t) => {
   await new Promise((resolve) => realSetTimeout(resolve, 20));
   assert.equal(p.gh.calls, calls);
 });
+
+test('a kick that lands while a delivery awaits its busy receipt is not lost', async (t) => {
+  const p = await wakeQueue(t);
+  const receipt = deferred<AutomationDeliveryReceipt>();
+  p.lead.receipt = () => receipt.promise;
+  await p.report('T1 done');
+  p.advance(COALESCE_MS);
+  await p.until(() => p.prompts.length === 1);
+
+  p.queue.kick(p.id);
+  p.lead.receipt = () => Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
+  receipt.resolve({ status: 'busy', retryOn: 'target' });
+  await p.until(() => p.service.find(p.id)?.inbox.length === 1);
+  p.advance(COALESCE_MS);
+  await p.until(() => p.service.find(p.id)?.goalWakes === 1);
+  assert.equal(p.prompts.length, 2);
+});
+
+test('a due wake that cannot be saved is tried again after a wait, not in a loop', async (t) => {
+  const p = await wakeQueue(t);
+  t.mock.method(p.service, 'fireDueWakes', () => Promise.reject(new Error('disk full')), {
+    times: 1,
+  });
+  await p.service.setWake(p.id, { id: 'w1', kind: 'time', at: Date.now() + 1000, note: 'look' });
+  p.advance(1000);
+  await p.until(() => p.problems.length === 1);
+  p.advance(10_000);
+  await new Promise((resolve) => realSetTimeout(resolve, 20));
+  assert.deepEqual(p.problems, ['disk full']);
+  assert.equal(p.service.find(p.id)?.wakes.length, 1);
+
+  p.advance(20_000);
+  await p.until(() => p.service.find(p.id)?.wakes.length === 0);
+  assert.equal(p.service.find(p.id)?.inbox.length, 1);
+});
+
+test('a pull request first seen with failing checks wakes the lead when they pass', async (t) => {
+  const p = await wakeQueue(t);
+  p.gh.next = reading('failed');
+  await p.service.setWake(p.id, { id: 'pr', kind: 'pull-request', url: PR, note: 'n' });
+  await p.until(() => pollRecorded(p));
+  p.gh.next = reading('passed');
+  p.advance(POLL_MS);
+  await p.until(() => p.service.find(p.id)?.inbox.length === 1);
+  assert.match(p.service.find(p.id)?.inbox[0]?.text ?? '', /checks passed/);
+});
+
+test('a second pull request is read as soon as it is watched, not at the next poll', async (t) => {
+  const p = await wakeQueue(t);
+  await p.service.setWake(p.id, { id: 'one', kind: 'pull-request', url: PR, note: 'n' });
+  await p.until(() => pollRecorded(p));
+  await p.service.setWake(p.id, {
+    id: 'two',
+    kind: 'pull-request',
+    url: PR.replace('1', '2'),
+    note: 'n',
+  });
+  await p.until(
+    () =>
+      p.service.find(p.id)?.wakes.every((wake) => wake.kind === 'pull-request' && wake.seen) ===
+      true,
+  );
+});

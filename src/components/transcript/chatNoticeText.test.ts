@@ -53,13 +53,16 @@ test('a Project wake renders one notice per wake, without the lead-only guidance
     'This is wake 2 of 10 on the current goal.',
     'LEAD.md shows the state of the Project. Act on what changed.',
     '',
-    'A worker reported (wake a1):\nT1 done: the draft is in tasks/T1.',
+    'A worker reported (wake 3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41):\nT1 done: the draft is in tasks/T1.\nWhy the timer fired (wake source):\nit was set at noon.',
     '',
-    'The user sent a message (wake b2):\nShip it on Friday.',
+    'The user sent a message (wake 7b1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f):\nShip it on Friday.',
     '',
   ].join('\n');
   assert.deepEqual(chatNotices(wake), [
-    { lead: 'A worker reported', body: 'T1 done: the draft is in tasks/T1.' },
+    {
+      lead: 'A worker reported',
+      body: 'T1 done: the draft is in tasks/T1.\nWhy the timer fired (wake source):\nit was set at noon.',
+    },
     { lead: 'The user sent a message', body: 'Ship it on Friday.' },
   ]);
 });

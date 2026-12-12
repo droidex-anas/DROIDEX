@@ -167,20 +167,27 @@ export class ProjectService {
   ): Promise<string> {
     return this.change(async () => {
       const record = this.record(projectId);
+      const plan = path === 'PLAN.md' ? parsePlan(content) : undefined;
+      const dropped = plan?.ok
+        ? record.tasks.filter(
+            (known) => holdsSlot(known) && !plan.value.tasks.some((task) => task.id === known.id),
+          )
+        : [];
+      if (dropped.length)
+        throw new Error(
+          `${dropped.map((task) => task.id).join(', ')} still has a worker. End it before taking the task out of the plan.`,
+        );
       const version = await this.folder.write(projectId, path, content, baseVersion);
-      if (path === 'PLAN.md') {
+      if (plan?.ok) {
         // PLAN.md owns the tasks; the record keeps each one's runtime state.
-        const plan = parsePlan(content);
-        if (plan.ok) {
-          const tasks = plan.value.tasks.map(
-            (task) =>
-              record.tasks.find((known) => known.id === task.id) ?? {
-                id: task.id,
-                state: 'planned' as const,
-              },
-          );
-          await this.writeLead(await this.update(projectId, { tasks }));
-        }
+        const tasks = plan.value.tasks.map(
+          (task) =>
+            record.tasks.find((known) => known.id === task.id) ?? {
+              id: task.id,
+              state: 'planned' as const,
+            },
+        );
+        await this.writeLead(await this.update(projectId, { tasks }));
       }
       return version;
     });
@@ -202,7 +209,11 @@ export class ProjectService {
       if (kept.length >= STORED_WAKE_LIMIT)
         throw new Error('This Project already has 5 wakes set. They clear when they fire.');
       const stored: ProjectWake =
-        wake.kind === 'pull-request' && !wake.seen && prior?.kind === 'pull-request' && prior.seen
+        wake.kind === 'pull-request' &&
+        !wake.seen &&
+        prior?.kind === 'pull-request' &&
+        prior.url === wake.url &&
+        prior.seen
           ? { ...wake, seen: prior.seen }
           : wake;
       await this.writeLeadAfter(await this.replace({ ...record, wakes: [...kept, stored] }));
@@ -215,7 +226,8 @@ export class ProjectService {
     return this.change(async () => {
       const record = this.liveRecord(projectId);
       if (!wake.text.trim()) throw new Error('A wake needs text.');
-      if (record.inbox.length >= INBOX_LIMIT)
+      // The user's own messages are never refused, even when held reports fill the inbox.
+      if (wake.kind === 'report' && record.inbox.length >= INBOX_LIMIT)
         throw new Error(
           `The lead already has ${String(INBOX_LIMIT)} wakes waiting. Try again once it has read them.`,
         );
@@ -236,16 +248,20 @@ export class ProjectService {
         .filter((wake) => wake.kind === 'time' && wake.at <= now)
         .sort((a, b) => (a.kind === 'time' && b.kind === 'time' ? a.at - b.at : 0));
       if (!due.length) return;
-      await this.fire(record, due, (wake) => this.leadWake('time', wake.note));
+      await this.fire(record, due, (wake) =>
+        this.leadWake('time', wake.note.trim() || 'It set no note.'),
+      );
     });
   }
 
   /** Moves a pull-request wake into the inbox with what changed. */
-  firePullRequestWake(projectId: string, wakeId: string, text: string): Promise<void> {
+  firePullRequestWake(projectId: string, wakeId: string, url: string, text: string): Promise<void> {
     return this.change(async () => {
       const record = this.find(projectId);
       const wake = record?.wakes.find((known) => known.id === wakeId);
-      if (!record || record.archivedAt !== undefined || !wake) return;
+      // The wake may have been replaced while the poll that found the change was running.
+      if (!record || record.archivedAt !== undefined || wake?.kind !== 'pull-request') return;
+      if (wake.url !== url) return;
       await this.fire(record, [wake], (fired) =>
         this.leadWake('pull-request', `${text}${fired.note ? ` (${fired.note})` : ''}`),
       );
@@ -253,13 +269,17 @@ export class ProjectService {
   }
 
   /** Remembers what a poll saw on a pull request, so the next poll can tell what changed. */
-  notePullRequest(projectId: string, wakeId: string, seen: PullRequestSeen): Promise<void> {
+  notePullRequest(
+    projectId: string,
+    wakeId: string,
+    url: string,
+    seen: PullRequestSeen,
+  ): Promise<void> {
     return this.change(async () => {
       const record = this.find(projectId);
-      if (!record?.wakes.some((wake) => wake.id === wakeId)) return;
-      const wakes = record.wakes.map((wake) =>
-        wake.id === wakeId && wake.kind === 'pull-request' ? { ...wake, seen } : wake,
-      );
+      const current = record?.wakes.find((wake) => wake.id === wakeId);
+      if (!record || current?.kind !== 'pull-request' || current.url !== url) return;
+      const wakes = record.wakes.map((wake) => (wake === current ? { ...current, seen } : wake));
       await this.replace({ ...record, wakes });
     });
   }
@@ -292,11 +312,14 @@ export class ProjectService {
     });
   }
 
-  /** The lead took these wakes: they leave the inbox and count once against the goal. */
+  /**
+   * The lead took these wakes: they leave the inbox and count once against the
+   * goal. Wakes that were cleared meanwhile (Stop, archive) do not count.
+   */
   settleLeadWake(projectId: string, wakeIds: readonly string[]): Promise<void> {
     return this.change(async () => {
       const record = this.find(projectId);
-      if (!record) return;
+      if (!record?.inbox.some((wake) => wakeIds.includes(wake.id))) return;
       const inbox = record.inbox.filter((wake) => !wakeIds.includes(wake.id));
       await this.replace({ ...record, inbox, goalWakes: record.goalWakes + 1 });
     });
@@ -312,12 +335,17 @@ export class ProjectService {
     });
   }
 
-  /** The user's "Stop" at the cap: what was held and every stored wake is dropped. */
+  /** The user's "Stop" at the cap: held reports and every stored wake are dropped; the user's messages stay. */
   stopGoal(projectId: string): Promise<void> {
     return this.change(async () => {
       const record = this.liveRecord(projectId);
       await this.writeLeadAfter(
-        await this.replace({ ...record, inbox: [], wakes: [], waiting: withoutCapItem(record) }),
+        await this.replace({
+          ...record,
+          inbox: record.inbox.filter((wake) => wake.kind === 'message'),
+          wakes: [],
+          waiting: withoutCapItem(record),
+        }),
       );
     });
   }
@@ -335,8 +363,11 @@ export class ProjectService {
       const task = record.tasks.find((known) => known.id === taskId);
       if (!task) throw new Error(`${taskId} is not in this Project's plan.`);
       if (holdsSlot(task)) return { state: 'working' };
+      // Strictly later than everyone waiting, so two asks in one millisecond keep their order.
       const queuedAt =
-        task.state === 'queued' && task.queuedAt !== undefined ? task.queuedAt : this.now();
+        task.state === 'queued' && task.queuedAt !== undefined
+          ? task.queuedAt
+          : Math.max(this.now(), ...record.tasks.map((known) => (known.queuedAt ?? 0) + 1));
       const waiting = record.tasks.filter(
         (known) => known.state === 'queued' && known.id !== taskId,
       );
