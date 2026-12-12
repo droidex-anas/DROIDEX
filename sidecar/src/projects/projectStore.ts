@@ -27,8 +27,10 @@ const recordSchema = z
           id: z.string().regex(/^T[1-9]\d*$/),
           workerAppSessionId: text.optional(),
           queuedAt: time.optional(),
+          assignmentId: text.optional(),
           pullRequestUrl: text.optional(),
           state: z.enum(PROJECT_TASK_STATES),
+          resumeState: z.enum(PROJECT_TASK_STATES).exclude(['waiting on you']).optional(),
         })
         .strict(),
     ),
@@ -97,7 +99,7 @@ export class ProjectStore {
     return records;
   }
 
-  async save(records: ProjectRecord[]): Promise<void> {
-    await writeFileAtomically(this.path, JSON.stringify(records));
+  async save(records: ProjectRecord[], checkCurrent?: () => void): Promise<void> {
+    await writeFileAtomically(this.path, JSON.stringify(records), checkCurrent);
   }
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -9,10 +9,11 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { parseBrief, parseTeam } from './formats.js';
 import type { LeadToolPort } from './leadTools.js';
 import { ProjectService } from './ProjectService.js';
+import { ProjectFolder } from './projectFolder.js';
 import { shouldAutoApproveProjectTool } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
 import { ProjectStore } from './projectStore.js';
-import type { ProjectWake } from './types.js';
+import type { ProjectTask } from './types.js';
 
 const tasks = ['T1', 'T2', 'T3', 'T4'].map((id) => ({
   id,
@@ -28,22 +29,33 @@ const start = { task: 'T1', task_text: 'Implement the change', may_touch: ['docs
 const goal = 'Ship the release notes';
 const user = '  Keep the examples.\nDo not push.  ';
 const pr = 'https://example.org/repo/pull/42';
+const pull = {
+  number: 42,
+  url: pr,
+  state: 'OPEN',
+  isDraft: false,
+  mergeable: 'MERGEABLE',
+  reviewDecision: '',
+  statusCheckRollup: [],
+} satisfies Awaited<ReturnType<LeadToolPort['viewPullRequest']>>;
 
-async function project(t: TestContext, wakes: ProjectWake[] = []) {
+async function project(t: TestContext, initialTasks: ProjectTask[] = []) {
   const root = await mkdtemp(join(tmpdir(), 'project-tools-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const open = () => ProjectService.open(root, () => {});
-  let service = await open();
+  const open = (publish = () => {}) => ProjectService.open(root, publish);
+  const published = t.mock.fn(() => {});
+  let service = await open(published);
   const { id } = await service.create({
     name: 'Release',
     goal,
     cwd: root,
     lead: { provider: 'claude' },
   });
-  if (wakes.length) {
-    const store = new ProjectStore(join(root, 'records.json'));
-    await store.save([{ ...service.leadRecord(id), wakes }]);
-    service = await open();
+  if (initialTasks.length) {
+    await new ProjectStore(join(root, 'records.json')).save([
+      { ...service.leadRecord(id), tasks: initialTasks },
+    ]);
+    service = await open(published);
   }
   const workers = new Map<string, NonNullable<ReturnType<LeadToolPort['worker']>>>();
   const messages: string[] = [];
@@ -87,7 +99,10 @@ async function project(t: TestContext, wakes: ProjectWake[] = []) {
     interruptWorker: async () => {},
     viewPullRequest: async () => 'no-pr',
     setWake: async (wake) => {
-      wakes.push(wake);
+      const wakes = service.leadRecord(id).wakes;
+      const index = wakes.findIndex((entry) => entry.id === wake.id);
+      if (index < 0) wakes.push(wake);
+      else wakes[index] = wake;
     },
     showQuestion: () => {},
     updatesThisWake: () => updates.length,
@@ -111,7 +126,7 @@ async function project(t: TestContext, wakes: ProjectWake[] = []) {
     return block.text;
   }
   const read = (path: string) => service.readFile(id, path);
-  return { id, service, open, port, workers, messages, server, call, read };
+  return { root, id, service, open, published, port, workers, messages, server, call, read };
 }
 
 test('only the lead gets the eleven tools and automatic approval on the Project server', async (t) => {
@@ -302,6 +317,7 @@ test('only a whole original message is forwarded as the user; ending pauses with
 
 test('gated, unreadable and stale requests cannot be answered, and list_agents bounds pending detail', async (t) => {
   const { call, workers, port } = await project(t);
+  const answers = t.mock.method(port, 'answerWorker');
   await call('update_plan', plan);
   await call('start_agent', start);
   const worker = workers.get('T1');
@@ -326,6 +342,7 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
     /gated step \(deploy: `vercel --prod`\)/,
   );
   await call('answer_agent', { ...answer, request_id: 'unknown' }, /can't read/);
+  assert.equal(answers.mock.callCount(), 0);
   await call('answer_agent', { task: 'T1', request_id: 'safe' }, /give decision/);
   await call('answer_agent', { task: 'T1', request_id: 'db', option: 'SQLite' }, /Postgres, MySQL/);
   await call('answer_agent', { ...answer, request_id: 'missing' }, /has no request/);
@@ -339,6 +356,7 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
     await call('answer_agent', { ...answer, request_id: 'safe' }),
     /"answered_by":"lead"/,
   );
+  assert.equal(answers.mock.callCount(), 1);
 });
 
 test('pr_status retains the URL across restart, counts all checks and names only ten failures', async (t) => {
@@ -363,37 +381,17 @@ test('pr_status retains the URL across restart, counts all checks and names only
   assert.match(result, /"passed":1,"failed":11,"pending":1/);
   assert.ok(result.includes('job-9') && !result.includes('job-10'));
   assert.match(result, /"review":"changes requested","mergeable":"yes"/);
-  assert.equal((await open()).read(id).tasks[0].pullRequestUrl, pr);
+  const restarted = await open();
+  assert.equal(restarted.leadRecord(id).tasks[0].pullRequestUrl, pr);
+  assert.ok(!('pullRequestUrl' in restarted.read(id).tasks[0]));
   assert.ok((await call('list_agents', {})).includes(pr));
 });
 
 test('a PR wake can refresh at five; timed wakes enforce both bounds and reset offset', async (t) => {
-  const wakes: ProjectWake[] = [
-    { id: 'watch', kind: 'pull-request', url: pr, note: 'old' },
-    ...tasks.map(({ id }) => ({
-      id,
-      kind: 'time' as const,
-      at: Date.now() + 600_000,
-      note: 'check',
-    })),
-  ];
-  const full = await project(t, wakes);
-  await full.call('update_plan', plan);
-  const task = full.service.leadRecord(full.id);
-  await full.service.saveLeadState(task, {
-    tasks: task.tasks.map((entry) => ({ ...entry, pullRequestUrl: pr })),
-  });
-  await full.call(
-    'set_wake',
-    { kind: 'time', in_minutes: 5, note: 'check' },
-    /already has 5 wakes/,
-  );
-  assert.match(
-    await full.call('set_wake', { kind: 'pull-request', task: 'T1', note: 'new' }),
-    /"wake_id":"watch"/,
-  );
-  const stored: ProjectWake[] = [];
-  const { call, port } = await project(t, stored);
+  const { call, port, service, id } = await project(t);
+  await call('update_plan', plan);
+  await call('start_agent', start);
+  port.viewPullRequest = async () => pull;
   const wake = { kind: 'time', note: 'check' };
   await call('set_wake', { ...wake, in_minutes: 4 }, /at least 5 minutes/);
   await call('set_wake', { ...wake, in_minutes: 1441 }, /at most 24 hours/);
@@ -404,10 +402,17 @@ test('a PR wake can refresh at five; timed wakes enforce both bounds and reset o
   const resetAt = Date.now() + 600_000;
   port.harness = async () => ({ available: false, overLimit: true, resetAt });
   await call('set_wake', { kind: 'limit-reset', harness: 'claude', note: 'check' });
-  const reset = stored.at(-1);
+  const reset = service.leadRecord(id).wakes.at(-1);
   assert.ok(reset?.kind === 'time');
   assert.equal(reset.at, resetAt + 60_000);
   assert.equal(reset.note, 'Claude Code limit reset: check');
+  await call('set_wake', { ...wake, in_minutes: 15 });
+  const watch = { kind: 'pull-request', task: 'T1', note: 'old' };
+  const first = await call('set_wake', watch);
+  await call('set_wake', { ...wake, in_minutes: 5 }, /already has 5 wakes/);
+  assert.equal(await call('set_wake', { ...watch, note: 'new' }), first);
+  assert.equal(service.leadRecord(id).wakes.length, 5);
+  assert.equal(service.leadRecord(id).wakes.at(-1)?.note, 'new');
 });
 
 test('questions deduplicate at capacity, preserve a running worker, and do not spend the chat update allowance', async (t) => {
@@ -450,12 +455,8 @@ test('archive during a start prevents binding and deletion invalidates the exist
 });
 
 test('a finished task cannot restart or lose its completion check', async (t) => {
-  const { service, id, read, call } = await project(t);
+  const { read, call } = await project(t, [{ id: 'T1', state: 'done' }]);
   await call('update_plan', plan);
-  const record = service.leadRecord(id);
-  await service.saveLeadState(record, {
-    tasks: record.tasks.map((task) => (task.id === 'T1' ? { ...task, state: 'done' } : task)),
-  });
   await call('start_agent', start, /T1 is done/);
   const file = await read('PLAN.md');
   await call(
@@ -507,4 +508,301 @@ test('a conflicting workspace or an edited brief prevents binding a new session'
   await call('start_agent', start, /BRIEF.md changed/);
   assert.equal((await read('tasks/T1/BRIEF.md')).content, edit);
   assert.equal(service.read(id).tasks[0].state, 'paused');
+});
+
+const question = { task: 'T1', question: 'First?', options: ['Yes', 'No'] };
+const end = { task: 'T1', mode: 'end', reason: 'Review' };
+const briefPath = 'tasks/T1/BRIEF.md';
+
+test('cancelled admission withdraws the binding and brief and allows a retry', async (t) => {
+  const { service, id, call, port, open } = await project(t);
+  await call('update_plan', plan);
+  const launch = port.startWorker;
+  port.startWorker = async (input, bind) => {
+    await launch(input, bind);
+    await service.rename(id, 'Renamed');
+    throw new Error('Admission cancelled');
+  };
+  await call('start_agent', start, /Admission cancelled/);
+  const saved = (await open()).read(id);
+  assert.equal(saved.name, 'Renamed');
+  assert.deepEqual(saved.tasks[0], { id: 'T1', state: 'planned' });
+  assert.ok(!(await service.files(id)).some(({ path }) => path === briefPath));
+  port.startWorker = launch;
+  await call('start_agent', start);
+});
+
+test('a failed restart restores the paused worker and only its own brief edit', async (t) => {
+  const { service, id, call, port, read } = await project(t);
+  await call('update_plan', plan);
+  await call('start_agent', start);
+  await call('interrupt_agent', end);
+  const previous = await read(briefPath);
+  const launch = port.startWorker;
+  const restart = { ...start, task_text: 'Try again' };
+  port.startWorker = async (input, bind) => {
+    await launch(input, bind);
+    throw new Error('Admission cancelled');
+  };
+  await call('start_agent', restart, /Admission cancelled/);
+  assert.deepEqual(await read(briefPath), previous);
+  const edited = previous.content.replace(start.task_text, 'Edited');
+  port.startWorker = async (input, bind) => {
+    await launch(input, bind);
+    await service.writeFile(id, briefPath, edited, (await read(briefPath)).version);
+    throw new Error('Admission cancelled');
+  };
+  await call('start_agent', restart, /Admission cancelled/);
+  assert.equal((await read(briefPath)).content, edited);
+  assert.equal(service.read(id).tasks[0].state, 'paused');
+});
+
+test('a record failure during binding leaves no brief', async (t) => {
+  const { service, id, call } = await project(t);
+  await call('update_plan', plan);
+  t.mock.method(ProjectStore.prototype, 'save', async () => {
+    throw new Error('Disk full');
+  });
+  await call('start_agent', start, /Disk full/);
+  assert.ok(!(await service.files(id)).some(({ path }) => path === briefPath));
+});
+
+test('withdrawn admission cannot unbind a newer assignment reusing the same session', async (t) => {
+  const { service, id, call, port, read } = await project(t);
+  await call('update_plan', plan);
+  const launch = port.startWorker;
+  const replacement = createProjectMcpServer({ projectId: id, role: 'lead' }, service, { ...port });
+  const retry = replacement.tools.find((tool) => tool.name === 'start_agent');
+  assert.ok(retry);
+  port.startWorker = async (input, bind) => {
+    await launch(input, bind);
+    const attempt = service.leadRecord(id).tasks[0];
+    await service.workerEnded(id, attempt);
+    const admitted = await retry.handler({ ...start, task_text: 'Replacement' });
+    assert.ok(typeof admitted !== 'string' && !admitted.isError);
+    await service.workerEnded(id, attempt);
+    return undefined;
+  };
+  await call('start_agent', start, /not admitted/);
+  assert.equal(service.read(id).tasks[0].state, 'working');
+  assert.match((await read(briefPath)).content, /Replacement/);
+});
+
+test('a refused queue admission withdraws its brief', async (t) => {
+  const { service, id, call, port } = await project(t);
+  await call('update_plan', plan);
+  for (const { id } of tasks.slice(0, 3)) await call('start_agent', { ...start, task: id });
+  const launch = port.startWorker;
+  port.startWorker = async (input, bind) => {
+    await launch(input, bind);
+    return null;
+  };
+  await call('start_agent', { ...start, task: 'T4' }, /not admitted/);
+  assert.ok(!(await service.files(id)).some(({ path }) => path === 'tasks/T4/BRIEF.md'));
+  assert.deepEqual(service.leadRecord(id).tasks[3], { id: 'T4', state: 'planned' });
+});
+
+test('a stop settles the ended assignment across a rename', async (t) => {
+  const { service, id, call, port, open } = await project(t);
+  await call('update_plan', plan);
+  await call('start_agent', start);
+  port.interruptWorker = async () => {
+    await service.rename(id, 'Renamed');
+  };
+  await call('interrupt_agent', end);
+  const saved = (await open()).read(id);
+  assert.equal(saved.name, 'Renamed');
+  assert.equal(saved.tasks[0].state, 'paused');
+});
+
+test('a replacement lead invalidates a TEAM edit queued behind another write', async (t) => {
+  const { service, id, read, port, call } = await project(t);
+  const before = await read('TEAM.md');
+  const write = ProjectFolder.prototype.write;
+  let release: () => void = () => {};
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  t.mock.method(
+    ProjectFolder.prototype,
+    'write',
+    async function (this: ProjectFolder, ...args: Parameters<typeof write>) {
+      if (args[1] === 'notes/first.md') await blocked;
+      return write.apply(this, args);
+    },
+  );
+  const first = service.writeFile(id, 'notes/first.md', 'A note');
+  const edit = call('remember', { section: 'rules', text: 'Old lead' }, /no longer active/);
+  await Promise.resolve();
+  port.isCurrent = () => false;
+  release();
+  await Promise.all([first, edit]);
+  assert.deepEqual(await read('TEAM.md'), before);
+});
+
+test('a lead replaced during record save cannot commit its question', async (t) => {
+  const { service, port, id, call, open } = await project(t);
+  await call('update_plan', plan);
+  const save = ProjectStore.prototype.save;
+  t.mock.method(
+    ProjectStore.prototype,
+    'save',
+    function (this: ProjectStore, ...args: Parameters<typeof save>) {
+      port.isCurrent = () => false;
+      return save.apply(this, args);
+    },
+  );
+  await call('ask_user', question, /no longer active/);
+  assert.deepEqual((await open()).leadRecord(id).waiting, []);
+  assert.deepEqual(service.leadRecord(id).waiting, []);
+});
+
+test('lead replacement between the plan and record writes restores the old plan', async (t) => {
+  const { port, call, read, open, id } = await project(t);
+  await call('update_plan', plan);
+  const previous = await read('PLAN.md');
+  const save = ProjectStore.prototype.save;
+  t.mock.method(
+    ProjectStore.prototype,
+    'save',
+    function (this: ProjectStore, ...args: Parameters<typeof save>) {
+      port.isCurrent = () => false;
+      return save.apply(this, args);
+    },
+  );
+  await call(
+    'update_plan',
+    { ...plan, base_version: previous.version, tasks: tasks.slice(1) },
+    /no longer active/,
+  );
+  assert.deepEqual(await read('PLAN.md'), previous);
+  assert.equal((await open()).read(id).tasks.length, 4);
+});
+
+test('a question committed just before lead replacement is not displayed by the old lead', async (t) => {
+  const { published, port, call, id, open } = await project(t);
+  await call('update_plan', plan);
+  const display = t.mock.method(port, 'showQuestion');
+  published.mock.mockImplementation(() => {
+    port.isCurrent = () => false;
+  });
+  await call('ask_user', question);
+  assert.equal((await open()).leadRecord(id).waiting.length, 1);
+  assert.equal(display.mock.callCount(), 0);
+});
+
+for (const state of ['working', 'waiting']) {
+  test(`the file editor cannot remove a ${state} task`, async (t) => {
+    const { service, id, call, read } = await project(t);
+    await call('update_plan', plan);
+    if (state === 'working') await call('start_agent', start);
+    else await call('ask_user', question);
+    const file = await read('PLAN.md');
+    const edit = file.content.replace(/## T1:[\s\S]*?(?=## T2:)/, '');
+    await assert.rejects(service.writeFile(id, 'PLAN.md', edit, file.version), /T1/);
+    assert.deepEqual(await read('PLAN.md'), file);
+    assert.equal(service.read(id).tasks[0].id, 'T1');
+  });
+}
+
+test('overlapping questions restore the latest worker state only after the last answer', async (t) => {
+  const { id, call, open } = await project(t);
+  await call('update_plan', plan);
+  await call('start_agent', start);
+  await call('ask_user', question);
+  await call('ask_user', { ...question, question: 'Second?' });
+  const saved = (await open()).leadRecord(id);
+  assert.equal(saved.tasks[0].resumeState, 'working');
+  await call('interrupt_agent', end);
+  const restarted = await open();
+  assert.equal(restarted.leadRecord(id).tasks[0].resumeState, 'paused');
+  await restarted.answerQuestion(id, saved.waiting[1].id);
+  assert.equal(restarted.read(id).tasks[0].state, 'waiting on you');
+  await restarted.answerQuestion(id, saved.waiting[0].id);
+  const final = (await open()).leadRecord(id);
+  assert.equal(final.tasks[0].state, 'paused');
+  assert.ok(!('resumeState' in final.tasks[0]));
+  assert.deepEqual(final.waiting, []);
+});
+
+test('a malformed plan can be listed, compared by raw version and repaired', async (t) => {
+  const { root, id, read, call } = await project(t);
+  await call('update_plan', plan);
+  const original = await read('PLAN.md');
+  await writeFile(join(root, id, 'PLAN.md'), 'unfinished edit');
+  const { version } = await read('PLAN.md');
+  assert.ok((await call('list_agents', {})).includes(version));
+  await call('update_plan', { ...plan, base_version: original.version }, /unfinished edit/);
+  await call('update_plan', { ...plan, base_version: version });
+  assert.deepEqual(await read('PLAN.md'), original);
+});
+
+test('a hand-added task can label an update and start without resaving the plan', async (t) => {
+  const { root, id, read, call, open } = await project(t);
+  await call('update_plan', plan);
+  const { content } = await read('PLAN.md');
+  await writeFile(join(root, id, 'PLAN.md'), content.replaceAll('T1', 'T5'));
+  await call('notify_user', { task: 'T5', kind: 'result', text: 'Ready' });
+  await call('start_agent', { ...start, task: 'T5' });
+  assert.deepEqual(
+    (await open()).read(id).tasks.map(({ id, state }) => [id, state]),
+    [
+      ['T5', 'working'],
+      ['T2', 'planned'],
+      ['T3', 'planned'],
+      ['T4', 'planned'],
+    ],
+  );
+});
+
+test('arming a PR wake resolves the current branch even after pr_status cached a URL', async (t) => {
+  const { call, port, service, id } = await project(t);
+  await call('update_plan', plan);
+  await call('start_agent', start);
+  port.viewPullRequest = async () => pull;
+  await call('pr_status', { task: 'T1' });
+  const url = pr.replace('42', '43');
+  port.viewPullRequest = async () => ({ ...pull, number: 43, url });
+  const input = { kind: 'pull-request', task: 'T1', note: 'CI' };
+  const armed = await call('set_wake', input);
+  assert.ok(armed.includes(url));
+  assert.equal(await call('set_wake', input), armed);
+  assert.equal(service.leadRecord(id).wakes.length, 1);
+  port.viewPullRequest = async () => 'no-pr';
+  await call('set_wake', input, /no pull request/);
+});
+
+test('a reset wake can be imminent but not elapsed or beyond 24 hours', async (t) => {
+  const { port, call, service, id } = await project(t);
+  const input = { kind: 'limit-reset', harness: 'claude', note: 'CI' };
+  let resetAt = Date.now() + 120_000;
+  port.harness = async () => ({ available: false, overLimit: true, resetAt });
+  await call('set_wake', input);
+  const wake = service.leadRecord(id).wakes[0];
+  assert.ok(wake.kind === 'time');
+  assert.equal(wake.at, resetAt + 60_000);
+  resetAt = Date.now() - 120_000;
+  await call('set_wake', input, /future/);
+  resetAt = Date.now() + 86_400_000;
+  await call('set_wake', input, /at most 24 hours/);
+});
+
+test('string limits and refusals count Unicode code points', async (t) => {
+  const { call } = await project(t);
+  const text = '𠮷'.repeat(300);
+  await call('remember', { section: 'rules', text });
+  await call(
+    'remember',
+    { section: 'rules', text: `${text}a` },
+    /301 characters; the limit is 300/,
+  );
+});
+
+test('ordinary prose starting with Forwarded is not a forwarded caption', async (t) => {
+  const { call, messages } = await project(t);
+  await call('update_plan', plan);
+  await call('start_agent', start);
+  const text = 'Forwarded from project chat means the user wrote it.';
+  await call('message_agent', { task: 'T1', sender: 'lead', text });
+  assert.deepEqual(messages, [`From the lead:\n\n${text}`]);
 });

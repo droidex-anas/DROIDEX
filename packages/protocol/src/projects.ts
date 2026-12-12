@@ -16,7 +16,6 @@ export interface ProjectTaskView {
   /** `T1`, `T2`, ... as PLAN.md names it. */
   id: string;
   workerAppSessionId?: string;
-  pullRequestUrl?: string;
   state: ProjectTaskState;
 }
 

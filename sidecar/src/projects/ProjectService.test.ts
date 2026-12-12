@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -8,6 +8,7 @@ import type { ProjectEvent, ProjectView, ServerEvent } from '@droidex/protocol';
 
 import { createProjectCommandHandler } from './bridge.js';
 import { ProjectService } from './ProjectService.js';
+import { ProjectStore } from './projectStore.js';
 
 /** The bridge over a ProjectService in a temporary profile, as the window reaches it. */
 async function projects(t: TestContext) {
@@ -132,6 +133,44 @@ test('PLAN.md sets the tasks of the record and LEAD.md, and both survive a resta
     read.project?.tasks.map((task) => task.id),
     ['T1', 'T2'],
   );
+});
+
+test('a failed record save restores the previous plan or its absence', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const write = { type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN };
+  const failSave = async () => {
+    throw new Error('Disk full');
+  };
+  const failure = t.mock.method(ProjectStore.prototype, 'save', failSave);
+  const initial = await p.send(write);
+  assert.ok('error' in initial && initial.error === 'Disk full');
+  assert.equal(existsSync(join(p.root, 'projects', id, 'PLAN.md')), false);
+  failure.mock.restore();
+  await p.ok(write);
+  const { version } = await p.read(id, 'PLAN.md');
+  t.mock.method(ProjectStore.prototype, 'save', failSave);
+  const edit = await p.send({ ...write, baseVersion: version, content: PLAN.replace('T2', 'T3') });
+  assert.ok('error' in edit && edit.error === 'Disk full');
+  p.restart();
+  assert.equal((await p.read(id, 'PLAN.md')).content, PLAN);
+  const saved = await p.ok({ type: 'project.read', projectId: id });
+  assert.ok(saved.type === 'project.result' && saved.project?.tasks[1].id === 'T2');
+});
+
+test('a derived LEAD refresh failure does not refuse a committed plan', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const lead = join(p.root, 'projects', id, 'LEAD.md');
+  await rm(lead);
+  await mkdir(lead);
+  await p.ok({ type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN });
+  p.restart();
+  const saved = await p.ok({ type: 'project.read', projectId: id });
+  assert.ok(saved.type === 'project.result' && saved.project?.tasks.length === 2);
+  await rm(lead, { recursive: true });
+  await p.ok({ type: 'project.rename', projectId: id, name: 'Launch' });
+  assert.match((await p.read(id, 'LEAD.md')).content, /T2 Review, codex, planned/);
 });
 
 test('a refused PLAN.md changes neither the file nor the record', async (t) => {

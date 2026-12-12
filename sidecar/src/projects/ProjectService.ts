@@ -18,7 +18,7 @@ import {
 } from './formats.js';
 import { ProjectFolder } from './projectFolder.js';
 import { ProjectStore } from './projectStore.js';
-import type { LeadWake, ProjectRecord, ProjectWake, PullRequestSeen } from './types.js';
+import type { LeadWake, ProjectRecord, ProjectTask, ProjectWaiting, ProjectWake, PullRequestSeen } from './types.js';
 
 /** Lead wakes per goal before the lead waits for the user. */
 export const WAKE_CAP = 10;
@@ -90,13 +90,9 @@ export class ProjectService {
     return record;
   }
 
-  async readPlan(projectId: string) {
+  readPlan(projectId: string) {
     this.leadRecord(projectId);
-    const file = await this.folder.readIfPresent(projectId, 'PLAN.md');
-    if (!file) return undefined;
-    const plan = parsePlan(file.content);
-    if (!plan.ok) throw new Error(plan.problems.join('\n'));
-    return { ...file, ...plan.value };
+    return this.folder.readIfPresent(projectId, 'PLAN.md');
   }
 
   create(input: NewProject): Promise<ProjectView> {
@@ -141,7 +137,7 @@ export class ProjectService {
     return this.change(async () => {
       const trimmed = name.trim();
       if (!trimmed) throw new Error('A Project needs a name.');
-      const record = await this.update(projectId, { name: trimmed });
+      const record = await this.replace({ ...this.record(projectId), name: trimmed });
       await this.writeLead(record);
       return view(record);
     });
@@ -192,16 +188,19 @@ export class ProjectService {
     return this.change(async () => {
       const record = this.record(projectId);
       if (path !== 'PLAN.md') return this.folder.write(projectId, path, content, baseVersion);
-      return (await this.writePlan(record, content, baseVersion)).version;
+      const previous = await this.folder.readIfPresent(projectId, path);
+      return (await this.writePlan(record, content, previous?.content, baseVersion)).version;
     });
   }
 
   updatePlan(
     projectId: string,
     baseVersion: string | undefined,
+    checkCurrent: () => void,
     build: (record: Readonly<ProjectRecord>, previous: Plan | undefined) => Plan['tasks'],
   ) {
     return this.change(async () => {
+      checkCurrent();
       const record = this.leadRecord(projectId);
       const current = await this.readPlan(projectId);
       if (current && current.version !== baseVersion) {
@@ -212,32 +211,42 @@ export class ProjectService {
           `${reason} Current plan below; apply your change to it.\n${current.content}\nVersion: ${current.version}`,
         );
       }
-      const tasks = build(record, current);
-      return this.writePlan(record, renderPlan({ goal: record.goal, tasks }), baseVersion);
+      const previous = current && parsePlan(current.content);
+      const tasks = build(record, previous?.ok ? previous.value : undefined);
+      return this.writePlan(
+        record,
+        renderPlan({ goal: record.goal, tasks }),
+        current?.content,
+        baseVersion,
+        checkCurrent,
+      );
     });
   }
 
-  private async writePlan(record: ProjectRecord, content: string, baseVersion?: string) {
+  private async writePlan(
+    record: ProjectRecord,
+    content: string,
+    previous: string | undefined,
+    baseVersion?: string,
+    checkCurrent?: () => void,
+  ) {
     const plan = parsePlan(content);
-    const dropped = plan?.ok
-      ? record.tasks.filter(
-          (known) => holdsSlot(known) && !plan.value.tasks.some((task) => task.id === known.id),
-        )
-      : [];
-    if (dropped.length)
-      throw new Error(
-        `${dropped.map((task) => task.id).join(', ')} still has a worker. End it before taking the task out of the plan.`,
-      );
-    const version = await this.folder.write(record.id, 'PLAN.md', content, baseVersion);
     if (!plan.ok) throw new Error(plan.problems.join('\n'));
-    const tasks = plan.value.tasks.map(
-      (task) =>
-        record.tasks.find((known) => known.id === task.id) ?? {
-          id: task.id,
-          state: 'planned' as const,
-        },
+    const tasks = reconcileTasks(record, plan.value);
+    const version = await this.folder.write(
+      record.id,
+      'PLAN.md',
+      content,
+      baseVersion,
+      checkCurrent,
     );
-    await this.writeLead(await this.update(record.id, { tasks }));
+    try {
+      await this.replace({ ...record, tasks }, checkCurrent);
+    } catch (error) {
+      await this.folder.restore(record.id, 'PLAN.md', previous);
+      throw error;
+    }
+    await this.writeLead(this.record(record.id));
     return { version, tasks };
   }
 
@@ -245,33 +254,209 @@ export class ProjectService {
     projectId: string,
     section: 'rules' | 'decisions' | 'routing',
     text: string,
-    replaces?: string,
+    replaces: string | undefined,
+    checkCurrent: () => void,
   ) {
     return this.change(async () => {
+      checkCurrent();
       this.leadRecord(projectId);
       const file = await this.folder.read(projectId, 'TEAM.md');
       const content = editTeamLine(file.content, section, text, replaces);
       if (content === file.content) return { section, changed: false, version: file.version };
-      const version = await this.folder.write(projectId, 'TEAM.md', content, file.version);
+      const version = await this.folder.write(
+        projectId,
+        'TEAM.md',
+        content,
+        file.version,
+        checkCurrent,
+      );
       return { section, changed: true, version };
     });
   }
 
-  saveLeadState(
+  private async tasksAt(record: ProjectRecord, planVersion?: string) {
+    const plan = await this.folder.read(record.id, 'PLAN.md');
+    if (planVersion !== undefined && plan.version !== planVersion)
+      throw new Error('PLAN.md changed. Check list_agents and try again.');
+    const parsed = parsePlan(plan.content);
+    if (!parsed.ok) throw new Error(parsed.problems.join('\n'));
+    return reconcileTasks(record, parsed.value);
+  }
+
+  bindWorker(
     record: Readonly<ProjectRecord>,
-    fields: Partial<Pick<ProjectRecord, 'tasks' | 'waiting'>>,
-    brief?: { path: string; content: string; baseVersion?: string; planVersion: string },
+    taskId: string,
+    appSessionId: string | undefined,
+    brief: { content: string; baseVersion?: string; planVersion: string },
+    checkCurrent: () => void,
   ) {
     return this.change(async () => {
-      if (this.leadRecord(record.id) !== record)
-        throw new Error('This Project changed. Check list_agents and try again.');
-      if (brief) {
-        const plan = await this.folder.read(record.id, 'PLAN.md');
-        if (plan.version !== brief.planVersion)
-          throw new Error('PLAN.md changed. Check list_agents and start the task again.');
-        await this.folder.write(record.id, brief.path, brief.content, brief.baseVersion);
+      checkCurrent();
+      const tasks = await this.tasksAt(record, brief.planVersion);
+      const previous = tasks.find((task) => task.id === taskId);
+      if (!previous) throw new Error(`${taskId} is not in PLAN.md.`);
+      const previousState = previous.state;
+      if (previousState !== 'paused' && previousState !== 'planned')
+        throw new Error(`${taskId} is not ready to start.`);
+      const assignmentId = randomUUID();
+      const bound: ProjectTask = { ...previous, assignmentId };
+      if (appSessionId !== undefined) {
+        bound.workerAppSessionId = appSessionId;
+        bound.state = 'working';
       }
-      await this.writeLead(await this.replace({ ...record, ...fields }));
+      const path = `tasks/${taskId}/BRIEF.md`;
+      const oldBrief = await this.folder.readIfPresent(record.id, path);
+      const version = await this.folder.write(
+        record.id,
+        path,
+        brief.content,
+        brief.baseVersion,
+        checkCurrent,
+      );
+      try {
+        await this.replace(
+          { ...record, tasks: tasks.map((task) => (task === previous ? bound : task)) },
+          checkCurrent,
+        );
+      } catch (error) {
+        await this.folder.restore(record.id, path, oldBrief?.content);
+        throw error;
+      }
+      await this.writeLead(this.record(record.id));
+
+      // Admission can still close after the pre-turn bind, even on a reused session.
+      return () =>
+        this.change(async () => {
+          const latest = this.records.find((entry) => entry.id === record.id);
+          const task = latest?.tasks.find((entry) => entry.id === taskId);
+          if (!latest || task?.assignmentId !== assignmentId) return;
+          const restored = { ...previous };
+          if (task.pullRequestUrl) restored.pullRequestUrl = task.pullRequestUrl;
+          if (task.resumeState) {
+            restored.resumeState = previousState;
+            restored.state = 'waiting on you';
+          }
+          await this.replace({
+            ...latest,
+            tasks: latest.tasks.map((entry) => (entry === task ? restored : entry)),
+          });
+          if ((await this.folder.readIfPresent(record.id, path))?.version === version)
+            await this.folder.restore(record.id, path, oldBrief?.content);
+          await this.writeLead(this.record(record.id));
+        });
+    });
+  }
+
+  workerEnded(projectId: string, ended: ProjectTask) {
+    return this.change(async () => {
+      const record = this.records.find((entry) => entry.id === projectId);
+      const task = record?.tasks.find((entry) => entry.id === ended.id);
+      if (
+        !record ||
+        !task ||
+        task.assignmentId !== ended.assignmentId ||
+        task.workerAppSessionId !== ended.workerAppSessionId ||
+        (task.resumeState ?? task.state) !== 'working'
+      )
+        return;
+      const paused: ProjectTask = task.resumeState
+        ? { ...task, resumeState: 'paused' }
+        : { ...task, state: 'paused' };
+      const tasks = record.tasks.map((entry) => (entry === task ? paused : entry));
+      await this.writeLead(await this.replace({ ...record, tasks }));
+    });
+  }
+
+  recordPullRequest(
+    record: Readonly<ProjectRecord>,
+    taskId: string,
+    planVersion: string,
+    url: string,
+    checkCurrent: () => void,
+  ) {
+    return this.change(async () => {
+      checkCurrent();
+      const tasks = await this.tasksAt(record, planVersion);
+      await this.replace(
+        {
+          ...record,
+          tasks: tasks.map((task) =>
+            task.id === taskId ? { ...task, pullRequestUrl: url } : task,
+          ),
+        },
+        checkCurrent,
+      );
+    });
+  }
+
+  askQuestion(
+    projectId: string,
+    text: string,
+    options: string[],
+    taskId: string | undefined,
+    checkCurrent: () => void,
+  ) {
+    return this.change(async () => {
+      checkCurrent();
+      const record = this.leadRecord(projectId);
+      const open = record.waiting.filter((item) => item.kind === 'question');
+      const same = open.find((item) => item.taskId === taskId && item.text === text);
+      if (same) return { waitingId: same.id };
+      if (open.length >= 5)
+        throw new Error(
+          '5 questions already wait on the user. Wait for answers before asking more.',
+        );
+      let tasks = record.tasks;
+      if (taskId) {
+        tasks = await this.tasksAt(record);
+        const task = tasks.find((entry) => entry.id === taskId);
+        if (!task) throw new Error(`${taskId} is not in PLAN.md. Add it with update_plan first.`);
+        if (task.state !== 'waiting on you') {
+          const waiting: ProjectTask = {
+            ...task,
+            state: 'waiting on you',
+            resumeState: task.state,
+          };
+          tasks = tasks.map((entry) => (entry === task ? waiting : entry));
+        }
+      }
+      const item: ProjectWaiting = {
+        id: randomUUID(),
+        kind: 'question',
+        taskId,
+        text,
+        options,
+        createdAt: this.now(),
+      };
+      const next = await this.replace(
+        { ...record, tasks, waiting: [...record.waiting, item] },
+        checkCurrent,
+      );
+      await this.writeLead(next);
+      return { waitingId: item.id, item };
+    });
+  }
+
+  answerQuestion(projectId: string, waitingId: string) {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      const question = record.waiting.find(
+        (item) => item.id === waitingId && item.kind === 'question',
+      );
+      if (!question) return;
+      const waiting = record.waiting.filter((item) => item !== question);
+      const tasks = record.tasks.map((task) => {
+        if (
+          task.id !== question.taskId ||
+          !task.resumeState ||
+          waiting.some((item) => item.kind === 'question' && item.taskId === task.id)
+        )
+          return task;
+        const { resumeState, ...rest } = task;
+        return { ...rest, state: resumeState };
+      });
+      await this.writeLead(await this.replace({ ...record, tasks, waiting }));
+      return question;
     });
   }
 
@@ -542,39 +727,39 @@ export class ProjectService {
     return record;
   }
 
-  private update(
-    projectId: string,
-    fields: Partial<Pick<ProjectRecord, 'name' | 'tasks'>>,
-  ): Promise<ProjectRecord> {
-    return this.replace({ ...this.record(projectId), ...fields });
-  }
-
-  private async replace(record: ProjectRecord): Promise<ProjectRecord> {
+  private async replace(record: ProjectRecord, checkCurrent?: () => void): Promise<ProjectRecord> {
     const next = { ...record, updatedAt: this.now() };
     await this.save(
       this.records.map((known) => (known.id === next.id ? next : known)),
       next.id,
+      checkCurrent,
     );
     return next;
   }
 
-  private async save(records: ProjectRecord[], changedId: string): Promise<void> {
-    await this.store.save(records);
+  private async save(records: ProjectRecord[], changedId: string, checkCurrent?: () => void): Promise<void> {
+    await this.store.save(records, checkCurrent);
     this.records = records;
-    this.published(this.list());
-    for (const listener of this.listeners) listener(changedId);
+    try {
+      this.published(this.list());
+      for (const listener of this.listeners) listener(changedId);
+    } catch (error) {
+      console.warn('Project saved but its snapshot could not be published:', error);
+    }
   }
 
   private async writeLead(record: ProjectRecord): Promise<void> {
-    const plan = await this.folder.read(record.id, 'PLAN.md').then(
-      ({ content }) => parsePlan(content),
-      () => undefined,
-    );
-    await this.folder.put(
-      record.id,
-      'LEAD.md',
-      renderLead(record, plan?.ok ? plan.value : undefined),
-    );
+    try {
+      const file = await this.folder.readIfPresent(record.id, 'PLAN.md');
+      const plan = file && parsePlan(file.content);
+      await this.folder.put(
+        record.id,
+        'LEAD.md',
+        renderLead(record, plan?.ok ? plan.value : undefined),
+      );
+    } catch (error) {
+      console.warn('Project saved but LEAD.md could not be refreshed:', error);
+    }
   }
 }
 
@@ -605,6 +790,21 @@ function queueOrder(
   return [...queued].sort((a, b) => (a.queuedAt ?? 0) - (b.queuedAt ?? 0) || place(a) - place(b));
 }
 
+function reconcileTasks(record: ProjectRecord, plan: Plan): ProjectTask[] {
+  for (const task of record.tasks) {
+    if (plan.tasks.some((entry) => entry.id === task.id)) continue;
+    if (task.state === 'waiting on you' || record.waiting.some((item) => item.taskId === task.id))
+      throw new Error(`${task.id} is waiting on you, so it stays in the plan.`);
+    if (holdsSlot(task))
+      throw new Error(`${task.id} still has a worker. End it before taking the task out of the plan.`);
+    if (task.state === 'queued' || task.workerAppSessionId || task.assignmentId)
+      throw new Error(`${task.id} has a worker or is done, so it stays in the plan.`);
+  }
+  return plan.tasks.map(
+    ({ id }) => record.tasks.find((task) => task.id === id) ?? { id, state: 'planned' },
+  );
+}
+
 function view(record: ProjectRecord): ProjectView {
   return {
     id: record.id,
@@ -612,7 +812,9 @@ function view(record: ProjectRecord): ProjectView {
     goal: record.goal,
     cwd: record.cwd,
     lead: record.lead,
-    tasks: record.tasks,
+    tasks: record.tasks.map(({ id, state, workerAppSessionId }) =>
+      workerAppSessionId ? { id, state, workerAppSessionId } : { id, state },
+    ),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     ...(record.archivedAt === undefined ? {} : { archivedAt: record.archivedAt }),

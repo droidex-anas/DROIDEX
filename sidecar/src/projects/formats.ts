@@ -230,7 +230,7 @@ function teamEntries(text: string, problems: string[]) {
   const { before, found } = sections(rest);
   if (before.some((line) => line.text.trim()))
     problems.push('TEAM.md holds only the sections Rules, Decisions and Routing.');
-  const items = new Map<string, string[]>();
+  const items = new Map<string, { heading: Line; entries: Line[]; last: number }>();
   for (const section of found) {
     const name = section.heading.text.slice(3).trim();
     if (!TEAM_SECTIONS.some((known) => known === name)) {
@@ -240,15 +240,17 @@ function teamEntries(text: string, problems: string[]) {
       continue;
     }
     if (items.has(name)) problems.push(`TEAM.md has the section ${name} twice.`);
-    const entries: string[] = [];
+    const entries: Line[] = [];
+    let last = section.heading.number;
     for (const { number, text: line } of section.lines) {
       if (!line.trim()) continue;
-      if (line.startsWith('- ')) entries.push(line.slice(2).trim());
+      last = number;
+      if (line.startsWith('- ')) entries.push({ number, text: line.slice(2).trim() });
       else if (line.startsWith('  ') && entries.length)
-        entries[entries.length - 1] += `\n${line.slice(2)}`;
+        entries[entries.length - 1].text += `\n${line.slice(2)}`;
       else problems.push(`TEAM.md, line ${String(number)}: each entry is a "- " line.`);
     }
-    items.set(name, entries);
+    items.set(name, { heading: section.heading, entries, last });
   }
   for (const name of TEAM_SECTIONS)
     if (!items.has(name)) problems.push(`TEAM.md needs a "## ${name}" section, even empty.`);
@@ -259,7 +261,7 @@ export function parseTeam(text: string): Parsed<Team> {
   const problems: string[] = [];
   const items = teamEntries(text, problems);
   const routing: TeamRoute[] = [];
-  for (const entry of items.get('Routing') ?? []) {
+  for (const { text: entry } of items.get('Routing')?.entries ?? []) {
     const route = /^([^:\n]+):\s*(.+)$/.exec(entry);
     const [, kind = '', named = ''] = route ?? [];
     const names = named.split(',').map((name) => name.trim());
@@ -275,8 +277,8 @@ export function parseTeam(text: string): Parsed<Team> {
     else routing.push({ kind: kind.trim(), harnesses });
   }
   return result(problems, {
-    rules: items.get('Rules') ?? [],
-    decisions: items.get('Decisions') ?? [],
+    rules: items.get('Rules')?.entries.map((entry) => entry.text) ?? [],
+    decisions: items.get('Decisions')?.entries.map((entry) => entry.text) ?? [],
     routing,
   });
 }
@@ -299,18 +301,25 @@ export function editTeamLine(
   const items = teamEntries(content, problems);
   if (problems.length) throw new Error(problems.join('\n'));
   const name = section[0].toUpperCase() + section.slice(1);
-  const entries = items.get(name);
-  if (!entries) throw new Error(`TEAM.md needs a "## ${name}" section, even empty.`);
-  const index = replaces === undefined ? entries.length : entries.indexOf(replaces);
-  if (replaces !== undefined && index < 0)
+  const group = items.get(name);
+  if (!group) throw new Error(`TEAM.md needs a "## ${name}" section, even empty.`);
+  const old = group.entries.find((entry) => entry.text === replaces);
+  if (replaces !== undefined && !old)
     throw new Error(`TEAM.md has no ${name} line "${replaces}". Leave replaces out to add a line.`);
-  if (entries.includes(text)) return content;
-  entries[index] = text;
-  return renderEntries(
-    items.get('Rules') ?? [],
-    items.get('Decisions') ?? [],
-    items.get('Routing') ?? [],
-  );
+  const exists = group.entries.some((entry) => entry.text === text);
+  if (replaces === text || (!old && exists)) return content;
+  // Keep every untouched line, including its own terminator and trailing whitespace.
+  const raw = content.split(/(?<=\n)|(?<=\r)(?!\n)/);
+  if (old) {
+    const index = old.number - 1;
+    if (exists) raw.splice(index, 1);
+    else raw[index] = `- ${text}${/[\r\n]+$/.exec(raw[index])?.[0] ?? ''}`;
+  } else {
+    const eol = /[\r\n]+$/.exec(raw[group.heading.number - 1])?.[0] ?? '\n';
+    const terminated = /[\r\n]$/.test(raw[group.last - 1]);
+    raw.splice(group.last, 0, terminated ? `- ${text}${eol}` : `${eol}- ${text}`);
+  }
+  return raw.join('');
 }
 
 function renderEntries(rules: string[], decisions: string[], routing: string[]): string {

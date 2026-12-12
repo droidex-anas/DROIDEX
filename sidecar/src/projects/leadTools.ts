@@ -4,13 +4,12 @@ import {
   DROID_PROFILES,
   PROVIDER_KINDS,
   type DroidProfile,
-  type ProjectTaskState,
   type ProviderKind,
 } from '@droidex/protocol';
 import { z } from 'zod';
 
 import { enabledDroidProfiles } from '../droidProfiles.js';
-import { renderBrief, type Plan } from './formats.js';
+import { parsePlan, renderBrief, type Plan } from './formats.js';
 import type { ProjectService } from './ProjectService.js';
 import type { LEAD_TOOL_NAMES } from './projectMcpPolicy.js';
 import type { ProjectRecord, ProjectTask, ProjectWaiting, ProjectWake } from './types.js';
@@ -97,7 +96,7 @@ export interface LeadToolPort {
       queue: boolean;
     },
     bind: (assignment: Assignment) => Promise<string>,
-  ): Promise<Assignment>;
+  ): Promise<Assignment | null | undefined>;
   messageWorker(appSessionId: string, message: string): Promise<'now' | 'next-turn'>;
   answeredRequest(
     appSessionId: string,
@@ -110,7 +109,7 @@ export interface LeadToolPort {
     branch: string,
   ): Promise<PullRequest | 'no-gh' | 'signed-out' | 'no-pr'>;
   setWake(wake: ProjectWake): Promise<void>;
-  showQuestion(item: ProjectWaiting, previousState?: ProjectTaskState): void;
+  showQuestion(item: ProjectWaiting): void;
   updatesThisWake(): number;
   postUpdate(kind: 'result' | 'blocker' | 'summary', text: string, taskId?: string): number;
 }
@@ -119,35 +118,42 @@ const task = z
   .string()
   .max(3)
   .regex(/^T[1-9][0-9]?$/, 'Use a task id from T1 to T99.');
-const text = (max: number) => z.string().min(1).max(max).regex(/\S/, 'Give non-blank text.');
-const line = (max: number) =>
+// Unlike Zod's max (UTF-16 units), a Unicode pattern counts JSON Schema characters.
+const bounded = (max: number) =>
   z
     .string()
+    .regex(
+      new RegExp(`^[\\s\\S]{0,${String(max)}}$`, 'u'),
+      `the limit is ${max.toLocaleString('en-US')}.`,
+    );
+const text = (max: number) =>
+  bounded(max)
     .min(1)
-    .max(max)
-    .regex(/^(?=.*\S)[^\r\n]+$/, 'Write one line.');
+    .refine((value) => /\S/.test(value), 'Give non-blank text.');
+const line = (max: number) =>
+  bounded(max)
+    .min(1)
+    .refine((value) => /^(?=.*\S)[^\r\n]+$/.test(value), 'Write one line.');
 const harness = z.enum(PROVIDER_KINDS);
 const startInput = z.object({
   task,
-  model: z.string().max(80).optional(),
+  model: bounded(80).optional(),
   effort: z.enum(['low', 'medium', 'high']).optional(),
   profile: z.enum(['main', ...DROID_PROFILES]).optional(),
   task_text: text(600),
-  context: z.string().max(800).optional(),
-  already_decided: z.string().max(800).optional(),
+  context: bounded(800).optional(),
+  already_decided: bounded(800).optional(),
   may_touch: z.array(line(200)).max(20).describe('Globs relative to the repository.'),
-  your_words: z
-    .string()
-    .max(4_000)
+  your_words: bounded(4_000)
     .optional()
     .describe('Exact excerpt of one user message on this goal. Omit for the goal.'),
 });
 const answerInput = z.object({
   task,
-  request_id: z.string().max(64),
+  request_id: bounded(64),
   decision: z.enum(['allow', 'deny']).optional(),
-  option: z.string().max(200).optional(),
-  text: z.string().max(2_000).optional(),
+  option: bounded(200).optional(),
+  text: bounded(2_000).optional(),
 });
 const planInput = z.object({
   base_version: z
@@ -176,7 +182,7 @@ const planInput = z.object({
 });
 const wakeInput = z.object({
   kind: z.enum(['time', 'pull-request', 'limit-reset']),
-  at: z.string().max(64).optional().describe('ISO 8601 or local YYYY-MM-DD HH:MM.'),
+  at: bounded(64).optional().describe('ISO 8601 or local YYYY-MM-DD HH:MM.'),
   in_minutes: z.number().int().min(5).max(1_440).optional(),
   task: task.optional(),
   harness: harness.optional(),
@@ -194,15 +200,18 @@ export function projectToolFailure(error: z.ZodError, input: unknown): string {
     if (issue.code === 'too_small') return tooSoon;
     if (issue.code === 'too_big') return tooLate;
   }
-  if (issue.code === 'too_big' && issue.type === 'string') {
-    const max = Number(issue.maximum).toLocaleString('en-US');
+  if (
+    issue.code === 'invalid_string' &&
+    issue.validation === 'regex' &&
+    issue.message.startsWith('the limit is ')
+  ) {
     let value = input;
     for (const key of issue.path) {
       if (!value || typeof value !== 'object') break;
       value = Object.getOwnPropertyDescriptor(value, key)?.value;
     }
     if (typeof value === 'string')
-      return `${field}: ${value.length.toLocaleString('en-US')} characters; the limit is ${max}.`;
+      return `${field}: ${Array.from(value).length.toLocaleString('en-US')} characters; ${issue.message}`;
   }
   return `${field}: ${issue.message}`;
 }
@@ -253,18 +262,23 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
   }
 
   async function planFor(record: RecordSnapshot) {
-    const plan = await projects.readPlan(projectId);
+    const file = await projects.readPlan(projectId);
     current(record);
-    return plan;
+    if (!file) return undefined;
+    return { version: file.version, parsed: parsePlan(file.content) };
   }
 
   async function taskFor(record: RecordSnapshot, id: string) {
-    const plan = await planFor(record);
-    if (!plan) throw new Error('There is no PLAN.md yet. Write it with update_plan first.');
+    const file = await planFor(record);
+    if (!file) throw new Error('There is no PLAN.md yet. Write it with update_plan first.');
+    if (!file.parsed.ok) throw new Error(file.parsed.problems.join('\n'));
+    const plan = { ...file.parsed.value, version: file.version };
     const spec = plan.tasks.find((entry) => entry.id === id);
     if (!spec) throw new Error(`${id} is not in PLAN.md. Add it with update_plan first.`);
-    const task = record.tasks.find((entry) => entry.id === id);
-    if (!task) throw new Error(`${id} was added by hand. Save the plan with update_plan first.`);
+    const task: ProjectTask = record.tasks.find((entry) => entry.id === id) ?? {
+      id,
+      state: 'planned',
+    };
     return { plan, spec, task, worker: port.worker(id, task.workerAppSessionId) };
   }
 
@@ -335,54 +349,58 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
     current(record);
     const queue = runningCount(record, port) >= LIMIT;
     const restart = task.state === 'paused';
-    const result = await port.startWorker(
-      {
-        taskId: id,
-        harness: provider,
-        model,
-        profile,
-        queue,
-        restart,
-        effort: provider === 'droid' || provider === 'opencode' ? undefined : effort,
-      },
-      async (assignment) => {
-        current(record);
-        if (queue && assignment.state !== 'queued')
-          throw new Error('Three workers are already running.');
-        checkWorkspace(record, port, task, assignment);
-        const brief = renderBrief({
+    let withdraw: (() => Promise<void>) | undefined;
+    let result: Assignment | null | undefined;
+    try {
+      result = await port.startWorker(
+        {
           taskId: id,
-          title: spec.title,
-          fields: {
-            goal: record.goal,
-            'your words': words,
-            task: input.task_text,
-            'done when': spec.doneWhen,
-            context: input.context?.trim() ? input.context : 'none',
-            'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
-            'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
-            ports: assignment.ports ?? undefined,
-            'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
-            'when done': 'Write HANDOFF.md and report to the lead.',
-          },
-        });
-        const tasks =
-          assignment.state === 'working'
-            ? replaceTask(record, task, {
-                state: 'working',
-                workerAppSessionId: assignment.appSessionId,
-              })
-            : record.tasks;
-        await projects.saveLeadState(
-          record,
-          { tasks },
-          { path, content: brief, baseVersion, planVersion: plan.version },
-        );
-        return restart
-          ? `You are continuing ${id}. Read HANDOFF.md, then run git status and the done-when check before you change anything.\n\n${brief}`
-          : brief;
-      },
-    );
+          harness: provider,
+          model,
+          profile,
+          queue,
+          restart,
+          effort: provider === 'droid' || provider === 'opencode' ? undefined : effort,
+        },
+        async (assignment) => {
+          current(record);
+          if (queue && assignment.state !== 'queued')
+            throw new Error('Three workers are already running.');
+          checkWorkspace(record, port, task, assignment);
+          const brief = renderBrief({
+            taskId: id,
+            title: spec.title,
+            fields: {
+              goal: record.goal,
+              'your words': words,
+              task: input.task_text,
+              'done when': spec.doneWhen,
+              context: input.context?.trim() ? input.context : 'none',
+              'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
+              'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
+              ports: assignment.ports ?? undefined,
+              'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
+              'when done': 'Write HANDOFF.md and report to the lead.',
+            },
+          });
+          withdraw = await projects.bindWorker(
+            record,
+            id,
+            assignment.state === 'working' ? assignment.appSessionId : undefined,
+            { content: brief, baseVersion, planVersion: plan.version },
+            () => current(record),
+          );
+          current();
+          return restart
+            ? `You are continuing ${id}. Read HANDOFF.md, then run git status and the done-when check before you change anything.\n\n${brief}`
+            : brief;
+        },
+      );
+      if (!result || !withdraw) throw new Error(`${id} was not admitted. Try starting it again.`);
+    } catch (error) {
+      await withdraw?.();
+      throw error;
+    }
     return {
       task: id,
       state: result.state,
@@ -448,12 +466,17 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
         throw new Error(
           `${names[harness]} reports no usage, so there is no reset time. Set a time wake instead.`,
         );
-      return timeWake(resetAt + 60_000, `${names[harness]} limit reset: ${note}`, Date.now());
+      return timeWake(resetAt + 60_000, `${names[harness]} limit reset: ${note}`, 'limit-reset');
     }
     if (input.task || harness || (at === undefined) === (minutes === undefined))
       throw new Error('at: give either at or in_minutes and a note for a time wake.');
     const now = Date.now();
-    return timeWake(minutes === undefined ? wakeTime(at ?? '') : now + minutes * 60_000, note, now);
+    return timeWake(
+      minutes === undefined ? wakeTime(at ?? '') : now + minutes * 60_000,
+      note,
+      'time',
+      now,
+    );
   }
 
   async function setWake(input: z.infer<typeof wakeInput>, record: RecordSnapshot) {
@@ -462,8 +485,8 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
     if (kind === 'pull-request') {
       if (!id || at !== undefined || minutes !== undefined || harness)
         throw new Error('task: give just the task and note for a pull-request wake.');
-      const { task, worker } = await taskFor(record, id);
-      const url = task.pullRequestUrl ?? (await pullRequest(record, id, worker)).url;
+      const { worker } = await taskFor(record, id);
+      const { url } = await pullRequest(record, id, worker);
       const prior = record.wakes.find(
         (entry) => entry.kind === 'pull-request' && entry.url === url,
       );
@@ -509,7 +532,11 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
             );
           message = `Forwarded from project chat (user message ${user.id}):\n\n${user.text}`;
         } else {
-          if (/^(?:Forwarded from project chat|From the lead:)/i.test(text.trimStart()))
+          if (
+            /^(?:Forwarded from project chat \(user message [^)\r\n]+\):|From the lead:)/i.test(
+              text.trimStart(),
+            )
+          )
             throw new Error(
               'Start with your own words; DROIDEX adds the forwarded caption itself.',
             );
@@ -538,12 +565,7 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
             `${id} is idle; there is no turn to stop. Send it a message, or use mode "end".`,
           );
         await port.interruptWorker(task.workerAppSessionId, mode, reason);
-        if (mode === 'end') {
-          current(record);
-          await projects.saveLeadState(record, {
-            tasks: replaceTask(record, task, { state: 'paused' }),
-          });
-        }
+        if (mode === 'end') await projects.workerEnded(projectId, task);
         return { task: id, mode, state: mode === 'end' ? 'paused' : task.state };
       },
     ),
@@ -553,20 +575,20 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
       z.object({}),
       async (_, record) => {
         const plan = await planFor(record);
-        const workers =
-          plan?.tasks.map(({ id, title, harness }) => {
-            const task = record.tasks.find((t) => t.id === id);
-            const worker = port.worker(id, task?.workerAppSessionId);
-            return {
-              task: id,
-              title,
-              harness,
-              ...workerDetails(worker),
-              state: worker?.queuePosition ? 'queued' : (task?.state ?? 'planned'),
-              app_session_id: task?.workerAppSessionId ?? null,
-              pull_request: task?.pullRequestUrl ?? null,
-            };
-          }) ?? [];
+        const tasks = plan?.parsed.ok ? plan.parsed.value.tasks : [];
+        const workers = tasks.map(({ id, title, harness }) => {
+          const task = record.tasks.find((t) => t.id === id);
+          const worker = port.worker(id, task?.workerAppSessionId);
+          return {
+            task: id,
+            title,
+            harness,
+            ...workerDetails(worker),
+            state: worker?.queuePosition ? 'queued' : (task?.state ?? 'planned'),
+            app_session_id: task?.workerAppSessionId ?? null,
+            pull_request: task?.pullRequestUrl ?? null,
+          };
+        });
         return {
           plan_version: plan?.version ?? null,
           running: runningCount(record, port),
@@ -583,6 +605,7 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
         const result = await projects.updatePlan(
           projectId,
           input.base_version,
+          current,
           (record, previous) => {
             current(record);
             return revisedTasks(input.tasks, record, previous, port);
@@ -599,16 +622,16 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
     ),
     define(
       'remember',
-      'Add or replace one TEAM.md line. Routing reads kind: harness, harness.',
+      'Add or replace one TEAM.md line. Never store secrets. Routing reads kind: harness, harness.',
       z.object({
         section: z.enum(['rules', 'decisions', 'routing']),
         text: text(300),
-        replaces: z.string().max(300).optional(),
+        replaces: bounded(300).optional(),
       }),
       async ({ section, text, replaces }) => {
         if (/[\r\n]/.test(text) || (replaces && /[\r\n]/.test(replaces)))
           throw new Error('Write one line; TEAM.md keeps one rule per line.');
-        return projects.remember(projectId, section, text.trim(), replaces);
+        return projects.remember(projectId, section, text.trim(), replaces, current);
       },
     ),
     define(
@@ -616,12 +639,10 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
       'Check the pull request on this task’s branch, its checks and review decision.',
       z.object({ task }),
       async ({ task: id }, record) => {
-        const { task, worker } = await taskFor(record, id);
+        const { task, worker, plan } = await taskFor(record, id);
         const pr = await pullRequest(record, id, worker);
         if (task.pullRequestUrl !== pr.url)
-          await projects.saveLeadState(record, {
-            tasks: replaceTask(record, task, { pullRequestUrl: pr.url }),
-          });
+          await projects.recordPullRequest(record, id, plan.version, pr.url, () => current(record));
         return status(id, pr);
       },
     ),
@@ -639,37 +660,22 @@ export function leadTools(projectId: string, projects: ProjectService, port: Lea
         options: z.array(text(60)).min(2).max(4),
         task: task.optional(),
       }),
-      async ({ question, options, task: id }, record) => {
-        const task = id ? (await taskFor(record, id)).task : undefined;
-        const open = record.waiting.filter((item) => item.kind === 'question');
-        const same = open.find((item) => item.taskId === id && item.text === question);
-        if (same) return { waiting_id: same.id };
-        if (open.length >= 5)
-          throw new Error(
-            '5 questions already wait on the user. Wait for answers before asking more.',
-          );
-        if (
-          [question, ...options].some((line) =>
-            /\b(?:passwords?|passphrases?|secrets?|credentials?|api[ _-]?keys?|private keys?|(?:access |auth |bearer )?tokens?|recovery codes?)\b/i.test(
-              line,
-            ),
-          )
-        )
+      async ({ question, options, task: id }) => {
+        const secretReminder =
+          /\b(?:passwords?|passphrases?|secrets?|credentials?|api[ _-]?keys?|private keys?|(?:access |auth |bearer )tokens?|recovery codes?)\b/i;
+        if ([question, ...options].some((line) => secretReminder.test(line)))
           throw new Error(
             'Do not ask for a secret in Project chat. Ask the user to configure it outside the chat.',
           );
-        const item: ProjectWaiting = {
-          id: randomUUID(),
-          kind: 'question',
-          taskId: id,
-          text: question,
+        const { item, waitingId } = await projects.askQuestion(
+          projectId,
+          question,
           options,
-          createdAt: Date.now(),
-        };
-        const tasks = task ? replaceTask(record, task, { state: 'waiting on you' }) : record.tasks;
-        await projects.saveLeadState(record, { tasks, waiting: [...record.waiting, item] });
-        port.showQuestion(item, task?.state);
-        return { waiting_id: item.id };
+          id,
+          current,
+        );
+        if (item && port.isCurrent()) port.showQuestion(item);
+        return { waiting_id: waitingId };
       },
     ),
     define(
@@ -806,7 +812,7 @@ function workerDetails(worker: Worker | undefined) {
       worker?.pending.slice(0, 5).map((request) => ({
         request_id: request.requestId,
         kind: request.kind,
-        summary: request.summary.slice(0, 200),
+        summary: Array.from(request.summary).slice(0, 200).join(''),
         gated: request.kind === 'permission' && request.gate !== 'none',
       })) ?? [],
     last_report: worker?.lastReport?.split(/\r?\n/, 1)[0] ?? null,
@@ -820,9 +826,15 @@ function isoTime(time?: number) {
   return time === undefined ? null : new Date(time).toISOString();
 }
 
-function timeWake(at: number, note: string, now: number): ProjectWake {
+function timeWake(
+  at: number,
+  note: string,
+  kind: 'time' | 'limit-reset',
+  now = Date.now(),
+): ProjectWake {
   const delay = at - now;
-  if (delay < 5 * 60_000) throw new Error(tooSoon);
+  if (kind === 'time' && delay < 5 * 60_000) throw new Error(tooSoon);
+  if (delay <= 0) throw new Error('The wake must be in the future.');
   if (delay > 24 * 3_600_000) throw new Error(tooLate);
   return { id: randomUUID(), kind: 'time', at, note };
 }
@@ -833,7 +845,7 @@ function errorMessage(error: unknown) {
 
 function isRunning(task: ProjectTask, worker: Worker | undefined) {
   return (
-    (task.state === 'working' || task.state === 'waiting on you') &&
+    (task.resumeState ?? task.state) === 'working' &&
     worker !== undefined &&
     worker.activity !== 'stopped'
   );
@@ -844,14 +856,6 @@ function runningCount(record: RecordSnapshot, port: LeadToolPort) {
     (task) =>
       task.state === 'working' || isRunning(task, port.worker(task.id, task.workerAppSessionId)),
   ).length;
-}
-
-function replaceTask(
-  record: RecordSnapshot,
-  task: ProjectTask,
-  patch: Partial<Omit<ProjectTask, 'id'>>,
-) {
-  return record.tasks.map((entry) => (entry === task ? { ...entry, ...patch } : entry));
 }
 
 function hasRun(task: ProjectTask, worker: Worker | undefined) {
@@ -872,18 +876,14 @@ function revisedTasks(
     const worker = port.worker(task.id, task.workerAppSessionId);
     const started = hasRun(task, worker);
     const next = tasks.find((entry) => entry.id === task.id);
-    if (!next) {
-      if (task.state !== 'planned' || started)
-        throw new Error(`${task.id} has a worker or is done, so it stays in the plan.`);
-      continue;
-    }
+    if (!next) continue;
     const old = previous?.tasks.find((entry) => entry.id === task.id);
     const last = worker?.harness ?? old?.harness;
     if (started && last && next.harness !== last)
       throw new Error(
         `${task.id} has run on ${names[last]}. Changing its harness needs the user's tap: use move_task.`,
       );
-    if (task.state === 'done' && next.done_when !== old?.doneWhen)
+    if ((task.resumeState ?? task.state) === 'done' && old && next.done_when !== old.doneWhen)
       throw new Error(`${task.id} is done; its done-when stays as it was.`);
   }
   return tasks.map(({ done_when: doneWhen, ...task }) => ({ ...task, doneWhen }));

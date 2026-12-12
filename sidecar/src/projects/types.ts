@@ -6,8 +6,11 @@ export interface ProjectTask {
   workerAppSessionId?: string;
   /** When the task began waiting for one of the three worker slots; set while its state is `queued`. */
   queuedAt?: number;
+  /** A restart may reuse the same session. */
+  assignmentId?: string;
   pullRequestUrl?: string;
   state: ProjectTaskState;
+  resumeState?: Exclude<ProjectTaskState, 'waiting on you'>;
 }
 
 /** What a polled pull request showed last, so a change while the app was closed still wakes the lead. */
