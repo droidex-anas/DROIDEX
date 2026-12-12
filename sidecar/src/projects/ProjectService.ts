@@ -14,6 +14,7 @@ import {
   renderLead,
   renderPlan,
   renderTeam,
+  type Handoff,
   type Plan,
 } from './formats.js';
 import { fileVersion, ProjectFolder } from './projectFolder.js';
@@ -56,6 +57,22 @@ export const projectHarnessNames: Record<ProviderKind, string> = {
   devin: 'Devin',
 };
 
+interface WorkerEdit {
+  task: ProjectTask;
+  planVersion: string;
+  checkCurrent: () => void;
+}
+
+interface HandoffEdit extends WorkerEdit {
+  previous?: { content: string; version: string; updatedAt: number };
+  content: string;
+  status: Handoff['status'];
+}
+
+type WorkerUpdate =
+  | HandoffEdit
+  | (WorkerEdit & { question: NonNullable<ProjectTask['pendingQuestion']> });
+
 export interface NewProject {
   name: string;
   goal: string;
@@ -93,6 +110,7 @@ export class ProjectService {
     const store = new ProjectStore(join(root, 'records.json'));
     const records = await store.load();
     const service = new ProjectService(store, new ProjectFolder(root), records, published, now);
+    await service.recoverHandoff();
     let changed = false;
     for (const record of records) {
       // PLAN.md may have committed just before a crash, ahead of records.json.
@@ -248,12 +266,12 @@ export class ProjectService {
 
   files(projectId: string): Promise<ProjectFileEntry[]> {
     this.record(projectId);
-    return this.folder.list(projectId);
+    return this.change(() => this.folder.list(projectId));
   }
 
   readFile(projectId: string, path: string): Promise<{ content: string; version: string }> {
     this.record(projectId);
-    return this.folder.read(projectId, path);
+    return this.change(() => this.folder.read(projectId, path));
   }
 
   writeFile(
@@ -634,6 +652,7 @@ export class ProjectService {
       const released = { ...task };
       // A stopped worker settles a start nothing could confirm; it keeps its brief.
       delete released.pendingStart;
+      delete released.pendingQuestion;
       delete released.queuedAt;
       if (task.resumeState) released.resumeState = state;
       else released.state = state;
@@ -743,6 +762,163 @@ export class ProjectService {
     return (await this.folder.readIfPresent(projectId, `tasks/${taskId}/BRIEF.md`))?.version;
   }
 
+  handoffTime(projectId: string, taskId: string) {
+    return this.change(() => this.folder.modifiedAt(projectId, `tasks/${taskId}/HANDOFF.md`));
+  }
+
+  readHandoff(projectId: string, taskId: string) {
+    return this.change(async () => {
+      this.leadRecord(projectId);
+      const path = `tasks/${taskId}/HANDOFF.md`;
+      const file = await this.folder.readIfPresent(projectId, path);
+      if (!file) return undefined;
+      const updatedAt = await this.folder.modifiedAt(projectId, path);
+      return updatedAt === undefined ? undefined : { ...file, path, updatedAt };
+    });
+  }
+
+  async readTeam(
+    projectId: string,
+    taskId: string,
+    file: 'team' | 'plan' | 'brief' | 'notes' | 'all',
+  ) {
+    this.leadRecord(projectId);
+    const paths: string[] = [];
+    if (file === 'team' || file === 'all') paths.push('TEAM.md');
+    if (file === 'plan' || file === 'all') paths.push('PLAN.md');
+    if (file === 'brief' || file === 'all') paths.push(`tasks/${taskId}/BRIEF.md`);
+    if (file === 'notes' || file === 'all') {
+      const notes = await this.folder.notes(projectId);
+      notes.sort((a, b) => b.updatedAt - a.updatedAt);
+      paths.push(...notes.slice(0, 20).map(({ path }) => path));
+    }
+    const files = await Promise.all(
+      paths.map(async (path) => {
+        const entry = await this.folder.readIfPresent(projectId, path);
+        return entry && { path, ...entry };
+      }),
+    );
+    return files.filter((entry) => entry !== undefined);
+  }
+
+  writeNote(projectId: string, edit: WorkerEdit, slug: string, content: string) {
+    return this.change(async () => {
+      await this.checkWorkerEdit(projectId, edit);
+      const notes = await this.folder.notes(projectId);
+      let count = 0;
+      for (const { path } of notes) {
+        const note = await this.folder.read(projectId, path);
+        if (note.content.startsWith(`by ${edit.task.id} (`) && ++count === 20)
+          throw new Error(`${edit.task.id} has written 20 notes; put more detail in HANDOFF.md.`);
+      }
+      let path = `notes/${slug}.md`;
+      for (let i = 2; notes.some((note) => note.path === path); i++) {
+        const suffix = `-${String(i)}`;
+        path = `notes/${slug.slice(0, 64 - suffix.length)}${suffix}.md`;
+      }
+      await this.folder.write(projectId, path, content, undefined, edit.checkCurrent);
+      return { path };
+    });
+  }
+
+  answerWorkerQuestion(
+    projectId: string,
+    task: ProjectTask,
+    deliver: () => Promise<'now' | 'next-turn'>,
+  ) {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      if (!task.pendingQuestion || !record.tasks.includes(task))
+        throw new Error(`${task.id}'s question changed. Check list_agents and try again.`);
+      await deliver();
+      const answered = { ...task };
+      delete answered.pendingQuestion;
+      await this.replace({
+        ...record,
+        tasks: record.tasks.map((t) => (t === task ? answered : t)),
+      });
+    });
+  }
+
+  private async checkWorkerEdit(projectId: string, edit: WorkerEdit) {
+    edit.checkCurrent();
+    if ((await this.readPlan(projectId))?.version !== edit.planVersion)
+      throw new Error('PLAN.md changed. Read the plan and try again.');
+  }
+
+  updateHandoff(projectId: string, edit: HandoffEdit) {
+    return this.change(() => this.saveWorkerUpdate(this.leadRecord(projectId), edit));
+  }
+
+  private async saveWorkerUpdate(record: ProjectRecord, edit: WorkerUpdate, message?: string) {
+    const { id } = record;
+    await this.checkWorkerEdit(id, edit);
+    const task = { ...edit.task };
+    const next = { ...record, tasks: record.tasks.map((t) => (t === edit.task ? task : t)) };
+    if ('question' in edit) {
+      task.pendingQuestion = edit.question;
+      await this.replace(next, edit.checkCurrent);
+      return;
+    }
+    if (message !== undefined) {
+      task.lastReport = message
+        .trim()
+        .split(/\r\n?|\n/, 1)[0]
+        .trim();
+      if (edit.status === 'done' || edit.status === 'stopped') {
+        const state = edit.status === 'done' ? 'done' : 'paused';
+        if (task.resumeState) task.resumeState = state;
+        else task.state = state;
+        delete task.pendingQuestion;
+      }
+    }
+    const path = `tasks/${task.id}/HANDOFF.md`;
+    await this.store.saveHandoffUndo({
+      projectId: id,
+      taskId: task.id,
+      priorReportAt: task.handoffUpdatedAt,
+      version: fileVersion(edit.content),
+      previous: edit.previous,
+    });
+    try {
+      await this.folder.write(id, path, edit.content, edit.previous?.version, edit.checkCurrent);
+    } catch (error) {
+      await this.store.clearHandoffUndo();
+      throw error;
+    }
+    try {
+      const modifiedAt = await this.folder.modifiedAt(id, path);
+      if (modifiedAt === undefined) throw new Error(`${path} disappeared. Try reporting again.`);
+      // Distinguish two commits in the same millisecond during crash recovery.
+      task.handoffUpdatedAt = Math.max(modifiedAt, (task.handoffUpdatedAt ?? 0) + 1);
+      await this.replace(next, edit.checkCurrent);
+    } catch (error) {
+      await this.recoverHandoff();
+      throw error;
+    }
+    await this.store.clearHandoffUndo().catch((error: unknown) => {
+      console.warn('Could not clear the Project handoff undo file:', error);
+    });
+  }
+
+  private async recoverHandoff() {
+    const undo = await this.store.loadHandoffUndo();
+    if (!undo) return;
+    const task = this.find(undo.projectId)?.tasks.find((t) => t.id === undo.taskId);
+    if (task && task.handoffUpdatedAt === undo.priorReportAt) {
+      const path = `tasks/${task.id}/HANDOFF.md`;
+      const file = await this.folder.readIfPresent(undo.projectId, path);
+      if (file?.version === undo.version)
+        await this.folder.restore(
+          undo.projectId,
+          path,
+          undo.previous?.content,
+          undo.previous?.updatedAt,
+        );
+    }
+    await this.store.clearHandoffUndo();
+  }
+
   /** Stores a wake the lead set, replacing the one with its id or, for a pull request, its URL. */
   setWake(
     projectId: string,
@@ -782,7 +958,12 @@ export class ProjectService {
   }
 
   /** Queues the user's message or a worker's report for the lead's next turn. */
-  queueWake(projectId: string, wake: { kind: 'message' | 'report'; text: string }): Promise<void> {
+  queueWake(
+    projectId: string,
+    wake:
+      | { kind: 'message'; text: string }
+      | { kind: 'report'; text: string; update?: WorkerUpdate },
+  ): Promise<void> {
     return this.change(async () => {
       const record = this.leadRecord(projectId);
       if (!wake.text.trim()) throw new Error('A wake needs text.');
@@ -791,10 +972,13 @@ export class ProjectService {
         throw new Error(
           `The lead already has ${String(INBOX_LIMIT)} wakes waiting. Try again once it has read them.`,
         );
-      await this.replace({
+      const next = {
         ...record,
         inbox: [...record.inbox, this.leadWake(wake.kind, wake.text)],
-      });
+      };
+      if (wake.kind === 'report' && wake.update)
+        await this.saveWorkerUpdate(next, wake.update, wake.text);
+      else await this.replace(next);
     });
   }
 

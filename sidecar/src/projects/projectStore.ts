@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { z } from 'zod';
 import { PROJECT_TASK_STATES, PROVIDER_KINDS } from '@droidex/protocol';
 
@@ -38,6 +38,17 @@ const recordSchema = z
                 .strict(),
               previousBrief: z.string().optional(),
               briefVersion: text,
+            })
+            .strict()
+            .optional(),
+          handoffUpdatedAt: time.optional(),
+          lastReport: text.optional(),
+          pendingQuestion: z
+            .object({
+              requestId: text,
+              summary: text,
+              options: z.array(text).max(4),
+              createdAt: time,
             })
             .strict()
             .optional(),
@@ -95,6 +106,14 @@ const recordSchema = z
 
 const recordsSchema = z.array(recordSchema);
 
+const handoffUndo = z.object({
+  projectId: z.string().uuid(),
+  taskId: z.string().regex(/^T[1-9]\d*$/),
+  priorReportAt: time.optional(),
+  version: text,
+  previous: z.object({ content: z.string(), updatedAt: time }).optional(),
+});
+
 /** `records.json`: every Project record in one file, replaced whole on each save. */
 export class ProjectStore {
   constructor(private readonly path: string) {}
@@ -114,5 +133,23 @@ export class ProjectStore {
 
   async save(records: ProjectRecord[], checkCurrent?: () => void): Promise<void> {
     await writeFileAtomically(this.path, JSON.stringify(records), checkCurrent);
+  }
+
+  // ProjectService serializes all writes, so at most one handoff can be between renames.
+  saveHandoffUndo(undo: z.infer<typeof handoffUndo>) {
+    return writeFileAtomically(`${this.path}.handoff`, JSON.stringify(undo));
+  }
+
+  async loadHandoffUndo() {
+    try {
+      return handoffUndo.parse(JSON.parse(await readFile(`${this.path}.handoff`, 'utf8')));
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
+      throw error;
+    }
+  }
+
+  clearHandoffUndo() {
+    return rm(`${this.path}.handoff`, { force: true });
   }
 }

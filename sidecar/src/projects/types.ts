@@ -15,6 +15,14 @@ export interface ProjectTask {
     previousBrief?: string;
     briefVersion: string;
   };
+  handoffUpdatedAt?: number;
+  lastReport?: string;
+  pendingQuestion?: {
+    requestId: string;
+    summary: string;
+    options: string[];
+    createdAt: number;
+  };
   pullRequestUrl?: string;
   state: ProjectTaskState;
   resumeState?: Exclude<ProjectTaskState, 'waiting on you'>;

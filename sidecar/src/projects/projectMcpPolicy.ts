@@ -13,6 +13,7 @@ export const LEAD_TOOL_NAMES = [
   'answer_agent',
   'interrupt_agent',
   'list_agents',
+  'read_handoff',
   'update_plan',
   'remember',
   'pr_status',
@@ -20,6 +21,8 @@ export const LEAD_TOOL_NAMES = [
   'ask_user',
   'notify_user',
 ] as const;
+
+export const WORKER_TOOL_NAMES = ['report', 'ask', 'read_team', 'write_note'] as const;
 
 export function shouldAutoApproveProjectTool(
   serverName: string,
@@ -31,11 +34,14 @@ export function shouldAutoApproveProjectTool(
     return false;
   if (split.serverName && normalizeMcpServerName(split.serverName) !== PROJECT_MCP_SERVER_NAME)
     return false;
+  if (role === 'worker') return WORKER_TOOL_NAMES.some((name) => name === split.toolName);
   return role === 'lead' && LEAD_TOOL_NAMES.some((name) => name === split.toolName);
 }
 
 export function projectToolRefusal(caller: ProjectRole, toolName: string): string {
   if (caller.role !== 'lead' && LEAD_TOOL_NAMES.some((name) => name === toolName))
     return `${toolName} is a lead tool; this session is the ${caller.role} on ${caller.taskId}.`;
+  if (caller.role === 'lead' && WORKER_TOOL_NAMES.some((name) => name === toolName))
+    return `${toolName} is a worker tool; this session is the lead.`;
   return `Unknown Project tool "${toolName}".`;
 }

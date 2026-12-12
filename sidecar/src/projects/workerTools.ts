@@ -1,0 +1,212 @@
+import { randomUUID } from 'node:crypto';
+import type { ProviderKind } from '@droidex/protocol';
+import { z } from 'zod';
+
+import {
+  HANDOFF_STATUSES,
+  parseHandoff,
+  parsePlan,
+  parseReport,
+  renderHandoff,
+} from './formats.js';
+import { fileVersion } from './projectFolder.js';
+import type { WORKER_TOOL_NAMES } from './projectMcpPolicy.js';
+import { projectHarnessNames as names, type ProjectService } from './ProjectService.js';
+import { bounded, cut, localTime, minutesAgo, projectTool, text } from './projectTools.js';
+
+/** Fixed to this launch, even if a later assignment reuses the session. */
+export interface WorkerToolPort {
+  currentAttempt():
+    | { appSessionId: string; assignmentId: string; harness: ProviderKind }
+    | undefined;
+}
+
+const reportInput = z.object({
+  status: z.enum(HANDOFF_STATUSES),
+  check: bounded(600).optional(),
+  summary: bounded(400).optional().describe('At most three lines.'),
+  changed: bounded(600).optional(),
+  decisions: bounded(1_500).optional(),
+  tried_and_dropped: bounded(1_500).optional(),
+  left: bounded(1_000).optional(),
+  gotchas: bounded(1_000).optional(),
+  question: bounded(600).optional().describe('Required when status is needs input.'),
+  message: bounded(1_200)
+    .optional()
+    .describe('Up to six lines, starting with your task id and status.'),
+});
+
+function checkReport(
+  taskId: string,
+  { status, message, summary, question }: z.infer<typeof reportInput>,
+) {
+  if (message !== undefined) {
+    if (status === 'working')
+      throw new Error(
+        'A report message needs done, blocked, needs input or stopped. To only update HANDOFF.md, leave message out.',
+      );
+    const parsed = parseReport(message, taskId);
+    if (!parsed.ok) throw new Error(parsed.problems.join('\n'));
+    if (parsed.value.status !== status)
+      throw new Error(
+        `Your report says ${parsed.value.status} but status is ${status}. Make them match.`,
+      );
+  }
+  if (status === 'needs input' && !question?.trim())
+    throw new Error('status needs input needs a question, with its options.');
+  if (summary && summary.split(/\r\n?|\n/).length > 3)
+    throw new Error('summary: keep it to 3 lines or fewer.');
+}
+
+export function workerTools(
+  projectId: string,
+  taskId: string,
+  projects: ProjectService,
+  port: WorkerToolPort,
+) {
+  function current() {
+    const record = projects.leadRecord(projectId);
+    const task = record.tasks.find((entry) => entry.id === taskId);
+    const attempt = port.currentAttempt();
+    if (
+      !task ||
+      !attempt ||
+      (task.resumeState ?? task.state) !== 'working' ||
+      task.assignmentId !== attempt.assignmentId ||
+      task.workerAppSessionId !== attempt.appSessionId
+    )
+      throw new Error(`You are no longer the worker on ${taskId}. Nothing was changed.`);
+    return { task, harness: attempt.harness };
+  }
+
+  async function edit({ task, harness }: ReturnType<typeof current>) {
+    function checkCurrent() {
+      if (current().task !== task)
+        throw new Error(`${taskId} changed. Read the plan and try again.`);
+    }
+    const plan = await projects.readPlan(projectId);
+    checkCurrent();
+    const parsed = plan && parsePlan(plan.content);
+    const spec = parsed?.ok && parsed.value.tasks.find((entry) => entry.id === taskId);
+    if (!plan || !spec || spec.harness !== harness)
+      throw new Error(`PLAN.md no longer assigns ${taskId} to you. Nothing was changed.`);
+    return { task, planVersion: plan.version, checkCurrent, spec };
+  }
+
+  const define = projectTool<(typeof WORKER_TOOL_NAMES)[number], ReturnType<typeof current>>(
+    current,
+  );
+  return [
+    define(
+      'report',
+      'Update HANDOFF.md. Include a message only to report to the lead.',
+      reportInput,
+      async (input, worker) => {
+        checkReport(taskId, input);
+        const context = await edit(worker);
+        const previous = await projects.readHandoff(projectId, taskId);
+        context.checkCurrent();
+        const parsed = previous && parseHandoff(previous.content, taskId);
+        if (parsed && !parsed.ok) throw new Error(parsed.problems.join('\n'));
+        const { message, tried_and_dropped: dropped, ...fields } = input;
+        const { owner, harness } = context.spec;
+        const content = renderHandoff(taskId, {
+          ...parsed?.value,
+          ...fields,
+          ...(dropped === undefined ? {} : { 'tried and dropped': dropped }),
+          updated: `${localTime(Date.now())}, by the ${owner} (${names[harness]})`,
+        });
+        const update = { ...context, previous, content, status: input.status };
+        if (message === undefined) await projects.updateHandoff(projectId, update);
+        else await projects.queueWake(projectId, { kind: 'report', text: message, update });
+        return {
+          handoff_path: `tasks/${taskId}/HANDOFF.md`,
+          handoff_version: fileVersion(content),
+          sent: message !== undefined,
+          next:
+            message === undefined
+              ? 'Keep working.'
+              : "Stop here; the lead's reply arrives as your next message.",
+        };
+      },
+    ),
+    define(
+      'ask',
+      'Ask the lead a question, not the user. Stop for the answer.',
+      z.object({
+        kind: z.enum(['choice', 'blocker']),
+        question: text(300),
+        options: z.array(text(60)).max(4),
+      }),
+      async ({ kind, question, options }, worker) => {
+        const context = await edit(worker);
+        const pending = worker.task.pendingQuestion;
+        if (pending)
+          throw new Error(
+            `You already have a question waiting on the lead (asked ${minutesAgo(pending.createdAt)}).`,
+          );
+        const requestId = randomUUID();
+        const message = [
+          `${taskId} ${kind} (request ${requestId}): ${question}`,
+          ...options.map((option) => `- ${option}`),
+        ].join('\n');
+        await projects.queueWake(projectId, {
+          kind: 'report',
+          text: message,
+          update: {
+            ...context,
+            question: { requestId, summary: question, options, createdAt: Date.now() },
+          },
+        });
+        return {
+          request_id: requestId,
+          next: "Stop here; the lead's answer arrives as your next message.",
+        };
+      },
+    ),
+    define(
+      'read_team',
+      'Read TEAM.md, PLAN.md, your brief or the newest twenty notes.',
+      z.object({ file: z.enum(['team', 'plan', 'brief', 'notes', 'all']) }),
+      async ({ file }, worker) => {
+        const context = await edit(worker);
+        const files = await projects.readTeam(projectId, taskId, file);
+        context.checkCurrent();
+        return teamResult(files);
+      },
+    ),
+    define(
+      'write_note',
+      'Add a shared Markdown note. Each task can write twenty notes.',
+      z.object({ title: text(80), text: text(4_000) }),
+      async ({ title, text }, worker) => {
+        const context = await edit(worker);
+        const slug =
+          title
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .slice(0, 64)
+            .replace(/^-|-$/g, '') || 'note';
+        const header = `by ${taskId} (${names[worker.harness]}), ${localTime(Date.now())}`;
+        return projects.writeNote(projectId, context, slug, `${header}\n\n${text}`);
+      },
+    ),
+  ];
+}
+
+function teamResult(files: Awaited<ReturnType<ProjectService['readTeam']>>) {
+  for (const file of files) {
+    if (file.path.startsWith('notes/')) file.content = cut(file.content, 4_000);
+  }
+  // Include the metadata and JSON escaping in the budget. Cut the oldest notes first.
+  let excess = Array.from(JSON.stringify({ files })).length - 32_000;
+  for (let i = files.length - 1; i >= 0 && excess > 0; i--) {
+    const { content } = files[i];
+    const shorter = cut(content, Array.from(content).length - excess - 1);
+    if (shorter.length >= content.length) continue;
+    files[i].content = shorter;
+    excess -=
+      Array.from(JSON.stringify(content)).length - Array.from(JSON.stringify(shorter)).length;
+  }
+  return { files };
+}

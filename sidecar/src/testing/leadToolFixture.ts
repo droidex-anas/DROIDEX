@@ -73,7 +73,6 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
         ports: workspace.ports,
         pending: [],
         activity: queue ? 'stopped' : 'idle',
-        handoffStale: true,
       });
       return assignment;
     },
@@ -104,19 +103,7 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
     port,
     pullRequests,
   );
-  async function call(name: string, input: Record<string, unknown>, refusal?: RegExp) {
-    const entry = server.tools.find((tool) => tool.name === name);
-    assert.ok(entry, name);
-    const result = await entry.handler(input);
-    assert.ok(typeof result !== 'string');
-    assert.equal(result.content.length, 1);
-    const block = result.content[0];
-    assert.ok(block.type === 'text');
-    assert.equal(result.isError === true, Boolean(refusal), block.text);
-    if (refusal) assert.match(block.text, refusal);
-    else assert.equal(block.text, JSON.stringify(JSON.parse(block.text)));
-    return block.text;
-  }
+  const call = toolCaller(server);
   const read = (path: string) => service.readFile(id, path);
   return {
     root,
@@ -131,5 +118,21 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
     server,
     call,
     read,
+  };
+}
+
+export function toolCaller(server: ReturnType<typeof createProjectMcpServer>) {
+  return async function call(name: string, input: Record<string, unknown>, refusal?: RegExp) {
+    const entry = server.tools.find((tool) => tool.name === name);
+    assert.ok(entry, name);
+    const result = await entry.handler(input);
+    assert.ok(typeof result !== 'string');
+    assert.equal(result.content.length, 1);
+    const block = result.content[0];
+    assert.ok(block.type === 'text');
+    assert.equal(result.isError === true, Boolean(refusal), block.text);
+    if (refusal) assert.match(block.text, refusal);
+    else assert.equal(block.text, JSON.stringify(JSON.parse(block.text)));
+    return block.text;
   };
 }

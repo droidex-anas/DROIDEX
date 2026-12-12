@@ -9,16 +9,33 @@ import {
   type ProjectRole,
 } from './projectMcpPolicy.js';
 import type { PullRequestPort } from './pullRequests.js';
+import { workerTools, type WorkerToolPort } from './workerTools.js';
 
 export function createProjectMcpServer(
-  caller: ProjectRole,
+  caller: ProjectRole & { role: 'lead' },
   projects: ProjectService,
   port: LeadToolPort,
   pullRequests: PullRequestPort,
+): ProjectMcpServer;
+export function createProjectMcpServer(
+  caller: ProjectRole & { role: 'worker' },
+  projects: ProjectService,
+  port: WorkerToolPort,
+): ProjectMcpServer;
+export function createProjectMcpServer(
+  caller: ProjectRole,
+  projects: ProjectService,
+  port: LeadToolPort | WorkerToolPort,
+  pullRequests?: PullRequestPort,
 ) {
-  const tools =
-    caller.role === 'lead' ? leadTools(caller.projectId, projects, port, pullRequests) : [];
-  return new ProjectMcpServer(caller, tools);
+  if (caller.role === 'worker' && 'currentAttempt' in port)
+    return new ProjectMcpServer(
+      caller,
+      workerTools(caller.projectId, caller.taskId, projects, port),
+    );
+  if (caller.role === 'lead' && 'worker' in port && pullRequests)
+    return new ProjectMcpServer(caller, leadTools(caller.projectId, projects, port, pullRequests));
+  throw new Error('The Project tool port must match the session role.');
 }
 
 // The lead tools strict-parse their raw arguments themselves, so they ride the
