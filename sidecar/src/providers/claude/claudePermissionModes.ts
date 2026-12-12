@@ -13,10 +13,17 @@ const PERMISSION_MODES: readonly PermissionMode[] = [
 ];
 
 // Spec and autonomy share the CLI's permission mode, so they have one writer.
+const AUTO_NOTICE =
+  'Auto permissions are unavailable in this Claude Code session; approvals still ask.';
+const BYPASS_NOTICE =
+  'Full access is turned off in your Claude Code settings, so this chat allows edits and asks before other tools.';
+
 export class ClaudePermissionModes {
   private autoSupported = false;
-  private noticePending = false;
-  private noticeReported = false;
+  /** Claude Code settings can disable bypassPermissions; Full access then runs as acceptEdits. */
+  private bypassRefused = false;
+  private pendingNotice: string | undefined;
+  private readonly reportedNotices = new Set<string>();
   private readonly autonomy: SessionAutonomy;
   private nativeMode: PermissionMode;
   private latestPlanning: boolean;
@@ -36,9 +43,9 @@ export class ClaudePermissionModes {
         if (!this.query) throw new Error('Claude permission modes are not initialized.');
         const level = this.autonomy.latestAutonomy;
         const planning = this.latestPlanning;
-        const mode = this.mode(level, planning);
+        let mode = this.mode(level, planning);
         if (mode !== this.nativeMode || level !== this.autonomy.selection)
-          await this.query.setPermissionMode(mode);
+          mode = await this.apply(this.query, mode);
         this.requireOpen();
         this.nativeMode = mode;
         this.planning = planning;
@@ -68,8 +75,7 @@ export class ClaudePermissionModes {
     }
     const level = this.autonomy.latestAutonomy;
     const planning = this.latestPlanning;
-    const mode = this.mode(level, planning);
-    await query.setPermissionMode(mode);
+    const mode = await this.apply(query, this.mode(level, planning));
     this.requireOpen();
     this.nativeMode = mode;
     this.planning = planning;
@@ -100,24 +106,48 @@ export class ClaudePermissionModes {
     return this.autonomy.selection;
   }
 
+  /** The level tool approvals follow: Full access refused by settings approves edits only. */
+  approvalAutonomy(): Autonomy {
+    const level = this.selection();
+    return level === 'high' && this.bypassRefused ? 'low' : level;
+  }
+
   takeNotice(): string | undefined {
-    if (!this.noticePending) return undefined;
-    this.noticePending = false;
-    this.noticeReported = true;
-    return 'Auto permissions are unavailable in this Claude Code session; approvals still ask.';
+    const notice = this.pendingNotice;
+    this.pendingNotice = undefined;
+    if (notice) this.reportedNotices.add(notice);
+    return notice;
   }
 
   private mode(autonomy: Autonomy, planning: boolean): PermissionMode {
     if (planning) return 'plan';
     if (autonomy === 'medium' && !this.autoSupported) return 'default';
+    if (autonomy === 'high' && this.bypassRefused) return 'acceptEdits';
     return claudePermissionMode(autonomy);
   }
 
+  /** Sets the mode, falling back to acceptEdits when the CLI refuses bypassPermissions. */
+  private async apply(
+    query: Pick<Query, 'setPermissionMode'>,
+    mode: PermissionMode,
+  ): Promise<PermissionMode> {
+    try {
+      await query.setPermissionMode(mode);
+      return mode;
+    } catch (error) {
+      if (mode !== 'bypassPermissions') throw error;
+      this.requireOpen();
+      this.bypassRefused = true;
+      await query.setPermissionMode('acceptEdits');
+      return 'acceptEdits';
+    }
+  }
+
   private noteFallback(): void {
-    this.noticePending =
-      this.selection() === 'medium' &&
-      !this.planning &&
-      !this.autoSupported &&
-      !this.noticeReported;
+    const level = this.selection();
+    let notice: string | undefined;
+    if (!this.planning && level === 'medium' && !this.autoSupported) notice = AUTO_NOTICE;
+    if (!this.planning && level === 'high' && this.bypassRefused) notice = BYPASS_NOTICE;
+    this.pendingNotice = notice && !this.reportedNotices.has(notice) ? notice : undefined;
   }
 }

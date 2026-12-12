@@ -74,10 +74,9 @@ export class CodexToolBridge {
           type: 'function' as const,
           name: tool.name,
           description: tool.description ?? '',
-          inputSchema: zodToJsonSchema(input, {
-            target: 'jsonSchema7',
-            $refStrategy: 'none',
-          }),
+          inputSchema: withoutTupleItems(
+            zodToJsonSchema(input, { target: 'jsonSchema7', $refStrategy: 'none' }),
+          ),
           deferLoading: true as const,
         };
       });
@@ -164,6 +163,29 @@ export class CodexToolBridge {
       return reply(`Invalid tool arguments: ${message(error)}`, false);
     }
   }
+}
+
+/**
+ * Codex reads `items` as one schema and rejects a tuple's list of schemas
+ * ("invalid type: map, expected a string"), which fails the whole chat. A
+ * tuple keeps its length through minItems and maxItems, so its entries become
+ * one item schema; the bridge still parses every call against the full zod schema.
+ */
+export function withoutTupleItems<T>(schema: T): T {
+  if (Array.isArray(schema)) return schema.map(withoutTupleItems) as T;
+  if (!schema || typeof schema !== 'object') return schema;
+  const node: Record<string, unknown> = Object.fromEntries(
+    Object.entries(schema).map(([key, value]: [string, unknown]) => [
+      key,
+      withoutTupleItems(value),
+    ]),
+  );
+  if (Array.isArray(node.items)) {
+    const items: unknown[] = node.items;
+    const distinct = [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
+    node.items = distinct.length === 1 ? distinct[0] : { anyOf: distinct };
+  }
+  return node as T;
 }
 
 async function run(tool: DroidTool, input: Record<string, unknown>): Promise<ToolReply> {
