@@ -183,8 +183,8 @@ export function CanvasSourcePanel({
           }}
         />
       ) : (
-        <header className="flex shrink-0 items-center gap-1">
-          <h2 className="flex min-w-0 flex-1 items-baseline gap-2">
+        <header className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+          <h2 className="flex min-w-20 flex-1 items-baseline gap-2">
             <span className="truncate text-body-strong text-primary">{frame.name}</span>
             {version !== null && (
               <span className="shrink-0 text-caption tabular-nums text-muted">v{version}</span>
