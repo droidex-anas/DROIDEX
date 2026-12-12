@@ -171,6 +171,14 @@
   bottom: calc(100% + theme('spacing.2'));
   left: 50%;
   transform: translateX(-50%);
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: 100%;
+}
+
+.canvas-tool-options-group {
+  flex-wrap: wrap;
 }
 
 .canvas-swatch {
