@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+
+import type { LeadToolPort } from '../projects/leadTools.js';
+import { ProjectService } from '../projects/ProjectService.js';
+import { createProjectMcpServer } from '../projects/projectMcpServer.js';
+import { ProjectStore } from '../projects/projectStore.js';
+import type { PullRequestPort } from '../projects/pullRequests.js';
+import type { ProjectTask } from '../projects/types.js';
+
+export const goal = 'Ship the release notes';
+export const user = '  Keep the examples.\nDo not push.  ';
+
+export async function project(t: TestContext, initialTasks: ProjectTask[] = []) {
+  const root = await mkdtemp(join(tmpdir(), 'project-tools-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const open = (publish: () => void = () => undefined) => ProjectService.open(root, publish);
+  const published = t.mock.fn((): void => undefined);
+  let service = await open(published);
+  const { id } = await service.create({
+    name: 'Release',
+    goal,
+    cwd: root,
+    lead: { provider: 'claude' },
+  });
+  if (initialTasks.length) {
+    await new ProjectStore(join(root, 'records.json')).save([
+      { ...service.leadRecord(id), tasks: initialTasks },
+    ]);
+    service = await open(published);
+  }
+  const workers = new Map<string, NonNullable<ReturnType<LeadToolPort['worker']>>>();
+  const messages: string[] = [];
+  const updates: string[] = [];
+  const pullRequests: PullRequestPort = { view: () => Promise.resolve({ status: 'no-pr' }) };
+  const port: LeadToolPort = {
+    isCurrent: () => true,
+    userMessages: () => [{ id: 'm1', text: user }],
+    harness: () =>
+      Promise.resolve({
+        available: true,
+        overLimit: false,
+        models: ['test'],
+        defaultModel: 'test',
+      }),
+    worker: (taskId) => workers.get(taskId),
+    async startWorker({ taskId, harness, model, queue }, bind) {
+      const branch = `projects/${taskId}`;
+      const workspace = { worktree: join(root, taskId), branch, ports: '5010-5019' };
+      const assignment = queue ? workspace : { ...workspace, appSessionId: `worker-${taskId}` };
+      await bind(assignment);
+      workers.set(taskId, {
+        harness,
+        model,
+        branch,
+        worktree: workspace.worktree,
+        ports: workspace.ports,
+        pending: [],
+        activity: queue ? 'stopped' : 'idle',
+        handoffStale: true,
+      });
+      return assignment;
+    },
+    messageWorker(_, message) {
+      messages.push(message);
+      return Promise.resolve('now');
+    },
+    answeredRequest: () => undefined,
+    answerWorker: () => Promise.resolve(),
+    interruptWorker: () => Promise.resolve(),
+    showQuestion: () => undefined,
+    updatesThisWake: () => updates.length,
+    postUpdate: (_, text) => {
+      updates.push(text);
+      return Date.now();
+    },
+  };
+  const server = createProjectMcpServer(
+    { projectId: id, role: 'lead' },
+    service,
+    port,
+    pullRequests,
+  );
+  async function call(name: string, input: Record<string, unknown>, refusal?: RegExp) {
+    const entry = server.tools.find((tool) => tool.name === name);
+    assert.ok(entry, name);
+    const result = await entry.handler(input);
+    assert.ok(typeof result !== 'string');
+    assert.equal(result.content.length, 1);
+    const block = result.content[0];
+    assert.ok(block.type === 'text');
+    assert.equal(result.isError === true, Boolean(refusal), block.text);
+    if (refusal) assert.match(block.text, refusal);
+    else assert.equal(block.text, JSON.stringify(JSON.parse(block.text)));
+    return block.text;
+  }
+  const read = (path: string) => service.readFile(id, path);
+  return {
+    root,
+    id,
+    service,
+    open,
+    published,
+    port,
+    pullRequests,
+    workers,
+    messages,
+    server,
+    call,
+    read,
+  };
+}

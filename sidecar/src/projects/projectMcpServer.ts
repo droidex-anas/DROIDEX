@@ -8,6 +8,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 
+import type { PullRequestPort } from './pullRequests.js';
 import type { ProjectService } from './ProjectService.js';
 import { leadTools, type LeadToolPort } from './leadTools.js';
 import {
@@ -20,8 +21,10 @@ export function createProjectMcpServer(
   caller: ProjectRole,
   projects: ProjectService,
   port: LeadToolPort,
+  pullRequests: PullRequestPort,
 ) {
-  const tools = caller.role === 'lead' ? leadTools(caller.projectId, projects, port) : [];
+  const tools =
+    caller.role === 'lead' ? leadTools(caller.projectId, projects, port, pullRequests) : [];
   return new ProjectMcpServer(caller, tools);
 }
 

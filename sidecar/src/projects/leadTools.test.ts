@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 import { parseBrief, parseTeam } from './formats.js';
-import type { LeadToolPort } from './leadTools.js';
-import { ProjectService } from './ProjectService.js';
+import { goal, project, user } from '../testing/leadToolFixture.js';
+import { readPullRequest } from './pullRequests.js';
+import { WAKE_CAP, WAKE_CAP_ITEM_ID } from './ProjectService.js';
 import { ProjectFolder } from './projectFolder.js';
 import { shouldAutoApproveProjectTool } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
@@ -26,8 +26,6 @@ const tasks = ['T1', 'T2', 'T3', 'T4'].map((id) => ({
 }));
 const plan = { tasks, reason: 'Split the work' };
 const start = { task: 'T1', task_text: 'Implement the change', may_touch: ['docs/**'] };
-const goal = 'Ship the release notes';
-const user = '  Keep the examples.\nDo not push.  ';
 const pr = 'https://example.org/repo/pull/42';
 const pull = {
   number: 42,
@@ -37,100 +35,10 @@ const pull = {
   mergeable: 'MERGEABLE',
   reviewDecision: '',
   statusCheckRollup: [],
-} satisfies Awaited<ReturnType<LeadToolPort['viewPullRequest']>>;
-
-async function project(t: TestContext, initialTasks: ProjectTask[] = []) {
-  const root = await mkdtemp(join(tmpdir(), 'project-tools-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const open = (publish = () => {}) => ProjectService.open(root, publish);
-  const published = t.mock.fn(() => {});
-  let service = await open(published);
-  const { id } = await service.create({
-    name: 'Release',
-    goal,
-    cwd: root,
-    lead: { provider: 'claude' },
-  });
-  if (initialTasks.length) {
-    await new ProjectStore(join(root, 'records.json')).save([
-      { ...service.leadRecord(id), tasks: initialTasks },
-    ]);
-    service = await open(published);
-  }
-  const workers = new Map<string, NonNullable<ReturnType<LeadToolPort['worker']>>>();
-  const messages: string[] = [];
-  const updates: string[] = [];
-  const port: LeadToolPort = {
-    isCurrent: () => true,
-    userMessages: () => [{ id: 'm1', text: user }],
-    harness: async () => ({
-      available: true,
-      overLimit: false,
-      models: ['test'],
-      defaultModel: 'test',
-    }),
-    worker: (taskId) => workers.get(taskId),
-    async startWorker({ taskId, harness, model, queue }, bind) {
-      const branch = `projects/${taskId}`;
-      const workspace = { worktree: join(root, taskId), branch, ports: '5010-5019' };
-      const assignment = queue
-        ? { ...workspace, state: 'queued' as const, queuePosition: 1 }
-        : { ...workspace, state: 'working' as const, appSessionId: `worker-${taskId}` };
-      await bind(assignment);
-      workers.set(taskId, {
-        harness,
-        model,
-        branch,
-        worktree: workspace.worktree,
-        ports: workspace.ports,
-        pending: [],
-        activity: queue ? 'stopped' : 'idle',
-        handoffStale: true,
-        queuePosition: queue ? 1 : undefined,
-      });
-      return assignment;
-    },
-    async messageWorker(_, message) {
-      messages.push(message);
-      return 'now';
-    },
-    answeredRequest: () => undefined,
-    answerWorker: async () => {},
-    interruptWorker: async () => {},
-    viewPullRequest: async () => 'no-pr',
-    setWake: async (wake) => {
-      const wakes = service.leadRecord(id).wakes;
-      const index = wakes.findIndex((entry) => entry.id === wake.id);
-      if (index < 0) wakes.push(wake);
-      else wakes[index] = wake;
-    },
-    showQuestion: () => {},
-    updatesThisWake: () => updates.length,
-    postUpdate: (_, text) => {
-      updates.push(text);
-      return Date.now();
-    },
-  };
-  const server = createProjectMcpServer({ projectId: id, role: 'lead' }, service, port);
-  async function call(name: string, input: Record<string, unknown>, refusal?: RegExp) {
-    const entry = server.tools.find((tool) => tool.name === name);
-    assert.ok(entry, name);
-    const result = await entry.handler(input);
-    assert.ok(typeof result !== 'string');
-    assert.equal(result.content.length, 1);
-    const block = result.content[0];
-    assert.ok(block.type === 'text');
-    assert.equal(result.isError === true, Boolean(refusal), block.text);
-    if (refusal) assert.match(block.text, refusal);
-    else assert.equal(block.text, JSON.stringify(JSON.parse(block.text)));
-    return block.text;
-  }
-  const read = (path: string) => service.readFile(id, path);
-  return { root, id, service, open, published, port, workers, messages, server, call, read };
-}
+};
 
 test('only the lead gets the eleven tools and automatic approval on the Project server', async (t) => {
-  const { server, id, service, port } = await project(t);
+  const { server, id, service, port, pullRequests } = await project(t);
   assert.deepEqual(server.tools.map((tool) => tool.name).sort(), [
     'answer_agent',
     'ask_user',
@@ -157,6 +65,7 @@ test('only the lead gets the eleven tools and automatic approval on the Project 
     { projectId: id, role: 'worker', taskId: 'T2' },
     service,
     port,
+    pullRequests,
   );
   assert.equal(worker.tools.length, 0);
   const client = await connect(t, worker);
@@ -315,6 +224,32 @@ test('only a whole original message is forwarded as the user; ending pauses with
   await call('start_agent', start, /last ran on Codex.*Claude Code/);
 });
 
+test('queued workers keep their order without live sessions and a stop frees only the oldest place', async (t) => {
+  const { call, workers, service, id, open } = await project(t);
+  await call('update_plan', { ...plan, tasks: [...tasks, { ...tasks[0], id: 'T5' }] });
+  for (const task of ['T1', 'T2', 'T3']) await call('start_agent', { ...start, task });
+  await call('ask_user', question);
+  assert.match(await call('start_agent', { ...start, task: 'T5' }), /"queue_position":1/);
+  assert.match(await call('start_agent', { ...start, task: 'T4' }), /"queue_position":2/);
+  workers.delete('T4');
+  workers.delete('T5');
+  const saved = (await open()).read(id);
+  assert.deepEqual(saved.tasks.slice(3), [
+    { id: 'T4', state: 'queued' },
+    { id: 'T5', state: 'queued' },
+  ]);
+  await call('start_agent', { ...start, task: 'T5' }, /already has a worker/);
+  const list = await call('list_agents', {});
+  assert.match(list, /"running":3/);
+  assert.match(list, /"task":"T4"[^}]*"state":"queued"[^}]*"queue_position":2/);
+  assert.match(list, /"task":"T5"[^}]*"state":"queued"[^}]*"queue_position":1/);
+  await call('interrupt_agent', end);
+  assert.match(await call('list_agents', {}), /"running":2/);
+  assert.deepEqual(await service.admitWorker(id, 'T4'), { state: 'queued', position: 2 });
+  assert.deepEqual(await service.admitWorker(id, 'T5'), { state: 'working' });
+  assert.match(await call('list_agents', {}), /"task":"T4"[^}]*"queue_position":1/);
+});
+
 test('gated, unreadable and stale requests cannot be answered, and list_agents bounds pending detail', async (t) => {
   const { call, workers, port } = await project(t);
   const answers = t.mock.method(port, 'answerWorker');
@@ -360,23 +295,28 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
 });
 
 test('pr_status retains the URL across restart, counts all checks and names only ten failures', async (t) => {
-  const { call, port, open, id } = await project(t);
+  const { call, pullRequests, open, id, root } = await project(t);
   await call('update_plan', plan);
   await call('start_agent', start);
   await call('pr_status', { task: 'T1' }, /branch projects\/T1 has no pull request yet/);
-  port.viewPullRequest = async () => ({
-    number: 42,
-    url: pr,
-    state: 'OPEN',
-    isDraft: false,
-    mergeable: 'MERGEABLE',
-    reviewDecision: 'CHANGES_REQUESTED',
-    statusCheckRollup: [
-      { context: 'external', state: 'SUCCESS' },
-      { name: 'running', status: 'IN_PROGRESS', conclusion: null },
-      ...Array.from({ length: 11 }, (_, i) => ({ context: `job-${String(i)}`, state: 'FAILURE' })),
-    ],
-  });
+  pullRequests.view = async (target, cwd) => {
+    assert.equal(target, 'projects/T1');
+    assert.equal(cwd, root);
+    return readPullRequest(
+      JSON.stringify({
+        ...pull,
+        reviewDecision: 'CHANGES_REQUESTED',
+        statusCheckRollup: [
+          { context: 'external', state: 'SUCCESS' },
+          { name: 'running', status: 'IN_PROGRESS', conclusion: null },
+          ...Array.from({ length: 11 }, (_, i) => ({
+            context: `job-${String(i)}`,
+            state: 'FAILURE',
+          })),
+        ],
+      }),
+    );
+  };
   const result = await call('pr_status', { task: 'T1' });
   assert.match(result, /"passed":1,"failed":11,"pending":1/);
   assert.ok(result.includes('job-9') && !result.includes('job-10'));
@@ -388,10 +328,10 @@ test('pr_status retains the URL across restart, counts all checks and names only
 });
 
 test('a PR wake can refresh at five; timed wakes enforce both bounds and reset offset', async (t) => {
-  const { call, port, service, id } = await project(t);
+  const { call, port, pullRequests, service, id } = await project(t);
   await call('update_plan', plan);
   await call('start_agent', start);
-  port.viewPullRequest = async () => pull;
+  pullRequests.view = async () => readPullRequest(JSON.stringify(pull));
   const wake = { kind: 'time', note: 'check' };
   await call('set_wake', { ...wake, in_minutes: 4 }, /at least 5 minutes/);
   await call('set_wake', { ...wake, in_minutes: 1441 }, /at most 24 hours/);
@@ -454,6 +394,49 @@ test('archive during a start prevents binding and deletion invalidates the exist
     await call(name, {}, /^This Project was deleted. Nothing was changed.$/);
 });
 
+test('the cap and five lead questions coexist, even when the lead repeats the cap text', async (t) => {
+  const { service, id, call, open } = await project(t);
+  for (let i = 0; i < WAKE_CAP; i++) {
+    await service.queueWake(id, { kind: 'report', text: 'Update' });
+    const batch = await service.claimLeadWake(id);
+    await service.settleLeadWake(
+      id,
+      batch.map((wake) => wake.id),
+    );
+  }
+  await service.queueWake(id, { kind: 'report', text: 'Held' });
+  const ask = (question: string) => call('ask_user', { question, options: ['Yes', 'No'] });
+  await Promise.all([ask('Ship?'), service.claimLeadWake(id)]);
+  const cap = service.leadRecord(id).waiting.find((item) => item.id === WAKE_CAP_ITEM_ID);
+  assert.ok(cap);
+  await ask(cap.text);
+  for (const text of ['When?', 'Where?', 'Why?']) await ask(text);
+  assert.equal(await service.answerQuestion(id, cap.id), undefined);
+  const saved = (await open()).leadRecord(id).waiting;
+  assert.equal(saved.length, 6);
+  assert.equal(saved.filter((item) => item.text === cap.text).length, 2);
+  await service.continueGoal(id);
+  assert.deepEqual(
+    (await open()).leadRecord(id).waiting,
+    saved.filter((item) => item.id !== cap.id),
+  );
+});
+
+test('a wake set by a replaced lead never reaches the stored queue', async (t) => {
+  const { id, call, port, open } = await project(t);
+  const save = ProjectStore.prototype.save;
+  t.mock.method(
+    ProjectStore.prototype,
+    'save',
+    function (this: ProjectStore, ...args: Parameters<typeof save>) {
+      port.isCurrent = () => false;
+      return save.apply(this, args);
+    },
+  );
+  await call('set_wake', { kind: 'time', in_minutes: 5, note: 'Check' }, /no longer active/);
+  assert.deepEqual((await open()).leadRecord(id).wakes, []);
+});
+
 test('a finished task cannot restart or lose its completion check', async (t) => {
   const { read, call } = await project(t, [{ id: 'T1', state: 'done' }]);
   await call('update_plan', plan);
@@ -480,7 +463,6 @@ test('a conflicting workspace or an edited brief prevents binding a new session'
   assert.ok(occupied);
   port.startWorker = async (_, bind) => {
     const assignment = {
-      state: 'working' as const,
       appSessionId: 'other',
       worktree: occupied.worktree,
       branch: 'another',
@@ -496,7 +478,6 @@ test('a conflicting workspace or an edited brief prevents binding a new session'
   port.startWorker = async (_, bind) => {
     await service.writeFile(id, 'tasks/T1/BRIEF.md', edit, first.version);
     const assignment = {
-      state: 'working' as const,
       appSessionId: 'replacement',
       worktree: occupied.worktree,
       branch: occupied.branch,
@@ -568,17 +549,22 @@ test('a record failure during binding leaves no brief', async (t) => {
 });
 
 test('a replacement lead can restart a task only after the first start settles', async (t) => {
-  const { service, id, call, port, read } = await project(t);
+  const { service, id, call, port, read, pullRequests } = await project(t);
   await call('update_plan', plan);
   const launch = port.startWorker;
-  const replacement = createProjectMcpServer({ projectId: id, role: 'lead' }, service, { ...port });
+  const replacement = createProjectMcpServer(
+    { projectId: id, role: 'lead' },
+    service,
+    { ...port },
+    pullRequests,
+  );
   const retry = replacement.tools.find((tool) => tool.name === 'start_agent');
   assert.ok(retry);
   let attempt: ProjectTask | undefined;
   port.startWorker = async (input, bind) => {
     await launch(input, bind);
     attempt = service.leadRecord(id).tasks[0];
-    await service.workerEnded(id, attempt);
+    await service.releaseWorker(id, 'T1', 'paused', attempt);
     const refused = await retry.handler(start);
     assert.ok(typeof refused !== 'string' && refused.isError);
     assert.deepEqual(refused.content, [{ type: 'text', text: 'T1 is still starting.' }]);
@@ -589,7 +575,7 @@ test('a replacement lead can restart a task only after the first start settles',
   await assert.rejects(read(briefPath), /does not exist/);
   const admitted = await retry.handler({ ...start, task_text: 'Replacement' });
   assert.ok(attempt && typeof admitted !== 'string' && !admitted.isError);
-  await service.workerEnded(id, attempt);
+  await service.releaseWorker(id, 'T1', 'paused', attempt);
   assert.equal(service.read(id).tasks[0].state, 'working');
   assert.match((await read(briefPath)).content, /Replacement/);
 });
@@ -777,19 +763,19 @@ test('a hand-added task can label an update and start without resaving the plan'
 });
 
 test('arming a PR wake resolves the current branch even after pr_status cached a URL', async (t) => {
-  const { call, port, service, id } = await project(t);
+  const { call, pullRequests, service, id } = await project(t);
   await call('update_plan', plan);
   await call('start_agent', start);
-  port.viewPullRequest = async () => pull;
+  pullRequests.view = async () => readPullRequest(JSON.stringify(pull));
   await call('pr_status', { task: 'T1' });
   const url = pr.replace('42', '43');
-  port.viewPullRequest = async () => ({ ...pull, number: 43, url });
+  pullRequests.view = async () => readPullRequest(JSON.stringify({ ...pull, number: 43, url }));
   const input = { kind: 'pull-request', task: 'T1', note: 'CI' };
   const armed = await call('set_wake', input);
   assert.ok(armed.includes(url));
   assert.equal(await call('set_wake', input), armed);
   assert.equal(service.leadRecord(id).wakes.length, 1);
-  port.viewPullRequest = async () => 'no-pr';
+  pullRequests.view = async () => ({ status: 'no-pr' });
   await call('set_wake', input, /no pull request/);
 });
 

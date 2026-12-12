@@ -19,10 +19,11 @@ export interface PullRequestSeen {
   review: string;
 }
 
-/** A wake the lead set for itself. */
-export type ProjectWake =
-  | { id: string; kind: 'time'; at: number; note: string }
-  | { id: string; kind: 'pull-request'; url: string; note: string; seen?: PullRequestSeen };
+export type WakeRequest =
+  | { kind: 'time'; at: number; note: string }
+  | { kind: 'pull-request'; url: string; note: string; seen?: PullRequestSeen };
+
+export type ProjectWake = WakeRequest & { id: string };
 
 /** A wake waiting for a lead turn. Only a `message` is the user's own words. */
 export interface LeadWake {

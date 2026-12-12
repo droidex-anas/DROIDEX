@@ -20,7 +20,17 @@ const reading = (
   checks: 'pending' | 'passed' | 'failed',
   review = '',
   state: 'OPEN' | 'MERGED' | 'CLOSED' = 'OPEN',
-): PullRequestReading => ({ status: 'ok', state, checks, review });
+): PullRequestReading => ({
+  status: 'ok',
+  state,
+  checks,
+  review,
+  number: 1,
+  url: PR,
+  isDraft: false,
+  mergeable: 'UNKNOWN',
+  counts: { passed: 0, failed: 0, pending: 0, failing: [], [checks]: 1 },
+});
 
 /**
  * A ProjectService on a temporary profile under mocked time, a queue over it,

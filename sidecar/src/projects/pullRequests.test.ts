@@ -8,9 +8,14 @@ import { ghPullRequests, readPullRequest } from './pullRequests.js';
 
 const URL = 'https://github.com/o/r/pull/1';
 
+const details = { number: 1, url: URL, isDraft: false, mergeable: 'UNKNOWN' };
 const view = (checks: unknown[], reviewDecision: string | null = null, state = 'OPEN') =>
-  JSON.stringify({ state, reviewDecision, statusCheckRollup: checks });
-const run = (status: string, conclusion: string | null = null) => ({ status, conclusion });
+  JSON.stringify({ ...details, state, reviewDecision, statusCheckRollup: checks });
+const run = (status: string, conclusion: string | null = null) => ({
+  name: 'build',
+  status,
+  conclusion,
+});
 
 test('checks are pending until every one finished, and neutral or skipped ones count as passed', () => {
   const checks = (rollup: unknown[]) => {
@@ -24,21 +29,25 @@ test('checks are pending until every one finished, and neutral or skipped ones c
     'passed',
   );
   assert.equal(checks([run('COMPLETED', 'SUCCESS'), run('IN_PROGRESS')]), 'pending');
-  assert.equal(checks([{ state: 'PENDING' }]), 'pending');
+  assert.equal(checks([{ context: 'ci', state: 'PENDING' }]), 'pending');
   // One failure is enough to wake the lead; the others need not have finished.
   assert.equal(checks([run('IN_PROGRESS'), run('COMPLETED', 'FAILURE')]), 'failed');
-  assert.equal(checks([{ state: 'ERROR' }]), 'failed');
+  assert.equal(checks([{ context: 'ci', state: 'ERROR' }]), 'failed');
   assert.equal(checks([run('COMPLETED', 'TIMED_OUT')]), 'failed');
 });
 
 test('the review decision and the state come through as GitHub names them', () => {
   assert.deepEqual(readPullRequest(view([], 'APPROVED', 'MERGED')), {
+    ...details,
+    counts: { passed: 0, failed: 0, pending: 0, failing: [] },
     status: 'ok',
     state: 'MERGED',
     checks: 'passed',
     review: 'APPROVED',
   });
   assert.deepEqual(readPullRequest(view([])), {
+    ...details,
+    counts: { passed: 0, failed: 0, pending: 0, failing: [] },
     status: 'ok',
     state: 'OPEN',
     checks: 'passed',
@@ -61,6 +70,8 @@ test('gh is asked for the pull request by URL and its answer is read', async (t)
     `[ "$1 $2 $3" = "pr view ${URL}" ] || exit 2\necho '${view([run('COMPLETED', 'SUCCESS')], 'APPROVED')}'`,
   );
   assert.deepEqual(await ghPullRequests(gh).view(URL), {
+    ...details,
+    counts: { passed: 1, failed: 0, pending: 0, failing: [] },
     status: 'ok',
     state: 'OPEN',
     checks: 'passed',
