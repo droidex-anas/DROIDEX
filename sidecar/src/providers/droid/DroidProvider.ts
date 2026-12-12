@@ -88,10 +88,13 @@ export class DroidProvider implements Provider {
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
       ref.id = appSessionId ?? session.sessionId;
-      providerSession = new DroidProviderSession(ref.id, session, this.runtime, autonomy, {
+      providerSession = new DroidProviderSession(
+        ref.id,
+        session,
+        this.runtime,
+        autonomy,
         droidProfile,
-        interactions,
-      });
+      );
       return providerSession;
     } catch (error) {
       await session.close();
@@ -135,7 +138,7 @@ export class DroidProvider implements Provider {
         session,
         this.runtime,
         autonomy ?? 'off',
-        { droidProfile, interactions },
+        droidProfile,
       );
       // The SDK's stored level cannot distinguish Supervised from edits-only.
       await providerSession.setAutonomy(

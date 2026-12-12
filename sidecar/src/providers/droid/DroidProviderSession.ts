@@ -24,7 +24,6 @@ import { errMsg } from '../../errors.js';
 import { hotPathMetrics } from '../../telemetry/hotPathMetrics.js';
 
 import type { ProviderModelSettings, ProviderSession, SteerOutcome } from '../session.js';
-import type { ProviderInteractions } from '../interactions.js';
 import { UsageLimitError } from '../usageLimit.js';
 import { droidErrorDetails, droidSessionNotice } from './droidErrors.js';
 import { factoryRefusalLimit, readFactoryUsage } from './factoryUsage.js';
@@ -79,10 +78,7 @@ export class DroidProviderSession implements ProviderSession {
     readonly droid: FactorySession,
     private readonly runtime: DroidProcessRuntime,
     autonomy: Autonomy = 'off',
-    private readonly options: {
-      droidProfile?: DroidProfile;
-      interactions?: ProviderInteractions;
-    } = {},
+    private readonly droidProfile?: DroidProfile,
   ) {
     this.nativeAutonomy = droid.initResult.settings.autonomyLevel;
     this.permissions = new SessionAutonomy(autonomy, {
@@ -138,10 +134,8 @@ export class DroidProviderSession implements ProviderSession {
     // A process that ends on its own takes every later request with it, so
     // lifecycle must release this runtime and reopen the chat on its next send.
     runtime.onProcessExit(droid, (error) => {
-      if (!this.closePromise) {
+      if (!this.closePromise)
         this.resolveClosed(new Error(`${error.message}. The chat reopens with your next message.`));
-        this.options.interactions?.cancelPending(this);
-      }
     });
   }
 
@@ -189,8 +183,6 @@ export class DroidProviderSession implements ProviderSession {
       // A limit notice already proved the refusal; a later error does not undo it.
       if (!droidErrorDetails(message).errorKind && this.limitDetail === undefined) throw error;
       this.limitDetail ??= message;
-    } finally {
-      this.options.interactions?.cancelPending(this);
     }
     if (this.pendingSwitch) yield this.reportSwitch(this.pendingSwitch);
     // A turn refused on the limit can still end in a successful result; only
@@ -247,8 +239,7 @@ export class DroidProviderSession implements ProviderSession {
   }
 
   async setModel({ modelId, reasoningEffort }: ProviderModelSettings): Promise<void> {
-    const { droidProfile } = this.options;
-    if (droidProfile && modelId) requireAltDroidModel(this.droid, modelId, droidProfile);
+    if (this.droidProfile && modelId) requireAltDroidModel(this.droid, modelId, this.droidProfile);
     // Spec-mode turns run on specModeModelId, so it stays in lockstep with the
     // chat's single visible model.
     // Every Droid model publishes its levels, so a cleared effort never
@@ -297,7 +288,6 @@ export class DroidProviderSession implements ProviderSession {
   }
 
   interrupt(): Promise<void> {
-    this.options.interactions?.cancelPending(this);
     return this.runtime.interruptTurn(this.droid);
   }
 
@@ -312,7 +302,6 @@ export class DroidProviderSession implements ProviderSession {
   close(): Promise<void> {
     if (this.closePromise) return this.closePromise;
     this.permissions.stop();
-    this.options.interactions?.cancelPending(this);
     this.runtime.stopTurn(this.droid);
     this.stopListening();
     this.closePromise = this.droid.close().catch((error: unknown) => {

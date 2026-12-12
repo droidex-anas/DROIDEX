@@ -5,7 +5,6 @@ import type {
   SessionQuestion,
   SessionSummary,
 } from '@droidex/protocol';
-import type { ProviderSession } from './session.js';
 
 // An approval a provider runtime needs from the user, in DROIDEX's own terms:
 // the request the renderer receives, plus what the session layer decides with.
@@ -38,7 +37,7 @@ export interface ProviderInteractions {
   isActive(): boolean;
   // The turn that raised them ended before the user answered: settle every
   // request this session is still waiting on and take its card off the screen.
-  cancelPending(owner?: ProviderSession): void;
+  cancelPending(): void;
 }
 
 // One sequence for every interaction request, so two providers in the same
