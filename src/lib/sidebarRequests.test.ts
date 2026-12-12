@@ -26,7 +26,6 @@ function sidebarState(sessions: SessionSummary[]): SidebarState {
     sessions: Object.fromEntries(sessions.map((session) => [session.appSessionId, session])),
     sessionOrder: sessions.map((session) => session.appSessionId),
     chatMetadata: {},
-    knownThreadIds: new Set(),
     pendingPermissions: {},
     pendingQuestions: {},
     pendingSecrets: {},
@@ -71,7 +70,6 @@ test('rows are the chats the sidebar shows, with what each waits on', () => {
   withCleanPreferences(() => {
     const state = sidebarState([
       chat('lead'),
-      chat('thread'),
       { ...chat('side'), lineage: { kind: 'side', sourceAppSessionId: 'lead', forkedAt: 2 } },
       chat('archived'),
       chat('deleted'),
@@ -82,7 +80,6 @@ test('rows are the chats the sidebar shows, with what each waits on', () => {
       deleted: { deletedAt: 5 },
       lead: { pinnedAt: 5, displayTitle: 'Payments' },
     };
-    state.knownThreadIds = new Set(['thread']);
     state.activeAppSessionId = 'lead';
     state.pendingPermissions = {
       lead: [

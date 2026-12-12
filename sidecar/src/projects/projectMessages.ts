@@ -1,21 +1,4 @@
-import type { Project, ProjectThreadRecord, ThreadMessage } from './types.js';
-import { LEDGER_LIMITS } from './store.js';
-
-export function questionText(ask: NonNullable<ProjectThreadRecord['ask']>): string {
-  return ask.questions
-    .map((item) =>
-      item.options.length
-        ? `${item.question}\n${item.options.map((option) => `- ${option}`).join('\n')}`
-        : item.question,
-    )
-    .join('\n\n')
-    .slice(0, LEDGER_LIMITS.text);
-}
-
-export function failureReport(title: string, reason: string, resetsAt?: number): string {
-  const failed = `${title} failed: ${reason.trimEnd().replace(/\.$/, '')}. Continue it with thread_send.`;
-  return resetsAt ? `${failed}\nSend again after ${new Date(resetsAt).toISOString()}.` : failed;
-}
+import type { Project, ThreadMessage } from './wakeLedger.js';
 
 const VERB: Record<ThreadMessage['kind'], string> = {
   question: 'needs a decision',
@@ -25,7 +8,7 @@ const VERB: Record<ThreadMessage['kind'], string> = {
   idle: 'team idle',
 };
 
-export function unreadThreadNote(project: Project): string | undefined {
+function unreadThreadNote(project: Project): string | undefined {
   const unread = project.threads.filter((thread) => thread.unread);
   if (!unread.length) return;
   const titles = unread
@@ -117,8 +100,4 @@ export function batch(project: Project, to: string, steering: boolean): ThreadMe
     if (messages.length === 8) break;
   }
   return messages;
-}
-
-export function inboxFull(project: Project): boolean {
-  return project.pending.length + (project.delivery?.messages.length ?? 0) >= LEDGER_LIMITS.inbox;
 }

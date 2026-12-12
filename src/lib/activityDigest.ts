@@ -44,7 +44,7 @@ export function digestTranscriptMemo(events: readonly TranscriptEvent[]): Activi
   return digest;
 }
 
-export function digestTranscript(events: readonly TranscriptEvent[]): ActivityDigest | null {
+function digestTranscript(events: readonly TranscriptEvent[]): ActivityDigest | null {
   if (events.length === 0) return null;
   let lastUser = -1;
   let lastModel = -1;

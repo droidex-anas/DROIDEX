@@ -8,10 +8,8 @@ import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import { prepareSessionFirstTurn } from './canvas/canvasSessionCreate.js';
-import { ProjectSessions } from './projects/sessions.js';
 import { createProjectCommandHandler } from './projects/bridge.js';
-import { registerProjectServiceLoader } from './projects/service.js';
-import { LazyProjectService } from './projects/lazyProjectService.js';
+import type { ProjectService } from './projects/ProjectService.js';
 import { configureAutomationSessionLookup } from './automations/automationSessionLookup.js';
 import type { AutomationManager } from './automations/AutomationManager.js';
 import { registerTerminalAdmission } from './terminalAdmission.js';
@@ -56,36 +54,21 @@ const usageSessions = new UsageSessionQueue(usage, (error) => {
   console.error('DROIDEX session ledger failed:', error);
 });
 
-const lazyProjects = new LazyProjectService({
-  open: async () => {
-    const [{ ProjectFiles }, { ProjectService }, { ProjectStore }] = await Promise.all([
-      import('./projects/projectFiles.js'),
-      import('./projects/ProjectService.js'),
-      import('./projects/store.js'),
-    ]);
-    const projectFiles = new ProjectFiles(join(droidexUserDataDir(), 'project-files'));
-    return await ProjectService.open(
-      projectSessions,
-      new ProjectStore(join(droidexUserDataDir(), 'projects.json'), (projectId, plan) => {
-        projectFiles.keepLegacyPlan(projectId, plan);
+// Projects open on the first Projects command; a failed open is tried again on the next.
+let projectService: Promise<ProjectService> | undefined;
+function loadProjects(): Promise<ProjectService> {
+  projectService ??= import('./projects/ProjectService.js')
+    .then(({ ProjectService }) =>
+      ProjectService.open(join(droidexUserDataDir(), 'projects'), (projects) => {
+        server.broadcast({ type: 'projects.snapshot', projects });
       }),
-      (event) => {
-        server.broadcast(event);
-      },
-      projectFiles,
-    );
-  },
-  onOpenError: reportProjectError,
-  onHistoryError: (error) => {
-    const reason = error instanceof Error ? error.message : String(error);
-    reportProjectError(
-      new Error(
-        `Session history did not load, so Projects deliver nothing until DROIDEX restarts: ${reason}`,
-      ),
-    );
-  },
-  isShuttingDown: () => shuttingDown,
-});
+    )
+    .catch((error: unknown) => {
+      projectService = undefined;
+      throw error;
+    });
+  return projectService;
+}
 
 const canvasStorage = new CanvasStorageLoader({
   directory: canvasDir(),
@@ -120,8 +103,8 @@ const server = startBridgeServer({
   admitProjectExport: (appSessionId) => manager.admitProjectExport(appSessionId),
   onCommand: async (command, pageId) => {
     if (command.type === 'session.interrupt' || command.type === 'session.close') {
-      // Invalidate automatic work immediately; never delay the user's Stop for disk IO.
-      void lazyProjects.current?.userStopped(command.appSessionId).catch(reportProjectError);
+      // A chat start still in flight from this chat is withdrawn by the user's Stop.
+      manager.spawnedChats.userStopped(command.appSessionId);
     }
     if (await handleProjectCommand(command)) return;
     if (await handleCanvasCommand(command, pageId)) return;
@@ -160,8 +143,7 @@ const secretsChannel = createSecretsChannel();
 manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
-    projectSessions.observe(event);
-    if (lazyProjects.current) void lazyProjects.current.observe(event).catch(reportProjectError);
+    manager.chatLaunches.observe(event);
     if (automationManager) {
       void automationManager.observeSessionEvent(event).catch((error: unknown) => {
         console.error('Automation lifecycle observer failed', error);
@@ -177,35 +159,25 @@ manager = new SessionManager(
       loadCanvasSubsystem().then(({ bridge }) => bridge.capture(canvasId, ref, signal, image)),
     kitPreviews,
     importProjectImage: projectImages.importImage,
-    onUserPrompt: (appSessionId) => {
-      void lazyProjects.current?.userContinued(appSessionId).catch(reportProjectError);
-    },
     requestBrowser: createDesktopBrowserChannel(),
     secretsChannel,
     beforeFirstTurn: (session, clientRef, canvas, admission): Promise<void> =>
       prepareSessionFirstTurn(
         session,
         { clientRef, canvas },
-        projectSessions,
+        manager.chatLaunches,
         loadCanvasWorkspace,
         (event) => {
           server.broadcast(event);
         },
         admission,
       ),
-    leadsProject: ({ appSessionId, clientRef }): boolean =>
-      (clientRef !== undefined && projectSessions.isLeadLaunch(clientRef)) ||
-      (appSessionId !== undefined && lazyProjects.current?.leads(appSessionId) === true),
-    startsProjectThread: (clientRef): boolean =>
-      clientRef !== undefined && projectSessions.isThreadLaunch(clientRef),
     onSessionAvailable: (appSessionId) => {
-      lazyProjects.current?.sessionAvailable(appSessionId);
       void automationManager?.observeSessionAvailability(appSessionId).catch((error: unknown) => {
         console.error('Automation availability observer failed', error);
       });
     },
     onScheduledCapacityChanged: () => {
-      lazyProjects.current?.capacityChanged();
       void automationManager?.observeSchedulingCapacity().catch((error: unknown) => {
         console.error('Automation scheduling capacity observer failed', error);
       });
@@ -253,25 +225,9 @@ if (interruptedRemovals.size > 0) {
 registerTerminalAdmission((cwd) => manager.acquireTerminalAdmission(cwd), process);
 void usageSessions.queue(manager.appSessionIds());
 
-// Declared after the manager it wraps, and reached only from its callbacks,
-// which run long after this module has finished loading.
-const projectSessions = new ProjectSessions(manager);
-registerProjectServiceLoader(() => lazyProjects.load());
-const handleProjectCommand = createProjectCommandHandler(
-  () => lazyProjects.load(),
-  (event) => {
-    server.broadcast(event);
-  },
-);
-if (existsSync(join(droidexUserDataDir(), 'projects.json'))) void lazyProjects.load();
-
-function reportProjectError(error: unknown): void {
-  server.broadcast({
-    type: 'error',
-    code: 'project.failed',
-    message: error instanceof Error ? error.message : String(error),
-  });
-}
+const handleProjectCommand = createProjectCommandHandler(loadProjects, (event) => {
+  server.broadcast(event);
+});
 
 type CanvasBridge = ReturnType<typeof createCanvasCommandHandler>;
 
@@ -395,8 +351,6 @@ server.ready
     setImmediate(() => {
       if (shuttingDown) return;
       manager.startSessionFileServing();
-      // Projects deliver only once history can resolve the threads they wake.
-      lazyProjects.startHistoryReady(manager.whenSessionHistoryReady());
     });
   })
   .catch((error: unknown) => {
@@ -416,7 +370,6 @@ async function shutdown(): Promise<void> {
   shuttingDown = true;
   stopReconciliationTimer();
   void outsideSecrets.close();
-  lazyProjects.current?.close();
   // Committed git removal settles within its six-second SIGKILL deadline, and
   // shutdown awaits it before anything else. Force-exit must outlast that or
   // the orphaned removal loses both its kill timer and its admission fence.
@@ -431,15 +384,8 @@ async function shutdown(): Promise<void> {
       },
       shutdownSessions: () => manager.shutdown(),
       shutdownAutomations: async () => {
-        try {
-          const running = automationReady;
-          if (running) await (await running).shutdown();
-        } finally {
-          const service = lazyProjects.ready
-            ? await lazyProjects.ready.catch(() => undefined)
-            : undefined;
-          await service?.flush();
-        }
+        const running = automationReady;
+        if (running) await (await running).shutdown();
       },
       shutdownCanvas: async () => {
         const subsystem = canvasSubsystem ? await canvasSubsystem.catch(() => null) : null;

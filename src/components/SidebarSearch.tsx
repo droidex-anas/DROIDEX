@@ -11,7 +11,6 @@ import {
 } from '../lib/chatMetadata';
 import { isSideChat } from '../lib/sideChats';
 import { sidebarSearchNotice } from '../lib/sidebarSearchStatus';
-import { projectsAnswered } from '../lib/projectThreads';
 import { formatRelativeTime } from '../lib/time';
 import type { SessionSearchMatch, SessionSummary } from '@droidex/protocol';
 import PaletteShell from './PaletteShell';
@@ -34,8 +33,6 @@ export default function SidebarSearch() {
       chatMetadata: current.chatMetadata,
       sessionOrder: current.sessionOrder,
       sessions: current.sessions,
-      projectThreads: current.knownThreadIds,
-      projectsKnown: projectsAnswered(current),
     }),
     shallowEqual,
   );
@@ -45,13 +42,9 @@ export default function SidebarSearch() {
     useSidebarContentSearch(query);
 
   const entries = useMemo<SearchEntry[]>(() => {
-    // A thread cannot be told from a chat until the project graph is known.
-    if (!state.projectsKnown) return [];
     const sessions = state.sessionOrder
       .map((id) => state.sessions[id])
       .filter((s): s is SessionSummary => Boolean(s))
-      // A project thread is read inside Projects, like the list beneath this.
-      .filter((s) => !state.projectThreads.has(s.appSessionId))
       .filter((s) => !isSideChat(s) && !isChatHidden(state.chatMetadata[s.appSessionId]))
       .map((s) => {
         const title = chatDisplayTitle(s, state.chatMetadata[s.appSessionId]);
@@ -71,15 +64,7 @@ export default function SidebarSearch() {
       byId.set(session.appSessionId, { session, matches: contentMatches ?? [] });
     }
     return [...byId.values()].slice(0, MAX_ENTRIES);
-  }, [
-    query,
-    state.sessionOrder,
-    state.sessions,
-    state.chatMetadata,
-    state.projectThreads,
-    state.projectsKnown,
-    contentResults,
-  ]);
+  }, [query, state.sessionOrder, state.sessions, state.chatMetadata, contentResults]);
 
   const close = () => {
     dispatch({ type: 'CLOSE_SIDEBAR_SEARCH' });

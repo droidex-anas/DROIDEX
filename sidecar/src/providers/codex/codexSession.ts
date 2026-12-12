@@ -60,7 +60,6 @@ export interface CodexSessionInput {
   cwd: string;
   autonomy: Autonomy;
   sessionPurpose?: SessionPurpose;
-  leadsProject?: boolean;
   appDesignSystem?: DesignSystemRef;
   model: ProviderModelSettings;
   interactions: ProviderInteractions;
@@ -156,11 +155,7 @@ export class CodexSession implements ProviderSession {
     this.client = input.client;
     this.usage = new CodexRateLimits(this.client, input.onUsage);
     this.cwd = input.cwd;
-    this.guidance = sessionGuidance(
-      input.sessionPurpose,
-      input.leadsProject,
-      input.appDesignSystem,
-    );
+    this.guidance = sessionGuidance(input.sessionPurpose, input.appDesignSystem);
     this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
       (server) => server.name === CANVAS_MCP_SERVER_NAME,
     );

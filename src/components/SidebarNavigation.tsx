@@ -5,35 +5,12 @@ import { isEmbedded } from '../lib/embed';
 import { opensInNewTab } from '../lib/shortcuts';
 import type { ViewPage } from '../features/tabs/tabStrip';
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
-import { Automation, GitPullRequest, Project, Spinner } from '@droidex/icons';
-import { Badge } from './ui/Badge';
+import { Automation, GitPullRequest } from '@droidex/icons';
 import { Row } from './ui/Row';
-import { projectsNavSignal } from '../lib/projectThreads';
-import { ProjectsIntro } from '../features/projects/ProjectsIntro';
 import { OutsideSecretsRow } from './secrets/OutsideSecrets';
-import { sessionAttention } from '../lib/sessionAttention';
-import type { SessionSummary } from '@droidex/protocol';
 
-export function SidebarNavigation({ announcementShown = false }: { announcementShown?: boolean }) {
+export function SidebarNavigation() {
   const dispatch = useStoreDispatch();
-  const projectsSignal = useStoreSelector(
-    (current) => {
-      // A project outlives the window's session map, so a thread it names may
-      // not be loaded here.
-      const sessions: Partial<Record<string, SessionSummary>> = current.sessions;
-      return projectsNavSignal(current.projects, {
-        streaming: (id) => Boolean(sessions[id]?.streaming),
-        blocked: (id) =>
-          sessionAttention(
-            id,
-            current.pendingPermissions,
-            current.pendingQuestions,
-            current.pendingSecrets,
-          ) !== null,
-      });
-    },
-    (a, b) => a.attention === b.attention && a.live === b.live,
-  );
   const state = useStoreSelector((current) => {
     const activeSession = current.activeAppSessionId
       ? current.sessions[current.activeAppSessionId]
@@ -46,7 +23,6 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
     };
   }, shallowEqual);
   const automationsButtonRef = useRef<HTMLButtonElement>(null);
-  const projectsButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => bindLazySurfaceIntent('automations', automationsButtonRef.current), []);
 
@@ -69,9 +45,6 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
     });
     navigate(event, { kind: 'pull-requests' }, { type: 'OPEN_PULL_REQUESTS', cwd });
   };
-  const openProjects = (event: MouseEvent) => {
-    navigate(event, { kind: 'projects' }, { type: 'OPEN_PROJECTS' });
-  };
   const openAutomations = (event: MouseEvent) => {
     navigate(event, { kind: 'automations' }, { type: 'OPEN_AUTOMATIONS' });
   };
@@ -87,23 +60,6 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
         onAuxClick={openPullRequests}
         onMouseDown={preventAutoscroll}
       />
-      <Row
-        ref={projectsButtonRef}
-        data-testid="projects-nav"
-        aria-current={state.mainView === 'projects' ? 'page' : undefined}
-        icon={<Project className="size-icon-md" />}
-        label="Projects"
-        active={state.mainView === 'projects'}
-        // A project runs while the user is elsewhere, so the entry says when
-        // one is moving and when one is holding for them.
-        trailing={
-          <ProjectsNavBadge attention={projectsSignal.attention} live={projectsSignal.live} />
-        }
-        onClick={openProjects}
-        onAuxClick={openProjects}
-        onMouseDown={preventAutoscroll}
-      />
-      <ProjectsIntro anchorRef={projectsButtonRef} held={announcementShown} />
       <Row
         ref={automationsButtonRef}
         data-testid="automations-nav"
@@ -123,25 +79,4 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
 // A middle press would otherwise start the browser's autoscroll.
 function preventAutoscroll(event: MouseEvent) {
   if (event.button === 1) event.preventDefault();
-}
-
-function ProjectsNavBadge({ attention, live }: { attention: number; live: boolean }) {
-  if (attention > 0) {
-    return (
-      <Badge
-        tone="warning"
-        title={`${String(attention)} waiting on you`}
-        className="-my-0.5 tabular-nums"
-      >
-        {attention}
-      </Badge>
-    );
-  }
-  if (!live) return null;
-  return (
-    <Spinner
-      aria-label="threads working"
-      className="size-icon-sm shrink-0 text-muted motion-safe:animate-spin-slow"
-    />
-  );
 }

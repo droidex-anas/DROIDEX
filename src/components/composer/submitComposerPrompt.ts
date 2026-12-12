@@ -301,8 +301,6 @@ export async function submitComposerPrompt({
       getDraftState: getState,
       updateInterruptedSubmit,
       clearAfterSubmit,
-      composerRevision,
-      readDraftRevision: draft.revision,
     });
     return;
   }

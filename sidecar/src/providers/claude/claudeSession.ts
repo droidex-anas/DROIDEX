@@ -56,7 +56,6 @@ export interface ClaudeSessionInput {
   autonomy: Autonomy;
   interactionMode: SessionInteractionMode;
   sessionPurpose?: SessionPurpose;
-  leadsProject?: boolean;
   appDesignSystem?: DesignSystemRef;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;

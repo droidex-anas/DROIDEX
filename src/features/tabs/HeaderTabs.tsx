@@ -5,7 +5,6 @@ import {
   Columns,
   GitPullRequest,
   Plus,
-  Project,
   Sketch,
   Spinner,
   SquarePen,
@@ -80,7 +79,6 @@ function tabIndexForKey(key: string, index: number, count: number): number | nul
 }
 
 const VIEW_LABELS = {
-  projects: 'Projects',
   'pull-requests': 'Pull requests',
   automations: 'Automations',
 } as const;
@@ -175,8 +173,6 @@ function TabGlyph({ item }: { item: TabItem }) {
       ) : (
         <SquarePen className="size-icon-sm" />
       );
-    case 'projects':
-      return <Project className="size-icon-sm" />;
     case 'pull-requests':
       return <GitPullRequest className="size-icon-sm" />;
     case 'automations':

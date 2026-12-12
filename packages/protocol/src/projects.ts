@@ -1,100 +1,96 @@
-import type { DroidProfile, ProviderKind } from './providers.js';
-import type { Autonomy, ContextWindowTokens, ReasoningEffort } from './sessions.js';
+import type { ProviderKind } from './providers.js';
 
-export interface ThreadInput {
-  droidProfile?: DroidProfile;
-  title: string;
-  prompt: string;
+/** Where a task stands, as the Project's Plan shows it. */
+export const PROJECT_TASK_STATES = [
+  'planned',
+  'working',
+  'waiting on you',
+  'paused',
+  'done',
+] as const;
+
+export type ProjectTaskState = (typeof PROJECT_TASK_STATES)[number];
+
+export interface ProjectTaskView {
+  /** `T1`, `T2`, ... as PLAN.md names it. */
+  id: string;
+  workerAppSessionId?: string;
+  state: ProjectTaskState;
+}
+
+export interface ProjectLead {
   provider: ProviderKind;
   modelId?: string;
-  reasoningEffort?: ReasoningEffort;
-  fastMode?: boolean;
-  contextWindowTokens?: ContextWindowTokens;
-  autonomy: Autonomy;
-  cwd?: string;
-}
-
-export type ThreadWait =
-  | { kind: 'slot'; position: number }
-  | { kind: 'turn' }
-  | { kind: 'start'; position: number };
-
-export interface ProjectThread {
-  appSessionId: string;
-  ownerAppSessionId?: string;
-  title: string;
-  droidProfile?: DroidProfile;
-  waiting: boolean;
-  unread?: true;
-  state:
-    | 'working'
-    | 'queued'
-    | 'waiting'
-    | 'approval'
-    | 'rate-limited'
-    | 'stopped'
-    | 'failed'
-    | 'idle';
-  wait?: ThreadWait;
-  approval?: { requestId: string; summary: string };
-  resetsAt?: number;
-}
-
-export interface ProjectTodo {
-  id: string;
-  text: string;
-  after?: string;
-  dueAt?: number;
-  due?: true;
-}
-
-/** The main chat's word that the project's goal is achieved, and what it achieved. */
-export interface ProjectDone {
-  at: number;
-  outcome: string;
+  /** Set once the lead's session has started. */
+  appSessionId?: string;
 }
 
 export interface ProjectView {
   id: string;
-  title: string;
-  /** When it began; the main chat's start for projects from before this was kept. */
-  startedAt?: number;
-  /** Time its conversations have spent mid-turn, up to the last settled stretch. */
-  workedMs?: number;
-  /** Set while any of them is mid-turn: the running stretch began then. */
-  workingSince?: number;
-  done?: ProjectDone;
-  cwd?: string;
-  paused: boolean;
-  leadStopped?: true;
-  launching: number;
-  brief?: string;
-  todos: ProjectTodo[];
-  runtimeLoad: { live: number; limit: number };
-  threads: ProjectThread[];
-  queued: number;
-  uncertain: number;
-  error?: string;
+  name: string;
+  /** The user's words, verbatim. */
+  goal: string;
+  /** The repository the Project's workers branch from. */
+  cwd: string;
+  lead: ProjectLead;
+  tasks: ProjectTaskView[];
+  createdAt: number;
+  updatedAt: number;
+  archivedAt?: number;
+}
+
+export interface ProjectFileEntry {
+  /** Relative to the Project folder, for example `tasks/T1/HANDOFF.md`. */
+  path: string;
+  version: string;
+  updatedAt: number;
 }
 
 export type ProjectCommand =
   | { type: 'projects.list' }
-  | { type: 'project.create'; requestId: string; input: ThreadInput; clientRef?: string }
   | {
-      type: 'project.pause';
+      type: 'project.create';
+      requestId: string;
+      name: string;
+      goal: string;
+      cwd: string;
+      lead: { provider: ProviderKind; modelId?: string };
+    }
+  | { type: 'project.read'; requestId: string; projectId: string }
+  | { type: 'project.rename'; requestId: string; projectId: string; name: string }
+  | { type: 'project.archive'; requestId: string; projectId: string; archived: boolean }
+  | { type: 'project.delete'; requestId: string; projectId: string }
+  | { type: 'project.files.list'; requestId: string; projectId: string }
+  | { type: 'project.file.read'; requestId: string; projectId: string; path: string }
+  | {
+      type: 'project.file.write';
       requestId: string;
       projectId: string;
-      paused: boolean;
-      acknowledgeDelivery?: boolean;
+      path: string;
+      content: string;
+      /** The version the edit started from; a newer file refuses the write. */
+      baseVersion?: string;
     };
+
+interface ProjectFailure<Type extends string> {
+  type: Type;
+  requestId: string;
+  ok: false;
+  error: string;
+}
 
 export type ProjectEvent =
   | { type: 'projects.snapshot'; projects: ProjectView[] }
+  | { type: 'project.result'; requestId: string; ok: true; project?: ProjectView }
+  | ProjectFailure<'project.result'>
+  | { type: 'project.files.result'; requestId: string; ok: true; files: ProjectFileEntry[] }
+  | ProjectFailure<'project.files.result'>
   | {
-      type: 'project.result';
+      type: 'project.file.result';
       requestId: string;
       ok: true;
-      projectId?: string;
-      appSessionId?: string;
+      path: string;
+      content: string;
+      version: string;
     }
-  | { type: 'project.result'; requestId: string; ok: false; error: string };
+  | ProjectFailure<'project.file.result'>;

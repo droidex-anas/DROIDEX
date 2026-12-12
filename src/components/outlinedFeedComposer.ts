@@ -8,7 +8,6 @@ import { transcriptEventIsVisible } from '../lib/childSessions';
 import { isTurnLoaded, type SessionTurnHistory } from '../lib/transcriptTurnOutline';
 import type { FeedItem } from './chatFeed';
 import { buildGroupedFeed, type GroupedFeedOptions } from './chatFeedTurns';
-import { foldApprovalRuns } from '../features/projects/approvalFold';
 
 export interface OutlinedFeedInput {
   conversationKey: string;
@@ -388,9 +387,7 @@ export function createOutlinedFeedComposer(): (input: OutlinedFeedInput) => Outl
       }
     }
     const projectedItems =
-      turnEvents.length > 0
-        ? foldApprovalRuns(buildGroupedFeed(turnEvents, false, options), 0).items
-        : [];
+      turnEvents.length > 0 ? buildGroupedFeed(turnEvents, false, options) : [];
     turnCache.set(turnIndex, {
       firstEvent,
       lastEvent,

@@ -22,7 +22,6 @@ async function openMcpSettings(page: Page) {
   let loseNextMcpCommand = false;
   let announceAfter: ClientCommand['type'] | undefined;
   let onReconnect: (() => void) | undefined;
-  const deferredEvents: ServerEvent[] = [];
 
   const emit = (event: ServerEvent) => {
     seq += 1;
@@ -74,12 +73,6 @@ async function openMcpSettings(page: Page) {
         if (command.type === 'connect' && !(isRestarting && announceAfter)) {
           emit({ type: 'connection', status: 'connected' });
         }
-        if (command.type === 'projects.list') {
-          const event: ServerEvent = { type: 'projects.snapshot', projects: [] };
-          // A replacement announces itself before answering commands held at open.
-          if (isRestarting && announceAfter) deferredEvents.push(event);
-          else emit(event);
-        }
         if (!command.type.startsWith('mcp.') || !('requestId' in command)) return;
         mcpCommands.push(command);
         if (loseNextMcpCommand) {
@@ -90,7 +83,6 @@ async function openMcpSettings(page: Page) {
         if (isRestarting && command.type === announceAfter) {
           announceAfter = undefined;
           announceReplacement();
-          for (const event of deferredEvents.splice(0)) emit(event);
           emit({ type: 'connection', status: 'connected' });
         }
         emit({

@@ -53,7 +53,6 @@ async function sessionBridge(page: Page, sessions: SessionSummary[]): Promise<vo
         }
         // The chat list waits for the project graph before it draws, as it does
         // against the real sidecar.
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
       });
     },
   );

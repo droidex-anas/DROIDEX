@@ -131,7 +131,6 @@ export async function openFiles(page: Page, disk: Disk) {
         if (typeof message !== 'string') return;
         const command = JSON.parse(message) as ClientCommand;
         if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
         if (command.type === 'session.loadHistory') {
           emit({
             type: 'session.history',

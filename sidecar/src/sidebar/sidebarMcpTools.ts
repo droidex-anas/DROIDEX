@@ -10,7 +10,7 @@ const listInput = z.object({
     .enum(['needs_you', 'working', 'all'])
     .optional()
     .describe(
-      'needs_you: blocked on the user, failed, interrupted or finished unread, plus main chats with blocked threads. working: a turn is running. all when omitted.',
+      'needs_you: blocked on the user, failed, interrupted or finished unread. working: a turn is running. all when omitted.',
     ),
   limit: z
     .number()
@@ -64,7 +64,7 @@ export function sidebarTools(appSessionId: () => string, sidebar: SidebarSession
       'session_list',
       [
         "List the chats in the user's sidebar, most urgent first, each with the status the sidebar shows: Needs approval, Needs input, Plan waiting, Failed, Interrupted, Needs review, Working, Recent or Settled.",
-        "Archived chats and project threads never appear; a project's main chat counts its threads blocked on the user.",
+        'Archived chats never appear.',
       ].join(' '),
       listInput.shape,
       safeTool(async (input: z.infer<typeof listInput>) =>
@@ -115,7 +115,7 @@ export function sidebarTools(appSessionId: () => string, sidebar: SidebarSession
       'session_mark',
       [
         'Move chats in the sidebar. settled puts finished chats under Settled until they have new activity; reopened undoes that; archived hides them, and the user can restore them in Settings.',
-        "Working chats and chats waiting on the user cannot be settled or archived, nor can the chat on screen or a project's main chat be archived.",
+        'Working chats and chats waiting on the user cannot be settled or archived, nor can the chat on screen be archived.',
       ].join(' '),
       markInput.shape,
       safeTool(async (input: z.infer<typeof markInput>) =>

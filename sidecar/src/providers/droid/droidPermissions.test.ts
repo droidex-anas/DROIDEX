@@ -73,9 +73,9 @@ test('permission grant keys hash automation payloads and name the kind of chat a
     );
   }
 
-  const spawn = (input: Record<string, unknown>) =>
-    permissionSignature(params({ toolName: 'droidex_sessions___thread_spawn' }, input));
-  assert.equal(spawn({ reportBack: true }), 'mcp::::droidex_sessions___thread_spawn::thread');
-  assert.equal(spawn({ reportBack: false }), 'mcp::::droidex_sessions___thread_spawn::chat');
-  assert.equal(spawn({}), '');
+  const send = (input: Record<string, unknown>) =>
+    permissionSignature(params({ toolName: 'droidex_sessions___session_send' }, input));
+  assert.equal(send({ sessionId: 'chat-a' }), 'mcp::::droidex_sessions___session_send::chat-a');
+  assert.equal(send({ sessionId: 'chat-b' }), 'mcp::::droidex_sessions___session_send::chat-b');
+  assert.equal(send({}), '');
 });

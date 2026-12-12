@@ -1,19 +1,13 @@
 import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
-import { PROJECT_LEAD_INSTRUCTIONS } from './projects/projectLeadGuide.js';
 import type { DesignSystemRef, SessionPurpose } from '@droidex/protocol';
 
 /** What a session's harness appends to its system prompt, when its job needs saying. */
 export function sessionGuidance(
   sessionPurpose: SessionPurpose | undefined,
-  leadsProject: boolean | undefined,
   appDesignSystem: DesignSystemRef | undefined,
 ): string | undefined {
   if (sessionPurpose === 'design') return DESIGN_SESSION_GUIDANCE;
-  const guidance = [
-    ...(leadsProject ? [PROJECT_LEAD_INSTRUCTIONS] : []),
-    ...(appDesignSystem ? [designSystemAppGuidance(appDesignSystem)] : []),
-  ];
-  return guidance.length > 0 ? guidance.join('\n\n') : undefined;
+  return appDesignSystem ? designSystemAppGuidance(appDesignSystem) : undefined;
 }
 
 // Not every harness reads AGENTS.md (Claude Code does not), so each is told where the rules are.

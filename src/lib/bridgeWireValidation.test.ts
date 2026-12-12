@@ -358,6 +358,42 @@ test('validates automation command results by outcome', () => {
   assertRejected({ ...result, ok: true, runId: 4 });
 });
 
+test('project events accept the shapes the runtime sends and reject malformed ones', () => {
+  const project = {
+    id: 'project-1',
+    name: 'Ship search',
+    goal: 'Make search fast',
+    cwd: '/repo',
+    lead: { provider: 'droid', appSessionId: 'app-1' },
+    tasks: [{ id: 'T1', workerAppSessionId: 'app-2', state: 'working' }],
+    createdAt: 1,
+    updatedAt: 2,
+  };
+  assertAccepted({ type: 'projects.snapshot', projects: [project] });
+  assertRejected({
+    type: 'projects.snapshot',
+    projects: [{ ...project, lead: { provider: 'x' } }],
+  });
+  assertRejected({
+    type: 'projects.snapshot',
+    projects: [{ ...project, tasks: [{ id: 'T1', state: 'stuck' }] }],
+  });
+
+  const result = { type: 'project.result', requestId: 'request-1' };
+  assertAccepted({ ...result, ok: true });
+  assertAccepted({ ...result, ok: true, project });
+  assertAccepted({ ...result, ok: false, error: 'Project not found.' });
+  assertRejected({ ...result, ok: false });
+  assertRejected({ ...result, ok: true, project: { ...project, archivedAt: 'yesterday' } });
+
+  const files = { type: 'project.files.result', requestId: 'request-2', ok: true };
+  assertAccepted({ ...files, files: [{ path: 'PLAN.md', version: 'v1', updatedAt: 3 }] });
+  assertRejected({ ...files, files: [{ path: 'PLAN.md', updatedAt: 3 }] });
+
+  const file = { type: 'project.file.result', requestId: 'request-3', ok: true, path: 'PLAN.md' };
+  assertAccepted({ ...file, content: '', version: 'v1' });
+  assertRejected({ ...file, content: null, version: 'v1' });
+});
 test('validates session.processes events and rejects malformed process entries', () => {
   const process = {
     pid: 123,

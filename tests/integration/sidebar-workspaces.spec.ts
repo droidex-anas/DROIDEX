@@ -78,7 +78,6 @@ async function bridge(page: Page) {
         if (command.type === 'sessions.list') {
           emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
         }
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
         if (command.type === 'catalog.models') {
           emit({
             type: 'catalog.updated',

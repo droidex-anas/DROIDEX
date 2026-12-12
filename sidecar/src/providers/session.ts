@@ -32,12 +32,8 @@ export interface ProviderOpenInput {
   appSessionId?: string;
   cwd: string;
   sessionPurpose?: SessionPurpose;
-  /** The conversation leads a project, which its system prompt says. */
-  leadsProject?: boolean;
   /** The kit version the working folder's design-system.json names, which its system prompt says to build from. */
   appDesignSystem?: DesignSystemRef;
-  /** A project starts it as a thread, which Droid records on the session. */
-  projectThread?: boolean;
   interactionMode: SessionInteractionMode;
   autonomy: Autonomy;
   modelId?: string;
@@ -60,7 +56,6 @@ export interface ProviderResumeInput {
   // does not carry and which stamps everything the session streams.
   appSessionId: string;
   sessionPurpose?: SessionPurpose;
-  leadsProject?: boolean;
   appDesignSystem?: DesignSystemRef;
   // The provider's own resume handle when it differs from providerSessionId
   // (a Codex thread id); absent for providers that resume by session id.

@@ -5,7 +5,6 @@ import {
   feedRowReachClassName,
   useTranscriptReachChrome,
 } from '../features/transcript-reach/transcriptReachContext';
-import { isThreadReport } from '../features/projects/threadNotices';
 import { hasAppBlock } from './appBlockRuntime';
 import { FeedItemView, feedItemPropsEqual, type FeedItemViewProps } from './chat';
 import { Button } from './ui/Button';
@@ -31,11 +30,7 @@ export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
   const isMessage = item.type === 'message' || item.type === 'turn_skeleton';
   const isWideAppResponse =
     item.type === 'message' && item.event.author !== 'user' && hasAppBlock(item.event.text ?? '');
-  let entranceClass = isPrompt ? 'prompt-enter' : 'feed-row-enter';
-  // A thread's report arrives from the side, not out of the composer.
-  if (item.type === 'message' && item.event.author === 'user' && isThreadReport(item.event.text)) {
-    entranceClass = 'bubble-enter';
-  }
+  const entranceClass = isPrompt ? 'prompt-enter' : 'feed-row-enter';
   const rowId = feedRowId(item);
   const reach = useTranscriptReachChrome();
   const reachClass = feedRowReachClassName({

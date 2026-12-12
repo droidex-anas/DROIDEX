@@ -23,7 +23,7 @@ import type {
 import { droidHome } from './droidProfiles.js';
 import { createDroidTransport, type ConnectableDroidTransport } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
-import { PROJECT_THREAD_TAG, sessionOrganizationId } from './history.js';
+import { sessionOrganizationId } from './history.js';
 import { DroidTurn } from './DroidTurn.js';
 import {
   RuntimeDroidSession,
@@ -50,8 +50,6 @@ export interface CreateRuntimeSessionOptions extends RuntimeHandlers {
   interactionMode: SessionInteractionMode;
   /** Appended to Droid's own system prompt and kept with the session, so loads and compactions restore it. */
   systemPrompt?: string;
-  /** A project's thread, tagged so no other DROIDEX profile lists it as a chat. */
-  projectThread?: boolean;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
   compactionModel?: string;
@@ -414,7 +412,6 @@ function tagsFor(options: CreateRuntimeSessionOptions): InitializeSessionRequest
   return [
     { name: 'droid-control', metadata: { source: 'droid-control' } },
     { name: 'kind', metadata: { kind } },
-    ...(options.projectThread ? [{ name: PROJECT_THREAD_TAG }] : []),
     ...(options.missionId
       ? [{ name: 'missionId', metadata: { missionId: options.missionId } }]
       : []),

@@ -1,0 +1,477 @@
+import { PROVIDER_KINDS, type ProjectTaskState, type ProviderKind } from '@droidex/protocol';
+
+import type { ProjectRecord, ProjectWake } from './types.js';
+
+/* The grammars of the files in a Project folder. Every file is Markdown with
+   `key: value` lines under a fixed first heading. A value may run on over the
+   following lines; a continuation line that could be read as a key is
+   indented by two spaces, which the reader takes off again. Refusals say what
+   to change, because the lead reads them and fixes its own file. */
+
+export type Parsed<T> = { ok: true; value: T } | { ok: false; problems: string[] };
+
+interface Line {
+  number: number;
+  text: string;
+}
+
+const KEY_LINE = /^([a-z][a-z ]*[a-z]):(?: |$)(.*)$/;
+const TASK_ID = /^T[1-9]\d*$/;
+
+function lines(text: string): Line[] {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line, index) => ({ number: index + 1, text: line.trimEnd() }));
+}
+
+/** The lines under the document's first heading, which must read `heading`. */
+function body(text: string, heading: RegExp, expected: string, problems: string[]) {
+  const all = lines(text);
+  const first = all.findIndex((line) => line.text.trim());
+  const match = heading.exec(all[first]?.text ?? '');
+  if (!match) problems.push(`The first line must read "${expected}".`);
+  return { match, rest: all.slice(first + 1) };
+}
+
+/** Splits lines at each `## ` heading. */
+function sections(rest: Line[]) {
+  const before: Line[] = [];
+  const found: { heading: Line; lines: Line[] }[] = [];
+  for (const line of rest) {
+    if (line.text.startsWith('## ')) found.push({ heading: line, lines: [] });
+    else (found.at(-1)?.lines ?? before).push(line);
+  }
+  return { before, found };
+}
+
+function fields<Key extends string>(
+  source: Line[],
+  known: readonly Key[],
+  where: string,
+  problems: string[],
+): Map<Key, string> {
+  const values = new Map<Key, string[]>();
+  let current: string[] | undefined;
+  for (const { number, text } of source) {
+    const key = KEY_LINE.exec(text);
+    if (key) {
+      const [, written = '', value = ''] = key;
+      const name = known.find((candidate) => candidate === written);
+      current = undefined;
+      if (!name)
+        problems.push(
+          `${where}, line ${String(number)}: unknown key "${written}". Known keys: ${known.join(', ')}. Indent a continuation line that starts with a word and a colon.`,
+        );
+      else if (values.has(name))
+        problems.push(`${where}, line ${String(number)}: "${name}" appears twice.`);
+      else values.set(name, (current = [value]));
+    } else if (current) current.push(text.startsWith('  ') ? text.slice(2) : text);
+    else if (text.trim())
+      problems.push(
+        `${where}, line ${String(number)}: text outside a field. Start each field with "key: value".`,
+      );
+  }
+  return new Map([...values].map(([key, value]) => [key, value.join('\n').trim()]));
+}
+
+/** `- item` lines, or the word `none` for an empty list; undefined when it is neither. */
+function list(value: string): string[] | undefined {
+  if (value === 'none') return [];
+  const items = value.split('\n').filter((line) => line.trim());
+  if (!items.length || !items.every((item) => item.startsWith('- '))) return undefined;
+  return items.map((item) => item.slice(2).trim());
+}
+
+function harness(value: string | undefined): ProviderKind | undefined {
+  return PROVIDER_KINDS.find((kind) => kind === value);
+}
+
+function result<T>(problems: string[], value: T): Parsed<T> {
+  return problems.length ? { ok: false, problems } : { ok: true, value };
+}
+
+/** A value written so that `fields` reads it back verbatim. */
+function field(key: string, value: string): string {
+  const [first = '', ...more] = value.split('\n');
+  return [`${key}: ${first}`, ...more.map((line) => `  ${line}`)].join('\n');
+}
+
+// PLAN.md
+
+interface PlanTask {
+  id: string;
+  title: string;
+  owner: string;
+  harness: ProviderKind;
+  /** Tasks with the same order may run at once. */
+  order: number;
+  /** The task this one reviews, which must run on another harness. */
+  reviews?: string;
+  doneWhen: string;
+  assumptions: string[];
+}
+
+export interface Plan {
+  goal: string;
+  tasks: PlanTask[];
+}
+
+const PLAN_KEYS = ['owner', 'harness', 'order', 'reviews', 'done when', 'assumptions'] as const;
+const MIN_TASKS = 2;
+const MAX_TASKS = 6;
+
+export function parsePlan(text: string): Parsed<Plan> {
+  const problems: string[] = [];
+  const { rest } = body(text, /^# PLAN$/, '# PLAN', problems);
+  const { before, found } = sections(rest);
+  const goal = fields(before, ['goal'] as const, 'PLAN.md', problems).get('goal');
+  if (!goal) problems.push('PLAN.md needs a "goal:" line with the goal in the user\'s words.');
+  if (found.length < MIN_TASKS || found.length > MAX_TASKS)
+    problems.push(
+      `PLAN.md has ${String(found.length)} tasks; a plan has ${String(MIN_TASKS)} to ${String(MAX_TASKS)}. Split or merge tasks.`,
+    );
+  const tasks: PlanTask[] = [];
+  for (const section of found) {
+    const heading = /^## (T[1-9]\d*): (.+)$/.exec(section.heading.text);
+    if (!heading) {
+      problems.push(
+        `PLAN.md, line ${String(section.heading.number)}: a task heading reads "## T1: <title>".`,
+      );
+      continue;
+    }
+    const [, id = '', title = ''] = heading;
+    if (tasks.some((task) => task.id === id)) problems.push(`${id} appears twice in PLAN.md.`);
+    const values = fields(section.lines, PLAN_KEYS, id, problems);
+    const owner = values.get('owner');
+    const taskHarness = harness(values.get('harness'));
+    const order = values.get('order');
+    const reviews = values.get('reviews');
+    const doneWhen = values.get('done when');
+    const assumptions = list(values.get('assumptions') ?? '');
+    if (!owner) problems.push(`${id} needs an "owner:" line naming its role, such as builder.`);
+    if (!taskHarness)
+      problems.push(
+        `${id} needs a "harness:" line naming one of ${PROVIDER_KINDS.join(', ')}; it has "${values.get('harness') ?? ''}".`,
+      );
+    if (!order || !/^[1-9]\d*$/.test(order))
+      problems.push(`${id} needs an "order:" line with a whole number from 1.`);
+    if (reviews !== undefined && !TASK_ID.test(reviews))
+      problems.push(`${id}: "reviews:" names one task id, such as T1.`);
+    if (!doneWhen)
+      problems.push(`${id} needs a "done when:" line with a check someone can run or see.`);
+    if (!assumptions)
+      problems.push(`${id} needs "assumptions:" with "- " lines, or the word none.`);
+    if (owner && taskHarness && order && doneWhen && assumptions)
+      tasks.push({
+        id,
+        title: title.trim(),
+        owner,
+        harness: taskHarness,
+        order: Number(order),
+        ...(reviews ? { reviews } : {}),
+        doneWhen,
+        assumptions,
+      });
+  }
+  for (const task of tasks) {
+    if (!task.reviews) continue;
+    const reviewed = tasks.find((other) => other.id === task.reviews);
+    if (task.reviews === task.id) problems.push(`${task.id} cannot review itself.`);
+    else if (!reviewed)
+      problems.push(`${task.id} reviews ${task.reviews}, which is not in the plan.`);
+    else if (reviewed.harness === task.harness)
+      problems.push(
+        `${task.id} reviews ${reviewed.id} on the same harness (${task.harness}); a review runs on another harness.`,
+      );
+  }
+  return result(problems, { goal: goal ?? '', tasks });
+}
+
+// TEAM.md
+
+interface TeamRoute {
+  /** The kind of task, in the user's words. */
+  kind: string;
+  /** Preferred first. */
+  harnesses: ProviderKind[];
+}
+
+export interface Team {
+  rules: string[];
+  decisions: string[];
+  routing: TeamRoute[];
+}
+
+const TEAM_SECTIONS = ['Rules', 'Decisions', 'Routing'] as const;
+
+export function parseTeam(text: string): Parsed<Team> {
+  const problems: string[] = [];
+  const { rest } = body(text, /^# TEAM$/, '# TEAM', problems);
+  const { before, found } = sections(rest);
+  if (before.some((line) => line.text.trim()))
+    problems.push('TEAM.md holds only the sections Rules, Decisions and Routing.');
+  const items = new Map<string, string[]>();
+  for (const section of found) {
+    const name = section.heading.text.slice(3).trim();
+    if (!TEAM_SECTIONS.some((known) => known === name)) {
+      problems.push(
+        `TEAM.md, line ${String(section.heading.number)}: unknown section "${name}". Use ${TEAM_SECTIONS.join(', ')}.`,
+      );
+      continue;
+    }
+    if (items.has(name)) problems.push(`TEAM.md has the section ${name} twice.`);
+    const entries: string[] = [];
+    for (const { number, text: line } of section.lines) {
+      if (!line.trim()) continue;
+      if (line.startsWith('- ')) entries.push(line.slice(2).trim());
+      else if (line.startsWith('  ') && entries.length)
+        entries[entries.length - 1] += `\n${line.slice(2)}`;
+      else problems.push(`TEAM.md, line ${String(number)}: each entry is a "- " line.`);
+    }
+    items.set(name, entries);
+  }
+  for (const name of TEAM_SECTIONS)
+    if (!items.has(name)) problems.push(`TEAM.md needs a "## ${name}" section, even empty.`);
+  const routing: TeamRoute[] = [];
+  for (const entry of items.get('Routing') ?? []) {
+    const route = /^([^:\n]+):\s*(.+)$/.exec(entry);
+    const [, kind = '', named = ''] = route ?? [];
+    const names = named.split(',').map((name) => name.trim());
+    const harnesses = names.map(harness);
+    if (
+      !route ||
+      !harnesses.every((kind) => kind !== undefined) ||
+      new Set(names).size < names.length
+    )
+      problems.push(
+        `TEAM.md routing "${entry}" reads "- <kind of task>: <harness>, <harness>", with harnesses from ${PROVIDER_KINDS.join(', ')}, each once.`,
+      );
+    else routing.push({ kind: kind.trim(), harnesses });
+  }
+  return result(problems, {
+    rules: items.get('Rules') ?? [],
+    decisions: items.get('Decisions') ?? [],
+    routing,
+  });
+}
+
+export function renderTeam(team: Team): string {
+  const entries = (values: string[]) =>
+    values.map((value) => `- ${value.split('\n').join('\n  ')}`);
+  return [
+    '# TEAM',
+    '',
+    '## Rules',
+    ...entries(team.rules),
+    '',
+    '## Decisions',
+    ...entries(team.decisions),
+    '',
+    '## Routing',
+    ...entries(team.routing.map((route) => `${route.kind}: ${route.harnesses.join(', ')}`)),
+    '',
+  ].join('\n');
+}
+
+// tasks/T<n>/BRIEF.md
+
+const BRIEF_KEYS = [
+  'goal',
+  'your words',
+  'task',
+  'done when',
+  'context',
+  'already decided',
+  'may touch',
+  'ports',
+  'needs a yes',
+  'when done',
+] as const;
+
+type BriefKey = (typeof BRIEF_KEYS)[number];
+
+export interface Brief {
+  taskId: string;
+  title: string;
+  /** `ports` is absent when the task runs nothing that listens. */
+  fields: Record<Exclude<BriefKey, 'ports'>, string> & { ports?: string };
+}
+
+export function parseBrief(text: string, taskId: string): Parsed<Brief> {
+  const problems: string[] = [];
+  const { match, rest } = body(text, /^# (T[1-9]\d*): (.+)$/, `# ${taskId}: <title>`, problems);
+  if (match && match[1] !== taskId)
+    problems.push(`This is the brief of ${taskId}; its heading names ${match[1]}.`);
+  const values = fields(rest, BRIEF_KEYS, `${taskId} brief`, problems);
+  const value = (key: BriefKey) => {
+    const found = values.get(key);
+    if (!found && key !== 'ports')
+      problems.push(
+        `The brief of ${taskId} needs a "${key}:" line; write none when there is nothing.`,
+      );
+    return found ?? '';
+  };
+  const parsed: Brief['fields'] = {
+    goal: value('goal'),
+    'your words': value('your words'),
+    task: value('task'),
+    'done when': value('done when'),
+    context: value('context'),
+    'already decided': value('already decided'),
+    'may touch': value('may touch'),
+    'needs a yes': value('needs a yes'),
+    'when done': value('when done'),
+  };
+  const ports = values.get('ports');
+  return result(problems, {
+    taskId,
+    title: match?.[2]?.trim() ?? '',
+    fields: ports ? { ...parsed, ports } : parsed,
+  });
+}
+
+export function renderBrief(brief: Brief): string {
+  const values: Partial<Record<BriefKey, string>> = brief.fields;
+  return [
+    `# ${brief.taskId}: ${brief.title}`,
+    ...BRIEF_KEYS.flatMap((key) => {
+      const value = values[key];
+      return value === undefined ? [] : [field(key, value)];
+    }),
+    '',
+  ].join('\n');
+}
+
+// tasks/T<n>/HANDOFF.md
+
+const HANDOFF_STATUSES = ['working', 'done', 'blocked', 'needs input', 'stopped'] as const;
+
+type HandoffStatus = (typeof HANDOFF_STATUSES)[number];
+
+const HANDOFF_KEYS = [
+  'status',
+  'updated',
+  'check',
+  'summary',
+  'changed',
+  'decisions',
+  'tried and dropped',
+  'left',
+  'gotchas',
+  'question',
+] as const;
+
+export interface Handoff {
+  status: HandoffStatus;
+  updated: string;
+  /** What the worker needs answered; set when the status is needs input. */
+  question?: string;
+}
+
+export function parseHandoff(text: string, taskId: string): Parsed<Handoff> {
+  const problems: string[] = [];
+  const { rest } = body(text, new RegExp(`^# ${taskId} handoff$`), `# ${taskId} handoff`, problems);
+  const values = fields(rest, HANDOFF_KEYS, `${taskId} handoff`, problems);
+  const status = HANDOFF_STATUSES.find((candidate) => candidate === values.get('status'));
+  const updated = values.get('updated');
+  const question = values.get('question');
+  if (!status)
+    problems.push(`The handoff needs "status:" set to one of ${HANDOFF_STATUSES.join(', ')}.`);
+  if (!updated)
+    problems.push('The handoff needs an "updated:" line with when it was last updated.');
+  if (status === 'needs input' && !question)
+    problems.push('A handoff that needs input says what in a "question:" line.');
+  return result(problems, {
+    status: status ?? 'working',
+    updated: updated ?? '',
+    ...(question ? { question } : {}),
+  });
+}
+
+// A worker's report message
+
+const REPORT_STATUSES = ['done', 'blocked', 'needs input', 'stopped'] as const;
+
+type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+export interface Report {
+  status: ReportStatus;
+  /** The lines after the first. */
+  lines: string[];
+  /** The question of a needs input report. */
+  needs?: string;
+}
+
+const REPORT_LINES = 6;
+
+export function parseReport(text: string, taskId: string): Parsed<Report> {
+  const reportLines = text.replace(/\r\n?/g, '\n').trim().split('\n');
+  const refuse = (problem: string): Parsed<Report> => ({ ok: false, problems: [problem] });
+  if (reportLines.length > REPORT_LINES)
+    return refuse(
+      `Your report has ${String(reportLines.length)} lines; keep it to ${String(REPORT_LINES)} or fewer and put detail in tasks/${taskId}/HANDOFF.md.`,
+    );
+  const [first = '', ...rest] = reportLines;
+  const head = /^(T[1-9]\d*) (.+)$/.exec(first.trim());
+  if (head && head[1] !== taskId)
+    return refuse(`This report names ${head[1]}, but your task is ${taskId}.`);
+  const status = REPORT_STATUSES.find((candidate) => candidate === head?.[2]);
+  if (!status)
+    return refuse(
+      `The first line of your report must be "${taskId} " followed by one of: ${REPORT_STATUSES.join(', ')}.`,
+    );
+  const needs = rest
+    .map((line) => /^needs:\s*(.*)$/.exec(line.trim())?.[1]?.trim())
+    .find((value) => value !== undefined);
+  if (status === 'needs input' && !needs)
+    return refuse('A needs input report has a "needs: <your question>" line.');
+  return { ok: true, value: { status, lines: rest, ...(needs ? { needs } : {}) } };
+}
+
+// LEAD.md, which DROIDEX writes from the record and never reads back
+
+export function renderLead(record: ProjectRecord, plan: Plan | undefined): string {
+  const states = new Map(record.tasks.map((task) => [task.id, task.state]));
+  const tasks =
+    plan?.tasks.map((task) => ({ ...task, state: states.get(task.id) ?? 'planned' })) ?? [];
+  return [
+    `# LEAD: ${record.name}`,
+    `status: ${leadStatus(
+      record,
+      tasks.map((task) => task.state),
+    )}`,
+    field('your words', record.goal),
+    `plan: ${plan ? 'PLAN.md' : 'not written yet'}`,
+    'tasks:',
+    ...(tasks.length
+      ? tasks.map(
+          (task) =>
+            `  ${task.id} ${task.title}, ${task.harness}, ${task.state}, tasks/${task.id}/HANDOFF.md`,
+        )
+      : ['  none']),
+    `waiting on you: ${record.waiting.length ? '' : 'none'}`.trimEnd(),
+    ...record.waiting.map((item) => `  - ${item.taskId ? `${item.taskId}: ` : ''}${item.text}`),
+    `next wake: ${nextWake(record.wakes)}`,
+    '',
+  ].join('\n');
+}
+
+/** The earliest timed wake, else the first pull request watched. */
+function nextWake(wakes: readonly ProjectWake[]): string {
+  let next: Extract<ProjectWake, { kind: 'time' }> | undefined;
+  for (const wake of wakes) if (wake.kind === 'time' && (!next || wake.at < next.at)) next = wake;
+  if (next) return `${new Date(next.at).toISOString()} (${next.note})`;
+  for (const wake of wakes)
+    if (wake.kind === 'pull-request') return `when ${wake.url} changes (${wake.note})`;
+  return 'none';
+}
+
+function leadStatus(record: ProjectRecord, states: ProjectTaskState[]): string {
+  if (record.waiting.length) return 'waiting on you';
+  if (!states.length) return 'planning';
+  if (states.includes('working')) return 'working';
+  if (states.every((state) => state === 'done')) return 'done';
+  if (states.includes('paused')) return 'paused';
+  return 'planned';
+}

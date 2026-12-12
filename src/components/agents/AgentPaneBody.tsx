@@ -10,7 +10,7 @@ import type { ChildStreamSnapshot } from '../../lib/childSessionStream';
 import type { ToolActivitySettings } from '../../lib/toolActivity';
 import type { TranscriptMutation } from '../../lib/transcriptMutation';
 import type { ChildHistoryState } from '../../hooks/storeChildSession';
-import { PaneTransition } from '../../features/projects/PaneTransition';
+import { PaneTransition } from '../PaneTransition';
 import { AgentPaneDetail } from './AgentPaneDetail';
 import { AgentPaneList } from './AgentPaneList';
 import { useAgentWave } from './useAgentWave';

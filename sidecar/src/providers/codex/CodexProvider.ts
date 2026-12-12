@@ -72,7 +72,6 @@ export class CodexProvider implements Provider {
     fastMode,
     autonomy,
     sessionPurpose,
-    leadsProject,
     appDesignSystem,
     inAppMcpServers,
   }: ProviderOpenInput): Promise<ProviderSession> {
@@ -82,7 +81,6 @@ export class CodexProvider implements Provider {
       cwd,
       autonomy,
       sessionPurpose,
-      leadsProject,
       appDesignSystem,
       model: {
         ...(modelId ? { modelId } : {}),
@@ -105,7 +103,6 @@ export class CodexProvider implements Provider {
       fastMode,
       autonomy,
       sessionPurpose,
-      leadsProject,
       appDesignSystem,
       resumeId,
       inAppMcpServers,
@@ -122,7 +119,6 @@ export class CodexProvider implements Provider {
         cwd: cwd ?? tmpdir(),
         autonomy: autonomy ?? 'off',
         sessionPurpose,
-        leadsProject,
         appDesignSystem,
         model: {
           ...(modelId ? { modelId } : {}),

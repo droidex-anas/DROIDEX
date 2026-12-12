@@ -305,7 +305,6 @@ test('composer drafts stay with their chats across switching and reload', async 
         if (command.type === 'sessions.list') {
           emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
         }
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
       });
     },
   );

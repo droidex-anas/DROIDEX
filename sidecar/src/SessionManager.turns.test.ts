@@ -284,25 +284,6 @@ test('the title Droid names a chat with after its turn renames it without liftin
   }
 });
 
-test("a project lead's turns run without TodoWrite", async () => {
-  const h = createSessionManagerTestContext({
-    leadsProject: ({ appSessionId }) => appSessionId === 'provider-1',
-  });
-  try {
-    const provider = await createSession(h);
-    await send(h, 'What is left?');
-
-    assert.deepEqual(
-      provider.settings.flatMap((settings) =>
-        settings['disabledToolIds'] === undefined ? [] : [settings['disabledToolIds']],
-      ),
-      [['TodoWrite']],
-    );
-  } finally {
-    await h.dispose();
-  }
-});
-
 test('design turns synchronize TodoWrite and unexpected AbortErrors fail the turn', async () => {
   const h = createSessionManagerTestContext();
   try {

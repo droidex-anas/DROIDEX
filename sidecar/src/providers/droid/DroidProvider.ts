@@ -42,12 +42,10 @@ export class DroidProvider implements Provider {
     interactions,
     droidLaunch,
     sessionPurpose,
-    leadsProject,
     appDesignSystem,
-    projectThread,
     droidProfile,
   }: ProviderOpenInput): Promise<ProviderSession> {
-    const guidance = sessionGuidance(sessionPurpose, leadsProject, appDesignSystem);
+    const guidance = sessionGuidance(sessionPurpose, appDesignSystem);
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
     // can ask for permission before the session exists, so the handlers read its
     // autonomy lazily from this holder.
@@ -69,7 +67,6 @@ export class DroidProvider implements Provider {
       // chat's is kept with the session, so loads and compactions restore it.
       ...(guidance && sessionPurpose === 'design' ? { systemPromptAppend: guidance } : {}),
       ...(guidance && sessionPurpose !== 'design' ? { systemPrompt: guidance } : {}),
-      ...(projectThread ? { projectThread } : {}),
       ...droidLaunch,
       droidProfile,
       ...droidInteractionHandlers(ref, interactions),

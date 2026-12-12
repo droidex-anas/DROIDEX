@@ -1,8 +1,6 @@
 import { lazy, memo, Suspense } from 'react';
 import { hasAppBlock } from './appBlockRuntime';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { isThreadSpawnCall, spawnedThread } from '../features/projects/threadToolNames';
-import { threadBrief, threadReports } from '../features/projects/threadNotices';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
 import { copyTextForMessage } from '../features/transcript-reach/transcriptMessageCopy';
@@ -35,6 +33,8 @@ import { ResponseActions } from './transcript/ResponseActions';
 import { correlateResults, ErrorLine, ThinkingItem } from './transcript/rows';
 import { DiffGroup, ToolGroupItem, WorkedGroup } from './transcript/groups';
 import { UserBubble } from './transcript/UserBubble';
+import { chatNotices } from './transcript/chatNoticeText';
+import { ChatNotices } from './transcript/ChatNotices';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
 import { AgentWaveCard } from './agents/AgentWaveCard';
@@ -50,32 +50,12 @@ const AutomationProposalCard = lazy(async () => {
   return { default: module.AutomationProposalCard };
 });
 
-const ThreadSpawnCard = lazy(async () => {
-  const module = await import('../features/projects/ThreadSpawnLine');
-  return { default: module.ThreadSpawnCard };
-});
-
-export const ThreadReportNotice = lazy(async () => {
-  const module = await import('../features/projects/ThreadNoticeCards');
-  return { default: module.ThreadReportNotice };
-});
-
 const CanvasArtifactCard = lazy(() => import('../features/canvas/CanvasArtifactCard'));
 const KitChip = lazy(() => import('../features/canvas/KitChip'));
-
-const ThreadsWaiting = lazy(async () => {
-  const module = await import('../features/projects/ThreadsWaiting');
-  return { default: module.ThreadsWaiting };
-});
 
 const BackgroundLine = lazy(async () => {
   const module = await import('../features/background/BackgroundLine');
   return { default: module.BackgroundLine };
-});
-
-const ThreadBriefNotice = lazy(async () => {
-  const module = await import('../features/projects/ThreadNoticeCards');
-  return { default: module.ThreadBriefNotice };
 });
 
 interface CallPair {
@@ -89,20 +69,6 @@ export function splitAutomationProposals(events: TranscriptEvent[]): {
 } {
   const { pairs, remaining } = splitCalls(events, isAutomationProposalCall);
   return { proposals: pairs, remaining };
-}
-
-/* A spawned thread reads as the thread itself, not as a tool call: the row the
-   Agents panel shows, inline where the chat started it. A spawn that was
-   refused started nothing, so it stays an ordinary failed tool row. */
-function splitThreadSpawns(events: TranscriptEvent[]): {
-  spawns: CallPair[];
-  remaining: TranscriptEvent[];
-} {
-  const spawns = splitCalls(events, isThreadSpawnCall).pairs.filter(
-    ({ result }) => !result || spawnedThread(result.text),
-  );
-  const shown = new Set(spawns.flatMap(({ call, result }) => (result ? [call, result] : [call])));
-  return { spawns, remaining: events.filter((event) => !shown.has(event)) };
 }
 
 function splitCalls(
@@ -135,8 +101,7 @@ function ToolGroupWithCards({
   density: ToolActivityDensity;
   onOpenReviewFile?: OpenReviewFileHandler;
 }) {
-  const { proposals, remaining: withoutProposals } = splitAutomationProposals(events);
-  const { spawns, remaining } = splitThreadSpawns(withoutProposals);
+  const { proposals, remaining } = splitAutomationProposals(events);
   const group = (groupEvents: TranscriptEvent[]) => (
     <ToolGroupItem
       events={groupEvents}
@@ -146,14 +111,9 @@ function ToolGroupWithCards({
       onOpenReviewFile={onOpenReviewFile}
     />
   );
-  if (proposals.length === 0 && spawns.length === 0) return group(events);
+  if (proposals.length === 0) return group(events);
   return (
     <div className="space-y-2.5">
-      {spawns.length > 0 && (
-        <Suspense fallback={null}>
-          <ThreadSpawnCard spawns={spawns} sessionLive={sessionLive} />
-        </Suspense>
-      )}
       {proposals.map(({ call, result }) => (
         <Suspense
           key={call.id}
@@ -203,7 +163,7 @@ export interface FeedItemViewProps {
   specContent?: string;
   isFinalResponse?: boolean;
   // The chat's last row while it is idle: its reply says what the chat still has
-  // going, threads it waits on and processes left running.
+  // going: processes left running.
   isLatestReply?: boolean;
   // Set only on a settled final response an idle chat can fork from; the
   // latest response carries no point because it forks the whole chat.
@@ -290,7 +250,6 @@ const AssistantMessage = memo(function AssistantMessage({
   if (!live && echo) return null;
   const chatStatus = isLatestReply ? (
     <Suspense fallback={null}>
-      <ThreadsWaiting appSessionId={streamId} />
       <BackgroundLine appSessionId={streamId} />
     </Suspense>
   ) : null;
@@ -440,21 +399,10 @@ export const FeedItemView = memo(function FeedItemView({
   switch (item.type) {
     case 'message': {
       if (item.event.author === 'user') {
-        // A thread's brief and its reports are DROIDEX speaking, not the user.
-        const reports = threadReports(item.event.text);
-        if (reports)
-          return (
-            <Suspense fallback={null}>
-              <ThreadReportNotice reports={reports} to={item.event.appSessionId} />
-            </Suspense>
-          );
-        const brief = threadBrief(item.event.text);
-        if (brief)
-          return (
-            <Suspense fallback={null}>
-              <ThreadBriefNotice brief={brief} />
-            </Suspense>
-          );
+        // A started chat's brief and a message from another chat are DROIDEX
+        // speaking, not the user.
+        const notices = chatNotices(item.event.text);
+        if (notices) return <ChatNotices notices={notices} />;
         return (
           <UserBubble
             event={item.event}

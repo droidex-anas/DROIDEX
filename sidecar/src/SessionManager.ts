@@ -77,7 +77,8 @@ import type { SecretsChannel } from './secrets/secretsChannel.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import { SidebarRequests } from './sidebar/sidebarRequests.js';
 import { SidebarSessions } from './sidebar/SidebarSessions.js';
-import { requireProjectService } from './projects/service.js';
+import { SpawnedChats } from './sidebar/spawnedChats.js';
+import { ProjectSessions } from './projects/sessions.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
   startSessionFileWatcher,
@@ -250,8 +251,6 @@ export interface SessionManagerOptions {
   onUserPrompt?: (appSessionId: string) => void;
   onSessionAvailable?: (appSessionId: string) => void;
   onScheduledCapacityChanged?: () => void;
-  leadsProject?: SessionLifecycleDependencies['leadsProject'];
-  startsProjectThread?: SessionLifecycleDependencies['startsProjectThread'];
   dependencies?: SessionManagerDependencies;
   initialModels?: ModelInfo[];
   // Injectable because a real probe starts the provider's CLI, which keeps
@@ -418,11 +417,14 @@ export class SessionManager {
   private readonly sidebarRequests = new SidebarRequests((event) => {
     this.emit(event);
   });
+  /** Opens the chats DROIDEX starts on its own; the sidecar entry feeds it events and first turns. */
+  readonly chatLaunches = new ProjectSessions(this);
+  /** The chats session_start opened this run. */
+  readonly spawnedChats = new SpawnedChats(this.chatLaunches);
   // Its host reaches the collaborators the constructor builds, and only once
   // a session tool is called.
   private readonly sidebarSessions = new SidebarSessions(this.sidebarRequests, {
     summary: (appSessionId) => this.registry.resolveSummary(appSessionId),
-    projects: async () => (await requireProjectService()).list(),
     isAutomationRun: (appSessionId) => isUnattendedAutomationSession(appSessionId),
     isBlocked: (appSessionId) => this.interactions.hasPending(appSessionId),
     transcriptTail: (appSessionId, limit) => this.timeline.tail(appSessionId, limit),
@@ -448,7 +450,6 @@ export class SessionManager {
   // delivery and retirement cannot outlive them.
   private readonly autonomyMutationTails = new Map<string, Promise<boolean>>();
   private readonly onSessionAvailable: SessionManagerOptions['onSessionAvailable'];
-  private readonly leadsProject: SessionManagerOptions['leadsProject'];
   private readonly canvasTurns: CanvasTurns;
   private readonly projectExports = new ProjectExports();
   private readonly canvasWorkspace: () => Promise<CanvasWorkspace>;
@@ -591,7 +592,6 @@ export class SessionManager {
       },
     );
     this.onSessionAvailable = options.onSessionAvailable;
-    this.leadsProject = options.leadsProject;
     this.canvasTurns = options.canvasTurns ?? new CanvasTurns(new CanvasScopes(), () => null);
     this.canvasWorkspace =
       options.canvasWorkspace ??
@@ -960,8 +960,6 @@ export class SessionManager {
       beforeFirstTurn: options.beforeFirstTurn,
       provider: (kind) => this.providerFor(kind),
       providerDefaultModelId: (kind) => this.providerProbes.status(kind)?.defaultModelId,
-      leadsProject: options.leadsProject,
-      startsProjectThread: options.startsProjectThread,
       registry: this.registry,
       ensureConnected: () => {
         if (!this.ready) this.connect();
@@ -2046,6 +2044,7 @@ export class SessionManager {
     createServer: (
       appSessionId: () => string,
       sidebarSessions: SidebarSessions,
+      chats: SpawnedChats,
       factoryApiKey: () => string | undefined,
       secrets: SecretToolsHost,
     ) => StartableLocalMcpResource,
@@ -2055,6 +2054,7 @@ export class SessionManager {
     return createServer(
       appSessionId,
       this.sidebarSessions,
+      this.spawnedChats,
       () => this.runtime.factoryApiKey(),
       this.secretTools,
     );
@@ -2103,6 +2103,7 @@ export class SessionManager {
               createSessionsMcpServer(
                 () => ref.id,
                 this.sidebarSessions,
+                this.spawnedChats,
                 () => this.runtime.factoryApiKey(),
                 this.secretTools,
               ),
@@ -2312,8 +2313,7 @@ export class SessionManager {
     // The design tool policy is a Droid setting; other providers run design
     // turns with their own tool set, so there is nothing to apply.
     if (!droid) return true;
-    const todoDisabled =
-      design || this.leadsProject?.({ appSessionId: liveSession.summary.appSessionId }) === true;
+    const todoDisabled = design;
     if (liveSession.todoDisabled === todoDisabled) return true;
     if (!this.isCurrentPrimarySession(liveSession)) return false;
     try {

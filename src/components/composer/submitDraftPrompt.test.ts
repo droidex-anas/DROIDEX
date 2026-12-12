@@ -64,7 +64,6 @@ test('an interruption while first-turn attachments pin prevents the pending turn
       start: () => effects.push('start'),
       stop: () => effects.push('stop'),
       armTimeout: () => effects.push('arm'),
-      isWaitingFor: () => false,
       trackPending: () => effects.push('track'),
     },
     originHoldId: null,
@@ -74,8 +73,6 @@ test('an interruption while first-turn attachments pin prevents the pending turn
     getDraftState: () => ({ draftChat: null, activeAppSessionId: null }),
     updateInterruptedSubmit: () => interrupted,
     clearAfterSubmit: () => effects.push('clear'),
-    composerRevision: 1,
-    readDraftRevision: () => 1,
   });
   await pinStarted;
   interrupted = true;
