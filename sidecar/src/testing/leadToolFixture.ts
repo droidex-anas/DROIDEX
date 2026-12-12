@@ -14,6 +14,19 @@ import type { ProjectTask } from '../projects/types.js';
 export const goal = 'Ship the release notes';
 export const user = '  Keep the examples.\nDo not push.  ';
 
+export const tasks = ['T1', 'T2', 'T3', 'T4'].map((id) => ({
+  id,
+  title: `Build ${id}`,
+  owner: 'builder',
+  harness: 'codex',
+  order: 1,
+  done_when: 'Tests pass',
+  assumptions: [],
+}));
+export const plan = { tasks, reason: 'Split the work' };
+export const start = { task: 'T1', task_text: 'Implement the change', may_touch: ['docs/**'] };
+export const end = { task: 'T1', mode: 'end', reason: 'Review' };
+
 export async function project(t: TestContext, initialTasks: ProjectTask[] = []) {
   const root = await mkdtemp(join(tmpdir(), 'project-tools-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -70,7 +83,14 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
     },
     answeredRequest: () => undefined,
     answerWorker: () => Promise.resolve(),
-    interruptWorker: () => Promise.resolve(),
+    interruptWorker(appSessionId, mode) {
+      if (mode === 'end') {
+        for (const [taskId, worker] of workers) {
+          if (appSessionId === `worker-${taskId}`) worker.activity = 'stopped';
+        }
+      }
+      return Promise.resolve();
+    },
     showQuestion: () => undefined,
     updatesThisWake: () => updates.length,
     postUpdate: (_, text) => {

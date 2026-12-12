@@ -7,16 +7,20 @@ import type { PullRequestSeen } from './types.js';
 const execFileAsync = promisify(execFile);
 
 const reading = z.object({
-  number: z.number().int(),
-  url: z.string().min(1),
+  number: z.number().int().optional(),
+  url: z.string().min(1).optional(),
   state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
-  isDraft: z.boolean(),
-  mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
+  isDraft: z.boolean().optional(),
+  mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']).optional(),
   reviewDecision: z.string().nullable(),
   statusCheckRollup: z.array(
     z.union([
-      z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable() }),
-      z.object({ context: z.string(), state: z.string() }),
+      z.object({
+        name: z.string().optional(),
+        status: z.string(),
+        conclusion: z.string().nullable(),
+      }),
+      z.object({ context: z.string().optional(), state: z.string() }),
     ]),
   ),
 });
@@ -47,25 +51,18 @@ export function readPullRequest(json: string) {
     const result = outcome(check);
     if (FAILED.has(result)) {
       counts.failed++;
-      if (counts.failing.length < 10)
-        counts.failing.push('name' in check ? check.name : check.context);
+      const name = 'state' in check ? check.context : check.name;
+      if (name && counts.failing.length < 10) counts.failing.push(name);
     } else if (PENDING.has(result)) counts.pending++;
     else counts.passed++;
   }
   let checks: PullRequestSeen['checks'] = 'passed';
   if (counts.failed) checks = 'failed';
   else if (counts.pending) checks = 'pending';
-  return {
-    status: 'ok' as const,
-    state,
-    checks,
-    review: reviewDecision ?? '',
-    number,
-    url,
-    isDraft,
-    mergeable,
-    counts,
-  };
+  const summary = { status: 'ok' as const, state, checks, review: reviewDecision ?? '' };
+  if (number === undefined || url === undefined || isDraft === undefined || mergeable === undefined)
+    return summary;
+  return { ...summary, number, url, isDraft, mergeable, counts };
 }
 
 /** A check run reports a conclusion once completed; a status context reports its state directly. */

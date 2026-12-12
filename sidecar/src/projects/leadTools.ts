@@ -11,21 +11,15 @@ import { enabledDroidProfiles } from '../droidProfiles.js';
 import { parsePlan, renderBrief, type Plan } from './formats.js';
 import type { PullRequestPort } from './pullRequests.js';
 import {
+  checkTaskOrder,
   MAX_WAKE_MINUTES,
+  projectHarnessNames as names,
   WAKE_TOO_LATE,
   workerSlots,
   type ProjectService,
 } from './ProjectService.js';
 import type { LEAD_TOOL_NAMES } from './projectMcpPolicy.js';
 import type { ProjectRecord, ProjectTask, ProjectWaiting, WakeRequest } from './types.js';
-
-const names: Record<ProviderKind, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  droid: 'Droid',
-  opencode: 'OpenCode',
-  devin: 'Devin',
-};
 
 type Pending = { requestId: string; summary: string } & (
   | { kind: 'permission'; gate: 'none' | 'unreadable' | { kind: string; detail: string } }
@@ -76,7 +70,8 @@ export interface LeadToolPort {
   >;
   worker(taskId: string, appSessionId?: string): Worker | undefined;
   /** Bind before the first turn, without a session id for a queued workspace.
-   * A rejected bind withdraws the reservation. Restarts reuse the task's workspace. */
+   * Reuse the task's workspace on restart. A refusal or throw must not leave
+   * a worker able to start or run. */
   startWorker(
     input: {
       taskId: string;
@@ -286,15 +281,7 @@ export function leadTools(
         `${id} already has a worker (${names[worker?.harness ?? harness]}, ${task.state}). Steer it with message_agent.`,
       );
     }
-    const earlier = plan.tasks.find(
-      (other) =>
-        other.order < spec.order &&
-        !record.tasks.some((t) => t.id === other.id && t.state === 'done'),
-    );
-    if (earlier)
-      throw new Error(
-        `${id} has order ${String(spec.order)}, and ${earlier.id} (order ${String(earlier.order)}) is not done yet.`,
-      );
+    checkTaskOrder(record.tasks, plan, spec);
     if (worker && worker.harness !== harness)
       throw new Error(
         `${id} last ran on ${names[worker.harness]}. Moving it to ${names[harness]} needs the user's tap: use move_task.`,
@@ -312,8 +299,11 @@ export function leadTools(
     }
   }
 
-  async function start(input: z.infer<typeof startInput>, record: RecordSnapshot) {
+  async function start(input: z.infer<typeof startInput>, initial: RecordSnapshot) {
     const { task: id, effort } = input;
+    if (initial.tasks.some((task) => task.id === id && task.pendingStart))
+      await projects.retryWorkerStartSettlement(projectId, id, current);
+    const record = current();
     const target = await taskFor(record, id);
     const { plan, task, spec } = target;
     const provider = spec.harness;
@@ -334,6 +324,7 @@ export function leadTools(
     const restart = task.state === 'paused';
     let settle: ((admitted: boolean) => Promise<void>) | undefined;
     let result: Assignment | null | undefined;
+    let startFailure: { error: unknown } | undefined;
     try {
       result = await port.startWorker(
         {
@@ -369,6 +360,7 @@ export function leadTools(
             content: brief,
             baseVersion,
             planVersion: plan.version,
+            expectedTask: task,
             checkCurrent: current,
           });
           if (!('settle' in admission)) throw new Error(`${id} was not admitted.`);
@@ -380,10 +372,21 @@ export function leadTools(
             : brief;
         },
       );
-      if (!result || !settle) throw new Error(`${id} was not admitted. Try starting it again.`);
-    } finally {
-      await settle?.(Boolean(result));
+    } catch (error) {
+      startFailure = { error };
     }
+    try {
+      await settle?.(Boolean(result));
+    } catch (error) {
+      const problem = result
+        ? `The start of ${id} was accepted, but its confirmation could not be saved.`
+        : `The start of ${id} was refused, but its reservation could not be withdrawn.`;
+      throw new Error(`${problem} ${errorMessage(error)} Retry after storage recovers.`, {
+        cause: error,
+      });
+    }
+    if (startFailure) throw startFailure.error;
+    if (!result || !settle) throw new Error(`${id} was not admitted. Try starting it again.`);
     return {
       task: id,
       state: queuePosition === undefined ? 'working' : 'queued',
@@ -425,7 +428,10 @@ export function leadTools(
     if (!worker) throw new Error(`${id} has no branch yet. Start it with start_agent.`);
     const pr = await pullRequests.view(worker.branch, record.cwd);
     current();
-    if (pr.status === 'ok') return pr;
+    if (pr.status === 'ok') {
+      if (!('number' in pr)) throw new Error('gh did not return the pull request details.');
+      return pr;
+    }
     if (pr.status === 'no-gh')
       throw new Error(
         'GitHub CLI (gh) was not found on this computer. Ask the user to install it and sign in.',
@@ -469,7 +475,7 @@ export function leadTools(
       const { url } = await pullRequest(record, id, worker);
       request = { kind, url, note };
     } else request = await timedWake(input);
-    const wake = await projects.setWake(projectId, request, current);
+    const wake = await projects.setWake(projectId, request, current, kind === 'limit-reset');
     return {
       wake_id: wake.id,
       kind,
@@ -532,6 +538,8 @@ export function leadTools(
       z.object({ task, mode: z.enum(['turn', 'end']), reason: text(300) }),
       async ({ task: id, mode, reason }, record) => {
         const { task, worker } = await taskFor(record, id);
+        current(record);
+        if (mode === 'end') projects.assertWorkerSettled(task);
         const stopped = !worker || worker.activity === 'stopped';
         if (
           !task.workerAppSessionId ||
@@ -592,10 +600,7 @@ export function leadTools(
           projectId,
           input.base_version,
           current,
-          (record, previous) => {
-            current(record);
-            return revisedTasks(input.tasks, record, previous, port);
-          },
+          input.tasks.map(({ done_when: doneWhen, ...task }) => ({ ...task, doneWhen })),
         );
         return {
           version: result.version,
@@ -839,37 +844,6 @@ function isRunning(task: ProjectTask, worker: Worker | undefined) {
     worker !== undefined &&
     worker.activity !== 'stopped'
   );
-}
-
-function hasRun(task: ProjectTask, worker: Worker | undefined) {
-  return (
-    worker !== undefined ||
-    task.workerAppSessionId !== undefined ||
-    ['queued', 'working', 'paused', 'done'].includes(task.resumeState ?? task.state)
-  );
-}
-
-function revisedTasks(
-  tasks: z.infer<typeof planInput>['tasks'],
-  record: RecordSnapshot,
-  previous: Plan | undefined,
-  port: LeadToolPort,
-): Plan['tasks'] {
-  for (const task of record.tasks) {
-    const worker = port.worker(task.id, task.workerAppSessionId);
-    if (!hasRun(task, worker)) continue;
-    const next = tasks.find((entry) => entry.id === task.id);
-    if (!next) throw new Error(`${task.id} has a worker or is done, so it stays in the plan.`);
-    const old = previous?.tasks.find((entry) => entry.id === task.id);
-    const last = worker?.harness ?? old?.harness;
-    if (last && next.harness !== last)
-      throw new Error(
-        `${task.id} has run on ${names[last]}. Changing its harness needs the user's tap: use move_task.`,
-      );
-    if ((task.resumeState ?? task.state) === 'done' && old && next.done_when !== old.doneWhen)
-      throw new Error(`${task.id} is done; its done-when stays as it was.`);
-  }
-  return tasks.map(({ done_when: doneWhen, ...task }) => ({ ...task, doneWhen }));
 }
 
 function wakeTime(value: string) {

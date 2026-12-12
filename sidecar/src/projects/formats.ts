@@ -284,11 +284,21 @@ export function parseTeam(text: string): Parsed<Team> {
 }
 
 export function renderTeam(team: Team): string {
-  return renderEntries(
-    team.rules,
-    team.decisions,
-    team.routing.map((route) => `${route.kind}: ${route.harnesses.join(', ')}`),
-  );
+  const entries = (values: string[]) =>
+    values.map((value) => `- ${value.split('\n').join('\n  ')}`);
+  return [
+    '# TEAM',
+    '',
+    '## Rules',
+    ...entries(team.rules),
+    '',
+    '## Decisions',
+    ...entries(team.decisions),
+    '',
+    '## Routing',
+    ...entries(team.routing.map((route) => `${route.kind}: ${route.harnesses.join(', ')}`)),
+    '',
+  ].join('\n');
 }
 
 export function editTeamLine(
@@ -320,24 +330,6 @@ export function editTeamLine(
     raw.splice(group.last, 0, terminated ? `- ${text}${eol}` : `${eol}- ${text}`);
   }
   return raw.join('');
-}
-
-function renderEntries(rules: string[], decisions: string[], routing: string[]): string {
-  const entries = (values: string[]) =>
-    values.map((value) => `- ${value.split('\n').join('\n  ')}`);
-  return [
-    '# TEAM',
-    '',
-    '## Rules',
-    ...entries(rules),
-    '',
-    '## Decisions',
-    ...entries(decisions),
-    '',
-    '## Routing',
-    ...entries(routing),
-    '',
-  ].join('\n');
 }
 
 // tasks/T<n>/BRIEF.md

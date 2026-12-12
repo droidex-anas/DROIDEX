@@ -16,7 +16,7 @@ import {
   renderTeam,
   type Plan,
 } from './formats.js';
-import { ProjectFolder } from './projectFolder.js';
+import { fileVersion, ProjectFolder } from './projectFolder.js';
 import { ProjectStore } from './projectStore.js';
 import type {
   LeadWake,
@@ -44,8 +44,17 @@ interface WorkerLaunch {
   content: string;
   baseVersion?: string;
   planVersion: string;
+  expectedTask: ProjectTask;
   checkCurrent: () => void;
 }
+
+export const projectHarnessNames: Record<ProviderKind, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  droid: 'Droid',
+  opencode: 'OpenCode',
+  devin: 'Devin',
+};
 
 export interface NewProject {
   name: string;
@@ -62,7 +71,7 @@ export interface NewProject {
 export class ProjectService {
   private changing: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<(projectId: string) => void>();
-  private readonly starting = new Set<string>();
+  private readonly starting = new Map<string, 'starting' | 'accepted'>();
 
   private constructor(
     private readonly store: ProjectStore,
@@ -83,6 +92,13 @@ export class ProjectService {
     const service = new ProjectService(store, new ProjectFolder(root), records, published, now);
     let changed = false;
     for (const record of records) {
+      // Unconditional rollback is only safe before live worker launches are wired.
+      if (record.tasks.some((task) => task.pendingStart)) {
+        record.tasks = await Promise.all(
+          record.tasks.map((task) => service.restoreWorkerStart(record.id, task)),
+        );
+        changed = true;
+      }
       // PLAN.md may have committed just before a crash, ahead of records.json.
       try {
         const plan = await service.savedPlan(record.id);
@@ -238,7 +254,7 @@ export class ProjectService {
     projectId: string,
     baseVersion: string | undefined,
     checkCurrent: () => void,
-    build: (record: Readonly<ProjectRecord>, previous: Plan | undefined) => Plan['tasks'],
+    tasks: Plan['tasks'],
   ) {
     return this.change(async () => {
       checkCurrent();
@@ -252,8 +268,7 @@ export class ProjectService {
           `${reason} Current plan below; apply your change to it.\n${current.content}\nVersion: ${current.version}`,
         );
       }
-      const previous = current && parsePlan(current.content);
-      const tasks = build(record, previous?.ok ? previous.value : undefined);
+      checkCurrent();
       return this.writePlan(
         record,
         renderPlan({ goal: record.goal, tasks }),
@@ -273,6 +288,8 @@ export class ProjectService {
   ) {
     const plan = parsePlan(content);
     if (!plan.ok) throw new Error(plan.problems.join('\n'));
+    const oldPlan = previous === undefined ? undefined : parsePlan(previous);
+    checkPlanEdits(record, plan.value, oldPlan?.ok ? oldPlan.value : undefined);
     const tasks = reconcileTasks(record, plan.value);
     const version = await this.folder.write(
       record.id,
@@ -331,9 +348,18 @@ export class ProjectService {
       const tasks = launch ? await this.tasksAt(record, launch.planVersion) : record.tasks;
       const previous = tasks.find((task) => task.id === taskId);
       if (!previous) throw new Error(`${taskId} is not in this Project's plan.`);
-      if (previous.assignmentId && this.starting.has(previous.assignmentId))
-        throw new Error(`${taskId} is still starting.`);
-      if (holdsSlot(previous) && !launch) return { state: 'working' as const };
+      this.assertWorkerSettled(previous);
+      const expected = launch?.expectedTask;
+      if (
+        expected &&
+        (previous.id !== expected.id ||
+          previous.state !== expected.state ||
+          previous.assignmentId !== expected.assignmentId ||
+          previous.workerAppSessionId !== expected.workerAppSessionId ||
+          previous.queuedAt !== expected.queuedAt)
+      )
+        throw new Error('Worker availability changed. Try starting the task again.');
+      if (holdsSlot(previous) && !launch) return { state: 'already-working' as const };
       const previousState = previous.state;
       if (
         previousState === 'working' ||
@@ -346,8 +372,13 @@ export class ProjectService {
       const bound = { ...previous, state: admission.state };
       if (admission.state === 'working') delete bound.queuedAt;
       else {
-        // Two requests in the same millisecond must keep their arrival order.
-        bound.queuedAt ??= Math.max(this.now(), ...tasks.map((known) => (known.queuedAt ?? 0) + 1));
+        // A pending promotion can roll back into its old place in the queue.
+        bound.queuedAt ??= Math.max(
+          this.now(),
+          ...tasks.map(
+            (known) => (known.queuedAt ?? known.pendingStart?.previous.queuedAt ?? 0) + 1,
+          ),
+        );
       }
       const next = { ...record, tasks: tasks.map((task) => (task === previous ? bound : task)) };
       if (!launch) {
@@ -355,14 +386,19 @@ export class ProjectService {
         return admission;
       }
 
-      const settle = await this.bindWorker(next, previous, bound, launch);
+      const settle = await this.bindWorker(
+        next,
+        { ...previous, state: previousState },
+        bound,
+        launch,
+      );
       return { ...admission, settle };
     });
   }
 
   private async bindWorker(
     record: ProjectRecord,
-    previous: ProjectTask,
+    previous: ProjectTask & { state: 'planned' | 'paused' | 'queued' },
     bound: ProjectTask,
     launch: WorkerLaunch,
   ) {
@@ -378,42 +414,111 @@ export class ProjectService {
     if (launch.appSessionId !== undefined) bound.workerAppSessionId = launch.appSessionId;
     const path = `tasks/${taskId}/BRIEF.md`;
     const oldBrief = await this.folder.readIfPresent(projectId, path);
-    const version = await this.folder.write(
-      projectId,
-      path,
-      launch.content,
-      launch.baseVersion,
-      launch.checkCurrent,
-    );
+    if (oldBrief?.version !== launch.baseVersion)
+      throw new Error(`${path} changed since you read it; read it again and redo the edit.`);
+    bound.pendingStart = {
+      previous: {
+        state: previous.state,
+        assignmentId: previous.assignmentId,
+        workerAppSessionId: previous.workerAppSessionId,
+        queuedAt: previous.queuedAt,
+      },
+      previousBrief: oldBrief?.content,
+      briefVersion: fileVersion(launch.content),
+    };
+    this.starting.set(assignmentId, 'starting');
     try {
       await this.replace(record, launch.checkCurrent);
     } catch (error) {
-      await this.folder.restore(projectId, path, oldBrief?.content);
+      this.starting.delete(assignmentId);
       throw error;
     }
-    await this.writeLead(this.record(projectId));
+    try {
+      await this.folder.write(
+        projectId,
+        path,
+        launch.content,
+        launch.baseVersion,
+        launch.checkCurrent,
+      );
+    } catch (error) {
+      this.starting.delete(assignmentId);
+      await this.finishWorkerStart(this.record(projectId), bound, false);
+      throw error;
+    }
 
-    this.starting.add(assignmentId);
+    // The harness must not finish a refused launch later or withdraw an accepted one.
     return (admitted: boolean) =>
       this.change(async () => {
-        if (!this.starting.delete(assignmentId) || admitted) return;
         const latest = this.find(projectId);
         const task = latest?.tasks.find((entry) => entry.id === taskId);
-        if (!latest || task?.assignmentId !== assignmentId) return;
-        const restored = { ...previous };
-        if (task.pullRequestUrl) restored.pullRequestUrl = task.pullRequestUrl;
-        if (task.resumeState && previous.state !== 'waiting on you') {
-          restored.resumeState = previous.state;
-          restored.state = 'waiting on you';
+        if (!latest || task?.assignmentId !== assignmentId || !task.pendingStart) {
+          this.starting.delete(assignmentId);
+          return;
         }
-        const next = await this.replace({
-          ...latest,
-          tasks: latest.tasks.map((entry) => (entry === task ? restored : entry)),
-        });
-        if ((await this.folder.readIfPresent(projectId, path))?.version === version)
-          await this.folder.restore(projectId, path, oldBrief?.content);
-        await this.writeLead(next);
+        const accepted = admitted || this.starting.get(assignmentId) === 'accepted';
+        if (accepted) this.starting.set(assignmentId, 'accepted');
+        else this.starting.delete(assignmentId);
+        await this.finishWorkerStart(latest, task, accepted);
       });
+  }
+
+  assertWorkerSettled(task: ProjectTask): void {
+    if (task.pendingStart) throw new Error(`${task.id} is still starting.`);
+  }
+
+  retryWorkerStartSettlement(projectId: string, taskId: string, checkCurrent: () => void) {
+    return this.change(async () => {
+      checkCurrent();
+      const record = this.leadRecord(projectId);
+      const task = record.tasks.find((entry) => entry.id === taskId);
+      if (!task?.pendingStart) return;
+      const status = task.assignmentId && this.starting.get(task.assignmentId);
+      if (status === 'starting') this.assertWorkerSettled(task);
+      await this.finishWorkerStart(record, task, status === 'accepted');
+    });
+  }
+
+  private async finishWorkerStart(record: ProjectRecord, task: ProjectTask, admitted: boolean) {
+    const settled = admitted ? { ...task } : await this.restoreWorkerStart(record.id, task);
+    delete settled.pendingStart;
+    await this.writeLeadAfter(
+      await this.replace({
+        ...record,
+        tasks: record.tasks.map((entry) => (entry === task ? settled : entry)),
+      }),
+    );
+    if (task.assignmentId) this.starting.delete(task.assignmentId);
+  }
+
+  private async restoreWorkerStart(projectId: string, task: ProjectTask): Promise<ProjectTask> {
+    const { pendingStart, ...settled } = task;
+    if (!pendingStart) return task;
+    const { previous, previousBrief, briefVersion } = pendingStart;
+    const path = `tasks/${task.id}/BRIEF.md`;
+    // Restore the brief first; if the record save fails, retry still owns this attempt.
+    if ((await this.folder.readIfPresent(projectId, path))?.version === briefVersion)
+      await this.folder.restore(projectId, path, previousBrief);
+    delete settled.workerAppSessionId;
+    delete settled.assignmentId;
+    delete settled.queuedAt;
+    if (previous.workerAppSessionId !== undefined)
+      settled.workerAppSessionId = previous.workerAppSessionId;
+    if (previous.assignmentId !== undefined) settled.assignmentId = previous.assignmentId;
+    if (previous.queuedAt !== undefined) settled.queuedAt = previous.queuedAt;
+    if (task.resumeState) settled.resumeState = previous.state;
+    else settled.state = previous.state;
+    return settled;
+  }
+
+  /** A readiness hint, not permission to start; admission rechecks the reservation. */
+  readyQueuedWorkers(projectId: string): string[] {
+    const record = this.find(projectId);
+    if (!record || record.archivedAt !== undefined) return [];
+    const { queued, free } = workerSlots(record.tasks);
+    return queued
+      .slice(0, free)
+      .filter((id) => !record.tasks.some((task) => task.id === id && task.pendingStart));
   }
 
   /** Returns the queued tasks that now fit a slot, oldest first. */
@@ -435,14 +540,14 @@ export class ProjectService {
       )
         return [];
       if (!record || !task) throw new Error(`${taskId} is not in this Project's plan.`);
+      this.assertWorkerSettled(task);
       const released = { ...task };
       delete released.queuedAt;
       if (task.resumeState) released.resumeState = state;
       else released.state = state;
       const tasks = record.tasks.map((entry) => (entry === task ? released : entry));
       await this.writeLeadAfter(await this.replace({ ...record, tasks }));
-      const { queued, free } = workerSlots(tasks);
-      return queued.slice(0, free);
+      return this.readyQueuedWorkers(projectId);
     });
   }
 
@@ -550,6 +655,7 @@ export class ProjectService {
     projectId: string,
     wake: WakeRequest & { id?: string },
     checkCurrent?: () => void,
+    allowDue = false,
   ): Promise<ProjectWake> {
     return this.change(async () => {
       checkCurrent?.();
@@ -572,7 +678,11 @@ export class ProjectService {
       )
         stored.seen ??= prior.seen;
       await this.writeLeadAfter(
-        await this.replace({ ...record, wakes: [...kept, stored] }, checkCurrent),
+        await this.replace({ ...record, wakes: [...kept, stored] }, () => {
+          checkCurrent?.();
+          if (stored.kind === 'time' && !allowDue && stored.at <= this.now())
+            throw new Error('The wake must be in the future.');
+        }),
       );
       return stored;
     });
@@ -764,7 +874,13 @@ export class ProjectService {
     } catch (error) {
       console.warn('Project saved but its snapshot could not be published:', error);
     }
-    for (const listener of this.listeners) listener(changedId);
+    for (const listener of this.listeners) {
+      try {
+        listener(changedId);
+      } catch (error) {
+        console.warn('Project saved but its change listener failed:', error);
+      }
+    }
   }
 
   private async savedPlan(projectId: string) {
@@ -822,12 +938,54 @@ function reconcileTasks(record: ProjectRecord, plan: Plan): ProjectTask[] {
       throw new Error(
         `${task.id} still has a worker. End it before taking the task out of the plan.`,
       );
-    if (task.state === 'queued' || task.workerAppSessionId || task.assignmentId)
+    if (protectsTask(task))
       throw new Error(`${task.id} has a worker or is done, so it stays in the plan.`);
   }
   return plan.tasks.map(
     ({ id }) => record.tasks.find((task) => task.id === id) ?? { id, state: 'planned' },
   );
+}
+
+function protectsTask(task: ProjectTask): boolean {
+  return (
+    task.workerAppSessionId !== undefined ||
+    task.assignmentId !== undefined ||
+    (task.resumeState ?? task.state) !== 'planned'
+  );
+}
+
+export function checkTaskOrder(
+  tasks: readonly ProjectTask[],
+  plan: Plan,
+  spec: Plan['tasks'][number],
+): void {
+  const earlier = plan.tasks.find(
+    (other) =>
+      other.order < spec.order &&
+      !tasks.some((task) => task.id === other.id && task.state === 'done'),
+  );
+  if (earlier)
+    throw new Error(
+      `${spec.id} has order ${String(spec.order)}, and ${earlier.id} (order ${String(earlier.order)}) is not done yet.`,
+    );
+}
+
+function checkPlanEdits(record: ProjectRecord, plan: Plan, previous: Plan | undefined) {
+  for (const task of record.tasks) {
+    if (!protectsTask(task)) continue;
+    const next = plan.tasks.find((entry) => entry.id === task.id);
+    if (!next) continue;
+    const old = previous?.tasks.find((entry) => entry.id === task.id);
+    const state = task.resumeState ?? task.state;
+    if (old && next.harness !== old.harness)
+      throw new Error(
+        `${task.id} has run on ${projectHarnessNames[old.harness]}. Changing its harness needs the user's tap: use move_task.`,
+      );
+    if (old && state === 'done' && next.doneWhen !== old.doneWhen)
+      throw new Error(`${task.id} is done; its done-when stays as it was.`);
+    if (state === 'queued' || task.pendingStart?.previous.state === 'queued')
+      checkTaskOrder(record.tasks, plan, next);
+  }
 }
 
 function view(record: ProjectRecord): ProjectView {

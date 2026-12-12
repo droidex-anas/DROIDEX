@@ -223,7 +223,10 @@ test('a fourth worker waits its turn, and a freed slot goes to the one that wait
   assert.deepEqual(await p.service.releaseWorker(p.id, 'T2', 'done'), ['T5']);
   // T6 cannot take the free slot ahead of T5 and T4.
   assert.deepEqual(await admit('T6'), { state: 'queued', position: 3 });
-  assert.deepEqual(await admit('T5'), { state: 'working' });
+  assert.deepEqual(await Promise.all([admit('T5'), admit('T5')]), [
+    { state: 'working' },
+    { state: 'already-working' },
+  ]);
   assert.deepEqual(
     p.service.find(p.id)?.tasks.map((task) => [task.id, task.state]),
     [
@@ -258,7 +261,7 @@ test('a pull request wake replaced while a poll was reading it is not fired or n
   assert.deepEqual(record?.wakes, [{ id: 'pr', kind: 'pull-request', url: OTHER_PR, note: 'two' }]);
 });
 
-test('a plan edit cannot take out a task that still has a worker', async (t) => {
+test('a plan edit cannot take out a task that has a worker or is done', async (t) => {
   const p = await projects(t);
   const version = await p.service.writeFile(p.id, 'PLAN.md', plan(3));
   await p.service.admitWorker(p.id, 'T3');
@@ -268,8 +271,11 @@ test('a plan edit cannot take out a task that still has a worker', async (t) => 
   );
   assert.equal(p.service.find(p.id)?.tasks.length, 3);
   await p.service.releaseWorker(p.id, 'T3', 'done');
-  await p.service.writeFile(p.id, 'PLAN.md', plan(2), version);
-  assert.equal(p.service.find(p.id)?.tasks.length, 2);
+  await assert.rejects(
+    p.service.writeFile(p.id, 'PLAN.md', plan(2), version),
+    /T3 has a worker or is done/,
+  );
+  assert.deepEqual(p.service.read(p.id).tasks[2], { id: 'T3', state: 'done' });
 });
 
 test('wakes that Stop cleared while the lead was taking them do not count against the goal', async (t) => {

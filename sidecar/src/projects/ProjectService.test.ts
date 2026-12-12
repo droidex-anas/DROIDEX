@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, type PathLike } from 'node:fs';
+import { existsSync } from 'node:fs';
 import fs, { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -166,22 +166,34 @@ test('a replacement lead never sees a question appear after taking over', async 
   const records = join(root, 'records.json');
   const store = new ProjectStore(records);
   let atHandoff: ReturnType<typeof store.load> | undefined;
-  const replace = () => (atHandoff ??= store.load());
-  const service = await ProjectService.open(root, replace);
-  const rename = fs.rename;
-  const pending = t.mock.method(fs, 'rename', async (from: PathLike, to: PathLike) => {
-    if (to === records) await replace();
-    await rename(from, to);
+  const service = await ProjectService.open(root, () => {});
+  const open = fs.open;
+  const pending = t.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
+    const file = await open(...args);
+    if (String(args[0]).startsWith(`${records}.`) && args[1] === 'wx') {
+      const close = file.close.bind(file);
+      file.close = async () => {
+        await close();
+        atHandoff = store.load();
+        await atHandoff;
+      };
+    }
+    return file;
   });
   syncBuiltinESMExports();
   t.after(() => {
     pending.mock.restore();
     syncBuiltinESMExports();
   });
-  await service.askQuestion(id, 'Ship?', ['Yes', 'No'], undefined, () => {
-    if (atHandoff !== undefined) throw new Error('Lead replaced');
-  });
-  assert.equal((await atHandoff)?.[0].waiting[0]?.text, 'Ship?');
+  await assert.rejects(
+    service.askQuestion(id, 'Ship?', ['Yes', 'No'], undefined, () => {
+      if (atHandoff !== undefined) throw new Error('Lead replaced');
+    }),
+    /Lead replaced/,
+  );
+  assert.ok(atHandoff, 'The replacement took over after the record was staged');
+  assert.deepEqual((await atHandoff)[0].waiting, []);
+  assert.deepEqual((await store.load())[0].waiting, []);
 });
 
 test('saving a pull request keeps a rename and question queued ahead of it', async (t) => {

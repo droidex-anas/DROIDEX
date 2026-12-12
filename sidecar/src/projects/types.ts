@@ -8,6 +8,13 @@ export interface ProjectTask {
   queuedAt?: number;
   /** A restart may reuse the same session. */
   assignmentId?: string;
+  pendingStart?: {
+    previous: Pick<ProjectTask, 'assignmentId' | 'workerAppSessionId' | 'queuedAt'> & {
+      state: 'planned' | 'paused' | 'queued';
+    };
+    previousBrief?: string;
+    briefVersion: string;
+  };
   pullRequestUrl?: string;
   state: ProjectTaskState;
   resumeState?: Exclude<ProjectTaskState, 'waiting on you'>;

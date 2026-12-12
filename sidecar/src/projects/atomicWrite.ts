@@ -23,22 +23,24 @@ export async function writeFileAtomically(
     // Lead replacement must not get a turn between the authority check and commit.
     checkCurrent?.();
     renameSync(temporary, path);
-    if (process.platform !== 'win32') {
-      try {
-        const folder = await open(directory, 'r');
-        try {
-          await folder.sync();
-        } finally {
-          await folder.close();
-        }
-      } catch (error) {
-        // The rename already committed. Rolling back its companion file would split the pair.
-        console.warn('Could not sync the Project directory after replacement:', error);
-      }
-    }
-  } finally {
-    await unlink(temporary).catch((error: unknown) => {
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+  } catch (error) {
+    await unlink(temporary).catch((cleanup: unknown) => {
+      if (!(cleanup instanceof Error && 'code' in cleanup && cleanup.code === 'ENOENT'))
+        console.warn('Could not remove an uncommitted Project file:', cleanup);
     });
+    throw error;
+  }
+  if (process.platform !== 'win32') {
+    try {
+      const folder = await open(directory, 'r');
+      try {
+        await folder.sync();
+      } finally {
+        await folder.close();
+      }
+    } catch (error) {
+      // The rename already committed. Rolling back its companion file would split the pair.
+      console.warn('Could not sync the Project directory after replacement:', error);
+    }
   }
 }

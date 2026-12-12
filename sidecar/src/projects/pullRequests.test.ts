@@ -36,6 +36,28 @@ test('checks are pending until every one finished, and neutral or skipped ones c
   assert.equal(checks([run('COMPLETED', 'TIMED_OUT')]), 'failed');
 });
 
+test('wake readings accept unnamed checks and do not invent PR details or failure names', () => {
+  const summary = { status: 'ok', state: 'OPEN', review: '' };
+  const raw = (statusCheckRollup: unknown[]) =>
+    JSON.stringify({ state: 'OPEN', reviewDecision: null, statusCheckRollup });
+  assert.deepEqual(readPullRequest(raw([{ state: 'PENDING' }])), {
+    ...summary,
+    checks: 'pending',
+  });
+  const checks = [
+    { state: 'ERROR' },
+    { status: 'COMPLETED', conclusion: 'FAILURE' },
+    { context: 'ci', state: 'FAILURE' },
+  ];
+  assert.deepEqual(readPullRequest(raw(checks)), { ...summary, checks: 'failed' });
+  assert.deepEqual(readPullRequest(view(checks)), {
+    ...summary,
+    ...details,
+    checks: 'failed',
+    counts: { passed: 0, failed: 3, pending: 0, failing: ['ci'] },
+  });
+});
+
 test('the review decision and the state come through as GitHub names them', () => {
   assert.deepEqual(readPullRequest(view([], 'APPROVED', 'MERGED')), {
     ...details,

@@ -7,6 +7,11 @@ import type { ProjectRecord } from './types.js';
 
 const text = z.string().min(1);
 const time = z.number().int().nonnegative();
+const assignment = {
+  workerAppSessionId: text.optional(),
+  queuedAt: time.optional(),
+  assignmentId: text.optional(),
+};
 
 const recordSchema = z
   .object({
@@ -25,9 +30,17 @@ const recordSchema = z
       z
         .object({
           id: z.string().regex(/^T[1-9]\d*$/),
-          workerAppSessionId: text.optional(),
-          queuedAt: time.optional(),
-          assignmentId: text.optional(),
+          ...assignment,
+          pendingStart: z
+            .object({
+              previous: z
+                .object({ ...assignment, state: z.enum(['planned', 'paused', 'queued']) })
+                .strict(),
+              previousBrief: z.string().optional(),
+              briefVersion: text,
+            })
+            .strict()
+            .optional(),
           pullRequestUrl: text.optional(),
           state: z.enum(PROJECT_TASK_STATES),
           resumeState: z.enum(PROJECT_TASK_STATES).exclude(['waiting on you']).optional(),
