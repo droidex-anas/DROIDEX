@@ -86,7 +86,21 @@ function grokHarnessProcess(command: string): boolean | 'self' {
 // pi-acp's persistent `pi` child is the provider runtime. Its own children are
 // user-visible work, so hide only that row.
 function piHarnessProcess(command: string): 'self' | false {
-  return command.trim() === 'pi' ? 'self' : false;
+  const line = command.trim();
+  if (!/(?:^|\s)(?:\S*\/)?pi(?:\.(?:cmd|exe|bat))?(?:\s|$)/.test(line)) return false;
+  return /\s--mode\s+rpc(?:\s|$)/.test(line) && /\s--no-themes(?:\s|$)/.test(line) ? 'self' : false;
+}
+
+// amp-acp keeps one Amp CLI process per session for its streaming transport.
+// Its descendants can be user work, so hide only the transport row.
+function ampHarnessProcess(command: string): 'self' | false {
+  const line = command.trim();
+  if (!/(?:^|\s)(?:\S*\/)?amp(?:\.(?:cmd|exe|bat))?(?:\s|$)/.test(line)) return false;
+  return /\s--execute(?:\s|$)/.test(line) &&
+    /\s--stream-json(?:-thinking)?(?:\s|$)/.test(line) &&
+    /\s--no-archive-after-execute(?:\s|$)/.test(line)
+    ? 'self'
+    : false;
 }
 
 export const ACP_HARNESSES = {
@@ -162,6 +176,7 @@ export const ACP_HARNESSES = {
     windowsBinDirectory: 'AppData/Roaming/npm',
     acpArgs: [],
     installHint: 'Install Amp and amp-acp, then run amp login.',
+    controlsHarnessProcess: ampHarnessProcess,
     authenticationProbe: {
       executableName: 'amp',
       args: ['account', 'list'],
