@@ -177,6 +177,15 @@ export interface MemoryTidyState {
   threshold: number;
 }
 
+export interface LibrarySnapshotCounts {
+  activeFiles: number;
+  archivedFiles: number;
+  activeChanges: number;
+  archivedChanges: number;
+  activeMemories: number;
+  retiredMemories: number;
+}
+
 export interface LibrarySnapshot {
   artifacts: ArtifactRecord[];
   memories: MemoryEntry[];
@@ -184,6 +193,7 @@ export interface LibrarySnapshot {
   profile: LibraryUserProfile;
   headerPreview: MemoryHeaderPreview;
   memoryTidy: MemoryTidyState;
+  counts?: LibrarySnapshotCounts;
 }
 
 export type ArtifactDateFilter = 'all' | 'today' | 'week' | 'month';
@@ -308,6 +318,12 @@ export type LibraryCommand =
       requestId: string;
     }
   | {
+      type: 'library.memory.search';
+      requestId: string;
+      query?: string;
+      includeRetired?: boolean;
+    }
+  | {
       type: 'library.memory.headerPreview';
       requestId: string;
       projectId?: string;
@@ -357,6 +373,11 @@ export type LibraryEvent =
       type: 'library.artifact.created';
       requestId?: string;
       artifact: ArtifactRecord;
+    }
+  | {
+      type: 'library.memory.search.result';
+      requestId: string;
+      memories: MemoryEntry[];
     }
   | {
       type: 'library.memory.headerPreview.result';

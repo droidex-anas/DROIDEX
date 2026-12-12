@@ -379,7 +379,7 @@ export class LibraryMemory {
     return retired;
   }
 
-  /** Retires active facts matching scope, place, and normalized statement text. */
+  /** Retires active mirrored or backfilled facts matching scope, place, and statement text. */
   retireMatching(input: {
     scope: MemoryScope;
     text: string;
@@ -393,20 +393,34 @@ export class LibraryMemory {
     const workspaceKey = workspaceKeyOf(input.workspaceKey) ?? '';
     const projectId = trimOrNull(input.projectId) ?? '';
     const targetKey = cleanMemoryText(factStatement(text)).toLowerCase();
+    // Pre-fix FactList backfills clipped statements longer than 280 chars with "...".
+    const legacyClippedKey =
+      targetKey.length > 280 ? `${targetKey.slice(0, 277).trimEnd()}...` : null;
     const candidates = this.store.db
       .prepare(
         `SELECT * FROM memories
          WHERE status = 'active' AND personal = 0 AND scope = ?
+           AND source_kind IN ('agent', 'import')
            AND COALESCE(project_id, '') = ?
            AND COALESCE(workspace_key, '') = ?`,
       )
       .all(input.scope, projectId, workspaceKey) as unknown as MemoryRow[];
     const rows = candidates.filter((row) => {
       const normalized = cleanMemoryText(row.text).toLowerCase();
-      return (
-        normalized === targetKey ||
-        cleanMemoryText(factStatement(row.text)).toLowerCase() === targetKey
-      );
+      const statementKey = cleanMemoryText(factStatement(row.text)).toLowerCase();
+      const isLegacyClipped =
+        row.source_kind === 'import' &&
+        legacyClippedKey !== null &&
+        normalized === legacyClippedKey;
+      if (row.kind === 'fact') {
+        return normalized === targetKey || statementKey === targetKey || isLegacyClipped;
+      }
+      // Only retire a legacy backfilled rule row if it came from FactList (carried the
+      // trailing attribution suffix or legacy 280-char clip), never independent rules.
+      if (row.kind === 'rule' && row.source_kind === 'import') {
+        return (statementKey !== normalized && statementKey === targetKey) || isLegacyClipped;
+      }
+      return false;
     });
     if (rows.length === 0) return 0;
     const now = Date.now();
@@ -633,6 +647,128 @@ export class LibraryMemory {
             .prepare('SELECT * FROM memories ORDER BY status ASC, updated_at DESC')
             .all()) as unknown as MemoryRow[];
     return rows.map(rowToMemory);
+  }
+
+  /**
+   * Lists memories for the bounded UI snapshot, prioritizing active profile,
+   * preference, and standing rule entries ahead of bulk workspace/team facts so
+   * high-priority settings are never crowded out by thousands of facts.
+   */
+  listForSnapshot(limit: number): MemoryEntry[] {
+    const rows = this.store.db
+      .prepare(
+        `SELECT * FROM memories
+         ORDER BY
+           CASE
+             WHEN status = 'active' AND scope IN ('profile', 'preference') THEN 0
+             WHEN status = 'active' AND kind = 'rule' THEN 1
+             WHEN status = 'active' THEN 2
+             ELSE 3
+           END ASC,
+           updated_at DESC,
+           id ASC
+         LIMIT ?`,
+      )
+      .all(limit) as unknown as MemoryRow[];
+    return rows.map(rowToMemory);
+  }
+
+  /** Exact database-wide counts for active and retired memories. */
+  counts(): { active: number; retired: number } {
+    const rows = this.store.db
+      .prepare('SELECT status, COUNT(*) AS count FROM memories GROUP BY status')
+      .all() as unknown as { status: string; count: number }[];
+    let active = 0;
+    let retired = 0;
+    for (const row of rows) {
+      if (row.status === 'active') active = row.count;
+      else if (row.status === 'retired') retired = row.count;
+    }
+    return { active, retired };
+  }
+
+  /**
+   * Searches memories directly in SQLite for the authenticated local Library UI
+   * so older active entries and retired entries beyond the snapshot cap remain
+   * findable without recording agent access log entries.
+   */
+  searchForUi(
+    input: {
+      query?: string;
+      includeRetired?: boolean;
+      limit?: number;
+    } = {},
+  ): MemoryEntry[] {
+    const sliceLimit = Math.min(Math.max(input.limit ?? 250, 1), 500);
+    const queryText = input.query?.trim() ?? '';
+    const ftsExpr = queryText && this.store.hasFts5 ? buildFtsQuery(queryText) : null;
+
+    const queryStatus = (status: MemoryStatus): MemoryEntry[] => {
+      if (ftsExpr) {
+        const ftsRows = this.store.db
+          .prepare(
+            `SELECT m.* FROM memories m
+             INNER JOIN memories_fts f ON f.memory_id = m.id
+             WHERE memories_fts MATCH ? AND m.status = ?
+             ORDER BY
+               CASE
+                 WHEN m.scope IN ('profile', 'preference') THEN 0
+                 WHEN m.kind = 'rule' THEN 1
+                 ELSE 2
+               END ASC,
+               m.updated_at DESC
+             LIMIT ?`,
+          )
+          .all(ftsExpr, status, sliceLimit) as unknown as MemoryRow[];
+        if (ftsRows.length > 0) return ftsRows.map(rowToMemory);
+      }
+      if (queryText) {
+        const like = `%${queryText.toLowerCase()}%`;
+        const likeRows = this.store.db
+          .prepare(
+            `SELECT * FROM memories
+             WHERE status = ?
+               AND (
+                 LOWER(text) LIKE ?
+                 OR LOWER(topics_json) LIKE ?
+                 OR LOWER(COALESCE(when_condition, '')) LIKE ?
+                 OR LOWER(COALESCE(workspace_label, '')) LIKE ?
+                 OR LOWER(COALESCE(project_title, '')) LIKE ?
+                 OR LOWER(COALESCE(source_label, '')) LIKE ?
+               )
+             ORDER BY
+               CASE
+                 WHEN scope IN ('profile', 'preference') THEN 0
+                 WHEN kind = 'rule' THEN 1
+                 ELSE 2
+               END ASC,
+               updated_at DESC
+             LIMIT ?`,
+          )
+          .all(status, like, like, like, like, like, like, sliceLimit) as unknown as MemoryRow[];
+        return likeRows.map(rowToMemory);
+      }
+      const rows = this.store.db
+        .prepare(
+          `SELECT * FROM memories
+           WHERE status = ?
+           ORDER BY
+             CASE
+               WHEN scope IN ('profile', 'preference') THEN 0
+               WHEN kind = 'rule' THEN 1
+               ELSE 2
+             END ASC,
+             updated_at DESC
+           LIMIT ?`,
+        )
+        .all(status, sliceLimit) as unknown as MemoryRow[];
+      return rows.map(rowToMemory);
+    };
+
+    const active = queryStatus('active');
+    if (!input.includeRetired) return active;
+    const retired = queryStatus('retired');
+    return [...active, ...retired];
   }
 
   personalReads(limit = 50): PersonalAccessEntry[] {

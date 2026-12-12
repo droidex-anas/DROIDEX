@@ -10,6 +10,7 @@ import type {
   LibrarySnapshot,
   LibraryUserProfile,
   MemoryBulkAction,
+  MemoryEntry,
   MemoryHeaderPreview,
   MemoryImportSource,
   MemoryKind,
@@ -139,6 +140,20 @@ export function searchLibraryArtifacts(input: {
         ? { matched: true, value: event.artifacts }
         : null,
     'Timed out searching Library.',
+  );
+}
+
+export function searchLibraryMemories(input: {
+  query?: string;
+  includeRetired?: boolean;
+}): Promise<MemoryEntry[]> {
+  return requestLibrary(
+    (requestId) => ({ type: 'library.memory.search', requestId, ...input }),
+    (event, requestId) =>
+      event.type === 'library.memory.search.result' && event.requestId === requestId
+        ? { matched: true, value: event.memories }
+        : null,
+    'Timed out searching Memory.',
   );
 }
 

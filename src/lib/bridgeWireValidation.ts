@@ -443,6 +443,8 @@ export function isServerEvent(value: unknown): value is ServerEvent {
       return typeof value.requestId === 'string' && isRecord(value.content);
     case 'library.artifact.created':
       return isRecord(value.artifact);
+    case 'library.memory.search.result':
+      return typeof value.requestId === 'string' && Array.isArray(value.memories);
     case 'library.memory.headerPreview.result':
       return typeof value.requestId === 'string' && isRecord(value.preview);
     case 'library.import.sources':

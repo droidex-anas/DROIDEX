@@ -135,51 +135,77 @@ export function LibraryView({
     onInitialRequestHandled,
   ]);
 
-  const [resolvedArtifact, setResolvedArtifact] = useState<ArtifactRecord | null>(null);
+  // Retain the active ArtifactRecord across snapshot refreshes so an open Studio
+  // never unmounts (and discards unsaved edits) if its artifact rolls past the cap.
+  const [fallbackArtifact, setFallbackArtifact] = useState<ArtifactRecord | null>(null);
   const snapshotArtifact = useMemo(
     () => snapshot?.artifacts.find((item) => item.id === openArtifactId) ?? null,
     [snapshot?.artifacts, openArtifactId],
   );
 
   useEffect(() => {
-    if (!openArtifactId || snapshotArtifact) {
-      setResolvedArtifact(null);
+    if (!openArtifactId) {
+      setFallbackArtifact(null);
+      return;
+    }
+    if (snapshotArtifact) {
+      setFallbackArtifact(snapshotArtifact);
       return;
     }
     let cancelled = false;
     void readLibraryArtifact(openArtifactId)
       .then((res) => {
-        if (!cancelled) setResolvedArtifact(res.artifact);
+        if (!cancelled) setFallbackArtifact(res.artifact);
       })
       .catch(() => {
-        if (!cancelled) setResolvedArtifact(null);
+        // Keep any already-retained artifact mounted so a transient read failure
+        // cannot unmount an open Studio and discard an unsaved draft.
       });
     return () => {
       cancelled = true;
     };
   }, [openArtifactId, snapshotArtifact]);
 
-  const openArtifact =
-    snapshotArtifact ?? (resolvedArtifact?.id === openArtifactId ? resolvedArtifact : null);
+  const openArtifact = openArtifactId
+    ? (snapshotArtifact ?? (fallbackArtifact?.id === openArtifactId ? fallbackArtifact : null))
+    : null;
 
-  const { files, changes, activeFilesCount, activeChangesCount } = useMemo(() => {
+  const {
+    files,
+    changes,
+    localActiveFilesCount,
+    localArchivedFilesCount,
+    localActiveChangesCount,
+    localArchivedChangesCount,
+  } = useMemo(() => {
     const files: ArtifactRecord[] = [];
     const changes: ArtifactRecord[] = [];
-    let activeFilesCount = 0;
-    let activeChangesCount = 0;
+    let localActiveFilesCount = 0;
+    let localArchivedFilesCount = 0;
+    let localActiveChangesCount = 0;
+    let localArchivedChangesCount = 0;
     for (const item of snapshot?.artifacts ?? []) {
       if (item.kind === 'change') {
         changes.push(item);
-        if (!item.archived) activeChangesCount += 1;
+        if (item.archived) localArchivedChangesCount += 1;
+        else localActiveChangesCount += 1;
       } else {
         files.push(item);
-        if (!item.archived) activeFilesCount += 1;
+        if (item.archived) localArchivedFilesCount += 1;
+        else localActiveFilesCount += 1;
       }
     }
-    return { files, changes, activeFilesCount, activeChangesCount };
+    return {
+      files,
+      changes,
+      localActiveFilesCount,
+      localArchivedFilesCount,
+      localActiveChangesCount,
+      localArchivedChangesCount,
+    };
   }, [snapshot?.artifacts]);
 
-  const activeMemoryCount = useMemo(() => {
+  const localActiveMemoryCount = useMemo(() => {
     let count = 0;
     for (const item of snapshot?.memories ?? []) {
       if (item.status === 'active') count += 1;
@@ -187,11 +213,19 @@ export function LibraryView({
     return count;
   }, [snapshot?.memories]);
 
+  const activeFilesCount = snapshot?.counts?.activeFiles ?? localActiveFilesCount;
+  const archivedFilesCount = snapshot?.counts?.archivedFiles ?? localArchivedFilesCount;
+  const totalFilesCount = activeFilesCount + archivedFilesCount;
+  const activeChangesCount = snapshot?.counts?.activeChanges ?? localActiveChangesCount;
+  const archivedChangesCount = snapshot?.counts?.archivedChanges ?? localArchivedChangesCount;
+  const totalChangesCount = activeChangesCount + archivedChangesCount;
+  const activeMemoryCount = snapshot?.counts?.activeMemories ?? localActiveMemoryCount;
+
   const sections: { value: LibraryTab; label: string; count: number }[] = [
     { value: 'artifacts', label: 'Artifacts', count: activeFilesCount },
     { value: 'memory', label: 'Memory', count: activeMemoryCount },
   ];
-  if (changes.length || tab === 'changes') {
+  if (totalChangesCount > 0 || tab === 'changes') {
     sections.push({ value: 'changes', label: 'Changes', count: activeChangesCount });
   }
 
@@ -204,6 +238,7 @@ export function LibraryView({
         content: '',
       });
       await refresh();
+      setFallbackArtifact(created);
       setOpenArtifactId(created.id);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : 'Could not create artifact.');
@@ -228,6 +263,7 @@ export function LibraryView({
         mimeType: file.type || undefined,
       });
       await refresh();
+      setFallbackArtifact(created);
       setOpenArtifactId(created.id);
       toast.success(`Added “${created.title}” to Library`);
     } catch (cause) {
@@ -251,14 +287,17 @@ export function LibraryView({
     setSnapshot(next);
     if (patch.id === openArtifactId && !next.artifacts.some((item) => item.id === patch.id)) {
       const refreshed = await readLibraryArtifact(patch.id).catch(() => null);
-      if (refreshed) setResolvedArtifact(refreshed.artifact);
+      if (refreshed) setFallbackArtifact(refreshed.artifact);
     }
   };
 
   const handleDeleteArtifact = async (id: string) => {
     const next = await deleteLibraryArtifact(id);
     setSnapshot(next);
-    if (openArtifactId === id) setOpenArtifactId(null);
+    if (openArtifactId === id) {
+      setOpenArtifactId(null);
+      setFallbackArtifact(null);
+    }
     toast.success('Artifact deleted');
   };
 
@@ -500,9 +539,12 @@ export function LibraryView({
             scrollRef={scrollRef}
             changesOnly={tab === 'changes'}
             artifacts={tab === 'changes' ? changes : files}
+            totalCount={tab === 'changes' ? totalChangesCount : totalFilesCount}
+            totalArchivedCount={tab === 'changes' ? archivedChangesCount : archivedFilesCount}
             projects={projects}
             objectUrl={objectUrl}
             onOpenArtifact={(artifact) => {
+              setFallbackArtifact(artifact);
               setOpenArtifactId(artifact.id);
             }}
             onTogglePin={(artifact) => {
@@ -546,6 +588,8 @@ export function LibraryView({
         ) : (
           <UnifiedMemoryView
             memories={snapshot.memories}
+            totalActiveCount={snapshot.counts?.activeMemories}
+            totalRetiredCount={snapshot.counts?.retiredMemories}
             profile={snapshot.profile}
             busyId={busyId}
             onSnapshot={setSnapshot}

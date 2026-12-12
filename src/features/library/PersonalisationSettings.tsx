@@ -120,6 +120,8 @@ export function PersonalisationSettings() {
         <>
           <UnifiedMemoryView
             memories={snapshot.memories}
+            totalActiveCount={snapshot.counts?.activeMemories}
+            totalRetiredCount={snapshot.counts?.retiredMemories}
             profile={snapshot.profile}
             busyId={busyId}
             backLabel="Personalisation"

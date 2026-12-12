@@ -374,7 +374,7 @@ export default function Sidebar({
 
       {/* Navigation rows sit at session-row scale so the sidebar reads as one
               list instead of a banner above it. */}
-      <div className="px-2 pb-4 pt-2 short:pb-2 short:pt-1">
+      <div className="px-2 pb-4 pt-2 short:pb-1 short:pt-0.5">
         {/* The plus overlays the row's trailing edge, like a session row's menu. */}
         <div className="relative">
           <Row icon={<SquarePen className="size-icon-md" />} label="New chat" onClick={newChat} />
@@ -419,7 +419,7 @@ export default function Sidebar({
         // never widens the rows; with the lane, both sides sit 8px in.
         className="scrollbar-while-scrolling scroll-fade-y-end min-h-0 flex-1 overflow-y-auto pl-2 pr-0.5 [scrollbar-gutter:stable]"
       >
-        <div className="space-y-4">
+        <div className="space-y-4 short:space-y-2">
           {unreadOnly && unreadCount === 0 && (
             <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
           )}

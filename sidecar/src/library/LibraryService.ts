@@ -1076,21 +1076,20 @@ export class LibraryService {
 
   searchArtifacts(input: SearchArtifactsInput = {}): ArtifactRecord[] {
     const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
-    const clauses: string[] = [];
-    const params: (string | number)[] = [];
+    const baseClauses: string[] = [];
+    const baseParams: (string | number)[] = [];
 
-    if (!input.includeArchived) clauses.push('a.archived = 0');
     if (input.kind) {
-      clauses.push('a.kind = ?');
-      params.push(input.kind);
+      baseClauses.push('a.kind = ?');
+      baseParams.push(input.kind);
     }
     if (input.projectId) {
-      clauses.push('a.project_id = ?');
-      params.push(input.projectId);
+      baseClauses.push('a.project_id = ?');
+      baseParams.push(input.projectId);
     }
     if (input.provider) {
-      clauses.push('a.provider = ?');
-      params.push(input.provider);
+      baseClauses.push('a.provider = ?');
+      baseParams.push(input.provider);
     }
     if (input.dateRange && input.dateRange !== 'all') {
       const now = Date.now();
@@ -1100,44 +1099,57 @@ export class LibraryService {
           : input.dateRange === 'week'
             ? now - 7 * 24 * 60 * 60 * 1000
             : now - 30 * 24 * 60 * 60 * 1000;
-      clauses.push('a.updated_at >= ?');
-      params.push(cutoff);
+      baseClauses.push('a.updated_at >= ?');
+      baseParams.push(cutoff);
     }
 
     const queryText = input.query?.trim() ?? '';
     const ftsExpr = queryText && this.store.hasFts5 ? buildFtsQuery(queryText) : null;
 
-    if (ftsExpr) {
-      const where = clauses.length ? `AND ${clauses.join(' AND ')}` : '';
+    const querySlice = (archivedFlag: 0 | 1): ArtifactRecord[] => {
+      const clauses = [...baseClauses, 'a.archived = ?'];
+      const params = [...baseParams, archivedFlag];
+
+      if (ftsExpr) {
+        const where = `AND ${clauses.join(' AND ')}`;
+        const rows = this.store.db
+          .prepare(
+            `SELECT a.* FROM artifacts a
+             INNER JOIN artifacts_fts f ON f.artifact_id = a.id
+             WHERE artifacts_fts MATCH ? ${where}
+             ORDER BY a.pinned DESC, a.updated_at DESC
+             LIMIT ?`,
+          )
+          .all(ftsExpr, ...params, limit) as unknown as ArtifactRow[];
+        if (rows.length > 0) return rows.map(rowToArtifact);
+      }
+
+      if (queryText) {
+        const like = `%${queryText.toLowerCase()}%`;
+        clauses.push(
+          "(LOWER(a.title) LIKE ? OR LOWER(a.preview_text) LIKE ? OR LOWER(a.tags_json) LIKE ? OR LOWER(COALESCE(a.project_title, '')) LIKE ? OR LOWER(COALESCE(a.thread_title, '')) LIKE ? OR LOWER(COALESCE(a.model_id, '')) LIKE ?)",
+        );
+        params.push(like, like, like, like, like, like);
+      }
+
+      const where = `WHERE ${clauses.join(' AND ')}`;
       const rows = this.store.db
         .prepare(
-          `SELECT a.* FROM artifacts a
-           INNER JOIN artifacts_fts f ON f.artifact_id = a.id
-           WHERE artifacts_fts MATCH ? ${where}
+          `SELECT a.* FROM artifacts a ${where}
            ORDER BY a.pinned DESC, a.updated_at DESC
            LIMIT ?`,
         )
-        .all(ftsExpr, ...params, limit) as unknown as ArtifactRow[];
-      if (rows.length > 0) return rows.map(rowToArtifact);
-    }
+        .all(...params, limit) as unknown as ArtifactRow[];
+      return rows.map(rowToArtifact);
+    };
 
-    if (queryText) {
-      const like = `%${queryText.toLowerCase()}%`;
-      clauses.push(
-        "(LOWER(a.title) LIKE ? OR LOWER(a.preview_text) LIKE ? OR LOWER(a.tags_json) LIKE ? OR LOWER(COALESCE(a.project_title, '')) LIKE ? OR LOWER(COALESCE(a.thread_title, '')) LIKE ? OR LOWER(COALESCE(a.model_id, '')) LIKE ?)",
-      );
-      params.push(like, like, like, like, like, like);
-    }
-
-    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-    const rows = this.store.db
-      .prepare(
-        `SELECT a.* FROM artifacts a ${where}
-         ORDER BY a.pinned DESC, a.updated_at DESC
-         LIMIT ?`,
-      )
-      .all(...params, limit) as unknown as ArtifactRow[];
-    return rows.map(rowToArtifact);
+    const active = querySlice(0);
+    if (!input.includeArchived) return active;
+    // Query archived items separately so newer active items cannot crowd out archived matches.
+    const archived = querySlice(1);
+    return [...active, ...archived].sort(
+      (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt,
+    );
   }
 
   readArtifact(id: string, version?: number): ArtifactContentResponse {
@@ -1332,7 +1344,7 @@ export class LibraryService {
     const remainingBudget = Math.max(256 * 1024, SNAPSHOT_TOTAL_BUDGET_BYTES - fixedBytes);
     const memoryBudget = Math.min(SNAPSHOT_MEMORY_BUDGET_BYTES, Math.floor(remainingBudget * 0.55));
 
-    const allMemories = this.memory.list(undefined, SNAPSHOT_MEMORY_LIMIT);
+    const allMemories = this.memory.listForSnapshot(SNAPSHOT_MEMORY_LIMIT);
     const memories = [];
     let memoryBytes = 0;
     for (const entry of allMemories) {
@@ -1366,6 +1378,29 @@ export class LibraryService {
       artifacts.push(record);
       artifactBytes += entryBytes;
     }
+
+    const artifactCountRows = this.store.db
+      .prepare(
+        "SELECT CASE WHEN kind = 'change' THEN 1 ELSE 0 END AS is_change, archived, COUNT(*) AS count FROM artifacts GROUP BY is_change, archived",
+      )
+      .all() as unknown as { is_change: number; archived: number; count: number }[];
+    let activeFiles = 0;
+    let archivedFiles = 0;
+    let activeChanges = 0;
+    let archivedChanges = 0;
+    for (const row of artifactCountRows) {
+      const n = row.count;
+      if (row.is_change === 1) {
+        if (row.archived === 1) archivedChanges += n;
+        else activeChanges += n;
+      } else if (row.archived === 1) {
+        archivedFiles += n;
+      } else {
+        activeFiles += n;
+      }
+    }
+    const memoryCounts = this.memory.counts();
+
     return {
       artifacts,
       memories,
@@ -1373,6 +1408,14 @@ export class LibraryService {
       profile,
       headerPreview,
       memoryTidy,
+      counts: {
+        activeFiles,
+        archivedFiles,
+        activeChanges,
+        archivedChanges,
+        activeMemories: memoryCounts.active,
+        retiredMemories: memoryCounts.retired,
+      },
     };
   }
 

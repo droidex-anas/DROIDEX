@@ -4,10 +4,11 @@ import {
   fstatSync,
   lstatSync,
   openSync,
+  readlinkSync,
   readSync,
   realpathSync,
 } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createSdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import type { ProviderKind } from '@droidex/protocol';
@@ -35,18 +36,52 @@ function jsonReply(value: unknown) {
   };
 }
 
+// macOS <sys/fcntl.h> O_NOFOLLOW_ANY: atomically rejects symlinks in any path
+// component during open(). Must not be combined with O_NOFOLLOW (returns EINVAL).
+const DARWIN_O_NOFOLLOW_ANY = 0x20000000;
+
 function realOrResolved(path: string): string {
   const abs = resolve(path);
   try {
     return realpathSync(abs);
   } catch {
-    return abs;
+    const trailing: string[] = [];
+    let cursor = abs;
+    for (;;) {
+      const parent = dirname(cursor);
+      if (parent === cursor) return abs;
+      trailing.unshift(basename(cursor));
+      cursor = parent;
+      try {
+        return join(realpathSync(cursor), ...trailing);
+      } catch {
+        // Keep walking up to the nearest existing ancestor.
+      }
+    }
   }
 }
 
 function isWithinRoot(target: string, root: string): boolean {
   const rel = relative(root, target);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+function assertNoSymlinkSegments(targetPath: string, rootPath: string): void {
+  const rel = relative(rootPath, targetPath);
+  if (rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error('Access denied: artifact source path escaped allowed root.');
+  }
+  let cursor = rootPath;
+  if (lstatSync(cursor).isSymbolicLink()) {
+    throw new Error('Access denied: allowed root cannot be a symbolic link.');
+  }
+  if (!rel) return;
+  for (const segment of rel.split(sep).filter(Boolean)) {
+    cursor = join(cursor, segment);
+    if (lstatSync(cursor).isSymbolicLink()) {
+      throw new Error('Access denied: artifact source path traverses a symbolic link.');
+    }
+  }
 }
 
 function readBoundedFd(fd: number, expectedSize: number): Buffer {
@@ -73,8 +108,9 @@ function readBoundedFd(fd: number, expectedSize: number): Buffer {
 
 /**
  * Validates that rawPath stays inside an allowed session root and, when bytes
- * are needed, opens and reads from a single O_NOFOLLOW file descriptor whose
- * inode is re-verified inside the root before reading.
+ * are needed, opens and reads from a single symlink-hardened file descriptor
+ * (O_NOFOLLOW_ANY on macOS, /proc/self/fd kernel path verification on Linux,
+ * plus inode/segment checks) so parent-directory races cannot escape the root.
  */
 function resolveAndReadAllowedArtifactPath(
   rawPath: string,
@@ -96,12 +132,7 @@ function resolveAndReadAllowedArtifactPath(
 
   const absTarget = resolve(rawPath);
   if (!readFileBytes) {
-    let resolvedTarget: string;
-    try {
-      resolvedTarget = realpathSync(absTarget);
-    } catch {
-      resolvedTarget = join(realOrResolved(dirname(absTarget)), basename(absTarget));
-    }
+    const resolvedTarget = realOrResolved(absTarget);
     if (!normalizedRoots.some((root) => isWithinRoot(resolvedTarget, root))) {
       throw new Error(
         'Access denied: artifact_save path must stay inside the session workspace or DROIDEX_OUTPUTS folder.',
@@ -123,7 +154,11 @@ function resolveAndReadAllowedArtifactPath(
     );
   }
 
-  const openFlags = fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK;
+  const openFlags =
+    process.platform === 'darwin'
+      ? fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | DARWIN_O_NOFOLLOW_ANY
+      : fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK;
+
   let fd: number;
   try {
     fd = openSync(resolvedTarget, openFlags);
@@ -141,6 +176,23 @@ function resolveAndReadAllowedArtifactPath(
         `File exceeds the ${String(Math.round(MAX_ARTIFACT_FILE_BYTES / (1024 * 1024)))} MB Library artifact limit.`,
       );
     }
+
+    if (process.platform === 'linux') {
+      // On Linux, /proc/self/fd/<fd> resolves directly from the kernel struct file's
+      // dentry, defeating parent-directory symlink swaps even if reverted after open().
+      let fdPath: string;
+      try {
+        fdPath = readlinkSync(`/proc/self/fd/${String(fd)}`);
+      } catch {
+        throw new Error('Access denied: could not verify opened artifact descriptor path.');
+      }
+      if (fdPath.endsWith(' (deleted)') || !isWithinRoot(fdPath, matchedRoot)) {
+        throw new Error('Access denied: opened artifact path escaped the allowed root.');
+      }
+    } else if (process.platform !== 'darwin') {
+      assertNoSymlinkSegments(resolvedTarget, matchedRoot);
+    }
+
     // Re-verify the opened descriptor's inode still resides inside the allowed root.
     let verifiedPath: string;
     let verifiedStat: ReturnType<typeof lstatSync>;

@@ -19,6 +19,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Field';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { AgentMemoryChanges } from './AgentMemoryChanges';
+import { searchLibraryMemories } from './libraryClient';
 import { MemoryTidyButton } from './MemoryTidy';
 import {
   buildMemorySearchIndex,
@@ -58,6 +59,8 @@ type ComposerTarget =
 
 interface UnifiedMemoryViewProps {
   memories: readonly MemoryEntry[];
+  totalActiveCount?: number;
+  totalRetiredCount?: number;
   profile: LibraryUserProfile;
   busyId: string | null;
   backLabel?: string;
@@ -82,6 +85,8 @@ interface UnifiedMemoryViewProps {
 
 export function UnifiedMemoryView({
   memories,
+  totalActiveCount,
+  totalRetiredCount,
   profile,
   busyId,
   backLabel = 'Memory',
@@ -115,29 +120,79 @@ export function UnifiedMemoryView({
     onDetailChange?.(next !== null);
   };
 
-  const { activeCount, retiredCount } = useMemo(() => {
+  const { localActiveCount, localRetiredCount } = useMemo(() => {
     let active = 0;
     let retired = 0;
     for (const item of memories) {
       if (item.status === 'active') active += 1;
       else retired += 1;
     }
-    return { activeCount: active, retiredCount: retired };
+    return { localActiveCount: active, localRetiredCount: retired };
   }, [memories]);
 
-  const memorySearchIndex = useMemo(() => buildMemorySearchIndex(memories), [memories]);
+  const activeCount = Math.max(localActiveCount, totalActiveCount ?? 0);
+  const retiredCount = Math.max(localRetiredCount, totalRetiredCount ?? 0);
+  const isCapped = activeCount + retiredCount > memories.length;
+  const needsRemote =
+    (query.trim() !== '' && isCapped) || (showRetired && retiredCount > localRetiredCount);
+
+  const [remoteMemories, setRemoteMemories] = useState<MemoryEntry[] | null>(null);
+  const searchSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!needsRemote) {
+      searchSeqRef.current += 1;
+      setRemoteMemories(null);
+      return;
+    }
+    const seq = ++searchSeqRef.current;
+    const delayMs = query.trim() ? 150 : 0;
+    const timer = window.setTimeout(() => {
+      void searchLibraryMemories({
+        ...(query.trim() ? { query: query.trim() } : {}),
+        ...(showRetired ? { includeRetired: true } : {}),
+      })
+        .then((rows) => {
+          if (searchSeqRef.current === seq) setRemoteMemories(rows);
+        })
+        .catch(() => {
+          if (searchSeqRef.current === seq) setRemoteMemories(null);
+        });
+    }, delayMs);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [memories, needsRemote, query, showRetired]);
+
+  const effectiveMemories = useMemo(() => {
+    if (!remoteMemories || !needsRemote) return memories;
+    const merged = new Map<string, MemoryEntry>();
+    for (const item of memories) merged.set(item.id, item);
+    for (const item of remoteMemories) {
+      if (!merged.has(item.id)) merged.set(item.id, item);
+    }
+    return [...merged.values()];
+  }, [memories, needsRemote, remoteMemories]);
+
+  const memorySearchIndex = useMemo(
+    () => buildMemorySearchIndex(effectiveMemories),
+    [effectiveMemories],
+  );
 
   const grouped = useMemo(
     () =>
-      groupBuiltMemories(memories, profile, {
+      groupBuiltMemories(effectiveMemories, profile, {
         includeRetired: showRetired,
         query,
         searchIndex: memorySearchIndex,
       }),
-    [memories, profile, showRetired, query, memorySearchIndex],
+    [effectiveMemories, profile, showRetired, query, memorySearchIndex],
   );
 
-  const agentChanges = useMemo(() => recentAgentChanges(memories, Date.now()), [memories]);
+  const agentChanges = useMemo(
+    () => recentAgentChanges(effectiveMemories, Date.now()),
+    [effectiveMemories],
+  );
 
   const activeTopic: MemoryTopicGroup | null =
     selection?.kind === 'topic'

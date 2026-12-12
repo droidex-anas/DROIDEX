@@ -9,7 +9,7 @@ import type {
   MemoryKind,
   MemoryScope,
 } from '@droidex/protocol';
-import { factStatement } from '../projects/factList.js';
+import { FACT_CHARS, factStatement } from '../projects/factList.js';
 import { repositoryHome } from '../repositoryHome.js';
 
 export const MAX_AGENT_IMPORT_BYTES = 128 * 1024;
@@ -526,16 +526,17 @@ export function extractMemoryItemsFromSource(
   const scored: { score: number; item: ExtractedImportItem }[] = [];
 
   for (const block of blocks) {
+    const isFactList = source.category === 'droidex-notes' || source.category === 'droidex-memory';
     const rawCleaned = cleanCandidateLine(block.text);
-    const cleaned =
-      source.category === 'droidex-notes' || source.category === 'droidex-memory'
-        ? factStatement(rawCleaned)
-        : rawCleaned;
+    const cleaned = isFactList ? factStatement(rawCleaned) : rawCleaned;
     if (isLowSignalLine(cleaned)) continue;
 
+    const maxChars = isFactList ? FACT_CHARS : MAX_ITEM_CHARS;
     const clipped =
-      cleaned.length > MAX_ITEM_CHARS
-        ? `${cleaned.slice(0, MAX_ITEM_CHARS - 3).trimEnd()}...`
+      cleaned.length > maxChars
+        ? isFactList
+          ? cleaned.slice(0, maxChars).trimEnd()
+          : `${cleaned.slice(0, maxChars - 3).trimEnd()}...`
         : cleaned;
     const normKey = normalizeMemoryKey(clipped);
     if (seenNormalized.has(normKey)) continue;
@@ -553,7 +554,6 @@ export function extractMemoryItemsFromSource(
             ? 'workspace'
             : 'preference';
 
-    const isFactList = source.category === 'droidex-notes' || source.category === 'droidex-memory';
     const kind: MemoryKind = personal ? 'profile' : !isFactList && isRule ? 'rule' : 'fact';
 
     const topics: string[] = [];

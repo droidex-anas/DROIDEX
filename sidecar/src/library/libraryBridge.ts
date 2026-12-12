@@ -83,6 +83,24 @@ export function createLibraryCommandHandler(deps: LibraryBridgeDeps) {
           });
           return true;
         }
+        case 'library.memory.search': {
+          const memories = library.memory
+            .searchForUi({
+              query: command.query,
+              includeRetired: command.includeRetired,
+            })
+            .map((entry) =>
+              entry.sourceQuote && entry.sourceQuote.length > 400
+                ? { ...entry, sourceQuote: entry.sourceQuote.slice(0, 400) }
+                : entry,
+            );
+          emit({
+            type: 'library.memory.search.result',
+            requestId: command.requestId,
+            memories,
+          });
+          return true;
+        }
         case 'library.artifact.read': {
           const content = library.readArtifact(command.id, command.version);
           emit({

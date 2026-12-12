@@ -27,6 +27,7 @@ import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useStoreSelector } from '../../hooks/useStore';
+import { toast } from '../../lib/toast';
 import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
 import { cn } from '../../components/ui/cn';
 import { SpreadsheetGrid } from '../../components/documents/SpreadsheetGrid';
@@ -92,10 +93,16 @@ export function SheetStudioView({
   baselineRef.current = baseline;
   const latestTitleRef = useRef(title);
   latestTitleRef.current = title;
+  const titleEditSeqRef = useRef(0);
   const gridEditVersionRef = useRef(gridEditVersion);
   gridEditVersionRef.current = gridEditVersion;
   const savedGridEditVersionRef = useRef(savedGridEditVersion);
   savedGridEditVersionRef.current = savedGridEditVersion;
+
+  const handleTitleChange = useCallback((nextTitle: string) => {
+    titleEditSeqRef.current += 1;
+    setTitle(nextTitle);
+  }, []);
 
   const markGridEdited = useCallback(() => {
     gridEditVersionRef.current += 1;
@@ -110,6 +117,7 @@ export function SheetStudioView({
       const nextBaseline = { title: artifact.title, serialized: loaded };
       baselineRef.current = nextBaseline;
       setBaseline(nextBaseline);
+      titleEditSeqRef.current = 0;
       setTitle(artifact.title);
       setGrid(parseCsvToGrid(loaded, undefined, undefined, delimiter));
       gridEditVersionRef.current = 0;
@@ -145,12 +153,12 @@ export function SheetStudioView({
   const gridDirty = gridEditVersion !== savedGridEditVersion;
   const dirty = gridDirty || title.trim() !== baseline.title.trim();
 
-  const commitSave = useCallback(async () => {
+  const commitSave = useCallback(async (): Promise<boolean> => {
     const cleanTitle = title.trim() || 'Untitled sheet';
     const editVersionAtStart = gridEditVersionRef.current;
     const gridChanged = editVersionAtStart !== savedGridEditVersionRef.current;
     const titleChanged = cleanTitle !== baselineRef.current.title.trim();
-    if (!gridChanged && !titleChanged) return;
+    if (!gridChanged && !titleChanged) return true;
 
     const nextSerialized = gridChanged ? serializeGridToCsv(grid, delimiter) : undefined;
     const contentChanged =
@@ -158,7 +166,7 @@ export function SheetStudioView({
     if (!titleChanged && !contentChanged) {
       savedGridEditVersionRef.current = editVersionAtStart;
       setSavedGridEditVersion(editVersionAtStart);
-      return;
+      return true;
     }
 
     setSaving(true);
@@ -177,10 +185,30 @@ export function SheetStudioView({
       savedGridEditVersionRef.current = editVersionAtStart;
       setSavedGridEditVersion(editVersionAtStart);
       setLastSavedAt(Date.now());
+      return true;
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not save sheet.');
+      return false;
     } finally {
       setSaving(false);
     }
   }, [artifact.id, delimiter, grid, onSave, title]);
+
+  const handleSaveAndLeave = async () => {
+    const startGridVersion = gridEditVersionRef.current;
+    const startTitleSeq = titleEditSeqRef.current;
+    const saved = await commitSave();
+    if (!saved) return;
+    const hasNewEdits =
+      gridEditVersionRef.current !== startGridVersion ||
+      titleEditSeqRef.current !== startTitleSeq ||
+      (latestTitleRef.current.trim() || 'Untitled sheet') !== baselineRef.current.title.trim();
+    if (hasNewEdits) {
+      setConfirmLeave(false);
+      return;
+    }
+    onBack();
+  };
 
   const saveActionRef = useRef(() => {
     if (dirty && !saving) void commitSave();
@@ -251,7 +279,7 @@ export function SheetStudioView({
     markGridEdited();
     setGrid(parseCsvToGrid(text, undefined, undefined, importDelimiter));
     if (title === 'Untitled' || title === 'Untitled sheet') {
-      setTitle(file.name.replace(/\.(csv|tsv)$/i, ''));
+      handleTitleChange(file.name.replace(/\.(csv|tsv)$/i, ''));
     }
   };
 
@@ -293,7 +321,7 @@ export function SheetStudioView({
             value={title}
             placeholder="Untitled sheet"
             onChange={(event) => {
-              setTitle(event.target.value);
+              handleTitleChange(event.target.value);
             }}
             className="w-52 truncate rounded-sm bg-transparent px-1.5 py-0.5 text-body-strong text-primary hover:bg-surface focus:bg-surface focus:outline-none"
           />
@@ -449,7 +477,7 @@ export function SheetStudioView({
               size="sm"
               loading={saving}
               onClick={() => {
-                void commitSave().then(onBack);
+                void handleSaveAndLeave();
               }}
             >
               Save &amp; leave
@@ -590,7 +618,7 @@ export function SheetStudioView({
               <button
                 type="button"
                 onClick={() => {
-                  onAddToChat(artifact, serializeGridToCsv(grid));
+                  onAddToChat(artifact, serializeGridToCsv(grid, delimiter));
                 }}
                 className="flex h-7 cursor-pointer items-center gap-1.5 rounded-full bg-surface px-3 text-caption font-medium text-primary transition-colors hover:bg-active"
               >

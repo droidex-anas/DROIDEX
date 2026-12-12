@@ -24,6 +24,8 @@ interface ArtifactsSectionProps {
   changesOnly: boolean;
   scrollRef: RefObject<HTMLDivElement | null>;
   artifacts: readonly ArtifactRecord[];
+  totalCount?: number;
+  totalArchivedCount?: number;
   projects: readonly ProjectView[];
   objectUrl: (id: string, options?: { version?: number; download?: boolean }) => string | null;
   onOpenArtifact: (artifact: ArtifactRecord) => void;
@@ -53,6 +55,8 @@ export function ArtifactsSection({
   changesOnly,
   scrollRef,
   artifacts,
+  totalCount,
+  totalArchivedCount,
   projects,
   objectUrl,
   onOpenArtifact,
@@ -67,10 +71,12 @@ export function ArtifactsSection({
   const [dateFilter, setDateFilter] = useState<ArtifactDateFilter>('all');
   const [showArchived, setShowArchived] = useState(false);
 
-  const archivedCount = useMemo(
+  const localArchivedCount = useMemo(
     () => artifacts.filter((item) => item.archived).length,
     [artifacts],
   );
+  const archivedCount = Math.max(localArchivedCount, totalArchivedCount ?? 0);
+  const hasUncappedItems = artifacts.length === 0 && (totalCount ?? 0) > 0;
 
   const projectNames = useMemo(() => {
     const names = new Map(projects.map((project) => [project.id, project.title]));
@@ -115,9 +121,10 @@ export function ArtifactsSection({
   // the bounded snapshot window remain discoverable.
   const [remoteResults, setRemoteResults] = useState<ArtifactRecord[] | null>(null);
   const searchSeqRef = useRef(0);
+  const needsRemote = hasFilters || showArchived || hasUncappedItems;
 
   useEffect(() => {
-    if (!hasFilters && !showArchived) {
+    if (!needsRemote) {
       searchSeqRef.current += 1;
       setRemoteResults(null);
       return;
@@ -155,8 +162,8 @@ export function ArtifactsSection({
     changesOnly,
     dateFilter,
     harnessFilter,
-    hasFilters,
     kindFilter,
+    needsRemote,
     projectFilter,
     query,
     showArchived,
@@ -183,7 +190,7 @@ export function ArtifactsSection({
       return searchHaystacks.get(item.id)?.includes(q) ?? false;
     });
 
-    if (!remoteResults || (!hasFilters && !showArchived)) return localFiltered;
+    if (!remoteResults || !needsRemote) return localFiltered;
 
     const merged = new Map<string, ArtifactRecord>();
     for (const item of remoteResults) {
@@ -217,7 +224,7 @@ export function ArtifactsSection({
     dateFilter,
     query,
     remoteResults,
-    hasFilters,
+    needsRemote,
   ]);
 
   const clearFilters = () => {
@@ -243,7 +250,7 @@ export function ArtifactsSection({
     ];
   }, [artifacts]);
 
-  if (artifacts.length === 0) {
+  if (artifacts.length === 0 && (totalCount ?? 0) === 0) {
     return (
       <EmptyState
         icon={Books}

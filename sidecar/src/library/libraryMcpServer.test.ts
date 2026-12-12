@@ -81,11 +81,15 @@ describe('Library MCP boundaries and data integrity', () => {
     mkdirSync(outside, { recursive: true });
 
     const secretFile = join(outside, 'secret.txt');
-    const workspaceFile = join(workspace, 'notes.md');
+    const workspaceSub = join(workspace, 'nested');
+    mkdirSync(workspaceSub, { recursive: true });
+    const workspaceFile = join(workspaceSub, 'notes.md');
     const escapeLink = join(workspace, 'escape.txt');
+    const escapeDirLink = join(workspace, 'escape-dir');
     writeFileSync(secretFile, 'TOP_SECRET_CREDENTIAL', 'utf8');
     writeFileSync(workspaceFile, '# Workspace Note\n', 'utf8');
     symlinkSync(secretFile, escapeLink);
+    symlinkSync(outside, escapeDirLink);
 
     const service = new LibraryService(userDataDir);
     try {
@@ -120,6 +124,22 @@ describe('Library MCP boundaries and data integrity', () => {
       });
       assert.equal(deniedSymlink.isError, true);
       assert.match(deniedSymlink.text, /Access denied/i);
+
+      // Symlinked parent directory pointing outside is rejected (both file read and missing-child metadata path).
+      const deniedParentSymlink = await callMcpTool(server, 'artifact_save', {
+        title: 'Parent Symlink Secret',
+        path: join(escapeDirLink, 'secret.txt'),
+      });
+      assert.equal(deniedParentSymlink.isError, true);
+      assert.match(deniedParentSymlink.text, /Access denied/i);
+
+      const deniedMissingChildSymlink = await callMcpTool(server, 'artifact_save', {
+        title: 'Missing Child Under Symlink',
+        content: 'inline body',
+        path: join(escapeDirLink, 'missing-sub', 'draft.md'),
+      });
+      assert.equal(deniedMissingChildSymlink.isError, true);
+      assert.match(deniedMissingChildSymlink.text, /Access denied/i);
 
       // Session without workspace or outputs dir cannot save by path.
       activeSession = 'sess-no-root';
@@ -210,12 +230,61 @@ describe('Library MCP boundaries and data integrity', () => {
       const stmt = seedDb.db.prepare(
         `INSERT INTO memories
           (id, scope, kind, text, topics_json, personal, status, workspace_key, workspace_label, source_kind, source_quote, created_at, updated_at)
-         VALUES (?, 'workspace', 'fact', ?, '[]', 0, 'active', '/tmp/ws-large', 'ws-large', 'import', ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, '[]', 0, ?, '/tmp/ws-large', 'ws-large', ?, ?, ?, ?)`,
+      );
+      // Seed older active preference, profile, standing rule, and retired entries before 8,000 newer facts.
+      stmt.run(
+        'old-pref-1',
+        'preference',
+        'rule',
+        'Always write concise commit messages without AI trailers.',
+        'active',
+        'user',
+        null,
+        now - 10_000,
+        now - 10_000,
+      );
+      stmt.run(
+        'old-profile-1',
+        'profile',
+        'profile',
+        'Maintains DROIDEX desktop workspace.',
+        'active',
+        'user',
+        null,
+        now - 9_000,
+        now - 9_000,
+      );
+      stmt.run(
+        'old-ws-rule-1',
+        'workspace',
+        'rule',
+        'Never push directly to main without running CI checks.',
+        'active',
+        'user',
+        null,
+        now - 8_000,
+        now - 8_000,
+      );
+      stmt.run(
+        'old-retired-1',
+        'workspace',
+        'fact',
+        'Legacy retired token zeta-retired-past-cap.',
+        'retired',
+        'agent',
+        null,
+        now - 7_000,
+        now - 7_000,
       );
       for (let i = 0; i < 8000; i += 1) {
         stmt.run(
           `mem-${String(i)}`,
-          `Imported rule ${String(i)}: verify subsystem ${String(i)} before merging into main.`,
+          'workspace',
+          'fact',
+          `Imported fact ${String(i)}: verify subsystem ${String(i)} before merging into main.`,
+          'active',
+          'import',
           longQuote,
           now + i,
           now + i,
@@ -234,6 +303,12 @@ describe('Library MCP boundaries and data integrity', () => {
       );
       assert.ok(snap.memories.length > 0 && snap.memories.length <= 1500);
       assert.ok(snap.memories.every((m) => (m.sourceQuote?.length ?? 0) <= 400));
+      // Older active profile, preference, and standing rules stay visible in the bounded snapshot.
+      assert.ok(snap.memories.some((m) => m.id === 'old-pref-1'));
+      assert.ok(snap.memories.some((m) => m.id === 'old-profile-1'));
+      assert.ok(snap.memories.some((m) => m.id === 'old-ws-rule-1'));
+      assert.equal(snap.counts?.activeMemories, 8003);
+      assert.equal(snap.counts?.retiredMemories, 1);
 
       // Verify libraryBridge sends library.snapshot only to the requesting client, never broadcast.
       const broadcastEvents: ServerEvent[] = [];
@@ -254,6 +329,30 @@ describe('Library MCP boundaries and data integrity', () => {
       assert.equal(broadcastEvents.length, 0);
       assert.equal(directReplies.length, 1);
       assert.equal(directReplies[0]?.type, 'library.snapshot');
+
+      // library.memory.search reaches older facts and retired entries past the snapshot cap.
+      const searchReplies: ServerEvent[] = [];
+      await handle(
+        {
+          type: 'library.memory.search',
+          requestId: 'req-mem-search-1',
+          query: 'subsystem 0',
+          includeRetired: true,
+        },
+        (event) => {
+          searchReplies.push(event);
+        },
+      );
+      assert.equal(broadcastEvents.length, 0);
+      assert.equal(searchReplies.length, 1);
+      const searchReply = searchReplies[0];
+      assert.equal(searchReply?.type, 'library.memory.search.result');
+      if (searchReply?.type === 'library.memory.search.result') {
+        assert.ok(searchReply.memories.some((m) => m.id === 'mem-0'));
+      }
+
+      const retiredResults = service.memory.searchForUi({ includeRetired: true });
+      assert.ok(retiredResults.some((m) => m.id === 'old-retired-1'));
     } finally {
       service.close();
     }
@@ -269,6 +368,27 @@ describe('Library MCP boundaries and data integrity', () => {
         content: '# Ancient Architecture Blueprint\n\nunique-token-beyond-cap',
         authorKind: 'user',
         capturedAt: 1_700_000_000_000,
+      });
+      const archivedOld = service.saveArtifact({
+        title: 'Archived Release Notes',
+        kind: 'doc',
+        content: '# Archived Release Notes\n\narchived-beyond-cap',
+        authorKind: 'user',
+        capturedAt: 1_700_000_000_100,
+      });
+      service.updateArtifact({ id: archivedOld.id, archived: true });
+      // Backdate archived artifact so it falls behind the 1,010 newer active artifacts.
+      const backdateDb = new LibraryDatabase(join(userDataDir, 'library', 'library.db'));
+      backdateDb.db
+        .prepare('UPDATE artifacts SET updated_at = ? WHERE id = ?')
+        .run(1_700_000_000_100, archivedOld.id);
+      backdateDb.close();
+      const oldChange = service.saveArtifact({
+        title: 'PR #101',
+        kind: 'change',
+        content: 'Old PR summary',
+        authorKind: 'agent',
+        capturedAt: 1_700_000_000_200,
       });
       const longBody = `${'alpha beta gamma '.repeat(120)}`;
       for (let i = 0; i < 1010; i += 1) {
@@ -287,12 +407,26 @@ describe('Library MCP boundaries and data integrity', () => {
         snap.artifacts.some((a) => a.id === oldest.id),
         false,
       );
+      assert.equal(
+        snap.artifacts.some((a) => a.id === archivedOld.id),
+        false,
+      );
+      assert.equal(
+        snap.artifacts.some((a) => a.id === oldChange.id),
+        false,
+      );
+      // Exact database-wide counts keep the Archived toggle and Changes tab available past the cap.
+      assert.equal(snap.counts?.archivedFiles, 1);
+      assert.equal(snap.counts?.activeFiles, 1011);
+      assert.equal(snap.counts?.activeChanges, 1);
       const payloadBytes = Buffer.byteLength(JSON.stringify(snap), 'utf8');
       assert.ok(payloadBytes < 3_500_000, `Snapshot too large: ${String(payloadBytes)} bytes`);
 
-      // Older artifact remains discoverable via searchArtifacts and readable via readArtifact.
+      // Older artifact and archived artifact remain discoverable via searchArtifacts and readable via readArtifact.
       const found = service.searchArtifacts({ query: 'Ancient Architecture Blueprint' });
       assert.ok(found.some((a) => a.id === oldest.id));
+      const withArchived = service.searchArtifacts({ includeArchived: true });
+      assert.ok(withArchived.some((a) => a.id === archivedOld.id));
       const full = service.readArtifact(oldest.id);
       assert.equal(full.artifact.id, oldest.id);
       assert.ok(full.content?.includes('unique-token-beyond-cap'));
@@ -478,6 +612,76 @@ describe('Library MCP boundaries and data integrity', () => {
         library.memory.search({ query: 'release freeze', projectId: created.projectId }).length,
         0,
       );
+
+      // Independently saved user rules and agent rules with the same wording must survive note removal.
+      const userRule = library.memory.remember({
+        scope: 'team',
+        kind: 'rule',
+        text: 'Never deploy billing changes on Fridays without on-call signoff.',
+        projectId: created.projectId,
+        projectTitle: 'Platform',
+        sourceKind: 'user',
+      }).entry;
+      const duplicateUserNote = projects.addNote(
+        leadSession.appSessionId,
+        'Never deploy billing changes on Fridays without on-call signoff.',
+      );
+      projects.removeNote(leadSession.appSessionId, duplicateUserNote.id);
+      assert.equal(library.memory.find(userRule.id)?.status, 'active');
+
+      const agentRule = library.memory.remember({
+        scope: 'workspace',
+        kind: 'rule',
+        text: 'Always run strict typecheck before pushing sidecar changes.',
+        workspaceKey: repoDir,
+        sourceKind: 'agent',
+        sourceLabel: 'Agent rule',
+      }).entry;
+      const duplicateWsFact = projects.remember(
+        leadSession.appSessionId,
+        'Always run strict typecheck before pushing sidecar changes.',
+        'AGENTS.md',
+      );
+      projects.forget(leadSession.appSessionId, duplicateWsFact.id);
+      assert.equal(library.memory.find(agentRule.id)?.status, 'active');
+
+      // Long notes (281-300 chars) are preserved verbatim by backfill and retired on removeNote.
+      const longStatement =
+        'Coordinate blue-green cutover for payments-worker-v3 across us-east-1 and eu-west-1 only after verifying idempotency ledger checksums, dead-letter queue drain counters, webhook replay watermarks, and canary p99 latency under 120ms for fifteen consecutive minutes during peak traffic.';
+      assert.ok(longStatement.length > 280 && longStatement.length <= 300);
+      const longNote = projects.addNote(leadSession.appSessionId, longStatement);
+      const extractedLong = extractMemoryItemsFromSource(
+        {
+          id: 'notes-long',
+          path: '/tmp/NOTES.md',
+          label: 'DROIDEX project notes · Platform',
+          category: 'droidex-notes',
+          projectId: created.projectId,
+          projectTitle: 'Platform',
+          sizeBytes: 400,
+          estimatedItems: 1,
+          alreadyImported: false,
+        },
+        `- ${longNote.text}\n`,
+      );
+      assert.equal(extractedLong.length, 1);
+      assert.equal(extractedLong[0]?.text, longStatement);
+      // Also verify an already-backfilled legacy 280-char "..." clipped row retires cleanly.
+      library.memory.remember({
+        scope: 'team',
+        kind: 'fact',
+        text: `${longStatement.slice(0, 277).trimEnd()}...`,
+        projectId: created.projectId,
+        projectTitle: 'Platform',
+        sourceKind: 'import',
+        sourceLabel: 'DROIDEX project notes · Platform',
+      });
+      projects.removeNote(leadSession.appSessionId, longNote.id);
+      assert.equal(
+        library.memory.search({ query: 'payments-worker-v3', projectId: created.projectId }).length,
+        0,
+      );
+
       const header = library.previewHeader({
         projectId: created.projectId,
         workspaceKey: repoDir,

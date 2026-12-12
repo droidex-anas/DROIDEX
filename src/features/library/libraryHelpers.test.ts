@@ -61,5 +61,11 @@ describe('library renderer helpers', () => {
       artifacts: [],
     });
     assert.ok(search && search.type === 'library.artifact.search.result');
+    const memSearch = serverWireMessage({
+      type: 'library.memory.search.result',
+      requestId: 'req-3',
+      memories: [],
+    });
+    assert.ok(memSearch && memSearch.type === 'library.memory.search.result');
   });
 });

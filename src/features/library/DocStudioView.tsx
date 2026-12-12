@@ -52,6 +52,7 @@ import { Popover } from '../../components/ui/Popover';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { cn } from '../../components/ui/cn';
 import { useStoreSelector } from '../../hooks/useStore';
+import { toast } from '../../lib/toast';
 import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
 import { formatRelativeTime, triggerDownload } from './libraryFormat';
 
@@ -190,13 +191,13 @@ export function DocStudioView({
 
   const dirty = title.trim() !== baseline.title.trim() || content !== baseline.content;
 
-  const commitSave = async (nextTitle = title, nextContent = content) => {
+  const commitSave = async (nextTitle = title, nextContent = content): Promise<boolean> => {
     const cleanTitle = nextTitle.trim() || 'Untitled';
     if (
       cleanTitle === baselineRef.current.title.trim() &&
       nextContent === baselineRef.current.content
     ) {
-      return;
+      return true;
     }
     setSaving(true);
     try {
@@ -209,9 +210,30 @@ export function DocStudioView({
       baselineRef.current = nextBaseline;
       setBaseline(nextBaseline);
       setLastSavedAt(Date.now());
+      return true;
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not save document.');
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSaveAndLeave = async () => {
+    const startContentSeq = contentEditSeqRef.current;
+    const startTitleSeq = titleEditSeqRef.current;
+    const saved = await commitSave(title, content);
+    if (!saved) return;
+    const hasNewEdits =
+      contentEditSeqRef.current !== startContentSeq ||
+      titleEditSeqRef.current !== startTitleSeq ||
+      (latestTitleRef.current.trim() || 'Untitled') !== baselineRef.current.title.trim() ||
+      latestContentRef.current !== baselineRef.current.content;
+    if (hasNewEdits) {
+      setConfirmLeave(false);
+      return;
+    }
+    onBack();
   };
 
   const saveActionRef = useRef(() => {
@@ -428,7 +450,7 @@ export function DocStudioView({
               size="sm"
               loading={saving}
               onClick={() => {
-                void commitSave(title, content).then(onBack);
+                void handleSaveAndLeave();
               }}
             >
               Save &amp; leave
