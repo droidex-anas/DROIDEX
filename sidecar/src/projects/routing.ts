@@ -1,0 +1,164 @@
+import type { ProviderKind } from '@droidex/protocol';
+import type { HarnessLimits } from '../providers/harnessLimits.js';
+import { harnessNames } from '../providers/providerKind.js';
+import { latestModelPrice } from '../usage/UsagePricing.js';
+import type { Plan, Team } from './formats.js';
+
+type Limit = Awaited<ReturnType<HarnessLimits['read']>>['harnesses'][number];
+type Cost = 'free' | 'low' | 'medium' | 'high' | 'unknown';
+
+interface RouteInput {
+  taskId: string;
+  plan: Plan;
+  team: Team;
+  limits: readonly Limit[];
+  availability: Record<
+    ProviderKind,
+    { installed: boolean; defaultModel: string; freeModel?: boolean }
+  >;
+  formatResetTime?: (iso: string) => string;
+}
+
+export function classifyModelCost(
+  model: string,
+  freeModel = false,
+): {
+  cost: Cost;
+  inputMicrousdPerMtok: number | null;
+} {
+  const rate = freeModel ? 0 : latestModelPrice(model)?.inputMicrousdPerMtok;
+  if (rate == null) return { cost: 'unknown', inputMicrousdPerMtok: null };
+  let cost: Cost;
+  if (rate === 0) cost = 'free';
+  else if (rate <= 1_000_000) cost = 'low';
+  else if (rate <= 3_000_000) cost = 'medium';
+  else cost = 'high';
+  return { cost, inputMicrousdPerMtok: rate };
+}
+
+function words(text: string) {
+  return text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+}
+
+function preferences(task: Plan['tasks'][number], team: Team) {
+  const title = new Set(words(task.title));
+  return team.routing.flatMap(({ kind, harnesses }) => {
+    const terms = words(kind);
+    const matches =
+      kind.toLowerCase() === task.owner.toLowerCase() ||
+      (terms.length > 0 && terms.every((term) => title.has(term)));
+    return matches ? harnesses : [];
+  });
+}
+
+function resetOrder(iso: string | null) {
+  return iso === null ? Number.MAX_SAFE_INTEGER : Date.parse(iso);
+}
+
+function bindingWindow(row: Limit) {
+  const windows = [];
+  const { five_hour_used_pct: five, weekly_used_pct: week } = row;
+  if (five !== null)
+    windows.push({ used: five, reset: row.five_hour_resets_at, blocked: five > 80 });
+  if (week !== null) windows.push({ used: week, reset: row.weekly_resets_at, blocked: week >= 90 });
+  // An 81% five-hour window blocks work even with a higher, still usable weekly reading.
+  return windows
+    .sort(
+      (a, b) =>
+        Number(b.blocked) - Number(a.blocked) ||
+        b.used - a.used ||
+        resetOrder(a.reset) - resetOrder(b.reset),
+    )
+    .at(0);
+}
+
+function localTime(iso: string) {
+  return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+function choiceText(name: string, left: number | null, preferred: boolean, free: boolean) {
+  const usage = left === null ? 'usage unknown' : `${String(Math.round(left))}% left`;
+  const detail = `${preferred ? 'TEAM.md prefers it, ' : ''}${usage}${free ? ', free model' : ''}`;
+  const full = `${name} (${detail})`;
+  if (Array.from(full).length <= 40) return full;
+  const compact = `${name} (${preferred ? 'TEAM.md, ' : ''}${usage}${free ? ', free' : ''})`;
+  if (Array.from(compact).length <= 40) return compact;
+  const label = Array.from(name);
+  const space = 40 - usage.length - 3;
+  return `${label.length > space ? label.slice(0, space - 1).join('') + '…' : name} (${usage})`;
+}
+
+export function routeTask({
+  taskId,
+  plan,
+  team,
+  limits,
+  availability,
+  formatResetTime = localTime,
+}: RouteInput) {
+  const task = plan.tasks.find(({ id }) => id === taskId);
+  if (!task) throw new Error(`${taskId} is not in PLAN.md.`);
+  const preferred = preferences(task, team);
+  const multipleProfiles = limits.filter((row) => row.harness === 'droid').length > 1;
+  const skipped: { harness: ProviderKind; reason: string }[] = [];
+  const candidates = [];
+  for (const row of limits) {
+    const { harness, profile } = row;
+    const name =
+      profile && (profile !== 'main' || multipleProfiles)
+        ? `Droid ${row.label}`
+        : harnessNames[harness];
+    const { installed, defaultModel: model, freeModel } = availability[harness];
+    const window = bindingWindow(row);
+    const conflict = plan.tasks.find(
+      (other) =>
+        other.harness === harness && (other.id === task.reviews || other.reviews === taskId),
+    );
+    let skip;
+    if (!installed) skip = 'not installed';
+    else if (!row.signed_in) skip = 'not signed in';
+    else if (conflict)
+      skip =
+        conflict.id === task.reviews
+          ? `builds ${conflict.id}, which this reviews`
+          : `reviews this task in ${conflict.id}`;
+    else if (window?.blocked) {
+      const reset = window.reset ? `, resets ${formatResetTime(window.reset)}` : '';
+      skip = `${String(window.used)}% used${reset}`;
+    }
+    if (skip) {
+      skipped.push({ harness, reason: `${name} (${skip})` });
+      continue;
+    }
+
+    const index = preferred.indexOf(harness);
+    const left = window ? 100 - window.used : null;
+    const { cost, inputMicrousdPerMtok } = classifyModelCost(model, freeModel);
+    const usage: 'known' | 'unknown' = window ? 'known' : 'unknown';
+    candidates.push({
+      preference: index < 0 ? preferred.length : index,
+      rate: inputMicrousdPerMtok ?? Number.MAX_SAFE_INTEGER,
+      option: {
+        harness,
+        profile,
+        model,
+        reason: choiceText(name, left, index >= 0, cost === 'free'),
+        usage,
+        left_pct: left,
+        resets_at: window?.reset ?? null,
+        cost,
+      },
+    });
+  }
+
+  candidates.sort(
+    (a, b) =>
+      a.preference - b.preference ||
+      Number(a.option.usage === 'unknown') - Number(b.option.usage === 'unknown') ||
+      resetOrder(a.option.resets_at) - resetOrder(b.option.resets_at) ||
+      (b.option.left_pct ?? 0) - (a.option.left_pct ?? 0) ||
+      a.rate - b.rate,
+  );
+  const options = candidates.slice(0, 5).map(({ option }, i) => ({ rank: i + 1, ...option }));
+  return { task: taskId, kind: task.owner, options, skipped };
+}

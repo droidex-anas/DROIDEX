@@ -67,6 +67,15 @@ const OFFICIAL_PRICES: readonly ModelPrice[] = [
   openai('gpt-6.1-sol', '2026-09-29', 2, 10, 0.1, 2.5),
 ];
 
+export function latestModelPrice(model: string): Readonly<ModelPrice> | undefined {
+  let latest: ModelPrice | undefined;
+  for (const price of OFFICIAL_PRICES) {
+    if (price.model === model && (!latest || price.effectiveFrom > latest.effectiveFrom))
+      latest = price;
+  }
+  return latest;
+}
+
 export class UsagePricer {
   private readonly findPrice: StatementSync;
 
