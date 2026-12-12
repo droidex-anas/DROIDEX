@@ -11,6 +11,7 @@ import type {
   PersonalAccessEntry,
   ProviderKind,
 } from '@droidex/protocol';
+import { factStatement } from '../projects/factList.js';
 import { repositoryHome } from '../repositoryHome.js';
 import { buildFtsQuery, parseJson, type LibraryDatabase } from './libraryDatabase.js';
 
@@ -391,14 +392,22 @@ export class LibraryMemory {
     if (!text) return 0;
     const workspaceKey = workspaceKeyOf(input.workspaceKey) ?? '';
     const projectId = trimOrNull(input.projectId) ?? '';
-    const rows = this.store.db
+    const targetKey = cleanMemoryText(factStatement(text)).toLowerCase();
+    const candidates = this.store.db
       .prepare(
         `SELECT * FROM memories
-         WHERE status = 'active' AND scope = ? AND kind = 'fact' AND LOWER(text) = LOWER(?)
+         WHERE status = 'active' AND personal = 0 AND scope = ?
            AND COALESCE(project_id, '') = ?
            AND COALESCE(workspace_key, '') = ?`,
       )
-      .all(input.scope, text, projectId, workspaceKey) as unknown as MemoryRow[];
+      .all(input.scope, projectId, workspaceKey) as unknown as MemoryRow[];
+    const rows = candidates.filter((row) => {
+      const normalized = cleanMemoryText(row.text).toLowerCase();
+      return (
+        normalized === targetKey ||
+        cleanMemoryText(factStatement(row.text)).toLowerCase() === targetKey
+      );
+    });
     if (rows.length === 0) return 0;
     const now = Date.now();
     const label = input.label.trim();
@@ -607,14 +616,22 @@ export class LibraryMemory {
     return row ? rowToMemory(row) : undefined;
   }
 
-  list(status?: MemoryStatus): MemoryEntry[] {
+  list(status?: MemoryStatus, limit?: number): MemoryEntry[] {
     const rows = (status
-      ? this.store.db
-          .prepare('SELECT * FROM memories WHERE status = ? ORDER BY updated_at DESC')
-          .all(status)
-      : this.store.db
-          .prepare('SELECT * FROM memories ORDER BY status ASC, updated_at DESC')
-          .all()) as unknown as MemoryRow[];
+      ? limit !== undefined
+        ? this.store.db
+            .prepare('SELECT * FROM memories WHERE status = ? ORDER BY updated_at DESC LIMIT ?')
+            .all(status, limit)
+        : this.store.db
+            .prepare('SELECT * FROM memories WHERE status = ? ORDER BY updated_at DESC')
+            .all(status)
+      : limit !== undefined
+        ? this.store.db
+            .prepare('SELECT * FROM memories ORDER BY status ASC, updated_at DESC LIMIT ?')
+            .all(limit)
+        : this.store.db
+            .prepare('SELECT * FROM memories ORDER BY status ASC, updated_at DESC')
+            .all()) as unknown as MemoryRow[];
     return rows.map(rowToMemory);
   }
 

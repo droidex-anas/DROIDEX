@@ -65,7 +65,7 @@ export class LibraryDatabase {
         content_hash TEXT,
         size_bytes INTEGER NOT NULL DEFAULT 0,
         mime_type TEXT NOT NULL,
-        ext TEXT NOT NULL DEFAULT '',
+        ext TEXT,
         preview_text TEXT NOT NULL DEFAULT '',
         design_link_json TEXT,
         change_link_json TEXT,
@@ -155,7 +155,7 @@ export class LibraryDatabase {
       );
     `);
     this.addMissingColumns('memories', ['retired_by TEXT', 'retired_reason TEXT']);
-    this.addMissingColumns('artifact_versions', ["ext TEXT NOT NULL DEFAULT ''"]);
+    this.addMissingColumns('artifact_versions', ['ext TEXT']);
   }
 
   /** A library created before a column existed gains it here; CREATE TABLE alone skips an existing table. */

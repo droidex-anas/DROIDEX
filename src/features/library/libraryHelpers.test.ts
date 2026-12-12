@@ -8,6 +8,7 @@ import {
   stageLibraryArtifactForNextDraft,
 } from './stagedLibraryArtifacts.ts';
 import { buildLibraryObjectUrl } from './libraryClient.ts';
+import { serverWireMessage } from '../../lib/bridgeWireValidation.ts';
 
 const sampleArtifact: ArtifactRecord = {
   id: 'art-1',
@@ -45,5 +46,20 @@ describe('library renderer helpers', () => {
       buildLibraryObjectUrl({ port: 4123, token: 'tok' }, 'art-1', { version: 2, download: true }),
       'http://127.0.0.1:4123/library/objects/art-1?token=tok&version=2&download=1',
     );
+  });
+
+  it('accepts direct per-client Library wire responses without requiring events.batch', () => {
+    const snap = serverWireMessage({
+      type: 'library.snapshot',
+      requestId: 'req-1',
+      snapshot: { artifacts: [], memories: [] },
+    });
+    assert.ok(snap && snap.type === 'library.snapshot');
+    const search = serverWireMessage({
+      type: 'library.artifact.search.result',
+      requestId: 'req-2',
+      artifacts: [],
+    });
+    assert.ok(search && search.type === 'library.artifact.search.result');
   });
 });

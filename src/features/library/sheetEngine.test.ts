@@ -19,11 +19,18 @@ describe('sheetEngine', () => {
     assert.equal(evaluateCellDisplay(grid, 10, 1), '#CYCLE');
   });
 
-  it('preserves TSV tab delimiters and quotes tabs/quotes without quoting commas', () => {
-    const tsv = 'Item\tValue\tNotes\nWidget, Pro\t10\t"Contains\ttab"\nPlain\t20\tClean';
-    const grid = parseCsvToGrid(tsv, 6, 4);
+  it('preserves TSV tab delimiters even when row 1 contains commas', () => {
+    const tsv = 'Smith, Alice\t42\tNotes, Inc.\nWidget, Pro\t10\t"Contains\ttab"\nPlain\t20\tClean';
+    const grid = parseCsvToGrid(tsv, 6, 4, '\t');
+    assert.equal(grid[0][0], 'Smith, Alice');
+    assert.equal(grid[0][1], '42');
+    assert.equal(grid[0][2], 'Notes, Inc.');
     assert.equal(grid[1][0], 'Widget, Pro');
     assert.equal(grid[1][2], 'Contains\ttab');
-    assert.equal(serializeGridToCsv(grid, '\t'), tsv);
+    grid[0][1] = '99';
+    assert.equal(
+      serializeGridToCsv(grid, '\t'),
+      'Smith, Alice\t99\tNotes, Inc.\nWidget, Pro\t10\t"Contains\ttab"\nPlain\t20\tClean',
+    );
   });
 });

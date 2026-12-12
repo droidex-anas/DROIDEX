@@ -1,9 +1,18 @@
-import { realpathSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  constants as fsConstants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+} from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createSdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import type { ProviderKind } from '@droidex/protocol';
 import type { LibraryService } from './LibraryService.js';
+import { MAX_ARTIFACT_FILE_BYTES } from './libraryCapture.js';
 import { LIBRARY_MCP_SERVER_NAME } from './libraryMcpPolicy.js';
 import { isTidySession } from './memoryTidy.js';
 
@@ -40,11 +49,38 @@ function isWithinRoot(target: string, root: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
-function assertAllowedArtifactPath(
+function readBoundedFd(fd: number, expectedSize: number): Buffer {
+  const initialCap = Math.min(Math.max(expectedSize, 4096), MAX_ARTIFACT_FILE_BYTES);
+  const chunks: Buffer[] = [];
+  let total = 0;
+  let chunkSize = Math.min(64 * 1024, initialCap + 1);
+  for (;;) {
+    const remaining = MAX_ARTIFACT_FILE_BYTES - total + 1;
+    const buf = Buffer.allocUnsafe(Math.min(chunkSize, remaining));
+    const n = readSync(fd, buf, 0, buf.length, null);
+    if (n === 0) break;
+    total += n;
+    if (total > MAX_ARTIFACT_FILE_BYTES) {
+      throw new Error(
+        `File exceeds the ${String(Math.round(MAX_ARTIFACT_FILE_BYTES / (1024 * 1024)))} MB Library artifact limit.`,
+      );
+    }
+    chunks.push(buf.subarray(0, n));
+    chunkSize = 64 * 1024;
+  }
+  return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total);
+}
+
+/**
+ * Validates that rawPath stays inside an allowed session root and, when bytes
+ * are needed, opens and reads from a single O_NOFOLLOW file descriptor whose
+ * inode is re-verified inside the root before reading.
+ */
+function resolveAndReadAllowedArtifactPath(
   rawPath: string,
   allowedRoots: readonly string[],
-  requireExistingFile: boolean,
-): string {
+  readFileBytes: boolean,
+): { sourcePath: string; bytes?: Buffer } {
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawPath)) {
     throw new Error('artifact_save path must be a local file path.');
   }
@@ -59,30 +95,73 @@ function assertAllowedArtifactPath(
   }
 
   const absTarget = resolve(rawPath);
-  let resolvedTarget: string;
-  if (requireExistingFile) {
-    try {
-      resolvedTarget = realpathSync(absTarget);
-    } catch {
-      throw new Error('Artifact source path does not exist or cannot be accessed.');
-    }
-    if (!statSync(resolvedTarget).isFile()) {
-      throw new Error('Artifact source path must be a regular file.');
-    }
-  } else {
+  if (!readFileBytes) {
+    let resolvedTarget: string;
     try {
       resolvedTarget = realpathSync(absTarget);
     } catch {
       resolvedTarget = join(realOrResolved(dirname(absTarget)), basename(absTarget));
     }
+    if (!normalizedRoots.some((root) => isWithinRoot(resolvedTarget, root))) {
+      throw new Error(
+        'Access denied: artifact_save path must stay inside the session workspace or DROIDEX_OUTPUTS folder.',
+      );
+    }
+    return { sourcePath: resolvedTarget };
   }
 
-  if (!normalizedRoots.some((root) => isWithinRoot(resolvedTarget, root))) {
+  let resolvedTarget: string;
+  try {
+    resolvedTarget = realpathSync(absTarget);
+  } catch {
+    throw new Error('Artifact source path does not exist or cannot be accessed.');
+  }
+  const matchedRoot = normalizedRoots.find((root) => isWithinRoot(resolvedTarget, root));
+  if (!matchedRoot) {
     throw new Error(
       'Access denied: artifact_save path must stay inside the session workspace or DROIDEX_OUTPUTS folder.',
     );
   }
-  return resolvedTarget;
+
+  const openFlags = fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK;
+  let fd: number;
+  try {
+    fd = openSync(resolvedTarget, openFlags);
+  } catch {
+    throw new Error('Access denied: artifact source path changed or could not be opened safely.');
+  }
+
+  try {
+    const fdStat = fstatSync(fd);
+    if (!fdStat.isFile()) {
+      throw new Error('Artifact source path must be a regular file.');
+    }
+    if (fdStat.size > MAX_ARTIFACT_FILE_BYTES) {
+      throw new Error(
+        `File exceeds the ${String(Math.round(MAX_ARTIFACT_FILE_BYTES / (1024 * 1024)))} MB Library artifact limit.`,
+      );
+    }
+    // Re-verify the opened descriptor's inode still resides inside the allowed root.
+    let verifiedPath: string;
+    let verifiedStat: ReturnType<typeof lstatSync>;
+    try {
+      verifiedPath = realpathSync(resolvedTarget);
+      verifiedStat = lstatSync(verifiedPath);
+    } catch {
+      throw new Error('Access denied: artifact source path changed during validation.');
+    }
+    if (
+      !isWithinRoot(verifiedPath, matchedRoot) ||
+      verifiedStat.dev !== fdStat.dev ||
+      verifiedStat.ino !== fdStat.ino
+    ) {
+      throw new Error('Access denied: artifact source path changed during validation.');
+    }
+    const bytes = readBoundedFd(fd, fdStat.size);
+    return { sourcePath: verifiedPath, bytes };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 const memorySearchShape = {
@@ -411,15 +490,15 @@ export function createLibraryMcpServer(
           const allowedRoots = [info.workspaceKey, sessionOutputsDir].filter(
             (root): root is string => Boolean(root?.trim()),
           );
-          const validatedSourcePath = rawPath
-            ? assertAllowedArtifactPath(rawPath, allowedRoots, args.content === undefined)
+          const validatedSource = rawPath
+            ? resolveAndReadAllowedArtifactPath(rawPath, allowedRoots, args.content === undefined)
             : undefined;
           const artifact = library.saveArtifact({
             id: args.artifactId,
             title: args.title,
             kind: args.kind,
-            content: args.content,
-            sourcePath: validatedSourcePath,
+            content: args.content ?? validatedSource?.bytes,
+            sourcePath: validatedSource?.sourcePath,
             authorKind: 'agent',
             appSessionId: info.appSessionId,
             provider: info.provider,

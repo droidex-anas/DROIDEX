@@ -62,9 +62,12 @@ export class OpenCodeSession implements ProviderSession {
     private readonly input: SessionInput,
   ) {
     // A Design chat's guidance reaches OpenCode as the canvas server's MCP instructions.
+    const extraAppend = input.systemPromptAppend?.trim();
     this.pendingGuidance =
       input.sessionPurpose === 'design'
-        ? input.systemPromptAppend?.trim() || undefined
+        ? extraAppend && extraAppend.length > 0
+          ? extraAppend
+          : undefined
         : sessionGuidance(
             input.sessionPurpose,
             input.leadsProject,
