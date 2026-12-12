@@ -2511,7 +2511,7 @@ export class SessionLifecycle {
     await this.finishDrive(appSessionId, liveSession, prompt, delivery);
   }
 
-  private drive(
+  private async drive(
     appSessionId: string,
     prompt: SessionPrompt,
     delivery?: ScheduledTurnDelivery,
@@ -2520,15 +2520,16 @@ export class SessionLifecycle {
     const liveSession = d.registry.getLive(appSessionId);
     if (!liveSession || d.isShutdownStarted()) {
       delivery?.declined('stale');
-      return Promise.resolve();
+      return;
     }
     if (
       liveSession.createAdmission ||
       (liveSession.summary.provider === 'claude' && !liveSession.turn.closeMode)
     ) {
-      return this.driveAfterPendingChecks(appSessionId, liveSession, prompt, delivery);
+      await this.driveAfterPendingChecks(appSessionId, liveSession, prompt, delivery);
+      return;
     }
-    return this.finishDrive(appSessionId, liveSession, prompt, delivery);
+    await this.finishDrive(appSessionId, liveSession, prompt, delivery);
   }
 
   private buildPrimaryTurnRequest(

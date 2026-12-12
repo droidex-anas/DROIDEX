@@ -210,6 +210,7 @@ function sameWorkedItem(
     a.durationMs === b.durationMs &&
     a.runningSince === b.runningSince &&
     a.label === b.label &&
+    a.step === b.step &&
     a.items.length === b.items.length &&
     a.items.every((item, i) => sameFeedEvents(item, b.items[i]))
   );

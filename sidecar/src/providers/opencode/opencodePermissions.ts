@@ -9,6 +9,7 @@ import type { Autonomy, SessionInteractionMode, SessionQuestion } from '@droidex
 import type { ProviderInteractions } from '../interactions.js';
 import { acpToolName } from '../acp/acpEvents.js';
 import {
+  ACP_CANCELLED_PERMISSION,
   acpAutonomyAllows,
   acpPermissionKind,
   acpPermissionSignature,
@@ -41,6 +42,7 @@ export async function openCodePermission(
     ownedServerAliases?: ReadonlyMap<string, string>;
   },
 ): Promise<RequestPermissionResponse> {
+  if (signal.aborted || !interactions.isActive()) return ACP_CANCELLED_PERMISSION;
   const kind = acpPermissionKind(request.toolCall.kind, true);
   if (
     isTaskPermission(request.toolCall) ||

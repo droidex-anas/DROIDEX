@@ -2374,9 +2374,12 @@ export class SessionManager {
       );
       if (!isAdmitted(appSessionId)) return;
       if (result.kind === 'close-and-resume') {
-        await this.recoverFailedCompactionReload(result, previousLiveSession);
+        const closeError = await this.closeCompactedSession(result);
+        readyToSettle = true;
+        this.emitCompactionReloadErrors(result, previousLiveSession, closeError);
+      } else {
+        readyToSettle = true;
       }
-      readyToSettle = true;
     } finally {
       if (readyToSettle && previousLiveSession) {
         await this.lifecycle.settleAfterCompaction(appSessionId, previousLiveSession);
@@ -2386,13 +2389,12 @@ export class SessionManager {
     }
   }
 
-  private async recoverFailedCompactionReload(
+  private async closeCompactedSession(
     result: Extract<
       Awaited<ReturnType<SessionCompaction['compact']>>,
       { kind: 'close-and-resume' }
     >,
-    previousLiveSession: LiveSession | undefined,
-  ): Promise<void> {
+  ): Promise<unknown> {
     let closeError: unknown;
     try {
       await this.lifecycle.close(result.appSessionId, 'preserve-pending');
@@ -2400,6 +2402,17 @@ export class SessionManager {
       closeError = error;
     }
     this.context.preserveUsage(result.appSessionId, result.carryover);
+    return closeError;
+  }
+
+  private emitCompactionReloadErrors(
+    result: Extract<
+      Awaited<ReturnType<SessionCompaction['compact']>>,
+      { kind: 'close-and-resume' }
+    >,
+    previousLiveSession: LiveSession | undefined,
+    closeError: unknown,
+  ): void {
     if (closeError !== undefined) {
       this.emitError({
         appSessionId: result.appSessionId,

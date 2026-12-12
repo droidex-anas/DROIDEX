@@ -1693,7 +1693,7 @@ export default function PromptInput({
   const enterSteers = state.liveEnterBehavior === 'steer';
   const promptPlaceholder = resolvePromptPlaceholder({
     missionPreview,
-    hasActiveSession: activeSession !== null,
+    hasActiveSession: Boolean(activeSession),
     hasTargetChild: targetChildSessionId !== null,
     projectDraft,
     isSpecMode,

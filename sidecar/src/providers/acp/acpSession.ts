@@ -422,7 +422,9 @@ export abstract class AcpSession implements ProviderSession {
         return;
       }
       const response = await this.dispatchPrompt(prompt, mentions);
-      for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
+      if (!this.config.eventsConfig.cumulativeUsageMeta) {
+        for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
+      }
       if (response.stopReason === 'refusal')
         throw new Error(`${this.config.label} refused this request.`);
       if (response.stopReason === 'cancelled')
