@@ -149,8 +149,8 @@ export class AcpSession implements ProviderSession {
     return this.client.process;
   }
 
-  isHarnessProcess(command: string): 'self' | false {
-    return this.agent.controlsHarnessProcess?.(command) ? 'self' : false;
+  isHarnessProcess(command: string): boolean | 'self' {
+    return this.agent.controlsHarnessProcess?.(command) ?? false;
   }
 
   get isClosed(): boolean {

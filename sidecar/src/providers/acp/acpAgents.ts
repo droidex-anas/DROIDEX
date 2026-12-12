@@ -19,7 +19,7 @@ export interface AcpHarness {
   initializeMeta?: Record<string, unknown>;
   authMethod?: (initialized: InitializeResponse) => string | undefined;
   authAccountLabel?: (methodId: string, response: AuthenticateResponse) => string | undefined;
-  controlsHarnessProcess?: (command: string) => boolean;
+  controlsHarnessProcess?: (command: string) => boolean | 'self';
   modeValues?: { auto: readonly string[]; spec: readonly string[] };
   catalogMethod?: string;
   scanModelEfforts?: boolean;
@@ -67,6 +67,13 @@ function grokAccountLabel(methodId: string, response: AuthenticateResponse): str
   );
 }
 
+function grokHarnessProcess(command: string): boolean | 'self' {
+  const line = command.trim();
+  if (line.includes('grok-agent-host-supervisor')) return 'self';
+  if (line.includes('/host-dist/bin/xai-grok-agent-host.cjs')) return 'self';
+  return line.includes('command -p cat || exit\\012command -p sleep "$stop_bound"');
+}
+
 export const ACP_HARNESSES = {
   opencode: {
     kind: 'opencode',
@@ -77,7 +84,7 @@ export const ACP_HARNESSES = {
     installHint: 'Install OpenCode, then run opencode auth login.',
     userBinDirectory: '.opencode/bin',
     environment: openCodeEnvironment,
-    controlsHarnessProcess: (command) => isOpenCodeHarnessProcess(command) === 'self',
+    controlsHarnessProcess: isOpenCodeHarnessProcess,
     scanModelEfforts: true,
     modeValues: { auto: ['build', 'agent', 'default'], spec: ['plan'] },
   },
@@ -88,6 +95,7 @@ export const ACP_HARNESSES = {
     acpArgs: ['--no-auto-update', 'agent', 'stdio'],
     userBinDirectory: '.grok/bin',
     installMarkerExecutable: 'agent-host',
+    controlsHarnessProcess: grokHarnessProcess,
     scanModelEfforts: true,
     modeValues: { auto: ['default'], spec: ['plan'] },
     installHint: 'Install Grok Build, then run grok login.',
