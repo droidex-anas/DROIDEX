@@ -22,7 +22,7 @@ import {
   type RecordedCall,
   type StreamGate,
 } from './fakeFactoryRuntime.js';
-import { FakeHistoryIndex } from './historyCharacterizationSupport.js';
+import { FakeHistoryIndex, writeProviderConversation } from './historyCharacterizationSupport.js';
 import { sessionSummary } from './sessionSummaryFixture.js';
 
 /* eslint-disable @typescript-eslint/dot-notation -- ProcessEnv requires indexed access under strict TypeScript. */
@@ -92,6 +92,7 @@ export interface SessionManagerTestContext {
   ): Promise<void>;
   retireIdleSessionRuntimes(): Promise<void>;
   warmSelectedSessionRuntime(): Promise<void>;
+  whenSessionHistoryReady(): Promise<void>;
   scanAgentProcesses(): Promise<void>;
   shutdown(): Promise<void>;
   waitForIdle(): Promise<void>;
@@ -312,6 +313,7 @@ export function createSessionManagerTestContext(
     create: (command) => handle({ type: 'session.create', ...command }),
     retireIdleSessionRuntimes: () => manager.retireIdleSessionRuntimes(),
     warmSelectedSessionRuntime: () => manager.warmSelectedSessionRuntime(),
+    whenSessionHistoryReady: () => manager.whenSessionHistoryReady(),
     scanAgentProcesses: () => manager.scanAgentProcesses(),
     shutdown: () => manager.shutdown(),
     waitForIdle: () => new Promise((resolve) => setImmediate(resolve)),
@@ -331,6 +333,14 @@ export function createSessionManagerTestContext(
 
 export type SessionCreateInput = Parameters<SessionManagerTestContext['create']>[0];
 export type ErrorEvent = Extract<Protocol.ServerEvent, { type: 'error' }>;
+
+export function writeStartedDroidConversation(home: string, id: string): void {
+  writeProviderConversation(home, id, id);
+  writeFileSync(
+    path.join(home, '.factory', 'sessions', `${id}.settings.json`),
+    JSON.stringify({ tags: [{ name: 'droid-control' }] }),
+  );
+}
 
 export function chatCommand(
   clientRef: string,

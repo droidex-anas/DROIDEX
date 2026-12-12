@@ -1,4 +1,9 @@
-import { applyCachedSummary, type HistoricalSession, type HistoryIndex } from './history.js';
+import {
+  applyCachedSummary,
+  wasStartedByDroidex,
+  type HistoricalSession,
+  type HistoryIndex,
+} from './history.js';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { BridgeFeature, SessionSummary } from '@droidex/protocol';
 import {
@@ -8,9 +13,27 @@ import {
 } from './sessionListFilter.js';
 import { uniqueStrings } from './values.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
+import type { SessionLineageStore } from './sessionLineage.js';
 
 export interface RegisteredSession {
   summary: SessionSummary;
+}
+
+export function canOpenSessionInBackground(
+  summary: SessionSummary,
+  registry: Pick<SessionRegistry<RegisteredSession>, 'hasPersistedSession'>,
+  lineage: SessionLineageStore,
+): boolean {
+  if (summary.provider !== 'droid') return true;
+  // Only a local fork writes lineage; Droid can copy a creation tag on its own.
+  if (lineage.project(summary).lineage) return true;
+  return (
+    registry.hasPersistedSession(summary.appSessionId) &&
+    [
+      summary.providerSessionId ?? summary.appSessionId,
+      ...(summary.compactedFromProviderSessionIds ?? []),
+    ].some(wasStartedByDroidex)
+  );
 }
 
 // Fixed for the life of a session: its identities, and the provider binding

@@ -99,7 +99,7 @@ import {
   normalizeMcpServerName,
   shouldAttachAutomationMcp,
 } from './automations/permissionPolicy.js';
-import { SessionRegistry } from './SessionRegistry.js';
+import { canOpenSessionInBackground, SessionRegistry } from './SessionRegistry.js';
 import { SessionEventFlow, type NormalizedSideEffects } from './SessionEventFlow.js';
 import { SessionInteractions } from './SessionInteractions.js';
 import { SessionTimeline } from './SessionTimeline.js';
@@ -1079,10 +1079,15 @@ export class SessionManager {
       idleMs: limits.sessionRuntimeIdleMs,
       now: Date.now,
     });
+    const canOpenInBackground = (summary: SessionSummary): boolean =>
+      canOpenSessionInBackground(summary, this.registry, this.lineage);
     this.runtimeWarmUp = new SessionRuntimeWarmUp({
       ready: () => this.sessionFiles.whenBootReconciled(),
       waitForPendingClose: (id) => this.lifecycle.waitForPendingClose(id),
-      isResumable: (id) => this.registry.getCanonicalSummary(id) !== undefined,
+      isResumable: (id) => {
+        const summary = this.registry.getCanonicalSummary(id);
+        return summary !== undefined && canOpenInBackground(summary);
+      },
       isLive: (id) => this.registry.getLive(id) !== undefined,
       resume: (id) => this.lifecycle.resume(id),
     });
@@ -1091,6 +1096,7 @@ export class SessionManager {
       historyReady: () => this.sessionFiles.whenBootReconciled(),
       isShutdownStarted: () => this.shutdownPromise !== undefined,
       registry: this.registry,
+      canOpenInBackground,
       lifecycle: {
         resume: (id) => this.lifecycle.resume(id, true),
         continueTurn: (id, prompt) => {

@@ -142,6 +142,13 @@ export function sessionFilePath(providerSessionId: string): string | undefined {
   return sessionPathIndex().get(providerSessionId);
 }
 
+export function wasStartedByDroidex(providerSessionId: string): boolean {
+  const path = sessionFilePath(providerSessionId);
+  return (
+    path !== undefined && hasSessionTag(readAdjacentSessionSettings(path), DROIDEX_SESSION_TAG)
+  );
+}
+
 export function sessionOrganizationId(providerSessionId: string): string | undefined {
   const path = sessionPathIndex().get(providerSessionId);
   if (!path) return undefined;
@@ -721,7 +728,7 @@ function summarizeSessionFile(
       // and one stored as 'at_start' started with the toolkit before v2, whose
       // tools DROIDEX no longer answers: neither can design.
       ...(provider === 'codex' ? { canvasTools: start.canvasTools === 'v2' ? 'v2' : 'none' } : {}),
-      ...(hasProjectThreadTag(sidecarSettings) ? { projectThread: true } : {}),
+      ...(hasSessionTag(sidecarSettings, PROJECT_THREAD_TAG) ? { projectThread: true } : {}),
       sessionPurpose: classification.sessionPurpose,
       interactionMode: classification.interactionMode,
       role: classification.role,
@@ -786,6 +793,8 @@ function classifyStoredSession(
   };
 }
 
+export const DROIDEX_SESSION_TAG = 'droid-control';
+
 // The tag the Projects beta put on the Droid sessions it started as threads.
 // Droid keeps a session's tags in its settings file and copies them to its
 // forks, so another profile still sees those sessions in the shared store.
@@ -793,9 +802,9 @@ function classifyStoredSession(
 // archive (src/lib/legacyProjectThreads.ts).
 const PROJECT_THREAD_TAG = 'droidex-project-thread';
 
-function hasProjectThreadTag(sidecarSettings: Record<string, unknown>): boolean {
+function hasSessionTag(sidecarSettings: Record<string, unknown>, name: string): boolean {
   const { tags } = sidecarSettings;
-  return Array.isArray(tags) && tags.some((tag) => objectValue(tag)?.name === PROJECT_THREAD_TAG);
+  return Array.isArray(tags) && tags.some((tag) => objectValue(tag)?.name === name);
 }
 
 function sessionInteractionMode(start: StoredSessionStart): string | undefined {
