@@ -31,7 +31,7 @@ import type { ProjectRole } from './projects/projectMcpPolicy.js';
 import {
   projectToolSet,
   type ProjectSessionRef,
-  type ProjectSessionTools,
+  type WorkerPortUse,
 } from './projects/projectSessionTools.js';
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
@@ -131,6 +131,7 @@ export interface StartedLocalMcpResources {
   ownedMcpServerNames?: readonly string[];
   /** Set for a Project session: the role its servers were chosen for. */
   projectRole?: ProjectRole['role'];
+  retainWorkerPorts?: () => WorkerPortUse | undefined;
 }
 /**
  * The prompt the app opens a chat with, when only the launch's own
@@ -142,14 +143,13 @@ interface FirstTurn {
   dispatched: (receipt: Promise<AutomationDeliveryReceipt>) => void;
 }
 
-export type AutomaticSessionLaunch = { extraEnv?: Readonly<Record<string, string>> } & (
+export type AutomaticSessionLaunch =
   | { firstTurn: FirstTurn; startedBy?: never; checkStarter?: never }
   | {
       firstTurn?: never;
       startedBy: NonNullable<SessionSummary['startedBy']>;
       checkStarter?: () => void;
-    }
-);
+    };
 export interface SessionPrompt {
   text: string;
   onUserAdmission?: (id: string) => void;
@@ -187,6 +187,7 @@ export interface LiveSession {
   summary: SessionSummary;
   session: ProviderSession;
   readonly extraEnv?: Readonly<Record<string, string>>;
+  readonly releaseWorkerPorts?: () => void;
   // The SDK session behind the provider session, for the subsystems only Droid
   // has: context stats, compaction, spec mode, rewind and child sessions.
   // Absent on every other provider, and each of those subsystems is skipped.
@@ -233,7 +234,6 @@ export interface SessionLifecycleDependencies {
   whenSessionHistoryReady: () => Promise<void>;
   getFactoryDefaults: () => Promise<FactoryDefaultSettings>;
   maxContextTokensForModel: (modelId?: string) => number | undefined;
-  workerEnvironment?: ProjectSessionTools['workerEnvironment'];
   startLocalMcpServers: (
     ref: ProjectSessionRef & { purpose?: SessionPurpose },
     kind: ProviderKind,
@@ -446,7 +446,7 @@ export class SessionLifecycle {
     releaseCreateReservation?: () => void,
     launch?: AutomaticSessionLaunch,
   ): Promise<void> {
-    const { firstTurn, startedBy, checkStarter, extraEnv } = launch ?? {};
+    const { firstTurn, startedBy, checkStarter } = launch ?? {};
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;
     d.ensureConnected();
@@ -460,6 +460,7 @@ export class SessionLifecycle {
     };
     let pendingMcpServers: LocalMcpResource[] = [];
     let pendingSession: ProviderSession | undefined;
+    let workerPorts: WorkerPortUse | undefined;
 
     try {
       // Validate the required autonomy snapshot and the provider binding before
@@ -512,6 +513,8 @@ export class SessionLifecycle {
       const mcp = await d.startLocalMcpServers(ref, kind, appCwd);
       pendingMcpServers = mcp.servers;
       this.requireOpenAdmission();
+      workerPorts = mcp.retainWorkerPorts?.();
+      const extraEnv = workerPorts?.extraEnv;
       const providerSession = await provider.create({
         appSessionId: requestedAppSessionId,
         ...(extraEnv ? { extraEnv } : {}),
@@ -588,7 +591,7 @@ export class SessionLifecycle {
       const summary = branch ? { ...created, lineage: branch.lineage } : created;
       if (branch) d.recordLineage(appSessionId, branch.lineage);
       ref.id = appSessionId;
-      const liveSession = createLiveSession(summary, providerSession, droid, mcp, extraEnv);
+      const liveSession = createLiveSession(summary, providerSession, droid, mcp, workerPorts);
       pendingLiveSession = liveSession;
       const admission = new SessionCreateAdmission(
         () =>
@@ -670,7 +673,12 @@ export class SessionLifecycle {
           void this.driveInBackground(appSessionId, prompt);
       }
     } catch (error) {
-      await this.cleanupFailedOpen(pendingMcpServers, pendingSession, pendingLiveSession);
+      await this.cleanupFailedOpen(
+        pendingMcpServers,
+        pendingSession,
+        pendingLiveSession,
+        workerPorts,
+      );
       if (!isOpenAdmissionClosed(error)) {
         d.emitError({
           code: 'session.create_failed',
@@ -863,6 +871,7 @@ export class SessionLifecycle {
     let pendingMcpServers: LocalMcpResource[] = [];
     let pendingSession: ProviderSession | undefined;
     let pendingLiveSession: LiveSession | undefined;
+    let workerPorts: WorkerPortUse | undefined;
     const ref = {
       id: appSessionId,
       purpose: historical?.sessionPurpose,
@@ -906,9 +915,9 @@ export class SessionLifecycle {
       const appDesignSystem = historical?.cwd
         ? await readDesignSystemManifest(historical.cwd)
         : undefined;
-      const extraEnv =
-        mcp.projectRole === 'worker' ? await d.workerEnvironment?.(appSessionId) : undefined;
       requireCurrentResume();
+      workerPorts = mcp.retainWorkerPorts?.();
+      const extraEnv = workerPorts?.extraEnv;
       const providerSession = await provider.resume(providerSessionId, {
         appSessionId,
         ...(extraEnv ? { extraEnv } : {}),
@@ -963,7 +972,7 @@ export class SessionLifecycle {
         providerSession,
         session,
         mcp,
-        extraEnv,
+        workerPorts,
       );
       if (projectedSummary.contextWindowTokens !== historical?.contextWindowTokens)
         liveSession.restartBeforeNextTurn = true;
@@ -1005,7 +1014,12 @@ export class SessionLifecycle {
       this.refreshContext(liveSession);
       return liveSession;
     } catch (error) {
-      await this.cleanupFailedOpen(pendingMcpServers, pendingSession, pendingLiveSession);
+      await this.cleanupFailedOpen(
+        pendingMcpServers,
+        pendingSession,
+        pendingLiveSession,
+        workerPorts,
+      );
       if (!isOpenAdmissionClosed(error))
         d.emitError({ appSessionId, providerSessionId, message: errMsg(error) });
       return undefined;
@@ -1678,11 +1692,13 @@ export class SessionLifecycle {
     const d = this.dependencies;
     const closedProviderSessionId = liveSession.session.providerSessionId;
     let firstError: unknown;
-    const run = async (action: () => void | Promise<void>): Promise<void> => {
+    const run = async (action: () => void | Promise<void>): Promise<boolean> => {
       try {
         await action();
+        return true;
       } catch (error) {
         firstError ??= error;
+        return false;
       }
     };
 
@@ -1717,7 +1733,9 @@ export class SessionLifecycle {
         throw error;
       }
     }
-    await run(() => d.childSessions.closeParent(liveSession.summary.appSessionId));
+    const childrenClosed = await run(() =>
+      d.childSessions.closeParent(liveSession.summary.appSessionId),
+    );
     await run(() => {
       d.context.stopSession(liveSession);
     });
@@ -1739,8 +1757,10 @@ export class SessionLifecycle {
       liveSession.summary.appSessionId,
       liveSession.session,
     );
-    await run(() => liveSession.session.close());
+    const providerClosed = await run(() => liveSession.session.close());
     untrack?.();
+    if (childrenClosed && providerClosed && liveSession.releaseWorkerPorts)
+      await run(liveSession.releaseWorkerPorts);
     await run(() => d.closeBrowserSession(liveSession.summary.appSessionId));
     await run(() => {
       d.context.forgetSession(liveSession);
@@ -2208,6 +2228,7 @@ export class SessionLifecycle {
     mcpServers: LocalMcpResource[],
     session: ProviderSession | undefined,
     liveSession: LiveSession | undefined,
+    workerPorts: WorkerPortUse | undefined,
   ): Promise<void> {
     const admission = liveSession?.createAdmission;
     admission?.cancel();
@@ -2244,19 +2265,23 @@ export class SessionLifecycle {
     }
     liveSession?.unsubscribe?.();
     liveSession?.catalogUnsubscribe?.();
-    if (liveSession)
-      await runBestEffortAsync(() =>
+    const childrenClosed =
+      !liveSession ||
+      (await runBestEffortAsync(() =>
         this.dependencies.childSessions.closeParent(liveSession.summary.appSessionId),
-      );
+      ));
     if (liveSession) this.dependencies.compaction.forgetSession(liveSession.summary.appSessionId);
     await Promise.all(mcpServers.map((server) => runBestEffortAsync(() => server.close())));
+    let providerClosed = true;
     if (session) {
       const untrack = liveSession
         ? this.untrackProviderProcess(liveSession.summary.appSessionId, session)
         : undefined;
-      await runBestEffortAsync(() => session.close());
+      providerClosed = await runBestEffortAsync(() => session.close());
       untrack?.();
     }
+    if (childrenClosed && providerClosed && workerPorts)
+      await runBestEffortAsync(workerPorts.release);
     if (
       liveSession &&
       this.dependencies.registry.getLive(liveSession.summary.appSessionId) === liveSession
@@ -2661,12 +2686,14 @@ function createLiveSession(
   session: ProviderSession,
   droid: FactorySession | undefined,
   mcp: StartedLocalMcpResources,
-  extraEnv?: Readonly<Record<string, string>>,
+  workerPorts?: WorkerPortUse,
 ): LiveSession {
   return {
     summary,
     session,
-    ...(extraEnv ? { extraEnv } : {}),
+    ...(workerPorts
+      ? { extraEnv: workerPorts.extraEnv, releaseWorkerPorts: workerPorts.release }
+      : {}),
     ...(droid ? { droid } : {}),
     turn: new PrimaryTurnState(),
     mcpServers: mcp.servers,
@@ -2683,11 +2710,13 @@ function stdioMcpCommandLines(configs: readonly McpServerConfig[]): string[] {
   );
 }
 
-async function runBestEffortAsync(action: () => Promise<void>): Promise<void> {
+async function runBestEffortAsync(action: () => Promise<void> | void): Promise<boolean> {
   try {
     await action();
+    return true;
   } catch {
     // Cleanup continues through the remaining resources.
+    return false;
   }
 }
 

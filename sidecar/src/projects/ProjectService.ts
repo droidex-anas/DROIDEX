@@ -11,7 +11,9 @@ import type {
 import {
   editTeamLine,
   parsePlan,
+  renderBrief,
   renderLead,
+  type Brief,
   renderPlan,
   renderTeam,
   type Handoff,
@@ -40,9 +42,18 @@ export const WAKE_TOO_LATE =
 const INBOX_LIMIT = 100;
 const WORKER_LIMIT = 3;
 
+type WorkerAdmission = ReturnType<ReturnType<typeof workerSlots>['admission']>;
+
+type BoundWorkerAdmission = WorkerAdmission & {
+  brief: string;
+  settle: (outcome: 'accepted' | 'refused' | 'unknown') => Promise<void>;
+};
+
 interface WorkerLaunch {
   appSessionId?: string;
-  content: string;
+  ports?: string;
+  queuedLaunch?: ProjectTask['queuedLaunch'];
+  brief: Brief;
   baseVersion?: string;
   planVersion: string;
   expectedTask: ProjectTask;
@@ -88,7 +99,7 @@ export class ProjectService {
   private readonly starting = new Map<string, 'starting' | 'accepted' | 'refused'>();
   /** Wakes the lead was sent. One whose removal failed to save stays here, so it is never sent again. */
   private readonly sentWakes = new Set<string>();
-  private readonly claimedWakeIds = new Map<string, Set<string>>();
+  private readonly claimedWakeIds = new Map<string, Map<string, 'live' | 'retired'>>();
   private readonly deliveredQuestions = new Set<string>();
 
   private constructor(
@@ -111,6 +122,13 @@ export class ProjectService {
     await service.recoverHandoff();
     let changed = false;
     for (const record of records) {
+      const inbox = record.inbox.filter(
+        (wake) =>
+          !wake.nativeRequest &&
+          !(wake.kind === 'report' && /^req-[a-z0-9]+-[a-z0-9]+$/.test(wake.id)),
+      );
+      changed ||= inbox.length !== record.inbox.length;
+      record.inbox = inbox;
       // PLAN.md may have committed just before a crash, ahead of records.json.
       try {
         const plan = await service.savedPlan(record.id);
@@ -384,7 +402,20 @@ export class ProjectService {
     return reconcileTasks(record, parsed.value);
   }
 
-  admitWorker(projectId: string, taskId: string, launch?: WorkerLaunch) {
+  admitWorker(
+    projectId: string,
+    taskId: string,
+  ): Promise<WorkerAdmission | { state: 'already-working' }>;
+  admitWorker(
+    projectId: string,
+    taskId: string,
+    launch: WorkerLaunch,
+  ): Promise<BoundWorkerAdmission>;
+  admitWorker(
+    projectId: string,
+    taskId: string,
+    launch?: WorkerLaunch,
+  ): Promise<WorkerAdmission | BoundWorkerAdmission | { state: 'already-working' }> {
     return this.change(async () => {
       launch?.checkCurrent();
       const record = this.leadRecord(projectId);
@@ -429,13 +460,13 @@ export class ProjectService {
         return admission;
       }
 
-      const settle = await this.bindWorker(
+      const launchRecord = await this.bindWorker(
         next,
         { ...previous, state: previousState },
         bound,
         launch,
       );
-      return { ...admission, settle };
+      return { ...admission, ...launchRecord };
     });
   }
 
@@ -454,20 +485,29 @@ export class ProjectService {
       throw new Error(`${taskId} is already queued.`);
     const assignmentId = randomUUID();
     bound.assignmentId = assignmentId;
+    if (launch.ports !== undefined) bound.ports = launch.ports;
+    if (bound.state === 'queued') bound.queuedLaunch = launch.queuedLaunch;
+    else delete bound.queuedLaunch;
     if (launch.appSessionId !== undefined) bound.workerAppSessionId = launch.appSessionId;
     const path = `tasks/${taskId}/BRIEF.md`;
     const oldBrief = await this.folder.readIfPresent(projectId, path);
     if (oldBrief?.version !== launch.baseVersion)
       throw new Error(`${path} changed since you read it; read it again and redo the edit.`);
+    const brief = renderBrief({
+      ...launch.brief,
+      fields: { ...launch.brief.fields, ports: bound.ports },
+    });
     bound.pendingStart = {
       previous: {
         state: previous.state,
         assignmentId: previous.assignmentId,
         workerAppSessionId: previous.workerAppSessionId,
         queuedAt: previous.queuedAt,
+        ports: previous.ports,
+        queuedLaunch: previous.queuedLaunch,
       },
       previousBrief: oldBrief?.content,
-      briefVersion: fileVersion(launch.content),
+      briefVersion: fileVersion(brief),
     };
     this.starting.set(assignmentId, 'starting');
     try {
@@ -477,13 +517,7 @@ export class ProjectService {
       throw error;
     }
     try {
-      await this.folder.write(
-        projectId,
-        path,
-        launch.content,
-        launch.baseVersion,
-        launch.checkCurrent,
-      );
+      await this.folder.write(projectId, path, brief, launch.baseVersion, launch.checkCurrent);
     } catch (error) {
       this.starting.set(assignmentId, 'refused');
       await this.finishWorkerStart(this.record(projectId), bound, false);
@@ -491,7 +525,7 @@ export class ProjectService {
     }
 
     // The harness must not finish a refused launch later or withdraw an accepted one.
-    return (outcome: 'accepted' | 'refused' | 'unknown') =>
+    const settle = (outcome: 'accepted' | 'refused' | 'unknown') =>
       this.change(async () => {
         const latest = this.find(projectId);
         const task = latest?.tasks.find((entry) => entry.id === taskId);
@@ -509,6 +543,7 @@ export class ProjectService {
         this.starting.set(assignmentId, accepted ? 'accepted' : 'refused');
         await this.finishWorkerStart(latest, task, accepted);
       });
+    return { brief, settle };
   }
 
   assertWorkerSettled(task: ProjectTask): void {
@@ -613,10 +648,14 @@ export class ProjectService {
     delete settled.workerAppSessionId;
     delete settled.assignmentId;
     delete settled.queuedAt;
+    delete settled.ports;
+    delete settled.queuedLaunch;
     if (previous.workerAppSessionId !== undefined)
       settled.workerAppSessionId = previous.workerAppSessionId;
     if (previous.assignmentId !== undefined) settled.assignmentId = previous.assignmentId;
     if (previous.queuedAt !== undefined) settled.queuedAt = previous.queuedAt;
+    if (previous.ports !== undefined) settled.ports = previous.ports;
+    if (previous.queuedLaunch) settled.queuedLaunch = previous.queuedLaunch;
     if (task.resumeState) settled.resumeState = previous.state;
     else settled.state = previous.state;
     return settled;
@@ -659,6 +698,7 @@ export class ProjectService {
       delete released.pendingStart;
       delete released.pendingQuestion;
       delete released.queuedAt;
+      delete released.queuedLaunch;
       if (task.resumeState) released.resumeState = state;
       else released.state = state;
       const tasks = record.tasks.map((entry) => (entry === task ? released : entry));
@@ -901,22 +941,37 @@ export class ProjectService {
         record.archivedAt !== undefined ||
         task?.workerAppSessionId !== appSessionId ||
         !holdsSlot(task) ||
-        record.inbox.some((wake) => wake.id === requestId) ||
-        this.claimedWakeIds.get(projectId)?.has(requestId) ||
-        this.sentWakes.has(requestId)
+        record.inbox.some(
+          ({ nativeRequest }) =>
+            nativeRequest?.appSessionId === appSessionId && nativeRequest.requestId === requestId,
+        )
       )
         return;
-      const inbox = this.appendWake(record, { id: requestId, kind: 'report', text, at });
+      const inbox = this.appendWake(record, {
+        id: randomUUID(),
+        kind: 'report',
+        text,
+        at,
+        nativeRequest: { appSessionId, requestId },
+      });
       await this.replace({ ...record, inbox });
     });
   }
 
-  clearWorkerPromptWake(projectId: string, requestId: string): Promise<void> {
+  clearWorkerPromptWake(appSessionId: string, requestId: string): Promise<void> {
     return this.change(async () => {
-      const record = this.find(projectId);
-      if (!record || this.claimedWakeIds.get(projectId)?.has(requestId)) return;
-      const inbox = record.inbox.filter((wake) => wake.id !== requestId);
-      if (inbox.length !== record.inbox.length) await this.replace({ ...record, inbox });
+      const matches = ({ nativeRequest }: LeadWake) =>
+        nativeRequest?.appSessionId === appSessionId && nativeRequest.requestId === requestId;
+      const record = this.records.find(({ inbox }) => inbox.some(matches));
+      const wake = record?.inbox.find(matches);
+      if (!record || !wake) return;
+      const claimed = this.claimedWakeIds.get(record.id);
+      if (claimed?.has(wake.id)) {
+        claimed.set(wake.id, 'retired');
+        return;
+      }
+      if (!this.sentWakes.has(wake.id))
+        await this.replace({ ...record, inbox: record.inbox.filter(({ id }) => id !== wake.id) });
     });
   }
 
@@ -1111,7 +1166,10 @@ export class ProjectService {
     return this.change(async () => {
       const record = this.find(projectId);
       if (!record || record.archivedAt !== undefined) return [];
-      const inbox = record.inbox.filter((wake) => !this.sentWakes.has(wake.id));
+      const claimed = this.claimedWakeIds.get(projectId) ?? new Map<string, 'live' | 'retired'>();
+      const inbox = record.inbox.filter(
+        (wake) => !this.sentWakes.has(wake.id) && claimed.get(wake.id) !== 'retired',
+      );
       const wakes =
         record.goalWakes < WAKE_CAP ? inbox : inbox.filter((wake) => wake.kind === 'message');
       const heldBack = inbox.length > wakes.length;
@@ -1128,8 +1186,7 @@ export class ProjectService {
         );
       }
       if (wakes.length) {
-        const claimed = this.claimedWakeIds.get(projectId) ?? new Set<string>();
-        for (const wake of wakes) claimed.add(wake.id);
+        for (const wake of wakes) claimed.set(wake.id, 'live');
         this.claimedWakeIds.set(projectId, claimed);
       }
       return wakes;
@@ -1153,6 +1210,12 @@ export class ProjectService {
           this.sentWakes.delete(wake.id);
           claimed?.delete(wake.id);
         }
+      }
+      if (!sent && record && claimed) {
+        const inbox = record.inbox.filter(
+          ({ id }) => !wakeIds.includes(id) || claimed.get(id) !== 'retired',
+        );
+        if (inbox.length !== record.inbox.length) await this.replace({ ...record, inbox });
       }
       for (const id of wakeIds) {
         claimed?.delete(id);

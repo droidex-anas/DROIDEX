@@ -160,7 +160,11 @@ test('Devin permissions without a tool update fall back to the permission rule',
   ] as const) {
     const pending = devinPermission(
       'thread',
-      request({ toolCallId: 'sparse', _meta: { 'cognition.ai/permissionRule': rule } }),
+      request({
+        toolCallId: 'sparse',
+        rawInput: {},
+        _meta: { 'cognition.ai/permissionRule': rule },
+      }),
       interactions,
       new AbortController().signal,
     );
@@ -169,8 +173,8 @@ test('Devin permissions without a tool update fall back to the permission rule',
     assert.equal(approval.title, rule);
     assert.equal(approval.detail, JSON.stringify(rule));
     assert.equal(approval.canAlwaysAllow, false);
-    await h.interactions.respondToApproval('thread', approval.requestId, 'cancel');
-    assert.deepEqual(await pending, { outcome: { outcome: 'cancelled' } });
+    await h.interactions.respondToApproval('thread', approval.requestId, 'proceed_always');
+    assert.deepEqual(await pending, { outcome: { outcome: 'selected', optionId: 'once' } });
   }
 });
 

@@ -32,6 +32,7 @@ import { DevinTerminals } from './devinTerminals.js';
 import { consumeDevinForkSeed, readDevinForkSeed } from './devinForkSeed.js';
 import { selectValues } from './devinModels.js';
 import { devinPromptContent } from './devinPrompt.js';
+import { sessionGuidance } from '../../sessionGuidance.js';
 
 const MODES: Record<Autonomy, string> = {
   off: 'accept-edits',
@@ -262,6 +263,13 @@ export class DevinSession implements ProviderSession {
             : { sessionId: this.providerSessionId, seed: this.pendingSeed },
           this.capabilities?.promptCapabilities,
         );
+        const guidance = sessionGuidance(undefined, undefined, this.input.projectRole);
+        if (guidance)
+          content.unshift({
+            type: 'text',
+            text: guidance,
+            annotations: { audience: ['assistant'] },
+          });
         if (this.pendingSeed !== undefined) {
           consumeDevinForkSeed(this.providerSessionId);
           this.pendingSeed = undefined;

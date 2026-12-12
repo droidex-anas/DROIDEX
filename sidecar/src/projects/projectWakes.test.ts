@@ -5,6 +5,62 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import { ProjectService, WAKE_CAP } from './ProjectService.js';
+import { ProjectStore } from './projectStore.js';
+
+test('boot drops native prompt wakes and keeps ordinary reports and user messages', async (t) => {
+  const p = await projects(t);
+  await p.service.writeFile(p.id, 'PLAN.md', plan(2));
+  const planVersion = (await p.service.readFile(p.id, 'PLAN.md')).version;
+  const task = p.service.leadRecord(p.id).tasks[0];
+  const { settle } = await p.service.admitWorker(p.id, 'T1', {
+    appSessionId: 'worker',
+    expectedTask: task,
+    planVersion,
+    checkCurrent: () => {},
+    brief: {
+      taskId: 'T1',
+      title: 'Task 1',
+      fields: {
+        goal: 'Ship',
+        'your words': 'Ship',
+        task: 'Build',
+        'done when': 'Tests pass',
+        context: 'none',
+        'already decided': 'none',
+        'may touch': 'none',
+        'needs a yes': 'none',
+        'when done': 'Report',
+      },
+    },
+  });
+  await settle('accepted');
+  await p.service.notifyWorkerPrompt(p.id, 'T1', 'worker', {
+    requestId: 'req-from-old-runtime',
+    text: 'Approve this?',
+    at: p.clock.now,
+  });
+  await p.service.queueWake(p.id, { kind: 'report', text: 'Keep the report' });
+  await p.service.queueWake(p.id, { kind: 'message', text: 'Keep the message' });
+  assert.deepEqual(
+    p.service.leadRecord(p.id).inbox.map(({ text }) => text),
+    ['Approve this?', 'Keep the report', 'Keep the message'],
+  );
+  const store = new ProjectStore(join(p.root, 'projects', 'records.json'));
+  const [record] = await store.load();
+  record.inbox.push({
+    id: 'req-m05bd5k0-1',
+    kind: 'report',
+    text: 'Old native prompt',
+    at: p.clock.now,
+  });
+  await store.save([record]);
+  await p.restart();
+  assert.deepEqual(
+    (await p.service.claimLeadWake(p.id)).map(({ text }) => text),
+    ['Keep the report', 'Keep the message'],
+  );
+  assert.equal(p.service.leadRecord(p.id).goalWakes, 0);
+});
 
 const HOUR = 60 * 60_000;
 const PR = 'https://github.com/o/r/pull/1';
@@ -42,6 +98,7 @@ async function projects(t: TestContext) {
   });
   return {
     id,
+    root,
     clock,
     get service() {
       return service;

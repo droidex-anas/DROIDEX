@@ -1109,8 +1109,6 @@ export class SessionManager {
       getFactoryDefaults: () => this.getFactoryDefaults(),
       maxContextTokensForModel: (modelId) => this.maxContextTokensForModel(modelId),
       startLocalMcpServers: (ref, kind, cwd) => this.startLocalMcpServers(ref, kind, cwd),
-      workerEnvironment: async (appSessionId) =>
-        this.projectTools?.workerEnvironment?.(appSessionId),
       interactionsFor: (ref) => this.interactions.interactionsFor(ref),
       compaction: this.compaction,
       isShutdownStarted: () => this.shutdownPromise !== undefined,
@@ -2289,8 +2287,16 @@ export class SessionManager {
     cwd?: string,
   ): Promise<StartedLocalMcpResources> {
     const project = await this.projectTools?.serve(ref);
-    if (project)
-      return this.startProjectMcpServers(project.server, project.caller.role, kind, ref, cwd);
+    if (project) {
+      const mcp = await this.startProjectMcpServers(
+        project.server,
+        project.caller.role,
+        kind,
+        ref,
+        cwd,
+      );
+      return { ...mcp, retainWorkerPorts: project.retainWorkerPorts };
+    }
     // In-app MCP server modules pull in the provider SDKs and the canvas kit
     // chain; they load with the first session that needs them, not at boot.
     const [{ createAutomationMcpServer }, { createSessionsMcpServer }, { createBrowserMcpServer }] =

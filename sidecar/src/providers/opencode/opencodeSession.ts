@@ -38,6 +38,7 @@ export class OpenCodeSession implements ProviderSession {
   private sessionId?: string;
   private pendingSeed?: string;
   private pendingGuidance?: string;
+  private readonly projectGuidance?: string;
   private mapper?: OpenCodeEvents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private capabilities?: InitializeResponse['agentCapabilities'];
@@ -61,12 +62,10 @@ export class OpenCodeSession implements ProviderSession {
     executable: string,
     private readonly input: SessionInput,
   ) {
-    // A Design chat's guidance reaches OpenCode as the canvas server's MCP
-    // instructions; Project guidance rides atop the messages its Project sends.
+    // Design guidance reaches OpenCode through the Canvas server's MCP instructions.
+    this.projectGuidance = sessionGuidance(undefined, undefined, input.projectRole);
     this.pendingGuidance =
-      input.sessionPurpose === 'design' ||
-      input.projectRole === 'lead' ||
-      input.projectRole === 'worker'
+      input.sessionPurpose === 'design' || this.projectGuidance
         ? undefined
         : sessionGuidance(input.sessionPurpose, input.appDesignSystem);
     this.currentAutonomy = input.autonomy ?? 'low';
@@ -232,7 +231,7 @@ export class OpenCodeSession implements ProviderSession {
         // commands natively and keep the seed for the first non-command prompt.
         const slashCommand = prompt.trimStart().startsWith('/');
         const seed = slashCommand ? undefined : this.pendingSeed;
-        const guidance = slashCommand ? undefined : this.pendingGuidance;
+        const guidance = slashCommand ? undefined : (this.projectGuidance ?? this.pendingGuidance);
         const context: OpenCodePromptContext = {};
         if (seed !== undefined) context.fork = { sessionId: this.providerSessionId, seed };
         if (guidance !== undefined) context.guidance = guidance;

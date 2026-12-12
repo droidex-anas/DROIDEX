@@ -74,11 +74,15 @@ function ownedMcpTool(
   return serverName ? { serverName, toolName: target.toolName } : undefined;
 }
 
-function permissionSignature(toolCall: ToolCallUpdate, title: string): string | undefined {
-  if (toolCall.kind === 'switch_mode' || toolCall.rawInput == null) return undefined;
+function permissionSignature(
+  toolCall: ToolCallUpdate,
+  title: string,
+  input: unknown,
+): string | undefined {
+  if (toolCall.kind === 'switch_mode' || input == null) return undefined;
   const action = JSON.stringify({
     kind: toolCall.kind,
-    input: toolCall.rawInput,
+    input,
     locations: toolCall.locations,
     content: toolCall.content,
   });
@@ -101,7 +105,9 @@ export async function devinPermission(
   const kind = permissionKind(toolCall.kind, rule);
   const name = devinToolName(toolCall);
   const title = name === 'Tool' ? (rule ?? name) : name;
-  const signature = permissionSignature(toolCall, title);
+  const rawObject = objectValue(toolCall.rawInput);
+  const input = rawObject && Object.keys(rawObject).length === 0 ? undefined : toolCall.rawInput;
+  const signature = permissionSignature(toolCall, title, input);
   const mcpTool =
     kind === 'other' && context?.ownedServerNames?.length
       ? ownedMcpTool(toolCall, rule, context.ownedServerNames)
@@ -117,20 +123,21 @@ export async function devinPermission(
             .join('\n'),
         ))
       : undefined;
+  const canAlwaysAllow =
+    Boolean(signature) && options.some((option) => option.kind === 'allow_always');
   const outcome = await interactions.requestApproval({
     request: {
       appSessionId,
       requestId: nextInteractionRequestId(),
       kind,
       title,
-      detail: plan ?? JSON.stringify(toolCall.rawInput ?? toolCall.title ?? rule ?? ''),
+      detail: plan ?? JSON.stringify(input ?? rule ?? toolCall.title ?? ''),
       ...(plan ? { plan } : {}),
-      canAlwaysAllow:
-        Boolean(signature) && options.some((option) => option.kind === 'allow_always'),
+      canAlwaysAllow,
       raw: toolCall,
     },
     confirmationType: kind === 'spec' ? 'exit_spec_mode' : kind,
-    ...(signature ? { signature } : {}),
+    ...(canAlwaysAllow && signature ? { signature } : {}),
     ...(mcpTool ? { mcpTools: [mcpTool] } : {}),
     signal,
     canApproveFor: (actor) =>
@@ -140,7 +147,7 @@ export async function devinPermission(
   });
   if (isCancelled() || outcome === 'cancel') return cancelled;
   let preferred = 'reject_once';
-  if (outcome === 'proceed_always') preferred = 'allow_always';
+  if (outcome === 'proceed_always' && canAlwaysAllow) preferred = 'allow_always';
   else if (outcome.startsWith('proceed')) preferred = 'allow_once';
   const option =
     options.find((value) => value.kind === preferred) ??

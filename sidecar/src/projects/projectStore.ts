@@ -1,9 +1,10 @@
 import { readFile, rm } from 'node:fs/promises';
 import { z } from 'zod';
-import { PROJECT_TASK_STATES, PROVIDER_KINDS } from '@droidex/protocol';
+import { DROID_PROFILES, PROJECT_TASK_STATES, PROVIDER_KINDS } from '@droidex/protocol';
 
 import { writeFileAtomically } from './atomicWrite.js';
 import type { ProjectRecord } from './types.js';
+import { parsePortRange } from './portRanges.js';
 
 const text = z.string().min(1);
 const time = z.number().int().nonnegative();
@@ -11,6 +12,17 @@ const assignment = {
   workerAppSessionId: text.optional(),
   queuedAt: time.optional(),
   assignmentId: text.optional(),
+  ports: text.refine((value) => parsePortRange(value) !== undefined).optional(),
+  queuedLaunch: z
+    .object({
+      harness: z.enum(PROVIDER_KINDS),
+      model: text,
+      profile: z.enum(DROID_PROFILES).optional(),
+      effort: z.enum(['low', 'medium', 'high']).optional(),
+      restart: z.boolean(),
+    })
+    .strict()
+    .optional(),
 };
 
 const recordSchema = z
@@ -83,6 +95,7 @@ const recordSchema = z
           kind: z.enum(['message', 'report', 'time', 'pull-request']),
           text,
           at: time,
+          nativeRequest: z.object({ appSessionId: text, requestId: text }).strict().optional(),
         })
         .strict(),
     ),

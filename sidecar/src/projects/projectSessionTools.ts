@@ -36,6 +36,11 @@ export interface ProjectSessionRef {
   isCurrent(): boolean;
 }
 
+export interface WorkerPortUse {
+  extraEnv: Readonly<Record<string, string>>;
+  release: () => void;
+}
+
 /** How the session layer learns a session's Project role and gets the tools for it. */
 export interface ProjectSessionTools {
   /**
@@ -43,11 +48,14 @@ export interface ProjectSessionTools {
    * membership after. `session.id` is read when a tool runs, because a new
    * chat learns its id only after its servers start.
    */
-  serve(
-    session: ProjectSessionRef,
-  ): Promise<{ caller: ProjectRole; server: ProjectMcpServerResource } | undefined>;
-  /** The current worker assignment's environment, resolved again on resume. */
-  workerEnvironment?(appSessionId: string): Promise<Readonly<Record<string, string>> | undefined>;
+  serve(session: ProjectSessionRef): Promise<
+    | {
+        caller: ProjectRole;
+        server: ProjectMcpServerResource;
+        retainWorkerPorts?: () => WorkerPortUse | undefined;
+      }
+    | undefined
+  >;
   /** Whether a turn the chat was running when DROIDEX stopped may continue on its own. */
   mayContinue(appSessionId: string): Promise<boolean>;
 }

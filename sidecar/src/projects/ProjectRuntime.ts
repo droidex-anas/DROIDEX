@@ -4,10 +4,9 @@ import type { ProviderKind, ServerEvent, SessionQuestion } from '@droidex/protoc
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { git, sanitizeSegment } from '../gitWorktrees.js';
-import { PROJECT_LEAD_GUIDE, PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
 import type { SessionManager } from '../SessionManager.js';
-import { parseBrief } from './formats.js';
-import type { LeadToolPort } from './leadTools.js';
+import { parseBrief, parsePlan } from './formats.js';
+import { launchWorker, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
@@ -15,6 +14,7 @@ import {
   roleByMembership,
   type ProjectSessionRef,
   type ProjectSessionTools,
+  type WorkerPortUse,
 } from './projectSessionTools.js';
 import type { ProjectService } from './ProjectService.js';
 import { ProjectWakeQueue, type LeadPort } from './ProjectWakeQueue.js';
@@ -47,7 +47,6 @@ interface Workspace {
   /** Known for a start made by this run; a session's summary says it otherwise. */
   harness?: ProviderKind;
   model?: string;
-  ports?: PortRange;
 }
 
 /** What one lead turn was woken with, and what it posted. */
@@ -70,9 +69,11 @@ interface Update {
 export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly queue: ProjectWakeQueue;
   private readonly workspaces = new Map<string, Workspace>();
-  private readonly portRanges = new PortRanges();
   private readonly startingWorkers = new Set<string>();
-  private unsubscribePorts?: () => void;
+  private readonly portUsers = new Map<string, number>();
+  private readonly promoting = new Set<string>();
+  private unsubscribeProjects?: () => void;
+  private closed = false;
   private readonly wakes = new Map<string, Wake>();
   /** Shown in the Project view in step 5; kept for this run only until then. */
   private readonly updates = new Map<string, Update[]>();
@@ -83,7 +84,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     private readonly projects: ProjectService,
     private readonly manager: Manager,
     private readonly pullRequests: PullRequestPort,
-    failed: (projectId: string, message: string) => void,
+    private readonly failed: (projectId: string, message: string) => void,
+    private readonly portRanges = new PortRanges(),
   ) {
     this.queue = new ProjectWakeQueue(projects, this, pullRequests, failed);
   }
@@ -98,28 +100,41 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     await this.manager.whenSessionsKnown();
     await this.projects.reconcileStarts((task) => this.startEvidence(task));
     for (const { id } of this.projects.list()) await this.findWorkspaces(id);
-    this.unsubscribePorts = this.projects.onChange((projectId) => {
-      const active = new Set(
-        this.projects
-          .find(projectId)
-          ?.tasks.filter(holdsPorts)
-          .map(({ id }) => workspaceKey(projectId, id)),
-      );
-      for (const key of this.portRanges.keys())
-        if (key.startsWith(`${projectId}/`) && !active.has(key) && !this.startingWorkers.has(key))
-          this.portRanges.release(key);
+    this.unsubscribeProjects = this.projects.onChange((projectId) => {
+      this.releaseUnusedPorts(projectId);
+      this.promoteQueuedWorkers(projectId);
     });
     this.queue.start();
+    for (const { id } of this.projects.list()) this.promoteQueuedWorkers(id);
   }
 
   close(): void {
-    this.unsubscribePorts?.();
+    this.closed = true;
+    this.unsubscribeProjects?.();
     this.queue.close();
+    for (const key of this.portRanges.keys()) this.releaseUnusedRange(key, false);
+  }
+
+  private releaseUnusedRange(key: string, assigned: boolean): void {
+    if (!assigned && !this.startingWorkers.has(key) && !this.portUsers.has(key))
+      this.portRanges.release(key);
+  }
+
+  private releaseUnusedPorts(projectId: string): void {
+    const tasks = this.closed ? [] : (this.projects.find(projectId)?.tasks ?? []);
+    for (const key of this.portRanges.keys()) {
+      if (!key.startsWith(`${projectId}/`)) continue;
+      const task = tasks.find(({ id }) => key === workspaceKey(projectId, id));
+      this.releaseUnusedRange(key, task !== undefined && holdsPorts(task));
+    }
   }
 
   /** Session events that free a lead for its next wake or change what a worker is asking. */
   observe(event: ServerEvent): void {
     switch (event.type) {
+      case 'session.closed':
+        this.capacityChanged();
+        return;
       case 'session.updated': {
         const { appSessionId, streaming } = event.session;
         if (streaming) return;
@@ -206,26 +221,117 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const worker = this.findWorker(appSessionId);
     if (answered && (worker || wasQuestion) && !this.answered.has(`${appSessionId}/${requestId}`))
       this.noteAnswer(appSessionId, requestId, 'user');
-    if (!worker) return;
-    void this.projects
-      .clearWorkerPromptWake(worker.projectId, requestId)
-      .catch((error: unknown) => {
-        console.error(`Could not clear Project request ${requestId}:`, error);
-      });
+    void this.projects.clearWorkerPromptWake(appSessionId, requestId).catch((error: unknown) => {
+      console.error(`Could not clear Project request ${requestId}:`, error);
+    });
   }
 
-  workerEnvironment(appSessionId: string): Promise<Readonly<Record<string, string>> | undefined> {
-    const worker = this.findWorker(appSessionId);
-    const ports =
-      worker && (worker.task.resumeState ?? worker.task.state) === 'working'
-        ? this.portRanges.get(workspaceKey(worker.projectId, worker.task.id))
-        : undefined;
-    return Promise.resolve(ports && portRangeEnv(ports));
+  private retainWorkerPorts(
+    { projectId, taskId }: Extract<ProjectRole, { role: 'worker' }>,
+    session: ProjectSessionRef,
+  ): WorkerPortUse | undefined {
+    const record = this.projects.find(projectId);
+    if (this.closed || !record || record.archivedAt !== undefined)
+      throw new Error('This Project is no longer active.');
+    const key = workspaceKey(projectId, taskId);
+    if (!session.clientRef) {
+      const task = record.tasks.find((entry) => entry.id === taskId);
+      if (task?.workerAppSessionId !== session.id || (task.resumeState ?? task.state) !== 'working')
+        return undefined;
+      const saved = parsePortRange(task.ports);
+      if (!saved) return undefined;
+      if (!this.portRanges.reserve(key, saved))
+        throw new Error(`${taskId}'s saved port range is still leased by another worker.`);
+    }
+    const range = this.portRanges.get(key);
+    if (!range) throw new Error(`${taskId} has no reserved port range.`);
+    this.portUsers.set(key, (this.portUsers.get(key) ?? 0) + 1);
+    let released = false;
+    return {
+      extraEnv: portRangeEnv(range),
+      release: () => {
+        if (released) return;
+        released = true;
+        const count = this.portUsers.get(key);
+        if (count && count > 1) this.portUsers.set(key, count - 1);
+        else this.portUsers.delete(key);
+        this.releaseUnusedPorts(projectId);
+      },
+    };
   }
 
-  /** A start refused for capacity waits for a free slot. */
   capacityChanged(): void {
-    for (const { id } of this.projects.list()) this.queue.kick(id);
+    if (this.closed) return;
+    for (const { id } of this.projects.list()) {
+      this.queue.kick(id);
+      this.promoteQueuedWorkers(id);
+    }
+  }
+
+  private promoteQueuedWorkers(projectId: string): void {
+    if (
+      this.closed ||
+      this.promoting.has(projectId) ||
+      !this.projects.readyQueuedWorkers(projectId).length
+    )
+      return;
+    this.promoting.add(projectId);
+    void this.drainQueuedWorkers(projectId)
+      .catch((error: unknown) => {
+        this.failed(projectId, `Could not start a queued worker: ${String(error)}`);
+      })
+      .finally(() => this.promoting.delete(projectId));
+  }
+
+  private async drainQueuedWorkers(projectId: string): Promise<void> {
+    while (!this.closed) {
+      const [id] = this.projects.readyQueuedWorkers(projectId);
+      if (!id) return;
+      const record = this.projects.leadRecord(projectId);
+      const task = record.tasks.find((entry) => entry.id === id);
+      if (!task?.queuedLaunch) return;
+      const assignmentId = task.assignmentId;
+      const isCurrent = () => {
+        const latest = this.projects.find(projectId);
+        return !this.closed && latest !== undefined && latest.archivedAt === undefined;
+      };
+      const checkCurrent = () => {
+        if (!isCurrent()) throw new Error('This Project is no longer active.');
+      };
+      const [plan, brief] = await Promise.all([
+        this.projects.readPlan(projectId),
+        this.projects.readBrief(projectId, id),
+      ]);
+      if (!isCurrent()) return;
+      const latest = this.projects.find(projectId)?.tasks.find((entry) => entry.id === id);
+      if (latest?.state !== 'queued' || latest.assignmentId !== assignmentId) continue;
+      const parsedPlan = plan && parsePlan(plan.content);
+      const spec = parsedPlan?.ok && parsedPlan.value.tasks.find((entry) => entry.id === id);
+      const parsedBrief = brief && parseBrief(brief.content, id);
+      if (
+        !plan ||
+        !spec ||
+        spec.harness !== task.queuedLaunch.harness ||
+        !brief ||
+        !parsedBrief?.ok
+      )
+        throw new Error(`${id}'s queued brief or plan is missing or invalid.`);
+
+      const launched = await launchWorker(
+        this.projects,
+        projectId,
+        (settings, bind) => this.startWorker(projectId, settings, bind, isCurrent),
+        {
+          settings: { ...task.queuedLaunch, taskId: id, queue: false },
+          task,
+          planVersion: plan.version,
+          baseVersion: brief.version,
+          brief: parsedBrief.value,
+          checkCurrent,
+        },
+      );
+      if (!launched) return;
+    }
   }
 
   serve(session: ProjectSessionRef) {
@@ -257,7 +363,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         server = createProjectMcpServer(caller, this.projects);
         break;
     }
-    return Promise.resolve({ caller, server });
+    return Promise.resolve({
+      caller,
+      server,
+      ...(caller.role === 'worker'
+        ? { retainWorkerPorts: () => this.retainWorkerPorts(caller, session) }
+        : {}),
+    });
   }
 
   private workerToolPort(
@@ -300,13 +412,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   ): Promise<AutomationDeliveryReceipt> {
     const record = this.projects.leadRecord(projectId);
     const messages = record.inbox.filter((wake) => wake.kind === 'message');
-    // OpenCode and Devin take no standing instructions, so every wake repeats the guide.
-    const text =
-      record.lead.provider === 'opencode' || record.lead.provider === 'devin'
-        ? `${PROJECT_LEAD_GUIDE}\n\n${prompt}`
-        : prompt;
     const previous = record.lead.appSessionId;
-    const receipt = await this.wakeLead(projectId, previous, text, isCurrent);
+    const receipt = await this.wakeLead(projectId, previous, prompt, isCurrent);
     // A lead that may have taken the wake may quote its messages.
     if (receipt.status === 'accepted' || receipt.status === 'unknown')
       this.wakes.set(projectId, {
@@ -407,8 +514,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const workspace = this.workspaces.get(key);
     if (!workspace) return undefined;
     const summary = appSessionId ? this.sessions.get(appSessionId) : undefined;
-    const harness = summary?.provider ?? workspace.harness;
-    const model = summary?.modelId ?? workspace.model;
+    const queued = this.projects
+      .find(projectId)
+      ?.tasks.find(({ id }) => id === taskId)?.queuedLaunch;
+    const harness = queued?.harness ?? summary?.provider ?? workspace.harness;
+    const model = queued?.model ?? summary?.modelId ?? workspace.model;
     const ports = this.portRanges.get(key);
     if (!harness || !model) return undefined;
     const live = appSessionId !== undefined && this.sessions.isLive(appSessionId);
@@ -456,17 +566,19 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     projectId: string,
     input: StartInput,
     bind: Bind,
-    isCurrent: () => boolean,
+    current: () => boolean,
   ) {
+    const isCurrent = () => !this.closed && current();
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
     const record = this.projects.leadRecord(projectId);
     const key = workspaceKey(projectId, input.taskId);
     if (this.startingWorkers.has(key)) throw new Error(`${input.taskId} is still starting.`);
+    if (this.portUsers.has(key))
+      throw new Error(`Close ${input.taskId}'s previous worker chat before restarting.`);
     const known = this.workspaces.get(key);
     if (input.restart && !known)
       throw new Error(`${input.taskId}'s worktree is gone, so it cannot be continued.`);
     let created: ThreadWorkspace | undefined;
-    const alreadyReserved = this.portRanges.get(key) !== undefined;
     let started = false;
     this.startingWorkers.add(key);
     try {
@@ -480,7 +592,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         workspace = { worktree: created.cwd, branch: created.branch };
       }
       if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
-      const ports = this.portRanges.allocate(key, workspace.ports);
+      const task = this.projects.find(projectId)?.tasks.find(({ id }) => id === input.taskId);
+      const saved = parsePortRange(task?.ports);
+      if (task?.state === 'queued' && saved && !this.portRanges.reserve(key, saved))
+        throw new Error(`${input.taskId}'s saved port range is still leased by another worker.`);
+      const ports = this.portRanges.allocate(key, saved);
       const assignment = {
         worktree: workspace.worktree,
         branch: workspace.branch,
@@ -492,22 +608,20 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         const queued = { ...assignment, ports: portRangeEnv(ports).DROIDEX_PORT_RANGE };
         await bind(queued);
         started = true;
-        assigned.ports = ports;
         return queued;
       }
       const opened = await this.openWorker(projectId, input, assignment, bind, isCurrent);
       started = Boolean(opened);
-      if (started) assigned.ports = ports;
       return opened;
     } finally {
-      if (!started && !alreadyReserved) this.portRanges.release(key);
-      if (!started && created) {
+      this.startingWorkers.delete(key);
+      this.releaseUnusedPorts(projectId);
+      if (!started && created && !this.portUsers.has(key)) {
         this.workspaces.delete(key);
         await removeThreadWorkspace(record.cwd, created).catch((error: unknown) => {
           console.error(`Could not remove ${input.taskId}'s unused worktree:`, error);
         });
       }
-      this.startingWorkers.delete(key);
     }
   }
 
@@ -523,8 +637,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     bind: Bind,
     isCurrent: () => boolean,
   ) {
-    const extraEnv = portRangeEnv(ports);
-    const assignment = { worktree, branch, ports: extraEnv.DROIDEX_PORT_RANGE };
+    const assignment = { worktree, branch, ports: portRangeEnv(ports).DROIDEX_PORT_RANGE };
     const opened = await this.sessions.open(
       {
         title: `${this.projects.leadRecord(projectId).name}: ${input.taskId}`,
@@ -534,12 +647,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         ...(input.profile ? { droidProfile: input.profile } : {}),
         autonomy: 'medium',
         cwd: assignment.worktree,
-        extraEnv,
         project: { projectId, role: 'worker', taskId: input.taskId },
       },
       async ({ appSessionId }) => {
         if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
-        return workerPrompt(input.harness, await bind({ ...assignment, appSessionId }));
+        return bind({ ...assignment, appSessionId });
       },
       isCurrent,
     );
@@ -563,10 +675,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     isCurrent: () => boolean,
   ): Promise<'now' | 'next-turn'> {
     const worker = this.sessions.get(appSessionId);
-    const prompt = workerPrompt(worker?.provider, message);
-    if (worker?.streaming && (await this.sessions.steer(appSessionId, prompt, isCurrent, false)))
+    if (worker?.streaming && (await this.sessions.steer(appSessionId, message, isCurrent, false)))
       return 'now';
-    const receipt = await this.sessions.deliver(appSessionId, prompt, isCurrent);
+    const receipt = await this.sessions.deliver(appSessionId, message, isCurrent);
     if (receipt.status === 'accepted') return 'next-turn';
     throw new Error(
       'error' in receipt
@@ -658,14 +769,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       }
     }
     for (const task of record.tasks) {
-      const brief = await this.projects.readBrief(projectId, task.id);
-      const parsed = brief && parseBrief(brief.content, task.id);
-      const ports = parsed?.ok ? parsePortRange(parsed.value.fields.ports) : undefined;
-      if (!ports) continue;
-      const key = workspaceKey(projectId, task.id);
-      const workspace = this.workspaces.get(key);
-      if (workspace) workspace.ports = ports;
-      if (holdsPorts(task) && !this.portRanges.reserve(key, ports))
+      const ports = parsePortRange(task.ports);
+      if (
+        ports &&
+        holdsPorts(task) &&
+        !this.portRanges.reserve(workspaceKey(projectId, task.id), ports)
+      )
         console.warn(
           `Project ${projectId}: ${task.id}'s saved port range overlaps another worker's.`,
         );
@@ -733,12 +842,6 @@ function workspaceKey(projectId: string, taskId: string): string {
 function holdsPorts(task: ProjectTask): boolean {
   const state = task.resumeState ?? task.state;
   return state === 'working' || state === 'queued';
-}
-
-function workerPrompt(provider: ProviderKind | undefined, prompt: string): string {
-  return provider === 'opencode' || provider === 'devin'
-    ? `${PROJECT_WORKER_GUIDE}\n\n${prompt}`
-    : prompt;
 }
 
 /** Names a worker's branch so a restart can find its worktree again. */

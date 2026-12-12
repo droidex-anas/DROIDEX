@@ -76,8 +76,13 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
         console.error(`Project ${projectId}: ${message}`);
       },
     );
-    await runtime.start();
-    return { projects, runtime };
+    try {
+      await runtime.start();
+      return { projects, runtime };
+    } catch (error) {
+      runtime.close();
+      throw error;
+    }
   })().catch((error: unknown) => {
     projectRuntime = undefined;
     throw error;
@@ -210,10 +215,6 @@ manager = new SessionManager(
       // Projects that cannot open have no members, so every chat opens as an ordinary one.
       serve: async (session) =>
         (await loadProjectRuntime().catch(() => undefined))?.runtime.serve(session),
-      workerEnvironment: async (appSessionId) =>
-        (await loadProjectRuntime().catch(() => undefined))?.runtime.workerEnvironment(
-          appSessionId,
-        ),
       // A Project chat waits when Projects cannot open to say whether it may run.
       mayContinue: async (appSessionId) =>
         (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(appSessionId) ??

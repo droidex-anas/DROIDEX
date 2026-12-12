@@ -290,11 +290,13 @@ test('a queued reservation becomes launchable only when its bind settles', async
     }
     const expectedTask = service.leadRecord(id).tasks[3];
     const brief = await read('tasks/T4/BRIEF.md');
+    const parsed = parseBrief(brief.content, 'T4');
+    assert.ok(parsed.ok);
     const promote = () =>
       service.admitWorker(id, 'T4', {
         expectedTask,
         appSessionId: 'worker-T4',
-        content: brief.content,
+        brief: parsed.value,
         baseVersion: brief.version,
         planVersion: file.version,
         checkCurrent: () => {},
@@ -322,10 +324,12 @@ test('a refused promotion keeps its FIFO place ahead of a same-clock arrival', a
   const expectedTask = service.leadRecord(id).tasks.find((task) => task.id === 'T5');
   assert.ok(expectedTask);
   const brief = await read('tasks/T5/BRIEF.md');
+  const parsed = parseBrief(brief.content, 'T5');
+  assert.ok(parsed.ok);
   const promoted = await service.admitWorker(id, 'T5', {
     expectedTask,
     appSessionId: 'worker-T5',
-    content: brief.content,
+    brief: parsed.value,
     baseVersion: brief.version,
     planVersion: (await read('PLAN.md')).version,
     checkCurrent: () => {},

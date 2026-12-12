@@ -348,8 +348,8 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Think' },
       _meta: { 'cognition.ai/streamingMessageId': 'thought' } });
     update({ sessionUpdate: 'tool_call', toolCallId: 'tool', title: 'Run a command', kind: 'execute',
-      status: 'in_progress', rawInput: { command: 'pwd' }, _meta: { 'cognition.ai/inferenceToolName': 'shell' } });
-    update({ sessionUpdate: 'tool_call_update', toolCallId: 'tool', status: 'completed', rawOutput: '/workspace' });
+      status: 'in_progress', rawInput: { command: 'pwd' }, name: 'shell' });
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'tool', status: 'completed', name: null, rawOutput: '/workspace' });
     update({ sessionUpdate: 'tool_call', toolCallId: 'failed', title: 'Fail', status: 'failed', rawOutput: 'broken' });
     update({ sessionUpdate: 'usage_update', used: 20, size: 100 });
     result(id, { stopReason: 'end_turn' });

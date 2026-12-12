@@ -36,7 +36,6 @@ export interface ChatLaunch {
  */
 export type ProjectLaunch = Omit<ChatLaunch, 'prompt' | 'startedBy'> & {
   project: ProjectRole;
-  extraEnv?: Readonly<Record<string, string>>;
 };
 
 export interface ProjectPort {
@@ -142,7 +141,7 @@ export class ProjectSessions implements ProjectPort {
     bind: (session: SessionSummary) => Promise<string>,
     isCurrent: () => boolean,
   ): Promise<{ session: SessionSummary; receipt: AutomationDeliveryReceipt } | null | undefined> {
-    const { project, extraEnv, ...settings } = input;
+    const { project, ...settings } = input;
     let prompt: string | undefined;
     let receipt: Promise<AutomationDeliveryReceipt> | undefined;
     const launch: Launch = {
@@ -152,7 +151,6 @@ export class ProjectSessions implements ProjectPort {
       project,
     };
     const created = await this.launch(settings, '', launch, undefined, {
-      extraEnv,
       firstTurn: {
         prompt: () => prompt,
         isCurrent,

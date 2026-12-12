@@ -7,7 +7,7 @@ import {
 import { z } from 'zod';
 
 import { enabledDroidProfiles } from '../droidProfiles.js';
-import { parsePlan, renderBrief, type Plan } from './formats.js';
+import { parsePlan, type Brief, type Plan } from './formats.js';
 import type { PullRequestPort } from './pullRequests.js';
 import {
   checkTaskOrder,
@@ -28,7 +28,13 @@ import {
   text,
   tooSoon,
 } from './projectTools.js';
-import type { ProjectRecord, ProjectTask, ProjectWaiting, WakeRequest } from './types.js';
+import type {
+  ProjectRecord,
+  ProjectTask,
+  ProjectWaiting,
+  QueuedWorkerLaunch,
+  WakeRequest,
+} from './types.js';
 
 type Pending = { requestId: string; summary: string } & (
   | { kind: 'permission'; gate: 'none' | 'unreadable' | { kind: string; detail: string } }
@@ -84,18 +90,10 @@ export interface LeadToolPort {
   /** Bind before the first turn, without a session id for a queued workspace.
    * Reuse the task's workspace on restart. A refusal or throw must not leave
    * a worker able to start or run; 'unknown' means one may be running. */
-  startWorker(
-    input: {
-      taskId: string;
-      harness: ProviderKind;
-      profile?: DroidProfile;
-      model: string;
-      effort?: 'low' | 'medium' | 'high';
-      restart: boolean;
-      queue: boolean;
-    },
+  startWorker: (
+    input: QueuedWorkerLaunch & { taskId: string; queue: boolean },
     bind: (assignment: Assignment) => Promise<string>,
-  ): Promise<Assignment | null | undefined | 'unknown'>;
+  ) => Promise<Assignment | null | undefined | 'unknown'>;
   messageWorker(appSessionId: string, message: string): Promise<'now' | 'next-turn'>;
   answeredRequest(
     appSessionId: string,
@@ -283,78 +281,41 @@ export function leadTools(
     const path = `tasks/${id}/BRIEF.md`;
     const baseVersion = await projects.briefVersion(projectId, id);
     const queue = workerSlots(current().tasks).admission(id).state === 'queued';
-    let queuePosition: number | undefined;
-    const restart = task.state === 'paused';
-    let settle: ((outcome: 'accepted' | 'refused' | 'unknown') => Promise<void>) | undefined;
-    let result: Assignment | null | undefined | 'unknown';
-    let startFailure: { error: unknown } | undefined;
-    try {
-      result = await port.startWorker(
-        {
-          taskId: id,
-          harness: provider,
-          model,
-          profile,
-          queue,
-          restart,
-          effort: provider === 'droid' || provider === 'opencode' ? undefined : effort,
+    const started = await launchWorker(projects, projectId, port.startWorker, {
+      settings: {
+        taskId: id,
+        harness: provider,
+        model,
+        profile,
+        queue,
+        restart: task.state === 'paused',
+        effort: provider === 'droid' || provider === 'opencode' ? undefined : effort,
+      },
+      task,
+      planVersion: plan.version,
+      baseVersion,
+      checkCurrent: current,
+      checkWorkspace: (assignment) => {
+        checkWorkspace(current(), port, task, assignment);
+      },
+      brief: {
+        taskId: id,
+        title: spec.title,
+        fields: {
+          goal: record.goal,
+          'your words': words,
+          task: input.task_text,
+          'done when': spec.doneWhen,
+          context: input.context?.trim() ? input.context : 'none',
+          'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
+          'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
+          'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
+          'when done': 'Write HANDOFF.md and report to the lead.',
         },
-        async (assignment) => {
-          const latest = current();
-          checkWorkspace(latest, port, task, assignment);
-          const brief = renderBrief({
-            taskId: id,
-            title: spec.title,
-            fields: {
-              goal: record.goal,
-              'your words': words,
-              task: input.task_text,
-              'done when': spec.doneWhen,
-              context: input.context?.trim() ? input.context : 'none',
-              'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
-              'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
-              ports: assignment.ports ?? undefined,
-              'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
-              'when done': 'Write HANDOFF.md and report to the lead.',
-            },
-          });
-          const admission = await projects.admitWorker(projectId, id, {
-            appSessionId: assignment.appSessionId,
-            content: brief,
-            baseVersion,
-            planVersion: plan.version,
-            expectedTask: task,
-            checkCurrent: current,
-          });
-          if (!('settle' in admission)) throw new Error(`${id} was not admitted.`);
-          settle = admission.settle;
-          if (admission.state === 'queued') queuePosition = admission.position;
-          current();
-          return restart
-            ? `You are continuing ${id}. Read HANDOFF.md, then run git status and the done-when check before you change anything.\n\n${brief}`
-            : brief;
-        },
-      );
-    } catch (error) {
-      startFailure = { error };
-    }
-    let outcome: 'accepted' | 'refused' | 'unknown' = result ? 'accepted' : 'refused';
-    if (result === 'unknown') outcome = 'unknown';
-    try {
-      await settle?.(outcome);
-    } catch (error) {
-      const problem = {
-        accepted: `The start of ${id} was accepted, but its confirmation could not be saved.`,
-        refused: `The start of ${id} was refused, but its reservation could not be withdrawn.`,
-        unknown: `The worker for ${id} could not be stopped, and that could not be saved.`,
-      }[outcome];
-      throw new Error(`${problem} ${errorMessage(error)} Retry after storage recovers.`, {
-        cause: error,
-      });
-    }
-    if (startFailure) throw startFailure.error;
-    if (result === 'unknown') throw new Error(unsettledStartText(id));
-    if (!result || !settle) throw new Error(`${id} was not admitted. Try starting it again.`);
+      },
+    });
+    if (!started) throw new Error(`${id} was not admitted. Try starting it again.`);
+    const { result, queuePosition } = started;
     return {
       task: id,
       state: queuePosition === undefined ? 'working' : 'queued',
@@ -697,6 +658,77 @@ export function leadTools(
       },
     ),
   ];
+}
+
+export async function launchWorker(
+  projects: ProjectService,
+  projectId: string,
+  start: LeadToolPort['startWorker'],
+  {
+    settings,
+    task,
+    planVersion,
+    baseVersion,
+    checkCurrent,
+    checkWorkspace,
+    brief,
+  }: {
+    settings: Parameters<LeadToolPort['startWorker']>[0];
+    task: ProjectTask;
+    planVersion: string;
+    baseVersion?: string;
+    checkCurrent: () => void;
+    checkWorkspace?: (assignment: Assignment) => void;
+    brief: Brief;
+  },
+) {
+  const { taskId, queue, ...queuedLaunch } = settings;
+  let queuePosition: number | undefined;
+  let settle: ((outcome: 'accepted' | 'refused' | 'unknown') => Promise<void>) | undefined;
+  let result: Awaited<ReturnType<LeadToolPort['startWorker']>>;
+  let startFailure: { error: unknown } | undefined;
+  try {
+    result = await start(settings, async (assignment) => {
+      checkCurrent();
+      checkWorkspace?.(assignment);
+      const admission = await projects.admitWorker(projectId, taskId, {
+        appSessionId: assignment.appSessionId,
+        ports: assignment.ports ?? undefined,
+        queuedLaunch: queue ? queuedLaunch : undefined,
+        brief,
+        baseVersion,
+        planVersion,
+        expectedTask: task,
+        checkCurrent,
+      });
+      settle = admission.settle;
+      if (admission.state === 'queued') queuePosition = admission.position;
+      checkCurrent();
+      return settings.restart
+        ? `You are continuing ${taskId}. Read HANDOFF.md, then run git status and the done-when check before you change anything.\n\n${admission.brief}`
+        : admission.brief;
+    });
+  } catch (error) {
+    startFailure = { error };
+  }
+  let outcome: 'accepted' | 'refused' | 'unknown' = 'refused';
+  if (result === 'unknown') outcome = 'unknown';
+  else if (result) outcome = 'accepted';
+  try {
+    await settle?.(outcome);
+  } catch (error) {
+    const problem = {
+      accepted: `The start of ${taskId} was accepted, but its confirmation could not be saved.`,
+      refused: `The start of ${taskId} was refused, but its reservation could not be withdrawn.`,
+      unknown: `The worker for ${taskId} could not be stopped, and that could not be saved.`,
+    }[outcome];
+    throw new Error(`${problem} ${errorMessage(error)} Retry after storage recovers.`, {
+      cause: error,
+    });
+  }
+  if (startFailure) throw startFailure.error;
+  if (result === 'unknown') throw new Error(unsettledStartText(taskId));
+  return result && settle ? { result, queuePosition } : undefined;
 }
 
 function checkWorkspace(

@@ -272,10 +272,9 @@ test('Devin maps streamed text, reasoning, tools and context without leaking chi
   );
   assert.equal(rows.find((row) => row.kind === 'thinking')?.text, 'Think');
   assert.equal(rows.find((row) => row.toolUseId === 'tool')?.toolName, 'shell');
-  assert.equal(
-    rows.find((row) => row.kind === 'tool_result' && row.toolUseId === 'tool')?.text,
-    '/workspace',
-  );
+  const toolResult = rows.find((row) => row.kind === 'tool_result' && row.toolUseId === 'tool');
+  assert.equal(toolResult?.toolName, 'shell');
+  assert.equal(toolResult?.text, '/workspace');
   assert.equal(
     rows.find((row) => row.kind === 'tool_result' && row.toolUseId === 'failed')?.isError,
     true,

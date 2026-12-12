@@ -1,4 +1,13 @@
-import type { ProjectLead, ProjectTaskState } from '@droidex/protocol';
+import type { DroidProfile, ProjectLead, ProjectTaskState, ProviderKind } from '@droidex/protocol';
+
+/** Launch settings kept while a worker is waiting for admission. */
+export interface QueuedWorkerLaunch {
+  harness: ProviderKind;
+  model: string;
+  profile?: DroidProfile;
+  effort?: 'low' | 'medium' | 'high';
+  restart: boolean;
+}
 
 /** A PLAN.md task's runtime state. PLAN.md owns its title, harness and order. */
 export interface ProjectTask {
@@ -8,8 +17,13 @@ export interface ProjectTask {
   queuedAt?: number;
   /** A restart may reuse the same session. */
   assignmentId?: string;
+  ports?: string;
+  queuedLaunch?: QueuedWorkerLaunch;
   pendingStart?: {
-    previous: Pick<ProjectTask, 'assignmentId' | 'workerAppSessionId' | 'queuedAt'> & {
+    previous: Pick<
+      ProjectTask,
+      'assignmentId' | 'workerAppSessionId' | 'queuedAt' | 'ports' | 'queuedLaunch'
+    > & {
       state: 'planned' | 'paused' | 'queued';
     };
     previousBrief?: string;
@@ -46,6 +60,7 @@ export interface LeadWake {
   kind: 'message' | 'report' | 'time' | 'pull-request';
   text: string;
   at: number;
+  nativeRequest?: { appSessionId: string; requestId: string };
 }
 
 /** Something the Project cannot move past without the user. */

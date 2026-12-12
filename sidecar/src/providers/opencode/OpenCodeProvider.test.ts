@@ -7,6 +7,7 @@ import test, { after } from 'node:test';
 import type { McpServerConfig } from '@factory/droid-sdk';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { ProviderInteractions } from '../interactions.js';
+import { projectWorkerRecovery } from '../../testing/projectWorkerRecovery.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
 import type { OpenCodeClient } from './opencodeClient.js';
 import { openCodePromptContent } from './opencodePrompt.js';
@@ -637,6 +638,20 @@ test('delivers stdio, http, and sse MCP servers when advertised', async (t) => {
     { name: 'sse', type: 'sse', url: 'https://mcp.example/sse', headers: [] },
   ]);
 });
+
+test(
+  'OpenCode sends Project worker guidance for recovery and normal turns without recording it',
+  { timeout: 12_000 },
+  async (t) => {
+    const recovery = projectWorkerRecovery();
+    try {
+      const cwd = await fixture(t);
+      await recovery.verify('opencode', 'session-1', cwd, () => requests(cwd));
+    } finally {
+      await recovery.close();
+    }
+  },
+);
 
 test('resumes, forks, and closes whole provider sessions without delete or authenticate', async (t) => {
   const cwd = await fixture(t);
