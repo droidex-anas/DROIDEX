@@ -238,6 +238,24 @@ test('a screen-sized pixel width or height is noted, since the user resizes fram
   assert.doesNotMatch(fixed[0].message, /w-\[240px\]/);
 });
 
+test('a grid whose fixed column minimums reach a screen width is noted, since it cannot reflow', () => {
+  const findings = check({
+    'main.tsx': `export default function Plans() {
+  return (
+    <main className="grid grid-cols-[repeat(3,minmax(360px,1fr))] gap-6">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))]" />
+      <div className="grid grid-cols-[240px_minmax(0,1fr)_minmax(200px,600px)]" />
+    </main>
+  );
+}
+`,
+  });
+  const fixed = findings.filter((finding) => finding.code === 'code_quality_fixed_size');
+  assert.deepEqual(places(fixed), ['code_quality_fixed_size main.tsx:3']);
+  assert.match(fixed[0].message, /grid-cols-\[repeat\(3,minmax\(360px,1fr\)\)\] \(line 3\)/);
+  assert.doesNotMatch(fixed[0].message, /auto-fit|240px/);
+});
+
 test('a pinned size in a size-[..] class or a stylesheet @apply is noted too', () => {
   const findings = check({
     'main.tsx': `import './styles.css';

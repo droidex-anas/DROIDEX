@@ -100,7 +100,7 @@ function layoutReport(layout: PreviewLayout): LayoutReport {
     );
   if (layout.overflowX > 0)
     notes.push(
-      `Content is ${String(layout.overflowX)}px wider than the frame, so it scrolls sideways or is cut off. Remove fixed widths and let rows wrap or shrink.`,
+      `Content is ${String(layout.overflowX)}px wider than the frame, so it scrolls sideways or is cut off. Remove fixed widths and column minimums, let rows wrap or stack, and step grids up by breakpoint (grid-cols-1 md:grid-cols-3).`,
     );
   const emptyBottom = height - contentHeight;
   if (emptyBottom >= EMPTY_SPACE_PX && contentHeight < height * 0.75)

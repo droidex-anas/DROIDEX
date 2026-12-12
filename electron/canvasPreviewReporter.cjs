@@ -74,6 +74,14 @@ const GENERATED_FRAME_REPORTER = `(() => {
     }
     return false;
   };
+  // A box past the frame's right edge is cut off unless a row that scrolls sideways holds it.
+  const scrollsSideways = (node) => {
+    for (let parent = node.parentElement; parent && parent !== root; parent = parent.parentElement) {
+      const overflow = getComputedStyle(parent).overflowX;
+      if (overflow === 'auto' || overflow === 'scroll') return true;
+    }
+    return false;
+  };
   const measureLayout = () => {
     const viewportWidth = innerWidth;
     const viewportHeight = innerHeight;
@@ -82,6 +90,7 @@ const GENERATED_FRAME_REPORTER = `(() => {
     let contentWidth = 0;
     let contentHeight = 0;
     let clippedText = 0;
+    let spillRight = 0;
     const elements = root.getElementsByTagName('*');
     for (let index = 0; index < elements.length && index < 2000; index += 1) {
       const node = elements[index];
@@ -90,6 +99,8 @@ const GENERATED_FRAME_REPORTER = `(() => {
       contentLeft = Math.min(contentLeft, box.left + scrollX);
       contentWidth = Math.max(contentWidth, box.right + scrollX);
       contentHeight = Math.max(contentHeight, box.bottom + scrollY);
+      if (box.right + scrollX > viewportWidth + spillRight + 1 && !scrollsSideways(node))
+        spillRight = box.right + scrollX - viewportWidth;
       if (node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1) continue;
       const style = getComputedStyle(node);
       if ((style.overflowX !== 'visible' || style.overflowY !== 'visible') && clipsOwnText(node, box)) clippedText += 1;
@@ -105,7 +116,8 @@ const GENERATED_FRAME_REPORTER = `(() => {
       contentLeft: contentLeft === Infinity ? 0 : Math.max(0, Math.floor(contentLeft)),
       contentWidth: Math.ceil(contentWidth),
       contentHeight: Math.ceil(contentHeight),
-      overflowX: Math.max(0, scroller.scrollWidth - viewportWidth),
+      // Content an overflow-hidden box cuts off spills as much as content the page scrolls to.
+      overflowX: Math.max(0, scroller.scrollWidth - viewportWidth, Math.ceil(spillRight)),
       overflowY: Math.max(0, scroller.scrollHeight - viewportHeight),
       clippedText: clippedText,
     };

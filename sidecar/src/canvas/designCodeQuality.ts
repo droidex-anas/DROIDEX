@@ -340,6 +340,8 @@ function readPinnedSizes(pinned: Map<string, number>, classList: string, line: n
 
 function pinsScreenSize(utility: string): boolean {
   const arbitrary = arbitraryUtility(utility);
+  if (arbitrary?.prefix === 'grid-cols')
+    return gridMinimumWidth(arbitrary.value) >= SCREEN_WIDTH_PX;
   const pixels = arbitrary && /^(\d+(?:\.\d+)?)px$/.exec(arbitrary.value.trim());
   if (!arbitrary || !pixels) return false;
   const size = Number(pixels[1]);
@@ -347,6 +349,23 @@ function pinsScreenSize(utility: string): boolean {
   if (arbitrary.prefix === 'w' || arbitrary.prefix === 'min-w') return size >= SCREEN_WIDTH_PX;
   if (arbitrary.prefix === 'h' || arbitrary.prefix === 'min-h') return size >= SCREEN_HEIGHT_PX;
   return false;
+}
+
+/**
+ * The pixels a column template needs before it can shrink, as in
+ * repeat(3,minmax(360px,1fr)) or 320px_1fr_1fr: past the frame's width it is cut off.
+ */
+function gridMinimumWidth(template: string): number {
+  let total = 0;
+  const columns = template.replace(/repeat\((\d+),\s*(.+)\)$/, (_, count: string, column: string) =>
+    Array.from({ length: Number(count) }, () => column).join(' '),
+  );
+  // A minmax column needs its minimum; a bare length needs all of itself.
+  for (const [, minimum = '', length = ''] of columns.matchAll(
+    /minmax\(\s*(\d+(?:\.\d+)?)px|(?<![\w(.,-])(\d+(?:\.\d+)?)px/g,
+  ))
+    total += Number(minimum || length);
+  return total;
 }
 
 /** `[..]` classes holding a raw colour or scale value rather than a token reference. */
