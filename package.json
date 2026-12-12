@@ -85,7 +85,8 @@
     "@sentry/core": "^10.67.0",
     "@sentry/electron": "^7.16.0",
     "electron-updater": "^6.8.9",
-    "node-pty": "^1.1.0"
+    "node-pty": "^1.1.0",
+    "zod": "^4.1.11"
   },
   "optionalDependencies": {
     "@droidex/sparkle-updater": "file:native/sparkle-updater"

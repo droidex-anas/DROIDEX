@@ -6,5 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./wire": "./src/wire.ts"
+  },
+  "peerDependencies": {
+    "zod": "^3.25.0 || ^4.0.0"
   }
 }
