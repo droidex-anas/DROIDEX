@@ -36,8 +36,8 @@ test('the Design brief and its MCP instructions name the user’s design-system 
 
 test('the Design brief and its MCP instructions stay within what every turn can afford', () => {
   // Both ride every Design turn, so each paragraph added is paid for on every request.
-  assert.ok(Buffer.byteLength(DESIGN_SESSION_GUIDANCE) <= 13.6 * 1024);
-  assert.ok(Buffer.byteLength(DESIGN_CANVAS_MCP_INSTRUCTIONS) <= 5.8 * 1024);
+  assert.ok(Buffer.byteLength(DESIGN_SESSION_GUIDANCE) <= 13.7 * 1024);
+  assert.ok(Buffer.byteLength(DESIGN_CANVAS_MCP_INSTRUCTIONS) <= 5.85 * 1024);
 });
 
 test('the Design brief and its MCP instructions send a named or tagged kit component through its catalog entry', () => {

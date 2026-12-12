@@ -290,6 +290,7 @@ const LAYOUT_KEYS = [
   'contentHeight',
   'overflowX',
   'overflowY',
+  'clippedBottom',
   'clippedText',
 ] as const satisfies readonly (keyof PreviewLayout)[];
 

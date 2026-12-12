@@ -138,6 +138,7 @@ export const canvasCommandSchema = z.discriminatedUnion('type', [
               contentHeight: layoutCount,
               overflowX: layoutCount,
               overflowY: layoutCount,
+              clippedBottom: layoutCount,
               clippedText: layoutCount,
             })
             .strict()

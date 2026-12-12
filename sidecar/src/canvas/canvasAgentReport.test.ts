@@ -141,6 +141,7 @@ test('a rendered build reports its layout, with a note for each thing that does 
     contentHeight: 1600,
     overflowX: 0,
     overflowY: 700,
+    clippedBottom: 0,
     clippedText: 0,
   });
   assert.equal(fits.status, 'ready');
@@ -157,6 +158,7 @@ test('a rendered build reports its layout, with a note for each thing that does 
     contentHeight: 400,
     overflowX: 0,
     overflowY: 0,
+    clippedBottom: 0,
     clippedText: 2,
   });
   assert.ok(pinned.status === 'ready' && pinned.layout?.notes);
@@ -175,6 +177,7 @@ test('a rendered build reports its layout, with a note for each thing that does 
     contentHeight: 900,
     overflowX: 0,
     overflowY: 0,
+    clippedBottom: 0,
     clippedText: 0,
   });
   assert.ok(centred.status === 'ready' && centred.layout);
@@ -188,9 +191,26 @@ test('a rendered build reports its layout, with a note for each thing that does 
     contentHeight: 852,
     overflowX: 127,
     overflowY: 0,
+    clippedBottom: 0,
     clippedText: 0,
   });
   assert.ok(wide.status === 'ready' && wide.layout?.notes);
   assert.deepEqual(wide.layout.notes.length, 1);
   assert.match(wide.layout.notes[0], /127px wider than the frame/);
+
+  // An h-screen overflow-hidden root cuts off what does not fit a short frame.
+  const short = rendered({
+    viewportWidth: 1110,
+    viewportHeight: 640,
+    contentLeft: 0,
+    contentWidth: 1110,
+    contentHeight: 864,
+    overflowX: 0,
+    overflowY: 0,
+    clippedBottom: 224,
+    clippedText: 0,
+  });
+  assert.ok(short.status === 'ready' && short.layout?.notes);
+  assert.deepEqual(short.layout.notes.length, 1);
+  assert.match(short.layout.notes[0], /cut off 224px below the frame's bottom edge/);
 });

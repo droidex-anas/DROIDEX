@@ -115,6 +115,8 @@ export interface PreviewLayout {
   contentHeight: number;
   overflowX: number;
   overflowY: number;
+  /** Pixels of content cut off below the page's bottom edge, which no scroll reaches. */
+  clippedBottom: number;
   clippedText: number;
 }
 
