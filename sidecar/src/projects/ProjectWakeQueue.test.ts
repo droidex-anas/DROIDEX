@@ -71,7 +71,8 @@ async function wakeQueue(t: TestContext) {
   t.after(async () => {
     queue.close();
     t.mock.timers.reset();
-    await rm(root, { recursive: true, force: true });
+    // A save the queue began just before close() may still be landing.
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
   });
   /** Waits, in real time, for the asynchronous work behind the mocked clock to settle on `done`. */
   async function until(done: () => boolean) {
