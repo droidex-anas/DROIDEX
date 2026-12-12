@@ -855,15 +855,19 @@ export class SessionLifecycle {
       await d.registry.register(liveSession, requireCurrentResume);
       const discarded = providerSession.discardedResumeSettings;
       // Transcript heads are immutable; the adjacent settings file is how a
-      // reset survives later history rebuilds. A pending accepted choice is
-      // already projected into the summary and must win over the stale value.
-      if (discarded)
+      // reset survives later history rebuilds. Projection is reread here because
+      // a closed-session choice can settle while registration awaits durability.
+      if (discarded) {
+        const resetSummary = d.applyPendingSettingsToSummary(
+          d.registry.getCanonicalSummary(appSessionId) ?? { ...projectedSummary },
+        );
         writeProviderSessionSettings(appSessionId, {
-          ...(discarded.modelId !== undefined ? { modelId: projectedSummary.modelId ?? null } : {}),
+          ...(discarded.modelId !== undefined ? { modelId: resetSummary.modelId ?? null } : {}),
           ...(discarded.reasoningEffort !== undefined
-            ? { reasoningEffort: projectedSummary.reasoningEffort ?? null }
+            ? { reasoningEffort: resetSummary.reasoningEffort ?? null }
             : {}),
         });
+      }
       if (kind === 'claude' || kind === 'devin' || isAcpHarnessKind(kind))
         d.context.preserveUsage(appSessionId, {
           tokensIn: projectedSummary.tokensIn,

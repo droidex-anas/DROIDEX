@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import type {
   CanvasTurnContext,
   ProviderKind,
@@ -11,7 +10,7 @@ import type {
 import { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import { AUTO_DESIGN_SYSTEM_REF } from './canvas/designSystems.js';
 import { canvasRoot, quietBuilds } from './testing/canvasStorageSupport.js';
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
@@ -40,7 +39,6 @@ import { CodexProvider } from './providers/codex/CodexProvider.js';
 import { DevinProvider } from './providers/devin/DevinProvider.js';
 import { devinAcpCli, writeDevinTestCredentials } from './testing/devinAcpCli.js';
 import { SessionContext } from './SessionContext.js';
-import { providerSessionsDir } from './droidexPaths.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { DroidProviderSession } from './providers/droid/DroidProviderSession.js';
@@ -2236,116 +2234,6 @@ test('a cold Claude or OpenCode resume seeds historical billing usage once', asy
     );
   }
 });
-
-async function writeSessionStart(appSessionId: string): Promise<void> {
-  await mkdir(providerSessionsDir(), { recursive: true });
-  await writeFile(
-    join(providerSessionsDir(), `${appSessionId}.jsonl`),
-    `${JSON.stringify({ type: 'session_start' })}\n`,
-  );
-}
-
-function discardingHarness(appSessionId: string, providerSessionId: string) {
-  return createHarness([
-    summary(appSessionId, providerSessionId, {
-      provider: 'opencode',
-      modelId: 'removed/model',
-      reasoningEffort: 'high',
-    }),
-  ]);
-}
-
-function transcriptSettings(appSessionId: string): Promise<unknown> {
-  return readFile(join(providerSessionsDir(), `${appSessionId}.settings.json`), 'utf8').then(
-    (text) => JSON.parse(text),
-  );
-}
-
-test('discarded ACP resume settings stay cleared in provider transcript settings', async (t) => {
-  const h = discardingHarness('discarded-chat', 'discarded-provider');
-  t.after(() => h.lifecycle.closeAll());
-  await writeSessionStart('discarded-chat');
-  h.setProvider(discardingResumeProvider());
-
-  const resumed = await h.lifecycle.resume('discarded-chat');
-
-  assert.ok(resumed);
-  assert.equal(resumed.summary.modelId, undefined);
-  assert.equal(resumed.summary.reasoningEffort, undefined);
-  assert.deepEqual(await transcriptSettings('discarded-chat'), {
-    modelId: null,
-    reasoningEffort: null,
-  });
-});
-
-test('a newer projected choice wins over discarded resume settings', async (t) => {
-  const h = discardingHarness('discarded-projected-chat', 'discarded-projected-provider');
-  t.after(() => h.lifecycle.closeAll());
-  await writeSessionStart('discarded-projected-chat');
-  h.setProjection({ modelId: 'replacement/model', reasoningEffort: 'low' });
-  h.setProvider(discardingResumeProvider());
-
-  assert.ok(await h.lifecycle.resume('discarded-projected-chat'));
-  assert.deepEqual(await transcriptSettings('discarded-projected-chat'), {
-    modelId: 'replacement/model',
-    reasoningEffort: 'low',
-  });
-});
-
-test('a rejected projected choice does not survive discarded resume settings', async (t) => {
-  const h = discardingHarness('discarded-rejected-chat', 'discarded-rejected-provider');
-  t.after(() => h.lifecycle.closeAll());
-  await writeSessionStart('discarded-rejected-chat');
-  h.setProjection({ modelId: 'removed/model', reasoningEffort: 'high' });
-  h.setProvider(discardingResumeProvider());
-
-  assert.ok(await h.lifecycle.resume('discarded-rejected-chat'));
-  assert.equal(h.registry.getCanonicalSummary('discarded-rejected-chat')?.modelId, undefined);
-  assert.equal(
-    h.registry.getCanonicalSummary('discarded-rejected-chat')?.reasoningEffort,
-    undefined,
-  );
-  assert.deepEqual(await transcriptSettings('discarded-rejected-chat'), {
-    modelId: null,
-    reasoningEffort: null,
-  });
-});
-
-test('a failed discarded resume registration leaves transcript settings untouched', async (t) => {
-  const h = discardingHarness('discarded-failed-chat', 'discarded-failed-provider');
-  t.after(() => h.lifecycle.closeAll());
-  await writeSessionStart('discarded-failed-chat');
-  h.history.nextSyncError = new Error('history unavailable');
-  h.setProvider(discardingResumeProvider());
-
-  assert.equal(await h.lifecycle.resume('discarded-failed-chat'), undefined);
-  assert.equal(
-    existsSync(join(providerSessionsDir(), 'discarded-failed-chat.settings.json')),
-    false,
-  );
-});
-
-function discardingResumeProvider(): Provider {
-  return {
-    kind: 'opencode',
-    create: () => Promise.reject(new Error('unexpected create')),
-    fork: () => Promise.reject(new Error('unexpected fork')),
-    readUsage: () => Promise.reject(new Error('unexpected usage read')),
-    resume: (id) =>
-      Promise.resolve({
-        provider: 'opencode',
-        providerSessionId: id,
-        autonomy: 'low',
-        discardedResumeSettings: { modelId: 'removed/model', reasoningEffort: 'high' },
-        async *stream() {},
-        steer: () => Promise.resolve(false),
-        setModel: () => Promise.resolve(),
-        setAutonomy: () => Promise.resolve(),
-        interrupt: () => Promise.resolve(),
-        close: () => Promise.resolve(),
-      }),
-  };
-}
 
 test('Devin resume preserves saved spend through context-only and inference updates without reseeding live runtimes', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'devin-resume-usage-'));

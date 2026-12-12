@@ -28,6 +28,7 @@ class TestHistory {
   readonly patches = new Map<string, Partial<SessionSummary>>();
   readonly hidden = new Set<string>();
   nextSyncError?: Error;
+  flush?: () => Promise<void>;
   constructor(private readonly calls: RecordedCall[]) {}
   syncSummaries(summaries: SessionSummary[]): boolean | undefined {
     const error = this.nextSyncError;
