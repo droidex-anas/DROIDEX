@@ -9,6 +9,7 @@ const {
   pastedSvgDataUrl,
 } = require('./canvasImageImport.cjs');
 const { FigmaImportError, readFigmaFrame } = require('./figmaImport.cjs');
+const { SecretsRefusal } = require('./secretsFile.cjs');
 const { readKitImage } = require('./canvasPreviewAssets.cjs');
 const {
   createCanvasSourceExport,
@@ -113,6 +114,9 @@ function registerCanvasIpc({
     } catch (error) {
       if (error instanceof FigmaImportError || error instanceof CanvasImageImportError)
         return { ok: false, error: { code: error.code, message: error.message } };
+      // A locked or unreadable vault says how to recover.
+      if (error instanceof SecretsRefusal)
+        return { ok: false, error: { code: 'storage_failed', message: error.message } };
       return {
         ok: false,
         error: {
