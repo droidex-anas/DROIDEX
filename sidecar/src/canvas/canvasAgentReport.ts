@@ -105,7 +105,7 @@ function layoutReport(layout: PreviewLayout): LayoutReport {
     );
   if (layout.clippedBottom > 0)
     notes.push(
-      `Content is cut off ${String(layout.clippedBottom)}px below the frame's bottom edge, where no scroll reaches it. Let the page grow (min-h-screen, not h-screen with overflow-hidden) and scroll only inner panels (overflow-y-auto).`,
+      `Content is cut off ${String(layout.clippedBottom)}px below where the page ends, so no scroll reaches it. Let the page grow (min-h-screen, not h-screen with overflow-hidden) and scroll only inner panels (overflow-y-auto).`,
     );
   const emptyBottom = height - contentHeight;
   if (emptyBottom >= EMPTY_SPACE_PX && contentHeight < height * 0.75)

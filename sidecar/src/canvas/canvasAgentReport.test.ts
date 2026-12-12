@@ -212,5 +212,5 @@ test('a rendered build reports its layout, with a note for each thing that does 
   });
   assert.ok(short.status === 'ready' && short.layout?.notes);
   assert.deepEqual(short.layout.notes.length, 1);
-  assert.match(short.layout.notes[0], /cut off 224px below the frame's bottom edge/);
+  assert.match(short.layout.notes[0], /cut off 224px below where the page ends/);
 });
