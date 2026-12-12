@@ -154,11 +154,98 @@ function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
   };
 }
 
+const SCRIPT_INPUT_OPENER = /^\/\/\s*@input:\s*\S+\s*<<\s*['"]?([^'"\s]+)['"]?\s*$/;
+
+// Droid's code-mode runner (`Script`) and its background observer (`WaitForScript`).
+// Matched only as unnamespaced first-party tools so an MCP server's own script
+// tool keeps its server mark and name.
+export function isScriptTool(name?: string): boolean {
+  const { server, tool } = splitToolName((name ?? '').trim());
+  return !server && tool.toLowerCase() === 'script';
+}
+
+export function isWaitForScriptTool(name?: string): boolean {
+  const { server, tool } = splitToolName((name ?? '').trim());
+  return !server && tool.toLowerCase() === 'waitforscript';
+}
+
+// One-line label for a Script call: the first step comment (`// Read configs`)
+// outside directive/input headers, or the first code line if none was written.
+function scriptSummary(script: string): string {
+  let heredocTag: string | null = null;
+  let firstCodeLine = '';
+  for (const rawLine of script.split(/\r?\n/)) {
+    if (heredocTag !== null) {
+      if (rawLine === heredocTag) heredocTag = null;
+      continue;
+    }
+    const line = rawLine.trim();
+    if (!line) continue;
+    const inputMatch = SCRIPT_INPUT_OPENER.exec(line);
+    if (inputMatch) {
+      heredocTag = inputMatch[1];
+      continue;
+    }
+    if (/^\/\/\s*@/.test(line)) continue;
+    if (line.startsWith('//')) {
+      const comment = line.slice(2).trim();
+      if (comment) return comment;
+      continue;
+    }
+    if (!firstCodeLine) firstCodeLine = line;
+  }
+  return firstCodeLine;
+}
+
+function describeScriptCall(
+  name: string | undefined,
+  args: Record<string, unknown>,
+): ToolCallLabel | null {
+  if (isScriptTool(name)) {
+    const raw = typeof args.script === 'string' ? args.script : '';
+    const object = scriptSummary(raw);
+    return {
+      verb: 'Ran script',
+      liveVerb: 'Running script',
+      object,
+      objectKind: object ? 'text' : 'none',
+    };
+  }
+  if (isWaitForScriptTool(name)) {
+    const action = typeof args.action === 'string' ? args.action : 'wait';
+    if (action === 'kill') {
+      return {
+        verb: 'Stopped script',
+        liveVerb: 'Stopping script',
+        object: '',
+        objectKind: 'none',
+      };
+    }
+    if (action === 'status') {
+      return {
+        verb: 'Checked script',
+        liveVerb: 'Checking script',
+        object: '',
+        objectKind: 'none',
+      };
+    }
+    return {
+      verb: 'Waited for script',
+      liveVerb: 'Waiting for script',
+      object: '',
+      objectKind: 'none',
+    };
+  }
+  return null;
+}
+
 export function describeToolCall(name?: string, args?: unknown): ToolCallLabel {
   const { cat, detail } = toolMeta(name, args);
   const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
   const loaded = loadedTools(a);
   if (loaded) return loaded;
+  const scriptCall = describeScriptCall(name, a);
+  if (scriptCall) return scriptCall;
   const objectKind = toolObjectKind(detail, a);
   const { server, tool } = splitToolName(name ?? '');
   // Every namespaced tool names its server, categorised or not, so a GitHub
