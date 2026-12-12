@@ -53,7 +53,10 @@ export function quoted(arg: string): string {
   if (arg !== '' && /^[\w@%+=:,./-]+$/u.test(arg)) return arg;
   const visible = arg
     .replaceAll('\\', '\\\\')
-    .replace(/(?! )[\p{C}\p{Z}]/gu, (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`);
+    .replace(
+      /(?! )[\p{C}\p{Z}\p{Mn}\p{Me}]/gu,
+      (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`,
+    );
   return `'${visible.replaceAll("'", `'\\''`)}'`;
 }
 
@@ -75,4 +78,7 @@ export function secretVault() {
 }
 
 /** The notification target that opens the cards of agents outside DROIDEX instead of a chat. */
+/** The shortest value the vault takes, so a stray keystroke is never saved. */
+export const SECRET_MIN_LENGTH = 8;
+
 export const OUTSIDE_SECRETS_NOTIFICATION = 'droidex:outside-secrets';

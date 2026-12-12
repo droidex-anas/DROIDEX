@@ -2,7 +2,7 @@ import type { OutsideSecretCard } from '@droidex/protocol';
 import type { AppState } from './useStore';
 
 // Cards opened by agents outside DROIDEX: a CLI in the user's terminal. They
-// belong to no chat, so they wait in their own list, oldest first, and are
+// belong to no chat, so they wait in their own list, in arrival order, and are
 // drawn in a sheet the user opens from the sidebar or a notification.
 // Display only: the answers go to the desktop app, never through this store.
 

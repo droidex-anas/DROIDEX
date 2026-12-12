@@ -135,11 +135,13 @@ export function secretToolsFor(
     throw error;
   }
 
+  // An outside agent's call that closes ends its wait and its run too.
+  function signalFor(scope: SecretScope, card: SecretCard): AbortSignal {
+    return scope.callSignal ? AbortSignal.any([card.signal, scope.callSignal]) : card.signal;
+  }
+
   function waitFor(scope: SecretScope, card: SecretCard) {
-    const signal = scope.callSignal
-      ? AbortSignal.any([card.signal, scope.callSignal])
-      : card.signal;
-    return channel.waitForDecision(card.requestId, DECISION_WAIT_MS, signal);
+    return channel.waitForDecision(card.requestId, DECISION_WAIT_MS, signalFor(scope, card));
   }
 
   return [
@@ -197,7 +199,7 @@ export function secretToolsFor(
     ),
     tool(
       'secret_run',
-      'Run one command with saved secrets, without a shell. Each name in secrets becomes an environment variable of the same name, so name the variable the program reads: GH_TOKEN for gh, NODE_AUTH_TOKEN for npm, and so on. stdin writes one secret to the command’s input (gh secret set, wrangler secret put). The user approves every run on a card showing the exact command; logins that store a token on this computer are refused. Output comes back with any secret replaced by [secret NAME]. Returns waiting while the user decides: call again with the same arguments to keep waiting.',
+      'Run one command with saved secrets, without a shell. Each name in secrets becomes an environment variable of the same name, so name the variable the program reads: GH_TOKEN for gh, NODE_AUTH_TOKEN for npm, and so on. stdin writes one secret to the command’s input (gh secret set, wrangler secret put). The user approves every run on a card showing the exact command; logins that store a token on this computer are refused. Output comes back with the usual spellings of each secret (plain, base64, hex, URL-encoded) replaced by [secret NAME]; a program can still print one in a disguised form. Returns waiting while the user decides: call again with the same arguments to keep waiting.',
       runInput,
       safeTool(async (input: SecretRunInput) => {
         const scope = currentScope();
@@ -235,7 +237,7 @@ export function secretToolsFor(
           if (!card.isCurrent()) throw new Error('The turn was stopped before this finished.');
           return jsonResult({
             status: 'ran',
-            ...(await runSecretCommand(plan, values, card.signal)),
+            ...(await runSecretCommand(plan, values, signalFor(scope, card))),
           });
         } finally {
           card.close();
@@ -268,5 +270,5 @@ function serviceOf(value: string | undefined): SecretService {
 // The agent's words go on a card as plain text: no control or format
 // characters that could break the line or reorder what the user reads.
 function plainText(value: string): string {
-  return value.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim();
+  return value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').trim();
 }

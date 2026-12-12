@@ -136,8 +136,9 @@ app against the same pin and requires the designated requirement to bind
 `app.droidex` to that leaf. A missing or invalid pin, replacement certificate,
 or invalid configured credentials fails the job. Restore the original
 certificate rather than changing the pin to make a failed release pass.
-Free releases keep hardened runtime off and retain the Electron and microphone
-entitlements. No Apple notarization is attempted.
+Every release, free ones included, runs with the hardened runtime and keeps the
+Electron, microphone and Apple Events entitlements. No Apple notarization is
+attempted.
 
 Missing or incomplete signing secrets block publication. Only set repository
 variable `DROIDEX_ALLOW_AD_HOC_RELEASE=true` when deliberately publishing an

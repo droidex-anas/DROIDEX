@@ -243,7 +243,14 @@ export function FigmaImportPopover({
             </p>
           )}
           {ask && (
-            <SecretRequestCard request={ask} agent="Canvas" onSettled={() => void settled()} />
+            <SecretRequestCard
+              request={ask}
+              agent="Canvas"
+              onSettled={(action) => {
+                if (action === 'decline') onClose();
+                else void settled();
+              }}
+            />
           )}
         </div>
       )}

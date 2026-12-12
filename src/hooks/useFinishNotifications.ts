@@ -21,7 +21,7 @@ import { OUTSIDE_SECRETS_NOTIFICATION } from '../lib/secrets';
 // Desktop finish banners: working→idle sessions raise a short OS notification.
 // Clicks open that chat via a main-process pending queue (push + focus pull);
 // a click for a chat the store has not loaded yet waits for that chat. A click
-// on a banner from an agent outside DROIDEX opens that agent's cards instead.
+// on a banner from an agent outside DROIDEX opens the oldest card waiting outside DROIDEX.
 
 export function useFinishNotifications(enabled: boolean): void {
   const dispatch = useStoreDispatch();

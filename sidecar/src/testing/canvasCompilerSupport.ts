@@ -38,6 +38,7 @@ export class ControlledCompilerThread extends EventEmitter {
 
   terminate(): Promise<number> {
     this.terminated = true;
+    if (this.exited) return Promise.resolve(0);
     return new Promise((resolve) => this.once('exit', resolve));
   }
 
