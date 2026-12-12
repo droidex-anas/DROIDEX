@@ -2081,15 +2081,9 @@ export class SessionManager {
     kind: ProviderKind,
     cwd?: string,
   ): Promise<StartedLocalMcpResources> {
-    const caller = await this.projectTools?.role(ref.id, ref.clientRef);
-    if (caller && this.projectTools)
-      return this.startProjectMcpServers(
-        this.projectTools.server(caller),
-        caller.role,
-        kind,
-        ref,
-        cwd,
-      );
+    const project = await this.projectTools?.serve(ref);
+    if (project)
+      return this.startProjectMcpServers(project.server, project.caller.role, kind, ref, cwd);
     // In-app MCP server modules pull in the provider SDKs and the canvas kit
     // chain; they load with the first session that needs them, not at boot.
     const [{ createAutomationMcpServer }, { createSessionsMcpServer }, { createBrowserMcpServer }] =

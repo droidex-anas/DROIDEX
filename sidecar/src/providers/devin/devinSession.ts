@@ -32,7 +32,6 @@ import { DevinTerminals } from './devinTerminals.js';
 import { consumeDevinForkSeed, readDevinForkSeed } from './devinForkSeed.js';
 import { selectValues } from './devinModels.js';
 import { devinPromptContent } from './devinPrompt.js';
-import { PROJECT_LEAD_GUIDE } from '../../sessionGuidance.js';
 
 const MODES: Record<Autonomy, string> = {
   off: 'accept-edits',
@@ -49,8 +48,6 @@ export class DevinSession implements ProviderSession {
   private readonly terminals: DevinTerminals;
   private sessionId?: string;
   private pendingSeed?: string;
-  // Devin takes no standing instructions, so a lead's guide rides its first prompt.
-  private pendingGuidance?: string;
   private mapper?: DevinEvents;
   private subagents?: DevinSubagents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
@@ -92,7 +89,6 @@ export class DevinSession implements ProviderSession {
       },
     });
     this.interactionMode = input.interactionMode ?? 'auto';
-    if (input.projectRole === 'lead') this.pendingGuidance = PROJECT_LEAD_GUIDE;
     this.terminals = new DevinTerminals(
       input.cwd ?? homedir(),
       (sessionId) =>
@@ -252,9 +248,8 @@ export class DevinSession implements ProviderSession {
           queue.close();
           return;
         }
-        const guidance = this.pendingGuidance;
         const content = devinPromptContent(
-          guidance === undefined ? prompt : `${guidance}\n\n${prompt}`,
+          prompt,
           mentions,
           this.pendingSeed === undefined
             ? undefined
@@ -270,7 +265,6 @@ export class DevinSession implements ProviderSession {
           sessionId: this.providerSessionId,
           prompt: content,
         });
-        if (guidance !== undefined) this.pendingGuidance = undefined;
         if (response.stopReason === 'refusal') throw new Error('Devin refused this request.');
         if (response.stopReason === 'cancelled')
           for (const event of this.mapper?.interrupt() ?? []) queue.push(event);

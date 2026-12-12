@@ -32,9 +32,15 @@ export type ProjectMcpServerResource = SdkMcpServer & {
 
 /** How the session layer learns a session's Project role and gets the tools for it. */
 export interface ProjectSessionTools {
-  /** By membership in a Project once the session has an id; by its launch before that. */
-  role(appSessionId: string, clientRef: string | undefined): Promise<ProjectRole | undefined>;
-  server(caller: ProjectRole): ProjectMcpServerResource;
+  /**
+   * The role comes from the chat's launch while it opens, and from Project
+   * membership after. `session.id` is read when a tool runs, because a new
+   * chat learns its id only after its servers start.
+   */
+  serve(session: {
+    readonly id: string;
+    readonly clientRef?: string;
+  }): Promise<{ caller: ProjectRole; server: ProjectMcpServerResource } | undefined>;
 }
 
 /** An archived Project gives no role: its sessions open as ordinary chats. */

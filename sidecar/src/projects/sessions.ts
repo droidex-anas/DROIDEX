@@ -2,6 +2,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type { SteeredReportDelivery } from '../SessionLifecycle.js';
 import { randomUUID } from 'node:crypto';
 import type { SessionManager } from '../SessionManager.js';
+import type { ProjectRole } from './projectMcpPolicy.js';
 import type {
   Autonomy,
   ContextWindowTokens,
@@ -26,6 +27,8 @@ export interface ChatLaunch {
   contextWindowTokens?: ContextWindowTokens;
   autonomy: Autonomy;
   cwd?: string;
+  /** The Project tools the chat opens with; none makes it an ordinary chat. */
+  project?: ProjectRole;
 }
 
 export interface ProjectPort {
@@ -61,6 +64,7 @@ export interface ProjectPort {
 
 interface Launch {
   bind: (session: SessionSummary) => Promise<void>;
+  project?: ProjectRole;
   session?: SessionSummary;
   error?: string;
 }
@@ -97,10 +101,10 @@ export class ProjectSessions implements ProjectPort {
   ): Promise<SessionSummary | null | undefined> {
     // A launch is found again by its clientRef, so each one gets its own.
     const clientRef = `project:${randomUUID()}`;
-    const launch: Launch = { bind };
+    const { prompt, project, ...settings } = input;
+    const launch: Launch = { bind, ...(project ? { project } : {}) };
     this.launching.set(clientRef, launch);
     try {
-      const { prompt, ...settings } = input;
       const command = {
         ...settings,
         type: 'session.create' as const,
@@ -120,6 +124,11 @@ export class ProjectSessions implements ProjectPort {
     } finally {
       this.launching.delete(clientRef);
     }
+  }
+
+  /** The Project role a chat still opening was launched with. */
+  launchRole(clientRef: string): ProjectRole | undefined {
+    return this.launching.get(clientRef)?.project;
   }
 
   async beforeFirstTurn(session: SessionSummary, clientRef: string): Promise<void> {

@@ -122,7 +122,9 @@ async function runCommand(ready: () => Promise<ProjectService>, command: Command
           cwd,
           lead: modelId === undefined ? { provider } : { provider, modelId },
         });
-        return { type: 'project.result', requestId, ok: true, project };
+        // The goal is the user's first message, and it starts the lead.
+        if (goal.trim()) await projects.queueWake(project.id, { kind: 'message', text: goal });
+        return { type: 'project.result', requestId, ok: true, project: projects.read(project.id) };
       }
       case 'project.read':
         return {

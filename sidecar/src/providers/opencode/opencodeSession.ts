@@ -61,11 +61,12 @@ export class OpenCodeSession implements ProviderSession {
     executable: string,
     private readonly input: SessionInput,
   ) {
-    // A Design chat's guidance reaches OpenCode as the canvas server's MCP instructions.
+    // A Design chat's guidance reaches OpenCode as the canvas server's MCP
+    // instructions; a lead's rides atop every wake its Project sends.
     this.pendingGuidance =
-      input.sessionPurpose === 'design'
+      input.sessionPurpose === 'design' || input.projectRole === 'lead'
         ? undefined
-        : sessionGuidance(input.sessionPurpose, input.appDesignSystem, input.projectRole);
+        : sessionGuidance(input.sessionPurpose, input.appDesignSystem);
     this.currentAutonomy = input.autonomy ?? 'low';
     this.interactionMode = input.interactionMode ?? 'auto';
     this.client = new OpenCodeClient(

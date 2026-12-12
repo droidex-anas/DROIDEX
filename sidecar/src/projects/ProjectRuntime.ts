@@ -1,0 +1,460 @@
+import type { ProviderKind, ServerEvent, SessionQuestion } from '@droidex/protocol';
+
+import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { git, sanitizeSegment } from '../gitWorktrees.js';
+import { PROJECT_LEAD_GUIDE } from '../sessionGuidance.js';
+import type { SessionManager } from '../SessionManager.js';
+import type { LeadToolPort } from './leadTools.js';
+import { createProjectMcpServer } from './projectMcpServer.js';
+import { roleByMembership, type ProjectSessionTools } from './projectSessionTools.js';
+import type { ProjectService } from './ProjectService.js';
+import { ProjectWakeQueue, type LeadPort } from './ProjectWakeQueue.js';
+import type { PullRequestPort } from './pullRequests.js';
+import type { ProjectSessions } from './sessions.js';
+import {
+  createThreadWorkspace,
+  removeThreadWorkspace,
+  type ThreadWorkspace,
+} from './threadWorkspace.js';
+import type { ProjectTask } from './types.js';
+
+type Manager = Pick<SessionManager, 'handle' | 'approveFor' | 'answerQuestion'> & {
+  readonly chatLaunches: ProjectSessions;
+};
+
+type Worker = NonNullable<ReturnType<LeadToolPort['worker']>>;
+type Pending = Worker['pending'][number];
+type StartInput = Parameters<LeadToolPort['startWorker']>[0];
+type Bind = Parameters<LeadToolPort['startWorker']>[1];
+type Answer = Parameters<LeadToolPort['answerWorker']>[2];
+
+interface Workspace {
+  worktree: string;
+  branch: string;
+  /** Known for a start made by this run; a session's summary says it otherwise. */
+  harness?: ProviderKind;
+  model?: string;
+}
+
+/** What one lead turn was woken with, and what it posted. */
+interface Wake {
+  messages: readonly { id: string; text: string }[];
+  posted: number;
+}
+
+interface Update {
+  kind: 'result' | 'blocker' | 'summary';
+  text: string;
+  taskId?: string;
+  at: number;
+}
+
+/**
+ * Runs every Project's chats: it starts and wakes the lead, gives each Project
+ * chat its tools, and starts and steers workers for the lead.
+ */
+export class ProjectRuntime implements LeadPort, ProjectSessionTools {
+  private readonly queue: ProjectWakeQueue;
+  private readonly workspaces = new Map<string, Workspace>();
+  private readonly wakes = new Map<string, Wake>();
+  /** Shown in the Project view in step 5; kept for this run only until then. */
+  private readonly updates = new Map<string, Update[]>();
+  private readonly questions = new Map<string, Map<string, SessionQuestion>>();
+  private readonly answered = new Map<string, { by: 'user' | 'lead'; at: number }>();
+
+  constructor(
+    private readonly projects: ProjectService,
+    private readonly manager: Manager,
+    private readonly pullRequests: PullRequestPort,
+    failed: (projectId: string, message: string) => void,
+  ) {
+    this.queue = new ProjectWakeQueue(projects, this, pullRequests, failed);
+  }
+
+  private get sessions(): ProjectSessions {
+    return this.manager.chatLaunches;
+  }
+
+  /** Before any wake runs: finds the workers' worktrees and settles starts an earlier run left open. */
+  async start(): Promise<void> {
+    for (const { id } of this.projects.list()) await this.findWorkspaces(id);
+    await this.projects.reconcileStarts((task) => this.startEvidence(task));
+    this.queue.start();
+  }
+
+  close(): void {
+    this.queue.close();
+  }
+
+  /** Session events that free a lead for its next wake or change what a worker is asking. */
+  observe(event: ServerEvent): void {
+    switch (event.type) {
+      case 'session.updated': {
+        const { appSessionId, streaming } = event.session;
+        if (streaming) return;
+        const project = this.projects
+          .list()
+          .find(({ id }) => this.projects.find(id)?.lead.appSessionId === appSessionId);
+        if (project) this.queue.kick(project.id);
+        return;
+      }
+      case 'question.requested': {
+        const { question } = event;
+        const asked =
+          this.questions.get(question.appSessionId) ?? new Map<string, SessionQuestion>();
+        asked.set(question.requestId, question);
+        this.questions.set(question.appSessionId, asked);
+        return;
+      }
+      case 'question.answered':
+        if (this.questions.get(event.appSessionId)?.delete(event.requestId))
+          this.noteAnswer(event.appSessionId, event.requestId, 'user');
+        return;
+      case 'interaction.cancelled':
+        this.questions.get(event.appSessionId)?.delete(event.requestId);
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** A start refused for capacity waits for a free slot. */
+  capacityChanged(): void {
+    for (const { id } of this.projects.list()) this.queue.kick(id);
+  }
+
+  serve(session: { readonly id: string; readonly clientRef?: string }) {
+    const caller =
+      (session.clientRef ? this.sessions.launchRole(session.clientRef) : undefined) ??
+      roleByMembership(
+        this.projects.list().flatMap(({ id }) => this.projects.find(id) ?? []),
+        session.id,
+      );
+    if (!caller) return Promise.resolve(undefined);
+    const server = createProjectMcpServer(
+      caller,
+      this.projects,
+      this.leadToolPort(caller.projectId, session),
+      this.pullRequests,
+    );
+    return Promise.resolve({ caller, server });
+  }
+
+  async deliver(
+    projectId: string,
+    prompt: string,
+    isCurrent: () => boolean,
+  ): Promise<AutomationDeliveryReceipt> {
+    const record = this.projects.leadRecord(projectId);
+    const messages = record.inbox.filter((wake) => wake.kind === 'message');
+    // OpenCode and Devin take no standing instructions, so every wake repeats the guide.
+    const text =
+      record.lead.provider === 'opencode' || record.lead.provider === 'devin'
+        ? `${PROJECT_LEAD_GUIDE}\n\n${prompt}`
+        : prompt;
+    const previous = record.lead.appSessionId;
+    let lead = previous && this.sessions.get(previous) ? previous : undefined;
+    if (!lead) {
+      const opened = await this.sessions.create(
+        {
+          title: record.name,
+          prompt: '',
+          provider: record.lead.provider,
+          ...(record.lead.modelId ? { modelId: record.lead.modelId } : {}),
+          autonomy: 'high',
+          cwd: record.cwd,
+          project: { projectId, role: 'lead' },
+        },
+        async (session) => {
+          if (!isCurrent()) throw new Error('This wake was withdrawn before the lead started.');
+          await this.projects.bindLead(projectId, session.appSessionId, previous);
+        },
+      );
+      if (opened === null) return { status: 'busy', retryOn: 'capacity' };
+      if (!opened) return { status: 'cancelled' };
+      lead = opened.appSessionId;
+    }
+    const receipt = await this.sessions.deliver(lead, text, isCurrent, true);
+    if (receipt.status === 'accepted')
+      this.wakes.set(projectId, {
+        messages: messages.map(({ id, text: words }) => ({ id, text: words })),
+        posted: 0,
+      });
+    return receipt;
+  }
+
+  private leadToolPort(projectId: string, session: { readonly id: string }): LeadToolPort {
+    const isCurrent = () => {
+      const record = this.projects.find(projectId);
+      return record?.archivedAt === undefined && record?.lead.appSessionId === session.id;
+    };
+    return {
+      isCurrent,
+      userMessages: () => this.wakes.get(projectId)?.messages ?? [],
+      harness: (provider) => this.harness(provider),
+      worker: (taskId, appSessionId) => this.worker(projectId, taskId, appSessionId),
+      startWorker: (input, bind) => this.startWorker(projectId, input, bind, isCurrent),
+      messageWorker: (appSessionId, message) =>
+        this.messageWorker(appSessionId, message, isCurrent),
+      answeredRequest: (appSessionId, requestId) =>
+        this.answered.get(`${appSessionId}/${requestId}`),
+      answerWorker: (appSessionId, requestId, answer) =>
+        this.answerWorker(session.id, appSessionId, requestId, answer, isCurrent),
+      interruptWorker: (appSessionId, mode) => this.interruptWorker(appSessionId, mode),
+      // The waiting item is already saved on the record; the Project view shows it in step 5.
+      showQuestion: () => undefined,
+      updatesThisWake: () => this.wakes.get(projectId)?.posted ?? 0,
+      postUpdate: (kind, text, taskId) => {
+        const at = Date.now();
+        const wake = this.wakes.get(projectId);
+        if (wake) wake.posted += 1;
+        const posted = this.updates.get(projectId) ?? [];
+        posted.push({ kind, text, at, ...(taskId ? { taskId } : {}) });
+        this.updates.set(projectId, posted);
+        return at;
+      },
+    };
+  }
+
+  private async harness(provider: ProviderKind) {
+    const status = (await this.sessions.catalog()).find((entry) => entry.provider === provider);
+    // No usage reader is wired yet, so no harness reads as over its limit.
+    const unavailable = { available: false as const, overLimit: false };
+    if (status?.readiness !== 'ready') return unavailable;
+    const models = status.models.map(({ id }) => id);
+    const configured = status.defaultModelId;
+    const defaultModel =
+      configured && models.includes(configured)
+        ? configured
+        : (status.models.find((model) => model.isDefault)?.id ?? models.at(0));
+    if (defaultModel === undefined) return unavailable;
+    return { available: true as const, overLimit: false, models, defaultModel };
+  }
+
+  private worker(projectId: string, taskId: string, appSessionId?: string): Worker | undefined {
+    const workspace = this.workspaces.get(workspaceKey(projectId, taskId));
+    if (!workspace) return undefined;
+    const summary = appSessionId ? this.sessions.get(appSessionId) : undefined;
+    const harness = summary?.provider ?? workspace.harness;
+    const model = summary?.modelId ?? workspace.model;
+    if (!harness || !model) return undefined;
+    const live = appSessionId !== undefined && this.sessions.isLive(appSessionId);
+    let activity: Worker['activity'] = 'stopped';
+    if (live) activity = summary?.streaming ? 'busy' : 'idle';
+    return {
+      harness,
+      model,
+      branch: workspace.branch,
+      worktree: workspace.worktree,
+      activity,
+      pending: live ? this.pending(appSessionId) : [],
+      handoffStale: true,
+    };
+  }
+
+  private pending(appSessionId: string): Pending[] {
+    const pending: Pending[] = [];
+    const permission = this.sessions.pendingApproval(appSessionId);
+    if (permission) {
+      const detail = permission.detail.trim();
+      pending.push({
+        kind: 'permission',
+        requestId: permission.requestId,
+        summary: detail ? `${permission.title}: ${detail}` : permission.title,
+        // Until the gate net (7.2) classifies requests, every readable one waits for the user.
+        gate: detail ? { kind: 'unchecked', detail } : 'unreadable',
+      });
+    }
+    for (const question of this.questions.get(appSessionId)?.values() ?? []) {
+      // A form of several questions is the user's to fill in.
+      if (question.questions.length !== 1) continue;
+      const [asked] = question.questions;
+      pending.push({
+        kind: 'question',
+        requestId: question.requestId,
+        summary: asked.question,
+        options: asked.options.map(({ label }) => label),
+      });
+    }
+    return pending;
+  }
+
+  private async startWorker(
+    projectId: string,
+    input: StartInput,
+    bind: Bind,
+    isCurrent: () => boolean,
+  ) {
+    if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
+    const record = this.projects.leadRecord(projectId);
+    const key = workspaceKey(projectId, input.taskId);
+    const known = this.workspaces.get(key);
+    if (input.restart && !known)
+      throw new Error(`${input.taskId}'s worktree is gone, so it cannot be continued.`);
+    let created: ThreadWorkspace | undefined;
+    let workspace = known;
+    if (!workspace) {
+      created = await createThreadWorkspace({
+        cwd: record.cwd,
+        title: input.taskId,
+        branch: branchStem(projectId, input.taskId),
+      });
+      workspace = { worktree: created.cwd, branch: created.branch };
+    }
+    this.workspaces.set(key, { ...workspace, harness: input.harness, model: input.model });
+    const assignment = { worktree: workspace.worktree, branch: workspace.branch, ports: null };
+    let started = false;
+    try {
+      if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
+      if (input.queue) {
+        await bind(assignment);
+        started = true;
+        return assignment;
+      }
+      const opened = await this.openWorker(projectId, input, assignment, bind, isCurrent);
+      started = Boolean(opened);
+      return opened;
+    } finally {
+      if (!started && created) {
+        this.workspaces.delete(key);
+        await removeThreadWorkspace(record.cwd, created).catch((error: unknown) => {
+          console.error(`Could not remove ${input.taskId}'s unused worktree:`, error);
+        });
+      }
+    }
+  }
+
+  /** Opens the worker's chat and hands it its brief; null once a refused start cannot run. */
+  private async openWorker(
+    projectId: string,
+    input: StartInput,
+    assignment: { worktree: string; branch: string; ports: null },
+    bind: Bind,
+    isCurrent: () => boolean,
+  ) {
+    let prompt: string | undefined;
+    const session = await this.sessions.create(
+      {
+        title: `${this.projects.leadRecord(projectId).name}: ${input.taskId}`,
+        prompt: '',
+        provider: input.harness,
+        modelId: input.model,
+        ...(input.effort ? { reasoningEffort: input.effort } : {}),
+        ...(input.profile ? { droidProfile: input.profile } : {}),
+        autonomy: 'medium',
+        cwd: assignment.worktree,
+        project: { projectId, role: 'worker', taskId: input.taskId },
+      },
+      async ({ appSessionId }) => {
+        if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
+        prompt = await bind({ ...assignment, appSessionId });
+      },
+    );
+    if (!session) return session;
+    if (prompt === undefined) throw new Error(`${input.taskId}'s worker opened without its brief.`);
+    const { appSessionId } = session;
+    const receipt = await this.sessions.deliver(appSessionId, prompt, isCurrent);
+    if (receipt.status === 'accepted') return { ...assignment, appSessionId };
+    await this.manager.handle({ type: 'session.close', appSessionId });
+    return null;
+  }
+
+  private async messageWorker(
+    appSessionId: string,
+    message: string,
+    isCurrent: () => boolean,
+  ): Promise<'now' | 'next-turn'> {
+    if (
+      this.sessions.get(appSessionId)?.streaming &&
+      (await this.sessions.steer(appSessionId, message, isCurrent, false))
+    )
+      return 'now';
+    const receipt = await this.sessions.deliver(appSessionId, message, isCurrent);
+    if (receipt.status === 'accepted') return 'next-turn';
+    throw new Error(
+      receipt.status === 'unavailable'
+        ? receipt.error
+        : 'The worker could not take the message now. Try again after its turn.',
+    );
+  }
+
+  private async answerWorker(
+    lead: string,
+    appSessionId: string,
+    requestId: string,
+    answer: Answer,
+    isCurrent: () => boolean,
+  ): Promise<void> {
+    if (!isCurrent()) throw new Error('This lead was replaced. Nothing was answered.');
+    let landed: boolean;
+    if ('decision' in answer) {
+      landed = await this.manager.approveFor(lead, appSessionId, requestId, answer.decision);
+      if (landed && answer.decision === 'deny' && answer.text)
+        await this.messageWorker(appSessionId, `From the lead:\n\n${answer.text}`, isCurrent);
+    } else {
+      const asked = this.questions.get(appSessionId)?.get(requestId)?.questions[0];
+      if (!asked) throw new Error('That question is no longer waiting.');
+      const words = 'option' in answer ? answer.option : answer.text;
+      landed = this.manager.answerQuestion(appSessionId, requestId, [
+        { index: asked.index, question: asked.question, answer: words },
+      ]);
+      this.questions.get(appSessionId)?.delete(requestId);
+    }
+    if (!landed) throw new Error('That request was already answered.');
+    this.noteAnswer(appSessionId, requestId, 'lead');
+  }
+
+  private async interruptWorker(appSessionId: string, mode: 'turn' | 'end'): Promise<void> {
+    await this.manager.handle({ type: 'session.interrupt', appSessionId });
+    // The session ends but its transcript and worktree stay for a restart.
+    if (mode === 'end') await this.manager.handle({ type: 'session.close', appSessionId });
+  }
+
+  private noteAnswer(appSessionId: string, requestId: string, by: 'user' | 'lead'): void {
+    this.answered.set(`${appSessionId}/${requestId}`, { by, at: Date.now() });
+  }
+
+  /**
+   * A queued start runs nothing, and a session that never saved a summary never
+   * ran. One that used tokens took its brief. Anything else (a harness that
+   * reports no usage, a stop between opening and the first turn) is unknown.
+   */
+  private startEvidence(task: ProjectTask): 'accepted' | 'refused' | 'unknown' {
+    if (!task.workerAppSessionId) return 'refused';
+    const summary = this.sessions.get(task.workerAppSessionId);
+    if (!summary) return 'refused';
+    return summary.tokensIn > 0 || summary.tokensOut > 0 ? 'accepted' : 'unknown';
+  }
+
+  /** Reads back the worktrees this Project's workers were given, from git, after a restart. */
+  private async findWorkspaces(projectId: string): Promise<void> {
+    const record = this.projects.find(projectId);
+    if (!record) return;
+    let listing: string;
+    try {
+      listing = await git(record.cwd, ['worktree', 'list', '--porcelain']);
+    } catch {
+      // A Project folder that is not a repository has no worker worktrees.
+      return;
+    }
+    for (const entry of listing.split(/\n\n+/)) {
+      const worktree = /^worktree (.+)$/m.exec(entry)?.[1];
+      const branch = /^branch refs\/heads\/(.+)$/m.exec(entry)?.[1];
+      if (!worktree || !branch) continue;
+      for (const { id: taskId } of record.tasks) {
+        const stem = `thread/${sanitizeSegment(branchStem(projectId, taskId))}`;
+        if (branch === stem || new RegExp(`^${stem}-\\d+$`).test(branch))
+          this.workspaces.set(workspaceKey(projectId, taskId), { worktree, branch });
+      }
+    }
+  }
+}
+
+function workspaceKey(projectId: string, taskId: string): string {
+  return `${projectId}/${taskId}`;
+}
+
+/** Names a worker's branch so a restart can find its worktree again. */
+function branchStem(projectId: string, taskId: string): string {
+  return `project-${projectId.slice(0, 8)}-${taskId}`;
+}
