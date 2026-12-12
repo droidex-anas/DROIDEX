@@ -59,12 +59,15 @@ function createTestMonitor(
   return { monitor, killed, emitted };
 }
 
-test('Droid background process roots preserve startedAt so PID reuse never signals an unrelated process', async () => {
+test('Droid background process roots terminate via daemon kill_background_process so same-command PID reuse never receives raw signals', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'droid-pid-reuse-'));
+  const killLogFile = join(dir, 'kills.log');
   const fakeDroid = writeFakeDroid(
     dir,
     `
+import { appendFileSync } from 'node:fs';
 const write = (v) => process.send(JSON.stringify(v));
+const liveIds = new Set(['bg-live']);
 process.send({ type: 'factory.daemon.ready' });
 process.on('message', (raw) => {
   if (typeof raw !== 'string') return;
@@ -77,15 +80,27 @@ process.on('message', (raw) => {
   }
   if (req.method === 'daemon.list_terminals') { reply({ terminals: [] }); return; }
   if (req.method === 'daemon.load_session') {
+    const isReuse = req.params.sessionId === 'pid-reuse-sess';
     reply({
       sessionId: req.params.sessionId,
       session: { messages: [] },
       settings: { modelId: 'm', reasoningEffort: 'medium' },
       backgroundProcesses: {
         capturedAtMs: 100_000,
-        processes: [{ id: 'bg-1', pid: 41001, command: 'npm run dev', startedAtMs: 100_000 }],
+        processes: [
+          isReuse
+            ? { id: 'bg-exited', pid: 41001, command: 'npm run dev', startedAtMs: 100_000 }
+            : { id: 'bg-live', pid: 41002, command: 'npm run dev --café', startedAtMs: 100_000 },
+        ],
       },
     });
+    return;
+  }
+  if (req.method === 'daemon.kill_background_process') {
+    const { sessionId, processId } = req.params;
+    const killed = liveIds.delete(processId);
+    appendFileSync(${JSON.stringify(killLogFile)}, JSON.stringify({ sessionId, processId, killed }) + '\\n');
+    reply({ killed });
     return;
   }
   reply({});
@@ -97,54 +112,70 @@ process.on('message', (raw) => {
   process.env.DROID_PATH = fakeDroid;
   const runtime = new DroidRuntime('test-api-key');
   try {
-    const factorySession = await runtime.loadSession('pid-reuse-sess');
-    const provider = new DroidProviderSession('app-reuse', factorySession, runtime, 'off');
-
-    // Case 1: PID 41001 was reused by an unrelated process just 900ms later.
+    // Case 1: PID 41001 exited and was reused 900ms later by a replacement running the SAME command.
+    const reuseSession = await runtime.loadSession('pid-reuse-sess');
+    const reuseProvider = new DroidProviderSession('app-reuse', reuseSession, runtime, 'off');
     const reused = createTestMonitor(() => [
-      { pid: 41001, ppid: 1, startedAt: 100_900, command: 'unrelated-process' },
+      { pid: 41001, ppid: 1, startedAt: 100_900, command: 'npm run dev' },
     ]);
-    const stopA = provider.onProcessRootsChanged((roots) => {
+    const stopA = reuseProvider.onProcessRootsChanged((roots) => {
       for (const root of roots) {
         reused.monitor.track('app-reuse', root.pid, () => root.isAlive(), {
           kind: 'work',
           displayCommand: root.displayCommand,
-          command: root.command,
           startedAt: root.startedAt,
+          terminate: root.terminate,
         });
       }
     });
-    await reused.monitor.killSession('app-reuse');
-    assert.deepEqual(reused.killed, [], 'must not signal an unrelated process that reused the PID');
-    stopA();
-
-    // Case 2: PID 41001 is still the original process with 1.1s ps rounding/sampling drift.
-    let originalAlive = true;
-    const matched = createTestMonitor(
-      () =>
-        originalAlive
-          ? [{ pid: 41001, ppid: 1, startedAt: 101_100, command: '/bin/zsh -c npm run dev' }]
-          : [],
-      {
-        onKill: (pid) => {
-          if (pid === 41001) originalAlive = false;
-        },
-      },
+    await reused.monitor.scan();
+    assert.deepEqual(
+      reused.monitor.snapshotPids(),
+      [],
+      'daemon-owned background processes must not be written to the crash-recovery PID snapshot',
     );
-    const stopB = provider.onProcessRootsChanged((roots) => {
+    await reused.monitor.killSession('app-reuse');
+    assert.deepEqual(
+      reused.killed,
+      [],
+      'must not send raw OS signals to a same-command replacement process that reused the PID',
+    );
+    stopA();
+    await reuseProvider.close();
+
+    // Case 2: Live process rewrites its argv (e.g. npm -> npm) and carries Unicode args; stays tracked and terminates via daemon RPC.
+    const liveSession = await runtime.loadSession('pid-live-sess');
+    const liveProvider = new DroidProviderSession('app-match', liveSession, runtime, 'off');
+    const matched = createTestMonitor(() => [
+      { pid: 41002, ppid: 1, startedAt: 100_000, command: 'npm' },
+    ]);
+    const stopB = liveProvider.onProcessRootsChanged((roots) => {
       for (const root of roots) {
         matched.monitor.track('app-match', root.pid, () => root.isAlive(), {
           kind: 'work',
           displayCommand: root.displayCommand,
-          command: root.command,
           startedAt: root.startedAt,
+          terminate: root.terminate,
         });
       }
     });
+    await matched.monitor.scan();
+    assert.equal(await matched.monitor.hasOwnedProcesses('app-match'), true);
+    assert.equal(matched.monitor.processesFor('app-match')[0]?.pid, 41002);
+    assert.equal(matched.monitor.processesFor('app-match')[0]?.command, 'npm run dev --café');
     await matched.monitor.killSession('app-match');
-    assert.deepEqual(matched.killed, [{ pid: 41001, signal: 'SIGTERM' }]);
+    assert.deepEqual(matched.killed, []);
     stopB();
-    await provider.close();
+    await liveProvider.close();
+
+    const daemonKills = readFileSync(killLogFile, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { sessionId: string; processId: string; killed: boolean });
+    assert.deepEqual(daemonKills, [
+      { sessionId: 'pid-reuse-sess', processId: 'bg-exited', killed: false },
+      { sessionId: 'pid-live-sess', processId: 'bg-live', killed: true },
+    ]);
   } finally {
     await runtime.shutdown();
     if (previousDroidPath === undefined) delete process.env.DROID_PATH;
@@ -432,6 +463,7 @@ process.on('message', (raw) => {
           kind: 'work',
           displayCommand: root.displayCommand,
           startedAt: root.startedAt,
+          terminate: root.terminate,
         });
       }
     });

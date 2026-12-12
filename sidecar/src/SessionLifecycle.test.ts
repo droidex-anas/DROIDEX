@@ -189,9 +189,7 @@ test('extra provider roots reach retirement visibility and recovery, and ignore 
     ['devin-terminal watcher'],
   );
   const recorded = monitor.snapshotPids();
-  assert.deepEqual(recorded, [
-    { appSessionId: 'app-processes', pid: root.pid, startedAt: 0, command: row.command },
-  ]);
+  assert.deepEqual(recorded, [{ appSessionId: 'app-processes', pid: root.pid, startedAt: 0 }]);
   notify([]);
   assert.equal(monitor.hasProcesses('app-processes'), false);
   assert.deepEqual(monitor.snapshotPids(), []);

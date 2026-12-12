@@ -2313,3 +2313,48 @@ test('inactivity exit preserves queued child messages and delivers them after au
   assert.equal(h.owner.counts().live, 1);
   await h.owner.shutdown();
 });
+
+test('explicit close during exited-runtime recovery clears queued sends and prevents reopen', async () => {
+  const providerId = 'provider-worker-close-during-recovery';
+  const worker = childRecord('worker-close-recovery', providerId);
+  const h = createHarness([worker]);
+  const first = await h.open(worker);
+  const firstTurnGate = first.deferNextStream();
+
+  // Queue an unused replacement session so any erroneous reopen would be immediately visible.
+  const reopened = new FakeFactorySession(providerId, { cwd: '/workspace' }, h.calls);
+  h.runtime.loadQueue.set(providerId, [reopened]);
+
+  const identity = { parentAppSessionId: h.parentId, childSessionId: worker.childSessionId };
+  const firstSend = h.owner.send(identity, 'turn-1');
+  await Promise.resolve();
+  await Promise.resolve();
+  await h.owner.send(identity, 'queued-before-close');
+
+  // Block child.mutationTail on an in-flight settings update so recoverExitedRuntime
+  // detaches child.runtime before awaiting cleanup.
+  const settingsGate = first.deferNextUpdateSettings();
+  const settingsUpdate = h.owner.updateSettings({
+    type: 'child.updateSettings',
+    ...identity,
+    modelId: 'next-model',
+  });
+  await Promise.resolve();
+
+  const timeoutError = new Error('Child timed out after 300s');
+  h.runtime.emitProcessExit(first, timeoutError);
+  first.nextStreamError = timeoutError;
+  firstTurnGate.resolve();
+  for (let i = 0; i < 6; i += 1) await Promise.resolve();
+
+  // Close arrives after recoverExitedRuntime detached child.runtime but before settingsUpdate finishes.
+  const closing = h.owner.close(identity);
+  settingsGate.resolve();
+  await Promise.all([firstSend, settingsUpdate, closing]);
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+
+  assert.equal(h.owner.counts().live, 0, 'explicitly closed child must not reopen');
+  assert.deepEqual(reopened.prompts, [], 'pre-close queued prompt must not run');
+  assert.equal(h.runtime.loadQueue.get(providerId)?.length, 1, 'loadSession must not be called');
+  await h.owner.shutdown();
+});

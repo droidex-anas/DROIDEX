@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { uptime } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -35,7 +35,6 @@ export interface LiveProcessIdentity {
   appSessionId: string;
   pid: number;
   startedAt: number;
-  command?: string | undefined;
 }
 
 // The sidecar that wrote the journal. The boot time keeps a pid recycled after
@@ -78,7 +77,8 @@ export class LiveRuntimeJournal {
 
   write(identities: LiveRuntimeIdentities): void {
     mkdirSync(dirname(this.filePath), { recursive: true });
-    writeFileSync(this.filePath, JSON.stringify(sanitizeIdentities(identities)));
+    writeFileSync(this.filePath, JSON.stringify(sanitizeIdentities(identities)), { mode: 0o600 });
+    if (process.platform !== 'win32') chmodSync(this.filePath, 0o600);
   }
 }
 
@@ -123,16 +123,7 @@ function processIdentity(value: unknown): LiveProcessIdentity | null {
   if (typeof record.appSessionId !== 'string' || record.appSessionId.length === 0) return null;
   // A non-positive or non-finite pid would signal a process group on `kill`.
   if (!isPositiveNumber(record.pid) || !isPositiveNumber(record.startedAt)) return null;
-  const command =
-    typeof record.command === 'string' && record.command.trim().length > 0
-      ? record.command.trim()
-      : undefined;
-  return {
-    appSessionId: record.appSessionId,
-    pid: record.pid,
-    startedAt: record.startedAt,
-    ...(command ? { command } : {}),
-  };
+  return { appSessionId: record.appSessionId, pid: record.pid, startedAt: record.startedAt };
 }
 
 export function systemBootedAt(): number {

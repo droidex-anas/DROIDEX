@@ -173,3 +173,47 @@ test('active turns keep TICK_MS, retryable delivery stays at IDLE_TICK_MS, and f
     monitor.dispose();
   }
 });
+
+test('processes that rewrite argv or carry Unicode args stay tracked and never store commands in snapshotPids', async () => {
+  let table: ProcessRecord[] = [
+    { pid: 600, ppid: 1, startedAt: 0, command: '/usr/local/bin/droid exec --token=secret-value' },
+    { pid: 800, ppid: 600, startedAt: 0, command: 'npm run dev --label café-🚀' },
+  ];
+  const killed: Array<[number, 'SIGTERM' | 'SIGKILL']> = [];
+  const monitor = new AgentProcessMonitor({
+    listProcesses: () => Promise.resolve(table),
+    listWorkingDirectories: () => Promise.resolve(new Map()),
+    listListeningPorts: () => Promise.resolve(new Map()),
+    kill: (pid, signal) => {
+      killed.push([pid, signal]);
+      table = table.filter((row) => row.pid !== pid);
+    },
+    emit: () => undefined,
+    schedule: () => ({ cancel: () => undefined }),
+    scheduleKillPoll: (cb) => {
+      queueMicrotask(cb);
+      return { cancel: () => undefined };
+    },
+    now: () => 10_000,
+  });
+  try {
+    monitor.track('s1', 600, () => true);
+    await monitor.scan();
+    assert.equal(monitor.processesFor('s1')[0]?.pid, 800);
+
+    // Simulate npm rewriting its own argv in place on macOS without changing PID.
+    table = [table[0], { pid: 800, ppid: 600, startedAt: 0, command: 'npm' }];
+    await monitor.scan();
+    assert.equal(monitor.processesFor('s1')[0]?.pid, 800);
+    assert.equal(await monitor.hasOwnedProcesses('s1'), true);
+    for (const entry of monitor.snapshotPids()) {
+      assert.equal('command' in entry, false);
+      assert.equal(JSON.stringify(entry).includes('secret-value'), false);
+    }
+
+    await monitor.killSession('s1');
+    assert.deepEqual(killed, [[800, 'SIGTERM']]);
+  } finally {
+    monitor.dispose();
+  }
+});

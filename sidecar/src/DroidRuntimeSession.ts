@@ -101,6 +101,7 @@ export interface FactorySession {
     options: MessageOptions & { includePartialMessages: true },
   ): AsyncGenerator<DroidStreamEvent, void, undefined>;
   interrupt(): Promise<void>;
+  killBackgroundProcess?(processId: string): Promise<{ killed: boolean }>;
   close(): Promise<void>;
   updateSettings(params: UpdateSessionSettingsParams): Promise<UpdateSessionSettingsResult>;
   enterSpecMode(
@@ -419,6 +420,13 @@ export class RuntimeDroidSession implements FactorySession {
 
   async interrupt(): Promise<void> {
     await this.controller.interruptSession(this.sessionId);
+  }
+
+  killBackgroundProcess(processId: string): Promise<{ killed: boolean }> {
+    if (this.exitError || this.detached || this.closed) {
+      return Promise.resolve({ killed: false });
+    }
+    return this.controller.killBackgroundProcess(this.sessionId, processId);
   }
 
   close(): Promise<void> {

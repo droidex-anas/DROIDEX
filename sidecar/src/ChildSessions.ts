@@ -643,6 +643,8 @@ export class ChildSessions {
     const child = parent?.children.get(identity.childSessionId);
     if (parent && child) {
       dequeueQueuedChild(parent, child);
+      child.turn.pendingSends = [];
+      if (!child.runtime) child.runtimeGeneration += 1;
       await this.closeRuntime(parent, child, true);
     }
   }
@@ -1152,9 +1154,14 @@ export class ChildSessions {
     parent: ParentChildSessions,
     child: ChildSessionState,
   ): Promise<void> {
+    const runtime = child.runtime;
+    const expectedGeneration = runtime
+      ? Math.max(child.runtimeGeneration, runtime.generation) + 1
+      : child.runtimeGeneration;
     await this.closeRuntime(parent, child, true, { preservePendingSends: true });
     if (
       child.turn.pendingSends.length === 0 ||
+      child.runtimeGeneration !== expectedGeneration ||
       !this.isCurrentChild(parent, child) ||
       parent.closing ||
       child.closeWhenIdle ||
@@ -1180,8 +1187,9 @@ export class ChildSessions {
     options?: { preservePendingSends?: boolean },
   ): Promise<void> {
     const runtime = child.runtime;
-    if (!runtime) return child.mutationTail;
     const preservePendingSends = options?.preservePendingSends === true && !child.closeWhenIdle;
+    if (!preservePendingSends) child.turn.pendingSends = [];
+    if (!runtime) return child.mutationTail;
     try {
       this.d.compaction.cancel(this.automaticTarget(parent, child));
     } catch {

@@ -3,6 +3,7 @@ import type { FactorySession } from '../../DroidRuntime.js';
 import type { ProviderProcess } from '../session.js';
 
 interface BackgroundProcessEntry {
+  readonly id: string;
   readonly command: string;
   readonly startedAt: number;
 }
@@ -14,7 +15,11 @@ function sameBackgroundProcesses(
   if (left.size !== right.size) return false;
   for (const [pid, entry] of left) {
     const other = right.get(pid);
-    if (other?.command !== entry.command || other.startedAt !== entry.startedAt) {
+    if (
+      other?.id !== entry.id ||
+      other.command !== entry.command ||
+      other.startedAt !== entry.startedAt
+    ) {
       return false;
     }
   }
@@ -28,12 +33,18 @@ function parseBackgroundProcesses(snapshot: unknown): Map<number, BackgroundProc
   const next = new Map<number, BackgroundProcessEntry>();
   for (const item of rawList as unknown[]) {
     if (!item || typeof item !== 'object') continue;
-    const record = item as { pid?: unknown; command?: unknown; startedAtMs?: unknown };
+    const record = item as {
+      id?: unknown;
+      pid?: unknown;
+      command?: unknown;
+      startedAtMs?: unknown;
+    };
+    if (typeof record.id !== 'string' || record.id.trim().length === 0) continue;
     if (typeof record.pid !== 'number' || !Number.isInteger(record.pid) || record.pid <= 0) {
       continue;
     }
-    // Without the daemon's spawn timestamp, AgentProcessMonitor cannot reject a
-    // reused PID on later scans or shutdown sweeps.
+    // Without the daemon's spawn timestamp, AgentProcessMonitor cannot match
+    // the OS process table entry safely on scans.
     if (
       typeof record.startedAtMs !== 'number' ||
       !Number.isFinite(record.startedAtMs) ||
@@ -42,11 +53,26 @@ function parseBackgroundProcesses(snapshot: unknown): Map<number, BackgroundProc
       continue;
     }
     next.set(record.pid, {
+      id: record.id.trim(),
       command: typeof record.command === 'string' ? record.command : '',
       startedAt: record.startedAtMs,
     });
   }
   return next;
+}
+
+export function killDroidBackgroundProcess(
+  session: FactorySession,
+): (processId: string) => Promise<boolean> {
+  return async (processId: string): Promise<boolean> => {
+    if (!session.killBackgroundProcess) return false;
+    try {
+      const result = await session.killBackgroundProcess(processId);
+      return result.killed;
+    } catch {
+      return false;
+    }
+  };
 }
 
 // Tracks per-session background work processes reported by the shared Droid
@@ -56,7 +82,10 @@ export class DroidBackgroundProcesses {
   private readonly listeners = new Set<(roots: readonly ProviderProcess[]) => void>();
   private closed = false;
 
-  constructor(initialSnapshot?: unknown) {
+  constructor(
+    initialSnapshot?: unknown,
+    private readonly killProcess?: (processId: string) => Promise<boolean>,
+  ) {
     this.apply(initialSnapshot);
   }
 
@@ -102,13 +131,16 @@ export class DroidBackgroundProcesses {
 
   private roots(): ProviderProcess[] {
     if (this.closed) return [];
+    const kill = this.killProcess;
     const roots: ProviderProcess[] = [];
     for (const [pid, entry] of this.entries) {
       const expectedStart = entry.startedAt;
+      const processId = entry.id;
       roots.push({
         pid,
         startedAt: expectedStart,
-        ...(entry.command ? { command: entry.command, displayCommand: entry.command } : {}),
+        ...(entry.command ? { displayCommand: entry.command } : {}),
+        ...(kill ? { terminate: () => kill(processId) } : {}),
         isAlive: () => !this.closed && this.entries.get(pid)?.startedAt === expectedStart,
       });
     }
@@ -120,7 +152,10 @@ export function subscribeDroidBackgroundProcesses(
   session: FactorySession,
   onRoots: (roots: readonly ProviderProcess[]) => void,
 ): () => void {
-  const tracker = new DroidBackgroundProcesses(session.initResult.backgroundProcesses);
+  const tracker = new DroidBackgroundProcesses(
+    session.initResult.backgroundProcesses,
+    killDroidBackgroundProcess(session),
+  );
   const stopRoots = tracker.onRootsChanged(onRoots);
   const stopNotes = session.onNotification((note) => {
     tracker.observeNotification(note);

@@ -31,7 +31,10 @@ import type {
 } from '../session.js';
 import { UsageLimitError } from '../usageLimit.js';
 import { droidErrorDetails, droidSessionNotice } from './droidErrors.js';
-import { DroidBackgroundProcesses } from './droidBackgroundProcesses.js';
+import {
+  DroidBackgroundProcesses,
+  killDroidBackgroundProcess,
+} from './droidBackgroundProcesses.js';
 import { factoryRefusalLimit, readFactoryUsage } from './factoryUsage.js';
 import { requireAltDroidModel } from './droidModels.js';
 
@@ -118,7 +121,10 @@ export class DroidProviderSession implements ProviderSession {
     if (this.nativeAutonomy !== mapAutonomy(autonomy))
       this.permissions.confirm(normalizeAutonomy(this.nativeAutonomy) ?? 'off');
     this.modelId = droid.initResult.settings.modelId;
-    this.backgroundProcesses = new DroidBackgroundProcesses(droid.initResult.backgroundProcesses);
+    this.backgroundProcesses = new DroidBackgroundProcesses(
+      droid.initResult.backgroundProcesses,
+      killDroidBackgroundProcess(droid),
+    );
     // Listened to for the session's life: a switch Droid reports between turns
     // is still the model the next turn runs on.
     this.stopListening = droid.onNotification((note) => {
