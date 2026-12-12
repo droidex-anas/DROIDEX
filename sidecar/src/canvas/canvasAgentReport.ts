@@ -81,6 +81,7 @@ interface LayoutReport {
   frame: { width: number; height: number };
   content: { left: number; width: number; height: number };
   scrolls: { x: number; y: number };
+  clippedBottom: number;
   clippedText: number;
   notes?: string[];
 }
@@ -102,6 +103,10 @@ function layoutReport(layout: PreviewLayout): LayoutReport {
     notes.push(
       `Content is ${String(layout.overflowX)}px wider than the frame, so it scrolls sideways or is cut off. Remove fixed widths and column minimums, let rows wrap or stack, and step grids up by breakpoint (grid-cols-1 md:grid-cols-3).`,
     );
+  if (layout.clippedBottom > 0)
+    notes.push(
+      `Content is cut off ${String(layout.clippedBottom)}px below where the page ends, so no scroll reaches it. Let the page grow (min-h-screen, not h-screen with overflow-hidden) and scroll only inner panels (overflow-y-auto).`,
+    );
   const emptyBottom = height - contentHeight;
   if (emptyBottom >= EMPTY_SPACE_PX && contentHeight < height * 0.75)
     notes.push(
@@ -115,6 +120,7 @@ function layoutReport(layout: PreviewLayout): LayoutReport {
     frame: { width, height },
     content: { left: layout.contentLeft, width: contentWidth, height: contentHeight },
     scrolls: { x: layout.overflowX, y: layout.overflowY },
+    clippedBottom: layout.clippedBottom,
     clippedText: layout.clippedText,
     ...(notes.length > 0 ? { notes } : {}),
   };

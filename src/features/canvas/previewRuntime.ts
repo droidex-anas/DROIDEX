@@ -403,6 +403,7 @@ class GuestRun implements PreviewRun {
           contentHeight: event.contentHeight,
           overflowX: event.overflowX,
           overflowY: event.overflowY,
+          clippedBottom: event.clippedBottom,
           clippedText: event.clippedText,
         });
         return;

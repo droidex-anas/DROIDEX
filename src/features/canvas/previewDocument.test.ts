@@ -53,6 +53,7 @@ test('every bounded event shape is accepted', () => {
       contentHeight: 900,
       overflowX: 0,
       overflowY: 0,
+      clippedBottom: 0,
       clippedText: 1,
     },
     { event: 'diagnostics', diagnostics: [{ code: 'preview_error', message: 'Boom' }] },

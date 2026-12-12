@@ -27,6 +27,7 @@ const PREVIEW_LAYOUT_KEYS = [
   'contentHeight',
   'overflowX',
   'overflowY',
+  'clippedBottom',
   'clippedText',
 ];
 /** Diagnostics one message may carry, and how much text each may carry. */
