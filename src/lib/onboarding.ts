@@ -1,4 +1,4 @@
-import type { InstallChannel } from '@droidex/protocol';
+import type { InstallChannel, ProviderKind } from '@droidex/protocol';
 import { isDesktop } from './desktop';
 
 export interface OnboardingState {
@@ -9,6 +9,30 @@ export interface OnboardingState {
   cliAutoUpdate?: boolean;
   harnessCliAutoUpdate?: boolean;
   appAutoUpdate?: boolean;
+  /** Absent on profiles set up before agent choices were persisted: do not filter those. */
+  enabledAgents?: ProviderKind[];
+}
+
+let currentOnboardingState: OnboardingState | null = null;
+const enabledAgentListeners = new Set<() => void>();
+
+export function noteOnboardingState(state: OnboardingState): void {
+  const changed = currentOnboardingState?.enabledAgents !== state.enabledAgents;
+  currentOnboardingState = state;
+  if (changed) {
+    for (const listener of enabledAgentListeners) listener();
+  }
+}
+
+export function onboardingEnabledAgents(): ProviderKind[] | undefined {
+  return currentOnboardingState?.enabledAgents;
+}
+
+export function subscribeEnabledAgents(listener: () => void): () => void {
+  enabledAgentListeners.add(listener);
+  return () => {
+    enabledAgentListeners.delete(listener);
+  };
 }
 
 export interface AppUpdateInfo {

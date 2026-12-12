@@ -6,6 +6,7 @@ import {
   canStartChats,
   chosenAgents,
   harnessStatus,
+  initialAgentPicks,
   installOptionFor,
   installOptions,
   nextToSetUp,
@@ -37,6 +38,24 @@ test('chosen agents default to Droid and the ones already signed in, until someo
   const found = statuses({ claude: ready, codex: signIn });
   assert.deepEqual(chosenAgents({}, found), ['droid', 'claude']);
   assert.deepEqual(chosenAgents({ droid: false, codex: true }, found), ['claude', 'codex']);
+});
+
+test('setup reruns start from the saved agent choices', () => {
+  assert.deepEqual(initialAgentPicks(undefined), {});
+  assert.deepEqual(initialAgentPicks(['droid', 'grok', 'copilot']), {
+    droid: true,
+    claude: false,
+    codex: false,
+    devin: false,
+    opencode: false,
+    grok: true,
+    gemini: false,
+    cursor: false,
+    pi: false,
+    amp: false,
+    antigravity: false,
+    copilot: true,
+  });
 });
 
 test('setup moves to the next agent that needs a hand, wrapping round and passing skipped ones', () => {

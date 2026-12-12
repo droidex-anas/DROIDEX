@@ -1,6 +1,6 @@
 import { PROVIDER_KINDS, type ProviderKind, type ProviderStatus } from '@droidex/protocol';
 import { getLocalStorage } from '../../lib/localStorage';
-import { runnableProviders } from './providerIdentity';
+import { providerEnabled, runnableProviders } from './providerIdentity';
 
 // The provider the next new session is created on. Sticky: the last pick is
 // what the composer offers on the next chat and after a restart.
@@ -22,11 +22,15 @@ export function loadDraftProvider(): ProviderKind {
 // The provider a new session is actually created on. A settled unavailable
 // pick falls back to the first runnable harness; no answer yet is only a
 // pending probe, not a verdict, so a sticky pick survives the startup window.
-export function effectiveProvider(draft: ProviderKind, statuses: ProviderStatus[]): ProviderKind {
+export function effectiveProvider(
+  draft: ProviderKind,
+  statuses: ProviderStatus[],
+  enabledAgents?: readonly ProviderKind[],
+): ProviderKind {
   const status = statuses.find((entry) => entry.provider === draft);
   if (!status) return draft;
-  if (status.readiness === 'ready') return draft;
-  return runnableProviders(statuses)[0] ?? FALLBACK_PROVIDER;
+  if (status.readiness === 'ready' && providerEnabled(draft, enabledAgents)) return draft;
+  return runnableProviders(statuses, enabledAgents)[0] ?? FALLBACK_PROVIDER;
 }
 
 export function saveDraftProvider(provider: ProviderKind): void {

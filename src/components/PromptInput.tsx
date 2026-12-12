@@ -109,6 +109,7 @@ import { useComposerPromptSchedule } from './composer/useComposerPromptSchedule'
 import { SideChatRestoreButton } from './sidechats/SideChatRestoreButton';
 import { AccountMark } from '../features/providers/AccountMark';
 import { effectiveProvider } from '../features/providers/providerDraft';
+import { useEnabledAgents } from '../features/providers/useEnabledAgents';
 import {
   PROVIDER_MARKS,
   providerDefaultModel,
@@ -347,6 +348,7 @@ export default function PromptInput({
   const { downloading: appUpdateInstalling, installResult: appUpdateInstallResult } =
     useAppUpdate();
   const runtimeReady = useRuntimeHealth().canRunAgents;
+  const enabledAgents = useEnabledAgents();
   const runtimeActionsBlocked = appUpdateInstalling || !runtimeReady;
   const turnStartingClientRef = useRef<string | null>(null);
   const voiceAwaiting = useRef<{ clientRef: string; registered: boolean } | null>(null);
@@ -358,7 +360,7 @@ export default function PromptInput({
       harnessModel:
         current.harnessModels[
           (appSessionId ? current.sessions[appSessionId] : null)?.provider ??
-            effectiveProvider(current.draftProvider, current.providerStatuses)
+            effectiveProvider(current.draftProvider, current.providerStatuses, enabledAgents)
         ],
       targetChildIndex: selectedChildIndex(
         appSessionId,
@@ -570,7 +572,11 @@ export default function PromptInput({
 
   // A stored pick this build cannot run falls back to Droid, and the chip shows
   // the fallback rather than a selection the picker would render as disabled.
-  const draftProvider = effectiveProvider(state.draftProvider, state.providerStatuses);
+  const draftProvider = effectiveProvider(
+    state.draftProvider,
+    state.providerStatuses,
+    enabledAgents,
+  );
   // Mission Control and compaction are Droid's own subsystems, and only some
   // providers can plan. A chat hides the controls its provider cannot work.
   const composerProvider = activeSession?.provider ?? draftProvider;

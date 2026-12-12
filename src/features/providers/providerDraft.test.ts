@@ -26,3 +26,10 @@ test('an unavailable draft falls back to the first runnable harness', () => {
     'grok',
   );
 });
+
+test('a ready but unchosen draft falls back to a chosen runnable harness', () => {
+  assert.equal(
+    effectiveProvider('opencode', [status('ready', 'opencode'), status('ready', 'grok')], ['grok']),
+    'grok',
+  );
+});

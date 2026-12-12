@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ProviderKind, ProviderStatus } from '@droidex/protocol';
+import { noteOnboardingState } from '../../lib/onboarding';
 import HarnessSegments from './HarnessSegments';
 
 type SegmentsProps = ComponentProps<typeof HarnessSegments>;
@@ -98,6 +99,19 @@ test('renders only runnable harnesses in a balanced multi-row radiogroup', () =>
   assert.equal((html.match(/Devin/g) ?? []).length, 0);
   assert.equal((html.match(/tabindex="0"/g) ?? []).length, 1);
   assert.match(html, /aria-checked="true"[^>]*tabindex="0"[\s\S]*?>OpenCode</);
+});
+
+test('renders only the harnesses chosen in setup', () => {
+  noteOnboardingState({ completed: true, version: 1, enabledAgents: ['grok', 'copilot'] });
+  try {
+    const html = renderSegments('grok', [ready('opencode'), ready('grok'), ready('copilot')]);
+    assert.equal((html.match(/role="radio"/g) ?? []).length, 2);
+    assert.equal((html.match(/OpenCode/g) ?? []).length, 0);
+    assert.match(html, /Grok/);
+    assert.match(html, /Copilot/);
+  } finally {
+    noteOnboardingState({ completed: true, version: 1 });
+  }
 });
 
 test('renders nothing while no harness is runnable', () => {

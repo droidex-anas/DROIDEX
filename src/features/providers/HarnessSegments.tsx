@@ -5,6 +5,7 @@ import { ModelIcon } from '../../components/ModelIcon';
 import { cn } from '../../components/ui/cn';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { harnessChoice, PROVIDER_MARKS, runnableProviders } from './providerIdentity';
+import { useEnabledAgents } from './useEnabledAgents';
 import { SPRING } from '../../lib/motion';
 
 // The rail speaks in full harness names; the segmented tray has room for short ones.
@@ -65,7 +66,8 @@ export default function HarnessSegments({
   const groupId = useId();
   const reduceMotion = useReducedMotion();
   const buttonsRef = useRef<(HTMLButtonElement | null)[]>([]);
-  const choices = runnableProviders(statuses).map((kind) => ({
+  const enabledAgents = useEnabledAgents();
+  const choices = runnableProviders(statuses, enabledAgents).map((kind) => ({
     kind,
     ...harnessChoice(kind, provider),
   }));

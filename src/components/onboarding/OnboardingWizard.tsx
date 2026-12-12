@@ -29,6 +29,7 @@ import {
   AGENTS,
   canStartChats,
   chosenAgents,
+  initialAgentPicks,
   needsSetup,
   nextToSetUp,
   startingAgent,
@@ -121,7 +122,9 @@ export default function OnboardingWizard({
   const [step, setStep] = useState<FlowStep>('welcome');
   // 1 moving forward, -1 going back: the side the next step slides in from.
   const [direction, setDirection] = useState<1 | -1>(1);
-  const [picks, setPicks] = useState<AgentPicks>({});
+  const [picks, setPicks] = useState<AgentPicks>(() =>
+    initialAgentPicks(controller.onboarding?.enabledAgents),
+  );
   const [scanned, setScanned] = useState(false);
   const [spotlight, setSpotlight] = useState<ProviderKind>('droid');
   const [skipped, setSkipped] = useState<ProviderKind[]>([]);
@@ -207,6 +210,7 @@ export default function OnboardingWizard({
       cliAutoUpdate,
       harnessCliAutoUpdate,
       appAutoUpdate,
+      enabledAgents: chosen,
     });
     if (!saved) return;
     setDefaultEditor(editor);

@@ -107,6 +107,13 @@ export function needsSetup(status: AgentStatus): boolean {
 /** The agents someone ticked or unticked; the rest follow `chosenAgents`. */
 export type AgentPicks = Partial<Record<ProviderKind, boolean>>;
 
+// A rerun of setup starts from the saved choices instead of reselecting every
+// ready harness. Without saved choices, ready harnesses follow the default.
+export function initialAgentPicks(enabledAgents: readonly ProviderKind[] | undefined): AgentPicks {
+  if (!enabledAgents) return {};
+  return Object.fromEntries(AGENTS.map((agent) => [agent, enabledAgents.includes(agent)]));
+}
+
 // An agent nobody has ticked or unticked is chosen when it is Droid or this
 // Mac already has it signed in.
 export function chosenAgents(picks: AgentPicks, statuses: AgentStatuses): ProviderKind[] {

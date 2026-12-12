@@ -65,6 +65,10 @@ test('only ready providers are runnable harness choices', () => {
     ]),
     ['devin'],
   );
+  assert.deepEqual(
+    runnableProviders([ready, { provider: 'grok', readiness: 'ready', models: [] }], ['grok']),
+    ['grok'],
+  );
 });
 
 test('an unprobed provider keeps a saved model pin until its catalog is judged', () => {

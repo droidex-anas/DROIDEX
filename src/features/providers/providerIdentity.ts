@@ -90,11 +90,23 @@ export function providerUnavailableReason(status: ProviderStatus | undefined): s
   return READINESS_REASONS[status.readiness];
 }
 
-// The harnesses a new chat can actually run on. Setup for the rest belongs in
-// onboarding and settings, not in every model picker.
-export function runnableProviders(statuses: ProviderStatus[]): ProviderKind[] {
+export function providerEnabled(
+  provider: ProviderKind,
+  enabledAgents: readonly ProviderKind[] | undefined,
+): boolean {
+  return enabledAgents === undefined || enabledAgents.includes(provider);
+}
+
+// The harnesses a new chat can run on and the user chose in setup. Setup for
+// the rest belongs in onboarding, not in every model picker.
+export function runnableProviders(
+  statuses: ProviderStatus[],
+  enabledAgents?: readonly ProviderKind[],
+): ProviderKind[] {
   return PROVIDER_KINDS.filter(
-    (provider) => statuses.find((entry) => entry.provider === provider)?.readiness === 'ready',
+    (provider) =>
+      providerEnabled(provider, enabledAgents) &&
+      statuses.find((entry) => entry.provider === provider)?.readiness === 'ready',
   );
 }
 

@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerIdentity';
+import {
+  PROVIDER_LABELS,
+  PROVIDER_MARKS,
+  providerEnabled,
+} from '../features/providers/providerIdentity';
+import { useEnabledAgents } from '../features/providers/useEnabledAgents';
 import { useHarnessClis } from '../hooks/useHarnessClis';
 import { useStoreSelector } from '../hooks/useStore';
 import { updateHarnessCli } from '../lib/commands';
@@ -31,10 +36,15 @@ export function HarnessCliSettings({
   onAutoUpdateChange: (enabled: boolean) => void;
 }) {
   const clis = useHarnessClis({ refreshReadiness: true });
+  const enabledAgents = useEnabledAgents();
   const statuses = useStoreSelector((state) => state.providerStatuses);
   const [showNotReady, setShowNotReady] = useState(false);
 
-  const installed = clis?.filter((cli): cli is InstalledHarnessCli => cli.installed) ?? [];
+  const installed =
+    clis?.filter(
+      (cli): cli is InstalledHarnessCli =>
+        cli.installed && providerEnabled(cli.provider, enabledAgents),
+    ) ?? [];
   const readyRows = installed.filter(
     (cli) => statuses.find((status) => status.provider === cli.provider)?.readiness === 'ready',
   );
