@@ -65,6 +65,7 @@ export interface ChildRuntimeState {
   session: FactorySession;
   generation: number;
   lastUsedAt: number;
+  exited?: boolean;
   unsubscribe?: () => void;
   releaseProcesses?: () => void;
 }

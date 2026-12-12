@@ -9,12 +9,13 @@ export interface ProcessRecord {
 
 export type CommandRunner = (file: string, args: string[], signal?: AbortSignal) => Promise<string>;
 
-// `ps etime` is second-granular; tolerate its rounding, not a new process.
+// `ps etime` is second-granular (1000ms); stay strictly inside one second so
+// a replacement process on a reused PID cannot match.
 export function sameProcess(
   expected: Pick<ProcessRecord, 'startedAt'>,
   observed: Pick<ProcessRecord, 'startedAt'> | undefined,
 ): boolean {
-  return observed !== undefined && Math.abs(expected.startedAt - observed.startedAt) < 2000;
+  return observed !== undefined && Math.abs(expected.startedAt - observed.startedAt) < 1000;
 }
 
 function asError(error: unknown): Error {

@@ -771,9 +771,14 @@ export class ChildSessions {
       if (!this.isCurrentParent(parent)) return;
     }
     if (child.runtime) {
-      child.runtime.lastUsedAt = this.d.now();
-      if (requestId) this.emitReady(child.runtime, child, requestId);
-      return;
+      if (child.runtime.exited) {
+        await this.closeRuntime(parent, child, false);
+        if (!this.isCurrentParent(parent)) return;
+      } else {
+        child.runtime.lastUsedAt = this.d.now();
+        if (requestId) this.emitReady(child.runtime, child, requestId);
+        return;
+      }
     }
     if (child.queued) {
       if (requestId) child.queuedRequestId = requestId;
@@ -864,6 +869,9 @@ export class ChildSessions {
       );
       return undefined;
     }
+    if (child.runtime?.exited) {
+      await this.closeRuntime(parent, child, false);
+    }
     if (!child.runtime)
       await this.openFor(identity.parentAppSessionId, identity.childSessionId, null, operation);
     const runtime = child.runtime;
@@ -933,6 +941,15 @@ export class ChildSessions {
     if (!this.isCurrentTurn(parent, child, runtime, turnGeneration)) return;
     this.d.context.stopPolling(this.contextTarget(parent, child, runtime));
     child.turn.interrupting = false;
+    if (runtime.exited) {
+      child.turn.phase = 'idle';
+      if (child.status === 'running') {
+        setChildStatus(child, 'paused', this.d.now());
+        this.commit(child);
+      }
+      await this.closeRuntime(parent, child, true);
+      return;
+    }
     if (child.closeWhenIdle && !child.turn.autoCompacting) {
       child.turn.phase = 'idle';
       await this.closeRuntime(parent, child, true);

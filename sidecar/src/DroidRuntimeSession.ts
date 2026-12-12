@@ -23,6 +23,21 @@ import {
   type UpdateSessionSettingsResult,
 } from '@factory/droid-sdk/node';
 import { completeTurnFromParsed, discardedRequestIds, parseTurnCompleted } from './DroidTurn.js';
+import { extractNotification } from './normalize.js';
+
+export interface BackgroundProcessSnapshotItem {
+  id: string;
+  pid: number;
+  command: string;
+  startedAtMs: number;
+  toolUseId?: string | undefined;
+  outputFile?: string | undefined;
+}
+
+export interface BackgroundProcessesSnapshot {
+  capturedAtMs: number;
+  processes: BackgroundProcessSnapshotItem[];
+}
 
 // The part of a Droid session's init result DROIDEX reads back.
 export interface SessionInitResult {
@@ -49,19 +64,7 @@ export interface SessionInitResult {
       }
     | undefined;
   mission?: { state?: string | undefined; features?: MissionFeature[] | undefined } | undefined;
-  backgroundProcesses?:
-    | {
-        capturedAtMs: number;
-        processes: readonly {
-          id: string;
-          pid: number;
-          command: string;
-          startedAtMs: number;
-          toolUseId?: string | undefined;
-          outputFile?: string | undefined;
-        }[];
-      }
-    | undefined;
+  backgroundProcesses?: BackgroundProcessesSnapshot | undefined;
 }
 
 type CompactSessionResult = Awaited<ReturnType<DaemonSessionController['compactSession']>>;
@@ -158,6 +161,37 @@ export function sessionTerminationMessage(raw: Record<string, unknown>): string 
   }
 }
 
+export function extractBackgroundProcessesSnapshot(
+  raw: Record<string, unknown>,
+): BackgroundProcessesSnapshot | undefined {
+  const note = extractNotification(raw);
+  if (
+    !note ||
+    typeof note !== 'object' ||
+    !('type' in note) ||
+    note.type !== 'background_processes_changed'
+  ) {
+    return undefined;
+  }
+  const candidate = note as { capturedAtMs?: unknown; processes?: unknown };
+  if (typeof candidate.capturedAtMs !== 'number' || !Array.isArray(candidate.processes)) {
+    return undefined;
+  }
+  return {
+    capturedAtMs: candidate.capturedAtMs,
+    processes: candidate.processes as BackgroundProcessSnapshotItem[],
+  };
+}
+
+export function fresherBackgroundProcesses(
+  current: BackgroundProcessesSnapshot | undefined,
+  candidate: BackgroundProcessesSnapshot | undefined,
+): BackgroundProcessesSnapshot | undefined {
+  if (!candidate) return current;
+  if (!current) return candidate;
+  return candidate.capturedAtMs >= current.capturedAtMs ? candidate : current;
+}
+
 interface NotificationSubscription {
   callback: (notification: Record<string, unknown>) => void;
   type?: string;
@@ -165,7 +199,9 @@ interface NotificationSubscription {
 
 export class RuntimeDroidSession implements FactorySession {
   private readonly subscriptions = new Set<NotificationSubscription>();
-  private readonly activeStreams = new Set<() => void>();
+  private readonly activeStreams = new Set<(error?: Error) => void>();
+  private latestInitResult: RuntimeSessionInit;
+  private exitError: Error | undefined;
   private detached = false;
   private closed = false;
   private closing: Promise<void> | undefined;
@@ -173,12 +209,34 @@ export class RuntimeDroidSession implements FactorySession {
   constructor(
     private readonly controller: DaemonSessionController,
     readonly sessionId: string,
-    readonly initResult: RuntimeSessionInit,
+    initResult: RuntimeSessionInit,
     private readonly onClose?: () => Promise<void>,
     private readonly onAfterClose?: () => void,
-  ) {}
+  ) {
+    this.latestInitResult = initResult;
+  }
+
+  get initResult(): RuntimeSessionInit {
+    return this.latestInitResult;
+  }
+
+  markExited(error: Error): void {
+    if (this.exitError) return;
+    this.exitError = error;
+    this.detached = true;
+    for (const endStream of [...this.activeStreams]) endStream(error);
+    this.activeStreams.clear();
+    this.subscriptions.clear();
+  }
 
   deliverNotification(notification: Record<string, unknown>): void {
+    const snapshot = extractBackgroundProcessesSnapshot(notification);
+    if (snapshot) {
+      const next = fresherBackgroundProcesses(this.latestInitResult.backgroundProcesses, snapshot);
+      if (next && next !== this.latestInitResult.backgroundProcesses) {
+        this.latestInitResult = { ...this.latestInitResult, backgroundProcesses: next };
+      }
+    }
     const type = typeof notification.type === 'string' ? notification.type : undefined;
     for (const sub of [...this.subscriptions]) {
       if (sub.type && sub.type !== type) continue;
@@ -190,6 +248,7 @@ export class RuntimeDroidSession implements FactorySession {
     prompt: string,
     options: MessageOptions & { includePartialMessages: true },
   ): AsyncGenerator<DroidStreamEvent, void, undefined> {
+    if (this.exitError) throw this.exitError;
     if (this.detached || this.closed) throw new Error('Droid session is closed.');
     const signal = options.abortSignal;
     if (signal?.aborted) throw abortReason(signal);
@@ -215,13 +274,6 @@ export class RuntimeDroidSession implements FactorySession {
       resolve?.();
     };
 
-    const endStream = () => {
-      if (state.done) return;
-      state.done = true;
-      signalWake();
-    };
-    this.activeStreams.add(endStream);
-
     const fail = (error: unknown) => {
       if (state.done) return;
       state.error = error;
@@ -229,6 +281,17 @@ export class RuntimeDroidSession implements FactorySession {
       state.done = true;
       signalWake();
     };
+
+    const endStream = (error?: Error) => {
+      if (error) {
+        fail(error);
+        return;
+      }
+      if (state.done) return;
+      state.done = true;
+      signalWake();
+    };
+    this.activeStreams.add(endStream);
 
     let otherTurnCompletion:
       | { reason: AgentTurnCompletionReason; tokenUsage?: TokenUsage }

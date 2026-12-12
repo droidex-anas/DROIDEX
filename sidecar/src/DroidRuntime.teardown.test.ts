@@ -17,8 +17,10 @@ import { DroidProviderSession } from './providers/droid/DroidProviderSession.js'
 import { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
 import type { ProcessRecord } from './processes/processTree.js';
 import { ChildProviderCleanup } from './childProviderCleanup.js';
+import { ChildSessions } from './ChildSessions.js';
 import { subscribeDroidBackgroundProcesses } from './providers/droid/droidBackgroundProcesses.js';
-import type { ParentChildSessions } from './ChildSessionState.js';
+import type { ChildParentLease, ParentChildSessions } from './ChildSessionState.js';
+import type { PersistedChildSession } from './history.js';
 
 function writeFakeDroid(dir: string, scriptBody: string): string {
   const fakeDroid = join(dir, 'fake-droid.mjs');
@@ -98,9 +100,9 @@ process.on('message', (raw) => {
     const factorySession = await runtime.loadSession('pid-reuse-sess');
     const provider = new DroidProviderSession('app-reuse', factorySession, runtime, 'off');
 
-    // Case 1: PID 41001 was reused by an unrelated process with a later start time.
+    // Case 1: PID 41001 was reused by an unrelated process just 1.5s later.
     const reused = createTestMonitor(() => [
-      { pid: 41001, ppid: 1, startedAt: 115_000, command: 'unrelated-process' },
+      { pid: 41001, ppid: 1, startedAt: 101_500, command: 'unrelated-process' },
     ]);
     const stopA = provider.onProcessRootsChanged((roots) => {
       for (const root of roots) {
@@ -348,6 +350,14 @@ process.on('message', (raw) => {
     }, /Session timed out after 300s/);
     assert.match((await idleExit).message, /Session timed out after 300s/);
     assert.equal(runtime.isProcessAlive(idleSession), false);
+    // A direct follow-up stream on an exited handle must reject immediately instead of hanging.
+    await assert.rejects(async () => {
+      for await (const ev of idleSession.stream('follow-up-after-idle', {
+        includePartialMessages: true,
+      })) {
+        void ev;
+      }
+    }, /Session timed out after 300s/);
   } finally {
     await runtime.shutdown();
     if (previousDroidPath === undefined) delete process.env.DROID_PATH;
@@ -507,6 +517,298 @@ process.on('message', (raw) => {
     await runtime.shutdown();
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
+    if (previousDroidPath === undefined) delete process.env.DROID_PATH;
+    else process.env.DROID_PATH = previousDroidPath;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('resume preserves newer background_processes_changed notifications emitted before loadSession resolves', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'droid-resume-bg-race-'));
+  const fakeDroid = writeFakeDroid(
+    dir,
+    `
+const write = (v) => process.send(JSON.stringify(v));
+process.send({ type: 'factory.daemon.ready' });
+process.on('message', (raw) => {
+  if (typeof raw !== 'string') return;
+  const req = JSON.parse(raw);
+  const reply = (result) => write({ jsonrpc: req.jsonrpc, factoryApiVersion: req.factoryApiVersion, type: 'response', id: req.id, result });
+  const notify = (sessionId, notification) => write({
+    jsonrpc: '2.0', factoryApiVersion: '1.0.0', type: 'notification',
+    method: 'daemon.session_notification', params: { sessionId, notification },
+  });
+  if (req.method === 'daemon.authenticate') { reply({ userId: 'u', orgId: 'o' }); return; }
+  if (req.method === 'daemon.load_session_page') {
+    write({ jsonrpc: req.jsonrpc, factoryApiVersion: req.factoryApiVersion, type: 'response', id: req.id, error: { code: -32601, message: 'Method not found' } });
+    return;
+  }
+  if (req.method === 'daemon.list_terminals') { reply({ terminals: [] }); return; }
+  if (req.method === 'daemon.load_session') {
+    // Emit a newer live background process snapshot BEFORE the older load response arrives.
+    notify(req.params.sessionId, {
+      type: 'background_processes_changed',
+      capturedAtMs: 200_000,
+      processes: [{ id: 'bg-live', pid: 63001, command: 'npm run dev', startedAtMs: 199_900 }],
+    });
+    setTimeout(() => {
+      reply({
+        sessionId: req.params.sessionId,
+        session: { messages: [] },
+        settings: { modelId: 'm', reasoningEffort: 'medium' },
+        backgroundProcesses: { capturedAtMs: 100_000, processes: [] },
+      });
+    }, 15);
+    return;
+  }
+  reply({});
+});
+`,
+  );
+
+  const previousDroidPath = process.env.DROID_PATH;
+  process.env.DROID_PATH = fakeDroid;
+  const runtime = new DroidRuntime('test-api-key');
+  try {
+    // Top-level session tracker
+    const topSession = await runtime.loadSession('resume-bg-top');
+    const provider = new DroidProviderSession('app-top', topSession, runtime, 'off');
+    let topPids: number[] = [];
+    const stopTop = provider.onProcessRootsChanged((roots) => {
+      topPids = roots.map((r) => r.pid);
+    });
+    assert.deepEqual(topPids, [63001]);
+    stopTop();
+    await provider.close();
+
+    // Child session tracker
+    const childSession = await runtime.loadSession('resume-bg-child');
+    let childPids: number[] = [];
+    const stopChild = subscribeDroidBackgroundProcesses(childSession, (roots) => {
+      childPids = roots.map((r) => r.pid);
+    });
+    assert.deepEqual(childPids, [63001]);
+    stopChild();
+    await childSession.close();
+  } finally {
+    await runtime.shutdown();
+    if (previousDroidPath === undefined) delete process.env.DROID_PATH;
+    else process.env.DROID_PATH = previousDroidPath;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ChildSessions reopens an inactive child on follow-up send instead of hanging', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'droid-child-inactive-reopen-'));
+  const fakeDroid = writeFakeDroid(
+    dir,
+    `
+let loadCount = 0;
+const write = (v) => process.send(JSON.stringify(v));
+process.send({ type: 'factory.daemon.ready' });
+process.on('message', (raw) => {
+  if (typeof raw !== 'string') return;
+  const req = JSON.parse(raw);
+  const reply = (result) => write({ jsonrpc: req.jsonrpc, factoryApiVersion: req.factoryApiVersion, type: 'response', id: req.id, result });
+  const notify = (sessionId, notification) => write({
+    jsonrpc: '2.0', factoryApiVersion: '1.0.0', type: 'notification',
+    method: 'daemon.session_notification', params: { sessionId, notification },
+  });
+  if (req.method === 'daemon.authenticate') { reply({ userId: 'u', orgId: 'o' }); return; }
+  if (req.method === 'daemon.load_session_page') {
+    write({ jsonrpc: req.jsonrpc, factoryApiVersion: req.factoryApiVersion, type: 'response', id: req.id, error: { code: -32601, message: 'Method not found' } });
+    return;
+  }
+  if (req.method === 'daemon.list_terminals') { reply({ terminals: [] }); return; }
+  if (req.method === 'daemon.load_session') {
+    reply({ sessionId: req.params.sessionId, session: { messages: [] }, settings: { modelId: 'm', reasoningEffort: 'medium' } });
+    return;
+  }
+  if (req.method === 'daemon.add_user_message') {
+    const { sessionId, text, messageId } = req.params;
+    reply({});
+    if (text === 'go-inactive') {
+      notify(sessionId, { type: 'session_inactivity', message: 'Child timed out after 300s', timestamp: Date.now(), timeoutSeconds: 300 });
+      return;
+    }
+    notify(sessionId, { type: 'assistant_text_delta', messageId: 'm-' + messageId, blockIndex: 0, textDelta: 'replied:' + text });
+    notify(sessionId, {
+      type: 'agent_turn_completed', turnId: messageId, reason: 'completed', durationMs: 1, turnAssistantMessageCount: 1,
+      tokenUsage: { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, thinkingTokens: 0 },
+    });
+    if (text === 'go-inactive-after-turn') {
+      setTimeout(() => notify(sessionId, { type: 'session_inactivity', message: 'Child timed out while idle', timestamp: Date.now(), timeoutSeconds: 300 }), 80);
+    }
+    return;
+  }
+  reply({});
+});
+`,
+  );
+
+  const previousDroidPath = process.env.DROID_PATH;
+  process.env.DROID_PATH = fakeDroid;
+  const runtime = new DroidRuntime('test-api-key');
+  try {
+    const parentId = 'parent-app';
+    const childId = 'worker-1';
+    const providerId = 'child-inactive-provider';
+    const persisted: PersistedChildSession = {
+      parentAppSessionId: parentId,
+      childSessionId: childId,
+      providerSessionId: providerId,
+      role: 'worker',
+      status: 'paused',
+      modelId: 'm',
+      reasoningEffort: 'medium',
+      transcriptAvailable: true,
+      updatedAt: 1,
+    };
+    const parentLease: ChildParentLease = {
+      summary: {
+        appSessionId: parentId,
+        providerSessionId: 'parent-provider',
+        provider: 'droid',
+        sessionPurpose: 'chat',
+        role: 'user',
+        goal: 'test',
+        cwd: dir,
+        workspaceKind: 'folder',
+        title: 'Parent',
+        createdAt: 1,
+        updatedAt: 1,
+        phase: 'paused',
+        interactionMode: 'auto',
+        autonomy: 'off',
+        modelId: 'm',
+        reasoningEffort: 'medium',
+        features: [],
+        tokensIn: 0,
+        tokensOut: 0,
+        contextTokens: 0,
+      },
+      droid: {
+        initResult: { settings: { modelId: 'm', reasoningEffort: 'medium' } },
+      } as FactorySession,
+      mcpConfigs: [],
+      turn: { closeMode: undefined },
+    };
+    const streamEvents: string[] = [];
+    const errors: { code: string; message: string }[] = [];
+    let resolveIdleRelease: (() => void) | undefined;
+    let watchIdleRelease = false;
+    const idleReleased = new Promise<void>((resolve) => {
+      resolveIdleRelease = resolve;
+    });
+    const noop = () => undefined;
+    const noopAsync = () => Promise.resolve();
+    const childSessions = new ChildSessions({
+      runtime,
+      agentProcesses: {
+        track: noop,
+        untrack: noop,
+        adoptDescendantsAsRoots: () => Promise.resolve(true),
+        noteActivity: noop,
+      },
+      registry: { getLive: (id) => (id === parentId ? parentLease : undefined) },
+      history: {
+        childSessions: () => [persisted],
+        childSession: (_p, c) => (c === childId ? persisted : undefined),
+        sessionLaunchSettings: noop,
+        upsertChildSession: () => true,
+      },
+      timeline: {
+        append: noop,
+        appendPrompt: noop,
+        appendStatus: noop,
+        loadChildHistory: noopAsync,
+        flushStreamingFor: noop,
+        settleStreaming: noopAsync,
+      },
+      eventFlow: {
+        beginTurn: noop,
+        applyNotification: noop,
+        applyStreamEvent: (_p, _s, _r, event) => {
+          streamEvents.push(event.type);
+        },
+      },
+      interactions: {
+        interactionsFor: () => ({
+          requestApproval: () => Promise.resolve('cancel'),
+          requestQuestion: () => Promise.resolve({ cancelled: true, answers: [] }),
+          isActive: () => true,
+          cancelPending: noop,
+        }),
+      },
+      compaction: {
+        resolveLimit: () => Promise.resolve(128_000),
+        arm: () => Promise.resolve(true),
+        rearmModelChangedChild: noopAsync,
+        cancel: noop,
+        afterTurn: noop,
+        forgetChild: noop,
+        handleChildNotification: () => false,
+      },
+      context: { startPolling: noop, stopPolling: noop, refresh: noopAsync, forgetChild: noop },
+      resolveDefaultSettings: () => ({ modelId: 'm', reasoningEffort: 'medium' }),
+      onAgentWaveSettled: () => true,
+      isShutdownStarted: () => false,
+      emit: (event) => {
+        if (event.type === 'child.error') {
+          errors.push({ code: event.code, message: event.message });
+        }
+        if (watchIdleRelease && childSessions.counts().live === 0) {
+          watchIdleRelease = false;
+          resolveIdleRelease?.();
+        }
+      },
+      nextChildSessionId: () => 'unused',
+      maxOpenSessions: 8,
+      maxLiveRuntimes: 4,
+      maxQueuedRuntimes: 4,
+      childRuntimeIdleMs: 60_000,
+      now: () => Date.now(),
+    });
+
+    childSessions.attachParent(parentId);
+    const identity = { parentAppSessionId: parentId, childSessionId: childId };
+
+    // First send triggers session_inactivity mid-turn.
+    await childSessions.send(identity, 'go-inactive');
+    assert.ok(
+      errors.some(
+        (e) => e.code === 'child.send_failed' && /Child timed out after 300s/.test(e.message),
+      ),
+      `expected child.send_failed error, got ${JSON.stringify(errors)}`,
+    );
+    assert.equal(childSessions.counts().live, 0, 'inactive child runtime must be released');
+
+    // Follow-up send reloads the child session, finishes its turn, and then goes inactive while idle.
+    await childSessions.send(identity, 'go-inactive-after-turn');
+    assert.equal(
+      streamEvents.filter((t) => t === 'result').length,
+      1,
+      `expected first follow-up turn result, got events=${JSON.stringify(streamEvents)} errors=${JSON.stringify(errors)}`,
+    );
+
+    if (childSessions.counts().live !== 0) {
+      watchIdleRelease = true;
+      await idleReleased;
+    }
+    assert.equal(childSessions.counts().live, 0, 'idle inactive child runtime must be released');
+
+    // Another follow-up send after idle inactivity reloads the child session and completes without hanging.
+    await childSessions.send(identity, 'after-idle-timeout');
+    assert.equal(
+      streamEvents.filter((t) => t === 'result').length,
+      2,
+      `expected second follow-up turn result, got ${JSON.stringify(streamEvents)}`,
+    );
+    assert.equal(childSessions.counts().live, 1);
+
+    await childSessions.shutdown();
+  } finally {
+    await runtime.shutdown();
     if (previousDroidPath === undefined) delete process.env.DROID_PATH;
     else process.env.DROID_PATH = previousDroidPath;
     rmSync(dir, { recursive: true, force: true });

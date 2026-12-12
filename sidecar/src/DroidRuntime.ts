@@ -56,8 +56,11 @@ import { PROJECT_THREAD_TAG, sessionFilePath, sessionOrganizationId } from './hi
 import { readDroidLogin } from './providers/droid/droidLogin.js';
 import { DroidTurn } from './DroidTurn.js';
 import {
+  extractBackgroundProcessesSnapshot,
+  fresherBackgroundProcesses,
   RuntimeDroidSession,
   sessionTerminationMessage,
+  type BackgroundProcessesSnapshot,
   type FactorySession,
   type RuntimeSessionInit,
 } from './DroidRuntimeSession.js';
@@ -147,6 +150,7 @@ interface RegisteredSession {
 interface SessionSlot {
   readonly handles: Set<RegisteredSession>;
   opened: boolean;
+  backgroundProcesses?: BackgroundProcessesSnapshot | undefined;
 }
 
 // One shared `droid daemon --listen ipc` process per (profile, apiKey) scope.
@@ -228,10 +232,19 @@ class DaemonHost {
 
   move(fromSessionId: string, toSessionId: string, entry: RegisteredSession): void {
     if (fromSessionId === toSessionId) return;
-    const wasOpened = this.sessions.get(fromSessionId)?.opened === true;
+    const previousSlot = this.sessions.get(fromSessionId);
+    const wasOpened = previousSlot?.opened === true;
+    const backgroundProcesses = previousSlot?.backgroundProcesses;
     this.unregister(fromSessionId, entry);
     this.register(toSessionId, entry);
     if (wasOpened) this.markOpened(toSessionId);
+    const nextSlot = this.sessions.get(toSessionId);
+    if (nextSlot && backgroundProcesses) {
+      nextSlot.backgroundProcesses = fresherBackgroundProcesses(
+        nextSlot.backgroundProcesses,
+        backgroundProcesses,
+      );
+    }
   }
 
   hasEntry(sessionId: string, entry: RegisteredSession): boolean {
@@ -369,6 +382,8 @@ class DaemonHost {
     const closing = this.daemon.close().catch(ignoreError);
     this.onUnexpectedExit(this, error, closing);
     for (const entry of affected) {
+      entry.exitError = error;
+      entry.session?.markExited(error);
       for (const listener of entry.exitListeners) listener(error);
     }
   }
@@ -395,6 +410,16 @@ class DaemonHost {
       this.handleSessionExit(sessionId, notification, terminationMessage);
       return;
     }
+    const backgroundSnapshot = extractBackgroundProcessesSnapshot(notification);
+    if (backgroundSnapshot) {
+      const slot = this.sessions.get(sessionId);
+      if (slot) {
+        slot.backgroundProcesses = fresherBackgroundProcesses(
+          slot.backgroundProcesses,
+          backgroundSnapshot,
+        );
+      }
+    }
     this.owner(sessionId)?.session?.deliverNotification(notification);
   };
 
@@ -411,6 +436,7 @@ class DaemonHost {
     for (const entry of slot.handles) {
       entry.exitError = error;
       entry.session?.deliverNotification(notification);
+      entry.session?.markExited(error);
       for (const listener of entry.exitListeners) listener(error);
     }
     this.onSessionExited(this);
@@ -839,11 +865,26 @@ export class DroidRuntime implements FactoryRuntime {
     init: RuntimeSessionInit,
     droidProfile?: DroidProfile,
   ): RuntimeDroidSession {
+    const slot = host.sessions.get(sessionId);
+    const storeSnapshot = host.sessionStateManager
+      .getSessionManager(sessionId)
+      ?.getStore()
+      .getBackgroundProcesses();
+    const latestBackgroundProcesses = fresherBackgroundProcesses(
+      fresherBackgroundProcesses(init.backgroundProcesses, storeSnapshot ?? undefined),
+      slot?.backgroundProcesses,
+    );
+    if (slot && latestBackgroundProcesses) {
+      slot.backgroundProcesses = latestBackgroundProcesses;
+    }
+    const effectiveInit: RuntimeSessionInit = latestBackgroundProcesses
+      ? { ...init, backgroundProcesses: latestBackgroundProcesses }
+      : init;
     let mustCloseRemote = false;
     const session = new RuntimeDroidSession(
       host.controller,
       sessionId,
-      init,
+      effectiveInit,
       async () => {
         this.stopTurn(session);
         if (host.unregister(sessionId, entry)) mustCloseRemote = true;
@@ -895,6 +936,11 @@ export class DroidRuntime implements FactoryRuntime {
     entry.session = session;
     if (droidProfile) this.altSessions.add(session);
     this.sessionHosts.set(session, { host, entry });
+    const existingError = entry.exitError ?? host.crashError;
+    if (existingError) {
+      session.markExited(existingError);
+      return;
+    }
     entry.exitListeners.add((error) => {
       this.turnExits.get(session)?.abort(error);
       this.stopTurn(session);

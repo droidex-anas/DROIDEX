@@ -368,8 +368,20 @@ async function bindLoadedChildRuntime(input: {
   if (child.status !== 'running') setChildStatus(child, 'paused', host.d.now());
   child.transcriptAvailable = true;
   attachOpenedChildNotifications({ parent, child, runtime, loaded, identity, host });
+  // Release dead child handles (inactivity timeout, remote close, or daemon
+  // crash) so the next send reloads a fresh live session instead of reusing a
+  // detached handle.
+  host.d.runtime.onProcessExit(loaded, () => {
+    runtime.exited = true;
+    if (!host.isCurrentRuntime(parent, child, runtime)) return;
+    // While streaming, let drive() report child.send_failed and close in settleTurn().
+    if (child.turn.phase !== 'streaming') {
+      void host.closeRuntime(parent, child, true);
+    }
+  });
   host.persist(child);
   host.publish(child);
+  if (runtime.exited || !host.isCurrentRuntime(parent, child, runtime)) return;
   // Seed child context telemetry immediately so compaction policy can learn
   // a provider-reported model window before the first turn settles.
   void host.d.context.refresh(host.contextTarget(parent, child, runtime));
