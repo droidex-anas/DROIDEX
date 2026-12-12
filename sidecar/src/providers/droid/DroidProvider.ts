@@ -169,9 +169,6 @@ export class DroidProvider implements Provider {
     const copiedId = open
       ? await copySession(open, title, point.rewindTo)
       : await this.copyLoaded(point.providerSessionId, cwd, title, point.rewindTo, droidProfile);
-    // A whole-session fork keeps its source's title in the daemon, which a
-    // resume would then show instead of the copy's own.
-    if (!point.rewindTo) await this.rename(copiedId, cwd, title, droidProfile);
     return { providerSessionId: copiedId };
   }
 
@@ -194,30 +191,21 @@ export class DroidProvider implements Provider {
       await session.close();
     }
   }
-
-  private async rename(
-    providerSessionId: string,
-    cwd: string | undefined,
-    title: string,
-    droidProfile?: DroidProfile,
-  ) {
-    const session = await this.runtime.loadSession(providerSessionId, { cwd, droidProfile });
-    try {
-      await session.renameSession({ title });
-    } finally {
-      await session.close();
-    }
-  }
 }
 
-// A rewind copies the messages before `rewindTo` into a new session, titled,
-// and leaves the source and the working tree alone.
+// A whole-session fork passes the copy's title directly to the daemon; a rewind
+// copies the messages before `rewindTo` into a new titled session without
+// touching the source or working tree.
 async function copySession(
   session: FactorySession,
   title: string,
   rewindTo: string | undefined,
 ): Promise<string> {
-  if (!rewindTo) return (await session.forkSession()).newSessionId;
+  if (!rewindTo) {
+    const trimmedTitle = title.trim();
+    return (await session.forkSession(trimmedTitle ? { title: trimmedTitle } : undefined))
+      .newSessionId;
+  }
   const rewind = await session.executeRewind({
     messageId: rewindTo,
     filesToRestore: [],
