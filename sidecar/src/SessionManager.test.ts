@@ -240,6 +240,8 @@ test('Factory settings changes refresh models without holding provider status ho
   );
   const droidPath = path.join(h.home, 'droid');
   writeFileSync(droidPath, `#!/bin/sh\ncat "${helpPath}"\n`, { mode: 0o700 });
+  mkdirSync(path.join(h.home, '.factory'), { recursive: true });
+  writeFileSync(path.join(h.home, '.factory', 'auth.v2.key'), 'test-login');
   h.runtime.status = () => ({ mode: 'cli_auth', droidPath, apiKeyConfigured: false });
 
   const scratch = fakeFactorySessionWithAuto('settings-catalog', h.calls);

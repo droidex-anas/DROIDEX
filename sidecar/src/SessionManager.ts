@@ -56,7 +56,7 @@ import {
   type FactorySession,
   type SessionInitResult,
 } from './DroidRuntime.js';
-import { detectEnvironment } from './Environment.js';
+import { detectEnvironment, hasCliLogin } from './Environment.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
 import { type HistoryIndex, type PersistedChildSession, readFactoryDefaults } from './history.js';
 import { loadMissionControlSessions } from './historyMissions.js';
@@ -1811,8 +1811,10 @@ export class SessionManager {
 
   /** What each provider can run right now, for callers that must validate a choice. */
   async providerCatalog(): Promise<ProviderStatus[]> {
+    const runtimeStatus = this.runtime.status();
     return providerStatuses(
-      this.runtime.status().droidPath,
+      runtimeStatus.droidPath,
+      runtimeStatus.apiKeyConfigured || hasCliLogin(),
       await this.getModels(),
       undefined,
       (provider) => this.providerProbes.status(provider),
@@ -1949,8 +1951,8 @@ export class SessionManager {
     return this.shutdownPromise !== undefined;
   }
 
-  // Droid's readiness follows the resolved CLI path and the catalog this
-  // manager already caches; every other provider's comes from its last probe.
+  // Droid's readiness follows the resolved CLI path, its login state, and the
+  // catalog this manager already caches; every other provider's comes from its last probe.
   // The default model is the one a new chat would open with, resolved through
   // the very defaults the lifecycle uses, so the two can never disagree.
   private async emitProviderStatus(): Promise<void> {
@@ -1961,10 +1963,12 @@ export class SessionManager {
       this.emitError({ message: `Could not read the Droid defaults: ${errMsg(resolved.error)}` });
     }
     if (this.shutdownPromise) return;
+    const runtimeStatus = this.runtime.status();
     this.emit({
       type: 'provider.status',
       statuses: providerStatuses(
-        this.runtime.status().droidPath,
+        runtimeStatus.droidPath,
+        runtimeStatus.apiKeyConfigured || hasCliLogin(),
         this.droidModels.known(),
         resolved.modelId,
         (provider) => this.providerProbes.status(provider),
