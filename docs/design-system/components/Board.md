@@ -17,21 +17,21 @@ Styles live in `src/features/canvas/`: `canvasBoard.css` (sheets, labels, sheet 
 
 ## Cursors
 
-The board draws a design tool's cursors, not the system arrow.
+The board uses the system cursors, chosen per place as a design tool does.
 
 | Where | Cursor |
 | --- | --- |
-| The board, its frames and its chrome at rest | Arrow: black, outlined in white |
-| Space held | Open hand, over everything on the board |
-| Panning; a frame held by its label or its sheet | Closed hand |
-| A frame's label | Open hand |
+| The board, its frames and its chrome at rest | Arrow (`default`) |
+| Space held | Open hand (`grab`), over everything on the board |
+| Panning; a frame held by its label or its sheet | Closed hand (`grabbing`) |
+| A frame's label | Open hand (`grab`) |
 | A selection box being drawn; an armed drawing tool | `crosshair` |
 | A frame's edges and corners | `ns-resize`, `ew-resize`; `nwse-resize`, `nesw-resize` |
 | A mark's corner handles; a line's ends and a path's points | `nwse-resize`, `nesw-resize`; `move` |
 | An element under the pointer in Edit and Design | `pointer` |
 | A live frame in Interact | The guest's own |
 
-- The arrow and the hands are 24px SVGs defined once in `canvasBoard.css` (`--board-cursor-arrow`, `-grab`, `-grabbing`), so they stay crisp at any pixel density. Their hotspots are the arrow's tip and the hand's centre, and each falls back to its system keyword. They are black and white in both themes, as the system's cursors are.
+- Every cursor is the system's own keyword (`default`, `grab`, `grabbing` and the rest), so the arrow and hands match other apps at the OS's size and pixel density. No custom cursor images.
 - A held Space or a running gesture shows its cursor over the whole board, frames and chrome included.
 
 ## Frame sheet

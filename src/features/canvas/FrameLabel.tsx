@@ -64,7 +64,7 @@ export function FrameLabel({
   return (
     <div
       className="canvas-frame-label canvas-chrome"
-      style={{ cursor: held ? 'var(--board-cursor-grabbing)' : 'var(--board-cursor-grab)' }}
+      style={{ cursor: held ? 'grabbing' : 'grab' }}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.stopPropagation();

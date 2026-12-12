@@ -79,7 +79,7 @@ export function FrameInputOverlay({
     boardPoint(event.currentTarget, { x: event.clientX, y: event.clientY });
   // At rest the board's arrow shows through.
   let cursor: string | undefined;
-  if (held) cursor = 'var(--board-cursor-grabbing)';
+  if (held) cursor = 'grabbing';
   else if (onElements && elementHovered) cursor = 'pointer';
   return (
     <div

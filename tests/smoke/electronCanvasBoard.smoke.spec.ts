@@ -49,7 +49,7 @@ test('window blur ends a held Space, so the next ordinary header drag still arra
   // The board's open hand, over the frames on it as well as its background.
   const cursor = (target: Locator) => target.evaluate((node) => getComputedStyle(node).cursor);
   const overlay = frame(page, 'A').locator('[data-canvas-input-overlay]');
-  expect(await cursor(board)).toMatch(/^url\("data:image\/svg\+xml,.*"\) 12 12, grab$/);
+  expect(await cursor(board)).toBe('grab');
   expect(await cursor(overlay)).toBe(await cursor(board));
   const acknowledged = await renderedRect(page, 'A');
   await drag(page, 'A', 60, 40, false);
@@ -61,7 +61,7 @@ test('window blur ends a held Space, so the next ordinary header drag still arra
   await expect.poll(() => page.evaluate(() => window.boardHarness.calls.length)).toBe(1);
   expect((await renderedRect(page, 'A')).x).toBeGreaterThan(acknowledged.x);
   // At rest the board shows its arrow, and a frame the arrow through it.
-  expect(await cursor(board)).toMatch(/^url\("data:image\/svg\+xml,.*"\) 5 3, default$/);
+  expect(await cursor(board)).toBe('default');
   expect(await cursor(overlay)).toBe(await cursor(board));
   await page.keyboard.up(' ');
 });

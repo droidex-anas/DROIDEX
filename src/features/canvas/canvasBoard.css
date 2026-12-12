@@ -10,26 +10,11 @@
 
 /* ── Cursors ────────────────────────────────────────────────────────────── */
 
-/* A design tool's cursors (Board.md, Cursors): a black arrow outlined in
-   white, and an open and a closed hand in white outlined in black, black and
-   white in either theme as the system's own are. They are SVG, so they stay
-   crisp at any pixel density, each with its hotspot and the keyword it falls
-   back to. Everything on the board inherits the arrow; a live frame in
-   Interact shows its guest's own cursors. */
+/* The system's own cursors (Board.md, Cursors): the arrow, open and closed
+   hands at the size and density the OS draws them. Everything on the board
+   inherits the arrow; a live frame in Interact shows its guest's own. */
 .canvas-board {
-  --board-cursor-arrow:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M5 3v17l4.5-4.2h7.3z' stroke='%23fff' stroke-width='3' stroke-linejoin='round' paint-order='stroke'/%3E%3C/svg%3E")
-      5 3,
-    default;
-  --board-cursor-grab:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' stroke-linecap='round'%3E%3Cg stroke='%23000' stroke-width='4.4'%3E%3Cpath d='M8.4 6v8m3.4-9.6v8m3.4-7.2v8m3.4-5.8v8M8.2 16.4l-3.3-3.6'/%3E%3Crect x='7.2' y='11' width='12.6' height='9.6' rx='3.6' stroke-width='2'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='2.4' fill='%23fff'%3E%3Cpath d='M8.4 6v8m3.4-9.6v8m3.4-7.2v8m3.4-5.8v8M8.2 16.4l-3.3-3.6'/%3E%3Crect x='7.2' y='11' width='12.6' height='9.6' rx='3.6' stroke='none'/%3E%3C/g%3E%3C/svg%3E")
-      12 12,
-    grab;
-  --board-cursor-grabbing:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' stroke-linecap='round'%3E%3Cg stroke='%23000' stroke-width='4.4'%3E%3Cpath d='M8.4 10v4m3.4-4.8v4m3.4-3.6v4m3.4-3v4M8.4 15.8l-1.8-1.4'/%3E%3Crect x='7.2' y='11' width='12.6' height='9.6' rx='3.6' stroke-width='2'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='2.4' fill='%23fff'%3E%3Cpath d='M8.4 10v4m3.4-4.8v4m3.4-3.6v4m3.4-3v4M8.4 15.8l-1.8-1.4'/%3E%3Crect x='7.2' y='11' width='12.6' height='9.6' rx='3.6' stroke='none'/%3E%3C/g%3E%3C/svg%3E")
-      12 12,
-    grabbing;
-  cursor: var(--board-cursor-arrow);
+  cursor: default;
 }
 
 /* A held Space or a running gesture has the pointer, so its cursor shows over
@@ -39,11 +24,11 @@
 }
 
 .canvas-board[data-cursor='grab'] {
-  cursor: var(--board-cursor-grab);
+  cursor: grab;
 }
 
 .canvas-board[data-cursor='grabbing'] {
-  cursor: var(--board-cursor-grabbing);
+  cursor: grabbing;
 }
 
 .canvas-board[data-cursor='crosshair'] {
