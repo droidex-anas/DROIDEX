@@ -74,6 +74,7 @@ function droidOn(modelId: string) {
     onProcessExit: () => undefined,
     factoryApiKey: () => undefined,
     steer: () => Promise.resolve(false),
+    withdrawSteer: () => Promise.resolve(false),
     streamTurn: (
       session: FactorySession,
       prompt: string,

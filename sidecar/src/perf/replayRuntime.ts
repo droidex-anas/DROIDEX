@@ -162,6 +162,10 @@ export class ReplayFactoryRuntime implements FactoryRuntime {
     return Promise.resolve(false);
   }
 
+  withdrawSteer(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
   streamTurn(
     session: FactorySession,
     prompt: string,

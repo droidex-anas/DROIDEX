@@ -71,12 +71,17 @@ const LOOP_OUTPUT: ReadonlySet<unknown> = new Set([
   'tool_progress_update',
 ]);
 
+interface PendingSteerDelivery {
+  resolve: (delivered: SteerOutcome) => void;
+  received: boolean;
+  withdrawalRequested?: boolean;
+  cancellation?: Promise<boolean>;
+  outcome?: SteerOutcome;
+}
+
 // One app turn may span several Droid loops. Only its final result settles it.
 export class DroidTurn {
-  private readonly deliveries = new Map<
-    string,
-    { resolve: (delivered: SteerOutcome) => void; received: boolean }
-  >();
+  private readonly deliveries = new Map<string, PendingSteerDelivery>();
   private readonly tracker: StreamStateTracker;
   private readonly tail: unknown[] = [];
   private wake: (() => void) | undefined;
@@ -116,9 +121,28 @@ export class DroidTurn {
       this.deliveries.set(messageId, { resolve, received: false }),
     );
     void sendSteer({ text, messageId }).catch(() => {
-      this.settle(messageId, false);
+      this.settleCancelled(messageId);
     });
     return delivered;
+  }
+
+  async withdrawSteer(
+    steerId: string,
+    deleteQueued: (messageId: string) => Promise<boolean>,
+  ): Promise<boolean> {
+    const messageId = `${STEER_MESSAGE_PREFIX}${steerId}`;
+    const delivery = this.deliveries.get(messageId);
+    if (!delivery || delivery.received || this.stopped) return false;
+    delivery.withdrawalRequested = true;
+    // Concurrent retries share the same daemon delete request.
+    delivery.cancellation ??= deleteQueued(messageId).catch(() => false);
+    const removed = await delivery.cancellation;
+    delete delivery.cancellation;
+    // A failed withdrawal must not claim a later Stop or discard cancellation.
+    if (!removed) delete delivery.withdrawalRequested;
+    // If stop() or interrupt() already settled this steer, settleCancelled is a no-op.
+    if (removed) this.settleCancelled(messageId);
+    return delivery.outcome === 'withdrawn';
   }
 
   interrupt(sendInterrupt: () => Promise<void>): Promise<void> {
@@ -138,10 +162,7 @@ export class DroidTurn {
     if (this.stopped) return;
     const raw = extractNotification(notification);
     if (!raw || typeof raw !== 'object' || !('type' in raw)) return;
-    if (raw.type === 'queued_messages_discarded') {
-      this.dropSteers();
-      return;
-    }
+    if (this.observeSteerRemoval(raw)) return;
     if (raw.type === 'agent_turn_completed') {
       this.mainEnded = true;
       this.busy = false;
@@ -298,6 +319,34 @@ export class DroidTurn {
     this.dropSteers();
   }
 
+  private observeSteerRemoval(raw: Record<string, unknown>): boolean {
+    if (raw.type === 'queued_messages_discarded') {
+      if (Array.isArray(raw.drainedRequestIds)) {
+        // An empty drainedRequestIds marks the legacy duplicate of
+        // queued_message_handed_back; non-empty lists name only the removed steers.
+        for (const id of raw.drainedRequestIds) {
+          if (typeof id === 'string') this.settleCancelled(id);
+        }
+      } else {
+        this.dropSteers();
+      }
+      return true;
+    }
+    if (raw.type === 'queued_message_handed_back' && typeof raw.requestId === 'string') {
+      this.settleCancelled(raw.requestId);
+      return true;
+    }
+    if (
+      raw.type === 'user_message_settled' &&
+      raw.cause === 'deleted' &&
+      typeof raw.requestId === 'string'
+    ) {
+      this.settleCancelled(raw.requestId);
+      return true;
+    }
+    return false;
+  }
+
   // Wakes the tail even with no waiter left to settle: an owed loop may have
   // been all it was waiting for.
   private dropSteers(): void {
@@ -307,11 +356,21 @@ export class DroidTurn {
     this.wake?.();
   }
 
-  private settle(messageId: string, delivered: boolean): void {
+  private settleCancelled(messageId: string): void {
     const delivery = this.deliveries.get(messageId);
+    if (!delivery) return;
+    this.settle(messageId, delivery.withdrawalRequested ? 'withdrawn' : false);
+  }
+
+  private settle(messageId: string, outcome: SteerOutcome): void {
+    const delivery = this.deliveries.get(messageId);
+    if (!delivery) return;
     // A rejection or interrupt cannot undo an echo still waiting behind output.
-    if (!delivered && delivery?.received && !this.stopped) return;
-    delivery?.resolve(!delivered && delivery.received ? 'unconfirmed' : delivered);
+    if (outcome !== true && delivery.received && !this.stopped) return;
+    const finalOutcome: SteerOutcome =
+      outcome !== true && delivery.received ? 'unconfirmed' : outcome;
+    delivery.outcome = finalOutcome;
+    delivery.resolve(finalOutcome);
     this.deliveries.delete(messageId);
     this.wake?.();
   }

@@ -495,6 +495,10 @@ export class FakeFactoryRuntime implements FactoryRuntime {
     return Promise.resolve(false);
   }
 
+  withdrawSteer(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
   streamTurn(
     session: FactorySession,
     prompt: string,
@@ -672,6 +676,7 @@ export function fakeProviderSession(
     onProcessExit: () => undefined,
     factoryApiKey: () => undefined,
     steer: () => Promise.resolve(false),
+    withdrawSteer: () => Promise.resolve(false),
     streamTurn: (droid, prompt, options) => droid.stream(prompt, options),
     observeNotification: () => undefined,
     interruptTurn: (droid) => droid.interrupt(),

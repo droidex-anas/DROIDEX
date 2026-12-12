@@ -50,3 +50,78 @@ test('stop after a Droid steer echo leaves delivery unconfirmed', async () => {
   turn.stop();
   assert.equal(await delivered, 'unconfirmed');
 });
+
+test('withdrawSteer cancels a queued steer, deduplicates retries, and stays honest on refusal', async () => {
+  const turn = new DroidTurn('provider');
+  const delivered = turn.steer(async () => undefined, 'cancel me', 's1');
+
+  let deleteCalls = 0;
+  let finishDelete: ((removed: boolean) => void) | undefined;
+  const deleteQueued = (messageId: string) => {
+    deleteCalls += 1;
+    assert.equal(messageId, 'droidex-steer-s1');
+    return new Promise<boolean>((resolve) => {
+      finishDelete = resolve;
+    });
+  };
+
+  // Concurrent withdrawals share one delete RPC.
+  const first = turn.withdrawSteer('s1', deleteQueued);
+  const retry = turn.withdrawSteer('s1', deleteQueued);
+  assert.equal(deleteCalls, 1);
+
+  // Even if user_message_settled(deleted) arrives ahead of the RPC answer, both
+  // steer() and withdrawSteer() agree on 'withdrawn' / true.
+  turn.observe({
+    type: 'user_message_settled',
+    requestId: 'droidex-steer-s1',
+    turnId: 'droidex-steer-s1',
+    cause: 'deleted',
+  });
+  finishDelete?.(true);
+  assert.equal(await first, true);
+  assert.equal(await retry, true);
+  assert.equal(await delivered, 'withdrawn');
+
+  // A refused withdrawal must not claim a later discard as 'withdrawn'.
+  const kept = turn.steer(async () => undefined, 'too late', 's2');
+  assert.equal(await turn.withdrawSteer('s2', async () => false), false);
+  turn.observe({
+    type: 'queued_message_handed_back',
+    requestId: 'droidex-steer-s2',
+    text: 'too late',
+  });
+  assert.equal(await kept, false);
+
+  turn.stop();
+});
+
+test('scoped hand-back and drainedRequestIds settle only the named steer', async () => {
+  const turn = new DroidTurn('provider');
+  const first = turn.steer(async () => undefined, 'one', 'one');
+  const second = turn.steer(async () => undefined, 'two', 'two');
+
+  // Empty drainedRequestIds is the legacy copy of queued_message_handed_back and must be ignored.
+  turn.observe({ type: 'queued_messages_discarded', drainedRequestIds: [], text: '' });
+  turn.observe({
+    type: 'queued_messages_discarded',
+    drainedRequestIds: ['droidex-steer-one'],
+    text: 'one',
+  });
+  assert.equal(await first, false);
+
+  // The second steer is still pending and can still be delivered normally.
+  turn.observe({ type: 'create_message', message: { role: 'user', id: 'droidex-steer-two' } });
+  turn.observeMainEvent({
+    type: 'user',
+    message: {
+      id: 'droidex-steer-two',
+      role: 'user',
+      createdAt: 0,
+      updatedAt: 0,
+      content: [{ type: 'text', text: 'two' }],
+    },
+  });
+  assert.equal(await second, true);
+  turn.stop();
+});

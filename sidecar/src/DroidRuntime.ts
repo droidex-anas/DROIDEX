@@ -14,6 +14,7 @@ import {
   MultiSessionStateManager,
   QueuePlacement,
   ReasoningEffort as SdkReasoningEffort,
+  ResolveQueuedUserMessageAction,
   SessionPlatform,
   ToolConfirmationOutcome,
   type AskUserResult,
@@ -106,6 +107,7 @@ export interface FactoryRuntime {
   // Hears the daemon end outside close(), after which every request fails.
   onProcessExit(session: FactorySession, listener: (error: Error) => void): void;
   steer(session: FactorySession, text: string, steerId: string): Promise<SteerOutcome>;
+  withdrawSteer(session: FactorySession, steerId: string): Promise<boolean>;
   streamTurn(
     session: FactorySession,
     prompt: string,
@@ -369,12 +371,26 @@ export class DroidRuntime implements FactoryRuntime {
             text: promptText,
             messageId,
             queuePlacement: QueuePlacement.EndOfTurn,
+            withdrawable: true,
           },
           messageId,
         ),
       text,
       steerId,
     );
+  }
+
+  withdrawSteer(session: FactorySession, steerId: string): Promise<boolean> {
+    const owned = this.sessionHosts.get(session);
+    const turn = this.turns.get(session);
+    if (!owned || !turn || owned.host.closed) return Promise.resolve(false);
+    return turn.withdrawSteer(steerId, async (messageId) => {
+      const result = await owned.host.controller.resolveQueuedUserMessage(session.sessionId, {
+        requestId: messageId,
+        action: ResolveQueuedUserMessageAction.Delete,
+      });
+      return result.removed === true;
+    });
   }
 
   observeNotification(session: FactorySession, notification: Record<string, unknown>): void {

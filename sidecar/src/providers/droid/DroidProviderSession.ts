@@ -36,6 +36,7 @@ type DroidProcessRuntime = Pick<
   | 'onProcessExit'
   | 'factoryApiKey'
   | 'steer'
+  | 'withdrawSteer'
   | 'streamTurn'
   | 'observeNotification'
   | 'interruptTurn'
@@ -297,6 +298,10 @@ export class DroidProviderSession implements ProviderSession {
     steerId: string,
   ): Promise<SteerOutcome> {
     return this.runtime.steer(this.droid, text, steerId);
+  }
+
+  withdrawSteer(steerId: string): Promise<boolean> {
+    return this.runtime.withdrawSteer(this.droid, steerId);
   }
 
   close(): Promise<void> {

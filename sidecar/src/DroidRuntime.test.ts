@@ -160,6 +160,24 @@ process.on('message', (raw) => {
       return;
     }
     deliver({ messageId, prompt });
+  } else if (request.method === 'daemon.resolve_queued_user_message') {
+    const matches =
+      request.params.action === 'delete' &&
+      heldMessage &&
+      heldMessage.messageId === request.params.requestId;
+    if (matches) {
+      const removedId = heldMessage.messageId;
+      heldMessage = undefined;
+      notify({
+        type: 'user_message_settled',
+        requestId: removedId,
+        turnId: removedId,
+        cause: 'deleted',
+      });
+      reply({ removed: true });
+    } else {
+      reply({ removed: false });
+    }
   } else if (request.method === 'daemon.update_session_settings') {
     if (request.params.modelId === 'deliver-held') {
       deliver(heldMessage);
@@ -490,6 +508,28 @@ test('Droid steer preserves delivery, tail completion, and interrupt ordering', 
     await t.test(
       'slash candidates use ordinary delivery; rejection, discard, Stop and close release waiters',
       async () => {
+        // Withdrawing a held steer deletes it on the daemon and settles steer() as 'withdrawn'.
+        {
+          const waiting = runtime.streamTurn(droid, 'hold', { includePartialMessages: true });
+          let first = await waiting.next();
+          while (first.value?.type !== 'assistant_text_delta') {
+            assert.equal(first.done, false);
+            first = await waiting.next();
+          }
+          const pending = provider.steer('held', undefined, 'withdraw-me');
+          await readIdle(waiting);
+          assert.equal(await provider.withdrawSteer('unknown-steer'), false);
+          assert.equal(await provider.withdrawSteer('withdraw-me'), true);
+          assert.equal(await pending, 'withdrawn');
+          for await (const event of waiting) {
+            assert.ok(
+              event.type === 'tool_call_delta' ||
+                event.type === 'token_usage_update' ||
+                event.type === 'working_state_changed' ||
+                event.type === 'result',
+            );
+          }
+        }
         for (const ending of ['reject', 'discard', 'stop', 'close'] as const) {
           const waiting = start();
           let first = await waiting.next();

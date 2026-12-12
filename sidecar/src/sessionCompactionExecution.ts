@@ -41,6 +41,7 @@ export interface SessionCompactionExecutionDependencies {
     | 'onProcessExit'
     | 'factoryApiKey'
     | 'steer'
+    | 'withdrawSteer'
     | 'streamTurn'
     | 'observeNotification'
     | 'interruptTurn'
