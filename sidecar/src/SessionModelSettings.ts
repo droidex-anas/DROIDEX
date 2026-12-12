@@ -20,7 +20,7 @@ import { errMsg } from './errors.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
 import { DEFAULT_PROVIDER } from './providers/providerKind.js';
 import { writeProviderSessionSettings } from './providers/providerSessionSettings.js';
-import type { ProviderModelSettings } from './providers/session.js';
+import type { ProviderModelSettings, ProviderSession } from './providers/session.js';
 
 type AgentSettings = Partial<Record<ConfigurableSessionRole, ProviderModelSettings>>;
 type SettingsError = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
@@ -82,6 +82,34 @@ export class SessionModelSettings {
     this.pending.delete(appSessionId);
     const queue = this.queues.get(appSessionId);
     if (queue) queue.generation += 1;
+  }
+
+  discardPending(
+    appSessionId: string,
+    discarded: NonNullable<ProviderSession['discardedResumeSettings']>,
+  ): void {
+    const agents = this.pending.get(appSessionId);
+    const primary = agents?.primary;
+    if (!agents || !primary) return;
+    const remaining = { ...primary };
+    let changed = false;
+    if (discarded.modelId !== undefined && remaining.modelId === discarded.modelId) {
+      delete remaining.modelId;
+      changed = true;
+    }
+    if (
+      discarded.reasoningEffort !== undefined &&
+      remaining.reasoningEffort === discarded.reasoningEffort
+    ) {
+      delete remaining.reasoningEffort;
+      changed = true;
+    }
+    if (!changed) return;
+    const nextAgents = { ...agents };
+    if (Object.keys(remaining).length > 0) nextAgents.primary = remaining;
+    else delete nextAgents.primary;
+    if (Object.keys(nextAgents).length > 0) this.pending.set(appSessionId, nextAgents);
+    else this.pending.delete(appSessionId);
   }
 
   project(summary: SessionSummary): SessionSummary {

@@ -17,6 +17,7 @@ import {
 } from '../lib/commands';
 import { planChildModelUpdate, type ExactChildSettingsTarget } from '../lib/exactChildSettings';
 import { effectiveProvider } from '../features/providers/providerDraft';
+import { useEnabledAgents } from '../features/providers/useEnabledAgents';
 import {
   providerDefaultModel,
   providerModelCatalog,
@@ -46,6 +47,7 @@ export default function useModelPicker({
   childTarget?: ExactChildSettingsTarget;
 }) {
   const dispatch = useStoreDispatch();
+  const enabledAgents = useEnabledAgents();
   const state = useStoreSelector((current) => {
     const activeSession = appSessionId ? current.sessions[appSessionId] : undefined;
     const activeSettings = activeSession
@@ -65,7 +67,7 @@ export default function useModelPicker({
       // the same fallback the composer applies to an unrunnable stored pick.
       provider:
         activeSession?.provider ??
-        effectiveProvider(current.draftProvider, current.providerStatuses),
+        effectiveProvider(current.draftProvider, current.providerStatuses, enabledAgents),
       providerStatuses: current.providerStatuses,
       models: current.models,
     };
@@ -91,7 +93,9 @@ export default function useModelPicker({
 
   const selectHarness = (provider: ProviderKind) => {
     dispatch({ type: 'SET_DRAFT_PROVIDER', provider });
-    // The catalog swaps with the harness; a stale filter would hide it.
+    // The catalog swaps only with the visible harness; reselecting it may
+    // still commit a fallback pick, but it must not clear the user's filter.
+    if (provider === state.provider) return;
     setQuery('');
     setCat('all');
   };

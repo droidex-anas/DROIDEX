@@ -4,7 +4,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientCommand, ModelInfo, ProviderStatus } from '@droidex/protocol';
 import { bridge } from '../lib/bridge';
-import { initialState, StaticStoreProvider, type AppState } from '../hooks/useStore';
+import { initialState, StaticStoreProvider, type Action, type AppState } from '../hooks/useStore';
 import { sessionSummary } from '../test/sessionSummary';
 import useModelPicker from './useModelPicker';
 
@@ -66,8 +66,15 @@ function pickerState(overrides: Partial<AppState> = {}): AppState {
   };
 }
 
-function PickerHarness({ appSessionId }: { appSessionId: string | null }) {
-  useModelPicker({ appSessionId, singleAgent: true });
+function PickerHarness({
+  appSessionId,
+  onPicker,
+}: {
+  appSessionId: string | null;
+  onPicker?: (picker: ReturnType<typeof useModelPicker>) => void;
+}) {
+  const picker = useModelPicker({ appSessionId, singleAgent: true });
+  onPicker?.(picker);
   return null;
 }
 
@@ -90,13 +97,15 @@ async function renderPicker(
   root: ReturnType<typeof createNullRenderRoot>,
   state: AppState,
   appSessionId: string | null,
+  dispatch: (action: Action) => void = () => undefined,
+  onPicker?: (picker: ReturnType<typeof useModelPicker>) => void,
 ) {
   await act(async () => {
     root.render(
       createElement(
         StaticStoreProvider,
-        { state, dispatch: () => undefined },
-        createElement(PickerHarness, { appSessionId }),
+        { state, dispatch },
+        createElement(PickerHarness, { appSessionId, onPicker }),
       ),
     );
   });
@@ -138,4 +147,41 @@ test('a provider change within the same picker opening does not refresh again', 
 
   assert.equal(count(sent, 'provider.refresh'), 1);
   assert.equal(count(sent, 'catalog.models'), 1);
+});
+
+test('reselecting the visible fallback harness commits it without clearing filters', async (t) => {
+  const root = createNullRenderRoot(t);
+  mockCatalogCommands(t);
+  const actions: Action[] = [];
+  let picker: ReturnType<typeof useModelPicker> | undefined;
+  await renderPicker(
+    root,
+    pickerState({
+      draftProvider: 'opencode',
+      providerStatuses: [
+        { provider: 'grok', readiness: 'ready', models: [] },
+        { provider: 'opencode', readiness: 'unauthenticated' },
+      ],
+    }),
+    null,
+    (action) => actions.push(action),
+    (current) => {
+      picker = current;
+    },
+  );
+  assert.ok(picker);
+
+  await act(async () => {
+    picker.setQuery('grok');
+    picker.setCat('custom');
+  });
+  await act(async () => picker.selectHarness('grok'));
+
+  assert.deepEqual(actions, [{ type: 'SET_DRAFT_PROVIDER', provider: 'grok' }]);
+  assert.equal(picker.query, 'grok');
+  assert.equal(picker.cat, 'custom');
+
+  await act(async () => picker.selectHarness('droid'));
+  assert.equal(picker.query, '');
+  assert.equal(picker.cat, 'all');
 });

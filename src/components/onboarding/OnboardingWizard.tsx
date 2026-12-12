@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { ArrowRight } from '@droidex/icons';
+import { HARNESS_CLI_PROVIDER_KINDS } from '@droidex/protocol';
 import type { OnboardingController } from '../../hooks/useOnboarding';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { listEditors } from '../../lib/desktop';
@@ -28,6 +29,7 @@ import {
   AGENTS,
   canStartChats,
   chosenAgents,
+  initialAgentPicks,
   needsSetup,
   nextToSetUp,
   startingAgent,
@@ -37,7 +39,7 @@ import { DefaultsStep, type Defaults } from './DefaultsStep';
 import { DoneStep } from './DoneStep';
 import { PixelStage } from './PixelStage';
 import { SetupStep } from './SetupStep';
-import { agentProgress, stageFigures, type FlowStep } from './stage';
+import { agentProgress, stageFigures, type AgentProgress, type FlowStep } from './stage';
 import { StepProgress, type SetupStepId } from './StepProgress';
 import { recheckAgents, useAgentSetup } from './useAgentSetup';
 import { Welcome } from './Welcome';
@@ -120,7 +122,9 @@ export default function OnboardingWizard({
   const [step, setStep] = useState<FlowStep>('welcome');
   // 1 moving forward, -1 going back: the side the next step slides in from.
   const [direction, setDirection] = useState<1 | -1>(1);
-  const [picks, setPicks] = useState<AgentPicks>({});
+  const [picks, setPicks] = useState<AgentPicks>(() =>
+    initialAgentPicks(controller.onboarding?.enabledAgents),
+  );
   const [scanned, setScanned] = useState(false);
   const [spotlight, setSpotlight] = useState<ProviderKind>('droid');
   const [skipped, setSkipped] = useState<ProviderKind[]>([]);
@@ -206,6 +210,7 @@ export default function OnboardingWizard({
       cliAutoUpdate,
       harnessCliAutoUpdate,
       appAutoUpdate,
+      enabledAgents: chosen,
     });
     if (!saved) return;
     setDefaultEditor(editor);
@@ -225,10 +230,12 @@ export default function OnboardingWizard({
     lead,
     progress: {
       droid: agentProgress(statuses.droid, runs.droid),
-      claude: agentProgress(statuses.claude, runs.claude),
-      codex: agentProgress(statuses.codex, runs.codex),
-      devin: agentProgress(statuses.devin, runs.devin),
-      opencode: agentProgress(statuses.opencode, runs.opencode),
+      ...(Object.fromEntries(
+        HARNESS_CLI_PROVIDER_KINDS.map((provider) => [
+          provider,
+          agentProgress(statuses[provider], runs[provider]),
+        ]),
+      ) as Record<Exclude<ProviderKind, 'droid'>, AgentProgress>),
     },
   });
 

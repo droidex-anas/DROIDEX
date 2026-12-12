@@ -8,7 +8,9 @@ import type {
   TranscriptEvent,
   ProviderKind,
 } from '@droidex/protocol';
+import { PROVIDER_LABELS } from '@droidex/protocol';
 import type { LiveSession, SessionBranch, SessionCreateCommand } from './SessionLifecycle.js';
+import { isAcpHarnessKind } from './providers/acp/acpAgents.js';
 import type { SessionFileChange } from './sessionFileCache.js';
 import { errMsg } from './errors.js';
 import type { SessionLineageStore } from './sessionLineage.js';
@@ -53,7 +55,7 @@ export interface SessionForksDependencies {
   }) => void;
 }
 
-// Native copies preserve the provider's full context. Devin and OpenCode copies
+// Native copies preserve the provider's full context. Devin and ACP copies
 // also carry an app-owned transcript seed; cross-provider branches and streaming
 // sources start with context.
 export class SessionForks {
@@ -162,7 +164,7 @@ export class SessionForks {
   ): Promise<ProviderForkHandle> {
     const live = this.d.registry.getLive(source.appSessionId);
     const seeded =
-      source.provider === 'devin' || source.provider === 'opencode'
+      source.provider === 'devin' || isAcpHarnessKind(source.provider)
         ? await this.transcriptForkSeed(source, command.forkPointId)
         : undefined;
     this.requireUnchanged(source, live);
@@ -229,7 +231,9 @@ export class SessionForks {
     source: SessionSummary,
     forkPointId?: string,
   ): Promise<{ transcript: ForkedTranscript; seed: string }> {
-    const providerName = source.provider === 'opencode' ? 'OpenCode' : 'Devin';
+    const providerName = isAcpHarnessKind(source.provider)
+      ? PROVIDER_LABELS[source.provider]
+      : 'Devin';
     let stored: string;
     try {
       stored = await this.d.readTranscript(source.appSessionId);

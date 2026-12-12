@@ -9,17 +9,20 @@ import {
 // What each provider can do for the user right now, ordered by PROVIDER_KINDS.
 // Pure over what the manager already knows so it can be emitted on any event
 // without probing: `droidPath` is DroidRuntime's resolved CLI path,
+// `droidAuthenticated` whether a CLI login or explicit API key can run it,
 // `droidModels` the catalog the manager publishes, and `probed` the last answer
 // from ProviderProbes. A provider is omitted until it has been probed once,
 // which the picker reads as "still checking".
 export function providerStatuses(
   droidPath: string,
+  droidAuthenticated: boolean,
   droidModels: ModelInfo[],
   droidDefaultModelId: string | undefined,
   probed: (provider: ProviderKind) => ProviderStatus | undefined,
 ): ProviderStatus[] {
   return PROVIDER_KINDS.flatMap((provider) => {
-    if (provider === 'droid') return [droidStatus(droidPath, droidModels, droidDefaultModelId)];
+    if (provider === 'droid')
+      return [droidStatus(droidPath, droidAuthenticated, droidModels, droidDefaultModelId)];
     const status = probed(provider);
     return status ? [status] : [];
   });
@@ -29,6 +32,7 @@ export function providerStatuses(
 // other provider reports its own with its probe.
 function droidStatus(
   droidPath: string,
+  authenticated: boolean,
   models: ModelInfo[],
   defaultModelId: string | undefined,
 ): ProviderStatus {
@@ -40,6 +44,14 @@ function droidStatus(
       provider: 'droid',
       readiness: 'missing',
       message: 'Droid CLI not found on this machine.',
+      models: [],
+    };
+  }
+  if (!authenticated) {
+    return {
+      provider: 'droid',
+      readiness: 'unauthenticated',
+      message: 'Run droid login to sign in.',
       models: [],
     };
   }

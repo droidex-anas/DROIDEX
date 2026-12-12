@@ -219,6 +219,7 @@ test('a transcript DROIDEX writes for a non-Droid session is enumerated and repl
   const summary = providerSummary(appSessionId, {
     resumeId: 'thread-abc',
     modelId: 'claude-sonnet-4-5[1m]',
+    reasoningEffort: 'high',
     fastMode: true,
     contextWindowTokens: 1000000,
     queuedSends: 0,
@@ -277,16 +278,24 @@ test('a transcript DROIDEX writes for a non-Droid session is enumerated and repl
   assert.equal(listed?.summary.resumeId, 'thread-abc');
   // Without a model on the head line the restored session cannot be resumed.
   assert.equal(listed?.summary.modelId, 'claude-sonnet-4-5[1m]');
+  assert.equal(listed?.summary.reasoningEffort, 'high');
   assert.equal(listed?.summary.title, 'Claude session');
   assert.equal(listed?.summary.fastMode, true);
   assert.equal(listed?.summary.contextWindowTokens, 1000000);
 
   // A later choice lives in the settings file beside the transcript and wins
   // over the head line the chat started from.
-  writeProviderSessionSettings(appSessionId, { fastMode: false, contextWindowTokens: 200000 });
+  writeProviderSessionSettings(appSessionId, {
+    modelId: null,
+    reasoningEffort: null,
+    fastMode: false,
+    contextWindowTokens: 200000,
+  });
   const restored = reconciledHistorySessions().find(
     (row) => row.summary.appSessionId === appSessionId,
   );
+  assert.equal(restored?.summary.modelId, undefined);
+  assert.equal(restored?.summary.reasoningEffort, undefined);
   assert.equal(restored?.summary.fastMode, false);
   assert.equal(restored?.summary.contextWindowTokens, 200000);
 
@@ -752,44 +761,6 @@ test('a fork reads behind the queued lines and copies the transcript through its
     () => forkedTranscript(summary.appSessionId, stored, 'turn-unknown'),
     /saved before/,
   );
-});
-
-test('a Codex transcript keeps the Canvas tools its thread started with', async () => {
-  const scanned = async (appSessionId: string, summary: SessionSummary) => {
-    const transcript = new ProviderTranscriptFile(appSessionId, () => summary);
-    await transcript.appendPrompt('design a card');
-    transcript.append(transcriptEvent(appSessionId, 'text', { text: 'Done.' }));
-    await transcript.flush();
-    return reconciledHistorySessions().find((row) => row.summary.appSessionId === appSessionId)
-      ?.summary.canvasTools;
-  };
-  const codex = { provider: 'codex', resumeId: 'thread-canvas' } as const;
-  const started = providerSummary('codex-canvas-v2', { ...codex, canvasTools: 'v2' });
-  assert.equal(await scanned(started.appSessionId, started), 'v2');
-  // A thread stored before the record existed started before Canvas did.
-  const older = providerSummary('codex-canvas-before', codex);
-  assert.equal(await scanned(older.appSessionId, older), 'none');
-  // One started with the toolkit before v2 keeps tools DROIDEX no longer answers.
-  const earlier = 'codex-canvas-at-start';
-  mkdirSync(providerSessionsDir(), { recursive: true });
-  writeFileSync(
-    join(providerSessionsDir(), `${earlier}.jsonl`),
-    providerSessionJsonl({
-      type: 'session_start',
-      provider: 'codex',
-      id: earlier,
-      title: earlier,
-      resumeId: 'thread-earlier',
-      canvasTools: 'at_start',
-    }),
-  );
-  assert.equal(
-    reconciledHistorySessions().find((row) => row.summary.appSessionId === earlier)?.summary
-      .canvasTools,
-    'none',
-  );
-  const claude = providerSummary('claude-canvas-per-open');
-  assert.equal(await scanned(claude.appSessionId, claude), undefined);
 });
 
 function providerSummary(

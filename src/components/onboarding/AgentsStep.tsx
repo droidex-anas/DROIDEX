@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, RefreshCw } from '@droidex/icons';
+import { Check, ChevronRight, RefreshCw } from '@droidex/icons';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
 import type { ProviderKind } from '@droidex/protocol';
 import { ActivityStatusGlyph } from '../ActivityStatusGlyph';
@@ -75,8 +75,19 @@ export function AgentsStep({
   onRescan: () => void;
 }) {
   const [looked, setLooked] = useState(scanned ? AGENTS.length : 0);
+  const [showNotReady, setShowNotReady] = useState(false);
+  const [focusedAgent, setFocusedAgent] = useState<ProviderKind | null>(null);
+  const collapsedAgents = scanned
+    ? AGENTS.filter((agent) => !canStartChats(statuses[agent]) && !chosen.includes(agent))
+    : [];
+  const visibleAgents =
+    scanned && !showNotReady
+      ? AGENTS.filter((agent) => agent === focusedAgent || !collapsedAgents.includes(agent))
+      : AGENTS;
   const revealing = looked < AGENTS.length;
   const scanning = revealing || AGENTS.some((agent) => statuses[agent].state === 'checking');
+  const collapsedLabel =
+    collapsedAgents.length === 1 ? 'agent that is not ready' : 'agents that are not ready';
 
   useEffect(() => {
     if (!revealing) return;
@@ -109,7 +120,7 @@ export function AgentsStep({
         className="droid-rise mt-7 flex flex-col gap-1.5"
         style={{ animationDelay: '100ms' }}
       >
-        {AGENTS.map((agent, index) => {
+        {visibleAgents.map((agent, index) => {
           const status = statuses[agent];
           const found = index < looked && status.state !== 'checking';
           const line = foundLine(status);
@@ -127,7 +138,11 @@ export function AgentsStep({
                 onSpotlight(agent);
               }}
               onFocus={() => {
+                setFocusedAgent(agent);
                 onSpotlight(agent);
+              }}
+              onBlur={() => {
+                setFocusedAgent((current) => (current === agent ? null : current));
               }}
             >
               <AgentTile agent={agent} />
@@ -159,6 +174,23 @@ export function AgentsStep({
           );
         })}
       </div>
+      {collapsedAgents.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={showNotReady}
+          className="mt-1.5 flex items-center gap-1.5 self-start rounded px-1.5 py-1 text-caption text-muted transition-colors hover:text-secondary"
+          onClick={() => {
+            setShowNotReady((value) => !value);
+          }}
+        >
+          <ChevronRight
+            className={`size-icon-sm transition-transform ${showNotReady ? 'rotate-90' : ''}`}
+          />
+          {showNotReady
+            ? 'Hide agents that are not ready'
+            : `Show ${String(collapsedAgents.length)} ${collapsedLabel}`}
+        </button>
+      )}
       <div
         className="droid-rise mt-3 flex h-7 items-center gap-3 pl-1.5"
         style={{ animationDelay: '160ms' }}

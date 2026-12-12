@@ -8,10 +8,11 @@ import {
   currentSideChat,
   isSideChatOf,
   sideChatPanel,
-  sideChatSettings,
+  effectiveSideChatSettings,
   sideChatTitle,
 } from '../../lib/sideChats';
 import { toast } from '../../lib/toast';
+import { useEnabledAgents } from '../../features/providers/useEnabledAgents';
 
 export function isSideChatStarting(state: AppState, sourceAppSessionId: string): boolean {
   return Object.values(state.pendingForks).some(
@@ -38,6 +39,7 @@ export function runningSideChatCount(state: AppState, sourceAppSessionId: string
 export function useAskSideChat(): (sourceAppSessionId: string, prompt: string) => boolean {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
+  const enabledAgents = useEnabledAgents();
   return useCallback(
     (sourceAppSessionId: string, prompt: string) => {
       const state = store.getState();
@@ -71,7 +73,13 @@ export function useAskSideChat(): (sourceAppSessionId: string, prompt: string) =
         showCurrent();
         return true;
       }
-      const settings = sideChatSettings(source, panel.harness, state.harnessModels);
+      const settings = effectiveSideChatSettings(
+        source,
+        panel.harness,
+        state.harnessModels,
+        state.providerStatuses,
+        enabledAgents,
+      );
       const clientRef = newClientRef();
       try {
         forkSession({
@@ -98,7 +106,7 @@ export function useAskSideChat(): (sourceAppSessionId: string, prompt: string) =
       });
       return true;
     },
-    [dispatch, store],
+    [dispatch, enabledAgents, store],
   );
 }
 

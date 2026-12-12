@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type { ProviderStatus } from '@droidex/protocol';
+import { HARNESS_CLI_PROVIDER_KINDS, type ProviderStatus } from '@droidex/protocol';
 import {
   canStartChats,
   chosenAgents,
   harnessStatus,
+  initialAgentPicks,
   installOptionFor,
   installOptions,
   nextToSetUp,
@@ -22,10 +23,9 @@ const missing: AgentStatus = { state: 'missing' };
 function statuses(overrides: Partial<AgentStatuses>): AgentStatuses {
   return {
     droid: missing,
-    claude: missing,
-    codex: missing,
-    devin: missing,
-    opencode: missing,
+    ...(Object.fromEntries(
+      HARNESS_CLI_PROVIDER_KINDS.map((provider) => [provider, missing]),
+    ) as Record<(typeof HARNESS_CLI_PROVIDER_KINDS)[number], AgentStatus>),
     ...overrides,
   };
 }
@@ -38,6 +38,24 @@ test('chosen agents default to Droid and the ones already signed in, until someo
   const found = statuses({ claude: ready, codex: signIn });
   assert.deepEqual(chosenAgents({}, found), ['droid', 'claude']);
   assert.deepEqual(chosenAgents({ droid: false, codex: true }, found), ['claude', 'codex']);
+});
+
+test('setup reruns start from the saved agent choices', () => {
+  assert.deepEqual(initialAgentPicks(undefined), {});
+  assert.deepEqual(initialAgentPicks(['droid', 'grok', 'copilot']), {
+    droid: true,
+    claude: false,
+    codex: false,
+    devin: false,
+    opencode: false,
+    grok: true,
+    gemini: false,
+    cursor: false,
+    pi: false,
+    amp: false,
+    antigravity: false,
+    copilot: true,
+  });
 });
 
 test('setup moves to the next agent that needs a hand, wrapping round and passing skipped ones', () => {
@@ -79,6 +97,17 @@ test('the picked installer stands while it is offered, else the first offered on
   assert.equal(installOptionFor(offered, 'npm')?.channel, 'npm');
   assert.equal(installOptionFor(offered, 'script')?.channel, 'brew');
   assert.equal(installOptionFor([], 'brew'), null);
+});
+
+test('Windows installer channels reach the PowerShell-native harnesses', () => {
+  for (const agent of ['grok', 'cursor', 'antigravity'] as const) {
+    const offered = installOptions(agent, ['powershell', 'npm']);
+    assert.deepEqual(
+      offered.map((option) => option.channel),
+      ['powershell'],
+    );
+    assert.match(offered[0]?.command ?? '', /^irm https:\/\//);
+  }
 });
 
 test('OpenCode setup offers its documented installers', () => {

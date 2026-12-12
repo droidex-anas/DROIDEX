@@ -1,5 +1,11 @@
 import type { HarnessModels, SideChatDefaultPlacement } from '../hooks/persistedUiPreferences';
-import type { ProviderKind, ReasoningEffort, SessionSummary } from '@droidex/protocol';
+import type {
+  ProviderKind,
+  ProviderStatus,
+  ReasoningEffort,
+  SessionSummary,
+} from '@droidex/protocol';
+import { providerEnabled, runnableProviders } from '../features/providers/providerIdentity';
 import { isChatHidden, type ChatMetadataMap } from './chatMetadata';
 
 // The side chat of a session: a short conversation branched from it that never
@@ -99,6 +105,23 @@ export function sideChatSettings(
     ...(modelId ? { modelId } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
   };
+}
+
+// Setup exclusions apply to the side chat's default too: without one, a
+// hidden source harness would silently keep running new side chats.
+export function effectiveSideChatSettings(
+  source: SessionSummary,
+  harness: SideChatHarness | undefined,
+  harnessModels: HarnessModels,
+  statuses: ProviderStatus[],
+  enabledAgents: readonly ProviderKind[] | undefined,
+): SideChatHarness {
+  const settings = sideChatSettings(source, harness, harnessModels);
+  if (providerEnabled(settings.provider, enabledAgents)) return settings;
+  const replacement = runnableProviders(statuses, enabledAgents).at(0) ?? enabledAgents?.at(0);
+  return replacement
+    ? sideChatSettings(source, { provider: replacement }, harnessModels)
+    : settings;
 }
 
 // Side chats stay out of every list of chats: the sidebar, its search and its counts.

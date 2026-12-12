@@ -7,6 +7,7 @@ import {
   type ClientConnection,
   type CreateElicitationRequest,
   type CreateElicitationResponse,
+  type AuthenticateResponse,
   type InitializeResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
@@ -16,36 +17,69 @@ import {
   applyBackgroundPriority,
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
-import { wrapOpenCodeInvocation } from './opencodeExecutable.js';
-import { openCodeEnvironment } from './opencodePermissionConfig.js';
+import { childEnv } from '../../childEnv.js';
+import { PROVIDER_LABELS, PROVIDER_SIGN_IN_COMMANDS } from '@droidex/protocol';
+import { wrapAcpInvocation } from './acpExecutable.js';
+import type { AcpHarness } from './acpAgents.js';
 
-export class OpenCodeLaunchError extends Error {
+export class AcpLaunchError extends Error {
   constructor(cause: Error) {
     super(cause.message, { cause });
-    this.name = 'OpenCodeLaunchError';
+    this.name = 'AcpLaunchError';
   }
 }
 
-export function openCodeAuthRequiredError(error: unknown): Error | undefined {
-  if (error instanceof RequestError && error.code === -32000)
-    return new Error(
-      'OpenCode requires authentication. Run `opencode auth login` in the terminal, then retry.',
-    );
-  return undefined;
+export function acpAuthRequiredError(error: unknown, agent: AcpHarness): Error | undefined {
+  if (!(error instanceof RequestError)) return undefined;
+  const dataMessage =
+    typeof error.data === 'object' &&
+    error.data !== null &&
+    'message' in error.data &&
+    typeof error.data.message === 'string'
+      ? error.data.message
+      : undefined;
+  const browserLoginBlocked =
+    error.code === -32602 && (dataMessage ?? '').includes('Failed to open browser for login');
+  if (error.code !== -32000 && !browserLoginBlocked) return undefined;
+  return new Error(
+    `${PROVIDER_LABELS[agent.kind]} requires authentication. Run \`${PROVIDER_SIGN_IN_COMMANDS[agent.kind]}\` in the terminal, then retry.`,
+  );
 }
 
-export class OpenCodeClient {
+export async function authenticateAcp(
+  client: AcpClient,
+  agent: AcpHarness,
+  initialized: InitializeResponse,
+  signal: AbortSignal,
+): Promise<{ methodId: string; response: AuthenticateResponse } | undefined> {
+  if (!agent.authMethod) return undefined;
+  const methodId = agent.authMethod(initialized);
+  if (!methodId)
+    throw new Error(
+      `${PROVIDER_LABELS[agent.kind]} is signed out. Run \`${PROVIDER_SIGN_IN_COMMANDS[agent.kind]}\` in the terminal, then retry.`,
+    );
+  const response = await client.connection.agent.request(
+    'authenticate',
+    { methodId },
+    { cancellationSignal: signal, stopWaitingOnCancel: true },
+  );
+  return { methodId, response };
+}
+
+export class AcpClient {
   readonly connection: ClientConnection;
   readonly closed: Promise<Error | undefined>;
   private readonly child: ChildProcessWithoutNullStreams;
   private stderr = '';
   private stopping = false;
+  private inputFailure: NodeJS.Timeout | undefined;
   private failure: Error | undefined;
   private settle!: (error: Error | undefined) => void;
   private stopPromise?: Promise<void>;
   isClosed = false;
 
   constructor(
+    private readonly agent: AcpHarness,
     executable: string,
     cwd: string,
     handlers: {
@@ -53,22 +87,37 @@ export class OpenCodeClient {
       permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
       elicitation: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
     },
+    processEnv?: NodeJS.ProcessEnv,
   ) {
     this.closed = new Promise((resolve) => {
       this.settle = resolve;
     });
-    const invocation = wrapOpenCodeInvocation(executable, ['acp']);
-    const env = openCodeEnvironment();
-    const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, { cwd, env });
+    const baseEnv = agent.environment?.(processEnv) ?? childEnv(processEnv);
+    let invocation: ReturnType<typeof wrapAcpInvocation>;
+    try {
+      invocation = wrapAcpInvocation(executable, [...agent.acpArgs], baseEnv);
+    } catch (error) {
+      throw new AcpLaunchError(error instanceof Error ? error : new Error(String(error)));
+    }
+    const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, {
+      cwd,
+      env: invocation.env,
+    });
     this.child = spawn(launch.command, launch.args, {
       cwd,
-      env,
+      env: invocation.env,
       stdio: 'pipe',
       windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     });
     applyBackgroundPriority(this.child);
     this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       this.stderr = (this.stderr + chunk).slice(-4096);
+    });
+    this.child.stdin.on('error', (error) => {
+      this.deferInputFailure(error);
+    });
+    this.child.stdin.on('close', () => {
+      this.deferInputFailure(new Error(`${PROVIDER_LABELS[agent.kind]} closed its input.`));
     });
     this.connection = new ClientApp()
       .onNotification('session/update', ({ params }) => {
@@ -85,7 +134,7 @@ export class OpenCodeClient {
         this.stopping
           ? undefined
           : new Error(
-              `OpenCode exited (${signal ?? String(code)}).${this.stderr.trim() ? ` ${this.stderr.trim()}` : ''}`,
+              `${PROVIDER_LABELS[agent.kind]} exited (${signal ?? String(code)}).${this.stderr.trim() ? ` ${this.stderr.trim()}` : ''}`,
             ),
       );
     };
@@ -121,7 +170,9 @@ export class OpenCodeClient {
             terminal: false,
             session: { compaction: {} },
             elicitation: { form: {} },
+            ...(this.agent.clientCapabilityMeta ? { _meta: this.agent.clientCapabilityMeta } : {}),
           },
+          ...(this.agent.initializeMeta ? { _meta: this.agent.initializeMeta } : {}),
         },
         signal ? { cancellationSignal: signal, stopWaitingOnCancel: true } : undefined,
       );
@@ -133,14 +184,14 @@ export class OpenCodeClient {
         const failure =
           this.failure ??
           (this.connection.signal.aborted && !this.isClosed ? await this.closed : undefined);
-        if (failure) throw new OpenCodeLaunchError(failure);
+        if (failure) throw new AcpLaunchError(failure);
       }
       throw error;
     }
   }
 
   async diagnostic(error: unknown): Promise<Error> {
-    if (error instanceof OpenCodeLaunchError) return error;
+    if (error instanceof AcpLaunchError) return error;
     if (this.connection.signal.aborted && !this.isClosed) await this.closed;
     return this.failure ?? (error instanceof Error ? error : new Error(String(error)));
   }
@@ -162,11 +213,23 @@ export class OpenCodeClient {
     return this.stopPromise;
   }
 
+  private deferInputFailure(error: Error): void {
+    if (this.isClosed || this.stopping || this.inputFailure) return;
+    // A closing process normally emits exit/close with the stderr that explains
+    // the crash. Give that path the first chance to own the failure.
+    this.inputFailure = setTimeout(() => {
+      this.finish(error);
+    }, 500);
+    this.inputFailure.unref();
+  }
+
   private finish(error: Error | undefined): void {
     if (this.isClosed) return;
     this.isClosed = true;
+    if (this.inputFailure) clearTimeout(this.inputFailure);
     this.failure = error;
     this.connection.close(error);
+    this.child.kill('SIGKILL');
     this.child.stdin.destroy();
     this.child.stdout.destroy();
     this.child.stderr.destroy();
@@ -174,7 +237,7 @@ export class OpenCodeClient {
   }
 }
 
-// OpenCode plugins can write plain stdout lines; JSON-RPC frames are objects.
+// Acp plugins can write plain stdout lines; JSON-RPC frames are objects.
 function jsonRpcLines(
   stdout: ChildProcessWithoutNullStreams['stdout'],
 ): ReadableStream<Uint8Array> {

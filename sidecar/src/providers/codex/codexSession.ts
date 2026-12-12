@@ -156,13 +156,14 @@ export class CodexSession implements ProviderSession {
     this.client = input.client;
     this.usage = new CodexRateLimits(this.client, input.onUsage);
     this.cwd = input.cwd;
+    this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
+      (server) => server.name === CANVAS_MCP_SERVER_NAME,
+    );
     this.guidance = sessionGuidance(
       input.sessionPurpose,
       input.leadsProject,
       input.appDesignSystem,
-    );
-    this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
-      (server) => server.name === CANVAS_MCP_SERVER_NAME,
+      { canvasTools: this.declaresCanvasTools },
     );
     this.permissions = new SessionAutonomy(input.autonomy, {
       write: () => {

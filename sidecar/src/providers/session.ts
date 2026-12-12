@@ -206,6 +206,12 @@ export interface ProviderSession {
   // Set when a provider fixes its tools as a new conversation starts: whether
   // that start declared the Canvas tools. A resumed session leaves it unset.
   readonly canvasTools?: SessionSummary['canvasTools'];
+  // Stored launch settings the provider did not restore because the harness no
+  // longer offers them. The app-owned summary must drop them with the runtime.
+  readonly discardedResumeSettings?: {
+    modelId?: string;
+    reasoningEffort?: ReasoningEffort;
+  };
   // The live agent process, when the provider runs one, so it can be tracked.
   readonly process?: ProviderProcess;
   // Additional session-owned work roots. Subscribing immediately reports the live snapshot.

@@ -1,140 +1,20 @@
 import assert from 'node:assert/strict';
 import { watch } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, delimiter, dirname, join } from 'node:path';
-import test, { after } from 'node:test';
+import test from 'node:test';
 import type { McpServerConfig } from '@factory/droid-sdk';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { ProviderInteractions } from '../interactions.js';
-import { OpenCodeProvider } from './OpenCodeProvider.js';
-import type { OpenCodeClient } from './opencodeClient.js';
-import { openCodePromptContent } from './opencodePrompt.js';
-import { openCodeElicitation } from './opencodePermissions.js';
-import { readOpenCodeForkSeed } from './opencodeForkSeed.js';
-import { openCodeEnvironment } from './opencodePermissionConfig.js';
-
-const fakeCli = `#!/usr/bin/env node
-const fs=require('node:fs');
-const path=require('node:path');
-if(process.argv.includes('--version')){console.log('1.18.30');process.exit(0)}
-if(process.argv.includes('models'))process.exit(0)
-process.stdout.write('[auto-update-checker] Package not found, nothing to invalidate: opencode-antigravity-auth\\n');
-let buffer='';
-const pending=new Map();
-let nextRequest=1;
-let nextSession=1;
-const sessions=new Map();
-const heldPrompts=new Map();
-const send=(value)=>process.stdout.write(JSON.stringify(value)+'\\n');
-const respond=(id,result)=>send({jsonrpc:'2.0',id,result});
-const fail=(id,code,message,data)=>send({jsonrpc:'2.0',id,error:{code,message,...(data?{data}:{})}});
-const notify=(method,params)=>send({jsonrpc:'2.0',method,params});
-const request=(method,params)=>new Promise((resolve)=>{const id=nextRequest++;pending.set(id,resolve);send({jsonrpc:'2.0',id,method,params});});
-const requestLog=process.env['OPENCODE_TEST_REQUEST_LOG'];
-const log=(message)=>{
- if(!requestLog||!message.method)return;
- fs.appendFileSync(requestLog,JSON.stringify({method:message.method,params:message.params})+'\\n');
-};
-fs.watch(process.cwd(),(_event,file)=>{
- if(file==='close-stdout-now')process.stdout.end();
- if(file==='close-stdin-now'){
-  process.stdin.destroy();
-  fs.closeSync(0);
-  fs.writeFileSync(path.join(process.cwd(),'stdin-closed'),'');
- }
-});
-const models=[
- {value:'opencode/big-pickle',name:'OpenCode/Big Pickle'},
- {value:'openai/gpt-6.1-sol',name:'OpenAI/GPT-6.1 Sol'},
-];
-const effortValues=['low','medium','high','xhigh','max'];
-const reasoningModel='openai/gpt-6.1-sol';
-const configFor=(state)=>{
- const model={id:'model',name:'Model',category:'model',type:'select',currentValue:state.model,options:models};
- const customOnly=fs.existsSync(path.join(process.cwd(),'custom-mode-only'));
- const mode={id:'mode',name:'Session Mode',category:'mode',type:'select',currentValue:state.mode,options:customOnly?[
-  {value:'custom',name:'custom',description:'Custom agent'},
- ]:[
-  {value:'build',name:'build',description:'The default agent. Executes tools based on configured permissions.'},
-  {value:'plan',name:'plan',description:'Plan mode. Disallows all edit tools.'},
- ]};
- if(!state.effort)return [model,mode];
- const effort={id:'effort',name:'Effort',description:'Available effort levels for this model',category:'thought_level',type:'select',currentValue:state.effort,options:effortValues.map((value)=>({value,name:value[0].toUpperCase()+value.slice(1)}))};
- return [model,effort,mode];
-};
-const newState=()=>({model:'opencode/big-pickle',effort:null,mode:fs.existsSync(path.join(process.cwd(),'custom-mode-only'))?'custom':'build'});
-const update=(sessionId,update)=>notify('session/update',{sessionId,update});
-function permissionKind(text){
- if(text.includes('approve-exec'))return 'execute';
- if(text.includes('approve-edit'))return 'edit';
- if(text.includes('approve-switch'))return 'switch_mode';
- if(text.includes('approve-other'))return 'other';
- return undefined;
-}
-async function prompt(id,params){
- const sessionId=params.sessionId;
- update(sessionId,{sessionUpdate:'available_commands_update',availableCommands:[{name:'review',description:'Review code'}]});
- const text=params.prompt.flatMap((block)=>block.type==='text'?[block.text]:[]).join('\\n');
- const kind=permissionKind(text);
- if(text.includes('hold-turn')){update(sessionId,{sessionUpdate:'agent_thought_chunk',messageId:'held-thought',content:{type:'text',text:'working'}});heldPrompts.set(sessionId,id);return;}
- if(kind)await request('session/request_permission',{sessionId,toolCall:{toolCallId:'perm-tool',title:kind==='execute'?'Run tests':'Change files',kind,status:'pending',rawInput:{command:'npm test'}},options:[{optionId:'once',kind:'allow_once',name:'Allow once'},{optionId:'always',kind:'allow_always',name:'Always allow'},{optionId:'reject',kind:'reject_once',name:'Reject'}]});
- if(text.includes('ask-me'))await request('elicitation/create',{mode:'form',sessionId,message:'Choose a value',requestedSchema:{type:'object',properties:{choice:{type:'string',title:'Pick one',enum:['one','two']}},required:['choice']}});
- update(sessionId,{sessionUpdate:'agent_thought_chunk',messageId:'thought-1',content:{type:'text',text:'thinking'}});
- update(sessionId,{sessionUpdate:'agent_message_chunk',messageId:'message-1',content:{type:'text',text:'answer'}});
- update(sessionId,{sessionUpdate:'tool_call',toolCallId:'tool-1',title:'Read file',status:'in_progress',rawInput:{path:'a.txt'}});
- update(sessionId,{sessionUpdate:'tool_call_update',toolCallId:'tool-1',status:'completed',content:[{type:'content',content:{type:'text',text:'file text'}}]});
- if(!text.includes('no-usage-update'))update(sessionId,{sessionUpdate:'usage_update',used:100,size:200});
- update(sessionId,{sessionUpdate:'session_info_update',title:'OpenCode generated title'});
- respond(id,{stopReason:'end_turn',usage:{totalTokens:30,inputTokens:10,outputTokens:15,thoughtTokens:5}});
-}
-function setConfig(id,params){
- const state=sessions.get(params.sessionId);
- if(!state){fail(id,-32002,'Resource not found',{sessionId:params.sessionId});return}
- if(params.configId==='model'&&models.some((option)=>option.value===params.value)){
-  state.model=params.value;
-  state.effort=params.value===reasoningModel?(state.effort??'low'):null;
-  if(params.value===reasoningModel)update(params.sessionId,{sessionUpdate:'session_info_update',title:'OpenCode refined title'});
-  respond(id,{configOptions:configFor(state)});
-  return;
- }
- if(params.configId==='effort'&&state.effort&&effortValues.includes(params.value)&&!fs.existsSync(path.join(process.cwd(),'reject-effort'))){
-  state.effort=params.value;
-  respond(id,{configOptions:configFor(state)});
-  return;
- }
- if(params.configId==='mode'&&['build','plan'].includes(params.value)){
-  state.mode=params.value;
-  respond(id,{configOptions:configFor(state)});
-  return;
- }
- fail(id,-32602,'Invalid params',{configId:params.configId,value:params.value});
-}
-process.stdin.setEncoding('utf8').on('data',(chunk)=>{
- buffer+=chunk;
- for(;;){
-  const end=buffer.indexOf('\\n');if(end<0)return;
-  const line=buffer.slice(0,end);buffer=buffer.slice(end+1);if(!line.trim())continue;
-  const message=JSON.parse(line);
-  if(message.id!==undefined&&!message.method){const resolve=pending.get(message.id);pending.delete(message.id);resolve?.(message.result);continue}
-  log(message);
-  const id=message.id;
-  if(message.method==='initialize')respond(id,{protocolVersion:1,agentCapabilities:{loadSession:true,mcpCapabilities:{http:true,sse:true},promptCapabilities:{embeddedContext:true,image:true},sessionCapabilities:{close:{},fork:{},list:{},resume:{}}},authMethods:[{id:'opencode-login',name:'Login with opencode',description:'Run \\\`opencode auth login\\\` in the terminal'}],agentInfo:{name:'OpenCode',version:'1.18.30'}});
-  else if(message.method==='session/new'){
-   if(process.env['OPENCODE_FAKE_AUTH_REQUIRED'])fail(id,-32000,'Authentication required');
-   else{const sessionId='session-'+process.pid+'-'+nextSession++;sessions.set(sessionId,newState());respond(id,{sessionId,configOptions:configFor(sessions.get(sessionId))});}
-  }
-  else if(message.method==='session/resume'||message.method==='session/load'){sessions.set(message.params.sessionId,newState());respond(id,{configOptions:configFor(sessions.get(message.params.sessionId))});}
-  else if(message.method==='session/fork')respond(id,{sessionId:'fork-1'});
-  else if(message.method==='session/cancel'){const held=heldPrompts.get(message.params.sessionId);if(held!==undefined){heldPrompts.delete(message.params.sessionId);respond(held,{stopReason:'cancelled'});}}
-  else if(message.method==='session/close'){const held=heldPrompts.get(message.params.sessionId);if(held!==undefined){heldPrompts.delete(message.params.sessionId);respond(held,{stopReason:'cancelled'});}respond(id,{});}
-  else if(message.method==='session/set_config_option')setConfig(id,message.params);
-  else if(message.method==='session/prompt')void prompt(id,message.params);
-  else fail(id,-32601,'"Method not found": '+message.method,{method:message.method});
- }
-});
-process.on('SIGTERM',()=>process.exit(0));
-`;
+import { AcpProvider } from './AcpProvider.js';
+import type { AcpClient } from './acpClient.js';
+import { acpPromptContent } from './acpPrompt.js';
+import { acpElicitation } from './acpPermissions.js';
+import { readAcpForkSeed } from './acpForkSeed.js';
+import { openCodeEnvironment } from './openCodePermissionConfig.js';
+import { ACP_HARNESSES } from './acpAgents.js';
+import { acpFixture as fixture, acpRequests as requests } from './acpTestFixture.js';
+import { fakeAcpCli } from './fakeAcpCli.js';
 
 function interactions(overrides: Partial<ProviderInteractions> = {}): ProviderInteractions {
   return {
@@ -166,29 +46,6 @@ function fileCreated(path: string): Promise<void> {
   });
 }
 
-const temporaryDirectories: string[] = [];
-after(async () => {
-  await Promise.all(temporaryDirectories.map((path) => rm(path, { recursive: true, force: true })));
-});
-
-async function fixture(t: test.TestContext): Promise<string> {
-  const cwd = await mkdtemp(join(tmpdir(), 'opencode-provider-'));
-  temporaryDirectories.push(cwd);
-  const executable = join(cwd, 'opencode.cjs');
-  await writeFile(executable, fakeCli, { mode: 0o755 });
-  const previousPath = process.env['OPENCODE_PATH'];
-  const previousLog = process.env['OPENCODE_TEST_REQUEST_LOG'];
-  process.env['OPENCODE_PATH'] = executable;
-  process.env['OPENCODE_TEST_REQUEST_LOG'] = join(cwd, 'requests.jsonl');
-  t.after(() => {
-    if (previousPath === undefined) delete process.env['OPENCODE_PATH'];
-    else process.env['OPENCODE_PATH'] = previousPath;
-    if (previousLog === undefined) delete process.env['OPENCODE_TEST_REQUEST_LOG'];
-    else process.env['OPENCODE_TEST_REQUEST_LOG'] = previousLog;
-  });
-  return cwd;
-}
-
 function openInput(cwd: string, custom?: ProviderInteractions, mcpServers: McpServerConfig[] = []) {
   return {
     cwd,
@@ -206,7 +63,7 @@ async function approvalCountingSession(
 ) {
   const cwd = await fixture(t);
   let asked = 0;
-  const session = await new OpenCodeProvider().create({
+  const session = await new AcpProvider(ACP_HARNESSES.opencode).create({
     ...openInput(
       cwd,
       interactions({
@@ -222,46 +79,9 @@ async function approvalCountingSession(
   return { cwd, session, asked: () => asked };
 }
 
-async function requests(cwd: string): Promise<
-  {
-    method?: string;
-    params?: {
-      configId?: string;
-      value?: unknown;
-      mcpServers?: unknown;
-      prompt?: unknown;
-      sessionId?: string;
-      cwd?: string;
-    };
-  }[]
-> {
-  try {
-    return (await readFile(join(cwd, 'requests.jsonl'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map(
-        (line) =>
-          JSON.parse(line) as {
-            method?: string;
-            params?: {
-              configId?: string;
-              value?: unknown;
-              mcpServers?: unknown;
-              prompt?: unknown;
-              sessionId?: string;
-              cwd?: string;
-            };
-          },
-      );
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-}
-
 test('creates an ACP session and maps config, commands, transcript, tools, usage, and titles', async (t) => {
   const cwd = await fixture(t);
-  const session = await new OpenCodeProvider().create(openInput(cwd));
+  const session = await new AcpProvider(ACP_HARNESSES.opencode).create(openInput(cwd));
   t.after(() => session.close());
 
   const model = session.configOptions.find((option) => option.id === 'model');
@@ -295,7 +115,7 @@ test('creates an ACP session and maps config, commands, transcript, tools, usage
   assert.deepEqual(
     events.find((event) => event.sessionTitle),
     {
-      sessionTitle: 'OpenCode generated title',
+      sessionTitle: 'Acp generated title',
     },
   );
   assert.deepEqual(
@@ -311,16 +131,24 @@ test('creates an ACP session and maps config, commands, transcript, tools, usage
     tokensOut: 20,
   });
   assert.ok(catalogs.at(-1)?.some((item) => (item as { name?: string }).name === 'review'));
+  for (const owned of [
+    'always-approve',
+    'allow-all',
+    'permissions',
+    'reset-allowed-tools',
+    'autopilot',
+  ])
+    assert.ok(!catalogs.at(-1)?.some((item) => (item as { name?: string }).name === owned));
   assert.deepEqual(background, []);
   assert.equal(await session.steer(), false);
 
   await session.setModel({ modelId: 'openai/gpt-6.1-sol' });
-  assert.deepEqual(background, [{ sessionTitle: 'OpenCode refined title' }]);
+  assert.deepEqual(background, [{ sessionTitle: 'Acp refined title' }]);
 });
 
 test('applies model before dynamic effort, clears remembered effort, and rolls back failures', async (t) => {
   const cwd = await fixture(t);
-  const session = await new OpenCodeProvider().create(openInput(cwd));
+  const session = await new AcpProvider(ACP_HARNESSES.opencode).create(openInput(cwd));
   t.after(() => session.close());
 
   await session.setModel({ modelId: 'openai/gpt-6.1-sol', reasoningEffort: 'high' });
@@ -432,8 +260,8 @@ test('forces a visible build policy and fails closed without build mode', async 
   const cwd = await fixture(t);
   await writeFile(join(cwd, 'custom-mode-only'), '');
   await assert.rejects(
-    new OpenCodeProvider().create(openInput(cwd)),
-    /OpenCode build mode is unavailable/,
+    new AcpProvider(ACP_HARNESSES.opencode).create(openInput(cwd)),
+    /no auto interaction mode/,
   );
 });
 
@@ -449,7 +277,7 @@ test('revoking autonomy stops later automatic permission approvals', async (t) =
 test('switch-mode permission requests cannot earn always-allow grants', async (t) => {
   const cwd = await fixture(t);
   const seen: { kind: string; canAlwaysAllow: boolean }[] = [];
-  const session = await new OpenCodeProvider().create(
+  const session = await new AcpProvider(ACP_HARNESSES.opencode).create(
     openInput(
       cwd,
       interactions({
@@ -472,7 +300,7 @@ test('bridges permissions and form elicitation into provider interactions', asyn
   const cwd = await fixture(t);
   let approvalKind: string | undefined;
   let asked = 0;
-  const session = await new OpenCodeProvider().create(
+  const session = await new AcpProvider(ACP_HARNESSES.opencode).create(
     openInput(
       cwd,
       interactions({
@@ -499,7 +327,7 @@ test('bridges permissions and form elicitation into provider interactions', asyn
 
 test('a closed connection preserves a fork seed instead of consuming it', async (t) => {
   const cwd = await fixture(t);
-  const provider = new OpenCodeProvider();
+  const provider = new AcpProvider(ACP_HARNESSES.opencode);
   const copy = await provider.fork({
     providerSessionId: 'source',
     cwd,
@@ -509,16 +337,19 @@ test('a closed connection preserves a fork seed instead of consuming it', async 
   });
   const session = await provider.resume(copy.providerSessionId, openInput(cwd));
   t.after(() => session.close().catch(() => undefined));
-  const client = Reflect.get(session, 'client') as OpenCodeClient;
+  const client = Reflect.get(session, 'client') as AcpClient;
   await writeFile(join(cwd, 'close-stdout-now'), '');
   await client.connection.closed;
   await assert.rejects(collect(session.stream('First request')));
-  assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
+  assert.equal(
+    await readAcpForkSeed(ACP_HARNESSES.opencode.kind, copy.providerSessionId),
+    'Earlier conversation',
+  );
 });
 
 test('a transport write failure preserves a fork seed instead of consuming it', async (t) => {
   const cwd = await fixture(t);
-  const provider = new OpenCodeProvider();
+  const provider = new AcpProvider(ACP_HARNESSES.opencode);
   const copy = await provider.fork({
     providerSessionId: 'source',
     cwd,
@@ -533,11 +364,14 @@ test('a transport write failure preserves a fork seed instead of consuming it', 
   await writeFile(join(cwd, 'close-stdin-now'), '');
   await stdinClosed;
   await assert.rejects(collect(session.stream('First request')));
-  assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
+  assert.equal(
+    await readAcpForkSeed(ACP_HARNESSES.opencode.kind, copy.providerSessionId),
+    'Earlier conversation',
+  );
 });
 
 test('integer elicitation answers become numbers', async () => {
-  const result = await openCodeElicitation(
+  const result = await acpElicitation(
     {
       mode: 'form',
       sessionId: 'session',
@@ -559,10 +393,98 @@ test('integer elicitation answers become numbers', async () => {
   assert.deepEqual(result, { action: 'accept', content: { count: 42 } });
 });
 
+test('a descriptor-declared mode is written when the agent omits the mode selector', async (t) => {
+  const cwd = await fixture(t, 'GROK_PATH');
+  const session = await new AcpProvider(ACP_HARNESSES.grok).create(openInput(cwd));
+  t.after(() => session.close().catch(() => undefined));
+
+  await session.setInteractionMode('spec');
+
+  const entries = await requests(cwd);
+  assert.deepEqual(
+    entries.filter((request) => request.method === 'authenticate').map((request) => request.params),
+    [{ methodId: 'cached_token' }],
+  );
+  assert.deepEqual(entries.find((request) => request.method === 'initialize')?.params?._meta, {
+    clientType: 'extension',
+    clientIdentifier: 'droidex',
+  });
+  assert.deepEqual(
+    entries
+      .filter((request) => request.method === 'session/set_mode')
+      .map((request) => request.params),
+    [
+      { sessionId: session.providerSessionId, modeId: 'default' },
+      { sessionId: session.providerSessionId, modeId: 'plan' },
+    ],
+  );
+});
+
+test('cursor writes preserve legacy selectors through modern config responses', async (t) => {
+  const cwd = await fixture(t, 'CURSOR_AGENT_PATH');
+  const session = await new AcpProvider(ACP_HARNESSES.cursor).create({
+    ...openInput(cwd),
+    modelId: 'openai/gpt-6.1-sol',
+    reasoningEffort: 'low',
+  });
+  t.after(() => session.close());
+
+  const model = session.configOptions.find((option) => option.id === 'model');
+  const mode = session.configOptions.find((option) => option.id === 'mode');
+  assert.equal(model?.currentValue, 'openai/gpt-6.1-sol');
+  assert.equal(mode?.currentValue, 'agent');
+  const entries = await requests(cwd);
+  assert.deepEqual(
+    entries.filter((request) => request.method === 'authenticate').map((request) => request.params),
+    [{ methodId: 'cursor_login' }],
+  );
+  assert.ok(
+    entries.findIndex((request) => request.method === 'authenticate') <
+      entries.findIndex((request) => request.method === 'session/new'),
+  );
+});
+
+test('grok forks authenticate before cloning the provider session', async (t) => {
+  const cwd = await fixture(t, 'GROK_PATH');
+  const fork = await new AcpProvider(ACP_HARNESSES.grok).fork({
+    providerSessionId: 'source',
+    cwd,
+    title: 'copy',
+  });
+
+  assert.equal(fork.providerSessionId, 'fork-1');
+  const methods = (await requests(cwd)).map((request) => request.method);
+  assert.ok(methods.indexOf('authenticate') < methods.indexOf('session/fork'));
+});
+
+test('legacy ACP model and mode state uses its legacy write methods', async (t) => {
+  const cwd = await fixture(t, 'GEMINI_PATH');
+  await writeFile(join(cwd, 'legacy-acp'), '');
+  const session = await new AcpProvider(ACP_HARNESSES.gemini).create(openInput(cwd));
+  t.after(() => session.close());
+
+  await session.setInteractionMode('spec');
+  await session.setModel({ modelId: 'openai/gpt-6.1-sol' });
+
+  const entries = await requests(cwd);
+  assert.deepEqual(
+    entries
+      .filter((request) => request.method?.startsWith('session/set'))
+      .map((request) => [request.method, request.params]),
+    [
+      ['session/set_mode', { sessionId: session.providerSessionId, modeId: 'plan' }],
+      [
+        'session/set_model',
+        { sessionId: session.providerSessionId, modelId: 'openai/gpt-6.1-sol' },
+      ],
+    ],
+  );
+});
+
 test('probe scans each ACP model for its own reasoning efforts', async (t) => {
   const cwd = await fixture(t);
   const models: unknown[][] = [];
-  const status = await new OpenCodeProvider().probe(
+  const status = await new AcpProvider(ACP_HARNESSES.opencode).probe(
     new AbortController().signal,
     () => undefined,
     (rows) => models.push(rows),
@@ -583,8 +505,8 @@ test('probe scans each ACP model for its own reasoning efforts', async (t) => {
       .filter((request) => request.method === 'session/set_config_option')
       .map((request) => [request.params?.configId, request.params?.value]),
     [
-      ['model', 'opencode/big-pickle'],
       ['model', 'openai/gpt-6.1-sol'],
+      ['model', 'opencode/big-pickle'],
     ],
   );
   assert.equal(
@@ -593,15 +515,64 @@ test('probe scans each ACP model for its own reasoning efforts', async (t) => {
   );
 });
 
+test('grok probe reports its authenticated account and client identity', async (t) => {
+  const cwd = await fixture(t, 'GROK_PATH');
+  const status = await new AcpProvider(ACP_HARNESSES.grok).probe(new AbortController().signal);
+
+  assert.equal(status.readiness, 'ready', status.message);
+  assert.equal(status.accountLabel, 'grok@example.com');
+  const entries = await requests(cwd);
+  assert.deepEqual(entries.find((request) => request.method === 'initialize')?.params?._meta, {
+    clientType: 'extension',
+    clientIdentifier: 'droidex',
+  });
+  assert.deepEqual(
+    entries.filter((request) => request.method === 'authenticate').map((request) => request.params),
+    [{ methodId: 'cached_token' }],
+  );
+});
+
+test('cursor probe reads its extension catalog without selecting each model', async (t) => {
+  const cwd = await fixture(t, 'CURSOR_AGENT_PATH');
+  const models: unknown[][] = [];
+  const status = await new AcpProvider(ACP_HARNESSES.cursor).probe(
+    new AbortController().signal,
+    undefined,
+    (rows) => models.push(rows),
+  );
+
+  assert.equal(status.readiness, 'ready', status.message);
+  assert.equal(status.defaultModelId, 'opencode/big-pickle');
+  assert.equal(status.models.length, 2);
+  const sol = status.models.find((model) => model.id === 'openai/gpt-6.1-sol');
+  assert.deepEqual(sol?.supportedReasoningEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(sol?.defaultReasoningEffort, 'high');
+  assert.equal(models.at(-1)?.length, 2);
+  const entries = await requests(cwd);
+  assert.equal(
+    entries.some((request) => request.method === 'cursor/list_available_models'),
+    true,
+  );
+  assert.equal(
+    entries.some((request) => request.method === 'session/set_model'),
+    false,
+  );
+  assert.equal(
+    entries.find((request) => request.method === 'initialize')?.params?.clientCapabilities?._meta
+      ?.parameterizedModelPicker,
+    true,
+  );
+});
+
 test('probe turns an auth-required session rejection into a sign-in action', async (t) => {
   await fixture(t);
-  const previous = process.env['OPENCODE_FAKE_AUTH_REQUIRED'];
-  process.env['OPENCODE_FAKE_AUTH_REQUIRED'] = '1';
+  const previous = process.env['ACP_FAKE_AUTH_REQUIRED'];
+  process.env['ACP_FAKE_AUTH_REQUIRED'] = '1';
   t.after(() => {
-    if (previous === undefined) delete process.env['OPENCODE_FAKE_AUTH_REQUIRED'];
-    else process.env['OPENCODE_FAKE_AUTH_REQUIRED'] = previous;
+    if (previous === undefined) delete process.env['ACP_FAKE_AUTH_REQUIRED'];
+    else process.env['ACP_FAKE_AUTH_REQUIRED'] = previous;
   });
-  const status = await new OpenCodeProvider().probe(new AbortController().signal);
+  const status = await new AcpProvider(ACP_HARNESSES.opencode).probe(new AbortController().signal);
   assert.equal(status.readiness, 'unauthenticated');
   assert.match(status.message ?? '', /opencode auth login/);
 });
@@ -618,7 +589,9 @@ test('delivers stdio, http, and sse MCP servers when advertised', async (t) => {
     },
     { name: 'sse', type: 'sse', url: 'https://mcp.example/sse', headers: [] },
   ];
-  const session = await new OpenCodeProvider().create(openInput(cwd, undefined, mcpServers));
+  const session = await new AcpProvider(ACP_HARNESSES.opencode).create(
+    openInput(cwd, undefined, mcpServers),
+  );
   await session.close();
   const created = (await requests(cwd)).find((request) => request.method === 'session/new');
   assert.deepEqual(created?.params?.mcpServers, [
@@ -638,9 +611,44 @@ test('delivers stdio, http, and sse MCP servers when advertised', async (t) => {
   ]);
 });
 
+test('a new ACP session records declared Canvas tools', async (t) => {
+  const cwd = await fixture(t);
+  const canvas: McpServerConfig = {
+    name: 'droidex-canvas',
+    type: 'http',
+    url: 'http://127.0.0.1:3000/mcp',
+    headers: [],
+  };
+  const session = await new AcpProvider(ACP_HARNESSES.opencode).create({
+    ...openInput(cwd, undefined, [canvas]),
+    ownedMcpServerNames: ['droidex-canvas'],
+  });
+  assert.equal(session.canvasTools, 'v2');
+  await session.close();
+});
+
+test('pi opens without unsupported owned HTTP MCP servers', async (t) => {
+  const cwd = await fixture(t, 'PI_ACP_PATH');
+  const canvas: McpServerConfig = {
+    name: 'droidex-canvas',
+    type: 'http',
+    url: 'http://127.0.0.1:3000/mcp',
+    headers: [],
+  };
+  const session = await new AcpProvider(ACP_HARNESSES.pi).create({
+    ...openInput(cwd, undefined, [canvas]),
+    ownedMcpServerNames: ['droidex-canvas'],
+  });
+  assert.equal(session.canvasTools, 'none');
+  await session.close();
+
+  const created = (await requests(cwd)).find((request) => request.method === 'session/new');
+  assert.deepEqual(created?.params?.mcpServers, []);
+});
+
 test('resumes, forks, and closes whole provider sessions without delete or authenticate', async (t) => {
   const cwd = await fixture(t);
-  const provider = new OpenCodeProvider();
+  const provider = new AcpProvider(ACP_HARNESSES.opencode);
   const resumed = await provider.resume('session-1', openInput(cwd));
   assert.equal(resumed.providerSessionId, 'session-1');
   const fork = await provider.fork({
@@ -662,7 +670,7 @@ test('resumes, forks, and closes whole provider sessions without delete or authe
 
 test('abandoned streams interrupt, while close lets session close cancel an active turn', async (t) => {
   const cwd = await fixture(t);
-  const provider = new OpenCodeProvider();
+  const provider = new AcpProvider(ACP_HARNESSES.opencode);
   const abandoned = await provider.create(openInput(cwd));
   t.after(() => abandoned.close().catch(() => undefined));
   assert.equal(abandoned.isHarnessProcess?.('/opt/opencode serve --stdio --port 0'), 'self');
@@ -690,7 +698,7 @@ test('a launch failure falls back to the next executable candidate', async (t) =
   const cwd = await fixture(t);
   const validDir = join(cwd, 'path-bin');
   await mkdir(validDir);
-  await writeFile(join(validDir, 'opencode'), fakeCli, { mode: 0o755 });
+  await writeFile(join(validDir, 'opencode'), fakeAcpCli, { mode: 0o755 });
   const broken = join(cwd, 'broken-opencode');
   await writeFile(broken, '#!/bin/sh\nexec /definitely/missing/opencode\n', { mode: 0o755 });
   process.env.OPENCODE_PATH = broken;
@@ -701,7 +709,7 @@ test('a launch failure falls back to the next executable candidate', async (t) =
     else process.env.PATH = previousPath;
   });
 
-  const session = await new OpenCodeProvider().create(openInput(cwd));
+  const session = await new AcpProvider(ACP_HARNESSES.opencode).create(openInput(cwd));
   t.after(() => session.close());
   const events = await collect(session.stream('hello'));
   assert.deepEqual(events.at(-1), { done: true });
@@ -710,7 +718,7 @@ test('a launch failure falls back to the next executable candidate', async (t) =
 
 test('checkpoint forks stay idle and seed their first non-command prompt', async (t) => {
   const cwd = await fixture(t);
-  const provider = new OpenCodeProvider();
+  const provider = new AcpProvider(ACP_HARNESSES.opencode);
   const copy = await provider.fork({
     providerSessionId: 'source',
     cwd,
@@ -725,7 +733,10 @@ test('checkpoint forks stay idle and seed their first non-command prompt', async
 
   const first = await provider.resume(copy.providerSessionId, openInput(cwd));
   await collect(first.stream('/review'));
-  assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
+  assert.equal(
+    await readAcpForkSeed(ACP_HARNESSES.opencode.kind, copy.providerSessionId),
+    'Earlier conversation',
+  );
   await collect(first.stream('First request'));
   await first.close();
   const resumed = await provider.resume(copy.providerSessionId, openInput(cwd));
@@ -759,7 +770,7 @@ test('checkpoint forks stay idle and seed their first non-command prompt', async
 
 test('copying an unsent seeded fork seeds the next copy instead of cloning incomplete history', async (t) => {
   const cwd = await fixture(t);
-  const provider = new OpenCodeProvider();
+  const provider = new AcpProvider(ACP_HARNESSES.opencode);
   const first = await provider.fork({
     providerSessionId: 'source',
     cwd,
@@ -782,7 +793,7 @@ test('copying an unsent seeded fork seeds the next copy instead of cloning incom
 
 test('inline fork seeds are plain prompt text when embedded context is not advertised', () => {
   assert.deepEqual(
-    openCodePromptContent(
+    acpPromptContent(
       'Current',
       undefined,
       { fork: { sessionId: 'copy', seed: 'Earlier' } },
@@ -794,7 +805,7 @@ test('inline fork seeds are plain prompt text when embedded context is not adver
 
 test('project lead instructions reach create and resume prompts as assistant context', async (t) => {
   const cwd = await fixture(t);
-  const provider = new OpenCodeProvider();
+  const provider = new AcpProvider(ACP_HARNESSES.opencode);
   const created = await provider.create({ ...openInput(cwd), leadsProject: true });
   await collect(created.stream('lead the project'));
   const createdSessionId = created.providerSessionId;

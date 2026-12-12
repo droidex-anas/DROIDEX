@@ -717,10 +717,14 @@ function summarizeSessionFile(
       provider,
       ...(droidProfile ? { droidProfile } : {}),
       ...(start.resumeId ? { resumeId: start.resumeId } : {}),
-      // A Codex thread stored without the record started before Canvas existed,
-      // and one stored as 'at_start' started with the toolkit before v2, whose
-      // tools DROIDEX no longer answers: neither can design.
-      ...(provider === 'codex' ? { canvasTools: start.canvasTools === 'v2' ? 'v2' : 'none' } : {}),
+      // A Codex thread stored without the record started before Canvas existed.
+      // Other providers left it unset before their adapters reported it, which
+      // is unknown rather than evidence that Canvas was absent.
+      ...(start.canvasTools === 'v2' || start.canvasTools === 'none'
+        ? { canvasTools: start.canvasTools }
+        : provider === 'codex'
+          ? { canvasTools: 'none' as const }
+          : {}),
       ...(hasProjectThreadTag(sidecarSettings) ? { projectThread: true } : {}),
       sessionPurpose: classification.sessionPurpose,
       interactionMode: classification.interactionMode,

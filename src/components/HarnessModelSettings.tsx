@@ -15,13 +15,14 @@ import {
   providerModelCatalog,
   providerModelSelection,
   providerUnavailableReason,
+  runnableProviders,
 } from '../features/providers/providerIdentity';
+import { useEnabledAgents } from '../features/providers/useEnabledAgents';
 import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
 import { ModelIcon, resolveModelProvider } from './ModelIcon';
 import { Dropdown } from './settingsKit';
 import { Card } from './ui/Card';
 
-const HARNESSES = Object.keys(PROVIDER_LABELS) as ProviderKind[];
 const DEFAULT_VALUE = '';
 
 function capitalize(text: string): string {
@@ -34,6 +35,7 @@ function capitalize(text: string): string {
  */
 export function HarnessModelSettings() {
   const dispatch = useStoreDispatch();
+  const enabledAgents = useEnabledAgents();
   const state = useStoreSelector(
     (current) => ({
       harnessModels: current.harnessModels,
@@ -52,7 +54,7 @@ export function HarnessModelSettings() {
 
   return (
     <Card className="mb-8">
-      {HARNESSES.map((provider) => (
+      {runnableProviders(state.providerStatuses, enabledAgents).map((provider) => (
         <HarnessModelRow
           key={provider}
           provider={provider}

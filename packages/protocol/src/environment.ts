@@ -61,6 +61,8 @@ export type HarnessCliState =
       source: HarnessInstallSource;
       version?: string;
       updating: boolean;
+      // False when this install has no updater.
+      updatable: boolean;
       // Why the last update from the app failed; cleared by a successful one.
       updateError?: string;
     };
@@ -150,7 +152,7 @@ export interface FactoryDefaultSettings {
   validatorReasoningEffort?: ReasoningEffort;
 }
 
-export type InstallChannel = 'script' | 'brew' | 'npm';
+export type InstallChannel = 'script' | 'brew' | 'npm' | 'powershell';
 
 export interface PackageManagers {
   brew: boolean;

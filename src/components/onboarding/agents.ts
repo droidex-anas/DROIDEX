@@ -2,6 +2,7 @@ import {
   PROVIDER_LABELS,
   providerUnavailableReason,
 } from '../../features/providers/providerIdentity';
+import { PROVIDER_KINDS } from '@droidex/protocol';
 import type {
   EnvironmentReport,
   HarnessCliState,
@@ -12,7 +13,7 @@ import type {
 } from '@droidex/protocol';
 
 // The agents setup offers, in the order it lists them.
-export const AGENTS: readonly ProviderKind[] = ['droid', 'claude', 'codex', 'devin', 'opencode'];
+export const AGENTS: readonly ProviderKind[] = PROVIDER_KINDS;
 
 export const AGENT_MAKERS: Record<ProviderKind, string> = {
   droid: 'Factory',
@@ -20,6 +21,13 @@ export const AGENT_MAKERS: Record<ProviderKind, string> = {
   codex: 'OpenAI',
   devin: 'Cognition',
   opencode: 'Anomaly',
+  grok: 'xAI',
+  gemini: 'Google',
+  cursor: 'Anysphere',
+  pi: 'Earendil',
+  amp: 'Amp',
+  antigravity: 'Google',
+  copilot: 'GitHub',
 };
 
 export interface AgentInstall {
@@ -99,6 +107,13 @@ export function needsSetup(status: AgentStatus): boolean {
 /** The agents someone ticked or unticked; the rest follow `chosenAgents`. */
 export type AgentPicks = Partial<Record<ProviderKind, boolean>>;
 
+// A rerun of setup starts from the saved choices instead of reselecting every
+// ready harness. Without saved choices, ready harnesses follow the default.
+export function initialAgentPicks(enabledAgents: readonly ProviderKind[] | undefined): AgentPicks {
+  if (!enabledAgents) return {};
+  return Object.fromEntries(AGENTS.map((agent) => [agent, enabledAgents.includes(agent)]));
+}
+
 // An agent nobody has ticked or unticked is chosen when it is Droid or this
 // Mac already has it signed in.
 export function chosenAgents(picks: AgentPicks, statuses: AgentStatuses): ProviderKind[] {
@@ -140,7 +155,7 @@ export interface InstallOption {
 }
 
 // Each agent's documented installers, matching the commands the sidecar runs
-// (CliInstaller for Droid, harnessCli for Claude Code and Codex). Codex
+// (CliInstaller for Droid, harnessCli for the other harnesses). Codex
 // publishes no install script.
 const INSTALL_OPTIONS: Record<ProviderKind, InstallOption[]> = {
   droid: [
@@ -185,6 +200,66 @@ const INSTALL_OPTIONS: Record<ProviderKind, InstallOption[]> = {
       label: 'Homebrew',
       command: 'brew install anomalyco/tap/opencode-v2',
     },
+  ],
+  grok: [
+    {
+      channel: 'script',
+      label: 'Official installer',
+      command: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash',
+    },
+    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask grok-build' },
+    {
+      channel: 'powershell',
+      label: 'PowerShell installer',
+      command: 'irm https://x.ai/cli/unified/install.ps1 | iex',
+    },
+  ],
+  gemini: [
+    { channel: 'brew', label: 'Homebrew', command: 'brew install gemini-cli' },
+    { channel: 'npm', label: 'npm', command: 'npm install -g @google/gemini-cli' },
+  ],
+  cursor: [
+    {
+      channel: 'script',
+      label: 'Official installer',
+      command: 'curl -fsSL https://cursor.com/install | bash',
+    },
+    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask cursor-cli' },
+    {
+      channel: 'powershell',
+      label: 'PowerShell installer',
+      command: 'irm https://cursor.com/install?win32=true | iex',
+    },
+  ],
+  pi: [
+    {
+      channel: 'npm',
+      label: 'npm',
+      command: 'npm install -g @earendil-works/pi-coding-agent pi-acp',
+    },
+  ],
+  amp: [{ channel: 'npm', label: 'npm', command: 'npm install -g @ampcode/cli amp-acp' }],
+  antigravity: [
+    {
+      channel: 'script',
+      label: 'Official installer',
+      command: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+    },
+    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask antigravity-cli' },
+    {
+      channel: 'powershell',
+      label: 'PowerShell installer',
+      command: 'irm https://antigravity.google/cli/install.ps1 | iex',
+    },
+  ],
+  copilot: [
+    {
+      channel: 'script',
+      label: 'Official installer',
+      command: 'curl -fsSL https://gh.io/copilot-install | bash',
+    },
+    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask copilot-cli' },
+    { channel: 'npm', label: 'npm', command: 'npm install -g @github/copilot' },
   ],
 };
 

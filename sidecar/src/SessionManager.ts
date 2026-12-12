@@ -20,6 +20,7 @@ import { type McpServerConfig } from '@factory/droid-sdk';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { ACP_PROVIDER_KINDS } from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
   CanvasCommand,
@@ -55,7 +56,7 @@ import {
   type FactorySession,
   type SessionInitResult,
 } from './DroidRuntime.js';
-import { detectEnvironment } from './Environment.js';
+import { detectEnvironment, hasCliLogin } from './Environment.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
 import { type HistoryIndex, type PersistedChildSession, readFactoryDefaults } from './history.js';
 import { loadMissionControlSessions } from './historyMissions.js';
@@ -164,6 +165,7 @@ import { SessionVoice } from './providers/SessionVoice.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
 import { providerStatuses } from './providers/providerStatus.js';
 import type { Provider } from './providers/session.js';
+import { isAcpHarnessKind, type AcpHarnessKind } from './providers/acp/acpAgents.js';
 
 type Emit = (event: ServerEvent) => void;
 
@@ -301,6 +303,16 @@ const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
 const ignoreError = (): undefined => undefined;
 
 const nextChildSessionId = () => `child-${randomUUID()}`;
+
+function lazyAcpProvider(kind: AcpHarnessKind): LazyProvider {
+  return new LazyProvider(kind, async () => {
+    const [{ AcpProvider }, { ACP_HARNESSES }] = await Promise.all([
+      import('./providers/acp/AcpProvider.js'),
+      import('./providers/acp/acpAgents.js'),
+    ]);
+    return new AcpProvider(ACP_HARNESSES[kind]);
+  });
+}
 
 // MCP settings commands run in a throwaway session; without a workspace they
 // still need a directory to read user-level configuration from. A blank cwd on
@@ -487,10 +499,9 @@ export class SessionManager {
     const { DevinProvider } = await import('./providers/devin/DevinProvider.js');
     return new DevinProvider();
   });
-  private readonly opencodeProvider = new LazyProvider('opencode', async () => {
-    const { OpenCodeProvider } = await import('./providers/opencode/OpenCodeProvider.js');
-    return new OpenCodeProvider();
-  });
+  private readonly acpProviders = new Map(
+    ACP_PROVIDER_KINDS.map((kind) => [kind, lazyAcpProvider(kind)] as const),
+  );
   private readonly accountUsage = new AccountUsage({
     // A chat that has begun closing still holds a connection, but not for long.
     liveSession: (provider) =>
@@ -580,11 +591,11 @@ export class SessionManager {
             (signal, publish, publishModels) =>
               this.devinProvider.probe(signal, publish, publishModels),
           ],
-          [
-            this.opencodeProvider.kind,
+          ...ACP_PROVIDER_KINDS.map((kind): [ProviderKind, ProviderProbe] => [
+            kind,
             (signal, publish, publishModels) =>
-              this.opencodeProvider.probe(signal, publish, publishModels),
-          ],
+              this.acpProvider(kind).probe(signal, publish, publishModels),
+          ]),
         ]),
       () => {
         void this.emitProviderStatus();
@@ -980,6 +991,9 @@ export class SessionManager {
         this.lineage.record(appSessionId, lineage);
       },
       applyPendingSessionSettings: (appSessionId) => this.modelSettings.applyPending(appSessionId),
+      discardPendingSettings: (appSessionId, discarded) => {
+        this.modelSettings.discardPending(appSessionId, discarded);
+      },
       waitForSettingsMutations: async (appSessionId) => {
         do {
           await Promise.all([
@@ -1797,8 +1811,10 @@ export class SessionManager {
 
   /** What each provider can run right now, for callers that must validate a choice. */
   async providerCatalog(): Promise<ProviderStatus[]> {
+    const runtimeStatus = this.runtime.status();
     return providerStatuses(
-      this.runtime.status().droidPath,
+      runtimeStatus.droidPath,
+      runtimeStatus.apiKeyConfigured || hasCliLogin(),
       await this.getModels(),
       undefined,
       (provider) => this.providerProbes.status(provider),
@@ -1935,8 +1951,8 @@ export class SessionManager {
     return this.shutdownPromise !== undefined;
   }
 
-  // Droid's readiness follows the resolved CLI path and the catalog this
-  // manager already caches; every other provider's comes from its last probe.
+  // Droid's readiness follows the resolved CLI path, its login state, and the
+  // catalog this manager already caches; every other provider's comes from its last probe.
   // The default model is the one a new chat would open with, resolved through
   // the very defaults the lifecycle uses, so the two can never disagree.
   private async emitProviderStatus(): Promise<void> {
@@ -1947,10 +1963,12 @@ export class SessionManager {
       this.emitError({ message: `Could not read the Droid defaults: ${errMsg(resolved.error)}` });
     }
     if (this.shutdownPromise) return;
+    const runtimeStatus = this.runtime.status();
     this.emit({
       type: 'provider.status',
       statuses: providerStatuses(
-        this.runtime.status().droidPath,
+        runtimeStatus.droidPath,
+        runtimeStatus.apiKeyConfigured || hasCliLogin(),
         this.droidModels.known(),
         resolved.modelId,
         (provider) => this.providerProbes.status(provider),
@@ -2687,9 +2705,18 @@ export class SessionManager {
         return this.codexProvider;
       case 'devin':
         return this.devinProvider;
-      case 'opencode':
-        return this.opencodeProvider;
+      default: {
+        if (isAcpHarnessKind(kind)) return this.acpProvider(kind);
+        const unrouted: never = kind;
+        throw new Error(`Unknown provider: ${String(unrouted)}`);
+      }
     }
+  }
+
+  private acpProvider(kind: AcpHarnessKind): LazyProvider {
+    const provider = this.acpProviders.get(kind);
+    if (!provider) throw new Error(`Unknown ACP provider: ${kind}`);
+    return provider;
   }
 
   private sessionProvider(appSessionId: string): ProviderKind {

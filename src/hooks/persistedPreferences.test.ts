@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ThemePreset } from '../lib/theme';
 import { loadTheme, persistCustomThemes } from './persistedThemePreferences';
-import { loadAgentConfig, loadHarnessModels, sanitizeAgentConfig } from './persistedUiPreferences';
+import {
+  emptyHarnessModels,
+  loadAgentConfig,
+  loadHarnessModels,
+  sanitizeAgentConfig,
+} from './persistedUiPreferences';
 import type { ModelInfo } from '@droidex/protocol';
 import { withFailingLocalStorage, withLocalStorageMap } from '../test/localStorage';
 
@@ -76,7 +81,7 @@ test('loadHarnessModels restores current per-harness defaults', () => {
       'droid-harness-models-v1': JSON.stringify(stored),
     },
     () => {
-      assert.deepEqual(loadHarnessModels(), { ...stored, opencode: {} });
+      assert.deepEqual(loadHarnessModels(), { ...emptyHarnessModels(), ...stored });
     },
   );
 });

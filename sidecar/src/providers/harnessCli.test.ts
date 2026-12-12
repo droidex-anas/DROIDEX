@@ -51,6 +51,62 @@ test('each harness installs through its documented installers', () => {
     'install',
     'anomalyco/tap/opencode-v2',
   ]);
+  assert.deepEqual(buildHarnessInstallCommand('grok', 'brew').args, [
+    'install',
+    '--cask',
+    'grok-build',
+  ]);
+  assert.throws(() => buildHarnessInstallCommand('grok', 'npm'), /no npm installer/);
+  assert.deepEqual(buildHarnessInstallCommand('grok', 'powershell'), {
+    command: 'powershell',
+    args: ['-NoProfile', '-Command', 'irm https://x.ai/cli/unified/install.ps1 | iex'],
+  });
+  assert.deepEqual(buildHarnessInstallCommand('gemini', 'npm').args, [
+    'install',
+    '-g',
+    '@google/gemini-cli',
+  ]);
+  assert.deepEqual(buildHarnessInstallCommand('cursor', 'brew').args, [
+    'install',
+    '--cask',
+    'cursor-cli',
+  ]);
+  assert.deepEqual(buildHarnessInstallCommand('cursor', 'powershell').args, [
+    '-NoProfile',
+    '-Command',
+    'irm https://cursor.com/install?win32=true | iex',
+  ]);
+  assert.deepEqual(buildHarnessInstallCommand('pi', 'npm').args, [
+    'install',
+    '-g',
+    '@earendil-works/pi-coding-agent',
+    'pi-acp',
+  ]);
+  assert.deepEqual(buildHarnessInstallCommand('amp', 'npm').args, [
+    'install',
+    '-g',
+    '@ampcode/cli',
+    'amp-acp',
+  ]);
+  assert.deepEqual(buildHarnessInstallCommand('antigravity', 'brew').args, [
+    'install',
+    '--cask',
+    'antigravity-cli',
+  ]);
+  assert.deepEqual(buildHarnessInstallCommand('antigravity', 'powershell').args, [
+    '-NoProfile',
+    '-Command',
+    'irm https://antigravity.google/cli/install.ps1 | iex',
+  ]);
+  assert.deepEqual(buildHarnessInstallCommand('copilot', 'npm').args, [
+    'install',
+    '-g',
+    '@github/copilot',
+  ]);
+  assert.match(
+    buildHarnessInstallCommand('copilot', 'script').args[1] ?? '',
+    /curl -fsSL https:\/\/gh\.io\/copilot-install -o "\$f" && bash "\$f"/,
+  );
 });
 
 test('locateInstall picks the updater that owns the resolved binary', () => {
@@ -104,6 +160,59 @@ test('locateInstall picks the updater that owns the resolved binary', () => {
   );
   assert.equal(bundled.source, 'chatgpt');
   assert.equal(bundled.update, null);
+
+  const piAdapter = locateInstall(
+    '/Users/me/.nvm/versions/node/v22.0.0/bin/pi-acp',
+    '/Users/me/.nvm/versions/node/v22.0.0/lib/node_modules/pi-acp/dist/index.js',
+    'pi',
+  );
+  assert.deepEqual(piAdapter.update?.args, [
+    'install',
+    '--global',
+    '@earendil-works/pi-coding-agent@latest',
+    'pi-acp@latest',
+  ]);
+
+  const ampAdapter = locateInstall(
+    '/Users/me/.nvm/versions/node/v22.0.0/bin/amp-acp',
+    '/Users/me/.nvm/versions/node/v22.0.0/lib/node_modules/amp-acp/dist/index.js',
+    'amp',
+  );
+  assert.deepEqual(ampAdapter.update?.args, [
+    'install',
+    '--global',
+    '@ampcode/cli@latest',
+    'amp-acp@latest',
+  ]);
+
+  const windowsNpm = locateInstall(
+    'C:\\Users\\me\\AppData\\Roaming\\npm\\pi-acp.cmd',
+    'C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\pi-acp\\dist\\index.js',
+    'pi',
+  );
+  assert.equal(windowsNpm.source, 'npm');
+  assert.equal(windowsNpm.update?.command, 'npm');
+  assert.deepEqual(windowsNpm.update?.args, [
+    'install',
+    '--global',
+    '@earendil-works/pi-coding-agent@latest',
+    'pi-acp@latest',
+  ]);
+
+  const grokCursor = locateInstall(
+    '/Users/me/.local/bin/cursor-agent',
+    '/Users/me/.grok/downloads/agent-host',
+    'cursor',
+  );
+  assert.equal(grokCursor.source, 'native');
+  assert.equal(grokCursor.update, null);
+
+  const manualGemini = locateInstall(
+    '/Users/me/.local/bin/gemini',
+    '/Users/me/.local/bin/gemini',
+    'gemini',
+  );
+  assert.equal(manualGemini.update, null);
 });
 
 test('a Homebrew Devin update runs the owning brew cask updater', async (t) => {
@@ -138,6 +247,57 @@ test('a Homebrew Devin update runs the owning brew cask updater', async (t) => {
   assert.deepEqual(JSON.parse(await readFile(output, 'utf8')), ['upgrade', '--cask', 'devin-cli']);
 });
 
+test('nvm-windows npm cmd shims resolve to the package that owns the update', async (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  if (!platform) throw new Error('process.platform cannot be controlled');
+  const base = await mkdtemp(join(tmpdir(), 'windows-npm-shim-'));
+  const bin = join(base, 'nvm', 'v22');
+  await mkdir(bin, { recursive: true });
+  const executable = join(bin, 'pi-acp.cmd');
+  await writeFile(join(bin, 'npm.cmd'), '@ECHO off\r\n');
+  await writeFile(
+    executable,
+    '@ECHO off\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" "%dp0%\\node_modules\\pi-acp\\dist\\index.js" %*\r\n',
+  );
+  const previousPath = process.env.PI_ACP_PATH;
+  process.env.PI_ACP_PATH = executable;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  t.after(async () => {
+    Object.defineProperty(process, 'platform', platform);
+    if (previousPath === undefined) delete process.env.PI_ACP_PATH;
+    else process.env.PI_ACP_PATH = previousPath;
+    await rm(base, { recursive: true, force: true });
+  });
+  const events: ServerEvent[] = [];
+  const installer = new HarnessCliInstaller(
+    (event) => {
+      events.push(event);
+    },
+    () => Promise.resolve(),
+  );
+
+  await installer.handle({ type: 'harness.cli.check' });
+
+  const report = events.find((event) => event.type === 'harness.cli.report');
+  if (report?.type !== 'harness.cli.report') assert.fail('expected harness.cli.report');
+  const pi = report.clis.find((cli) => cli.provider === 'pi');
+  assert.equal(pi?.installed, true);
+  if (pi?.installed !== true) return;
+  assert.equal(pi.source, 'npm');
+  const located = locateInstall(
+    executable,
+    join(bin, 'node_modules', 'pi-acp', 'dist', 'index.js'),
+    'pi',
+  );
+  assert.equal(located.update?.command, join(bin, 'npm.cmd'));
+  assert.deepEqual(located.update?.args, [
+    'install',
+    '--global',
+    '@earendil-works/pi-coding-agent@latest',
+    'pi-acp@latest',
+  ]);
+});
+
 test('OpenCode status reads a bare dotted version', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'opencode-version-'));
   const executable = join(dir, 'opencode');
@@ -166,4 +326,37 @@ test('OpenCode status reads a bare dotted version', async (t) => {
   if (opencode?.installed !== true) return;
   assert.equal(opencode.path, executable);
   assert.equal(opencode.version, '1.18.30');
+});
+
+test('a harness whose version cannot launch does not block the CLI report', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'gemini-versionless-'));
+  const launcher = join(dir, 'gemini.js');
+  const previousGemini = process.env.GEMINI_PATH;
+  const previousPath = process.env.PATH;
+  t.after(async () => {
+    if (previousGemini === undefined) delete process.env.GEMINI_PATH;
+    else process.env.GEMINI_PATH = previousGemini;
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+    await rm(dir, { recursive: true, force: true });
+  });
+  await writeFile(launcher, 'console.log("gemini");\n', { mode: 0o755 });
+  process.env.GEMINI_PATH = launcher;
+  process.env.PATH = '';
+  const events: ServerEvent[] = [];
+  const installer = new HarnessCliInstaller(
+    (event) => {
+      events.push(event);
+    },
+    () => Promise.resolve(),
+  );
+
+  await installer.handle({ type: 'harness.cli.check' });
+
+  const report = events.find((event) => event.type === 'harness.cli.report');
+  if (report?.type !== 'harness.cli.report') assert.fail('expected harness.cli.report');
+  const gemini = report.clis.find((cli) => cli.provider === 'gemini');
+  assert.equal(gemini?.installed, true);
+  if (gemini?.installed !== true) return;
+  assert.equal(gemini.version, undefined);
 });

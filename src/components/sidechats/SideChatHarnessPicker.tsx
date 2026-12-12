@@ -78,7 +78,7 @@ export function SideChatHarnessPicker({
             provider={provider}
             statuses={statuses}
             onSelect={(kind) => {
-              onChange({ provider: kind });
+              if (kind !== provider) onChange({ provider: kind });
             }}
           />
           <ModelCatalogList

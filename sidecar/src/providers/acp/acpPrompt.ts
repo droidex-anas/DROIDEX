@@ -2,23 +2,23 @@ import { pathToFileURL } from 'node:url';
 import type { ContentBlock, PromptCapabilities } from '@agentclientprotocol/sdk/unstable';
 import type { ProviderMention } from '@droidex/protocol';
 
-interface OpenCodeForkContext {
+interface AcpForkContext {
   sessionId: string;
   seed: string;
 }
 
-export interface OpenCodePromptContext {
-  fork?: OpenCodeForkContext;
+export interface AcpPromptContext {
+  fork?: AcpForkContext;
   guidance?: string;
 }
 
 // Guidance rides as assistant-only context, outside the user's message. A
 // fork's earlier conversation rides as embedded context so the request stays
-// the prompt's own text; ACP allows that block only when OpenCode advertises it.
-export function openCodePromptContent(
+// the prompt's own text; ACP allows that block only when Acp advertises it.
+export function acpPromptContent(
   prompt: string,
   mentions: readonly ProviderMention[] | undefined,
-  context: OpenCodePromptContext | undefined,
+  context: AcpPromptContext | undefined,
   capabilities: PromptCapabilities | undefined,
 ): ContentBlock[] {
   const mentioned: ContentBlock[] = (mentions ?? []).map((mention) =>
