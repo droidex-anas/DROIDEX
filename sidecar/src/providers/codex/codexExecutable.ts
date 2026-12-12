@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { childEnv } from '../../childEnv.js';
+import type { JavaScriptInvocation } from '../../processes/javaScriptLauncher.js';
 import { isExecutable, resolveOnPathSync } from '../../Environment.js';
 
 // Mirrors the Droid and Claude CLI resolution order (Environment.ts): an
@@ -34,10 +35,7 @@ export function resolveCodexPath(): string | undefined {
 // platform and hands off to it. The Node runtime on PATH, which owns the
 // installation, runs the shim when there is one; without it, DROIDEX picks the
 // binary itself, as the shim would.
-export function wrapCodexInvocation(
-  executable: string,
-  args: string[],
-): { execPath: string; execArgs: string[]; env: Record<string, string> } {
+export function wrapCodexInvocation(executable: string, args: string[]): JavaScriptInvocation {
   const env = childEnv();
   if (!isJavaScriptLauncher(executable)) return { execPath: executable, execArgs: args, env };
   const node = resolveOnPathSync('node');
