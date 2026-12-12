@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, type MouseEvent } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { SquareTerminal } from '@droidex/icons';
 import type { OutsideSecretCard } from '@droidex/protocol';
@@ -32,7 +32,7 @@ export function OutsideSecrets() {
 }
 
 /** The sidebar row that says an outside agent is waiting, and opens its cards. */
-export function OutsideSecretsRow() {
+export function OutsideSecretsRow({ onMouseDown }: { onMouseDown?: (event: MouseEvent) => void }) {
   const dispatch = useStoreDispatch();
   const { name, waiting } = useStoreSelector(
     (state) => ({
@@ -54,6 +54,7 @@ export function OutsideSecretsRow() {
       onClick={() => {
         dispatch({ type: 'SHOW_OUTSIDE_SECRETS', shown: true });
       }}
+      onMouseDown={onMouseDown}
     />
   );
 }
@@ -71,9 +72,9 @@ function useOutsideSecretNotifications() {
         if (notified.current.has(card.requestId)) continue;
         notified.current.add(card.requestId);
         if (outsideSecretsShown && card === outsideSecrets[0]) continue;
-        void notify(`${card.agent.name} is waiting`, bannerText(card), {
+        notify(`${card.agent.name} is waiting`, bannerText(card), {
           appSessionId: OUTSIDE_SECRETS_NOTIFICATION,
-        });
+        }).catch(() => undefined);
       }
     };
     review();

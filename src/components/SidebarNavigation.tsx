@@ -115,7 +115,7 @@ export function SidebarNavigation({ announcementShown = false }: { announcementS
         onAuxClick={openAutomations}
         onMouseDown={preventAutoscroll}
       />
-      <OutsideSecretsRow />
+      <OutsideSecretsRow onMouseDown={preventAutoscroll} />
     </>
   );
 }

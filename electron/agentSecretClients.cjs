@@ -27,8 +27,11 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
       typeof saved === 'object' &&
       (saved.port === null || Number.isInteger(saved.port)) &&
       Array.isArray(saved.clients) &&
-      saved.clients.every((client) =>
-        ['id', 'harness', 'tokenHash'].every((key) => typeof client?.[key] === 'string'),
+      saved.clients.every(
+        (client) =>
+          typeof client?.id === 'string' &&
+          typeof client.harness === 'string' &&
+          /^[0-9a-f]{64}$/.test(client.tokenHash),
       ),
     unreadable: 'The agents connected from outside DROIDEX could not be read.',
   });
@@ -175,13 +178,24 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     }
   }
 
+  // Connect, disconnect and move each pick a port and edit the harness's
+  // config, so two at once could split the agents across ports.
+  let changing = Promise.resolve();
+  const oneAtATime =
+    (operation) =>
+    (...args) => {
+      const run = changing.then(() => operation(...args));
+      changing = run.catch(() => {});
+      return run;
+    };
+
   return {
     sidecarOperation,
     exists,
     list,
-    connect,
-    disconnect,
-    movePort,
+    connect: oneAtATime(connect),
+    disconnect: oneAtATime(disconnect),
+    movePort: oneAtATime(movePort),
     REVOKED,
   };
 }

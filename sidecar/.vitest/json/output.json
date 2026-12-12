@@ -1,0 +1,351 @@
+{
+  "numTotalTestSuites": 40,
+  "numPassedTestSuites": 0,
+  "numFailedTestSuites": 40,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 0,
+  "numPassedTests": 0,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1797057605911,
+  "success": false,
+  "testResults": [
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionCompaction.automatic.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionCompaction.manual.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionCompaction.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/browser/designPromptDisplay.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionContext.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionCreateAdmission.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionEventFlow.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionFileServing.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/providers/codex/appServer.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionForks.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/history.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionHistoryQueries.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/history.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionInteractions.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/projects/store.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionLifecycle.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionManager.altProfiles.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionManager.background.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionManager.children.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionManager.compaction.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/providers/providerKind.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionManager.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionManager.turns.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionManager.worktrees.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/droidProfiles.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionModelSettings.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/history.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionRegistry.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/history.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/SessionTimeline.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/projects/store.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionAdoption.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/browser/designPromptDisplay.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionFileHead.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionFileSummaryCache.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionFileSummaryCache.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "No test suite found in file /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionFileWatcher.test.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionFileWatcher.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "No test suite found in file /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionListFilter.test.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionListFilter.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/history.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionListScoping.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/browser/designPromptDisplay.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionMarkdown.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/providers/providerKind.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionOpening.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/browser/designPromptDisplay.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionRuntimeRetirement.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/history.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionRuntimeWarmUp.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/browser/designPromptDisplay.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionSearch.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/browser/designPromptDisplay.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionTranscript.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/browser/designPromptDisplay.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionTranscriptParser.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "No test suite found in file /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionsMcpPolicy.test.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/sessionsMcpPolicy.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/secrets/secretTools.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/secrets/outsideEndpoint.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "No test suite found in file /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/secrets/scrub.test.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/secrets/scrub.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "No test suite found in file /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/secrets/secretRunner.test.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/secrets/secretRunner.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "Cannot find package '@droidex/protocol' imported from /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/secrets/secretTools.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/secrets/secretTools.test.ts"
+    },
+    {
+      "assertionResults": [],
+      "startTime": 1797057605911,
+      "endTime": 1797057605911,
+      "status": "failed",
+      "message": "No test suite found in file /Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/secrets/secretsChannel.test.ts",
+      "name": "/Users/anas/Documents/droid-control/.claude/worktrees/silly-panini-997efe/sidecar/src/secrets/secretsChannel.test.ts"
+    }
+  ]
+}

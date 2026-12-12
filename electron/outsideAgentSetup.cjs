@@ -32,7 +32,7 @@ function codexConfig() {
 
 // Every line of the droidex-secrets table and its subtables, up to the next table.
 function withoutServer(toml) {
-  const ours = new RegExp(String.raw`^\s*\[\s*mcp_servers\.["']?${SERVER}["']?(\.[^\]]*)?\s*\]`);
+  const ours = new RegExp(String.raw`^\s*\[\s*mcp_servers\s*\.\s*["']?${SERVER}["']?\s*[.\]]`);
   let skipping = false;
   return toml
     .split('\n')

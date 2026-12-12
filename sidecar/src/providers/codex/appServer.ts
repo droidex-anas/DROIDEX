@@ -3,7 +3,6 @@
 // request correlation and the lifetime of the one process it speaks to.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { errMsg } from '../../errors.js';
@@ -13,6 +12,7 @@ import {
 } from '../../processes/subprocessPriority.js';
 import { OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import { wrapCodexInvocation } from './codexExecutable.js';
+import { codexHome } from './codexHarnessProcesses.js';
 
 // A line this long is a runaway payload rather than a message: fail the client
 // instead of buffering until the sidecar runs out of memory. The bound has to
@@ -289,15 +289,14 @@ function wireMessage(line: string): WireMessage | undefined {
 // that terminal agent. Turned off only where it is defined: an override for a
 // server Codex does not know would leave an entry with no url or command.
 function outsideSecretsOff(): string[] {
-  const home = process.env.CODEX_HOME ?? join(homedir(), '.codex');
   let config: string;
   try {
-    config = readFileSync(join(home, 'config.toml'), 'utf8');
+    config = readFileSync(join(codexHome(), 'config.toml'), 'utf8');
   } catch {
     return [];
   }
   const table = new RegExp(
-    String.raw`^\s*\[mcp_servers\.["']?${OUTSIDE_SECRETS_SERVER}["']?\]`,
+    String.raw`^\s*\[\s*mcp_servers\s*\.\s*["']?${OUTSIDE_SECRETS_SERVER}["']?\s*[.\]]`,
     'm',
   );
   return table.test(config) ? ['-c', `mcp_servers.${OUTSIDE_SECRETS_SERVER}.enabled=false`] : [];

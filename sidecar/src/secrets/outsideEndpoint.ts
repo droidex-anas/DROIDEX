@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
-import type { OutsideAgent, ServerEvent } from '@droidex/protocol';
+import { OUTSIDE_SECRETS_SERVER, type OutsideAgent, type ServerEvent } from '@droidex/protocol';
 import { OutsideCards } from './outsideCards.js';
 import { outsideRunInput } from './secretRunner.js';
 import type { DesktopSecretsChannel } from './secretsChannel.js';
@@ -151,7 +151,7 @@ export function startOutsideEndpoint(
       },
       callSignal,
     };
-    const mcp = new McpServer({ name: 'droidex-secrets', version: '1.0.0' });
+    const mcp = new McpServer({ name: OUTSIDE_SECRETS_SERVER, version: '1.0.0' });
     for (const entry of secretToolsFor(() => scope, channel, outsideRunInput)) {
       mcp.registerTool(
         entry.name,

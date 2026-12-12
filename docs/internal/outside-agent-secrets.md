@@ -10,7 +10,9 @@ secrets saved in DROIDEX under the same rules as an agent inside the app:
 
 - the agent never sees a value;
 - every run waits for the user to approve the exact command on a DROIDEX card;
-- DROIDEX starts the program itself, with no shell, and scrubs the output.
+- DROIDEX starts the program itself, with no shell, and scrubs the value from
+  the output in its common forms and encodings. A program that disguises the
+  value some other way can still print it, so approve only programs you trust.
 
 Nothing about the in-app path changes: values stay in Electron main, cross to
 the sidecar only for one approved run, and approvals reach main only from the
@@ -39,7 +41,8 @@ an agent and saved in settings, so the harness config keeps working across
 restarts. It serves exactly `secret_request`, `secret_run` and `secret_list`,
 nothing else from the in-app servers.
 
-Both CLIs speak this natively. Settings → Secrets lists Claude Code and Codex,
+Claude Code speaks this natively; Codex should too, but its `http_headers`
+setup has not yet been checked against a real Codex CLI. Settings → Secrets lists Claude Code and Codex,
 one row each, and **Connect** sets the harness up in one click
 (`electron/outsideAgentSetup.cjs`):
 
@@ -82,14 +85,15 @@ Hardening on the endpoint:
 ### 2. How an outside caller is identified and named
 
 **One client per harness, created by the user.** A client is
-`{ id, name, harness, tokenHash, createdAt, lastUsedAt }`. The token is 32
+`{ id, harness, tokenHash, createdAt, lastUsedAt? }`; main derives the name
+from the harness. The token is 32
 random bytes, shown or installed once, never stored: main keeps its SHA-256.
 Client records live in main, encrypted with safeStorage in their own file next
 to the vault (`agent-secret-clients.bin`).
 
 For every MCP request the sidecar sends the presented token to main
 (`identify-client`); main hashes it, compares in constant time, and answers
-with `{ clientId, name }` or a refusal. The sidecar keeps no client list, so
+with `{ client: { id, name } }` or `{ client: null }`. The sidecar keeps no client list, so
 there is nothing to go stale.
 
 The card names the caller with main's record, never with anything the agent
@@ -103,9 +107,11 @@ command.
 
 ### 3. Where the card appears
 
-Outside cards are not tied to a chat, so the protocol's `SecretRequest` and
-`SecretRun` get an owner: `{ kind: 'chat', appSessionId }` or
-`{ kind: 'outside', clientId, name }`.
+Outside cards are not tied to a chat. On the wire they are an
+`OutsideSecretCard`: the request or run without `appSessionId`, plus
+`agent: { id, name }` from main's record. Inside the sidecar a card's owner is
+`{ appSessionId }` for a chat or `{ clientId }` for an outside agent; the
+channel to main carries one or the other.
 
 - **In the window**: a row in the sidebar's waiting list, "Claude Code
   (terminal) is waiting", opens a sheet holding the same `SecretRequestCard` /
