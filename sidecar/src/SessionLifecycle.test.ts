@@ -2237,18 +2237,34 @@ test('a cold Claude or OpenCode resume seeds historical billing usage once', asy
   }
 });
 
-test('discarded ACP resume settings stay cleared in provider transcript settings', async (t) => {
-  const h = createHarness([
-    summary('discarded-chat', 'discarded-provider', {
+async function writeSessionStart(appSessionId: string): Promise<void> {
+  await mkdir(providerSessionsDir(), { recursive: true });
+  await writeFile(
+    join(providerSessionsDir(), `${appSessionId}.jsonl`),
+    `${JSON.stringify({ type: 'session_start' })}\n`,
+  );
+}
+
+function discardingHarness(appSessionId: string, providerSessionId: string) {
+  return createHarness([
+    summary(appSessionId, providerSessionId, {
       provider: 'opencode',
       modelId: 'removed/model',
       reasoningEffort: 'high',
     }),
   ]);
+}
+
+function transcriptSettings(appSessionId: string): Promise<unknown> {
+  return readFile(join(providerSessionsDir(), `${appSessionId}.settings.json`), 'utf8').then(
+    (text) => JSON.parse(text),
+  );
+}
+
+test('discarded ACP resume settings stay cleared in provider transcript settings', async (t) => {
+  const h = discardingHarness('discarded-chat', 'discarded-provider');
   t.after(() => h.lifecycle.closeAll());
-  const transcript = join(providerSessionsDir(), 'discarded-chat.jsonl');
-  await mkdir(providerSessionsDir(), { recursive: true });
-  await writeFile(transcript, `${JSON.stringify({ type: 'session_start' })}\n`);
+  await writeSessionStart('discarded-chat');
   h.setProvider(discardingResumeProvider());
 
   const resumed = await h.lifecycle.resume('discarded-chat');
@@ -2256,52 +2272,30 @@ test('discarded ACP resume settings stay cleared in provider transcript settings
   assert.ok(resumed);
   assert.equal(resumed.summary.modelId, undefined);
   assert.equal(resumed.summary.reasoningEffort, undefined);
-  assert.deepEqual(
-    JSON.parse(await readFile(join(providerSessionsDir(), 'discarded-chat.settings.json'), 'utf8')),
-    { modelId: null, reasoningEffort: null },
-  );
+  assert.deepEqual(await transcriptSettings('discarded-chat'), {
+    modelId: null,
+    reasoningEffort: null,
+  });
 });
 
 test('a newer projected choice wins over discarded resume settings', async (t) => {
-  const h = createHarness([
-    summary('discarded-projected-chat', 'discarded-projected-provider', {
-      provider: 'opencode',
-      modelId: 'removed/model',
-      reasoningEffort: 'high',
-    }),
-  ]);
+  const h = discardingHarness('discarded-projected-chat', 'discarded-projected-provider');
   t.after(() => h.lifecycle.closeAll());
-  await mkdir(providerSessionsDir(), { recursive: true });
-  await writeFile(
-    join(providerSessionsDir(), 'discarded-projected-chat.jsonl'),
-    `${JSON.stringify({ type: 'session_start' })}\n`,
-  );
+  await writeSessionStart('discarded-projected-chat');
   h.setProjection({ modelId: 'replacement/model', reasoningEffort: 'low' });
   h.setProvider(discardingResumeProvider());
 
   assert.ok(await h.lifecycle.resume('discarded-projected-chat'));
-  assert.deepEqual(
-    JSON.parse(
-      await readFile(join(providerSessionsDir(), 'discarded-projected-chat.settings.json'), 'utf8'),
-    ),
-    { modelId: 'replacement/model', reasoningEffort: 'low' },
-  );
+  assert.deepEqual(await transcriptSettings('discarded-projected-chat'), {
+    modelId: 'replacement/model',
+    reasoningEffort: 'low',
+  });
 });
 
 test('a rejected projected choice does not survive discarded resume settings', async (t) => {
-  const h = createHarness([
-    summary('discarded-rejected-chat', 'discarded-rejected-provider', {
-      provider: 'opencode',
-      modelId: 'removed/model',
-      reasoningEffort: 'high',
-    }),
-  ]);
+  const h = discardingHarness('discarded-rejected-chat', 'discarded-rejected-provider');
   t.after(() => h.lifecycle.closeAll());
-  await mkdir(providerSessionsDir(), { recursive: true });
-  await writeFile(
-    join(providerSessionsDir(), 'discarded-rejected-chat.jsonl'),
-    `${JSON.stringify({ type: 'session_start' })}\n`,
-  );
+  await writeSessionStart('discarded-rejected-chat');
   h.setProjection({ modelId: 'removed/model', reasoningEffort: 'high' });
   h.setProvider(discardingResumeProvider());
 
@@ -2311,28 +2305,16 @@ test('a rejected projected choice does not survive discarded resume settings', a
     h.registry.getCanonicalSummary('discarded-rejected-chat')?.reasoningEffort,
     undefined,
   );
-  assert.deepEqual(
-    JSON.parse(
-      await readFile(join(providerSessionsDir(), 'discarded-rejected-chat.settings.json'), 'utf8'),
-    ),
-    { modelId: null, reasoningEffort: null },
-  );
+  assert.deepEqual(await transcriptSettings('discarded-rejected-chat'), {
+    modelId: null,
+    reasoningEffort: null,
+  });
 });
 
 test('a failed discarded resume registration leaves transcript settings untouched', async (t) => {
-  const h = createHarness([
-    summary('discarded-failed-chat', 'discarded-failed-provider', {
-      provider: 'opencode',
-      modelId: 'removed/model',
-      reasoningEffort: 'high',
-    }),
-  ]);
+  const h = discardingHarness('discarded-failed-chat', 'discarded-failed-provider');
   t.after(() => h.lifecycle.closeAll());
-  await mkdir(providerSessionsDir(), { recursive: true });
-  await writeFile(
-    join(providerSessionsDir(), 'discarded-failed-chat.jsonl'),
-    `${JSON.stringify({ type: 'session_start' })}\n`,
-  );
+  await writeSessionStart('discarded-failed-chat');
   h.history.nextSyncError = new Error('history unavailable');
   h.setProvider(discardingResumeProvider());
 

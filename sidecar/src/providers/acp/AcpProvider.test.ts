@@ -623,7 +623,7 @@ test('a new ACP session records declared Canvas tools', async (t) => {
     ...openInput(cwd, undefined, [canvas]),
     ownedMcpServerNames: ['droidex-canvas'],
   });
-  assert.equal(session.canvasTools, 'at_start');
+  assert.equal(session.canvasTools, 'v2');
   await session.close();
 });
 

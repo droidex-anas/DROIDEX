@@ -190,7 +190,7 @@ export class AcpSession implements ProviderSession {
         const declaresCanvas = [...this.ownedServerAliases.values()].includes(
           CANVAS_MCP_SERVER_NAME,
         );
-        this.startedCanvasTools = declaresCanvas ? 'at_start' : 'none';
+        this.startedCanvasTools = declaresCanvas ? 'v2' : 'none';
       }
       this.requireOpen();
       const cwd = this.input.cwd ?? homedir();
