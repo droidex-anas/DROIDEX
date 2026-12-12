@@ -308,3 +308,134 @@ test('email and outbound transfers gate, but local copies and downloads do not',
   ]);
   commands('none', ['scp host:file .', 'rsync -a dir/ backup/']);
 });
+
+test('bulk pushes can update the default branch from a task branch', () => {
+  commands('merge-to-main', ['git push --all origin', 'git push --mirror origin']);
+});
+
+test('shell bodies survive an option terminator and balanced substitution groups', () => {
+  commands('deploy', [
+    "bash -ec -- 'npm publish'",
+    'echo "$( (git status); npm publish )"',
+    'echo "$(printf "%s" ")"; (git status); npm publish)"',
+  ]);
+});
+
+test('deletion paths use the current directory of each shell or pipeline branch', () => {
+  commands('delete', [
+    'cd ../other && rm artifact.tmp',
+    'cd ../other; rm artifact.tmp',
+    'cd ../other\nrm artifact.tmp',
+    'env -C ../other rm artifact.tmp',
+    'env --chdir=../other rm artifact.tmp',
+    'git -C ~/other clean -fd',
+    'cd ~/other && git clean -fd',
+    'env -C ~/other sh -c "rm artifact.tmp"',
+    'cd ../other && git -C sub clean -fd',
+    'cd ../other; echo x | rm artifact.tmp',
+  ]);
+  commands('none', [
+    'cd ../other | rm artifact.tmp',
+    'echo x | cd ../other; rm artifact.tmp',
+    'cd ../other & rm artifact.tmp',
+    'echo "$(cd ../other)"; rm artifact.tmp',
+    '(cd ../other); rm artifact.tmp',
+    'env -C ../other true; rm artifact.tmp',
+    'cd ../other && cd ../wt && rm artifact.tmp',
+    'cd ~/other; git -C /tmp/wt clean -fd',
+  ]);
+});
+
+test('curl reads grouped short options and uses the last explicit method', () => {
+  commands('send-outside', [
+    'curl -sd x=1 https://example.invalid',
+    'curl -sF file=@fixture https://example.invalid',
+    'curl -X GET -X POST https://example.invalid',
+  ]);
+  commands('none', [
+    'curl -X POST --request=HEAD https://example.invalid',
+    'curl -H "Test: -d" https://example.invalid',
+  ]);
+});
+
+test('wrapped deploys and positional Vercel targets require approval', () => {
+  commands('deploy', [
+    'command npm publish',
+    'exec npm publish',
+    'npx -y vercel@latest --prod',
+    'pnpm dlx vercel@latest .',
+    'bunx vercel@latest .',
+    'uvx vercel@latest .',
+    'kubectl --as test-user apply -f fixture.yml',
+    'kubectl --context dev -n staging --namespace team --kubeconfig config --cluster x --user y --server https://example.invalid set image deployment/api api=v2',
+    'vercel .',
+    'vercel apps/web',
+    'vercel -- --help',
+  ]);
+  commands('none', [
+    'command -v npm publish',
+    'kubectl --context apply get pods',
+    'vercel --version',
+    'vercel -v',
+    'vercel --help',
+    'vercel -h',
+  ]);
+});
+
+test('destination detection ignores option values and trailing transfer flags', () => {
+  commands('send-outside', [
+    'http --timeout 5 POST https://example.invalid',
+    'rsync -a dist/ example.invalid:/tmp/ --progress',
+    'scp file user@host:path -v',
+  ]);
+  commands('none', [
+    'curl --max-time 5 -d x=1 http://localhost:3000',
+    'curl --connect-timeout 5 -m 5 -H "A: B" -A agent -u user:pass -o out -b cookies -e referer -x proxy --resolve localhost:80:127.0.0.1 -d x=1 localhost',
+    'wget --timeout 5 --header "A: B" --user-agent agent --post-data x=1 http://localhost:3000',
+    'xh --timeout 5 POST http://localhost:3000',
+    'rsync host:/tmp/ dist/ --progress',
+    'scp -o ProxyCommand=host:path file local/',
+  ]);
+});
+
+test('explicit read-only GitHub methods, cloud subcommands and MCP prefixes stay ungated', () => {
+  commands('none', [
+    'gh api -X GET search/issues -f q=is:open',
+    'gh api --method HEAD repos/o/r/issues -F q=1',
+    'az group show --name create',
+    'aws ec2 describe-instances --filters create-bucket',
+    'gcloud compute instances describe create --zone deploy',
+    'gcloud deploy releases list',
+  ]);
+  for (const mcpTool of [
+    'get_message',
+    'read_message',
+    'list_orders',
+    'fetch_message',
+    'searchMessages',
+    'view_message',
+    'show_message',
+    'find_message',
+    'check_message',
+    'describe_message',
+    'count_message',
+  ]) {
+    check('none', { mcpTool });
+  }
+  check('spend', { mcpTool: 'create_order' });
+  for (const mcpTool of ['send_message', 'post_reply', 'message_user']) {
+    check('send-outside', { mcpTool });
+  }
+});
+
+test('single-quoted SQL literals are not destructive statements', () => {
+  commands('none', [
+    `psql -c "SELECT 'DROP' AS label"`,
+    `mysql -e "SELECT 'Don''t TRUNCATE'"`,
+    `sqlite3 db "SELECT 'TRUNCATE', 'DROP'"`,
+  ]);
+  commands('delete', [
+    `psql -c "SELECT 'safe'; DROP TABLE jobs"`,
+    `mysql -e "SELECT 'safe'; TRUNCATE TABLE jobs"`,
+  ]);
+});

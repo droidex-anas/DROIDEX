@@ -61,11 +61,14 @@ function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
   ) {
     return;
   }
-  const tokens = name
-    .replace(/^mcp__.*?__/, '')
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/);
+  const tokens =
+    name
+      .replace(/^mcp__.*?__/, '')
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .toLowerCase()
+      .match(/[a-z0-9]+/g) ?? [];
+  const read = /^(get|read|list|fetch|search|view|show|find|check|describe|count)$/;
+  if (tokens[0] && read.test(tokens[0])) return;
   const spend = ['purchase', 'pay', 'checkout', 'order', 'subscribe'];
   const send = ['send', 'post', 'reply', 'publish', 'message', 'email', 'tweet'];
   if (tokens.some((token) => spend.includes(token))) return 'spend';
@@ -73,100 +76,125 @@ function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
 }
 
 function shellGate(command: string | undefined, context: GateContext): PromptGate | undefined {
-  if (!command) return;
-  const commands = shellCommands(command);
-  for (const words of commands) {
-    const [tool, ...args] = unwrap(words);
-    if (!tool) continue;
-    if (['sh', 'bash', 'zsh'].includes(tool)) {
-      const index = args.findIndex((arg) => /^-[a-z]*c[a-z]*$/i.test(arg));
-      if (index >= 0 && args[index + 1]) {
-        for (const nested of shellCommands(args[index + 1])) commands.push(nested);
-      }
+  if (command) return shellSequenceGate(shellCommands(command), context, context.worktree);
+}
+
+function shellSequenceGate(
+  commands: ShellCommand[],
+  context: GateContext,
+  cwd: string,
+): PromptGate | undefined {
+  let pipedFromPrevious = false;
+  for (const { words, nested, fork } of commands) {
+    const sharesCwd = !pipedFromPrevious && !fork;
+    pipedFromPrevious = fork === 'pipe';
+    for (const sequence of nested) {
+      const kind = shellSequenceGate(sequence, context, cwd);
+      if (kind) return kind;
+    }
+    const command = unwrap(words, context, cwd);
+    if (!command) continue;
+    const { tool, args, cwd: commandCwd } = command;
+    if (tool === 'cd') {
+      const [target] = operands(args);
+      if (sharesCwd && target) cwd = resolvePath(target, context, commandCwd);
       continue;
     }
-    const kind = classifyCommand(tool, args, context);
+    let kind: PromptGate | undefined;
+    if (['sh', 'bash', 'zsh'].includes(tool)) {
+      const index = args.findIndex((arg) => /^-[a-z]*c[a-z]*$/i.test(arg));
+      if (index < 0) continue;
+      const script = args[index + 1] === '--' ? args[index + 2] : args[index + 1];
+      if (script) kind = shellSequenceGate(shellCommands(script), context, commandCwd);
+    } else {
+      kind = classifyCommand(tool, args, context, commandCwd);
+    }
     if (kind) return kind;
   }
 }
 
+function resolvePath(path: string, context: GateContext, cwd: string): string {
+  return resolve(
+    cwd,
+    path.replace(/^~(?=\/|$)/, () => context.homeDir ?? homedir()),
+  );
+}
+
 function outside(path: string, context: GateContext, cwd = context.worktree): boolean {
-  const expanded = path.replace(/^~(?=\/|$)/, () => context.homeDir ?? homedir());
-  const fromRoot = relative(context.worktree, resolve(cwd, expanded));
+  const fromRoot = relative(context.worktree, resolvePath(path, context, cwd));
   return fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
 }
 
-// Substitutions have their own quoting rules, even inside double quotes. Never evaluate them.
-function shellCommands(source: string): string[][] {
-  const commands: string[][] = [];
-  const stack: { words: string[]; word: string; quote: string; end: string }[] = [];
-  let words: string[] = [];
-  let word: string | undefined;
-  let quote = '';
+interface ShellCommand {
+  words: string[];
+  nested: ShellCommand[][];
+  fork?: 'pipe' | 'background';
+}
+
+// A substitution or parenthesized group has its own quotes and working directory.
+function shellCommands(source: string): ShellCommand[] {
   let i = 0;
-  const append = (text: string) => {
-    word = (word ?? '') + text;
-  };
-  const finishWord = () => {
-    if (word !== undefined) words.push(word);
-    word = undefined;
-  };
-  const finishCommand = () => {
-    finishWord();
-    if (words.length) commands.push(words);
-    words = [];
-  };
-  const startSubstitution = (c: string) => {
-    // Keep the argument slot so a flag consuming the substitution won't consume the next word.
-    stack.push({ words, word: (word ?? '') + '$()', quote, end: c === '`' ? '`' : ')' });
-    if (c === '$') i++;
-    words = [];
-    word = undefined;
-    quote = '';
-  };
-  const consumeQuoted = (c: string, substitution: boolean) => {
-    if (c === quote) {
-      quote = '';
-    } else if (quote === "'") {
-      append(c);
-    } else if (c === '\\' && i + 1 < source.length) {
-      const next = source[++i];
-      if (next !== '\n') {
-        append(quote && !'\\$"`'.includes(next) ? '\\' + next : next);
-      }
-    } else if (quote && !substitution) {
-      append(c);
-    } else if (c === '"' || c === "'") {
-      append('');
-      quote = c;
-    } else {
-      return false;
-    }
-    return true;
-  };
-  for (; i < source.length; i++) {
-    const c = source[i];
-    const substitution = c === '`' || source.startsWith('$(', i);
-    if (consumeQuoted(c, substitution)) continue;
-    const parent = stack.at(-1);
-    if (!quote && parent?.end === c) {
-      finishCommand();
-      stack.pop();
-      ({ words, word, quote } = parent);
-    } else if (substitution) {
-      startSubstitution(c);
-    } else if (c === '#' && word === undefined) {
-      while (i + 1 < source.length && source[i + 1] !== '\n') i++;
-    } else if (';&|\n()'.includes(c)) {
-      finishCommand();
-    } else if (/\s/.test(c)) {
+  function sequence(end?: ')' | '`'): ShellCommand[] {
+    const commands: ShellCommand[] = [];
+    let words: string[] = [];
+    let nested: ShellCommand[][] = [];
+    let word: string | undefined;
+    let quote = '';
+    const append = (text: string) => {
+      word = (word ?? '') + text;
+    };
+    const finishWord = () => {
+      if (word !== undefined) words.push(word);
+      word = undefined;
+    };
+    const finishCommand = (fork?: ShellCommand['fork']) => {
       finishWord();
-    } else {
-      append(c);
+      if (words.length || nested.length) commands.push({ words, nested, fork });
+      words = [];
+      nested = [];
+    };
+    while (i < source.length) {
+      const c = source[i++];
+      const substitution = c === '`' || (c === '$' && source[i] === '(');
+      if (c === quote) {
+        quote = '';
+      } else if (quote === "'") {
+        append(c);
+      } else if (c === '\\' && i < source.length) {
+        const next = source[i++];
+        if (next !== '\n') append(quote && !'\\$"`'.includes(next) ? '\\' + next : next);
+      } else if (quote && !substitution) {
+        append(c);
+      } else if (c === end && !quote) {
+        break;
+      } else if (substitution) {
+        // Preserve the argument slot without evaluating the substitution.
+        append('$()');
+        if (c === '$') i++;
+        nested.push(sequence(c === '$' ? ')' : '`'));
+      } else if (c === '(') {
+        nested.push(sequence(')'));
+      } else if (c === '"' || c === "'") {
+        append('');
+        quote = c;
+      } else if (c === '#' && word === undefined) {
+        while (i < source.length && source[i] !== '\n') i++;
+      } else if (';&|\n)'.includes(c)) {
+        const pair = c + source[i];
+        if (['&&', '||', '|&'].includes(pair)) i++;
+        if (c === '|' && pair !== '||') finishCommand('pipe');
+        else if (c === '&' && pair !== '&&') finishCommand('background');
+        else finishCommand();
+      } else if (/\s/.test(c)) {
+        finishWord();
+      } else {
+        append(c);
+      }
     }
+    finishCommand();
+    return commands;
   }
-  finishCommand();
-  return commands;
+  return sequence();
 }
 
 const wrapperOptions = new Set([
@@ -182,42 +210,80 @@ const wrapperOptions = new Set([
   '--from',
 ]);
 
-function unwrap(words: string[]) {
+function unwrap(words: string[], context: GateContext, cwd: string) {
   let i = 0;
+  let packageRunner = false;
   while (i < words.length) {
     const word = words[i++];
     if (/^[a-z_]\w*=/i.test(word)) continue;
-    const tool = basename(word);
-    if (tool === 'pnpm' && words[i] === 'dlx') i++;
-    else if (!['sudo', 'env', 'npx', 'bunx', 'uvx'].includes(tool)) {
-      return [tool, ...words.slice(i)];
+    const executable = basename(word);
+    const tool: string = packageRunner ? executable.replace(/(?<=.)@[^@]+$/, '') : executable;
+    const pnpmDlx = tool === 'pnpm' && words[i] === 'dlx';
+    packageRunner = pnpmDlx || ['npx', 'bunx', 'uvx'].includes(tool);
+    if (pnpmDlx) i++;
+    if (!packageRunner && !['sudo', 'env', 'command', 'exec'].includes(tool)) {
+      return { tool, args: words.slice(i), cwd };
     }
     while (words[i]?.startsWith('-')) {
       const flag = words[i++];
       if (flag === '--') break;
-      if (wrapperOptions.has(flag)) i++;
+      if (tool === 'command' && /^-[a-z]*[vV]/.test(flag)) return;
+      if (tool === 'env' && (flag === '-C' || flag === '--chdir')) {
+        if (words[i]) cwd = resolvePath(words[i++], context, cwd);
+      } else if (tool === 'env' && flag.startsWith('--chdir=')) {
+        cwd = resolvePath(flag.slice('--chdir='.length), context, cwd);
+      } else if (wrapperOptions.has(flag) || (tool === 'exec' && flag === '-a')) {
+        i++;
+      }
     }
   }
-  return [];
 }
 
-function operands(args: string[], valueFlags: string[] = []): string[] {
-  const result: string[] = [];
+type CliArgument = { operand: string } | { flag: string; value?: string };
+
+function* cliArguments(
+  args: string[],
+  valueFlags: readonly string[],
+  groupedShort = false,
+): Generator<CliArgument> {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--') return result.concat(args.slice(i + 1));
-    if (valueFlags.includes(arg)) i++;
-    else if (!arg.startsWith('-')) result.push(arg);
+    if (arg === '--') {
+      for (const operand of args.slice(i + 1)) yield { operand };
+      return;
+    }
+    if (!arg.startsWith('-') || arg === '-') {
+      yield { operand: arg };
+    } else if (arg.startsWith('--')) {
+      const equals = arg.indexOf('=');
+      if (equals >= 0) yield { flag: arg.slice(0, equals), value: arg.slice(equals + 1) };
+      else yield { flag: arg, value: valueFlags.includes(arg) ? args[++i] : undefined };
+    } else {
+      for (let j = 1; j < arg.length; j++) {
+        const flag = '-' + arg[j];
+        if (valueFlags.includes(flag)) {
+          const value = j + 1 < arg.length ? arg.slice(j + 1).replace(/^=/, '') : args[++i];
+          yield { flag, value };
+          break;
+        }
+        yield { flag: groupedShort ? flag : arg };
+        if (!groupedShort) break;
+      }
+    }
   }
-  return result;
 }
 
-function git(args: string[], context: GateContext): PromptGate | undefined {
-  let cwd = context.worktree;
+function operands(args: string[], valueFlags: readonly string[] = [], groupedShort = false) {
+  return [...cliArguments(args, valueFlags, groupedShort)].flatMap((arg) =>
+    'operand' in arg ? [arg.operand] : [],
+  );
+}
+
+function git(args: string[], context: GateContext, cwd: string): PromptGate | undefined {
   let i = 0;
   while (args[i]?.startsWith('-')) {
     const flag = args[i++];
-    if (flag === '-C' && args[i]) cwd = resolve(cwd, args[i++]);
+    if (flag === '-C' && args[i]) cwd = resolvePath(args[i++], context, cwd);
     else if (flag === '-c' || flag === '--git-dir' || flag === '--work-tree') i++;
   }
   const action = args[i++];
@@ -229,13 +295,16 @@ function git(args: string[], context: GateContext): PromptGate | undefined {
   if (action === 'push') return pushGate(flags, context);
 }
 
-function pushGate(flags: string[], context: GateContext): PromptGate | undefined {
-  const [remote, ...refs] = operands(flags, ['-o', '--push-option', '--receive-pack', '--exec']);
-  if (
-    flags.includes('--delete') ||
-    flags.includes('-d') ||
-    refs.some((ref) => /^\+?:\S/.test(ref))
-  ) {
+function pushGate(args: string[], context: GateContext): PromptGate | undefined {
+  const flags = new Set<string>();
+  const refs: string[] = [];
+  for (const arg of cliArguments(args, ['-o', '--push-option', '--receive-pack', '--exec'])) {
+    if ('operand' in arg) refs.push(arg.operand);
+    else flags.add(arg.flag);
+  }
+  const remote = refs.shift();
+  if (flags.has('--all') || flags.has('--mirror')) return 'merge-to-main';
+  if (flags.has('--delete') || flags.has('-d') || refs.some((ref) => /^\+?:\S/.test(ref))) {
     return 'delete';
   }
   if (remote === 'heroku') return 'deploy';
@@ -248,7 +317,7 @@ function pushGate(flags: string[], context: GateContext): PromptGate | undefined
   }
 }
 
-const requestOptions = ['-X', '--method', '--request', '-H', '--header'];
+const methodOptions = ['-X', '--method', '--request'];
 
 function githubGate(args: string[]): PromptGate | undefined {
   const [action, sub] = operands(args, ['-R', '--repo']);
@@ -263,62 +332,86 @@ function githubGate(args: string[]): PromptGate | undefined {
 }
 
 function githubApi(args: string[]): PromptGate | undefined {
-  const endpoint = operands(args, [
-    ...requestOptions,
-    '-f',
-    '-F',
-    '--field',
-    '--raw-field',
-    '--input',
+  const fields = ['-f', '-F', '--field', '--raw-field', '--input'];
+  let endpoint: string | undefined;
+  let explicitMethod: string | undefined;
+  let hasFields = false;
+  for (const arg of cliArguments(args, [
+    ...methodOptions,
+    ...fields,
+    '-H',
+    '--header',
     '--hostname',
     '-q',
     '--jq',
-  ]).at(0);
+    '-t',
+    '--template',
+    '--cache',
+  ])) {
+    if ('operand' in arg) endpoint ??= arg.operand;
+    else if (methodOptions.includes(arg.flag)) explicitMethod = arg.value?.toUpperCase();
+    else if (fields.includes(arg.flag)) hasFields = true;
+  }
+  if (explicitMethod === 'GET' || explicitMethod === 'HEAD') return;
   const path = endpoint?.split('?')[0].replace(/\/$/, '') ?? '';
   if (/\/(merges|pulls\/\d+\/merge)$/.test(path)) return 'merge-to-main';
-  const fields = args.some((arg) => /^(-[fF]|--(field|raw-field|input)(=|$))/.test(arg));
-  const method = requestMethod(args) ?? (fields ? 'POST' : 'GET');
+  const method = explicitMethod ?? (hasFields ? 'POST' : 'GET');
   if (method === 'POST' && path.endsWith('/pulls')) return;
-  if (fields || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return 'send-outside';
+  if (hasFields || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return 'send-outside';
 }
 
-function requestMethod(args: string[]) {
-  for (const [i, arg] of args.entries()) {
-    if (['-X', '--request', '--method'].includes(arg)) return args[i + 1]?.toUpperCase();
-    const match = /^(?:-X=?|--(?:request|method)=)(.+)/.exec(arg);
-    if (match) return match[1].toUpperCase();
-  }
-}
+const curlBody = [
+  '-d',
+  '-F',
+  '-T',
+  '--data',
+  '--data-raw',
+  '--data-binary',
+  '--data-urlencode',
+  '--data-ascii',
+  '--form',
+  '--form-string',
+  '--json',
+  '--upload-file',
+];
+const wgetBody = ['--post-data', '--post-file', '--body-data', '--body-file'];
+const httpieBody = ['--raw'];
 
 function sendsHttp(tool: string, args: string[]): boolean {
   const httpie = tool === 'http' || tool === 'xh';
-  const targets = operands(args, [
-    ...requestOptions,
-    '-u',
-    '--user',
-    '-o',
-    '--output',
-    '-d',
-    '--data',
-    '--data-raw',
-    '--data-binary',
-    '--data-urlencode',
-    '--data-ascii',
-    '-F',
-    '-T',
-    '--upload-file',
-    '--post-data',
-    '--post-file',
-    '--body-data',
-    '--body-file',
-    ...(httpie ? [] : ['--form', '--json']),
-  ]);
-  const method = requestMethod(args) ?? (httpie ? httpieMethod(targets) : undefined);
-  const data = args.some((arg) =>
-    /^(-[dFT]|--(data[\w-]*|upload-file|form|json|(?:post|body)-(?:data|file))(=|$))/.test(arg),
-  );
+  const body = tool === 'curl' ? curlBody : httpie ? httpieBody : wgetBody;
+  const common = '-o --output --proxy --timeout --connect-timeout --max-time --url';
+  const values =
+    tool === 'curl'
+      ? `-A --user-agent -b --cookie -c --cookie-jar -e --referer -H --header -m -u --user -x
+         --resolve --connect-to -w --write-out -K --config --request-target
+         --cacert --cert --key --interface --retry --retry-delay --limit-rate --max-redirs
+         --proxy-user --proxy-header --output-dir -D --dump-header -r --range -U`
+      : httpie
+        ? `-a --auth -A --auth-type --session --session-read-only --verify --cert --cert-key
+           --max-redirects --print -p --pretty --style`
+        : `-A --accept -U --user-agent -e --execute --referer --header -O --output-document
+           --output-file -a --append-output --user --password --http-user --http-password
+           --read-timeout --dns-timeout -T -t --tries -P --directory-prefix -i --input-file
+           --load-cookies --save-cookies --limit-rate --wait`;
+  const targets: string[] = [];
+  let method: string | undefined;
+  let data = false;
+  for (const arg of cliArguments(
+    args,
+    [...methodOptions, ...body, ...common.split(' '), ...values.split(/\s+/)],
+    !httpie,
+  )) {
+    if ('operand' in arg) targets.push(arg.operand);
+    else if (methodOptions.includes(arg.flag)) method = arg.value?.toUpperCase();
+    else if (body.includes(arg.flag)) data = true;
+    else if (arg.flag === '--url' && arg.value) targets.push(arg.value);
+  }
+  if (httpie) {
+    const positionalMethod = httpieMethod(targets);
+    method ??= positionalMethod;
+  }
   if (!data && (!method || method === 'GET' || method === 'HEAD')) return false;
-  for (const arg of args) if (arg.startsWith('--url=')) targets.push(arg.slice(6));
   // HTTPie accepts one URL followed by request fields; curl and wget can target multiple hosts.
   return (httpie ? targets.slice(0, 1) : targets).some((target) => {
     if (/^(?:https?:\/\/)?::1(?::\d+)?(?:[/?#]|$)/i.test(target)) return false;
@@ -366,38 +459,87 @@ const deployments = new Set([
   'twine upload',
 ]);
 
+const vercelSubcommands = new Set(
+  'alias bisect blob buy cache certs completion crons dns domains env git help init inspect integration link list login logout logs ls mcp microfrontends open project promote pull redeploy rollback rolling-release rm switch teams telemetry update upgrade whoami'.split(
+    ' ',
+  ),
+);
+const kubectlOptions = [
+  '--as',
+  '--as-group',
+  '--as-uid',
+  '--context',
+  '-n',
+  '--namespace',
+  '--kubeconfig',
+  '--cluster',
+  '--user',
+  '--server',
+  '-s',
+  '--request-timeout',
+];
+
 function classifyCommand(
   tool: string,
   args: string[],
   context: GateContext,
+  cwd: string,
 ): PromptGate | undefined {
-  if (tool === 'git') return git(args, context);
+  if (tool === 'git') return git(args, context, cwd);
   if (tool === 'gh') return githubGate(args);
-  const [action, sub] = operands(args, [
-    '--context',
-    '--namespace',
-    '-n',
-    '--kubeconfig',
-    '--token',
-    '--scope',
-    '--cwd',
-  ]);
-  const verb = `${tool} ${action}`;
-  if (tool === 'vercel' && (!action || action === 'deploy' || args.includes('--prod'))) {
-    return 'deploy';
+  if (tool === 'vercel') {
+    let action: string | undefined;
+    for (const arg of cliArguments(args, ['--token', '-t', '--scope', '-S', '--cwd'])) {
+      if ('operand' in arg) action ??= arg.operand;
+      else if (['--version', '-v', '--help', '-h'].includes(arg.flag)) return;
+    }
+    return action && vercelSubcommands.has(action) ? undefined : 'deploy';
   }
+  const [action, sub] = operands(args, tool === 'kubectl' ? kubectlOptions : []);
+  const verb = `${tool} ${action}`;
   if (deployments.has(verb) || (verb === 'kubectl set' && sub === 'image')) return 'deploy';
-  if (deletesData(tool, args, context)) return 'delete';
+  if (deletesData(tool, args, context, cwd)) return 'delete';
   if (spends(tool, args)) return 'spend';
   if (sendsOutside(tool, args)) return 'send-outside';
 }
 
-function spends(tool: string, args: string[]): boolean {
-  if (tool === 'aws') {
-    return args.some((arg) => arg.startsWith('create-') || arg === 'run-instances');
+const cloudGlobalValues =
+  '--region --profile --endpoint-url --output -o --query --ca-bundle --cli-connect-timeout --cli-read-timeout --project --account --configuration --billing-project --impersonate-service-account --flags-file --format --verbosity --zone --subscription'.split(
+    ' ',
+  );
+const cloudGlobalSwitches = new Set(
+  '--quiet -q --debug --verbose --no-user-output-enabled --no-cli-pager --no-paginate --no-sign-request --no-verify-ssl --only-show-errors'.split(
+    ' ',
+  ),
+);
+
+function cloudSpends(tool: string, args: string[]): boolean {
+  let service: string | undefined;
+  for (const arg of cliArguments(args, cloudGlobalValues)) {
+    if (!('operand' in arg)) {
+      if (arg.value === undefined && !cloudGlobalSwitches.has(arg.flag)) break;
+      continue;
+    }
+    const word = arg.operand;
+    if (!service) {
+      if (tool !== 'gcloud' || !['alpha', 'beta'].includes(word)) service = word;
+      continue;
+    }
+    if (tool === 'aws') return word.startsWith('create-') || word === 'run-instances';
+    if (word === 'create' || (tool === 'gcloud' && word === 'deploy')) return true;
+    if (
+      /^(describe|list|show|get|update|delete|remove|add|set|start|stop|wait|ssh|scp)(-|$)/.test(
+        word,
+      )
+    ) {
+      return false;
+    }
   }
-  if (tool === 'gcloud') return args.includes('create') || args.includes('deploy');
-  if (tool === 'az') return args.includes('create');
+  return false;
+}
+
+function spends(tool: string, args: string[]): boolean {
+  if (['aws', 'gcloud', 'az'].includes(tool)) return cloudSpends(tool, args);
   if (tool === 'stripe') {
     const [resource, action] = operands(args, ['--project-name', '--api-key', '--stripe-account']);
     const resources = ['charges', 'payment_intents', 'payment-intents', 'subscriptions'];
@@ -409,24 +551,29 @@ function spends(tool: string, args: string[]): boolean {
 function sendsOutside(tool: string, args: string[]): boolean {
   if (['curl', 'wget', 'http', 'xh'].includes(tool)) return sendsHttp(tool, args);
   if (tool === 'scp' || tool === 'rsync') {
-    return /^(?:[^/:\s]+|\[[^\]]+\]):/.test(args.at(-1) ?? '');
+    const values =
+      tool === 'scp'
+        ? '-c -D -F -i -J -l -o -P -S -X'
+        : '-B -e -f -M -T --rsh --exclude --exclude-from --include --include-from --filter --files-from --rsync-path --bwlimit --timeout --port --log-file --backup-dir --partial-dir --out-format --usermap --groupmap --chown';
+    // Both clients put the destination after all sources, even when options follow it.
+    const destination = operands(args, values.split(' '), true).at(-1);
+    return /^(?:[^/:\s]+|\[[^\]]+\]):/.test(destination ?? '');
   }
   return tool === 'mail' || tool === 'sendmail';
 }
 
-function deletesData(tool: string, args: string[], context: GateContext): boolean {
+function deletesData(tool: string, args: string[], context: GateContext, cwd: string): boolean {
   if (['rm', 'rmdir', 'unlink', 'shred', 'trash'].includes(tool)) {
-    return operands(args).some((path) => outside(path, context));
+    return operands(args).some((path) => outside(path, context, cwd));
   }
   if (tool === 'find' && args.includes('-delete')) {
     for (const path of args) {
       if (['-H', '-L', '-P', '--'].includes(path)) continue;
       if (path.startsWith('-')) break;
-      if (outside(path, context)) return true;
+      if (outside(path, context, cwd)) return true;
     }
   }
-  return (
-    ['psql', 'mysql', 'sqlite3'].includes(tool) &&
-    args.some((arg) => /\b(DROP|TRUNCATE)\b/i.test(arg))
-  );
+  if (!['psql', 'mysql', 'sqlite3'].includes(tool)) return false;
+  const literals = tool === 'mysql' ? /'(?:''|\\[\s\S]|[^'\\])*'/g : /'(?:''|[^'])*'/g;
+  return args.some((arg) => /\b(DROP|TRUNCATE)\b/i.test(arg.replace(literals, ' ')));
 }
