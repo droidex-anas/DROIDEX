@@ -722,6 +722,8 @@ export default function Hey() { return <Card className="dark:bg-black"><img src=
     fetch(`${address}/assets/${kitAssetId}`),
   ]);
   assert.match(document, /canvas-root/);
+  // The root has a definite height, as on the canvas, so an h-full design keeps its height.
+  assert.ok(document.includes('html, body, #canvas-root { height: 100%; }'));
   assert.match(script, /Hey/);
   assert.ok(script.includes(`/assets/${kitAssetId}`) && !script.includes('kit-asset:'));
   assert.equal(asset.headers.get('content-type'), 'image/png');

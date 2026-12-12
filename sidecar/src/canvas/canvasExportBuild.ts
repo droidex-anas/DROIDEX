@@ -140,7 +140,7 @@ const bundle = await esbuild.build({
 await writeFile('dist/app.js', assetUrl(bundle.outputFiles[0].text));
 try { await cp('assets', 'dist/assets', { recursive: true }); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
-await writeFile('dist/index.html', '<!doctype html><html data-mode="' + modes.selected + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><div id="canvas-root"></div><script src="/app.js"></script></body></html>');
+await writeFile('dist/index.html', '<!doctype html><html data-mode="' + modes.selected + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><style>html, body, #canvas-root { height: 100%; }</style></head><body><div id="canvas-root"></div><script src="/app.js"></script></body></html>');
 
 if (process.argv.includes('--serve')) {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
