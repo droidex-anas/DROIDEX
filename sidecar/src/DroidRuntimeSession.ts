@@ -49,6 +49,19 @@ export interface SessionInitResult {
       }
     | undefined;
   mission?: { state?: string | undefined; features?: MissionFeature[] | undefined } | undefined;
+  backgroundProcesses?:
+    | {
+        capturedAtMs: number;
+        processes: readonly {
+          id: string;
+          pid: number;
+          command: string;
+          startedAtMs: number;
+          toolUseId?: string | undefined;
+          outputFile?: string | undefined;
+        }[];
+      }
+    | undefined;
 }
 
 type CompactSessionResult = Awaited<ReturnType<DaemonSessionController['compactSession']>>;
@@ -232,11 +245,19 @@ export class RuntimeDroidSession implements FactorySession {
 
     const unsubscribe = this.onNotification((raw) => {
       if (state.done) return;
+      if (raw.type === 'session_process_exited') {
+        const message =
+          typeof raw.message === 'string' && raw.message.trim()
+            ? raw.message.trim()
+            : 'Droid session process exited';
+        fail(new Error(message));
+        return;
+      }
       const completed = parseTurnCompleted(raw);
       if (completed) {
         if (completed.turnId === undefined || completed.turnId === turnId) {
           finishWithResult(completeTurnFromParsed(tracker, completed));
-        } else {
+        } else if (!completed.unstarted) {
           otherTurnCompletion = {
             reason: completed.reason,
             ...(completed.tokenUsage === undefined ? {} : { tokenUsage: completed.tokenUsage }),

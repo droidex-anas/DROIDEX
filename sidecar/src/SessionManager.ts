@@ -784,6 +784,9 @@ export class SessionManager {
       observeProviderClosure: (liveSession) => {
         this.lifecycle.observeProviderClosure(liveSession);
       },
+      rebindProviderProcesses: (liveSession, previous) => {
+        this.lifecycle.rebindProviderProcesses(liveSession, previous);
+      },
       isShutdownStarted: () => this.shutdownPromise !== undefined,
       getFactoryDefaults: () => this.getFactoryDefaults(),
       maxContextTokensForModel: (modelId) => this.maxContextTokensForModel(modelId),

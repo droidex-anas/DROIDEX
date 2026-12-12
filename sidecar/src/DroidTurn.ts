@@ -17,6 +17,7 @@ type TrackerToolInput = Extract<TrackerMessage, { type: 'tool_use' }>['toolInput
 const turnCompletedSchema = z.object({
   type: z.literal('agent_turn_completed'),
   turnId: z.string().optional(),
+  unstarted: z.boolean().optional(),
   reason: z.nativeEnum(AgentTurnCompletionReason),
   tokenUsage: TokenUsageSchema.optional(),
   durationMs: z.number().nonnegative().optional(),
@@ -161,9 +162,14 @@ export class DroidTurn {
     delete delivery.cancellation;
     // A failed withdrawal must not claim a later deletion or discard.
     if (!removed) delete delivery.withdrawalRequested;
-    // Only an explicit delete confirmation settles as 'withdrawn'; if Stop
-    // or discard already settled this steer as false, settle() is a no-op.
-    if (removed) this.settle(messageId, 'withdrawn');
+    // Only an explicit delete confirmation settles as 'withdrawn'. If Stop
+    // already cleared the local delivery while the delete was in flight, the
+    // daemon's removed: true confirmation still proves the prompt was deleted
+    // before delivery so the composer can restore the draft.
+    if (removed && !this.isReceived(delivery)) {
+      this.settle(messageId, 'withdrawn');
+      return true;
+    }
     return delivery.outcome === 'withdrawn';
   }
 
@@ -186,6 +192,12 @@ export class DroidTurn {
     if (!raw || typeof raw !== 'object' || !('type' in raw)) return;
     if (this.observeSteerRemoval(raw)) return;
     if (raw.type === 'agent_turn_completed') {
+      // An unstarted completion only settles a rejected/aborted queued
+      // submission and must never end an unrelated foreground turn.
+      if ('unstarted' in raw && raw.unstarted === true) {
+        if ('turnId' in raw && typeof raw.turnId === 'string') this.settle(raw.turnId, false);
+        return;
+      }
       this.mainEnded = true;
       this.busy = false;
       if (this.outputSinceDelivery) this.loopOwed = false;
@@ -379,6 +391,10 @@ export class DroidTurn {
     this.loopOwed = false;
     for (const messageId of this.deliveries.keys()) this.settle(messageId, false);
     this.wake?.();
+  }
+
+  private isReceived(delivery: { readonly received: boolean }): boolean {
+    return delivery.received;
   }
 
   private settle(messageId: string, outcome: SteerOutcome): void {

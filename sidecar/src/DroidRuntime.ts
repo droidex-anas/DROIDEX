@@ -134,6 +134,7 @@ interface RegisteredSession {
   session?: RuntimeDroidSession;
   permissionHandler?: ClientPermissionHandler;
   askUserHandler?: ClientAskUserHandler;
+  exitError?: Error;
   readonly exitListeners: Set<(error: Error) => void>;
 }
 
@@ -157,6 +158,7 @@ interface DaemonHostOptions {
   controller: DaemonSessionController;
   sessionStateManager: MultiSessionStateManager;
   onUnexpectedExit: (host: DaemonHost, error: Error, closing: Promise<void>) => void;
+  onSessionExited: (host: DaemonHost) => void;
 }
 
 class DaemonHost {
@@ -171,8 +173,12 @@ class DaemonHost {
     error: Error,
     closing: Promise<void>,
   ) => void;
+  private readonly onSessionExited: (host: DaemonHost) => void;
   readonly sessions = new Map<string, SessionSlot>();
   private readonly closingSessions = new Map<string, Promise<void>>();
+  private readonly unclosedSessions = new Set<string>();
+  private pendingAdmissions = 0;
+  private closePromise: Promise<void> | undefined;
   retired = false;
   closed = false;
   crashError: Error | undefined;
@@ -188,6 +194,7 @@ class DaemonHost {
     this.controller = options.controller;
     this.sessionStateManager = options.sessionStateManager;
     this.onUnexpectedExit = options.onUnexpectedExit;
+    this.onSessionExited = options.onSessionExited;
     this.controller.on('sessionNotification', this.handleNotification);
     this.controller.on('permissionRequested', this.handlePermission);
     this.controller.on('askUserRequested', this.handleAskUser);
@@ -229,8 +236,21 @@ class DaemonHost {
     return this.sessions.get(sessionId)?.handles.has(entry) === true;
   }
 
-  hasAnyHandle(sessionId: string): boolean {
-    return (this.sessions.get(sessionId)?.handles.size ?? 0) > 0;
+  hasInteractiveHandle(sessionId: string): boolean {
+    const slot = this.sessions.get(sessionId);
+    if (!slot) return false;
+    for (const handle of slot.handles) {
+      if (handle.interactive) return true;
+    }
+    return false;
+  }
+
+  beginAdmission(): void {
+    this.pendingAdmissions += 1;
+  }
+
+  endAdmission(): void {
+    this.pendingAdmissions = Math.max(0, this.pendingAdmissions - 1);
   }
 
   owner(sessionId: string): RegisteredSession | undefined {
@@ -261,29 +281,48 @@ class DaemonHost {
     ) {
       await pending;
     }
+    // If an earlier remote close failed, retry closing before admitting a
+    // same-ID load so it cannot silently attach to an unclosed worker.
+    if (this.unclosedSessions.has(sessionId) && !this.closed) {
+      await this.closeRemoteSession(sessionId);
+    }
   }
 
   closeRemoteSession(sessionId: string): Promise<void> {
-    const run = this.controller.closeSession(sessionId).catch(ignoreError);
-    const tracked = run.finally(() => {
-      if (this.closingSessions.get(sessionId) === tracked) {
-        this.closingSessions.delete(sessionId);
-      }
-    });
+    const existing = this.closingSessions.get(sessionId);
+    if (existing) return existing;
+    const tracked = this.controller
+      .closeSession(sessionId)
+      .then(
+        () => {
+          this.unclosedSessions.delete(sessionId);
+        },
+        (error: unknown) => {
+          if (this.closed || isSessionNotFoundError(error)) {
+            this.unclosedSessions.delete(sessionId);
+            return;
+          }
+          this.unclosedSessions.add(sessionId);
+          throw error;
+        },
+      )
+      .finally(() => {
+        if (this.closingSessions.get(sessionId) === tracked) {
+          this.closingSessions.delete(sessionId);
+        }
+      });
     this.closingSessions.set(sessionId, tracked);
     return tracked;
   }
 
   get isEmpty(): boolean {
-    return this.sessions.size === 0 && this.closingSessions.size === 0;
+    return (
+      this.sessions.size === 0 && this.closingSessions.size === 0 && this.pendingAdmissions === 0
+    );
   }
 
-  closeIfRetiredEmpty(): void {
-    if (this.retired && this.isEmpty) void this.close();
-  }
-
-  async close(): Promise<void> {
-    if (this.closed) return;
+  close(): Promise<void> {
+    if (this.closePromise) return this.closePromise;
     this.closed = true;
     this.stopExitWatch();
     this.controller.off('sessionNotification', this.handleNotification);
@@ -291,9 +330,11 @@ class DaemonHost {
     this.controller.off('askUserRequested', this.handleAskUser);
     this.controller.off('disconnected', this.handleDisconnected);
     this.sessions.clear();
+    this.unclosedSessions.clear();
     this.controller.destroy();
     this.sessionStateManager.clear();
-    await this.daemon.close().catch(ignoreError);
+    this.closePromise = this.daemon.close().catch(ignoreError);
+    return this.closePromise;
   }
 
   private handleCrash(error: Error): void {
@@ -338,8 +379,30 @@ class DaemonHost {
     observed?: boolean;
   }) => {
     if (observed) return;
+    if (notification.type === 'session_process_exited') {
+      this.handleSessionExit(sessionId, notification);
+      return;
+    }
     this.owner(sessionId)?.session?.deliverNotification(notification);
   };
+
+  private handleSessionExit(sessionId: string, notification: Record<string, unknown>): void {
+    const slot = this.sessions.get(sessionId);
+    if (!slot) return;
+    this.sessions.delete(sessionId);
+    this.unclosedSessions.delete(sessionId);
+    const detail =
+      typeof notification.message === 'string' && notification.message.trim()
+        ? notification.message.trim()
+        : 'Droid session process exited';
+    const error = new Error(detail);
+    for (const entry of slot.handles) {
+      entry.exitError = error;
+      entry.session?.deliverNotification(notification);
+      for (const listener of entry.exitListeners) listener(error);
+    }
+    this.onSessionExited(this);
+  }
 
   private readonly handlePermission = (permission: PendingPermission) => {
     if (this.openPermissionIds.has(permission.requestId)) return;
@@ -444,7 +507,13 @@ class DaemonHost {
 
 export class DroidRuntime implements FactoryRuntime {
   private explicitApiKey: string;
+  private disposed = false;
+
+  private isDisposed(): boolean {
+    return this.disposed;
+  }
   private readonly daemons = new Map<string, Promise<DaemonHost>>();
+  private readonly retiringDaemons = new Set<Promise<DaemonHost>>();
   private readonly retiredHosts = new Set<DaemonHost>();
   private readonly closingHosts = new Set<Promise<void>>();
   private readonly sessionHosts = new WeakMap<
@@ -558,18 +627,23 @@ export class DroidRuntime implements FactoryRuntime {
     this.explicitApiKey = apiKey;
     const existing = this.daemons.get(previousKey);
     if (!existing) return;
+    // Keep the starting promise visible to shutdown() before deleting it from
+    // the active map so a rotation mid-startup cannot leak a live daemon.
+    this.retiringDaemons.add(existing);
     this.daemons.delete(previousKey);
     void existing
       .then((host) => {
         host.retired = true;
-        this.retiredHosts.add(host);
-        if (host.isEmpty) {
-          this.retiredHosts.delete(host);
-          return host.close();
+        if (this.disposed || host.isEmpty) {
+          return this.closeHost(host);
         }
+        this.retiredHosts.add(host);
         return undefined;
       })
-      .catch(ignoreError);
+      .catch(ignoreError)
+      .finally(() => {
+        this.retiringDaemons.delete(existing);
+      });
   }
 
   status(): RuntimeStatus {
@@ -614,32 +688,44 @@ export class DroidRuntime implements FactoryRuntime {
   onProcessExit(session: FactorySession, listener: (error: Error) => void): void {
     const owned = this.sessionHosts.get(session);
     if (!owned) return;
-    if (owned.host.crashError) {
-      listener(owned.host.crashError);
+    const error = owned.entry.exitError ?? owned.host.crashError;
+    if (error) {
+      listener(error);
       return;
     }
     owned.entry.exitListeners.add(listener);
   }
 
   async shutdown(): Promise<void> {
-    const active = [...this.daemons.values()];
-    this.daemons.clear();
-    const retired = [...this.retiredHosts];
-    this.retiredHosts.clear();
-    const closing = [...this.closingHosts];
-    const hosts = await Promise.all(active.map((promise) => promise.catch(() => undefined)));
-    await Promise.all([
-      ...hosts.map((host) => host?.close().catch(ignoreError)),
-      ...retired.map((host) => host.close().catch(ignoreError)),
-      ...closing,
-    ]);
+    this.disposed = true;
+    while (
+      this.daemons.size > 0 ||
+      this.retiringDaemons.size > 0 ||
+      this.retiredHosts.size > 0 ||
+      this.closingHosts.size > 0
+    ) {
+      const active = [...this.daemons.values()];
+      this.daemons.clear();
+      const retiring = [...this.retiringDaemons];
+      const retired = [...this.retiredHosts];
+      this.retiredHosts.clear();
+      const closing = [...this.closingHosts];
+      const startingHosts = await Promise.all(
+        [...active, ...retiring].map((promise) => promise.catch(() => undefined)),
+      );
+      await Promise.all([
+        ...startingHosts.map((host) => (host ? this.closeHost(host) : undefined)),
+        ...retired.map((host) => this.closeHost(host)),
+        ...closing,
+      ]);
+    }
   }
 
   async createSession(options: CreateRuntimeSessionOptions): Promise<FactorySession> {
     // Validate reasoning effort before touching the daemon so invalid options
     // reject cleanly without starting a process.
     const params = createInitializeSessionParams(options);
-    const host = await this.getDaemon(options.droidProfile);
+    const host = await this.acquireHostForSession(options.droidProfile);
     const sessionId = randomUUID();
     const entry: RegisteredSession = {
       interactive: Boolean(options.permissionHandler ?? options.askUserHandler),
@@ -648,6 +734,7 @@ export class DroidRuntime implements FactoryRuntime {
       exitListeners: new Set(),
     };
     const isFirstHandle = host.register(sessionId, entry);
+    host.endAdmission();
 
     try {
       const token = await host.sessionToken();
@@ -670,9 +757,12 @@ export class DroidRuntime implements FactoryRuntime {
       return this.attachSession(host, entry, actualSessionId, init, options.droidProfile);
     } catch (err) {
       if (host.unregister(sessionId, entry) && !host.closed) {
-        void host.closeRemoteSession(sessionId).finally(() => {
-          this.retireHostIfEmpty(host);
-        });
+        void host
+          .closeRemoteSession(sessionId)
+          .catch(ignoreError)
+          .finally(() => {
+            this.retireHostIfEmpty(host);
+          });
       } else {
         this.retireHostIfEmpty(host);
       }
@@ -681,18 +771,26 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   async loadSession(sessionId: string, handlers: RuntimeHandlers = {}): Promise<FactorySession> {
-    const host = await this.getDaemon(handlers.droidProfile);
-    await host.waitForPendingClose(sessionId);
-    if (handlers.systemPromptAppend && !host.hasAnyHandle(sessionId)) {
-      ensurePersistedSystemPromptAppend(host.home, sessionId, handlers.systemPromptAppend);
-    }
+    const host = await this.acquireHostForSession(handlers.droidProfile);
     const entry: RegisteredSession = {
       interactive: Boolean(handlers.permissionHandler ?? handlers.askUserHandler),
       permissionHandler: handlers.permissionHandler,
       askUserHandler: handlers.askUserHandler,
       exitListeners: new Set(),
     };
-    const isFirstHandle = host.register(sessionId, entry);
+    let isFirstHandle = false;
+    try {
+      await host.waitForPendingClose(sessionId);
+      if (handlers.systemPromptAppend && !host.hasInteractiveHandle(sessionId)) {
+        ensurePersistedSystemPromptAppend(host.home, sessionId, handlers.systemPromptAppend);
+      }
+      isFirstHandle = host.register(sessionId, entry);
+    } catch (err) {
+      host.endAdmission();
+      this.retireHostIfEmpty(host);
+      throw explainInitFailure(explainLoadFailure(sessionId, err));
+    }
+    host.endAdmission();
 
     try {
       if (isFirstHandle) host.sessionStateManager.markSessionLoading(sessionId, LOCAL_MACHINE_ID);
@@ -709,9 +807,12 @@ export class DroidRuntime implements FactoryRuntime {
       return this.attachSession(host, entry, sessionId, init, handlers.droidProfile);
     } catch (err) {
       if (host.unregister(sessionId, entry) && !host.closed) {
-        void host.closeRemoteSession(sessionId).finally(() => {
-          this.retireHostIfEmpty(host);
-        });
+        void host
+          .closeRemoteSession(sessionId)
+          .catch(ignoreError)
+          .finally(() => {
+            this.retireHostIfEmpty(host);
+          });
       } else {
         this.retireHostIfEmpty(host);
       }
@@ -744,9 +845,28 @@ export class DroidRuntime implements FactoryRuntime {
     return session;
   }
 
+  private closeHost(host: DaemonHost): Promise<void> {
+    this.retiredHosts.delete(host);
+    const closing = host.close().catch(ignoreError);
+    this.closingHosts.add(closing);
+    void closing.finally(() => {
+      this.closingHosts.delete(closing);
+    });
+    return closing;
+  }
+
   private retireHostIfEmpty(host: DaemonHost): void {
-    if (host.retired && host.isEmpty) this.retiredHosts.delete(host);
-    host.closeIfRetiredEmpty();
+    if (host.retired && host.isEmpty) void this.closeHost(host);
+  }
+
+  private async acquireHostForSession(droidProfile?: DroidProfile): Promise<DaemonHost> {
+    for (;;) {
+      const host = await this.getDaemon(droidProfile);
+      if (this.disposed) throw new Error('Droid runtime has shut down.');
+      if (host.closed) continue;
+      host.beginAdmission();
+      return host;
+    }
   }
 
   private own(
@@ -770,6 +890,7 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   private getDaemon(droidProfile?: DroidProfile): Promise<DaemonHost> {
+    if (this.disposed) return Promise.reject(new Error('Droid runtime has shut down.'));
     const key = this.daemonKey(droidProfile);
     const existing = this.daemons.get(key);
     if (existing) return existing;
@@ -792,6 +913,10 @@ export class DroidRuntime implements FactoryRuntime {
       droidExecExtraArgs: execArgs,
       env: this.env(droidProfile),
     });
+    if (this.disposed) {
+      await daemon.close().catch(ignoreError);
+      throw new Error('Droid runtime has shut down.');
+    }
 
     const getCredential = async (): Promise<DaemonAuthenticationCredential> => {
       if (apiKey) return { apiKey };
@@ -834,6 +959,12 @@ export class DroidRuntime implements FactoryRuntime {
       await daemon.close().catch(ignoreError);
       throw error;
     }
+    if (this.isDisposed()) {
+      controller.destroy();
+      sessionStateManager.clear();
+      await daemon.close().catch(ignoreError);
+      throw new Error('Droid runtime has shut down.');
+    }
 
     return new DaemonHost({
       key,
@@ -842,6 +973,9 @@ export class DroidRuntime implements FactoryRuntime {
       daemon,
       controller,
       sessionStateManager,
+      onSessionExited: (host) => {
+        this.retireHostIfEmpty(host);
+      },
       onUnexpectedExit: (deadHost, _error, closing) => {
         this.retiredHosts.delete(deadHost);
         this.closingHosts.add(closing);

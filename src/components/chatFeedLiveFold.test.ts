@@ -198,6 +198,12 @@ test('a running fold names the step it ends on until a note follows it', () => {
     toolArgs: { toolCallId: 'c1', action: 'wait' },
   });
   assert.equal(step([userMsg('go'), waitCall]), 'Waiting for a script');
+  const statusCall = ev({
+    kind: 'tool_call',
+    toolName: 'WaitForScript',
+    toolArgs: { toolCallId: 'c1', action: 'status' },
+  });
+  assert.equal(step([userMsg('go'), statusCall]), 'Checking a script');
   const killCall = ev({
     kind: 'tool_call',
     toolName: 'WaitForScript',

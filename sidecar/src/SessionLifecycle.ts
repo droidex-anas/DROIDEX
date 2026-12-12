@@ -1702,6 +1702,19 @@ export class SessionLifecycle {
     );
     const process = session.process;
     if (process) d.agentProcesses.track(appSessionId, process.pid, () => process.isAlive());
+    this.subscribeProcessRoots(appSessionId, session);
+  }
+
+  rebindProviderProcesses(liveSession: LiveSession, previous: ProviderSession): void {
+    const appSessionId = liveSession.summary.appSessionId;
+    const previousSub = this.processSubscriptions.get(previous);
+    this.processSubscriptions.delete(previous);
+    previousSub?.release();
+    this.subscribeProcessRoots(appSessionId, liveSession.session);
+  }
+
+  private subscribeProcessRoots(appSessionId: string, session: ProviderSession): void {
+    const d = this.dependencies;
     if (!session.onProcessRootsChanged) return;
     let active = true;
     let unsubscribe: () => void = () => undefined;

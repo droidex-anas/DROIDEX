@@ -189,3 +189,55 @@ test('discard or hand-back while withdrawSteer is in flight reports false rather
 
   turn.stop();
 });
+
+test('an unstarted agent_turn_completed settles only the named steer without duplicating output or ending the foreground turn', async () => {
+  const turn = new DroidTurn('provider');
+  turn.observe({ type: 'droid_working_state_changed', newState: 'streaming_assistant_message' });
+  const rejected = turn.steer(async () => undefined, 'too late', 's-unstarted');
+
+  turn.observe({
+    type: 'agent_turn_completed',
+    turnId: 'droidex-steer-s-unstarted',
+    reason: AgentTurnCompletionReason.PromptRejected,
+    unstarted: true,
+  });
+  assert.equal(await rejected, false);
+
+  // Subsequent foreground output belongs to the main stream and must not be
+  // duplicated into the tail.
+  turn.observe({
+    type: 'assistant_text_delta',
+    messageId: 'm1',
+    blockIndex: 0,
+    textDelta: 'still foreground',
+  });
+  turn.observe({
+    type: 'agent_turn_completed',
+    turnId: 'main-turn',
+    reason: AgentTurnCompletionReason.Completed,
+  });
+
+  const tailEvents: unknown[] = [];
+  for await (const event of turn.streamTail()) tailEvents.push(event);
+  assert.deepEqual(tailEvents, []);
+});
+
+test('withdrawSteer preserves a daemon removed: true confirmation even if Stop ran while the delete RPC was in flight', async () => {
+  const turn = new DroidTurn('provider');
+  const steer = turn.steer(async () => undefined, 'restore me', 'race-stop');
+  let resolveDelete: ((removed: boolean) => void) | undefined;
+  const withdrawing = turn.withdrawSteer(
+    'race-stop',
+    () =>
+      new Promise<boolean>((resolve) => {
+        resolveDelete = resolve;
+      }),
+  );
+
+  // Stop clears local deliveries before the daemon answers.
+  turn.stop();
+  assert.equal(await steer, false);
+
+  resolveDelete?.(true);
+  assert.equal(await withdrawing, true);
+});

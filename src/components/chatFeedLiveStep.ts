@@ -52,9 +52,10 @@ export function liveStep(item: FeedItem): string | undefined {
   if (isImageGenerationTool(name)) return 'Making an image';
   if (isScriptTool(name)) return 'Running a script';
   if (isWaitForScriptTool(name)) {
-    return toolArgString(event.toolArgs, 'action') === 'kill'
-      ? 'Stopping a script'
-      : 'Waiting for a script';
+    const action = toolArgString(event.toolArgs, 'action');
+    if (action === 'kill') return 'Stopping a script';
+    if (action === 'status') return 'Checking a script';
+    return 'Waiting for a script';
   }
   if (browserToolOf(name)) return 'Using the browser';
   const { cat } = toolMeta(name, event.toolArgs);
