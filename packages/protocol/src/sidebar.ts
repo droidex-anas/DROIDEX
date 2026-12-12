@@ -22,6 +22,9 @@ export interface SidebarResult {
   requestId: string;
   kind: 'rows';
   rows: SidebarRow[];
+  // Asked-for chats the window knows but does not show: archived, deleted or
+  // never listed. A chat it has not loaded is in neither list.
+  hidden?: string[];
 }
 
 // A chat as the sidebar shows it, with text cut to the sidebar's row limits.

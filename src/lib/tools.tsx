@@ -208,14 +208,16 @@ function chatTool(name?: string): string | undefined {
   return CHAT_TOOL.exec(name ?? '')?.[1];
 }
 
-/* A row says which chat a call acted on by the title the tool answered with;
-   in flight, or refused, the call has none to give. */
+/* A row says which chat a call acted on, and what came of it, by what the
+   tool answered; in flight, or refused, the call has none to give, and the
+   request's arguments stand in. */
 function chatToolLabel(
   tool: string,
   args: Record<string, unknown>,
   { output, failed }: ToolCallOutcome,
 ): ToolCallLabel {
-  const title = answeredTitle(output) ?? 'a chat';
+  const answer = toolAnswer(output);
+  const title = answer.title ?? 'a chat';
   const said = (
     verb: string,
     liveVerb: string,
@@ -229,7 +231,12 @@ function chatToolLabel(
   });
   switch (tool) {
     case 'session_start':
-      return said('Started a chat', 'Starting a chat', startedChat(args), "Didn't start a chat");
+      return said(
+        answer.delivery === 'waiting' ? 'Queued a chat' : 'Started a chat',
+        'Starting a chat',
+        startedChat(args),
+        "Didn't start a chat",
+      );
     case 'session_list':
       return said('Listed chats', 'Listing chats', '', "Didn't list chats");
     case 'session_read':
@@ -237,14 +244,37 @@ function chatToolLabel(
         ? said('Waited on', 'Waiting on', title, "Didn't wait on")
         : said('Read', 'Reading', title, "Didn't read");
     case 'session_send':
-      return Array.isArray(args.answers) && args.answers.length > 0
-        ? said('Answered', 'Answering', `${title}'s question`, "Didn't answer")
-        : said('Messaged', 'Messaging', title, "Didn't message");
+      return sendLabel(args, answer.delivery, title, failed);
     case 'session_stop':
       return said('Stopped', 'Stopping', title, "Didn't stop");
     default:
       return said('Checked usage limits', 'Checking usage limits', '', "Didn't check usage limits");
   }
+}
+
+function sendLabel(
+  args: Record<string, unknown>,
+  delivery: string | undefined,
+  title: string,
+  failed?: boolean,
+): ToolCallLabel {
+  const asked = Array.isArray(args.answers) && args.answers.length > 0;
+  const liveVerb = asked ? 'Answering' : 'Messaging';
+  if (!(delivery ? delivery.endsWith('answered') : asked))
+    return {
+      verb: failed ? "Didn't message" : 'Messaged',
+      liveVerb,
+      object: title,
+      objectKind: 'text',
+    };
+  // 'already-answered': the question was answered before these answers landed.
+  const answered = !failed && delivery !== 'already-answered';
+  return {
+    verb: answered ? 'Answered' : "Didn't answer",
+    liveVerb,
+    object: `${title}'s question`,
+    objectKind: 'text',
+  };
 }
 
 function startedChat(args: Record<string, unknown>): string {
@@ -254,21 +284,21 @@ function startedChat(args: Record<string, unknown>): string {
   return args.report_back === true && cut ? `${cut} · reports here` : cut;
 }
 
-function answeredTitle(output?: string): string | undefined {
-  if (!output) return undefined;
+function toolAnswer(output?: string): { title?: string; delivery?: string } {
+  if (!output) return {};
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(output);
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      'title' in parsed &&
-      typeof parsed.title === 'string'
-    )
-      return parsed.title || undefined;
+    parsed = JSON.parse(output);
   } catch {
     // A refusal answers in words, not JSON.
+    return {};
   }
-  return undefined;
+  if (!parsed || typeof parsed !== 'object') return {};
+  const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+  return {
+    title: text('title' in parsed ? parsed.title : undefined),
+    delivery: text('delivery' in parsed ? parsed.delivery : undefined),
+  };
 }
 
 export type TodoStatus = 'completed' | 'in_progress' | 'pending';

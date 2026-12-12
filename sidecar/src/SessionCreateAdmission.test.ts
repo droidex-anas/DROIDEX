@@ -72,6 +72,7 @@ test('voice and delegated turns wait for the captured Canvas create before leasi
     emit: (event) => h.events.push(event),
     appendTranscript: () => undefined,
     liveChanged: () => undefined,
+    userSpoke: () => undefined,
   });
   const creating = h.lifecycle.create({
     ...createCommand(),

@@ -175,7 +175,11 @@ export class CodexToolBridge {
       typeof call.namespace === 'string' && typeof call.tool === 'string'
         ? this.tools.get(`${call.namespace}/${call.tool}`)
         : undefined;
-    if (!entry) return reply('Unknown DROIDEX tool.', false);
+    if (!entry)
+      return reply(
+        'Unknown DROIDEX tool. This thread may have been started by an earlier DROIDEX; a new chat has the current DROIDEX tools.',
+        false,
+      );
     // Project handlers check their fields and answer in the Project's own words;
     // a zero-argument call may leave arguments out, but never send a non-object.
     if (entry.serverName === PROJECT_MCP_SERVER_NAME) {

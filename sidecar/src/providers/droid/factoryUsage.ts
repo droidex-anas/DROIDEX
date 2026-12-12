@@ -13,7 +13,7 @@ const LIMITS_URL = 'https://api.factory.ai/api/billing/limits';
 const HOUR_MS = 60 * 60_000;
 const DEFAULT_RETRY_AFTER_MS = 5 * 60_000;
 // Factory's name for the pool every model outside Droid Core draws on.
-const STANDARD_POOL = 'Standard';
+export const STANDARD_POOL = 'Standard';
 
 // Droid's three rolling windows, by the names Factory gives them.
 const WINDOWS: [key: string, window: UsageWindow, durationMs: number][] = [

@@ -8,7 +8,7 @@ import {
 import { droidHome, droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
 import type { AccountUsage } from './accountUsage.js';
 import { readDroidLogin } from './droid/droidLogin.js';
-import { readFactoryAccount, type AfterStandard } from './droid/factoryUsage.js';
+import { readFactoryAccount, STANDARD_POOL, type AfterStandard } from './droid/factoryUsage.js';
 import { harnessNames } from './providerKind.js';
 import type { UsageReading } from './session.js';
 
@@ -27,18 +27,34 @@ function usageState(five?: number, week?: number) {
   return 'room';
 }
 
-function windows(reading?: UsageReading) {
-  const general = reading?.meters.filter((meter) => !meter.model);
-  const five = general?.find((meter) => meter.window === 'five_hour');
-  const week = general?.find((meter) => meter.window === 'weekly');
+const isoTime = (ms?: number) => (ms ? new Date(ms).toISOString() : null);
+
+// The summary fields read the general pool (Droid's Standard); `windows` lists
+// every window, Droid Core's and model-specific ones included.
+function windows(harness: ProviderKind, reading?: UsageReading) {
+  const meters = reading?.meters ?? [];
+  const general = meters.filter((meter) => !meter.model);
+  const five = general.find((meter) => meter.window === 'five_hour');
+  const week = general.find((meter) => meter.window === 'weekly');
   const state = usageState(five?.usedPercent, week?.usedPercent);
   return {
     usage: state === 'unknown' ? 'unknown' : 'known',
     state,
     five_hour_used_pct: five?.usedPercent ?? null,
-    five_hour_resets_at: five?.resetsAt ? new Date(five.resetsAt).toISOString() : null,
+    five_hour_resets_at: isoTime(five?.resetsAt),
     weekly_used_pct: week?.usedPercent ?? null,
-    weekly_resets_at: week?.resetsAt ? new Date(week.resetsAt).toISOString() : null,
+    weekly_resets_at: isoTime(week?.resetsAt),
+    windows: meters.map((meter) => meterWindow(harness, meter)),
+    extra: reading?.extra ?? null,
+  };
+}
+
+function meterWindow(harness: ProviderKind, meter: UsageReading['meters'][number]) {
+  return {
+    pool: meter.model ?? (harness === 'droid' ? STANDARD_POOL : null),
+    window: meter.window ?? null,
+    used_pct: meter.usedPercent,
+    resets_at: isoTime(meter.resetsAt),
   };
 }
 
@@ -95,7 +111,7 @@ export class HarnessLimits {
       profile,
       label,
       signed_in: signedIn,
-      ...windows(reading),
+      ...windows(harness, reading),
       note: note.filter(Boolean).join(' ') || null,
     };
   }

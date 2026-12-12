@@ -8,11 +8,12 @@ import {
   OUTSIDE_CHATS_SERVER,
   OUTSIDE_SECRETS_SERVER,
   type OutsideAgent,
+  type OutsideChatAccess,
   type OutsideClient,
   type ServerEvent,
 } from '@droidex/protocol';
 import { rawArgsServer } from '../mcpToolUtils.js';
-import type { OutsideCaller } from '../sidebar/sessionCaller.js';
+import { noChatAccess, type OutsideCaller } from '../sidebar/sessionCaller.js';
 import { OutsideCards } from './outsideCards.js';
 import { outsideRunInput } from './secretRunner.js';
 import type { DesktopSecretsChannel } from './secretsChannel.js';
@@ -36,6 +37,9 @@ export function startOutsideEndpoint(
   sessionTools: (caller: OutsideCaller) => Promise<DroidTool[]>,
 ) {
   const cards = new OutsideCards(emit);
+  // Each client's chat access as main last told it: with every /sessions
+  // request, and whenever the user changes it. A disconnected client has none.
+  const chatAccess = new Map<string, OutsideChatAccess>();
   let server: Server | null = null;
   let port: number | null = null;
   // Changes apply one at a time, so a close never races the next listen.
@@ -126,6 +130,8 @@ export function startOutsideEndpoint(
       refuse(response, 401, { 'www-authenticate': 'Bearer' });
       return;
     }
+    // Kept before anything else is awaited, so a revocation main sends next lands after it.
+    chatAccess.set(agent.id, agent.chatAccess);
 
     let body: unknown;
     try {
@@ -162,25 +168,29 @@ export function startOutsideEndpoint(
     }
   }
 
-  // Chat access is read with the token on every request, so a change in
-  // Settings applies to the next call. Without it every tool is listed, so the
-  // agent can learn why, and every call is refused.
+  // Without chat access every tool is listed, so the agent can learn why, and
+  // every call is refused. Work a call left waiting reads the access again
+  // before it reaches a chat.
   async function chatServer(client: OutsideClient) {
-    const caller = {
+    const caller: OutsideCaller = {
       clientId: client.id,
       name: client.name,
-      cap: client.chatAccess === 'none' ? ('off' as const) : client.chatAccess,
+      cap: () => {
+        const access = chatAccess.get(client.id);
+        return access === 'none' ? undefined : access;
+      },
     };
-    const refusal = `The user hasn't let ${client.name} use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.`;
     const tools = (await sessionTools(caller)).map(
-      (tool): DroidTool =>
-        client.chatAccess === 'none'
-          ? {
-              ...tool,
-              handler: () =>
-                Promise.resolve({ isError: true, content: [{ type: 'text', text: refusal }] }),
-            }
-          : tool,
+      (tool): DroidTool => ({
+        ...tool,
+        handler: (input) =>
+          caller.cap()
+            ? tool.handler(input)
+            : Promise.resolve({
+                isError: true,
+                content: [{ type: 'text', text: noChatAccess(caller) }],
+              }),
+      }),
     );
     return rawArgsServer(
       { name: OUTSIDE_CHATS_SERVER, version: '1.0.0' },
@@ -221,8 +231,12 @@ export function startOutsideEndpoint(
 
   let closed = false;
   channel.onOutsideChange((change) => {
-    if (change.type === 'revoked') cards.revoke(change.clientId);
-    else if (!closed) listen(change.port);
+    if (change.type === 'revoked') {
+      chatAccess.delete(change.clientId);
+      cards.revoke(change.clientId);
+    } else if (change.type === 'chat-access') {
+      if (chatAccess.has(change.clientId)) chatAccess.set(change.clientId, change.chatAccess);
+    } else if (!closed) listen(change.port);
   });
   // Main answers with a push of the port to listen on.
   channel.request({ kind: 'outside-watch' }).catch(() => undefined);

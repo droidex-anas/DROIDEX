@@ -98,6 +98,7 @@ export function OutsideAgentsSettings() {
             busy={busy === harness}
             // One change at a time: another row waits instead of dropping its click.
             locked={busy !== null && busy !== harness}
+            accessLocked={busy !== null}
             onConnect={() => void run(harness, () => clients.connect({ harness }))}
             onDisconnect={() => void run(harness, () => clients.disconnect({ harness }))}
             onChatAccess={(chatAccess) =>
@@ -121,6 +122,7 @@ function HarnessRow({
   installed,
   busy,
   locked,
+  accessLocked,
   onConnect,
   onDisconnect,
   onChatAccess,
@@ -131,6 +133,7 @@ function HarnessRow({
   installed?: boolean;
   busy: boolean;
   locked: boolean;
+  accessLocked: boolean;
   onConnect: () => void;
   onDisconnect: () => void;
   onChatAccess: (chatAccess: OutsideChatAccess) => void;
@@ -171,18 +174,30 @@ function HarnessRow({
           Disconnect
         </Button>
       </SettingRow>
-      <SettingRow
-        label="Chats"
-        description={`Lets ${PROVIDER_LABELS[harness]} list, read, start and message your sidebar chats, up to this autonomy.`}
-      >
-        <Select
-          label={`${PROVIDER_LABELS[harness]} chats`}
-          value={agent.chatAccess}
-          className="w-36"
-          options={CHAT_ACCESS_OPTIONS}
-          onChange={onChatAccess}
-        />
-      </SettingRow>
+      {agent.chatToolsInstalled ? (
+        <SettingRow
+          label="Chats"
+          description={`Lets ${PROVIDER_LABELS[harness]} list, read, start and message your sidebar chats, up to this autonomy.`}
+        >
+          <Select
+            label={`${PROVIDER_LABELS[harness]} chats`}
+            value={agent.chatAccess}
+            className="w-36"
+            options={CHAT_ACCESS_OPTIONS}
+            disabled={accessLocked}
+            onChange={onChatAccess}
+          />
+        </SettingRow>
+      ) : (
+        <SettingRow
+          label="Chats"
+          description={`Connected before chats could be shared. Reconnect to give ${PROVIDER_LABELS[harness]} your sidebar chats.`}
+        >
+          <Button size="sm" loading={busy} disabled={locked} onClick={onConnect}>
+            Reconnect
+          </Button>
+        </SettingRow>
+      )}
     </>
   );
 }

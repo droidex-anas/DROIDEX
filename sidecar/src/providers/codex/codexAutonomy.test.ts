@@ -664,6 +664,7 @@ test('closing a Codex voice session proceeds when its stop misses the deadline',
     appendTranscript: () => undefined,
     ensureRunning: async () => session,
     liveChanged: () => undefined,
+    userSpoke: () => undefined,
   });
   try {
     await session.open();

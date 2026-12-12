@@ -43,18 +43,20 @@ export function answerSidebarRequest(
 ): SidebarResult | null {
   if (Date.now() > request.expiresAt - EXPIRY_MARGIN_MS) return null;
   const { requestId, query } = request;
-  return { requestId, kind: 'rows', rows: sidebarRows(state, query.appSessionIds) };
+  return { requestId, kind: 'rows', ...sidebarRows(state, query.appSessionIds) };
 }
 
-function sidebarRows(state: SidebarState, appSessionIds?: string[]): SidebarRow[] {
+function sidebarRows(state: SidebarState, appSessionIds?: string[]) {
   const preferences = sidebarPreferences();
   const rows: SidebarRow[] = [];
+  const hidden: string[] = [];
   for (const id of appSessionIds ? new Set(appSessionIds) : state.sessionOrder) {
-    if (rows.length === SIDEBAR_ROW_LIMITS.rows) break;
+    if (rows.length + hidden.length === SIDEBAR_ROW_LIMITS.rows) break;
     const session = sidebarChat(state, id);
     if (session) rows.push(sidebarRow(state, session, preferences));
+    else if (appSessionIds && Object.hasOwn(state.sessions, id)) hidden.push(id);
   }
-  return rows;
+  return { rows, hidden };
 }
 
 function sidebarRow(

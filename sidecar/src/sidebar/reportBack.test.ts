@@ -22,27 +22,31 @@ function harness(t: TestContext, requests?: Pick<SidebarRequests, 'rows'>) {
   const owner = sessionSummary({ appSessionId: 'owner' });
   const chats = new Map([[owner.appSessionId, owner]]);
   const messages: string[] = [];
-  const hidden = new Set<string>();
+  const unloaded = new Set<string>();
+  const archived = new Set<string>();
+  let asked = 0;
   const blocked = new Set<string>();
   const generations = new Map<string, object>();
   const released = new Set<string>();
   let silent = false;
   const reports = new ReportBack(
     requests ?? {
-      rows: (ids) =>
-        silent
-          ? Promise.reject(new Error('Silent window'))
-          : Promise.resolve(
-              (ids ?? [])
-                .filter((id) => !hidden.has(id))
-                .map((id) => ({
-                  appSessionId: id,
-                  title: `Chat ${id}`,
-                  status: 'ready',
-                  label: 'Recent',
-                  unread: false,
-                })),
-            ),
+      rows: (ids = []) => {
+        asked += 1;
+        if (silent) return Promise.reject(new Error('Silent window'));
+        return Promise.resolve({
+          rows: ids
+            .filter((id) => !unloaded.has(id) && !archived.has(id))
+            .map((id) => ({
+              appSessionId: id,
+              title: `Chat ${id}`,
+              status: 'ready' as const,
+              label: 'Recent',
+              unread: false,
+            })),
+          hidden: ids.filter((id) => archived.has(id)),
+        });
+      },
     },
     {
       summary: (id) => chats.get(id),
@@ -97,7 +101,9 @@ function harness(t: TestContext, requests?: Pick<SidebarRequests, 'rows'>) {
     advance,
     messages,
     owner,
-    hidden,
+    unloaded,
+    archived,
+    asked: () => asked,
     blocked,
     generations,
     released,
@@ -115,12 +121,12 @@ test('a replacement source is skipped and a sixth report waits three seconds aft
   generations.set('replaced', {});
   await advance(2999);
   assert.doesNotMatch(messages[0], /stale/);
-  assert.match(messages[0], /finished:\ne$/);
+  assert.match(messages[0], /finished, 1 line:\ne$/);
   idle();
   await advance(2999);
   assert.equal(messages.length, 1);
   await advance(1);
-  assert.match(messages[1], /finished:\nf$/);
+  assert.match(messages[1], /finished, 1 line:\nf$/);
 });
 
 test('a later partial reply on the same runtime cannot change a settled report', async (t) => {
@@ -145,18 +151,18 @@ test('a later partial reply on the same runtime cannot change a settled report',
     transcript: { ...event, kind: 'text', text: 'new partial reply' },
   });
   await advance(3000);
-  assert.match(messages[0], /finished:\ncompleted$/);
+  assert.match(messages[0], /finished, 1 line:\ncompleted$/);
 });
 
 test('five missing rows cannot hide a later visible report', async (t) => {
-  const { finish, advance, messages, hidden } = harness(t);
+  const { finish, advance, messages, unloaded } = harness(t);
   for (const id of ['a', 'b', 'c', 'd', 'e']) {
-    hidden.add(id);
+    unloaded.add(id);
     finish(id, id);
   }
   finish('f', 'visible');
   await advance(3000);
-  assert.match(messages[0], /finished:\nvisible$/);
+  assert.match(messages[0], /finished, 1 line:\nvisible$/);
 });
 
 test('reports cannot cold-open a foreign starter but still reach it once open', async (t) => {
@@ -169,7 +175,7 @@ test('reports cannot cold-open a foreign starter but still reach it once open', 
   released.clear();
   finish('child', 'another turn');
   await advance(3000);
-  assert.match(messages[0], /finished:\nanother turn$/);
+  assert.match(messages[0], /finished, 1 line:\nanother turn$/);
 });
 
 test('a silent window waits for authenticated bridge admission before a report can wake the starter', async (t) => {
@@ -196,7 +202,7 @@ test('a silent window waits for authenticated bridge admission before a report c
   });
   await once(socket, 'open');
   await advance(1);
-  assert.match(messages[0], /finished:\nreply$/);
+  assert.match(messages[0], /finished, 1 line:\nreply$/);
 });
 
 test('reconnecting before a lost row request times out retries the report without another reconnect', async (t) => {
@@ -230,7 +236,7 @@ test('reconnecting before a lost row request times out retries the report withou
   });
   await drain();
   assert.equal(messages.length, 1);
-  assert.match(messages[0], /finished:\nreply$/);
+  assert.match(messages[0], /finished, 1 line:\nreply$/);
 });
 
 test('reports settle for three seconds, replace older replies, and deliver the oldest five to an idle starter', async (t) => {
@@ -251,7 +257,7 @@ test('reports settle for three seconds, replace older replies, and deliver the o
   assert.deepEqual(messages, [
     [
       head,
-      ...['b', 'c', 'd', 'e', 'f'].map((id) => `Chat ${id} (chat ${id}) finished:\n${id}`),
+      ...['b', 'c', 'd', 'e', 'f'].map((id) => `Chat ${id} (chat ${id}) finished, 1 line:\n${id}`),
     ].join('\n\n'),
   ]);
   finish('g', '', { phase: 'failed' }, 'out of space');
@@ -261,28 +267,46 @@ test('reports settle for three seconds, replace older replies, and deliver the o
   await advance(1);
   assert.equal(
     messages[1],
-    `${head}\n\nChat a (chat a) finished:\n${'x'.repeat(4000)}\n\nChat g (chat g) failed: out of space`,
+    `${head}\n\nChat a (chat a) finished, 1 line:\n${'x'.repeat(4000)}\n\nChat g (chat g) failed, 1 line:\nout of space`,
   );
 });
 
-test('blocked and queued turns do not report; only takeover, not missing rows, ends reporting', async (t) => {
-  const { reports, finish, advance, messages, hidden, blocked } = harness(t);
+test('blocked and queued turns do not report; only takeover, not unloaded rows, ends reporting', async (t) => {
+  const { reports, finish, advance, messages, unloaded, blocked } = harness(t);
   blocked.add('question');
   finish('question', 'answer');
   finish('queued', 'intermediate', { queuedSends: 1 });
   finish('plan', 'proposal', { phase: 'awaiting_plan_approval' });
   const taken = finish('user', 'old');
   reports.userMessage('user');
-  const archived = finish('archived', 'old');
-  hidden.add('archived');
+  const notLoaded = finish('unloaded', 'old');
+  unloaded.add('unloaded');
   await advance(3_000);
   assert.deepEqual(taken.startedBy, { ...startedBy, reportBack: false });
-  assert.deepEqual(archived.startedBy, startedBy);
-  hidden.add('owner');
+  assert.deepEqual(notLoaded.startedBy, startedBy);
+  unloaded.add('owner');
   const last = finish('child', 'done');
   await advance(3_000);
   assert.deepEqual(last.startedBy, startedBy);
   assert.deepEqual(messages, []);
+});
+
+test('an archived source drops its report and an archived starter stops every retry', async (t) => {
+  const { finish, advance, idle, messages, archived, asked } = harness(t);
+  archived.add('gone');
+  finish('gone', 'old');
+  finish('kept', 'new');
+  await advance(3_000);
+  assert.equal(messages.length, 1);
+  assert.doesNotMatch(messages[0], /old/);
+  idle();
+  archived.add('owner');
+  finish('late', 'unread');
+  await advance(3_000);
+  const requests = asked();
+  await advance(30_000);
+  assert.equal(asked(), requests);
+  assert.equal(messages.length, 1);
 });
 
 test('the eleventh wake waits for a user message, not another completed turn or a cleared approval', async (t) => {
@@ -305,7 +329,7 @@ test('the eleventh wake waits for a user message, not another completed turn or 
   await advance(1);
   assert.equal(reports.held(owner), false);
   assert.equal(messages.length, 11);
-  assert.match(messages[10], /finished:\n10$/);
+  assert.match(messages[10], /finished, 1 line:\n10$/);
 });
 
 test('a starter that restarts at its wake limit holds reports until the user resets it', async (t) => {
@@ -319,7 +343,7 @@ test('a starter that restarts at its wake limit holds reports until the user res
   reports.userMessage('owner');
   await advance(1);
   assert.equal(reports.held(owner), false);
-  assert.match(messages[0], /finished:\nreply$/);
+  assert.match(messages[0], /finished, 1 line:\nreply$/);
 });
 
 test('a start stays in flight until the first turn finishes waiting for settings', async () => {
@@ -369,5 +393,26 @@ test('the starter is durable before the first turn, and settlement skips stopped
   await turn;
   await provider.waitForPrompts(3);
   await drain();
+  assert.deepEqual(ended, ['chat']);
+});
+
+test('a chat whose provider dies under its turn still reports to its starter', async () => {
+  const ended: string[] = [];
+  const h = createHarness([], undefined, {
+    onTurnEnded: ({ summary }) => {
+      ended.push(summary.appSessionId);
+    },
+  });
+  const provider = queueCreate(h, 'chat');
+  const turn = provider.deferNextStream();
+  await h.lifecycle.createAutomatic(createCommand(), 'chat', { startedBy });
+  await provider.waitForPrompts(1);
+  // The SDK fails the open stream as the process goes.
+  const exited = new Error('Droid process exited');
+  h.runtime.exitProcess('chat', exited);
+  provider.nextStreamError = exited;
+  turn.resolve();
+  await drain();
+  assert.equal(h.registry.getLive('chat'), undefined);
   assert.deepEqual(ended, ['chat']);
 });

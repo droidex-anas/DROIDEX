@@ -129,7 +129,7 @@ test('only a connected client, from outside a browser, reaches the tools', async
 });
 
 test('/sessions serves the session tools as the client, only as far as its chat access allows', async (t) => {
-  const { call, access, callers } = await setup(t);
+  const { call, access, callers, push } = await setup(t);
   const chats = (body: unknown, headers: Record<string, string> = {}) =>
     call(body, headers, '/sessions');
   const listChats = {
@@ -156,12 +156,24 @@ test('/sessions serves the session tools as the client, only as far as its chat 
     await text(await chats(listChats)),
     "The user hasn't let CLI use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
   );
-  assert.deepEqual(callers, []);
+  assert.equal(callers.length, 0);
 
   // Read again on the next call, with no reconnect.
   access.chats = 'medium';
   assert.equal(await text(await chats(listChats)), 'listed');
-  assert.deepEqual(callers, [{ clientId: 'c1', name: 'CLI', cap: 'medium' }]);
+  const [caller] = callers;
+  assert.deepEqual([caller?.clientId, caller?.name, caller?.cap()], ['c1', 'CLI', 'medium']);
+
+  // Work the call left waiting reads what the user changed since, down to a disconnect.
+  push({ type: 'chat-access', clientId: 'c1', chatAccess: 'low' });
+  assert.equal(caller?.cap(), 'low');
+  push({ type: 'chat-access', clientId: 'c1', chatAccess: 'none' });
+  assert.equal(caller?.cap(), undefined);
+  push({ type: 'chat-access', clientId: 'c1', chatAccess: 'high' });
+  push({ type: 'revoked', clientId: 'c1' });
+  assert.equal(caller?.cap(), undefined);
+  push({ type: 'chat-access', clientId: 'c1', chatAccess: 'high' });
+  assert.equal(caller?.cap(), undefined);
 });
 
 test('disconnecting a client ends its waiting run before anything ran', async (t) => {

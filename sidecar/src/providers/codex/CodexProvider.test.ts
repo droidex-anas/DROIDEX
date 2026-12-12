@@ -20,6 +20,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (message.method === 'config/read') result = { config: {
     developer_instructions: 'PROJECT_NATIVE_GUIDANCE_MARKER',
     instructions: 'BASE_NATIVE_GUIDANCE_MARKER',
+    mcp_servers: { 'droidex-chats': { url: 'http://127.0.0.1:1/sessions' }, mine: { command: 'x' } },
   } };
   if (message.method === 'thread/start' || message.method === 'thread/resume')
     result = { thread: { id: 'thread-one' }, model: 'test-model' };
@@ -30,7 +31,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 });
 `;
 
-test('Codex provider preserves configured project instructions beside one Design brief on create and resume', async () => {
+test('Codex provider preserves configured project instructions beside one Design brief, and keeps outside servers off, on create and resume', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'codex-design-config-'));
   const executable = join(directory, 'configured-codex.cjs');
   writeFileSync(executable, CONFIGURED_CODEX);
@@ -81,6 +82,8 @@ test('Codex provider preserves configured project instructions beside one Design
         `PROJECT_NATIVE_GUIDANCE_MARKER\n\n${DESIGN_SESSION_GUIDANCE}`,
       );
       assert.equal('baseInstructions' in request.params, false);
+      // Only a server Codex defines can be turned off; the user's own stay on.
+      assert.deepEqual(request.params.config, { 'mcp_servers.droidex-chats.enabled': false });
     }
     assert.deepEqual(
       requests

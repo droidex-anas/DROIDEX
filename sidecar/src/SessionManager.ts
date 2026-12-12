@@ -21,6 +21,7 @@ import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
   CanvasCommand,
@@ -280,6 +281,9 @@ export interface SessionManagerOptions {
   windowOpen?: () => boolean;
 }
 
+const OUTSIDE_SERVER_NAMES = new Set(
+  [OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].map(normalizeMcpServerName),
+);
 // The renderer caps chat titles the same way (MAX_CHAT_TITLE_LENGTH).
 const MAX_SESSION_TITLE_LENGTH = 200;
 const MAX_OPEN_CHILD_SESSIONS = boundedInt(
@@ -451,8 +455,15 @@ export class SessionManager {
       : undefined;
   }
 
+  /** A Project session, including one still being bound to its Project. */
+  private isProjectSession(id: string): boolean {
+    if (this.projects?.hasSession(id)) return true;
+    const live = this.registry.getLive(id);
+    return !!live?.createAdmission && live.summary.projectTools !== undefined;
+  }
+
   private readonly spawnedChats = new SpawnedChats({
-    get: (id) => (this.projects?.hasSession(id) ? undefined : this.sessionSummary(id)),
+    get: (id) => (this.isProjectSession(id) ? undefined : this.sessionSummary(id)),
     live: () => this.registry.liveSessionsSnapshot().map((live) => live.summary),
     altModels: (profile) => {
       const live = this.registry
@@ -479,7 +490,7 @@ export class SessionManager {
     canOpenInBackground: (summary) =>
       canOpenSessionInBackground(summary, this.registry, this.lineage),
     generation: (id) => this.chatGeneration(id),
-    isProjectSession: (id) => this.projects?.hasSession(id) ?? false,
+    isProjectSession: (id) => this.isProjectSession(id),
     endReports: (id, starter) => {
       const binding = this.sessionSummary(id)?.startedBy;
       if (binding?.by !== 'chat' || binding.appSessionId !== starter || !binding.reportBack) return;
@@ -1056,6 +1067,11 @@ export class SessionManager {
         this.emitError(error);
       },
     });
+    // A spoken turn takes a chat over as a typed one does.
+    const userPrompted = (id: string) => {
+      this.sidebarSessions.reports.userMessage(id);
+      options.onUserPrompt?.(id);
+    };
     this.sessionVoice = new SessionVoice({
       liveSession: (appSessionId) => this.registry.getLive(appSessionId)?.session,
       appendTranscript: (event) => {
@@ -1070,13 +1086,11 @@ export class SessionManager {
       liveChanged: () => {
         this.runtimeRetirement.arm();
       },
+      userSpoke: userPrompted,
     });
     this.lifecycle = new SessionLifecycle({
       whenSessionHistoryReady: () => this.sessionFiles.whenBootReconciled(),
-      onUserPrompt: (id) => {
-        this.sidebarSessions.reports.userMessage(id);
-        options.onUserPrompt?.(id);
-      },
+      onUserPrompt: userPrompted,
       onTurnEnded: ({ summary }, turn, error) => {
         this.sidebarSessions.reports.turnEnded(
           summary,
@@ -2360,12 +2374,14 @@ export class SessionManager {
   }
 
   // A folderless session has no project scope: user-level config only, the
-  // same rule the MCP settings flows follow.
+  // same rule the MCP settings flows follow. The servers an agent outside
+  // DROIDEX reaches it through are never a chat's: through them a chat could
+  // pass as that agent.
   private configuredMcpServers(cwd: string | undefined) {
     const workspace = cwd?.trim();
     return this.loadConfiguredMcpServers(
       workspace !== undefined && workspace.length > 0 ? workspace : undefined,
-    );
+    ).filter((server) => !OUTSIDE_SERVER_NAMES.has(normalizeMcpServerName(server.name)));
   }
 
   private async startListeners(

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import type { SessionSummary, SidebarRow } from '@droidex/protocol';
+import type { Autonomy, SessionSummary, SidebarRow } from '@droidex/protocol';
 
 import { SidebarSessions, type SidebarHost } from './SidebarSessions.js';
 import { SIDEBAR_REQUEST_TIMEOUT_MS, SidebarRequests } from './sidebarRequests.js';
@@ -295,7 +295,7 @@ test('a message is refused to a chat waiting on the user, above this chat, or pa
 });
 
 test('an agent outside DROIDEX sees no automation runs and sends at or below its cap', async () => {
-  const outside = { clientId: 'c1', name: 'Claude Code', cap: 'medium' as const };
+  const outside = { clientId: 'c1', name: 'Claude Code', cap: () => 'medium' as const };
   const { sidebar, calls } = harness({
     rows: [row('target'), row('high'), row('run')],
     sessions: [summary('target'), summary('high', { autonomy: 'high' }), summary('run')],
@@ -327,6 +327,30 @@ test('an agent outside DROIDEX sees no automation runs and sends at or below its
     ].join('\n'),
   ]);
   assert.deepEqual(calls, []);
+});
+
+test('an outside send reads the access the user gives its agent when it reaches the chat', async () => {
+  const grant: { cap: Autonomy | undefined } = { cap: 'medium' };
+  const outside = { clientId: 'c1', name: 'Claude Code', cap: () => grant.cap };
+  // What the user changes while each message waits to start.
+  const whileWaiting = [() => undefined, () => (grant.cap = 'low'), () => (grant.cap = undefined)];
+  const { sidebar, calls } = harness({
+    rows: [row('target')],
+    sessions: [summary('target')],
+    whileDelivering: () => whileWaiting.shift()?.(),
+  });
+  assert.equal((await sidebar.send(outside, 'target', 'Go')).delivery, 'started');
+  await assert.rejects(sidebar.send(outside, 'target', 'Again'), {
+    message:
+      "Chat target runs at medium autonomy, above Claude Code's cap of low; the user has to message it.",
+  });
+  grant.cap = 'medium';
+  await assert.rejects(sidebar.send(outside, 'target', 'Again'), {
+    message:
+      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+  });
+  // The turn the chat already took goes on.
+  assert.deepEqual(calls, ['deliver target']);
 });
 
 test("a send reads both chats' autonomy when it reaches the chat, not when it began", async () => {

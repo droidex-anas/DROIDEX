@@ -25,8 +25,10 @@ test('check_limits shares cached windows and reads each Droid login with its own
           usesTokenRateLimitsBilling: true,
           overagePreference: 'extraUsage',
           extraUsageAllowed: true,
-          extraUsageBalanceCents: 0,
-          limits: { standard: { fiveHour: { usedPercent: 15, windowEnd } } },
+          extraUsageBalanceCents: 250,
+          limits: {
+            standard: { fiveHour: { usedPercent: 15, windowEnd }, monthly: { usedPercent: 40 } },
+          },
         }),
       );
     if (authorization === `Bearer ${altToken}` && headers.get('x-factory-org-id') === 'org-alt')
@@ -70,11 +72,26 @@ test('check_limits shares cached windows and reads each Droid login with its own
     ['main', 'alt', 'alt2'],
   );
   const [main, alt, alt2] = droid.harnesses;
-  assert.match(main.note ?? '', /refused until Standard resets/);
+  assert.match(main.note ?? '', /extra usage balance/);
   assert.equal(main.five_hour_used_pct, 15);
   assert.equal(main.five_hour_resets_at, windowEnd);
+  assert.deepEqual(main.extra, { kind: 'extra_balance', cents: 250 });
+  assert.deepEqual(
+    main.windows.map(({ pool, window, used_pct }) => [pool, window, used_pct]),
+    [
+      ['Standard', 'five_hour', 15],
+      ['Standard', 'monthly', 40],
+    ],
+  );
   assert.equal(alt.state, 'over');
   assert.equal(alt.weekly_used_pct, 100);
+  assert.deepEqual(
+    alt.windows.map(({ pool, window, used_pct, resets_at }) => [pool, window, used_pct, resets_at]),
+    [
+      ['Standard', 'weekly', 100, windowEnd],
+      ['Droid Core', 'weekly', 22, windowEnd],
+    ],
+  );
   assert.match(alt.note ?? '', /Droid Core model/);
   assert.equal(alt2.signed_in, false);
   assert.equal(alt2.state, 'unknown');

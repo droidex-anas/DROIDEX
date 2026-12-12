@@ -133,5 +133,18 @@ test('rows are the chats the sidebar shows, with what each waits on', () => {
         },
       },
     ]);
+    assert.deepEqual(result.hidden, []);
+
+    // Asked about by id, the chats it knows but hides are named; one it has not
+    // loaded is in neither list.
+    const scoped = answerSidebarRequest(
+      request({ kind: 'rows', appSessionIds: ['archived', 'worker', 'unloaded', 'asking'] }),
+      state,
+    );
+    assert.deepEqual(
+      scoped?.rows.map((row) => row.appSessionId),
+      ['asking'],
+    );
+    assert.deepEqual(scoped?.hidden, ['archived', 'worker']);
   });
 });

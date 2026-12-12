@@ -10,8 +10,8 @@ const STARTED =
 const MESSAGE_PREFIXES = [
   'From DROIDEX, not the user: another chat sent you a message.',
   'From DROIDEX, not the user: an agent outside DROIDEX sent you a message.',
-  'From DROIDEX, not the user: your Project woke you.',
 ];
+const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
 const REPORT_PREFIX = 'From DROIDEX, not the user: chats you started finished a turn.';
 
 // Chats saved by the Projects beta still carry its wake prompts and open with
@@ -32,21 +32,14 @@ const LEGACY_BRIEF_TASK = '\nTask:\n';
    and merge two messages into one. */
 const MESSAGE_HEAD = /^(.+?)\s*\((?:(?:thread|chat) [^)]+|wake [0-9a-f]{8}-[0-9a-f-]{27})\):\s*$/;
 const OUTSIDE_MESSAGE_HEAD = /^(Message from .+ outside DROIDEX):\s*$/;
-// "<title> (chat <id>) finished:" with the reply below, or "... failed: <error>" on one line.
-const REPORT_FINISHED = /^(.+?) \(chat [^)]+\) finished:\s*$/;
-const REPORT_FAILED = /^(.+?) \(chat [^)]+\) failed: (.*)$/;
+// "<title> (chat <id>) finished, <n> lines:" and exactly n lines of reply or error.
+const REPORT_HEAD = /^(.+) \(chat [^)]+\) (finished|failed), (\d+) lines?:$/;
 const CHAT_ID = / \(chat [^)]+\)$/;
 
 export interface ChatNotice {
   /** Who spoke, or who set this conversation going. */
   lead: string;
   body: string;
-}
-
-interface Head {
-  lead: string;
-  /** Text the head line itself carries. */
-  first?: string;
 }
 
 /** What a prompt DROIDEX wrote says, one notice per message; null for the user's own words. */
@@ -57,36 +50,56 @@ export function chatNotices(text: string | undefined): ChatNotice[] | null {
     const body = text.slice(started[0].length).trim();
     return body ? [{ lead: `Started by ${started[1].replace(CHAT_ID, '')}`, body }] : null;
   }
-  if (text.startsWith(REPORT_PREFIX)) return blocks(text, reportHead);
-  if ([...MESSAGE_PREFIXES, ...LEGACY_WAKE_PREFIXES].some((prefix) => text.startsWith(prefix)))
-    return blocks(text, messageHead);
+  if (text.startsWith(REPORT_PREFIX)) return reports(text);
+  // One message: its head is the second line, and everything after it is the
+  // message, however much of it looks like another head.
+  if (MESSAGE_PREFIXES.some((prefix) => text.startsWith(prefix))) {
+    const [, head = '', ...body] = text.split('\n');
+    const lead = (MESSAGE_HEAD.exec(head) ?? OUTSIDE_MESSAGE_HEAD.exec(head))?.[1];
+    return lead ? shown([{ lead, body: body.join('\n') }]) : null;
+  }
+  if ([PROJECT_WAKE_PREFIX, ...LEGACY_WAKE_PREFIXES].some((prefix) => text.startsWith(prefix)))
+    return wakes(text);
   const brief = legacyBrief(text);
   return brief ? [brief] : null;
 }
 
-function messageHead(line: string): Head | null {
-  const head = MESSAGE_HEAD.exec(line) ?? OUTSIDE_MESSAGE_HEAD.exec(line);
-  return head ? { lead: head[1] } : null;
-}
-
-function reportHead(line: string): Head | null {
-  const failed = REPORT_FAILED.exec(line);
-  if (failed) return { lead: `Report from ${failed[1]}`, first: `Failed: ${failed[2]}` };
-  const finished = REPORT_FINISHED.exec(line);
-  return finished ? { lead: `Report from ${finished[1]}` } : null;
-}
-
-function blocks(text: string, head: (line: string) => Head | null): ChatNotice[] | null {
-  const found: { lead: string; body: string[] }[] = [];
-  for (const line of text.split('\n')) {
-    const opened = head(line);
-    if (opened) found.push({ lead: opened.lead, body: opened.first ? [opened.first] : [] });
-    else found.at(-1)?.body.push(line);
+// Each report's head counts its lines, so the lines are taken whole.
+function reports(text: string): ChatNotice[] | null {
+  const lines = text.split('\n');
+  const found: ChatNotice[] = [];
+  for (let index = 1; index < lines.length; index++) {
+    const head = REPORT_HEAD.exec(lines[index]);
+    if (!head) continue;
+    const count = Number(head[3]);
+    const body = lines.slice(index + 1, index + 1 + count).join('\n');
+    index += count;
+    found.push({
+      lead: `Report from ${head[1]}`,
+      body: head[2] === 'failed' ? `Failed: ${body}` : body,
+    });
   }
-  const shown = found
-    .map(({ lead, body }) => ({ lead, body: body.join('\n').trim() }))
+  return shown(found);
+}
+
+function wakes(text: string): ChatNotice[] | null {
+  const found: ChatNotice[] = [];
+  for (const line of text.split('\n')) {
+    const head = MESSAGE_HEAD.exec(line);
+    if (head) found.push({ lead: head[1], body: '' });
+    else {
+      const last = found.at(-1);
+      if (last) last.body += `${line}\n`;
+    }
+  }
+  return shown(found);
+}
+
+function shown(notices: ChatNotice[]): ChatNotice[] | null {
+  const kept = notices
+    .map(({ lead, body }) => ({ lead, body: body.trim() }))
     .filter((notice) => notice.body);
-  return shown.length > 0 ? shown : null;
+  return kept.length > 0 ? kept : null;
 }
 
 // The task the starting chat handed down, without the instructions DROIDEX added.

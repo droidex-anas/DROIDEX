@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
-import type { ProviderStatus, SessionSummary } from '@droidex/protocol';
+import type { Autonomy, ProviderStatus, SessionSummary } from '@droidex/protocol';
 
 import type { ChatLaunch } from '../projects/sessions.js';
 import { deferred } from '../testing/deferred.js';
@@ -169,7 +169,7 @@ test('one chat has at most eight started chats working, counting starts in fligh
 
 test('an agent outside DROIDEX starts chats at its cap, naming harness and folder, without reports', async () => {
   const { chats, launched, sessions } = startedChats();
-  const outside = { clientId: 'c1', name: 'Claude Code', cap: 'low' as const };
+  const outside = { clientId: 'c1', name: 'Claude Code', cap: () => 'low' as const };
   const where = { ...task, harness: 'codex' as const, folder: tmpdir() };
   await assert.rejects(chats.start(outside, { ...task, folder: tmpdir() }), {
     message: 'harness is required: name the harness the chat runs on.',
@@ -203,6 +203,48 @@ test('an agent outside DROIDEX starts chats at its cap, naming harness and folde
   assert.equal(sessions.size, 11);
 });
 
+test('an outside start reads the access the user gives it when it launches, and never waits for a slot', async () => {
+  const { chats, launched, state } = startedChats();
+  const grant: { cap: Autonomy | undefined } = { cap: 'low' };
+  const outside = { clientId: 'c1', name: 'Claude Code', cap: () => grant.cap };
+  const where = { ...task, harness: 'codex' as const, folder: tmpdir() };
+
+  // Cutting a worktree runs git in the repository, which low autonomy does not allow.
+  await assert.rejects(chats.start(outside, { ...where, worktree: 'listing' }), {
+    message:
+      'worktree needs the user to let Claude Code reach chats at medium or high; it is low. Leave worktree out.',
+  });
+
+  const catalog = deferred();
+  state.catalogGate = catalog.promise;
+  const lowered = chats.start(outside, where);
+  grant.cap = 'off';
+  catalog.resolve();
+  await assert.rejects(lowered, {
+    message: "The user changed Claude Code's chat access. Start the chat again.",
+  });
+  const gate = deferred();
+  state.catalogGate = gate.promise;
+  const revoked = chats.start(outside, where);
+  grant.cap = undefined;
+  gate.resolve();
+  await assert.rejects(revoked, {
+    message:
+      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+  });
+  assert.deepEqual(launched, []);
+
+  // Nothing outside hears about a start that opens later, so a full DROIDEX refuses it.
+  state.catalogGate = undefined;
+  grant.cap = 'low';
+  state.full = true;
+  await assert.rejects(chats.start(outside, where), {
+    message:
+      'DROIDEX already has as many chats open as it opens on its own. Try again once one finishes.',
+  });
+  state.full = false;
+  assert.equal((await chats.start(outside, where)).delivery, 'started');
+});
 test('a chat another chat started cannot start chats of its own', async () => {
   const { chats } = startedChats();
   const { sessionId } = await chats.start('owner', task);

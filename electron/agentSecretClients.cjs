@@ -36,7 +36,8 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
           typeof client?.id === 'string' &&
           typeof client.harness === 'string' &&
           /^[0-9a-f]{64}$/.test(client.tokenHash) &&
-          (client.chatAccess === undefined || CHAT_ACCESS.includes(client.chatAccess)),
+          (client.chatAccess === undefined || CHAT_ACCESS.includes(client.chatAccess)) &&
+          (client.chatTools === undefined || client.chatTools === true),
       ),
     unreadable: 'The agents connected from outside DROIDEX could not be read.',
   });
@@ -127,11 +128,12 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
   async function list() {
     const { clients } = await file.loaded();
     return {
-      agents: clients.map(({ harness, createdAt, lastUsedAt, chatAccess }) => ({
+      agents: clients.map(({ harness, createdAt, lastUsedAt, chatAccess, chatTools }) => ({
         harness,
         connectedAt: createdAt,
         lastUsedAt,
         chatAccess: chatAccess ?? 'none',
+        chatToolsInstalled: chatTools === true,
       })),
       listenError: clients.length > 0 ? listenError : null,
     };
@@ -160,6 +162,8 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
       tokenHash: digest(token).toString('hex'),
       createdAt: Date.now(),
       chatAccess: moved?.chatAccess ?? previous?.chatAccess ?? 'none',
+      // A record without it was connected before the chat tools existed.
+      chatTools: true,
     };
     try {
       await setup.install(harness, { origin: originFor(port), token });
@@ -175,11 +179,12 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     await pushPort();
   }
 
+  /** Resolves with the DROIDEX servers the harness's own settings still list. */
   async function disconnect({ harness }) {
     dropped((await file.loaded()).clients.filter((client) => client.harness === harness));
     // Out of the harness config before the record is written: if that write
     // fails, the record outlives a restart, but no agent holds its token.
-    await setup.uninstall(harness);
+    const left = await setup.uninstall(harness);
     await update((current) => {
       if (!current.clients.some((client) => client.harness === harness)) return current;
       return {
@@ -188,13 +193,25 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
       };
     });
     await pushPort();
+    return left;
+  }
+
+  async function disconnectReportingLeftovers({ harness }) {
+    const left = await disconnect({ harness });
+    if (left.length > 0) {
+      throw new SecretsRefusal(
+        `Disconnected, but ${HARNESS_NAMES[harness]}'s own settings still list ${left.join(' and ')}. They no longer work; remove them there.`,
+      );
+    }
   }
 
   /** Read again on every call to /sessions, so the next call already gets it. */
   async function setChatAccess({ harness, chatAccess }) {
+    let clientId = null;
     await update((current) => {
       const record = current.clients.find((client) => client.harness === harness);
       if (!record) throw new SecretsRefusal(`${HARNESS_NAMES[harness]} is not connected.`);
+      clientId = record.id;
       if ((record.chatAccess ?? 'none') === chatAccess) return current;
       return {
         ...current,
@@ -203,6 +220,8 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
         ),
       };
     });
+    // Work a call left waiting reads it before it reaches a chat.
+    push({ type: 'secrets.client-chat-access', clientId, chatAccess });
   }
 
   /**
@@ -256,7 +275,7 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     list,
     // Only a move picks the port; a caller outside names just the harness.
     connect: oneAtATime((input) => connect(input)),
-    disconnect: oneAtATime(disconnect),
+    disconnect: oneAtATime(disconnectReportingLeftovers),
     setChatAccess: oneAtATime(setChatAccess),
     movePort: oneAtATime(movePort),
     REVOKED,

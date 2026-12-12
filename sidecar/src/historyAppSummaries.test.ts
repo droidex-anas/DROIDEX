@@ -162,7 +162,7 @@ test('a resumed Droid starter holds only pending reports after ten wakes until a
   t.mock.timers.tick(1);
   await h.waitForIdle();
   assert.equal(starter.prompts[0], 'Review');
-  assert.match(starter.prompts[1], /finished:\nDone$/);
+  assert.match(starter.prompts[1], /finished, 1 line:\nDone$/);
   assert.equal(stored()?.reportWakes, 1);
 });
 

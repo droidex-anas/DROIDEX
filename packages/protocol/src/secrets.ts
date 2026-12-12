@@ -6,8 +6,6 @@
 // main and cross to the sidecar on its private process channel for one
 // approved run.
 
-import type { Autonomy } from './sessions.js';
-
 export const SECRET_SERVICES = [
   'github',
   'openai',
@@ -96,7 +94,8 @@ export interface OutsideAgent {
  * Whether a connected agent may use DROIDEX chats, and if so the highest
  * autonomy it may start or reach one at.
  */
-export type OutsideChatAccess = 'none' | Autonomy;
+export const OUTSIDE_CHAT_ACCESS = ['none', 'off', 'low', 'medium', 'high'] as const;
+export type OutsideChatAccess = (typeof OUTSIDE_CHAT_ACCESS)[number];
 
 /** An agent as main identifies it from its token, with what it may do with chats. */
 export interface OutsideClient extends OutsideAgent {
@@ -109,6 +108,8 @@ export interface OutsideAgentSummary {
   connectedAt: number;
   lastUsedAt?: number;
   chatAccess: OutsideChatAccess;
+  /** False for a connection made before chats could be reached: its harness has only the secret tools. */
+  chatToolsInstalled: boolean;
 }
 
 /** A request or run an outside agent is waiting on. */

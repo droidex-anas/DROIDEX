@@ -215,6 +215,29 @@ test('the sidebar chat tools say what they did to which chat, under any harness 
     tool('session_send', { sessionId: 'a', text: '', answers: ['JSON'] }, read),
     "Answered Release notes's question",
   );
+  // A finished call is labelled by what it did, not by what it asked for.
+  const sent = (delivery: string) =>
+    JSON.stringify({ sessionId: 'a', title: 'Release notes', delivery });
+  assert.equal(
+    tool('session_send', { sessionId: 'a', text: '', answers: ['JSON'] }, sent('already-answered')),
+    "Didn't answer Release notes's question",
+  );
+  assert.equal(
+    tool('session_send', { sessionId: 'a', text: 'Go' }, sent('steered')),
+    'Messaged Release notes',
+  );
+  assert.equal(
+    tool('session_start', { title: 'Listing' }, sent('waiting')),
+    'Queued a chat Listing',
+  );
+  assert.equal(
+    describeToolCall('droidex-sessions___session_send', {
+      sessionId: 'a',
+      text: '',
+      answers: ['JSON'],
+    }).liveVerb,
+    'Answering',
+  );
   assert.equal(tool('session_stop', { sessionId: 'a' }, read), 'Stopped Release notes');
   assert.equal(tool('check_limits', {}), 'Checked usage limits');
   // A refusal answers in words, so the row cannot name the chat.

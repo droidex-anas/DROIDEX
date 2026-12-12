@@ -168,7 +168,10 @@ test(
       },
     });
     await owner.waitForPrompts(2);
-    assert.match(owner.prompts[1], /finished:\n(?:spoken reply|typed beginning typed ending)$/);
+    assert.match(
+      owner.prompts[1],
+      /finished, 1 line:\n(?:spoken reply|typed beginning typed ending)$/,
+    );
   },
 );
 

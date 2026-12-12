@@ -2,7 +2,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { AUTONOMY_ORDER } from './chatSettings.js';
 import { transcriptEnding } from './transcriptEnding.js';
 import { ReportBack } from './reportBack.js';
-import { outsideName, type SessionCaller } from './sessionCaller.js';
+import { noChatAccess, outsideName, type SessionCaller } from './sessionCaller.js';
 import type {
   SessionSummary,
   TranscriptEvent,
@@ -291,7 +291,7 @@ export class SidebarSessions {
    */
   private async sidebar(caller: SessionCaller, ids?: string[]) {
     const self = typeof caller === 'string' ? this.admit(caller) : undefined;
-    const rows = await this.requests.rows(ids);
+    const { rows } = await this.requests.rows(ids);
     const chats: SidebarChat[] = [];
     let callerTitle = self ? self.title || 'another chat' : '';
     for (const row of rows) {
@@ -360,9 +360,10 @@ export class SidebarSessions {
     const to = this.host.summary(target);
     if (to?.appSessionId !== target) return 'Session is no longer available.';
     if (typeof caller !== 'string') {
-      if (AUTONOMY_ORDER.indexOf(to.autonomy) <= AUTONOMY_ORDER.indexOf(caller.cap))
-        return undefined;
-      return `${title} runs at ${to.autonomy} autonomy, above ${caller.name}'s cap of ${caller.cap}; the user has to message it.`;
+      const cap = caller.cap();
+      if (!cap) return noChatAccess(caller);
+      if (AUTONOMY_ORDER.indexOf(to.autonomy) <= AUTONOMY_ORDER.indexOf(cap)) return undefined;
+      return `${title} runs at ${to.autonomy} autonomy, above ${caller.name}'s cap of ${cap}; the user has to message it.`;
     }
     const from = this.host.summary(caller);
     if (from?.appSessionId !== caller) return 'Session is no longer available.';

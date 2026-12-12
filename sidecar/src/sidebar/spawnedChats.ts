@@ -7,8 +7,13 @@ import {
   removeThreadWorkspace,
   type ThreadWorkspace,
 } from '../projects/threadWorkspace.js';
-import { chatSettings, type StarterDefaults } from './chatSettings.js';
-import { outsideName, type OutsideCaller, type SessionCaller } from './sessionCaller.js';
+import { AUTONOMY_ORDER, chatSettings, type StarterDefaults } from './chatSettings.js';
+import {
+  noChatAccess,
+  outsideName,
+  type OutsideCaller,
+  type SessionCaller,
+} from './sessionCaller.js';
 import type { ChatStartInput } from './sessionStartTool.js';
 
 interface Start {
@@ -30,8 +35,11 @@ interface Starter {
   defaults: StarterDefaults;
   /** Throws when the starter changed under the start. */
   check(): void;
-  /** Tells the starter a start it was told is waiting did not open. */
-  failed(message: string): void;
+  /**
+   * Tells the starter a start it was told is waiting did not open. A starter
+   * that cannot be told is never left waiting: at the limit its start is refused.
+   */
+  failed?: (message: string) => void;
 }
 
 const MAX_WORKING = 8;
@@ -97,6 +105,10 @@ export class SpawnedChats {
         return session;
       };
       const session = await launch();
+      if (!session && !starter.failed)
+        throw new Error(
+          'DROIDEX already has as many chats open as it opens on its own. Try again once one finishes.',
+        );
       if (!session) {
         waiting = true;
         const retry = async () => {
@@ -106,7 +118,7 @@ export class SpawnedChats {
           } catch (error) {
             this.starting.delete(start);
             if (workspace) await discardWorktree(folder, workspace);
-            if (!start.stopped) starter.failed(errMsg(error));
+            if (!start.stopped) starter.failed?.(errMsg(error));
           }
         };
         start.retry = retry;
@@ -203,15 +215,24 @@ function outsideStarter(caller: OutsideCaller, requested: ChatStartInput): Start
     );
   if (!requested.folder)
     throw new Error('folder is required: give the absolute path of the folder the chat works in.');
+  const cap = caller.cap();
+  if (!cap) throw new Error(noChatAccess(caller));
+  // Cutting a worktree runs git, hooks included, in the user's repository
+  // before the chat's own autonomy applies to anything.
+  if (requested.worktree && AUTONOMY_ORDER.indexOf(cap) < AUTONOMY_ORDER.indexOf('medium'))
+    throw new Error(
+      `worktree needs the user to let ${caller.name} reach chats at medium or high; it is ${cap}. Leave worktree out.`,
+    );
   return {
     startedBy: { by: 'outside', clientId: caller.clientId },
     name: outsideName(caller),
     subject: caller.name,
-    defaults: { autonomy: caller.cap, folder: '' },
-    check: () => undefined,
-    // Nothing outside is listening once the start has answered.
-    failed: (message) => {
-      console.warn(`A chat ${caller.name} started did not open: ${message}`);
+    defaults: { autonomy: cap, folder: '' },
+    check: () => {
+      const now = caller.cap();
+      if (!now) throw new Error(noChatAccess(caller));
+      if (now !== cap)
+        throw new Error(`The user changed ${caller.name}'s chat access. Start the chat again.`);
     },
   };
 }

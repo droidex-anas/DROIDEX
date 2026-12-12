@@ -2399,6 +2399,8 @@ export class SessionLifecycle {
     if (stopped) d.childSessions.retryAgentWave(stableAppSessionId);
     // Let the closure observer claim cleanup before advancing the queue.
     if (liveSession.session.isClosed) await liveSession.session.closed;
+    // Set only when the provider ended on its own, not for a close the user asked for.
+    const providerExited = liveSession.providerClosePromise !== undefined;
     if (liveSession.providerClosePromise) {
       if (d.registry.getLive(stableAppSessionId) === liveSession)
         this.publishTurnSettled(liveSession);
@@ -2411,6 +2413,8 @@ export class SessionLifecycle {
     } else if (d.registry.getLive(stableAppSessionId) !== liveSession) {
       const queued = liveSession.turn.takeAllPending();
       if (queued.length > 0) void this.redeliverQueuedSends(stableAppSessionId, queued);
+      // Whoever started the chat still hears that its provider died under the turn.
+      else if (providerExited && !stopped) d.onTurnEnded?.(liveSession, turn);
     } else if (liveSession.autoCompacting) {
       const compactionTarget = this.primaryAutomaticCompactionTarget(liveSession);
       if (compactionTarget) d.compaction.afterTurn(compactionTarget);

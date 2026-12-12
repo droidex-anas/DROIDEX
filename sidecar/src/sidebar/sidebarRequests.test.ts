@@ -36,7 +36,7 @@ test('the first readable answer wins; an answer this build cannot read rejects t
   sidebar.answer({ requestId: request.requestId, kind: 'rows', rows: [row] });
   sidebar.answer({ requestId: request.requestId, kind: 'rows', rows: [] });
 
-  assert.deepEqual(await rows, [row]);
+  assert.deepEqual(await rows, { rows: [row], hidden: [] });
 
   const invalid = sidebar.rows();
   const wrongKind = sidebar.rows();

@@ -11,7 +11,16 @@ interface Report {
   id: string;
   // The chat runtime generation the completed turn ran in.
   generation?: object;
-  body: string;
+  outcome: 'finished' | 'failed';
+  text: string;
+}
+
+/* "<title> (chat <id>) finished, <n> lines:" and the reply's n lines. The
+   count frames the reply, so a line inside it cannot pass for another report;
+   src/components/transcript/chatNoticeText.ts reads it, keep the two in step. */
+function reportPart(title: string, { id, outcome, text }: Report): string {
+  const lines = text.split('\n').length;
+  return `${title.replace(/\s+/g, ' ')} (chat ${id}) ${outcome}, ${String(lines)} line${lines === 1 ? '' : 's'}:\n${text}`;
 }
 
 interface Inbox {
@@ -94,13 +103,15 @@ export class ReportBack {
     };
     this.inboxes.set(target, inbox);
     const first = inbox.pending.size === 0;
-    const body =
-      error || session.phase === 'failed'
-        ? `failed: ${error ?? 'The turn failed.'}`
-        : `finished:\n${reply.slice(-4_000)}`;
+    const failed = Boolean(error) || session.phase === 'failed';
     // A newer report from the same chat goes last.
     inbox.pending.delete(id);
-    inbox.pending.set(id, { id, generation: this.host.generation(id), body });
+    inbox.pending.set(id, {
+      id,
+      generation: this.host.generation(id),
+      outcome: failed ? 'failed' : 'finished',
+      text: failed ? (error ?? 'The turn failed.') : reply.slice(-4_000),
+    });
     inbox.due = Date.now() + SETTLE_MS;
     if (first && (this.host.summary(target)?.reportWakes ?? 0) >= REPORT_WAKE_LIMIT)
       this.host.reportsChanged(target);
@@ -186,9 +197,9 @@ export class ReportBack {
       inbox.due <= Date.now() &&
       ready.every((report) => inbox.pending.get(report.id) === report && this.current(report, id));
     try {
-      let rows;
+      let rows, hidden;
       try {
-        rows = await this.requests.rows([id, ...inbox.pending.keys()]);
+        ({ rows, hidden } = await this.requests.rows([id, ...inbox.pending.keys()]));
       } catch {
         // A newly connected window never saw the old request. Otherwise wait
         // for a connection rather than retrying against a silent window.
@@ -196,6 +207,15 @@ export class ReportBack {
         return;
       }
       if (!current()) return;
+      // A chat the window knows but hides is archived or deleted: its reports,
+      // or every report to it, stop rather than wait for it to show.
+      const gone = new Set(hidden);
+      for (const source of [...inbox.pending.keys()])
+        if (gone.has(id) || gone.has(source)) inbox.pending.delete(source);
+      if (!inbox.pending.size) {
+        this.host.reportsChanged(id);
+        return;
+      }
       const visible = new Map(rows.map((row) => [row.appSessionId, row]));
       const target = visible.get(id);
       const parts: string[] = [HEAD];
@@ -205,7 +225,7 @@ export class ReportBack {
         // the report and keep it pending rather than end reporting on it.
         if (!row) continue;
         ready.push(report);
-        parts.push(`${row.title.replace(/\s+/g, ' ')} (chat ${report.id}) ${report.body}`);
+        parts.push(reportPart(row.title, report));
         if (ready.length === 5) break;
       }
       // A missing starter row is the same incomplete snapshot, not a takeover.

@@ -115,15 +115,26 @@ async function install(harness, { origin, token }) {
   await editCodexConfig((rest) => [rest, ...tables, ''].join('\n').trimStart());
 }
 
-/** Best effort: the token is void in DROIDEX already, so a leftover entry only fails to connect. */
+/**
+ * Resolves with the servers still in the harness's settings. The token is void
+ * in DROIDEX already, so a leftover entry only fails to connect.
+ */
 async function uninstall(harness) {
+  if (harness === 'claude') {
+    const left = [];
+    for (const { name } of SERVERS) {
+      const removed = await claude(['mcp', 'remove', '--scope', 'user', name]).catch(() => null);
+      const absent = /No MCP server named/.test(`${removed?.stderr}${removed?.stdout}`);
+      if (removed?.code !== 0 && !absent) left.push(name);
+    }
+    return left;
+  }
   try {
-    if (harness === 'claude') {
-      for (const { name } of SERVERS) await claude(['mcp', 'remove', '--scope', 'user', name]);
-    } else await editCodexConfig((rest) => (rest ? `${rest}\n` : ''));
+    await editCodexConfig((rest) => (rest ? `${rest}\n` : ''));
+    return [];
   } catch (error) {
-    // Left for the user to remove; nothing it holds still works.
-    console.error(`The ${harness} setting was not removed:`, error.message);
+    console.error('The Codex setting was not removed:', error.message);
+    return SERVERS.map(({ name }) => name);
   }
 }
 
