@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, RefreshCw } from '@droidex/icons';
+import { Check, ChevronRight, RefreshCw } from '@droidex/icons';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
 import type { ProviderKind } from '@droidex/protocol';
 import { ActivityStatusGlyph } from '../ActivityStatusGlyph';
@@ -75,6 +75,12 @@ export function AgentsStep({
   onRescan: () => void;
 }) {
   const [looked, setLooked] = useState(scanned ? AGENTS.length : 0);
+  const [showMissing, setShowMissing] = useState(false);
+  const missingAgents = scanned
+    ? AGENTS.filter((agent) => statuses[agent].state === 'missing' && !chosen.includes(agent))
+    : [];
+  const visibleAgents =
+    scanned && !showMissing ? AGENTS.filter((agent) => !missingAgents.includes(agent)) : AGENTS;
   const revealing = looked < AGENTS.length;
   const scanning = revealing || AGENTS.some((agent) => statuses[agent].state === 'checking');
 
@@ -109,7 +115,7 @@ export function AgentsStep({
         className="droid-rise mt-7 flex flex-col gap-1.5"
         style={{ animationDelay: '100ms' }}
       >
-        {AGENTS.map((agent, index) => {
+        {visibleAgents.map((agent, index) => {
           const status = statuses[agent];
           const found = index < looked && status.state !== 'checking';
           const line = foundLine(status);
@@ -159,6 +165,23 @@ export function AgentsStep({
           );
         })}
       </div>
+      {missingAgents.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={showMissing}
+          className="mt-1.5 flex items-center gap-1.5 self-start rounded px-1.5 py-1 text-caption text-muted transition-colors hover:text-secondary"
+          onClick={() => {
+            setShowMissing((value) => !value);
+          }}
+        >
+          <ChevronRight
+            className={`size-icon-sm transition-transform ${showMissing ? 'rotate-90' : ''}`}
+          />
+          {showMissing
+            ? 'Hide agents that are not installed'
+            : `Show ${String(missingAgents.length)} agents that are not installed`}
+        </button>
+      )}
       <div
         className="droid-rise mt-3 flex h-7 items-center gap-3 pl-1.5"
         style={{ animationDelay: '160ms' }}

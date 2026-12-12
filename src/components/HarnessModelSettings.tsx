@@ -52,7 +52,11 @@ export function HarnessModelSettings() {
 
   return (
     <Card className="mb-8">
-      {HARNESSES.map((provider) => (
+      {HARNESSES.filter(
+        (provider) =>
+          state.providerStatuses.find((status) => status.provider === provider)?.readiness ===
+          'ready',
+      ).map((provider) => (
         <HarnessModelRow
           key={provider}
           provider={provider}
