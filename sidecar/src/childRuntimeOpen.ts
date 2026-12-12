@@ -3,6 +3,7 @@ import { CANVAS_MCP_SERVER_NAME } from './canvas/canvasMcpNames.js';
 import { normalizeMcpServerName } from './automations/permissionPolicy.js';
 import type { PersistedChildSession } from './history.js';
 import type { ServerEvent } from '@droidex/protocol';
+import { subscribeDroidBackgroundProcesses } from './providers/droid/droidBackgroundProcesses.js';
 import { droidInteractionHandlers } from './providers/droid/droidInteractions.js';
 import { errMsg } from './errors.js';
 import type { ChildAutomaticCompactionTarget } from './SessionCompaction.js';
@@ -183,17 +184,44 @@ export function openChildHistory(
 }
 
 // Child runtimes are tracked under their parent, so closing the parent takes
-// whatever they spawned with it.
+// whatever they spawned with it. Shared-daemon children have no per-session
+// provider PID and instead report their background work roots via notifications.
 function trackChildProcess(
   host: ChildRuntimeInstallHost,
   parentAppSessionId: string,
   loaded: FactorySession,
-): void {
+): () => void {
   const childPid = host.d.runtime.processIdOf(loaded);
   if (childPid !== undefined)
     host.d.agentProcesses.track(parentAppSessionId, childPid, () =>
       host.d.runtime.isProcessAlive(loaded),
     );
+  const trackedPids = new Set<number>();
+  const stopRoots = subscribeDroidBackgroundProcesses(loaded, (roots) => {
+    const live = roots.filter((root) => root.isAlive());
+    const next = new Set(live.map((root) => root.pid));
+    for (const pid of trackedPids) {
+      if (next.has(pid)) continue;
+      host.d.agentProcesses.untrack(pid, parentAppSessionId);
+      trackedPids.delete(pid);
+    }
+    for (const root of live) {
+      trackedPids.add(root.pid);
+      host.d.agentProcesses.track(parentAppSessionId, root.pid, () => root.isAlive(), {
+        kind: 'work',
+        displayCommand: root.displayCommand,
+        startedAt: root.startedAt,
+      });
+    }
+  });
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    stopRoots();
+    for (const pid of trackedPids) host.d.agentProcesses.untrack(pid, parentAppSessionId);
+    trackedPids.clear();
+  };
 }
 
 export async function installChildRuntime(input: {
@@ -327,7 +355,7 @@ async function bindLoadedChildRuntime(input: {
   // without an untrack, so a root tracked earlier would never be released.
   // `closeRuntime` is the one owner of the untrack, and it only sees runtimes
   // that reached here.
-  trackChildProcess(host, identity.parentAppSessionId, loaded);
+  runtime.releaseProcesses = trackChildProcess(host, identity.parentAppSessionId, loaded);
   child.queued = false;
   child.queuedRequestId = undefined;
   child.modelId = settings.modelId;

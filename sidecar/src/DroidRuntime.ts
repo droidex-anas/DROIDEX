@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   readdirSync,
@@ -56,6 +57,7 @@ import { readDroidLogin } from './providers/droid/droidLogin.js';
 import { DroidTurn } from './DroidTurn.js';
 import {
   RuntimeDroidSession,
+  sessionTerminationMessage,
   type FactorySession,
   type RuntimeSessionInit,
 } from './DroidRuntimeSession.js';
@@ -273,18 +275,27 @@ class DaemonHost {
     return slot.opened;
   }
 
-  async waitForPendingClose(sessionId: string): Promise<void> {
-    for (
-      let pending = this.closingSessions.get(sessionId);
-      pending;
-      pending = this.closingSessions.get(sessionId)
-    ) {
-      await pending;
-    }
-    // If an earlier remote close failed, retry closing before admitting a
-    // same-ID load so it cannot silently attach to an unclosed worker.
-    if (this.unclosedSessions.has(sessionId) && !this.closed) {
-      await this.closeRemoteSession(sessionId);
+  // Serializes load admission against any in-flight or previously failed remote
+  // close, registering the new handle synchronously once clear so a last-handle
+  // close cannot interleave between waiting and registration.
+  async prepareLoad(
+    sessionId: string,
+    entry: RegisteredSession,
+    beforeRegister?: () => void,
+  ): Promise<boolean> {
+    for (;;) {
+      const pending = this.closingSessions.get(sessionId);
+      if (pending) {
+        await pending;
+        continue;
+      }
+      if (this.unclosedSessions.has(sessionId) && !this.closed) {
+        await this.closeRemoteSession(sessionId);
+        continue;
+      }
+      if (this.closed) throw new Error('Droid daemon closed.');
+      beforeRegister?.();
+      return this.register(sessionId, entry);
     }
   }
 
@@ -379,22 +390,23 @@ class DaemonHost {
     observed?: boolean;
   }) => {
     if (observed) return;
-    if (notification.type === 'session_process_exited') {
-      this.handleSessionExit(sessionId, notification);
+    const terminationMessage = sessionTerminationMessage(notification);
+    if (terminationMessage !== undefined) {
+      this.handleSessionExit(sessionId, notification, terminationMessage);
       return;
     }
     this.owner(sessionId)?.session?.deliverNotification(notification);
   };
 
-  private handleSessionExit(sessionId: string, notification: Record<string, unknown>): void {
+  private handleSessionExit(
+    sessionId: string,
+    notification: Record<string, unknown>,
+    detail: string,
+  ): void {
     const slot = this.sessions.get(sessionId);
     if (!slot) return;
     this.sessions.delete(sessionId);
     this.unclosedSessions.delete(sessionId);
-    const detail =
-      typeof notification.message === 'string' && notification.message.trim()
-        ? notification.message.trim()
-        : 'Droid session process exited';
     const error = new Error(detail);
     for (const entry of slot.handles) {
       entry.exitError = error;
@@ -780,11 +792,11 @@ export class DroidRuntime implements FactoryRuntime {
     };
     let isFirstHandle = false;
     try {
-      await host.waitForPendingClose(sessionId);
-      if (handlers.systemPromptAppend && !host.hasInteractiveHandle(sessionId)) {
-        ensurePersistedSystemPromptAppend(host.home, sessionId, handlers.systemPromptAppend);
-      }
-      isFirstHandle = host.register(sessionId, entry);
+      isFirstHandle = await host.prepareLoad(sessionId, entry, () => {
+        if (handlers.systemPromptAppend && !host.hasInteractiveHandle(sessionId)) {
+          ensurePersistedSystemPromptAppend(host.home, sessionId, handlers.systemPromptAppend);
+        }
+      });
     } catch (err) {
       host.endAdmission();
       this.retireHostIfEmpty(host);
@@ -827,14 +839,19 @@ export class DroidRuntime implements FactoryRuntime {
     init: RuntimeSessionInit,
     droidProfile?: DroidProfile,
   ): RuntimeDroidSession {
+    let mustCloseRemote = false;
     const session = new RuntimeDroidSession(
       host.controller,
       sessionId,
       init,
       async () => {
         this.stopTurn(session);
-        if (host.unregister(sessionId, entry) && !host.closed) {
-          await host.closeRemoteSession(sessionId);
+        if (host.unregister(sessionId, entry)) mustCloseRemote = true;
+        if (mustCloseRemote && !host.closed) {
+          if (!host.sessions.has(sessionId)) {
+            await host.closeRemoteSession(sessionId);
+          }
+          mustCloseRemote = false;
         }
       },
       () => {
@@ -1176,8 +1193,11 @@ function ensurePersistedSystemPromptAppend(home: string, sessionId: string, appe
   try {
     if (lstatSync(jsonlPath).isSymbolicLink()) return;
     let settings: Record<string, unknown> = {};
+    let settingsMode = 0o600;
     if (existsSync(settingsPath)) {
-      if (lstatSync(settingsPath).isSymbolicLink()) return;
+      const stat = lstatSync(settingsPath);
+      if (stat.isSymbolicLink()) return;
+      settingsMode = stat.mode & 0o777;
       const parsed: unknown = JSON.parse(readFileSync(settingsPath, 'utf8'));
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
       settings = parsed as Record<string, unknown>;
@@ -1186,7 +1206,10 @@ function ensurePersistedSystemPromptAppend(home: string, sessionId: string, appe
     if (nextPrompt === undefined) return;
     const tempPath = `${settingsPath}.droidex-${randomUUID()}.tmp`;
     try {
-      writeFileSync(tempPath, JSON.stringify({ ...settings, systemPrompt: nextPrompt }, null, 2));
+      writeFileSync(tempPath, JSON.stringify({ ...settings, systemPrompt: nextPrompt }, null, 2), {
+        mode: settingsMode,
+      });
+      chmodSync(tempPath, settingsMode);
       renameSync(tempPath, settingsPath);
     } catch (error) {
       rmSync(tempPath, { force: true });

@@ -66,6 +66,7 @@ export interface ChildRuntimeState {
   generation: number;
   lastUsedAt: number;
   unsubscribe?: () => void;
+  releaseProcesses?: () => void;
 }
 interface ChildTurnState {
   generation: number;

@@ -44,6 +44,7 @@ type TrackedRoot = {
 interface TrackRootOptions {
   kind?: 'provider' | 'provisional' | 'work';
   displayCommand?: string | undefined;
+  startedAt?: number | undefined;
 }
 
 function matchesRoot(root: TrackedRoot, row: ProcessRecord | undefined): boolean {
@@ -108,12 +109,21 @@ export class AgentProcessMonitor {
     if (closing && !closing.abortIfOwned) return;
     const kind = options.kind ?? 'provider';
     const previous = this.roots.get(rootPid);
+    const sameIdentity =
+      options.startedAt === undefined ||
+      previous?.startedAt === undefined ||
+      sameProcess({ startedAt: options.startedAt }, { startedAt: previous.startedAt });
     if (
       previous?.appSessionId === appSessionId &&
       previous.kind !== 'adopted' &&
-      previous.isAlive()
+      previous.isAlive() &&
+      sameIdentity
     ) {
       if (previous.kind === 'provisional') previous.kind = kind;
+      if (previous.startedAt === undefined && options.startedAt !== undefined) {
+        previous.startedAt = options.startedAt;
+      }
+      if (options.displayCommand !== undefined) previous.displayCommand = options.displayCommand;
       return;
     }
     this.roots.set(rootPid, {
@@ -121,6 +131,7 @@ export class AgentProcessMonitor {
       kind,
       isAlive,
       displayCommand: options.displayCommand,
+      ...(options.startedAt !== undefined ? { startedAt: options.startedAt } : {}),
     });
     this.noteActivity();
     this.arm();

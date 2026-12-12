@@ -2241,3 +2241,33 @@ test('a terminal observation preserves its result preview across deferred delive
     ],
   );
 });
+
+test('shared-daemon child runtimes track and release background processes under their parent', async () => {
+  const worker = childRecord('worker-bg', 'provider-worker-bg');
+  const h = createHarness([worker]);
+  const session = await h.open(worker);
+  // Shared-daemon children have no per-session provider PID; background work
+  // arrives via daemon notifications instead.
+  session.emitNotification({
+    type: 'background_processes_changed',
+    capturedAtMs: 100_000,
+    processes: [{ id: 'bg-1', pid: 61001, command: 'npm test -- --watch', startedAtMs: 100_000 }],
+  });
+  assert.deepEqual(
+    h.calls
+      .filter((call) => call.method.startsWith('processes.'))
+      .map((call) => [call.method, ...call.args]),
+    [['processes.track', 'parent', 61001]],
+  );
+
+  await h.owner.close(worker);
+  assert.deepEqual(
+    h.calls
+      .filter((call) => call.method.startsWith('processes.'))
+      .map((call) => [call.method, ...call.args]),
+    [
+      ['processes.track', 'parent', 61001],
+      ['processes.untrack', 61001],
+    ],
+  );
+});

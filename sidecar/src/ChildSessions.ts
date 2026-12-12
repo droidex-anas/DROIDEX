@@ -1173,7 +1173,12 @@ export class ChildSessions {
       await previousTail.catch(ignoreError);
       await runCleanup(runtime.unsubscribe ?? ignoreError);
     })();
-    const cleanup = this.providerCleanup.release(parent, runtime.session, detached);
+    const cleanup = this.providerCleanup.release(
+      parent,
+      runtime.session,
+      detached,
+      runtime.releaseProcesses,
+    );
     child.mutationTail = cleanup;
     await cleanup;
     this.clearMutation(child, cleanup);

@@ -31,6 +31,7 @@ import type {
 } from '../session.js';
 import { UsageLimitError } from '../usageLimit.js';
 import { droidErrorDetails, droidSessionNotice } from './droidErrors.js';
+import { DroidBackgroundProcesses } from './droidBackgroundProcesses.js';
 import { factoryRefusalLimit, readFactoryUsage } from './factoryUsage.js';
 import { requireAltDroidModel } from './droidModels.js';
 
@@ -66,8 +67,7 @@ export class DroidProviderSession implements ProviderSession {
   private limitDetail: string | undefined;
   private readonly stopListening: () => void;
   private readonly permissions: SessionAutonomy;
-  private backgroundProcesses = new Map<number, string>();
-  private readonly processRootListeners = new Set<(roots: readonly ProviderProcess[]) => void>();
+  private readonly backgroundProcesses: DroidBackgroundProcesses;
   private retired = false;
   private closePromise?: Promise<void>;
   private resolveClosed: (error?: Error) => void = () => undefined;
@@ -118,22 +118,13 @@ export class DroidProviderSession implements ProviderSession {
     if (this.nativeAutonomy !== mapAutonomy(autonomy))
       this.permissions.confirm(normalizeAutonomy(this.nativeAutonomy) ?? 'off');
     this.modelId = droid.initResult.settings.modelId;
-    this.applyBackgroundProcesses(droid.initResult.backgroundProcesses);
+    this.backgroundProcesses = new DroidBackgroundProcesses(droid.initResult.backgroundProcesses);
     // Listened to for the session's life: a switch Droid reports between turns
     // is still the model the next turn runs on.
     this.stopListening = droid.onNotification((note) => {
       this.runtime.observeNotification(droid, note);
-      const raw = extractNotification(note);
-      if (
-        raw &&
-        typeof raw === 'object' &&
-        'type' in raw &&
-        raw.type === 'background_processes_changed'
-      ) {
-        this.applyBackgroundProcesses(raw);
-        return;
-      }
-      const notice = droidSessionNotice(raw);
+      if (this.backgroundProcesses.observeNotification(note)) return;
+      const notice = droidSessionNotice(extractNotification(note));
       switch (notice?.kind) {
         case 'model': {
           const next = this.observeModel(notice.modelId, notice.reasoningEffort);
@@ -172,43 +163,7 @@ export class DroidProviderSession implements ProviderSession {
   // session root without risking killing other chats; expose each session's
   // daemon-tracked background work processes instead.
   onProcessRootsChanged(listener: (roots: readonly ProviderProcess[]) => void): () => void {
-    if (!this.retired) this.processRootListeners.add(listener);
-    listener(this.processRoots());
-    return () => {
-      this.processRootListeners.delete(listener);
-    };
-  }
-
-  private processRoots(): ProviderProcess[] {
-    if (this.retired) return [];
-    const roots: ProviderProcess[] = [];
-    for (const [pid, command] of this.backgroundProcesses) {
-      roots.push({
-        pid,
-        ...(command ? { displayCommand: command } : {}),
-        isAlive: () => !this.retired && this.backgroundProcesses.has(pid),
-      });
-    }
-    return roots;
-  }
-
-  private applyBackgroundProcesses(snapshot: unknown): void {
-    if (!snapshot || typeof snapshot !== 'object' || !('processes' in snapshot)) return;
-    const rawList = (snapshot as { processes?: unknown }).processes;
-    if (!Array.isArray(rawList)) return;
-    const next = new Map<number, string>();
-    for (const item of rawList as unknown[]) {
-      if (!item || typeof item !== 'object') continue;
-      const record = item as { pid?: unknown; command?: unknown };
-      if (typeof record.pid !== 'number' || !Number.isInteger(record.pid) || record.pid <= 0) {
-        continue;
-      }
-      next.set(record.pid, typeof record.command === 'string' ? record.command : '');
-    }
-    if (sameBackgroundProcesses(this.backgroundProcesses, next)) return;
-    this.backgroundProcesses = next;
-    const roots = this.processRoots();
-    for (const listener of this.processRootListeners) listener(roots);
+    return this.backgroundProcesses.onRootsChanged(listener);
   }
 
   async *stream(prompt: string): AsyncGenerator<NormalizedEvent, void, undefined> {
@@ -370,24 +325,17 @@ export class DroidProviderSession implements ProviderSession {
     this.permissions.stop();
     this.runtime.stopTurn(this.droid);
     this.stopListening();
-    this.processRootListeners.clear();
-    this.closePromise = this.droid.close().catch((error: unknown) => {
-      this.closePromise = undefined;
-      throw error;
-    });
+    this.closePromise = this.droid
+      .close()
+      .then(() => {
+        this.backgroundProcesses.close();
+      })
+      .catch((error: unknown) => {
+        this.closePromise = undefined;
+        throw error;
+      });
     return this.closePromise;
   }
-}
-
-function sameBackgroundProcesses(
-  previous: ReadonlyMap<number, string>,
-  next: ReadonlyMap<number, string>,
-): boolean {
-  if (previous.size !== next.size) return false;
-  for (const [pid, command] of next) {
-    if (previous.get(pid) !== command) return false;
-  }
-  return true;
 }
 
 // The Droid-only parts of the session layer (context stats, compaction, spec

@@ -139,6 +139,25 @@ export interface FactorySession {
   ): Promise<unknown>;
 }
 
+export function sessionTerminationMessage(raw: Record<string, unknown>): string | undefined {
+  switch (raw.type) {
+    case 'session_process_exited':
+      return typeof raw.message === 'string' && raw.message.trim()
+        ? raw.message.trim()
+        : 'Droid session process exited';
+    case 'session_inactivity':
+      return typeof raw.message === 'string' && raw.message.trim()
+        ? raw.message.trim()
+        : 'Droid session timed out due to inactivity';
+    case 'session_closed':
+      return typeof raw.message === 'string' && raw.message.trim()
+        ? raw.message.trim()
+        : 'Droid session closed';
+    default:
+      return undefined;
+  }
+}
+
 interface NotificationSubscription {
   callback: (notification: Record<string, unknown>) => void;
   type?: string;
@@ -147,7 +166,9 @@ interface NotificationSubscription {
 export class RuntimeDroidSession implements FactorySession {
   private readonly subscriptions = new Set<NotificationSubscription>();
   private readonly activeStreams = new Set<() => void>();
+  private detached = false;
   private closed = false;
+  private closing: Promise<void> | undefined;
 
   constructor(
     private readonly controller: DaemonSessionController,
@@ -169,6 +190,7 @@ export class RuntimeDroidSession implements FactorySession {
     prompt: string,
     options: MessageOptions & { includePartialMessages: true },
   ): AsyncGenerator<DroidStreamEvent, void, undefined> {
+    if (this.detached || this.closed) throw new Error('Droid session is closed.');
     const signal = options.abortSignal;
     if (signal?.aborted) throw abortReason(signal);
 
@@ -245,12 +267,9 @@ export class RuntimeDroidSession implements FactorySession {
 
     const unsubscribe = this.onNotification((raw) => {
       if (state.done) return;
-      if (raw.type === 'session_process_exited') {
-        const message =
-          typeof raw.message === 'string' && raw.message.trim()
-            ? raw.message.trim()
-            : 'Droid session process exited';
-        fail(new Error(message));
+      const terminationMessage = sessionTerminationMessage(raw);
+      if (terminationMessage !== undefined) {
+        fail(new Error(terminationMessage));
         return;
       }
       const completed = parseTurnCompleted(raw);
@@ -339,18 +358,26 @@ export class RuntimeDroidSession implements FactorySession {
     await this.controller.interruptSession(this.sessionId);
   }
 
-  async close(): Promise<void> {
-    if (this.closed) return;
-    this.closed = true;
-    for (const endStream of [...this.activeStreams]) endStream();
-    this.activeStreams.clear();
-    this.subscriptions.clear();
-    try {
+  close(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    if (this.closing) return this.closing;
+    if (!this.detached) {
+      this.detached = true;
+      for (const endStream of [...this.activeStreams]) endStream();
+      this.activeStreams.clear();
+      this.subscriptions.clear();
+    }
+    const closing = (async () => {
       if (this.onClose) await this.onClose();
       else await this.controller.closeSession(this.sessionId);
-    } finally {
+      this.closed = true;
+    })();
+    const tracked = closing.finally(() => {
+      if (this.closing === tracked) this.closing = undefined;
       this.onAfterClose?.();
-    }
+    });
+    this.closing = tracked;
+    return tracked;
   }
 
   updateSettings(params: UpdateSessionSettingsParams): Promise<UpdateSessionSettingsResult> {
