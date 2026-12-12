@@ -93,7 +93,7 @@ function result<T>(problems: string[], value: T): Parsed<T> {
 
 /** A value written so that `fields` reads it back verbatim. */
 function field(key: string, value: string): string {
-  const [first = '', ...more] = value.split('\n');
+  const [first = '', ...more] = value.replace(/\r\n?/g, '\n').split('\n');
   return [`${key}: ${first}`, ...more.map((line) => `  ${line}`)].join('\n');
 }
 
@@ -120,6 +120,26 @@ export interface Plan {
 const PLAN_KEYS = ['owner', 'harness', 'order', 'reviews', 'done when', 'assumptions'] as const;
 const MIN_TASKS = 2;
 const MAX_TASKS = 6;
+
+export function renderPlan(plan: Plan): string {
+  return [
+    '# PLAN',
+    field('goal', plan.goal),
+    ...plan.tasks.flatMap((task) => [
+      '',
+      `## ${task.id}: ${task.title}`,
+      field('owner', task.owner),
+      `harness: ${task.harness}`,
+      `order: ${String(task.order)}`,
+      ...(task.reviews ? [`reviews: ${task.reviews}`] : []),
+      field('done when', task.doneWhen),
+      ...(task.assumptions.length
+        ? ['assumptions:', ...task.assumptions.map((item) => `- ${item}`)]
+        : ['assumptions: none']),
+    ]),
+    '',
+  ].join('\n');
+}
 
 export function parsePlan(text: string): Parsed<Plan> {
   const problems: string[] = [];
@@ -205,8 +225,7 @@ export interface Team {
 
 const TEAM_SECTIONS = ['Rules', 'Decisions', 'Routing'] as const;
 
-export function parseTeam(text: string): Parsed<Team> {
-  const problems: string[] = [];
+function teamEntries(text: string, problems: string[]) {
   const { rest } = body(text, /^# TEAM$/, '# TEAM', problems);
   const { before, found } = sections(rest);
   if (before.some((line) => line.text.trim()))
@@ -233,6 +252,12 @@ export function parseTeam(text: string): Parsed<Team> {
   }
   for (const name of TEAM_SECTIONS)
     if (!items.has(name)) problems.push(`TEAM.md needs a "## ${name}" section, even empty.`);
+  return items;
+}
+
+export function parseTeam(text: string): Parsed<Team> {
+  const problems: string[] = [];
+  const items = teamEntries(text, problems);
   const routing: TeamRoute[] = [];
   for (const entry of items.get('Routing') ?? []) {
     const route = /^([^:\n]+):\s*(.+)$/.exec(entry);
@@ -257,19 +282,51 @@ export function parseTeam(text: string): Parsed<Team> {
 }
 
 export function renderTeam(team: Team): string {
+  return renderEntries(
+    team.rules,
+    team.decisions,
+    team.routing.map((route) => `${route.kind}: ${route.harnesses.join(', ')}`),
+  );
+}
+
+export function editTeamLine(
+  content: string,
+  section: 'rules' | 'decisions' | 'routing',
+  text: string,
+  replaces?: string,
+): string {
+  const problems: string[] = [];
+  const items = teamEntries(content, problems);
+  if (problems.length) throw new Error(problems.join('\n'));
+  const name = section[0].toUpperCase() + section.slice(1);
+  const entries = items.get(name);
+  if (!entries) throw new Error(`TEAM.md needs a "## ${name}" section, even empty.`);
+  const index = replaces === undefined ? entries.length : entries.indexOf(replaces);
+  if (replaces !== undefined && index < 0)
+    throw new Error(`TEAM.md has no ${name} line "${replaces}". Leave replaces out to add a line.`);
+  if (entries.includes(text)) return content;
+  entries[index] = text;
+  return renderEntries(
+    items.get('Rules') ?? [],
+    items.get('Decisions') ?? [],
+    items.get('Routing') ?? [],
+  );
+}
+
+function renderEntries(rules: string[], decisions: string[], routing: string[]): string {
   const entries = (values: string[]) =>
     values.map((value) => `- ${value.split('\n').join('\n  ')}`);
   return [
     '# TEAM',
     '',
     '## Rules',
-    ...entries(team.rules),
+    ...entries(rules),
     '',
     '## Decisions',
-    ...entries(team.decisions),
+    ...entries(decisions),
     '',
     '## Routing',
-    ...entries(team.routing.map((route) => `${route.kind}: ${route.harnesses.join(', ')}`)),
+    ...entries(routing),
     '',
   ].join('\n');
 }

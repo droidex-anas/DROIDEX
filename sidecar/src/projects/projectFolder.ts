@@ -37,9 +37,14 @@ export class ProjectFolder {
   }
 
   async read(projectId: string, path: string): Promise<{ content: string; version: string }> {
+    const file = await this.readIfPresent(projectId, path);
+    if (!file) throw new Error(`${path} does not exist yet.`);
+    return file;
+  }
+
+  async readIfPresent(projectId: string, path: string) {
     const content = await this.current(projectId, checkedPath(path));
-    if (content === undefined) throw new Error(`${path} does not exist yet.`);
-    return { content, version: fileVersion(content) };
+    return content === undefined ? undefined : { content, version: fileVersion(content) };
   }
 
   /**

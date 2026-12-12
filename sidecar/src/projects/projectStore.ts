@@ -27,6 +27,7 @@ const recordSchema = z
           id: z.string().regex(/^T[1-9]\d*$/),
           workerAppSessionId: text.optional(),
           queuedAt: time.optional(),
+          pullRequestUrl: text.optional(),
           state: z.enum(PROJECT_TASK_STATES),
         })
         .strict(),

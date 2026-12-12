@@ -1,11 +1,12 @@
 import type { ProjectLead, ProjectTaskState } from '@droidex/protocol';
 
 /** A PLAN.md task's runtime state. PLAN.md owns its title, harness and order. */
-interface ProjectTask {
+export interface ProjectTask {
   id: string;
   workerAppSessionId?: string;
   /** When the task began waiting for one of the three worker slots; set while its state is `queued`. */
   queuedAt?: number;
+  pullRequestUrl?: string;
   state: ProjectTaskState;
 }
 
@@ -29,7 +30,7 @@ export interface LeadWake {
 }
 
 /** Something the Project cannot move past without the user. */
-interface ProjectWaiting {
+export interface ProjectWaiting {
   id: string;
   kind: 'question' | 'gate' | 'failure';
   taskId?: string;

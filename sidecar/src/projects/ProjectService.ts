@@ -8,7 +8,14 @@ import type {
   ProviderKind,
 } from '@droidex/protocol';
 
-import { parsePlan, renderLead, renderTeam } from './formats.js';
+import {
+  editTeamLine,
+  parsePlan,
+  renderLead,
+  renderPlan,
+  renderTeam,
+  type Plan,
+} from './formats.js';
 import { ProjectFolder } from './projectFolder.js';
 import { ProjectStore } from './projectStore.js';
 import type { LeadWake, ProjectRecord, ProjectWake, PullRequestSeen } from './types.js';
@@ -73,6 +80,23 @@ export class ProjectService {
 
   read(projectId: string): ProjectView {
     return view(this.record(projectId));
+  }
+
+  leadRecord(projectId: string): Readonly<ProjectRecord> {
+    const record = this.records.find((candidate) => candidate.id === projectId);
+    if (!record) throw new Error('This Project was deleted. Nothing was changed.');
+    if (record.archivedAt !== undefined)
+      throw new Error('This Project was archived. Nothing was changed.');
+    return record;
+  }
+
+  async readPlan(projectId: string) {
+    this.leadRecord(projectId);
+    const file = await this.folder.readIfPresent(projectId, 'PLAN.md');
+    if (!file) return undefined;
+    const plan = parsePlan(file.content);
+    if (!plan.ok) throw new Error(plan.problems.join('\n'));
+    return { ...file, ...plan.value };
   }
 
   create(input: NewProject): Promise<ProjectView> {
@@ -167,30 +191,93 @@ export class ProjectService {
   ): Promise<string> {
     return this.change(async () => {
       const record = this.record(projectId);
-      const plan = path === 'PLAN.md' ? parsePlan(content) : undefined;
-      const dropped = plan?.ok
-        ? record.tasks.filter(
-            (known) => holdsSlot(known) && !plan.value.tasks.some((task) => task.id === known.id),
-          )
-        : [];
-      if (dropped.length)
-        throw new Error(
-          `${dropped.map((task) => task.id).join(', ')} still has a worker. End it before taking the task out of the plan.`,
-        );
-      const version = await this.folder.write(projectId, path, content, baseVersion);
-      if (plan?.ok) {
-        // PLAN.md owns the tasks; the record keeps each one's runtime state.
-        const tasks = plan.value.tasks.map(
-          (task) =>
-            record.tasks.find((known) => known.id === task.id) ?? {
-              id: task.id,
-              state: 'planned' as const,
-            },
-        );
-        await this.writeLead(await this.update(projectId, { tasks }));
-      }
-      return version;
+      if (path !== 'PLAN.md') return this.folder.write(projectId, path, content, baseVersion);
+      return (await this.writePlan(record, content, baseVersion)).version;
     });
+  }
+
+  updatePlan(
+    projectId: string,
+    baseVersion: string | undefined,
+    build: (record: Readonly<ProjectRecord>, previous: Plan | undefined) => Plan['tasks'],
+  ) {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      const current = await this.readPlan(projectId);
+      if (current && current.version !== baseVersion) {
+        const reason = baseVersion
+          ? `PLAN.md changed since version ${baseVersion.slice(0, 4)}… (the user edited it).`
+          : 'PLAN.md already exists.';
+        throw new Error(
+          `${reason} Current plan below; apply your change to it.\n${current.content}\nVersion: ${current.version}`,
+        );
+      }
+      const tasks = build(record, current);
+      return this.writePlan(record, renderPlan({ goal: record.goal, tasks }), baseVersion);
+    });
+  }
+
+  private async writePlan(record: ProjectRecord, content: string, baseVersion?: string) {
+    const plan = parsePlan(content);
+    const dropped = plan?.ok
+      ? record.tasks.filter(
+          (known) => holdsSlot(known) && !plan.value.tasks.some((task) => task.id === known.id),
+        )
+      : [];
+    if (dropped.length)
+      throw new Error(
+        `${dropped.map((task) => task.id).join(', ')} still has a worker. End it before taking the task out of the plan.`,
+      );
+    const version = await this.folder.write(record.id, 'PLAN.md', content, baseVersion);
+    if (!plan.ok) throw new Error(plan.problems.join('\n'));
+    const tasks = plan.value.tasks.map(
+      (task) =>
+        record.tasks.find((known) => known.id === task.id) ?? {
+          id: task.id,
+          state: 'planned' as const,
+        },
+    );
+    await this.writeLead(await this.update(record.id, { tasks }));
+    return { version, tasks };
+  }
+
+  remember(
+    projectId: string,
+    section: 'rules' | 'decisions' | 'routing',
+    text: string,
+    replaces?: string,
+  ) {
+    return this.change(async () => {
+      this.leadRecord(projectId);
+      const file = await this.folder.read(projectId, 'TEAM.md');
+      const content = editTeamLine(file.content, section, text, replaces);
+      if (content === file.content) return { section, changed: false, version: file.version };
+      const version = await this.folder.write(projectId, 'TEAM.md', content, file.version);
+      return { section, changed: true, version };
+    });
+  }
+
+  saveLeadState(
+    record: Readonly<ProjectRecord>,
+    fields: Partial<Pick<ProjectRecord, 'tasks' | 'waiting'>>,
+    brief?: { path: string; content: string; baseVersion?: string; planVersion: string },
+  ) {
+    return this.change(async () => {
+      if (this.leadRecord(record.id) !== record)
+        throw new Error('This Project changed. Check list_agents and try again.');
+      if (brief) {
+        const plan = await this.folder.read(record.id, 'PLAN.md');
+        if (plan.version !== brief.planVersion)
+          throw new Error('PLAN.md changed. Check list_agents and start the task again.');
+        await this.folder.write(record.id, brief.path, brief.content, brief.baseVersion);
+      }
+      await this.writeLead(await this.replace({ ...record, ...fields }));
+    });
+  }
+
+  async briefVersion(projectId: string, taskId: string) {
+    this.leadRecord(projectId);
+    return (await this.folder.readIfPresent(projectId, `tasks/${taskId}/BRIEF.md`))?.version;
   }
 
   /** Stores a wake the lead set, replacing the one with its id or, for a pull request, its URL. */
