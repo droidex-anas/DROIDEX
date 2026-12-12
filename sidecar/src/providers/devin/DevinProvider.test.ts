@@ -387,6 +387,8 @@ test('Devin approval choices honor user outcomes and never select plan_bypass', 
     else assert.match(last, /"outcome":"cancelled"/);
   }
   assert.equal(h.approvals[0]?.request.kind, 'edit');
+  assert.equal(h.approvals[0]?.request.title, 'Edit file');
+  assert.equal(h.approvals[0]?.request.detail, '{"path":"/file"}');
   assert.equal(h.approvals[0]?.request.canAlwaysAllow, true);
 });
 
@@ -515,12 +517,17 @@ test('Devin child approvals retain native context on the parent and reject unkno
   await collect(session.stream('approve-child'));
   assert.equal(h.approvals[0]?.request.appSessionId, 'app-one');
   assert.equal(h.approvals[0]?.request.kind, 'edit');
-  assert.deepEqual(h.approvals[0]?.request.raw, {
+  assert.equal(h.approvals[0]?.request.detail, '{"path":"/file"}');
+  assert.partialDeepStrictEqual(h.approvals[0]?.request.raw, {
     toolCallId: 'edit',
     title: 'Edit file',
     kind: 'edit',
     rawInput: { path: '/file' },
-    _meta: { 'cognition.ai/subagent_context': { parentAgentId: 'approval-child' } },
+    _meta: {
+      'cognition.ai/subagent_context': { parentAgentId: 'approval-child' },
+      'cognition.ai/inferenceToolName': 'edit_file',
+      'cognition.ai/permissionRule': 'Edit(/file)',
+    },
   });
   await collect(session.stream('approve-orphan'));
   await collect(session.stream('approve-completed'));

@@ -96,6 +96,7 @@ export class DevinSession implements ProviderSession {
       (notification) => {
         this.update(notification);
       },
+      input.extraEnv,
     );
     this.client = new DevinClient(executable, input.cwd ?? homedir(), {
       terminals: this.terminals,
@@ -109,11 +110,16 @@ export class DevinSession implements ProviderSession {
         else if (this.queue) signal = this.permissionAbort.signal;
         if (this.isClosed || !signal || request.sessionId !== this.sessionId)
           return Promise.resolve({ outcome: { outcome: 'cancelled' } });
+        const { toolCallId } = request.toolCall;
+        const storedToolCall = childId
+          ? this.subagents?.toolCall(childId, toolCallId)
+          : this.mapper?.toolCall(toolCallId);
         return devinPermission(
           input.appSessionId ?? this.providerSessionId,
           request,
           input.interactions,
           signal,
+          { storedToolCall, ownedServerNames: input.ownedMcpServerNames },
         );
       },
     });

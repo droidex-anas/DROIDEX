@@ -25,6 +25,10 @@ export class DevinEvents {
     private readonly role: SessionRole = 'primary',
   ) {}
 
+  toolCall(toolCallId: string): ToolCallUpdate | undefined {
+    return this.tools.get(toolCallId);
+  }
+
   interrupt(): NormalizedEvent[] {
     const events: NormalizedEvent[] = [];
     for (const tool of this.tools.values()) {

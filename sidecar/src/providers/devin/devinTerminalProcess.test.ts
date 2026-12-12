@@ -1,10 +1,40 @@
 import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
 import { constants as osConstants, getPriority, tmpdir } from 'node:os';
 import { childEnv } from '../../childEnv.js';
 import { DevinTerminalProcess } from './devinTerminalProcess.js';
 import { deferred } from '../../testing/deferred.js';
+import { collect, fixture } from '../../testing/devinProviderFixture.js';
 import { tolerantCommandRunner } from '../../processes/processTree.js';
+
+test('Devin terminals layer session and request variables over the filtered environment', async (t) => {
+  const h = await fixture(t);
+  const input = {
+    ...h.input,
+    extraEnv: { USERPROFILE: h.cwd, WORKER_PORT_MIN: '42000', ACP_TEST: 'session-env' },
+  };
+  for (const resume of [false, true]) {
+    const session = resume
+      ? await h.provider.resume('devin-one', input)
+      : await h.provider.create(input);
+    h.sessions.push(session);
+    const resultFile = join(h.cwd, 'terminal-result');
+    await writeFile(resultFile, '');
+    await collect(session.stream('terminal-env'));
+    const response = JSON.parse(await readFile(resultFile, 'utf8'));
+    assert.equal(response.exit.exitCode, 0);
+    assert.deepEqual(JSON.parse(response.output.output), [
+      process.env.HOME,
+      null,
+      h.cwd,
+      '42000',
+      'terminal-env',
+    ]);
+    await session.close();
+  }
+});
 
 test('a dead terminal owner never signals its recycled process group', async (t) => {
   const terminal = new DevinTerminalProcess(

@@ -245,11 +245,24 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       const childId = text === 'approve-orphan' ? 'unknown' : 'approval-child';
       if (text === 'approve-child' || text === 'approve-background') childStarted(childId);
       if (text === 'approve-completed') childCompleted(childId);
+      const toolCall = { toolCallId: 'edit', title: 'Edit file', kind: 'edit', rawInput: { path: '/file' } };
+      const sparse = text === 'approve' || text === 'approve-child';
+      if (text === 'approve') update({ sessionUpdate: 'tool_call', ...toolCall });
+      if (text === 'approve-child') {
+        update({ sessionUpdate: 'tool_call', ...toolCall, rawInput: { path: '/parent' } });
+        childUpdate(childId, { sessionUpdate: 'tool_call', ...toolCall, rawInput: { path: '/old' } });
+        childUpdate(childId, { sessionUpdate: 'tool_call_update', toolCallId: 'edit', rawInput: toolCall.rawInput,
+          _meta: { 'cognition.ai/inferenceToolName': 'edit_file', 'cognition.ai/permissionRule': 'Edit(/old)' } });
+      }
       permission = id;
       permissionEndsTurn = text !== 'approve-background';
       send({ id: 'permission', method: 'session/request_permission', params: {
-        sessionId: 'devin-one', toolCall: { toolCallId: 'edit', title: 'Edit file', kind: 'edit', rawInput: { path: '/file' },
-          ...(text !== 'approve' ? { _meta: { 'cognition.ai/subagent_context': { parentAgentId: childId } } } : {}) },
+        sessionId: 'devin-one', toolCall: {
+          ...(sparse ? { toolCallId: 'edit' } : toolCall),
+          _meta: {
+            ...(sparse ? { 'cognition.ai/permissionRule': 'Edit(/file)' } : {}),
+            ...(text !== 'approve' ? { 'cognition.ai/subagent_context': { parentAgentId: childId } } : {}),
+          } },
         options: [ { optionId: 'plan_bypass', name: 'Bypass', kind: 'allow_once' },
           { optionId: 'once', name: 'Once', kind: 'allow_once' },
           { optionId: 'always', name: 'Always', kind: 'allow_always' },
@@ -287,13 +300,14 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       const script = text === 'terminal-live'
         ? 'const fs = require("fs"); const watch = fs.watch(' + JSON.stringify(root) + ', () => { if (fs.existsSync(' + JSON.stringify(join(root, 'terminal-go')) + ')) { watch.close(); process.stdout.write("|DONE"); } }); process.stdout.write("READY|" + process.env.ACP_TEST + "|" + process.cwd());'
         : 'process.stdout.write("READY:" + process.pid); setInterval(() => {}, 1000);';
-      const command = text === 'terminal-args' ? process.execPath
+      const command = ['terminal-args', 'terminal-env'].includes(text) ? process.execPath
         : text === 'terminal-truncate' ? "printf '123ééZ'"
         : text === 'terminal-empty' ? 'true'
         : JSON.stringify(process.execPath) + ' -e ' + JSON.stringify(script) + (text.startsWith('terminal-background') ? ' &' : '');
       try {
         const { terminalId } = await terminalCall('create', { command,
           ...(text === 'terminal-args' ? { args: ['-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', 'space value', 'paren(value);$(literal)'] } : {}),
+          ...(text === 'terminal-env' ? { args: ['-e', 'process.stdout.write(JSON.stringify([process.env.HOME, process.env.DROIDEX_USER_DATA_DIR, process.env.USERPROFILE, process.env.WORKER_PORT_MIN, process.env.ACP_TEST]))'] } : {}),
           cwd: text === 'terminal-error' ? join(root, 'missing') : root,
           env: [{ name: 'ACP_TEST', value: 'terminal-env' }],
           ...(text === 'terminal-truncate' ? { outputByteLimit: 4 } : {}) });

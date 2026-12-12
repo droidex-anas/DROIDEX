@@ -6,6 +6,7 @@ import {
   latestApprovalRequest,
   approvalRequests,
 } from '../../testing/sessionInteractionsSupport.js';
+import type { ProviderApprovalRequest } from '../interactions.js';
 import { devinPermission } from './devinPermissions.js';
 
 function request(toolCall: RequestPermissionRequest['toolCall']): RequestPermissionRequest {
@@ -93,19 +94,29 @@ test('Devin always-allow grants match the same action, not a new command or path
   h.addLiveSession('thread');
   const interactions = h.interactions.interactionsFor({ id: 'thread' });
   let sequence = 0;
-  const ask = (kind: 'edit' | 'execute', rawInput: unknown, title = 'Action') =>
-    devinPermission(
+  const ask = (kind: 'edit' | 'execute', rawInput: unknown, title = 'Action') => {
+    const toolCallId = `tool-${++sequence}`;
+    const toolCall = { toolCallId, title, kind, rawInput };
+    const sparse = kind === 'execute';
+    return devinPermission(
       'thread',
-      request({ toolCallId: `tool-${++sequence}`, title, kind, rawInput }),
+      request(
+        sparse ? { toolCallId, _meta: { 'cognition.ai/permissionRule': 'Exec(sh)' } } : toolCall,
+      ),
       interactions,
       new AbortController().signal,
+      sparse ? { storedToolCall: toolCall } : undefined,
     );
+  };
   for (const [kind, original, changed] of [
     ['edit', { path: '/allowed' }, { path: '/different' }],
     ['execute', { command: 'npm test' }, { command: 'npm publish' }],
   ] as const) {
     const first = ask(kind, original);
     const approval = latestApprovalRequest(h.emitted);
+    assert.equal(approval.kind, kind === 'execute' ? 'exec' : 'edit');
+    assert.equal(approval.title, 'Action');
+    assert.equal(approval.detail, JSON.stringify(original));
     assert.equal(approval.canAlwaysAllow, true);
     await h.interactions.respondToApproval('thread', approval.requestId, 'proceed_always');
     assert.deepEqual(await first, { outcome: { outcome: 'selected', optionId: 'always' } });
@@ -130,6 +141,89 @@ test('Devin always-allow grants match the same action, not a new command or path
   assert.equal(approval.canAlwaysAllow, false);
   await h.interactions.respondToApproval('thread', approval.requestId, 'cancel');
   assert.deepEqual(await empty, { outcome: { outcome: 'cancelled' } });
+});
+
+test('Devin permissions without a tool update fall back to the permission rule', async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('thread');
+  const interactions = h.interactions.interactionsFor({ id: 'thread' });
+  for (const [rule, kind] of [
+    ['Exec(sh)', 'exec'],
+    ['Exec', 'exec'],
+    ['Edit(/file)', 'edit'],
+    ['Edit', 'edit'],
+    ['Write(/file)', 'edit'],
+    ['Write', 'edit'],
+    ['NotebookEdit(/file)', 'edit'],
+    ['NotebookEdit', 'edit'],
+    ['ExecSomethingElse', 'other'],
+  ] as const) {
+    const pending = devinPermission(
+      'thread',
+      request({ toolCallId: 'sparse', _meta: { 'cognition.ai/permissionRule': rule } }),
+      interactions,
+      new AbortController().signal,
+    );
+    const approval = latestApprovalRequest(h.emitted);
+    assert.equal(approval.kind, kind);
+    assert.equal(approval.title, rule);
+    assert.equal(approval.detail, JSON.stringify(rule));
+    assert.equal(approval.canAlwaysAllow, false);
+    await h.interactions.respondToApproval('thread', approval.requestId, 'cancel');
+    assert.deepEqual(await pending, { outcome: { outcome: 'cancelled' } });
+  }
+});
+
+test('Devin permission policy only receives unambiguous MCP targets owned by the session', async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('thread');
+  const interactions = h.interactions.interactionsFor({ id: 'thread' });
+  const namespaced = 'mcp__droidex_project__report';
+  const owned = [{ serverName: 'droidex-project', toolName: 'report' }];
+  const ownedNames = ['droidex-project'];
+  const cases: [
+    Partial<RequestPermissionRequest['toolCall']>,
+    string[],
+    ProviderApprovalRequest['mcpTools'],
+  ][] = [
+    [{ name: namespaced }, ownedNames, owned],
+    [{ _meta: { 'cognition.ai/inferenceToolName': namespaced } }, ownedNames, owned],
+    [
+      { _meta: { 'cognition.ai/permissionRule': 'mcp__droidex-project__report' } },
+      ownedNames,
+      owned,
+    ],
+    [
+      { name: 'mcp_call_tool', rawInput: { serverName: 'droidex_project', toolName: 'report' } },
+      ownedNames,
+      owned,
+    ],
+    [{ name: namespaced }, [], undefined],
+    [{ name: 'mcp__other_server__run' }, ownedNames, undefined],
+    [
+      { name: 'mcp__other_server__run', _meta: { 'cognition.ai/permissionRule': namespaced } },
+      ownedNames,
+      undefined,
+    ],
+  ];
+  for (const [toolCall, ownedServerNames, expected] of cases) {
+    let approval: ProviderApprovalRequest | undefined;
+    await devinPermission(
+      'thread',
+      request({ toolCallId: 'mcp', ...toolCall }),
+      {
+        ...interactions,
+        requestApproval: (input) => {
+          approval = input;
+          return Promise.resolve('cancel');
+        },
+      },
+      new AbortController().signal,
+      { ownedServerNames },
+    );
+    assert.ok(approval);
+    assert.deepEqual(approval.mcpTools, expected);
+  }
 });
 
 test('Devin grants isolate inference tool identities even when display titles match', async () => {
