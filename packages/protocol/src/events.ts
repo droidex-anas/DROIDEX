@@ -221,8 +221,13 @@ export type ServerEvent =
   // The same for an agent outside DROIDEX; retired with secret.outside_closed.
   | { type: 'secret.outside_opened'; card: OutsideSecretCard }
   | { type: 'secret.outside_closed'; requestId: string }
-  // Removes a settled or abandoned approval, or an abandoned question.
-  | { type: 'interaction.cancelled'; appSessionId: string; requestId: string }
+  // Removes a settled or abandoned approval or question.
+  | {
+      type: 'interaction.cancelled';
+      appSessionId: string;
+      requestId: string;
+      answeredByUser?: true;
+    }
   // A question another chat answered, so the window stops asking it.
   | { type: 'question.answered'; appSessionId: string; requestId: string }
   | {

@@ -2,15 +2,19 @@ import assert from 'node:assert/strict';
 import { utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import type { PermissionRequest, SessionSummary } from '@droidex/protocol';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 import { git } from '../gitWorktrees.js';
+import { PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
 import { deferred } from '../testing/deferred.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
-import { plan, start, toolCaller } from '../testing/leadToolFixture.js';
+import { end, plan, start, toolCaller } from '../testing/leadToolFixture.js';
 import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
+import { sessionSummary } from '../testing/sessionSummaryFixture.js';
+import { renderBrief } from './formats.js';
 import { ProjectRuntime } from './ProjectRuntime.js';
 import { ProjectService } from './ProjectService.js';
 import { PROJECT_MCP_SERVER_NAME } from './projectMcpPolicy.js';
@@ -36,6 +40,9 @@ async function projectRuntime(tasks: ProjectTask[] = []) {
       },
       async mayContinue(appSessionId) {
         return (await observer.runtime?.mayContinue(appSessionId)) ?? false;
+      },
+      async workerEnvironment(appSessionId) {
+        return observer.runtime?.workerEnvironment(appSessionId);
       },
     },
     onEvent: (event) => {
@@ -63,8 +70,8 @@ async function projectRuntime(tasks: ProjectTask[] = []) {
     {
       chatLaunches: h.manager.chatLaunches,
       handle: (command) => h.handle(command),
-      approveFor: () => Promise.resolve(false),
-      answerQuestion: () => false,
+      approveFor: (...args) => h.manager.approveFor(...args),
+      answerQuestion: (...args) => h.manager.answerQuestion(...args),
       whenSessionsKnown: () => historyLoaded.promise.then(() => h.manager.whenSessionsKnown()),
     },
     { view: () => Promise.reject(new Error('no pull requests here')) },
@@ -72,6 +79,17 @@ async function projectRuntime(tasks: ProjectTask[] = []) {
   );
   observer.runtime = runtime;
   return { h, runtime, projects, id, historyLoaded, problems, served };
+}
+
+async function initWorktreeRepo(cwd: string) {
+  await git(cwd, ['init', '-q']);
+  const source = join(cwd, '.git', 'project-test-object');
+  await writeFile(source, '');
+  const tree = await git(cwd, ['hash-object', '-w', '-t', 'tree', source]);
+  const author = 'Project Fixture <test@example.invalid> 1600000000 +0000';
+  await writeFile(source, `tree ${tree}\nauthor ${author}\ncommitter ${author}\n\nInitial tree\n`);
+  const commit = await git(cwd, ['hash-object', '-w', '-t', 'commit', source]);
+  await git(cwd, ['update-ref', 'HEAD', commit]);
 }
 
 test('the first wake starts the lead with it as its first prompt, and later wakes reuse the chat', async (t) => {
@@ -168,17 +186,7 @@ test(
       await projects.rename(id, 'Release');
       await h.dispose();
     });
-    await git(h.home, ['init', '-q']);
-    const source = join(h.home, '.git', 'project-test-object');
-    await writeFile(source, '');
-    const tree = await git(h.home, ['hash-object', '-w', '-t', 'tree', source]);
-    const author = 'Project Fixture <test@example.invalid> 1600000000 +0000';
-    await writeFile(
-      source,
-      `tree ${tree}\nauthor ${author}\ncommitter ${author}\n\nInitial tree\n`,
-    );
-    const commit = await git(h.home, ['hash-object', '-w', '-t', 'commit', source]);
-    await git(h.home, ['update-ref', 'HEAD', commit]);
+    await initWorktreeRepo(h.home);
 
     const lead = new FakeFactorySession('lead', {}, h.calls);
     const worker = new FakeFactorySession('worker', {}, h.calls);
@@ -194,8 +202,27 @@ test(
       ...plan,
       tasks: plan.tasks.slice(0, 2).map((task) => ({ ...task, harness: 'droid' })),
     });
-    const { app_session_id: workerId, worktree }: { app_session_id: string; worktree: string } =
-      JSON.parse(await callLead('start_agent', start));
+    const {
+      app_session_id: workerId,
+      worktree,
+      ports,
+    }: {
+      app_session_id: string;
+      worktree: string;
+      ports: string;
+    } = JSON.parse(await callLead('start_agent', start));
+    const env = {
+      DROIDEX_PORT_RANGE: '4100-4109',
+      DROIDEX_PORT_START: '4100',
+      DROIDEX_PORT_END: '4109',
+    };
+    assert.equal(ports, '4100-4109');
+    const brief = (await projects.readFile(id, 'tasks/T1/BRIEF.md')).content;
+    assert.match(brief, /^ports: 4100-4109$/m);
+    assert.deepEqual(h.runtime.createCalls.at(-1)?.extraEnv, env);
+    assert.equal(h.runtime.createCalls.at(-1)?.systemPrompt, PROJECT_WORKER_GUIDE);
+    await worker.waitForPrompts(1);
+    assert.equal(worker.prompts[0], brief);
     assert.equal(h.manager.sessionSummary(workerId)?.projectTools, 'worker-1');
     const workerServer = served.get('worker')?.server;
     assert.ok(workerServer);
@@ -215,6 +242,7 @@ test(
       new FakeFactorySession(worker.sessionId, {}, h.calls),
     ]);
     await h.handle({ type: 'session.resume', appSessionId: workerId });
+    assert.deepEqual(h.runtime.loadCalls.at(-1)?.handlers.extraEnv, env);
     const resumedServer = served.get('worker')?.server;
     assert.ok(resumedServer && resumedServer !== workerServer);
     await callWorker(
@@ -224,8 +252,226 @@ test(
     );
     await toolCaller(resumedServer)('report', { status: 'working', summary: 'Resumed handoff' });
     assert.match(await handoff(), /Resumed handoff/);
+
+    await callLead('interrupt_agent', end);
+    h.runtime.createQueue.push(new Error('Fixture refused the start'));
+    await callLead('start_agent', { ...start, task: 'T2' }, /Fixture refused the start/);
+    assert.deepEqual(h.runtime.createCalls.at(-1)?.extraEnv, env);
+    assert.match(await callLead('start_agent', { ...start, task: 'T2' }), /"ports":"4100-4109"/);
   },
 );
+
+test('OpenCode and Devin receive the worker guide on start, lead messages, and forwarded user messages', async (t) => {
+  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
+  t.after(async () => {
+    runtime.close();
+    await projects.rename(id, 'Release');
+    await h.dispose();
+  });
+  await initWorktreeRepo(h.home);
+  historyLoaded.resolve();
+  await runtime.start();
+  const lead = new FakeFactorySession('lead', {}, h.calls);
+  h.runtime.createQueue.push(lead);
+  await projects.queueWake(id, { kind: 'message', text: 'Keep the examples.' });
+  await lead.waitForPrompts(1);
+  await h.waitForIdle();
+  const server = served.get('lead')?.server;
+  assert.ok(server);
+  const callLead = toolCaller(server);
+  const providers = ['opencode', 'devin', 'codex', 'claude'] as const;
+  const chats = h.manager.chatLaunches;
+  const summaries = new Map<string, SessionSummary>();
+  const firstPrompts = new Map<string, string>();
+  const followUps = new Map<string, string>();
+  const get = chats.get.bind(chats);
+  t.mock.method(chats, 'catalog', async () =>
+    providers.map((provider) => ({
+      provider,
+      readiness: 'ready',
+      models: [{ id: 'test-model', displayName: 'Test', isCustom: false }],
+    })),
+  );
+  t.mock.method(
+    chats,
+    'get',
+    (appSessionId: string) => summaries.get(appSessionId) ?? get(appSessionId),
+  );
+  t.mock.method(chats, 'isLive', (appSessionId: string) => summaries.has(appSessionId));
+  t.mock.method(chats, 'open', async (...[input, bind]: Parameters<typeof chats.open>) => {
+    const session = sessionSummary({
+      appSessionId: `worker-${input.provider}`,
+      provider: input.provider,
+      modelId: input.modelId,
+    });
+    firstPrompts.set(session.appSessionId, await bind(session));
+    summaries.set(session.appSessionId, session);
+    return { session, receipt: { status: 'accepted', settled: Promise.resolve() } };
+  });
+  t.mock.method(chats, 'deliver', async (appSessionId: string, prompt: string) => {
+    followUps.set(appSessionId, prompt);
+    return { status: 'accepted', settled: Promise.resolve() };
+  });
+  await callLead('update_plan', {
+    ...plan,
+    tasks: plan.tasks.map((task, index) => ({ ...task, harness: providers[index] })),
+  });
+  for (const [index, provider] of providers.entries()) {
+    const task = `T${index + 1}`;
+    const appSessionId = `worker-${provider}`;
+    const prefix = index < 2 ? `${PROJECT_WORKER_GUIDE}\n\n` : '';
+    if (index === 3) {
+      const queued = await callLead('start_agent', { ...start, task });
+      assert.match(queued, /"state":"queued"/);
+      assert.match(queued, /"ports":"4130-4139"/);
+      assert.equal(firstPrompts.has(appSessionId), false);
+      await projects.releaseWorker(id, 'T1', 'paused');
+      await projects.releaseWorker(id, task, 'paused');
+    }
+    const result = await callLead('start_agent', { ...start, task });
+    const brief = (await projects.readFile(id, `tasks/${task}/BRIEF.md`)).content;
+    if (index === 3) {
+      assert.match(result, /"ports":"4130-4139"/);
+      assert.ok(firstPrompts.get(appSessionId)?.endsWith(brief));
+      assert.match(firstPrompts.get(appSessionId) ?? '', /^You are continuing T4/);
+    } else assert.equal(firstPrompts.get(appSessionId), prefix + brief);
+    await callLead('message_agent', { task, sender: 'lead', text: 'Run the check.' });
+    assert.equal(followUps.get(appSessionId), `${prefix}From the lead:\n\nRun the check.`);
+    await callLead('message_agent', { task, sender: 'user', text: 'Keep the examples.' });
+    const forwarded = followUps.get(appSessionId) ?? '';
+    assert.equal(forwarded.slice(0, prefix.length), prefix);
+    assert.match(
+      forwarded.slice(prefix.length),
+      /^Forwarded from project chat \(user message [^)]+\):\n\nKeep the examples\.$/,
+    );
+  }
+});
+
+test('native worker interactions wake the lead once and clear only unclaimed wakes on settlement', async (t) => {
+  const { h, runtime, projects, id } = await projectRuntime([
+    { id: 'T1', state: 'working', workerAppSessionId: 'worker' },
+  ]);
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  await h.manager.whenSessionsKnown();
+  const question = {
+    index: 0,
+    question: 'Which example should I keep?',
+    options: [{ label: 'First' }],
+  };
+  const flush = () => projects.readFile(id, 'TEAM.md');
+  const inbox = () => projects.leadRecord(id).inbox;
+  const worker = new FakeFactorySession('worker', {}, h.calls);
+  const chat = {
+    cwd: h.home,
+    goal: '',
+    interactionMode: 'auto',
+    sessionPurpose: 'chat',
+    autonomy: 'medium',
+  } as const;
+  h.runtime.createQueue.push(worker);
+  await h.create({ ...chat, title: 'Worker', clientRef: 'worker-test' });
+  assert.ok(h.manager.liveRuntime('worker'));
+  const interactions = h.manager['interactions'].interactionsFor({ id: 'worker' });
+  const multi = interactions.requestQuestion([question, { ...question, index: 1 }]);
+  await flush();
+  assert.deepEqual(inbox(), []);
+  interactions.cancelPending();
+  await multi;
+  const pending = interactions.requestQuestion([question]);
+  const requested = h.events.findLast((event) => event.type === 'question.requested');
+  assert.ok(requested?.type === 'question.requested');
+  runtime.observe(requested);
+  await flush();
+  const { requestId } = requested.question;
+  assert.deepEqual(
+    inbox().map(({ id }) => id),
+    [requestId],
+  );
+  assert.match(inbox()[0].text, /T1 is asking a question .*Which example/);
+  assert.equal(projects.find(id)?.tasks[0]?.pendingQuestion, undefined);
+  await h.handle({
+    type: 'question.respond',
+    appSessionId: 'worker',
+    requestId,
+    cancelled: false,
+    answers: [{ index: 0, question: question.question, selected: ['First'] }],
+  });
+  assert.equal((await pending).cancelled, false);
+  await flush();
+  assert.deepEqual(inbox(), []);
+
+  const permission: PermissionRequest = {
+    appSessionId: 'worker',
+    requestId: 'native-approval',
+    kind: 'exec',
+    title: 'Run check',
+    detail: 'pwd',
+    canAlwaysAllow: false,
+    raw: null,
+  };
+  const approval = interactions.requestApproval({ request: permission, confirmationType: 'exec' });
+  runtime.observe({ type: 'approval.requested', request: permission });
+  await flush();
+  assert.deepEqual(
+    inbox().map(({ id }) => id),
+    [permission.requestId],
+  );
+  assert.match(inbox()[0].text, /T1 is asking for permission .*Run check: pwd/);
+  await h.handle({
+    type: 'approval.respond',
+    appSessionId: 'worker',
+    requestId: permission.requestId,
+    outcome: 'proceed_once',
+  });
+  assert.equal(await approval, 'proceed_once');
+  await flush();
+  assert.deepEqual(inbox(), []);
+  assert.equal(
+    runtime['leadToolPort'](id, { id: 'lead' }).answeredRequest('worker', permission.requestId)?.by,
+    'user',
+  );
+
+  const unclaimed = interactions.requestQuestion([question]);
+  interactions.cancelPending();
+  assert.equal((await unclaimed).cancelled, true);
+  await flush();
+  assert.deepEqual(inbox(), []);
+  const claimed = interactions.requestQuestion([question]);
+  const [wake] = await projects.claimLeadWake(id);
+  assert.ok(wake);
+  interactions.cancelPending();
+  assert.equal((await claimed).cancelled, true);
+  await flush();
+  assert.deepEqual(
+    inbox().map(({ id }) => id),
+    [wake.id],
+  );
+
+  const lead = new FakeFactorySession('lead', {}, h.calls);
+  h.runtime.createQueue.push(lead);
+  await h.create({ ...chat, title: 'Lead', clientRef: 'lead-test' });
+  const leadApproval = interactions.requestApproval({
+    request: { ...permission, requestId: 'lead-approval' },
+    confirmationType: 'exec',
+  });
+  // Step 4 intentionally blocks the public tool until the request can be classified.
+  await runtime['answerWorker'](
+    'lead',
+    'worker',
+    'lead-approval',
+    { decision: 'allow' },
+    () => true,
+  );
+  assert.equal(await leadApproval, 'proceed_once');
+  await flush();
+  assert.deepEqual(
+    inbox().map(({ id }) => id),
+    [wake.id],
+  );
+});
 
 test('a started worker missing from history after a restart keeps its start for the user to check', async (t) => {
   const { h, runtime, projects, id, historyLoaded } = await projectRuntime([
@@ -242,8 +488,33 @@ test('a started worker missing from history after a restart keeps its start for 
     await projects.rename(id, 'Release');
     await h.dispose();
   });
+  await projects.writeFile(
+    id,
+    'tasks/T1/BRIEF.md',
+    renderBrief({
+      taskId: 'T1',
+      title: 'Previously opened',
+      fields: {
+        goal: 'Ship',
+        'your words': 'Ship',
+        task: 'Build',
+        'done when': 'Tests pass',
+        context: 'none',
+        'already decided': 'none',
+        'may touch': 'docs/**',
+        ports: '4170-4179',
+        'needs a yes': 'merge',
+        'when done': 'Report',
+      },
+    }),
+  );
   historyLoaded.resolve();
   await runtime.start();
+  assert.deepEqual(await runtime.workerEnvironment('worker-T1'), {
+    DROIDEX_PORT_RANGE: '4170-4179',
+    DROIDEX_PORT_START: '4170',
+    DROIDEX_PORT_END: '4179',
+  });
   const record = projects.find(id);
   assert.equal(record?.tasks[0]?.workerAppSessionId, 'worker-T1');
   assert.ok(record?.tasks[0]?.pendingStart);

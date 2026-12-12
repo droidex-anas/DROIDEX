@@ -9,6 +9,7 @@ import type { NormalizedEvent } from '../../normalize.js';
 import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
 import { CLAUDE_SIGN_IN_MESSAGE } from './claudeEvents.js';
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
+import { PROJECT_WORKER_GUIDE } from '../../sessionGuidance.js';
 
 const unusedInteractions: ClaudeSessionInput['interactions'] = {
   requestApproval: () => Promise.reject(new Error('unused')),
@@ -37,6 +38,9 @@ const fakeCli = String.raw`#!/usr/bin/env node
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 writeFileSync('launch.json', JSON.stringify(process.argv.slice(2)));
+writeFileSync('worker-env.json', JSON.stringify({
+  range: process.env.DROIDEX_PORT_RANGE, hasPath: Boolean(process.env.PATH),
+}));
 let answered = false;
 createInterface({ input: process.stdin }).on('line', (line) => {
   const message = JSON.parse(line);
@@ -198,8 +202,13 @@ for (const fastMode of [undefined, true]) {
   });
 }
 
-test('Design guidance uses Claude native system append on creation and resume', async () => {
-  for (const resume of [false, true]) {
+test('Design and Project worker guidance use Claude native system append on creation and resume', async () => {
+  for (const [resume, worker] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ]) {
     const directory = mkdtempSync(join(tmpdir(), 'claude-design-session-'));
     const executable = join(directory, 'fake-cli.mjs');
     writeFileSync(executable, fakeCli);
@@ -207,7 +216,9 @@ test('Design guidance uses Claude native system append on creation and resume', 
     const session = claudeSession({
       executable,
       cwd: directory,
-      sessionPurpose: 'design',
+      ...(worker
+        ? { projectRole: 'worker', extraEnv: { DROIDEX_PORT_RANGE: '4100-4109' } }
+        : { sessionPurpose: 'design' }),
       ...(resume ? { resumeId: randomUUID() } : {}),
     });
     try {
@@ -220,9 +231,18 @@ test('Design guidance uses Claude native system append on creation and resume', 
           .split('\n')
           .map((line) => JSON.parse(line));
       const initialize = controls.find((control) => control.subtype === 'initialize');
-      assert.equal(initialize?.appendSystemPrompt, DESIGN_SESSION_GUIDANCE);
+      assert.equal(
+        initialize?.appendSystemPrompt,
+        worker ? PROJECT_WORKER_GUIDE : DESIGN_SESSION_GUIDANCE,
+      );
       assert.equal(initialize?.systemPrompt, undefined);
       assert.equal(args.includes(`--resume=${session.providerSessionId}`), resume);
+      if (worker) {
+        assert.deepEqual(JSON.parse(readFileSync(join(directory, 'worker-env.json'), 'utf8')), {
+          range: '4100-4109',
+          hasPath: true,
+        });
+      }
     } finally {
       await session.close();
       rmSync(directory, { recursive: true, force: true });

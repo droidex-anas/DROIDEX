@@ -46,6 +46,8 @@ export interface ProjectSessionTools {
   serve(
     session: ProjectSessionRef,
   ): Promise<{ caller: ProjectRole; server: ProjectMcpServerResource } | undefined>;
+  /** The current worker assignment's environment, resolved again on resume. */
+  workerEnvironment?(appSessionId: string): Promise<Readonly<Record<string, string>> | undefined>;
   /** Whether a turn the chat was running when DROIDEX stopped may continue on its own. */
   mayContinue(appSessionId: string): Promise<boolean>;
 }

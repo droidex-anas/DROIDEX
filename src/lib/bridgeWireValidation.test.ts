@@ -86,6 +86,10 @@ test('interaction wire validation preserves rich questions and approval eligibil
     type: 'question.requested',
     question: { ...question, questions: [{ ...question.questions[0], options: ['Search'] }] },
   });
+  const settled = { type: 'interaction.cancelled', appSessionId: 'app', requestId: 'approval' };
+  assertAccepted(settled);
+  assertAccepted({ ...settled, answeredByUser: true });
+  assertRejected({ ...settled, answeredByUser: 'true' });
 });
 
 test('accepts provider statuses and rejects unknown providers or readiness', () => {

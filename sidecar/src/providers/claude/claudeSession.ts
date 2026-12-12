@@ -59,6 +59,7 @@ export interface ClaudeSessionInput {
   sessionPurpose?: SessionPurpose;
   appDesignSystem?: DesignSystemRef;
   projectRole?: ProjectRole['role'];
+  extraEnv?: Readonly<Record<string, string>>;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
   fastMode?: boolean;

@@ -28,7 +28,11 @@ import type {
 import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.js';
 import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
-import { projectToolSet, type ProjectSessionRef } from './projects/projectSessionTools.js';
+import {
+  projectToolSet,
+  type ProjectSessionRef,
+  type ProjectSessionTools,
+} from './projects/projectSessionTools.js';
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
@@ -138,13 +142,14 @@ interface FirstTurn {
   dispatched: (receipt: Promise<AutomationDeliveryReceipt>) => void;
 }
 
-export type AutomaticSessionLaunch =
+export type AutomaticSessionLaunch = { extraEnv?: Readonly<Record<string, string>> } & (
   | { firstTurn: FirstTurn; startedBy?: never; checkStarter?: never }
   | {
       firstTurn?: never;
       startedBy: NonNullable<SessionSummary['startedBy']>;
       checkStarter?: () => void;
-    };
+    }
+);
 export interface SessionPrompt {
   text: string;
   onUserAdmission?: (id: string) => void;
@@ -181,6 +186,7 @@ export interface LiveSession {
   autoCompacting: boolean;
   summary: SessionSummary;
   session: ProviderSession;
+  readonly extraEnv?: Readonly<Record<string, string>>;
   // The SDK session behind the provider session, for the subsystems only Droid
   // has: context stats, compaction, spec mode, rewind and child sessions.
   // Absent on every other provider, and each of those subsystems is skipped.
@@ -227,6 +233,7 @@ export interface SessionLifecycleDependencies {
   whenSessionHistoryReady: () => Promise<void>;
   getFactoryDefaults: () => Promise<FactoryDefaultSettings>;
   maxContextTokensForModel: (modelId?: string) => number | undefined;
+  workerEnvironment?: ProjectSessionTools['workerEnvironment'];
   startLocalMcpServers: (
     ref: ProjectSessionRef & { purpose?: SessionPurpose },
     kind: ProviderKind,
@@ -439,7 +446,7 @@ export class SessionLifecycle {
     releaseCreateReservation?: () => void,
     launch?: AutomaticSessionLaunch,
   ): Promise<void> {
-    const { firstTurn, startedBy, checkStarter } = launch ?? {};
+    const { firstTurn, startedBy, checkStarter, extraEnv } = launch ?? {};
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;
     d.ensureConnected();
@@ -507,6 +514,7 @@ export class SessionLifecycle {
       this.requireOpenAdmission();
       const providerSession = await provider.create({
         appSessionId: requestedAppSessionId,
+        ...(extraEnv ? { extraEnv } : {}),
         ...(command.droidProfile ? { droidProfile: command.droidProfile } : {}),
         cwd: runtimeCwd,
         sessionPurpose: command.sessionPurpose,
@@ -580,7 +588,7 @@ export class SessionLifecycle {
       const summary = branch ? { ...created, lineage: branch.lineage } : created;
       if (branch) d.recordLineage(appSessionId, branch.lineage);
       ref.id = appSessionId;
-      const liveSession = createLiveSession(summary, providerSession, droid, mcp);
+      const liveSession = createLiveSession(summary, providerSession, droid, mcp, extraEnv);
       pendingLiveSession = liveSession;
       const admission = new SessionCreateAdmission(
         () =>
@@ -898,9 +906,12 @@ export class SessionLifecycle {
       const appDesignSystem = historical?.cwd
         ? await readDesignSystemManifest(historical.cwd)
         : undefined;
+      const extraEnv =
+        mcp.projectRole === 'worker' ? await d.workerEnvironment?.(appSessionId) : undefined;
       requireCurrentResume();
       const providerSession = await provider.resume(providerSessionId, {
         appSessionId,
+        ...(extraEnv ? { extraEnv } : {}),
         sessionPurpose: historical?.sessionPurpose,
         appDesignSystem,
         ...resumeHandle(historical),
@@ -947,7 +958,13 @@ export class SessionLifecycle {
         ...(projectTools ? { projectTools } : {}),
         ...(usageLimit ? { usageLimit } : {}),
       });
-      const liveSession = createLiveSession(projectedSummary, providerSession, session, mcp);
+      const liveSession = createLiveSession(
+        projectedSummary,
+        providerSession,
+        session,
+        mcp,
+        extraEnv,
+      );
       if (projectedSummary.contextWindowTokens !== historical?.contextWindowTokens)
         liveSession.restartBeforeNextTurn = true;
       pendingLiveSession = liveSession;
@@ -2644,10 +2661,12 @@ function createLiveSession(
   session: ProviderSession,
   droid: FactorySession | undefined,
   mcp: StartedLocalMcpResources,
+  extraEnv?: Readonly<Record<string, string>>,
 ): LiveSession {
   return {
     summary,
     session,
+    ...(extraEnv ? { extraEnv } : {}),
     ...(droid ? { droid } : {}),
     turn: new PrimaryTurnState(),
     mcpServers: mcp.servers,

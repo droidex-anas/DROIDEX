@@ -9,6 +9,7 @@ export function sessionGuidance(
   projectRole?: ProjectRole['role'],
 ): string | undefined {
   if (projectRole === 'lead') return PROJECT_LEAD_GUIDE;
+  if (projectRole === 'worker') return PROJECT_WORKER_GUIDE;
   if (sessionPurpose === 'design') return DESIGN_SESSION_GUIDANCE;
   return appDesignSystem ? designSystemAppGuidance(appDesignSystem) : undefined;
 }
@@ -22,6 +23,12 @@ export const PROJECT_LEAD_GUIDE = `You lead a DROIDEX Project. You were given it
 - Reports from workers, the user's messages and wakes reach you as messages from DROIDEX. When nothing needs you now, set a wake with set_wake and end your turn.
 - Ask the user with ask_user only what only they can answer. Post results, blockers and the final summary with notify_user. The summary is your claim: one line per task.
 - Gated steps wait for the user: merging to main, deploying, deleting, payments, messages outside the team, and changing the goal.`;
+
+export const PROJECT_WORKER_GUIDE = `You are a worker in a DROIDEX Project. Own your task through its done-when check.
+- Read TEAM.md, PLAN.md, your BRIEF.md, and project notes with read_team. Record reusable findings with write_note.
+- When you need a decision, ask the lead with ask. Do not ask the user directly.
+- Keep HANDOFF.md current with report. To send progress or completion to the lead, include a message of at most 6 lines starting with T<n> done, T<n> blocked, T<n> needs input, or T<n> stopped.
+- Gated steps wait for the user: merging to main, deploying, deleting outside your worktree, payments, messages outside the team, and changing the goal.`;
 
 // Not every harness reads AGENTS.md (Claude Code does not), so each is told where the rules are.
 function designSystemAppGuidance({ id, version }: DesignSystemRef): string {

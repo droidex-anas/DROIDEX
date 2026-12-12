@@ -210,6 +210,10 @@ manager = new SessionManager(
       // Projects that cannot open have no members, so every chat opens as an ordinary one.
       serve: async (session) =>
         (await loadProjectRuntime().catch(() => undefined))?.runtime.serve(session),
+      workerEnvironment: async (appSessionId) =>
+        (await loadProjectRuntime().catch(() => undefined))?.runtime.workerEnvironment(
+          appSessionId,
+        ),
       // A Project chat waits when Projects cannot open to say whether it may run.
       mayContinue: async (appSessionId) =>
         (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(appSessionId) ??

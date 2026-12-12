@@ -1109,6 +1109,8 @@ export class SessionManager {
       getFactoryDefaults: () => this.getFactoryDefaults(),
       maxContextTokensForModel: (modelId) => this.maxContextTokensForModel(modelId),
       startLocalMcpServers: (ref, kind, cwd) => this.startLocalMcpServers(ref, kind, cwd),
+      workerEnvironment: async (appSessionId) =>
+        this.projectTools?.workerEnvironment?.(appSessionId),
       interactionsFor: (ref) => this.interactions.interactionsFor(ref),
       compaction: this.compaction,
       isShutdownStarted: () => this.shutdownPromise !== undefined,
@@ -1930,8 +1932,14 @@ export class SessionManager {
     return this.interactions.pendingApproval(appSessionId, requestId);
   }
 
-  approveFor(source: string, target: string, requestId: string, decision: 'allow' | 'deny') {
-    return this.interactions.approveFor(source, target, requestId, decision);
+  approveFor(
+    source: string,
+    target: string,
+    requestId: string,
+    decision: 'allow' | 'deny',
+    options?: { projectLead?: boolean },
+  ) {
+    return this.interactions.approveFor(source, target, requestId, decision, options);
   }
 
   /** Whether this conversation is open right now, rather than merely known. */

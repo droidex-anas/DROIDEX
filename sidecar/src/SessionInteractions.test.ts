@@ -10,7 +10,7 @@ import {
 } from '@factory/droid-sdk';
 
 import { claudeCanUseTool } from './providers/claude/claudePermissions.js';
-import type { ServerEvent } from '@droidex/protocol';
+import type { ProviderKind, ServerEvent } from '@droidex/protocol';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import { createSessionManagerTestContext } from './testing/sessionManagerTestContext.js';
 import { deferred } from './testing/deferred.js';
@@ -756,4 +756,69 @@ test('lead approvals cannot disable a worker sandbox', async () => {
   const result = await pending;
   assert.ok(result);
   assert.equal(result.behavior, 'deny');
+});
+
+test('Project lead approvals cross harnesses without changing ordinary approval policy', async () => {
+  const h = createInteractionsHarness();
+  const lead = h.addLiveSession('lead');
+  lead.summary.provider = 'claude';
+  lead.summary.autonomy = 'high';
+  const worker = h.addLiveSession('worker');
+  const interactions = h.interactions.interactionsFor({ id: 'worker' });
+  const providers: ProviderKind[] = ['codex', 'devin', 'opencode', 'droid'];
+  for (const provider of providers) {
+    worker.summary.provider = provider;
+    const kind = provider === 'codex' || provider === 'droid' ? 'exec' : 'edit';
+    const pending = interactions.requestApproval({
+      request: {
+        appSessionId: 'worker',
+        requestId: provider,
+        kind,
+        title: 'Worker permission',
+        detail: kind === 'exec' ? 'pwd' : 'notes.md',
+        canAlwaysAllow: false,
+        raw: null,
+      },
+      confirmationType: kind,
+      ...(provider === 'codex'
+        ? {}
+        : { canApproveFor: (actor) => actor.provider === provider && actor.autonomy === 'high' }),
+    });
+    await assert.rejects(
+      h.interactions.approveFor('lead', 'worker', provider, 'allow'),
+      /autonomy/,
+    );
+    assert.equal(
+      await h.interactions.approveFor('lead', 'worker', provider, 'allow', { projectLead: true }),
+      true,
+    );
+    assert.equal(await pending, 'proceed_once');
+  }
+
+  for (const confirmationType of ['exit_spec_mode', 'spec']) {
+    const pending = interactions.requestApproval({
+      request: {
+        appSessionId: 'worker',
+        requestId: 'plan',
+        kind: 'spec',
+        title: 'Approve plan',
+        detail: 'Plan',
+        canAlwaysAllow: false,
+        raw: null,
+      },
+      confirmationType,
+    });
+    await assert.rejects(
+      h.interactions.approveFor('lead', 'worker', 'plan', 'allow', { projectLead: true }),
+      /Ask the user/,
+    );
+    assert.equal(h.interactions.pendingApproval('worker', 'plan')?.kind, 'spec');
+    await h.interactions.handle({
+      type: 'approval.respond',
+      appSessionId: 'worker',
+      requestId: 'plan',
+      outcome: 'proceed_once',
+    });
+    assert.equal(await pending, 'proceed_once');
+  }
 });

@@ -14,17 +14,29 @@ import { configModelCatalog, effortMetadata } from './opencodeModels.js';
 import { OpenCodeCatalog } from './opencodeCatalog.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
-test('composes an enforcing agent permission policy without raw env overrides', () => {
-  const env = openCodeEnvironment({
-    PATH: '/bin',
-    OPENCODE_PERMISSION: JSON.stringify({ '*': 'allow' }),
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({
-      permission: { edit: 'allow' },
-      agent: { plan: { permission: { edit: { '*': 'allow' } } } },
-    }),
-  });
+test('merges worker ports without replacing the OpenCode permission inputs', () => {
+  const env = openCodeEnvironment(
+    {
+      PATH: '/bin',
+      OPENCODE_PERMISSION: JSON.stringify({ '*': 'allow' }),
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        theme: 'project-theme',
+        permission: { edit: 'allow' },
+        agent: { plan: { permission: { edit: { '*': 'allow' } } } },
+      }),
+    },
+    'session',
+    {
+      DROIDEX_PORT_RANGE: '4100-4109',
+      OPENCODE_CONFIG_CONTENT: '{}',
+      OPENCODE_PERMISSION: '"deny"',
+    },
+  );
+  assert.equal(env.PATH, '/bin');
+  assert.equal(env.DROIDEX_PORT_RANGE, '4100-4109');
   assert.equal(env.OPENCODE_PERMISSION, undefined);
   const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+    theme?: string;
     default_agent?: string;
     permission?: Record<string, unknown>;
     agent?: {
@@ -33,6 +45,7 @@ test('composes an enforcing agent permission policy without raw env overrides', 
       general?: { permission?: Record<string, unknown> };
     };
   };
+  assert.equal(config.theme, 'project-theme');
   assert.equal(config.default_agent, 'build');
   assert.equal(config.permission?.['*'], 'allow');
   assert.equal(config.permission?.edit, 'ask');

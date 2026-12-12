@@ -45,6 +45,7 @@ export class DroidProvider implements Provider {
     appDesignSystem,
     droidProfile,
     projectRole,
+    extraEnv,
   }: ProviderOpenInput): Promise<ProviderSession> {
     const guidance = sessionGuidance(sessionPurpose, appDesignSystem, projectRole);
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
@@ -70,6 +71,7 @@ export class DroidProvider implements Provider {
       ...(guidance && sessionPurpose !== 'design' ? { systemPrompt: guidance } : {}),
       ...droidLaunch,
       droidProfile,
+      extraEnv,
       ...droidInteractionHandlers(ref, interactions),
     });
     try {
@@ -112,6 +114,7 @@ export class DroidProvider implements Provider {
       sessionPurpose,
       droidProfile,
       projectRole,
+      extraEnv,
     }: ProviderResumeInput,
   ): Promise<ProviderSession> {
     // Droid resumes by session id, so the generic resume handle is not needed.
@@ -127,6 +130,7 @@ export class DroidProvider implements Provider {
       mcpServers,
       ...(sessionPurpose === 'design' ? { systemPromptAppend: DESIGN_SESSION_GUIDANCE } : {}),
       droidProfile,
+      extraEnv,
       ...droidInteractionHandlers(ref, interactions),
     });
     try {

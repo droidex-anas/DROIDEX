@@ -93,7 +93,7 @@ export function sessionOptions(
     // This replaces the subprocess environment rather than adding to it, which
     // is why childEnv copies process.env: the CLI needs the user's PATH, HOME
     // and login, and only the app's own variables are left behind.
-    env: childEnv(),
+    env: { ...childEnv(), ...input.extraEnv },
     // `env` below is the one set above; a 200k chat adds its own disable flag.
     spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
       const childEnvWithContext = claudeContextEnv(env, input.contextWindowTokens);

@@ -767,6 +767,10 @@ export class ProjectService {
     return (await this.folder.readIfPresent(projectId, `tasks/${taskId}/BRIEF.md`))?.version;
   }
 
+  readBrief(projectId: string, taskId: string) {
+    return this.change(() => this.folder.readIfPresent(projectId, `tasks/${taskId}/BRIEF.md`));
+  }
+
   handoffTime(projectId: string, taskId: string) {
     return this.change(() => this.folder.modifiedAt(projectId, `tasks/${taskId}/HANDOFF.md`));
   }
@@ -880,6 +884,39 @@ export class ProjectService {
         task === edit.task ? { ...task, pendingQuestion: question } : task,
       );
       await this.replace({ ...record, tasks, inbox }, edit.checkCurrent);
+    });
+  }
+
+  notifyWorkerPrompt(
+    projectId: string,
+    taskId: string,
+    appSessionId: string,
+    { requestId, text, at }: { requestId: string; text: string; at: number },
+  ): Promise<void> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      const task = record?.tasks.find((entry) => entry.id === taskId);
+      if (
+        !record ||
+        record.archivedAt !== undefined ||
+        task?.workerAppSessionId !== appSessionId ||
+        !holdsSlot(task) ||
+        record.inbox.some((wake) => wake.id === requestId) ||
+        this.claimedWakeIds.get(projectId)?.has(requestId) ||
+        this.sentWakes.has(requestId)
+      )
+        return;
+      const inbox = this.appendWake(record, { id: requestId, kind: 'report', text, at });
+      await this.replace({ ...record, inbox });
+    });
+  }
+
+  clearWorkerPromptWake(projectId: string, requestId: string): Promise<void> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      if (!record || this.claimedWakeIds.get(projectId)?.has(requestId)) return;
+      const inbox = record.inbox.filter((wake) => wake.id !== requestId);
+      if (inbox.length !== record.inbox.length) await this.replace({ ...record, inbox });
     });
   }
 
