@@ -673,9 +673,7 @@ export default function App() {
     const unsub = bridge.subscribe((event) => {
       // Answered here rather than in the Sidebar, which unmounts when collapsed.
       if (event.type === 'sidebar.request') {
-        const result = answerSidebarRequest(event.request, store.getState(), (appSessionId) => {
-          dispatch({ type: 'ARCHIVE_CHAT', appSessionId });
-        });
+        const result = answerSidebarRequest(event.request, store.getState());
         if (result) sendSidebarResult(result);
         return;
       }
@@ -683,7 +681,7 @@ export default function App() {
     return () => {
       unsub();
     };
-  }, [dispatch, embedded, store]);
+  }, [embedded, store]);
 
   useSessionHistory(embedded ? null : (activeSession?.appSessionId ?? null));
 

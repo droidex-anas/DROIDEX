@@ -1,11 +1,11 @@
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { AUTONOMY_ORDER } from './chatSettings.js';
 import { transcriptEnding } from './transcriptEnding.js';
+import { ReportBack } from './reportBack.js';
 import type {
   SessionSummary,
   TranscriptEvent,
   SessionActivityStatus,
-  SidebarMark,
   SidebarRow,
 } from '@droidex/protocol';
 
@@ -14,6 +14,13 @@ import type { SidebarRequests } from './sidebarRequests.js';
 /** What the session tools need from the rest of the sidecar. */
 export interface SidebarHost {
   summary(appSessionId: string): SessionSummary | undefined;
+  generation(appSessionId: string): object | undefined;
+  canOpenInBackground(session: SessionSummary): boolean;
+  isProjectSession(appSessionId: string): boolean;
+  endReports(id: string, starter: string): void;
+  reportsChanged(id: string): void;
+  /** Records the starter's report wake count on its persisted summary. */
+  setReportWakes(id: string, wakes: number): void;
   isAutomationRun(appSessionId: string): Promise<boolean>;
   /** Whether an approval or a question is waiting on this session. */
   isBlocked(appSessionId: string): boolean;
@@ -85,13 +92,43 @@ const NEEDS_YOU = new Set<SessionActivityStatus>([
  * here runs until a tool is called.
  */
 export class SidebarSessions {
+  readonly reports: ReportBack;
+  private readonly readers = new Map<string, Set<() => void>>();
   /** When each chat was last sent messages by other chats, for the loop brake. */
   private readonly received = new Map<string, number[]>();
 
   constructor(
-    private readonly requests: Pick<SidebarRequests, 'rows' | 'mark'>,
+    private readonly requests: Pick<SidebarRequests, 'rows'>,
     private readonly host: SidebarHost,
-  ) {}
+  ) {
+    this.reports = new ReportBack(requests, host);
+  }
+
+  changed(id: string): void {
+    const readers = this.readers.get(id);
+    if (!readers) return;
+    for (const wake of readers) wake();
+  }
+
+  close(): void {
+    this.reports.close();
+    for (const id of this.readers.keys()) this.changed(id);
+  }
+
+  private wait(id: string, ms: number) {
+    return new Promise<void>((resolve) => {
+      const readers = this.readers.get(id) ?? new Set<() => void>();
+      this.readers.set(id, readers);
+      const wake = () => {
+        clearTimeout(timer);
+        readers.delete(wake);
+        if (!readers.size) this.readers.delete(id);
+        resolve();
+      };
+      const timer = setTimeout(wake, ms);
+      readers.add(wake);
+    });
+  }
 
   async list(caller: string, show: SidebarShow = 'all', limit = LIST_LIMIT) {
     const summary = this.admit(caller);
@@ -116,19 +153,39 @@ export class SidebarSessions {
     };
   }
 
-  async read(caller: string, target: string) {
-    const { chat } = await this.target(this.admit(caller), target);
+  async read(caller: string, target: string, waitSeconds = 0) {
+    const deadline = Date.now() + waitSeconds * 1000;
+    const current = this.capture(caller, target);
+    let { chat } = await this.target(this.admit(caller), target);
     requireChat(chat);
+    while (this.working(chat.row) && Date.now() < deadline) {
+      if (!current()) throw new Error(NOT_IN_SIDEBAR);
+      await this.wait(target, deadline - Date.now());
+      ({ chat } = await this.target(this.admit(caller), target));
+    }
+    const reply = await this.lastReply(target);
+    if (!current()) throw new Error(NOT_IN_SIDEBAR);
     const { row, summary: session } = chat;
     return {
       ...this.entry(chat),
+      status: this.working(row) ? 'Working' : row.status === 'working' ? 'Recent' : row.label,
       ...(session.modelId ? { modelId: session.modelId } : {}),
       ...(session.reasoningEffort ? { reasoningEffort: session.reasoningEffort } : {}),
       autonomy: session.autonomy,
       ...waitingOn(row),
       ...(session.interruptReason ? { interrupted: session.interruptReason } : {}),
-      ...(await this.lastReply(target)),
+      ...reply,
     };
+  }
+
+  private working(row: SidebarRow): boolean {
+    const id = row.appSessionId;
+    return (
+      !!this.host.generation(id) &&
+      !!this.host.summary(id)?.streaming &&
+      !this.host.isBlocked(id) &&
+      !['approval', 'input', 'plan'].includes(row.status)
+    );
   }
 
   /**
@@ -144,10 +201,14 @@ export class SidebarSessions {
   ): Promise<{ sessionId: string; title: string; delivery: SendDelivery }> {
     if (!text.trim() && !answers.length) throw new Error('Send text, answers or both.');
     const from = this.admit(caller);
+    const current = this.capture(caller, target);
     const { chat, callerTitle } = await this.target(from, target);
     await this.requireManageable(chat);
+    if (!current()) throw new Error(NOT_IN_SIDEBAR);
     const { title } = chat.row;
     const question = this.checkSendable(chat, answers, questionId);
+    if (!question && this.host.isBlocked(target))
+      throw new Error(`${title} is waiting on the user; tell them instead.`);
     this.requireWithinAutonomy(caller, target, title);
     this.countMessage(target, title);
     const prompt = messagePrompt(callerTitle, caller, text);
@@ -155,11 +216,12 @@ export class SidebarSessions {
       return {
         sessionId: target,
         title,
-        delivery: await this.deliver(caller, target, title, prompt),
+        delivery: await this.deliver(caller, target, title, prompt, current),
       };
     // Words sent with answers are instructions of their own. They go first,
     // because a delivery that fails must leave the question unanswered.
-    if (text.trim()) await this.deliver(caller, target, title, prompt);
+    if (text.trim()) await this.deliver(caller, target, title, prompt, current);
+    if (!current()) throw new Error(NOT_IN_SIDEBAR);
     this.requireWithinAutonomy(caller, target, title);
     const landed = this.host.answerQuestion(
       target,
@@ -175,8 +237,10 @@ export class SidebarSessions {
   }
 
   async stop(caller: string, target: string): Promise<{ sessionId: string; title: string }> {
+    const current = this.capture(caller, target);
     const { chat } = await this.target(this.admit(caller), target);
     await this.requireManageable(chat);
+    if (!current()) throw new Error(NOT_IN_SIDEBAR);
     const { title, status } = chat.row;
     // An interrupt cancels whatever the turn waits on, which would throw away
     // a decision that belongs to the user.
@@ -187,42 +251,28 @@ export class SidebarSessions {
     // with nothing awaited before the interrupt, says what waits on the user now.
     if (this.host.isBlocked(target))
       throw new Error(`${title} is waiting on the user; tell them instead.`);
+    this.requireWithinAutonomy(caller, target, title);
     await this.host.interrupt(target);
     return { sessionId: target, title };
   }
 
-  /**
-   * Settles, reopens or archives chats. The window applies each change under
-   * the sidebar's own rules at the moment it lands, so those rules live there;
-   * this refuses only what the window cannot see.
-   */
-  async mark(caller: string, sessionIds: readonly string[], mark: SidebarMark) {
-    this.admit(caller);
-    const refused: { sessionId: string; reason: string }[] = [];
-    const targets: { appSessionId: string; updatedAt: number }[] = [];
-    for (const id of new Set(sessionIds)) {
-      const summary = id === caller ? undefined : this.host.summary(id);
-      if (summary?.appSessionId !== id) refused.push({ sessionId: id, reason: NOT_IN_SIDEBAR });
-      else targets.push({ appSessionId: id, updatedAt: summary.updatedAt });
-    }
-    const outcomes = targets.length ? await this.requests.mark(mark, targets) : [];
-    const done: string[] = [];
-    for (const { appSessionId } of targets) {
-      const outcome = outcomes.find((item) => item.appSessionId === appSessionId);
-      if (outcome?.done) done.push(appSessionId);
-      else
-        refused.push({
-          sessionId: appSessionId,
-          reason: outcome?.reason ?? 'The DROIDEX window did not report on it.',
-        });
-    }
-    return { mark, done, refused };
+  private capture(caller: string, target: string) {
+    const source = this.host.generation(caller);
+    const recipient = this.host.generation(target);
+    // Only scheduled delivery may wake a previously released runtime.
+    return (resume = false) =>
+      source !== undefined &&
+      source === this.host.generation(caller) &&
+      ((resume && !recipient) || recipient === this.host.generation(target)) &&
+      !this.host.isProjectSession(caller) &&
+      !this.host.isProjectSession(target);
   }
 
   private admit(caller: string): SessionSummary {
     const summary = this.host.summary(caller);
     if (!summary) throw new Error('Session is no longer available.');
-    if (summary.sessionPurpose !== 'chat') throw new Error('Only chats can manage other chats.');
+    if (summary.sessionPurpose !== 'chat' || this.host.isProjectSession(caller))
+      throw new Error('Only chats can manage other chats.');
     return summary;
   }
 
@@ -236,6 +286,7 @@ export class SidebarSessions {
         callerTitle = row.title || callerTitle;
         continue;
       }
+      if (this.host.isProjectSession(row.appSessionId)) continue;
       const summary = this.host.summary(row.appSessionId);
       if (summary?.appSessionId !== row.appSessionId) continue;
       chats.push({ row, summary });
@@ -254,6 +305,13 @@ export class SidebarSessions {
     requireChat(chat);
     if (await this.host.isAutomationRun(chat.row.appSessionId))
       throw new Error('Automation runs are managed by their automation.');
+    if (
+      !this.host.generation(chat.row.appSessionId) &&
+      !this.host.canOpenInBackground(chat.summary)
+    )
+      throw new Error(
+        `${chat.row.title} was started outside DROIDEX and is not open here. The user has to open it and send a message first.`,
+      );
   }
 
   /** The question a send answers, or nothing for a plain message; throws when it may not go. */
@@ -279,7 +337,8 @@ export class SidebarSessions {
   private autonomyRefusal(caller: string, target: string, title: string): string | undefined {
     const from = this.host.summary(caller);
     const to = this.host.summary(target);
-    if (!from || !to) return 'Session is no longer available.';
+    if (from?.appSessionId !== caller || to?.appSessionId !== target)
+      return 'Session is no longer available.';
     if (AUTONOMY_ORDER.indexOf(to.autonomy) <= AUTONOMY_ORDER.indexOf(from.autonomy))
       return undefined;
     return `${title} runs at ${to.autonomy} autonomy, above this chat's ${from.autonomy}; the user has to message it.`;
@@ -306,15 +365,25 @@ export class SidebarSessions {
      own next step, or behind the turn when it cannot. Otherwise it starts a
      turn now, waking the chat if it was released; that waits for the runtime
      to take the prompt, never for the turn. */
-  private async deliver(caller: string, target: string, title: string, prompt: string) {
-    this.requireWithinAutonomy(caller, target, title);
-    const isAllowed = () => this.autonomyRefusal(caller, target, title) === undefined;
+  private async deliver(
+    caller: string,
+    target: string,
+    title: string,
+    prompt: string,
+    current: (resume?: boolean) => boolean,
+  ) {
+    const isAllowed = () => current() && this.autonomyRefusal(caller, target, title) === undefined;
     if (await this.host.steerRunningTurn(target, prompt, isAllowed)) return 'steered';
-    const receipt = await this.host.deliver(target, prompt, isAllowed);
+    if (!current()) throw new Error(NOT_IN_SIDEBAR);
+    const receipt = await this.host.deliver(
+      target,
+      prompt,
+      () => current(true) && this.autonomyRefusal(caller, target, title) === undefined,
+    );
     if (receipt.status === 'accepted') return 'started';
+    if (!current()) throw new Error(NOT_IN_SIDEBAR);
     if (receipt.status === 'unavailable' || receipt.status === 'unknown')
       throw new Error(`${title} could not be reached: ${receipt.error}`);
-    // The autonomy rule is the only thing that withdraws this delivery.
     if (receipt.status === 'cancelled')
       throw new Error(
         this.autonomyRefusal(caller, target, title) ??
@@ -379,10 +448,7 @@ function checkAnswers(
   answers: readonly string[],
   questionId: string | undefined,
 ): void {
-  if (!answers.length)
-    throw new Error(
-      `${title} is waiting on the question it asked. Send its answers with answers, or tell the user.`,
-    );
+  if (!answers.length) throw new Error(`${title} is waiting on the user; tell them instead.`);
   if (!questionId) throw new Error('Pass the questionId of the question these answers are for.');
   // The chat may have moved on to another question since the caller read this one.
   if (questionId !== question.requestId)

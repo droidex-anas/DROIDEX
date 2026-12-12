@@ -110,6 +110,10 @@ export class SessionInteractions {
 
   interactionsFor(ref: { id: string }): ProviderInteractions {
     return {
+      sessionFolder: () => {
+        const session = this.dependencies.getLiveSession(ref.id)?.summary;
+        return session?.workspaceKind === 'none' ? undefined : session?.cwd;
+      },
       requestApproval: (approval) => this.decideApproval(ref.id, approval),
       requestQuestion: (questions) => this.askQuestion(ref.id, questions),
       isActive: () => {

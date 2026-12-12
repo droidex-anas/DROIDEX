@@ -58,20 +58,20 @@ import { DEFAULT_PROVIDER, providerKind } from './providers/providerKind.js';
 import { migrateHistoryPermissions, migrateTranscriptPermissions } from './permissionSemantics.js';
 import { readSessionFileHead, readSessionStart } from './sessionFileHead.js';
 import { droidexHistoryDir } from './droidexPaths.js';
-import { altSessionRoots, DROID_PROFILE_SCOPE_PREFIX } from './droidProfiles.js';
-import { PROJECT_TOOLS_SCOPE_PREFIX } from './historyWriteStatements.js';
+import { altSessionRoots } from './droidProfiles.js';
+import { SESSION_SETTINGS } from './historyWriteStatements.js';
 import { HistoryTranscriptWindow } from './historyTranscriptWindow.js';
 
 const SUMMARY_ROWS_SQL = `
-  SELECT app_sessions.*, droid_profile.value_json AS droid_profile_json,
-         project_tools.value_json AS project_tools_json
+  SELECT app_sessions.*, p.value_json AS droid_profile_json, t.value_json AS project_tools_json,
+         s.value_json AS started_by, w.value_json AS report_wakes
   FROM app_sessions
-  LEFT JOIN settings AS droid_profile
-    ON droid_profile.scope = ? || app_sessions.app_session_id
-  LEFT JOIN settings AS project_tools
-    ON project_tools.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings p ON p.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings t ON t.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings s ON s.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings w ON w.scope = ? || app_sessions.app_session_id
 `;
-const SESSION_SETTING_SCOPES = [DROID_PROFILE_SCOPE_PREFIX, PROJECT_TOOLS_SCOPE_PREFIX];
+const SESSION_SETTING_SCOPES = Object.values(SESSION_SETTINGS);
 
 export interface HistoricalSession {
   summary: SessionSummary;
@@ -413,6 +413,8 @@ function summaryPatchesFromRows(
       providerSessionId,
       ...storedDroidProfile(row.droid_profile_json),
       projectTools: PROJECT_TOOL_SETS.find((set) => JSON.stringify(set) === row.project_tools_json),
+      ...storedStarter(row.started_by),
+      ...storedReportWakes(row.report_wakes),
       compactedFromProviderSessionIds: decodeProviderSessionIdList(
         row.compacted_from_provider_session_ids,
         historySchemaRecovery(),
@@ -446,6 +448,38 @@ function summaryPatchesFromRows(
     patches.set(providerSessionId, patch);
   }
   return patches;
+}
+
+function storedReportWakes(value: unknown): Pick<SessionSummary, 'reportWakes'> {
+  if (value === null) return {};
+  const wakes = Number(value);
+  if (!Number.isInteger(wakes) || wakes < 0)
+    throw new Error('Stored report wakes are invalid. Restore the history database.');
+  return { reportWakes: wakes };
+}
+
+function storedStarter(value: unknown): Pick<SessionSummary, 'startedBy'> {
+  if (value === null || value === undefined) return {};
+  const starter: unknown = typeof value === 'string' ? JSON.parse(value) : undefined;
+  if (starter && typeof starter === 'object' && 'by' in starter) {
+    if (
+      starter.by === 'chat' &&
+      'appSessionId' in starter &&
+      typeof starter.appSessionId === 'string' &&
+      'reportBack' in starter &&
+      typeof starter.reportBack === 'boolean'
+    )
+      return {
+        startedBy: {
+          by: 'chat',
+          appSessionId: starter.appSessionId,
+          reportBack: starter.reportBack,
+        },
+      };
+    if (starter.by === 'outside' && 'clientId' in starter && typeof starter.clientId === 'string')
+      return { startedBy: { by: 'outside', clientId: starter.clientId } };
+  }
+  throw new Error('Stored chat starter is invalid. Restore the history database.');
 }
 
 function storedDroidProfile(value: unknown): Pick<SessionSummary, 'droidProfile'> {

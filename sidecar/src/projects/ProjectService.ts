@@ -131,6 +131,14 @@ export class ProjectService {
     return () => this.listeners.delete(listener);
   }
 
+  hasSession(appSessionId: string): boolean {
+    return this.records.some(
+      (record) =>
+        record.lead.appSessionId === appSessionId ||
+        record.tasks.some((task) => task.workerAppSessionId === appSessionId),
+    );
+  }
+
   read(projectId: string): ProjectView {
     return view(this.record(projectId));
   }

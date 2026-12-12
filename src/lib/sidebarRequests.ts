@@ -1,14 +1,6 @@
 import type { AppState } from '../hooks/useStore';
 import { SIDEBAR_ROW_LIMITS } from '@droidex/protocol';
-import type {
-  SessionSummary,
-  SidebarMark,
-  SidebarMarkOutcome,
-  SidebarRequest,
-  SidebarResult,
-  SidebarRow,
-  SessionActivityStatus,
-} from '@droidex/protocol';
+import type { SessionSummary, SidebarRequest, SidebarResult, SidebarRow } from '@droidex/protocol';
 
 import { isChatInView } from '../features/tabs/tabStrip';
 
@@ -17,21 +9,17 @@ import { chatDisplayTitle, isChatHidden, isChatPinned, type ChatMetadataMap } fr
 import { isListedChat } from './listedChats';
 import {
   ACTIVITY_LABELS,
-  canSettleSession,
   chatActivitySignals,
   sessionActivityStatus,
   type SidebarActivityPreferences,
 } from './sidebarActivity';
-import { sidebarPreferences, updateSidebarPreferences } from './sidebarPreferences';
+import { sidebarPreferences } from './sidebarPreferences';
 
 /* The window's answers to the sidecar's questions about the sidebar. Each
    answer comes from one read of the store and the saved preferences, so it
    works whether or not the Sidebar is mounted, and costs nothing between
    requests. */
 
-// The sidecar gives up at expiresAt. Stopping a second before leaves time for
-// the answer to reach it, so the window never applies a change the sidecar
-// has already reported as failed.
 const EXPIRY_MARGIN_MS = 1_000;
 
 type SidebarState = Pick<
@@ -48,21 +36,14 @@ type SidebarState = Pick<
   | 'tabStrip'
 >;
 
-/** Null when the request is too close to expiring to answer or act on. */
+/** Null when the request is too close to expiring to answer. */
 export function answerSidebarRequest(
   request: SidebarRequest,
   state: SidebarState,
-  archiveChat: (appSessionId: string) => void,
 ): SidebarResult | null {
   if (Date.now() > request.expiresAt - EXPIRY_MARGIN_MS) return null;
   const { requestId, query } = request;
-  if (query.kind === 'rows')
-    return { requestId, kind: 'rows', rows: sidebarRows(state, query.appSessionIds) };
-  return {
-    requestId,
-    kind: 'mark',
-    outcomes: applyMark(state, archiveChat, query.mark, query.targets),
-  };
+  return { requestId, kind: 'rows', rows: sidebarRows(state, query.appSessionIds) };
 }
 
 function sidebarRows(state: SidebarState, appSessionIds?: string[]): SidebarRow[] {
@@ -122,80 +103,10 @@ function sidebarRow(
   return row;
 }
 
-function applyMark(
-  state: SidebarState,
-  archiveChat: (appSessionId: string) => void,
-  mark: SidebarMark,
-  targets: { appSessionId: string; updatedAt: number }[],
-): SidebarMarkOutcome[] {
-  const preferences = sidebarPreferences();
-  const settled = new Map(Object.entries(preferences.settled));
-  const reopened = new Set(preferences.reopened);
-  const outcomes = targets.map(({ appSessionId, updatedAt }): SidebarMarkOutcome => {
-    const session = sidebarChat(state, appSessionId);
-    if (!session) return { appSessionId, done: false, reason: 'Not in the sidebar.' };
-    const signals = chatActivitySignals(session, state, preferences);
-    const reason = markRefusal(mark, sessionActivityStatus(session, signals), {
-      onScreen: isChatInView(state, appSessionId),
-      hasNewActivity: session.updatedAt > updatedAt,
-    });
-    if (reason) return { appSessionId, done: false, reason };
-    if (mark === 'archived') archiveChat(appSessionId);
-    else if (mark === 'settled') settled.set(appSessionId, updatedAt);
-    else {
-      // The sidebar's own reopen: a chat whose pull requests all closed needs
-      // the override too, or it would settle again at once.
-      settled.delete(appSessionId);
-      if (signals.prDone) reopened.add(appSessionId);
-    }
-    return { appSessionId, done: true };
-  });
-  if (mark === 'archived' || !outcomes.some((outcome) => outcome.done)) return outcomes;
-  const next = {
-    ...preferences,
-    settled: Object.fromEntries(settled),
-    reopened: [...reopened],
-  };
-  if (updateSidebarPreferences(next)) return outcomes;
-  return outcomes.map((outcome) =>
-    outcome.done
-      ? {
-          appSessionId: outcome.appSessionId,
-          done: false,
-          reason: 'Could not save sidebar preferences.',
-        }
-      : outcome,
-  );
-}
-
 // A chat the sidebar shows: known, listed, and not archived or deleted.
 function sidebarChat(state: SidebarState, appSessionId: string): SessionSummary | undefined {
   if (!Object.hasOwn(state.sessions, appSessionId)) return undefined;
   if (!isListedChat(state.sessions[appSessionId])) return undefined;
   const metadata: Partial<ChatMetadataMap> = state.chatMetadata;
   return isChatHidden(metadata[appSessionId]) ? undefined : state.sessions[appSessionId];
-}
-
-// The sidebar's own rules for its settle and archive gestures, checked at the
-// moment the change applies.
-function markRefusal(
-  mark: SidebarMark,
-  status: SessionActivityStatus,
-  chat: { onScreen: boolean; hasNewActivity: boolean },
-): string | undefined {
-  switch (mark) {
-    case 'settled':
-      if (status === 'settled') return 'It is already settled.';
-      if (!canSettleSession(status)) return busyReason(status);
-      return chat.hasNewActivity ? 'It has new activity.' : undefined;
-    case 'reopened':
-      return status === 'settled' ? undefined : 'It is not settled.';
-    case 'archived':
-      if (chat.onScreen) return 'It is open on screen.';
-      return canSettleSession(status) ? undefined : busyReason(status);
-  }
-}
-
-function busyReason(status: SessionActivityStatus): string {
-  return status === 'working' ? 'It has a turn running.' : 'It is waiting on the user.';
 }

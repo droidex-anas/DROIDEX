@@ -1,6 +1,7 @@
-import { createSdkMcpServer } from '@factory/droid-sdk/node';
-import { enabledDroidProfiles } from './droidProfiles.js';
-import { factoryUsageTool } from './projects/factoryUsageTool.js';
+import { PROVIDER_KINDS } from '@droidex/protocol';
+import { z } from 'zod';
+import { RawArgsMcpServer, sessionTool } from './mcpToolUtils.js';
+import type { HarnessLimits } from './providers/harnessLimits.js';
 import { secretTools, type SecretToolsHost } from './secrets/secretTools.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 import { sessionStartTool } from './sidebar/sessionStartTool.js';
@@ -15,7 +16,7 @@ export function createSessionsMcpServer(
   appSessionIdForTool: () => string | undefined,
   sidebar: SidebarSessions,
   chats: SpawnedChats,
-  mainFactoryApiKey: () => string | undefined,
+  limits: HarnessLimits,
   secrets: SecretToolsHost,
 ) {
   const appSessionId = () => {
@@ -23,18 +24,23 @@ export function createSessionsMcpServer(
     if (!id) throw new Error('DROIDEX session tools are not attached to a live session yet.');
     return id;
   };
-  // Reading every account's usage belongs to the local Alt experiment, so only
-  // a signed-in Alt profile offers it.
-  const usage = enabledDroidProfiles().length > 0 ? [factoryUsageTool(mainFactoryApiKey)] : [];
 
-  return createSdkMcpServer({
-    name: SESSIONS_MCP_SERVER_NAME,
-    version: '1.0.0',
-    tools: [
-      sessionStartTool(appSessionId, chats),
-      ...usage,
-      ...sidebarTools(appSessionId, sidebar),
-      ...secretTools(appSessionId, secrets),
-    ],
-  });
+  return new RawArgsMcpServer(
+    {
+      name: SESSIONS_MCP_SERVER_NAME,
+      version: '1.0.0',
+      tools: [
+        sessionStartTool(appSessionId, chats),
+        sessionTool(
+          'check_limits',
+          'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login.',
+          z.object({ harness: z.enum(PROVIDER_KINDS).optional() }),
+          ({ harness }) => limits.read(harness),
+        ),
+        ...sidebarTools(appSessionId, sidebar),
+        ...secretTools(appSessionId, secrets),
+      ],
+    },
+    (toolName) => `No DROIDEX session tool is named ${toolName}.`,
+  );
 }

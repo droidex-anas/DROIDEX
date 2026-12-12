@@ -65,12 +65,15 @@ test('only the lead gets the eleven tools and automatic approval on the Project 
 });
 
 async function connect(t: TestContext, server: ReturnType<typeof createProjectMcpServer>) {
-  const { url } = await server.start();
+  const { url, headers: bearerHeaders } = await server.start();
+  const headers = Object.fromEntries(bearerHeaders.map(({ name, value }) => [name, value]));
   t.after(() => server.close());
   assert.match(new URL(url).pathname, /^\/mcp\/[a-f0-9]{32}$/);
-  assert.equal((await fetch(new URL('/mcp', url), { method: 'POST' })).status, 404);
+  assert.equal((await fetch(new URL('/mcp', url), { method: 'POST', headers })).status, 404);
   const client = new Client({ name: 'project-test', version: '1' });
-  await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers } }),
+  );
   t.after(() => client.close());
   return client;
 }

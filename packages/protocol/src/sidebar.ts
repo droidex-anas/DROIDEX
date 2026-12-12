@@ -10,34 +10,18 @@ export const SIDEBAR_ROW_LIMITS = {
   optionText: 500,
 } as const;
 
-export type SidebarMark = 'settled' | 'reopened' | 'archived';
-
 // What the sidecar asks the window about the chats in its sidebar: only the
 // window knows which chats it shows and how.
 export interface SidebarRequest {
   requestId: string;
-  // Epoch ms when the sidecar stops waiting. The window neither answers nor
-  // acts in the last second before it, so it never applies a change the
-  // sidecar has already reported as failed.
   expiresAt: number;
-  query:
-    | { kind: 'rows'; appSessionIds?: string[] }
-    | {
-        kind: 'mark';
-        mark: SidebarMark;
-        // updatedAt is the chat's activity time as the sidecar saw it.
-        targets: { appSessionId: string; updatedAt: number }[];
-      };
+  query: { kind: 'rows'; appSessionIds?: string[] };
 }
 
-export type SidebarResult =
-  | { requestId: string; kind: 'rows'; rows: SidebarRow[] }
-  | { requestId: string; kind: 'mark'; outcomes: SidebarMarkOutcome[] };
-
-export interface SidebarMarkOutcome {
-  appSessionId: string;
-  done: boolean;
-  reason?: string;
+export interface SidebarResult {
+  requestId: string;
+  kind: 'rows';
+  rows: SidebarRow[];
 }
 
 // A chat as the sidebar shows it, with text cut to the sidebar's row limits.

@@ -4,11 +4,14 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { factoryUsageTool } from './factoryUsageTool.js';
+import { AccountUsage } from './accountUsage.js';
+import { sessionSummary } from '../testing/sessionSummaryFixture.js';
+import { HarnessLimits } from './harnessLimits.js';
+import { readFactoryUsage } from './droid/factoryUsage.js';
 
 const windowEnd = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
 
-test('factory_usage reads each account with its own login and says what follows Standard', async (t) => {
+test('check_limits shares cached windows and reads each Droid login with its own credential', async (t) => {
   const altToken = token(60 * 60);
   await signIn(t, 'DROIDEX_ALT_HOME', altToken, 'org-alt');
   await signIn(t, 'DROIDEX_ALT2_HOME', token(-60), 'org-alt2');
@@ -40,23 +43,84 @@ test('factory_usage reads each account with its own login and says what follows 
     return Promise.resolve(new Response(null, { status: 401 }));
   });
 
-  const result = await factoryUsageTool(() => 'main-key').handler({});
-  assert.ok(typeof result === 'string');
-  const usage: { accounts: Record<string, unknown>[] } = JSON.parse(result);
-  const [main, alt, alt2] = usage.accounts;
+  let reads = 0;
+  const usage = new AccountUsage({
+    liveSession: () => undefined,
+    readWithoutSession: (provider, signal) => {
+      reads += 1;
+      if (provider === 'droid') return readFactoryUsage('main-key', signal);
+      return Promise.resolve({
+        meters: [
+          { id: 'five', window: 'five_hour', usedPercent: provider === 'codex' ? 80 : 81 },
+          { id: 'week', window: 'weekly', usedPercent: 89 },
+        ],
+      });
+    },
+    emit: () => undefined,
+  });
+  t.after(() => usage.close());
+  const limits = new HarnessLimits(
+    usage,
+    () => true,
+    () => true,
+  );
+  const [{ harnesses }, droid] = await Promise.all([limits.read(), limits.read('droid')]);
   assert.deepEqual(
-    usage.accounts.map((account) => account.profile),
+    droid.harnesses.map((row) => row.profile),
     ['main', 'alt', 'alt2'],
   );
-  // An extra-usage preference with nothing to spend refuses work, as Droid does.
-  assert.match(String(main?.whenStandardRunsOut), /refused until Standard resets/);
-  assert.match(String(alt?.whenStandardRunsOut), /Droid Core model/);
-  assert.deepEqual(alt?.windows, [
-    { pool: 'Standard', window: 'weekly', usedPercent: 100, resetsAt: windowEnd },
-    { pool: 'Droid Core', window: 'weekly', usedPercent: 22, resetsAt: windowEnd },
-  ]);
-  // One account's stale login does not hide the others.
-  assert.match(String(alt2?.unavailable), /expired/);
+  const [main, alt, alt2] = droid.harnesses;
+  assert.match(main.note ?? '', /refused until Standard resets/);
+  assert.equal(main.five_hour_used_pct, 15);
+  assert.equal(main.five_hour_resets_at, windowEnd);
+  assert.equal(alt.state, 'over');
+  assert.equal(alt.weekly_used_pct, 100);
+  assert.match(alt.note ?? '', /Droid Core model/);
+  assert.equal(alt2.signed_in, false);
+  assert.equal(alt2.state, 'unknown');
+  assert.deepEqual(
+    harnesses.slice(3).map(({ harness, state }) => [harness, state]),
+    [
+      ['claude', 'near'],
+      ['codex', 'room'],
+      ['devin', 'unknown'],
+      ['opencode', 'unknown'],
+    ],
+  );
+  await limits.read();
+  assert.equal(reads, 3);
+});
+
+test('check_limits refreshes after one minute and names a harness switch at the weekly threshold', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  let reads = 0;
+  const usage = new AccountUsage({
+    liveSession: () => undefined,
+    readWithoutSession: () =>
+      Promise.resolve({ meters: [{ id: 'week', window: 'weekly', usedPercent: 89 + reads++ }] }),
+    emit: () => undefined,
+  });
+  t.after(() => usage.close());
+  const limits = new HarnessLimits(
+    usage,
+    () => true,
+    () => false,
+  );
+  const read = async () => (await limits.read('codex')).harnesses[0];
+  assert.equal((await read()).state, 'room');
+  t.mock.timers.tick(59_999);
+  assert.equal((await read()).weekly_used_pct, 89);
+  limits.modelChanged(sessionSummary({ provider: 'codex' }), {
+    from: 'large',
+    to: 'small',
+    cause: 'harness',
+  });
+  t.mock.timers.tick(1);
+  const refreshed = await read();
+  assert.equal(refreshed.state, 'near');
+  assert.equal(refreshed.weekly_used_pct, 90);
+  assert.equal(refreshed.note, 'Codex moved to small.');
+  assert.equal(reads, 2);
 });
 
 // A login sealed the way Droid seals one beside its key file.

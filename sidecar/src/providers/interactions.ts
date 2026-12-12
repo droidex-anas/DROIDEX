@@ -32,6 +32,7 @@ export interface ProviderQuestionAnswers {
 // A session's side of the user interactions a provider runtime needs. Provider
 // adapters translate their own callbacks into these two calls and nothing else.
 export interface ProviderInteractions {
+  sessionFolder?(): string | undefined;
   requestApproval(approval: ProviderApprovalRequest): Promise<PermissionOutcome>;
   requestQuestion(questions: SessionQuestion['questions']): Promise<ProviderQuestionAnswers>;
   isActive(): boolean;

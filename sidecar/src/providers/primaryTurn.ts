@@ -54,6 +54,7 @@ export async function runPrimaryTurn(
   const { prompt, mentions, delivery, appStarted, announce, steerId, stillAllowed } = request;
   const appSessionId = liveSession.summary.appSessionId;
   const providerSession = liveSession.session;
+  const ownership = liveSession.turn.typedTurn;
   const isCurrent = () =>
     d.isCurrent(liveSession) &&
     liveSession.session === providerSession &&
@@ -147,6 +148,9 @@ export async function runPrimaryTurn(
       // Once any turn has begun since this one, this turn's end is stale: the
       // source is that turn's, and whoever finishes last closes it.
       if (normalized.done && !liveSession.turn.isCurrentDelegated(delegatedTurn)) continue;
+      const starter = liveSession.summary.startedBy;
+      if (starter?.by === 'chat' && starter.reportBack)
+        liveSession.turn.recordReportEvent(ownership, normalized);
       d.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
       if (normalized.transcript?.kind === 'error') {
         reportedError = true;
@@ -171,8 +175,10 @@ export async function runPrimaryTurn(
   // turn must hold the chat, even when their replies overlapped.
   const superseded = !liveSession.turn.isCurrentDelegated(delegatedTurn);
   if (turnError) {
-    if (!superseded || turnError instanceof UsageLimitError)
-      settleTurnFailure(d, liveSession, turnError, reportedError, reportedUsageLimit);
+    if (!superseded || turnError instanceof UsageLimitError) {
+      const error = settleTurnFailure(d, liveSession, turnError, reportedError, reportedUsageLimit);
+      if (ownership && error) ownership.reportError = error;
+    }
   }
   // An answered turn is the only evidence that a limit has lifted; a stopped
   // one proves nothing.
@@ -203,7 +209,7 @@ function settleTurnFailure(
   error: unknown,
   reportedError: boolean,
   reportedUsageLimit: boolean,
-): void {
+): string | undefined {
   const appSessionId = liveSession.summary.appSessionId;
   if (liveSession.turn.interruptingToSend && isUserCancellation(error)) {
     d.timeline.appendStatus(appSessionId, 'Turn stopped to send now.');
@@ -214,15 +220,18 @@ function settleTurnFailure(
     d.updateSummary(appSessionId, { phase: 'paused' });
     return;
   }
+  let reportError: string | undefined;
   if (!isReportedStreamingTranscriptError(error)) {
     const message = errMsg(error);
     const usageLimit = usageLimitDetails(error);
     if (!reportedError || (usageLimit.errorKind && !reportedUsageLimit)) {
       d.timeline.appendError(appSessionId, message, usageLimit);
+      reportError = message;
     }
     d.emitError({ appSessionId, message });
   }
   d.updateSummary(appSessionId, failedTurnSummary(error));
+  return reportError;
 }
 
 // The limit is set only by a refusal. A failure of any other kind says nothing

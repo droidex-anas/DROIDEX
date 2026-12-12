@@ -33,7 +33,7 @@ export async function readFactoryUsage(
   signal: AbortSignal,
 ): Promise<UsageReading> {
   if (!apiKey) return { meters: [], unavailable: 'no_api_key' };
-  return factoryReading(await readLimits({ apiKey }, signal));
+  return readFactoryAccount({ apiKey }, signal);
 }
 
 export async function readFactoryAccount(

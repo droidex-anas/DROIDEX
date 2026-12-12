@@ -89,12 +89,11 @@ Main fallback.
 
 ## Usage across accounts
 
-While an Alt profile is signed in, every chat with the session tools also gets
-a `factory_usage` tool. It
-lists Main and each signed-in Alt profile with its Standard and Droid Core
-windows (percent used and reset time), and what Droid does once that account's
-Standard usage runs out: move its chats to a Droid Core model, spend its extra
-usage balance, or refuse them until Standard resets. Every model spends Standard
+Every chat with the session tools also gets `check_limits`. For Droid it lists
+Main and each signed-in Alt profile with its Standard and Droid Core windows
+(percent used and reset time), and what Droid does once that account's Standard
+usage runs out: move its chats to a Droid Core model, spend its extra usage
+balance, or refuse them until Standard resets. Every model spends Standard
 first, so an account's Droid Core limits only come into play after that.
 
 Each account is read with the credential its chats run on: Main with the

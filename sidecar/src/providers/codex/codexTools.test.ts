@@ -311,6 +311,19 @@ test('a new Codex thread declares its tools and a resumed thread keeps its store
   await resumed.close();
 });
 
+test('Codex refuses extra chat fields before approval instead of stripping them', async () => {
+  const state = harness();
+  assert.deepEqual(
+    await state.bridge.call({ ...send, arguments: { ...send.arguments, autonomy: 'high' } }),
+    {
+      success: false,
+      contentItems: [{ type: 'inputText', text: 'autonomy: omit this field.' }],
+    },
+  );
+  assert.deepEqual(state.approvals, []);
+  assert.equal(state.calls(), 0);
+});
+
 test('a known tool runs through approval; unknown tools, other threads, and denials never reach the handler', async () => {
   const state = harness();
   assert.equal((await state.bridge.call({ ...send, namespace: 'other' })).success, false);

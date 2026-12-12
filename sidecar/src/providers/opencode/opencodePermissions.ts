@@ -14,6 +14,7 @@ import type {
   SessionQuestion,
 } from '@droidex/protocol';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
+import { sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { openCodeToolName } from './opencodeEvents.js';
 import { isOpenCodeProvider } from './opencodeKind.js';
 
@@ -65,6 +66,16 @@ export async function openCodePermission(
     return rejectedPermission(request.options);
   const toolSignature = signature(request.toolCall);
   const mcpTool = directMcpTool(request.toolCall, control.ownedServerAliases);
+  const input = request.toolCall.rawInput;
+  const display =
+    mcpTool && input && typeof input === 'object' && !Array.isArray(input)
+      ? sessionsToolDisplay(
+          mcpTool.serverName,
+          mcpTool.toolName,
+          { ...input },
+          interactions.sessionFolder?.(),
+        )
+      : null;
   const outcome = autonomyAllows(kind, control.autonomy)
     ? 'proceed_once'
     : await interactions.requestApproval({
@@ -72,8 +83,8 @@ export async function openCodePermission(
           appSessionId,
           requestId: nextInteractionRequestId(),
           kind,
-          title: request.toolCall.title ?? openCodeToolName(request.toolCall),
-          detail: JSON.stringify(request.toolCall.rawInput ?? request.toolCall.title ?? ''),
+          title: display?.title ?? request.toolCall.title ?? openCodeToolName(request.toolCall),
+          detail: display?.detail ?? JSON.stringify(input ?? request.toolCall.title ?? ''),
           canAlwaysAllow:
             Boolean(toolSignature) &&
             request.options.some((option) => option.kind === 'allow_always'),

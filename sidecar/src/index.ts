@@ -127,10 +127,6 @@ const server = startBridgeServer({
   canvasExportToken: CANVAS_EXPORT_TOKEN,
   admitProjectExport: (appSessionId) => manager.admitProjectExport(appSessionId),
   onCommand: async (command, pageId) => {
-    if (command.type === 'session.interrupt' || command.type === 'session.close') {
-      // A chat start still in flight from this chat is withdrawn by the user's Stop.
-      manager.spawnedChats.userStopped(command.appSessionId);
-    }
     if (await handleProjectCommand(command)) return;
     if (await handleCanvasCommand(command, pageId)) return;
     if (
@@ -141,6 +137,9 @@ const server = startBridgeServer({
     await manager.handle(command);
   },
   getSnapshot: () => manager.runtimeSnapshot(),
+  onWindowConnected: () => {
+    manager.windowConnected();
+  },
   workingSessionCount: () => manager.workingSessionCount(),
   getProfileUsage: async () => {
     await usageSessions.queue([], true);
@@ -180,6 +179,7 @@ manager = new SessionManager(
     server.broadcast(event);
   },
   {
+    loadProjects,
     initialFactoryApiKey: initialFactoryApiKey ?? undefined,
     canvasTurns,
     canvasWorkspace: () => loadCanvasWorkspace(),

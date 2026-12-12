@@ -150,7 +150,9 @@ async function approveTool(
   const kind = permissionKind(toolName);
   const mcp = kind === 'mcp' ? mcpTarget(toolName) : undefined;
   const signature = permissionSignature(kind, mcp, input);
-  const display = mcp ? sessionsToolDisplay(mcp.serverName, mcp.toolName, input) : null;
+  const display = mcp
+    ? sessionsToolDisplay(mcp.serverName, mcp.toolName, input, interactions.sessionFolder?.())
+    : null;
   const canAlwaysAllow = Boolean(signature) && !options.suppressAlwaysAllowRule;
   const outcome = await interactions.requestApproval({
     request: {

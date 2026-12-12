@@ -1,12 +1,17 @@
 import type { SessionPrompt } from './SessionLifecycle.js';
 import type { SessionSummary } from '@droidex/protocol';
+import type { NormalizedEvent } from './normalize.js';
 import { userPromptDisplay } from './sessionTranscriptParser.js';
 
 export type SessionCloseMode = 'discard-pending' | 'preserve-pending';
-export interface TypedTurn {
+interface TurnReport {
+  reportReply: string;
+  reportError?: string;
+}
+export interface TypedTurn extends TurnReport {
   readonly identity: symbol;
 }
-export interface DelegatedTurn {
+export interface DelegatedTurn extends TurnReport {
   readonly identity: symbol;
 }
 type TypedOwner =
@@ -35,6 +40,13 @@ export class PrimaryTurnState {
   private heldSteers: SessionPrompt[] = [];
   private latestDelegatedTurn: DelegatedTurn | undefined;
   private interrupt: Promise<void> | undefined;
+  recordReportEvent(turn: TypedTurn | DelegatedTurn | undefined, event: NormalizedEvent): void {
+    const row = event.transcript;
+    if (!turn || event.childOwner || row?.role !== 'primary' || row.author === 'user') return;
+    if (row.kind === 'tool_call') turn.reportReply = '';
+    if (row.kind === 'text') turn.reportReply = (turn.reportReply + (row.text ?? '')).slice(-4000);
+    if (row.kind === 'error') turn.reportError = row.text;
+  }
 
   private get typed(): TypedOwner | undefined {
     const activity = this.runtime.activity;
@@ -59,6 +71,9 @@ export class PrimaryTurnState {
   }
   get hasTypedTurn(): boolean {
     return this.typed !== undefined;
+  }
+  get typedTurn(): TypedTurn | undefined {
+    return this.typed?.turn;
   }
   get delegatedTurn(): DelegatedTurn | undefined {
     return this.latestDelegatedTurn;
@@ -98,7 +113,7 @@ export class PrimaryTurnState {
   beginTypedTurn(): TypedTurn {
     if (this.closeMode || this.typed || this.interrupt)
       throw new Error('Primary typed turn already owned, interrupting or closing');
-    const turn = { identity: Symbol('typed turn') };
+    const turn = { identity: Symbol('typed turn'), reportReply: '' };
     this.setOwners({ kind: 'preparing', turn }, this.delegated);
     return turn;
   }
@@ -116,7 +131,7 @@ export class PrimaryTurnState {
 
   beginDelegatedTurn(settled: Promise<void>): DelegatedTurn {
     if (this.closeMode) throw new Error('Primary session is closing');
-    const turn = { identity: Symbol('delegated turn') };
+    const turn = { identity: Symbol('delegated turn'), reportReply: '' };
     this.latestDelegatedTurn = turn;
     this.setOwners(this.typed, { turn, open: true, settled });
     return turn;

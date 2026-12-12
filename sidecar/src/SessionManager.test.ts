@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-
 import {
   AutonomyLevel,
   DecompSessionType,
@@ -73,6 +72,23 @@ test('bridge commands are validated before any provider session starts', async (
   } finally {
     await h.dispose();
   }
+});
+
+test('an unreadable Project store leaves chats usable without session tools and reports the failure once', async (t) => {
+  const h = createSessionManagerTestContext({
+    loadProjects: () => Promise.reject(new Error('Cannot read records.json')),
+  });
+  t.after(() => h.dispose());
+  await h.create(chatCommand('one'));
+  await h.create(chatCommand('two'));
+  assert.equal(h.events.filter((event) => event.type === 'session.created').length, 2);
+  for (const options of h.runtime.createCalls)
+    assert.ok(!options.mcpServers?.some((server) => server.name === 'droidex-sessions'));
+  assert.equal(
+    errorEvents(h.events).filter((error) => error.message.includes('Cannot read records.json'))
+      .length,
+    1,
+  );
 });
 
 test('ordinary create initializes CLI and DROIDEX MCP servers without persisting them', async () => {

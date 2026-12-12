@@ -63,7 +63,12 @@ import {
   requireDroidReasoningSupported,
 } from './providers/droid/droidLaunch.js';
 import { droidSessionOf } from './providers/droid/DroidProviderSession.js';
-import { PrimaryTurnState, type DelegatedTurn, type SessionCloseMode } from './PrimaryTurnState.js';
+import {
+  PrimaryTurnState,
+  type DelegatedTurn,
+  type SessionCloseMode,
+  type TypedTurn,
+} from './PrimaryTurnState.js';
 import type {
   DelegatedTurnEnd,
   Provider,
@@ -132,8 +137,17 @@ export interface FirstTurn {
   isCurrent: () => boolean;
   dispatched: (receipt: Promise<AutomationDeliveryReceipt>) => void;
 }
+
+export type AutomaticSessionLaunch =
+  | { firstTurn: FirstTurn; startedBy?: never; checkStarter?: never }
+  | {
+      firstTurn?: never;
+      startedBy: NonNullable<SessionSummary['startedBy']>;
+      checkStarter?: () => void;
+    };
 export interface SessionPrompt {
   text: string;
+  onUserAdmission?: (id: string) => void;
   mentions?: ProviderMention[];
   // See PrimaryTurnRequest.appStarted: set for a turn the app owes the chat.
   appStarted?: { notice?: string };
@@ -190,6 +204,11 @@ type LifecycleError = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
 export interface SessionLifecycleDependencies {
   onUserPrompt?: (appSessionId: string) => void;
+  onTurnEnded?: (
+    session: LiveSession,
+    turn: TypedTurn | DelegatedTurn | undefined,
+    error?: string,
+  ) => void;
   beforeFirstTurn?:
     | ((
         session: SessionSummary,
@@ -357,7 +376,7 @@ export class SessionLifecycle {
   async createAutomatic(
     command: SessionCreateCommand,
     appSessionId?: string,
-    firstTurn?: FirstTurn,
+    launch?: AutomaticSessionLaunch,
   ): Promise<boolean> {
     if (!this.canStartAutomaticRuntime()) return false;
     this.automaticCreates += 1;
@@ -368,7 +387,7 @@ export class SessionLifecycle {
       this.automaticCreates -= 1;
     };
     try {
-      await this.create(command, undefined, appSessionId, release, firstTurn);
+      await this.create(command, undefined, appSessionId, release, launch);
       return true;
     } finally {
       release();
@@ -388,7 +407,7 @@ export class SessionLifecycle {
     branch?: SessionBranch,
     requestedAppSessionId?: string,
     releaseCreateReservation?: () => void,
-    firstTurn?: FirstTurn,
+    launch?: AutomaticSessionLaunch,
   ): Promise<void> {
     if (!this.admitWorktreeOpen(command.cwd)) {
       this.dependencies.emitError({
@@ -403,7 +422,7 @@ export class SessionLifecycle {
       branch,
       requestedAppSessionId,
       releaseCreateReservation,
-      firstTurn,
+      launch,
     );
     this.pendingOpenOperations.set(operation, { cwd: command.cwd });
     try {
@@ -418,8 +437,9 @@ export class SessionLifecycle {
     branch?: SessionBranch,
     requestedAppSessionId?: string,
     releaseCreateReservation?: () => void,
-    firstTurn?: FirstTurn,
+    launch?: AutomaticSessionLaunch,
   ): Promise<void> {
+    const { firstTurn, startedBy, checkStarter } = launch ?? {};
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;
     d.ensureConnected();
@@ -555,6 +575,7 @@ export class SessionLifecycle {
         now: Date.now(),
       });
       created.providerSessionId = providerSession.providerSessionId;
+      if (startedBy) created.startedBy = startedBy;
       const summary = branch ? { ...created, lineage: branch.lineage } : created;
       if (branch) d.recordLineage(appSessionId, branch.lineage);
       ref.id = appSessionId;
@@ -589,10 +610,15 @@ export class SessionLifecycle {
         throw new Error('This chat opened without its first prompt.');
       this.requireOpenAdmission();
       admission.requireCurrent();
-      d.emit({ type: 'session.created', clientRef: command.clientRef, session: summary });
-      admission.admit();
-      liveSession.createAdmission = undefined;
+      const publish = () => {
+        admission.requireCurrent();
+        checkStarter?.();
+        d.emit({ type: 'session.created', clientRef: command.clientRef, session: summary });
+        admission.admit();
+        liveSession.createAdmission = undefined;
+      };
       if (firstTurn && firstPrompt) {
+        publish();
         firstTurn.dispatched(
           dispatchTurn(
             (delivery) =>
@@ -619,8 +645,16 @@ export class SessionLifecycle {
       const prompt = branch
         ? sessionPrompt(branch.prompt)
         : sessionPrompt(command.goal, command.mentions, undefined, command.canvasContext);
-      if (prompt.text.trim() || prompt.mentions?.length) {
-        void this.driveInBackground(appSessionId, prompt);
+      if (startedBy) {
+        const first = await this.admitTurn(appSessionId, prompt, undefined, publish);
+        if (!first) throw new Error('The new chat could not take its first prompt.');
+        void first.settled.catch((error: unknown) => {
+          this.reportTurnError(appSessionId, error);
+        });
+      } else {
+        publish();
+        if (prompt.text.trim() || prompt.mentions?.length)
+          void this.driveInBackground(appSessionId, prompt);
       }
     } catch (error) {
       await this.cleanupFailedOpen(pendingMcpServers, pendingSession, pendingLiveSession);
@@ -1100,10 +1134,10 @@ export class SessionLifecycle {
     steerId?: string,
     canvasContext?: CanvasTurnContext,
   ): Promise<void> {
-    await this.sendPrompt(
-      requestedAppSessionId,
-      sessionPrompt(text, mentions, steerId, canvasContext),
-    );
+    await this.sendPrompt(requestedAppSessionId, {
+      ...sessionPrompt(text, mentions, steerId, canvasContext),
+      onUserAdmission: this.dependencies.onUserPrompt,
+    });
   }
 
   // A redelivered prompt keeps what it was sent with, so one nobody typed is
@@ -1113,7 +1147,8 @@ export class SessionLifecycle {
     if (!admitted || admitted === 'held') return;
     // A Stop can land between admission and this line.
     if (this.stopCount(requestedAppSessionId) !== admitted.stops) return;
-    this.dependencies.onUserPrompt?.(requestedAppSessionId);
+    prompt.onUserAdmission?.(admitted.liveSession.summary.appSessionId);
+    delete prompt.onUserAdmission;
     await this.handOver(requestedAppSessionId, admitted, prompt);
   }
 
@@ -1873,6 +1908,9 @@ export class SessionLifecycle {
       this.dependencies.registry.getLive(appSessionId) === liveSession;
     const events = session.onBackgroundEvent?.((normalized) => {
       if (!isCurrent()) return;
+      const starter = liveSession.summary.startedBy;
+      if (liveSession.turn.delegatedTurnOpen && starter?.by === 'chat' && starter.reportBack)
+        liveSession.turn.recordReportEvent(delegatedTurn, normalized);
       this.dependencies.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
     });
     // A turn the provider started by itself is the session's turn like any
@@ -1981,7 +2019,7 @@ export class SessionLifecycle {
     if (!isCurrent()) return;
     if (liveSession.turn.isCurrentDelegated(turn)) {
       liveSession.turn.releaseDelegatedTurn(turn);
-      this.settleDelegatedTurn(liveSession, end, usageLimitAtStart);
+      this.settleDelegatedTurn(liveSession, turn, end, usageLimitAtStart);
     }
     // A newer turn owns the chat now, but a refusal still holds it.
     else if (end?.status === 'failed' && end.error instanceof UsageLimitError)
@@ -2002,6 +2040,7 @@ export class SessionLifecycle {
 
   private settleDelegatedTurn(
     liveSession: LiveSession,
+    turn: DelegatedTurn | undefined,
     end: DelegatedTurnEnd | undefined,
     usageLimitAtStart: SessionSummary['usageLimit'],
   ): void {
@@ -2030,6 +2069,12 @@ export class SessionLifecycle {
     if (liveSession.turn.hasTypedTurn) return;
     if (!liveSession.turn.settle()) return;
     this.publishTurnSettled(liveSession);
+    if (!stopped && end?.status !== 'interrupted' && !liveSession.turn.pendingSends.length)
+      this.dependencies.onTurnEnded?.(
+        liveSession,
+        turn,
+        end?.status === 'failed' ? end.error.message : undefined,
+      );
     if (stopped) this.dependencies.childSessions.retryAgentWave(appSessionId);
     // A runtime that has gone takes the queue with it through the close
     // path, which reopens and redelivers. Taking a prompt off it here would
@@ -2195,6 +2240,16 @@ export class SessionLifecycle {
     prompt: SessionPrompt,
     delivery?: ScheduledTurnDelivery,
   ): Promise<void> {
+    const admitted = await this.admitTurn(appSessionId, prompt, delivery);
+    await admitted?.settled;
+  }
+
+  private async admitTurn(
+    appSessionId: string,
+    prompt: SessionPrompt,
+    delivery?: ScheduledTurnDelivery,
+    publishFirstTurn?: () => void,
+  ): Promise<{ settled: Promise<void> } | undefined> {
     const d = this.dependencies;
     const stops = this.stopCount(appSessionId);
     const liveSession = d.registry.getLive(appSessionId);
@@ -2203,18 +2258,24 @@ export class SessionLifecycle {
       return;
     }
     const admission = liveSession.createAdmission;
-    if (admission && (!(await admission.ready) || !admission.isCurrent())) {
+    if (!publishFirstTurn && admission && (!(await admission.ready) || !admission.isCurrent())) {
       delivery?.declined('stale');
       return;
     }
     if (liveSession.summary.provider === 'claude' && !liveSession.turn.closeMode) {
       await d.waitForSettingsMutations?.(appSessionId);
+      if (publishFirstTurn) {
+        this.requireOpenAdmission();
+        if (this.stopCount(appSessionId) !== stops)
+          throw new Error('The new chat was stopped before it received its prompt.');
+      }
       if (d.isShutdownStarted() || this.stopCount(appSessionId) !== stops) {
         delivery?.declined('stale');
         return;
       }
     }
     if (d.registry.getLive(appSessionId) !== liveSession || liveSession.turn.closeMode) {
+      if (publishFirstTurn) return;
       delivery?.declined('stale');
       // The runtime was released under this send. A prompt the user typed
       // reopens the chat, as a send to any released chat does.
@@ -2222,6 +2283,9 @@ export class SessionLifecycle {
         await this.sendPrompt(appSessionId, prompt);
       return;
     }
+    publishFirstTurn?.();
+    if (publishFirstTurn && (liveSession.turn.streaming || liveSession.restartBeforeNextTurn))
+      return;
     if (liveSession.turn.streaming) {
       // Scheduled work keeps its receipt and cancellation guard outside the user queue.
       if (delivery) {
@@ -2247,21 +2311,34 @@ export class SessionLifecycle {
       await this.relaunch(liveSession, prompt);
       return;
     }
-    await this.runTurn(liveSession, prompt, delivery);
+    return { settled: this.runTurn(liveSession, prompt, delivery) };
   }
 
   // Marks the chat as streaming before it first yields, so a send that arrives
   // meanwhile queues behind this turn.
-  private async runTurn(
+  private runTurn(
     liveSession: LiveSession,
     prompt: SessionPrompt,
     delivery?: ScheduledTurnDelivery,
   ): Promise<void> {
+    const canvasTurn = this.dependencies.canvasTurns.beginTurn(
+      liveSession.summary.appSessionId,
+      prompt.canvasContext,
+    );
+    const ownership = liveSession.turn.beginTypedTurn();
+    return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
+  }
+
+  private async runReservedTurn(
+    liveSession: LiveSession,
+    prompt: SessionPrompt,
+    delivery: ScheduledTurnDelivery | undefined,
+    canvasTurn: CanvasTurnLeases,
+    ownership: TypedTurn,
+  ): Promise<void> {
     const d = this.dependencies;
     const stableAppSessionId = liveSession.summary.appSessionId;
     let turn: Promise<void> | undefined;
-    const canvasTurn = d.canvasTurns.beginTurn(stableAppSessionId, prompt.canvasContext);
-    const ownership = liveSession.turn.beginTypedTurn();
     d.agentProcesses.noteActivity();
     try {
       this.rememberSteerOutcome(liveSession, prompt, 'delivered');
@@ -2306,11 +2383,15 @@ export class SessionLifecycle {
       // Keep the reservation through the interrupt so delegated settlement cannot also drain.
       // Only the last owner advances the queue, after both streams have flushed.
       if (liveSession.turn.endTypedTurn(ownership))
-        await this.settleTypedTurn(liveSession, stableAppSessionId);
+        await this.settleTypedTurn(liveSession, stableAppSessionId, ownership);
     }
   }
 
-  private async settleTypedTurn(liveSession: LiveSession, stableAppSessionId: string) {
+  private async settleTypedTurn(
+    liveSession: LiveSession,
+    stableAppSessionId: string,
+    turn: TypedTurn,
+  ) {
     const d = this.dependencies;
     const stopped = liveSession.turn.interrupting || liveSession.turn.interruptingToSend;
     if (!liveSession.turn.settle()) return;
@@ -2334,10 +2415,12 @@ export class SessionLifecycle {
       const compactionTarget = this.primaryAutomaticCompactionTarget(liveSession);
       if (compactionTarget) d.compaction.afterTurn(compactionTarget);
       this.publishTurnSettled(liveSession);
+      if (!stopped && !liveSession.turn.pendingSends.length) d.onTurnEnded?.(liveSession, turn);
     } else {
       const next = liveSession.turn.takeNext();
       this.publishTurnSettled(liveSession);
       if (next !== undefined) void this.driveInBackground(stableAppSessionId, next);
+      else if (!stopped) d.onTurnEnded?.(liveSession, turn);
     }
   }
 
@@ -2350,9 +2433,13 @@ export class SessionLifecycle {
   ): Promise<void> {
     const input = typeof prompt === 'string' ? sessionPrompt(prompt) : prompt;
     return this.drive(appSessionId, input, delivery).catch((error: unknown) => {
-      if (!this.dependencies.isShutdownStarted())
-        this.dependencies.emitError({ appSessionId, message: errMsg(error) });
+      this.reportTurnError(appSessionId, error);
     });
+  }
+
+  private reportTurnError(appSessionId: string, error: unknown): void {
+    if (!this.dependencies.isShutdownStarted())
+      this.dependencies.emitError({ appSessionId, message: errMsg(error) });
   }
 
   // Queue/steer bookkeeping: never moves updatedAt on its own.
@@ -2436,6 +2523,10 @@ export class SessionLifecycle {
     // A prompt its sender withdrew while the chat restarted is not sent.
     const wanted = waiting.filter((queued) => !isWithdrawn(queued));
     if (wanted.length === 0) return;
+    for (const queued of wanted) {
+      queued.onUserAdmission?.(appSessionId);
+      delete queued.onUserAdmission;
+    }
     const [first, ...rest] = wanted;
     liveSession.turn.requeueFirst(liveSession.turn.streaming ? wanted : rest);
     if (liveSession.turn.streaming) this.updateQueuedSends(liveSession);

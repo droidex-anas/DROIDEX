@@ -1,5 +1,13 @@
 import { PROVIDER_KINDS, type ProviderKind } from '@droidex/protocol';
 
+export const harnessNames: Record<ProviderKind, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  droid: 'Droid',
+  opencode: 'OpenCode',
+  devin: 'Devin',
+};
+
 export const DEFAULT_PROVIDER: ProviderKind = 'droid';
 
 // Lenient reader for persisted data: a stored session file written by an older

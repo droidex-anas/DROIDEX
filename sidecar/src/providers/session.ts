@@ -23,6 +23,7 @@ import type {
 
 import type { ProjectRole } from '../projects/projectMcpPolicy.js';
 import type { DroidLaunchSettings } from './droid/droidLaunch.js';
+import type { AfterStandard } from './droid/factoryUsage.js';
 import type { ProviderInteractions } from './interactions.js';
 
 import type { ProviderProbe } from './providerProbes.js';
@@ -160,6 +161,7 @@ export type ReportedMeter = Omit<UsageMeter, 'updatedAt'>;
 // what an earlier read said. A reading that `covers` only some windows leaves
 // every other one as it was.
 export type UsageReading = Pick<ProviderUsage, 'extra' | 'unavailable'> & {
+  afterStandard?: AfterStandard;
   meters: ReportedMeter[];
   covers?: readonly string[];
 };

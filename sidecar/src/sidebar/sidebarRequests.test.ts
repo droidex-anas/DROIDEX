@@ -38,7 +38,7 @@ test('the first readable answer wins; an answer this build cannot read rejects t
   const wrongKind = sidebar.rows();
   const [, second, third] = requests;
   sidebar.answer({ requestId: second.requestId, kind: 'rows', rows: [{ ...row, status: 'busy' }] });
-  sidebar.answer({ requestId: third.requestId, kind: 'mark', outcomes: [] });
+  sidebar.answer({ requestId: third.requestId, kind: 'invalid', rows: [] });
   await assert.rejects(invalid, /cannot read/);
   await assert.rejects(wrongKind, /cannot read/);
 });
@@ -46,20 +46,20 @@ test('the first readable answer wins; an answer this build cannot read rejects t
 test('a silent window fails the request at the timeout, and its late answer is ignored', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000 });
   const { sidebar, requests } = harness();
-  const marked = sidebar.mark('settled', [{ appSessionId: 'chat-a', updatedAt: 500 }]);
+  const rows = sidebar.rows();
   const [request] = requests;
   assert.equal(request.expiresAt, 1_000 + SIDEBAR_REQUEST_TIMEOUT_MS);
 
   t.mock.timers.tick(SIDEBAR_REQUEST_TIMEOUT_MS - 1);
-  sidebar.answer({ requestId: 'unknown', kind: 'mark', outcomes: [] });
+  sidebar.answer({ requestId: 'unknown', kind: 'rows', rows: [] });
   t.mock.timers.tick(1);
-  await assert.rejects(marked, /did not confirm the change/);
+  await assert.rejects(rows, /did not answer/);
 
   assert.doesNotThrow(() => {
     sidebar.answer({
       requestId: request.requestId,
-      kind: 'mark',
-      outcomes: [{ appSessionId: 'chat-a', done: true }],
+      kind: 'rows',
+      rows: [row],
     });
   });
 });

@@ -5,12 +5,11 @@ export const SESSIONS_MCP_SERVER_NAME = 'droidex-sessions';
 
 const TOOL_TITLES = new Map([
   ['session_start', 'Start a DROIDEX chat'],
-  ['factory_usage', 'Read Factory account usage'],
+  ['check_limits', 'Check usage limits'],
   ['session_list', 'List DROIDEX chats'],
   ['session_read', 'Read a DROIDEX chat'],
   ['session_send', 'Message a DROIDEX chat'],
   ['session_stop', 'Stop a DROIDEX chat'],
-  ['session_mark', 'Mark DROIDEX chats'],
   ['secret_request', 'Ask for a secret'],
   ['secret_run', 'Run a command with a secret'],
   ['secret_list', 'List saved secrets'],
@@ -18,12 +17,12 @@ const TOOL_TITLES = new Map([
 
 // Reading the sidebar or the accounts' usage changes nothing.
 // Starting a chat spends real work under its own autonomy, and messaging,
-// stopping or moving a chat the user follows acts on their work, so those ask
+// or stopping a chat the user follows acts on their work, so those ask
 // unless this chat runs at High. secret_run and secret_request raise DROIDEX's
 // own card when they need the user, which no autonomy level skips, so a second
 // prompt in front of it adds nothing; secret_list returns names, never values.
 const ALWAYS_ALLOWED = new Set([
-  'factory_usage',
+  'check_limits',
   'session_list',
   'session_read',
   'secret_request',
@@ -36,6 +35,7 @@ export function sessionsToolDisplay(
   serverName: string,
   toolName: string,
   input: Record<string, unknown>,
+  sessionFolder?: string,
 ): { title: string; detail: string } | null {
   const name = sessionsTool(serverName, toolName);
   const title = TOOL_TITLES.get(name);
@@ -44,7 +44,16 @@ export function sessionsToolDisplay(
     typeof input[key] === 'string' ? input[key].trim().split(/\r?\n/, 1)[0].slice(0, 200) : '';
   if (name === 'session_start') {
     const task = firstLine('title');
-    return { title: task ? `Start chat "${task}"` : title, detail: firstLine('prompt') };
+    const branch = firstLine('worktree');
+    const folder = typeof input.folder === 'string' ? input.folder : branch && sessionFolder;
+    const detail = [
+      folder && `Folder: ${folder}`,
+      branch && `Worktree branch: ${branch}`,
+      firstLine('prompt'),
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return { title: task ? `Start chat "${task}"` : title, detail };
   }
   const detail = firstLine('text') || firstLine('sessionId') || firstLine('id');
   return { title, detail };
@@ -67,8 +76,7 @@ export function shouldAutoApproveSessionsTool(
  * How far one "Always allow" reaches for a session tool, as a suffix of its
  * grant key: undefined when it covers the whole tool, as for any other tool,
  * and an empty string when the request cannot be granted at all. Allowing a
- * chat to message or stop one chat must not reach every other chat, and a mark
- * is allowed only for the exact chats it named.
+ * chat to message or stop one chat must not reach every other chat.
  */
 export function sessionsGrantScope(
   serverName: string,
@@ -79,12 +87,6 @@ export function sessionsGrantScope(
     case 'session_send':
     case 'session_stop':
       return typeof input.sessionId === 'string' ? input.sessionId : '';
-    case 'session_mark': {
-      const ids: unknown = input.sessionIds;
-      if (typeof input.mark !== 'string' || !Array.isArray(ids) || !ids.length) return '';
-      if (!ids.every((id): id is string => typeof id === 'string')) return '';
-      return `${input.mark}:${[...new Set(ids)].sort().join(',')}`;
-    }
     default:
       return undefined;
   }

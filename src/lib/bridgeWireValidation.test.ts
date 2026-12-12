@@ -440,16 +440,14 @@ test('validates session.processes events and rejects malformed process entries',
   assertRejected(sessionProcesses({ ...process, startedAt: -1 }));
 });
 
-test('accepts the sidebar requests the sidecar sends and rejects unknown marks', () => {
+test('accepts sidebar row requests and rejects unknown queries', () => {
   const request = (query: unknown) => ({
     type: 'sidebar.request',
     request: { requestId: 'r-1', expiresAt: 4_000, query },
   });
   assertAccepted(request({ kind: 'rows' }));
   assertAccepted(request({ kind: 'rows', appSessionIds: ['chat-a'] }));
-  const targets = [{ appSessionId: 'chat-a', updatedAt: 100 }];
-  assertAccepted(request({ kind: 'mark', mark: 'archived', targets }));
-  assertRejected(request({ kind: 'mark', mark: 'deleted', targets }));
+  assertRejected(request({ kind: 'unknown' }));
 });
 
 test('the chat preferences on a summary accept only their own values', () => {

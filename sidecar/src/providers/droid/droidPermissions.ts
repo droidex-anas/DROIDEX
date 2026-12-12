@@ -52,26 +52,22 @@ export function classifyPermission(
   appSessionId: string,
   requestId: string,
   params: RequestPermissionRequestParams,
+  sessionFolder?: string,
 ): PermissionRequest {
   const toolUses = effectivePermissionToolUses(params);
-  if (toolUses.length > 1)
-    return classifyPermissionBundle(appSessionId, requestId, params, toolUses);
-  return classifyPermissionDetails(
+  const bundled = toolUses.length > 1;
+  return {
     appSessionId,
     requestId,
-    params,
-    toolUses[0] ?? {},
-    Boolean(permissionSignature(params)),
-  );
+    raw: params,
+    canAlwaysAllow: !bundled && Boolean(permissionSignature(params)),
+    ...(bundled
+      ? classifyPermissionBundle(toolUses, sessionFolder)
+      : classifyPermissionDetails(toolUses[0] ?? {}, sessionFolder)),
+  };
 }
 
-function classifyPermissionDetails(
-  appSessionId: string,
-  requestId: string,
-  params: RequestPermissionRequestParams,
-  toolUse: Record<string, unknown>,
-  canAlwaysAllow: boolean,
-): PermissionRequest {
+function classifyPermissionDetails(toolUse: Record<string, unknown>, sessionFolder?: string) {
   const c = confirmationDetails(toolUse);
   const type = typeof c.type === 'string' ? c.type : 'other';
   let title = 'Permission required';
@@ -131,7 +127,7 @@ function classifyPermissionDetails(
         typeof c.serverName === 'string' && c.serverName ? c.serverName : splitServer;
       const toolName = splitTool;
       const input = toolInput(toolUse);
-      const display = sessionsToolDisplay(serverName, toolName, input);
+      const display = sessionsToolDisplay(serverName, toolName, input, sessionFolder);
       const droidexTitle = display?.title ?? automationToolDisplayTitle(serverName, toolName);
       if (droidexTitle) title = droidexTitle;
       else if (toolName && serverName) title = `${serverName} · ${toolName}`;
@@ -145,17 +141,7 @@ function classifyPermissionDetails(
       detail = JSON.stringify(c);
   }
 
-  return {
-    appSessionId,
-    requestId,
-    kind,
-    title,
-    detail,
-    canAlwaysAllow,
-    plan,
-    options,
-    raw: params,
-  };
+  return { kind, title, detail, plan, options };
 }
 
 function confirmationDetails(toolUse: Record<string, unknown>): ConfirmationDetail {
@@ -176,26 +162,17 @@ function toolInput(toolUse: Record<string, unknown>): Record<string, unknown> {
 
 // One answer covers every tool in a bundle, so the card names them all and
 // shows each one's own detail rather than presenting the first as the whole.
-function classifyPermissionBundle(
-  appSessionId: string,
-  requestId: string,
-  params: RequestPermissionRequestParams,
-  toolUses: Record<string, unknown>[],
-): PermissionRequest {
-  const tools = toolUses.map((toolUse) =>
-    classifyPermissionDetails(appSessionId, requestId, params, toolUse, false),
-  );
-  const kind = tools.every((tool) => tool.kind === tools[0].kind) ? tools[0].kind : 'other';
+function classifyPermissionBundle(toolUses: Record<string, unknown>[], sessionFolder?: string) {
+  const tools = toolUses.map((toolUse) => classifyPermissionDetails(toolUse, sessionFolder));
+  const kind: PermissionKind = tools.every((tool) => tool.kind === tools[0].kind)
+    ? tools[0].kind
+    : 'other';
   return {
-    appSessionId,
-    requestId,
     kind,
     title: uniqueStrings(tools.map((tool) => tool.title)).join(', '),
     detail: tools
       .map((tool) => (tool.detail ? `${tool.title}\n${tool.detail}` : tool.title))
       .join('\n\n'),
-    canAlwaysAllow: false,
-    raw: params,
   };
 }
 

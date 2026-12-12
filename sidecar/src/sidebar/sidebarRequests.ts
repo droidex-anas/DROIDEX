@@ -1,14 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { SESSION_ACTIVITY_STATUSES, SIDEBAR_ROW_LIMITS } from '@droidex/protocol';
-import type {
-  ServerEvent,
-  SidebarMark,
-  SidebarMarkOutcome,
-  SidebarRequest,
-  SidebarResult,
-  SidebarRow,
-} from '@droidex/protocol';
+import type { ServerEvent, SidebarRequest, SidebarResult, SidebarRow } from '@droidex/protocol';
 
 export const SIDEBAR_REQUEST_TIMEOUT_MS = 3_000;
 const MAX_WAITING = 16;
@@ -52,20 +45,11 @@ const rowSchema = z.object({
     .optional(),
 }) satisfies z.ZodType<SidebarRow>;
 
-const resultSchema = z.discriminatedUnion('kind', [
-  z.object({
-    requestId: z.string(),
-    kind: z.literal('rows'),
-    rows: z.array(rowSchema).max(SIDEBAR_ROW_LIMITS.rows),
-  }),
-  z.object({
-    requestId: z.string(),
-    kind: z.literal('mark'),
-    outcomes: z
-      .array(z.object({ appSessionId, done: z.boolean(), reason: z.string().max(200).optional() }))
-      .max(SIDEBAR_ROW_LIMITS.rows),
-  }),
-]) satisfies z.ZodType<SidebarResult>;
+const resultSchema = z.object({
+  requestId: z.string(),
+  kind: z.literal('rows'),
+  rows: z.array(rowSchema).max(SIDEBAR_ROW_LIMITS.rows),
+}) satisfies z.ZodType<SidebarResult>;
 
 interface WaitingRequest {
   resolve: (result: SidebarResult) => void;
@@ -87,21 +71,7 @@ export class SidebarRequests {
       { kind: 'rows', ...(appSessionIds ? { appSessionIds } : {}) },
       'The DROIDEX window did not answer, so archived and deleted chats could not be left out. Try again in a moment.',
     );
-    if (result.kind !== 'rows') throw new Error(UNREADABLE);
     return result.rows;
-  }
-
-  /** Has the window mark these chats, each as of the activity time the caller saw. */
-  async mark(
-    mark: SidebarMark,
-    targets: { appSessionId: string; updatedAt: number }[],
-  ): Promise<SidebarMarkOutcome[]> {
-    const result = await this.ask(
-      { kind: 'mark', mark, targets },
-      'The DROIDEX window did not confirm the change. Check the sidebar before trying again.',
-    );
-    if (result.kind !== 'mark') throw new Error(UNREADABLE);
-    return result.outcomes;
   }
 
   /** A window's answer. One for a request that is no longer waiting (late,

@@ -462,6 +462,8 @@ function isSessionSummary(value: unknown): boolean {
     isOptionalString(value.resumeId) &&
     isOptionalCanvasTools(value.canvasTools) &&
     (value.projectTools === undefined || isProjectToolSet(value.projectTools)) &&
+    (value.reportsHeld === undefined || value.reportsHeld === true) &&
+    (value.startedBy === undefined || isChatStarter(value.startedBy)) &&
     (value.projectThread === undefined || value.projectThread === true) &&
     (value.droidProfile === undefined ||
       (value.provider === 'droid' && isDroidProfile(value.droidProfile))) &&
@@ -477,6 +479,16 @@ function isSessionSummary(value: unknown): boolean {
         ))) &&
     (value.lineage === undefined || isSessionLineage(value.lineage)) &&
     (value.usageLimit === undefined || isUsageLimit(value.usageLimit))
+  );
+}
+
+function isChatStarter(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (value.by === 'outside') return typeof value.clientId === 'string';
+  return (
+    value.by === 'chat' &&
+    typeof value.appSessionId === 'string' &&
+    typeof value.reportBack === 'boolean'
   );
 }
 
@@ -835,18 +847,8 @@ function isSidebarRequest(value: unknown): boolean {
   if (!isRecord(value) || typeof value.requestId !== 'string') return false;
   if (!hasNumbers(value, ['expiresAt']) || !isRecord(value.query)) return false;
   const query = value.query;
-  if (query.kind === 'rows')
-    return query.appSessionIds === undefined || stringArray(query.appSessionIds);
   return (
-    query.kind === 'mark' &&
-    (query.mark === 'settled' || query.mark === 'reopened' || query.mark === 'archived') &&
-    Array.isArray(query.targets) &&
-    query.targets.every(
-      (target) =>
-        isRecord(target) &&
-        typeof target.appSessionId === 'string' &&
-        hasNumbers(target, ['updatedAt']),
-    )
+    query.kind === 'rows' && (query.appSessionIds === undefined || stringArray(query.appSessionIds))
   );
 }
 
