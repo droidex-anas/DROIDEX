@@ -23,6 +23,7 @@ export interface AcpHarness {
   modeValues?: { auto: readonly string[]; spec: readonly string[] };
   catalogMethod?: string;
   scanModelEfforts?: boolean;
+  minimumScanAgentVersion?: string;
   uniformEfforts?: boolean;
   versionArgs?: readonly string[];
   /** A binary name that distinguishes this product's install from another CLI with the same command name. */
@@ -140,6 +141,9 @@ export const ACP_HARNESSES = {
     installHint: 'Install Pi coding agent and pi-acp, then configure pi.',
     controlsHarnessProcess: piHarnessProcess,
     scanModelEfforts: true,
+    // Older adapters publish one static thinking list instead of the current
+    // model's levels.
+    minimumScanAgentVersion: '0.0.34',
     versionArgs: [],
   },
   amp: {

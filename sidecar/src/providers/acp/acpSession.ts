@@ -65,6 +65,7 @@ export class AcpSession implements ProviderSession {
   discardedResumeSettings?: ProviderSession['discardedResumeSettings'];
   configOptions: SessionConfigOption[] = [];
   accountLabel?: string;
+  agentVersion?: string;
   private legacyRoles = new Set<'model' | 'mode'>();
   private readonly label: string;
   private readonly catalog: AcpCatalog;
@@ -169,6 +170,7 @@ export class AcpSession implements ProviderSession {
       const initialized = await this.client.initialize(abort);
       this.requireOpen();
       this.capabilities = initialized.agentCapabilities;
+      this.agentVersion = initialized.agentInfo?.version;
       const authenticated = await authenticateAcp(this.client, this.agent, initialized, abort);
       this.accountLabel = authenticated
         ? this.agent.authAccountLabel?.(authenticated.methodId, authenticated.response)

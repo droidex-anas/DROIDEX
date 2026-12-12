@@ -37,7 +37,7 @@ const isolatedGrok = {
   userBinDirectory: '.droidex-test-grok/bin',
 };
 
-function fakeAcpFlag(t: TestContext, name: 'ACP_FAKE_START_REASONING') {
+function fakeAcpFlag(t: TestContext, name: 'ACP_FAKE_START_REASONING' | 'ACP_FAKE_OLD_PI') {
   const previous = process.env[name];
   process.env[name] = '1';
   t.after(() => {
@@ -213,6 +213,22 @@ test('pi probe restores the original reasoning effort after scanning', async (t)
       ['model', 'openai/gpt-6.1-sol'],
       ['effort', 'high'],
     ],
+  );
+});
+
+test('pi probe does not scan adapters with static effort metadata', async (t) => {
+  const cwd = await acpFixture(t, 'PI_ACP_PATH');
+  fakeAcpFlag(t, 'ACP_FAKE_OLD_PI');
+  const status = await new AcpProvider(ACP_HARNESSES.pi).probe(new AbortController().signal);
+
+  assert.equal(status.readiness, 'ready', status.message);
+  assert.deepEqual(
+    status.models.map((model) => model.supportedReasoningEfforts),
+    [undefined, undefined],
+  );
+  assert.equal(
+    (await acpRequests(cwd)).some((request) => request.method === 'session/set_config_option'),
+    false,
   );
 });
 

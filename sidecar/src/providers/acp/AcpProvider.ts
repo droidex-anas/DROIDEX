@@ -163,12 +163,15 @@ export class AcpProvider implements ProbedProvider {
           const uniform = this.agent.uniformEfforts
             ? effortMetadata(acpConfigOption(session.configOptions, 'effort'))
             : undefined;
-          const efforts =
-            this.agent.scanModelEfforts === true
-              ? await scanEffortMetadata(session, model, abort)
-              : new Map<string, AcpEffortMetadata>(
-                  uniform ? selectValues(model).map((modelId) => [modelId, uniform]) : [],
-                );
+          const minimumScanVersion = this.agent.minimumScanAgentVersion;
+          const canScan =
+            this.agent.scanModelEfforts === true &&
+            (!minimumScanVersion || versionAtLeast(session.agentVersion, minimumScanVersion));
+          const efforts = canScan
+            ? await scanEffortMetadata(session, model, abort)
+            : new Map<string, AcpEffortMetadata>(
+                uniform ? selectValues(model).map((modelId) => [modelId, uniform]) : [],
+              );
           abort.throwIfAborted();
           const catalog = this.agent.catalogMethod
             ? extensionModelCatalog(
@@ -255,6 +258,20 @@ async function execAcp(
     if (options.signal.aborted) throw error;
     throw new AcpLaunchError(error instanceof Error ? error : new Error(String(error)));
   }
+}
+
+function versionAtLeast(raw: string | undefined, minimum: string): boolean {
+  const parse = (value: string | undefined) => {
+    const match = value ? /^(\d+)\.(\d+)\.(\d+)/.exec(value) : null;
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+  };
+  const version = parse(raw);
+  const required = parse(minimum);
+  if (!version || !required) return false;
+  for (let index = 0; index < 3; index += 1) {
+    if (version[index] !== required[index]) return version[index] > required[index];
+  }
+  return true;
 }
 
 // Choosing each advertised model once is the only authoritative way ACP reveals
