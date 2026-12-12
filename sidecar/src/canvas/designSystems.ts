@@ -115,7 +115,6 @@ function versionProblem(system: z.infer<typeof designSystemObjectSchema>): strin
   return catalogProblem(system.files);
 }
 
-export type { SavedBy };
 // The first line of every saved version: what lists and the version history read.
 const headerSchema = z
   .object({

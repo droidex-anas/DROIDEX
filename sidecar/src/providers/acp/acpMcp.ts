@@ -7,7 +7,7 @@ export interface StartedAcpMcp {
   ownedServerAliases: ReadonlyMap<string, string>;
 }
 
-export interface StartAcpMcpOptions {
+interface StartAcpMcpOptions {
   label: string;
   configs: McpServerConfig[];
   servers: SdkMcpServer[];

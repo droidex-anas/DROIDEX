@@ -1,6 +1,6 @@
 // Path data as an SVG `<path d>` spells it (SVG 2, the path data grammar),
 // read the way Chromium draws it, so the board never sends or previews data
-// the page would not draw. The sidecar (sidecar/src/canvas/pathData.ts) and
+// the page would not draw. The protocol (packages/protocol/src/constants.ts) and
 // the preview (electron/canvasPreviewSvg.cjs) read it by the same rule;
 // sidecar/src/canvas/pathData.test.ts holds the three to one set of cases.
 

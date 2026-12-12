@@ -21,7 +21,7 @@ export function acpProbeInput(): ProviderOpenInput {
   };
 }
 
-export interface AcpForkOptions {
+interface AcpForkOptions {
   provider: AcpProviderKind;
   label: string;
   source: ProviderForkSource;
@@ -100,28 +100,25 @@ function requestForkSession(
   );
 }
 
-export interface ScanAcpModelsOptions<T> {
+interface ScanAcpModelsOptions<T, S extends AcpSession = AcpSession> {
   modelIds: readonly string[];
   signal: AbortSignal;
-  concurrency?: number;
-  existingSession?: AcpSession;
-  createSession?: () => AcpSession;
-  deleteSession?: (session: AcpSession) => Promise<void>;
+  existingSession?: S;
+  createSession?: () => S;
+  deleteSession?: (session: S) => Promise<void>;
   readOption: (configOptions: readonly SessionConfigOption[]) => T;
   throwOnAllFailed?: boolean;
 }
 
-export async function scanAcpModels<T>(
-  options: ScanAcpModelsOptions<T>,
+export async function scanAcpModels<T, S extends AcpSession = AcpSession>(
+  options: ScanAcpModelsOptions<T, S>,
 ): Promise<ReadonlyMap<string, T>> {
   const scanned = new Map<string, T>();
   if (options.modelIds.length === 0) return scanned;
-  const concurrency = options.existingSession
-    ? 1
-    : Math.min(options.concurrency ?? 4, options.modelIds.length);
+  const concurrency = options.existingSession ? 1 : Math.min(4, options.modelIds.length);
   const chunks = Array.from({ length: concurrency }, (): string[] => []);
   options.modelIds.forEach((modelId, index) => chunks[index % concurrency]?.push(modelId));
-  const sessions = new Set<AcpSession>();
+  const sessions = new Set<S>();
   const closeOnAbort = () => {
     for (const session of sessions) void session.close().catch(() => undefined);
   };

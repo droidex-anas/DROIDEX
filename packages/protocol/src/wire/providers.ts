@@ -4,7 +4,7 @@ import { finiteNum, nonEmptyStr, nonNegInt } from './primitives.js';
 
 export const providerKindSchema = z.enum(PROVIDER_KINDS);
 export const droidProfileSchema = z.enum(DROID_PROFILES);
-export const providerReadinessSchema = z.enum(PROVIDER_READINESS);
+const providerReadinessSchema = z.enum(PROVIDER_READINESS);
 export const usageWindowSchema = z.enum(['five_hour', 'daily', 'weekly', 'monthly']);
 export const contextWindowTokensSchema = z.union([z.literal(200000), z.literal(1000000)]);
 

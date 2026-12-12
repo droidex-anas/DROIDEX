@@ -272,9 +272,8 @@ export class DevinProvider implements ProbedProvider {
         const promise = scanAcpModels({
           modelIds: missing,
           signal: scanSignal,
-          concurrency: 4,
           createSession: () => new DevinSession(executable, acpProbeInput()),
-          deleteSession: (session) => (session as DevinSession).delete(),
+          deleteSession: (session) => session.delete(),
           readOption: (options) =>
             thoughtMetadata(options.find((option) => option.id === 'thought_level')),
         });

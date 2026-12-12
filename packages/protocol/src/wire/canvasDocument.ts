@@ -5,6 +5,8 @@ import {
   DOCUMENT_LIMITS,
   hasDuplicate,
   HOST_PATH,
+  isTokenName,
+  isTokenValue,
   KEPT_SKIP_REASONS,
   LIBRARY_SKIP_REASONS,
   MAX_KIT_NAME_LENGTH,
@@ -37,16 +39,12 @@ const ID_MESSAGE = 'A section or item id is 1 to 48 lowercase letters, digits or
 const LABEL_MESSAGE =
   'A note label is a lowercase file name ending in .md, such as 1-rules.md, of at most 48 characters.';
 
-export const tokenNameSchema = z.string().regex(/^--[a-z0-9]+(-[a-z0-9]+)*$/, TOKEN_NAME_MESSAGE);
+export const tokenNameSchema = z.string().refine(isTokenName, { message: TOKEN_NAME_MESSAGE });
 
 export const tokenValueSchema = z
   .string()
   .trim()
-  .min(1, TOKEN_VALUE_MESSAGE)
-  .max(DOCUMENT_LIMITS.maxTokenValueLength, TOKEN_VALUE_MESSAGE)
-  .refine((value) => !/[;{}<>]|\/\*/.test(value) && !/[\n\r\t]/.test(value), {
-    message: TOKEN_VALUE_MESSAGE,
-  });
+  .refine(isTokenValue, { message: TOKEN_VALUE_MESSAGE });
 
 export const documentIdSchema = z.string().regex(/^[a-z0-9-]{1,48}$/, ID_MESSAGE);
 const titleSchema = z.string().trim().min(1).max(DOCUMENT_LIMITS.maxTitleLength);

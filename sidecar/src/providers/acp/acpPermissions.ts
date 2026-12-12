@@ -71,7 +71,7 @@ function selectAcpPermissionOption(
     : ACP_CANCELLED_PERMISSION;
 }
 
-export interface AcpPermissionApprovalOptions {
+interface AcpPermissionApprovalOptions {
   provider: AcpProviderKind;
   appSessionId: string;
   toolCall: RequestPermissionRequest['toolCall'];

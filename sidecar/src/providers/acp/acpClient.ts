@@ -16,7 +16,7 @@ import {
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
 
-export interface AcpClientOptions {
+interface AcpClientOptions {
   label: string;
   cwd: string;
   command: string;

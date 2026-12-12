@@ -11,6 +11,7 @@ import noSleepInTests from './tools/eslint/no-sleep-in-tests.mjs';
 import noSelfNullish from './tools/eslint/no-self-nullish.mjs';
 import requireEslintDisableReason from './tools/eslint/require-eslint-disable-reason.mjs';
 import antiSlopPlugin from './tools/eslint/anti-slop.mjs';
+import { STRICT_CORE_FILES } from './tools/eslint/strict-core-files.mjs';
 import designTokensRule, {
   EXEMPT_FILES as designTokenExemptFiles,
 } from './tools/eslint/design-tokens.mjs';
@@ -197,20 +198,7 @@ export default tseslint.config(
   },
 
   {
-    files: [
-      'packages/protocol/src/**/*.ts',
-      'src/hooks/persistedUiPreferences.ts',
-      'src/components/chatFeed.ts',
-      'src/hooks/storeLookup.ts',
-      'src/hooks/storeChildSession.ts',
-      'src/hooks/storeSessionChildren.ts',
-      'src/features/pull-requests/lib/prReviewState.ts',
-      'sidecar/src/sessionRuntimeRetirement.ts',
-      'sidecar/src/values.ts',
-      'sidecar/src/normalizeNotifications.ts',
-      'sidecar/src/historySearchReader.ts',
-      'sidecar/src/historySchema.ts',
-    ],
+    files: STRICT_CORE_FILES,
     ignores: TEST_FILES,
     plugins: {
       'anti-slop': antiSlopPlugin,

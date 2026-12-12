@@ -19,7 +19,7 @@ export interface AcpEffortMetadata {
   defaultReasoningEffort?: ReasoningEffort;
 }
 
-export interface AcpModelCatalog {
+interface AcpModelCatalog {
   models: ModelInfo[];
   defaultModelId?: string;
 }

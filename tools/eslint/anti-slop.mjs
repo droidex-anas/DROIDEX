@@ -20,7 +20,7 @@ function isEmptyObjectLiteral(node) {
   return node && node.type === 'ObjectExpression' && node.properties.length === 0;
 }
 
-export const noChainedTypeAssertions = {
+const noChainedTypeAssertions = {
   meta: {
     type: 'problem',
     docs: {
@@ -46,7 +46,7 @@ export const noChainedTypeAssertions = {
   },
 };
 
-export const noConditionalEmptyObjectSpread = {
+const noConditionalEmptyObjectSpread = {
   meta: {
     type: 'suggestion',
     docs: {
@@ -71,7 +71,7 @@ export const noConditionalEmptyObjectSpread = {
   },
 };
 
-export const noSilentEmptyCatch = {
+const noSilentEmptyCatch = {
   meta: {
     type: 'problem',
     docs: {

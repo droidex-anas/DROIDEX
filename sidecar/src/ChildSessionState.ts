@@ -254,7 +254,7 @@ export function setChildStatus(child: ChildSessionState, status: ChildStatus, no
   else child.settledAt = undefined;
 }
 
-export interface ApplyObservedChildInput {
+interface ApplyObservedChildInput {
   parent: ParentChildSessions;
   child: ChildSessionState;
   observed: ChildSpawnObservation;

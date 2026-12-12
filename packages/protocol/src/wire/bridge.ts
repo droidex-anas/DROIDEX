@@ -229,14 +229,14 @@ export const modelSwitchSchema = z.object({
 const nonNegFiniteNum = z.number().finite().nonnegative();
 const posFiniteNum = z.number().finite().positive();
 
-export const transcriptTurnRangeSchema = z
+const transcriptTurnRangeSchema = z
   .object({
     start: nonNegInt,
     end: nonNegInt,
   })
   .refine((r) => r.start <= r.end);
 
-export const transcriptTurnOutlineSchema = z
+const transcriptTurnOutlineSchema = z
   .object({
     turnIndex: nonNegInt,
     promptEventId: z.string(),

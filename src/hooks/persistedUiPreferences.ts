@@ -1,4 +1,4 @@
-import { isRecord } from '@droidex/protocol';
+import { isRecord, PROVIDER_KINDS } from '@droidex/protocol';
 import { sanitizePersistedPrWorkspace } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { sanitizePersistedPrBacklog } from '../features/pull-requests/lib/prBacklog';
 import type {
@@ -83,7 +83,7 @@ export interface PersistedUiStateSource {
   revealEarlierCwds: string[];
 }
 
-const PROVIDERS: readonly ProviderKind[] = ['droid', 'claude', 'codex', 'devin', 'opencode'];
+const PROVIDERS: readonly ProviderKind[] = PROVIDER_KINDS;
 const MAIN_VIEWS: readonly MainView[] = [
   'session',
   'pull-requests',

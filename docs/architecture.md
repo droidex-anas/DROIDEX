@@ -33,7 +33,7 @@ flowchart LR
 | Electron preload | `electron/preload.cjs` | Narrow API boundary between renderer and Electron main process |
 | Native browser preload | `electron/nativeBrowserPreload.cjs` | Browser automation bridge for embedded native browser flows |
 | Sidecar | `sidecar/src/` | Local WebSocket bridge, Droid SDK session lifecycle, Mission Control integration, CLI discovery |
-| Wire contracts | `packages/protocol/src/` | Shared bridge, MCP, and Canvas declarations, imported through `@droidex/protocol`; Zod validation stays in the sidecar |
+| Wire contracts | `packages/protocol/src/` | Shared bridge, MCP, and Canvas types (`@droidex/protocol`) and Zod wire schemas (`@droidex/protocol/wire`) |
 | History worker threads | `sidecar/src/historyPersistenceWorker.ts` | Independently supervised writer and index workers for batched durability, file reconciliation, transcript extraction, and SQLite FTS away from the sidecar event loop |
 
 ## Data and control boundaries
@@ -357,7 +357,7 @@ and reasoning-effort changes are applied through the ACP `model` and `effort`
 config options when those options are advertised. `OpenCodeProvider.fork` uses
 native `session/fork` only for whole-session copies. Checkpoint-scoped copies
 create a fresh `session/new` and seed the source transcript on their first
-prompt through `opencodeForkSeed.ts`, as an embedded resource when advertised
+prompt through `sidecar/src/providers/acp/acpForkSeed.ts`, as an embedded resource when advertised
 and otherwise as inline text; the seed is consumed synchronously immediately
 before dispatch. Missing or empty source transcripts fail before a copy is
 created. OpenCode 1.18.30 exposes no mid-turn steering: `steer()` returns

@@ -163,7 +163,7 @@ export type BrowserNativeOkResult = BrowserNativeResultEnvelope & {
   matches?: number;
 };
 
-export type BrowserNativeErrorResult = BrowserNativeResultEnvelope & {
+type BrowserNativeErrorResult = BrowserNativeResultEnvelope & {
   ok: false;
   error: string;
 };

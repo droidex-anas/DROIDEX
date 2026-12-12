@@ -112,7 +112,3 @@ export const projectEventSchema = z.union([
     error: boundedStr(8_192),
   }),
 ]);
-
-export function isProjectView(value: unknown): value is z.infer<typeof projectViewSchema> {
-  return projectViewSchema.safeParse(value).success;
-}

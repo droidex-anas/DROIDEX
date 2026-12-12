@@ -289,7 +289,7 @@ export const sourceOutlineSchema = z
   })
   .strict();
 
-export const sourceFileSchema = z
+const sourceFileSchema = z
   .string()
   .refine((content) => utf8ByteLength(content) <= CANVAS_LIMITS.maxFileBytes, {
     message: FILE_BYTES_MESSAGE,

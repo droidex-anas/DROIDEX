@@ -51,7 +51,7 @@ export interface AcpSessionConfig {
   prependGuidance?: boolean;
 }
 
-export interface AcpSessionHooks {
+interface AcpSessionHooks {
   afterInitialize?: (initialized: InitializeResponse, abort: AbortSignal) => Promise<void>;
   newSessionMeta?: () => Record<string, unknown> | undefined;
   afterSessionOpened?: () => void;
