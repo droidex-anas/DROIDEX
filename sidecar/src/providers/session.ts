@@ -21,6 +21,7 @@ import type {
   ProviderKind,
 } from '@droidex/protocol';
 
+import type { ProjectRole } from '../projects/projectMcpPolicy.js';
 import type { DroidLaunchSettings } from './droid/droidLaunch.js';
 import type { ProviderInteractions } from './interactions.js';
 
@@ -43,6 +44,8 @@ export interface ProviderOpenInput {
   mcpServers: McpServerConfig[];
   ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];
+  /** Set for a Project session; decides its harness tools, autonomy and guide. */
+  projectRole?: ProjectRole['role'];
   /** Claude's session-local PreToolUse binds each Canvas call to this turn's lease. */
   canvasActiveScope?: () => string | undefined;
   interactions: ProviderInteractions;
@@ -64,6 +67,7 @@ export interface ProviderResumeInput {
   mcpServers?: McpServerConfig[];
   ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];
+  projectRole?: ProjectRole['role'];
   canvasActiveScope?: () => string | undefined;
   // The stored launch settings, for a provider that keeps no session file of
   // its own and therefore cannot read them back. Droid reads its own.

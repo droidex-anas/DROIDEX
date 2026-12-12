@@ -14,6 +14,7 @@ import {
   type RemoveMcpServerResult,
   type RenameSessionResult,
   type ToggleMcpServerResult,
+  type ToolInfo,
   type UpdateSessionSettingsResult,
 } from '@factory/droid-sdk/node';
 
@@ -96,6 +97,7 @@ export interface FactorySession {
   listCommands(): Promise<ListCommandsResult>;
   listMcpServers(): Promise<ListMcpServersResult>;
   listMcpTools(): Promise<ListMcpToolsResult>;
+  listTools(): Promise<ToolInfo[]>;
   addMcpServer(params: Parameters<DroidClient['addMcpServer']>[0]): Promise<AddMcpServerResult>;
   removeMcpServer(
     params: Parameters<DroidClient['removeMcpServer']>[0],
@@ -213,6 +215,10 @@ export class RuntimeDroidSession implements FactorySession {
 
   async listMcpTools(): Promise<ListMcpToolsResult> {
     return successResult<ListMcpToolsResult>(await this.client.listMcpTools());
+  }
+
+  listTools(): Promise<ToolInfo[]> {
+    return this.sdkSession.listTools();
   }
 
   async addMcpServer(

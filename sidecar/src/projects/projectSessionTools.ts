@@ -1,0 +1,53 @@
+import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk/node';
+import type { ProjectToolSet, SessionSummary } from '@droidex/protocol';
+
+import type { ProjectRole } from './projectMcpPolicy.js';
+import type { ProjectRecord } from './types.js';
+
+const ROLES = ['lead', 'worker', 'rescue'] as const;
+const TOOL_SETS: Record<ProjectRole['role'], ProjectToolSet> = {
+  lead: 'lead-1',
+  worker: 'worker-1',
+  rescue: 'rescue-1',
+};
+
+export function projectToolSet(role: ProjectRole['role']): ProjectToolSet {
+  return TOOL_SETS[role];
+}
+
+/** The role a session was given its Project tools for, read from its summary. */
+export function projectToolRole(
+  session: Pick<SessionSummary, 'projectTools'>,
+): ProjectRole['role'] | undefined {
+  const { projectTools } = session;
+  if (!projectTools) return undefined;
+  return ROLES.find((role) => TOOL_SETS[role] === projectTools);
+}
+
+/** The `droidex-project` server one session is served; a listener except on Codex. */
+export type ProjectMcpServerResource = SdkMcpServer & {
+  start(): Promise<McpServerConfig>;
+  close(): Promise<void>;
+};
+
+/** How the session layer learns a session's Project role and gets the tools for it. */
+export interface ProjectSessionTools {
+  /** By membership in a Project once the session has an id; by its launch before that. */
+  role(appSessionId: string, clientRef: string | undefined): Promise<ProjectRole | undefined>;
+  server(caller: ProjectRole): ProjectMcpServerResource;
+}
+
+/** An archived Project gives no role: its sessions open as ordinary chats. */
+export function roleByMembership(
+  records: readonly Readonly<ProjectRecord>[],
+  appSessionId: string,
+): ProjectRole | undefined {
+  if (!appSessionId) return undefined;
+  for (const record of records) {
+    if (record.archivedAt !== undefined) continue;
+    if (record.lead.appSessionId === appSessionId) return { projectId: record.id, role: 'lead' };
+    const task = record.tasks.find((candidate) => candidate.workerAppSessionId === appSessionId);
+    if (task) return { projectId: record.id, role: 'worker', taskId: task.id };
+  }
+  return undefined;
+}

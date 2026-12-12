@@ -26,6 +26,8 @@ import type {
 } from '@droidex/protocol';
 import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.js';
 import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
+import type { ProjectRole } from './projects/projectMcpPolicy.js';
+import { projectToolSet } from './projects/projectSessionTools.js';
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
@@ -117,6 +119,8 @@ export interface StartedLocalMcpResources {
   configs: McpServerConfig[];
   inAppServers?: SdkMcpServer[];
   ownedMcpServerNames?: readonly string[];
+  /** Set for a Project session: the role its servers were chosen for. */
+  projectRole?: ProjectRole['role'];
 }
 export interface SessionPrompt {
   text: string;
@@ -478,6 +482,7 @@ export class SessionLifecycle {
         contextWindowTokens: command.contextWindowTokens,
         mcpServers: mcp.configs,
         ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
+        ...(mcp.projectRole ? { projectRole: mcp.projectRole } : {}),
         ...(kind === 'claude'
           ? { canvasActiveScope: () => d.canvasTurns.activeScope(ref.id)?.scopeId }
           : {}),
@@ -527,6 +532,7 @@ export class SessionLifecycle {
         provider: kind,
         ...(providerSession.resumeId ? { resumeId: providerSession.resumeId } : {}),
         ...(providerSession.canvasTools ? { canvasTools: providerSession.canvasTools } : {}),
+        ...(mcp.projectRole ? { projectTools: projectToolSet(mcp.projectRole) } : {}),
         ...(maxContextTokens !== undefined ? { maxContextTokens } : {}),
         ...(autoCompactionArmed ? { compactionTokenLimit } : {}),
         now: Date.now(),
@@ -783,6 +789,13 @@ export class SessionLifecycle {
       const provider = d.provider(kind);
       const mcp = await d.startLocalMcpServers(ref, kind, historical?.cwd);
       pendingMcpServers = mcp.servers;
+      const projectTools = mcp.projectRole && projectToolSet(mcp.projectRole);
+      // A Codex thread keeps the tools it started with; one with another set
+      // would act on the Project with tools DROIDEX no longer answers.
+      if (kind === 'codex' && projectTools && historical?.projectTools !== projectTools)
+        throw new Error(
+          "This Project chat's Codex thread has an older set of Project tools, so it can't be resumed.",
+        );
       const runtimeCwd = await sessionRuntimeCwd(historical?.cwd ?? '');
       const appDesignSystem = historical?.cwd
         ? await readDesignSystemManifest(historical.cwd)
@@ -811,6 +824,7 @@ export class SessionLifecycle {
           : {}),
         mcpServers: mcp.configs,
         ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
+        ...(mcp.projectRole ? { projectRole: mcp.projectRole } : {}),
       });
       pendingSession = providerSession;
       requireCurrentResume();
@@ -827,8 +841,12 @@ export class SessionLifecycle {
       requireCurrentResume();
       // A relaunching chat is still held on the limit its last turn was refused on.
       const usageLimit = this.relaunches.get(appSessionId)?.usageLimit;
+      // The tools are the ones given now, not the ones the session last had.
+      const current = { ...summary };
+      delete current.projectTools;
       const projectedSummary = d.applyPendingSettingsToSummary({
-        ...summary,
+        ...current,
+        ...(projectTools ? { projectTools } : {}),
         ...(usageLimit ? { usageLimit } : {}),
       });
       const liveSession = createLiveSession(projectedSummary, providerSession, session, mcp);

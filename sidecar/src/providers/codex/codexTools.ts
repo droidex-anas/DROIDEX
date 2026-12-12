@@ -8,6 +8,7 @@ import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcp
 import { objectValue } from '../../values.js';
 import { canvasToolFailure } from '../../canvas/canvasMcpValidation.js';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
+import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import type { OpenPrompts } from './codexApprovals.js';
 
 interface CodexTool {
@@ -43,6 +44,22 @@ export interface CodexToolSession {
 }
 
 const TOOL_NAME = /^[a-zA-Z0-9_-]+$/;
+const AUTOMATIONS_DESCRIPTION =
+  'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.';
+const NAMESPACE_DESCRIPTIONS = new Map([
+  [
+    SESSIONS_MCP_SERVER_NAME,
+    "DROIDEX app tools: start chats and threads, record the project brief, and list, read, message, stop or settle the chats in the user's sidebar, including what needs the user.",
+  ],
+  [
+    CANVAS_MCP_SERVER_NAME,
+    'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas and frame source, create, write, edit, view, arrange and remove frames, annotate the board, export and import images, read, save or apply design systems, and check the app’s code against its design system.',
+  ],
+  [
+    PROJECT_MCP_SERVER_NAME,
+    'DROIDEX Project: plan the goal, start and steer workers, check pull requests, set wakes, and ask or tell the user.',
+  ],
+]);
 
 export class CodexToolBridge {
   readonly declarations: CodexNamespace[];
@@ -84,12 +101,7 @@ export class CodexToolBridge {
         type: 'namespace',
         name: namespace,
         // The only text the model sees before it looks a deferred tool up.
-        description:
-          server.name === SESSIONS_MCP_SERVER_NAME
-            ? "DROIDEX app tools: start chats and threads, record the project brief, and list, read, message, stop or settle the chats in the user's sidebar, including what needs the user."
-            : server.name === CANVAS_MCP_SERVER_NAME
-              ? 'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas and frame source, create, write, edit, view, arrange and remove frames, annotate the board, export and import images, read, save or apply design systems, and check the app’s code against its design system.'
-              : 'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.',
+        description: NAMESPACE_DESCRIPTIONS.get(server.name) ?? AUTOMATIONS_DESCRIPTION,
         tools,
       };
     });
@@ -151,6 +163,13 @@ export class CodexToolBridge {
         ? this.tools.get(`${call.namespace}/${call.tool}`)
         : undefined;
     if (!entry) return reply('Unknown DROIDEX tool.', false);
+    // Project handlers check their raw input and answer in the Project's own words.
+    if (entry.serverName === PROJECT_MCP_SERVER_NAME)
+      return {
+        serverName: entry.serverName,
+        tool: entry.tool,
+        input: objectValue(call.arguments) ?? {},
+      };
     try {
       return {
         serverName: entry.serverName,

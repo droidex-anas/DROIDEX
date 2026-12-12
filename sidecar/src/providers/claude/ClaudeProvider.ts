@@ -78,6 +78,7 @@ export class ClaudeProvider implements Provider {
     appDesignSystem,
     mcpServers,
     canvasActiveScope,
+    projectRole,
   }: ProviderOpenInput): Promise<ProviderSession> {
     // Claude pins the supplied id for a new conversation.
     return await this.open({
@@ -87,6 +88,7 @@ export class ClaudeProvider implements Provider {
       interactionMode,
       sessionPurpose,
       appDesignSystem,
+      projectRole,
       ...(modelId ? { modelId } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
       fastMode: fastMode ?? false,
@@ -113,6 +115,7 @@ export class ClaudeProvider implements Provider {
       appDesignSystem,
       mcpServers,
       canvasActiveScope,
+      projectRole,
     }: ProviderResumeInput,
   ): Promise<ProviderSession> {
     return await this.open({
@@ -122,6 +125,7 @@ export class ClaudeProvider implements Provider {
       interactionMode: interactionMode ?? 'auto',
       sessionPurpose,
       appDesignSystem,
+      projectRole,
       ...(modelId ? { modelId } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
       fastMode: fastMode ?? false,
