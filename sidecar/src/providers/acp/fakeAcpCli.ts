@@ -1,4 +1,10 @@
-export const fakeAcpCli = `#!/usr/bin/env node
+export function fakeAcpCliSource(
+  options: { startReasoning?: boolean; agentVersion?: string } = {},
+): string {
+  const initialModel = options.startReasoning ? 'reasoningModel' : "'opencode/big-pickle'";
+  const initialEffort = options.startReasoning ? "'high'" : 'null';
+  const agentVersion = options.agentVersion ?? '1.18.30';
+  return `#!/usr/bin/env node
 const fs=require('node:fs');
 const path=require('node:path');
 if(process.argv.includes('--version')){console.log('1.18.30');process.exit(0)}
@@ -56,8 +62,6 @@ const mixedLegacy=()=>Boolean(process.env['CURSOR_AGENT_PATH']);
 const grok=()=>Boolean(process.env['GROK_PATH']);
 const copilot=()=>Boolean(process.env['COPILOT_PATH']);
 const pi=()=>Boolean(process.env['PI_ACP_PATH']);
-const oldPi=()=>pi()&&process.env['ACP_FAKE_OLD_PI']==='1';
-const startReasoning=()=>process.env['ACP_FAKE_START_REASONING']==='1';
 const copilotAgentMode='https://agentclientprotocol.com/protocol/session-modes#agent';
 const copilotPlanMode='https://agentclientprotocol.com/protocol/session-modes#plan';
 const extensionEffort=(value)=>({id:'reasoning',name:'Reasoning',category:'thought_level',type:'select',currentValue:value,options:effortValues.map((effort)=>({value:effort,name:effort}))});
@@ -82,7 +86,7 @@ const sessionConfig=(sessionId,state)=>{
   modes:{currentModeId:state.mode==='build'?'default':state.mode,availableModes:[{id:'default',name:'Default'},{id:'plan',name:'Plan'}]},
  };
 };
-const newState=()=>({model:startReasoning()?reasoningModel:'opencode/big-pickle',effort:copilot()?'low':startReasoning()?'high':null,mode:fs.existsSync(path.join(process.cwd(),'custom-mode-only'))?'custom':copilot()?copilotAgentMode:'build'});
+const newState=()=>({model:${initialModel},effort:copilot()?'low':${initialEffort},mode:fs.existsSync(path.join(process.cwd(),'custom-mode-only'))?'custom':copilot()?copilotAgentMode:'build'});
 const update=(sessionId,update)=>notify('session/update',{sessionId,update});
 const cancelPrompt=(sessionId)=>{
  const held=heldPrompts.get(sessionId);
@@ -145,7 +149,7 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
   if(message.id!==undefined&&!message.method){const resolve=pending.get(message.id);pending.delete(message.id);resolve?.(message.result);continue}
   log(message);
   const id=message.id;
-  if(message.method==='initialize')respond(id,{protocolVersion:1,agentCapabilities:{loadSession:true,mcpCapabilities:pi()?{http:false,sse:false}:{http:true,sse:true},promptCapabilities:{embeddedContext:true,image:true},sessionCapabilities:{close:{},fork:{},list:{},resume:{}}},authMethods:grok()?[{id:'cached_token',name:'Cached token'}]:process.env['CURSOR_AGENT_PATH']?[{id:'cursor_login',name:'Cursor Login'}]:[{id:'opencode-login',name:'Login with opencode',description:'Run \\\`opencode auth login\\\` in the terminal'}],agentInfo:{name:'Acp',version:oldPi()?'0.0.32':'1.18.30'},_meta:grok()?{defaultAuthMethodId:'cached_token'}:undefined});
+  if(message.method==='initialize')respond(id,{protocolVersion:1,agentCapabilities:{loadSession:true,mcpCapabilities:pi()?{http:false,sse:false}:{http:true,sse:true},promptCapabilities:{embeddedContext:true,image:true},sessionCapabilities:{close:{},fork:{},list:{},resume:{}}},authMethods:grok()?[{id:'cached_token',name:'Cached token'}]:process.env['CURSOR_AGENT_PATH']?[{id:'cursor_login',name:'Cursor Login'}]:[{id:'opencode-login',name:'Login with opencode',description:'Run \\\`opencode auth login\\\` in the terminal'}],agentInfo:{name:'Acp',version:'${agentVersion}'},_meta:grok()?{defaultAuthMethodId:'cached_token'}:undefined});
   else if(message.method==='authenticate')respond(id,grok()?{_meta:{email:'grok@example.com'}}:{});
   else if(message.method==='session/new'){
    if(process.env['ACP_FAKE_AUTH_REQUIRED'])fail(id,-32000,'Authentication required');
@@ -171,3 +175,6 @@ process.stdin.setEncoding('utf8').on('data',(chunk)=>{
 });
 process.on('SIGTERM',()=>process.exit(0));
 `;
+}
+
+export const fakeAcpCli = fakeAcpCliSource();

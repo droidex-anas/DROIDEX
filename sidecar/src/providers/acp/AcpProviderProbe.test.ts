@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import test, { type TestContext } from 'node:test';
+import test from 'node:test';
 import {
   RequestError,
   type AvailableCommand,
@@ -29,22 +29,13 @@ import { acpAuthRequiredError } from './acpClient.js';
 import { saveAcpForkSeed } from './acpForkSeed.js';
 import { AcpProvider } from './AcpProvider.js';
 import { acpFixture, acpRequests, grokInstallMarkerName } from './acpTestFixture.js';
-import { fakeAcpCli } from './fakeAcpCli.js';
+import { fakeAcpCli, fakeAcpCliSource } from './fakeAcpCli.js';
 
 const isolatedGrok = {
   ...ACP_HARNESSES.grok,
   executableName: 'droidex-test-grok',
   userBinDirectory: '.droidex-test-grok/bin',
 };
-
-function fakeAcpFlag(t: TestContext, name: 'ACP_FAKE_START_REASONING' | 'ACP_FAKE_OLD_PI') {
-  const previous = process.env[name];
-  process.env[name] = '1';
-  t.after(() => {
-    if (previous === undefined) Reflect.deleteProperty(process.env, name);
-    else process.env[name] = previous;
-  });
-}
 
 test('maps a browser-blocked Cursor login to its sign-in command', () => {
   const error = new RequestError(-32602, 'Invalid params', {
@@ -198,8 +189,7 @@ test('pi probe scans efforts without keeping the last model selected', async (t)
 });
 
 test('pi probe restores the original reasoning effort after scanning', async (t) => {
-  const cwd = await acpFixture(t, 'PI_ACP_PATH');
-  fakeAcpFlag(t, 'ACP_FAKE_START_REASONING');
+  const cwd = await acpFixture(t, 'PI_ACP_PATH', fakeAcpCliSource({ startReasoning: true }));
   const status = await new AcpProvider(ACP_HARNESSES.pi).probe(new AbortController().signal);
 
   assert.equal(status.readiness, 'ready', status.message);
@@ -217,8 +207,7 @@ test('pi probe restores the original reasoning effort after scanning', async (t)
 });
 
 test('pi probe does not scan adapters with static effort metadata', async (t) => {
-  const cwd = await acpFixture(t, 'PI_ACP_PATH');
-  fakeAcpFlag(t, 'ACP_FAKE_OLD_PI');
+  const cwd = await acpFixture(t, 'PI_ACP_PATH', fakeAcpCliSource({ agentVersion: '0.0.32' }));
   const status = await new AcpProvider(ACP_HARNESSES.pi).probe(new AbortController().signal);
 
   assert.equal(status.readiness, 'ready', status.message);

@@ -38,11 +38,15 @@ after(async () => {
   await Promise.all(temporaryDirectories.map((path) => rm(path, { recursive: true, force: true })));
 });
 
-export async function acpFixture(t: TestContext, executableEnv = 'OPENCODE_PATH'): Promise<string> {
+export async function acpFixture(
+  t: TestContext,
+  executableEnv = 'OPENCODE_PATH',
+  source = fakeAcpCli,
+): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), 'acp-provider-'));
   temporaryDirectories.push(cwd);
   const executable = join(cwd, 'opencode.cjs');
-  await writeFile(executable, fakeAcpCli, { mode: 0o755 });
+  await writeFile(executable, source, { mode: 0o755 });
   if (executableEnv === 'GROK_PATH')
     await writeFile(join(cwd, grokInstallMarkerName()), '', { mode: 0o755 });
   const pathEnvs = [...new Set([...HARNESS_PATH_ENVS, executableEnv])];
