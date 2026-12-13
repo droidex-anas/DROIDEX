@@ -32,6 +32,9 @@ const LOOKS = {
   { icon: IconComponent; iconClassName: string; kind: string }
 >;
 
+/** The longest text a row shows unclipped. */
+export const SHORT_TEXT = 140;
+
 // A gate or the wake cap takes one of two answers and never the user's own words.
 const PAIRS: Partial<Record<ProjectWaiting['kind'], readonly [string, string]>> = {
   gate: ['Deny', 'Approve'],
@@ -126,7 +129,12 @@ export function WaitingStrip({
       <ul className={expanded ? 'max-h-80 overflow-y-auto' : undefined}>
         {shown.map((entry) => (
           <li key={entry.key}>
-            <StripEntry projectId={project.id} entry={entry} onOpenWorker={onOpenWorker} />
+            <StripEntry
+              projectId={project.id}
+              archived={project.archivedAt !== undefined}
+              entry={entry}
+              onOpenWorker={onOpenWorker}
+            />
           </li>
         ))}
       </ul>
@@ -136,10 +144,12 @@ export function WaitingStrip({
 
 function StripEntry({
   projectId,
+  archived,
   entry,
   onOpenWorker,
 }: {
   projectId: string;
+  archived: boolean;
   entry: WaitingEntry;
   onOpenWorker: (workerId: string) => void;
 }) {
@@ -164,7 +174,9 @@ function StripEntry({
       <p className="whitespace-pre-wrap break-words text-body text-primary">{waitingText(entry)}</p>
       <AnswerError error={answer.error} />
       <div className="flex flex-wrap items-center gap-2">
-        {takesReply(entry) ? (
+        {archived ? (
+          <ArchivedNote />
+        ) : takesReply(entry) ? (
           <ReplyChoices
             item={entry.item}
             answer={answer}
@@ -230,6 +242,11 @@ export function useAnswer(projectId: string, waitingId: string): Answer {
   return { busy, error, send };
 }
 
+/** An archived Project takes no answers. */
+export function ArchivedNote() {
+  return <span className="text-caption text-muted">Unarchive the project to answer.</span>;
+}
+
 export function AnswerError({ error }: { error: string | null }) {
   if (!error) return null;
   return (
@@ -247,10 +264,13 @@ export function WaitingButtons({
   entry,
   answer,
   onOpenWorker,
+  textClipped = false,
 }: {
   entry: WaitingEntry;
   answer: Answer;
   onOpenWorker: (workerId: string) => void;
+  /** Part of what is asked is hidden, so nothing may be approved from here. */
+  textClipped?: boolean;
 }) {
   const dispatch = useStoreDispatch();
   if (entry.kind === 'permission') {
@@ -274,7 +294,7 @@ export function WaitingButtons({
         >
           Review
         </Button>
-        {readsInFull(request) && (
+        {readsInFull(request) && !textClipped && (
           <>
             <Button
               variant="ghost"
@@ -335,7 +355,7 @@ export function WaitingButtons({
         {pair[0]}
       </Button>
       {/* A request that doesn't read in full here is approved after a look in the worker's chat. */}
-      {(!permission || readsInFull(permission.request)) && (
+      {!textClipped && (!permission || readsInFull(permission.request)) && (
         <Button
           variant="primary"
           size="sm"
@@ -354,11 +374,14 @@ export function ReplyChoices({
   item,
   answer,
   replyOpen,
+  focusField = false,
 }: {
   item: ProjectWaiting;
   answer: Answer;
   /** Shows the field at once rather than behind "Reply…". */
   replyOpen: boolean;
+  /** Takes focus into the field as it appears, for a reply the user just asked to write. */
+  focusField?: boolean;
 }) {
   const [replying, setReplying] = useState(replyOpen);
   const [reply, setReply] = useState('');
@@ -377,7 +400,7 @@ export function ReplyChoices({
         <Input
           value={reply}
           disabled={answer.busy}
-          autoFocus={!replyOpen}
+          autoFocus={focusField || !replyOpen}
           aria-label="Your answer"
           placeholder={
             item.kind === 'failure' ? 'Tell the lead what to do' : 'Answer in your own words'
@@ -431,12 +454,13 @@ function rank(item: ProjectWaiting): number {
   return 3;
 }
 
-// Only what reads in full on one line can be allowed from a row; a request
-// with no details is reviewed in the worker's chat.
+// Only a short one-line request can be allowed from a row, so the user always
+// sees all of what they allow; anything else is reviewed in the worker's chat.
 function readsInFull(request: PermissionRequest): boolean {
   const detail = request.detail.trim();
   return (
     detail !== '' &&
+    detail.length <= SHORT_TEXT &&
     !detail.includes('\n') &&
     !request.diff &&
     request.kind !== 'spec' &&

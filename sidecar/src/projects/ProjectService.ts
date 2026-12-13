@@ -2181,9 +2181,9 @@ function withoutHeldLead(record: Readonly<ProjectRecord>): ProjectRecord {
 
 // A replaced lead that had a chat stays on the record, so the Project's conversation keeps its words.
 function withLead(record: ProjectRecord, lead: ProjectLead): ProjectRecord {
-  const previous = record.lead;
-  if (!previous.appSessionId || previous.appSessionId === lead.appSessionId)
-    return { ...record, lead };
+  const { appSessionId } = record.lead;
+  if (!appSessionId || appSessionId === lead.appSessionId) return { ...record, lead };
+  const previous = { ...record.lead, appSessionId };
   return { ...record, lead, earlierLeads: [...(record.earlierLeads ?? []), previous] };
 }
 
@@ -2362,6 +2362,7 @@ function view(record: ProjectRecord, folder: string): ProjectView {
           pullRequestUrl,
           sharedWorktreeFrom,
           lastReport,
+          handoffUpdatedAt,
         }) => ({
           id,
           label,
@@ -2372,6 +2373,8 @@ function view(record: ProjectRecord, folder: string): ProjectView {
           ...(pullRequestUrl && { pullRequestUrl }),
           ...(sharedWorktreeFrom && { sharedWorktreeFrom }),
           ...(lastReport && { lastReport }),
+          // Every report writes the worker's handoff, so its time is the report's.
+          ...(lastReport && handoffUpdatedAt !== undefined && { reportedAt: handoffUpdatedAt }),
         }),
       ),
     })),

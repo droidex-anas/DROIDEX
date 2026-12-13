@@ -54,6 +54,8 @@ export interface ProjectWorkerView {
   sharedWorktreeFrom?: string;
   /** The message of the worker's latest report, such as "T2 blocked: …". */
   lastReport?: string;
+  /** When the worker last reported. */
+  reportedAt?: number;
 }
 
 export interface ProjectTaskView {
@@ -110,6 +112,11 @@ export interface ProjectLead {
   appSessionId?: string;
 }
 
+/** A lead whose session started, so its chat is part of the Project's conversation. */
+export interface StartedLead extends ProjectLead {
+  appSessionId: string;
+}
+
 export interface ProjectView {
   id: string;
   name: string;
@@ -121,7 +128,7 @@ export interface ProjectView {
   folder: string;
   lead: ProjectLead;
   /** The leads before this one that had a chat, oldest first; their chats open the Project's conversation. */
-  earlierLeads?: ProjectLead[];
+  earlierLeads?: StartedLead[];
   tasks: ProjectTaskView[];
   /** Oldest first. */
   waiting: ProjectWaiting[];

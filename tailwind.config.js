@@ -213,7 +213,6 @@ export default {
         ...sizes,
         sidebar: '280px',
         'context-panel': '312px',
-        'project-panel': '400px',
         'chat-card': '360px',
         'pr-inbox': '360px',
         'mission-rail': '248px',

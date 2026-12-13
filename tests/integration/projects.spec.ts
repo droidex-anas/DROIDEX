@@ -37,6 +37,7 @@ const PROJECT: ProjectView = {
           appSessionId: 'worker-3',
           state: 'working',
           sharedWorktreeFrom: 'W2',
+          pullRequestUrl: 'https://github.com/o/r/pull/7',
         },
       ],
     },
@@ -114,7 +115,7 @@ async function openProject(page: Page) {
               ok: true,
               plan: {
                 goal: PROJECT.goal,
-                tasks: ['T1', 'T2'].map((id, order) => ({
+                tasks: ['T1', 'T2', 'T3'].map((id, order) => ({
                   id,
                   title: `Parser step ${String(order + 1)}`,
                   owner: 'worker',
@@ -241,7 +242,11 @@ test("a finished worker's handoff opens in the panel, and Back leads home", asyn
   await panel.getByRole('button', { name: 'Back' }).click();
   await expect(detail).toBeVisible();
   await panel.getByRole('button', { name: 'Back' }).click();
-  await expect(panel.getByRole('heading', { name: 'Tasks' })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Tasks' })).toBeFocused();
+  await expect(panel.getByRole('button', { name: /^Done · 1/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
 });
 
 test('a task with several workers lists each under it and opens the one picked', async ({
@@ -253,7 +258,7 @@ test('a task with several workers lists each under it and opens the one picked',
   const panel = page.getByTestId('project-panel');
   await expect(panel.getByRole('tab')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: /^Done · 1/ })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Open pull request #7' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(1);
 
   const task = panel.getByRole('list', { name: 'T2 workers' });
   const workers = task.getByTestId('project-worker');
@@ -326,6 +331,9 @@ test('a gated worker prompt shows once, as Deny and Approve with no reply', asyn
   await expect(row.getByRole('button', { name: /Answer|Reply/ })).toHaveCount(0);
   await expect(row.getByRole('textbox')).toHaveCount(0);
   await expect(row.getByRole('button', { name: 'Deny' })).toBeVisible();
+  await expect(
+    page.getByRole('list', { name: 'T2 workers' }).getByTestId('project-worker'),
+  ).toHaveCount(2);
   await row.getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);
   await row.getByRole('button', { name: 'Review' }).click();
@@ -339,9 +347,96 @@ test('with the panel hidden, what waits shows above the composer and the bell br
   gateWaiting(bridge);
   await page.getByRole('button', { name: 'Hide tasks' }).click();
   await expect(page.getByTestId('project-panel')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show tasks' })).toBeFocused();
   const strip = page.getByTestId('project-waiting');
   await expect(strip.getByText('deploy: vercel --prod', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '1 waiting on you', exact: true }).click();
   await expect(page.getByTestId('project-needs-you-row')).toBeVisible();
   await expect(strip).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Tasks' })).toBeFocused();
+});
+test('a long gate is read in full before it can be approved from its row', async ({ page }) => {
+  const bridge = await openProject(page);
+  const text = `deploy: ${'vercel --prod --yes '.repeat(10)}`;
+  bridge.emit({
+    type: 'projects.snapshot',
+    projects: [
+      {
+        ...PROJECT,
+        waiting: [
+          {
+            id: 'gate-1',
+            kind: 'gate',
+            taskId: 'T2',
+            workerId: 'W2',
+            text,
+            options: [],
+            createdAt: 2,
+          },
+        ],
+      },
+    ],
+  });
+  const row = page.getByTestId('project-needs-you-row');
+  await expect(row.getByRole('button', { name: 'Deny' })).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await row.getByRole('button', { name: 'Show all' }).click();
+  await row.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);
+});
+
+test('an archived project shows what waits but takes no answer', async ({ page }) => {
+  const bridge = await openProject(page);
+  bridge.emit({
+    type: 'projects.snapshot',
+    projects: [
+      {
+        ...PROJECT,
+        archivedAt: 3,
+        waiting: [
+          {
+            id: 'q-1',
+            kind: 'question',
+            taskId: 'T2',
+            text: 'Which tokenizer?',
+            options: [],
+            createdAt: 2,
+          },
+        ],
+      },
+    ],
+  });
+  const row = page.getByTestId('project-needs-you-row');
+  await expect(row).toContainText('Which tokenizer?');
+  await expect(row).toContainText('Unarchive the project to answer.');
+  await expect(row.getByRole('button', { name: 'Answer' })).toHaveCount(0);
+});
+
+test('a task no worker has started shows what done means from the keyboard', async ({ page }) => {
+  const bridge = await openProject(page);
+  bridge.emit({
+    type: 'projects.snapshot',
+    projects: [
+      { ...PROJECT, tasks: [...PROJECT.tasks, { id: 'T3', state: 'planned', workers: [] }] },
+    ],
+  });
+  const details = page.getByRole('button', { name: 'Details of T3, Parser step 3' });
+  await details.focus();
+  await page.keyboard.press('Enter');
+  await expect(details).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('project-panel').getByText('Tests pass')).toBeVisible();
+});
+
+test('on a narrow window the panel resizes within the room it is shown in', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await openProject(page);
+  const panel = page.getByTestId('project-panel');
+  const handle = panel.getByRole('separator', { name: 'Resize tasks panel' });
+  const view = await page.getByTestId('project-view').boundingBox();
+  const max = Number(await handle.getAttribute('aria-valuemax'));
+  expect(max).toBe(Math.floor((view?.width ?? 0) * 0.45));
+  await handle.focus();
+  await page.keyboard.press('End');
+  await expect(handle).toHaveAttribute('aria-valuenow', String(max));
+  expect(Math.round((await panel.boundingBox())?.width ?? 0)).toBe(max);
 });

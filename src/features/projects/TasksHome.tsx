@@ -19,6 +19,7 @@ import { LibraryArtifactChip } from '../../components/composer/LibraryArtifactCh
 import { Button } from '../../components/ui/Button';
 import { RowCaret } from '../../components/ui/Row';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { bridge } from '../../lib/bridge';
 import { searchLibraryArtifacts } from '../library/libraryClient';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
 import { ProjectTaskTitles } from './projectTaskTitles';
@@ -26,7 +27,9 @@ import { PullRequestChip, StateWord, WorkerHarness } from './TaskBadges';
 import type { ProjectRead } from './useProjectRead';
 import {
   AnswerError,
+  ArchivedNote,
   ReplyChoices,
+  SHORT_TEXT,
   takesReply,
   useAnswer,
   useWaitingEntries,
@@ -43,6 +46,7 @@ const RUNNING: readonly ProjectTaskView['state'][] = [
   'waiting on you',
 ];
 const OUTPUTS_SHOWN = 6;
+const LIBRARY_CHANGE_COALESCE_MS = 180;
 
 type Sessions = Partial<Record<string, SessionSummary>>;
 
@@ -51,34 +55,32 @@ type Sessions = Partial<Record<string, SessionSummary>>;
 export function TasksHome({
   project,
   plan,
+  doneOpen,
+  onDoneOpen,
   onOpenWorker,
   onOpenArtifact,
 }: {
   project: ProjectView;
   plan: ProjectRead<ProjectPlan | null>;
+  /** Kept by the Project view, so it survives opening a task and coming back. */
+  doneOpen: boolean;
+  onDoneOpen: (open: boolean) => void;
   onOpenWorker: (workerId: string) => void;
   onOpenArtifact: (artifact: ArtifactRecord) => void;
 }) {
-  const [doneOpen, setDoneOpen] = useState(false);
   const entries = useWaitingEntries(project);
   const sessions = useStoreSelector((state) => workerSessions(state, project), shallowEqual);
   const artifacts = useProjectOutputs(project);
   const specs = new Map(plan.value?.tasks.map((task) => [task.id, task]) ?? []);
-  const waitingTasks = new Set(
-    entries.map((entry) => (entry.kind === 'permission' ? entry.taskId : entry.item.taskId)),
-  );
   const tasks = [...project.tasks].sort(
     (a, b) => (specs.get(a.id)?.order ?? 0) - (specs.get(b.id)?.order ?? 0),
   );
-  const running = tasks.filter(
-    (task) => RUNNING.includes(task.state) && !waitingTasks.has(task.id),
-  );
+  // A task stays here while it also waits on the user, so each of its workers is one click away.
+  const running = tasks.filter((task) => RUNNING.includes(task.state));
   const upNext = tasks.filter((task) => task.state === 'planned');
   const done = tasks.filter((task) => task.state === 'done');
   const byTask = outputsByTask(project, artifacts);
-  const pullRequests = project.tasks.flatMap((task) =>
-    task.workers.flatMap((worker) => (worker.pullRequestUrl ? [worker.pullRequestUrl] : [])),
-  );
+  const pullRequests = [...new Set(project.tasks.flatMap(pullRequestUrls))];
 
   const row = (task: ProjectTaskView) => (
     <TaskRow
@@ -112,6 +114,7 @@ export function TasksHome({
             <NeedsYouRow
               key={entry.key}
               projectId={project.id}
+              archived={project.archivedAt !== undefined}
               entry={entry}
               worker={workerOf(project, entry)}
               onOpenWorker={onOpenWorker}
@@ -135,7 +138,7 @@ export function TasksHome({
             type="button"
             aria-expanded={doneOpen}
             onClick={() => {
-              setDoneOpen((open) => !open);
+              onDoneOpen(!doneOpen);
             }}
             className="flex items-center gap-1 self-start rounded-md px-2 py-1 text-label text-secondary transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
@@ -229,11 +232,14 @@ function OutputChip({
 function RowFrame({
   label,
   onOpen,
+  expanded,
   className = '',
   children,
 }: {
   label: string;
   onOpen: (() => void) | undefined;
+  /** Set when the row shows and hides its details rather than opening a view. */
+  expanded?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -256,6 +262,7 @@ function RowFrame({
         <button
           type="button"
           aria-label={label}
+          aria-expanded={expanded}
           onClick={onOpen}
           className="absolute inset-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         />
@@ -276,11 +283,13 @@ function TitleLine({ id, title }: { id: string; title: string }) {
 
 function NeedsYouRow({
   projectId,
+  archived,
   entry,
   worker,
   onOpenWorker,
 }: {
   projectId: string;
+  archived: boolean;
   entry: WaitingEntry;
   worker: ProjectWorkerView | undefined;
   onOpenWorker: (workerId: string) => void;
@@ -289,9 +298,36 @@ function NeedsYouRow({
   const answer = useAnswer(projectId, entry.key);
   const reply = takesReply(entry);
   const [answering, setAnswering] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const taskId = entry.kind === 'permission' ? entry.taskId : entry.item.taskId;
   const word = waitingKind(entry);
+  const text = waitingText(entry);
+  const long = text.length > SHORT_TEXT || text.includes('\n');
+  const clipped = long && !expanded;
   const openable = worker?.appSessionId ? worker.id : undefined;
+  let actions: ReactNode;
+  if (archived) actions = <ArchivedNote />;
+  else if (!reply)
+    actions = (
+      <WaitingButtons
+        entry={entry}
+        answer={answer}
+        onOpenWorker={onOpenWorker}
+        textClipped={clipped}
+      />
+    );
+  else if (!answering)
+    actions = (
+      <Button
+        variant="primary"
+        size="sm"
+        onClick={() => {
+          setAnswering(true);
+        }}
+      >
+        Answer
+      </Button>
+    );
   return (
     <li data-testid="project-needs-you-row">
       <RowFrame
@@ -308,35 +344,37 @@ function NeedsYouRow({
           id={taskId ?? 'Lead'}
           title={(taskId && titles.get(taskId)) ?? (taskId ? '' : 'The lead asks you')}
         />
-        <p className="pointer-events-none line-clamp-3 whitespace-pre-wrap break-words text-caption text-secondary">
+        <p
+          className={`pointer-events-none whitespace-pre-wrap break-words text-caption text-secondary ${
+            clipped ? 'line-clamp-3' : ''
+          }`}
+        >
           <span className={word.className}>{word.label}: </span>
-          {waitingText(entry)}
+          {text}
         </p>
+        {long && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => {
+              setExpanded((shown) => !shown);
+            }}
+            className="relative self-start rounded-sm text-caption text-muted transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            {expanded ? 'Show less' : 'Show all'}
+          </button>
+        )}
         <span className="flex min-w-0 items-center gap-2 pt-1">
           <span className="pointer-events-none min-w-0 flex-1">
             {worker && <WorkerHarness provider={worker.harness} modelId={worker.modelId} />}
           </span>
           <span className="relative flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-            {reply ? (
-              !answering && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    setAnswering(true);
-                  }}
-                >
-                  Answer
-                </Button>
-              )
-            ) : (
-              <WaitingButtons entry={entry} answer={answer} onOpenWorker={onOpenWorker} />
-            )}
+            {actions}
           </span>
         </span>
-        {reply && answering && (
+        {reply && answering && !archived && (
           <div className="relative flex flex-wrap items-center gap-1.5 pt-1.5">
-            <ReplyChoices item={entry.item} answer={answer} replyOpen />
+            <ReplyChoices item={entry.item} answer={answer} replyOpen focusField />
           </div>
         )}
         <AnswerError error={answer.error} />
@@ -360,21 +398,32 @@ function TaskRow({
   onOpenWorker: (workerId: string) => void;
   onOpenArtifact: (artifact: ArtifactRecord) => void;
 }) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const latest = task.workers.findLast((worker) => worker.appSessionId);
-  const open = latest
-    ? () => {
-        onOpenWorker(latest.id);
-      }
-    : undefined;
   const title = spec?.title ?? task.id;
+  // A task no worker has started opens nothing, so its row shows its details in place.
+  const showsDetails = !latest && spec !== undefined;
+  let open: (() => void) | undefined;
+  if (latest)
+    open = () => {
+      onOpenWorker(latest.id);
+    };
+  else if (showsDetails)
+    open = () => {
+      setDetailsOpen((shown) => !shown);
+    };
   const several = task.workers.length > 1;
   const worker = task.workers.at(-1);
   const session = worker?.appSessionId ? sessions[worker.appSessionId] : undefined;
   const provider = session?.provider ?? worker?.harness ?? spec?.harness;
-  const pullRequests = task.workers.filter((entry) => entry.pullRequestUrl).length;
+  const pullRequests = new Set(pullRequestUrls(task)).size;
 
   const card = (
-    <RowFrame label={`Open ${task.id}, ${title}`} onOpen={open}>
+    <RowFrame
+      label={showsDetails ? `Details of ${task.id}, ${title}` : `Open ${task.id}, ${title}`}
+      onOpen={open}
+      expanded={showsDetails ? detailsOpen : undefined}
+    >
       {task.state === 'done' ? (
         <span className="pointer-events-none flex min-w-0 items-center gap-2">
           <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
@@ -407,7 +456,12 @@ function TaskRow({
 
   return (
     <li data-testid="project-task" className="flex flex-col">
-      {spec ? (
+      {spec && detailsOpen ? (
+        <>
+          {card}
+          <TaskDetails task={task} spec={spec} />
+        </>
+      ) : spec ? (
         <Tooltip
           label={<TaskDetails task={task} spec={spec} />}
           variant="card"
@@ -505,10 +559,16 @@ function TaskDetails({ task, spec }: { task: ProjectTaskView; spec: ProjectPlanT
 
 // The latest thing a worker said about the task, else what its state means.
 function statusDetail(task: ProjectTaskView): string | undefined {
-  const report = task.workers.findLast((worker) => worker.lastReport)?.lastReport;
-  if (report) return report;
+  let latest: ProjectWorkerView | undefined;
+  for (const worker of task.workers)
+    if (worker.lastReport && (worker.reportedAt ?? 0) >= (latest?.reportedAt ?? 0)) latest = worker;
+  if (latest?.lastReport) return latest.lastReport;
   if (task.state === 'queued') return 'waiting for a free slot';
   return undefined;
+}
+
+function pullRequestUrls(task: ProjectTaskView): string[] {
+  return task.workers.flatMap((worker) => (worker.pullRequestUrl ? [worker.pullRequestUrl] : []));
 }
 
 function countLabel(count: number, noun: string): string {
@@ -553,7 +613,23 @@ function outputsByTask(
    left out. */
 function useProjectOutputs(project: ProjectView): ArtifactRecord[] {
   const [artifacts, setArtifacts] = useState<ArtifactRecord[]>([]);
+  const [libraryRevision, setLibraryRevision] = useState(0);
   const { id, folder, updatedAt } = project;
+  // A worker can save an output without the project itself changing.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = bridge.subscribe((event) => {
+      if (event.type !== 'library.changed') return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        setLibraryRevision((revision) => revision + 1);
+      }, LIBRARY_CHANGE_COALESCE_MS);
+    });
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, []);
   useEffect(() => {
     let current = true;
     searchLibraryArtifacts({ projectId: id }).then(
@@ -567,6 +643,6 @@ function useProjectOutputs(project: ProjectView): ArtifactRecord[] {
     return () => {
       current = false;
     };
-  }, [id, folder, updatedAt]);
+  }, [id, folder, updatedAt, libraryRevision]);
   return artifacts;
 }

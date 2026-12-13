@@ -13,6 +13,7 @@ import { primaryStreamingTextEvent } from '../../lib/transcriptMutation';
 import { MessageFeed } from '../../components/MessageFeed';
 import TurnSteps from '../../components/transcript/TurnSteps';
 import { Button } from '../../components/ui/Button';
+import { firstShownChat, readToStart } from './projectFeed';
 
 const EMPTY_TRANSCRIPT: TranscriptEvent[] = [];
 const HISTORY_PAGE_EVENTS = 240;
@@ -64,9 +65,7 @@ export function SessionFeed({
   const ids = parts.map((part) => part.appSessionId).join(' ');
   const state = useStoreSelector((current) => feedState(current, ids), sameFeed);
 
-  // Newest first, each earlier chat shows once the one after it is read to its start.
-  let first = parts.length - 1;
-  while (first > 0 && state.chats[first].olderCursor === undefined) first -= 1;
+  const first = firstShownChat(state.chats);
   const oldest = parts.at(first);
   const oldestChat = state.chats.at(first);
 
@@ -78,7 +77,7 @@ export function SessionFeed({
       const opening = transcript.findIndex((event) => event.kind === 'text');
       const chat = part.takesOver ? withoutHandover(transcript, opening) : transcript;
       const anchor = opening >= 0 ? chat[opening] : undefined;
-      if (part.divider && anchor && (index > 0 || state.chats[first].olderCursor === undefined))
+      if (part.divider && anchor && (index > 0 || readToStart(state.chats[first])))
         marks.set(anchor.id, part.divider);
       shown.push(chat);
     });
@@ -97,41 +96,51 @@ export function SessionFeed({
     loadSessionHistory(oldest.appSessionId, oldestChat.olderCursor, HISTORY_PAGE_EVENTS);
   };
 
+  // A shown chat whose history failed: the latest, or an earlier lead's the feed reached.
+  const failedAt = state.chats.findLastIndex(
+    (chat, index) => index >= first && chat.restore?.status === 'failed',
+  );
+  const failed = failedAt >= 0 ? parts[failedAt].appSessionId : undefined;
+  const failedRestore = state.chats.at(failedAt)?.restore;
   const retryRestore = () => {
-    if (!latest) return;
-    dispatch({ type: 'SESSION_RESTORE_START', appSessionId: latest });
-    loadSessionHistory(latest);
+    if (!failed) return;
+    dispatch({ type: 'SESSION_RESTORE_START', appSessionId: failed });
+    loadSessionHistory(failed);
   };
+
+  const failure = failed && (
+    <div role="alert" className="flex flex-col items-center gap-2 pt-6 text-center">
+      <span className="text-body text-primary">Couldn&apos;t load this conversation</span>
+      {failedRestore?.error && (
+        <span className="text-caption text-pretty text-muted">{failedRestore.error}</span>
+      )}
+      <Button size="sm" onClick={retryRestore}>
+        Retry
+      </Button>
+    </div>
+  );
 
   let body: ReactNode;
   if (events.length > 0)
     body = (
-      <MessageFeed
-        events={events}
-        pending={live}
-        streamingTextEvent={streamingTextEvent}
-        cwd={cwd}
-        scrollElementRef={follow.scrollRef}
-        onListResize={follow.followLatest}
-        density={state.toolActivity.density}
-        inlineDiffs={state.toolActivity.inlineDiffs}
-        turnSteps={latest && <TurnSteps key={latest} appSessionId={latest} plan />}
-        inProject
-        dividers={dividers}
-      />
+      <>
+        <MessageFeed
+          events={events}
+          pending={live}
+          streamingTextEvent={streamingTextEvent}
+          cwd={cwd}
+          scrollElementRef={follow.scrollRef}
+          onListResize={follow.followLatest}
+          density={state.toolActivity.density}
+          inlineDiffs={state.toolActivity.inlineDiffs}
+          turnSteps={latest && <TurnSteps key={latest} appSessionId={latest} plan />}
+          inProject
+          dividers={dividers}
+        />
+        {failure}
+      </>
     );
-  else if (last?.restore?.status === 'failed')
-    body = (
-      <div role="alert" className="flex flex-col items-center gap-2 pt-6 text-center">
-        <span className="text-body text-primary">Couldn&apos;t load this conversation</span>
-        {last.restore.error && (
-          <span className="text-caption text-pretty text-muted">{last.restore.error}</span>
-        )}
-        <Button size="sm" onClick={retryRestore}>
-          Retry
-        </Button>
-      </div>
-    );
+  else if (failure) body = failure;
   else
     body = (
       <p className="pt-6 text-center text-body text-muted">
@@ -185,6 +194,7 @@ function feedState(current: AppState, ids: string) {
       : EMPTY_TRANSCRIPT,
     mutation: current.transcriptMutations[appSessionId],
     restore: current.sessionRestore[appSessionId],
+    loaded: current.historyLoaded[appSessionId] ?? false,
     olderCursor: current.historyCursor[appSessionId],
     loadingOlder: current.historyLoadingOlder[appSessionId] ?? false,
   }));

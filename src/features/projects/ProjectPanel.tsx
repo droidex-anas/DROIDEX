@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ArrowLeft, ExternalLink, PanelRight } from '@droidex/icons';
 import type { ArtifactRecord, ProjectPlan, ProjectView } from '@droidex/protocol';
 import { useStoreDispatch } from '../../hooks/useStore';
@@ -26,6 +26,10 @@ export function ProjectPanel({
   plan,
   views,
   width,
+  maxWidth,
+  headingRef,
+  doneOpen,
+  onDoneOpen,
   onOpen,
   onBack,
   onClose,
@@ -35,7 +39,12 @@ export function ProjectPanel({
   project: ProjectView;
   plan: ProjectRead<ProjectPlan | null>;
   views: readonly PanelView[];
+  /** As shown, within the room the window leaves. */
   width: number;
+  maxWidth: number;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  doneOpen: boolean;
+  onDoneOpen: (open: boolean) => void;
   onOpen: (view: PanelView) => void;
   onBack: () => void;
   onClose: () => void;
@@ -53,10 +62,13 @@ export function ProjectPanel({
     project.tasks.find((entry) => entry.workers.some(({ id }) => id === workerId));
   const depth = views.length;
 
-  // Opening or leaving a view puts focus on the way back.
+  // Opening a view puts focus on the way back; coming home puts it on the heading.
+  const shownDepth = useRef(depth);
   useEffect(() => {
     if (depth > 0) backRef.current?.focus({ preventScroll: true });
-  }, [depth]);
+    else if (shownDepth.current > 0) headingRef.current?.focus({ preventScroll: true });
+    shownDepth.current = depth;
+  }, [depth, headingRef]);
 
   let title: string;
   let body: ReactNode;
@@ -68,6 +80,8 @@ export function ProjectPanel({
         <TasksHome
           project={project}
           plan={plan}
+          doneOpen={doneOpen}
+          onDoneOpen={onDoneOpen}
           onOpenWorker={openWorker}
           onOpenArtifact={(artifact) => {
             onOpen({ kind: 'artifact', artifact });
@@ -127,15 +141,14 @@ export function ProjectPanel({
       aria-label="Tasks"
       data-testid="project-panel"
       className="sidebar-frost relative flex min-h-0 shrink-0 flex-col"
-      // Never wider than a share of the window, so the chat keeps room on a small screen.
-      style={{ width: `min(${String(width)}px, 45%)` }}
+      style={{ width }}
     >
       <PaneResizeHandle
         label="Resize tasks panel"
         quiet
         width={width}
         min={PANEL_WIDTH.min}
-        max={PANEL_WIDTH.max}
+        max={maxWidth}
         onResize={onResize}
         onResizeEnd={onResizeEnd}
       />
@@ -153,7 +166,13 @@ export function ProjectPanel({
             onClick={onBack}
           />
         )}
-        <h2 className="min-w-0 flex-1 truncate text-body-strong text-primary">{title}</h2>
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="min-w-0 flex-1 truncate text-body-strong text-primary focus:outline-none"
+        >
+          {title}
+        </h2>
         {action}
         <Tooltip label="Hide tasks">
           <Button

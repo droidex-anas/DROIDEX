@@ -56,7 +56,8 @@ function isProjectView(value: unknown): value is ProjectView {
     nonEmptyString(value.cwd) &&
     nonEmptyString(value.folder) &&
     isProjectLead(value.lead) &&
-    optional(value.earlierLeads, (leads) => Array.isArray(leads) && leads.every(isProjectLead)) &&
+    optional(value.earlierLeads, isEarlierLeads) &&
+    distinctLeadChats(value) &&
     Array.isArray(value.tasks) &&
     value.tasks.every(isProjectTask) &&
     uniqueWorkerIds(value.tasks) &&
@@ -68,13 +69,29 @@ function isProjectView(value: unknown): value is ProjectView {
   );
 }
 
-function isProjectLead(value: unknown): boolean {
+function isProjectLead(value: unknown): value is Record<string, unknown> {
   return (
     isRecord(value) &&
     isProviderKind(value.provider) &&
     optional(value.modelId, nonEmptyString) &&
     optional(value.appSessionId, nonEmptyString)
   );
+}
+
+function isEarlierLeads(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every((lead) => isProjectLead(lead) && nonEmptyString(lead.appSessionId))
+  );
+}
+
+// Each lead's chat appears once in the Project's conversation.
+function distinctLeadChats(value: Record<string, unknown>): boolean {
+  const earlier: unknown[] = Array.isArray(value.earlierLeads) ? value.earlierLeads : [];
+  const ids = [...earlier, value.lead].flatMap((lead) =>
+    isRecord(lead) && typeof lead.appSessionId === 'string' ? [lead.appSessionId] : [],
+  );
+  return new Set(ids).size === ids.length;
 }
 
 function isProjectTask(value: unknown): value is ProjectTaskView {
@@ -147,7 +164,8 @@ function isProjectWorker(value: unknown): value is ProjectWorkerView {
     optional(value.appSessionId, nonEmptyString) &&
     optional(value.pullRequestUrl, nonEmptyString) &&
     optional(value.sharedWorktreeFrom, isWorkerId) &&
-    optional(value.lastReport, (report) => typeof report === 'string')
+    optional(value.lastReport, (report) => typeof report === 'string') &&
+    optional(value.reportedAt, finiteNumber)
   );
 }
 

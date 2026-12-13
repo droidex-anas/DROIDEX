@@ -84,6 +84,13 @@ export function ArtifactView({ artifact }: { artifact: ArtifactRecord }) {
         <img src={read.image} alt={artifact.title} className="max-w-full rounded-md" />
       </div>
     );
+  if (read.image === null)
+    return (
+      <div className={BODY}>
+        <p className="text-muted">Image preview isn&apos;t available in this browser.</p>
+        {artifact.previewText && <MessageBody text={artifact.previewText} live={false} />}
+      </div>
+    );
   if (read.content)
     return (
       <div data-testid="project-artifact" className={BODY}>

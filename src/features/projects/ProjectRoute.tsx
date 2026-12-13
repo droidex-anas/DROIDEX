@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Bell, PanelRight, Project } from '@droidex/icons';
 import type { ProjectView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
@@ -20,6 +20,7 @@ import { useWaitingEntries } from './WaitingStrip';
 
 const CONTENT_EDGE_PX = 16;
 const PANEL_WIDTH_KEY = 'droid-project-panel-width';
+const PANEL_SHARE = 0.45;
 
 /** The Project view: the lead's conversation, with the Project's tasks docked beside it. */
 export function ProjectRoute({ projectId }: { projectId: string }) {
@@ -27,7 +28,7 @@ export function ProjectRoute({ projectId }: { projectId: string }) {
   const project = projects.find((entry) => entry.id === projectId);
   const leadPx = useStoreSelector(viewRowLeadPx) ?? CONTENT_EDGE_PX;
 
-  if (project) return <ProjectWorkspace project={project} leadPx={leadPx} />;
+  if (project) return <ProjectWorkspace key={project.id} project={project} leadPx={leadPx} />;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div data-electron-drag-region className="h-9 shrink-0" />
@@ -49,9 +50,27 @@ export function ProjectRoute({ projectId }: { projectId: string }) {
 }
 
 function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: number }) {
+  const viewRef = useRef<HTMLDivElement>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [views, setViews] = useState<PanelView[]>([]);
   const [panelWidth, setPanelWidth] = useState(storedPanelWidth);
+  const [doneOpen, setDoneOpen] = useState(false);
+  const room = useWidth(viewRef);
+  // The panel never takes more than a share of the view, so the chat keeps room on a small screen.
+  const maxWidth =
+    room === 0
+      ? PANEL_WIDTH.max
+      : Math.max(PANEL_WIDTH.min, Math.min(PANEL_WIDTH.max, Math.floor(room * PANEL_SHARE)));
+  const shownWidth = Math.min(Math.max(panelWidth, PANEL_WIDTH.min), maxWidth);
+  const showRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Where focus goes once the panel has opened or closed at the user's hand.
+  const focusNext = useRef<'show' | 'panel' | null>(null);
+  useEffect(() => {
+    const target = focusNext.current === 'show' ? showRef : headingRef;
+    if (focusNext.current) target.current?.focus({ preventScroll: true });
+    focusNext.current = null;
+  }, [panelOpen]);
   const plan = useProjectRead(project.id, project.updatedAt, readProjectPlan);
   const titles = useMemo(
     () => new Map(plan.value?.tasks.map((task) => [task.id, task.title]) ?? []),
@@ -64,6 +83,11 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   );
   const done = project.tasks.filter((task) => task.state === 'done').length;
 
+  const showPanel = () => {
+    if (!panelOpen) focusNext.current = 'panel';
+    setPanelOpen(true);
+  };
+  // The opened view takes focus itself, on its way back.
   const open = (view: PanelView) => {
     setViews((stack) => [...stack, view]);
     setPanelOpen(true);
@@ -74,7 +98,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
 
   return (
     <ProjectTaskTitles.Provider value={titles}>
-      <div data-testid="project-view" className="flex h-full min-h-0">
+      <div ref={viewRef} data-testid="project-view" className="flex h-full min-h-0">
         <div className="flex min-w-0 flex-1 flex-col">
           <header
             data-electron-drag-region
@@ -102,7 +126,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
                   aria-label={`${String(waiting)} waiting on you`}
                   onClick={() => {
                     setViews([]);
-                    setPanelOpen(true);
+                    showPanel();
                   }}
                 >
                   {waiting}
@@ -113,14 +137,13 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
             {!panelOpen && (
               <Tooltip label="Show tasks">
                 <Button
+                  ref={showRef}
                   variant="ghost"
                   size="sm"
                   icon={PanelRight}
                   aria-label="Show tasks"
                   aria-pressed={false}
-                  onClick={() => {
-                    setPanelOpen(true);
-                  }}
+                  onClick={showPanel}
                 />
               </Tooltip>
             )}
@@ -132,12 +155,17 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
             project={project}
             plan={plan}
             views={views}
-            width={panelWidth}
+            width={shownWidth}
+            maxWidth={maxWidth}
+            headingRef={headingRef}
+            doneOpen={doneOpen}
+            onDoneOpen={setDoneOpen}
             onOpen={open}
             onBack={() => {
               setViews((stack) => stack.slice(0, -1));
             }}
             onClose={() => {
+              focusNext.current = 'show';
               setPanelOpen(false);
             }}
             onResize={setPanelWidth}
@@ -149,6 +177,25 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
       </div>
     </ProjectTaskTitles.Provider>
   );
+}
+
+/** An element's width as laid out, or 0 before its first layout. */
+function useWidth(ref: RefObject<HTMLElement | null>): number {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const update = () => {
+      setWidth(Math.round(node.getBoundingClientRect().width));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
+  }, [ref]);
+  return width;
 }
 
 function storedPanelWidth(): number {
