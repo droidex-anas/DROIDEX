@@ -119,11 +119,11 @@ export function WebFetchBody({
   images?: string[];
 }) {
   const hasBody = body.length > 0;
-  if (error && hasBody) {
+  if (error) {
     return (
       <>
         <ToolPanel tone="danger">
-          <ToolOutput tone="danger">{body}</ToolOutput>
+          <ToolOutput tone="danger">{hasBody ? body : "The page didn't load."}</ToolOutput>
         </ToolPanel>
         <WebResultImages images={images} />
       </>

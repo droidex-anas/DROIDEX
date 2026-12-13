@@ -1,17 +1,18 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { desktopApi } from '../../lib/desktop';
 import type { LinkPreview } from '../../lib/desktopContract';
 import { faviconUrl, type LinkPresentation } from '../../lib/linkPresentation';
-import { LinkBadge } from './LinkBadge';
+import { LinkBadge, RemoteLinkIconsContext } from './LinkBadge';
 
 // Asked only once the card shows, so a link the pointer merely crosses is never
 // fetched; the main process keeps the answers for the session. Without the
 // desktop app there is nowhere to ask, and the card stays compact.
 function useLinkPreview(href: string): LinkPreview | null {
   const [preview, setPreview] = useState<LinkPreview | null>(null);
+  const remote = useContext(RemoteLinkIconsContext);
   useEffect(() => {
     const api = desktopApi();
-    if (!api) return;
+    if (!api || !remote) return;
     let current = true;
     api.linkPreview(href).then(
       (found) => {
@@ -24,7 +25,7 @@ function useLinkPreview(href: string): LinkPreview | null {
     return () => {
       current = false;
     };
-  }, [href]);
+  }, [href, remote]);
   return preview;
 }
 

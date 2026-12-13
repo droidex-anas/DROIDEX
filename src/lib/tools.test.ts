@@ -478,6 +478,9 @@ test('routine lookups fold under one sentence that counts them', () => {
   assert.equal(routineKind('droidex-library___memory_search'), 'library_search');
   assert.equal(routineKind('droidex-project___start_agent'), undefined);
   assert.equal(routineKind('Read'), undefined);
+  assert.equal(routineKind('WaitForScript', { toolCallId: 'x' }), 'WaitForScript');
+  assert.equal(routineKind('WaitForScript', { action: 'status' }), 'WaitForScript');
+  assert.equal(routineKind('WaitForScript', { action: 'kill' }), undefined);
   assert.equal(
     summarizeRoutine(['list_agents', 'read_handoff', 'list_agents', 'read_handoff']),
     'Checked on the workers twice, read 2 handoffs',

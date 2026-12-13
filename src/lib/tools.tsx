@@ -797,8 +797,12 @@ const ROUTINE_ALIASES = new Map([
 ]);
 
 /** The kind of read-only lookup a call is, when it is one; calls of one kind count together. */
-export function routineKind(name?: string): string | undefined {
+export function routineKind(name?: string, args?: unknown): string | undefined {
   const tool = droidexTool(name)?.tool ?? (isWaitForScriptTool(name) ? 'WaitForScript' : undefined);
+  // Waiting on a script or reading its status only looks; killing it is an action.
+  const action = toolArgString(args, 'action');
+  if (tool === 'WaitForScript' && action !== undefined && action !== 'wait' && action !== 'status')
+    return undefined;
   if (!tool) return undefined;
   // Searches of the Library and of its memory read as one kind, as do reads.
   const kind = ROUTINE_ALIASES.get(tool) ?? tool;

@@ -121,7 +121,13 @@ test('a long list keeps its other items one click away', () => {
     title: `Chat ${String(index)}`,
   }));
   const html = render(call('mcp__other__list_things', {}), JSON.stringify({ chats }));
-  assert.match(html, /<button[^>]*>Show 22 more<\/button>/);
+  assert.match(html, /<button[^>]*>(<[^>]+>)*Show 22 more</);
+  // A huge list reveals a bounded batch at a time.
+  const many = Array.from({ length: 100 }, (_, index) => ({ id: `s${String(index)}`, title: 'x' }));
+  assert.match(
+    render(call('mcp__other__list_things', {}), JSON.stringify({ chats: many })),
+    /Show 25 more · 92 left/,
+  );
 });
 
 test('a message to a worker says whether it arrived now or waits for its next turn', () => {
@@ -132,4 +138,21 @@ test('a message to a worker says whether it arrived now or waits for its next tu
   });
   assert.match(render(event, '{"task":"T1","delivered":"next-turn"}'), /Queued for its next turn/);
   assert.match(render(event, '{"task":"T1","delivered":"now"}'), /Delivered now/);
+  const unknown = render(event, '{"task":"T1","delivered":"unknown"}');
+  assert.match(unknown, /delivery was not confirmed/);
+  assert.doesNotMatch(unknown, /Delivered now/);
+});
+
+test('an interrupted or unrecognised Auto-fix PR answer never claims the watch is off', () => {
+  const event = call('mcp__droidex-sessions__pr_watch_set', { enabled: true, pr: 9 });
+  const interrupted = renderToStaticMarkup(
+    createElement(ToolDetail, { event, output: '', error: false, interrupted: true }),
+  );
+  assert.match(interrupted, /Interrupted while turning on/);
+  assert.doesNotMatch(interrupted, /is off/);
+  const text = render(event, 'Request was cancelled');
+  assert.match(text, /Request was cancelled/);
+  assert.doesNotMatch(text, /is off/);
+  // The tool's own answer with no watch is the one way to say it is off.
+  assert.match(render(event, '{"watch":null,"wakesRemaining":0}'), /is off/);
 });

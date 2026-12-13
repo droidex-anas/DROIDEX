@@ -186,7 +186,13 @@ export function ToolLine({
                 </ToolPanel>
               }
             >
-              <ToolDetail event={event} output={out} images={images} error={error} />
+              <ToolDetail
+                event={event}
+                output={out}
+                images={images}
+                error={error}
+                interrupted={interrupted}
+              />
             </LazyBoundary>
           )}
         </RowBody>

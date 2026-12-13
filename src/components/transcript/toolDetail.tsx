@@ -6,7 +6,8 @@ import { Markdown } from '../Markdown';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { httpHref, linkify, openLink } from './primitives';
+import { RemoteLinkIconsContext } from './LinkBadge';
+import { Caret, httpHref, linkify, openLink } from './primitives';
 import { ProseFileLinks } from './ProseFileLink';
 import { ToolOutput, ToolPanel } from './row';
 import { ToolActionsContext } from './toolActions';
@@ -42,8 +43,13 @@ function clockTime(value: unknown): string | undefined {
     : undefined;
 }
 
-// What a call answered: a structured value, plain text, or nothing.
-type Answer = { kind: 'value'; value: object } | { kind: 'text'; text: string } | { kind: 'none' };
+// What a call answered: a structured value, plain text, nothing, or whatever it
+// had said when it was cut off, which says nothing about what it changed.
+type Answer =
+  | { kind: 'value'; value: object }
+  | { kind: 'text'; text: string }
+  | { kind: 'none' }
+  | { kind: 'interrupted'; text: string };
 
 // MCP servers can answer in content blocks; their text is the answer.
 function contentText(value: unknown): string | undefined {
@@ -80,6 +86,8 @@ function readAnswer(output: string): Answer {
 // Longer or multi-line text reads as its own block under the label.
 const INLINE_TEXT_CHARS = 80;
 const LIST_ITEMS_SHOWN = 8;
+// Each "Show more" mounts at most this many more, so a huge list stays bounded.
+const LIST_ITEMS_PER_REVEAL = 25;
 const NESTING_SHOWN = 2;
 
 function isBlank(value: unknown): boolean {
@@ -120,56 +128,61 @@ function FieldValue({ value, depth }: { value: unknown; depth: number }) {
   return null;
 }
 
-function ShowMore({ label, onShow }: { label: string; onShow: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onShow}
-      className="text-muted tabular-nums transition-colors hover:text-secondary"
-    >
-      {label}
-    </button>
-  );
-}
-
-// A long list shows its first items; the rest are a click away, never cut off.
+// A long list shows its first items and reveals the rest a batch at a time,
+// never cut off. The control stays where it is, so keyboard focus stays on it:
+// it shows more while any remain, then folds the list back.
 function FieldItems({ items, depth }: { items: unknown[]; depth: number }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, LIST_ITEMS_SHOWN);
+  const [count, setCount] = useState(LIST_ITEMS_SHOWN);
+  const shown = items.slice(0, count);
   const rest = items.length - shown.length;
   return (
-    <ol className="space-y-2">
-      {shown.map((item, index) => (
-        <li key={String(index)}>
-          <FieldValue value={item} depth={depth} />
-        </li>
-      ))}
-      {rest > 0 && (
-        <li>
-          <ShowMore
-            label={`Show ${String(rest)} more`}
-            onShow={() => {
-              setAll(true);
-            }}
-          />
-        </li>
+    <div className="space-y-1">
+      <ol className="space-y-2">
+        {shown.map((item, index) => (
+          <li key={String(index)}>
+            <FieldValue value={item} depth={depth} />
+          </li>
+        ))}
+      </ol>
+      {items.length > LIST_ITEMS_SHOWN && (
+        <Button
+          variant="ghost"
+          size="sm"
+          labelClassName="tabular-nums"
+          onClick={() => {
+            setCount(rest > 0 ? count + LIST_ITEMS_PER_REVEAL : LIST_ITEMS_SHOWN);
+          }}
+        >
+          {rest === 0 && 'Show fewer'}
+          {rest > 0 && rest <= LIST_ITEMS_PER_REVEAL && `Show ${String(rest)} more`}
+          {rest > LIST_ITEMS_PER_REVEAL &&
+            `Show ${String(LIST_ITEMS_PER_REVEAL)} more · ${String(rest)} left`}
+        </Button>
       )}
-    </ol>
+    </div>
   );
 }
 
-// Deep nesting folds to a count that opens in place.
+// Deep nesting folds behind a count that opens the fields below it.
 function NestedFields({ value, depth }: { value: Fields; depth: number }) {
   const [open, setOpen] = useState(false);
-  if (open) return <FieldList value={value} depth={depth + 1} />;
   const count = Object.keys(value).length;
   return (
-    <ShowMore
-      label={count === 1 ? '1 field' : `${String(count)} fields`}
-      onShow={() => {
-        setOpen(true);
-      }}
-    />
+    <div className="space-y-1">
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-expanded={open}
+        labelClassName="tabular-nums"
+        onClick={() => {
+          setOpen((o) => !o);
+        }}
+      >
+        {count === 1 ? '1 field' : `${String(count)} fields`}
+        <Caret open={open} />
+      </Button>
+      {open && <FieldList value={value} depth={depth + 1} />}
+    </div>
   );
 }
 
@@ -194,8 +207,8 @@ function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
 
 function AnswerView({ answer }: { answer: Answer }) {
   if (answer.kind === 'value') return <FieldValue value={answer.value} depth={0} />;
-  if (answer.kind === 'text') return <ToolOutput>{linkify(answer.text)}</ToolOutput>;
-  return null;
+  if (answer.kind === 'none' || !answer.text) return null;
+  return <ToolOutput>{linkify(answer.text)}</ToolOutput>;
 }
 
 /* ── Shared preview parts ── */
@@ -211,15 +224,17 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 
 // Tool text comes from models and files, not from the user: like a fetched
 // page, it never loads remote images, runs app fences, or turns paths into
-// controls.
+// controls, and a link in it never asks the host it names for an icon.
 function Prose({ text }: { text: string }) {
   return (
     <div className="max-h-60 overflow-auto">
-      <ProseFileLinks>
-        <Markdown allowGeneratedContent={false} allowImages={false}>
-          {text}
-        </Markdown>
-      </ProseFileLinks>
+      <RemoteLinkIconsContext.Provider value={false}>
+        <ProseFileLinks>
+          <Markdown allowGeneratedContent={false} allowImages={false}>
+            {text}
+          </Markdown>
+        </ProseFileLinks>
+      </RemoteLinkIconsContext.Provider>
     </div>
   );
 }
@@ -565,19 +580,25 @@ const WATCH_ASKS = new Map<unknown, string>([
 ]);
 
 function WatchPreview({ args, answer }: { args: Fields; answer: Answer }) {
-  // Until the call answers, show what it asked for.
-  if (answer.kind === 'none') {
-    const pr = textOf(args.pr) ?? scalarText(args.pr);
+  // Until the call answers, or once it was cut off, show what it asked for: a
+  // call that never answered says nothing about the watch.
+  if (answer.kind === 'none' || answer.kind === 'interrupted') {
+    const asked = WATCH_ASKS.get(args.enabled) ?? 'Checking';
     return (
       <FieldRows
         rows={[
-          ['Status', WATCH_ASKS.get(args.enabled) ?? 'Checking'],
-          ['Pull request', pr],
+          [
+            'Status',
+            answer.kind === 'interrupted' ? `Interrupted while ${asked.toLowerCase()}` : asked,
+          ],
+          ['Pull request', textOf(args.pr) ?? scalarText(args.pr)],
         ]}
       />
     );
   }
   const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
+  // Only the tool's own answer can say the watch is off; anything else is shown as it came.
+  if (!('watch' in result) && !('wakesRemaining' in result)) return <AnswerView answer={answer} />;
   const watch = fieldsOf(result.watch);
   if (Object.keys(watch).length === 0) return <Empty>Auto-fix PR is off for this chat.</Empty>;
   const url = textOf(watch.prUrl);
@@ -685,6 +706,7 @@ function TeamFiles({ result }: { result: Fields }) {
 const DELIVERY = new Map([
   ['now', 'Delivered now'],
   ['next-turn', 'Queued for its next turn'],
+  ['unknown', 'Sent, but delivery was not confirmed'],
 ]);
 
 function projectPreview(
@@ -888,7 +910,7 @@ function droidexPreview(
 
 // A refusal's words: tools answer `{ ok: false, error }` or plain text.
 function failureText(answer: Answer): string | undefined {
-  if (answer.kind === 'text') return answer.text;
+  if (answer.kind === 'text' || answer.kind === 'interrupted') return answer.text || undefined;
   if (answer.kind !== 'value') return undefined;
   const fields = fieldsOf(answer.value);
   return textOf(fields.error) ?? textOf(fields.message);
@@ -899,14 +921,18 @@ export default function ToolDetail({
   output,
   images = [],
   error,
+  interrupted = false,
 }: {
   event: TranscriptEvent;
   output: string;
   images?: string[];
   error: boolean;
+  interrupted?: boolean;
 }) {
   const args = fieldsOf(event.toolArgs);
-  const answer = readAnswer(output);
+  const answer: Answer = interrupted
+    ? { kind: 'interrupted', text: output.trim() }
+    : readAnswer(output);
   const droidex = droidexTool(event.toolName);
   const failure = error ? failureText(answer) : undefined;
   let body: ReactNode;

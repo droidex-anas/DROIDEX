@@ -170,7 +170,10 @@ export function WebFetchCard({
   const url = page.url ?? urlArg;
   const [open, setOpen] = useState(false);
   const expanded = open || forceOpen;
-  const displayTitle = page.title ?? (url.length > 0 ? webSourceName(url) : 'Page');
+  // A failure's words are the error, never a page: a one-line error would
+  // otherwise parse as the page's title.
+  const pageTitle = error ? undefined : page.title;
+  const displayTitle = pageTitle ?? (url.length > 0 ? webSourceName(url) : 'Page');
   const badge = fetchSizeBadge(page.chars, page.truncatedChars);
   const trailing = fetchTrailing(error, interrupted, badge);
 
@@ -195,7 +198,7 @@ export function WebFetchCard({
           <LazyWebBody>
             <WebFetchBody
               error={error}
-              body={page.body}
+              body={error ? stripAnsi(output ?? '').trim() : page.body}
               url={url}
               title={displayTitle}
               images={images}

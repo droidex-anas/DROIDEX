@@ -108,3 +108,37 @@ test('a retry must name the same target and come after the failure answered', ()
   const [okCall, okResult] = handoff('T1');
   assert.match(html([failedCall, okCall, failedResult, okResult]), /Didn/);
 });
+
+test('a different input is a different call, never a retry of a failure', () => {
+  const watch = (enabled: boolean, failed: boolean) =>
+    pair(
+      'mcp__droidex-sessions__pr_watch_set',
+      { enabled, pr: 9 },
+      failed ? 'Not allowed' : '{"watch":null}',
+      failed,
+    );
+  // Turning the watch off does not hide that turning it on failed.
+  assert.match(html([...watch(true, true), ...watch(false, false)]), /Didn&#x27;t enable/);
+  // The same request again, keys in another order, is a retry.
+  const reordered = [
+    ...pair('mcp__droidex-sessions__pr_watch_set', { enabled: true, pr: 9 }, 'busy', true),
+    ...pair('mcp__droidex-sessions__pr_watch_set', { pr: 9, enabled: true }, '{"watch":{}}'),
+  ];
+  assert.doesNotMatch(html(reordered), /Didn/);
+});
+
+test('a lookup still running already sits in its run, so settling never remounts it', () => {
+  const running = pair('droidex-project___list_agents', {}, '')[0];
+  const nodes = renderToolEvents([...agents(), ...handoff('T1'), ...agents(), running], true);
+  assert.equal(nodes.length, 1);
+  // Three settled lookups do not fold, and the running one stays in view.
+  const out = html([...agents(), ...handoff('T1'), ...agents(), running], true);
+  assert.doesNotMatch(out, /twice/);
+  assert.match(out, /Checking on the workers/);
+});
+
+test('stopping a script is an action, not a wait that folds away', () => {
+  const kill = () => pair('WaitForScript', { toolCallId: 'x', action: 'kill' }, 'killed');
+  const out = html([...kill(), ...kill(), ...kill(), ...kill()]);
+  assert.doesNotMatch(out, /Waited for a script/);
+});

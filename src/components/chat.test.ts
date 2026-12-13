@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { prerenderToNodeStream } from 'react-dom/static';
+import { text as streamText } from 'node:stream/consumers';
 import { feedItemPropsEqual, FeedItemView, type FeedItemViewProps } from './chat';
 import { childSessionLineIsRunning } from './transcript/ChildSessionLine';
-import { fetchSizeBadge } from './transcript/webCards';
+import { fetchSizeBadge, WebFetchCard } from './transcript/webCards';
 import { WebFetchBody } from './transcript/webCardBodies';
 import { UserBubble } from './transcript/UserBubble';
 import { MessageFeed } from './MessageFeed';
@@ -403,20 +405,26 @@ test('an untrusted fetched page never loads remote images or renders an svg fenc
   assert.equal(images.includes('rel="preload"'), false);
 });
 
-test('a failed fetch still shows the pictures it carried beside its error', () => {
-  const html = renderToStaticMarkup(
-    createElement(WebFetchBody, {
+test('a failed fetch shows its one-line error and its pictures, never a page', async () => {
+  const { prelude } = await prerenderToNodeStream(
+    createElement(WebFetchCard, {
+      event: ev({
+        kind: 'tool_call',
+        toolName: 'FetchUrl',
+        toolArgs: { url: 'https://example.com/private' },
+      }),
+      output: 'Request failed with status 403',
       error: true,
-      body: 'Request failed with 403',
-      url: 'https://example.com',
-      title: 'Example',
       images: ['/tmp/droidex-shot.png'],
+      forceOpen: true,
     }),
   );
-  assert.match(html, /Request failed with 403/);
+  const html = await streamText(prelude);
+  assert.match(html, /text-danger[^>]*>Request failed with status 403</);
   assert.match(html, /droidex-shot\.png/);
+  // No source row: the error is not a page title linking to the host.
+  assert.doesNotMatch(html, /href="https:\/\/example\.com/);
 });
-
 test('sameFeedEvents skips stable items and flags the streaming tail', () => {
   const prior = userMsg('hi');
   const tail = asst('Answer so far');

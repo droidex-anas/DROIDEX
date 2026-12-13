@@ -342,29 +342,23 @@ function gatherExplorationRun(
   return { run, end };
 }
 
-// The arguments that name what a call acted on. Two calls retry each other
-// only when every one of them matches, so reading one worker's handoff never
-// stands in for another's.
-const TARGET_ARGS = [
-  'task',
-  'worker',
-  'sessionId',
-  'path',
-  'file_path',
-  'file',
-  'pr',
-  'url',
-  'id',
-  'name',
-  'query',
-  'command',
-];
+// Keys in any order serialize the same, so equal inputs give equal text.
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`;
+  }
+  return value === undefined ? 'null' : JSON.stringify(value);
+}
 
+// Two calls retry each other only when they are the same tool, by family and
+// name, given exactly the same input: turning a watch off is never a retry of
+// turning it on, and reading one worker's handoff never stands in for another's.
 function actionKey(call: TranscriptEvent): string {
-  const args: Partial<Record<string, unknown>> =
-    call.toolArgs && typeof call.toolArgs === 'object' ? call.toolArgs : {};
-  const tool = droidexTool(call.toolName)?.tool ?? call.toolName;
-  return JSON.stringify([tool, ...TARGET_ARGS.map((key) => args[key] ?? null)]);
+  const droidex = droidexTool(call.toolName);
+  const tool = droidex ? `${droidex.family}:${droidex.tool}` : (call.toolName ?? '');
+  return `${tool} ${canonicalJson(call.toolArgs ?? null)}`;
 }
 
 // A failed call that the next call retried, after seeing the failure, and got
@@ -399,23 +393,24 @@ const ROUTINE_ROWS_SHOWN = 3;
 interface ToolRow {
   key: string;
   node: ReactNode;
-  // Set on a settled read-only lookup; runs of them fold together.
-  routine?: string;
+  // Set on a read-only lookup that is running or got through; runs of them fold together.
+  routine?: { kind: string; settled: boolean };
 }
 
-// Every run of lookups renders through here, folded or not, so its rows keep
-// their place in the tree: a fourth lookup settling folds the run without
-// remounting the rows already on screen. A run someone was using while it was
-// still unfolded (a row opened, a control focused) stays open when it folds.
-function RoutineRun({ kinds, children }: { kinds: string[]; children: ReactNode }) {
+// Every run of lookups renders through here, folded or not, and each row keeps
+// its place in the tree: a lookup settling, or the run folding, never remounts
+// a row. Folding hides only settled rows; one still running stays in view.
+// Using a row (opening it, focusing a control in it) keeps the run open, so
+// nothing folds away from under the reader.
+function RoutineRun({ rows }: { rows: ToolRow[] }) {
   const [open, setOpen] = useState(false);
+  const kinds = rows.flatMap((row) => (row.routine?.settled ? [row.routine.kind] : []));
   const folds = kinds.length > ROUTINE_ROWS_SHOWN;
-  const used = () => {
-    if (!folds) setOpen(true);
+  const keepOpen = () => {
+    setOpen(true);
   };
-  const shown = open || !folds;
   return (
-    <div onClickCapture={used} onFocusCapture={used}>
+    <div>
       {folds && (
         <RowToggle
           open={open}
@@ -429,9 +424,13 @@ function RoutineRun({ kinds, children }: { kinds: string[]; children: ReactNode 
           <Caret open={open} />
         </RowToggle>
       )}
-      <Expand open={shown}>
-        <div className={folds ? 'mt-1.5 space-y-2.5 pl-5' : 'space-y-2.5'}>{children}</div>
-      </Expand>
+      <div onClickCapture={keepOpen} onFocusCapture={keepOpen} className={folds ? 'pl-5' : ''}>
+        {rows.map((row, index) => (
+          <Expand key={row.key} open={open || !folds || row.routine?.settled !== true}>
+            <div className={index > 0 ? 'pt-2.5' : folds ? 'pt-1.5' : ''}>{row.node}</div>
+          </Expand>
+        ))}
+      </div>
     </div>
   );
 }
@@ -448,16 +447,11 @@ function foldRoutineRuns(rows: ToolRow[]): ReactNode[] {
       continue;
     }
     const run = rows.slice(i, end);
-    nodes.push(
-      <RoutineRun key={`run-${run[0].key}`} kinds={run.flatMap((row) => row.routine ?? [])}>
-        {run.map((row) => row.node)}
-      </RoutineRun>,
-    );
+    nodes.push(<RoutineRun key={`run-${run[0].key}`} rows={run} />);
     i = end;
   }
   return nodes;
 }
-
 // Render one tool group's calls as readable rows. `detailed` shows bodies
 // inline (the detailed density); otherwise rows are lines that expand to their
 // bodies on click, and more than three lookups in a row fold into one line.
@@ -470,7 +464,7 @@ export function renderToolEvents(
   onOpenReviewFile?: OpenReviewFileHandler,
 ): ReactNode[] {
   const rows: ToolRow[] = [];
-  const pushRow = (node: ReactElement, routine?: string) => {
+  const pushRow = (node: ReactElement, routine?: ToolRow['routine']) => {
     rows.push({ key: node.key ?? String(rows.length), node, routine });
   };
   const { resultByCall, consumed } = correlateResults(events);
@@ -587,7 +581,9 @@ export function renderToolEvents(
         // them; landing the loop past them keeps the walk linear.
         i = end - 1;
       } else {
-        const settled = result && !isError && !interrupted;
+        const settled = Boolean(result) && !isError && !interrupted;
+        const kind =
+          !detailed && (settled || running) ? routineKind(e.toolName, e.toolArgs) : undefined;
         pushRow(
           <ToolLine
             key={e.id}
@@ -600,7 +596,7 @@ export function renderToolEvents(
             forceOpen={detailed}
             onOpenReviewFile={onOpenReviewFile}
           />,
-          settled && !detailed ? routineKind(e.toolName) : undefined,
+          kind ? { kind, settled } : undefined,
         );
       }
       continue;
