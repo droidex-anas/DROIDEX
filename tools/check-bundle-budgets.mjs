@@ -256,8 +256,14 @@ import { join } from 'node:path';
 // src/index.css (~2.1KB), and touch pressed/reveal states (~3.3KB) land in the
 // one Tailwind stylesheet, so they cannot load lazily with the phone surfaces.
 // The production build measures 127_350 bytes, leaving ~1.1KB of headroom.
+// initialRendererJsBytes raised from 1_528_000 to 1_540_500 for the same phone
+// layout: Sheet, the drawer, the top bar and keyboard tracking load lazily, but
+// the composer, queue, send button, tools picker, toasts and transcript actions
+// render phone variants inline, and long press, opening focus and exit fades
+// are shared with desktop popovers. That costs ~14.8KB over main across ~35
+// entry modules; the production build measures 1_538_862 bytes.
 const BUDGETS = {
-  initialRendererJsBytes: 1_528_000,
+  initialRendererJsBytes: 1_540_500,
   initialCssBytes: 128_500,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
