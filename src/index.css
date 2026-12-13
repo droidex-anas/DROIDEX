@@ -1225,6 +1225,10 @@
     margin-bottom: theme('spacing[0.5]');
   }
 
+  .md-path-first > .file-chip:first-child {
+    display: flex;
+  }
+
   .md-path-first > .inline-code:first-child {
     color: var(--text-muted);
   }

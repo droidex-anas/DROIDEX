@@ -81,6 +81,7 @@ interface HastChild {
   type: string;
   tagName?: string;
   value?: string;
+  properties?: { href?: unknown };
 }
 
 // A tight list item whose first thing is a path in code, or a file citation,
@@ -89,14 +90,18 @@ function leadsWithFile(node: { children?: HastChild[] } | undefined): boolean {
   const children = node?.children ?? [];
   const first = children.at(0);
   if (first?.type !== 'element' || children.length < 2) return false;
-  return first.tagName === 'code' || first.tagName === 'a';
+  if (first.tagName === 'code') return true;
+  // A web link is prose; only a link to a file is a citation.
+  const href = typeof first.properties?.href === 'string' ? first.properties.href : '';
+  return first.tagName === 'a' && Boolean(href) && !/^[a-z][a-z\d+.-]*:/i.test(href);
 }
 
-// The dash or colon that joined the path to its explanation on one line.
+// The dash or colon that joined the path to its explanation on one line. A
+// dash counts only with space after it, so "-5 °C" keeps its sign.
 function withoutLeadingSeparator(children: ReactNode): ReactNode {
   if (!Array.isArray(children) || typeof children[1] !== 'string') return children;
   const [first, second, ...rest] = children as ReactNode[];
-  return [first, (second as string).replace(/^\s*[–—:-]\s*/, ''), ...rest];
+  return [first, (second as string).replace(/^\s*(?::|[–—-](?=\s))\s*/, ''), ...rest];
 }
 
 function hastClassNames(node: { properties?: { className?: unknown } } | undefined): string[] {
@@ -443,8 +448,7 @@ const REMARK_BREAKS_PLUGINS = [remarkGfm, remarkBreaks, remarkInlineCodeRuns];
 const CHAT_COMPONENTS = createMarkdownComponents(false);
 const SPEC_COMPONENTS = createMarkdownComponents(true);
 
-// Chat and spec text both read in `prose`, the composer's size, so a draft and
-// the message it becomes match; a spec only gives its blocks more air.
+// Chat and spec text both read in `prose`; a spec only gives its blocks more air.
 export function markdownShellClass(specMode: boolean): string {
   return `md-shell min-w-0 max-w-full text-prose break-words ${specMode ? 'md-shell-spec' : ''}`;
 }
