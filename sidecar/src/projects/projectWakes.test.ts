@@ -158,6 +158,14 @@ test('after ten wakes on a goal the lead is held, and the count survives a resta
     record?.waiting.map((item) => [item.kind, item.options]),
     [['wake-cap', ['Continue', 'Stop']]],
   );
+  // A lead restarted at the cap still hears why, with what was held.
+  const failed = await p.service.offerFailure(p.id, {
+    text: 'The lead stopped.',
+    options: ['Keep it paused'],
+  });
+  await p.service.restartLead(p.id, failed, { provider: 'droid' }, 'The lead was restarted.');
+  assert.deepEqual(await p.wakeLead(), ['late report', 'later report', 'The lead was restarted.']);
+  assert.deepEqual(await p.wakeLead(), []);
 });
 
 test('a message from the user still wakes the lead at the cap, and counts', async (t) => {
@@ -242,6 +250,10 @@ test('a lead holds at most five wakes, none more than a day ahead, and one per p
   // Setting a wake that exists again is a replacement, not a sixth.
   await p.service.setWake(p.id, { id: 't4', kind: 'time', at: at + 1, note: 'moved' });
   assert.equal(p.service.find(p.id)?.wakes.length, 5);
+  // A worker's reset wake is DROIDEX's, so the lead's five do not block it.
+  await p.service.setWake(p.id, { kind: 'time', at, note: 'reset', resumes: 'worker' });
+  p.clock.now = at + 1;
+  assert.deepEqual(await p.service.fireDueWakes(p.id), ['worker']);
 });
 
 test('an archived Project keeps no wakes and takes none', async (t) => {

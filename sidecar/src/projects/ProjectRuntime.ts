@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { lstat, stat } from 'node:fs/promises';
+import { lstat, readFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type {
@@ -10,17 +10,24 @@ import type {
   ProviderStatus,
   ServerEvent,
   SessionQuestion,
+  SessionSummary,
+  TranscriptEvent,
 } from '@droidex/protocol';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
 import { git } from '../gitWorktrees.js';
+import { sessionFilePath } from '../history.js';
 import { hasDroidLogin } from '../providers/droid/droidLogin.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
+import { readProviderTranscript } from '../providers/ProviderTranscriptFile.js';
 import type { SessionManager } from '../SessionManager.js';
-import { parseBrief, parsePlan } from './formats.js';
+import { parseTranscriptLines } from '../sessionTranscript.js';
+import { failureOffer, moveChoices } from './failureOffers.js';
+import { parseBrief, parsePlan, parseTeamRouting } from './formats.js';
 import { classifyApproval, singleShellCommand, type ApprovalGate } from './gateApproval.js';
-import { launchWorker, workerModel, type LeadToolPort } from './leadTools.js';
+import { classifyHarnessFailure, type HarnessFailure } from './harnessFailures.js';
+import { launchWorker, staleReason, workerModel, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
@@ -31,16 +38,33 @@ import {
   type ProjectSessionTools,
   type WorkerPortUse,
 } from './projectSessionTools.js';
-import { workersOf, checkReview, checkTaskOrder, type ProjectService } from './ProjectService.js';
+import { workerFolder } from './projectFolder.js';
+import {
+  workersOf,
+  checkReview,
+  checkTaskOrder,
+  projectHarnessNames as names,
+  workerSlots,
+  type ProjectService,
+} from './ProjectService.js';
+import { errorMessage } from './projectTools.js';
 import { ProjectWakeQueue, type LeadPort } from './ProjectWakeQueue.js';
 import type { PullRequestPort } from './pullRequests.js';
+import type { RescueToolPort } from './rescueTools.js';
+import { rankHarnesses, routeTask } from './routing.js';
 import type { ProjectSessions } from './sessions.js';
 import {
   createThreadWorkspace,
   removeThreadWorkspace,
   type ThreadWorkspace,
 } from './threadWorkspace.js';
-import type { ProjectWorker } from './types.js';
+import type {
+  FailureChoice,
+  ProjectRescue,
+  ProjectWaiting,
+  ProjectWorker,
+  WorkerFailure,
+} from './types.js';
 import type { WorkerToolPort } from './workerTools.js';
 
 type Manager = Pick<
@@ -56,6 +80,8 @@ type Manager = Pick<
 > & {
   readonly chatLaunches: ProjectSessions;
 };
+
+const RESUME_RETRY_MS = 60_000;
 
 type Worker = NonNullable<ReturnType<LeadToolPort['worker']>>;
 type Pending = Worker['pending'][number];
@@ -116,6 +142,19 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly answered = new Map<string, { by: 'user' | 'lead'; at: number }>();
   /** Each Project's lead chat as last seen, so a replaced one can be stopped. */
   private readonly leads = new Map<string, string | undefined>();
+  /** Each chat's last error in its own turn, read once that turn has failed. */
+  private readonly turnErrors = new Map<
+    string,
+    Pick<TranscriptEvent, 'text' | 'errorKind' | 'resetsAt'>
+  >();
+  /** Chats whose failure is being handled, so a second failure meanwhile is not handled twice. */
+  private readonly failing = new Set<string>();
+  /** Workers restarted after a crash, which pause on the next one until the user moves them. */
+  private readonly retried = new Set<string>();
+  /** Failure items whose tap is being carried out. */
+  private readonly tapping = new Set<string>();
+  /** Projects whose next lead chat replaces a failed one and opens with its files. */
+  private readonly restartedLeads = new Set<string>();
 
   constructor(
     private readonly projects: ProjectService,
@@ -143,6 +182,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         await this.pauseStaleWorker(id, task);
       await this.restorePorts(id);
       this.leads.set(id, this.projects.find(id)?.lead.appSessionId);
+      // A rescue does not outlive the app; the task waits for the user instead.
+      for (const task of this.projects.find(id)?.tasks ?? [])
+        if (task.rescue && !this.sessions.isLive(task.rescue.appSessionId))
+          await this.rescueEnded(id, task.id, task.rescue.appSessionId);
     }
     this.unsubscribeProjects = this.projects.onChange((projectId) => {
       this.stopReplacedLead(projectId);
@@ -216,15 +259,51 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (this.closed) return;
     switch (event.type) {
       case 'session.closed':
+        this.turnErrors.delete(event.appSessionId);
         this.questions.delete(event.appSessionId);
         this.retireWorkerPrompts(event.appSessionId);
+        this.closedRescue(event.appSessionId);
         this.capacityChanged();
         return;
+      case 'error': {
+        // The turn's own failure: an earlier error row its harness retried past must not stand for it.
+        const { appSessionId, message } = event;
+        if (appSessionId && this.turnErrors.get(appSessionId)?.text !== message)
+          this.turnErrors.set(appSessionId, { text: message });
+        return;
+      }
+      case 'event.appended': {
+        const row = event.event;
+        // A child's error, or one its harness retries past, ends nothing.
+        if (
+          row.kind === 'error' &&
+          row.role === 'primary' &&
+          row.sourceSessionId === row.appSessionId
+        )
+          this.turnErrors.set(row.appSessionId, row);
+        return;
+      }
       case 'session.updated': {
-        const { appSessionId, streaming } = event.session;
+        const { appSessionId, streaming, phase } = event.session;
         if (streaming) return;
+        const error = phase === 'failed' ? this.turnErrors.get(appSessionId) : undefined;
+        if (error) {
+          this.turnErrors.delete(appSessionId);
+          this.sessionFailed(appSessionId, error);
+        }
+        // A rescue's run is one turn: ended without its report, it closes and the task waits for the user.
+        if (phase !== 'intake' && this.rescueOf(appSessionId))
+          this.closeSession(appSessionId).catch((error: unknown) => {
+            console.warn('Could not close a rescue that stopped:', error);
+          });
         const projectId = this.ledBy(appSessionId);
-        if (projectId) this.queue.kick(projectId);
+        if (!projectId) return;
+        // A turn sets 'running'; ended still running, it answered.
+        if (phase === 'running')
+          this.projects.leadAnswered(projectId, appSessionId).catch((error: unknown) => {
+            this.failed(projectId, `Could not release the lead: ${errorMessage(error)}`);
+          });
+        this.queue.kick(projectId);
         return;
       }
       case 'question.requested': {
@@ -630,7 +709,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         );
         break;
       case 'rescue':
-        server = createProjectMcpServer(caller, this.projects);
+        server = createProjectMcpServer(
+          caller,
+          this.projects,
+          this.rescueToolPort(caller, session),
+        );
         break;
     }
     return {
@@ -723,6 +806,67 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return finished ? `${worker.id} has finished. Ask the lead to start a new worker.` : undefined;
   }
 
+  /** A failure's reset came: the worker it stopped carries on, on the same harness. A held lead was released with the wake. */
+  resume(projectId: string, appSessionId: string): void {
+    const found = this.findWorker(appSessionId);
+    if (found?.projectId !== projectId) return;
+    const { taskId, worker } = found;
+    const { assignmentId, modelId } = worker;
+    const paused = worker.state === 'paused';
+    let resumed: Promise<unknown>;
+    if (paused && modelId)
+      resumed = this.relaunchWorker(projectId, taskId, worker, {
+        harness: worker.harness,
+        model: modelId,
+        profile: this.sessions.get(appSessionId)?.droidProfile,
+      });
+    else if (assignmentId && this.currentAssignment(appSessionId, assignmentId))
+      resumed = this.messageWorker(
+        appSessionId,
+        'From DROIDEX, not the user:\n\nThe usage limit has reset. Carry on from where you stopped.',
+        () => this.currentAssignment(appSessionId, assignmentId),
+      );
+    else return;
+    const notContinued = (error: unknown) => {
+      this.failed(
+        projectId,
+        `Could not continue ${taskId} after its reset: ${errorMessage(error)}`,
+      );
+    };
+    void resumed
+      .catch((error: unknown) => {
+        notContinued(error);
+        return undefined;
+      })
+      .then(async (continued) => {
+        if (continued) return;
+        // The reset is not lost: a paused worker waits for the user's tap, a busy one is tried again shortly.
+        if (paused) {
+          const current = !(await this.handoffStale(projectId, taskId, worker));
+          const summary = `${names[worker.harness]}'s limit reset, but ${taskId} could not continue on it.`;
+          await this.offerMove(
+            projectId,
+            taskId,
+            worker,
+            { harness: worker.harness, summary },
+            current,
+          );
+        } else
+          await this.projects.setWake(
+            projectId,
+            {
+              kind: 'time',
+              at: Date.now() + RESUME_RETRY_MS,
+              note: `${taskId}: DROIDEX tries again to continue ${worker.id} after its reset.`,
+              resumes: appSessionId,
+            },
+            undefined,
+            true,
+          );
+      })
+      .catch(notContinued);
+  }
+
   async deliver(
     projectId: string,
     prompt: string,
@@ -755,9 +899,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const ownsWake = () =>
       isCurrent() && this.projects.find(projectId)?.lead.appSessionId === owner;
     const prior = owner ? this.sessions.get(owner) : undefined;
-    if (owner && prior) {
-      if (prior.provider !== 'codex' || prior.projectTools === projectToolSet('lead'))
-        return this.sessions.deliver(owner, text, ownsWake, true);
+    if (
+      owner &&
+      prior &&
+      (prior.provider !== 'codex' || prior.projectTools === projectToolSet('lead'))
+    )
+      return this.sessions.deliver(owner, text, ownsWake, true);
+    // A new chat for a lead that ran before carries on from the Project's files.
+    const restarting = !owner && this.restartedLeads.has(projectId);
+    if ((owner && prior) || restarting) {
       const files = await Promise.all(
         ['LEAD.md', 'TEAM.md'].map((path) => this.projects.readFile(projectId, path)),
       );
@@ -781,6 +931,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         if (!ownsWake()) throw new Error('This wake was withdrawn before the lead started.');
         await this.projects.bindLead(projectId, session.appSessionId, lead);
         owner = session.appSessionId;
+        if (restarting) this.restartedLeads.delete(projectId);
         return text;
       },
       ownsWake,
@@ -825,6 +976,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       answerWorker: (appSessionId, requestId, answer) =>
         this.answerWorker(session.id, appSessionId, requestId, answer, isCurrent),
       interruptWorker: (appSessionId, mode) => this.interruptWorker(appSessionId, mode, isCurrent),
+      hasTranscript: (appSessionId) => this.hasTranscript(appSessionId),
+      rescue: (taskId, worker) => this.startRescue(projectId, taskId, worker, undefined, isCurrent),
       updatesThisWake: () => this.wakes.get(projectId)?.posted ?? 0,
       // The lead's chat shows the update as the tool call that posted it.
       postUpdate: () => {
@@ -1155,6 +1308,582 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (!('requestId' in answered.step)) this.routePermission(answered.appSessionId);
   }
 
+  /**
+   * A turn that failed, classified by its last error. A limit that resets
+   * within the hour sets a wake and keeps the harness; anything else pauses
+   * the work for the user's tap. Nothing here ever moves work to another harness.
+   */
+  private sessionFailed(
+    appSessionId: string,
+    { text, errorKind, resetsAt }: Pick<TranscriptEvent, 'text' | 'errorKind' | 'resetsAt'>,
+  ): void {
+    const harness = this.sessions.get(appSessionId)?.provider;
+    if (!harness) return;
+    const failure = classifyHarnessFailure({ harness, message: text, errorKind, resetsAt });
+    if (!failure) return;
+    const led = this.ledBy(appSessionId);
+    if (led) {
+      this.handleFailure(led, appSessionId, () => this.leadFailed(led, appSessionId, failure));
+      return;
+    }
+    const found = this.findWorker(appSessionId);
+    if (!found || (found.worker.resumeState ?? found.worker.state) !== 'working') return;
+    const { projectId, taskId, worker } = found;
+    this.handleFailure(projectId, appSessionId, () =>
+      this.workerFailed(projectId, taskId, { ...worker, appSessionId }, failure),
+    );
+  }
+
+  private handleFailure(projectId: string, appSessionId: string, handle: () => Promise<void>) {
+    if (this.closed || this.failing.has(appSessionId)) return;
+    this.failing.add(appSessionId);
+    void handle()
+      .catch((error: unknown) => {
+        this.failed(projectId, `Could not handle a harness failure: ${errorMessage(error)}`);
+      })
+      .finally(() => this.failing.delete(appSessionId));
+  }
+
+  private async workerFailed(
+    projectId: string,
+    taskId: string,
+    worker: ProjectWorker & { appSessionId: string },
+    failure: HarnessFailure,
+  ): Promise<void> {
+    const { appSessionId, modelId } = worker;
+    if (failure.wakeAt !== undefined) {
+      await this.projects.setWake(
+        projectId,
+        {
+          kind: 'time',
+          at: failure.wakeAt,
+          note: `${taskId}: ${failure.summary} DROIDEX continues ${worker.id} on ${names[failure.harness]} then.`,
+          resumes: appSessionId,
+        },
+        undefined,
+        true,
+      );
+      return;
+    }
+    const key = workspaceKey(projectId, worker.id);
+    const retry = failure.kind === 'crash' && !this.retried.has(key);
+    await this.endWorker(projectId, worker);
+    if (retry && modelId) {
+      this.retried.add(key);
+      try {
+        const restarted = await this.relaunchWorker(projectId, taskId, worker, {
+          harness: worker.harness,
+          model: modelId,
+          profile: this.sessions.get(appSessionId)?.droidProfile,
+        });
+        if (restarted) return;
+      } catch (error) {
+        // The task still pauses for the user, who sees why it stopped.
+        console.warn(`Could not restart ${taskId} after it crashed:`, error);
+      }
+    }
+    const stopped: WorkerFailure = {
+      harness: failure.harness,
+      summary: failure.summary,
+      ...(failure.resetsAt !== undefined && { resetsAt: failure.resetsAt }),
+    };
+    const paused = this.stoppedRun(projectId, taskId, worker);
+    if (!paused) return;
+    if (!(await this.handoffStale(projectId, taskId, paused))) {
+      await this.offerMove(projectId, taskId, worker, stopped, true);
+      return;
+    }
+    if (await this.hasTranscript(appSessionId)) {
+      try {
+        await this.startRescue(projectId, taskId, paused, stopped, () => this.isActive(projectId));
+        return;
+      } catch (error) {
+        console.warn(`Could not start a rescue for ${taskId}:`, error);
+      }
+    }
+    await this.offerMove(projectId, taskId, worker, stopped, false);
+  }
+
+  /** Ends the failed worker's chat and pauses it, keeping its worktree and transcript. */
+  private async endWorker(projectId: string, worker: ProjectWorker): Promise<void> {
+    if (worker.appSessionId) {
+      this.projects.interruptGateRequests(worker.appSessionId);
+      await this.closeSession(worker.appSessionId);
+    }
+    await this.projects.releaseWorker(projectId, worker.id, 'paused', worker);
+  }
+
+  private async closeSession(appSessionId: string): Promise<void> {
+    if (this.sessions.isLive(appSessionId))
+      await this.manager.handle({ type: 'session.close', appSessionId });
+  }
+
+  private pausedWorker(projectId: string, taskId: string, workerId: string) {
+    const worker = this.projects
+      .find(projectId)
+      ?.tasks.find((t) => t.id === taskId)
+      ?.workers.find((w) => w.id === workerId);
+    return worker?.state === 'paused' ? worker : undefined;
+  }
+
+  /** The worker paused after this run of it stopped, and not after a later one. */
+  private stoppedRun(
+    projectId: string,
+    taskId: string,
+    run: Pick<ProjectWorker, 'id' | 'appSessionId'>,
+  ) {
+    const worker = this.pausedWorker(projectId, taskId, run.id);
+    return worker?.appSessionId === run.appSessionId ? worker : undefined;
+  }
+
+  private isActive(projectId: string): boolean {
+    const record = this.projects.find(projectId);
+    return !this.closed && record !== undefined && record.archivedAt === undefined;
+  }
+
+  private async handoffStale(projectId: string, taskId: string, worker: ProjectWorker) {
+    const updatedAt = await this.projects.handoffTime(projectId, taskId, worker.id);
+    const changes =
+      updatedAt !== undefined && worker.worktree
+        ? await readWorktreeChanges(worker.worktree)
+        : undefined;
+    return staleReason(updatedAt, changes) !== null;
+  }
+
+  /**
+   * Restarts a paused worker in its own worktree: on its harness after a crash,
+   * or on the one the user tapped. Returns the new assignment once admitted.
+   */
+  private async relaunchWorker(
+    projectId: string,
+    taskId: string,
+    run: Pick<ProjectWorker, 'id' | 'appSessionId'>,
+    launch: { harness: ProviderKind; model: string; profile?: DroidProfile; moved?: true },
+  ): Promise<string | undefined> {
+    const workerId = run.id;
+    const isCurrent = () => this.isActive(projectId);
+    const checkCurrent = () => {
+      if (!isCurrent()) throw new Error('This Project is no longer active.');
+    };
+    const [plan, brief] = await Promise.all([
+      this.projects.readPlan(projectId),
+      this.projects.readBrief(projectId, taskId, workerId),
+    ]);
+    checkCurrent();
+    const parsed = brief && parseBrief(brief.content, taskId);
+    if (!plan || !brief || !parsed?.ok) throw new Error(`${taskId}'s brief is missing or invalid.`);
+    const worker = this.stoppedRun(projectId, taskId, run);
+    if (!worker) throw new Error(`${taskId} is no longer paused.`);
+    const { tasks } = this.projects.leadRecord(projectId);
+    const launched = await launchWorker(
+      this.projects,
+      projectId,
+      (settings, bind) => this.startWorker(projectId, settings, bind, isCurrent),
+      {
+        settings: {
+          taskId,
+          workerId,
+          label: worker.label,
+          sharedWorktreeFrom: worker.sharedWorktreeFrom,
+          ...launch,
+          queue: workerSlots(tasks).admission(workerId).state === 'queued',
+          restart: true,
+        },
+        previous: worker,
+        planVersion: plan.version,
+        baseVersion: brief.version,
+        brief: parsed.value,
+        checkCurrent,
+      },
+    );
+    if (!launched) return undefined;
+    return workersOf(this.projects.find(projectId)?.tasks ?? []).find((w) => w.id === workerId)
+      ?.assignmentId;
+  }
+
+  /** Raises or refreshes the failure item for this stopped run, with the harnesses it can move to. */
+  private async offerMove(
+    projectId: string,
+    taskId: string,
+    run: Pick<ProjectWorker, 'id' | 'appSessionId'>,
+    failure: WorkerFailure | undefined,
+    handoffCurrent: boolean,
+  ): Promise<void> {
+    const record = this.projects.find(projectId);
+    const task = record?.tasks.find((t) => t.id === taskId);
+    const worker = this.stoppedRun(projectId, taskId, run);
+    const prior = record?.waiting.find(
+      (item) => item.kind === 'failure' && item.taskId === taskId && item.workerId === run.id,
+    );
+    if (!record || !task || !worker || task.rescue || (!failure && !prior)) return;
+    const [plan, files, { harnesses }, availability] = await Promise.all([
+      this.projects.readPlan(projectId),
+      this.projects.readTeam(projectId, taskId, 'team'),
+      this.manager.harnessLimits.read(),
+      this.availability(),
+    ]);
+    const parsed = plan && parsePlan(plan.content);
+    const spec = parsed?.ok ? parsed.value.tasks.find((t) => t.id === taskId) : undefined;
+    const from = failure?.harness ?? worker.harness;
+    const moves =
+      parsed?.ok && spec
+        ? moveChoices(
+            routeTask({
+              taskId,
+              plan: parsed.value,
+              team: { routing: parseTeamRouting(files.at(0)?.content ?? '') },
+              limits: harnesses,
+              availability,
+            }).options,
+            from,
+            { tasks: record.tasks, plan: parsed.value, spec, label: worker.label },
+          )
+        : [];
+    const reset = failure?.resetsAt;
+    const offer = failureOffer(
+      moves,
+      reset === undefined ? undefined : { harness: from, at: reset },
+    );
+    const text = failure
+      ? `${taskId} stopped on ${names[from]}: ${failure.summary} ${
+          handoffCurrent
+            ? 'HANDOFF.md is current.'
+            : 'HANDOFF.md may be behind its worktree, and no rescue could rewrite it.'
+        }`
+      : (prior?.text ?? '');
+    await this.projects.offerFailure(
+      projectId,
+      { taskId, workerId: worker.id, workerAppSessionId: run.appSessionId, text, ...offer },
+      () => {
+        if (!this.isActive(projectId) || !this.stoppedRun(projectId, taskId, run))
+          throw new Error(`${taskId} is no longer paused.`);
+      },
+    );
+  }
+
+  /**
+   * The lead's chat failed. Its wakes are held from now, with any its failed
+   * turn took; workers keep running. A near reset continues the same lead.
+   */
+  private async leadFailed(
+    projectId: string,
+    failedLead: string,
+    failure: HarnessFailure,
+  ): Promise<void> {
+    await this.projects.holdLead(projectId, failedLead);
+    const held = () => {
+      const record = this.projects.find(projectId);
+      return (
+        this.isActive(projectId) &&
+        record?.lead.appSessionId === failedLead &&
+        record.heldLead === failedLead
+      );
+    };
+    const checkHeld = () => {
+      if (!held()) throw new Error('The lead was restarted or answered meanwhile.');
+    };
+    if (failure.wakeAt !== undefined) {
+      if (!held()) return;
+      await this.projects.setWake(
+        projectId,
+        {
+          kind: 'time',
+          at: failure.wakeAt,
+          note: `You stopped: ${failure.summary} Carry on from where you were.`,
+          resumes: failedLead,
+        },
+        checkHeld,
+        true,
+      );
+      return;
+    }
+    const [{ harnesses }, availability] = await Promise.all([
+      this.manager.harnessLimits.read(),
+      this.availability(),
+    ]);
+    if (!held()) return;
+    // The lead has no Droid profile of its own, so only main logins can take it.
+    const leads = rankHarnesses({ limits: harnesses, availability })
+      .options.filter(({ profile }) => !profile || profile === 'main')
+      .map(({ harness, model, reason }) => ({
+        label: reason,
+        choice: { kind: 'restart-lead' as const, harness, model },
+      }));
+    const reset = failure.resetsAt;
+    const offer = failureOffer(
+      leads,
+      reset === undefined ? undefined : { harness: failure.harness, at: reset },
+    );
+    await this.projects.offerFailure(
+      projectId,
+      {
+        text: `The lead stopped on ${names[failure.harness]}: ${failure.summary} Workers keep running and their reports wait. Pick a harness for a new lead.`,
+        ...offer,
+      },
+      checkHeld,
+    );
+  }
+
+  /** The user's tap on one of a failure item's choices. */
+  async answerFailure(projectId: string, waitingId: string, answer: string): Promise<void> {
+    const item = this.projects.leadRecord(projectId).waiting.find(({ id }) => id === waitingId);
+    if (item?.kind !== 'failure' || !item.choices)
+      throw new Error('That is no longer waiting on you.');
+    const index = item.options.indexOf(answer);
+    const choice = index < 0 ? undefined : item.choices.at(index);
+    if (!choice) throw new Error(`Pick one of: ${item.options.join(', ')}.`);
+    if (this.tapping.has(waitingId)) throw new Error('That choice is already being carried out.');
+    this.tapping.add(waitingId);
+    try {
+      await this.carryOut(projectId, item, choice);
+    } finally {
+      this.tapping.delete(waitingId);
+    }
+  }
+
+  private async carryOut(
+    projectId: string,
+    item: Extract<ProjectWaiting, { kind: 'failure' }>,
+    choice: FailureChoice,
+  ): Promise<void> {
+    switch (choice.kind) {
+      case 'keep-paused':
+        // The worker stays paused, and a failed lead stays held, until the user acts.
+        await this.projects.settleWaiting(projectId, item.id);
+        return;
+      case 'wait': {
+        const { taskId, workerId, workerAppSessionId } = item;
+        const run = workerId && { id: workerId, appSessionId: workerAppSessionId };
+        if (taskId && !(run && this.stoppedRun(projectId, taskId, run)))
+          throw new Error(`${taskId} is no longer paused.`);
+        const resumes = run ? workerAppSessionId : this.projects.leadRecord(projectId).heldLead;
+        await this.projects.setWake(
+          projectId,
+          {
+            kind: 'time',
+            at: choice.at,
+            note: `The user chose to wait for the reset. ${item.text}`,
+            ...(resumes && { resumes }),
+          },
+          undefined,
+          true,
+        );
+        await this.projects.settleWaiting(projectId, item.id);
+        return;
+      }
+      case 'restart-lead':
+        this.restartedLeads.add(projectId);
+        await this.projects.restartLead(
+          projectId,
+          item.id,
+          { provider: choice.harness, modelId: choice.model },
+          `You replace the Project's lead, which stopped. ${item.text} Carry on from LEAD.md, TEAM.md and PLAN.md above.`,
+        );
+        this.queue.kick(projectId);
+        return;
+      case 'move':
+        await this.moveTask(projectId, item, choice);
+        return;
+    }
+  }
+
+  /** The user's move: PLAN.md takes the new harness and the worker restarts on it in its worktree. */
+  private async moveTask(
+    projectId: string,
+    {
+      id: waitingId,
+      taskId,
+      workerId,
+      workerAppSessionId,
+    }: Extract<ProjectWaiting, { kind: 'failure' }>,
+    { harness, model, profile }: Extract<FailureChoice, { kind: 'move' }>,
+  ): Promise<void> {
+    if (!taskId || !workerId) throw new Error('This item has no task to move.');
+    const name = names[harness];
+    const run = { id: workerId, appSessionId: workerAppSessionId };
+    const checkStopped = () => {
+      if (!this.stoppedRun(projectId, taskId, run))
+        throw new Error(`${taskId} is no longer paused.`);
+    };
+    checkStopped();
+    if (this.projects.leadRecord(projectId).tasks.find((t) => t.id === taskId)?.rescue)
+      throw new Error(`A rescue for ${taskId} is still running. Try again once it reports.`);
+    const info = await this.harness(harness, profile);
+    const offered = info.available && info.models.includes(model) ? model : undefined;
+    const launch = {
+      harness,
+      model: workerModel(harness, info, offered),
+      profile,
+      moved: true as const,
+    };
+    const previous = await this.projects.setTaskHarness(projectId, taskId, harness, checkStopped);
+    let started: string | undefined;
+    try {
+      started = await this.relaunchWorker(projectId, taskId, run, launch);
+    } finally {
+      // The worker did not start on the new harness, so PLAN.md goes back with it.
+      if (!started)
+        await this.projects.setTaskHarness(projectId, taskId, previous, () => undefined);
+    }
+    if (!started) throw new Error(`${taskId} could not start on ${name} now. Try again.`);
+    this.retried.delete(workspaceKey(projectId, workerId));
+    await this.projects.settleWaiting(projectId, waitingId);
+  }
+
+  private rescueOf(appSessionId: string) {
+    for (const { id: projectId } of this.projects.list())
+      for (const task of this.projects.find(projectId)?.tasks ?? [])
+        if (task.rescue?.appSessionId === appSessionId)
+          return { projectId, taskId: task.id, rescue: task.rescue };
+    return undefined;
+  }
+
+  private async hasTranscript(appSessionId: string): Promise<boolean> {
+    try {
+      return (await this.transcript(appSessionId)).length > 0;
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false;
+      throw error;
+    }
+  }
+
+  private async transcript(appSessionId: string): Promise<TranscriptEvent[]> {
+    const session = this.sessions.get(appSessionId);
+    if (!session) return [];
+    return readWorkerTranscript(session);
+  }
+
+  /** The cheapest capable model on a harness with room. Devin cannot run a rescue. */
+  private async rescueHarness() {
+    const [{ harnesses }, availability] = await Promise.all([
+      this.manager.harnessLimits.read(),
+      this.availability(),
+    ]);
+    const { options } = rankHarnesses({
+      limits: harnesses,
+      availability,
+      conflict: (harness) => (harness === 'devin' ? 'cannot run a rescue' : undefined),
+    });
+    const costs = ['free', 'low', 'medium', 'high', 'unknown'];
+    return [...options].sort((a, b) => costs.indexOf(a.cost) - costs.indexOf(b.cost)).at(0);
+  }
+
+  private async startRescue(
+    projectId: string,
+    taskId: string,
+    worker: ProjectWorker,
+    failure: WorkerFailure | undefined,
+    isCurrent: () => boolean,
+  ): Promise<{ harness: ProviderKind; model: string; appSessionId: string }> {
+    const noRoom =
+      "No harness with room can run a rescue right now (Devin can't run one). Try again after a reset.";
+    const choice = await this.rescueHarness();
+    if (!choice) throw new Error(noRoom);
+    const { appSessionId: workerAppSessionId } = worker;
+    if (!worker.worktree || !workerAppSessionId)
+      throw new Error(
+        `${worker.id}'s worktree or transcript is gone, so there is nothing to rescue.`,
+      );
+    const [brief, handoff] = await Promise.all([
+      this.projects.readBrief(projectId, taskId, worker.id),
+      this.projects.readHandoff(projectId, taskId, worker.id),
+    ]);
+    if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
+    const { harness, model } = choice;
+    const profile = choice.profile && choice.profile !== 'main' ? choice.profile : undefined;
+    const folder = workerFolder(taskId, worker.id);
+    const prompt = [
+      `You are the rescue agent for ${taskId}. Its worker ${worker.id} (${worker.label}, ${names[worker.harness]}) stopped${failure ? ` (${failure.summary})` : ''}, and its HANDOFF.md at ${folder}/HANDOFF.md is behind this worktree.`,
+      'Read its transcript with read_transcript and look at this worktree, read-only, then call report once with a fresh HANDOFF.md.',
+      `BRIEF.md (${folder}/BRIEF.md):\n\n${brief?.content ?? 'missing'}`,
+      `HANDOFF.md as it stands:\n\n${handoff?.content ?? 'none yet'}`,
+    ].join('\n\n');
+    const opened = await this.sessions.open(
+      {
+        title: `${this.projects.leadRecord(projectId).name}: ${taskId} rescue`,
+        provider: harness,
+        modelId: model,
+        ...(profile && { droidProfile: profile }),
+        // Codex reads 'off' as its read-only sandbox; the other harnesses lose their write tools by role.
+        autonomy: 'off',
+        cwd: worker.worktree,
+        project: { projectId, role: 'rescue', taskId },
+      },
+      async ({ appSessionId }) => {
+        if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
+        await this.projects.beginRescue(projectId, taskId, {
+          appSessionId,
+          workerId: worker.id,
+          workerAppSessionId,
+          ...(failure && { failure }),
+        });
+        return prompt;
+      },
+      isCurrent,
+    );
+    if (!opened) throw new Error(noRoom);
+    const { appSessionId } = opened.session;
+    if (opened.receipt.status !== 'accepted' && opened.receipt.status !== 'unknown') {
+      await this.closeSession(appSessionId);
+      await this.projects.endRescue(projectId, taskId, appSessionId);
+      throw new Error(`The rescue for ${taskId} did not start.`);
+    }
+    return { harness, model, appSessionId };
+  }
+
+  private rescueToolPort(
+    { projectId, taskId }: Extract<ProjectRole, { role: 'rescue' }>,
+    session: ProjectSessionRef,
+  ): RescueToolPort {
+    return {
+      current: () => {
+        const harness = session.id ? this.sessions.get(session.id)?.provider : undefined;
+        return session.isCurrent() && harness ? { appSessionId: session.id, harness } : undefined;
+      },
+      transcript: (appSessionId) => this.transcript(appSessionId),
+      finished: (rescue) => {
+        // Let the report handler return before closing its own MCP server.
+        setImmediate(() => {
+          this.closeSession(rescue.appSessionId).catch((error: unknown) => {
+            this.failed(projectId, `Could not close ${taskId}'s rescue: ${errorMessage(error)}`);
+          });
+        });
+        this.afterRescue(projectId, taskId, rescue, true);
+      },
+    };
+  }
+
+  private closedRescue(appSessionId: string): void {
+    const found = this.rescueOf(appSessionId);
+    if (!found) return;
+    void this.rescueEnded(found.projectId, found.taskId, appSessionId).catch((error: unknown) => {
+      this.failed(
+        found.projectId,
+        `Could not end ${found.taskId}'s rescue: ${errorMessage(error)}`,
+      );
+    });
+  }
+
+  /** A rescue that ended without its report: the task waits for the user with the handoff it has. */
+  private async rescueEnded(projectId: string, taskId: string, appSessionId: string) {
+    const rescue = await this.projects.endRescue(projectId, taskId, appSessionId);
+    if (rescue) this.afterRescue(projectId, taskId, rescue, false);
+  }
+
+  private afterRescue(
+    projectId: string,
+    taskId: string,
+    rescue: ProjectRescue,
+    rewritten: boolean,
+  ): void {
+    const run = { id: rescue.workerId, appSessionId: rescue.workerAppSessionId };
+    void this.offerMove(projectId, taskId, run, rescue.failure, rewritten).catch(
+      (error: unknown) => {
+        this.failed(projectId, `Could not offer ${taskId}'s move: ${errorMessage(error)}`);
+      },
+    );
+  }
+
   private async interruptWorker(
     appSessionId: string,
     mode: 'turn' | 'end',
@@ -1302,6 +2031,23 @@ const readWorktreeChanges: LeadToolPort['workerChanges'] = async (worktree) => {
     return undefined;
   }
 };
+
+/** A stopped worker's last session, from DROIDEX's copy or, for Droid, its own session file. */
+async function readWorkerTranscript(session: SessionSummary): Promise<TranscriptEvent[]> {
+  const { appSessionId, provider, providerSessionId } = session;
+  let stored: string;
+  if (provider === 'droid') {
+    const path = providerSessionId && sessionFilePath(providerSessionId);
+    if (!path) return [];
+    stored = await readFile(path, 'utf8');
+  } else stored = await readProviderTranscript(appSessionId);
+  return parseTranscriptLines(
+    appSessionId,
+    providerSessionId ?? appSessionId,
+    stored.split('\n'),
+    'primary',
+  );
+}
 
 function workspaceKey(projectId: string, workerId: string): string {
   return `${projectId}/${workerId}`;

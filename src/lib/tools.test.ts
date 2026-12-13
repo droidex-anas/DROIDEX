@@ -364,6 +364,22 @@ test('a Project tool says what it did to the Project, under any harness prefix',
     'Flagged a blocker on T2',
   );
   assert.equal(tool(project('notify_user'), { kind: 'summary', text: 'x' }), 'Posted the summary');
+  assert.equal(tool(project('rescue'), { task: 'T1' }), 'Started a rescue for T1');
+  assert.equal(tool(project('move_task'), { task: 'T1', note: 'x' }), 'Offered to move T1');
+
+  // A rescue agent's tools.
+  assert.equal(
+    tool(project('read_transcript'), { offset: 0 }, '{"task":"T1","total_entries":3}'),
+    "Read T1's transcript",
+  );
+  assert.equal(
+    tool(
+      project('report'),
+      { status: 'stopped', message: 'T1 stopped' },
+      '{"task":"T1","rescued":true,"handoff_path":"tasks/T1/workers/W1/HANDOFF.md"}',
+    ),
+    'Wrote a fresh handoff for T1',
+  );
 
   // A worker's tools.
   assert.equal(

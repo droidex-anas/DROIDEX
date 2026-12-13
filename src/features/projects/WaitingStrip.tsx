@@ -49,8 +49,8 @@ type StripItem =
   | { kind: 'waiting'; key: string; item: ProjectWaiting };
 
 /* Everything the Project waits on the user for, most blocking first: a
-   worker's approval, then the lead's questions, then the lead's wake cap, then
-   failures. The first is open; the rest fold under it. */
+   worker's approval, then failures, then the lead's questions, then the lead's
+   wake cap. The first is open; the rest fold under it. */
 export function WaitingStrip({
   project,
   onOpenWorker,
@@ -207,6 +207,8 @@ function WaitingEntry({
   const [replying, setReplying] = useState(item.options.length === 0);
   const [reply, setReply] = useState('');
   const pair = PAIRS[item.kind];
+  // A failure's options are what DROIDEX can do about it; there is nothing to tell the lead.
+  const oneTap = item.kind === 'failure' && item.options.length > 0;
 
   const answer = async (text: string) => {
     if (busy || !text.trim()) return;
@@ -271,43 +273,51 @@ function WaitingEntry({
               {option}
             </Button>
           ))}
-          {replying ? (
-            <form
-              className="min-w-48 flex-1"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void answer(reply);
-              }}
-            >
-              <Input
-                value={reply}
-                disabled={busy}
-                aria-label="Your answer"
-                placeholder={
-                  item.kind === 'failure' ? 'Tell the lead what to do' : 'Answer in your own words'
-                }
-                onChange={(event) => {
-                  setReply(event.target.value);
+          {!oneTap &&
+            (replying ? (
+              <form
+                className="min-w-48 flex-1"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void answer(reply);
                 }}
-                actions={
-                  <Button type="submit" variant="ghost" size="sm" disabled={busy || !reply.trim()}>
-                    Send
-                  </Button>
-                }
-              />
-            </form>
-          ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                setReplying(true);
-              }}
-            >
-              Reply…
-            </Button>
-          )}
+              >
+                <Input
+                  value={reply}
+                  disabled={busy}
+                  aria-label="Your answer"
+                  placeholder={
+                    item.kind === 'failure'
+                      ? 'Tell the lead what to do'
+                      : 'Answer in your own words'
+                  }
+                  onChange={(event) => {
+                    setReply(event.target.value);
+                  }}
+                  actions={
+                    <Button
+                      type="submit"
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy || !reply.trim()}
+                    >
+                      Send
+                    </Button>
+                  }
+                />
+              </form>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setReplying(true);
+                }}
+              >
+                Reply…
+              </Button>
+            ))}
         </>
       )}
     </Entry>
@@ -359,8 +369,8 @@ function Entry({
 
 function rank(item: ProjectWaiting): number {
   if (item.kind === 'gate') return 0;
-  if (item.kind === 'question') return 1;
-  if (item.kind === 'wake-cap') return 2;
+  if (item.kind === 'failure') return 1;
+  if (item.kind === 'question') return 2;
   return 3;
 }
 

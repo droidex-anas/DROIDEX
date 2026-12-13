@@ -21,6 +21,8 @@ export interface LeadPort {
     prompt: string,
     isCurrent: () => boolean,
   ): Promise<AutomationDeliveryReceipt>;
+  /** A failure's reset wake came due: the chat it names carries on. */
+  resume(projectId: string, appSessionId: string): void;
 }
 
 type Projects = Pick<
@@ -164,7 +166,8 @@ export class ProjectWakeQueue {
       watch.timer = undefined;
       this.projects.fireDueWakes(projectId).then(
         // Nothing may have been due yet; this arms the timer again.
-        () => {
+        (resumed) => {
+          for (const appSessionId of resumed) this.lead.resume(projectId, appSessionId);
           this.react(projectId);
         },
         (error: unknown) => {

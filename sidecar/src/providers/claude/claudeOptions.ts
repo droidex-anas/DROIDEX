@@ -59,6 +59,10 @@ export function sessionOptions(
     // A Project lead works only through its Project tools: no built-in tools, and
     // none of the MCP servers the user's own Claude Code config would add.
     ...(input.projectRole === 'lead' ? { tools: [], strictMcpConfig: true } : {}),
+    // A rescue agent reads the worktree and writes only through its report.
+    ...(input.projectRole === 'rescue'
+      ? { tools: ['Read', 'Glob', 'Grep'], strictMcpConfig: true }
+      : {}),
     // The Spec toggle owns plan mode, so the model may not enter it on its own:
     // at high autonomy bypassPermissions skips canUseTool altogether and a
     // refusal there would never run. ExitPlanMode stays available because it is

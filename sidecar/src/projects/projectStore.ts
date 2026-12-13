@@ -27,6 +27,21 @@ const gate = z
     step: z.union([z.object({ requestId: text }).strict(), gateInput]),
   })
   .strict();
+const failureChoice = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('move'),
+      harness: z.enum(PROVIDER_KINDS),
+      model: text,
+      profile: z.enum(DROID_PROFILES).optional(),
+    })
+    .strict(),
+  z
+    .object({ kind: z.literal('restart-lead'), harness: z.enum(PROVIDER_KINDS), model: text })
+    .strict(),
+  z.object({ kind: z.literal('wait'), at: time }).strict(),
+  z.object({ kind: z.literal('keep-paused') }).strict(),
+]);
 const assignment = {
   appSessionId: text.optional(),
   modelId: text.optional(),
@@ -40,6 +55,7 @@ const assignment = {
       profile: z.enum(DROID_PROFILES).optional(),
       effort: z.enum(['low', 'medium', 'high']).optional(),
       restart: z.boolean(),
+      moved: z.literal(true).optional(),
     })
     .strict()
     .optional(),
@@ -65,7 +81,11 @@ const worker = z
     pendingStart: z
       .object({
         previous: z
-          .object({ ...assignment, state: z.enum(['paused', 'queued']) })
+          .object({
+            ...assignment,
+            harness: z.enum(PROVIDER_KINDS),
+            state: z.enum(['paused', 'queued']),
+          })
           .strict()
           .optional(),
         previousCanonical: z.string().optional(),
@@ -114,13 +134,37 @@ const recordSchema = z
           resolvedSummary: boundedText(400).optional(),
           resolvedAt: time.optional(),
           pendingQuestion: text.optional(),
+          rescue: z
+            .object({
+              appSessionId: text,
+              workerId,
+              workerAppSessionId: text,
+              failure: z
+                .object({
+                  harness: z.enum(PROVIDER_KINDS),
+                  summary: text,
+                  resetsAt: time.optional(),
+                })
+                .strict()
+                .optional(),
+            })
+            .strict()
+            .optional(),
         })
         .strict(),
     ),
     goalWakes: z.number().int().nonnegative(),
     wakes: z.array(
       z.discriminatedUnion('kind', [
-        z.object({ id: text, kind: z.literal('time'), at: time, note: z.string() }).strict(),
+        z
+          .object({
+            id: text,
+            kind: z.literal('time'),
+            at: time,
+            note: z.string(),
+            resumes: text.optional(),
+          })
+          .strict(),
         z
           .object({
             id: text,
@@ -146,16 +190,28 @@ const recordSchema = z
         })
         .strict(),
     ),
+    heldLead: text.optional(),
     waiting: z.array(
       z.union([
         gate,
         z
           .object({
             ...waitingItem,
-            kind: z.enum(['question', 'failure', 'wake-cap']),
+            kind: z.enum(['question', 'wake-cap']),
             taskId: text.optional(),
             workerId: workerId.optional(),
             options: z.array(z.string()),
+          })
+          .strict(),
+        z
+          .object({
+            ...waitingItem,
+            kind: z.literal('failure'),
+            taskId: text.optional(),
+            workerId: workerId.optional(),
+            workerAppSessionId: text.optional(),
+            options: z.array(z.string()),
+            choices: z.array(failureChoice).optional(),
           })
           .strict(),
       ]),

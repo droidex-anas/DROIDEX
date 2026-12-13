@@ -727,3 +727,68 @@ test('ordinary prose starting with Forwarded is not a forwarded caption', async 
   await call('message_agent', { task: 'T1', sender: 'lead', text });
   assert.deepEqual(messages, [`From the lead:\n\n${text}`]);
 });
+
+test('rescue and move_task refuse until the task is paused and its handoff fits the step', async (t) => {
+  const { call, port, root, id, service } = await project(t);
+  const [t1, t2] = plan.tasks;
+  await call('update_plan', { ...plan, tasks: [t1, { ...t2, reviews: 'T1', harness: 'claude' }] });
+  await call('start_agent', start);
+  // T2's reviewer runs on Droid, though PLAN.md names Claude.
+  await call('start_agent', { ...start, task: 'T2', harness: 'droid' });
+  await call(
+    'rescue',
+    { task: 'T1' },
+    /^T1's worker is still running\. End it with interrupt_agent mode "end" first\.$/,
+  );
+  const move = { task: 'T1', note: 'Codex is out until Friday.' };
+  await call(
+    'move_task',
+    move,
+    /^T1 is still working on Codex\. A move needs it paused: interrupt_agent with mode "end" first\.$/,
+  );
+  await call('interrupt_agent', end);
+  const stale = /^T1's HANDOFF\.md is stale\. Run rescue first; offer the move once it is fresh\.$/;
+  await call('move_task', move, stale);
+  await call('rescue', { task: 'T1' }, /^T1 has no transcript, so there is nothing to rescue\.$/);
+  t.mock.method(port, 'hasTranscript', () => Promise.resolve(true));
+  const started = { harness: 'droid' as const, model: 'test', appSessionId: 'rescue-T1' };
+  const rescue = t.mock.method(port, 'rescue', () => Promise.resolve(started));
+  assert.deepEqual(JSON.parse(await call('rescue', { task: 'T1' })), {
+    task: 'T1',
+    harness: 'droid',
+    model: 'test',
+    app_session_id: 'rescue-T1',
+  });
+  assert.deepEqual(
+    rescue.mock.calls.map(({ arguments: [task, worker] }) => [task, worker?.id]),
+    [['T1', 'W1']],
+  );
+  await service.beginRescue(id, 'T1', {
+    appSessionId: 'rescue-T1',
+    workerId: 'W1',
+    workerAppSessionId: 'worker-W1',
+  });
+  await call('rescue', { task: 'T1' }, /^A rescue for T1 is already running\.$/);
+  await call('move_task', move, stale);
+  await service.endRescue(id, 'T1', 'rescue-T1');
+  await new ProjectFolder(root).restore(id, 'tasks/T1/workers/W1/HANDOFF.md', 'Fresh');
+  await call(
+    'rescue',
+    { task: 'T1' },
+    /^T1's HANDOFF\.md is current \(updated .+, after the last commit\)\. Read it with read_handoff\.$/,
+  );
+  const offered = JSON.parse(await call('move_task', move));
+  assert.equal(offered.options.at(-1), 'Keep it paused');
+  assert.ok(offered.options.length > 1);
+  // Not its own harness, nor one its reviewer is planned or running on.
+  assert.ok(
+    !offered.options.some((option: string) => /^(Codex|Claude|Droid)/.test(option)),
+    offered.options,
+  );
+  const [item] = service.leadRecord(id).waiting;
+  assert.equal(offered.waiting_id, item.id);
+  assert.ok(item.kind === 'failure');
+  assert.equal(item.text, 'T1: Codex is out until Friday.');
+  assert.deepEqual(item.choices?.at(-1), { kind: 'keep-paused' });
+  assert.ok(item.choices?.slice(0, -1).every((choice) => choice.kind === 'move'));
+});

@@ -24,6 +24,8 @@ export const LEAD_TOOL_NAMES = [
   'set_wake',
   'ask_user',
   'notify_user',
+  'rescue',
+  'move_task',
 ] as const;
 
 export const WORKER_TOOL_NAMES = [
@@ -33,6 +35,8 @@ export const WORKER_TOOL_NAMES = [
   'write_note',
   'request_gate',
 ] as const;
+
+export const RESCUE_TOOL_NAMES = ['read_transcript', 'report'] as const;
 
 export function shouldAutoApproveProjectTool(
   serverName: string,
@@ -45,6 +49,7 @@ export function shouldAutoApproveProjectTool(
   if (split.serverName && normalizeMcpServerName(split.serverName) !== PROJECT_MCP_SERVER_NAME)
     return false;
   if (role === 'worker') return WORKER_TOOL_NAMES.some((name) => name === split.toolName);
+  if (role === 'rescue') return RESCUE_TOOL_NAMES.some((name) => name === split.toolName);
   return role === 'lead' && LEAD_TOOL_NAMES.some((name) => name === split.toolName);
 }
 

@@ -66,6 +66,7 @@ async function wakeQueue(t: TestContext, tasks: ProjectTask[] = []) {
           prompts.push(prompt);
           return lead.receipt();
         },
+        resume: () => undefined,
       },
       {
         view: () => {

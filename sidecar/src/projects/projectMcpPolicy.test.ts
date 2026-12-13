@@ -19,10 +19,10 @@ test('only the worker can request a user gate', () => {
   );
 });
 
-test('lead-2 is the current lead tool set', () => {
-  assert.equal(projectToolSet('lead'), 'lead-2');
-  assert.equal(projectToolRole({ projectTools: 'lead-1' }), undefined);
-  assert.equal(projectToolRole({ projectTools: 'lead-2' }), 'lead');
+test('lead-3 is the current lead tool set', () => {
+  assert.equal(projectToolSet('lead'), 'lead-3');
+  assert.equal(projectToolRole({ projectTools: 'lead-2' }), undefined);
+  assert.equal(projectToolRole({ projectTools: 'lead-3' }), 'lead');
 });
 
 for (const tool of ['route', 'check_limits', 'resolve_task']) {

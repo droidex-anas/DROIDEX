@@ -16,6 +16,7 @@ export type ProjectTaskState = (typeof PROJECT_TASK_STATES)[number];
 export const PROJECT_TOOL_SETS = [
   'lead-1',
   'lead-2',
+  'lead-3',
   'worker-1',
   'worker-2',
   'worker-3',

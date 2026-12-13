@@ -49,7 +49,7 @@ type Command = Exclude<z.infer<typeof commandSchema>, { type: 'projects.list' }>
 type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
 interface Projects {
   projects: ProjectService;
-  runtime: Pick<ProjectRuntime, 'answerGate'>;
+  runtime: Pick<ProjectRuntime, 'answerGate' | 'answerFailure'>;
 }
 
 /**
@@ -174,9 +174,12 @@ async function runCommand(ready: () => Promise<Projects>, command: Command): Pro
         return { type: 'project.result', requestId, ok: true };
       case 'project.answer': {
         const { projectId, waitingId, answer } = command;
-        const item = projects.read(projectId).waiting.find(({ id }) => id === waitingId);
-        // A gate goes back to the worker that asked, never to the lead.
-        if (item?.kind !== 'gate') await projects.answer(projectId, waitingId, answer);
+        const item = projects.find(projectId)?.waiting.find(({ id }) => id === waitingId);
+        // A gate goes back to the worker that asked, never to the lead; a
+        // failure's one-tap choice is carried out by DROIDEX.
+        if (item?.kind === 'failure' && item.choices)
+          await runtime.answerFailure(projectId, waitingId, answer);
+        else if (item?.kind !== 'gate') await projects.answer(projectId, waitingId, answer);
         else if (answer === 'Approve' || answer === 'Deny')
           await runtime.answerGate(projectId, waitingId, answer);
         else throw new Error('Answer Approve or Deny.');

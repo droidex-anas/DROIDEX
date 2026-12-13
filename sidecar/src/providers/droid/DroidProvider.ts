@@ -87,7 +87,8 @@ export class DroidProvider implements Provider {
         ])
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
-      if (projectRole === 'lead') await removeBuiltInTools(session);
+      if (projectRole === 'lead' || projectRole === 'rescue')
+        await removeBuiltInTools(session, projectRole);
       ref.id = appSessionId ?? session.sessionId;
       providerSession = new DroidProviderSession(
         ref.id,
@@ -148,7 +149,8 @@ export class DroidProvider implements Provider {
       await providerSession.setAutonomy(
         autonomy ?? normalizeAutonomy(session.initResult.settings.autonomyLevel) ?? 'off',
       );
-      if (projectRole === 'lead') await removeBuiltInTools(session);
+      if (projectRole === 'lead' || projectRole === 'rescue')
+        await removeBuiltInTools(session, projectRole);
       return providerSession;
     } catch (error) {
       await (providerSession?.close() ?? session.close());
@@ -266,12 +268,15 @@ function storedMessageId(line: string): string | undefined {
   }
 }
 
-// A Project lead works only through its Project tools. The built-in set differs
-// by Droid version and model, so it is read from the session. ToolSearch cannot
-// be disabled; with nothing else left it finds nothing.
-async function removeBuiltInTools(session: FactorySession): Promise<void> {
+// A Project lead works only through its Project tools, and a rescue agent
+// keeps only the built-in tools that read. The built-in set differs by Droid
+// version and model, so it is read from the session. ToolSearch cannot be
+// disabled; with nothing else left it finds nothing.
+async function removeBuiltInTools(session: FactorySession, role: 'lead' | 'rescue'): Promise<void> {
   const tools = await session.listTools();
+  const kept = (tool: (typeof tools)[number]) =>
+    tool.source === 'mcp' || (role === 'rescue' && tool.category === 'read');
   await session.updateSettings({
-    disabledToolIds: tools.filter((tool) => tool.source !== 'mcp').map((tool) => tool.id),
+    disabledToolIds: tools.filter((tool) => !kept(tool)).map((tool) => tool.id),
   });
 }

@@ -14,6 +14,8 @@ export interface QueuedWorkerLaunch {
   profile?: DroidProfile;
   effort?: 'low' | 'medium' | 'high';
   restart: boolean;
+  /** A restart on another harness, after the user's move tap. */
+  moved?: true;
 }
 
 export interface ProjectCommandGrant {
@@ -33,7 +35,31 @@ export interface ProjectTask {
   resolvedSummary?: string;
   resolvedAt?: number;
   pendingQuestion?: string;
+  rescue?: ProjectRescue;
 }
+
+/** A read-only agent rewriting one stopped worker's HANDOFF.md from its transcript. */
+export interface ProjectRescue {
+  appSessionId: string;
+  workerId: string;
+  /** The stopped run it rescues; a later run of the same worker is not its to read. */
+  workerAppSessionId: string;
+  /** The failure DROIDEX started it for; its report then offers the user a move. */
+  failure?: WorkerFailure;
+}
+
+export interface WorkerFailure {
+  harness: ProviderKind;
+  summary: string;
+  resetsAt?: number;
+}
+
+/** What tapping one option of a failure item does. */
+export type FailureChoice =
+  | { kind: 'move'; harness: ProviderKind; model: string; profile?: DroidProfile }
+  | { kind: 'restart-lead'; harness: ProviderKind; model: string }
+  | { kind: 'wait'; at: number }
+  | { kind: 'keep-paused' };
 
 export interface ProjectWorker extends ProjectWorkerView {
   /** At least one launch of this worker took its first turn. */
@@ -49,7 +75,13 @@ export interface ProjectWorker extends ProjectWorkerView {
   pendingStart?: {
     previous?: Pick<
       ProjectWorker,
-      'assignmentId' | 'appSessionId' | 'modelId' | 'queuedAt' | 'ports' | 'queuedLaunch'
+      | 'assignmentId'
+      | 'appSessionId'
+      | 'harness'
+      | 'modelId'
+      | 'queuedAt'
+      | 'ports'
+      | 'queuedLaunch'
     > & {
       state: 'paused' | 'queued';
     };
@@ -76,7 +108,13 @@ export interface PullRequestSeen {
 }
 
 export type WakeRequest =
-  | { kind: 'time'; at: number; note: string }
+  | {
+      kind: 'time';
+      at: number;
+      note: string;
+      /** A failure's reset wake continues this chat; the lead did not set it. */
+      resumes?: string;
+    }
   | { kind: 'pull-request'; url: string; note: string; seen?: PullRequestSeen };
 
 export type ProjectWake = WakeRequest & { id: string };
@@ -97,10 +135,20 @@ export type ProjectWaiting = {
   createdAt: number;
 } & (
   | {
-      kind: 'question' | 'failure' | 'wake-cap';
+      kind: 'question' | 'wake-cap';
       taskId?: string;
       workerId?: string;
       options: string[];
+    }
+  | {
+      kind: 'failure';
+      taskId?: string;
+      workerId?: string;
+      /** The stopped run a worker's item acts on; a tap does nothing once the worker ran again. */
+      workerAppSessionId?: string;
+      options: string[];
+      /** What each option does, by index; an item without them takes a reply in the user's words. */
+      choices?: FailureChoice[];
     }
   | {
       kind: 'gate';
@@ -128,6 +176,8 @@ export interface ProjectRecord {
   wakes: ProjectWake[];
   /** Wakes waiting for a lead turn, oldest first. */
   inbox: LeadWake[];
+  /** The failed lead chat, which takes no wake until it is restarted, answers a turn, or its reset wake fires. */
+  heldLead?: string;
   waiting: ProjectWaiting[];
   createdAt: number;
   updatedAt: number;

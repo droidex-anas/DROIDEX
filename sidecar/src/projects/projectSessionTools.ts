@@ -6,7 +6,7 @@ import type { ProjectRecord } from './types.js';
 
 const ROLES = ['lead', 'worker', 'rescue'] as const;
 const TOOL_SETS: Record<ProjectRole['role'], ProjectToolSet> = {
-  lead: 'lead-2',
+  lead: 'lead-3',
   worker: 'worker-3',
   rescue: 'rescue-1',
 };
@@ -74,6 +74,8 @@ export function roleByMembership(
     if (record.archivedAt !== undefined) continue;
     if (record.lead.appSessionId === appSessionId) return { projectId: record.id, role: 'lead' };
     for (const task of record.tasks) {
+      if (task.rescue?.appSessionId === appSessionId)
+        return { projectId: record.id, role: 'rescue', taskId: task.id };
       const worker = task.workers.find((entry) => entry.appSessionId === appSessionId);
       if (worker)
         return { projectId: record.id, role: 'worker', taskId: task.id, workerId: worker.id };

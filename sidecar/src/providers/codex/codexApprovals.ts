@@ -7,6 +7,7 @@ import type {
   PermissionOutcome,
   SessionSummary,
 } from '@droidex/protocol';
+import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import type { AppServerClient } from './appServer.js';
 import type { FileUpdateChange } from './codexItems.js';
@@ -32,11 +33,18 @@ const AUTONOMY: Record<Autonomy, { approvalPolicy: AskForApproval; sandbox: Sand
   high: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
 };
 
-export function codexAutonomy(autonomy: Autonomy): {
+// A Project rescue agent only reads, whatever autonomy the chat shows: it never
+// asks to leave the read-only sandbox, so nothing can approve a write.
+const RESCUE = { approvalPolicy: 'never', sandbox: 'read-only' } as const;
+
+export function codexAutonomy(
+  autonomy: Autonomy,
+  projectRole?: ProjectRole['role'],
+): {
   approvalPolicy: AskForApproval;
   sandbox: SandboxMode;
 } {
-  return AUTONOMY[autonomy];
+  return projectRole === 'rescue' ? RESCUE : AUTONOMY[autonomy];
 }
 
 // `thread/start` takes the coarse sandbox enum; `turn/start` takes this richer

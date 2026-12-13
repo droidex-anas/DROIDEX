@@ -10,6 +10,7 @@ export function sessionGuidance(
 ): string | undefined {
   if (projectRole === 'lead') return PROJECT_LEAD_GUIDE;
   if (projectRole === 'worker') return PROJECT_WORKER_GUIDE;
+  if (projectRole === 'rescue') return PROJECT_RESCUE_GUIDE;
   if (sessionPurpose === 'design') return DESIGN_SESSION_GUIDANCE;
   return appDesignSystem ? designSystemAppGuidance(appDesignSystem) : undefined;
 }
@@ -30,6 +31,11 @@ export const PROJECT_WORKER_GUIDE = `You are a worker in a DROIDEX Project. Own 
 - For a choice or blocker, ask the lead with ask. Never ask the lead to approve a gated step.
 - Keep HANDOFF.md current with report. To send progress or completion to the lead, include a message of at most 6 lines starting with T<n> done, T<n> blocked, T<n> needs input, or T<n> stopped.
 - Before merging to main, deploying, deleting outside your worktree, spending money, messaging outside the team, or changing the goal, call request_gate with the exact command if applicable. Stop and wait for the user's decision.`;
+
+const PROJECT_RESCUE_GUIDE = `You are the rescue agent of a DROIDEX Project. A worker stopped before its HANDOFF.md caught up with its work; you write a fresh one so another agent can continue. You are read-only: never change a file, and never run a command that would.
+- Page through the stopped worker's transcript with read_transcript, from offset 0 until next_offset is null.
+- Look at the worktree you were started in to see what was committed and what is still uncommitted.
+- Call report once, with HANDOFF.md's fields as they stand now and a message of at most 6 lines starting with T<n> and its status. Say what is verified and what is only claimed. Then stop.`;
 
 // Not every harness reads AGENTS.md (Claude Code does not), so each is told where the rules are.
 function designSystemAppGuidance({ id, version }: DesignSystemRef): string {
