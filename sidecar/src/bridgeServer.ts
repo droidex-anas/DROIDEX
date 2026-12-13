@@ -28,6 +28,8 @@ import { serveLazyCanvasRoutes } from './canvas/lazyCanvasHttpRoutes.js';
 import { serveBridgeDiagnostics } from './bridgeDiagnosticRoutes.js';
 import { sameBridgeToken } from './bridgeToken.js';
 import { serveProfileUsage } from './usage/profileRoute.js';
+import type { LibraryService } from './library/LibraryService.js';
+import { serveLibraryObjects } from './library/libraryObjectRoute.js';
 
 const HOST = '127.0.0.1';
 const SOFT_CLIENT_BUFFER_BYTES = 512 * 1024;
@@ -62,12 +64,18 @@ export function startBridgeServer(options: {
   /** Admits an export into the chat's project folder, until the chat closes. */
   admitProjectExport?: (appSessionId: string) => ProjectExportAdmission | null;
   // `pageId` identifies the renderer page the command came from, when it sent
-  // one, so an owner can scope per-page state to it.
-  onCommand: (command: ClientCommand, pageId: string | null) => Promise<void>;
+  // one, so an owner can scope per-page state to it. `reply` sends a direct
+  // wire message only to the requesting socket without broadcasting.
+  onCommand: (
+    command: ClientCommand,
+    pageId: string | null,
+    reply?: (message: ServerWireMessage) => void,
+  ) => Promise<void>;
   getSnapshot?: () => Promise<BridgeRuntimeSnapshot> | BridgeRuntimeSnapshot;
   // Electron reads it from /health to warn before a quit stops working agents.
   workingSessionCount?: () => number;
   getProfileUsage?: () => unknown;
+  library?: LibraryService;
   onChildHistoryWatch?: (
     owner: object,
     command: Extract<ClientCommand, { type: 'child.watchHistory' }>,
@@ -102,6 +110,7 @@ export function startBridgeServer(options: {
     )
       return;
     if (serveProfileUsage(req, res, options.token, options.getProfileUsage)) return;
+    if (serveLibraryObjects(req, res, options.token, options.library)) return;
     if (
       serveBridgeDiagnostics(req, res, {
         token: options.token,
@@ -360,7 +369,12 @@ export function startBridgeServer(options: {
         options.onChildHistoryWatch(ws, command);
       } else if (command.type === 'voice.start' || command.type === 'voice.stop')
         void runVoiceCommand(command, pageId).catch(reportFailure);
-      else void options.onCommand(command, pageId).catch(reportFailure);
+      else {
+        const reply = (message: ServerWireMessage) => {
+          sendDirectWire(ws, message);
+        };
+        void options.onCommand(command, pageId, reply).catch(reportFailure);
+      }
     } catch (error) {
       reportFailure(error);
     }

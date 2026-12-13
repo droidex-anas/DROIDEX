@@ -31,7 +31,7 @@ export function SidebarWelcomeCard({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 6, scale: 0.98, height: 0, marginBottom: 0 }}
       transition={TRANSITION.move}
-      className="mb-2 overflow-hidden"
+      className="mb-2 overflow-hidden short:mb-1.5"
     >
       <div className="relative overflow-hidden rounded-xl bg-raised shadow-lg">
         {/* Visual: nebula artwork melting into the card body, a multi-stop
@@ -41,11 +41,11 @@ export function SidebarWelcomeCard({
           <div className="absolute inset-0 bg-gradient-to-t from-elevated via-elevated/35 to-transparent" />
         </div>
 
-        <div className="relative -mt-6 px-3.5 pb-3 short:mt-0 short:pt-3 phone:mt-0 phone:pt-3 phone:short:flex phone:short:items-center phone:short:gap-2 phone:short:py-2 phone:short:pr-10">
+        <div className="relative -mt-6 px-3.5 pb-3 short:mt-0 short:pb-2.5 short:pt-2.5 phone:mt-0 phone:pt-3 phone:short:flex phone:short:items-center phone:short:gap-2 phone:short:py-2 phone:short:pr-10">
           <span className="block text-body-strong text-balance text-primary phone:short:min-w-0 phone:short:flex-1 phone:short:truncate">
             Welcome<span className="phone:short:hidden"> to DROIDEX</span>
           </span>
-          <p className="mt-1 text-body text-muted phone:short:hidden">
+          <p className="mt-1 text-body text-muted short:mt-0.5 phone:short:hidden">
             Chats, workspaces and missions live here. Start a chat and put Droid to work.
           </p>
           <Button
@@ -53,7 +53,7 @@ export function SidebarWelcomeCard({
             size="sm"
             icon={SquarePen}
             onClick={onStart}
-            className="mt-2.5 phone:short:mt-0"
+            className="mt-2.5 short:mt-1.5 phone:short:mt-0"
           >
             Start a chat
           </Button>

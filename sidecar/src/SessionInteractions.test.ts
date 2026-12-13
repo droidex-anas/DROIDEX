@@ -36,8 +36,11 @@ test('provider interactions stop admitting work when session close begins', () =
   assert.equal(interactions.isActive(), false);
 });
 
-function specApprovalInput(toolUseId: string): RequestPermissionRequestParams {
+function specApprovalInput(
+  toolUseId: string,
+): RequestPermissionRequestParams & { sessionId: string } {
   return {
+    sessionId: 'test-session',
     toolUses: [
       {
         toolUse: ToolUseBlockSchema.parse({
@@ -245,9 +248,10 @@ test('ask-user normalizes omitted values and preserves identities and answers', 
   harness.addLiveSession('app-1');
   const handler = harness.askUserHandler({ id: 'app-1' });
   const input = {
+    sessionId: 'app-1',
     toolCallId: 'question-tool',
     questions: [{ index: 7, topic: 'input', question: 'What should change?' }],
-  } as AskUserRequestParams;
+  } as AskUserRequestParams & { sessionId: string };
   const pending = Promise.resolve(handler(input));
   const request = latestQuestionRequest(harness.emitted);
 
@@ -265,7 +269,11 @@ test('ask-user normalizes omitted values and preserves identities and answers', 
     answers: [{ index: 7, question: 'What should change?', answer: 'The title' }],
   });
 
-  const empty = Promise.resolve(handler({ toolCallId: 'empty' } as AskUserRequestParams));
+  const empty = Promise.resolve(
+    handler({ sessionId: 'app-1', toolCallId: 'empty' } as AskUserRequestParams & {
+      sessionId: string;
+    }),
+  );
   assert.deepEqual(questionRequests(harness.emitted).at(-1)?.question.questions, []);
   const emptyRequestId = latestQuestionRequest(harness.emitted).requestId;
   harness.interactions.respondToQuestion('app-1', emptyRequestId, true, []);
@@ -278,12 +286,12 @@ test('question answers, cancellation, duplicate, late, and wrong-session respons
   harness.addLiveSession('app-2');
   const handler = harness.askUserHandler({ id: 'app-1' });
   let settlements = 0;
-  const pending = Promise.resolve(handler({ toolCallId: 'question', questions: [] })).then(
-    (result) => {
-      settlements += 1;
-      return result;
-    },
-  );
+  const pending = Promise.resolve(
+    handler({ sessionId: 'app-1', toolCallId: 'question', questions: [] }),
+  ).then((result) => {
+    settlements += 1;
+    return result;
+  });
   const requestId = latestQuestionRequest(harness.emitted).requestId;
 
   harness.interactions.respondToQuestion('app-2', requestId, false, []);
@@ -430,15 +438,12 @@ test('Claude always-allow suppression prevents grant reuse, caching, and SDK rul
   });
 });
 
-test('Canvas tools proceed without a card at autonomy off under either harness naming', async () => {
+test('Canvas tools proceed without a card at autonomy off under either harness naming, but removal asks', async () => {
   const harness = createInteractionsHarness();
   harness.addLiveSession('design').summary.autonomy = 'off';
   const interactions = harness.interactions.interactionsFor({ id: 'design' });
-  for (const mcpTool of [
-    { serverName: 'droidex-canvas', toolName: 'canvas_write' },
-    { serverName: 'droidex_canvas', toolName: 'canvas_read' },
-  ]) {
-    const outcome = await interactions.requestApproval({
+  const ask = (mcpTool: { serverName: string; toolName: string }) =>
+    interactions.requestApproval({
       request: {
         appSessionId: 'design',
         requestId: `canvas-${mcpTool.toolName}`,
@@ -451,9 +456,19 @@ test('Canvas tools proceed without a card at autonomy off under either harness n
       confirmationType: 'mcp_tool',
       mcpTools: [mcpTool],
     });
-    assert.equal(outcome, 'proceed_once');
-  }
+  for (const mcpTool of [
+    { serverName: 'droidex-canvas', toolName: 'canvas_write' },
+    { serverName: 'droidex_canvas', toolName: 'canvas_read' },
+  ])
+    assert.equal(await ask(mcpTool), 'proceed_once');
   assert.equal(approvalRequests(harness.emitted).length, 0);
+
+  // The user has no Undo for a frame an agent removes, so removal shows its card.
+  const removal = ask({ serverName: 'droidex-canvas', toolName: 'canvas_remove' });
+  const card = latestApprovalRequest(harness.emitted);
+  assert.equal(card.requestId, 'canvas-canvas_remove');
+  await harness.interactions.respondToApproval('design', card.requestId, 'cancel');
+  assert.equal(await removal, 'cancel');
 });
 
 // SessionManager wiring: the module tests above own settlement rules; these
@@ -665,11 +680,15 @@ test('close preserves current interaction lifetime and forgets unresolved state 
     const askUserHandler = provider.handlers.askUserHandler;
     assert.ok(askUserHandler);
     let questionSettlements = 0;
-    void Promise.resolve(askUserHandler({ toolCallId: 'unresolved-at-close', questions: [] })).then(
-      () => {
-        questionSettlements += 1;
-      },
-    );
+    void Promise.resolve(
+      askUserHandler({
+        sessionId: 'test-session',
+        toolCallId: 'unresolved-at-close',
+        questions: [],
+      }),
+    ).then(() => {
+      questionSettlements += 1;
+    });
     const question = latestQuestionRequest(h.events);
 
     closeGate.resolve();

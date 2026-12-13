@@ -237,7 +237,7 @@ const worker = new Worker(entry, { execArgv: ['--import', guard] });
 process.on('message', (message) => worker.postMessage(message));
 worker.on('message', (message) => process.send(message));
 worker.on('error', (error) => console.error(error));
-worker.on('exit', (code) => process.exit(code));
+worker.on('exit', (code) => { process.exitCode = code; process.disconnect?.(); });
 `;
 
 interface ProbeTarget {

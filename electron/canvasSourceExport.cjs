@@ -68,6 +68,18 @@ function isDesignSystemExportRequest(input) {
   );
 }
 
+// A new app names a kit version and the mode it starts in.
+function isDesignSystemAppRequest(input) {
+  return (
+    hasKeys(input, ['ref']) &&
+    hasKeys(input.ref, ['id', 'version', 'mode']) &&
+    isCanvasId(input.ref.id) &&
+    Number.isSafeInteger(input.ref.version) &&
+    input.ref.version >= 0 &&
+    (input.ref.mode === 'light' || input.ref.mode === 'dark')
+  );
+}
+
 function isExportResult(answer) {
   return (
     hasKeys(answer, ['filesWritten']) &&
@@ -96,7 +108,9 @@ function refusal(code, message) {
 // renderer only ever names what to export, or for an export to project, the
 // folder inside the chat's project. The answer is a result, never a throw, so a
 // refusal reaches the renderer as its own message:
-// { ok: true, filesWritten } | { ok: false, cancelled: true } | { ok: false, code, message }.
+// { ok: true, filesWritten, directory? } | { ok: false, cancelled: true } |
+// { ok: false, code, message }, where `directory` is the folder main chose and
+// is absent for an export to project.
 // `cancel(requestId)` aborts a running export to project; the sidecar sees its
 // request go and removes its staging copy.
 function createHostExport(host, { route, isRequest, invalidRequest, failed }) {
@@ -107,8 +121,10 @@ function createHostExport(host, { route, isRequest, invalidRequest, failed }) {
     if (!isProjectExport(input)) {
       const result = await chooseDirectory();
       if (result.canceled || !result.filePaths[0]) return { ok: false, cancelled: true };
-      const chosen = { ...input, destinationDirectory: result.filePaths[0] };
-      return answerFor(chosen, new AbortController().signal);
+      const directory = result.filePaths[0];
+      const chosen = { ...input, destinationDirectory: directory };
+      const answer = await answerFor(chosen, new AbortController().signal);
+      return answer.ok ? { ...answer, directory } : answer;
     }
     const { requestId, ...body } = input;
     if (running.has(requestId)) return refusal('invalid_input', invalidRequest);
@@ -196,4 +212,13 @@ function createDesignSystemExport(host) {
   });
 }
 
-module.exports = { createCanvasSourceExport, createDesignSystemExport };
+function createDesignSystemApp(host) {
+  return createHostExport(host, {
+    route: '/canvas/design-system-app',
+    isRequest: isDesignSystemAppRequest,
+    invalidRequest: 'Choose a design system to make an app from.',
+    failed: 'The app could not be created.',
+  });
+}
+
+module.exports = { createCanvasSourceExport, createDesignSystemApp, createDesignSystemExport };

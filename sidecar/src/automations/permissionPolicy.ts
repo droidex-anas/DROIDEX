@@ -45,7 +45,7 @@ const HIGH_AUTONOMY_SAFE = new Set([
 
 export function automationToolDisplayTitle(serverName: string, toolName: string): string | null {
   if (!isAutomationServer(serverName)) return null;
-  const tool = automationToolName(toolName);
+  const tool = automationToolName(toolName, serverName);
   return tool ? TOOL_TITLES[tool] : null;
 }
 
@@ -56,7 +56,7 @@ export function shouldAutoApproveAutomationTool(
   unattended = false,
 ): boolean {
   if (!isAutomationServer(serverName)) return false;
-  const tool = automationToolName(toolName);
+  const tool = automationToolName(toolName, serverName);
   if (!tool) return false;
   if (ALWAYS_SAFE.has(tool)) return true;
   if (unattended) return false;

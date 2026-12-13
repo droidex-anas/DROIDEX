@@ -11,7 +11,7 @@
 // shapes below; the intermediate in `electron/canvasPreview.cjs` enforces the
 // same caps on the way in.
 
-import type { CanvasDiagnostic, FrameRect } from '@droidex/protocol';
+import type { CanvasDiagnostic, FrameRect, PreviewLayout } from '@droidex/protocol';
 
 /** Events one snapshot may carry, matching the intermediate's queue cap. */
 export const MAX_PREVIEW_SNAPSHOT_EVENTS = 64;
@@ -119,6 +119,7 @@ export interface PreviewFinding {
 export type PreviewEvent =
   | { event: 'ready' }
   | { event: 'resize'; width: number; height: number }
+  | ({ event: 'layout' } & PreviewLayout)
   | { event: 'diagnostics'; diagnostics: CanvasDiagnostic[] }
   | { event: 'selection'; sequence: number; element: PreviewElement | null }
   | { event: 'interaction'; kind: string };
@@ -281,6 +282,28 @@ export function readPreviewSnapshot(
   return { events, dropped: parsed.dropped };
 }
 
+const LAYOUT_KEYS = [
+  'viewportWidth',
+  'viewportHeight',
+  'contentLeft',
+  'contentWidth',
+  'contentHeight',
+  'overflowX',
+  'overflowY',
+  'clippedBottom',
+  'clippedText',
+] as const satisfies readonly (keyof PreviewLayout)[];
+
+function readLayout(value: Record<string, unknown>): PreviewEvent | null {
+  const layout: Partial<PreviewLayout> = {};
+  for (const key of LAYOUT_KEYS) {
+    const measured = value[key];
+    if (!count(measured)) return null;
+    layout[key] = measured;
+  }
+  return { event: 'layout', ...(layout as PreviewLayout) };
+}
+
 function readEvent(value: unknown): PreviewEvent | null {
   if (!record(value)) return null;
   switch (value.event) {
@@ -290,6 +313,8 @@ function readEvent(value: unknown): PreviewEvent | null {
       return count(value.width) && count(value.height)
         ? { event: 'resize', width: value.width, height: value.height }
         : null;
+    case 'layout':
+      return readLayout(value);
     case 'diagnostics':
       return readDiagnostics(value.diagnostics);
     case 'selection':

@@ -2,6 +2,7 @@ import { memo, Suspense, useEffect, useRef, type KeyboardEvent, type ReactNode }
 import { Reorder } from 'framer-motion';
 import {
   Automation,
+  Books,
   Columns,
   GitPullRequest,
   Plus,
@@ -74,6 +75,8 @@ function TabGlyph({ item }: { item: TabItem }) {
       return <GitPullRequest className="size-icon-sm" />;
     case 'automations':
       return <Automation className="size-icon-sm" />;
+    case 'library':
+      return <Books className="size-icon-sm" />;
   }
 }
 

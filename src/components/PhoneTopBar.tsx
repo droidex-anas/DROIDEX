@@ -12,6 +12,7 @@ const VIEW_TITLES = {
   projects: 'Projects',
   'pull-requests': 'Pull requests',
   automations: 'Automations',
+  library: 'Library',
 } as const;
 
 /**

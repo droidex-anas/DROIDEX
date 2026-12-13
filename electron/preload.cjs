@@ -149,6 +149,11 @@ contextBridge.exposeInMainWorld('droidex', {
   },
   canvasPasteSvg: async (canvasId, svg) =>
     canvasImageReply(await ipcRenderer.invoke('canvas-paste-svg', { canvasId, svg })),
+  canvasImportFigma: async (canvasId, link) => {
+    const reply = await ipcRenderer.invoke('canvas-import-figma', { canvasId, link });
+    if (reply.ok) return reply.figma;
+    throw { code: reply.error.code, message: reply.error.message };
+  },
   canvasPickKitImage: async () => {
     const reply = await ipcRenderer.invoke('canvas-pick-kit-image');
     return reply === null ? null : canvasImageReply(reply);
@@ -189,8 +194,10 @@ contextBridge.exposeInMainWorld('droidex', {
   canvasExportSourceCancel: (requestId) =>
     ipcRenderer.invoke('canvas-export-source-cancel', { requestId }),
   canvasExportDesignSystem: (ref) => ipcRenderer.invoke('canvas-export-design-system', { ref }),
+  canvasCreateDesignSystemApp: (ref) =>
+    ipcRenderer.invoke('canvas-create-design-system-app', { ref }),
   terminalSubscribe: (id) => subscribeTerminalPort(id),
-  // Values go straight to main; they never enter the renderer's store or the bridge.
+  // Values go straight to main: the bridge forwards them without keeping them, and they never enter the renderer's store.
   secrets: {
     submit: ({ requestId, value, label }) =>
       ipcRenderer.invoke('secrets-submit', { requestId, value, label }),
@@ -198,6 +205,7 @@ contextBridge.exposeInMainWorld('droidex', {
       ipcRenderer.invoke('secrets-use-saved', { requestId, secretId }),
     decline: ({ requestId }) => ipcRenderer.invoke('secrets-decline', { requestId }),
     approveRun: ({ requestId }) => ipcRenderer.invoke('secrets-approve-run', { requestId }),
+    askFigma: () => ipcRenderer.invoke('secrets-ask-figma'),
     list: () => ipcRenderer.invoke('secrets-list'),
     replace: ({ id, value }) => ipcRenderer.invoke('secrets-replace', { id, value }),
     rename: ({ id, label }) => ipcRenderer.invoke('secrets-rename', { id, label }),

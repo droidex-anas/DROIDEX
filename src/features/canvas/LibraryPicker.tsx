@@ -2,9 +2,12 @@
 // picture it was saved with and the canvas it came from. What a pick does is
 // the owner's: a board places a frame, the Design home starts its next canvas.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '../../components/ui/Button';
+import { cn } from '../../components/ui/cn';
+import { Dialog, DialogBody, DialogTitle } from '../../components/ui/Dialog';
+import { Input } from '../../components/ui/Field';
 import { canvasClient } from './canvasClient';
-import { CanvasDialog, FIELD_CLASS, QUIET_BUTTON_CLASS } from './CanvasDialog';
 import { canvasMessage } from './client';
 import type { CanvasSummary, LibraryItem } from '@droidex/protocol';
 import { useCanvases } from './useCanvases';
@@ -32,7 +35,6 @@ export function LibraryPicker({
   const [adding, setAdding] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const titleId = useId();
 
   const add = async (item: LibraryItem) => {
     if (adding !== null) return;
@@ -51,59 +53,56 @@ export function LibraryPicker({
     canvases.status === 'listed' ? originLabel(item, canvasId, canvases.summaries) : null;
 
   return (
-    <CanvasDialog
-      labelledBy={titleId}
-      onClose={adding === null ? onClose : null}
-      initialFocus={searchRef}
+    <Dialog
+      onClose={onClose}
+      dismissible={adding === null}
+      initialFocusRef={searchRef}
+      aria-busy={adding !== null}
       style={{ height: 'min(480px, 100%)' }}
-      className="flex w-full max-w-md flex-col"
     >
-      <div className="flex flex-col gap-3 px-5 pb-3 pt-5">
-        <h2 id={titleId} className="text-heading text-primary">
-          From library
-        </h2>
-        <input
-          ref={searchRef}
-          type="search"
-          value={query}
-          aria-label="Search the library"
-          placeholder="Search saved frames"
-          onChange={(event) => {
-            setQuery(event.target.value);
-          }}
-          className={`h-8 ${FIELD_CLASS}`}
-        />
-        {error && (
-          <p role="alert" className="text-label font-normal text-danger">
-            {error}
-          </p>
-        )}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      <DialogTitle>From library</DialogTitle>
+      <Input
+        ref={searchRef}
+        type="search"
+        value={query}
+        aria-label="Search the library"
+        placeholder="Search saved frames"
+        onChange={(event) => {
+          setQuery(event.target.value);
+        }}
+        className="mt-3"
+      />
+      {error && (
+        <p role="alert" className="mt-3 text-body text-danger">
+          {error}
+        </p>
+      )}
+      <DialogBody className="flex-1">
         {listing.status === 'loading' && (
-          <p role="status" className="px-2 py-1 text-label font-normal text-muted">
+          <p role="status" className="py-1 text-body text-muted">
             Reading the library…
           </p>
         )}
         {listing.status === 'failed' && (
-          <div className="flex flex-col items-start gap-2 px-2 py-1">
-            <p role="alert" className="text-label font-normal text-danger">
+          <div className="flex flex-col items-start gap-2 py-1">
+            <p role="alert" className="text-body text-danger">
               {listing.message}
             </p>
-            <button type="button" onClick={retry} className={QUIET_BUTTON_CLASS}>
+            <Button size="sm" onClick={retry}>
               Try again
-            </button>
+            </Button>
           </div>
         )}
         {listing.status === 'listed' && listing.items.length === 0 && (
-          <p className="px-2 py-1 text-label font-normal leading-5 text-muted">
+          <p className="py-1 text-body text-muted">
             {listing.query === ''
               ? 'Nothing is saved yet. Select a frame and choose Save to library in the canvas menu.'
               : `No saved frame is named like “${listing.query}”.`}
           </p>
         )}
         {listing.status === 'listed' && listing.items.length > 0 && (
-          <ul aria-label="Saved frames" className="flex flex-col gap-0.5">
+          // Each row's padding hangs into the gutter, so its picture starts on the title's edge.
+          <ul aria-label="Saved frames" className="-mx-2 flex flex-col">
             {listing.items.map((item) => (
               <li key={item.itemId}>
                 <button
@@ -112,11 +111,14 @@ export function LibraryPicker({
                   onClick={() => {
                     void add(item);
                   }}
-                  className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent/10 focus-visible:bg-accent/10 focus-visible:outline-none disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent"
+                  className={cn(
+                    'flex w-full select-none items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors duration-150 ease-out enabled:hover:bg-elevated disabled:cursor-default',
+                    adding !== null && adding !== item.itemId && 'opacity-40',
+                  )}
                 >
                   <LibraryThumbnail itemId={item.itemId} />
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate text-label font-normal text-primary">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-body text-primary">
                       {adding === item.itemId ? `Adding ${item.name}…` : item.name}
                     </span>
                     <span className="truncate text-caption tabular-nums text-muted">
@@ -128,8 +130,8 @@ export function LibraryPicker({
             ))}
           </ul>
         )}
-      </div>
-    </CanvasDialog>
+      </DialogBody>
+    </Dialog>
   );
 }
 

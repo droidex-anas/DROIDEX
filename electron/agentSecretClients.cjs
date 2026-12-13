@@ -93,12 +93,17 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     );
     if (!client) return { client: null };
     if (Date.now() - (client.lastUsedAt ?? 0) > LAST_USED_STEP_MS) {
-      update((current) => ({
-        ...current,
-        clients: current.clients.map((record) =>
-          record.id === client.id ? { ...record, lastUsedAt: Date.now() } : record,
-        ),
-      })).catch(() => {});
+      // Checked again inside the write, so a burst of calls writes once.
+      update((current) => {
+        const record = current.clients.find((candidate) => candidate.id === client.id);
+        if (!record || Date.now() - (record.lastUsedAt ?? 0) <= LAST_USED_STEP_MS) return current;
+        return {
+          ...current,
+          clients: current.clients.map((candidate) =>
+            candidate === record ? { ...record, lastUsedAt: Date.now() } : candidate,
+          ),
+        };
+      }).catch((error) => console.error('An agent’s last use was not saved:', error.message));
     }
     return { client: { id: client.id, name: HARNESS_NAMES[client.harness] } };
   }
@@ -126,29 +131,33 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
    * A harness has one connection: connecting again replaces it. The token
    * never leaves main except into that config.
    */
-  async function connect({ harness }) {
+  async function connect({ harness }, movedTo) {
     const token = crypto.randomBytes(32).toString('base64url');
     const current = await file.loaded();
     const others = current.clients.filter((client) => client.harness !== harness);
     // A port nobody listened on while no agent was connected may have been
-    // taken since, so the first agent gets a fresh one.
-    const port = others.length > 0 && current.port ? current.port : await reservePort();
-    await setup.install(harness, { url: urlFor(port), token });
+    // taken since, so the first agent gets a fresh one. A move names its own.
+    const port =
+      movedTo ?? (others.length > 0 && current.port ? current.port : await reservePort());
+    // The old token stops working first, since the harness config is about to lose it.
+    dropped(current.clients.filter((client) => client.harness === harness));
     const client = {
       id: crypto.randomUUID(),
       harness,
       tokenHash: digest(token).toString('hex'),
       createdAt: Date.now(),
     };
-    let replaced = [];
-    await update((latest) => {
-      replaced = latest.clients.filter((record) => record.harness === harness);
-      return {
+    try {
+      await setup.install(harness, { url: urlFor(port), token });
+      await update((latest) => ({
         port,
         clients: [...latest.clients.filter((record) => record.harness !== harness), client],
-      };
-    });
-    dropped(replaced);
+      }));
+    } catch (error) {
+      // Half a connection is none: the harness ends up disconnected on both sides.
+      await disconnect({ harness }).catch(() => {});
+      throw error;
+    }
     await pushPort();
   }
 
@@ -175,10 +184,16 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
   async function movePort() {
     const { clients } = await file.loaded();
     listenError = null;
-    for (const { harness } of clients) await disconnect({ harness });
     const failed = [];
     for (const { harness } of clients) {
-      await connect({ harness }).catch(() => failed.push(HARNESS_NAMES[harness]));
+      await disconnect({ harness }).catch(() => failed.push(HARNESS_NAMES[harness]));
+    }
+    // One fresh port for every agent, even one whose old record outlived a failed disconnect.
+    const port = await reservePort();
+    for (const { harness } of clients) {
+      await connect({ harness }, port).catch(() => {
+        if (!failed.includes(HARNESS_NAMES[harness])) failed.push(HARNESS_NAMES[harness]);
+      });
     }
     if (failed.length > 0) {
       throw new SecretsRefusal(
@@ -210,7 +225,8 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     sidecarOperation,
     exists,
     list,
-    connect: oneAtATime(connect),
+    // Only a move picks the port; a caller outside names just the harness.
+    connect: oneAtATime((input) => connect(input)),
     disconnect: oneAtATime(disconnect),
     movePort: oneAtATime(movePort),
     REVOKED,

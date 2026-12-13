@@ -1,6 +1,7 @@
-// The board: one transformed world layer holding the frames, the keyboard
-// commands over it, the tool rail in its top-left corner and the zoom readout
-// in its bottom-left.
+// The board: one transformed world layer holding the frames and the toolbars
+// that stand over a selection, the keyboard commands over it, and the board's
+// own tools along its bottom (BoardControls.tsx). What a tool could not do is an
+// error toast for as long as it holds.
 
 import {
   useCallback,
@@ -19,10 +20,11 @@ import type {
   CanvasFrame,
   CanvasSnapshot,
 } from '@droidex/protocol';
+import { dismissToast, pushToast } from '../../lib/toast';
 import { DrawSurface } from './AnnotationLayer';
 import { AnnotationTools } from './AnnotationTools';
 import { boardCommands } from './boardCommands';
-import { BoardControls, type SidePanelToggle } from './BoardControls';
+import { BoardControls, type ColumnToggle } from './BoardControls';
 import { BoardOverlays } from './BoardOverlays';
 import { BoardWorld } from './BoardWorld';
 import { useBoardAnnouncer } from './boardAnnouncer';
@@ -40,13 +42,15 @@ import type { BoardInteraction } from './canvasState';
 import type { CanvasPresence, LandedWrites } from './canvasPresence';
 import { DesignPickPrompt } from './DesignPickPrompt';
 import type { PreviewSelections } from './DesignPreview';
+import { useDemandedPreviews } from './previewDemand';
 import { pickedOnBoard } from './elementOnBoard';
-import { ElementColumn } from './ElementColumn';
+import { ELEMENT_PANEL_COVER_PX, ElementColumn } from './ElementColumn';
 import type { FrameActions } from './FrameToolbar';
 import type { PreviewRuns } from './previewRuns';
 import { useCanvasMotion } from './useCanvasMotion';
 import type { ReadSource } from './useChangeTours';
 import { RubberBand } from './RubberBand';
+import { SelectionToolbar } from './SelectionToolbar';
 import { StageSnapGuides } from './SnapGuides';
 import { useAnnotationEditor } from './useAnnotationEditor';
 import { useBoardGestures } from './useBoardGestures';
@@ -102,7 +106,7 @@ export interface CanvasBoardProps {
     revisionId: string,
     selections: PreviewSelections,
   ) => ReactNode;
-  /** Mode and selection, so the toolbar and navigator read the same values. */
+  /** Mode and selection, so the toolbar and the Layers panel read the same values. */
   interaction: BoardInteraction;
   onInteractionChange: (next: BoardInteraction) => void;
   presence: CanvasPresence;
@@ -122,14 +126,10 @@ export interface CanvasBoardProps {
   restoredViewport?: Viewport;
   /** Hands the viewport over as the board unmounts, so Back from a document can restore it. */
   onLeave?: (viewport: Viewport) => void;
-  /**
-   * Screen pixels along the board's right edge that a panel docked over it
-   * covers. Fit, zoom, focus and the frame toolbar keep to the rest; a panel
-   * laid out beside the board needs none, since the board measures without it.
-   */
-  rightInset?: number;
-  /** The rail's Layers and Components tools; absent where the board has no panel beside it. */
-  side?: SidePanelToggle;
+  /** The Layers toggle and the toolbar's Components tool; absent where no chat column shows those tabs. */
+  column?: ColumnToggle;
+  /** Opens Import from Figma; absent where the board cannot take new frames. */
+  onImportFigma?: () => void;
 }
 
 export function CanvasBoard({
@@ -154,8 +154,8 @@ export function CanvasBoard({
   frameActions,
   restoredViewport,
   onLeave,
-  rightInset = 0,
-  side,
+  column,
+  onImportFigma,
 }: CanvasBoardProps) {
   const motion = useCanvasMotion();
   const board = useRef<HTMLDivElement>(null);
@@ -163,9 +163,11 @@ export function CanvasBoard({
   // The frames the board opened with are simply there; later ones arrive.
   const [openedWith] = useState(() => new Set(frames.map((frame) => frame.designId)));
 
-  const view = useBoardViewport(board, frames, motion, restoredViewport, rightInset);
+  // Edit's element panel floats over the board's right edge, so fit, zoom,
+  // focus and the toasts keep to the part it leaves.
+  const panelInset = interaction.mode === 'edit' ? ELEMENT_PANEL_COVER_PX : 0;
+  const view = useBoardViewport(board, frames, motion, restoredViewport, panelInset);
   const { fitTo, stage } = view;
-  useBoardToastPlacement(board, rightInset, interaction.selectedFrameIds.length >= 2);
   // What the callbacks the gesture machine holds read, since they cannot close
   // over the render that registered them. Filled in below, once the rects the
   // board actually draws are known.
@@ -214,10 +216,7 @@ export function CanvasBoard({
     },
     onEnd: view.settle,
     onPan: view.panByScreen,
-    onClear: () => {
-      annotation.clearSelection();
-      editor.clear();
-    },
+    onEmptyClick: annotation.clearSelection,
     onBand: pickBand,
     onArrangeFrames,
   });
@@ -276,11 +275,16 @@ export function CanvasBoard({
 
   const selected = useMemo(() => pickedOnBoard(drawn, editor.selection), [drawn, editor.selection]);
   const measured = useHoverMeasurements(board, drawn, interaction, selected, editor.hover);
+  // The frames under Edit's panel stay loaded, so entering Edit unloads none.
   const visible = useMemo(
-    () => visibleDesignIds(drawn, view.viewport, view.size),
-    [drawn, view.viewport, view.size],
+    () => visibleDesignIds(drawn, view.viewport, view.box),
+    [drawn, view.viewport, view.box],
   );
-  const previews = useBoardPreviews(frames, visible, interaction, renderPreview, editor.selections);
+  const demanded = useDemandedPreviews(snapshot.canvasId);
+  const previews = useBoardPreviews(frames, visible, interaction, renderPreview, {
+    selections: editor.selections,
+    demanded,
+  });
   const announcement = useBoardAnnouncer({
     frames: snapshot.frames,
     shown: previews.shown,
@@ -327,37 +331,46 @@ export function CanvasBoard({
     }),
     [],
   );
-  const { rail } = annotation;
+  const { toolbar } = annotation;
+  useBoardToastPlacement(board, panelInset, toolbar.showColors);
   const annotationTools = useMemo(
     () => (
       <AnnotationTools
-        tool={rail.tool}
-        color={rail.color}
-        showColors={rail.showColors}
-        onTool={rail.onTool}
-        onColor={rail.onColor}
+        tool={toolbar.tool}
+        color={toolbar.color}
+        showColors={toolbar.showColors}
+        onTool={toolbar.onTool}
+        onColor={toolbar.onColor}
       />
     ),
-    [rail.tool, rail.color, rail.showColors, rail.onTool, rail.onColor],
+    [toolbar.tool, toolbar.color, toolbar.showColors, toolbar.onTool, toolbar.onColor],
   );
   const boardError = gestures.layoutError || annotation.error || editor.error || picker.error;
+  useEffect(() => {
+    if (boardError === '') return undefined;
+    const shown = pushToast(boardError, 'error', 0);
+    return () => {
+      dismissToast(shown);
+    };
+  }, [boardError]);
   const focusBoard = useCallback(() => {
     board.current?.focus({ preventScroll: true });
   }, []);
 
   return (
-    // Edit's element panel is a full-height column beside the board, not a
-    // layer over it, so it takes its own wheel and the board only gives up
-    // width; the board's view keeps its top-left, so no frame moves as it opens.
-    <div className="flex h-full min-h-0 w-full bg-bg">
+    // Edit's element panel lies over the board as its sibling rather than its
+    // child, so its wheel, presses and keys stay its own and the board keeps
+    // its whole width: nothing on the board moves as the panel comes and goes.
+    <div className="relative h-full min-h-0 w-full">
       <div
         ref={board}
         data-testid="canvas-board"
         data-board-mode={interaction.mode}
+        data-cursor={gestures.cursor}
         tabIndex={0}
         aria-label="Design board"
-        className="relative h-full min-h-0 min-w-0 flex-1 overflow-clip bg-bg outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-ring"
-        style={{ cursor: gestures.cursor, touchAction: 'none' }}
+        className="canvas-board relative isolate h-full min-h-0 w-full overflow-clip bg-bg outline-none focus-visible:ring-1.5 focus-visible:ring-inset focus-visible:ring-focus-ring"
+        style={{ touchAction: 'none' }}
         onPointerDown={gestures.onBackgroundPointerDown}
         onPointerUp={(event) => {
           gestures.endGesture(event, true);
@@ -449,6 +462,18 @@ export function CanvasBoard({
             marks={annotation.layer}
             pointerTaken={annotation.tool !== null || gestures.spaceHeld}
           />
+          {interaction.mode === 'select' && (
+            <SelectionToolbar
+              drawn={drawn}
+              selectedFrameIds={interaction.selectedFrameIds}
+              viewport={view.viewport}
+              size={view.size}
+              held={gestures.held}
+              motion={motion}
+              onAlign={controlCommands.align}
+              onDistribute={controlCommands.distribute}
+            />
+          )}
         </BoardWorld>
 
         {annotation.tool && (
@@ -472,20 +497,17 @@ export function CanvasBoard({
 
         <BoardControls
           stage={stage}
-          motion={motion}
           mode={interaction.mode}
-          selectedCount={interaction.selectedFrameIds.length}
+          hasSelection={interaction.selectedFrameIds.length > 0}
           hasFrames={frames.length > 0}
           canDesign={canDesign}
-          error={boardError}
           onMode={controlCommands.setMode}
           onZoom={controlCommands.zoom}
           onZoomTo={view.zoomTo}
           focusBoard={focusBoard}
-          onAlign={controlCommands.align}
-          onDistribute={controlCommands.distribute}
           annotationTools={annotationTools}
-          side={side}
+          column={column}
+          onImportFigma={onImportFigma}
         />
 
         <p role="status" className="sr-only">

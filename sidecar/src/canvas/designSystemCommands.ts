@@ -1,6 +1,6 @@
 // The design system document's commands (design system documents spec §14).
 // Kits are global, so these need no canvas, attachment or scope; they read and
-// save through the same owner as the agent's canvas_theme tool.
+// save through the same owner as the agent's design_system_save tool.
 
 import type {
   DesignSystemDocumentView,

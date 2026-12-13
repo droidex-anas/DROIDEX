@@ -95,7 +95,7 @@ export function VariantsTool({
         <button
           type="button"
           {...tool('variants')}
-          className="canvas-frame-tool canvas-frame-tool-text relative"
+          className="canvas-tool canvas-tool-text relative"
           aria-label={askOfPicks ?? `${ask} of ${frame.name}`}
           aria-disabled={busy !== null || undefined}
           aria-busy={busy === 'making' || undefined}
@@ -111,7 +111,7 @@ export function VariantsTool({
           ref={anchor}
           type="button"
           {...tool('variant-options')}
-          className="canvas-frame-tool canvas-frame-tool-chevron"
+          className="canvas-tool canvas-tool-chevron"
           aria-haspopup="dialog"
           aria-expanded={open !== 'closed'}
           aria-label={`Variant options for ${frame.name}`}
@@ -157,7 +157,7 @@ export function UseVariantTool({
       <button
         type="button"
         {...tool('use-variant')}
-        className="canvas-frame-tool canvas-frame-tool-text relative"
+        className="canvas-tool canvas-tool-text relative"
         aria-label={`Use this variant for ${source.name}`}
         aria-disabled={busy !== null || undefined}
         aria-busy={busy === 'using' || undefined}

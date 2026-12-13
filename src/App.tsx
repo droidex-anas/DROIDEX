@@ -85,7 +85,6 @@ import { listProjects, restoreBrowsersCommand } from './lib/commands';
 import { useFinishNotifications } from './hooks/useFinishNotifications';
 import { useAutomaticWorktreeCleanup } from './hooks/useAutomaticWorktreeCleanup';
 import { useThreadsPaneAutoOpen } from './features/projects/useThreadsPaneAutoOpen';
-import { useSideColumns } from './features/canvas/boardOnScreen';
 import { useBoardShare, useDesignChatColumn } from './features/canvas/designChatColumn';
 import { useFirstArtifactPane } from './features/canvas/useFirstArtifactPane';
 import { useSharedStorage } from './hooks/useSharedStorage';
@@ -115,6 +114,7 @@ import {
 } from './components/skeletons/WorkspaceSkeletons';
 import {
   LazyAutomationsRoute,
+  LazyLibraryRoute,
   LazyProjectsRoute,
   LazyBrowserFocusWorkspace,
   LazyCanvasChatBootstrap,
@@ -296,6 +296,8 @@ export default function App() {
       dispatch({ type: 'CLOSE_AUTOMATIONS' });
     } else if (state.mainView === 'pull-requests') {
       dispatch({ type: 'CLOSE_PULL_REQUESTS' });
+    } else if (state.mainView === 'library') {
+      dispatch({ type: 'CLOSE_LIBRARY' });
     }
   }, [dispatch, embedded, state.mainView]);
   const onboard = useOnboarding();
@@ -384,7 +386,8 @@ export default function App() {
     !embedded &&
     (state.mainView === 'pull-requests' ||
       state.mainView === 'automations' ||
-      state.mainView === 'projects');
+      state.mainView === 'projects' ||
+      state.mainView === 'library');
   const showUtilityPane =
     !embedded && !!activeSession && utilityPanel.open && !showWizard && !fullContentRoute;
   // An expanded browser or agent covers the full content row; the utility pane
@@ -463,8 +466,7 @@ export default function App() {
     setWidth: setUtilityPaneWidth,
     persistWidth: persistUtilityPaneWidth,
   } = useUtilityPaneWidth(contentRowRef, utilityPaneSize(activeUtilityTab?.tool));
-  const boardSideColumns = useSideColumns(activeSession?.appSessionId ?? null);
-  const chatBesideBoard = useDesignChatColumn(contentRowWidth, boardSideColumns);
+  const chatBesideBoard = useDesignChatColumn(contentRowWidth);
   // Design's board takes the row beside its chat column, and the column keeps
   // the rest; the board's share eases that in as it opens.
   const boardShare = useBoardShare(designCanvasTab !== null);
@@ -1162,6 +1164,10 @@ export default function App() {
                       workspaceScopes={workspaceScopes}
                       workspaceScopesReady={workspaceScopesReady}
                     />
+                  </Suspense>
+                ) : !embedded && state.mainView === 'library' ? (
+                  <Suspense fallback={<PanelSkeleton title="library" />}>
+                    <LazyLibraryRoute workspaceScopes={workspaceScopes} />
                   </Suspense>
                 ) : isMissionControlView ? (
                   <motion.div

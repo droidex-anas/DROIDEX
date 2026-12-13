@@ -348,7 +348,7 @@ function KitDocument({
           <>
             {!showsNav && <SectionsMenu {...navProps} labelled={room.navWords} />}
             <PreviewModeButton mode={mode} onChange={setMode} />
-            <DocumentMenu view={view} onDuplicate={duplicate} onBack={onBack} />
+            <DocumentMenu view={view} mode={mode} onDuplicate={duplicate} onBack={onBack} />
             {canvasKey !== null && isLatest && !editing && !reviewed && !isChosen && (
               <UseInCanvas
                 short={!room.fullPrimary}

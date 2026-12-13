@@ -242,14 +242,23 @@ import { join } from 'node:path';
 // :root defaults in src/index.css plus ~1.3KB across Tailwind's compiled type,
 // control, and icon utilities. The production build measures 112_038 bytes,
 // leaving ~1KB of headroom, in line with past CSS raises.
-// initialCssBytes raised from 113_000 to 122_500 for the phone layout: its
+//
+// initialCssBytes raised from 113_000 to 118_500 for Library, Document/Sheet
+// studios, unified Memory, and Personalisation settings: their JavaScript
+// stays in lazy chunks (entry JS measures 1_521_310, under the 1_528_000 line
+// after keeping ChatArtifactCard lazy), while Tailwind emits their shared
+// layout, typography, spreadsheet, and gallery utilities into the one entry
+// stylesheet. The production build measures 117_117 bytes, leaving ~1.4KB of
+// headroom, in line with past CSS raises.
+//
+// initialCssBytes raised from 118_500 to 128_500 for the phone layout: its
 // `phone:` media variants (~3.2KB), keyboard, safe-area and top toast rules in
 // src/index.css (~2.1KB), and touch pressed/reveal states (~3.3KB) land in the
 // one Tailwind stylesheet, so they cannot load lazily with the phone surfaces.
-// The production build measures 121_257 bytes, leaving ~1.2KB of headroom.
+// The production build measures 127_350 bytes, leaving ~1.1KB of headroom.
 const BUDGETS = {
   initialRendererJsBytes: 1_528_000,
-  initialCssBytes: 122_500,
+  initialCssBytes: 128_500,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
 };

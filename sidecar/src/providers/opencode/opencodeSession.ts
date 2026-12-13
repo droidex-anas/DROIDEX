@@ -27,7 +27,7 @@ import { isOpenCodeHarnessProcess } from './opencodeHarnessProcesses.js';
 import { consumeOpenCodeForkSeed, readOpenCodeForkSeed } from './opencodeForkSeed.js';
 import { selectValues } from './opencodeModels.js';
 import { openCodePromptContent, type OpenCodePromptContext } from './opencodePrompt.js';
-import { PROJECT_LEAD_INSTRUCTIONS } from '../../projects/projectLeadGuide.js';
+import { sessionGuidance } from '../../sessionGuidance.js';
 import { OPENCODE_KIND } from './opencodeKind.js';
 
 type SessionInput = ProviderOpenInput | ProviderResumeInput;
@@ -37,7 +37,7 @@ export class OpenCodeSession implements ProviderSession {
   private readonly client: OpenCodeClient;
   private sessionId?: string;
   private pendingSeed?: string;
-  private pendingLeadInstructions?: string;
+  private pendingGuidance?: string;
   private mapper?: OpenCodeEvents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private capabilities?: InitializeResponse['agentCapabilities'];
@@ -61,33 +61,50 @@ export class OpenCodeSession implements ProviderSession {
     executable: string,
     private readonly input: SessionInput,
   ) {
-    this.pendingLeadInstructions = input.leadsProject ? PROJECT_LEAD_INSTRUCTIONS : undefined;
+    // A Design chat's guidance reaches OpenCode as the canvas server's MCP instructions.
+    const extraAppend = input.systemPromptAppend?.trim();
+    this.pendingGuidance =
+      input.sessionPurpose === 'design'
+        ? extraAppend && extraAppend.length > 0
+          ? extraAppend
+          : undefined
+        : sessionGuidance(
+            input.sessionPurpose,
+            input.leadsProject,
+            input.appDesignSystem,
+            input.systemPromptAppend,
+          );
     this.currentAutonomy = input.autonomy ?? 'low';
     this.interactionMode = input.interactionMode ?? 'auto';
-    this.client = new OpenCodeClient(executable, input.cwd ?? homedir(), {
-      update: (notification) => {
-        this.update(notification);
+    this.client = new OpenCodeClient(
+      executable,
+      input.cwd ?? homedir(),
+      {
+        update: (notification) => {
+          this.update(notification);
+        },
+        permission: (request) => {
+          if (this.isClosed || request.sessionId !== this.sessionId)
+            return Promise.resolve({ outcome: { outcome: 'cancelled' } });
+          return openCodePermission(
+            input.appSessionId ?? this.providerSessionId,
+            request,
+            input.interactions,
+            this.permissionAbort.signal,
+            {
+              autonomy: this.currentAutonomy,
+              interactionMode: this.interactionMode,
+              ownedServerAliases: this.ownedServerAliases,
+            },
+          );
+        },
+        elicitation: (request) => {
+          if (this.isClosed) return Promise.resolve({ action: 'cancel' });
+          return openCodeElicitation(request, input.interactions);
+        },
       },
-      permission: (request) => {
-        if (this.isClosed || request.sessionId !== this.sessionId)
-          return Promise.resolve({ outcome: { outcome: 'cancelled' } });
-        return openCodePermission(
-          input.appSessionId ?? this.providerSessionId,
-          request,
-          input.interactions,
-          this.permissionAbort.signal,
-          {
-            autonomy: this.currentAutonomy,
-            interactionMode: this.interactionMode,
-            ownedServerAliases: this.ownedServerAliases,
-          },
-        );
-      },
-      elicitation: (request) => {
-        if (this.isClosed) return Promise.resolve({ action: 'cancel' });
-        return openCodeElicitation(request, input.interactions);
-      },
-    });
+      input.extraEnv,
+    );
     this.closed = this.client.closed.then(async (error) => {
       this.permissionAbort.abort();
       input.interactions.cancelPending();
@@ -219,10 +236,10 @@ export class OpenCodeSession implements ProviderSession {
         // commands natively and keep the seed for the first non-command prompt.
         const slashCommand = prompt.trimStart().startsWith('/');
         const seed = slashCommand ? undefined : this.pendingSeed;
-        const leadInstructions = slashCommand ? undefined : this.pendingLeadInstructions;
+        const guidance = slashCommand ? undefined : this.pendingGuidance;
         const context: OpenCodePromptContext = {};
         if (seed !== undefined) context.fork = { sessionId: this.providerSessionId, seed };
-        if (leadInstructions !== undefined) context.guidance = leadInstructions;
+        if (guidance !== undefined) context.guidance = guidance;
         const content = openCodePromptContent(
           prompt,
           mentions,
@@ -251,7 +268,7 @@ export class OpenCodeSession implements ProviderSession {
             this.acknowledgeSeedInFlight = undefined;
         }
         acknowledgeSeed?.();
-        if (leadInstructions !== undefined) this.pendingLeadInstructions = undefined;
+        if (guidance !== undefined) this.pendingGuidance = undefined;
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
         if (response.stopReason === 'refusal') throw new Error('OpenCode refused this request.');
         if (response.stopReason === 'cancelled')

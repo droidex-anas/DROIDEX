@@ -15,6 +15,7 @@ import { OutsideAgentsSettings } from './OutsideAgentsSettings';
 import { useVaultAction } from './useVaultAction';
 
 // Services DROIDEX can ask whether a token still works; the rest stay "Not checked".
+// Keep in step with ENDPOINTS in electron/agentSecretChecks.cjs.
 const CHECKABLE = new Set<SecretSummary['service']>(['github', 'openai', 'anthropic', 'npm']);
 
 type Editing = { kind: 'replace' | 'rename' | 'delete'; secret: SecretSummary } | null;

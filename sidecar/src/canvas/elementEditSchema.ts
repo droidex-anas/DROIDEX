@@ -25,6 +25,16 @@ const styleSchema = z
   .object({ property: z.string().min(1).max(64), value: z.string().min(1).max(128) })
   .strict();
 
+/** The styles one edit sets on one element, each property once. */
+export const elementStylesSchema = z
+  .array(styleSchema)
+  .min(1, STYLE_COUNT_MESSAGE)
+  .max(CANVAS_LIMITS.maxStylesPerEdit, STYLE_COUNT_MESSAGE)
+  // Two values for one property would contradict each other.
+  .refine((styles) => !hasDuplicate(styles.map((style) => style.property)), {
+    message: STYLE_REPEAT_MESSAGE,
+  });
+
 export const editElementInputSchema = z
   .object({
     mutationId: canvasIdentifierSchema,
@@ -34,19 +44,7 @@ export const editElementInputSchema = z
           element: elementRefSchema,
           change: z.discriminatedUnion('kind', [
             z.object({ kind: z.literal('text'), value: sourceFileSchema }).strict(),
-            z
-              .object({
-                kind: z.literal('style'),
-                styles: z
-                  .array(styleSchema)
-                  .min(1, STYLE_COUNT_MESSAGE)
-                  .max(CANVAS_LIMITS.maxStylesPerEdit, STYLE_COUNT_MESSAGE)
-                  // Two values for one property would contradict each other.
-                  .refine((styles) => !hasDuplicate(styles.map((style) => style.property)), {
-                    message: STYLE_REPEAT_MESSAGE,
-                  }),
-              })
-              .strict(),
+            z.object({ kind: z.literal('style'), styles: elementStylesSchema }).strict(),
             z.object({ kind: z.literal('image'), assetId: canvasIdentifierSchema }).strict(),
             z
               .object({

@@ -55,7 +55,7 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
 
   const stop = (process: AgentProcess) => {
     setStopRequests((current) => new Map(current).set(processKey(process), Date.now()));
-    stopAgentProcess(appSessionId, process.pid);
+    stopAgentProcess(appSessionId, process.pid, process.managedId);
   };
   const openPort = (port: number) => {
     dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'browser', appSessionId });
@@ -114,9 +114,11 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
   );
 }
 
-// A pid can be recycled, so a process is its pid and its start time.
+// A pid can be recycled, so a process is its pid, start time, and managed identity.
 function processKey(process: AgentProcess): string {
-  return `${String(process.pid)}:${String(process.startedAt)}`;
+  return process.managedId
+    ? `${String(process.pid)}:${String(process.startedAt)}:${process.managedId}`
+    : `${String(process.pid)}:${String(process.startedAt)}`;
 }
 
 function SleepingCard({ agents, onOpenAgents }: { agents: number; onOpenAgents: () => void }) {

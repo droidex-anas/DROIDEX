@@ -27,6 +27,9 @@ export function serverWireMessage(value: unknown): ServerWireMessage | null {
   if (value.type === 'events.batch') return eventBatch(value);
   if (value.type === 'bridge.reset') return bridgeReset(value);
   if (value.type === 'bridge.snapshot') return bridgeSnapshot(value);
+  if (value.type.startsWith('library.') && isServerEvent(value)) {
+    return value as Extract<ServerWireMessage, { type: `library.${string}` }>;
+  }
   return directError(value);
 }
 
@@ -107,6 +110,8 @@ function processList(value: unknown): boolean {
       (p: unknown) =>
         isRecord(p) &&
         positiveSafeInteger(p.pid) &&
+        (p.managedId === undefined ||
+          (typeof p.managedId === 'string' && p.managedId.length > 0)) &&
         typeof p.name === 'string' &&
         typeof p.command === 'string' &&
         (p.originCommand === undefined || typeof p.originCommand === 'string') &&
@@ -430,6 +435,34 @@ export function isServerEvent(value: unknown): value is ServerEvent {
       );
     case 'voice.error':
       return hasStrings(value, ['appSessionId', 'message']);
+    case 'library.snapshot':
+      return isRecord(value.snapshot);
+    case 'library.artifact.search.result':
+      return typeof value.requestId === 'string' && Array.isArray(value.artifacts);
+    case 'library.artifact.content':
+      return typeof value.requestId === 'string' && isRecord(value.content);
+    case 'library.artifact.created':
+      return isRecord(value.artifact);
+    case 'library.memory.search.result':
+      return typeof value.requestId === 'string' && Array.isArray(value.memories);
+    case 'library.memory.headerPreview.result':
+      return typeof value.requestId === 'string' && isRecord(value.preview);
+    case 'library.import.sources':
+      return typeof value.requestId === 'string' && Array.isArray(value.sources);
+    case 'library.import.result':
+      return typeof value.requestId === 'string' && typeof value.importedCount === 'number';
+    case 'library.backfill.result':
+      return (
+        typeof value.requestId === 'string' &&
+        typeof value.artifactsAdded === 'number' &&
+        typeof value.memoriesAdded === 'number'
+      );
+    case 'library.skill.installed':
+      return hasStrings(value, ['requestId', 'path']) && typeof value.created === 'boolean';
+    case 'library.changed':
+      return true;
+    case 'library.error':
+      return typeof value.message === 'string';
     default: {
       const unexpected: never = type;
       void unexpected;
@@ -569,7 +602,7 @@ function isCanvasActivity(value: unknown): boolean {
   return (
     isRecord(value) &&
     hasStrings(value, ['toolUseId', 'message']) &&
-    ['create', 'write', 'inspect', 'arrange', 'annotate', 'theme', 'image'].includes(
+    ['create', 'write', 'inspect', 'arrange', 'remove', 'annotate', 'theme', 'image'].includes(
       value.action as string,
     ) &&
     ['running', 'completed', 'failed'].includes(value.state as string) &&
@@ -893,7 +926,7 @@ function isOptionalContextWindow(value: unknown): boolean {
 }
 
 function isOptionalCanvasTools(value: unknown): boolean {
-  return value === undefined || value === 'at_start' || value === 'none';
+  return value === undefined || value === 'v2' || value === 'none';
 }
 
 function isOptionalBoolean(value: unknown): boolean {

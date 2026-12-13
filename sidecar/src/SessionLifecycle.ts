@@ -25,6 +25,7 @@ import type {
   ProviderKind,
 } from '@droidex/protocol';
 import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.js';
+import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
@@ -192,6 +193,28 @@ export interface SessionLifecycleDependencies {
   leadsProject?: (ref: { appSessionId?: string; clientRef?: string }) => boolean;
   // A thread is known by its launch; once created, its session says so itself.
   startsProjectThread?: (clientRef: string | undefined) => boolean;
+  prepareSessionLaunch?: (input: {
+    appSessionId?: string;
+    clientRef?: string;
+    provider: ProviderKind;
+    cwd?: string;
+  }) => {
+    bindSession?: (appSessionId: string) => void;
+    systemPromptAppend?: string;
+    extraEnv?: Record<string, string>;
+    disableNativeMemory?: boolean;
+    startedBy?: SessionSummary['startedBy'];
+  };
+  restoreSessionLaunch?: (input: {
+    appSessionId: string;
+    provider: ProviderKind;
+    cwd?: string;
+  }) => {
+    systemPromptAppend?: string;
+    extraEnv?: Record<string, string>;
+    disableNativeMemory?: boolean;
+    startedBy?: SessionSummary['startedBy'];
+  };
   registry: SessionRegistry<LiveSession>;
   ensureConnected: () => void;
   whenSessionHistoryReady: () => Promise<void>;
@@ -461,17 +484,31 @@ export class SessionLifecycle {
         defaults,
       });
       const runtimeCwd = await sessionRuntimeCwd(appCwd);
+      const appDesignSystem = appCwd ? await readDesignSystemManifest(appCwd) : undefined;
       this.requireOpenAdmission();
       const mcp = await d.startLocalMcpServers(ref, kind, appCwd);
       pendingMcpServers = mcp.servers;
       this.requireOpenAdmission();
+      const launchContext = d.prepareSessionLaunch?.({
+        appSessionId: requestedAppSessionId,
+        clientRef: command.clientRef,
+        provider: kind,
+        cwd: appCwd || runtimeCwd,
+      });
       const providerSession = await provider.create({
         appSessionId: requestedAppSessionId,
         ...(command.droidProfile ? { droidProfile: command.droidProfile } : {}),
         cwd: runtimeCwd,
+        ...(command.title.trim() ? { title: command.title.trim() } : {}),
         sessionPurpose: command.sessionPurpose,
         leadsProject: d.leadsProject?.({ clientRef: command.clientRef }),
+        appDesignSystem,
         projectThread: d.startsProjectThread?.(command.clientRef),
+        ...(launchContext?.systemPromptAppend
+          ? { systemPromptAppend: launchContext.systemPromptAppend }
+          : {}),
+        ...(launchContext?.extraEnv ? { extraEnv: launchContext.extraEnv } : {}),
+        ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
         interactionMode,
         autonomy,
         ...primary,
@@ -482,7 +519,7 @@ export class SessionLifecycle {
         mcpServers: mcp.configs,
         ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
         ...(kind === 'claude'
-          ? { canvasScopeForRead: () => d.canvasTurns.activeScope(ref.id)?.scopeId }
+          ? { canvasActiveScope: () => d.canvasTurns.activeScope(ref.id)?.scopeId }
           : {}),
         interactions: d.interactionsFor(ref),
         ...(kind === 'droid'
@@ -517,6 +554,7 @@ export class SessionLifecycle {
       this.requireOpenAdmission();
 
       const appSessionId = requestedAppSessionId ?? providerSession.providerSessionId;
+      launchContext?.bindSession?.(appSessionId);
       const maxContextTokens =
         kind === 'droid' ? d.maxContextTokensForModel(primary.modelId) : undefined;
       const created = buildCreatedSessionSummary({
@@ -535,6 +573,7 @@ export class SessionLifecycle {
         now: Date.now(),
       });
       created.providerSessionId = providerSession.providerSessionId;
+      if (launchContext?.startedBy) created.startedBy = launchContext.startedBy;
       const summary = branch ? { ...created, lineage: branch.lineage } : created;
       if (branch) d.recordLineage(appSessionId, branch.lineage);
       ref.id = appSessionId;
@@ -787,17 +826,31 @@ export class SessionLifecycle {
       const mcp = await d.startLocalMcpServers(ref, kind, historical?.cwd);
       pendingMcpServers = mcp.servers;
       const runtimeCwd = await sessionRuntimeCwd(historical?.cwd ?? '');
+      const appDesignSystem = historical?.cwd
+        ? await readDesignSystemManifest(historical.cwd)
+        : undefined;
       requireCurrentResume();
+      const restoredContext = d.restoreSessionLaunch?.({
+        appSessionId,
+        provider: kind,
+        cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
+      });
       const providerSession = await provider.resume(providerSessionId, {
         appSessionId,
         sessionPurpose: historical?.sessionPurpose,
         leadsProject: d.leadsProject?.({ appSessionId }),
+        appDesignSystem,
+        ...(restoredContext?.systemPromptAppend
+          ? { systemPromptAppend: restoredContext.systemPromptAppend }
+          : {}),
+        ...(restoredContext?.extraEnv ? { extraEnv: restoredContext.extraEnv } : {}),
+        ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
         ...resumeHandle(historical),
         ...(historical?.droidProfile ? { droidProfile: historical.droidProfile } : {}),
         interactions: d.interactionsFor(ref),
         ...(mcp.inAppServers ? { inAppMcpServers: mcp.inAppServers } : {}),
         ...(kind === 'claude'
-          ? { canvasScopeForRead: () => d.canvasTurns.activeScope(appSessionId)?.scopeId }
+          ? { canvasActiveScope: () => d.canvasTurns.activeScope(appSessionId)?.scopeId }
           : {}),
         cwd: runtimeCwd,
         modelId: historical?.modelId,
@@ -830,6 +883,9 @@ export class SessionLifecycle {
       const projectedSummary = d.applyPendingSettingsToSummary({
         ...summary,
         ...(usageLimit ? { usageLimit } : {}),
+        ...(restoredContext?.startedBy && !summary.startedBy
+          ? { startedBy: restoredContext.startedBy }
+          : {}),
       });
       const liveSession = createLiveSession(projectedSummary, providerSession, session, mcp);
       if (projectedSummary.contextWindowTokens !== historical?.contextWindowTokens)
@@ -1702,6 +1758,19 @@ export class SessionLifecycle {
     );
     const process = session.process;
     if (process) d.agentProcesses.track(appSessionId, process.pid, () => process.isAlive());
+    this.subscribeProcessRoots(appSessionId, session);
+  }
+
+  rebindProviderProcesses(liveSession: LiveSession, previous: ProviderSession): void {
+    const appSessionId = liveSession.summary.appSessionId;
+    const previousSub = this.processSubscriptions.get(previous);
+    this.processSubscriptions.delete(previous);
+    previousSub?.release();
+    this.subscribeProcessRoots(appSessionId, liveSession.session);
+  }
+
+  private subscribeProcessRoots(appSessionId: string, session: ProviderSession): void {
+    const d = this.dependencies;
     if (!session.onProcessRootsChanged) return;
     let active = true;
     let unsubscribe: () => void = () => undefined;
@@ -1733,6 +1802,8 @@ export class SessionLifecycle {
         d.agentProcesses.track(appSessionId, root.pid, () => root.isAlive(), {
           kind: 'work',
           displayCommand: root.displayCommand,
+          startedAt: root.startedAt,
+          terminate: root.terminate,
         });
       }
     });

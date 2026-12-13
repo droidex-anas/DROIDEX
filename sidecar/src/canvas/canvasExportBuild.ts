@@ -17,11 +17,15 @@ import {
 } from './designPackages.js';
 
 /**
- * The export's package.json. The canvas toolchain and its fixed runtime
- * packages are always listed; a library package (Radix, cva, clsx,
+ * The export's package.json, named `name`. The canvas toolchain and its fixed
+ * runtime packages are always listed; a library package (Radix, cva, clsx,
  * tailwind-merge) only when `sources` import it, as the compiler process reads them.
  */
-export async function exportPackageJson(sources: string[], signal?: AbortSignal): Promise<string> {
+export async function exportPackageJson(
+  name: string,
+  sources: string[],
+  signal?: AbortSignal,
+): Promise<string> {
   const imported = (await readModules(sources, signal)).flatMap((module) =>
     module.specifiers.map((specifier) => specifier.text),
   );
@@ -53,7 +57,7 @@ export async function exportPackageJson(sources: string[], signal?: AbortSignal)
       dependencies[name] = version(name);
     return `${JSON.stringify(
       {
-        name: 'droidex-canvas-export',
+        name,
         private: true,
         type: 'module',
         scripts: { build: 'node build.mjs', preview: 'node build.mjs --serve' },
@@ -136,7 +140,7 @@ const bundle = await esbuild.build({
 await writeFile('dist/app.js', assetUrl(bundle.outputFiles[0].text));
 try { await cp('assets', 'dist/assets', { recursive: true }); }
 catch (error) { if (error.code !== 'ENOENT') throw error; }
-await writeFile('dist/index.html', '<!doctype html><html data-mode="' + modes.selected + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><div id="canvas-root"></div><script src="/app.js"></script></body></html>');
+await writeFile('dist/index.html', '<!doctype html><html data-mode="' + modes.selected + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><style>html, body, #canvas-root { height: 100%; }</style></head><body><div id="canvas-root"></div><script src="/app.js"></script></body></html>');
 
 if (process.argv.includes('--serve')) {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
@@ -169,10 +173,11 @@ if (process.argv.includes('--serve')) {
 export const EXPORT_README = `# Canvas source export
 
 The selected revision starts at \`src/main.tsx\`. Its pinned design system is in
-\`design-system/\`: React primitives, token CSS and font licences. The kit's
-guidance and examples are in \`canvas-export/\`. Font copies are in \`fonts/\`,
-selected light/dark values in \`canvas-export/modes.json\`, and the canvas and kit
-images the source and kit refer to in \`assets/\`.
+\`design-system/\`: React primitives, token CSS and font licences;
+\`design-system.json\` names its version. The kit's guidance and examples are in
+\`canvas-export/\`. Font copies are in \`fonts/\`, selected light/dark values in
+\`canvas-export/modes.json\`, and the canvas and kit images the source and kit
+refer to in \`assets/\`.
 
 Use Node.js 22 and npm. Run \`npm install\`, then \`npm run build\` and
 \`npm run preview\` to serve the result locally. The supported runtime imports

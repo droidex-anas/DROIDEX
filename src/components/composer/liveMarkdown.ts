@@ -10,7 +10,7 @@ import {
   markdownLanguage,
   pasteURLAsLink,
 } from '@codemirror/lang-markdown';
-import { drawSelection, EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view';
+import { EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { history, historyKeymap, insertNewline } from '@codemirror/commands';
 import {
   Prec,
@@ -396,9 +396,9 @@ export function liveMarkdown(theme: Extension = liveMarkdownTheme) {
     markdownDecorations,
     linkInteraction(),
     theme,
-    // The browser's own caret is a hairline with no width control, so the
-    // editor draws its own and the theme gives it the composer's weight.
-    drawSelection(),
+    // Native browser selection and caret (styled via ::selection and caret-color)
+    // highlight only text glyphs, never empty line endings, composer padding, or
+    // table widgets.
     history(),
     keymap.of([
       ...historyKeymap,

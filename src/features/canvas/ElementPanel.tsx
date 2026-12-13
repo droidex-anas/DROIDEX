@@ -1,11 +1,12 @@
-// The selected element's text and styles while Edit has one, in a full-height
-// column at the board's right: typed controls grouped the way a designer reads
-// them — content, an SVG's paint, layout, size, spacing, typography, fill,
-// border, effects — reading the values the preview computes, with the kit's
-// tokens one press away. A flex or grid container shows its alignment, and an
-// item of one its own. Typing previews in the guest; picking a segment, option,
-// token or swatch applies at once; Enter commits every style preview as one
-// edit, or the text as its own, and Escape takes one back.
+// The selected element's text and styles while Edit has one, in a panel
+// floating over the board's right edge (ElementColumn.tsx): typed controls
+// grouped the way a designer reads them — content, an SVG's paint, layout,
+// size, spacing, typography, fill, border, effects — reading the values the
+// preview computes, with the kit's tokens one press away. A flex or grid
+// container shows its alignment, and an item of one its own. Typing previews
+// in the guest; picking a segment, option, token or swatch applies at once;
+// Enter commits every style preview as one edit, or the text as its own, and
+// Escape takes one back.
 
 import { memo, useCallback, useMemo, type ReactNode, type Ref } from 'react';
 import { ChevronRight } from '@droidex/icons';
@@ -494,10 +495,10 @@ export const ElementPanel = memo(function ElementPanel({
   );
 });
 
-/** The column at the board's right, full height, scrolling its own fields. */
-const SIDEBAR = 'canvas-element-panel flex h-full w-sidebar shrink-0 flex-col bg-surface';
+/** The panel over the board's right edge, scrolling its own fields; canvasBoard.css places it. */
+const SIDEBAR = 'canvas-element-panel flex w-sidebar flex-col rounded-lg bg-raised shadow-sm';
 
-/** Edit with nothing picked yet: the column holds its place and says how to start. */
+/** Edit with nothing picked yet: the panel holds its place and says how to start. */
 export function EmptyElementPanel() {
   return (
     <div role="region" aria-label="Element styles" className={SIDEBAR}>

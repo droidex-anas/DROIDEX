@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -735,4 +735,35 @@ test('an owner pid recorded before the machine restarted does not hold the journ
   await adoption.adopt();
   assert.equal(reaped, true);
   assert.equal(journal.read().owner?.pid, process.pid);
+});
+
+test('LiveRuntimeJournal strips command lines and writes with 0600 permissions', (t) => {
+  const { dir, journal } = scratchJournal(t);
+  const path = liveRuntimeJournalPath(dir);
+  // Pre-create with permissive mode to verify write() also tightens existing files.
+  writeFileSync(path, '{}');
+  if (process.platform !== 'win32') chmodSync(path, 0o644);
+
+  journal.write({
+    sessions: [],
+    children: [],
+    processes: [
+      {
+        appSessionId: 'app-secret',
+        pid: 9876,
+        startedAt: 12345,
+        command: 'curl -H "Authorization: Bearer super-secret-token"',
+      } as never,
+    ],
+  });
+
+  const raw = readFileSync(path, 'utf8');
+  assert.equal(raw.includes('super-secret-token'), false);
+  assert.equal(raw.includes('"command"'), false);
+  assert.deepEqual(journal.read().processes, [
+    { appSessionId: 'app-secret', pid: 9876, startedAt: 12345 },
+  ]);
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+  }
 });

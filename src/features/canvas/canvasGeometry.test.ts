@@ -5,10 +5,8 @@ import {
   MAX_SCALE,
   MIN_FRAME_PX,
   MIN_SCALE,
-  alignRects,
   applyFrameHandle,
   canvasToScreen,
-  distributeRects,
   fitFrames,
   frameNearestView,
   framesInBand,
@@ -109,22 +107,22 @@ test('fit centres every frame and its chrome with padding and never magnifies pa
   assert.deepEqual(fitFrames([rect(0, 0)], { x: 0, y: 0 }), { x: 0, y: 0, scale: 1 });
 });
 
-test('reveal pans the least way that clears the rail and the chrome above, at the same zoom', () => {
+test('reveal pans the least way that clears the left padding and the chrome above, at the same zoom', () => {
   const size = { x: 480, y: 800 };
   const viewport: Viewport = { x: 0, y: 0, scale: 0.5 };
-  // In view, clear of the rail and with room for its label and toolbar: no pan.
+  // In view, clear of the left padding and with room for its label and toolbar: no pan.
   assert.equal(revealRect(viewport, rect(200, 400), size), null);
 
-  // Under the rail's column, it lands 72 px in, its label and toolbar 74 px below the top.
-  const underRail = revealRect(viewport, rect(40, 40), size);
-  assert.deepEqual(underRail && canvasToScreen(underRail, { x: 40, y: 40 }), { x: 72, y: 74 });
-  assert.equal(underRail?.scale, 0.5);
+  // Inside the left padding, it lands 72 px in, its label and toolbar 74 px below the top.
+  const inPadding = revealRect(viewport, rect(40, 40), size);
+  assert.deepEqual(inPadding && canvasToScreen(inPadding, { x: 40, y: 40 }), { x: 72, y: 74 });
+  assert.equal(inPadding?.scale, 0.5);
 
   // Past the right and bottom edges, it stops at them.
   const pastEnd = revealRect(viewport, rect(800, 1500), size);
   assert.deepEqual(pastEnd && canvasToScreen(pastEnd, { x: 1200, y: 1800 }), { x: 480, y: 800 });
 
-  // Wider than the room right of the rail, it shows its left edge.
+  // Wider than the room right of the padding, it shows its left edge.
   const wide = revealRect(viewport, rect(400, 400, 1200), size);
   assert.equal(wide && canvasToScreen(wide, { x: 400, y: 400 }).x, 72);
 });
@@ -374,85 +372,6 @@ test('a resize commits once on release and a cancelled one commits nothing', () 
     [],
   );
   assert.deepEqual(runDrag([{ x: 320, y: 300 }], 1, 'cancel', 'southeast').commits, []);
-});
-
-/** Three frames of different sizes, which is what makes align worth testing. */
-const SPREAD = [rect(0, 0, 100, 40), rect(200, 100, 300, 80), rect(600, 300, 60, 200)];
-
-test('align brings a selection onto the edge of its own bounds', () => {
-  assert.deepEqual(
-    alignRects(SPREAD, 'left').map(({ x }) => x),
-    [0, 0, 0],
-  );
-  assert.deepEqual(
-    alignRects(SPREAD, 'right').map(({ x }) => x),
-    [560, 360, 600],
-  );
-  // The bounds run 0–660, so each frame centres on 330.
-  assert.deepEqual(
-    alignRects(SPREAD, 'centerX').map(({ x, width }) => x + width / 2),
-    [330, 330, 330],
-  );
-  assert.deepEqual(
-    alignRects(SPREAD, 'top').map(({ y }) => y),
-    [0, 0, 0],
-  );
-  assert.deepEqual(
-    alignRects(SPREAD, 'bottom').map(({ y, height }) => y + height),
-    [500, 500, 500],
-  );
-  assert.deepEqual(
-    alignRects(SPREAD, 'centerY').map(({ y, height }) => y + height / 2),
-    [250, 250, 250],
-  );
-
-  // Align moves frames and never resizes them, and leaves the other axis be.
-  for (const edge of ['left', 'centerX', 'right'] as const)
-    assert.deepEqual(
-      alignRects(SPREAD, edge).map(({ y, width, height }) => [y, width, height]),
-      SPREAD.map(({ y, width, height }) => [y, width, height]),
-    );
-  assert.deepEqual(alignRects([], 'left'), []);
-});
-
-test('distribute leaves the outermost frames and makes every gap equal', () => {
-  // Widths 100 + 300 + 60 cover 460 of the 660 span, so three frames leave
-  // 200 of space in two gaps of 100.
-  const spread = distributeRects(SPREAD, 'horizontal');
-  assert.deepEqual(
-    spread.map(({ x }) => x),
-    [0, 200, 600],
-  );
-  const gaps = [
-    spread[1].x - (spread[0].x + spread[0].width),
-    spread[2].x - (spread[1].x + spread[1].width),
-  ];
-  assert.deepEqual(gaps, [100, 100]);
-
-  // The order given is the order returned, whatever order the frames sit in.
-  const scrambled = [SPREAD[2], SPREAD[0], SPREAD[1]];
-  const sorted = distributeRects(scrambled, 'horizontal');
-  assert.deepEqual(
-    sorted.map(({ width }) => width),
-    scrambled.map(({ width }) => width),
-  );
-  assert.deepEqual(
-    sorted.map(({ x }) => x),
-    [600, 0, 200],
-  );
-
-  // Vertical uses heights the same way: 40 + 80 + 200 of a 500 span.
-  const down = distributeRects(SPREAD, 'vertical');
-  assert.deepEqual(
-    down.map(({ y }) => y),
-    [0, 130, 300],
-  );
-
-  // Fewer than three frames, and frames that already overlap their own bounds,
-  // have nothing to spread.
-  assert.deepEqual(distributeRects(SPREAD.slice(0, 2), 'horizontal'), SPREAD.slice(0, 2));
-  const crowded = [rect(0, 0, 400, 40), rect(10, 0, 400, 40), rect(20, 0, 400, 40)];
-  assert.deepEqual(distributeRects(crowded, 'horizontal'), crowded);
 });
 
 /** A board of frames at known world positions, for the two screen queries. */

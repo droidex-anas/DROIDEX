@@ -1,7 +1,7 @@
-// The pinned kit as a turn's first canvas_read carries it, so the agent can
+// The pinned kit as a lease's first canvas_read carries it, so the agent can
 // follow the kit without fetching it: name, mode, token names by section kind,
 // the primitives its entry exports, its catalog's entry names and its guidance.
-// Token values, files, examples and entry JSX stay with canvas_theme. The kit
+// Token values, files, examples and entry JSX stay with design_system_read. The kit
 // schema caps the notes and usage notes the guidance carries at 16 KiB, not
 // counting its headings, and the name lists share 4 KiB; the catalog's entry
 // names have 1 KiB of their own. Under Auto, before a project chat's first
@@ -35,13 +35,13 @@ export interface DesignSystemBrief {
   primitives: string[];
   /** Token names by the kind of section that holds them, in document order. */
   tokens: Partial<Record<TokenSectionKind, string[]>>;
-  /** Names left out to keep the brief bounded; canvas_theme read lists them all. */
+  /** Names left out to keep the brief bounded; design_system_read kit lists them all. */
   omittedNames?: number;
-  /** The names of the kit's catalog entries, whose JSX canvas_theme catalog reads. */
+  /** The names of the kit's catalog entries, whose JSX design_system_read catalog reads. */
   catalog?: string[];
-  /** Entry names left out to keep the brief bounded; canvas_theme catalog lists them all. */
+  /** Entry names left out to keep the brief bounded; design_system_read catalog lists them all. */
   omittedCatalogNames?: number;
-  /** Why the kit's catalog.json is unusable, as canvas_theme catalog refuses it. */
+  /** Why the kit's catalog.json is unusable, as design_system_read catalog refuses it. */
   catalogProblem?: string;
   guidance: string;
 }

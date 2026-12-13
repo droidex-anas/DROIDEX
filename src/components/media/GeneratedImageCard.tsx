@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
-import { imageSrc, imageThumbSrc } from '../../lib/localImage';
+import { generatedImagePaths, imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { toolArgString } from '../../lib/tools';
 import { CopyImageButton } from './CopyImageButton';
 import { ImageLightbox } from './ImageLightbox';
@@ -14,31 +14,37 @@ import { ImageLightbox } from './ImageLightbox';
  */
 export function GeneratedImageCard({
   event,
-  output,
+  result,
   running = false,
 }: {
   event: TranscriptEvent;
-  // The saved image's path, or the reason there is none. A provider failure and
-  // a result that is not a loadable image both read as the line to show.
-  output?: string;
+  // The tool result carrying the saved image path(s), inline preview fallback,
+  // or the reason no image was generated.
+  result?: TranscriptEvent;
   running?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // Keyed by src: a card that failed to load one file must not stay failed when
-  // a later render points it at another.
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  // a later render points it at another, and can fall back to the next source.
+  const [failedSrcs, setFailedSrcs] = useState<string[]>([]);
   const [failedThumbSrc, setFailedThumbSrc] = useState<string | null>(null);
   const prompt = toolArgString(event.toolArgs, 'prompt') ?? '';
-  const text = output?.trim() ?? '';
-  const src = running ? null : imageSrc(text);
-  const thumbSrc = src === null ? null : imageThumbSrc(text, 768);
+  const text = result?.text?.trim() ?? '';
+  const candidates = running
+    ? []
+    : generatedImagePaths(result)
+        .map((path) => ({ path, src: imageSrc(path) }))
+        .filter((entry): entry is { path: string; src: string } => entry.src !== null);
+  const active = candidates.find((entry) => !failedSrcs.includes(entry.src)) ?? null;
+  const src = active?.src ?? null;
+  const thumbSrc = active === null ? null : imageThumbSrc(active.path, 768);
   let displaySrc: string | null = null;
   if (src !== null) {
     displaySrc = thumbSrc === null || thumbSrc === failedThumbSrc ? src : thumbSrc;
   }
   const label = prompt || 'Generated image';
 
-  const unreadable = src !== null && failedSrc === src;
+  const unreadable = candidates.length > 0 && active === null;
   if (src === null || displaySrc === null || unreadable) {
     return (
       <div
@@ -52,7 +58,7 @@ export function GeneratedImageCard({
           <GeneratingGrid />
         ) : (
           <span className="px-6 text-center text-body text-pretty text-muted">
-            {failureText(text, unreadable)}
+            {failureText(text, unreadable, candidates[0]?.path)}
           </span>
         )}
       </div>
@@ -77,8 +83,11 @@ export function GeneratedImageCard({
             decoding="async"
             className="h-full w-full object-contain"
             onError={() => {
-              if (displaySrc === src) setFailedSrc(src);
-              else setFailedThumbSrc(displaySrc);
+              if (displaySrc === src) {
+                setFailedSrcs((prev) => (prev.includes(src) ? prev : [...prev, src]));
+              } else {
+                setFailedThumbSrc(displaySrc);
+              }
             }}
           />
         </button>
@@ -101,8 +110,8 @@ export function GeneratedImageCard({
 
 // Whatever the run can say for itself: a file that will not load names itself,
 // then the producer's own reason, and only then a bare statement.
-function failureText(text: string, unreadable: boolean): string {
-  if (unreadable) return `This image could not be opened: ${text}`;
+function failureText(text: string, unreadable: boolean, failedPath?: string): string {
+  if (unreadable) return `This image could not be opened: ${failedPath ?? text}`;
   return text || 'No image was generated.';
 }
 

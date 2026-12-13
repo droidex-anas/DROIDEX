@@ -27,6 +27,8 @@ test('cached session summaries reject malformed required arrays, discriminants a
     { ...sessionSummary(), contextAccuracy: 'guessed' },
     { ...sessionSummary(), workspaceKind: 'repository' },
     { ...sessionSummary(), droidProfile: 'other' },
+    // Rebuilt from its file, which reads a Codex thread of the toolkit before v2 as 'none'.
+    { ...sessionSummary(), canvasTools: 'at_start' },
     // An inherited Object.prototype key is not a reasoning effort.
     { ...sessionSummary(), reasoningEffort: 'toString' },
   ]) {

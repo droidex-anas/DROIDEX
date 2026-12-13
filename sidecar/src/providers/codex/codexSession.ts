@@ -6,6 +6,7 @@ import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import type {
   Autonomy,
+  DesignSystemRef,
   SessionPurpose,
   SessionSummary,
   ProviderMention,
@@ -57,9 +58,13 @@ export interface CodexSessionInput {
   providerSessionId?: string;
   client: AppServerClient;
   cwd: string;
+  title?: string;
   autonomy: Autonomy;
   sessionPurpose?: SessionPurpose;
   leadsProject?: boolean;
+  appDesignSystem?: DesignSystemRef;
+  systemPromptAppend?: string;
+  disableNativeMemory?: boolean;
   model: ProviderModelSettings;
   interactions: ProviderInteractions;
   inAppMcpServers?: SdkMcpServer[];
@@ -89,6 +94,8 @@ export class CodexSession implements ProviderSession {
   private readonly mapper: CodexEventMapper;
   private readonly childThreads: CodexChildThreads;
   private readonly cwd: string;
+  private readonly initialTitle: string | undefined;
+  private readonly disableNativeMemory: boolean;
   private readonly guidance: string | undefined;
   private readonly declaresCanvasTools: boolean;
   private readonly permissions: SessionAutonomy;
@@ -154,7 +161,15 @@ export class CodexSession implements ProviderSession {
     this.client = input.client;
     this.usage = new CodexRateLimits(this.client, input.onUsage);
     this.cwd = input.cwd;
-    this.guidance = sessionGuidance(input.sessionPurpose, input.leadsProject);
+    const trimmedTitle = input.title?.trim();
+    this.initialTitle = trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : undefined;
+    this.disableNativeMemory = input.disableNativeMemory === true;
+    this.guidance = sessionGuidance(
+      input.sessionPurpose,
+      input.leadsProject,
+      input.appDesignSystem,
+      input.systemPromptAppend,
+    );
     this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
       (server) => server.name === CANVAS_MCP_SERVER_NAME,
     );
@@ -286,7 +301,17 @@ export class CodexSession implements ProviderSession {
         }));
     this.threadId = response.thread.id;
     this.threadModel = response.model;
-    if (!resumeId) this.startedCanvasTools = this.declaresCanvasTools ? 'at_start' : 'none';
+    if (!resumeId) {
+      this.startedCanvasTools = this.declaresCanvasTools ? 'v2' : 'none';
+      if (this.initialTitle) {
+        void this.rename(this.initialTitle).catch(() => undefined);
+      }
+    }
+    if (this.disableNativeMemory) {
+      void this.client
+        .request('thread/memoryMode/set', { threadId: this.threadId, mode: 'disabled' })
+        .catch(() => undefined);
+    }
     this.mapper.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
     this.childThreads.setModel({ ...this.model, modelId: this.model.modelId ?? this.threadModel });
     this.catalog ??= new CodexCatalog(this.client, [this.cwd]);
@@ -309,6 +334,11 @@ export class CodexSession implements ProviderSession {
       // still runs chats, so the note goes alone rather than stopping one.
       return note;
     }
+  }
+
+  async rename(title: string): Promise<void> {
+    if (!this.threadId || this.hasClosed) return;
+    await this.client.request('thread/name/set', { threadId: this.threadId, name: title });
   }
 
   catalogItems(): Promise<SkillInfo[]> {

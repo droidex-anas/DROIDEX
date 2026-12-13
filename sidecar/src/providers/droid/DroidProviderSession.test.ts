@@ -2,18 +2,24 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   AutonomyLevel,
-  DroidClient,
+  DaemonAuthenticationMode,
+  DaemonClient,
+  DaemonSessionController,
+  DEFAULT_REQUEST_TIMEOUT,
   InitializeSessionResultSchema,
+  IPC_DAEMON_URL,
+  IpcDaemonClientTransport,
+  LOCAL_MACHINE_ID,
+  MachineType,
+  MultiSessionStateManager,
   ReasoningEffort,
   ToolConfirmationOutcome,
   ToolConfirmationType,
-  type DroidClientTransport,
-  type JsonRpcMessage,
+  type DaemonIpcMessageChannel,
   type RequestPermissionRequestParams,
 } from '@factory/droid-sdk/node';
 
 import { DroidRuntime, type FactorySession } from '../../DroidRuntime.js';
-import { wrapDroidTransport } from '../../DroidTransport.js';
 import type { NormalizedEvent } from '../../normalize.js';
 import { successfulResultEvent } from '../../testing/fakeFactoryRuntime.js';
 import { UsageLimitError } from '../usageLimit.js';
@@ -68,6 +74,7 @@ function droidOn(modelId: string) {
     onProcessExit: () => undefined,
     factoryApiKey: () => undefined,
     steer: () => Promise.resolve(false),
+    withdrawSteer: () => Promise.resolve(false),
     streamTurn: (
       session: FactorySession,
       prompt: string,
@@ -195,7 +202,8 @@ test('Droid keeps refused Low to Off revocations for edit approval callbacks', a
       cancelPending: () => undefined,
     },
   );
-  const edit: RequestPermissionRequestParams = {
+  const edit: RequestPermissionRequestParams & { sessionId: string } = {
+    sessionId: 'droid-1',
     toolUses: [
       {
         toolUse: {
@@ -371,75 +379,160 @@ test('a translated limit notice fails the turn with its detail and adds no row',
   );
 });
 
-// A session on the real SDK and runtime, over a transport the test speaks for
-// Droid. Every request is answered at once, after the notices its hook sends.
+// A session on the real SDK and runtime, over an in-memory IPC channel the test
+// speaks for Droid. Every request is answered at once, after the notices its hook sends.
 async function droidOverMemory() {
-  let receive: (message: JsonRpcMessage) => void = () => undefined;
-  let transportFailed: (error: Error) => void = () => undefined;
-  const hooks = new Map<unknown, (params: Record<string, unknown>) => void>();
+  const messageListeners = new Set<(message: string) => void>();
+  let connected = true;
+  const hooks = new Map<unknown, (params: Record<string, unknown>) => unknown>();
   const init = InitializeSessionResultSchema.parse({
     sessionId: 'provider-session',
     session: { messages: [] },
     settings: { modelId: 'test-model', reasoningEffort: ReasoningEffort.Medium },
   });
-  const inner: DroidClientTransport = {
-    isConnected: true,
-    async send(request) {
+  const emitFrame = (frame: Record<string, unknown>) => {
+    const serialized = JSON.stringify(frame);
+    for (const listener of messageListeners) listener(serialized);
+  };
+  const channel: DaemonIpcMessageChannel = {
+    isAvailable: () => connected,
+    sendMessage(raw: string) {
+      const request = JSON.parse(raw) as {
+        type?: string;
+        id?: string;
+        method?: string;
+        params?: Record<string, unknown>;
+      };
       if (request.type !== 'request') return;
       const hook = hooks.get(request.method);
       hooks.delete(request.method);
-      hook?.((request.params ?? {}) as Record<string, unknown>);
-      receive({
+      const customResult = hook?.(request.params ?? {});
+      const result =
+        customResult !== undefined
+          ? customResult
+          : request.method === 'daemon.authenticate'
+            ? { userId: 'test-user', orgId: 'test-org' }
+            : request.method === 'daemon.initialize_session'
+              ? init
+              : {};
+      emitFrame({
         jsonrpc: '2.0',
         factoryApiVersion: '1.0.0',
         type: 'response',
         id: request.id,
-        result: request.method === 'droid.initialize_session' ? init : {},
+        result,
       });
     },
     onMessage(callback) {
-      receive = callback;
+      messageListeners.add(callback);
+      return () => {
+        messageListeners.delete(callback);
+      };
     },
-    onError(callback) {
-      transportFailed = callback;
+    onDisconnect() {
+      return () => undefined;
     },
-    close: async () => undefined,
   };
-  const transport = wrapDroidTransport(inner);
-  const client = new DroidClient({ transport });
-  await client.initializeSession({ machineId: 'test', cwd: '/tmp' });
-  const droid = new RuntimeDroidSession(client, init.sessionId, init, {
+  const transport = new IpcDaemonClientTransport(channel);
+  const daemonClient = new DaemonClient({ machineType: MachineType.Local, transport });
+  const sessionStateManager = new MultiSessionStateManager();
+  const controller = new DaemonSessionController({
+    sessionStateManager,
+    daemonClient,
+    config: {
+      machineId: LOCAL_MACHINE_ID,
+      machineType: MachineType.Local,
+      url: IPC_DAEMON_URL,
+      authenticationMode: DaemonAuthenticationMode.Token,
+      getCredential: async () => ({ apiKey: 'test-key' }),
+      connectionTimeoutMs: 5_000,
+      requestTimeout: DEFAULT_REQUEST_TIMEOUT,
+      maxPollAttempts: 1,
+      maxReconnectAttempts: 0,
+      reconnectInterval: 1_000,
+      maxReconnectDelay: 10_000,
+      reconnectBackoffFactor: 1.5,
+    },
+  });
+  await controller.attemptInitialConnection();
+  sessionStateManager.markSessionLoading(init.sessionId, LOCAL_MACHINE_ID);
+  await controller.initializeSession({
     sessionId: init.sessionId,
+    machineId: LOCAL_MACHINE_ID,
+    cwd: '/tmp',
+    token: 'test-key',
+  });
+  const entry = {
+    interactive: true,
+    session: undefined as RuntimeDroidSession | undefined,
+    exitListeners: new Set<(error: Error) => void>(),
+  };
+  const sessions = new Map([[init.sessionId, { handles: new Set([entry]), opened: true }]]);
+  const host = {
+    closed: false,
+    retired: false,
+    crashError: undefined as Error | undefined,
+    sessions,
+    controller,
+    daemon: { isAlive: () => connected },
+    hasEntry: (id: string, candidate: typeof entry) =>
+      sessions.get(id)?.handles.has(candidate) === true,
+    unregister: (id: string, candidate: typeof entry) => {
+      const slot = sessions.get(id);
+      if (!slot?.handles.delete(candidate) || slot.handles.size > 0) return false;
+      sessions.delete(id);
+      return slot.opened;
+    },
+  };
+  const droid = new RuntimeDroidSession(
+    controller,
+    init.sessionId,
+    init,
+    async () => {
+      if (host.unregister(init.sessionId, entry) && !host.closed) {
+        await controller.closeSession(init.sessionId);
+      }
+    },
+    () => controller.destroy(),
+  );
+  controller.on('sessionNotification', ({ sessionId, notification, observed }) => {
+    if (!observed && sessionId === init.sessionId) {
+      droid.deliverNotification(notification as Record<string, unknown>);
+    }
   });
   const runtime = new DroidRuntime();
-  // Steering needs the client the runtime would have started the session on.
-  Reflect.get(runtime, 'processes').set(droid, { pid: 1, transport, client });
-  Reflect.apply(Reflect.get(runtime, 'own'), runtime, [droid, transport, client]);
+  Reflect.apply(Reflect.get(runtime, 'own'), runtime, [droid, host, entry]);
   const notify = (notification: Record<string, unknown>) => {
-    receive({
+    emitFrame({
       jsonrpc: '2.0',
       factoryApiVersion: '1.0.0',
       type: 'notification',
-      method: 'droid.session_notification',
-      params: { notification },
+      method: 'daemon.session_notification',
+      params: { sessionId: init.sessionId, notification },
     });
   };
   // Resolves once Droid receives the next request of this method, after hook.
   const nextRequest = (
     method: string,
-    hook: (params: Record<string, unknown>) => void = () => {},
+    hook: (params: Record<string, unknown>) => unknown = () => undefined,
   ) =>
     new Promise<Record<string, unknown>>((resolve) => {
       hooks.set(method, (params) => {
-        hook(params);
+        const result = hook(params);
         resolve(params);
+        return result;
       });
     });
   return {
     session: new DroidProviderSession('app-session', droid, runtime),
     nextRequest,
     exit: (message: string) => {
-      transportFailed(new Error(message));
+      connected = false;
+      host.closed = true;
+      const error = new Error(message);
+      host.crashError = error;
+      for (const listener of entry.exitListeners) listener(error);
+      controller.destroy();
     },
     state: (newState: string) => {
       notify({ type: 'droid_working_state_changed', newState });
@@ -483,7 +576,7 @@ test('a delivered steer follows earlier output in both the main stream and the t
   for (const consumer of ['main', 'tail']) {
     const h = await droidOverMemory();
     try {
-      const prompt = h.nextRequest('droid.add_user_message', () => {
+      const prompt = h.nextRequest('daemon.add_user_message', () => {
         h.state('streaming_assistant_message');
       });
       const rows: string[] = [];
@@ -493,7 +586,7 @@ test('a delivered steer follows earlier output in both the main stream and the t
       })();
       await prompt;
       if (consumer === 'tail') h.state('idle');
-      h.nextRequest('droid.add_user_message', ({ messageId }) => {
+      h.nextRequest('daemon.add_user_message', ({ messageId }) => {
         h.state('streaming_assistant_message');
         h.answer('before1');
         h.answer('before2');
@@ -517,7 +610,7 @@ test('a delivered steer follows earlier output in both the main stream and the t
 // thought; the runtime must end it.
 test('a turn that thinks, fails and goes idle ends', { timeout: 2000 }, async () => {
   const h = await droidOverMemory();
-  const prompt = h.nextRequest('droid.add_user_message', () => {
+  const prompt = h.nextRequest('daemon.add_user_message', () => {
     h.state('thinking');
     h.fail();
     h.state('idle');
@@ -533,13 +626,13 @@ test(
   { timeout: 2000 },
   async () => {
     const h = await droidOverMemory();
-    const prompt = h.nextRequest('droid.add_user_message', () => {
+    const prompt = h.nextRequest('daemon.add_user_message', () => {
       h.state('thinking');
       h.fail();
     });
     const events = turnEvents(h.session.stream('hello'));
     await prompt;
-    const steer = h.nextRequest('droid.add_user_message', ({ messageId }) => {
+    const steer = h.nextRequest('daemon.add_user_message', ({ messageId }) => {
       h.showUserMessage(messageId, 'try again');
       h.state('idle');
     });
@@ -561,13 +654,13 @@ test(
   { timeout: 2000 },
   async () => {
     const h = await droidOverMemory();
-    const prompt = h.nextRequest('droid.add_user_message', () => {
+    const prompt = h.nextRequest('daemon.add_user_message', () => {
       h.state('thinking');
       h.fail();
     });
     const events = turnEvents(h.session.stream('hello'));
     await prompt;
-    const steer = h.nextRequest('droid.add_user_message');
+    const steer = h.nextRequest('daemon.add_user_message');
     const steered = h.session.steer('try again', undefined, 'try again');
     const { messageId } = await steer;
     h.state('idle');
@@ -590,12 +683,12 @@ test(
     const refusal = '429 Too Many Requests: Weekly Limit Exhausted';
     for (const reply of ['answer', 'refusal']) {
       const h = await droidOverMemory();
-      const prompt = h.nextRequest('droid.add_user_message', () => {
+      const prompt = h.nextRequest('daemon.add_user_message', () => {
         h.state('thinking');
       });
       const events = turnEvents(h.session.stream('hello'));
       await prompt;
-      const steer = h.nextRequest('droid.add_user_message', ({ messageId }) => {
+      const steer = h.nextRequest('daemon.add_user_message', ({ messageId }) => {
         h.showUserMessage(messageId, 'try again');
         h.fail();
         h.state('idle');
@@ -625,12 +718,12 @@ test(
   { timeout: 2000 },
   async () => {
     const h = await droidOverMemory();
-    const prompt = h.nextRequest('droid.add_user_message', () => {
+    const prompt = h.nextRequest('daemon.add_user_message', () => {
       h.state('streaming_assistant_message');
     });
     const events = turnEvents(h.session.stream('hello'));
     await prompt;
-    const steer = h.nextRequest('droid.add_user_message', ({ messageId }) => {
+    const steer = h.nextRequest('daemon.add_user_message', ({ messageId }) => {
       h.showUserMessage(messageId, 'try again');
       h.fail();
       h.state('idle');
@@ -650,7 +743,7 @@ test(
   { timeout: 2000 },
   async () => {
     const h = await droidOverMemory();
-    const prompt = h.nextRequest('droid.add_user_message', () => {
+    const prompt = h.nextRequest('daemon.add_user_message', () => {
       h.state('idle');
       h.state('streaming_assistant_message');
       h.answer('Answer.');
@@ -670,7 +763,7 @@ test(
     const refusal = '429 Too Many Requests: Weekly Limit Exhausted';
     for (const working of ['thinking', 'streaming_assistant_message']) {
       const h = await droidOverMemory();
-      h.nextRequest('droid.add_user_message', () => {
+      h.nextRequest('daemon.add_user_message', () => {
         h.state('idle');
         h.state(working);
         h.fail(refusal);
@@ -687,12 +780,12 @@ test(
 
 test('an interrupt while Droid is thinking settles the turn', { timeout: 2000 }, async () => {
   const h = await droidOverMemory();
-  const prompt = h.nextRequest('droid.add_user_message', () => {
+  const prompt = h.nextRequest('daemon.add_user_message', () => {
     h.state('thinking');
   });
   const events = turnEvents(h.session.stream('hello'));
   await prompt;
-  const interrupted = h.nextRequest('droid.interrupt_session', () => {
+  const interrupted = h.nextRequest('daemon.interrupt_session', () => {
     h.state('idle');
   });
   await h.session.interrupt();
@@ -714,7 +807,7 @@ test('a Droid process that exits on its own closes the session', async () => {
 
 test('a turn whose Droid process exits fails instead of waiting', { timeout: 2000 }, async () => {
   const h = await droidOverMemory();
-  const prompt = h.nextRequest('droid.add_user_message', () => {
+  const prompt = h.nextRequest('daemon.add_user_message', () => {
     h.state('thinking');
   });
   const events = turnEvents(h.session.stream('hello'));

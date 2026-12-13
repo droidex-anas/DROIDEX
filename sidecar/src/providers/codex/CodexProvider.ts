@@ -67,29 +67,43 @@ export class CodexProvider implements Provider {
     appSessionId,
     interactions,
     cwd,
+    title,
     modelId,
     reasoningEffort,
     fastMode,
     autonomy,
     sessionPurpose,
     leadsProject,
+    appDesignSystem,
+    systemPromptAppend,
+    extraEnv,
+    disableNativeMemory,
     inAppMcpServers,
   }: ProviderOpenInput): Promise<ProviderSession> {
     // Codex's thread id is the separate resume handle, never the application identity.
-    return this.openSession({
-      appSessionId: appSessionId ?? randomUUID(),
-      cwd,
-      autonomy,
-      sessionPurpose,
-      leadsProject,
-      model: {
-        ...(modelId ? { modelId } : {}),
-        ...(reasoningEffort ? { reasoningEffort } : {}),
-        fastMode: fastMode ?? false,
+    return this.openSession(
+      {
+        appSessionId: appSessionId ?? randomUUID(),
+        cwd,
+        ...(title ? { title } : {}),
+        autonomy,
+        sessionPurpose,
+        leadsProject,
+        appDesignSystem,
+        ...(systemPromptAppend ? { systemPromptAppend } : {}),
+        ...(disableNativeMemory ? { disableNativeMemory } : {}),
+        model: {
+          ...(modelId ? { modelId } : {}),
+          ...(reasoningEffort ? { reasoningEffort } : {}),
+          fastMode: fastMode ?? false,
+        },
+        interactions,
+        inAppMcpServers,
       },
-      interactions,
-      inAppMcpServers,
-    });
+      undefined,
+      undefined,
+      extraEnv,
+    );
   }
 
   resume(
@@ -104,6 +118,10 @@ export class CodexProvider implements Provider {
       autonomy,
       sessionPurpose,
       leadsProject,
+      appDesignSystem,
+      systemPromptAppend,
+      extraEnv,
+      disableNativeMemory,
       resumeId,
       inAppMcpServers,
     }: ProviderResumeInput,
@@ -120,6 +138,9 @@ export class CodexProvider implements Provider {
         autonomy: autonomy ?? 'off',
         sessionPurpose,
         leadsProject,
+        appDesignSystem,
+        ...(systemPromptAppend ? { systemPromptAppend } : {}),
+        ...(disableNativeMemory ? { disableNativeMemory } : {}),
         model: {
           ...(modelId ? { modelId } : {}),
           ...(reasoningEffort ? { reasoningEffort } : {}),
@@ -130,6 +151,7 @@ export class CodexProvider implements Provider {
       },
       resumeId,
       forkClient,
+      extraEnv,
     );
   }
 
@@ -247,12 +269,13 @@ export class CodexProvider implements Provider {
     input: Omit<CodexSessionInput, 'client' | 'onUsage'>,
     resumeId?: string,
     forkClient?: AppServerClient,
+    extraEnv?: Record<string, string>,
   ): Promise<ProviderSession> {
     let client = forkClient;
     if (!client) {
       const executable = resolveCodexPath();
       if (!executable) throw new Error(INSTALL_HINT);
-      client = new AppServerClient(executable, input.cwd);
+      client = new AppServerClient(executable, input.cwd, extraEnv);
     }
     // New clients need handlers before initialize; a fork client has already
     // initialized and keeps its process for the copy's resume.

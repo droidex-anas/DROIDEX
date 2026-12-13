@@ -40,6 +40,7 @@ export function sameProcessList(a: AgentProcess[], b: AgentProcess[]): boolean {
     const y = b[i];
     return (
       x.pid === y.pid &&
+      x.managedId === y.managedId &&
       x.command === y.command &&
       x.originCommand === y.originCommand &&
       x.startedAt === y.startedAt &&
@@ -52,14 +53,17 @@ export function visibleProcesses(
   rows: readonly ProcessRecord[],
   now: number,
   ports: ReadonlyMap<number, number[]>,
+  managedIds?: ReadonlyMap<number, string>,
 ): AgentProcess[] {
   const byPid = new Map(rows.map((row) => [row.pid, row]));
   return rows
     .filter((row) => now - row.startedAt >= MIN_AGE_MS && !isShellWrapper(row.command))
     .map((row) => {
       const originCommand = launchingShell(row, byPid);
+      const managedId = managedIds?.get(row.pid);
       return {
         pid: row.pid,
+        ...(managedId !== undefined ? { managedId } : {}),
         name: displayNameFor(row.command),
         command: row.command,
         ...(originCommand ? { originCommand } : {}),

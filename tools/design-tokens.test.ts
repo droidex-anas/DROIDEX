@@ -122,7 +122,7 @@ test('flags surface edges regardless of side, width, colour or state', () => {
 test('allows edge resets and keyboard focus, but still requires focus colour tokens', () => {
   assert.deepEqual(
     messageIds(lintDesignTokens(`<div className="border-0 border-none ring-0 outline-none outline-hidden
-      focus-visible:border-divider focus-visible:ring-1 focus-visible:ring-focus-ring focus-visible:outline-2" />`)),
+      focus-visible:border-divider focus-visible:ring-1 focus-visible:ring-1.5 focus-visible:ring-focus-ring focus-visible:outline-2" />`)),
     [],
   );
   assert.deepEqual(messageIds(lintDesignTokens('<div className="focus-visible:ring-accent/60" />')), [

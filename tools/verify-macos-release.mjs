@@ -299,7 +299,7 @@ async function verifyLockedRuntime(appPath, label) {
     );
   }
   assert(
-    runWithDiagnostics('/usr/bin/codesign', ['-dv', appPath]).includes('(runtime)'),
+    /[(,]runtime\)/.test(runWithDiagnostics('/usr/bin/codesign', ['-dv', appPath])),
     `${label} is not signed with the hardened runtime`,
   );
 }

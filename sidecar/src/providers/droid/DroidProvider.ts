@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
-import { PROJECT_LEAD_INSTRUCTIONS } from '../../projects/projectLeadGuide.js';
+import { sessionGuidance } from '../../sessionGuidance.js';
 import type { DroidProfile, Autonomy } from '@droidex/protocol';
 
 import { normalizeAutonomy } from '../../values.js';
@@ -41,11 +41,16 @@ export class DroidProvider implements Provider {
     mcpServers,
     interactions,
     droidLaunch,
+    title,
     sessionPurpose,
     leadsProject,
+    appDesignSystem,
     projectThread,
+    systemPromptAppend,
+    extraEnv,
     droidProfile,
   }: ProviderOpenInput): Promise<ProviderSession> {
+    const guidance = sessionGuidance(sessionPurpose, leadsProject, appDesignSystem);
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
     // can ask for permission before the session exists, so the handlers read its
     // autonomy lazily from this holder.
@@ -63,9 +68,21 @@ export class DroidProvider implements Provider {
       ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
       autonomyLevel: autonomy,
       mcpServers,
-      ...(sessionPurpose === 'design' ? { systemPromptAppend: DESIGN_SESSION_GUIDANCE } : {}),
-      ...(leadsProject ? { systemPrompt: PROJECT_LEAD_INSTRUCTIONS } : {}),
+      // Design's guidance and Library memory append ride the process, which every
+      // load passes again; a chat's guidance is kept with the session.
+      ...(() => {
+        const trimmedAppend = systemPromptAppend?.trim();
+        const combined = [
+          guidance && sessionPurpose === 'design' ? guidance : undefined,
+          trimmedAppend && trimmedAppend.length > 0 ? trimmedAppend : undefined,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+        return combined ? { systemPromptAppend: combined } : {};
+      })(),
+      ...(guidance && sessionPurpose !== 'design' ? { systemPrompt: guidance } : {}),
       ...(projectThread ? { projectThread } : {}),
+      ...(extraEnv ? { extraEnv } : {}),
       ...droidLaunch,
       droidProfile,
       ...droidInteractionHandlers(ref, interactions),
@@ -84,6 +101,9 @@ export class DroidProvider implements Provider {
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
       ref.id = appSessionId ?? session.sessionId;
+      if (title?.trim()) {
+        await session.renameSession({ title: title.trim() }).catch(() => undefined);
+      }
       providerSession = new DroidProviderSession(
         ref.id,
         session,
@@ -107,6 +127,8 @@ export class DroidProvider implements Provider {
       mcpServers,
       autonomy,
       sessionPurpose,
+      systemPromptAppend,
+      extraEnv,
       droidProfile,
     }: ProviderResumeInput,
   ): Promise<ProviderSession> {
@@ -121,7 +143,17 @@ export class DroidProvider implements Provider {
     const session = await this.runtime.loadSession(providerSessionId, {
       cwd,
       mcpServers,
-      ...(sessionPurpose === 'design' ? { systemPromptAppend: DESIGN_SESSION_GUIDANCE } : {}),
+      ...(() => {
+        const trimmedAppend = systemPromptAppend?.trim();
+        const combined = [
+          sessionPurpose === 'design' ? DESIGN_SESSION_GUIDANCE : undefined,
+          trimmedAppend && trimmedAppend.length > 0 ? trimmedAppend : undefined,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+        return combined ? { systemPromptAppend: combined } : {};
+      })(),
+      ...(extraEnv ? { extraEnv } : {}),
       droidProfile,
       ...droidInteractionHandlers(ref, interactions),
     });
@@ -169,9 +201,6 @@ export class DroidProvider implements Provider {
     const copiedId = open
       ? await copySession(open, title, point.rewindTo)
       : await this.copyLoaded(point.providerSessionId, cwd, title, point.rewindTo, droidProfile);
-    // A whole-session fork keeps its source's title in the daemon, which a
-    // resume would then show instead of the copy's own.
-    if (!point.rewindTo) await this.rename(copiedId, cwd, title, droidProfile);
     return { providerSessionId: copiedId };
   }
 
@@ -194,30 +223,21 @@ export class DroidProvider implements Provider {
       await session.close();
     }
   }
-
-  private async rename(
-    providerSessionId: string,
-    cwd: string | undefined,
-    title: string,
-    droidProfile?: DroidProfile,
-  ) {
-    const session = await this.runtime.loadSession(providerSessionId, { cwd, droidProfile });
-    try {
-      await session.renameSession({ title });
-    } finally {
-      await session.close();
-    }
-  }
 }
 
-// A rewind copies the messages before `rewindTo` into a new session, titled,
-// and leaves the source and the working tree alone.
+// A whole-session fork passes the copy's title directly to the daemon; a rewind
+// copies the messages before `rewindTo` into a new titled session without
+// touching the source or working tree.
 async function copySession(
   session: FactorySession,
   title: string,
   rewindTo: string | undefined,
 ): Promise<string> {
-  if (!rewindTo) return (await session.forkSession()).newSessionId;
+  if (!rewindTo) {
+    const trimmedTitle = title.trim();
+    return (await session.forkSession(trimmedTitle ? { title: trimmedTitle } : undefined))
+      .newSessionId;
+  }
   const rewind = await session.executeRewind({
     messageId: rewindTo,
     filesToRestore: [],

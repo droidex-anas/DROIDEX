@@ -76,6 +76,12 @@ function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
     return clients.list();
   });
 
+  // The canvas's Figma import asks for the token on the same paste card.
+  ipcMain.handle('secrets-ask-figma', (event) => {
+    assertRenderer(event);
+    return agentSecrets.askFromApp({ name: 'FIGMA_TOKEN', label: 'Figma token', service: 'figma' });
+  });
+
   ipcMain.handle('secrets-list', async (event) => {
     assertRenderer(event);
     return agentSecrets.list();

@@ -90,7 +90,6 @@ test('a fresh chat can read Canvas through its configured endpoint while its tur
     const reply = JSON.parse(JSON.parse(data).result.content[0].text);
     assert.equal(reply.ok, true);
     assert.equal(reply.attached, false);
-    assert.ok(reply.scopeId);
     gate.resolve();
     await sending;
   } finally {

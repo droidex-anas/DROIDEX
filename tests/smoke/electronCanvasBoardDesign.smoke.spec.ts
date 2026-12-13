@@ -1,6 +1,7 @@
 // The board's Design mode against the harness: hovering and picking elements
-// in a stand-in guest, the outlines it draws, the quick prompt it opens, and
-// the frame toolbar's Variants of what it picked.
+// in a stand-in guest, the outlines it draws, the quick prompt it opens, the
+// frame toolbar's Variants of what it picked, and how a click on empty board
+// leaves Design and Edit.
 
 import { expect, test } from '@playwright/test';
 import { box, frame, openBoard, serveBoard, stubGuests } from './board/boardPage';
@@ -225,6 +226,71 @@ test('Variants of a frame with a picked element rework that element, unless the 
   await expect(options).toHaveCount(0);
   await expect(chevron).toBeFocused();
   expect(await page.evaluate(() => window.boardHarness.variantCalls)).toHaveLength(2);
+});
+
+test('a click on empty board leaves Edit or Design for Select and lets go of the pick; a drag there pans and keeps both', async ({
+  page,
+}) => {
+  await stubGuests(page);
+  await page.addInitScript(() => {
+    window.guestAnswer = (command) =>
+      command === 'hover'
+        ? null
+        : {
+            elementId: 'el_title',
+            instancePath: '0/0',
+            rect: { x: 8, y: 8, width: 240, height: 30 },
+            styles: {},
+          };
+  });
+  await openBoard(page, 14, 'reduce', '&preview=guest&edit=1&design=1');
+  await page.evaluate(() => {
+    window.boardGuestReady = true;
+  });
+  await page.clock.runFor(240);
+  const board = page.getByTestId('canvas-board');
+  await board.focus();
+  await page.keyboard.press('e');
+  const sheet = await box(frame(page, 'A').locator('.canvas-sheet'));
+  await page.mouse.click(sheet.x + 30, sheet.y + 20);
+  await page.clock.runFor(100);
+  const panel = page.getByRole('region', { name: 'Styles of the selected h1' });
+  await expect(panel).toBeVisible();
+
+  // Below Design A and left of Design B the board is empty.
+  const empty = { x: sheet.x + 20, y: sheet.y + sheet.height + 60 };
+  const placed = await box(frame(page, 'A'));
+  await page.mouse.move(empty.x, empty.y);
+  await page.mouse.down();
+  await page.mouse.move(empty.x + 40, empty.y + 10);
+  await page.clock.runFor(32);
+  await page.mouse.up();
+  expect((await box(frame(page, 'A'))).x).toBeCloseTo(placed.x + 40, 0);
+  await expect(board).toHaveAttribute('data-board-mode', 'edit');
+  await expect(panel).toBeVisible();
+
+  // A press released within 4px is a click: the view holds still, and it
+  // backs out of Edit at once.
+  const panned = await box(frame(page, 'A'));
+  await page.mouse.down();
+  await page.mouse.move(empty.x + 42, empty.y + 11);
+  await page.clock.runFor(32);
+  await page.mouse.up();
+  expect(await box(frame(page, 'A'))).toEqual(panned);
+  await expect(board).toHaveAttribute('data-board-mode', 'select');
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Element styles' })).toHaveCount(0);
+
+  await page.keyboard.press('d');
+  await expect(board).toHaveAttribute('data-board-mode', 'design');
+  // Space taken mid-press makes the press the hand's, never a click.
+  await page.mouse.down();
+  await page.keyboard.down(' ');
+  await page.mouse.up();
+  await page.keyboard.up(' ');
+  await expect(board).toHaveAttribute('data-board-mode', 'design');
+  await page.mouse.click(empty.x + 40, empty.y + 10);
+  await expect(board).toHaveAttribute('data-board-mode', 'select');
 });
 
 test('Design and Edit find the element under the pointer at any UI zoom', async ({ page }) => {

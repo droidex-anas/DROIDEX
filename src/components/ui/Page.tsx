@@ -1,4 +1,4 @@
-import { useRef, type HTMLAttributes, type ReactNode } from 'react';
+import { useRef, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { cn } from './cn';
 import { useScrolling } from './useScrolling';
 
@@ -12,6 +12,7 @@ const MEASURE: Record<PageMeasure, string> = {
 interface PageProps extends HTMLAttributes<HTMLDivElement> {
   /** `reading` (672px) for screens read top to bottom, `wide` (960px) for lists to scan. */
   measure: PageMeasure;
+  scrollRef?: RefObject<HTMLDivElement | null>;
   children: ReactNode;
 }
 
@@ -20,8 +21,15 @@ interface PageProps extends HTMLAttributes<HTMLDivElement> {
 // window controls that move into that strip when the sidebar collapses. Below
 // it the column scrolls, centred at its measure inside a `space-8` gutter,
 // with the title box 48px below the top of the main area.
-export function Page({ measure, className, children, ...rest }: PageProps) {
-  const scrollRef = useRef<HTMLDivElement>(null);
+export function Page({
+  measure,
+  className,
+  children,
+  scrollRef: externalScrollRef,
+  ...rest
+}: PageProps) {
+  const internalScrollRef = useRef<HTMLDivElement>(null);
+  const scrollRef = externalScrollRef ?? internalScrollRef;
   useScrolling(scrollRef);
   return (
     <div {...rest} className={cn('flex h-full min-h-0 min-w-0 flex-1 flex-col', className)}>

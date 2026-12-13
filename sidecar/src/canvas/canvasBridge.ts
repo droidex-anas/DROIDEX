@@ -284,7 +284,7 @@ class CanvasDispatch {
         case 'canvas.editElement':
           return {
             kind: 'edited',
-            ...(await editCanvasElement(workspace, this.builds, scope, command.input)),
+            ...(await editCanvasElement(workspace, scope, command.input)),
           };
         case 'canvas.switchRevision':
           return { kind: 'written', receipt: await workspace.switchRevision(scope, command.input) };

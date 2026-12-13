@@ -2,17 +2,15 @@
 // confirms that exact review. The sidecar refuses a review the canvas has moved
 // past, and the dialog reads it again rather than deleting it unseen.
 
-import { useEffect, useId, useReducer, useRef } from 'react';
+import { useEffect, useReducer, useRef } from 'react';
+import { Button } from '../../components/ui/Button';
+import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { chatDisplayTitle } from '../../lib/chatMetadata';
 import { canvasClient } from './canvasClient';
-import { CanvasDialog, QUIET_BUTTON_CLASS } from './CanvasDialog';
 import { canvasMessage, CanvasRequestError } from './client';
 import { reduceCanvasRemoval, REVIEWING_REMOVAL } from './canvasState';
 import type { CanvasRemovalPreview } from '@droidex/protocol';
-
-const DELETE_BUTTON_CLASS =
-  'rounded-lg bg-danger/10 px-3 py-1.5 text-label font-semibold text-danger transition-colors hover:bg-danger/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-default disabled:opacity-60';
 
 export function DeleteCanvasDialog({
   canvasId,
@@ -25,7 +23,6 @@ export function DeleteCanvasDialog({
 }) {
   const [state, dispatch] = useReducer(reduceCanvasRemoval, REVIEWING_REMOVAL);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const titleId = useId();
 
   useEffect(() => {
     if (state.status !== 'reviewing') return;
@@ -64,64 +61,60 @@ export function DeleteCanvasDialog({
   const preview = state.status === 'reviewed' || state.status === 'removing' ? state.preview : null;
   const notice = state.status === 'reviewing' || state.status === 'reviewed' ? state.notice : null;
 
+  const removing = state.status === 'removing';
+
   return (
-    <CanvasDialog
-      labelledBy={titleId}
-      onClose={state.status === 'removing' ? null : onClose}
-      initialFocus={cancelRef}
-      className="flex w-full max-w-md flex-col gap-3 p-5"
+    <Dialog
+      onClose={onClose}
+      dismissible={!removing}
+      initialFocusRef={cancelRef}
+      aria-busy={removing}
     >
-      <h2 id={titleId} className="truncate text-heading text-primary">
+      <DialogTitle className="truncate">
         {preview ? `Delete “${preview.name}”?` : 'Delete canvas?'}
-      </h2>
-      {state.status === 'reviewing' && (
-        <p role="status" className="text-label font-normal text-muted">
-          Checking what deleting it would end…
-        </p>
-      )}
-      {state.status === 'unavailable' && (
-        <p role="alert" className="text-label font-normal text-danger">
-          {state.message}
-        </p>
-      )}
-      {preview && <RemovalConsequences preview={preview} />}
-      {notice && (
-        <p role="alert" className="text-label font-normal text-danger">
-          {notice}
-        </p>
-      )}
-      <div className="flex items-center justify-end gap-2 pt-1">
-        <button
-          ref={cancelRef}
-          type="button"
-          disabled={state.status === 'removing'}
-          onClick={onClose}
-          className={QUIET_BUTTON_CLASS}
-        >
+      </DialogTitle>
+      <DialogBody className="flex flex-col gap-3">
+        {state.status === 'reviewing' && (
+          <p role="status" className="text-body text-muted">
+            Checking what deleting it would end…
+          </p>
+        )}
+        {state.status === 'unavailable' && (
+          <p role="alert" className="text-body text-danger">
+            {state.message}
+          </p>
+        )}
+        {preview && <RemovalConsequences preview={preview} />}
+        {notice && (
+          <p role="alert" className="text-body text-danger">
+            {notice}
+          </p>
+        )}
+      </DialogBody>
+      <DialogActions>
+        <Button ref={cancelRef} variant="ghost" disabled={removing} onClick={onClose}>
           Cancel
-        </button>
+        </Button>
         {state.status === 'unavailable' ? (
-          <button
-            type="button"
+          <Button
             onClick={() => {
               dispatch({ type: 'review-again' });
             }}
-            className={QUIET_BUTTON_CLASS}
           >
             Review again
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
-            disabled={state.status !== 'reviewed'}
+          <Button
+            variant="danger"
+            busy={removing}
+            disabled={state.status === 'reviewing'}
             onClick={confirm}
-            className={DELETE_BUTTON_CLASS}
           >
-            {state.status === 'removing' ? 'Deleting…' : 'Delete canvas'}
-          </button>
+            {removing ? 'Deleting…' : 'Delete canvas'}
+          </Button>
         )}
-      </div>
-    </CanvasDialog>
+      </DialogActions>
+    </Dialog>
   );
 }
 
@@ -137,7 +130,7 @@ function RemovalConsequences({ preview }: { preview: CanvasRemovalPreview }) {
   const building = preview.buildingDesignIds.length;
 
   return (
-    <div className="flex flex-col gap-2 text-label font-normal leading-5 text-secondary">
+    <div className="flex flex-col gap-2 text-body text-secondary">
       <p>Its frames and their history are deleted. Frames saved to the library stay.</p>
       {attached.length > 0 && (
         <ChatList
@@ -183,7 +176,7 @@ function ChatList({ heading, chats }: { heading: string; chats: NamedChat[] }) {
         {chats.map(({ appSessionId, name }) => (
           <li
             key={appSessionId}
-            className="truncate rounded-lg bg-accent/[0.07] px-2.5 py-1 text-primary"
+            className="truncate rounded-md bg-elevated px-2.5 py-1 text-primary"
           >
             {name}
           </li>

@@ -1,6 +1,6 @@
 // The agents at work on the board, each drawn over a frame it works on: its
-// cursor with its name, wandering the frame, and under it a halftone cloud in
-// its colour, on the same dot lattice as the frame's blank sheet. Once its
+// cursor with its name, wandering the frame, and under it a soft cloud in its
+// colour. Once its
 // write lands, the cursor visits what the write changed before it leaves
 // (useChangeTours). Only transform and opacity move, a frame off screen draws
 // none, and under reduced motion each agent rests in one place.
@@ -129,7 +129,6 @@ function FramePresence({
 }) {
   const cursor = useRef<HTMLDivElement>(null);
   const cloud = useRef<HTMLDivElement>(null);
-  const lattice = useRef<HTMLDivElement>(null);
   // Where each track stood when its last animation ended, and whether that was
   // a tour, so a tour, or the wander after a tour cut short, sets out from there.
   const stood = useRef<{ transforms: string[]; toured: boolean }>({
@@ -144,22 +143,19 @@ function FramePresence({
   const rest = tour?.at(-1) ?? path[0];
 
   useEffect(() => {
-    const tracks = [cursor.current, cloud.current, lattice.current];
+    const tracks = [cursor.current, cloud.current];
     if (!moves || !tracks.every((track) => track !== null)) return;
-    const signs = [1, 1, -1] as const;
-    // The lattice moves against the cloud that holds it, so its dots stay on
-    // the frame's own grid while the cloud's soft edge passes over them.
     const animations = tracks.flatMap((track, index) => {
       const delay = index === 0 ? 0 : CLOUD_LAG_MS;
       const from = stood.current.transforms.at(index);
-      const start = at(path[0], signs[index]);
+      const start = at(path[0]);
       if (tour) {
-        const keyframes = tourKeyframes(from ?? start, tour, signs[index]);
+        const keyframes = tourKeyframes(from ?? start, tour);
         const duration = tour.length * (TOUR_TRAVEL_MS + TOUR_REST_MS);
         return [track.animate(keyframes, { duration, delay, fill: 'both' })];
       }
       const duration = path.reduce((total, stop) => total + stop.travelMs + stop.restMs, 0);
-      const keyframes = wanderKeyframes(path, duration, signs[index]);
+      const keyframes = wanderKeyframes(path, duration);
       if (!from || !stood.current.toured)
         return [track.animate(keyframes, { duration, delay, iterations: Infinity })];
       const back = [{ transform: from, easing: TRAVEL_EASE }, { transform: start }];
@@ -204,7 +200,7 @@ function FramePresence({
       exit={{ opacity: 0, transition: leave }}
     >
       <div className="canvas-presence-clip">
-        <div ref={cloud} className="canvas-presence-track" style={{ transform: at(rest, 1) }}>
+        <div ref={cloud} className="canvas-presence-track" style={{ transform: at(rest) }}>
           <div
             className="canvas-presence-cloud"
             style={{
@@ -213,22 +209,10 @@ function FramePresence({
               width: cloudWidth,
               height: cloudHeight,
             }}
-          >
-            <div
-              ref={lattice}
-              className="canvas-presence-lattice"
-              style={{
-                left: cloudWidth / 2,
-                top: cloudHeight / 2,
-                width: rect.width,
-                height: rect.height,
-                transform: at(rest, -1),
-              }}
-            />
-          </div>
+          />
         </div>
       </div>
-      <div ref={cursor} className="canvas-presence-track" style={{ transform: at(rest, 1) }}>
+      <div ref={cursor} className="canvas-presence-track" style={{ transform: at(rest) }}>
         <div className="canvas-presence-cursor">
           <AgentCursor
             size={CURSOR_SIZE}
@@ -270,34 +254,34 @@ function wanderPath(seed: string): WanderStop[] {
   return stops;
 }
 
-function wanderKeyframes(path: WanderStop[], duration: number, sign: 1 | -1): Keyframe[] {
+function wanderKeyframes(path: WanderStop[], duration: number): Keyframe[] {
   const keyframes: Keyframe[] = [];
   let elapsed = 0;
   for (const [index, stop] of path.entries()) {
     const next = path[(index + 1) % path.length];
-    keyframes.push({ offset: elapsed / duration, transform: at(stop, sign), easing: 'linear' });
+    keyframes.push({ offset: elapsed / duration, transform: at(stop), easing: 'linear' });
     elapsed += stop.restMs;
-    keyframes.push({ offset: elapsed / duration, transform: at(stop, sign), easing: TRAVEL_EASE });
+    keyframes.push({ offset: elapsed / duration, transform: at(stop), easing: TRAVEL_EASE });
     elapsed += stop.travelMs;
-    if (index === path.length - 1) keyframes.push({ offset: 1, transform: at(next, sign) });
+    if (index === path.length - 1) keyframes.push({ offset: 1, transform: at(next) });
   }
   return keyframes;
 }
 
 /** From where the track stands to each stop in turn, with a pause at each. */
-function tourKeyframes(from: string, tour: readonly TourStop[], sign: 1 | -1): Keyframe[] {
+function tourKeyframes(from: string, tour: readonly TourStop[]): Keyframe[] {
   const visits = tour.length;
   const keyframes: Keyframe[] = [{ offset: 0, transform: from, easing: TRAVEL_EASE }];
   const travelShare = TOUR_TRAVEL_MS / (TOUR_TRAVEL_MS + TOUR_REST_MS) / visits;
   for (const [index, stop] of tour.entries()) {
     keyframes.push({
       offset: index / visits + travelShare,
-      transform: at(stop, sign),
+      transform: at(stop),
       easing: 'linear',
     });
     keyframes.push({
       offset: (index + 1) / visits,
-      transform: at(stop, sign),
+      transform: at(stop),
       easing: TRAVEL_EASE,
     });
   }
@@ -305,8 +289,8 @@ function tourKeyframes(from: string, tour: readonly TourStop[], sign: 1 | -1): K
 }
 
 /** A translation by a share of the element's own box, which is the frame's. */
-function at(stop: Pick<WanderStop, 'x' | 'y'>, sign: 1 | -1): string {
-  return `translate(${String(sign * stop.x * 100)}%, ${String(sign * stop.y * 100)}%)`;
+function at(stop: Pick<WanderStop, 'x' | 'y'>): string {
+  return `translate(${String(stop.x * 100)}%, ${String(stop.y * 100)}%)`;
 }
 
 function mulberry32(seed: number): () => number {

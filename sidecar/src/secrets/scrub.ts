@@ -58,6 +58,7 @@ function encodings(raw: string): string[] {
     hex,
     hex.toUpperCase(),
     encodeURIComponent(value),
+    encodeURIComponent(value).replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase()),
     JSON.stringify(value).slice(1, -1),
     // Base64 of the value when it starts partway into a group, as after
     // "user:" in a Basic auth header. The edge groups depend on the bytes

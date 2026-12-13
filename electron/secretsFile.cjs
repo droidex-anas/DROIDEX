@@ -13,7 +13,7 @@ function keychainProblem(safeStorage) {
     !safeStorage.isEncryptionAvailable() ||
     safeStorage.getSelectedStorageBackend?.() === 'basic_text'
   ) {
-    return 'Saving secrets needs the system keychain. Unlock it and restart DROIDEX.';
+    return 'Secrets need the system keychain. Unlock it and restart DROIDEX.';
   }
   return null;
 }
@@ -66,9 +66,14 @@ function createSecretsFile({ filePath, safeStorage, empty, isValid, unreadable }
       const problem = keychainProblem(safeStorage);
       if (problem) throw new SecretsRefusal(problem);
       const temporary = `${filePath()}.tmp`;
-      await fs.writeFile(temporary, safeStorage.encryptString(JSON.stringify(next)), {
-        mode: 0o600,
-      });
+      // Flushed before the rename, so a crash cannot leave a truncated file in its place.
+      const handle = await fs.open(temporary, 'w', 0o600);
+      try {
+        await handle.writeFile(safeStorage.encryptString(JSON.stringify(next)));
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
       await fs.rename(temporary, filePath());
       document = next;
       return true;

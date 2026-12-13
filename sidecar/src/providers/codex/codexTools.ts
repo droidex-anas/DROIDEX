@@ -6,8 +6,9 @@ import { mcpGrantSignature } from '../../mcpGrant.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue } from '../../values.js';
-import { invalidCanvasArguments } from '../../canvas/canvasMcpValidation.js';
+import { canvasToolFailure } from '../../canvas/canvasMcpValidation.js';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
+import { LIBRARY_MCP_SERVER_NAME, libraryToolDisplay } from '../../library/libraryMcpPolicy.js';
 import type { OpenPrompts } from './codexApprovals.js';
 
 interface CodexTool {
@@ -74,10 +75,9 @@ export class CodexToolBridge {
           type: 'function' as const,
           name: tool.name,
           description: tool.description ?? '',
-          inputSchema: zodToJsonSchema(input, {
-            target: 'jsonSchema7',
-            $refStrategy: 'none',
-          }),
+          inputSchema: withoutTupleItems(
+            zodToJsonSchema(input, { target: 'jsonSchema7', $refStrategy: 'none' }),
+          ),
           deferLoading: true as const,
         };
       });
@@ -89,14 +89,16 @@ export class CodexToolBridge {
           server.name === SESSIONS_MCP_SERVER_NAME
             ? "DROIDEX app tools: start chats and threads, record the project brief, and list, read, message, stop or settle the chats in the user's sidebar, including what needs the user."
             : server.name === CANVAS_MCP_SERVER_NAME
-              ? 'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas, create named frames, write complete files, inspect builds, arrange frames, annotate the board, and read or apply design systems.'
-              : 'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.',
+              ? 'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas and frame source, create, write, edit, view, arrange and remove frames, annotate the board, export and import images, read, save or apply design systems, and check the app’s code against its design system.'
+              : server.name === LIBRARY_MCP_SERVER_NAME
+                ? 'DROIDEX Library: search and read shared memory across harnesses, record verified facts, propose standing rules, and save, search, or read versioned artifacts.'
+                : 'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.',
         tools,
       };
     });
     this.instructions = this.declarations.length
       ? [
-          "This chat runs inside DROIDEX, the user's desktop app for coding agents, and DROIDEX has given it these tools. They are available now; only their full definitions load when you look them up. Use them whenever the user asks about DROIDEX, its chats, threads, projects, sidebar or automations:",
+          "This chat runs inside DROIDEX, the user's desktop app for coding agents, and DROIDEX has given it these tools. They are available now; only their full definitions load when you look them up. Use them whenever the user asks about DROIDEX, its Library (memory & artifacts), chats, threads, projects, sidebar or automations:",
           ...this.declarations.map(({ name, description }) => `- ${name}: ${description}`),
         ].join('\n')
       : undefined;
@@ -112,7 +114,9 @@ export class CodexToolBridge {
       return reply('This DROIDEX turn is no longer active.', false);
     const { serverName, tool, input } = found;
     const signature = mcpGrantSignature(serverName, tool.name, input);
-    const display = sessionsToolDisplay(serverName, tool.name, input);
+    const display =
+      sessionsToolDisplay(serverName, tool.name, input) ??
+      libraryToolDisplay(serverName, tool.name);
     const outcome = await this.session.prompts.ask(() =>
       this.session.interactions.requestApproval({
         request: {
@@ -159,16 +163,34 @@ export class CodexToolBridge {
         input: entry.input.parse(call.arguments),
       };
     } catch (error) {
-      if (entry.serverName === CANVAS_MCP_SERVER_NAME && error instanceof z.ZodError) {
-        const failure = invalidCanvasArguments(error);
-        return reply(
-          JSON.stringify({ ok: false, code: failure.code, message: failure.message }),
-          false,
-        );
-      }
+      if (entry.serverName === CANVAS_MCP_SERVER_NAME && error instanceof z.ZodError)
+        return reply(canvasToolFailure(error), false);
       return reply(`Invalid tool arguments: ${message(error)}`, false);
     }
   }
+}
+
+/**
+ * Codex reads `items` as one schema and rejects a tuple's list of schemas
+ * ("invalid type: map, expected a string"), which fails the whole chat. A
+ * tuple keeps its length through minItems and maxItems, so its entries become
+ * one item schema; the bridge still parses every call against the full zod schema.
+ */
+export function withoutTupleItems<T>(schema: T): T {
+  if (Array.isArray(schema)) return schema.map(withoutTupleItems) as T;
+  if (!schema || typeof schema !== 'object') return schema;
+  const node: Record<string, unknown> = Object.fromEntries(
+    Object.entries(schema).map(([key, value]: [string, unknown]) => [
+      key,
+      withoutTupleItems(value),
+    ]),
+  );
+  if (Array.isArray(node.items)) {
+    const items: unknown[] = node.items;
+    const distinct = [...new Map(items.map((item) => [JSON.stringify(item), item])).values()];
+    node.items = distinct.length === 1 ? distinct[0] : { anyOf: distinct };
+  }
+  return node as T;
 }
 
 async function run(tool: DroidTool, input: Record<string, unknown>): Promise<ToolReply> {

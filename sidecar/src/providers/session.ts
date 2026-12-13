@@ -5,6 +5,7 @@ import type { PersistedChildSpawnLink } from '../history.js';
 import type {
   Autonomy,
   ContextWindowTokens,
+  DesignSystemRef,
   ChildRole,
   ChildStatus,
   ProviderUsage,
@@ -30,11 +31,20 @@ export interface ProviderOpenInput {
   // A queued thread already owns its application identity before the provider opens.
   appSessionId?: string;
   cwd: string;
+  title?: string;
   sessionPurpose?: SessionPurpose;
   /** The conversation leads a project, which its system prompt says. */
   leadsProject?: boolean;
+  /** The kit version the working folder's design-system.json names, which its system prompt says to build from. */
+  appDesignSystem?: DesignSystemRef;
   /** A project starts it as a thread, which Droid records on the session. */
   projectThread?: boolean;
+  /** Prompt-cache-stable system/developer prompt append (framing + Library memory header). */
+  systemPromptAppend?: string;
+  /** Session-scoped environment additions (DROIDEX_OUTPUTS, harness memory switches). */
+  extraEnv?: Record<string, string>;
+  /** True when the user enabled Library-only mode for this harness. */
+  disableNativeMemory?: boolean;
   interactionMode: SessionInteractionMode;
   autonomy: Autonomy;
   modelId?: string;
@@ -44,8 +54,8 @@ export interface ProviderOpenInput {
   mcpServers: McpServerConfig[];
   ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];
-  /** Claude's session-local PreToolUse binds a read to this turn's Canvas lease. */
-  canvasScopeForRead?: () => string | undefined;
+  /** Claude's session-local PreToolUse binds each Canvas call to this turn's lease. */
+  canvasActiveScope?: () => string | undefined;
   interactions: ProviderInteractions;
   // Set only when the session opens on Droid.
   droidLaunch?: DroidLaunchSettings;
@@ -58,6 +68,12 @@ export interface ProviderResumeInput {
   appSessionId: string;
   sessionPurpose?: SessionPurpose;
   leadsProject?: boolean;
+  appDesignSystem?: DesignSystemRef;
+  /** Prompt-cache-stable system/developer prompt append re-supplied on resume. */
+  systemPromptAppend?: string;
+  /** Session-scoped environment additions re-supplied on resume. */
+  extraEnv?: Record<string, string>;
+  disableNativeMemory?: boolean;
   // The provider's own resume handle when it differs from providerSessionId
   // (a Codex thread id); absent for providers that resume by session id.
   resumeId?: string;
@@ -65,7 +81,7 @@ export interface ProviderResumeInput {
   mcpServers?: McpServerConfig[];
   ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];
-  canvasScopeForRead?: () => string | undefined;
+  canvasActiveScope?: () => string | undefined;
   // The stored launch settings, for a provider that keeps no session file of
   // its own and therefore cannot read them back. Droid reads its own.
   modelId?: string;
@@ -187,6 +203,11 @@ export interface ProviderProcess {
   readonly pid: number;
   // The command line a wrapper process represents in user-facing process lists.
   readonly displayCommand?: string;
+  // Spawn timestamp (Unix ms) when known, used to guard against PID reuse.
+  readonly startedAt?: number;
+  // Provider-owned termination handle (e.g. Droid daemon background process ID),
+  // preferred over raw PID signaling so recycled PIDs cannot be signaled.
+  readonly terminate?: () => Promise<boolean>;
   isAlive(): boolean;
 }
 
@@ -255,6 +276,8 @@ export interface ProviderSession {
   // Only for a provider that has a planning mode of its own. Absent means the
   // session runs in Auto always, and the composer offers no Spec toggle for it.
   setInteractionMode?(mode: SessionInteractionMode): Promise<void>;
+  /** Sets the session title natively on harnesses that support it. */
+  rename?(title: string): Promise<void>;
   // Present only on a provider that can hold a voice conversation.
   readonly voice?: ProviderVoice;
   // Present when the session's own connection can read the account's usage.

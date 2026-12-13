@@ -25,9 +25,9 @@ export function ConflictBar({
   return (
     <div
       role="alert"
-      className="flex shrink-0 items-center gap-2 rounded-lg bg-elevated py-1 pl-3 pr-1 text-caption text-secondary"
+      className="flex shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-lg bg-elevated py-1 pl-3 pr-1 text-caption text-secondary"
     >
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 basis-40">
         Updated by agent. Your edits are still here, and so is their version.
       </span>
       <Button variant="ghost" size="sm" onClick={onCompare} aria-pressed={comparing}>

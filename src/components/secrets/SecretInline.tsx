@@ -8,8 +8,8 @@ import { SecretRunCard } from './SecretRunCard';
 /**
  * The secret a chat is waiting on, in the same docked family as the approval
  * and question cards. Like them, the oldest request is the one on screen. The
- * card retires when the sidecar sends `interaction.cancelled`, which it does
- * only after the desktop app has applied the answer.
+ * card retires when the sidecar sends `interaction.cancelled`. That happens after
+ * the desktop app applies an answer, or when the turn or chat ends first.
  */
 export default function SecretInline({ appSessionId }: { appSessionId: string }) {
   const reduceMotion = useReducedMotion();

@@ -38,10 +38,13 @@ test('Droid accepts every branch of a listed union, not only the first', async (
   const accepts = (name: string, args: Record<string, unknown>) =>
     droidArgumentCheck.validate(schemas.get(name) ?? false, structuredClone(args));
 
-  const save = { scopeId: 'turn:one', operation: 'save', mutationId: 'save-one' };
-  assert.equal(accepts('canvas_theme', { ...save, kit: { id: 'acme', from: 'blank' } }), true);
+  const save = { mutationId: 'save-one' };
   assert.equal(
-    accepts('canvas_theme', {
+    accepts('design_system_save', { ...save, kit: { id: 'acme', from: 'blank' } }),
+    true,
+  );
+  assert.equal(
+    accepts('design_system_save', {
       ...save,
       kit: { id: 'acme', baseVersion: 1 },
       changes: [{ set: 'note', label: 'Accent', body: 'One primary action per view.' }],
@@ -51,7 +54,6 @@ test('Droid accepts every branch of a listed union, not only the first', async (
   const arrow = { id: 'arrow', color: 'blue', kind: 'line', arrowStart: false, arrowEnd: true };
   assert.equal(
     accepts('canvas_annotate', {
-      scopeId: 'turn:one',
       mutationId: 'arrow-one',
       expectedAnnotationsVersion: 0,
       upserts: [

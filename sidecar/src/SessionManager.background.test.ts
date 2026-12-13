@@ -381,8 +381,8 @@ test('only the last pending question response rearms delivery, without protocol 
     const ask = h.provider.session('provider-1').handlers.askUserHandler;
     assert.ok(ask);
     const answers = [
-      ask({ toolCallId: 'first', questions: [] }),
-      ask({ toolCallId: 'last', questions: [] }),
+      ask({ sessionId: 'provider-1', toolCallId: 'first', questions: [] }),
+      ask({ sessionId: 'provider-1', toolCallId: 'last', questions: [] }),
     ];
     const questions = h.events.filter((event) => event.type === 'question.requested');
     assert.equal(questions.length, 2);

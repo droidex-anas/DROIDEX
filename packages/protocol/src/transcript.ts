@@ -2,6 +2,9 @@ import type { ModelSwitch, SessionRole } from './sessions.js';
 
 export interface AgentProcess {
   pid: number;
+  // Opaque sidecar identity for provider-managed rows, echoed on stop so a
+  // stale row cannot terminate a replacement job reusing the same PID.
+  managedId?: string;
   name: string;
   command: string;
   originCommand?: string;
@@ -132,7 +135,7 @@ export interface QuestionAnswer {
 
 export interface CanvasActivity {
   toolUseId: string;
-  action: 'create' | 'write' | 'inspect' | 'arrange' | 'annotate' | 'theme' | 'image';
+  action: 'create' | 'write' | 'inspect' | 'arrange' | 'remove' | 'annotate' | 'theme' | 'image';
   designIds: string[];
   state: 'running' | 'completed' | 'failed';
   message: string;

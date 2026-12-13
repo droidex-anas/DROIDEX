@@ -4,7 +4,6 @@
 // is in whole pixels, as every rect a drag commits is.
 
 import {
-  boundsOf,
   moveEdge,
   resizeEdge,
   roundRect,
@@ -12,7 +11,7 @@ import {
   type Point,
   type ResizeEdge,
 } from './canvasGeometry';
-import type { FrameRect } from '@droidex/protocol';
+import { boundsOf, type FrameRect } from '@droidex/protocol';
 
 /** Screen pixels within which an edge, a centre or a spacing pulls the hand. */
 const SNAP_PX = 6;

@@ -406,7 +406,8 @@
 
   /* A button is chrome, not text: a selection across it, such as a tool row's
      header in the transcript, copies the content around it without its label. */
-  button {
+  button,
+  hr {
     user-select: none;
   }
 
@@ -1438,13 +1439,6 @@
     max-width: calc(100vw - 16px);
     max-height: var(--available-height, 100vh);
     -webkit-app-region: no-drag;
-    --field: var(--field-raised);
-  }
-
-  /* A raised panel that is not a floating layer, such as a Canvas dialog,
-     takes the same field fill: on dark, a recessed well mixed halfway from
-     the raised tone toward --bg, since plain --field matches the panel. */
-  .raised-fields {
     --field: var(--field-raised);
   }
 

@@ -5,7 +5,7 @@
 //
 // This component owns one guest and reports only bounded preview facts upward.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   bindCanvasPreviewGuest,
   canvasPreviewUrl,
@@ -21,6 +21,7 @@ import type {
   CanvasDiagnostic,
   CanvasFrame,
   PreviewArtifact,
+  PreviewLayout,
   PreviewReport,
 } from '@droidex/protocol';
 
@@ -29,6 +30,8 @@ export interface DesignPreviewProps {
   frame: CanvasFrame;
   /** The revision on show: the frame's working one, or the one it showed before a newer build. */
   revisionId: string;
+  /** A saved picture of this frame to keep visible until the guest paints. */
+  loadingPreview?: ReactNode;
   /** The artifact for one revision, or null once the derived cache lost it. */
   readArtifact: (
     canvasId: string,
@@ -61,6 +64,8 @@ let previewMounts = 0;
 
 /** How many reported diagnostics one preview keeps on screen, and reports. */
 const SHOWN_PREVIEW_DIAGNOSTICS = 8;
+/** How long a frame's layout must hold still before the agent hears it again. */
+const LAYOUT_SETTLE_MS = 300;
 
 /** The diagnostics a design throws itself, as opposed to the host's own notes. */
 const THROWN_CODES = new Set(['preview_error', 'render_failed']);
@@ -71,6 +76,7 @@ export function DesignPreview({
   canvasId,
   frame,
   revisionId,
+  loadingPreview,
   readArtifact,
   reportPreview,
   onResize,
@@ -79,6 +85,7 @@ export function DesignPreview({
   const read = useArtifact(canvasId, frame, revisionId, readArtifact, reportPreview);
   const { build } = frame;
 
+  if (read.state === 'loading' && loadingPreview) return <>{loadingPreview}</>;
   if (read.state !== 'found') return <PreviewPlacard label={missingLabel(read.state, build)} />;
   return (
     <PreviewGuestFrame
@@ -91,6 +98,7 @@ export function DesignPreview({
       // Spec §5: a failed revision labels the older working preview it is showing.
       showingRevisionId={build.status === 'failed' ? revisionId : null}
       html={read.artifact.html}
+      loadingPreview={loadingPreview}
       diagnostics={build.status === 'failed' ? build.diagnostics : []}
       reportPreview={reportPreview}
       onResize={onResize}
@@ -168,6 +176,7 @@ export function PreviewGuestFrame({
   revisionId,
   showingRevisionId,
   html,
+  loadingPreview,
   diagnostics,
   reportPreview,
   onResize,
@@ -179,6 +188,7 @@ export function PreviewGuestFrame({
   /** Named when this is an older working revision rather than the frame's own. */
   showingRevisionId: string | null;
   html: string;
+  loadingPreview?: ReactNode;
   diagnostics: CanvasDiagnostic[];
   reportPreview: DesignPreviewProps['reportPreview'];
   onResize: DesignPreviewProps['onResize'];
@@ -257,12 +267,24 @@ export function PreviewGuestFrame({
     let painted = false;
     let sent: PreviewReport['outcome'] | null = null;
     const errors: string[] = [];
+    let layout: PreviewLayout | undefined;
+    let layoutTimer: ReturnType<typeof setTimeout> | null = null;
+    const send = () => {
+      if (sent === null) return;
+      reported.current(canvasId, {
+        designId,
+        revisionId,
+        outcome: sent,
+        errors: [...errors],
+        ...(layout ? { layout } : {}),
+      });
+    };
     const report = (outcome: PreviewReport['outcome'], thrown: string[] = []) => {
       const fresh = thrown.slice(0, SHOWN_PREVIEW_DIAGNOSTICS - errors.length);
       if (outcome === sent && fresh.length === 0) return;
       errors.push(...fresh);
       sent = outcome;
-      reported.current(canvasId, { designId, revisionId, outcome, errors: [...errors] });
+      send();
     };
 
     // Main binds the guest to this canvas before a design runs in it, so the
@@ -299,6 +321,15 @@ export function PreviewGuestFrame({
             if (run) detachSelections = selected.current?.attach(designId, revisionId, run) ?? null;
           },
           onResize: (size) => resized.current?.(designId, size),
+          onLayout: (measured) => {
+            // A frame being dragged to a new size measures on every tick; report where it settles.
+            layout = measured;
+            if (layoutTimer) clearTimeout(layoutTimer);
+            layoutTimer = setTimeout(() => {
+              layoutTimer = null;
+              send();
+            }, LAYOUT_SETTLE_MS);
+          },
           onDiagnostics: (entries) => {
             const fresh = entries.filter((entry) => THROWN_CODES.has(entry.code));
             if (fresh.length === 0) return;
@@ -320,6 +351,7 @@ export function PreviewGuestFrame({
             detachSelections = null;
             thumbnailCapture.abort();
             if (thumbnailTimer) clearTimeout(thumbnailTimer);
+            if (layoutTimer) clearTimeout(layoutTimer);
             releaseCapture?.();
             releaseCapture = null;
             sizeObserver.disconnect();
@@ -342,6 +374,7 @@ export function PreviewGuestFrame({
       mounted = false;
       thumbnailCapture.abort();
       if (thumbnailTimer) clearTimeout(thumbnailTimer);
+      if (layoutTimer) clearTimeout(layoutTimer);
       releaseCapture?.();
       detachSelections?.();
       sizeObserver.disconnect();
@@ -367,7 +400,7 @@ export function PreviewGuestFrame({
         hidden={lost !== null}
         style={{
           opacity: isReady ? 1 : 0,
-          transition,
+          transition: loadingPreview ? undefined : transition,
         }}
       />
       {lost === null && !previewless && (
@@ -376,7 +409,7 @@ export function PreviewGuestFrame({
           className="pointer-events-none absolute inset-0"
           style={{ opacity: isReady ? 0 : 1, transition }}
         >
-          <PreviewPlacard label="Loading this preview…" />
+          {loadingPreview ?? <PreviewPlacard label="Loading this preview…" />}
         </div>
       )}
       {previewless ? (

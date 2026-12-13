@@ -76,8 +76,11 @@ export class ClaudeProvider implements Provider {
     interactionMode,
     sessionPurpose,
     leadsProject,
+    appDesignSystem,
+    systemPromptAppend,
+    extraEnv,
     mcpServers,
-    canvasScopeForRead,
+    canvasActiveScope,
   }: ProviderOpenInput): Promise<ProviderSession> {
     // Claude pins the supplied id for a new conversation.
     return await this.open({
@@ -87,12 +90,15 @@ export class ClaudeProvider implements Provider {
       interactionMode,
       sessionPurpose,
       leadsProject,
+      appDesignSystem,
+      ...(systemPromptAppend ? { systemPromptAppend } : {}),
+      ...(extraEnv ? { extraEnv } : {}),
       ...(modelId ? { modelId } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
       fastMode: fastMode ?? false,
       ...(contextWindowTokens !== undefined ? { contextWindowTokens } : {}),
       mcpServers: sdkMcpServers(mcpServers),
-      canvasScopeForRead,
+      canvasActiveScope,
       interactions,
     });
   }
@@ -111,8 +117,11 @@ export class ClaudeProvider implements Provider {
       interactionMode,
       sessionPurpose,
       leadsProject,
+      appDesignSystem,
+      systemPromptAppend,
+      extraEnv,
       mcpServers,
-      canvasScopeForRead,
+      canvasActiveScope,
     }: ProviderResumeInput,
   ): Promise<ProviderSession> {
     return await this.open({
@@ -122,12 +131,15 @@ export class ClaudeProvider implements Provider {
       interactionMode: interactionMode ?? 'auto',
       sessionPurpose,
       leadsProject,
+      appDesignSystem,
+      ...(systemPromptAppend ? { systemPromptAppend } : {}),
+      ...(extraEnv ? { extraEnv } : {}),
       ...(modelId ? { modelId } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
       fastMode: fastMode ?? false,
       ...(contextWindowTokens !== undefined ? { contextWindowTokens } : {}),
       mcpServers: sdkMcpServers(mcpServers),
-      canvasScopeForRead,
+      canvasActiveScope,
       interactions,
       resumeId: providerSessionId,
     });

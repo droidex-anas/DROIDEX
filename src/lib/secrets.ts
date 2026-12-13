@@ -9,6 +9,7 @@ export const SECRET_SERVICE_NOUN: Record<SecretService, string> = {
   anthropic: 'an Anthropic API key',
   npm: 'an npm token',
   factory: 'a Factory API key',
+  figma: 'a Figma token',
   other: 'a secret',
 };
 
@@ -18,7 +19,19 @@ export const SECRET_SERVICE_NAME: Record<SecretService, string> = {
   anthropic: 'Anthropic',
   npm: 'npm',
   factory: 'Factory',
+  figma: 'Figma',
   other: 'Other',
+};
+
+/** Where the user makes a secret of this service, opened from the paste card. */
+export const SECRET_SERVICE_TOKEN_PAGE: Partial<Record<SecretService, string>> = {
+  github: 'https://github.com/settings/personal-access-tokens/new',
+  openai: 'https://platform.openai.com/api-keys',
+  anthropic: 'https://platform.claude.com/settings/keys',
+  npm: 'https://docs.npmjs.com/creating-and-viewing-access-tokens',
+  factory: 'https://app.factory.ai/settings/api-keys',
+  // Personal access tokens are under Settings › Security.
+  figma: 'https://www.figma.com/settings',
 };
 
 export const SECRET_STATUS: Record<
@@ -40,7 +53,10 @@ export function quoted(arg: string): string {
   if (arg !== '' && /^[\w@%+=:,./-]+$/u.test(arg)) return arg;
   const visible = arg
     .replaceAll('\\', '\\\\')
-    .replace(/(?! )[\p{C}\p{Z}]/gu, (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`);
+    .replace(
+      /(?! )[\p{C}\p{Z}\p{Mn}\p{Me}]/gu,
+      (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`,
+    );
   return `'${visible.replaceAll("'", `'\\''`)}'`;
 }
 
@@ -60,6 +76,10 @@ export function secretVault() {
   if (isRemoteClient()) return undefined;
   return desktopApi()?.secrets;
 }
+
+// The shortest value the vault accepts: shorter ones would make the output
+// scrubber blank out ordinary words.
+export const SECRET_MIN_LENGTH = 8;
 
 /** The notification target that opens the cards of agents outside DROIDEX instead of a chat. */
 export const OUTSIDE_SECRETS_NOTIFICATION = 'droidex:outside-secrets';

@@ -108,7 +108,21 @@ export class ThreadLaunches {
         this.files.notes(project),
         this.files.memory(input.cwd),
       );
-      const prompt = `${brief}\n\nTask:\n${threadPrompt(input.prompt, workspace)}`;
+      const taskPrompt = threadPrompt(input.prompt, workspace);
+      const ownerSummary = this.sessions.get(owner);
+      const framing = {
+        systemAppend: brief,
+        startedBy: {
+          appSessionId: owner,
+          title:
+            ownerSummary?.title && ownerSummary.title.length > 0
+              ? ownerSummary.title
+              : project.title || 'Project lead',
+          kind: 'thread' as const,
+        },
+        projectId: project.id,
+        includeThreadFacts: true,
+      };
       const bound = this.sessions.get(thread.appSessionId);
       if (bound?.providerSessionId) {
         checkWithinAutonomy(this.requireSession(owner), input.autonomy);
@@ -124,7 +138,7 @@ export class ThreadLaunches {
         if (!isCurrent()) throw new Error('Project launch was cancelled.');
         await this.bind(project, thread, isCurrent);
         if (!isCurrent()) throw new Error('Project launch was cancelled.');
-        const receipt = await this.sessions.deliver(thread.appSessionId, prompt, isCurrent);
+        const receipt = await this.sessions.deliver(thread.appSessionId, taskPrompt, isCurrent);
         if (receipt.status === 'busy') return false;
         if (receipt.status === 'unavailable') throw new Error(receipt.error);
         if (receipt.status === 'cancelled') throw new Error('Project launch was cancelled.');
@@ -132,7 +146,7 @@ export class ThreadLaunches {
         return true;
       }
       const session = await this.sessions.create(
-        { ...input, prompt },
+        { ...input, prompt: taskPrompt },
         async (created) => {
           checkWithinAutonomy(this.requireSession(owner), input.autonomy);
           if (created.appSessionId !== thread.appSessionId)
@@ -142,6 +156,7 @@ export class ThreadLaunches {
         undefined,
         thread.appSessionId,
         'thread',
+        framing,
       );
       if (session === null) {
         this.commit(owner, project);
