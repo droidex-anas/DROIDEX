@@ -363,7 +363,11 @@ test(
 /** A running host whose relay's first browser is a device the laptop remembers. */
 async function hostWithRememberedBrowser(
   t: TestContext,
-  options?: { subscribable?: boolean; trustDays?: 0 | 1 | 7 | 30; save?: () => Promise<void> },
+  options?: {
+    subscribable?: boolean;
+    trustDays?: 0 | 1 | 7 | 30;
+    save?: (value: string) => Promise<void>;
+  },
 ) {
   const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
     'sign',
@@ -531,6 +535,62 @@ test(
     await host.decide(newcomer.requestId, true);
     await relay.until(() => newcomer.browser.received.includes('authorized'));
     assert.equal(host.snapshot().devices.length, devicesBefore + 1);
+  },
+);
+
+test(
+  'a persist queued behind an approval write saves the devices the approval added',
+  { timeout: 10_000 },
+  async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    let releaseSave = () => {};
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    t.after(releaseSave);
+    let holdWrites = false;
+    const saved: string[] = [];
+    const { host, relay, pair } = await hostWithRememberedBrowser(t, {
+      trustDays: 7,
+      save: async (value: string) => {
+        if (holdWrites) await saveGate;
+        saved.push(value);
+      },
+    });
+    const newcomer = await pair('newcomer');
+    const newcomerId = host.snapshot().pending.at(-1)?.detail.slice(7, 19);
+    assert.ok(newcomerId);
+
+    // The approval write is in flight and held; the subscription's persist
+    // queues behind it on the write chain and must serialize when it starts,
+    // not when it was called.
+    holdWrites = true;
+    const approval = host.decide(newcomer.requestId, true);
+    for (let round = 0; round < 10; round++) await new Promise((r) => setImmediate(r));
+    const receiver = createECDH('prime256v1');
+    const point = receiver.generateKeys();
+    relay.send({
+      type: 'push.subscribe',
+      id: 99,
+      subscription: {
+        endpoint: 'https://fcm.googleapis.com/fcm/send/test-subscription',
+        keys: { p256dh: point.toString('base64url'), auth: randomBytes(16).toString('base64url') },
+      },
+    });
+    for (let round = 0; round < 10; round++) await new Promise((r) => setImmediate(r));
+    releaseSave();
+    await approval;
+    await relay.until(() => newcomer.browser.received.includes('authorized'));
+    await relay.until(() =>
+      relay.messages.some((message) => message.type === 'result' && message.id === 99),
+    );
+
+    assert.ok(saved.length >= 2);
+    const last = JSON.parse(saved.at(-1) ?? '{}') as { devices: { id: string }[] };
+    assert.ok(
+      last.devices.some((device) => device.id.startsWith(newcomerId)),
+      'the last snapshot on disk carries the approved device',
+    );
   },
 );
 

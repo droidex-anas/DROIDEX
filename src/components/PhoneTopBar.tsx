@@ -28,7 +28,8 @@ export default function PhoneTopBar({
   onOpenUtility,
 }: {
   navOpen: boolean;
-  onOpenNav: () => void;
+  /** Absent when the drawer could not load, so there is nothing to open. */
+  onOpenNav?: () => void;
   /** Absent while there is no context to show. */
   onOpenContext?: () => void;
   /** Absent without a session to open tools for. */
@@ -67,15 +68,17 @@ export default function PhoneTopBar({
   return (
     <header className="flex shrink-0 items-center pt-safe">
       <div className="flex h-9 min-w-0 flex-1 items-center gap-2 px-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={PanelLeft}
-          aria-label="Open navigation"
-          aria-expanded={navOpen}
-          onClick={onOpenNav}
-          className="touch-target"
-        />
+        {onOpenNav && (
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={PanelLeft}
+            aria-label="Open navigation"
+            aria-expanded={navOpen}
+            onClick={onOpenNav}
+            className="touch-target"
+          />
+        )}
         <Button
           variant="ghost"
           size="sm"

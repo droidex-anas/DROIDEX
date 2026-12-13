@@ -147,7 +147,11 @@ export function useProfilePublication(username: string, publishingReady: boolean
     } catch (cause) {
       const message = errorMessage(cause, failure);
       setError(message);
-      if (/public profile changed/i.test(message)) await refetch();
+      // The relay may hold a newer payload than the panel — the keeper's
+      // republish skipped its shared write because this action was in flight
+      // — so read back what the relay actually has rather than leave the next
+      // update or unpublish to conflict on the stale one.
+      await refetch();
       return false;
     } finally {
       manualMutations.inFlight -= 1;

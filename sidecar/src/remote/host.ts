@@ -209,8 +209,17 @@ export async function createRemoteHost(options: {
       if (peer.session && !peer.dismissed)
         send(peer, { type: 'event', event: 'onRemoteState', payload: browserState(peer) });
   }
+  // One write chain for the host state file: electron's save chains writes in
+  // call order, but the chain alone cannot help a snapshot that was serialized
+  // before an approval it needed to include. Serializing when the write
+  // actually starts means a persist queued behind an approval captures the
+  // devices the approval added, and the approval is itself a step on the
+  // chain so nothing can slip a stale snapshot in after it.
+  let writes: Promise<void> = Promise.resolve();
   function persist(): Promise<void> {
-    return options.save(JSON.stringify(state));
+    const run = writes.then(() => options.save(JSON.stringify(state)));
+    writes = run.catch(() => undefined);
+    return run;
   }
   function profileCredentials(): { identity: Identity; relayUrl: string; username: string } {
     const username = state.settings.profile.username;
@@ -414,14 +423,19 @@ export async function createRemoteHost(options: {
       // A refusal here leaves the request waiting, so it can be approved after a revoke.
       if (item.rememberDevice && others.length >= 20)
         throw new Error('Revoke a device before pairing another');
-      // Remembered approvals commit to disk before they commit to memory:
-      // persist() serializes the live state, so writing after the mutation
-      // would let a write that lands between them save an approval its own
-      // write then fails. Nothing is rolled back because nothing was applied.
+      // Remembered approvals commit to disk before they commit to memory, as
+      // one step on the write chain: a persist queued while the approval is
+      // in flight starts after it and serializes the devices it added, and a
+      // failed write still applies nothing, so the request can be approved
+      // again once writing works.
       if (item.rememberDevice) {
         const nextDevices = [...others, approvedDevice];
-        await options.save(JSON.stringify({ ...state, devices: nextDevices }));
-        state.devices = nextDevices;
+        const run = writes.then(async () => {
+          await options.save(JSON.stringify({ ...state, devices: nextDevices }));
+          state.devices = nextDevices;
+        });
+        writes = run.catch(() => undefined);
+        await run;
       } else {
         state.devices = others;
       }

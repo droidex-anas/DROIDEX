@@ -278,6 +278,7 @@ export default function App() {
   // sheet is different: it shares the session's utility panel state, so tools
   // opened on a phone stay open on the desktop.
   const [navOpen, setNavOpen] = useState(false);
+  const [navDrawerFailed, setNavDrawerFailed] = useState(false);
   const [phoneContextOpen, setPhoneContextOpen] = useState(false);
   const [layoutWasPhone, setLayoutWasPhone] = useState(phone);
   if (layoutWasPhone !== phone) {
@@ -285,7 +286,7 @@ export default function App() {
     setNavOpen(false);
     setPhoneContextOpen(false);
   }
-  const navShown = phone && navOpen;
+  const navShown = phone && navOpen && !navDrawerFailed;
   const closeNav = useCallback(() => {
     setNavOpen(false);
   }, []);
@@ -1110,9 +1111,13 @@ export default function App() {
               >
                 <LazyPhoneTopBar
                   navOpen={navShown}
-                  onOpenNav={() => {
-                    setNavOpen(true);
-                  }}
+                  {...(navDrawerFailed
+                    ? {}
+                    : {
+                        onOpenNav: () => {
+                          setNavOpen(true);
+                        },
+                      })}
                   {...(canToggleContext &&
                   !focused &&
                   !fullContentRoute &&
@@ -1357,26 +1362,35 @@ export default function App() {
         )}
 
         {phone && (
-          <LazyBoundary
-            error={null}
-            loading={null}
-            onError={() => {
-              toast.error('The navigation drawer could not be loaded. Reload the window to retry.');
-            }}
-          >
-            <LazyPhoneNavDrawer
-              open={navShown}
-              onOpen={() => {
-                setNavOpen(true);
+          <>
+            <LazyBoundary
+              error={null}
+              loading={null}
+              onError={() => {
+                // A failed drawer must not strand the app behind the inert
+                // panel an open drawer would leave: close it and stop
+                // offering the button that opens it.
+                setNavOpen(false);
+                setNavDrawerFailed(true);
+                toast.error(
+                  'The navigation drawer could not be loaded. Reload the window to retry.',
+                );
               }}
-              onClose={closeNav}
             >
-              <Sidebar
-                workspaceScopes={workspaceScopes}
-                onShowEarlierSessions={showEarlierSessions}
-                onNavigate={closeNav}
-              />
-            </LazyPhoneNavDrawer>
+              <LazyPhoneNavDrawer
+                open={navShown}
+                onOpen={() => {
+                  setNavOpen(true);
+                }}
+                onClose={closeNav}
+              >
+                <Sidebar
+                  workspaceScopes={workspaceScopes}
+                  onShowEarlierSessions={showEarlierSessions}
+                  onNavigate={closeNav}
+                />
+              </LazyPhoneNavDrawer>
+            </LazyBoundary>
             {/* The tools sit in reach of a thumb, with the chat in view above them. */}
             <LazySheet
               open={utilityPane !== null}
@@ -1397,7 +1411,7 @@ export default function App() {
             <LazySheet open={rightPanelVisible} onClose={closePhoneContext} title="Context">
               <RightPanelLazySurface onError={recoverRightPanel} inSheet />
             </LazySheet>
-          </LazyBoundary>
+          </>
         )}
 
         {state.commandPaletteOpen && (
