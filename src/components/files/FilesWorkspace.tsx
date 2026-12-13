@@ -75,6 +75,7 @@ export function FilesWorkspace({
   const opensLocally = !isRemoteClient();
   const [focusedPath, setFocusedPath] = useState<string>();
   const treeRef = useRef<HTMLDivElement>(null);
+  const treeScrollTop = useRef(0);
   const treeToggleRef = useRef<HTMLButtonElement>(null);
   const focusedRowRef = useRef<HTMLElement | null>(null);
   const rootVersionRef = useRef(0);
@@ -254,6 +255,12 @@ export function FilesWorkspace({
 
   const rootListing = listings[''];
   const phonePreview = phone && relative !== '';
+  // Back from the phone preview remounts the rows in the same commit; the
+  // scroll offset is reapplied before paint, so the tree returns exactly
+  // where the user left it.
+  useLayoutEffect(() => {
+    if (!phonePreview && treeRef.current) treeRef.current.scrollTop = treeScrollTop.current;
+  }, [phonePreview]);
   const closePreview = () => {
     focusTreeAfterPreviewClose();
     onSelectPath('');
@@ -312,6 +319,9 @@ export function FilesWorkspace({
               className="min-h-0 flex-1 overflow-auto px-1 pb-1"
               role="tree"
               aria-label="Session files"
+              onScroll={(event) => {
+                treeScrollTop.current = event.currentTarget.scrollTop;
+              }}
               onFocus={(event) => {
                 const row = event.target.closest<HTMLElement>('[role="treeitem"]');
                 if (row) {
@@ -343,22 +353,27 @@ export function FilesWorkspace({
                   {errors['']}
                 </p>
               )}
-              {visible.map((entry) => (
-                <FileTreeRow
-                  key={entry.relative}
-                  entry={entry}
-                  selected={entry.relative === relative}
-                  expanded={expanded.has(entry.relative)}
-                  loading={loading.has(entry.relative)}
-                  error={errors[entry.relative]}
-                  tabIndex={entry.relative === tabbablePath ? 0 : -1}
-                  onClick={() => {
-                    setFocusedPath(entry.relative);
-                    if (entry.kind === 'directory') toggleDirectory(entry.relative);
-                    else onSelectPath(entry.relative);
-                  }}
-                />
-              ))}
+              {/* A phone preview hides the tree; mounting every expanded row
+                  anyway costs the whole forest on each keystroke of large
+                  projects. Expansion lives in state, the scroll offset in
+                  treeScrollTop, so Back restores both. */}
+              {!phonePreview &&
+                visible.map((entry) => (
+                  <FileTreeRow
+                    key={entry.relative}
+                    entry={entry}
+                    selected={entry.relative === relative}
+                    expanded={expanded.has(entry.relative)}
+                    loading={loading.has(entry.relative)}
+                    error={errors[entry.relative]}
+                    tabIndex={entry.relative === tabbablePath ? 0 : -1}
+                    onClick={() => {
+                      setFocusedPath(entry.relative);
+                      if (entry.kind === 'directory') toggleDirectory(entry.relative);
+                      else onSelectPath(entry.relative);
+                    }}
+                  />
+                ))}
             </div>
             {rootListing?.capped && (
               <p className="shrink-0 px-3 py-2 text-caption tabular-nums text-warning">

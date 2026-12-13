@@ -80,6 +80,10 @@ export function trackVisibleViewport(): void {
     window.clearTimeout(settleTimer);
     laidOutHeight = null;
     reportedHeight = null;
+    // Held slides are fill:forwards: without cancelling, a pinch zoom or the
+    // end of tracking would leave every mover displaced forever.
+    for (const element of document.querySelectorAll<HTMLElement>(MOVERS))
+      slides.get(element)?.cancel();
     root.style.removeProperty('--app-height');
     root.style.removeProperty('--app-offset-top');
     root.removeAttribute('data-keyboard');

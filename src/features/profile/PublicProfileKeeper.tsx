@@ -7,7 +7,7 @@ import {
   encodeProfilePayload,
   verifyPublishedProfile,
 } from './profileShare';
-import { manualPublicationRevision } from './useProfilePublication';
+import { manualPublicationRevision, writeSharedPublication } from './useProfilePublication';
 
 const FIRST_CHECK_DELAY_MS = 60_000;
 const REFRESH_INTERVAL_MS = 10 * 60_000;
@@ -61,10 +61,14 @@ async function republishIfStale(api: DroidexApi, isActive: () => boolean): Promi
   // A manual publish or revoke since the read is the owner's choice; never override it.
   if (!isActive() || manualPublicationRevision() !== revision) return;
   // The relay refuses if the owner revoked or replaced it since the read above.
-  await api.publishPublicProfile(
+  const next = await api.publishPublicProfile(
     published.payload,
     encodeProfilePayload(createPublicProfileSnapshot(profile, usage)),
   );
+  // The republish replaced the payload on the relay; an open Profile panel
+  // still holding the previous one would fail unpublish's exact match.
+  const verified = await verifyPublishedProfile(next, profile.username);
+  if (verified) writeSharedPublication(profile.username, verified);
 }
 
 /** Mount once in the laptop window; renders nothing. */

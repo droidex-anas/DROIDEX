@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { HANDLE_PATTERN } from '../../../packages/remote/src';
 import {
   encodeProfilePayload,
@@ -16,6 +16,33 @@ interface Lookup {
 // Manual publish and revoke calls in this window. A background refresh that
 // overlaps one stands down rather than republish over the owner's choice.
 const manualMutations = { inFlight: 0, revision: 0 };
+
+// The verified publication, shared with the background keeper
+// (PublicProfileKeeper): its republish replaces the payload on the relay, and
+// a panel still holding the previous one would fail the relay's exact-match
+// unpublish. One slot is enough — the laptop publishes one user's profile.
+const sharedPublication = {
+  username: '',
+  publication: null as DecodedPublishedProfile | null,
+  listeners: new Set<() => void>(),
+};
+
+/** Also written by the keeper after a republish, so an open panel never revokes a stale payload. */
+export function writeSharedPublication(
+  username: string,
+  publication: DecodedPublishedProfile | null,
+): void {
+  sharedPublication.username = username;
+  sharedPublication.publication = publication;
+  for (const listener of sharedPublication.listeners) listener();
+}
+
+function subscribeSharedPublication(listener: () => void): () => void {
+  sharedPublication.listeners.add(listener);
+  return () => {
+    sharedPublication.listeners.delete(listener);
+  };
+}
 
 /** The settled manual-mutation revision, or null while one is in flight. */
 export function manualPublicationRevision(): number | null {
@@ -47,7 +74,12 @@ async function readPublishedProfile(username: string): Promise<DecodedPublishedP
  * absent publication is never mistaken for "not published".
  */
 export function useProfilePublication(username: string, publishingReady: boolean) {
-  const [publication, setPublication] = useState<DecodedPublishedProfile | null>(null);
+  const publication = useSyncExternalStore(subscribeSharedPublication, () =>
+    sharedPublication.username === username ? sharedPublication.publication : null,
+  );
+  const setPublication = (value: DecodedPublishedProfile | null) => {
+    writeSharedPublication(username, value);
+  };
   const [lookup, setLookup] = useState<Lookup>({ username: '', state: 'unknown' });
   const [error, setError] = useState('');
   const [mutation, setMutation] = useState<Mutation | null>(null);

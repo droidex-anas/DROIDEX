@@ -243,6 +243,9 @@ const equalShellState = shallowEqualExcept<ShellState, 'activeSession'>(
 
 export default function App() {
   useChatPullRequests();
+  // A phone arranges the same shell differently: a drawer for the sidebar, a
+  // top bar for the tab strip and window controls, full-screen layers for panes.
+  const { phone } = useViewportLayout();
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const state = useStoreSelector(selectShellState, equalShellState);
@@ -258,13 +261,15 @@ export default function App() {
     toast.error('The specification could not be loaded. Reload the window to retry.');
   }, [dispatch]);
   const recoverRightPanel = useCallback(() => {
-    dispatch({ type: 'SET_RIGHT_PANEL', open: false });
+    // On a phone the sheet's visibility is local state; clearing the desktop's
+    // persisted panel preference would both leave the broken sheet open and
+    // close the desktop panel the next time the window widens.
+    if (phone) setPhoneContextOpen(false);
+    else dispatch({ type: 'SET_RIGHT_PANEL', open: false });
     toast.error('The context panel could not be loaded. Reload the window to retry.');
-  }, [dispatch]);
+  }, [dispatch, phone]);
+
   const embedded = isEmbedded();
-  // A phone arranges the same shell differently: a drawer for the sidebar, a
-  // top bar for the tab strip and window controls, full-screen layers for panes.
-  const { phone } = useViewportLayout();
   // The drawer and the Context sheet belong to one phone session: neither reads
   // or writes the desktop's saved sidebar and context panel state, and leaving
   // the phone layout closes both, so coming back never reopens them. The tools
