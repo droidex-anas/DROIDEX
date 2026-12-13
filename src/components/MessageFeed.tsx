@@ -303,12 +303,17 @@ export function MessageFeed({
   // completion marker has arrived yet. Drives the centered "Compacting…" shimmer.
   const compacting = pending && last?.type === 'status' && isCompactingStatus(last.event.text);
 
-  // A child session line self-indicates only while it is still running (it
+  // A child session line or wave self-indicates only while it is still running (it
   // shows its own "Running … <timer>"). Once it completes, the orchestrator may
   // still be working, so let the global cue show instead of looking idle.
   const lastChildSessionRunning =
     last?.type === 'child_session' &&
     childSessionActivity?.(childSessionTargetFromEvent(last.event))?.status === 'running';
+  const lastWaveRunning =
+    last?.type === 'child_sessions' &&
+    last.events.some(
+      (event) => childSessionActivity?.(childSessionTargetFromEvent(event))?.status === 'running',
+    );
   // One live cue at a time. While the tail message streams, its caret is the
   // cue; Working takes over the moment the stream idles so a token gap never
   // reads as completion. Thinking, status, and running-child tails already
@@ -324,7 +329,8 @@ export function MessageFeed({
       (last.type === 'status' &&
         !isSettingsStatus(last.event) &&
         !isCompactionDivider(last.event)) ||
-      (last.type === 'child_session' && lastChildSessionRunning));
+      (last.type === 'child_session' && lastChildSessionRunning) ||
+      lastWaveRunning);
   // While the parent polls its subagents nothing in the feed represents that
   // work, so the cue speaks for it and the settled tail stops animating.
   const subagentPoll = useMemo(
@@ -346,7 +352,12 @@ export function MessageFeed({
   );
   // A running fold counts the turn up itself and is its one live cue.
   const showWorking =
-    pending && !tailTyping && !hasRunningFold(items) && (!!subagentPoll || !tailSelfIndicates);
+    pending &&
+    !tailTyping &&
+    !hasRunningFold(items) &&
+    // A running wave already shows each agent's own Running line, so the poll
+    // cue would only repeat it.
+    (subagentPoll ? !lastWaveRunning : !tailSelfIndicates);
   // Time the check from the poll itself; the visible tail can be minutes old.
   const workingStart = rich ? (subagentPoll?.ts ?? tailTimestamp(last)) : undefined;
 
