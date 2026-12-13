@@ -2632,6 +2632,29 @@ test('an ordinary chat can create its first canvas during its initial turn', asy
   assert.throws(() => h.canvasTurns.requireScope(scope.scopeId), { code: 'scope_expired' });
 });
 
+test("a started chat's first prompt keeps its starter's guard until the provider takes it", async () => {
+  let allowed = true;
+  const handed: (() => boolean)[] = [];
+  const h = createHarness([], undefined, {
+    runPrimaryTurn: (_live, { stillAllowed }) => {
+      if (stillAllowed) handed.push(stillAllowed);
+      return Promise.resolve();
+    },
+  });
+  queueCreate(h, 'started');
+  await h.lifecycle.create(createCommand(), undefined, undefined, undefined, {
+    startedBy: { by: 'outside', clientId: 'c1' },
+    checkStarter: () => {
+      if (!allowed) throw new Error('The user took the access away.');
+    },
+  });
+  assert.equal(handed.length, 1);
+  assert.equal(handed[0](), true);
+  // Revoked after the chat was admitted, before the provider took the prompt.
+  allowed = false;
+  assert.equal(handed[0](), false);
+});
+
 test('a first prompt runs under the kit its create pinned', async () => {
   const h = createHarness();
   const provider = queueCreate(h, 'first-pinned');

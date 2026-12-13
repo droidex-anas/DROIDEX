@@ -1,3 +1,4 @@
+import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import { childEnv } from '../../childEnv.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 
@@ -91,6 +92,15 @@ const LEAD_PERMISSION_CONFIG = {
   },
 };
 
+// The servers agents outside DROIDEX reach it through stay off in its own
+// chats, wherever the user's OpenCode config defines them.
+const OUTSIDE_SERVERS_OFF = {
+  mcp: {
+    [OUTSIDE_SECRETS_SERVER]: { enabled: false },
+    [OUTSIDE_CHATS_SERVER]: { enabled: false },
+  },
+};
+
 type JsonObject = Record<string, unknown>;
 
 export type OpenCodePolicy = 'session' | 'projectLead';
@@ -105,10 +115,10 @@ export function openCodeEnvironment(
   const existingPermission = parsePermission(env.OPENCODE_PERMISSION);
   delete env.OPENCODE_PERMISSION;
 
-  const config = mergeJson(
-    existingContent ?? {},
-    policy === 'projectLead' ? LEAD_PERMISSION_CONFIG : PERMISSION_CONFIG,
-  );
+  const config = mergeJson(existingContent ?? {}, {
+    ...(policy === 'projectLead' ? LEAD_PERMISSION_CONFIG : PERMISSION_CONFIG),
+    ...OUTSIDE_SERVERS_OFF,
+  });
   if (existingPermission)
     config.permission = mergeJson(
       isJsonObject(config.permission) ? config.permission : {},

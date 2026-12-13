@@ -646,7 +646,11 @@ export class SessionLifecycle {
         ? sessionPrompt(branch.prompt)
         : sessionPrompt(command.goal, command.mentions, undefined, command.canvasContext);
       if (startedBy) {
-        const first = await this.admitTurn(appSessionId, prompt, undefined, publish);
+        // The starter's access is read again when the provider takes the prompt.
+        const guarded = checkStarter
+          ? { ...prompt, isCurrent: () => passes(checkStarter) }
+          : prompt;
+        const first = await this.admitTurn(appSessionId, guarded, undefined, publish);
         if (!first) throw new Error('The new chat could not take its first prompt.');
         void first.settled.catch((error: unknown) => {
           this.reportTurnError(appSessionId, error);
@@ -2608,6 +2612,15 @@ function sessionPrompt(
 
 function isWithdrawn(prompt: SessionPrompt): boolean {
   return prompt.isCurrent?.() === false;
+}
+
+function passes(check: () => void): boolean {
+  try {
+    check();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function createLiveSession(

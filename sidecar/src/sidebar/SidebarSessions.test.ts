@@ -353,6 +353,22 @@ test('an outside send reads the access the user gives its agent when it reaches 
   assert.deepEqual(calls, ['deliver target']);
 });
 
+test('an outside read waiting on a chat returns nothing once the user takes its access away', async () => {
+  const grant: { cap: Autonomy | undefined } = { cap: 'medium' };
+  const outside = { clientId: 'c1', name: 'Claude Code', cap: () => grant.cap };
+  const target = summary('target', { streaming: true });
+  const { sidebar } = harness({ rows: [row('target')], sessions: [target] });
+  const waiting = sidebar.read(outside, 'target', 45);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  grant.cap = undefined;
+  target.streaming = false;
+  sidebar.changed('target');
+  await assert.rejects(waiting, {
+    message:
+      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+  });
+});
+
 test("a send reads both chats' autonomy when it reaches the chat, not when it began", async () => {
   // The caller is lowered while the window is asked for its rows.
   const lowered = harness({

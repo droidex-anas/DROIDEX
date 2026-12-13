@@ -157,15 +157,20 @@ export class SidebarSessions {
   async read(caller: SessionCaller, target: string, waitSeconds = 0) {
     const deadline = Date.now() + waitSeconds * 1000;
     const current = this.capture(caller, target);
+    // A read can wait long enough for the user to take an outside agent's access away.
+    const requireCurrent = () => {
+      if (typeof caller !== 'string' && !caller.cap()) throw new Error(noChatAccess(caller));
+      if (!current()) throw new Error(NOT_IN_SIDEBAR);
+    };
     let { chat } = await this.target(caller, target);
     requireChat(chat);
     while (this.working(chat.row) && Date.now() < deadline) {
-      if (!current()) throw new Error(NOT_IN_SIDEBAR);
+      requireCurrent();
       await this.wait(target, deadline - Date.now());
       ({ chat } = await this.target(caller, target));
     }
     const reply = await this.lastReply(target);
-    if (!current()) throw new Error(NOT_IN_SIDEBAR);
+    requireCurrent();
     const { row, summary: session } = chat;
     return {
       ...this.entry(chat),

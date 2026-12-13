@@ -133,6 +133,8 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
         connectedAt: createdAt,
         lastUsedAt,
         chatAccess: chatAccess ?? 'none',
+        // Records saved before the chat tools lack chatTools and offer Reconnect;
+        // drop the check once no saved connection predates them.
         chatToolsInstalled: chatTools === true,
       })),
       listenError: clients.length > 0 ? listenError : null,

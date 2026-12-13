@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -376,4 +376,25 @@ test('a worktree start works in a worktree of its own, which a failed start remo
   );
   const { stdout } = await git(repository, ['worktree', 'list', '--porcelain']);
   assert.doesNotMatch(stdout, /failed-start/);
+});
+
+test('an outside start whose access is taken away while its worktree is cut removes it', async (t) => {
+  const repository = await gitRepository(t);
+  const { chats, launched } = startedChats();
+  const worktrees = () =>
+    execFileSync('git', ['-C', repository, 'worktree', 'list', '--porcelain'], {
+      encoding: 'utf8',
+    });
+  // The user takes the access away as soon as git has cut the worktree.
+  const cap = (): Autonomy | undefined => (worktrees().includes('thread/') ? undefined : 'medium');
+  const outside = { clientId: 'c1', name: 'Claude Code', cap };
+  await assert.rejects(
+    chats.start(outside, { ...task, harness: 'codex', folder: repository, worktree: 'listing' }),
+    {
+      message:
+        "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+    },
+  );
+  assert.deepEqual(launched, []);
+  assert.doesNotMatch(worktrees(), /thread\//);
 });
