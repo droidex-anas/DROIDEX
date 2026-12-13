@@ -19,7 +19,6 @@ import { ProseFileLinks } from './transcript/ProseFileLink';
 import { useToolMarkCatalog } from './transcript/toolSourceMark';
 import {
   childSessionTargetFromEvent,
-  findChildSessionForTarget,
   type ChildSessionActivity,
   type ChildSessionTarget,
 } from '../lib/childSessions';
@@ -46,6 +45,7 @@ import {
   isCompactingStatus,
   isCompactionDivider,
   isSettingsStatus,
+  startsTurn,
   type FeedItem,
 } from './chatFeed';
 import {
@@ -62,7 +62,7 @@ import {
   WorkingIndicator,
 } from './transcript/primitives';
 import { CardHeader } from './transcript/CardHeader';
-import type { AgentMonitorData } from './agents/AgentMonitorCard';
+import { TimeDivider, turnBreakTime } from './transcript/TimeDivider';
 
 /* ── Collapsed spec card shown inline in chat (chevron to expand) ── */
 const InlineSpecCard = memo(function InlineSpecCard({
@@ -118,7 +118,7 @@ export function MessageFeed({
   onOpenChildSession,
   onOpenAgent,
   childSessionActivity,
-  agentMonitor,
+  groupChildSessions: dockEnabled = false,
   onFork,
   forking = false,
   forkedFrom,
@@ -139,6 +139,7 @@ export function MessageFeed({
   density = DEFAULT_TOOL_ACTIVITY.density,
   inlineDiffs = DEFAULT_TOOL_ACTIVITY.inlineDiffs,
   pendingSteers,
+  turnSteps,
 }: {
   events: TranscriptEvent[];
   items?: FeedItem[];
@@ -155,7 +156,8 @@ export function MessageFeed({
   childSessionActivity?: (target: ChildSessionTarget) => ChildSessionActivity | undefined;
   // When set (normal chat sessions only), the per-spawn child session lines are
   // replaced by one agent monitor card at the first spawn's position.
-  agentMonitor?: AgentMonitorData;
+  // One feed item per wave of spawned agents, with their polls hidden.
+  groupChildSessions?: boolean;
   // Offered under final responses once the chat is idle. The latest forks the
   // whole conversation; an earlier one forks through itself at its point.
   onFork?: (forkPointId?: string) => void;
@@ -183,6 +185,8 @@ export function MessageFeed({
   inlineDiffs?: boolean;
   // Steers the model has not taken in yet; they follow the transcript.
   pendingSteers?: ReactNode;
+  // The running turn's plan and agents, under its latest note.
+  turnSteps?: ReactNode;
 }) {
   // Child session cards, waiting label, and live timers are enabled only for the
   // chat/spec feed (which supplies onOpenChildSession). Per-turn change summaries
@@ -220,7 +224,6 @@ export function MessageFeed({
   // item: the dock card renders right where that turn spawned its agents (live
   // while the turn is in flight) and folds into the turn's Worked group once
   // the turn completes.
-  const dockEnabled = !!agentMonitor;
   const items = useMemo(
     () =>
       asChunkedSequence(
@@ -300,22 +303,12 @@ export function MessageFeed({
   // completion marker has arrived yet. Drives the centered "Compacting…" shimmer.
   const compacting = pending && last?.type === 'status' && isCompactingStatus(last.event.text);
 
-  // A child session line or dock card self-indicates only while it is still
-  // running (it shows its own "Running … <timer>"). Once everything completes,
-  // the orchestrator may still be working, so let the global cue show instead
-  // of looking idle.
+  // A child session line self-indicates only while it is still running (it
+  // shows its own "Running … <timer>"). Once it completes, the orchestrator may
+  // still be working, so let the global cue show instead of looking idle.
   const lastChildSessionRunning =
     last?.type === 'child_session' &&
     childSessionActivity?.(childSessionTargetFromEvent(last.event))?.status === 'running';
-  const lastDockRunning =
-    last?.type === 'child_sessions' &&
-    last.events.some((event) => {
-      const target = childSessionTargetFromEvent(event);
-      const status =
-        childSessionActivity?.(target)?.status ??
-        findChildSessionForTarget(agentMonitor?.sessions ?? [], target)?.status;
-      return status === 'running';
-    });
   // One live cue at a time. While the tail message streams, its caret is the
   // cue; Working takes over the moment the stream idles so a token gap never
   // reads as completion. Thinking, status, and running-child tails already
@@ -331,8 +324,7 @@ export function MessageFeed({
       (last.type === 'status' &&
         !isSettingsStatus(last.event) &&
         !isCompactionDivider(last.event)) ||
-      (last.type === 'child_session' && lastChildSessionRunning) ||
-      (last.type === 'child_sessions' && lastDockRunning));
+      (last.type === 'child_session' && lastChildSessionRunning));
   // While the parent polls its subagents nothing in the feed represents that
   // work, so the cue speaks for it and the settled tail stops animating.
   const subagentPoll = useMemo(
@@ -352,14 +344,9 @@ export function MessageFeed({
       !hasAppBlock(tailText) &&
       !isSpecEcho(tailText, specContent),
   );
-  // A dock tail whose children are still running already speaks for the wave
-  // with its own pills, timers and total, so the poll cue would only repeat it.
   // A running fold counts the turn up itself and is its one live cue.
   const showWorking =
-    pending &&
-    !tailTyping &&
-    !hasRunningFold(items) &&
-    (subagentPoll ? !lastDockRunning : !tailSelfIndicates);
+    pending && !tailTyping && !hasRunningFold(items) && (!!subagentPoll || !tailSelfIndicates);
   // Time the check from the poll itself; the visible tail can be minutes old.
   const workingStart = rich ? (subagentPoll?.ts ?? tailTimestamp(last)) : undefined;
 
@@ -371,7 +358,7 @@ export function MessageFeed({
     <ProseFileLinks onOpenReviewFile={cwd ? stableOnOpenReviewFile : undefined} workspaceRoot={cwd}>
       <div className="space-y-4">
         {showSpecCard && (
-          <div className="mx-auto min-w-0 max-w-2xl">
+          <div className="mx-auto min-w-0 max-w-transcript">
             <InlineSpecCard content={specContent ?? ''} onOpenWiki={onOpenSpecWiki} />
           </div>
         )}
@@ -392,10 +379,16 @@ export function MessageFeed({
         >
           {(item, index) => {
             const fork = pending || !onFork ? undefined : forkOffer(item, finalResponseState);
+            const breakTime = turnBreakTime(items, index);
             return (
               <>
+                {breakTime !== undefined ? (
+                  <div className="mx-auto min-w-0 max-w-transcript">
+                    <TimeDivider ts={breakTime} />
+                  </div>
+                ) : null}
                 {index === newRepliesFrom ? (
-                  <div className="mx-auto mb-4 min-w-0 max-w-2xl">
+                  <div className="mx-auto mb-4 min-w-0 max-w-transcript">
                     <NewRepliesDivider />
                   </div>
                 ) : null}
@@ -403,6 +396,7 @@ export function MessageFeed({
                   item={item}
                   animateOnMount={shouldAnimateFeedRow(item, animateKeys, enteredKeys)}
                   onEnter={recordEntrance}
+                  followsTurn={index > 0 && breakTime === undefined && opensTurn(item)}
                   live={pending && index === lastIdx && !subagentPoll}
                   textStreaming={
                     (pending && index === lastIdx && !subagentPoll) ||
@@ -416,7 +410,6 @@ export function MessageFeed({
                   onOpenChildSession={rich ? callbacks.onOpenChildSession : undefined}
                   onOpenAgent={onOpenAgent ? callbacks.onOpenAgent : undefined}
                   childSessionActivity={childSessionActivity}
-                  agentMonitor={agentMonitor}
                   liveTiming={rich}
                   specContent={specContent}
                   density={density}
@@ -428,12 +421,12 @@ export function MessageFeed({
                   forking={fork ? forking : undefined}
                 />
                 {index === worktreeInsertAfter && createdWorktreePath ? (
-                  <div className="mx-auto min-w-0 max-w-2xl">
+                  <div className="mx-auto min-w-0 max-w-transcript">
                     <WorktreeCreatedCard path={createdWorktreePath} />
                   </div>
                 ) : null}
                 {index === forkDividerAfter && forkedFrom ? (
-                  <div className="mx-auto min-w-0 max-w-2xl">
+                  <div className="mx-auto min-w-0 max-w-transcript">
                     <ForkedFromDivider onOpenSource={forkedFrom.onOpenSource} />
                   </div>
                 ) : null}
@@ -442,25 +435,33 @@ export function MessageFeed({
           }}
         </ConversationList>
 
+        {/* The tail reads top down the way the turn does: what the user said
+            into it, what it is working through, then the live cue. */}
+        {pendingSteers}
+        {turnSteps}
         {showWorking && (
-          <div className="mx-auto min-w-0 max-w-2xl">
+          <div className="mx-auto min-w-0 max-w-transcript">
             <WorkingIndicator
               label={feedWorkingLabel(last, subagentPoll !== undefined)}
               startTs={workingStart}
             />
           </div>
         )}
-        {pendingSteers}
       </div>
     </ProseFileLinks>
   );
+}
+
+// A steer is a prompt too, but it speaks inside the turn it was sent into.
+function opensTurn(item: FeedItem): boolean {
+  return item.type === 'turn_skeleton' || (item.type === 'message' && startsTurn(item.event));
 }
 
 function hasRunningFold(items: readonly FeedItem[]): boolean {
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i];
     if (item.type === 'worked') return item.runningSince != null;
-    if (item.type === 'message' && item.event.author === 'user') return false;
+    if (item.type === 'message' && startsTurn(item.event)) return false;
   }
   return false;
 }

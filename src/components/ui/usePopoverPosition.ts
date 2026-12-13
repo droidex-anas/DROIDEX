@@ -48,18 +48,22 @@ export interface AnchorPoint {
 // after flipping, for `data-side` and the entrance animation. That side holds
 // until the layer closes, so content that grows or shrinks while it is open
 // (a filtered list, another harness's catalog) never flips it over the anchor.
+// A layer that grows only once, as a hover card does when its content arrives,
+// passes `holdSide: false` so it can still flip to where it fits.
 export function usePopoverPosition({
   open,
   anchorRef,
   anchorPoint,
   placement,
   offsetPx,
+  holdSide = true,
 }: {
   open: boolean;
   anchorRef: RefObject<HTMLElement | null>;
   anchorPoint?: AnchorPoint;
   placement: Placement;
   offsetPx: number;
+  holdSide?: boolean;
 }) {
   const [held, setHeld] = useState<Placement | null>(null);
   const {
@@ -76,7 +80,7 @@ export function usePopoverPosition({
     whileElementsMounted: autoUpdate,
   });
   if (!open && held !== null) setHeld(null);
-  if (open && isPositioned && held === null) setHeld(landed);
+  if (holdSide && open && isPositioned && held === null) setHeld(landed);
 
   useLayoutEffect(() => {
     const anchor = open ? anchorRef.current : null;

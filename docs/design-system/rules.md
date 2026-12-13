@@ -49,7 +49,7 @@ Leave surfaces that already work without lines alone.
 | Markdown h1 | `display` | 24 / 30 | 600 | `text` |
 | Dialog and sheet title, markdown h2–h3 | `heading` | 18 / 22 | 600 | `text` |
 | Card title, empty-state headline, markdown h4 | `subheading` | 16 / 20 | 600 | `text` |
-| Chat messages, markdown body | `prose` | 14 / 22 | 400 | `text` |
+| Chat messages, markdown body | `prose` | 15 / 24 | 400 | `text` |
 | Inputs, sheet body copy | `body-lg` | 14 / 20 | 400 | `text` |
 | Rows, menu items, list labels | `body` | 13 / 18 | 400 | `text` |
 | Buttons, row titles, selected items | `body-strong` | 13 / 18 | 500 | `text` or `text-secondary` |
@@ -200,7 +200,7 @@ panel edge
 | Command palette | 576 (`max-w-palette`), `radius-2xl` |
 | Sidebar | 288 by default, resizable to 480; the Settings nav matches it ([Frame](#frame)) |
 | Page column | 672 reading (`max-w-page-reading`), 960 wide (`max-w-page-wide`) |
-| Reading column | transcript rows 672 (`max-w-2xl`); replies fill the row, edge to edge with cards and the composer |
+| Reading column | transcript rows 736 (`max-w-transcript`); replies fill the row, edge to edge with cards and the composer |
 
 ## Colour budget
 

@@ -8,7 +8,6 @@ import {
   isCancellationArtifact,
   isCompactingStatus,
   isCompactionDivider,
-  isSteeredPrompt,
   startsTurn,
   type BuildFeedOptions,
   type FeedItem,
@@ -292,18 +291,14 @@ function lastAnswerCandidate(run: FeedItem[], specContent: string | undefined): 
   return -1;
 }
 
-// `running` is the part of the in-flight turn still being worked on; `steered`
-// is a part of it the user has already steered past.
-type TurnPhase = 'settled' | 'steered' | 'running';
-
 // A compaction in progress at the running turn's tail is the feed's centered
 // "Compacting…" cue, so it stays out of the fold.
-function foldLiveRun(run: FeedItem[], specContent: string | undefined, phase: TurnPhase) {
+function foldLiveRun(run: FeedItem[], specContent: string | undefined) {
   const tail = run.at(-1);
-  if (phase === 'running' && tail?.type === 'status' && isCompactingStatus(tail.event.text)) {
-    return [...collapseRun(run.slice(0, -1), specContent, phase), tail];
+  if (tail?.type === 'status' && isCompactingStatus(tail.event.text)) {
+    return [...collapseRun(run.slice(0, -1), specContent, true), tail];
   }
-  return collapseRun(run, specContent, phase);
+  return collapseRun(run, specContent, true);
 }
 
 interface TurnAnswer {
@@ -359,6 +354,8 @@ function findTurnAnswer(
 // Items no fold may hide. The answer, browser pages and compaction markers are
 // placed by collapseRun itself.
 function staysTopLevel(it: FeedItem, turnIsLive: boolean): boolean {
+  // A steer is the user speaking into the turn, never a step of it.
+  if (it.type === 'message' && it.event.author === 'user') return true;
   // A failed tool/result must stay visible after the turn completes instead of
   // being buried in a collapsed "Worked for …" group (classifier intent).
   if (it.type === 'error') return true;
@@ -373,8 +370,9 @@ function staysTopLevel(it: FeedItem, turnIsLive: boolean): boolean {
   // The image or design is what the turn produced, not a step along the way:
   // folding it would hide the thing that was asked for.
   if (it.type === 'generated_image' || it.type === 'canvas_artifact') return true;
-  // A running turn's subagents can still be running behind a later note.
-  if (it.type === 'child_session' || it.type === 'child_sessions') return turnIsLive;
+  // A running turn's subagent can still be running behind a later note. A wave
+  // of them is the composer dock's to show, so its record folds with the turn.
+  if (it.type === 'child_session') return turnIsLive;
   // The harness changed the model under the turn, often on a usage limit; the
   // answer after it ran on the new one.
   return isHarnessModelSwitch(it);
@@ -386,20 +384,16 @@ function staysTopLevel(it: FeedItem, turnIsLive: boolean): boolean {
 // the prompt and the answer, so a settled turn reads prompt → Worked → final
 // response and expanding the fold replays the whole turn (compaction divider
 // included) at the configured density. The answer and the items in
-// `staysTopLevel` remain outside it.
+// `staysTopLevel` remain outside it; a steer is one of them, so the turn it
+// joined keeps one fold, one timer and one changes summary.
 // Invariant (#18): the final answer itself is never nested inside a Worked
 // group, no matter what trailing work or status follows it.
 // A turn that has not settled folds the same way around its latest note. Its
 // fold keeps the key it will have once the turn settles, so an opened fold
 // stays open.
-function collapseRun(
-  run: FeedItem[],
-  specContent?: string,
-  phase: TurnPhase = 'settled',
-): FeedItem[] {
+function collapseRun(run: FeedItem[], specContent?: string, running = false): FeedItem[] {
   if (run.length === 0) return [];
-  const turnIsLive = phase !== 'settled';
-  const answer = findTurnAnswer(run, specContent, phase === 'running');
+  const answer = findTurnAnswer(run, specContent, running);
 
   // One fold per turn: every foldable item joins the same Worked group even
   // when work continues past the last assistant text, so a turn never shatters
@@ -415,7 +409,7 @@ function collapseRun(
     const it = run[i];
     if (answer?.absorbed.has(i)) {
       if (i === answer.index) survivors.push(answer.message);
-    } else if (staysTopLevel(it, turnIsLive)) {
+    } else if (staysTopLevel(it, running)) {
       survivors.push(it);
     } else if (it.type === 'browser') {
       // The page the turn worked on stays in reach; its steps fold as usual.
@@ -435,18 +429,17 @@ function collapseRun(
   // A running fold names its latest step only while that step is the turn's
   // tail: once a note or a card follows below it, the fold is just Working.
   const tail = foldables.at(-1);
-  const step =
-    phase === 'running' && tail?.index === run.length - 1 ? liveStep(tail.item) : undefined;
+  const step = running && tail?.index === run.length - 1 ? liveStep(tail.item) : undefined;
   // Markers moved into the fold; drop their provisional top-level copies.
   return [
-    workedFold([...foldables, ...markers], phase, step),
+    workedFold([...foldables, ...markers], running, step),
     ...survivors.filter((it) => !isCompactionMarker(it)),
   ];
 }
 
 function workedFold(
   entries: { index: number; item: FeedItem }[],
-  phase: TurnPhase,
+  running: boolean,
   step: string | undefined,
 ): FeedItem {
   const items = entries.sort((a, b) => a.index - b.index).map((entry) => entry.item);
@@ -456,25 +449,19 @@ function workedFold(
     key: `worked-${items[0].key}`,
     items,
     durationMs: Math.max(0, end - start),
-    ...(phase === 'running' ? { runningSince: start } : {}),
+    ...(running ? { runningSince: start } : {}),
     ...(step ? { step } : {}),
   };
 }
 
-// While the turn runs, everything after the user's last real prompt is live,
-// including the work before a steer they sent into it. Settings rows open a
-// visual turn, but they do not prove the prior generation stopped executing.
+// While the turn runs, everything after the prompt that opened it is live.
+// Settings rows open a visual turn, but they do not prove the prior generation
+// stopped executing.
 function turnStartIndex(items: FeedItem[], includeSettingsStatus: boolean): number {
   for (let k = items.length - 1; k >= 0; k -= 1) {
     const item = items[k];
     const boundary = item.type === 'message' || (includeSettingsStatus && item.type === 'status');
-    if (
-      boundary &&
-      startsTurn(item.event) &&
-      !(item.type === 'message' && isSteeredPrompt(item.event))
-    ) {
-      return k + 1;
-    }
+    if (boundary && startsTurn(item.event)) return k + 1;
   }
   return 0;
 }
@@ -534,7 +521,7 @@ export function groupTurns(
       out.push(...collapseRun(run, specContent));
       if (changes) out.push(...turnChangesSummary(run));
     } else if (foldLiveTurn) {
-      out.push(...foldLiveRun(run, specContent, i === items.length ? 'running' : 'steered'));
+      out.push(...foldLiveRun(run, specContent));
     } else {
       out.push(...run);
     }

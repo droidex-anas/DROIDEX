@@ -20,14 +20,25 @@ function isWarm(): boolean {
   return hideShown !== null || Date.now() - lastHiddenAt < WARM_WINDOW_MS;
 }
 
+// A `label` is a line or two of text. A `card` carries richer content, such as
+// a link's page preview, and lays out and pads it itself. A card keeps its full
+// height, so it flips to the side with room instead of shrinking to fit below.
+const PANEL_CLASS = {
+  label:
+    'max-w-60 whitespace-pre-line break-words rounded-sm bg-raised px-2 py-1 text-center text-label text-primary shadow-sm',
+  card: 'max-h-none max-w-80 overflow-hidden rounded-lg bg-raised shadow-lg',
+};
+
 interface TooltipProps {
-  label: string;
+  label: ReactNode;
   children: ReactNode;
   placement?: Side;
   /** Layout of the wrapper around `children` (shrink, min-width, flex). */
   className?: string;
   /** Shows nothing for now, keeping the wrapper so the control is not remounted when it shows again. */
   disabled?: boolean;
+  /** A card's wrapper stays inline, so a link inside it keeps wrapping with the text around it. */
+  variant?: keyof typeof PANEL_CLASS;
 }
 
 // Wraps one control and describes it on hover or keyboard focus.
@@ -37,6 +48,7 @@ export function Tooltip({
   placement = 'top',
   className = 'shrink-0',
   disabled = false,
+  variant = 'label',
 }: TooltipProps) {
   const id = useId();
   const anchorRef = useRef<HTMLSpanElement>(null);
@@ -53,6 +65,7 @@ export function Tooltip({
     anchorRef,
     placement,
     offsetPx: 8,
+    holdSide: variant === 'label',
   });
 
   const clearTimer = () => {
@@ -109,7 +122,7 @@ export function Tooltip({
     <>
       <span
         ref={anchorRef}
-        className={cn('inline-flex', className)}
+        className={cn(variant === 'label' && 'inline-flex', className)}
         onMouseEnter={scheduleShow}
         onMouseLeave={scheduleHide}
         onPointerDownCapture={close}
@@ -131,7 +144,8 @@ export function Tooltip({
               data-side={side}
               data-state={presence.state}
               className={cn(
-                'floating-layer max-w-60 whitespace-pre-line break-words rounded-sm bg-raised px-2 py-1 text-center text-label text-primary shadow-sm',
+                'floating-layer',
+                PANEL_CLASS[variant],
                 isPositioned ? 'floating-layer-enter' : 'opacity-0',
               )}
             >

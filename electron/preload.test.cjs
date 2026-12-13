@@ -118,6 +118,7 @@ const invokeContract = [
     { dir: '/repo', clientRef: 'client-1', appSessionId: 'app-1' },
   ],
   ['setAppIcon', ['dark'], 'app-set-icon', { mode: 'dark' }],
+  ['linkPreview', ['https://example.com/a'], 'link-preview', { url: 'https://example.com/a' }],
   [
     'saveAttachment',
     ['notes.pdf', 'data:application/pdf;base64,Zg=='],

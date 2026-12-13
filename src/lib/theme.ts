@@ -429,7 +429,7 @@ const UI_TYPE_SCALE = {
   title: { size: 22, line: 28, minSize: 15 },
   heading: { size: 18, line: 22, minSize: 14 },
   subheading: { size: 16, line: 20, minSize: 13 },
-  prose: { size: 14, line: 22, minSize: 11 },
+  prose: { size: 15, line: 24, minSize: 12 },
   'body-lg': { size: 14, line: 20, minSize: 11 },
   body: { size: 13, line: 18, minSize: 10 },
   label: { size: 12, line: 16, minSize: 10 },

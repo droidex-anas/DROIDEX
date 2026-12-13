@@ -340,7 +340,7 @@ export function TurnSkeleton({ outline }: { outline: TranscriptTurnOutline }) {
 
 export function EarlierHistorySkeleton() {
   return (
-    <div className="mx-auto max-w-2xl space-y-2 py-1" aria-hidden="true">
+    <div className="mx-auto max-w-transcript space-y-2 py-1" aria-hidden="true">
       <div className="space-y-1.5">
         <div className="flex justify-end">
           <div className="h-4 overflow-hidden rounded-full bg-elevated" style={{ width: '36%' }}>

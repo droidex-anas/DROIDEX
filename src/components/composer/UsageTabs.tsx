@@ -14,8 +14,8 @@ const UsagePanel = lazy(() => import('./UsagePanel').then((m) => ({ default: m.U
 const TICK_MS = 30_000;
 
 // The usage tab above the composer, one at a time: /usage while it is open,
-// then the limit the chat is held on, then a warning that the current pace
-// runs a Claude Code or Codex limit out before it resets.
+// then the limit the chat is held on, then a warning once a Claude Code or
+// Codex limit is more than 90% used. Below that the composer stands alone.
 export function UsageTabs({
   provider,
   connected,

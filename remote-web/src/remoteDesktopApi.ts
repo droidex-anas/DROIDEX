@@ -82,6 +82,8 @@ export function createRemoteDesktopApi(
       if (/^(https?:|mailto:)/i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
       return Promise.resolve();
     },
+    // Link cards stay compact here: the laptop does not fetch pages for a paired browser.
+    linkPreview: () => Promise.resolve(null),
 
     // The laptop pushes agent alerts to this browser, so the renderer's own alerts would double them.
     notify: () => Promise.resolve({ shown: false, reason: 'unsupported' }),

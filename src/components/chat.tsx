@@ -16,8 +16,7 @@ import { DEFAULT_TOOL_ACTIVITY, type ToolActivityDensity } from '../lib/toolActi
 import type { ChildSessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { MessageBody } from './MessageBody';
 import { DiffCard } from './DiffView';
-import type { AgentMonitorData } from './agents/AgentMonitorCard';
-import TurnChangesPanel from './TurnChangesPanel';
+import TurnChangesRow from './TurnChangesRow';
 import {
   isCompactionCompleteStatus,
   isSettingsStatus,
@@ -37,7 +36,6 @@ import { DiffGroup, ToolGroupItem, WorkedGroup } from './transcript/groups';
 import { UserBubble } from './transcript/UserBubble';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
-import { AgentWaveCard } from './agents/AgentWaveCard';
 import { BrowserCard } from './browser/BrowserCard';
 
 const GeneratedImageCard = lazy(async () => {
@@ -195,7 +193,6 @@ export interface FeedItemViewProps {
   // wave item resolves its own subset from this list and renders one card per
   // wave. Wave items only exist when this is set; views without it (Mission
   // Control, child-session views) get per-spawn child_session lines instead.
-  agentMonitor?: AgentMonitorData;
   // Opens one agent in the context pane. Distinct from onOpenChildSession,
   // which navigates the whole view to that child.
   onOpenAgent?: (child: ChildSessionSummary) => void;
@@ -361,9 +358,7 @@ function sameChildActivity(prev: FeedItemViewProps, next: FeedItemViewProps): bo
 function sameChildSessionInputs(prev: FeedItemViewProps, next: FeedItemViewProps): boolean {
   return (
     !itemUsesChildSessions(next.item) ||
-    (prev.agentMonitor === next.agentMonitor &&
-      prev.onOpenAgent === next.onOpenAgent &&
-      sameChildActivity(prev, next))
+    (prev.onOpenChildSession === next.onOpenChildSession && sameChildActivity(prev, next))
   );
 }
 
@@ -385,8 +380,7 @@ export function feedItemPropsEqual(prev: FeedItemViewProps, next: FeedItemViewPr
       prev.live === next.live &&
       prev.textStreaming === next.textStreaming &&
       prev.sessionLive === next.sessionLive &&
-      prev.agentMonitor === next.agentMonitor &&
-      prev.onOpenAgent === next.onOpenAgent &&
+      prev.onOpenChildSession === next.onOpenChildSession &&
       sameChildActivity(prev, next) &&
       sameFeedEvents(prev.item, next.item)
     );
@@ -426,7 +420,6 @@ export const FeedItemView = memo(function FeedItemView({
   onOpenChildSession,
   onOpenAgent,
   childSessionActivity,
-  agentMonitor,
   liveTiming,
   specContent,
   isFinalResponse,
@@ -498,18 +491,19 @@ export const FeedItemView = memo(function FeedItemView({
         />
       );
     case 'child_sessions': {
-      // Wave items are only built when dock data is passed (buildFeed gates on
-      // it), so a missing dock here is a wiring bug; views that keep per-spawn
-      // lines produce child_session items, never this case.
-      if (!agentMonitor) return null;
+      // The record of a wave the turn spawned, one line an agent. The live
+      // view of running agents is the line docked above the composer.
       return (
-        <AgentWaveCard
-          item={item}
-          monitor={agentMonitor}
-          live={sessionLive}
-          onOpen={onOpenAgent}
-          activity={childSessionActivity}
-        />
+        <>
+          {item.events.map((event) => (
+            <ChildSessionLine
+              key={event.id}
+              event={event}
+              onOpen={onOpenChildSession}
+              activity={childSessionActivity?.(childSessionTargetFromEvent(event))}
+            />
+          ))}
+        </>
       );
     }
     case 'status': {
@@ -590,7 +584,7 @@ export const FeedItemView = memo(function FeedItemView({
         />
       );
     case 'turnChanges':
-      return <TurnChangesPanel item={item} cwd={cwd} onOpenFile={onOpenReviewFile} />;
+      return <TurnChangesRow item={item} onOpenFile={onOpenReviewFile} />;
     case 'turn_skeleton':
       return <TurnSkeleton outline={item.outline} />;
     case 'worked':
@@ -613,7 +607,6 @@ export const FeedItemView = memo(function FeedItemView({
               onOpenChildSession={onOpenChildSession}
               onOpenAgent={onOpenAgent}
               childSessionActivity={childSessionActivity}
-              agentMonitor={agentMonitor}
               specContent={specContent}
               density={density}
               inlineDiffs={inlineDiffs}
