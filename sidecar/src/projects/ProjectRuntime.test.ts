@@ -406,29 +406,102 @@ test(
     const contender = new PortRanges(join(h.home, 'port-leases'));
     const firstRange = { start: 4100, end: 4109 };
     const thirdRange = { start: 4120, end: 4129 };
-    assert.equal(contender.reserve('first', firstRange), false);
+    assert.equal(await contender.reserve('first', firstRange), false);
     const stop = workers[0].deferNextClose();
     const closing = h.handle({ type: 'session.close', appSessionId: 'T1' });
     await stop.entered;
     try {
-      assert.equal(contender.reserve('first', firstRange), false);
+      assert.equal(await contender.reserve('first', firstRange), false);
     } finally {
       stop.resolve();
       await closing;
     }
-    assert.equal(contender.reserve('first', firstRange), true);
+    assert.equal(await contender.reserve('first', firstRange), true);
 
     const fifth = waitForWorker('T5');
     await callLead('interrupt_agent', { ...end, task: 'T2' });
     await fifth;
     assert.equal(h.runtime.createCalls.at(-1)?.extraEnv?.DROIDEX_PORT_RANGE, '4140-4149');
     await projects.delete(id);
-    assert.equal(contender.reserve('third', thirdRange), false);
-    await h.handle({ type: 'session.close', appSessionId: 'T3' });
-    assert.equal(contender.reserve('third', thirdRange), true);
+    assert.equal(await contender.reserve('third', thirdRange), false);
+    workers[2].nextCloseError = new Error('Provider close failed');
+    await assert.rejects(
+      h.handle({ type: 'session.close', appSessionId: 'T3' }),
+      /Provider close failed/,
+    );
+    assert.equal(h.manager.isSessionLive('T3'), false);
+    assert.equal(await contender.reserve('third', thirdRange), true);
     assert.deepEqual(problems, []);
   },
 );
+
+async function queuedWorker(t: test.TestContext, missingLaunch: boolean) {
+  const fixture = await projectRuntime(['T1', 'T2', 'T3'].map((id) => ({ id, state: 'working' })));
+  const { h, runtime, projects, id, historyLoaded, served } = fixture;
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  await initWorktreeRepo(h.home);
+  const lead = new FakeFactorySession('lead', {}, h.calls);
+  h.runtime.createQueue.push(lead);
+  historyLoaded.resolve();
+  await runtime.start();
+  await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
+  await lead.waitForPrompts(1);
+  const server = served.get('lead')?.server;
+  assert.ok(server);
+  const call = toolCaller(server);
+  await call('update_plan', {
+    ...plan,
+    tasks: [...plan.tasks, { ...plan.tasks[0], id: 'T5' }].map((task) => ({
+      ...task,
+      harness: 'droid',
+    })),
+  });
+  if (missingLaunch) await projects.admitWorker(id, 'T4');
+  const worker = new FakeFactorySession('worker', {}, h.calls);
+  h.runtime.createQueue.push(worker);
+  assert.match(await call('start_agent', { ...start, task: 'T5' }), /"state":"queued"/);
+  const task = (taskId: string) => projects.find(id)?.tasks.find(({ id }) => id === taskId);
+  return { ...fixture, call, task, worker };
+}
+
+test('a queued task without launch settings does not reserve a slot or prevent a fresh start', async (t) => {
+  const { h, projects, id, task, call, worker } = await queuedWorker(t, true);
+  await projects.releaseWorker(id, 'T1', 'done');
+  await t.waitFor(() => assert.equal(task('T5')?.state, 'working'), { timeout: 1500 });
+  await worker.waitForPrompts(1);
+  assert.equal(task('T4')?.state, 'queued');
+
+  const restarted = new FakeFactorySession('restarted', {}, h.calls);
+  h.runtime.createQueue.push(restarted);
+  await projects.releaseWorker(id, 'T2', 'done');
+  assert.match(await call('start_agent', { ...start, task: 'T4' }), /"state":"working"/);
+  await restarted.waitForPrompts(1);
+});
+
+test('a capacity notification during a refused promotion is not lost', async (t) => {
+  const { h, runtime, projects, id, task, worker } = await queuedWorker(t, false);
+  const chats = h.manager.chatLaunches;
+  const entered = deferred();
+  const refusal = deferred<null>();
+  let attempts = 0;
+  const mock = t.mock.method(chats, 'open', () => {
+    // First refuse without a notification; the Project still has a slot.
+    if (++attempts === 1) return Promise.resolve(null);
+    mock.mock.restore();
+    entered.resolve();
+    return refusal.promise;
+  });
+  await projects.releaseWorker(id, 'T1', 'done');
+  await t.waitFor(() => assert.equal(attempts, 2), { timeout: 1500 });
+  await entered.promise;
+  runtime.capacityChanged();
+  refusal.resolve(null);
+  await t.waitFor(() => assert.equal(task('T5')?.state, 'working'), { timeout: 1500 });
+  await worker.waitForPrompts(1);
+});
 
 test('native worker interactions wake the lead once and retire unanswered deliveries when the request ends', async (t) => {
   const { h, runtime, projects, id } = await projectRuntime([
@@ -438,6 +511,7 @@ test('native worker interactions wake the lead once and retire unanswered delive
     runtime.close();
     await h.dispose();
   });
+  writeProviderConversation(h.home, 'worker', 'Worker');
   await h.manager.whenSessionsKnown();
   const question = {
     index: 0,
@@ -454,9 +528,10 @@ test('native worker interactions wake the lead once and retire unanswered delive
     sessionPurpose: 'chat',
     autonomy: 'medium',
   } as const;
-  h.runtime.createQueue.push(worker);
-  await h.create({ ...chat, title: 'Worker', clientRef: 'worker-test' });
+  h.runtime.loadQueue.set(worker.sessionId, [worker]);
+  await h.handle({ type: 'session.resume', appSessionId: 'worker' });
   assert.ok(h.manager.liveRuntime('worker'));
+  assert.equal(h.manager.sessionSummary('worker')?.projectTools, 'worker-1');
   const interactions = h.manager['interactions'].interactionsFor({ id: 'worker' });
   const multi = interactions.requestQuestion([question, { ...question, index: 1 }]);
   await flush();
@@ -537,10 +612,7 @@ test('native worker interactions wake the lead once and retire unanswered delive
   });
   assert.equal((await claimed).cancelled, false);
   await flush();
-  assert.deepEqual(
-    inbox().map(({ id }) => id),
-    [wake.id],
-  );
+  assert.deepEqual(inbox(), []);
   await projects.settleLeadWake(id, [wake.id], false);
   assert.deepEqual(await projects.claimLeadWake(id), []);
   assert.equal(projects.leadRecord(id).goalWakes, 0);
@@ -563,6 +635,16 @@ test('native worker interactions wake the lead once and retire unanswered delive
   assert.equal(await leadApproval, 'proceed_once');
   await flush();
   assert.deepEqual(inbox(), []);
+
+  // A provider that closes without individual cancellation events still
+  // invalidates every request tied to that worker chat.
+  for (const requestId of ['closing-approval-1', 'closing-approval-2'])
+    runtime.observe({ type: 'approval.requested', request: { ...permission, requestId } });
+  await flush();
+  assert.equal(inbox().length, 2);
+  await h.handle({ type: 'session.close', appSessionId: 'worker' });
+  await flush();
+  assert.deepEqual(inbox(), []);
 });
 
 test('a started worker missing from history after a restart keeps its start for the user to check', async (t) => {
@@ -572,7 +654,7 @@ test('a started worker missing from history after a restart keeps its start for 
       state: 'working',
       workerAppSessionId: 'worker-T1',
       assignmentId: 'assignment-1',
-      ports: '4170-4179',
+      ports: '54170-54179',
       pendingStart: { previous: { state: 'planned' }, briefVersion: 'v1' },
     },
   ]);
@@ -589,12 +671,12 @@ test('a started worker missing from history after a restart keeps its start for 
   historyLoaded.resolve();
   await runtime.start();
   const worker = await runtime.serve({ id: 'worker-T1', isCurrent: () => true });
-  const use = worker?.retainWorkerPorts?.();
+  const use = await worker?.retainWorkerPorts?.();
   assert.ok(use);
   assert.deepEqual(use.extraEnv, {
-    DROIDEX_PORT_RANGE: '4170-4179',
-    DROIDEX_PORT_START: '4170',
-    DROIDEX_PORT_END: '4179',
+    DROIDEX_PORT_RANGE: '54170-54179',
+    DROIDEX_PORT_START: '54170',
+    DROIDEX_PORT_END: '54179',
   });
   use.release();
   const record = projects.find(id);

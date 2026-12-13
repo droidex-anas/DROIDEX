@@ -102,13 +102,7 @@ export class SessionInteractions {
         await this.respondToApproval(cmd.appSessionId, cmd.requestId, cmd.outcome, true);
         return;
       case 'question.respond':
-        if (this.respondToQuestion(cmd.appSessionId, cmd.requestId, cmd.cancelled, cmd.answers))
-          this.dependencies.emit({
-            type: 'interaction.cancelled',
-            appSessionId: cmd.appSessionId,
-            requestId: cmd.requestId,
-            ...(cmd.cancelled ? {} : { answeredByUser: true }),
-          });
+        this.respondToQuestion(cmd.appSessionId, cmd.requestId, cmd.cancelled, cmd.answers, true);
         return;
     }
     cmd satisfies never;
@@ -396,6 +390,7 @@ export class SessionInteractions {
     requestId: string,
     cancelled: boolean,
     answers: ProviderQuestionAnswers['answers'],
+    fromUser = false,
   ): boolean {
     const liveSession = this.dependencies.getLiveSession(appSessionId);
     if (!liveSession) return false;
@@ -406,6 +401,14 @@ export class SessionInteractions {
     resolve({ cancelled, answers });
     if (!this.hasPending(liveSession.summary.appSessionId))
       this.dependencies.onSessionAvailable?.(liveSession.summary.appSessionId);
+    // The window clears its own reply; Project workers also need to retire the lead's wake.
+    if (fromUser && projectToolRole(liveSession.summary) === 'worker')
+      this.dependencies.emit({
+        type: 'interaction.cancelled',
+        appSessionId: liveSession.summary.appSessionId,
+        requestId,
+        ...(cancelled ? {} : { answeredByUser: true }),
+      });
     return true;
   }
 

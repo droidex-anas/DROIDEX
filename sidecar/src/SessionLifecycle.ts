@@ -131,7 +131,7 @@ export interface StartedLocalMcpResources {
   ownedMcpServerNames?: readonly string[];
   /** Set for a Project session: the role its servers were chosen for. */
   projectRole?: ProjectRole['role'];
-  retainWorkerPorts?: () => WorkerPortUse | undefined;
+  retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
 }
 /**
  * The prompt the app opens a chat with, when only the launch's own
@@ -513,7 +513,8 @@ export class SessionLifecycle {
       const mcp = await d.startLocalMcpServers(ref, kind, appCwd);
       pendingMcpServers = mcp.servers;
       this.requireOpenAdmission();
-      workerPorts = mcp.retainWorkerPorts?.();
+      workerPorts = await mcp.retainWorkerPorts?.();
+      this.requireOpenAdmission();
       const extraEnv = workerPorts?.extraEnv;
       const providerSession = await provider.create({
         appSessionId: requestedAppSessionId,
@@ -916,7 +917,8 @@ export class SessionLifecycle {
         ? await readDesignSystemManifest(historical.cwd)
         : undefined;
       requireCurrentResume();
-      workerPorts = mcp.retainWorkerPorts?.();
+      workerPorts = await mcp.retainWorkerPorts?.();
+      requireCurrentResume();
       const extraEnv = workerPorts?.extraEnv;
       const providerSession = await provider.resume(providerSessionId, {
         appSessionId,
@@ -1690,15 +1692,14 @@ export class SessionLifecycle {
     deferred: DeferredClose,
   ): Promise<void> {
     const d = this.dependencies;
+    const { appSessionId } = liveSession.summary;
     const closedProviderSessionId = liveSession.session.providerSessionId;
     let firstError: unknown;
-    const run = async (action: () => void | Promise<void>): Promise<boolean> => {
+    const run = async (action: () => void | Promise<void>): Promise<void> => {
       try {
         await action();
-        return true;
       } catch (error) {
         firstError ??= error;
-        return false;
       }
     };
 
@@ -1733,46 +1734,41 @@ export class SessionLifecycle {
         throw error;
       }
     }
-    const childrenClosed = await run(() =>
-      d.childSessions.closeParent(liveSession.summary.appSessionId),
-    );
-    await run(() => {
-      d.context.stopSession(liveSession);
-    });
-    await run(() => {
-      const compactionTarget = this.primaryAutomaticCompactionTarget(liveSession);
-      if (compactionTarget) d.compaction.cancel(compactionTarget);
-    });
-    await run(() => {
-      d.compaction.forgetSession(liveSession.summary.appSessionId);
-    });
-    await run(() => {
-      liveSession.unsubscribe?.();
-      liveSession.catalogUnsubscribe?.();
-    });
-    for (const server of liveSession.mcpServers) {
-      await run(() => server.close());
-    }
-    const untrack = this.untrackProviderProcess(
-      liveSession.summary.appSessionId,
-      liveSession.session,
-    );
-    const providerClosed = await run(() => liveSession.session.close());
-    untrack?.();
-    if (childrenClosed && providerClosed && liveSession.releaseWorkerPorts)
-      await run(liveSession.releaseWorkerPorts);
-    await run(() => d.closeBrowserSession(liveSession.summary.appSessionId));
-    await run(() => {
-      d.context.forgetSession(liveSession);
-    });
     let unregistered: LiveSession | undefined;
     try {
-      await d.forgetProviderTranscript(liveSession.summary.appSessionId);
-      if (d.registry.getLive(liveSession.summary.appSessionId) === liveSession) {
-        unregistered = await d.registry.unregister(liveSession.summary.appSessionId);
+      await run(() => d.childSessions.closeParent(appSessionId));
+      await run(() => {
+        d.context.stopSession(liveSession);
+      });
+      await run(() => {
+        const compactionTarget = this.primaryAutomaticCompactionTarget(liveSession);
+        if (compactionTarget) d.compaction.cancel(compactionTarget);
+      });
+      await run(() => {
+        d.compaction.forgetSession(appSessionId);
+      });
+      await run(() => {
+        liveSession.unsubscribe?.();
+        liveSession.catalogUnsubscribe?.();
+      });
+      for (const server of liveSession.mcpServers) {
+        await run(() => server.close());
       }
-    } catch (error) {
-      firstError ??= error;
+      const untrack = this.untrackProviderProcess(appSessionId, liveSession.session);
+      await run(() => liveSession.session.close());
+      if (untrack) await run(untrack);
+      await run(() => d.closeBrowserSession(appSessionId));
+      await run(() => {
+        d.context.forgetSession(liveSession);
+      });
+      await run(() => d.forgetProviderTranscript(appSessionId));
+      await run(async () => {
+        if (d.registry.getLive(appSessionId) === liveSession)
+          unregistered = await d.registry.unregister(appSessionId);
+      });
+    } finally {
+      if (liveSession.releaseWorkerPorts && d.registry.getLive(appSessionId) !== liveSession)
+        await run(liveSession.releaseWorkerPorts);
     }
     if (unregistered) {
       await run(() => {
@@ -2263,37 +2259,43 @@ export class SessionLifecycle {
         return;
       }
     }
-    liveSession?.unsubscribe?.();
-    liveSession?.catalogUnsubscribe?.();
-    const childrenClosed =
-      !liveSession ||
-      (await runBestEffortAsync(() =>
-        this.dependencies.childSessions.closeParent(liveSession.summary.appSessionId),
-      ));
-    if (liveSession) this.dependencies.compaction.forgetSession(liveSession.summary.appSessionId);
-    await Promise.all(mcpServers.map((server) => runBestEffortAsync(() => server.close())));
-    let providerClosed = true;
-    if (session) {
-      const untrack = liveSession
-        ? this.untrackProviderProcess(liveSession.summary.appSessionId, session)
-        : undefined;
-      providerClosed = await runBestEffortAsync(() => session.close());
-      untrack?.();
-    }
-    if (childrenClosed && providerClosed && workerPorts)
-      await runBestEffortAsync(workerPorts.release);
-    if (
-      liveSession &&
-      this.dependencies.registry.getLive(liveSession.summary.appSessionId) === liveSession
-    ) {
-      this.dependencies.context.forgetSession(liveSession);
-      if (await this.dependencies.registry.unregister(liveSession.summary.appSessionId)) {
-        this.dependencies.forgetInteractions(liveSession.summary.appSessionId);
-        this.dependencies.forgetEventFlow(liveSession.summary.appSessionId);
-        await this.dependencies.forgetProviderTranscript(liveSession.summary.appSessionId);
-        this.dependencies.forgetMissionControl(liveSession.summary.appSessionId);
-        this.dependencies.forgetPendingSettings(liveSession.summary.appSessionId);
+    try {
+      liveSession?.unsubscribe?.();
+      liveSession?.catalogUnsubscribe?.();
+      if (liveSession) {
+        const { appSessionId } = liveSession.summary;
+        await runBestEffortAsync(() => this.dependencies.childSessions.closeParent(appSessionId));
+        this.dependencies.compaction.forgetSession(appSessionId);
       }
+      await Promise.all(mcpServers.map((server) => runBestEffortAsync(() => server.close())));
+      if (session) {
+        const untrack = liveSession
+          ? this.untrackProviderProcess(liveSession.summary.appSessionId, session)
+          : undefined;
+        await runBestEffortAsync(() => session.close());
+        untrack?.();
+      }
+      if (
+        liveSession &&
+        this.dependencies.registry.getLive(liveSession.summary.appSessionId) === liveSession
+      ) {
+        const { appSessionId } = liveSession.summary;
+        this.dependencies.context.forgetSession(liveSession);
+        if (await this.dependencies.registry.unregister(appSessionId)) {
+          this.dependencies.forgetInteractions(appSessionId);
+          this.dependencies.forgetEventFlow(appSessionId);
+          await this.dependencies.forgetProviderTranscript(appSessionId);
+          this.dependencies.forgetMissionControl(appSessionId);
+          this.dependencies.forgetPendingSettings(appSessionId);
+        }
+      }
+    } finally {
+      if (
+        workerPorts &&
+        (!liveSession ||
+          this.dependencies.registry.getLive(liveSession.summary.appSessionId) !== liveSession)
+      )
+        await runBestEffortAsync(workerPorts.release);
     }
   }
 
@@ -2710,13 +2712,11 @@ function stdioMcpCommandLines(configs: readonly McpServerConfig[]): string[] {
   );
 }
 
-async function runBestEffortAsync(action: () => Promise<void> | void): Promise<boolean> {
+async function runBestEffortAsync(action: () => Promise<void> | void): Promise<void> {
   try {
     await action();
-    return true;
   } catch {
     // Cleanup continues through the remaining resources.
-    return false;
   }
 }
 

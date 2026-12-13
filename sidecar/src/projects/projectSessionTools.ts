@@ -52,7 +52,7 @@ export interface ProjectSessionTools {
     | {
         caller: ProjectRole;
         server: ProjectMcpServerResource;
-        retainWorkerPorts?: () => WorkerPortUse | undefined;
+        retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
       }
     | undefined
   >;

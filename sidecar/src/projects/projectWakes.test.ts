@@ -17,21 +17,7 @@ test('boot drops native prompt wakes and keeps ordinary reports and user message
     expectedTask: task,
     planVersion,
     checkCurrent: () => {},
-    brief: {
-      taskId: 'T1',
-      title: 'Task 1',
-      fields: {
-        goal: 'Ship',
-        'your words': 'Ship',
-        task: 'Build',
-        'done when': 'Tests pass',
-        context: 'none',
-        'already decided': 'none',
-        'may touch': 'none',
-        'needs a yes': 'none',
-        'when done': 'Report',
-      },
-    },
+    brief: brief('T1'),
   });
   await settle('accepted');
   await p.service.notifyWorkerPrompt(p.id, 'T1', 'worker', {
@@ -50,14 +36,18 @@ test('boot drops native prompt wakes and keeps ordinary reports and user message
   record.inbox.push({
     id: 'req-m05bd5k0-1',
     kind: 'report',
-    text: 'Old native prompt',
+    text: 'Report with a request-shaped ID but no native correlation',
     at: p.clock.now,
   });
   await store.save([record]);
   await p.restart();
   assert.deepEqual(
     (await p.service.claimLeadWake(p.id)).map(({ text }) => text),
-    ['Keep the report', 'Keep the message'],
+    [
+      'Keep the report',
+      'Keep the message',
+      'Report with a request-shaped ID but no native correlation',
+    ],
   );
   assert.equal(p.service.leadRecord(p.id).goalWakes, 0);
 });
@@ -65,6 +55,24 @@ test('boot drops native prompt wakes and keeps ordinary reports and user message
 const HOUR = 60 * 60_000;
 const PR = 'https://github.com/o/r/pull/1';
 const OTHER_PR = 'https://github.com/o/r/pull/2';
+
+function brief(taskId: string) {
+  return {
+    taskId,
+    title: taskId,
+    fields: {
+      goal: 'Ship',
+      'your words': 'Ship',
+      task: 'Build',
+      'done when': 'Tests pass',
+      context: 'none',
+      'already decided': 'none',
+      'may touch': 'none',
+      'needs a yes': 'none',
+      'when done': 'Report',
+    },
+  };
+}
 
 function plan(count: number): string {
   const tasks = Array.from({ length: count }, (_, index) => [
@@ -266,20 +274,34 @@ test('time wakes that came due, even while the app was closed, reach the inbox t
 
 test('a fourth worker waits its turn, and a freed slot goes to the one that waited longest', async (t) => {
   const p = await projects(t);
-  await p.service.writeFile(p.id, 'PLAN.md', plan(6));
+  const planVersion = await p.service.writeFile(p.id, 'PLAN.md', plan(6));
   const admit = (task: string) => p.service.admitWorker(p.id, task);
+  const enqueue = async (id: string) => {
+    const task = p.service.leadRecord(p.id).tasks.find((entry) => entry.id === id);
+    assert.ok(task);
+    const admission = await p.service.admitWorker(p.id, id, {
+      expectedTask: task,
+      planVersion,
+      checkCurrent: () => {},
+      queuedLaunch: { harness: 'claude', model: 'default', restart: false },
+      brief: brief(id),
+    });
+    assert.equal(admission.state, 'queued');
+    await admission.settle('accepted');
+    return admission.position;
+  };
   assert.deepEqual(await admit('T1'), { state: 'working' });
   assert.deepEqual(await admit('T2'), { state: 'working' });
   assert.deepEqual(await admit('T3'), { state: 'working' });
   // The clock does not move, so only the order of asking separates the two.
-  assert.deepEqual(await admit('T5'), { state: 'queued', position: 1 });
-  assert.deepEqual(await admit('T4'), { state: 'queued', position: 2 });
+  assert.equal(await enqueue('T5'), 1);
+  assert.equal(await enqueue('T4'), 2);
   // Asking again keeps the place in line.
   assert.deepEqual(await admit('T5'), { state: 'queued', position: 1 });
 
   assert.deepEqual(await p.service.releaseWorker(p.id, 'T2', 'done'), ['T5']);
   // T6 cannot take the free slot ahead of T5 and T4.
-  assert.deepEqual(await admit('T6'), { state: 'queued', position: 3 });
+  assert.equal(await enqueue('T6'), 3);
   assert.deepEqual(await Promise.all([admit('T5'), admit('T5')]), [
     { state: 'working' },
     { state: 'already-working' },

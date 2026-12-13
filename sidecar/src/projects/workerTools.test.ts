@@ -363,6 +363,24 @@ test('a full inbox refuses reports and questions without committing either edit'
   assert.equal(service.leadRecord(id).inbox.length, 101);
 });
 
+test('a terminal report withdraws the worker question from the lead inbox', async (t) => {
+  const { first, second, service, id } = await workers(t);
+  await first('ask', ask);
+  await second('ask', ask);
+  const [firstTask, secondTask] = service.leadRecord(id).tasks;
+  assert.ok(firstTask.pendingQuestion && secondTask.pendingQuestion);
+  const queued = await service.claimLeadWake(id);
+  assert.equal(queued.length, 2);
+  await first('report', done);
+  const { inbox, tasks } = service.leadRecord(id);
+  assert.equal(tasks[0].pendingQuestion, undefined);
+  assert.deepEqual(tasks[1].pendingQuestion, secondTask.pendingQuestion);
+  assert.deepEqual(
+    inbox.map(({ text }) => text),
+    [queued[1].text, done.message],
+  );
+});
+
 test('Stop cancels only worker questions whose wakes were still held', async (t) => {
   const { first, second, service, id, open, bind } = await workers(t);
   await first('ask', ask);

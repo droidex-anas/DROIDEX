@@ -71,7 +71,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly workspaces = new Map<string, Workspace>();
   private readonly startingWorkers = new Set<string>();
   private readonly portUsers = new Map<string, number>();
-  private readonly promoting = new Set<string>();
+  private readonly promoting = new Map<string, { again: boolean }>();
   private unsubscribeProjects?: () => void;
   private closed = false;
   private readonly wakes = new Map<string, Wake>();
@@ -133,6 +133,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   observe(event: ServerEvent): void {
     switch (event.type) {
       case 'session.closed':
+        this.questions.delete(event.appSessionId);
+        this.retireWorkerPrompts(event.appSessionId);
         this.capacityChanged();
         return;
       case 'session.updated': {
@@ -146,6 +148,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       }
       case 'question.requested': {
         const { question } = event;
+        if (!this.findWorker(question.appSessionId)) return;
         const asked =
           this.questions.get(question.appSessionId) ?? new Map<string, SessionQuestion>();
         asked.set(question.requestId, question);
@@ -221,18 +224,25 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const worker = this.findWorker(appSessionId);
     if (answered && (worker || wasQuestion) && !this.answered.has(`${appSessionId}/${requestId}`))
       this.noteAnswer(appSessionId, requestId, 'user');
+    this.retireWorkerPrompts(appSessionId, requestId);
+  }
+
+  private retireWorkerPrompts(appSessionId: string, requestId?: string): void {
     void this.projects.clearWorkerPromptWake(appSessionId, requestId).catch((error: unknown) => {
-      console.error(`Could not clear Project request ${requestId}:`, error);
+      console.error(`Could not clear Project requests for ${appSessionId}:`, error);
     });
   }
 
-  private retainWorkerPorts(
+  private async retainWorkerPorts(
     { projectId, taskId }: Extract<ProjectRole, { role: 'worker' }>,
     session: ProjectSessionRef,
-  ): WorkerPortUse | undefined {
-    const record = this.projects.find(projectId);
-    if (this.closed || !record || record.archivedAt !== undefined)
-      throw new Error('This Project is no longer active.');
+  ): Promise<WorkerPortUse | undefined> {
+    const activeProject = () => {
+      const record = this.projects.find(projectId);
+      return this.closed || record?.archivedAt !== undefined ? undefined : record;
+    };
+    const record = activeProject();
+    if (!record) throw new Error('This Project is no longer active.');
     const key = workspaceKey(projectId, taskId);
     if (!session.clientRef) {
       const task = record.tasks.find((entry) => entry.id === taskId);
@@ -240,8 +250,17 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         return undefined;
       const saved = parsePortRange(task.ports);
       if (!saved) return undefined;
-      if (!this.portRanges.reserve(key, saved))
+      if (!(await this.portRanges.reserve(key, saved)))
         throw new Error(`${taskId}'s saved port range is still leased by another worker.`);
+      const current = activeProject()?.tasks.find((entry) => entry.id === taskId);
+      if (
+        current?.workerAppSessionId !== session.id ||
+        current.assignmentId !== task.assignmentId ||
+        (current.resumeState ?? current.state) !== 'working'
+      ) {
+        this.releaseUnusedPorts(projectId);
+        throw new Error('This Project worker is no longer active.');
+      }
     }
     const range = this.portRanges.get(key);
     if (!range) throw new Error(`${taskId} has no reserved port range.`);
@@ -269,21 +288,27 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   private promoteQueuedWorkers(projectId: string): void {
-    if (
-      this.closed ||
-      this.promoting.has(projectId) ||
-      !this.projects.readyQueuedWorkers(projectId).length
-    )
+    if (this.closed) return;
+    const running = this.promoting.get(projectId);
+    if (running) {
+      running.again = true;
       return;
-    this.promoting.add(projectId);
+    }
+    if (!this.projects.readyQueuedWorkers(projectId).length) return;
+    const promotion = { again: false };
+    this.promoting.set(projectId, promotion);
     void this.drainQueuedWorkers(projectId)
       .catch((error: unknown) => {
         this.failed(projectId, `Could not start a queued worker: ${String(error)}`);
       })
-      .finally(() => this.promoting.delete(projectId));
+      .finally(() => {
+        this.promoting.delete(projectId);
+        if (promotion.again) this.promoteQueuedWorkers(projectId);
+      });
   }
 
   private async drainQueuedWorkers(projectId: string): Promise<void> {
+    let retryRefused = true;
     while (!this.closed) {
       const [id] = this.projects.readyQueuedWorkers(projectId);
       if (!id) return;
@@ -330,7 +355,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
           checkCurrent,
         },
       );
-      if (!launched) return;
+      if (!launched && !retryRefused) return;
+      // A slot may have opened as the chat declined admission. Retry once
+      // without a new signal, then wait for capacity rather than spinning.
+      retryRefused = Boolean(launched);
     }
   }
 
@@ -594,9 +622,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
       const task = this.projects.find(projectId)?.tasks.find(({ id }) => id === input.taskId);
       const saved = parsePortRange(task?.ports);
-      if (task?.state === 'queued' && saved && !this.portRanges.reserve(key, saved))
+      if (task?.queuedLaunch && saved && !(await this.portRanges.reserve(key, saved)))
         throw new Error(`${input.taskId}'s saved port range is still leased by another worker.`);
-      const ports = this.portRanges.allocate(key, saved);
+      const ports = await this.portRanges.allocate(key, saved);
+      if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
       const assignment = {
         worktree: workspace.worktree,
         branch: workspace.branch,
@@ -750,14 +779,16 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
 
   /** Reads back the worktrees this Project's workers were given, from git, after a restart. */
   private async findWorkspaces(projectId: string): Promise<void> {
-    const record = this.projects.find(projectId);
-    if (!record) return;
+    const cwd = this.projects.find(projectId)?.cwd;
+    if (!cwd) return;
     let listing = '';
     try {
-      listing = await git(record.cwd, ['worktree', 'list', '--porcelain']);
+      listing = await git(cwd, ['worktree', 'list', '--porcelain']);
     } catch {
       // A Project folder that is not a repository has no worker worktrees.
     }
+    const record = this.projects.find(projectId);
+    if (!record || this.closed) return;
     for (const entry of listing.split(/\n\n+/)) {
       const worktree = /^worktree (.+)$/m.exec(entry)?.[1];
       const branch = /^branch refs\/heads\/(.+)$/m.exec(entry)?.[1];
@@ -768,17 +799,19 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
           this.workspaces.set(workspaceKey(projectId, taskId), { worktree, branch });
       }
     }
-    for (const task of record.tasks) {
+    for (const { id } of record.tasks) {
+      const task = this.projects.find(projectId)?.tasks.find((entry) => entry.id === id);
+      if (this.isClosed() || !task || !holdsPorts(task)) continue;
       const ports = parsePortRange(task.ports);
-      if (
-        ports &&
-        holdsPorts(task) &&
-        !this.portRanges.reserve(workspaceKey(projectId, task.id), ports)
-      )
-        console.warn(
-          `Project ${projectId}: ${task.id}'s saved port range overlaps another worker's.`,
-        );
+      if (!ports) continue;
+      if (!(await this.portRanges.reserve(workspaceKey(projectId, id), ports)))
+        console.warn(`Project ${projectId}: ${id}'s saved port range is in use.`);
+      this.releaseUnusedPorts(projectId);
     }
+  }
+
+  private isClosed(): boolean {
+    return this.closed;
   }
 }
 

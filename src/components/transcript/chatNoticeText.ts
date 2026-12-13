@@ -26,11 +26,8 @@ const LEGACY_THREAD_BRIEF_PREFIX = 'You are an independent DROIDEX thread:';
 const LEGACY_STARTED_BY = /^Started by: (.+)$/m;
 const LEGACY_BRIEF_TASK = '\nTask:\n';
 
-/* Each message opens with its own head line, "Message from <chat> (chat <id>):"
-   or "Message from <agent> outside DROIDEX:", and runs to the next one.
-   Splitting on blank lines instead would lose every paragraph after the first
-   and merge two messages into one. */
-const MESSAGE_HEAD = /^(.+?)\s*\((?:(?:thread|chat) [^)]+|wake [0-9a-f]{8}-[0-9a-f-]{27})\):\s*$/;
+const MESSAGE_HEAD = /^(.+?)\s*\((?:thread|chat) [^)]+\):\s*$/;
+const PROJECT_WAKE_HEAD = /^(.+?) \(wake [0-9a-f]{8}-[0-9a-f-]{27}\):$/;
 const OUTSIDE_MESSAGE_HEAD = /^(Message from .+ outside DROIDEX):\s*$/;
 // "<title> (chat <id>) finished, <n> lines:" and exactly n lines of reply or error.
 const REPORT_HEAD = /^(.+) \(chat [^)]+\) (finished|failed), (\d+) lines?:$/;
@@ -58,8 +55,9 @@ export function chatNotices(text: string | undefined): ChatNotice[] | null {
     const lead = (MESSAGE_HEAD.exec(head) ?? OUTSIDE_MESSAGE_HEAD.exec(head))?.[1];
     return lead ? shown([{ lead, body: body.join('\n') }]) : null;
   }
-  if ([PROJECT_WAKE_PREFIX, ...LEGACY_WAKE_PREFIXES].some((prefix) => text.startsWith(prefix)))
-    return wakes(text);
+  if (text.startsWith(PROJECT_WAKE_PREFIX)) return wakes(text, PROJECT_WAKE_HEAD);
+  if (LEGACY_WAKE_PREFIXES.some((prefix) => text.startsWith(prefix)))
+    return wakes(text, MESSAGE_HEAD);
   const brief = legacyBrief(text);
   return brief ? [brief] : null;
 }
@@ -82,10 +80,10 @@ function reports(text: string): ChatNotice[] | null {
   return shown(found);
 }
 
-function wakes(text: string): ChatNotice[] | null {
+function wakes(text: string, heading: RegExp): ChatNotice[] | null {
   const found: ChatNotice[] = [];
   for (const line of text.split('\n')) {
-    const head = MESSAGE_HEAD.exec(line);
+    const head = heading.exec(line);
     if (head) found.push({ lead: head[1], body: '' });
     else {
       const last = found.at(-1);

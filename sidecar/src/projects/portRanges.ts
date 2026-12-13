@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const FIRST_PORT = 4100;
@@ -33,7 +34,7 @@ export function portRangeEnv({ start, end }: PortRange) {
 export class PortRanges {
   private readonly ranges = new Map<string, { range: PortRange; path: string }>();
 
-  constructor(private readonly leaseDir = join(tmpdir(), 'droidex-project-worker-ports')) {}
+  constructor(private readonly leaseDir = join(homedir(), '.droidex', 'port-leases')) {}
 
   keys() {
     return this.ranges.keys();
@@ -50,7 +51,7 @@ export class PortRanges {
     this.ranges.delete(task);
   }
 
-  reserve(task: string, range: PortRange): boolean {
+  async reserve(task: string, range: PortRange): Promise<boolean> {
     const held = this.get(task);
     if (held) return held.start === range.start && held.end === range.end;
 
@@ -61,6 +62,7 @@ export class PortRanges {
     // Publish before looking for contenders: neither of two overlapping claims can
     // miss the other unless it scanned first. Unique names let us reap dead claims
     // without ever unlinking a replacement made by another allocator.
+    let reserved = false;
     try {
       for (const entry of readdirSync(this.leaseDir)) {
         if (entry === name) continue;
@@ -71,23 +73,47 @@ export class PortRanges {
         if (isAlive(pid)) return false;
         rmSync(join(this.leaseDir, entry), { force: true });
       }
+      for (let port = range.start; port <= range.end; port += 1) {
+        if (!(await canBind(port, '127.0.0.1')) || !(await canBind(port, '::1'))) return false;
+      }
+      const current = this.get(task);
+      if (current) return current.start === range.start && current.end === range.end;
       this.ranges.set(task, { range, path });
+      reserved = true;
       return true;
     } finally {
-      if (!this.ranges.has(task)) rmSync(path, { force: true });
+      if (!reserved) rmSync(path, { force: true });
     }
   }
 
-  allocate(task: string, preferred?: PortRange): PortRange {
+  async allocate(task: string, preferred?: PortRange): Promise<PortRange> {
     const held = this.get(task);
     if (held) return held;
-    if (preferred && this.reserve(task, preferred)) return preferred;
+    if (preferred && (await this.reserve(task, preferred))) return preferred;
     for (let start = FIRST_PORT; start + BLOCK_SIZE - 1 <= LAST_PORT; start += BLOCK_SIZE) {
       const range = { start, end: start + BLOCK_SIZE - 1 };
-      if (this.reserve(task, range)) return range;
+      if (await this.reserve(task, range)) return range;
     }
     throw new Error('No Project worker port ranges are available.');
   }
+}
+
+function canBind(port: number, host: '127.0.0.1' | '::1'): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const server = createServer((socket) => socket.destroy());
+    server.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'EADDRINUSE' || error.code === 'EACCES') resolve(false);
+      else if (host === '::1' && (error.code === 'EAFNOSUPPORT' || error.code === 'EADDRNOTAVAIL'))
+        resolve(true);
+      else reject(error);
+    });
+    server.listen({ port, host, exclusive: true }, () => {
+      server.close((error) => {
+        if (error) reject(error);
+        else resolve(true);
+      });
+    });
+  });
 }
 
 function isAlive(pid: number): boolean {

@@ -237,7 +237,7 @@ export function leadTools(
       record.waiting.some((item) => item.taskId === id && item.kind === 'question')
     )
       throw new Error(`${id} is waiting on your question to the user. Start it after the answer.`);
-    if (task.state === 'working' || task.state === 'queued') {
+    if (task.state === 'working' || (task.state === 'queued' && task.queuedLaunch)) {
       throw new Error(
         `${id} already has a worker (${names[worker?.harness ?? harness]}, ${task.state}). Steer it with message_agent.`,
       );

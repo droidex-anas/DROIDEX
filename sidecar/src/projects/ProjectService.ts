@@ -122,11 +122,7 @@ export class ProjectService {
     await service.recoverHandoff();
     let changed = false;
     for (const record of records) {
-      const inbox = record.inbox.filter(
-        (wake) =>
-          !wake.nativeRequest &&
-          !(wake.kind === 'report' && /^req-[a-z0-9]+-[a-z0-9]+$/.test(wake.id)),
-      );
+      const inbox = record.inbox.filter((wake) => !wake.nativeRequest);
       changed ||= inbox.length !== record.inbox.length;
       record.inbox = inbox;
       // PLAN.md may have committed just before a crash, ahead of records.json.
@@ -481,7 +477,7 @@ export class ProjectService {
     // The slot may have changed while the harness prepared the workspace.
     if ((bound.state === 'working') !== (launch.appSessionId !== undefined))
       throw new Error('Worker availability changed. Try starting the task again.');
-    if (bound.state === 'queued' && previous.state === 'queued')
+    if (bound.state === 'queued' && previous.state === 'queued' && previous.queuedLaunch)
       throw new Error(`${taskId} is already queued.`);
     const assignmentId = randomUUID();
     bound.assignmentId = assignmentId;
@@ -958,20 +954,24 @@ export class ProjectService {
     });
   }
 
-  clearWorkerPromptWake(appSessionId: string, requestId: string): Promise<void> {
-    return this.change(async () => {
-      const matches = ({ nativeRequest }: LeadWake) =>
-        nativeRequest?.appSessionId === appSessionId && nativeRequest.requestId === requestId;
-      const record = this.records.find(({ inbox }) => inbox.some(matches));
-      const wake = record?.inbox.find(matches);
-      if (!record || !wake) return;
+  clearWorkerPromptWake(appSessionId: string, requestId?: string): Promise<void> {
+    const matches = ({ nativeRequest }: LeadWake) =>
+      nativeRequest?.appSessionId === appSessionId &&
+      (requestId === undefined || nativeRequest.requestId === requestId);
+    const retireClaims = (record: ProjectRecord) => {
       const claimed = this.claimedWakeIds.get(record.id);
-      if (claimed?.has(wake.id)) {
-        claimed.set(wake.id, 'retired');
-        return;
+      if (!claimed) return;
+      for (const wake of record.inbox)
+        if (matches(wake) && claimed.has(wake.id)) claimed.set(wake.id, 'retired');
+    };
+    // Invalidate dispatch now, even if another save is holding up inbox cleanup.
+    this.records.forEach(retireClaims);
+    return this.change(async () => {
+      for (const record of this.records) {
+        retireClaims(record);
+        const inbox = record.inbox.filter((wake) => !matches(wake) || this.sentWakes.has(wake.id));
+        if (inbox.length !== record.inbox.length) await this.replace({ ...record, inbox });
       }
-      if (!this.sentWakes.has(wake.id))
-        await this.replace({ ...record, inbox: record.inbox.filter(({ id }) => id !== wake.id) });
     });
   }
 
@@ -984,7 +984,9 @@ export class ProjectService {
       const sent = message !== undefined;
       const terminal = sent && (edit.status === 'done' || edit.status === 'stopped');
       if (sent) {
-        next.inbox = this.appendWake(record, this.leadWake('report', message));
+        const questionId = task.pendingQuestion?.requestId;
+        if (terminal && questionId) next.inbox = record.inbox.filter(({ id }) => id !== questionId);
+        next.inbox = this.appendWake(next, this.leadWake('report', message));
         task.lastReport = message
           .trim()
           .split(/\r\n?|\n/, 1)[0]
@@ -1193,35 +1195,42 @@ export class ProjectService {
     });
   }
 
+  isLeadWakeCurrent(projectId: string, wakeId: string): boolean {
+    return (
+      this.claimedWakeIds.get(projectId)?.get(wakeId) === 'live' &&
+      this.find(projectId)?.inbox.some(({ id }) => id === wakeId) === true
+    );
+  }
+
   /**
    * Wakes the lead took or may have taken leave the inbox and count once against the goal.
-   * Wakes that were cleared meanwhile (Stop, archive) do not count.
+   * Retired wakes and wakes that were cleared meanwhile do not count.
    */
   settleLeadWake(projectId: string, wakeIds: readonly string[], sent = true): Promise<void> {
-    if (sent) for (const id of wakeIds) this.sentWakes.add(id);
+    const claimed = this.claimedWakeIds.get(projectId);
+    if (sent) for (const id of wakeIds) if (claimed?.get(id) !== 'retired') this.sentWakes.add(id);
     return this.change(async () => {
       const record = this.find(projectId);
-      const claimed = this.claimedWakeIds.get(projectId);
-      if (sent && record?.inbox.some((wake) => wakeIds.includes(wake.id))) {
-        const delivered = record.inbox.filter((wake) => this.sentWakes.has(wake.id));
-        const inbox = record.inbox.filter((wake) => !this.sentWakes.has(wake.id));
-        await this.replace({ ...record, inbox, goalWakes: record.goalWakes + 1 });
-        for (const wake of delivered) {
-          this.sentWakes.delete(wake.id);
-          claimed?.delete(wake.id);
-        }
-      }
-      if (!sent && record && claimed) {
-        const inbox = record.inbox.filter(
-          ({ id }) => !wakeIds.includes(id) || claimed.get(id) !== 'retired',
+      if (record) {
+        const wasSent = (id: string) => sent && this.sentWakes.has(id);
+        const retired = (id: string) => claimed?.get(id) === 'retired';
+        const delivered = record.inbox.some(
+          ({ id }) => wakeIds.includes(id) && wasSent(id) && !retired(id),
         );
-        if (inbox.length !== record.inbox.length) await this.replace({ ...record, inbox });
+        const inbox = record.inbox.filter(
+          ({ id }) => !wasSent(id) && !(wakeIds.includes(id) && retired(id)),
+        );
+        if (inbox.length !== record.inbox.length)
+          await this.replace({ ...record, inbox, goalWakes: record.goalWakes + Number(delivered) });
+        for (const { id } of record.inbox)
+          if (wasSent(id) && this.sentWakes.delete(id)) claimed?.delete(id);
       }
       for (const id of wakeIds) {
         claimed?.delete(id);
         if (sent) this.sentWakes.delete(id);
       }
-      if (claimed?.size === 0) this.claimedWakeIds.delete(projectId);
+      if (claimed?.size === 0 && this.claimedWakeIds.get(projectId) === claimed)
+        this.claimedWakeIds.delete(projectId);
     });
   }
 
@@ -1367,7 +1376,7 @@ export function workerSlots(tasks: readonly ProjectTask[]) {
   const running = tasks.filter(holdsSlot).length;
   const free = Math.max(0, WORKER_LIMIT - running);
   const queued = tasks
-    .filter((task) => task.state === 'queued')
+    .filter((task) => task.state === 'queued' && task.queuedLaunch)
     .sort((a, b) => (a.queuedAt ?? 0) - (b.queuedAt ?? 0))
     .map((task) => task.id);
   return {
