@@ -27,6 +27,20 @@ function sameTodoItems(left: readonly TodoItem[], right: readonly TodoItem[]): b
   );
 }
 
+// A complete plan from the agent whose steps are shown: the primary, or the
+// selected child.
+function isPlanUpdate(event: TranscriptEvent, childSessionId: string | null): boolean {
+  const matchesSource = childSessionId
+    ? event.sourceSessionId === childSessionId
+    : event.role === 'primary';
+  return (
+    matchesSource &&
+    event.kind === 'tool_call' &&
+    isTodoTool(event.toolName) &&
+    hasTodoPayload(event.toolArgs)
+  );
+}
+
 export function createPlanStepsSelector(
   appSessionId: string | null,
   childSessionId: string | null,
@@ -35,17 +49,7 @@ export function createPlanStepsSelector(
   let previousTranscript = EMPTY_TRANSCRIPT;
   let previousTodoEvents = EMPTY_TRANSCRIPT;
   let previousSteps: TodoItem[] = [];
-  const includes = (event: TranscriptEvent): boolean => {
-    const matchesSource = childSessionId
-      ? event.sourceSessionId === childSessionId
-      : event.role === 'primary';
-    return (
-      matchesSource &&
-      event.kind === 'tool_call' &&
-      isTodoTool(event.toolName) &&
-      hasTodoPayload(event.toolArgs)
-    );
-  };
+  const includes = (event: TranscriptEvent) => isPlanUpdate(event, childSessionId);
   return (state) => {
     const transcript = appSessionId
       ? (state.transcripts[appSessionId] ?? EMPTY_TRANSCRIPT)
@@ -70,11 +74,14 @@ export function createPlanStepsSelector(
 // True when the person has written into the turn since the plan last changed:
 // the steps shown may no longer be what the agent will do next. Read from the
 // tail, so it stops at whichever of the two came last.
-function planPredatesSteer(transcript: readonly TranscriptEvent[]): boolean {
+function planPredatesSteer(
+  transcript: readonly TranscriptEvent[],
+  childSessionId: string | null,
+): boolean {
   for (let index = transcript.length - 1; index >= 0; index -= 1) {
     const event = transcript[index];
     if (event.author === 'user') return event.steered === true;
-    if (event.kind === 'tool_call' && isTodoTool(event.toolName)) return false;
+    if (isPlanUpdate(event, childSessionId)) return false;
   }
   return false;
 }
@@ -108,7 +115,7 @@ export default memo(function TurnSteps({
   );
   const steps = useStoreSelector(selectSteps);
   const stale = useStoreSelector((state) =>
-    planPredatesSteer(state.transcripts[appSessionId] ?? EMPTY_TRANSCRIPT),
+    planPredatesSteer(state.transcripts[appSessionId] ?? EMPTY_TRANSCRIPT, selectedAgent),
   );
   if (!live || steps.every((step) => step.status === 'completed')) return null;
   return (
