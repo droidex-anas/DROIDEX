@@ -344,6 +344,10 @@ export class ClaudeEventMapper {
           ],
     );
     this.reportedResults.clear();
+    // Their live snapshots end with the turn, as never run; none was stored.
+    const unfinished = this.content.unfinishedCalls().map((toolUseId) => ({
+      transcript: this.transcript('tool_result', { toolUseId, interrupted: true, transient: true }),
+    }));
     const mainModel = this.observedModelId ?? this.modelId?.replace(/\[1m\]$/i, '');
     // The SDK types modelUsage as a plain record, so a model it never called
     // still reads as present; `in` is what actually says whether it is there.
@@ -354,7 +358,7 @@ export class ClaudeEventMapper {
     const usageEvent = this.usage();
     if (limit !== undefined && Number.isFinite(limit) && limit > 0 && usageEvent.tokens)
       usageEvent.tokens.maxContextTokens = limit;
-    return [...missed, usageEvent];
+    return [...unfinished, ...missed, usageEvent];
   }
 
   errorEvent(message: string): NormalizedEvent {
@@ -373,7 +377,8 @@ export class ClaudeEventMapper {
     { id, name, input, transient }: Extract<ClaudeContent, { kind: 'tool_call' }>,
     parentToolUseId: string | null,
   ): NormalizedEvent {
-    this.subagents.noteToolUse(name, id, parentToolUseId, input);
+    // A live snapshot is not yet the call; its stored block is.
+    if (!transient) this.subagents.noteToolUse(name, id, parentToolUseId, input);
     // A spawn's input is the subagent's whole brief. The subagent's own pane
     // already receives that brief as a prompt row, so the parent's transcript
     // keeps only the fields that label the call.
