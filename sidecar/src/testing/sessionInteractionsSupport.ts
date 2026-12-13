@@ -90,8 +90,9 @@ export function createInteractionsHarness(options: HarnessOptions = {}) {
 export function permissionInput(
   toolUseId: string,
   command = 'pwd',
-): RequestPermissionRequestParams {
+): RequestPermissionRequestParams & { sessionId: string } {
   return {
+    sessionId: 'test-session',
     toolUses: [
       {
         toolUse: ToolUseBlockSchema.parse({

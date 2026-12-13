@@ -181,7 +181,7 @@ export type ClientCommand =
     }
   | { type: 'sessions.worktreeRemoval.cancel'; requestId: string }
   | { type: 'session.close'; appSessionId: string }
-  | { type: 'session.processes.stop'; appSessionId: string; pid: number }
+  | { type: 'session.processes.stop'; appSessionId: string; pid: number; managedId?: string }
   | {
       type: 'sessions.list';
       workspaceCwds?: string[];

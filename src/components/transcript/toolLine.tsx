@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
-import { describeToolCall, safeJson, stripAnsi, type ToolCallLabel } from '../../lib/tools';
+import {
+  describeToolCall,
+  isScriptTool,
+  safeJson,
+  stripAnsi,
+  toolArgString,
+  type ToolCallLabel,
+} from '../../lib/tools';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { compactPath } from '../../lib/pathDisplay';
 import { Caret, ErrorTag, InterruptedTag, linkify } from './primitives';
@@ -91,15 +98,20 @@ export function ToolLine({
   label?: ToolCallLabel;
 }) {
   const call = label ?? describeToolCall(event.toolName, event.toolArgs);
-  // A call made with no arguments shows none, not an empty "{}".
-  const argsText = safeJson(event.toolArgs);
+  const scriptSource = isScriptTool(event.toolName)
+    ? toolArgString(event.toolArgs, 'script')?.trimEnd()
+    : undefined;
+  // A call made with no arguments shows none, not an empty "{}". For code-mode
+  // Script calls, show the raw JavaScript rather than JSON-escaped source.
+  const argsText = scriptSource ?? safeJson(event.toolArgs);
   const args = argsText === '{}' ? '' : argsText;
   const out = output ? stripAnsi(output).trimEnd() : '';
   const [open, setOpen] = useState(false);
   const expanded = open || forceOpen;
-  // Only a row with output, text or pictures, can be collapsed again; detailed
-  // density still opens every call to its arguments, result or not.
-  const collapsible = expandable && (out.length > 0 || Boolean(images?.length));
+  // Only a row with output, text or pictures, or a Script body can be
+  // collapsed again; detailed density still opens every call to its arguments.
+  const collapsible =
+    expandable && (out.length > 0 || Boolean(images?.length) || Boolean(scriptSource));
   const hasBody = expandable && (collapsible || (forceOpen && args.length > 0));
   // In visual-only mode a failure has no body to hide in, so it shows inline;
   // pictures always render, they are content rather than detail.

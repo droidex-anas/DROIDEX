@@ -8,6 +8,7 @@ import {
   formatDuration,
   parseTodos,
   isListingTool,
+  isScriptTool,
   isWebSearchTool,
   isWebFetchTool,
   shellCommandOf,
@@ -86,11 +87,13 @@ interface ActivityCounts {
   file: number;
   search: number;
   command: number;
+  script: number;
   page: number;
   task: number;
   step: number;
   plan: number;
   onlyExec: boolean;
+  onlyScript: boolean;
   onlyWeb: boolean;
   onlyPlan: boolean;
   sawCall: boolean;
@@ -102,11 +105,13 @@ function emptyCounts(): ActivityCounts {
     file: 0,
     search: 0,
     command: 0,
+    script: 0,
     page: 0,
     task: 0,
     step: 0,
     plan: 0,
     onlyExec: true,
+    onlyScript: true,
     onlyWeb: true,
     onlyPlan: true,
     sawCall: false,
@@ -120,10 +125,18 @@ function countToolCall(counts: ActivityCounts, e: TranscriptEvent): void {
   if (classifyEvent(e) === 'plan_update') {
     counts.plan++;
     counts.onlyExec = false;
+    counts.onlyScript = false;
     counts.onlyWeb = false;
     return;
   }
   counts.onlyPlan = false;
+  if (isScriptTool(e.toolName)) {
+    counts.script++;
+    counts.onlyExec = false;
+    counts.onlyWeb = false;
+    return;
+  }
+  counts.onlyScript = false;
   const { cat, detail } = toolMeta(e.toolName, e.toolArgs);
   if (cat !== 'exec') counts.onlyExec = false;
   if (cat !== 'web') counts.onlyWeb = false;
@@ -149,21 +162,23 @@ function formatCounts(counts: ActivityCounts, live: boolean): string {
   else add(counts.file, 'file', 'files');
   add(counts.search, 'search', 'searches');
   add(counts.command, 'command', 'commands');
+  add(counts.script, 'script', 'scripts');
   add(counts.page, 'page', 'pages');
   add(counts.task, 'task', 'tasks');
   add(counts.step, 'step', 'steps');
   add(counts.plan, 'plan update', 'plan updates');
-  const verb = counts.onlyExec
-    ? live
-      ? 'Running'
-      : 'Ran'
-    : counts.onlyWeb
+  const verb =
+    counts.onlyExec || counts.onlyScript
       ? live
-        ? 'Fetching'
-        : 'Fetched'
-      : live
-        ? 'Exploring'
-        : 'Explored';
+        ? 'Running'
+        : 'Ran'
+      : counts.onlyWeb
+        ? live
+          ? 'Fetching'
+          : 'Fetched'
+        : live
+          ? 'Exploring'
+          : 'Explored';
   return `${verb} ${parts.join(', ')}`;
 }
 

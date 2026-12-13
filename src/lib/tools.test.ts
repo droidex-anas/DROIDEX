@@ -179,3 +179,49 @@ test('describeToolCall categorises a namespaced tool by its bare name and keeps 
   assert.equal(issue.verb, 'Created');
   assert.equal(issue.source, 'github');
 });
+
+test('describeToolCall formats Droid code-mode Script and WaitForScript calls cleanly', () => {
+  const withComment = describeToolCall('Script', {
+    script: [
+      '// @script: {"startInBackground": false}',
+      "// @input: patch <<'EOF'",
+      '// comment inside heredoc must be ignored',
+      'EOF',
+      'const dir = "/repo";',
+      '// Read the three configs',
+      'await tools.Read({ file_path: dir });',
+    ].join('\n'),
+  });
+  assert.deepEqual(withComment, {
+    verb: 'Ran script',
+    liveVerb: 'Running script',
+    object: 'Read the three configs',
+    objectKind: 'text',
+  });
+
+  const noComment = describeToolCall('Script', {
+    script: '\nawait tools.Execute({ command: "npm test" });\n',
+  });
+  assert.equal(noComment.object, 'await tools.Execute({ command: "npm test" });');
+
+  const wait = describeToolCall('WaitForScript', { toolCallId: 'call_123' });
+  assert.deepEqual(wait, {
+    verb: 'Waited for script',
+    liveVerb: 'Waiting for script',
+    object: '',
+    objectKind: 'none',
+  });
+
+  const status = describeToolCall('WaitForScript', { toolCallId: 'call_123', action: 'status' });
+  assert.equal(status.verb, 'Checked script');
+  assert.equal(status.liveVerb, 'Checking script');
+
+  const kill = describeToolCall('WaitForScript', { toolCallId: 'call_123', action: 'kill' });
+  assert.equal(kill.verb, 'Stopped script');
+  assert.equal(kill.liveVerb, 'Stopping script');
+
+  // An MCP tool named script keeps its server mark and is not hijacked.
+  const mcpScript = describeToolCall('mcp__figma__script', { name: 'run' });
+  assert.equal(mcpScript.verb, 'Script');
+  assert.equal(mcpScript.source, 'figma');
+});

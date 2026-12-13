@@ -784,6 +784,9 @@ export class SessionManager {
       observeProviderClosure: (liveSession) => {
         this.lifecycle.observeProviderClosure(liveSession);
       },
+      rebindProviderProcesses: (liveSession, previous) => {
+        this.lifecycle.rebindProviderProcesses(liveSession, previous);
+      },
       isShutdownStarted: () => this.shutdownPromise !== undefined,
       getFactoryDefaults: () => this.getFactoryDefaults(),
       maxContextTokensForModel: (modelId) => this.maxContextTokensForModel(modelId),
@@ -1580,7 +1583,7 @@ export class SessionManager {
         await this.lifecycle.close(cmd.appSessionId);
         return;
       case 'session.processes.stop':
-        await this.agentProcesses.stop(cmd.appSessionId, cmd.pid);
+        await this.agentProcesses.stop(cmd.appSessionId, cmd.pid, cmd.managedId);
         // Stopping the last process a session was holding can make it retirable.
         this.runtimeRetirement.arm();
         return;
@@ -2844,6 +2847,7 @@ export class SessionManager {
     await run(() => this.sessionFiles.close());
     await closingSessions;
     await run(() => this.childSessions.shutdown());
+    await run(() => this.runtime.shutdown?.());
     // After closeAll: every session's close is what kills its processes.
     await run(() => {
       this.agentProcesses.dispose();

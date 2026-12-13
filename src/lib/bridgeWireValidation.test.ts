@@ -373,7 +373,10 @@ test('validates session.processes events and rejects malformed process entries',
     processes: [entry],
   });
   assertAccepted(sessionProcesses(process));
+  assertAccepted(sessionProcesses({ ...process, managedId: 'managed-1' }));
   assertAccepted({ type: 'sessions.processes', processes: { 'app-1': [process] } });
+  assertRejected(sessionProcesses({ ...process, managedId: '' }));
+  assertRejected(sessionProcesses({ ...process, managedId: 123 }));
   const malformed = { ...process, originCommand: 123 };
   assertRejected(sessionProcesses(malformed));
   assertRejected({ type: 'sessions.processes', processes: { 'app-1': [malformed] } });
