@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { lstatSync } from 'node:fs';
 import { isAbsolute, resolve, sep } from 'node:path';
 import type { ProviderKind } from '@droidex/protocol';
 import { z } from 'zod';
@@ -23,7 +24,7 @@ import type { ProjectWorker } from './types.js';
 export interface WorkerToolPort {
   library?: Pick<LibraryService, 'saveArtifact'>;
   currentAttempt():
-    | { appSessionId: string; assignmentId: string; harness: ProviderKind; modelId?: string }
+    | { appSessionId: string; assignmentId: string; harness: ProviderKind; modelId?: string | null }
     | undefined;
   finished?(attempt: { appSessionId: string; assignmentId: string }): void;
 }
@@ -31,12 +32,20 @@ export interface WorkerToolPort {
 function readArtifactFile(worktree: string | undefined, path: string) {
   const refusal = 'path must be inside your worktree.';
   if (!worktree || isAbsolute(path) || path.split(sep).includes('..')) throw new Error(refusal);
+  let symlinkRoot = false;
+  try {
+    symlinkRoot = lstatSync(worktree).isSymbolicLink();
+  } catch {
+    throw new Error(refusal);
+  }
+  if (symlinkRoot) throw new Error(refusal);
   try {
     const { sourcePath, bytes } = resolveAndReadAllowedArtifactPath(
       resolve(worktree, path),
       [worktree],
       true,
     );
+    if (sourcePath !== sourcePath.trim()) throw new Error(refusal);
     return { sourcePath, content: bytes };
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('Access denied:'))
@@ -155,7 +164,7 @@ export function workerTools(
           authorKind: 'agent',
           appSessionId: worker.appSessionId,
           provider: worker.harness,
-          modelId: attempt.modelId ?? worker.modelId,
+          modelId: attempt.modelId === undefined ? worker.modelId : (attempt.modelId ?? undefined),
           projectId: record.id,
           projectTitle: record.name,
           threadTitle: `${task.id}: ${task.title}`,

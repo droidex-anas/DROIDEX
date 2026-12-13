@@ -788,11 +788,19 @@ export class LibraryService {
     const key = `capture:file:${path}`;
     const previous = this.metaValue(key);
     if (previous === 'deleted') return;
-    const row = this.store.db
-      .prepare(
-        'SELECT * FROM artifacts WHERE source_path = ? ORDER BY archived, updated_at DESC LIMIT 1',
-      )
-      .get(path) as ArtifactRow | undefined;
+    const row = (
+      input.projectId
+        ? this.store.db
+            .prepare(
+              'SELECT * FROM artifacts WHERE source_path = ? AND (project_id = ? OR (project_id IS NULL AND app_session_id IS NULL)) ORDER BY archived, (project_id IS NULL), updated_at DESC LIMIT 1',
+            )
+            .get(path, input.projectId)
+        : this.store.db
+            .prepare(
+              'SELECT * FROM artifacts WHERE source_path = ? AND project_id IS NULL ORDER BY archived, updated_at DESC LIMIT 1',
+            )
+            .get(path)
+    ) as ArtifactRow | undefined;
     if (row?.archived) return;
     const titleKey = `capture:title:${path}`;
     const automatic = !row || row.title === this.metaValue(titleKey);
